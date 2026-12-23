@@ -1,6 +1,6 @@
 """Next stream: when you're on next, in a small card for your Starting and Ending blooms.
 
-Add Next stream (+ → Plugins → Next stream): it gets a sprig of its own with the card at the bottom right of your
+Add Next Stream (+ → Plugins → Next Stream): it gets a sprig of its own with the card at the bottom right of your
 bloom. When: a day and a time, "Friday 7 PM", "Fri 19:30" or just "8:30 PM" (the next time it's that). The card
 shows it ("Friday 7 PM") under Label ("Next stream"), with how soon it is (Show how soon: "today", "tomorrow",
 "in 3 days", "in 2 hours"). Once that time has passed it moves on to the same day next week, so a weekly stream
@@ -25,10 +25,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "next_stream", "name": "Next stream", "version": 4, "adds": "Source",
+PLUGIN = {"id": "next_stream", "name": "Next Stream", "version": 70, "adds": "Source",
           "works_with": "Works on its own",
           "about": "When you're on next (\"Friday 7 PM\", in 2 days), for your Starting and Ending blooms.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps, then Pick a Look."}
 
 KIND = "next_stream"
 H = cards.H
@@ -95,10 +95,12 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 
 @register(KIND)
 class NextStreamSource(Source):
-    label = "Next stream"
+    label = "Next Stream"
     defaults = {"when": "Friday 7 PM", "label": "Next stream", "show_soon": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
+    # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
+    steps = (("What It Says", ("when", "label", "show_soon")),)
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Next Stream", ("when", "label")),)
     sleeps = True

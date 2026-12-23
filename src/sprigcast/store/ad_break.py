@@ -1,6 +1,6 @@
-"""Ad break countdown: when a Twitch ad break is coming, and how long it has left, in a small card on stream.
+"""Ad Break Countdown: when a Twitch ad break is coming, and how long it has left, in a small card on stream.
 
-Add Ad break countdown (+ → Plugins → Ad break countdown): it gets a sprig of its own with the card at the top
+Add Ad Break Countdown (+ → Plugins → Ad Break Countdown): it gets a sprig of its own with the card at the top
 right of your bloom. It shows only around an ad break:
     before    "Ads in 0:45" with "Quick break coming", from Lead seconds (60) before Twitch runs them
     during    "Back in 0:30" with "Ads are playing" ("Ending in 0:30" while your stream ends: Break & End Guard's
@@ -9,11 +9,17 @@ The last 10 seconds turn the Last seconds color. The rest of the time it's hidde
 
 Where the times come from: Twitch's ad schedule (Get Ad Schedule), read by SprigCast with the Twitch sign-in it
 already has, about every 30 seconds while you're live and a countdown is in your garden (every 10 seconds close
-to an ad). It needs Twitch's channel:read:ads permission: if you connected Twitch before SprigCast asked for it,
+to an ad, every 2 minutes when the next one is more than 10 minutes away). When SprigCast's Twitch events are on
+(for Alerts and the like), Twitch's own "ad break began" shows "Back in" at once. It needs Twitch's channel:read:ads permission: if you connected Twitch before SprigCast asked for it,
 connect Twitch once more in Settings → Stream (the card says so in its status). Nothing new to approve elsewhere.
 
+Snooze Next Ad (right-click the card, a hotkey in Tools → Hotkeys → Plugins, or {"do": "adbreak.snooze"}) pushes
+Twitch's next ad break back 5 minutes, while you have snoozes left (Twitch gives them back over time). It needs
+Twitch's channel:manage:ads permission: connect Twitch once more in Settings → Stream if SprigCast asks.
+
 Settings: Lead, Before and During words, Last seconds color, and the Style tab's colors, font, text size and
-corners. Apps can read it with {"do": "adbreak.get"}: {"nextAdIn", "adLeft", "duration"} (seconds or null).
+corners. Apps can read it with {"do": "adbreak.get"}: {"nextAdIn", "adLeft", "duration", "snoozesLeft"}
+(seconds, a count, or null).
 
 It's SprigCast's clock card with an hourglass, drawn once a second only while it shows.
 
@@ -35,21 +41,23 @@ from sprigcast.core import cards, family, moments, painted
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
-from sprigcast.plugin_hooks import output_since
+from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 10, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad Break Countdown", "version": 70, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "Snooze Next Ad: right-click the card or use a hotkey. Connect Twitch once more to allow it."}
 
 KIND = "ad_break"
 H = cards.H
 W = 560
 LOOK_EVERY_MS = 5000
 READ_EVERY_S = 30.0
+READ_FAR_S = 120.0  # (Thyme, 2026-12-22) the next ad more than 10 minutes away: Twitch's own "ad began" event
+FAR_S = 600.0  # and the 30 s reads once it's near catch any change, so far off it's read every 2 minutes
 READ_CLOSE_S = 10.0  # close to an ad, or during one
 FAILED_AGAIN_S = 120.0
 LAST_S = 10.0
@@ -64,6 +72,8 @@ class Schedule:
         self.last_ad = 0.0
         self.duration = 0.0
         self.read_at = -1e9  # time.monotonic() of the last read (or failed read)
+        self.snoozes = -1  # snoozes Twitch says are left (-1: not read yet)
+        self.snooze_back = 0.0  # when Twitch gives one more back (0: all there, or not read)
         self.busy = False
         self.problem = ""
 
@@ -78,6 +88,20 @@ class Schedule:
         with self.lock:
             self.next_ad, self.last_ad, self.duration = num("next_ad_at"), num("last_ad_at"), num("duration")
             self.read_at, self.problem = now_mono, ""
+            if "snooze_count" in data:
+                self.snoozes, self.snooze_back = int(num("snooze_count")), num("snooze_refresh_at")
+
+    def snoozed(self, data: dict[str, Any]) -> None:
+        """Twitch's answer to a snooze: the new time of the next ad and the snoozes left."""
+        next_ad, left, back = _when(data.get("next_ad_at")), data.get("snooze_count"), _when(data.get("snooze_refresh_at"))
+        with self.lock:
+            if next_ad:
+                self.next_ad = next_ad
+            try:
+                self.snoozes = max(0, int(left))
+            except (TypeError, ValueError):
+                pass
+            self.snooze_back = back
 
     def clear(self) -> None:
         with self.lock:
@@ -96,13 +120,43 @@ class Schedule:
                 return "during", self.next_ad + self.duration - now, self.duration  # began, not read yet
             return None
 
+    def began(self, duration: float, now: float, now_mono: float) -> None:
+        """Twitch said an ad break began (its EventSub event): "Back in" shows at once, not at the next read. The
+        schedule is read again as it ends, for the next one."""
+        if not (math.isfinite(duration) and duration > 0):
+            return
+        with self.lock:
+            self.last_ad, self.duration, self.problem = now, duration, ""
+            if self.next_ad and self.next_ad <= now + 5:
+                self.next_ad = 0.0  # this one: the read after it brings the next
+            self.read_at = now_mono + duration - READ_CLOSE_S
+
     def due(self, now_mono: float, now: float) -> bool:
         with self.lock:
             if self.busy:
                 return False
             close = (self.next_ad and -self.duration - 5 < self.next_ad - now < 90) or (
                 self.last_ad and now < self.last_ad + self.duration + 5)
-            return now_mono - self.read_at >= (READ_CLOSE_S if close else READ_EVERY_S)
+            far = self.next_ad and self.next_ad - now > FAR_S and not close
+            every = READ_CLOSE_S if close else READ_FAR_S if far else READ_EVERY_S
+            return now_mono - self.read_at >= every
+
+
+def _when(value: Any) -> float:
+    """A Twitch time as Unix seconds: a number, digits, or an RFC 3339 string; 0.0 when there's none."""
+    if value in (None, "", 0):
+        return 0.0
+    try:
+        number = float(value)
+        return number if math.isfinite(number) and number > 0 else 0.0
+    except (TypeError, ValueError):
+        pass
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
 
 
 SCHEDULE = Schedule()
@@ -156,10 +210,19 @@ def _ending_on_air(api) -> bool:
     return bloom is not None and bloom.id in dict(api.col.active_scenes).values()
 
 
+def _heard(event) -> None:
+    """Twitch's "ad break began" (EventSub, when SprigCast's Twitch events link is already on for Alerts and the
+    rest: this plugin never opens it alone, its reads are enough). Test and made-up events don't count."""
+    if event.kind == "ad" and event.platform == "twitch" and not event.test:
+        SCHEDULE.began(float(event.amount or 0), time.time(), time.monotonic())
+
+
 try:
     from sprigcast import community
+    from sprigcast.events import EVENTS
 
     community.on_ending(_heard_ending)
+    EVENTS.listen(_heard)
 except Exception:  # pragma: no cover
     log.debug("ad break: can't hear the ending", exc_info=True)
 
@@ -253,14 +316,18 @@ def paint_fitted(words: cards.Words, settings: dict[str, Any], last: bool, detai
 
 @register(KIND)
 class AdBreakSource(Source):
-    label = "Ad break countdown"
+    label = "Ad Break Countdown"
     defaults = {"lead": 60, "before_text": "Quick break coming", "during_text": "Ads are playing",
                 "last_color": "#f2b84b", "text_color": "#f2f7f3", "card_color": "#151c19e0",
                 "accent_color": "#a970ff", "font": "", "text_scale": 100, "corners": "leaf",
                 "custom_look": ""}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Countdown", ("lead",)), ("Card Words", ("before_text", "during_text", "last_color")))
+    # (user 2026-12-22, Petal's 3-step plugin pages) Bramble's page frame reads these; the look keys go to step 3
+    steps = (("Put It On Screen", ()), ("What It Shows", ("lead", "before_text", "during_text")),
+             ("Pick a Look", ("last_color",)))
     units = {"lead": "s"}
+    ranges = {"lead": (15, 300, 15, "s")}  # (user 2026-12-22 "can this be improved") a slider, the number beside it
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -313,17 +380,105 @@ class AdBreakSource(Source):
 
 def _get(api, data):
     if not any(s.kind == KIND for s in api.col.sources):
-        raise ApiError("not_found", "Add Ad break countdown first (+ → Plugins → Ad break countdown).")
+        raise ApiError("not_found", "Add Ad Break Countdown first (+ → Plugins → Ad Break Countdown).")
     now = time.time()
     with SCHEDULE.lock:
         next_in = round(SCHEDULE.next_ad - now) if SCHEDULE.next_ad > now else None
         playing = SCHEDULE.last_ad and SCHEDULE.duration and now < SCHEDULE.last_ad + SCHEDULE.duration
         left = round(SCHEDULE.last_ad + SCHEDULE.duration - now) if playing else None
-        return {"nextAdIn": next_in, "adLeft": left, "duration": round(SCHEDULE.duration) or None}
+        return {"nextAdIn": next_in, "adLeft": left, "duration": round(SCHEDULE.duration) or None,
+                "snoozesLeft": SCHEDULE.snoozes if SCHEDULE.snoozes >= 0 else None}
 
 
-register_action("adbreak.get", "When the next Twitch ad break comes and how long one playing has left (seconds).",
-                {}, _get)
+register_action("adbreak.get", "When the next Twitch ad break comes, how long one playing has left (seconds) and "
+                "the snoozes left.", {}, _get)
+
+
+# Snooze Next Ad (user 2026-12-23 "yes on snooze") ----------------------------------------------------------------
+
+def _clock(when: float) -> str:
+    return time.strftime("%I:%M %p", time.localtime(when)).lstrip("0")
+
+
+def snooze_words(answer: dict[str, Any], now: float | None = None) -> str:
+    """What the streamer is told after a snooze: the ad's new time and the snoozes left."""
+    now = time.time() if now is None else now
+    words = "Next ad pushed back 5 minutes"
+    next_ad = _when(answer.get("next_ad_at"))
+    if next_ad > now:
+        words += f": in {clock_text(next_ad - now)}"
+    try:
+        left = int(answer.get("snooze_count"))
+    except (TypeError, ValueError):
+        return words + "."
+    return words + (". No snoozes left." if left <= 0 else f". {left} snooze{'s' if left != 1 else ''} left.")
+
+
+def _no_snooze_words(exc: Exception) -> str:
+    """Twitch's no, in plain words: no snoozes left (and when one comes back), no ad to snooze, or a sign-in."""
+    from sprigcast.output import twitch_auth
+
+    if isinstance(exc, twitch_auth.MissingScope):
+        return "Connect Twitch again once to allow snoozing ads (Settings → Stream)."
+    said = str(exc).lower()
+    if "429" in said or "snooze" in said or "no more" in said:
+        with SCHEDULE.lock:
+            back = SCHEDULE.snooze_back
+        return "No snoozes left right now" + (f": one more at {_clock(back)}." if back > time.time() else ".")
+    if "live" in said or "400" in said or "no ad" in said:
+        return "There's no ad to snooze: Twitch only snoozes while you're live with an ad coming."
+    return f"Couldn't snooze the ad: {exc}"
+
+
+def _snooze(api, data):
+    from sprigcast.output import twitch_auth
+
+    if api is not None and not any(s.kind == KIND for s in api.col.sources):
+        raise ApiError("not_found", "Add Ad Break Countdown first (+ → Plugins → Ad Break Countdown).")
+    try:
+        reply = twitch_auth.helix_send("POST", lambda uid: f"/channels/ads/schedule/snooze?broadcaster_id={uid}",
+                                       None, scope=twitch_auth.SNOOZE_SCOPE)
+    except twitch_auth.TwitchAuthError as exc:
+        log.info("ad break: snooze refused: %s", exc)
+        raise ApiError("refused", _no_snooze_words(exc)) from exc
+    rows = reply.get("data") or []
+    answer = rows[0] if rows and isinstance(rows[0], dict) else {}
+    SCHEDULE.snoozed(answer)
+    words = snooze_words(answer)
+    log.info("ad break: snoozed: %s", words)
+    return {"said": words, "snoozesLeft": SCHEDULE.snoozes if SCHEDULE.snoozes >= 0 else None}
+
+
+register_action("adbreak.snooze", "Push Twitch's next ad break back 5 minutes (while you have snoozes left).",
+                {}, _snooze)
+
+SNOOZE_HOTKEY = "adbreak:snooze"
+
+
+def _hotkeys(collection):
+    return [(SNOOZE_HOTKEY, "Ad Break Countdown: Snooze Next Ad")] if any(
+        s.kind == KIND for s in collection.sources) else []
+
+
+def _run_hotkey(api, hid):
+    run = {SNOOZE_HOTKEY: _snooze}.get(hid)
+    if run is None:
+        return None
+    try:
+        return run(api, {})["said"]  # the status bar says what happened
+    except ApiError as exc:
+        return exc.message
+
+
+register_hotkeys(_hotkeys, _run_hotkey)
+
+
+def _menu(api, source, add):
+    if source is not None and source.kind == KIND:
+        add("Snooze Next Ad", lambda: _run_hotkey(api, SNOOZE_HOTKEY))
+
+
+register_item_menu(_menu)
 
 
 # (user 2026-12-05 "a preview feature to see the plugin while editing and also ... in the canvas") Source.sample

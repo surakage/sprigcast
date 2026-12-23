@@ -22,6 +22,7 @@ import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/picture.dart';
 import 'package:sprigcast_companion/golive/place_sheets.dart';
 import 'package:sprigcast_companion/golive/places_page.dart';
+import 'package:sprigcast_companion/golive/read_aloud.dart';
 import 'package:sprigcast_companion/golive/titles.dart';
 import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/ui/chat_tab.dart';
@@ -130,11 +131,12 @@ Future<CompanionModel> openHome(
   int tab = 0,
   bool homeBar = false,
   bool folds = false,
+  double right = 0,
 }) async {
   tester.view.physicalSize = size * 2;
   tester.view.devicePixelRatio = 2;
   // [homeBar]: an iPhone without a home button keeps 34 points at the bottom
-  tester.view.padding = FakeViewPadding(top: 48, bottom: homeBar ? 68 : 0);
+  tester.view.padding = FakeViewPadding(top: 48, right: right * 2, bottom: homeBar ? 68 : 0);
   tester.view.viewPadding = tester.view.padding;
   if (folds) {
     // lying flat: the fold is there, with nothing hidden by it
@@ -275,6 +277,21 @@ void main() {
       phone: true,
       open: (c, m, _) => sheet(c, GoLiveSheet(model: m, status: status)),
     ),
+    (
+      'golive-iphone', // Screen: the broadcast sheet's Microphone starts off
+      tab: 0,
+      live: false,
+      phone: true,
+      open: (c, m, _) {
+        GoSetup.testAndroid = false;
+        goSetup.setSource('screen');
+        addTearDown(() {
+          GoSetup.testAndroid = true;
+          goSetup.setSource('camera');
+        });
+        sheet(c, GoLiveSheet(model: m, status: status));
+      },
+    ),
     ('fix', tab: 0, live: false, phone: true, open: (c, m, _) => showSlowUpload(c, goSetup, onGo: () {})),
     ('onair', tab: 0, live: true, phone: false, open: (c, m, _) => showOnAir(c, m)),
     ('volume', tab: 0, live: true, phone: false, open: (c, m, _) => showVolume(c, m, 'desk', slot: 1)),
@@ -289,7 +306,21 @@ void main() {
     ('picture', tab: 6, live: false, phone: true, open: (c, m, _) => showPictureSheet(c)),
     ('morepicture', tab: 6, live: false, phone: true, open: (c, m, _) => push(c, MorePicturePage(setup: goSetup))),
     ('cards', tab: 6, live: false, phone: true, open: (c, m, _) => push(c, const CardsPage())),
+    ('cards-privacy', tab: 6, live: false, phone: true, open: (c, m, _) => push(c, const CardsPage())),
     ('look', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, const LookPage())),
+    (
+      'look-reading', // Read Chat Aloud on, with headphones
+      tab: 6,
+      live: false,
+      phone: false,
+      open: (c, m, _) {
+        readAloud
+          ..on = true
+          ..headphones = true;
+        addTearDown(() => readAloud.on = readAloud.headphones = false);
+        push(c, const LookPage());
+      },
+    ),
     ('updates', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, UpdatesPage(model: m))),
     ('help', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, HelpPage(model: m))),
     ('nopc', tab: 0, live: false, phone: true, open: (c, m, _) => alone(c, const GoLivePage())),
@@ -345,6 +376,15 @@ void main() {
           if (tapped != null) await tester.tap(find.byKey(Key(tapped!)));
           tapped = null;
           await settle(tester);
+          if (name == 'cards-privacy') {
+            await tester.tap(find.byKey(const Key('card-privacy')));
+            await settle(tester);
+            // its ten pictures are read one after the other
+            for (var i = 0; i < 40; i++) {
+              await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 5)));
+              await tester.pump();
+            }
+          }
         }
         if (shots != null) {
           // pictures decode outside the test clock
@@ -430,6 +470,22 @@ void main() {
     expect(tester.takeException(), isNull);
     await closeHome(tester, model);
   });
+
+  // Hawthorn's iPhone simulators, 2026-12-23: Clip and Mark sat under the tab bar, and the Deck's dots touched the pill
+  for (final (kind, size, right) in const [('iPhone SE', Size(375, 667), 0.0), ('closed Duo', Size(466, 678), 84.0)]) {
+    testWidgets('live on a $kind: Home ends above the tab bar, and the Deck\'s dots keep off the time', (tester) async {
+      final home = await openHome(tester, gardenPc(live: true), size: size, right: right);
+      if (shots != null) await shot(tester, '$shots/live-home-${size.width.toInt()}.png');
+      expect(tester.getRect(find.text('Clip')).bottom + 12, lessThan(tester.getRect(find.text('Chat').last).top - 20));
+      expect(crowded(tester).where((c) => !c.startsWith('cut short')), isEmpty);
+      await closeHome(tester, home);
+      final deck = await openHome(tester, gardenPc(live: true), size: size, right: right, tab: 4);
+      if (shots != null) await shot(tester, '$shots/live-deck-${size.width.toInt()}.png');
+      final dots = tester.getRect(find.byKey(const Key('deckDots')));
+      expect(tester.getRect(find.byType(OnAirPill)).left - dots.right, greaterThanOrEqualTo(8));
+      await closeHome(tester, deck);
+    });
+  }
 
   for (final size in const [Size(412, 892), Size(320, 568), Size(1280, 800)]) {
     testWidgets('Pip\'s tour: a hello and every stop, ${size.width.round()} wide', (tester) async {

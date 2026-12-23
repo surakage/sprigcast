@@ -37,11 +37,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 20, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 70, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "A check-in also gives Chat Bot points (Chat Bot Points box), while the Chat Bot's Points are on."}
+          "new": "A simpler settings page in steps: the check-in, the card, what chat says; the queue waits under More."}
 
 KIND = "roll_call"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -226,7 +226,9 @@ class RollCallSource(Source):
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES}
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
-    labels = {**community.WAIT_LABELS, "reward_id": "Reward", "chat_points": "Chat Bot Points"}
+    labels = {**community.WAIT_LABELS, "reward_id": "Reward", "chat_points": "Chat Bot Points",
+              "monthly_reset": "Start Fresh Each Month", "names_on_card": "Names on the Card",
+              "checked_words": "Checked-In Words"}
     ranges = {**community.WAIT_RANGES, "cost": (1, 1_000_000, 25, ""), "names_on_card": (1, 10, 1, ""), "card_seconds": (0, 300, 1, "s"),
               "chat_points": (0, 100_000, 10, "")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
@@ -235,6 +237,12 @@ class RollCallSource(Source):
         ("Chat", ("checked_words", "say_already", "already_words", "say_winner", "winner_words")),
         ("Queue", community.WAIT_KEYS),
     )
+    # (user 2026-12-22 "with this style") the 3-step page; the queue waits under More
+    steps = (("The Check-In", ("reward_id", "title", "cost", "chat_points", "monthly_reset")),
+             ("The Card", ("names_on_card", "on_screen", "card_seconds")),
+             ("What Chat Says", ("checked_words", "say_already", "already_words", "say_winner", "winner_words")))
+    step_platforms = {"The Check-In": "twitch"}  # a Twitch reward: greyed with Sign In until Twitch is signed in
+    long_text = ("checked_words", "already_words", "winner_words")
     shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "already_words": ("say_already", (True,)), "winner_words": ("say_winner", (True,))}
     sleeps = True
     keeps_picture = True

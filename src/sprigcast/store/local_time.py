@@ -1,6 +1,6 @@
 """Local time: your own time (and date) on stream, so viewers know what time it is where you are.
 
-Add Local time (+ → Plugins → Local time): it gets a sprig of its own with the clock in the top
+Add Local Time (+ → Plugins → Local Time): it gets a sprig of its own with the clock in the top
 right corner of your bloom, in every shape. Move or resize it like anything else.
 
 Settings: Show date (adds e.g. "Sat, Nov 14" under the time), 24-hour, Seconds, Time zone (adds
@@ -27,10 +27,10 @@ import numpy as np
 from sprigcast.core import cards, painted
 from sprigcast.core.source import Source, register
 
-PLUGIN = {"id": "local_time", "name": "Local time", "version": 5, "adds": "Source",
+PLUGIN = {"id": "local_time", "name": "Local Time", "version": 70, "adds": "Source",
           "works_with": "Works on its own",
           "about": "Your local time, and the date if you like, in a small card on stream.",
-          "new": "A Style tab: your own colors, font, text size and corners, and a custom look box."}
+          "new": "A simpler settings page in steps, then Pick a Look."}
 
 KIND = "local_time"
 H = cards.H
@@ -98,10 +98,13 @@ def paint(clock: str, under: str, settings: dict[str, Any], detail: float = 1.0,
 
 @register(KIND)
 class LocalTimeSource(Source):
-    label = "Local time"
+    label = "Local Time"
     defaults = {"show_date": True, "hour_24": False, "seconds": False, "time_zone": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
                 "corners": "leaf", "custom_look": ""}
+    # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
+    steps = (("What It Shows", ("show_date", "hour_24", "seconds", "time_zone")),)
+    labels = {"hour_24": "24-Hour Clock"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Clock", ("hour_24", "seconds", "time_zone")),)
     sleeps = True  # hidden, it does nothing; shown again, it draws the time as it is then
@@ -112,6 +115,14 @@ class LocalTimeSource(Source):
     card_box = (OLD_W, "right")  # the box it had before (main_window keeps the card where it was)
     own_sprig_height = 0.14  # starts readable: the card about a seventh of the canvas tall
     channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """(Petal: a Preview is never empty) the card with the time now, as it shows on stream."""
+        s = {**cls.defaults, **settings}
+        now = datetime.now()
+        clock, under = words(now, s)
+        return paint(clock, under, s, detail, cards.card_width(widest(s), cards.look_of(s)), daytime(now))
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

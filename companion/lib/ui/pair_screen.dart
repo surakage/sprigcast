@@ -45,10 +45,15 @@ class _PairScreenState extends State<PairScreen> {
   bool typing = false;
   String? note;
 
+  /// A code was handed over. The camera sees it several times a second until this page is gone, and a code works once.
+  bool _sent = false;
+
   void _scanned(BarcodeCapture capture) {
+    if (_sent) return;
     for (final b in capture.barcodes) {
       final link = PairLink.fromQr(b.rawValue ?? '');
       if (link != null) {
+        _sent = true;
         widget.onPair(link.host, link.port, link.code);
         return;
       }
@@ -78,7 +83,10 @@ class _PairScreenState extends State<PairScreen> {
   @override
   void didUpdateWidget(PairScreen old) {
     super.didUpdateWidget(old);
-    if (widget.problem != null && widget.problem != old.problem) ask = _Ask.pc;
+    if (widget.problem != null && widget.problem != old.problem) {
+      ask = _Ask.pc;
+      _sent = false;
+    }
   }
 
   void _to(_Ask next) => setState(() {

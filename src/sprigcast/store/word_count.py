@@ -1,9 +1,9 @@
-"""Chat word counter: how many times chat said a word or emote this stream ("GG × 42"), like Death count.
+"""Chat Word Counter: how many times chat said a word or emote this stream ("GG × 42"), like Death count.
 
-Add Chat word counter (+ → Plugins → Chat word counter): it gets a sprig of its own with the card at the top right
+Add Chat Word Counter (+ → Plugins → Chat Word Counter): it gets a sprig of its own with the card at the top right
 of your bloom. Word: what to count, "GG" to start; several with commas ("GG, GGs") all count together. It counts
-whole words in any case, across Twitch, YouTube and Kick (the Chat panel's chat), once per message (Once per
-message off: every time it's said). A new stream starts the count at 0.
+whole words in any case, across Twitch, YouTube and Kick (the Chat panel's chat), once per message (Once Per
+Message off: every time it's said). A new stream starts the count at 0.
 
 From a hotkey (Tools → Hotkeys → Plugins), a right-click on it, the Stream Deck or an app:
     {"do": "wordcount.get"}                 {"count", "word"}
@@ -32,11 +32,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_count", "name": "Chat word counter", "version": 6, "adds": "Source",
+PLUGIN = {"id": "word_count", "name": "Chat Word Counter", "version": 70, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "How many times chat said a word or emote this stream (\"GG × 42\"), on Twitch, YouTube and Kick.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps: what it counts, what the card says, then Pick a Look."}
 
 KIND = "word_count"
 H = cards.H
@@ -161,12 +161,16 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 
 @register(KIND)
 class WordCountSource(Source):
-    label = "Chat word counter"
+    label = "Chat Word Counter"
     defaults = {"word": "GG", "once_per_message": True, "label": "said in chat this stream",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Counter", ("word", "label", "once_per_message")),)
+    # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
+    steps = (("What It Counts", ("word", "once_per_message")), ("What It Says", ("label",)))
+    labels = {"word": "Words to Count", "once_per_message": "Once Per Message", "label": "Words Under the Number"}
+    placeholders = {"word": "GG, GGs (commas between)"}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -213,7 +217,7 @@ class WordCountSource(Source):
 def _need(api) -> dict[str, Any]:
     found = [s for s in api.col.sources if s.kind == KIND]
     if not found:
-        raise ApiError("not_found", "Add Chat word counter first (+ → Plugins → Chat word counter).")
+        raise ApiError("not_found", "Add Chat Word Counter first (+ → Plugins → Chat Word Counter).")
     return {**WordCountSource.defaults, **found[0].settings}
 
 
@@ -247,7 +251,7 @@ register_action("wordcount.add", "Add to the chat word count (negative takes som
                 {"amount": "?how many (default 1)"}, _add)
 register_action("wordcount.reset", "The chat word count back to 0.", {}, _reset)
 
-HOTKEYS = {"wordcount:add": ("Chat word counter: add one", _add), "wordcount:reset": ("Chat word counter: reset", _reset)}
+HOTKEYS = {"wordcount:add": ("Chat Word Counter: Add One", _add), "wordcount:reset": ("Chat Word Counter: Reset", _reset)}
 
 
 def _hotkeys(collection):

@@ -15,7 +15,7 @@ stream):
     and the card says "Ending in 1:00". Goodbye minutes (3) before the limit, your Goodbye bloom goes on air (empty
     finds one with "just chatting", "chatting" or "goodbye" in its name; none found or 0: nothing changes), so you
     can say your goodbyes. At the limit, with Switch to ending on, your Ending bloom goes on air (put
-    the Random clip player there and your clips play). Then, with Go offline on:
+    the Random Clip Player there and your clips play). Then, with Go offline on:
         an ad at the end    a Twitch ad of Ad length; while it runs your Ending bloom stays on, and the raid
                             happens within it
                             (Twitch won't run one: not Affiliate yet, or ads cooling down: No-ad wait, 90 s, instead)
@@ -32,9 +32,9 @@ stream):
         offline             every place ends at the same moment (Stop recording too, off: a recording stops
                             with it; left off, a recording keeps going)
     Raid clip on: while Twitch counts the raid down, one of the raided channel's most-watched clips plays on your
-    Ending bloom in a browser leaf called Raid clip (made the first time, fitted where your Random clip player
+    Ending bloom in a browser leaf called Raid clip (made the first time, fitted where your Random Clip Player
     sits on that bloom, else in the middle; move and size it as you like after), with
-    Twitch's own clip player. Your Random clip player stops for it and goes on after.
+    Twitch's own clip player. Your Random Clip Player stops for it and goes on after.
     TikTok: the guard never stops or starts TikTok (user, 2026-12-11); TikTok stays on whatever
     bloom shows, like every other place. Older TikTok settings are kept but do nothing.
     The note at the limit has Stop: SprigCast stays live and nothing more happens.
@@ -55,6 +55,8 @@ From a hotkey (Tools → Hotkeys → Plugins), a right-click on it, the Stream D
     {"do": "end.in", "minutes": 10}           the limit 10 minutes from now (sooner or later)
     {"do": "break.get"}                       {"onBreak", "breakLeft", "nextBreakIn", "endIn"} (seconds or null)
     {"do": "end.stop"}                        stop the ending: stay live
+    {"do": "break.pause"}                     Pause or Resume: every clock (next break, break left, stream
+                                              limit) holds still until you resume ("on": true or false)
 Apps hear "break.started", "break.ended", "stream.limit", "ad.started" and "ad.ended" ({"seconds", "during": "break"
 or "end"}) and "end.changed" ({"step": "ad", "wait", "raid" or "offline", "seconds"}; a raid adds "raid", "raidLogin" and
 "from": "raid box", "followed" or "category"). StreamBridge follows these (TikTok
@@ -90,10 +92,11 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 24, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 71, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "Pause and Resume: right-click the card or use a hotkey to hold every break and the stream limit "
+                 "while you finish something, then pick up where they left off."}
 
 KIND = "break_guard"
 H = cards.H
@@ -238,6 +241,9 @@ class Guard:
         self.raiding_game = ""
         self.picks: list[str] = []  # tonight's raid suggestions from viewers (channel point reward)
         self.pickers: set[str] = set()  # viewers (Twitch ids) who suggested one this stream
+        # (user 2026-12-23 "pause the break and end guard ... incase i am doing something") while paused every
+        # clock holds still (next break, break left, stream limit); Resume moves them all on by the time paused
+        self.paused_at: float | None = None
 
     def tick(self, s: dict[str, Any], live_since: float | None, now: float) -> list[tuple]:
         out: list[tuple] = []
@@ -251,10 +257,11 @@ class Guard:
                 self.finish_step = self.finish_at = self.finish_by = None
                 self.raiding = self.raiding_game = ""
                 self.picks, self.pickers = [], set()
+                self.paused_at = None  # a pause ends with the stream
                 first, limit = first_break_s(s), limit_s(s)
                 self.next_break = live_since + first if live_since is not None and first else None
                 self.end_at = live_since + limit if live_since is not None and limit else None
-            if live_since is None:
+            if live_since is None or self.paused_at is not None:
                 return out
             if self.break_until is not None and now >= self.break_until:
                 self.break_until = None
@@ -289,6 +296,24 @@ class Guard:
                 step, self.finish_at = self.finish_step, None  # the window says what comes next
                 out.append(("finish_next", step))
         return out
+
+    def pause(self, now: float) -> bool:
+        """Hold every clock; False when not live, already paused, or the ending (ad, raid, offline) is running."""
+        with self.lock:
+            if self.stream is None or self.paused_at is not None or self.finish_step not in (None, "stopped"):
+                return False
+            self.paused_at = now
+            return True
+
+    def resume(self, now: float) -> bool:
+        with self.lock:
+            if self.paused_at is None:
+                return False
+            held, self.paused_at = max(0.0, now - self.paused_at), None
+            for key in ("next_break", "break_until", "end_at", "warned_at", "end_warned_at"):
+                if getattr(self, key) is not None:
+                    setattr(self, key, getattr(self, key) + held)
+            return True
 
     def finish(self, step: str, seconds: float | None, now: float) -> None:
         """The ending's next step, done in `seconds` (None: waiting on Twitch)."""
@@ -372,8 +397,9 @@ class Guard:
 
     def card(self, s: dict[str, Any], now: float) -> tuple[str, float | None] | None:
         """What the card shows: ("break", seconds left) during a break, ("soon", …) before one, ("end", …) before the
-    limit, ("raid", …) while the raid counts down, or None."""
+    limit, ("raid", …) while the raid counts down, or None. Paused, it holds still where the pause began."""
         with self.lock:
+            now = self.paused_at if self.paused_at is not None else now
             if self.break_until is not None:
                 return "break", max(0.0, self.break_until - now)
             if self.finish_step == "raid" and self.raiding and self.finish_at is not None:
@@ -390,11 +416,14 @@ class Guard:
 
     def answer(self, now: float) -> dict[str, Any]:
         with self.lock:
+            paused = self.paused_at is not None
+            now = self.paused_at if paused else now
             def left(t):
                 return None if t is None else max(0, round(t - now))
             return {"onBreak": self.break_until is not None, "breakLeft": left(self.break_until),
                     "nextBreakIn": left(self.next_break), "endIn": left(self.end_at),
-                    "ending": self.finish_step if self.finish_step not in (None, "stopped") else None}
+                    "ending": self.finish_step if self.finish_step not in (None, "stopped") else None,
+                    "paused": paused}
 
 
 GUARD = Guard()
@@ -471,6 +500,17 @@ class BreakGuardSource(Source):
                        "raid_pick_cost")),
              ("Chat Messages", ("end_chat", "end_message", "raid_message")),
              ("Card Words", ("label", "text", "card_times")))
+    # (user 2026-12-22, Petal's step pages) the same settings as the cards, as numbered steps
+    steps = (("Breaks", ("every", "warn", "break_minutes", "break_bloom", "back_to", "auto_break", "halfway",
+                         "show_break_in")),
+             ("Ending", ("limit", "end_warn", "goodbye_minutes", "goodbye_bloom", "end_bloom", "auto_end",
+                         "show_end_in", "go_offline", "stop_recording", "end_chat", "end_message")),
+             ("Twitch Ads and Raids", ("ad_seconds", "break_ads", "end_ad", "no_ad_wait", "raid_to", "raid_followed",
+                                       "raid_category", "raid_clip", "raid_message", "viewer_raid_picks",
+                                       "raid_pick_cost")),
+             ("Pick a Look", ("label", "text", "card_times")))
+    step_platforms = {"Twitch Ads and Raids": "twitch"}  # greyed with Sign In until Twitch is signed in
+    long_text = ("end_message", "raid_message")  # whole chat messages show (Petal)
     # (user 2026-12-10 "remove tiktok from the list") no TikTok tab; its settings keep what was saved
     unshown = ("start_bloom", "tiktok_after_starting", "tiktok_breaks", "tiktok_off_at_ending")
     shows_when = {"raid_pick_cost": ("viewer_raid_picks", (True,)), "no_ad_wait": ("end_ad", (True,)),
@@ -478,9 +518,9 @@ class BreakGuardSource(Source):
     units = {"every": "min", "warn": "min", "break_minutes": "min", "limit": "min", "end_warn": "min",
              "goodbye_minutes": "min"}
     bloom_keys = ("break_bloom", "back_to", "goodbye_bloom", "end_bloom", "start_bloom")
-    placeholders = {"break_bloom": "Finds a Break or BRB bloom", "back_to": "What was on before",
-                    "goodbye_bloom": "Finds a Just Chatting bloom", "end_bloom": "Finds an Ending bloom", "start_bloom": "Finds a Starting Soon bloom",
-                    "raid_to": "Twitch names, commas between"}
+    placeholders = {"break_bloom": "Finds a Break or BRB Bloom", "back_to": "What Was On Before",
+                    "goodbye_bloom": "Finds a Just Chatting Bloom", "end_bloom": "Finds an Ending Bloom", "start_bloom": "Finds a Starting Soon Bloom",
+                    "raid_to": "Twitch Names, Commas Between"}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -841,7 +881,7 @@ def _on_window(job) -> None:
 
 
 def _hold_own_clips(on: bool) -> None:
-    """Tell the Random clip player (a plugin of its own, when added) to stop and wait, or go on."""
+    """Tell the Random Clip Player (a plugin of its own, when added) to stop and wait, or go on."""
     import sys
 
     for name in ("sprigcast_plugin_clip_player", "sprigcast.store.clip_player"):
@@ -852,7 +892,7 @@ def _hold_own_clips(on: bool) -> None:
 
 def show_raid_clip(api, settings: dict[str, Any], clip: dict) -> None:
     """Put the clip on the Ending bloom in a browser leaf called Raid clip (made the first time, so you can move
-    and size it), and stop your own Random clip player while it plays."""
+    and size it), and stop your own Random Clip Player while it plays."""
     from sprigcast.output import clip_page
 
     bloom = find_bloom(api, settings.get("end_bloom", ""), ("end", "outro"))
@@ -884,7 +924,7 @@ def show_raid_clip(api, settings: dict[str, Any], clip: dict) -> None:
 
 
 def size_raid_clip(api, bloom, source_id: str) -> None:
-    """Fit the new Raid clip leaf where the Random clip player sits on that bloom (its clip window), on each shape;
+    """Fit the new Raid clip leaf where the Random Clip Player sits on that bloom (its clip window), on each shape;
     with no clip player there, a 16:9 box 60% of the canvas wide in the middle."""
     try:
         shapes = api.layout_get({"bloom": bloom.id, "flat": True}).get("shapes") or {}
@@ -1359,11 +1399,38 @@ def _end_stop(api, data):
 
 
 register_action("end.stop", "Stop the ending (ad, raid, offline): stay live.", {}, _end_stop)
+
+
+def pause_words(paused: bool) -> str:
+    return ("Break & End Guard paused: no break or stream limit comes until you resume." if paused
+            else "Break & End Guard resumed: breaks and the stream limit pick up where they left off.")
+
+
+def _pause(api, data):
+    """{"on": true} pauses, false resumes, nothing switches. While paused every clock holds still."""
+    _need(api)
+    now, on = time.monotonic(), data.get("on")
+    want = GUARD.paused_at is None if on is None else bool(on)
+    if want and not GUARD.pause(now):
+        if GUARD.stream is None:
+            raise ApiError("not_allowed", "Break & End Guard only runs while you're live: nothing to pause.")
+        if GUARD.paused_at is None:
+            raise ApiError("not_allowed", "Your stream is already ending: use Stop to stay live.")
+    if not want:
+        GUARD.resume(now)
+    words = pause_words(GUARD.paused_at is not None)
+    log.info("break guard: %s", words)
+    return {**GUARD.answer(now), "said": words}
+
+
+register_action("break.pause", "Pause Break & End Guard (breaks and the stream limit hold still) or resume it.",
+                {"on": "?true pauses, false resumes (default: switch)"}, _pause)
 register_action("break.get", "Whether you're on a break, and when the next break and the limit come (seconds).",
                 {}, _get)
 
 HOTKEYS = {"break:toggle": ("Break: start or end", _toggle), "break:later": ("Break: 30 minutes later", _later),
-           "break:end_later": ("Stream limit: one more hour", _end_later)}
+           "break:end_later": ("Stream limit: one more hour", _end_later),
+           "break:pause": ("Break & End Guard: Pause or Resume", _pause)}
 
 
 def _hotkeys(collection):
@@ -1377,10 +1444,10 @@ def _run_hotkey(api, hid):
     if entry is None:
         return None
     try:
-        entry[1](api, {})
+        done = entry[1](api, {})
     except ApiError as exc:
         return exc.message
-    return None
+    return done.get("said") if isinstance(done, dict) else None  # the status bar says what happened
 
 
 register_hotkeys(_hotkeys, _run_hotkey)
@@ -1393,6 +1460,9 @@ def _menu(api, source, add):
         add("Start a break", lambda: _start(api, {}))
     else:
         add("End the break", lambda: _end(api, {}))
+    if GUARD.stream is not None:  # only live: there's nothing to hold off air
+        add("Resume Guard" if GUARD.paused_at is not None else "Pause Guard",
+            lambda: _run_hotkey(api, "break:pause"))
 
 
 register_item_menu(_menu)

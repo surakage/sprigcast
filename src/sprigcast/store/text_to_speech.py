@@ -60,11 +60,11 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 14, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 70, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps: the voice, what gets read, keep it clean, then Pick a Look."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -758,7 +758,7 @@ class TextToSpeechSource(Source):
         "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
         "corners": "leaf", "custom_look": "",
     }
-    ranges = {"speed": (50, 200, 5, " %"), "max_letters": (20, 500, 10, ""), "viewer_wait": (0, 600, 5, " s"),
+    ranges = {"speed": (50, 200, 5, " %"), "max_letters": (20, 500, 10, " letters"), "viewer_wait": (0, 600, 5, " s"),
               "min_bits": (1, 10000, 1, ""), "reward_cost": (1, 1_000_000, 50, ""), **community.WAIT_RANGES}
     secrets = dict(SECRETS)
     choices = {
@@ -797,10 +797,29 @@ class TextToSpeechSource(Source):
     # reward, by its title
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}
     form_hides = ("reward_cost",)
-    labels = {"show_card": "Show a Card While Reading", "make_reward": "Use One of My Rewards", "reward_id": "Reward", "reward": "Reward Title", **community.WAIT_LABELS}
-    placeholders = {"reward": "Read My Message", "blocked_words": "Words never read, with commas",
+    labels = {"show_card": "Show a Card While Reading", "make_reward": "Use One of My Rewards", "reward_id": "Reward",
+              "reward": "Reward Title", "chat_on": "Read Chat", "chat_who": "Who Can", "chat_mode": "Which Messages",
+              "chat_command": "Command", "say_name": "Say Their Name", "reward_on": "Read a Reward",
+              "alerts_on": "Read Alert Messages", "min_bits": "Fewest Bits", "skip_links": "Skip Links",
+              "max_letters": "Longest Message", "viewer_wait": "Wait per Viewer", "blocked_words": "Never Read",
+              "backup_on": "Free Voice If the Key Fails", "backup_voice": "Free Voice", **community.WAIT_LABELS}
+    placeholders = {"reward": "Read My Message", "blocked_words": "Words Never Read, With Commas",
                     "watson_url": "https://api.us-south.text-to-speech.watson.cloud.ibm.com/instances/…",
-                    "voice": "Pick one, or type a voice id"}
+                    "voice": "Pick One, or Type a Voice ID"}
+    # (user 2026-12-22 "with this style") the step page; the key boxes show only for the voice picked, the queue
+    # waits under More
+    # (user 2026-12-23 "Tabs for long pages only") a long page: its steps as tabs, these short names on the pill
+    step_tabs = {"Pick a Voice": "Voice", "What Gets Read": "Reading", "Keep It Clean": "Filters", "Pick a Look": "Look"}
+    steps = (("Pick a Voice", ("engine", "voice", "piper_program", "piper_voice_file", "speed",
+                               "elevenlabs_key", "polly_key_id", "polly_secret", "polly_region", "azure_key",
+                               "azure_region", "google_key", "watson_key", "watson_url", "gemini_key", "acapela_email",
+                               "acapela_password", "cereproc_account", "cereproc_password", "ttsmonster_key",
+                               "backup_on", "backup_voice")),
+             ("What Gets Read", ("chat_on", "chat_who", "chat_mode", "chat_command", "say_name", "reward_on",
+                                 "make_reward", "reward_id", "reward", "alerts_on", "min_bits")),
+             ("Keep It Clean", ("skip_links", "max_letters", "viewer_wait", "blocked_words")),
+             ("Pick a Look", ("show_card",)))
+    hints = {"viewer_wait": "Time Before the Same Viewer Is Read Again", "min_bits": "Twitch Cheers Only"}
     listed_sound = True  # its own strip in Sound: fader, mute, ducking
     sleeps = True
     keeps_picture = True

@@ -35,10 +35,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "socials", "name": "Socials", "version": 5, "adds": "Source",
+PLUGIN = {"id": "socials", "name": "Socials", "version": 71, "adds": "Source",
           "works_with": "Works on its own",
           "about": "Your handles one at a time, each with its platform's icon, in a small card on stream.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps: your handles, then Pick a Look."}
 
 KIND = "socials"
 H = cards.H
@@ -127,6 +127,9 @@ class SocialsSource(Source):
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Socials", ("socials", "every", "brand_colors")),)
     units = {"every": "s"}
+    # (user 2026-12-22 "with this style") the step page
+    steps = (("Your Handles", ("socials", "every")), ("Pick a Look", ("brand_colors",)))
+    labels = {"socials": "Handles", "every": "Next One Every", "brand_colors": "Platform Colors"}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -134,6 +137,12 @@ class SocialsSource(Source):
     own_sprig_corner = "bottom_left"
     own_sprig_height = 0.12
     channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The first handle on its card (the Preview is never empty: Petal)."""
+        listed = entries({**cls.defaults, **settings}.get("socials", DEFAULT_LIST))
+        return paint_fitted(listed, 0, {**cls.defaults, **settings}, detail) if listed else None
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

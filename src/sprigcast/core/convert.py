@@ -520,7 +520,7 @@ def _filters(obs: dict[str, Any], notes: list[str]) -> list[Filter]:
             mapped = "shape", {"shape": "image", "mask_file": str(s.get("image_path"))}
         elif kind in ("move_value_filter", "move_audio_value_filter"):  # OBS's Move plugin: slide a setting
             mapped = "move_value", _move_value_settings(s)
-            notes.append(f"{obs.get('name')}: {f.get('name') or kind} is now a Move value (it needs the Move "
+            notes.append(f"{obs.get('name')}: {f.get('name') or kind} is now a Move Value (it needs the Move "
                          f"plugin).")
         elif kind == "move_directshow_filter":
             mapped = "move_camera", {**_move_timing(s), "use_zoom": False}

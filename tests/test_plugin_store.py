@@ -22,7 +22,7 @@ def _slide_show():
 
 def test_the_store_lists_its_plugins_without_running_them():
     plugin = _slide_show()
-    assert plugin.name == "Slide show" and plugin.adds == "Source" and plugin.version >= 1
+    assert plugin.name == "Slide Show" and plugin.adds == "Source" and plugin.version >= 1
     assert "slideshow" not in known_kinds()  # shipped, but nothing runs until it's added
 
 
@@ -33,7 +33,7 @@ def test_add_loads_it_now_and_remove_takes_it_away(tmp_path, app):
     assert plugin_store.install(plugins, _slide_show(), report) is None
     assert plugin_store.installed_version(plugins, "slide_show") == _slide_show().version
     assert report.loaded == ["slide_show.py"] and "slideshow" in known_kinds()
-    assert source_class("slideshow").label == "Slide show"
+    assert source_class("slideshow").label == "Slide Show"
     plugin_store.remove(plugins, "slide_show", report)
     assert not (plugins / "slide_show.py").exists() and report.loaded == []
     assert "slideshow" not in known_kinds()  # gone from + → Plugins at once
@@ -176,9 +176,9 @@ def test_an_update_says_whats_new():
     for plugin in plugin_store.catalog():
         assert plugin.version == 1 or plugin.new, f"{plugin.id} v{plugin.version} needs a 'new' line"
     title, new = plugin_store.update_note(["death_count"])
-    assert title == "Death count updated" and new
+    assert title == "Death Count updated" and new
     assert plugin_store.update_note(["snap", "death_count", "hide_it"]) == ("3 plugins updated",
-                                                                          "Death count, Hide it and Snap")
+                                                                          "Death Count, Hide It and Snap")
     assert plugin_store.update_note([]) is None and plugin_store.update_note(["not_a_plugin"]) is None
 
 
@@ -250,7 +250,7 @@ def test_the_window_says_so_and_puts_held_updates_in_once_off_air(tmp_path, app,
         assert said == [] and later == [5000]  # live: waits
         win.streaming = None
         MainWindow._plugin_updates(win)
-        assert said == [("2 plugins updated", "Barrel Roll and Death count")]
+        assert said == [("2 plugins updated", "Barrel Roll and Death Count")]
         assert plugin_store.installed_version(plugins, "barrel_roll") == snap.version and not plugin_store.waiting
     finally:
         plugin_store.waiting.clear()

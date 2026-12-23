@@ -126,7 +126,6 @@ from sprigcast.app.library import ROLE_UNUSED
 from sprigcast.app.live_panel import LivePanel
 from sprigcast.app.live_stage import Destination, LiveSide, LiveStage
 from sprigcast.app.palette import Command, CommandPalette
-from sprigcast.app.part_dialog import NewPartDialog
 from sprigcast.app.preview import Preview
 from sprigcast.app.resources import ResourceMeter, describe, ram_warning
 from sprigcast.app.settings_dialog import SettingsDialog
@@ -1675,7 +1674,7 @@ class MainWindow(QMainWindow):
         # (Dew b19) fill the menu BEFORE Qt places it: QPushButton measures the menu as it opens, and an
         # empty menu was placed as if tiny, so the first open ran off the right edge. Connected before
         # setMenu so this runs ahead of Qt's own pressed -> popup slot.
-        add.pressed.connect(self._fill_add_source_menu)
+        add.pressed.connect(self._plus_pressed)
         add.setMenu(self.add_source_menu)
         self.add_source_menu.anchor_right = add  # (Petal README 13b) hangs under the +, toward the window
         self.build_stage.add_slot.addWidget(add)
@@ -1701,8 +1700,8 @@ class MainWindow(QMainWindow):
         self._leaves_watch = leaf_find.ResizeWatch(self.source_list.parentWidget(), self._stack_words)
         from sprigcast.app.empty import EmptyState
 
-        self.inside_empty = EmptyState(tr("Nothing here yet. Add a camera, screen, text or sprig."), tr("+ Add something"),
-                                       lambda: self.add_source_menu.exec(QCursor.pos()), scale=0.8)
+        self.inside_empty = EmptyState(tt("Nothing Here Yet · Add a Camera, Screen, Text or Sprig"), tt("Add a Leaf"),
+                                       lambda: self.add_source_menu.exec(QCursor.pos()), scale=0.8, green=True)
         self.inside_empty.hide()
         # Stretches around the empty note: with the list hidden nothing else took the spare height, so it was
         # shared out and the Leaves title sat a third of the way down the card (user's Mac, 2026-12-02). They
@@ -1846,6 +1845,49 @@ class MainWindow(QMainWindow):
             for part in inside:
                 pick(sub, part)
 
+    def _plus_pressed(self) -> None:
+        """The + beside Leaves: a bloom's menu of sprigs, or (Petal's Build pop-ups, user OK 2026-12-22) the Add a
+        Leaf sheet while a sprig is open. Its menu is taken off first then, so Qt's own press doesn't open it too."""
+        scene = self._scene()
+        if scene is not None and scene.kind != "show":
+            self.add_button.setMenu(None)
+            QTimer.singleShot(0, self, self.open_add_leaf)
+            return
+        if self.add_button.menu() is None:
+            self.add_button.setMenu(self.add_source_menu)
+        self._fill_add_source_menu()
+
+    def open_add_leaf(self) -> None:
+        """Add a Leaf, then what was picked: a kind goes in as + Add's New… does (the leaf, then its picker), a
+        chip nests its sprig or shares its leaf, Get More lists every plugin (each one gets a sprig of its own)."""
+        from sprigcast.app import add_leaf
+
+        if self._scene() is None:
+            return
+        picked = add_leaf.ask(self)
+        if picked is None:
+            return
+        if picked.kind is not None:
+            self._add_new(*add_leaf.label_of(picked))
+        elif picked.chip is not None:
+            if picked.chip.what == "sprig":
+                self._add_part_source(picked.chip.id)
+            else:
+                self._add_mirror(picked.chip.id)
+        elif picked.then == "plugins":
+            from PySide6.QtGui import QCursor
+
+            from sprigcast.app.menu_look import V1Menu
+
+            menu = V1Menu("", self)
+            self._fill_plugin_entries(menu, lambda k, n: self._add_from_class(k, n, sprig=True))
+            menu.popup(QCursor.pos())
+            menu.aboutToHide.connect(lambda: QTimer.singleShot(0, menu.deleteLater))
+        elif picked.then == "co_stream":
+            from sprigcast.app import co_stream_card
+
+            co_stream_card.ask_co_stream(self)
+
     def _fill_add_if_stale(self) -> None:
         """aboutToShow: skip the refill when the + Add button press just filled it."""
         if time.monotonic() - getattr(self, "_add_filled_at", -10.0) > 0.5:
@@ -1938,6 +1980,10 @@ class MainWindow(QMainWindow):
         if part and index < 0:  # an open sprig's empty space: the sprig's Projector, and Snapping
             # (PC 2026-12-08: right-click on the open sprig in Build showed only Snapping, so no Projector.)
             menu = V1Menu("", self)
+            if self.mode != "live":  # (Petal README 13) the empty canvas offers Add a Leaf first
+                menu.addAction(icons.tile_icon("add", "green", 24), tt("Add a Leaf…")).triggered.connect(
+                    lambda: QTimer.singleShot(0, self, self.open_add_leaf))
+                menu.addSeparator()
             self._projector_menu(menu, "bloom", canvas_id[5:])
             self._snap_menu(menu)
             return menu
@@ -2424,6 +2470,7 @@ class MainWindow(QMainWindow):
                 choices = swap_choices(self.collection, item.source)
                 if choices:
                     swap = menu.addMenu(tt("Swap With"))
+                    swap.setProperty("menuPlain", True)  # names of leaves: no job tiles
                     for other in choices[:25]:
                         swap.addAction(literal(other.name)).triggered.connect(
                             lambda _=False, sid=other.id: self._swap_leaf(sid))
@@ -2522,6 +2569,13 @@ class MainWindow(QMainWindow):
             from sprigcast.app.menu_look import danger
 
             menu.addAction(danger(tt(acts["remove"])))  # (Petal README 12: Remove in red, last)
+            from sprigcast.app.menu_look import group_rows
+
+            group_rows(menu, ((tr("Set Up"), (tr("Preview"), acts["settings"].text(), acts["filters"].text(),
+                                             acts["rename"].text())),
+                              (tr("Copy"), (tr("Copy"), tr("Duplicate"), tr("Paste"))),
+                              (tr("Place"), (tr("Transform"),)),
+                              (tr("More"), (tr("Group"), tr("Projector")))))
         return menu
 
     def _scene_context_menu(self, pos) -> None:
@@ -2574,6 +2628,8 @@ class MainWindow(QMainWindow):
             else:
                 part = self.collection.main_part(scene)
                 self._add_plugin_previews(menu, self._leaves_of(part, self.build_canvas))
+                for leaf in self._leaves_of(part, self.build_canvas):  # its plugins' own entries (Snooze Next Ad)
+                    self._add_plugin_entries(menu, leaf)
                 # (Petal 371: one Add To, Pick Blooms… last; it keeps the sprig's name, user 2026-12-09)
                 add_to = menu.addMenu(tt("Add “{value}” To", value=literal(part.name)))
                 self._fill_add_to(add_to, part)
@@ -2619,6 +2675,13 @@ class MainWindow(QMainWindow):
         new.addSeparator()
         new.addAction(cap(PART)).triggered.connect(lambda: self._add_part())
         new.addAction(tt("{value} folder", value=cap(PART))).triggered.connect(lambda: self._add_folder(holds="part"))
+        from sprigcast.app.menu_look import group_rows
+
+        group_rows(menu, ((tr("Set Up"), (tr("Rename"), tr("Preview"))),
+                          (tr("Where It's Used"), ("Add “", tr("Used In"))),
+                          (tr("Looks"), (tr("Live states"), tr("Overlay"), tr("Link With"), tr("Lights"))),
+                          (tr("Organize"), (tr("Move to Folder"), tr("Split"))),
+                          (tr("More"), (tr("Projector"),))))
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
         menu.exec(self.scene_tree.viewport().mapToGlobal(pos))
         menu.deleteLater()
@@ -2678,6 +2741,10 @@ class MainWindow(QMainWindow):
             remove.setToolTip(tr("It's in {value}: remove it there", value=self._names(placed)))
         else:
             remove.triggered.connect(lambda _=False: self._remove_sound(source_id))
+        from sprigcast.app.menu_look import group_rows
+
+        group_rows(menu, ((tr("Set Up"), (tr("Settings"), tr("Filters"), tr("Rename"))),
+                          (tr("Where It Plays"), (tr("Type"), tr("Plays In"), tr("Playback"), tr("Keep")))))
 
     def _add_keep_on_live(self, menu: QMenu, sound: Sound) -> None:
         from sprigcast.app import sound_menu
@@ -3589,6 +3656,8 @@ class MainWindow(QMainWindow):
                                   *((self._toggle_camera, self._camera_settings) if systems.has("virtual_camera")
                                     else (None, None)))
         self.live_side.on_pause = lambda: self.pause_recording(None)
+        self.live_side.record.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.live_side.record.customContextMenuRequested.connect(self._record_menu)
         self.live_side.sound.on_settings = lambda: self.open_sound("sounds")
         self.live_side.sound.on_rename = self._rename_sound
         self.live_side.sound.on_menu = self._sound_strip_menu  # right-click, as on Build's strips
@@ -4715,7 +4784,7 @@ class MainWindow(QMainWindow):
         """Tools: 8 entries in 4 groups, each with the icon it always had (Petal's 0.7 mockup, user OK 2026-12-22; it was 17 in one
         list). What belongs together is behind one entry, which opens what's in it. Hotkeys and Check for updates
         are in Settings, and a plugin's own tools are under Plugins."""
-        from sprigcast.app.chat_bot_window import has_chat_bot
+        from sprigcast.app.chat_bot_here import has_chat_bot
         from sprigcast.app.menu_look import NOTE, tiled, top_list
         from sprigcast.chat import tikfinity
 
@@ -6095,10 +6164,10 @@ class MainWindow(QMainWindow):
         if scene is None or self._has_content(scene):
             return None
         if scene.kind == "part":
-            return tr("Empty sprig"), tr("+ Add a camera, screen, text or another sprig")
+            return tt("Empty Sprig"), tt("Add a Camera, Screen, Text or Another Sprig")
         sprig = self.collection.bloom_sprig(scene)
-        if sprig is None:
-            return tr("Empty bloom"), tr("+ Add a sprig to fill it")
+        if sprig is None:  # (Petal 2026-12-23) empty states in Title Case
+            return tt("Empty Bloom"), tt("Add a Sprig to Fill It")
         return tr("{name} is empty", name=sprig.name), tr("Double-click to open it and add things")
 
     def _fill_from_source(self, scene: Scene | None) -> Scene | None:
@@ -6361,8 +6430,9 @@ class MainWindow(QMainWindow):
         self.leaf_finder.field.setPlaceholderText(tr("Find a sprig") if bloom else tr("Find a leaf"))
         self.no_match.setText(tr("No sprig here matches. Clear the search to see them all.") if bloom else
                               tr("No leaf here matches. Clear the search to see them all."))
-        self.inside_empty.set_text(tr("Nothing here yet. Add a sprig.") if bloom else
-                                   tr("Nothing here yet. Add a camera, screen, text or sprig."))
+        self.inside_empty.set_text(tt("Nothing Here Yet") if bloom else
+                                   tt("Nothing Here Yet · Add a Camera, Screen, Text or Sprig"),
+                                   tt("Add a Sprig") if bloom else tt("Add a Leaf"))
         self.prop_empty.set_text(tr("Click something on the canvas or in Sprigs to move it, change its look, or see "
                                     "which shapes show it.") if bloom else
                                  tr("Click something on the canvas or in Leaves to move it, change its look, or see "
@@ -8011,7 +8081,7 @@ class MainWindow(QMainWindow):
         for canvas in turned_on:
             canvas.enabled = True
         here = self.build_canvas if self.build_canvas in choice.canvases else choice.canvases[0]
-        bloom = self._new_blooms(choice.name, here, choice.canvases)
+        bloom = self._new_blooms(choice.name, here, choice.canvases, folder=choice.folder)
         made = new_bloom.make_leaves(self.collection, self.collection.linked_with(bloom.id)[0]
                                      if bloom.linked_to is None else self.collection.scene(bloom.linked_to), choice,
                                      self._device_source_settings, self.source_sizes)
@@ -8078,12 +8148,19 @@ class MainWindow(QMainWindow):
                                          getattr(cls, "own_sprig_band", None))
         part.folder = self.collection.plugins_folder().id
 
-    def _new_blooms(self, name: str, canvas_id: str, canvases: list[str]) -> Scene:
+    def _new_blooms(self, name: str, canvas_id: str, canvases: list[str], folder=...) -> Scene:
         """(user 2026-12-16 "get live faster") New Bloom makes it on every canvas that's on, already linked, so a
         scene is made once, not once per canvas. What's in it is still set up on each canvas on its own. The
         bloom on the main canvas comes first; the others are linked to it ("Starting Soon (Vertical)")."""
-        picked = self.selected_folder_id
-        here = next((f for f in self.collection.folders_for(canvas_id) if f.id == picked), None)
+        if folder is ...:  # (no pick made) the folder picked in the Blooms list
+            picked = self.selected_folder_id
+            here = next((f for f in self.collection.folders_for(canvas_id) if f.id == picked), None)
+        else:  # New Bloom's Folder: a name, or None for no folder; one made there (New Folder…) is made now, on each
+            here = next((f for c in canvases for f in self.collection.folders_for(c) if f.name == folder), None)
+            if here is None and folder:  # canvas the bloom goes on
+                for canvas in canvases:
+                    made_folder = self.collection.add_folder(canvas, folder, holds="show")
+                    here = here or made_folder
         main: Scene | None = None
         made: dict[str, Scene] = {}
         for canvas in canvases:
@@ -8116,26 +8193,48 @@ class MainWindow(QMainWindow):
         return scene
 
     def _add_part(self) -> None:
-        scene = self._scene()
-        show = scene if scene is not None and scene.kind == "show" else None
-        answer = NewPartDialog.ask(self.collection, show, self, self.sprig_canvas)
-        if answer is None:
-            return
-        name, canvas_id, add_to_show = answer
-        folder = self.selected_folder_id
+        """New Sprig: the sheet (app/new_sprig.py), then the sprig, its first leaf and the blooms it goes in."""
+        from sprigcast.app import new_sprig
+
+        choice = new_sprig.ask(self)
+        if choice is not None:
+            self.make_sprig(choice)
+
+    def make_sprig(self, choice) -> Scene | None:
+        """The sprig New Sprig's sheet asks for: a layout on each picked canvas, its first leaf, in the picked blooms
+        (and their twins), then opened. Plugin hands over to the Plugin Sprig menu instead."""
+        from sprigcast.app import new_sprig
+
+        if choice.start == "plugin":
+            if getattr(self, "more_menu", None) is not None:
+                QTimer.singleShot(0, self, lambda: self.more_menu.popup(QCursor.pos()))
+            return None
+        canvas_id = self.sprig_canvas if self.sprig_canvas in choice.canvases else choice.canvases[0]
+        folder = choice.folder
         if folder is not None and all(f.id != folder for f in self.collection.part_folders()):
             folder = None
-        part = Scene(id=self.collection.new_id("part"), name=self._free_name(self._tall_name(name, canvas_id), "sprig"),
+        part = Scene(id=self.collection.new_id("part"), name=self._free_name(self._tall_name(choice.name, canvas_id),
+                                                                              "sprig"),
                      canvas=canvas_id, kind="part", folder=folder)
         self.collection.scenes.append(part)
-        if add_to_show and show is not None:
-            self._add_part_source(part.id, show.id)
-        if show is not None:
-            self.last_bloom_id = show.id
+        for canvas in choice.canvases:
+            if canvas != canvas_id:
+                self.collection.add_shape(part, canvas, self.collection.new_id("part"))
+        new_sprig.fill(self.collection, part, choice, self._device_source_settings, self.source_sizes)
+        for config in [c for c in self.collection.sources if c.kind == "camera"]:
+            if any(i.source == config.id for i in part.items):
+                self._pair_capture_card_sound(config, say=False)
+        back = self.last_bloom_id
+        if choice.blooms:
+            self._add_part_to_blooms(part.id, choice.blooms)
+            back = choice.blooms[0] if back not in choice.blooms else back
+        if back is not None:
+            self.last_bloom_id = back
         self.selected_scene_id = part.id
         self._changed()
         self._refresh_all()
         self._show_part_editor()
+        return part
 
     def _fill_add_to(self, menu, part) -> None:
         """A sprig's right-click "Add “Starting Soon” To ›": every bloom, under its canvas, with the one you're building
@@ -9901,13 +10000,34 @@ class MainWindow(QMainWindow):
     def _fill_plugin_menu(self, menu: QMenu, source_id: str) -> None:
         """Right-click entries plugins add for their own sources (Add a minute, Reset to 0, Stop replay...).
         Effects on one item (Pixelate, Black out, Freeze) are not listed: they're filters (user, 2026-11-20)."""
+        config = self.collection.source(source_id)
+        # (Thyme 2026-12-23) a plugin card in its own sprig: right-clicking the card is right-clicking the sprig,
+        # so the plugin's entries (Snooze Next Ad, Add One) come from the leaves inside it
+        inside = self._plugin_leaves(source_id, self._scene().canvas) if config is not None \
+            and config.kind == PART_KIND else [config]
+        for leaf in inside:
+            self._add_plugin_entries(menu, leaf)
+
+    def _add_plugin_entries(self, menu: QMenu, leaf) -> None:
+        """A plugin's own entries under a heading with its name (user 2026-12-23 menus "categorized")."""
         entries: list[tuple[str, object]] = []
-        plugin_hooks.fill_item_menu(self.api, self.collection.source(source_id),
-                                    lambda label, fn: entries.append((label, fn)))
-        if entries:
+        plugin_hooks.fill_item_menu(self.api, leaf, lambda label, fn: entries.append((label, fn)))
+        if not entries:
+            return
+        cls = source_class(leaf.kind) if leaf is not None else None
+        if hasattr(menu, "heading"):
+            menu.heading(tt(getattr(cls, "label", "") or leaf.name))
+        else:
             menu.addSeparator()
         for label, fn in entries:
-            menu.addAction(tt(label)).triggered.connect(lambda _=False, f=fn: f())
+            menu.addAction(tt(label)).triggered.connect(lambda _=False, f=fn: self._plugin_menu_ran(f))
+
+    def _plugin_menu_ran(self, fn) -> None:
+        """A plugin's right-click entry; words it gives back ("Next ad pushed back 5 minutes...") go in the status
+        bar, as a plugin hotkey's do."""
+        said = fn()
+        if isinstance(said, str) and said:
+            self._say(said)
 
     def _plugin_leaves(self, source_id: str, canvas_id: str) -> list[SourceConfig]:
         """The leaves a right-clicked leaf stands for: itself, or the ones in a sprig (at any depth) as that canvas
@@ -11542,6 +11662,24 @@ class MainWindow(QMainWindow):
         folder.mkdir(parents=True, exist_ok=True)
         open_folder(folder)
 
+    def _record_menu(self, pos) -> None:
+        """(Petal's Build pop-ups s16) Right-click Record: record now or your screen, save a replay, the last
+        recording and what to do with it, the folder and the settings."""
+        from sprigcast.app import record_menu
+        from sprigcast.app.menu_look import V1Menu
+
+        menu = V1Menu("", self)
+        menu.setMinimumWidth(330)
+        record_menu.fill(self, menu)
+        button = self.live_side.record
+        at = button.mapToGlobal(button.rect().bottomLeft())
+        # (Petal) under the button, but never touching the window's right edge
+        right = self.mapToGlobal(self.rect().topRight()).x() - 8
+        wide = max(menu.sizeHint().width(), menu.minimumWidth())
+        at.setX(min(at.x(), right - wide))
+        menu.exec(at)
+        menu.deleteLater()
+
     def _on_record_clicked(self) -> None:
         if self.recording is not None and confirm_enabled(CONFIRM_RECORDING):
             if not msgbox.confirm(self, "Stop Recording?", "What's recorded so far is saved.", "Stop",
@@ -11964,6 +12102,8 @@ class MainWindow(QMainWindow):
         self._record_pending = None
         errors = session.errors
         names = ", ".join(p.name for p in session.paths)
+        if session.paths:
+            self.last_recording = Path(session.paths[0])  # the Record button's right-click shows it
         from sprigcast.core.pacing import log_with_memory
 
         eased = int(getattr(session, "eased", 0))

@@ -1,5 +1,6 @@
 // Pieces of Go Live On Phone: the key and sign-in sheet of each place, keys from the PC, Read Chat Aloud, and the
 // cards' pictures and names.
+import 'dart:ui' as ui;
 import 'dart:io' show File;
 
 import 'package:flutter/services.dart' show Clipboard;
@@ -143,10 +144,6 @@ Future<void> showKeySheet(BuildContext context, GoSetup setup, String place) {
 }
 
 /// Where each place shows its stream key, and what to tap there (Get My Key: no PC needed).
-/// [place] has a key but no kept sign-in, so Stream Details can't change its title (Sign In and Get My Key fixes it).
-bool needsSignIn(GoSetup setup, String place) =>
-    keyPages.containsKey(place) && setup.keys.containsKey(place) && setup.signInFor(place) == null;
-
 Map<String, (String, String)> get keyPages => {
   'twitch': ('https://dashboard.twitch.tv/settings/stream', t('Tap Copy beside Primary Stream Key, then come back.')),
   'youtube': ('https://studio.youtube.com/channel/UC/livestreaming', t('Tap Copy beside Stream Key, then come back.')),
@@ -291,12 +288,12 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
   Future<void> _paste() async {
     final c = await Clipboard.getData('text/plain');
     final t = c?.text?.trim();
-    if (t != null && t.isNotEmpty) setState(() => key.text = t);
+    if (t != null && t.isNotEmpty && mounted) setState(() => key.text = t);
   }
 
   Future<void> _scan() async {
     final got = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const _ScanKey()));
-    if (got != null && got.trim().isNotEmpty) setState(() => key.text = got.trim());
+    if (got != null && got.trim().isNotEmpty && mounted) setState(() => key.text = got.trim());
   }
 
   InputDecoration _box({Widget? suffix, String? hint}) => goBox(suffix: suffix, hint: hint);
@@ -596,18 +593,21 @@ String cardName(String style) => standByNames[style] ?? privacyNames[style] ?? d
 
 /// A card as viewers get it: its look and its words.
 class CardPainter extends CustomPainter {
-  CardPainter(this.style, [this.words = '']);
+  CardPainter(this.style, {this.words = '', this.art});
   final String style, words;
+
+  /// A privacy look's picture ([privacyPicture]).
+  final ui.Image? art;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (standByStyles.contains(style)) return drawStandBy(canvas, style, words, size.width, size.height);
     final dead = deadZoneStyles.contains(style);
-    drawPrivacy(canvas, style, words, size.width, size.height, locked: !dead, micOn: false, deadZone: dead);
+    drawPrivacy(canvas, style, words, size.width, size.height, locked: !dead, micOn: false, deadZone: dead, art: art);
   }
 
   @override
-  bool shouldRepaint(CardPainter old) => old.style != style || old.words != words;
+  bool shouldRepaint(CardPainter old) => old.style != style || old.words != words || old.art != art;
 }
 
 /// One of a card's jokes, for its picture in the app.
@@ -617,8 +617,7 @@ String cardJoke(String card) => switch (card) {
   _ => standByJokes[1],
 };
 
-/// Read Chat Aloud as a real switch on the first Go Live page (user 2026-12-12: "make that check at the first page
-/// and actual button or somehow easier to differentiate"; it was only a tappable line on Ready Check).
+/// Read Chat Aloud before going live: rows for Me > Look > While Live (while live it's a chip on the live screen).
 /// Test Voice (S26 2026-12-13: nothing was heard all stream): one line said now, before going live.
 class ReadAloudSwitch extends StatefulWidget {
   const ReadAloudSwitch({super.key});
@@ -653,19 +652,8 @@ class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
     });
   }
 
-  Widget _small(String label, VoidCallback onTap, {Key? key}) => OutlinedButton(
-    key: key,
-    onPressed: onTap,
-    style: OutlinedButton.styleFrom(
-      foregroundColor: Canopy.bright,
-      side: BorderSide(color: Canopy.chat.fill, width: 1.5),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      minimumSize: const Size(0, 34),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: const StadiumBorder(),
-    ),
-    child: Text(label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-  );
+  /// Between rows, as [ListCard] draws it.
+  Widget get _line => Container(height: 1, margin: const EdgeInsets.symmetric(horizontal: 14), color: Canopy.edge);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -674,93 +662,48 @@ class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
       final r = readAloud;
       final warn = r.on && (!r.headphones || r.silent);
       final note = !r.on
-          ? t('Off · Chat Read Into Your Headphones')
+          ? t('Off · Reads chat into your headphones')
           : !r.headphones
-          ? t('On · Connect Headphones')
+          ? t('On · Connect headphones')
           : r.silent
-          ? t('On · Phone Volume Is At 0')
-          : t('On · Headphones Connected');
-      return Section(
-        child: Semantics(
-          toggled: r.on,
-          label: t('Read Chat Aloud'),
-          excludeSemantics: true,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () {
-              Buzz.selectionClick();
-              r.toggle();
-            },
-            child: Row(
-              children: [
-                Icon(
-                  warn ? Icons.headset_off_rounded : Icons.headphones_rounded,
-                  color: r.on ? Canopy.chat.fill : Canopy.bright,
-                  size: 26,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        t('Read Chat Aloud'),
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
-                      ),
-                      Text(
-                        note,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13.5,
-                          color: warn ? Canopy.warn : Canopy.muted,
-                        ),
-                      ),
-                      if (r.on && r.headphones)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Row(
-                            children: [
-                              _small(t('Test Voice'), _test, key: const Key('readAloudTest')),
-                              if (said != null && !r.silent) ...[
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    said!,
-                                    key: const Key('readAloudSaid'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Canopy.muted),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      if (r.on && r.headphones && asking)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Row(
-                            children: [
-                              Text(
-                                t('Did You Hear It?'),
-                                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Canopy.bright),
-                              ),
-                              const SizedBox(width: 10),
-                              _small(t('Yes'), () => _heard(true), key: const Key('readAloudHeardYes')),
-                              const SizedBox(width: 8),
-                              _small(t('No'), () => _heard(false), key: const Key('readAloudHeardNo')),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                CanopyToggle(value: r.on),
-              ],
-            ),
+          ? t('On · Phone volume is at 0')
+          : t('On · Headphones in');
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchRow(
+            title: t('Read Chat Aloud'),
+            sub: note,
+            subColor: warn ? Canopy.warn : null,
+            keepSub: r.on, // while on, a small phone also says whether it can be heard
+            value: r.on,
+            onChanged: (_) => r.toggle(),
           ),
-        ),
+          if (r.on && r.headphones) ...[
+            _line,
+            KitRow(
+              key: const Key('readAloudTest'),
+              title: t('Test Voice'),
+              sub: r.silent ? null : said,
+              keepSub: true,
+              onTap: _test,
+            ),
+            if (asking) ...[
+              _line,
+              KitRow(
+                title: t('Did You Hear It?'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SmallButton(key: const Key('readAloudHeardYes'), label: t('Yes'), onTap: () => _heard(true)),
+                    const SizedBox(width: 8),
+                    SmallButton(key: const Key('readAloudHeardNo'), label: t('No'), onTap: () => _heard(false)),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ],
       );
     },
   );

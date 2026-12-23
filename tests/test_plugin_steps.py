@@ -1,0 +1,107 @@
+"""A store plugin that lists `steps` opens as one page of numbered steps (user 2026-12-22, Petal's plugin pages):
+every setting still there and saved as before; plugins without `steps` keep their tabs."""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6.QtWidgets")
+
+
+def _plugin(name):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    import sprigcast.store
+    from sprigcast.plugins import load_plugin_file
+
+    load_plugin_file(Path(sprigcast.store.__path__[0]) / f"{name}.py")
+    return sys.modules[f"sprigcast_plugin_{name}"]
+
+
+def test_plan_puts_each_key_once_looks_in_pick_a_look_and_the_rest_in_more():
+    from sprigcast.app import plugin_steps
+
+    class Cls:
+        steps = (("Put It On Screen", ()), ("What It Shows", ("lead", "words", "lead")), ("Pick a Look", ("tint",)))
+
+    keys = ["lead", "words", "tint", "text_color", "font", "custom_look", "odd"]
+    planned = plugin_steps.plan(Cls, keys)
+    assert [t for t, _m in planned] == ["What It Shows", "Pick a Look", "More"]  # the empty step is left out
+    assert dict(planned)["What It Shows"] == ["lead", "words"]
+    assert dict(planned)["Pick a Look"] == ["tint", "text_color", "font"]
+    assert dict(planned)["More"] == ["custom_look", "odd"]
+    every = [k for _t, m in planned for k in m]
+    assert sorted(every) == sorted(keys)
+
+
+def test_ad_break_opens_as_steps_and_saves_what_is_set():
+    mod = _plugin("ad_break")
+    cls = mod.AdBreakSource
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    d = SettingsDialog("Ad Break Countdown", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert d.stepped and d.tabs is None and list(d.step_cards) == ["What It Shows", "Pick a Look", "More"]
+    values = d.values()
+    assert {k: values[k] for k in ("lead", "before_text", "during_text", "last_color")} == {
+        k: cls.defaults[k] for k in ("lead", "before_text", "during_text", "last_color")}
+    d._set("before_text", "Stretch break")
+    d._set("lead", 90)
+    assert d.values()["before_text"] == "Stretch break" and d.values()["lead"] == 90
+    assert d.more_toggle is not None and not d.more_toggle.isChecked()  # More starts folded
+    d.close()
+
+
+def test_a_plugin_without_steps_keeps_its_tabs():
+    mod = _plugin("sponsors")
+    cls = next(c for c in vars(mod).values() if isinstance(c, type) and getattr(c, "kind", "") == "countdown"
+               or (isinstance(c, type) and c.__name__.endswith("Source") and getattr(c, "defaults", None)))
+    cls = type("NoSteps", (cls,), {"steps": ()})  # whatever the plugin has now: one with no steps
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    d = SettingsDialog("Sponsors", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert not d.stepped
+    d.close()
+
+
+def test_a_platform_step_is_greyed_with_sign_in_until_signed_in(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app import accounts_page
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = _plugin("break_guard").BreakGuardSource
+    monkeypatch.setattr(accounts_page, "signed_in_as", lambda service: "")
+    d = SettingsDialog("Break & End Guard", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert len(d.sign_in_buttons) == 1
+    assert not d.rows["raid_to"].isEnabled() and d.rows["every"].isEnabled()
+    assert d.values()["raid_message"] == cls.defaults["raid_message"]  # the whole message, in its long box
+    monkeypatch.setattr(accounts_page, "signed_in_as", lambda service: "someone")
+    d2 = SettingsDialog("Break & End Guard", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert not getattr(d2, "sign_in_buttons", []) and d2.rows["raid_to"].isEnabled()
+
+
+def test_a_long_page_shows_its_steps_as_tabs_and_saves_every_tab():
+    """User 2026-12-23 "Tabs for long pages only": Word Bloom's steps are tabs, one shown at a time;
+    a setting on a tab not shown still saves."""
+    mod = _plugin("word_bloom")
+    cls = mod.WordBloomSource
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    d = SettingsDialog("Word Bloom", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    d.show()
+    chips = d.step_pill.group.buttons()
+    assert [c.text() for c in chips] == ["Players", "Game", "Extras", "Chat", "Sound", "Look"]
+    shown = [t for t, f in d.step_cards.items() if f.isVisible() and t != "More"]  # More (if any) stays under them
+    assert shown == ["Who Plays"]
+    chips[4].click()
+    assert [t for t, f in d.step_cards.items() if f.isVisible() and t != "More"] == ["Sound"]
+    d._set("level_s", 240)  # on the Game tab, not shown
+    assert d.values()["level_s"] == 240
+    d.close()
+    short = _plugin("ad_break").AdBreakSource
+    d = SettingsDialog("Ad Break Countdown", dict(short.defaults), dict(short.defaults), None, cls=short)
+    assert getattr(d, "step_pill", None) is None  # a short page stays one page
+    d.close()

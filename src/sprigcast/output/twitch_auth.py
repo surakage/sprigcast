@@ -4,7 +4,7 @@ Uses Twitch's Device Code Grant Flow, the sign-in made for apps without a web se
 SprigCast shows a short code, you approve it at twitch.tv/activate, and Twitch hands back
 tokens. Only `channel:read:stream_key`, `user:write:chat` (send chat from the Chat panel) and
 `channel:manage:broadcast` (Stream details: title, category, tags) are requested, plus chat moderation and, for
-store plugins, `channel:read:ads` (Ad break countdown) and `channel:manage:clips` (Random clip player: your own
+store plugins, `channel:read:ads` (Ad break countdown) and `channel:manage:clips` (Random Clip Player: your own
 clips' video files). Tokens live in the OS credential
 store (like stream keys), never in scenes.json.
 
@@ -33,8 +33,9 @@ DEFAULT_CLIENT_ID = "jsv3nwvolg6ph5e5s9tyzphwzcyvbp"  # SprigCast's public Twitc
 CHAT_SCOPE = "user:write:chat"
 # Chat moderation from the Chat panel: timeout and ban, delete a message, block an account.
 MOD_SCOPES = ("moderator:manage:banned_users", "moderator:manage:chat_messages", "user:manage:blocked_users")
-# Store plugins: the Ad break countdown reads when ads come; the Random clip player fetches your own clips' videos.
+# Store plugins: the Ad break countdown reads when ads come; the Random Clip Player fetches your own clips' videos.
 ADS_SCOPE = "channel:read:ads"
+SNOOZE_SCOPE = "channel:manage:ads"  # (user 2026-12-23 "yes on snooze") Ad Break Countdown's Snooze Next Ad
 CLIPS_SCOPE = "channel:manage:clips"
 # Break & End Guard: runs an ad on a break and at the end, and raids before going offline.
 COMMERCIAL_SCOPE = "channel:edit:commercial"
@@ -57,7 +58,7 @@ HYPE_SCOPE = "channel:read:hype_train"  # a Sprout's Hype Train trigger (sprouts
 SCOPES = ("channel:read:stream_key user:write:chat channel:manage:broadcast " + " ".join(MOD_SCOPES)
           + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {COMMERCIAL_SCOPE} {RAIDS_SCOPE}"
           + f" {FOLLOWS_SCOPE} {REWARDS_SCOPE} {MODS_SCOPE} {SHOUTOUT_SCOPE} " + " ".join(EVENT_SCOPES)
-          + f" {ANNOUNCE_SCOPE} {MODERATORS_SCOPE} {VIPS_SCOPE} {HYPE_SCOPE}")
+          + f" {ANNOUNCE_SCOPE} {MODERATORS_SCOPE} {VIPS_SCOPE} {HYPE_SCOPE} {SNOOZE_SCOPE}")
 TOKEN_REF = "twitch/oauth"  # keyring entry holding {"access_token", "refresh_token", "expires_at", "login", "user_id"}
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"

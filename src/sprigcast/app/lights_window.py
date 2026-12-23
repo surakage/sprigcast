@@ -802,6 +802,9 @@ def open_lights(window) -> LightsWindow:
     card = getattr(window, "_lights_window", None)
     if card is None:
         card = window._lights_window = LightsWindow(window)
+        # (Hemlock 2026-12-23) gone once closed, with its pop-ups: a hidden window and 7 frames stayed behind
+        card.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        card.destroyed.connect(lambda *_: setattr(window, "_lights_window", None))
     card.show()
     card.raise_()
     card.activateWindow()

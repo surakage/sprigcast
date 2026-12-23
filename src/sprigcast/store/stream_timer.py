@@ -53,10 +53,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "stream_timer", "name": "Stream timer", "version": 7, "adds": "Source",
+PLUGIN = {"id": "stream_timer", "name": "Stream Timer", "version": 71, "adds": "Source",
           "works_with": "Works on its own",
           "about": "How long you've been live, a countdown or a stopwatch, in a small card on stream.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps: the timer, its words, when it shows, then Pick a Look."}
 
 KIND = "stream_timer"
 H = cards.H
@@ -65,8 +65,8 @@ OLD_W = 640  # the box before version 3, with the card at its left
 MOST_MINUTES = 24 * 60
 RESTART_WAIT = 0.5  # seconds a countdown coming on screen waits to be started over before it draws anyway
 
-MODES = (("uptime", "Time live"), ("countdown", "Countdown"), ("stopwatch", "Stopwatch"))
-COUNT_FROM = (("stream", "Going live"), ("record", "Recording"), ("either", "Live or recording"))
+MODES = (("uptime", "Time Live"), ("countdown", "Countdown"), ("stopwatch", "Stopwatch"))
+COUNT_FROM = (("stream", "Going Live"), ("record", "Recording"), ("either", "Live or Recording"))
 
 
 # What the timer reads ------------------------------------------------------------------------------
@@ -325,7 +325,7 @@ except Exception:  # pragma: no cover - no Qt: the timer still draws, it just ca
 
 @register(KIND)
 class StreamTimerSource(Source):
-    label = "Stream timer"
+    label = "Stream Timer"
     defaults = {"mode": "uptime", "count_from": "stream", "minutes": 5.0, "until": "", "label": "",
                 "done_text": "", "restart_on_show": True, "hide_when_stopped": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
@@ -337,8 +337,17 @@ class StreamTimerSource(Source):
         ("Options", ("restart_on_show", "hide_when_stopped")),
     )
     shows_when = {"count_from": ("mode", ("uptime",)), "minutes": ("mode", ("countdown",)),
-                  "until": ("mode", ("countdown",))}
+                  "until": ("mode", ("countdown",)), "done_text": ("mode", ("countdown",))}
     units = {"minutes": "min"}
+    # (user 2026-12-22 "with this style") the step page
+    steps = (("The Timer", ("mode", "count_from", "minutes", "until")),
+             ("What It Says", ("label", "done_text")),
+             ("When It Shows", ("restart_on_show", "hide_when_stopped")))
+    labels = {"mode": "Timer", "count_from": "Count From", "minutes": "Count Down From", "until": "Or Until",
+              "label": "Words Above the Time", "done_text": "Words at Zero", "restart_on_show": "Start Over When Shown",
+              "hide_when_stopped": "Hide When Stopped"}
+    placeholders = {"until": "8:30 PM", "label": "Live For", "done_text": "Starting Now"}
+    hints = {"until": "A Time of Day Wins Over the Minutes", "label": "Leave Empty to Show Only the Time"}
     sleeps = True  # off screen it does nothing; back on screen it draws the time as it is then
     keeps_picture = True  # (only if the time changed meanwhile: its texture stays while it sleeps)
     sharp = True  # drawn at the size it's shown
@@ -347,6 +356,15 @@ class StreamTimerSource(Source):
     card_box = (OLD_W, "left")  # the box it had before (main_window keeps the card where it was)
     own_sprig_height = 0.14  # starts readable: the card about a seventh of the canvas tall
     channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The card as the timer would read now (Time Live as 1:23:45 off air), for the Preview."""
+        full = {**cls.defaults, **settings}
+        read = reading(full)
+        text = read["text"] if read["counting"] or mode_of(full) != "uptime" else "1:23:45"
+        label = str(full.get("label", "") or "").strip()
+        return paint_fitted(text, label, full, True, detail)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

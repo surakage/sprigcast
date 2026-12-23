@@ -59,12 +59,12 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 30, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 70, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "The critters have light and depth and really move: they walk, jump, wave, dance and nap, and duels and Battle Royales are "
-                 "boxing matches."}
+          "new": "All 151 critters are redrawn as moving characters, fights end in a finishing move, and the settings are "
+                 "a few short tabs whose Preview shows what each one changes."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -707,10 +707,28 @@ class ChatWalkersSource(Source):
     labels = {"house_walkers": "House Walkers on the Hill", "house_royale": "Battle Royale on Its Own",
               "house_royale_min": "At the Soonest Every", "house_royale_max": "At the Latest Every",
               "royale": "Battle Royale", "duel_max_stake": "Most Stake", "royale_join_s": "Join Time", "win_bonus": "Win Bonus",
-              "bubble_letters": "Bubble Limit", "hide_bots": "Hide Chat Bots", "hidden_accounts": "Also Hide"}
+              "bubble_letters": "Bubble Limit", "hide_bots": "Hide Chat Bots", "hidden_accounts": "Also Hide",
+              "most_walkers": "Most Walkers", "idle_minutes": "Leave After", "command": "Chat Command",
+              "only_caught": "Only Caught Critters", "chat_replies": "Chat Replies", "size": "Critter Size",
+              "names": "Names", "bubbles": "Chat Bubbles", "duels": "Duels"}
     shows_when = {"house_royale_min": ("house_royale", (True,)), "house_royale_max": ("house_royale", (True,)),
-                  "duel_max_stake": ("duels", (True,)), "royale_join_s": ("royale", (True,)),
-                  "bubble_letters": ("bubbles", (True,))}
+                  "royale_join_s": ("royale", (True,)), "bubble_letters": ("bubbles", (True,))}
+    # the step page (user 2026-12-22 plugin revamp), as tabs so the Preview shows what the open one changes
+    steps = (("Who Walks", ("most_walkers", "idle_minutes", "command", "only_caught", "chat_replies", "hide_bots",
+                            "hidden_accounts")),
+             ("Duels and Royales", ("duels", "royale", "royale_join_s", "duel_max_stake", "win_bonus")),
+             ("House Walkers", ("house_walkers", "house_royale", "house_royale_min", "house_royale_max")),
+             ("Pick a Look", ("size", "names", "bubbles", "bubble_letters", "text_color", "card_color")))
+    step_tabs = {"Who Walks": "Walkers", "Duels and Royales": "Fights", "House Walkers": "House", "Pick a Look": "Look"}
+    tab_samples = {"Who Walks": "tab:walkers", "Duels and Royales": "tab:fights", "House Walkers": "tab:house", "Pick a Look": "tab:look"}
+    hints = {"idle_minutes": "Minutes Without Chatting", "command": "No ! Needed",
+             "only_caught": "Viewers Pick From Their Critter Catch Journal",
+             "duels": "Chat Starts One With !duel @name", "royale": "You or a Mod Start One With !royale",
+             "duel_max_stake": "Chat Bot Points, for Duels and Royale Entries", "win_bonus": "Extra Chat Bot Points for the Winner",
+             "house_walkers": "Made-Up Walkers for a Quiet Stream", "house_royale": "Only While Live"}
+    notes = {"only_caught": (("only_caught",), lambda _values: "Twitch Extension " + ("Paired" if extension_card_status()[0] else "Not Paired"))}
+    note_buttons = {"only_caught": ("Pair", "Pair it in Tools → Twitch Extension", lambda dialog: _pair_extension(dialog),
+                                    lambda _values: not extension_card_status()[0])}
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin following this one, drawn the canvas's shape
@@ -723,11 +741,48 @@ class ChatWalkersSource(Source):
 
         s = {**cls.defaults, **settings}
         side = int(SPRITE * number(s, "size", 100, 40, 250) / 100)
+        if simulation in cls.tab_samples.values():
+            return cls._tab_sample(s, side, simulation)
         gap = int(side * 1.6)  # a walker and its name tag each
         d = cls._sample_walkers(s, simulation, W, H, [gap * (i + 0.5) for i in range(len(SAMPLE_NAMES))])
         band = min(H, int(side * 3.4) + 60)  # the walkers' strip along the bottom, so they read in a small card
         wide = min(W, max(gap * len(SAMPLE_NAMES), band * 2))  # only the walkers, not the whole width
         return d.paint().copy(0, H - band, wide, band)
+
+    @classmethod
+    def _tab_sample(cls, s: dict[str, Any], side: int, tab: str):
+        """The open tab's own picture: a duel at its finishing move, the house walkers, or (Look) always the same
+        piece of the hill, so Critter Size shows. Nothing real is touched."""
+        from sprigcast.community import SAMPLE_NAMES
+
+        if tab in ("tab:walkers", "tab:look"):  # three, close up, so their names read
+            look = tab == "tab:look"
+            step = max(94, side * 1.45) if look else side * 1.45
+            wide, band = (340, 260) if look else (int(step * 3), int(side * 2.6))
+            spots = [W / 2 + step * (i - 1) for i in range(3)]
+            return cls._sample_walkers(s, None, W, H, spots).paint().copy((W - wide) // 2, H - band, wide, band)
+        now, fight = 100.0, None
+        if tab == "tab:fights":
+            a, b = (Walker(f"sample:{n}", n, find(n).num, False, 0.0, 1.0, now, "idle", now + 9, now - 9)
+                    for n in SAMPLE_NAMES[:2])
+            walkers = [a, b]
+            bout = {"a": a.key, "b": b.key, "loser": b.key, "hearts": 3, "finish": "slam",
+                    "blows": [[1.4, b.key, "hit"], [2.4, a.key, "hit"], [3.4, a.key, "hit"], [6.0, a.key, "hit"]]}
+            fight = {"mode": "duel", "phase": "fight", "fighters": [a.key, b.key], "pairs": [[a.key, b.key]],
+                     "names": {a.key: a.name, b.key: b.name}, "bouts": [bout], "out": [], "round": 0,
+                     "phase_s": 6.0 - walker_fight.CHARGE_S * 0.4}
+            reach = side * (GAP + _half(a.num) + _half(b.num))
+            a.x, b.x, b.heading = W / 2 - reach / 2, W / 2 + reach / 2, -1.0
+            wide = side * 6
+        else:
+            count = max(1, min(3, int(number(s, "house_walkers", 0, 0, HOUSE_MOST)) or 3))
+            gap = side * 1.7
+            walkers = [Walker(f"{HOUSE}{i}", house_name(i), find(SAMPLE_NAMES[i % len(SAMPLE_NAMES)]).num, False,
+                              W / 2 + gap * (i - (count - 1) / 2), 1.0 if i % 2 else -1.0, now, "walk", now + 9, now - 9)
+                       for i in range(count)]
+            wide = max(side * 4.4, gap * count)
+        band, wide = min(H, int(side * 3.4) + 60 if fight else int(side * 2.6)), min(W, int(wide))
+        return draw_walkers(walkers, s, now, W, H, fight=fight).paint().copy((W - wide) // 2, H - band, wide, band)
 
     @classmethod
     def canvas_sample(cls, settings: dict[str, Any]):
@@ -749,7 +804,7 @@ class ChatWalkersSource(Source):
         colours = (str(s.get("text_color") or "#f2f7f3"), str(s.get("card_color") or "#151c19e0"))
         floor = h - FLOOR
         d = drawn.Drawn(w, h)
-        for i, name in enumerate(SAMPLE_NAMES):
+        for i, name in enumerate(SAMPLE_NAMES[:len(xs)]):
             kind = find(name)
             if kind is None:
                 continue
@@ -1030,6 +1085,13 @@ def _put(d, num: int, glimmer: bool, side: int, right: bool, action: str, at: fl
 
 def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: int, height: int,
                   squeeze: float = 1.0, fight: dict | None = None):
+    """The walkers as the engine takes them: a list it draws, or a picture (draw_walkers)."""
+    d = draw_walkers(walkers, settings, now, width, height, squeeze, fight)
+    return d if drawn.wanted() else d.picture()
+
+
+def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int, height: int,
+                 squeeze: float = 1.0, fight: dict | None = None) -> drawn.Drawn:
     """The walkers on a width x height picture, along its bottom; squeeze maps their x (laid out 1920 wide).
     fight: arena() while a duel or Battle Royale runs: fighters box (walker_fight), hearts over them, the knocked
     out crumble into dust, points won or lost float up, and a banner says what's on."""
@@ -1098,7 +1160,7 @@ def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: in
         spots[w.key] = (x, y)
     if fight:
         _paint_fight(d, fight, walkers, xs, spots, side, floor, width)
-    return d if drawn.wanted() else d.picture()
+    return d
 
 
 _FACED: dict[str, tuple[bool, float]] = {}  # walker key: which way it faces, since when
@@ -1737,7 +1799,13 @@ def extension_card_status() -> tuple[bool, str]:
     return False, tr("Not paired. Pair it in Tools → Twitch Extension.")
 
 
-ChatWalkersSource.card_status = {"Twitch Extension": extension_card_status}
+
+def _pair_extension(dialog) -> None:
+    """Pair, beside the line that says so: Tools → Twitch Extension over the settings, which stay open as they are."""
+    from sprigcast.app.extension_card import open_twitch_extension
+
+    open_twitch_extension(dialog).finished.connect(lambda _r: dialog._show_rows())
+
 
 # What's sent to the extension, and when, is SprigCast's own (extension_link.look, every 5 s while paired and live),
 # with or without this leaf: it pairs in Tools → Twitch Extension (the same card in Settings → Connections).

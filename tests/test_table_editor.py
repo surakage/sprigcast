@@ -81,7 +81,7 @@ def test_punishments_looks_and_wording(app):
     picker = dialog.extras.picker
     names = [picker.itemText(i) for i in range(picker.count())]
     assert "Just Numbers" not in names and "BASIC" in names and "Glass" in names
-    assert dialog.fields["exercise_bloom"].lineEdit().placeholderText() == "Stay on the bloom you're on"
+    assert dialog.fields["exercise_bloom"].lineEdit().placeholderText() == "Stay on This Bloom"
     dialog.close()
 
 

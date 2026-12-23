@@ -175,6 +175,7 @@ def _fill_menu(button: QPushButton, put) -> None:
     from sprigcast.app.menu_look import V1Menu
 
     menu = V1Menu("", button)
+    menu.setProperty("menuPlain", True)  # a list of names: no job tiles
     for text, about in _bot().FILLS:
         action = menu.addAction(f"{text}    {tr(about)}")
         action.triggered.connect(lambda _c=False, t=text: put(t))
@@ -3513,11 +3514,7 @@ class ChatBotWindow(CardDialog):
         super().done(result)
 
 
-def has_chat_bot() -> bool:
-    """Tools → Chat Bot shows once the bot itself (sprigcast/chat_bot.py) is in this build."""
-    import importlib.util
-
-    return importlib.util.find_spec("sprigcast.chat_bot") is not None
+from sprigcast.app.chat_bot_here import has_chat_bot  # noqa: E402,F401 (asked without this window: chat_bot_here)
 
 
 def open_chat_bot(window, page: str = "commands") -> ChatBotWindow:

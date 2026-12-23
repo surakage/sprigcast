@@ -387,3 +387,29 @@ def test_port_sweep_finds_an_open_port_on_this_network():
         assert "127.0.0.1" in base.port_sweep(port, 1.0, adapters=["127.0.0.250"])
     finally:
         server.close()
+
+
+def test_the_lights_window_is_gone_once_closed(tmp_path, monkeypatch):
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    from sprigcast.app import lights_window
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Main", canvas="horizontal")], active_scenes={"horizontal": "b"})
+    w = MainWindow(col, tmp_path / "s.json", tmp_path / "plugins")
+    try:
+        first = lights_window.open_lights(w)
+        first.done(0)
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        assert w._lights_window is None  # (Hemlock) nothing hidden left behind
+        again = lights_window.open_lights(w)
+        assert again.isVisible() and lights_window.open_lights(w) is again
+        again.done(0)
+    finally:
+        w.close()

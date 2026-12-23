@@ -85,7 +85,7 @@ class EvenPage extends StatelessWidget {
     final tight = small(context);
     final screen = MediaQuery.sizeOf(context);
     final side = screen.height >= upright && screen.width < 600;
-    final pad = padding ?? EdgeInsets.fromLTRB(tight ? 14 : 18, tight ? 10 : 14, tight ? 14 : 18, tight ? 10 : 16);
+    final pad = padding ?? EdgeInsets.fromLTRB(tight ? 14 : 18, tight ? 10 : 14, tight ? 14 : 18, 16);
     final page = RowsAtLeast(
       least: rows,
       child: LayoutBuilder(
@@ -379,6 +379,7 @@ class SwitchRow extends StatelessWidget {
     this.leading,
     required this.title,
     this.sub,
+    this.subColor,
     required this.value,
     required this.onChanged,
     this.keepSub = false,
@@ -386,6 +387,7 @@ class SwitchRow extends StatelessWidget {
   final Widget? leading;
   final String title;
   final String? sub;
+  final Color? subColor;
   final bool value, keepSub;
   final ValueChanged<bool>? onChanged;
 
@@ -396,6 +398,7 @@ class SwitchRow extends StatelessWidget {
       leading: leading,
       title: title,
       sub: sub,
+      subColor: subColor,
       keepSub: keepSub,
       toggled: value,
       trailing: CanopyToggle(value: value),
