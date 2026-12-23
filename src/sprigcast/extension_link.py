@@ -9,7 +9,8 @@ Walkers leaf):
                 Twitch viewers' Critter Catch Field Journals that changed are sent (Twitch ids, names, caught bits)
                 the Chat Bot commands viewers can use on Twitch, if they changed (names and short words, ≤ 4 KB)
                 Twitch viewers' Chat Bot points that changed (Twitch ids, rank this month, earned, to spend: no
-                names), so a viewer who shared their Twitch ID sees their own place
+                names), so a viewer who shared their Twitch ID sees their own place; with levels on, their XP and
+                level the same way
     every 10 s  walker picks viewers made in the extension are collected (only with a Chat Walkers leaf)
 The calls run on a helper thread. The key is kept like your other keys (encrypted on Windows). Nothing is sent
 off air, and nothing else is sent.
@@ -17,6 +18,7 @@ off air, and nothing else is sent.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import re
@@ -40,6 +42,9 @@ BOARD_ROWS = 10
 KINDS = ("critter_catch", "chat_walkers", "fan_crown", "roll_call", "first_five", "punishments", "break_guard",
          "word_bloom")
 BOT = "chat_points"  # the Chat Bot's points board (not a leaf: on while the bot's points are on for Twitch)
+LEVELS = "levels"  # the Chat Bot's levels board (on while levels are on for Twitch)
+LEVEL_ROWS = 15
+LEVELS_PER_ROUND = 500  # viewers' levels sent in one round at most, beside their points
 POINTS_ROWS = 25  # the points board holds more than a plugin's: it's the one most viewers look for themselves on
 MAX_COMMANDS = 4096
 COMMAND_ROWS = 40
@@ -143,10 +148,13 @@ def stream_view(guard: dict, picks: list[str], pick_cost: int | None, now_mono: 
 def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], live: dict | None = None) -> str:
     """What every viewer sees, as the JSON sent; trimmed to fit 4 KB. `live`: the "punish" and "stream" parts,
     made on the UI thread from the plugins' own state, and "bot" (bot_view) for the points board."""
-    shown: dict[str, Any] = {"on": sorted(on & {*KINDS, BOT}), "boards": boards(on, files, monthly)}
+    shown: dict[str, Any] = {"on": sorted(on & {*KINDS, BOT, LEVELS}), "boards": boards(on, files, monthly)}
     board = ((live or {}).get("bot") or {}).get("board")
     if BOT in on and board is not None:
         shown["boards"][BOT] = {**board, "rows": [list(r) for r in board.get("rows") or []]}
+    levels = ((live or {}).get("bot") or {}).get("levels")
+    if LEVELS in on and levels is not None:
+        shown["boards"][LEVELS] = {**levels, "rows": [list(r) for r in levels.get("rows") or []]}
     for key, kind in (("punish", "punishments"), ("stream", "break_guard")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
@@ -207,6 +215,29 @@ def twitch_ranks(ranked: list[dict], balances: dict[str, int]) -> dict[str, list
     return out
 
 
+@functools.lru_cache(maxsize=8192)
+def _level(xp: int, base: int, growth: int) -> tuple[int, int, int]:
+    """(level, XP into it, XP it takes) as the Chat Bot counts; kept, since most viewers' XP is the same next round."""
+    from sprigcast import chat_levels
+
+    got = chat_levels.progress(xp, {"base": base, "growth": growth})
+    return got["level"], got["into"], got["next"]
+
+
+def levels_view(everyone: list[dict], setting: dict) -> tuple[dict, dict[str, list[int]]]:
+    """The levels board ([name, level] of the top LEVEL_ROWS, and each title with the level that gives it), and
+    {Twitch user id: [place, level, XP into it, XP it takes, XP in all]}. `everyone`: chat_bot.level_standings()."""
+    curve = (int(setting["base"]), int(setting["growth"]))
+    board = {"rows": [[str(r["name"])[:25], _level(int(r["xp"]), *curve)[0]] for r in everyone[:LEVEL_ROWS]],
+             "titles": [[int(t["level"]), str(t["title"])] for t in setting["titles"]]}
+    mine = {}
+    for n, row in enumerate(everyone, 1):
+        platform, _, uid = str(row["key"]).partition(":")
+        if platform == "twitch" and uid.isdigit():
+            mine[uid] = [n, *_level(int(row["xp"]), *curve), int(row["xp"])]
+    return board, mine
+
+
 def _plain_reply(text: str, unit: str) -> str:
     """A reply as a short line for the list: fill-ins as plain words ({user} "@you", {target} "@someone"; the rest
     "…"), at most COMMAND_TEXT letters."""
@@ -214,6 +245,11 @@ def _plain_reply(text: str, unit: str) -> str:
     plain = _FILL.sub(lambda m: words.get(m.group(1).lower(), "…"), str(text or ""))
     plain = " ".join(plain.split())
     return plain if len(plain) <= COMMAND_TEXT else plain[:COMMAND_TEXT - 1].rstrip() + "…"
+
+
+def _levels_on(data: dict) -> bool:
+    levels = data.get("levels") or {}
+    return bool(data.get("enabled", True) and levels.get("enabled") and "twitch" in (levels.get("places") or ()))
 
 
 def bot_commands(data: dict) -> list[list]:
@@ -246,6 +282,9 @@ def bot_commands(data: dict) -> list[list]:
         for word, game in chat_games.words(games).items():
             if game != "accept":
                 out.append([word[:25], chat_games.short(game, games, unit), "", 0])
+    levels = data.get("levels") or {}
+    if _levels_on(data):
+        out.append([str(levels.get("level_word") or "level")[:25], "Your level, XP and title", "", 0])
     return sorted(out, key=lambda r: r[0])[:COMMAND_ROWS]
 
 
@@ -259,13 +298,17 @@ def commands_text(rows: list[list]) -> str:
     return text
 
 
-def bot_view(data: dict, ranked: list[dict], balances: dict[str, int], month: str) -> dict:
-    """The Chat Bot's part of a round: {"commands"}, plus {"board", "ranks"} while its points are on for Twitch."""
+def bot_view(data: dict, ranked: list[dict], balances: dict[str, int], month: str,
+             everyone: list[dict] | None = None) -> dict:
+    """The Chat Bot's part of a round: {"commands"}, plus {"board", "ranks"} while its points are on for Twitch, and
+    {"levels", "xp"} while its levels are (`everyone`: chat_bot.level_standings())."""
     out: dict[str, Any] = {"commands": bot_commands(data)}
     points = data.get("points") or {}
     if data.get("enabled", True) and points.get("enabled") and "twitch" in (points.get("places") or ()):
         out["board"] = points_board(ranked, str(points.get("name") or "points"), month)
         out["ranks"] = twitch_ranks(ranked, balances)
+    if _levels_on(data):
+        out["levels"], out["xp"] = levels_view(everyone or [], data["levels"])
     return out
 
 
@@ -275,7 +318,8 @@ def live_bot() -> dict | None:
         from sprigcast import chat_bot
 
         ranked, balances, month = chat_bot.standings()
-        return bot_view(chat_bot.load(), ranked, balances, month)
+        data = chat_bot.load()
+        return bot_view(data, ranked, balances, month, chat_bot.level_standings() if _levels_on(data) else None)
     except Exception:  # noqa: BLE001 (the rest of the round still goes)
         log.debug("twitch extension: the chat bot's part couldn't be read", exc_info=True)
         return None
@@ -289,6 +333,7 @@ class Link:
         self._last_journals: dict[str, dict] = {}
         self._last_commands = ""
         self._last_ranks: dict[str, list[int]] = {}
+        self._last_levels: dict[str, list[int]] = {}
         self._snapshot_at = 0.0
         self._picks_at = 0.0
         self._busy = threading.Lock()
@@ -337,10 +382,22 @@ class Link:
 
     def forget(self) -> None:
         from sprigcast.app.settings_dialog import save_secret
+        from sprigcast.core import workers
 
+        auth = self.auth()
         save_secret(SECRET, "")
         self._auth = ""
         self.status = "not connected: get a code from the extension's setup page"
+        if not auth:
+            return
+
+        def tell() -> None:  # so the extension's setup page on Twitch stops saying Connected
+            try:
+                _post("/v1/unpair", auth, {})
+            except Exception as exc:  # noqa: BLE001 (off line, or an older helper: this computer has forgotten it anyway)
+                log.info("twitch extension: the helper wasn't told about disconnecting (%s)", type(exc).__name__)
+
+        workers.run(tell, name="extension-unpair")
 
     def tick(self, on: set[str], monthly: dict[str, bool], now: float | None = None, live: dict | None = None) -> None:
         """On the UI thread every few seconds while live: sends what changed, collects picks."""
@@ -390,29 +447,37 @@ class Link:
         return jobs
 
     def _bot_jobs(self, bot: dict) -> list:
-        """The Chat Bot's commands if they changed, and the Twitch viewers' points that changed (at most
-        RANKS_PER_ROUND a round; a viewer gone from the ledger is sent as [0, 0, 0], which the helper drops)."""
+        """The Chat Bot's commands if they changed, and the Twitch viewers' points and levels that changed, in one
+        call (at most RANKS_PER_ROUND and LEVELS_PER_ROUND a round; a viewer gone from the ledger is sent as zeros,
+        which the helper drops). A helper from before levels takes the points and leaves the levels."""
         jobs: list = []
         text = commands_text(bot.get("commands") or [])
         if text != self._last_commands:
             self._last_commands = text
             jobs.append(("/v1/commands", text.encode(), "POST"))
-        ranks = bot.get("ranks") or {}
-        changed = {uid: row for uid, row in ranks.items() if self._last_ranks.get(uid) != row}
-        changed.update({uid: [0, 0, 0] for uid in self._last_ranks if uid not in ranks})
-        if changed:
-            batch = dict(list(changed.items())[:RANKS_PER_ROUND])
-            for uid, row in batch.items():
-                if row == [0, 0, 0]:
-                    self._last_ranks.pop(uid, None)
-                else:
-                    self._last_ranks[uid] = row
-            jobs.append(("/v1/points", {"viewers": batch}, "POST"))
+        points = self._changed(bot.get("ranks") or {}, self._last_ranks, [0] * 3, RANKS_PER_ROUND)
+        levels = self._changed(bot.get("xp") or {}, self._last_levels, [0] * 5, LEVELS_PER_ROUND)
+        if points or levels:
+            jobs.append(("/v1/points", {"viewers": points, **({"levels": levels} if levels else {})}, "POST"))
         return jobs
+
+    @staticmethod
+    def _changed(rows: dict[str, list[int]], last: dict[str, list[int]], gone: list[int], most: int) -> dict:
+        """The rows to send now, kept in `last` as sent."""
+        changed = {uid: row for uid, row in rows.items() if last.get(uid) != row}
+        changed.update({uid: list(gone) for uid in last if uid not in rows})
+        batch = dict(list(changed.items())[:most])
+        for uid, row in batch.items():
+            if row == gone:
+                last.pop(uid, None)
+            else:
+                last[uid] = row
+        return batch
 
     def _sent_nothing(self) -> None:
         """Everything goes again next round (after pairing, or a round that didn't go through)."""
         self._last_snapshot, self._last_journals, self._last_commands, self._last_ranks = "", {}, "", {}
+        self._last_levels = {}
 
     def _round(self, auth: str, on: set[str], monthly: dict[str, bool], send_snapshot: bool,
                take_picks: bool, live: dict | None = None) -> None:
@@ -513,6 +578,8 @@ def look(api) -> None:
         live["bot"] = bot
         if "board" in bot:
             on.add(BOT)
+        if "levels" in bot:
+            on.add(LEVELS)
     LINK.tick(on, monthly, live=live)
 
 

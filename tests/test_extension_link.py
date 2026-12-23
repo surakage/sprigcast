@@ -319,3 +319,75 @@ def test_an_older_helper_without_the_points_part_still_gets_the_rest(monkeypatch
     link._busy.acquire()
     link._round("key", set(), {}, True, False)
     assert sent == ["/v1/snapshot"]  # not asked again this run
+
+
+def test_disconnect_tells_the_helper_so_the_setup_page_stops_saying_connected(monkeypatch):
+    """User 2026-12-23: the extension's Configure page on Twitch says whether SprigCast is connected."""
+    from sprigcast.app import settings_dialog
+    from sprigcast.core import workers
+
+    saved, sent = [], []
+    monkeypatch.setattr(settings_dialog, "save_secret", lambda name, value: saved.append((name, value)))
+    monkeypatch.setattr(workers, "run", lambda job, *a, **k: job())
+    monkeypatch.setattr(ext, "_post", lambda path, auth, body=None, method="POST", timeout=10.0: sent.append((path, auth)))
+    link = ext.Link()
+    link._auth = "42.key"
+    link.forget()
+    assert sent == [("/v1/unpair", "42.key")] and saved == [(ext.SECRET, "")]
+    assert link.auth() == "" and link.status.startswith("not connected")
+    link.forget()  # nothing paired: nothing to tell
+    assert len(sent) == 1
+
+    def down(*_a, **_k):
+        raise OSError("off line")
+
+    monkeypatch.setattr(ext, "_post", down)
+    link._auth = "42.key"
+    link.forget()
+    assert link.auth() == ""  # forgotten here all the same
+
+
+def test_levels_board_titles_and_each_twitch_viewers_xp(monkeypatch):
+    """User 2026-12-23: the extension shows XP, levels and titles."""
+    from sprigcast import chat_bot, chat_levels
+
+    monkeypatch.setattr(ext.community, "data_file", lambda name: name)
+    monkeypatch.setattr(ext.community, "load_json", lambda path: {})
+    data = _bot_data()
+    everyone = [{"key": "kick:m", "name": "Moss", "xp": 5000}, {"key": "twitch:7", "name": "Fern", "xp": 260},
+                {"key": "twitch:ivy", "name": "Ivy", "xp": 5}]
+    assert "levels" not in ext.bot_view(data, [], {}, "2026-12", everyone)  # levels off: nothing of them
+    data["levels"]["enabled"] = True
+    data = chat_bot.clean(data)
+    view = ext.bot_view(data, [], {}, "2026-12", everyone)
+    level = chat_levels.level_of(5000, data["levels"])
+    assert view["levels"]["rows"] == [["Moss", level], ["Fern", 2], ["Ivy", 0]]
+    assert view["levels"]["titles"][0] == [5, "Seedling"]
+    assert view["xp"] == {"7": [2, 2, 10, 200, 260]}  # 100 + 150 for two levels, 10 of 200 into the third
+    assert ["level", "Your level, XP and title", "", 0] in view["commands"]
+    text = ext.snapshot({ext.LEVELS}, {}, {}, {"bot": view})
+    assert json.loads(text)["on"] == ["levels"] and "twitch:" not in text and "260" not in text
+    link = ext.Link()
+    sent = link.jobs({ext.LEVELS}, {}, True, False, {"bot": view})
+    assert sent[-1][1] == {"viewers": {}, "levels": {"7": [2, 2, 10, 200, 260]}}
+    assert link.jobs({ext.LEVELS}, {}, True, False, {"bot": view}) == []
+    view = {**view, "xp": {}}
+    assert link.jobs({ext.LEVELS}, {}, True, False, {"bot": view})[-1][1]["levels"] == {"7": [0] * 5}
+    data["levels"]["places"] = ["kick"]
+    assert "levels" not in ext.bot_view(data, [], {}, "2026-12", everyone)
+    # the biggest round fits what the helper takes
+    points = {str(10**9 + i): [5000, 10**6, 10**6] for i in range(ext.RANKS_PER_ROUND)}
+    xp = {str(10**9 + i): [5000, 1000, 50000, 50000, 10**8] for i in range(ext.LEVELS_PER_ROUND)}
+    assert len(json.dumps({"viewers": points, "levels": xp})) < 64 * 1024
+
+
+def test_a_full_house_of_boards_still_fits(monkeypatch):
+    from sprigcast import chat_bot
+
+    data = _bot_data()
+    data["levels"] = {"enabled": True, "titles": [{"level": i + 1, "title": "T" * 24} for i in range(20)]}
+    data = chat_bot.clean(data)
+    rows = [{"key": f"twitch:{i}", "name": "N" * 25, "score": 10**6 - i, "xp": 10**6 - i} for i in range(40)]
+    view = ext.bot_view(data, rows, {}, "2026-12", rows)
+    text = ext.snapshot({ext.BOT, ext.LEVELS, "fan_crown"}, {}, {}, {"bot": view})
+    assert len(text) <= ext.MAX_SNAPSHOT and len(json.loads(text)["boards"]["levels"]["rows"]) >= 10

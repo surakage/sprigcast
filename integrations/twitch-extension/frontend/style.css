@@ -105,6 +105,9 @@ img.alive { animation: breathe 2.2s ease-in-out infinite; transform-origin: 50% 
 .top3 .rank { background: var(--bronze); color: #2a1709; border-color: #f6e2b8; }
 .menu .two small { display: block; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
 .menu .tag { flex: none; max-width: 40%; font-size: 11px; text-align: right; }
+.menu .earned span { color: var(--bright); }
+.menu .earned .tag { color: var(--accent); }
+.board .two small { display: block; font-size: 11px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
 /* the viewer's own row on the Chat Bot's points board */
 .board li.me { margin: 0 -6px; padding: 6px 8px; border-radius: 12px; background: #24432f;
   border-bottom-color: transparent; outline: 1px solid var(--accent-deep); }
@@ -129,4 +132,25 @@ img.alive { animation: breathe 2.2s ease-in-out infinite; transform-origin: 50% 
   border: 1px solid var(--edge); overflow: hidden; box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45); }
 .overlay #app[hidden] { display: none; }
 .config main { max-width: 560px; padding: 20px; }
-.config .code { font-size: 32px; font-weight: 900; letter-spacing: 6px; color: var(--accent); }
+.config .code { font-size: 32px; font-weight: 900; letter-spacing: 6px; color: var(--accent); user-select: all; }
+.config [hidden] { display: none; }
+.config .card { margin-bottom: 16px; }
+.config .tick { color: var(--accent); }
+.config button { margin-bottom: 4px; }
+.config button:disabled { opacity: 0.55; cursor: default; }
+.pill { padding: 9px 22px; border-radius: 999px; border: 1px solid var(--edge); font-weight: 900;
+  background: linear-gradient(180deg, var(--raised-top), var(--raised));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 2px 0 rgba(0, 0, 0, 0.55); }
+.config .section p { margin: 0 0 6px; }
+.config .menu li { padding: 0; }
+.config .menu label { flex: 1; display: flex; align-items: center; gap: 12px; padding: 7px 2px; cursor: pointer; }
+.config .menu .two { white-space: normal; }
+.config .menu .two small { font-size: 12px; white-space: normal; }
+/* a switch: SprigCast's green while on */
+.switch { appearance: none; flex: none; position: relative; width: 40px; height: 22px; margin: 0; border-radius: 999px;
+  cursor: pointer; background: var(--bg); border: 1px solid var(--edge); }
+.switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--quiet); }
+.switch:checked { background: var(--accent-deep); border-color: var(--accent); }
+.switch:checked::before { left: 20px; background: var(--pearl-top); }
+.switch:focus-visible { outline: 2px solid var(--bright); outline-offset: 2px; }
