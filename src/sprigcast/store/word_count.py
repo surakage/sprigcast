@@ -32,7 +32,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_count", "name": "Chat Word Counter", "version": 70, "adds": "Source",
+PLUGIN = {"id": "word_count", "name": "Chat Word Counter", "version": 71, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "How many times chat said a word or emote this stream (\"GG × 42\"), on Twitch, YouTube and Kick.",
@@ -234,7 +234,7 @@ def _add(api, data):
     settings = _need(api)
     try:
         amount = int(float(data.get("amount", 1)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ApiError("bad_request", "amount must be a number.") from None
     COUNTER.add(amount)
     return _answer(settings)

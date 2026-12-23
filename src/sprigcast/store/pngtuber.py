@@ -69,7 +69,7 @@ from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import not_here, on_air, register_hotkeys, register_item_menu
 from sprigcast.core.lang import tr
 
-PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 70, "adds": "Source",
+PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 71, "adds": "Source",
           "works_with": "Your mic",
           "about": "Your avatar pictures talk when you do: blinks, a little bounce and expressions.",
           "new": "Part of the SprigCast 0.7 plugin set: same look and version as every plugin."}
@@ -177,6 +177,14 @@ def _pictures(folder: Path) -> list[Path]:
     return [p for p in _entries(folder, False) if p.suffix.lower() in PICTURES]
 
 
+def _is_file(path: Path) -> bool:
+    """A picture's path is there (a name too long for the disk, or one it can't read, is not: no error)."""
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
 def scan(folder: Path | None, picked: dict[str, Path] | None = None,
          own: dict[str, dict[str, Path]] | None = None) -> dict[str, dict[str, Path]]:
     """Expression -> state -> picture, from a model folder. Only expressions with idle or talk are kept.
@@ -184,14 +192,14 @@ def scan(folder: Path | None, picked: dict[str, Path] | None = None,
     default is left out, its blinks wouldn't match them). Doesn't open any picture, so it's quick enough
     to ask whenever the hotkey list is made."""
     found = _scan_folder(folder) if folder is not None else {}
-    picked = {k: v for k, v in (picked or {}).items() if v.is_file()}
+    picked = {k: v for k, v in (picked or {}).items() if _is_file(v)}
     if "idle" in picked or "talk" in picked:  # your own idle and talk: the folder's default is left out
         found[DEFAULT] = {**picked, "idle": picked.get("idle") or picked["talk"],
                           "talk": picked.get("talk") or picked["idle"]}
     elif picked and DEFAULT in found:  # a blink or a sleep picture of your own over the folder's
         found[DEFAULT] = {**found[DEFAULT], **picked}
     for name, states in (own or {}).items():  # expressions made in its settings (or pictures swapped in one)
-        states = {k: v for k, v in states.items() if v.is_file()}
+        states = {k: v for k, v in states.items() if _is_file(v)}
         if states:
             found[name] = {**found.get(name, {}), **states}
     return {e: st for e, st in found.items() if "idle" in st or "talk" in st}
@@ -309,7 +317,7 @@ def _name(path: Path) -> str:
 def what_is_missing(folder: Path | None, picked: dict[str, Path]) -> str:
     """Why there's no model, exactly: the file or folder that can't be found, or what the folder lacks."""
     for path in picked.values():
-        if not path.is_file():
+        if not _is_file(path):
             return f"Can't find {_name(path)}"
     if folder is None:
         return "Pick an Idle picture"
@@ -471,7 +479,7 @@ def load_model(folder: Path | None, box: tuple[int, int] = (W, H), picked: dict[
     warn = warn or log.warning
     found = scan(folder, picked, own)
     _SCANS[_key(folder, picked, own)] = (time.monotonic(), found)
-    if not found or any(not p.is_file() for p in (picked or {}).values()):
+    if not found or any(not _is_file(p) for p in (picked or {}).values()):
         raise ModelError(what_is_missing(folder, picked or {}))
     sizes: dict[tuple[str, str], tuple[int, int, int]] = {}
     for expression, states in found.items():

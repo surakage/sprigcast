@@ -53,7 +53,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 70, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 71, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, YouTube chat",
           "about": "Viewers ask for YouTube videos; you play, pause, skip and reorder the list, and they play on stream "
@@ -931,7 +931,11 @@ def _api_remove(api, data):
 
 def _api_move(api, data):
     _need(api)
-    if not move(_entry(data), int((data or {}).get("index") or 0)):
+    try:
+        index = int((data or {}).get("index") or 0)
+    except (TypeError, ValueError):
+        raise ApiError("bad_request", "index must be a whole number (0 is the top).") from None
+    if not move(_entry(data), index):
         raise ApiError("not_found", "No request with that id.")
     return _state()
 
