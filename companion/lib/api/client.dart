@@ -165,7 +165,7 @@ class SprigCastClient {
     final channel = _socket(Uri(scheme: 'ws', host: _tryingUsb ? usbHost : host, port: port, path: '/sprigcast'));
     _channel = channel;
     // a failed connect also fails `ready`; nobody else listens to it, so without this every miss is an uncaught error
-    channel.ready.then(
+    channel.ready.then<void>(
       (_) => _refused = false,
       onError: (Object e) {
         _refused = '$e'.contains('refused');

@@ -22,6 +22,7 @@ import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/picture.dart';
 import 'package:sprigcast_companion/golive/place_sheets.dart';
 import 'package:sprigcast_companion/golive/places_page.dart';
+import 'package:sprigcast_companion/golive/read_aloud.dart';
 import 'package:sprigcast_companion/golive/titles.dart';
 import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/ui/chat_tab.dart';
@@ -276,6 +277,21 @@ void main() {
       phone: true,
       open: (c, m, _) => sheet(c, GoLiveSheet(model: m, status: status)),
     ),
+    (
+      'golive-iphone', // Screen: the broadcast sheet's Microphone starts off
+      tab: 0,
+      live: false,
+      phone: true,
+      open: (c, m, _) {
+        GoSetup.testAndroid = false;
+        goSetup.setSource('screen');
+        addTearDown(() {
+          GoSetup.testAndroid = true;
+          goSetup.setSource('camera');
+        });
+        sheet(c, GoLiveSheet(model: m, status: status));
+      },
+    ),
     ('fix', tab: 0, live: false, phone: true, open: (c, m, _) => showSlowUpload(c, goSetup, onGo: () {})),
     ('onair', tab: 0, live: true, phone: false, open: (c, m, _) => showOnAir(c, m)),
     ('volume', tab: 0, live: true, phone: false, open: (c, m, _) => showVolume(c, m, 'desk', slot: 1)),
@@ -291,6 +307,19 @@ void main() {
     ('morepicture', tab: 6, live: false, phone: true, open: (c, m, _) => push(c, MorePicturePage(setup: goSetup))),
     ('cards', tab: 6, live: false, phone: true, open: (c, m, _) => push(c, const CardsPage())),
     ('look', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, const LookPage())),
+    (
+      'look-reading', // Read Chat Aloud on, with headphones
+      tab: 6,
+      live: false,
+      phone: false,
+      open: (c, m, _) {
+        readAloud
+          ..on = true
+          ..headphones = true;
+        addTearDown(() => readAloud.on = readAloud.headphones = false);
+        push(c, const LookPage());
+      },
+    ),
     ('updates', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, UpdatesPage(model: m))),
     ('help', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, HelpPage(model: m))),
     ('nopc', tab: 0, live: false, phone: true, open: (c, m, _) => alone(c, const GoLivePage())),

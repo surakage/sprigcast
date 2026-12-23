@@ -41,22 +41,35 @@ void main() {
     phone.dispose();
   });
 
-  CompanionModel pc({String on = 'b1', bool muted = false}) =>
-      CompanionModel(SprigCastClient(host: 'pc', port: 4455, key: 'k', events: const []))
-        ..liveSince = DateTime.now().subtract(const Duration(minutes: 62))
-        ..blooms = [
-          Bloom('b1', 'Gaming', {'horizontal'}, on == 'b1' ? {'horizontal'} : {}, false),
-          Bloom('b2', 'BRB', {'horizontal'}, on == 'b2' ? {'horizontal'} : {}, false),
-        ]
-        ..sounds = [Sound('mic', 'Mic', muted, kind: 'audio_input')]
-        ..health = const Health(
-          places: [
-            {'state': 'live'},
-            {'state': 'live'},
-            {'state': 'live'},
-          ],
-        )
-        ..viewers = 142;
+  CompanionModel pc({String on = 'b1', bool muted = false}) {
+    final model = CompanionModel(SprigCastClient(host: 'pc', port: 4455, key: 'k', events: const []))
+      ..liveSince = DateTime.now().subtract(const Duration(minutes: 62))
+      ..blooms = [
+        Bloom('b1', 'Gaming', {'horizontal'}, on == 'b1' ? {'horizontal'} : {}, false),
+        Bloom('b2', 'BRB', {'horizontal'}, on == 'b2' ? {'horizontal'} : {}, false),
+      ]
+      ..sounds = [Sound('mic', 'Mic', muted, kind: 'audio_input')]
+      ..health = const Health(
+        places: [
+          {'state': 'live'},
+          {'state': 'live'},
+          {'state': 'live'},
+        ],
+      )
+      ..viewers = 142;
+    addTearDown(model.dispose); // else it dials for real when a later test comes back in sight
+    return model;
+  }
+
+  test('another PC paired: the old Home closing leaves the new PC its card', () {
+    final old = pc(), other = pc(on: 'b2');
+    card.follow(old);
+    card.follow(other); // the new Home opens first
+    card.leave(old);
+    expect(card.now()?['title'], 'Live On 3 · BRB');
+    card.leave(other);
+    expect(card.now(), isNull);
+  });
 
   test("the PC's stream: where, the bloom and who's watching", () async {
     card.follow(pc());
