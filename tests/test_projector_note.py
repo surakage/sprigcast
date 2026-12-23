@@ -59,6 +59,6 @@ def test_right_click_on_an_open_sprigs_empty_space_offers_its_projector(tmp_path
     col, w = _window(tmp_path, monkeypatch)
     try:
         menu = w._preview_menu("part:p", -1)
-        assert [a.text() for a in menu.actions() if a.text()] == ["Projector", "Snapping"]
+        assert [a.text() for a in menu.actions() if a.text()] == ["Add a Leaf…", "Projector", "Snapping"]  # (Petal README 13)
     finally:
         w.close()
