@@ -127,7 +127,7 @@ from sprigcast.app.live_panel import LivePanel
 from sprigcast.app.live_stage import Destination, LiveSide, LiveStage
 from sprigcast.app.palette import Command, CommandPalette
 from sprigcast.app.preview import Preview
-from sprigcast.app.resources import ResourceMeter, describe, ram_warning
+from sprigcast.app.resources import ResourceMeter, describe, memory_tip, ram_warning
 from sprigcast.app.settings_dialog import SettingsDialog
 from sprigcast.app.settings_window import (
     CONFIRM_RECORDING,
@@ -4866,6 +4866,8 @@ class MainWindow(QMainWindow):
             (("plug", None), tt("Plugin store…"), self.open_plugin_store)])
         self._plugin_tool_actions: list = []
         self._plugins_menu.aboutToShow.connect(self._fill_plugin_tools)
+        tools.aboutToShow.connect(self._name_plugins_entry)
+        self._name_plugins_entry()
 
     # (V1 mockup) each menu's tile: icon and its colour
     MENU_ICONS = {"File": ("folder", "blue"), "Edit": ("edit", "slate"), "Panels": ("shapes", "teal"),
@@ -4921,6 +4923,18 @@ class MainWindow(QMainWindow):
             if action.menu() is not None:
                 keyed(action.menu())
         bar.setVisible(False)
+
+    def _name_plugins_entry(self) -> None:
+        """Tools → Plugins says "Store · Yours" only when your plugins added entries to its list; with none, the
+        list holds only Plugin store, so it says "Store" (Dew, 0.7 test build 3)."""
+        import shiboken6
+
+        menu = getattr(self, "_plugins_menu", None)
+        if menu is None or not shiboken6.isValid(menu):
+            return
+        from sprigcast.app.menu_look import NOTE
+
+        menu.menuAction().setProperty(NOTE, tt("Store · Yours") if list(plugin_hooks.tools()) else tt("Store"))
 
     def _fill_plugin_tools(self) -> None:
         """Tools → Plugins: the entries that added plugins bring (register_tool), under Plugin store. Left as they are
@@ -14221,7 +14235,9 @@ class MainWindow(QMainWindow):
             Command(tr("Optimize for this PC"), tr("Action"), lambda: self.open_optimizer()),
             Command(tr("Starter kit"), tr("Action"), lambda: self.open_starter()),
             Command(tr("Check for updates"), tr("Action"), lambda: self.updater.check(manual=True)),
-            Command(tr("Stats"), tr("Panel"), self.stats_strip.toggle, "Ctrl+Shift+S", self.stats_strip.is_open()),
+            # Dew 0.7-3: "numbers" found nothing, though the card is called All the Numbers; "stats" still finds it
+            Command(tt("All the Numbers"), tr("Panel"), self.stats_strip.toggle, "Ctrl+Shift+S",
+                    self.stats_strip.is_open(), also=" ".join(dict.fromkeys(("stats", tr("Stats").lower())))),
             Command(tr("Stream health"), tr("Action"), lambda: self._open_health()),
             Command(tr("Light settings for a slower PC"), tr("Action"), lambda: self.use_light_settings()),
             Command(tr("Ducking"), tr("Sound"), lambda: self._open_ducking()),
@@ -14490,7 +14506,8 @@ class MainWindow(QMainWindow):
         self.live_side.garden.setToolTip(tr("Garden check: how SprigCast and your streams are doing. Click for everything.")
                                          + " " + tr("Drawing: {word}.", word=tr(word))
                                          + (tr(" Recording: {warning}", warning=tr(rec_warning)) if rec_warning else "")
-                                         + " " + tr("All the numbers: Ctrl+Shift+S"))
+                                         + " " + tr("All the numbers: Ctrl+Shift+S")
+                                         + ("\n" + memory_tip(sample) if sample else ""))
         self.live_side.garden.set_numbers("  ·  ".join(parts), level, sample.get("cpu"))
         QTimer.singleShot(0, self, self._fit_header)
 

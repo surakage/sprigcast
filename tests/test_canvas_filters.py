@@ -126,3 +126,28 @@ def test_the_filters_window_edits_each_canvas(app):
     assert cam.canvas_filters == {} and saves
     logo = FiltersDialog(col.source("logo"), lambda save=False: None, None, "video", collection=col)
     assert not logo.same.isVisibleTo(logo)  # on one canvas only: nothing to choose
+
+
+def test_before_and_after_says_so_when_the_leaf_is_see_through():
+    """Dew 0.7-3: a web page leaf with nothing drawn left Before and After empty and dark, with no word why."""
+    import numpy as np
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.filters_dialog import BeforeAfter
+
+    QApplication.instance() or QApplication([])
+
+    def grab(source_id, back, raw, limit, filters=None):
+        back(np.zeros((90, 160, 4), np.uint8))
+
+    view = BeforeAfter("page", grab)
+    view.resize(480, BeforeAfter.HEIGHT)
+    view.show()
+    view.ask()
+    QApplication.processEvents()
+    assert view.before is not None and view.before.text("seeThrough") == "1"
+    shot = QImage(view.size(), QImage.Format.Format_ARGB32)
+    view.render(shot)  # draws the words without raising
+    view.close()
+    view.deleteLater()
