@@ -27,3 +27,16 @@ def test_speech_filters_are_skipped():
     assert [f.kind for f in music_filters(filters, True)] == ["gain", "compressor", "eq3", "limiter"]
     assert music_filters(filters, False) == filters
     assert "noise_suppression" in MUSIC_SKIPS and "compressor" not in MUSIC_SKIPS
+
+
+def test_music_mode_is_the_switch_and_not_the_name():
+    """Two functions were both called is_music and the later one won: recordings got 320 kbps sound for a sound
+    named "Music", never for one in Music Mode (engine scan, 2026-12-23)."""
+    from types import SimpleNamespace
+
+    from sprigcast.audio.mixer import is_music, is_music_mode
+
+    guitar = SimpleNamespace(kind="audio_input", name="Guitar", settings={"music_mode": True})
+    playlist = SimpleNamespace(kind="audio_output", name="Spotify", settings={})
+    assert is_music_mode(guitar) and not is_music_mode(playlist)
+    assert is_music(playlist) and not is_music(guitar)  # a playlist's copyright (VOD), not how a sound is kept
