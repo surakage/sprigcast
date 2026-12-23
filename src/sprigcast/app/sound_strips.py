@@ -1036,7 +1036,7 @@ class SoundStrips(QFrame):
         self.empty.setObjectName("noSounds")
         self.empty.setStyleSheet("#noSounds { background: transparent; }")
         middle = QVBoxLayout(self.empty)
-        middle.setContentsMargins(4, 4, 4, 4)
+        middle.setContentsMargins(4, 4, 4, 30)  # (a heading's height more below: the pair sits in the card's middle)
         middle.setSpacing(10)
         middle.addStretch(1)
         self.empty_words = QLabel(tt("No Sounds Yet · Add a Mic, Desktop Sound, App Sound or Audio File"))
