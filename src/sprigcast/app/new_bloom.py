@@ -560,6 +560,7 @@ class NewBloomSheet(CardDialog):
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setAccessibleName(tt("Folder"))
         menu = V1Menu("", button)
+        menu.setProperty("menuPlain", True)  # a list of names: no job tiles
         menu.setStyleSheet(menu.styleSheet() + MENU_STYLE)
         menu.anchor_right = button  # under it, right edges lined up: it never runs off the sheet
         colours = {f.name: f.colour for f in folders}

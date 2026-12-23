@@ -2470,6 +2470,7 @@ class MainWindow(QMainWindow):
                 choices = swap_choices(self.collection, item.source)
                 if choices:
                     swap = menu.addMenu(tt("Swap With"))
+                    swap.setProperty("menuPlain", True)  # names of leaves: no job tiles
                     for other in choices[:25]:
                         swap.addAction(literal(other.name)).triggered.connect(
                             lambda _=False, sid=other.id: self._swap_leaf(sid))
@@ -2568,6 +2569,13 @@ class MainWindow(QMainWindow):
             from sprigcast.app.menu_look import danger
 
             menu.addAction(danger(tt(acts["remove"])))  # (Petal README 12: Remove in red, last)
+            from sprigcast.app.menu_look import group_rows
+
+            group_rows(menu, ((tr("Set Up"), (tr("Preview"), acts["settings"].text(), acts["filters"].text(),
+                                             acts["rename"].text())),
+                              (tr("Copy"), (tr("Copy"), tr("Duplicate"), tr("Paste"))),
+                              (tr("Place"), (tr("Transform"),)),
+                              (tr("More"), (tr("Group"), tr("Projector")))))
         return menu
 
     def _scene_context_menu(self, pos) -> None:
@@ -2621,10 +2629,7 @@ class MainWindow(QMainWindow):
                 part = self.collection.main_part(scene)
                 self._add_plugin_previews(menu, self._leaves_of(part, self.build_canvas))
                 for leaf in self._leaves_of(part, self.build_canvas):  # its plugins' own entries (Snooze Next Ad)
-                    entries: list = []
-                    plugin_hooks.fill_item_menu(self.api, leaf, lambda label, fn, e=entries: e.append((label, fn)))
-                    for label, fn in entries:
-                        menu.addAction(tt(label)).triggered.connect(lambda _=False, f=fn: self._plugin_menu_ran(f))
+                    self._add_plugin_entries(menu, leaf)
                 # (Petal 371: one Add To, Pick Blooms… last; it keeps the sprig's name, user 2026-12-09)
                 add_to = menu.addMenu(tt("Add “{value}” To", value=literal(part.name)))
                 self._fill_add_to(add_to, part)
@@ -2670,6 +2675,13 @@ class MainWindow(QMainWindow):
         new.addSeparator()
         new.addAction(cap(PART)).triggered.connect(lambda: self._add_part())
         new.addAction(tt("{value} folder", value=cap(PART))).triggered.connect(lambda: self._add_folder(holds="part"))
+        from sprigcast.app.menu_look import group_rows
+
+        group_rows(menu, ((tr("Set Up"), (tr("Rename"), tr("Preview"))),
+                          (tr("Where It's Used"), ("Add “", tr("Used In"))),
+                          (tr("Looks"), (tr("Live states"), tr("Overlay"), tr("Link With"), tr("Lights"))),
+                          (tr("Organize"), (tr("Move to Folder"), tr("Split"))),
+                          (tr("More"), (tr("Projector"),))))
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
         menu.exec(self.scene_tree.viewport().mapToGlobal(pos))
         menu.deleteLater()
@@ -2729,6 +2741,10 @@ class MainWindow(QMainWindow):
             remove.setToolTip(tr("It's in {value}: remove it there", value=self._names(placed)))
         else:
             remove.triggered.connect(lambda _=False: self._remove_sound(source_id))
+        from sprigcast.app.menu_look import group_rows
+
+        group_rows(menu, ((tr("Set Up"), (tr("Settings"), tr("Filters"), tr("Rename"))),
+                          (tr("Where It Plays"), (tr("Type"), tr("Plays In"), tr("Playback"), tr("Keep")))))
 
     def _add_keep_on_live(self, menu: QMenu, sound: Sound) -> None:
         from sprigcast.app import sound_menu
@@ -9991,15 +10007,24 @@ class MainWindow(QMainWindow):
     def _fill_plugin_menu(self, menu: QMenu, source_id: str) -> None:
         """Right-click entries plugins add for their own sources (Add a minute, Reset to 0, Stop replay...).
         Effects on one item (Pixelate, Black out, Freeze) are not listed: they're filters (user, 2026-11-20)."""
-        entries: list[tuple[str, object]] = []
         config = self.collection.source(source_id)
         # (Thyme 2026-12-23) a plugin card in its own sprig: right-clicking the card is right-clicking the sprig,
         # so the plugin's entries (Snooze Next Ad, Add One) come from the leaves inside it
         inside = self._plugin_leaves(source_id, self._scene().canvas) if config is not None \
             and config.kind == PART_KIND else [config]
         for leaf in inside:
-            plugin_hooks.fill_item_menu(self.api, leaf, lambda label, fn: entries.append((label, fn)))
-        if entries:
+            self._add_plugin_entries(menu, leaf)
+
+    def _add_plugin_entries(self, menu: QMenu, leaf) -> None:
+        """A plugin's own entries under a heading with its name (user 2026-12-23 menus "categorized")."""
+        entries: list[tuple[str, object]] = []
+        plugin_hooks.fill_item_menu(self.api, leaf, lambda label, fn: entries.append((label, fn)))
+        if not entries:
+            return
+        cls = source_class(leaf.kind) if leaf is not None else None
+        if hasattr(menu, "heading"):
+            menu.heading(tt(getattr(cls, "label", "") or leaf.name))
+        else:
             menu.addSeparator()
         for label, fn in entries:
             menu.addAction(tt(label)).triggered.connect(lambda _=False, f=fn: self._plugin_menu_ran(f))
