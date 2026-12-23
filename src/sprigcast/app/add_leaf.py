@@ -20,6 +20,7 @@ from PySide6.QtCore import QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QButtonGroup,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -111,8 +112,8 @@ class LeafTile(QAbstractButton):
         self.setText(tt(kind.name))
         self.setAccessibleName(self.text())
         self.setAccessibleDescription(tt(kind.small))
-        self.setCheckable(True)
-        self.setAutoExclusive(True)
+        self.setCheckable(True)  # one pick across both cards: the sheet's tile_group (auto-exclusive only spans
+        # one parent, so a Camera picked in Capture stayed picked beside Text in Decorate, Lichen 0.7-3)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(self.TALL)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
@@ -263,6 +264,8 @@ class AddLeafSheet(CardDialog):
         super().__init__("Add a Leaf", window, width=min(self.WIDE, room.width() - 24 if room is not None else self.WIDE))
         self.picked = Picked()
         self.tiles: dict[str, LeafTile] = {}
+        self.tile_group = QButtonGroup(self)
+        self.tile_group.setExclusive(True)
         self.chips: list[tuple[QPushButton, Chip]] = []
         self.lines: list[ChipLine] = []  # Plugins' and Use Again's chips
 
@@ -370,6 +373,7 @@ class AddLeafSheet(CardDialog):
         row.setSpacing(10)
         for kind in kinds:
             tile = self.tiles[kind.key] = LeafTile(kind)
+            self.tile_group.addButton(tile)
             tile.clicked.connect(self._say)
             row.addWidget(tile, 1)
         for _ in range(6 - len(kinds)):  # a kind this computer can't add leaves its spot, so both rows line up
