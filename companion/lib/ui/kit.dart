@@ -85,7 +85,7 @@ class EvenPage extends StatelessWidget {
     final tight = small(context);
     final screen = MediaQuery.sizeOf(context);
     final side = screen.height >= upright && screen.width < 600;
-    final pad = padding ?? EdgeInsets.fromLTRB(tight ? 14 : 18, tight ? 10 : 14, tight ? 14 : 18, tight ? 10 : 16);
+    final pad = padding ?? EdgeInsets.fromLTRB(tight ? 14 : 18, tight ? 10 : 14, tight ? 14 : 18, 16);
     final page = RowsAtLeast(
       least: rows,
       child: LayoutBuilder(
