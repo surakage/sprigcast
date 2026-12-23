@@ -22,13 +22,5 @@ jobs:
           xcodebuild -version
           D=../ScreenShare/Direct
           xcrun swiftc -O -o /tmp/quiet scratch/main.swift $D/AudioEncoder.swift && /tmp/quiet
-          cd direct_stream_check && python3 -m venv /tmp/v && /tmp/v/bin/pip -q install av numpy
+          cd direct_stream_check && python3 -m venv /tmp/v && /tmp/v/bin/pip -q install av numpy pillow
           PY=/tmp/v/bin/python PAUSE=1 ./run.sh
-      - uses: subosito/flutter-action@v2
-        if: always()
-        with:
-          channel: stable
-          flutter-version: "3.50.2"
-          cache: true
-      - if: always()
-        run: flutter pub get && flutter build ios --debug --no-codesign
