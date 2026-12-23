@@ -504,6 +504,19 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
               ],
             ],
           ),
+          // iPhone: its broadcast sheet starts with the Microphone off, so a Screen stream would go out silent
+          if (!pc && GoSetup.iPhone && goSetup.source == 'screen')
+            ListCard(
+              children: [
+                KitRow(
+                  key: const Key('goMic'),
+                  leading: KitTile(Icons.mic_rounded, Canopy.standBy, size: small(context) ? 30 : 36),
+                  title: t('Microphone'),
+                  sub: t('Turn it on in the next pop-up'),
+                  keepSub: true,
+                ),
+              ],
+            ),
           if (warning != null) _warn(warning),
           if (problem != null)
             Text(

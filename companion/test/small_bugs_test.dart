@@ -8,8 +8,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:sprigcast_companion/feel.dart';
+import 'package:sprigcast_companion/golive/go_sheet.dart';
+import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/place_sheets.dart';
 import 'package:sprigcast_companion/golive/titles.dart';
+import 'package:sprigcast_companion/ui/me_tab.dart';
 import 'package:sprigcast_companion/ui/pair_screen.dart';
 
 void main() {
@@ -84,5 +87,45 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
     await tester.pumpWidget(const SizedBox());
     titles.dispose();
+  });
+
+  testWidgets("iPhone, Screen: Go Live says to turn on the broadcast sheet's Microphone", (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(() {
+      GoSetup.testAndroid = null;
+      goSetup.setSource('camera');
+    });
+    for (final (android, source, shown) in [
+      (false, 'screen', true),
+      (false, 'camera', false),
+      (true, 'screen', false),
+    ]) {
+      GoSetup.testAndroid = android;
+      goSetup.setSource(source);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: GoLiveSheet(status: const PhoneStatus(battery: 90, heatC: 30))),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('goMic')), shown ? findsOneWidget : findsNothing, reason: '$android $source');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('Read Chat Aloud can be switched on before going live, on the Look page', (tester) async {
+    GoSetup.testAndroid = true;
+    addTearDown(() => GoSetup.testAndroid = null);
+    tester.view.physicalSize = const Size(390, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: LookPage()));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.descendant(of: find.byType(LookPage), matching: find.text('Read Chat Aloud')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 }
