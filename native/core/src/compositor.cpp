@@ -267,8 +267,8 @@ struct Renderer {
         const int was_w = target_w, was_h = target_h;
         bool drew = false;
         face_snap(dev, source, face_scene, face_parent, quad_w, quad_h, corners, frame,
-                  [&](ID3D11RenderTargetView *small, int w, int h) {
-                      bind_target(small, w, h);
+                  [&](ID3D11RenderTargetView *snap, int w, int h) {
+                      bind_target(snap, w, h);
                       Corner upright[4] = {{0, 0, q[0].u, q[0].v},
                                            {double(w), 0, q[1].u, q[1].v},
                                            {0, double(h), q[2].u, q[2].v},
