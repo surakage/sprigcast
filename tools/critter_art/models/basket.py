@@ -6,6 +6,7 @@ import json, os, sys, random
 from kit import *
 from parts import soft, limb, line, outline_shape
 from forms import leaf, flat
+from mathutils import Quaternion
 from bpy_extras.object_utils import world_to_camera_view
 
 PX = int(os.environ.get("PX", "100"))
@@ -20,7 +21,7 @@ LOOK = {
                  gem="#cfe6ff", gem2="#8fb6ea", petal="#e4ecff", mid="#ffe9a0"),
 }
 MOVES = {"fall": 14, "open": 6, "hover": 8, "shut": 8, "land": 8, "rock1": 14, "rock2": 14, "rock3": 14, "caught": 16,
-         "sit": 12, "struggle": 14, "burst": 22}
+         "sit": 12, "struggle": 14, "burst": 26}
 
 
 def round_at(z):
@@ -36,6 +37,7 @@ class Basket:
         self.squash = bone("squash", self.tilt)
         self.body = bone("body", self.squash)
         self.pieces = []  # (object, middle, which part of it)
+        self.points = {}  # a piece's name: points all over it (burst)
         self._weave(c)
         self._mouth(c)
         self._crown(kind, c)
@@ -276,41 +278,61 @@ class Basket:
         self.tilt.location = mid - Euler(turn).to_matrix() @ mid
 
     def burst(self, t):
-        """It comes apart into woven pieces of wall and a few loose strands, which fall and skip once on the ground."""
+        """It comes apart: each piece of wall and loose strand hops up, turns over, lands with a skip and lies flat."""
         self.lining.hide_render = self.light.hide_render = True
-        rnd = random.Random(11)
         parts = {}
         for o, at, part in self.pieces:
             parts.setdefault(part, []).append((o, at))
+        middles = {part: sum((a for _o, a in members), Vector()) / len(members) for part, members in parts.items()}
+        walls = sorted((part for part in parts if len(parts[part]) > 1), key=lambda part: middles[part].x)
+        rnd = random.Random(11)
         for part, members in parts.items():
-            at = sum((a for _o, a in members), Vector()) / len(members)
-            big = len(members) > 1
-            reach = .55 if big else .42 if part.startswith(("door", "top")) else .16  # how far it goes from its middle
-            wall = 1.05 - reach
-            across = at.x * 1.8 + rnd.uniform(-4.4, 4.4)
-            v = Vector((across, rnd.uniform(-.2, .6), min(6.6, rnd.uniform(2.2, 6.4) + at.z * 1.4)))
-            spin = Vector((rnd.uniform(-9, 9), rnd.uniform(-9, 9), rnd.uniform(-6, 6)))
-            if big:  # the walls go outwards, turning slower than a strand does
-                v = Vector((at.x * (7.0 if at.y > 0 else 3.6) - .9 + rnd.uniform(-.8, .8), max(0, at.y) * .8, rnd.uniform(3.4, 5.2) + at.z * 1.6))
-                spin *= .5
+            at = middles[part]
+            if part in walls:  # the walls side by side over the ground, the ones in front nearer
+                n = walls.index(part)
+                to, land = Vector((-3.0 + 3.55 * n / (len(walls) - 1), (-.55, .25)[n % 2], 0)), .44 + .07 * (n * 2 % 3)
+            else:
+                to, land = Vector((rnd.uniform(-3.2, .8), rnd.uniform(-1.0, .3), 0)), rnd.uniform(.46, .64)
+            out = Vector((at.x, at.y, 0))
+            # lying down: the side that faced out faces up (what stood on top falls on its side)
+            flat = out.rotation_difference(Vector((0, 0, 1))) if out.length > .15 else (
+                Quaternion() if part.startswith("top") else Euler((math.pi / 2, 0, 0)).to_quaternion())
+            flat = Euler((0, 0, rnd.uniform(-.7, .7))).to_quaternion() @ flat
+            over = Vector((rnd.uniform(-1, 1), 1 if to.x < at.x else -1, 0)).normalized()  # over the way it goes
             tt = t + .035  # already on its way in the first picture
-            p, left, turned = at.copy(), tt, 0.0
-            while left > 0:
-                d = min(left, .01)
-                v.z -= 13 * d
-                p += v * d
-                turned += d
-                if p.x > max(wall, at.x) and v.x > 0:  # the stage ends a little to its right: back it comes
-                    v.x *= -.5
-                if p.z < reach and v.z < 0:
-                    p.z, v = reach, Vector((v.x * .55, v.y * .55, -v.z * .38))
-                    spin *= .5
-                left -= d
-            turn = Euler(spin * turned)
+            k = min(1.0, tt / land)
+            way = 1 - (1 - min(1.0, tt / (land + .22))) ** 2  # it slides a little further where it lands
+            turn = Quaternion(over, -math.tau * (1 - k) * k * 1.2) @ Quaternion().slerp(flat, k * k * (3 - 2 * k))
+            shape = [turn @ (v - at) for v in self._points(members)]
+            low = min(v.z for v in shape)
+            start = min(v.z for v in self._points(members))
+            if k < 1:  # up and down again
+                height = start * (1 - k) + 28 * land * land * k * (1 - k)
+            else:  # one small skip
+                b = (tt - land) / .20
+                height = .13 * 4 * b * (1 - b) if b < 1 else 0.0
+            p = Vector((at.x + (to.x - at.x) * way, at.y + (to.y - at.y) * way, height - low))
             for o, _at in members:
                 size = 1 - (1 - o.get("left", 1.0)) * min(1.0, t / .12)
                 m = Matrix.Translation(p) @ turn.to_matrix().to_4x4() @ Matrix.Scale(size, 4) @ Matrix.Translation(-at)
                 o.matrix_basis = m if o.type == "MESH" else m @ Matrix.Translation(Vector(o["home"]))
+
+    def _points(self, members):
+        """Points all over a piece, where they are while the Basket is whole (kept: it's asked for every picture)."""
+        key = members[0][0].name
+        if key not in self.points:
+            found = []
+            for o, _at in members:
+                home = Matrix() if o.type == "MESH" else Matrix.Translation(Vector(o["home"]))
+                for part in (o, *o.children_recursive):
+                    if part.type != "MESH":
+                        continue
+                    where, up = Matrix(), part
+                    while up is not o:
+                        where, up = up.matrix_local @ where, up.parent
+                    found += [home @ where @ v.co for v in list(part.data.vertices)[::7]]
+            self.points[key] = found
+        return self.points[key]
 
 
 def main():

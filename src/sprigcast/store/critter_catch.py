@@ -1183,7 +1183,7 @@ def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, kee
         k = t / BREAK_S
         fade = min(1.0, (1 - k) / 0.26)  # its pieces land, lie there a moment, and fade
         pose.shadow = 1 - min(1.0, k / 0.4)
-        basket(ground, "burst", _film_at(t, BREAK_S * 0.67, 0, 21), op=fade)  # its walls fly apart
+        basket(ground, "burst", _film_at(t, BREAK_S * 0.75, 0, 25), op=fade)  # its walls fly apart
         pose.dust = _thump(t, BASKET_W * 0.42) if t < 0.5 else []
         pose.keeper = "" if k > 0.5 else pose.keeper
         return
