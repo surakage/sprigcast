@@ -415,3 +415,27 @@ def test_it_rests_when_neither_live_nor_recording_and_comes_back(cap, monkeypatc
         plugin_hooks.output_changed("record", None)
         source.sleep()
         source.stop()
+
+
+def test_it_keeps_listening_while_an_app_watches_sprigcast_camera(cap, monkeypatch):
+    # (Dew) captions on SprigCast Camera in a Zoom or Discord call must not stop after 5 minutes
+    from sprigcast.audio import listen
+    from sprigcast.output import virtualcam
+
+    monkeypatch.setattr(listen, "SOUNDS", [("mic-1", "Mic")])
+    monkeypatch.setattr(virtualcam, "WATCHED", [True])
+    plugin_hooks.output_changed("stream", None)
+    plugin_hooks.output_changed("record", None)
+    source = create_source("live_captions", "cc", {})
+    monkeypatch.setattr(source, "_life", lambda: None)
+    source.start()
+    try:
+        start = source._idle_since
+        source.rest_look(start + 6 * 60)
+        assert source.ear.on_block in listen.LISTENERS.get("mic-1", ())  # in a call: still listening
+        virtualcam.WATCHED[0] = False  # the call ended
+        source.rest_look(start + 6 * 60 + cap.REST_AFTER_S + 1)
+        assert not listen.LISTENERS.get("mic-1")
+    finally:
+        source.sleep()
+        source.stop()
