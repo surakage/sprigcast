@@ -50,7 +50,7 @@ Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test
 - Critter Catch v71: the same critters, larger, with moves of their own (they walk in, look about, call, spot the
   Basket, kick in its light, burst free and run), and three Baskets in 3D that fall, open, wobble, bloom on a catch,
   break apart or get kicked away. Chat, alerts, plugin previews and the Twitch extension show the new critters, and in
-  the extension a critter moves when it's pointed at (#PRNUM).
+  the extension a critter moves when it's pointed at (#2292).
 
 ### Fixed
 
@@ -62,7 +62,7 @@ Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test
 - The Lights window no longer cuts off on the right (#2182).
 - Linux: the Alerts Text tab shows whole, the free part of Tools > AI fades when Test is off, the TikTok tab shows
   only on Windows, the Lights window uses Linux words, and Pip is off the Sprigs list (#2183).
-- The Twitch extension's upload file can be made again after the font was split into weights (#PRNUM).
+- The Twitch extension's upload file can be made again after the font was split into weights (#2292).
 
 ## Beta 0.6.1 (2026-12-20)
 
