@@ -21,7 +21,7 @@ def test_picking_keeps_the_width():
     chip = next(iter(dialog.content.values()))
     chip_width = chip.width()
     chip.click()
-    dialog.live.click()  # shows the places row: taller, not narrower
+    dialog.modes["live"].click()
     QApplication.processEvents()
     assert dialog.width() == width and chip.width() == chip_width
     dialog.close()
