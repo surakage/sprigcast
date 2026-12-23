@@ -919,6 +919,15 @@ function bingoGoal(size, win) {
   return new Set(win === "corners" ? corners : win === "x" ? x : []);
 }
 
+// " · next in 0:09", gone once it reaches 0 (a late call or an old snapshot never sits on 0:00)
+function bingoNext(at) {
+  const left = (at || 0) * 1000 - Date.now();
+  if (left <= 500) return "";
+  const part = el("span", {}, " · ", ticking("next in ", at));
+  setTimeout(() => part.remove(), left);
+  return part;
+}
+
 // Fits the 500 px panel with no scrolling: a one-line "just called" row, the card sized to the room left (names
 // only on 3 x 3), and BINGO! kept at the bottom of the view
 function drawBingo(view) {
@@ -930,8 +939,7 @@ function drawBingo(view) {
     last ? portrait(last, false, { alt: "" }, true) : "",
     el("div", {}, el("small", { class: "quiet" }, game.over ? "Game over" : last ? "Just called" : "Starting soon…"),
        last ? el("b", {}, last.name) : "",
-       el("small", { class: "quiet" }, `Win: ${BINGO_SHORT[win]}`, game.next ? " · " : "",
-          game.next ? ticking("next in ", game.next) : ""))));
+       el("small", { class: "quiet" }, `Win: ${BINGO_SHORT[win]}`, bingoNext(game.next)))));
   const userId = window.Twitch.ext.viewer.id;
   if (state.linked && userId) {
     const goal = bingoGoal(game.size, win);
