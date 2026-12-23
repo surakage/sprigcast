@@ -2,6 +2,7 @@
 Memes, Critter Bingo and Next Stream's week."""
 
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -357,6 +358,36 @@ def test_scares_and_memes_draw_play_loud_and_stickers_dont_wait(ledger):
     assert sticker.born == 10.0 and sticker.size == 1.6
     assert acorns.special("ghost", 0.5, 0.5, now=10.0).born > 10.0
     assert acorns._thing("cool shades") == "sp_shades" and acorns._thing("tomato") == "tomato"
+
+
+def test_memes_follow_the_face_the_webcam_sees_else_sit_where_tapped():
+    """(user 2026-12-23 "face tracking if a webcam is available if not let them place it where ever")"""
+    from sprigcast import acorn_pranks, acorn_specials
+    from sprigcast.core import faces
+
+    faces.forget()
+    sp = acorn_specials.make("googly", 0.3, 0.3, 0.0)
+    at = acorn_pranks.spot(sp, 1000, 1000, now=5.0)
+    assert not at.tracked and at.nose == (300, 300)  # no webcam: where the viewer tapped
+    assert faces.wanted(now=5.5) and not faces.wanted(now=7.0)  # the finder looks only while a meme is up
+    face = {"box": (0.6, 0.2, 0.2, 0.3), "eyes": ((0.74, 0.32), (0.65, 0.3)), "nose": (0.7, 0.38), "mouth": (0.7, 0.44)}
+    faces.publish([face], now=5.0)
+    near = acorn_specials.make("googly", 0.66, 0.35, 0.0)
+    at = acorn_pranks.spot(near, 1000, 1000, now=5.1)
+    assert at.tracked and at.nose == (700, 380) and at.eyes[0][0] < at.eyes[1][0] and at.top[1] < 220
+    assert abs(at.s - 92 / 0.44) < 2 and 10 < at.tilt < 15  # sized by the eyes' gap, turned with the head
+    faces.publish([{**face, "box": (0.5, 0.2, 0.2, 0.3), "nose": (0.6, 0.38)}], now=5.2)
+    moved = acorn_pranks.spot(near, 1000, 1000, now=5.25)
+    assert 600 < moved.nose[0] < 700  # follows, smoothed
+    gone = acorn_pranks.spot(near, 1000, 1000, now=9.0)
+    assert gone.tracked and gone.nose == moved.nose  # out of sight: stays where it last was
+    assert not acorn_pranks.spot(acorn_specials.make("googly", 0.1, 0.9, 0.0), 1000, 1000, now=5.25).tracked  # far away
+    acorns = _plugin("acorn_toss")
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "follow_face": False})
+    faces.publish([face], now=time.monotonic())
+    assert not acorn_pranks.spot(acorns.special("stache", 0.66, 0.35), 1000, 1000).tracked
+    acorns._SETTINGS.update(acorns.AcornTossSource.defaults)
+    faces.forget()
 
 
 def test_your_own_pictures_go_to_the_extension_small(tmp_path):

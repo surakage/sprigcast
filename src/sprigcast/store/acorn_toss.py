@@ -23,7 +23,8 @@ Each costs Chat Bot points (your "Leaves"), set per item; a viewer waits Each Vi
                        Village Critters take over the screen with their own sounds (acorn_specials); Bits by default
     Scares             Ghost Scare, Bat Swarm, Spider Drop, Lights Out: a fright with a loud sound (acorn_pranks)
     Memes              Cool Shades, Clown Nose, Party Hat, Crown, Fancy Mustache, Googly Eyes stick on the
-                       streamer's face (the viewer taps its middle; Meme Size), and Air Horn, Ba Dum Tss, Sad Trombone
+                       streamer's face (they follow the face the webcam sees, core.faces; with no webcam or no face found, they sit
+                       where the viewer tapped; Meme Size), and Air Horn, Ba Dum Tss, Sad Trombone
     Paid With          Leaves only, Bits only, or both, for each throwable and special
     The Pouch          what a viewer bought and didn't throw yet (bundles, a Stamp Card's prize, a saved Bits Basket,
                        Bits that couldn't play): kept on this PC between streams (acorn_extras); nothing runs out
@@ -65,7 +66,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 75, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 76, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
           "new": "New: Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
@@ -319,6 +320,8 @@ def special(kind: str, x: float, y: float, name: str = "", note: str = "", now: 
             now = min(sp.born + sp.seconds for sp in playing)
     size = acorn_pranks.MEME_SIZES.get(str(_SETTINGS.get("meme_size") or "medium"), 1.0)
     sp = acorn_specials.make(kind, x, y, now, name, note, size)
+    if sticker and not _SETTINGS.get("follow_face", True):
+        sp.track["off"] = True  # stays where the viewer tapped
     with _LOCK:
         PLAYING.append(sp)
         del PLAYING[:-12]
@@ -987,7 +990,8 @@ class AcornTossSource(Source):
                 "blocked": "", "bundles": True, "bundle_10": 10, "bundle_25": 20,
                 "stamps": True, "stamp_goal": 5, "bits_stamp": "50", "stamp_prize": "random", "say_stamps": True,
                 "medals": True, "say_medals": True, "show_medals": True,
-                "storm_bits_goal": 0, "golden_goal": 0, "say_golden": True, "mods": True, "meme_size": "medium"}
+                "storm_bits_goal": 0, "golden_goal": 0, "say_golden": True, "mods": True, "meme_size": "medium",
+                "follow_face": True}
     _PAYS = (*(i for i, _n, _c, _s in ITEMS), "custom", *(f"sp_{sid}" for sid in acorn_specials.IDS))
     choices = {"size_pick": SIZES, **{f"pay_{i}": PAY_WAYS for i in _PAYS},
                **{f"bits_{i}": BITS_CHOICES for i in _PAYS}, "bits_stamp": BITS_CHOICES, "stamp_prize": STAMP_PRIZES,
@@ -1021,7 +1025,8 @@ class AcornTossSource(Source):
               "say_stamps": "Say Full Cards In Chat", "medals": "Medals", "say_medals": "Say New Medals In Chat",
               "show_medals": "Show Platinum Medals On Stream", "storm_bits_goal": "Acorn Storm Bits Goal (0: off)",
               "golden_goal": "Golden Acorn Bits Goal (0: off)", "say_golden": "Say the Golden Acorn In Chat",
-              "mods": "Moderators Can Use !toss", "meme_size": "Meme Size (on the streamer's face)"}
+              "mods": "Moderators Can Use !toss", "meme_size": "Meme Size (on the streamer's face)",
+              "follow_face": "Memes Follow My Face (webcam)"}
     _SPECIAL_KEYS, _SCARE_KEYS, _MEME_KEYS = (
         tuple(k for sid in acorn_specials.IDS if acorn_specials.GROUP[sid] == group
               for k in (f"on_sp_{sid}", f"pay_sp_{sid}", f"bits_sp_{sid}", f"cost_sp_{sid}"))
@@ -1037,7 +1042,7 @@ class AcornTossSource(Source):
              ("Your Own", ("folder", "custom_cost")),
              ("Specials", (*_SPECIAL_KEYS, "blocked")),
              ("Scares", _SCARE_KEYS),
-             ("Memes", (*_MEME_KEYS, "meme_size")),
+             ("Memes", (*_MEME_KEYS, "meme_size", "follow_face")),
              ("Throwing", ("cooldown", "free_every", "on_screen", "size_pick", "stay", "say_chat")),
              ("Paying", _PAYING),
              ("Pouch, Stamps and Medals", _EXTRAS),
@@ -1055,7 +1060,7 @@ class AcornTossSource(Source):
     steps = (("What Viewers Throw", tuple(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"cost_{i}"))
               + ("folder", "custom_cost")),
              ("Specials", (*_SPECIAL_KEYS, "blocked")),
-             ("Scares and Memes", (*_SCARE_KEYS, *_MEME_KEYS, "meme_size")),
+             ("Scares and Memes", (*_SCARE_KEYS, *_MEME_KEYS, "meme_size", "follow_face")),
              ("Paying", _PAYING),
              ("Pouch, Stamps and Medals", _EXTRAS),
              ("Free Throws and Goals", ("cooldown", "free_every", *_GOALS)),

@@ -65,6 +65,7 @@ class Special:
     herd: tuple = ()
     films: dict = field(default_factory=dict)  # name -> its critter_stage.Film, held while this plays
     size: float = 1.0  # a meme's size (Meme Size)
+    track: dict = field(default_factory=dict)  # a meme following the streamer's face (acorn_pranks.spot)
 
     @property
     def seconds(self) -> float:

@@ -780,7 +780,7 @@ const GROUPS = [
 ];
 
 function aimWords(tag) {
-  if (tag === "meme") return "Tap the middle of the streamer's face";
+  if (tag === "meme") return "Tap the streamer's face";
   return tag ? "Tap where it happens" : "Tap where it lands";
 }
 

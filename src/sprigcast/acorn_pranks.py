@@ -192,37 +192,100 @@ def dark(d, sp, t: float, w: int, h: int) -> None:
 
 # Memes on the streamer -------------------------------------------------------------------------------------------
 
-def shades(d, sp, t: float, w: int, h: int) -> None:
+class Spot:
+    """Where a meme sits on the streamer this moment, in pixels: the face's own points when the face finder sees a face
+    near the viewer's tap (core.faces), else points laid out round the tap itself."""
+
+    def __init__(self, cx, cy, s, tilt, eyes, nose, lip, top, tracked):
+        self.cx, self.cy, self.s, self.tilt = cx, cy, s, tilt
+        self.eyes, self.nose, self.lip, self.top, self.tracked = eyes, nose, lip, top, tracked
+
+
+FOLLOW = 0.35  # how far a meme moves toward the face each frame (smooths the finder's jitter); a face that goes
+# out of sight leaves the meme where it last was
+
+
+def spot(sp, w: int, h: int, now: float | None = None) -> Spot:
+    import time
+
+    from sprigcast.core import faces
+
+    now = time.monotonic() if now is None else now
     s = face(sp, h)
-    cx, cy = sp.x * w, sp.y * h - 0.12 * s
+    x, y = sp.x * w, sp.y * h
+    found = None
+    if not sp.track.get("off"):
+        faces.want(1.5, now)  # the finder looks only while a meme is up
+        found = faces.nearest(sp.x, sp.y, now=now)
+    if found is not None:
+        bx, by, bw, bh = found["box"]
+        if "eyes" in found:
+            (lx, ly), (rx, ry) = found["eyes"]
+            ex, ey = (lx + rx) / 2 * w, (ly + ry) / 2 * h
+            gap = math.hypot((rx - lx) * w, (ry - ly) * h)
+            want = {"s": gap / 0.44, "tilt": math.degrees(math.atan2((ry - ly) * h, (rx - lx) * w)), "ex": ex, "ey": ey}
+        else:
+            want = {"s": bw * w * 0.95, "tilt": 0.0, "ex": (bx + bw / 2) * w, "ey": (by + bh * 0.4) * h}
+        nx, ny = found.get("nose", ((bx + bw / 2), (by + bh * 0.58)))
+        want.update(nx=nx * w, ny=ny * h, top=by * h)
+        mouth = found.get("mouth")
+        want.update(lx=(nx + mouth[0]) / 2 * w if mouth else nx * w, ly=(ny + mouth[1]) / 2 * h if mouth else ny * h + 0.16 * want["s"])
+        old = sp.track or {}
+        k = 1.0 if not old.get("live") else FOLLOW
+        sp.track = {key: old.get(key, v) + (v - old.get(key, v)) * k for key, v in want.items()}
+        sp.track.update(live=True, seen=now)
+    if sp.track.get("live"):
+        tr = sp.track
+        s2, tilt = tr["s"], tr["tilt"]
+        a = math.radians(tilt)
+        side = (math.cos(a) * 0.22 * s2, math.sin(a) * 0.22 * s2)
+        eyes = ((tr["ex"] - side[0], tr["ey"] - side[1]), (tr["ex"] + side[0], tr["ey"] + side[1]))
+        up = (math.sin(a), -math.cos(a))  # "up" on the tilted face
+        top = (tr["ex"] + up[0] * (tr["ey"] - tr["top"] + 0.05 * s2), tr["ey"] + up[1] * (tr["ey"] - tr["top"] + 0.05 * s2))
+        return Spot(tr["nx"], tr["ny"], s2, tilt, eyes, (tr["nx"], tr["ny"]), (tr["lx"], tr["ly"]), top, True)
+    return Spot(x, y, s, 0.0, ((x - 0.22 * s, y - 0.12 * s), (x + 0.22 * s, y - 0.12 * s)), (x, y), (x, y + 0.16 * s),
+                (x, y - 0.45 * s), False)
+
+
+def _above(at: tuple[float, float], tilt: float, by: float) -> tuple[float, float]:
+    a = math.radians(tilt)
+    return at[0] + math.sin(a) * by, at[1] - math.cos(a) * by
+
+
+def shades(d, sp, t: float, w: int, h: int) -> None:
+    f = spot(sp, w, h)
+    cx = (f.eyes[0][0] + f.eyes[1][0]) / 2
+    cy = (f.eyes[0][1] + f.eyes[1][1]) / 2
     land = 1.2
     y = -0.1 * h + (cy + 0.1 * h) * min(1.0, t / land)  # slow and steady, then there
-    _put(d, "shades", _shades(), cx, y, 1.05 * s, opacity=_fade(sp, t), shadow=0.04 * min(1.0, t / 1.2))
+    _put(d, "shades", _shades(), cx, y, 1.05 * f.s, turn=f.tilt, opacity=_fade(sp, t), shadow=0.04 * min(1.0, t / 1.2))
 
 
 def clown(d, sp, t: float, w: int, h: int) -> None:
-    s = face(sp, h)
+    f = spot(sp, w, h)
     k = 1 + 0.45 * math.exp(-6 * t) * math.sin(t * 22)
     if t > 0.5:
         k += 0.3 * math.exp(-6 * (t - 0.5)) * math.sin((t - 0.5) * 22)
-    _put(d, "nose", _nose(), sp.x * w, sp.y * h, 0.3 * s * min(1.0, t / 0.08), sx=k, sy=2 - k, opacity=_fade(sp, t), shadow=0.12)
+    _put(d, "nose", _nose(), f.nose[0], f.nose[1], 0.3 * f.s * min(1.0, t / 0.08), turn=f.tilt, sx=k, sy=2 - k,
+         opacity=_fade(sp, t), shadow=0.12)
 
 
 def party(d, sp, t: float, w: int, h: int) -> None:
-    s = face(sp, h)
-    cx, cy = sp.x * w, sp.y * h - 0.7 * s
+    f = spot(sp, w, h)
+    cx, cy = _above(f.top, f.tilt, 0.25 * f.s)
     land = 0.4
     y = -0.2 * h + (cy + 0.2 * h) * _ease(t / land)
-    _put(d, "hat", _hat(), cx, y, 0.8 * s, turn=-8 + math.sin(t * 3) * 3, opacity=_fade(sp, t),
+    _put(d, "hat", _hat(), cx, y, 0.8 * f.s, turn=f.tilt - 8 + math.sin(t * 3) * 3, opacity=_fade(sp, t),
          shadow=0.05 * _ease(t / land))
     if t > land:
         rnd = random.Random(sp.seed)
         age = t - land
+        bx, by = sp.track.setdefault("burst", (cx, cy))  # the confetti flies from where the hat landed
         for n in range(40):
             ang = rnd.uniform(-math.pi, 0)
             speed = rnd.uniform(300, 900)
-            x = cx + math.cos(ang) * speed * age * 0.8
-            y2 = cy + math.sin(ang) * speed * age + 500 * age * age
+            x = bx + math.cos(ang) * speed * age * 0.8
+            y2 = by + math.sin(ang) * speed * age + 500 * age * age
             if y2 > h + 40:
                 continue
             _put(d, f"confetti{n % 5}", _confetti(n % 5), x, y2, 34, turn=age * rnd.uniform(200, 600),
@@ -230,40 +293,38 @@ def party(d, sp, t: float, w: int, h: int) -> None:
 
 
 def crown(d, sp, t: float, w: int, h: int) -> None:
-    s = face(sp, h)
-    cx, cy = sp.x * w, sp.y * h - 0.72 * s
+    f = spot(sp, w, h)
+    cx, cy = _above(f.top, f.tilt, 0.27 * f.s)
     land = 0.8
     y = -0.2 * h + (cy + 0.2 * h) * _ease(t / land)
-    _put(d, "crown", _crown(), cx, y, 0.95 * s, turn=math.sin(t * 2.5) * 2, opacity=_fade(sp, t),
+    _put(d, "crown", _crown(), cx, y, 0.95 * f.s, turn=f.tilt + math.sin(t * 2.5) * 2, opacity=_fade(sp, t),
          shadow=0.05 * _ease(t / land))
     if t > land:
         rnd = random.Random(sp.seed)
         for n in range(6):  # sparkles round it
             k = ((t - land) * 1.4 + n / 6) % 1
-            _put(d, "spark", _spark(), cx + rnd.uniform(-0.5, 0.5) * s, cy + rnd.uniform(-0.3, 0.2) * s,
-                 0.12 * s * math.sin(k * math.pi), turn=k * 90, opacity=_fade(sp, t))
+            _put(d, "spark", _spark(), cx + rnd.uniform(-0.5, 0.5) * f.s, cy + rnd.uniform(-0.3, 0.2) * f.s,
+                 0.12 * f.s * math.sin(k * math.pi), turn=k * 90, opacity=_fade(sp, t))
 
 
 def stache(d, sp, t: float, w: int, h: int) -> None:
-    s = face(sp, h)
+    f = spot(sp, w, h)
     k = 1.6 - 0.6 * _ease(t / 0.15)
-    _put(d, "stache", _stache(), sp.x * w, sp.y * h + 0.16 * s, 0.75 * s * k, turn=math.sin(t * 6) * 4 * math.exp(-t),
+    _put(d, "stache", _stache(), f.lip[0], f.lip[1], 0.75 * f.s * k, turn=f.tilt + math.sin(t * 6) * 4 * math.exp(-t),
          opacity=_fade(sp, t), shadow=0.05)
 
 
 def googly(d, sp, t: float, w: int, h: int) -> None:
-    s = face(sp, h)
-    cy = sp.y * h - 0.12 * s
+    f = spot(sp, w, h)
     pop = _ease(t / 0.15)
-    for n, side in enumerate((-1, 1)):
-        ex = sp.x * w + side * 0.22 * s
-        size = 0.36 * s * pop
-        _put(d, "googly", _googly(), ex, cy, size, opacity=_fade(sp, t), shadow=0.08)
+    for n, (ex, ey) in enumerate(f.eyes):
+        size = 0.36 * f.s * pop
+        _put(d, "googly", _googly(), ex, ey, size, opacity=_fade(sp, t), shadow=0.08)
         since = t % 2.0  # a jiggle every 2 s, damped
         swing = math.exp(-3 * since) * math.sin(since * 14 + n)
         ang = math.pi / 2 + swing * 1.4  # the pupil hangs at the bottom and swings
         r = size * 0.2
-        _put(d, "pupil", _pupil(), ex + math.cos(ang) * r, cy + math.sin(ang) * r, size * 0.5, opacity=_fade(sp, t))
+        _put(d, "pupil", _pupil(), ex + math.cos(ang) * r, ey + math.sin(ang) * r, size * 0.5, opacity=_fade(sp, t))
 
 
 def airhorn(d, sp, t: float, w: int, h: int) -> None:
