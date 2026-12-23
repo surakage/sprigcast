@@ -22,6 +22,7 @@ DANGER = "menuDanger"  # an action with this property set is drawn in red (Remov
 NOTE = "menuNote"  # a few small words at a row's right (a chat's channel name), before its ✓
 TICKED = "menuTicked"  # V1's green ✓ at the right without making the action checkable (top menus keep no tick column)
 DIM = "menuDim"  # on a disabled row: still answers a click, with the callable in its data() (a plugin needing a sign-in)
+PLAIN = "menuPlain"  # on a menu: no job tiles on its rows (a list of names)
 PILL = "menuPill"  # with NOTE: the words sit in a little rounded pill ("Soon") instead
 PAD_LEFT, PAD_RIGHT = 12, 12
 CAP_GAP, CAP_PAD, CAPS_LEFT = 3, 6, 18
@@ -47,6 +48,9 @@ MENU_STYLE = (
 )
 
 
+COMPACT_STYLE = f"QMenu::item {{ padding: 3px 29px 3px {PAD_LEFT - 1}px; }} QMenu::separator {{ margin: 3px 8px; }}"
+
+
 class _BigIcons(QProxyStyle):
     """The top list's tiles at the mockup's size (a menu's icons are otherwise 16 px)."""
 
@@ -61,6 +65,7 @@ class _BigIcons(QProxyStyle):
 
 
 _LINE_ICONS: dict[tuple, QIcon] = {}
+_LINE_KEYS: set[int] = set()  # line icons a menu row may trade for its job's tile
 
 
 def line_icon(name: str, size: int = 17) -> QIcon:
@@ -81,6 +86,7 @@ def line_icon(name: str, size: int = 17) -> QIcon:
             for mode in modes:
                 made.addPixmap(picture, mode)
     _LINE_ICONS[key] = made
+    _LINE_KEYS.add(made.cacheKey())
     return made
 
 
@@ -95,6 +101,54 @@ def clear_all(menu: QMenu) -> None:
 def plain_words(text: str) -> str:
     """A menu entry's words as they read: no underlined-letter mark, and && is one &."""
     return text.replace("&&", "\0").replace("&", "").replace("\0", "&")
+
+
+# (user 2026-12-23 "organize this to look a little more user friendly maybe categorized with icons", "all right
+# clicks?") every menu entry wears a tile in its job's colour: an entry with no icon of its own gets one here from
+# its first words. One colour per job, as the buttons (user 2026-12-04 COLOR PER JOB). Longest words first.
+JOB_TILES: tuple[tuple[str, str, str], ...] = (
+    ("open plugins folder", "folder", "amber"), ("show in live", "eye", "green"), ("show what hangs", "in", "teal"),
+    ("just in this", "bloom", "green"), ("start recording", "record", "rose"), ("record my screen", "record", "rose"),
+    ("go live", "live", "rose"), ("sign in", "globe", "teal"), ("keep on live", "pin", "green"),
+    ("show transition", "fade", "magenta"), ("hide transition", "fade", "magenta"), ("comes in with", "fade", "magenta"),
+    ("stand by", "hourglass", "yellow"), ("leaf record", "record", "rose"), ("safe zones", "target", "slate"),
+    ("quick layout", "thirds", "orange"), ("start layout", "thirds", "orange"), ("pick blooms", "bloom", "green"),
+    ("plugin store", "plug", "violet"), ("plugin samples", "plug", "violet"), ("brand kit", "palette", "cocoa"),
+    ("my look", "palette", "cocoa"), ("this look", "palette", "cocoa"), ("load a look", "palette", "cocoa"),
+    ("snooze", "hourglass", "rose"), ("pause", "pause", "amber"), ("resume", "play", "green"),
+    ("open", "window", "green"), ("preview", "play", "green"), ("play", "play", "green"), ("interact", "gamepad", "green"),
+    ("properties", "gear", "slate"), ("settings", "gear", "slate"), ("set a key", "keyboard", "slate"),
+    ("filters", "funnel", "violet"), ("rename", "pencil", "teal"), ("edit", "pencil", "teal"),
+    ("copy", "copy", "blue"), ("duplicate", "layers", "blue"), ("paste", "copy", "blue"), ("share", "share", "teal"),
+    ("split", "layers", "blue"), ("transform", "shapes", "orange"), ("order", "bars", "orange"),
+    ("align", "grip", "orange"), ("fit", "shapes", "orange"), ("snapping", "thirds", "orange"),
+    ("crop", "shapes", "orange"), ("move", "drop", "orange"), ("swap", "refresh", "orange"),
+    ("zoom", "search", "slate"), ("sort", "bars", "slate"), ("fold", "folder", "amber"),
+    ("hide", "eye-off", "cocoa"), ("show", "eye", "cocoa"), ("lock", "lock", "amber"), ("unlock", "unlock", "amber"),
+    ("group", "folder", "lime"), ("new folder", "folder", "amber"), ("folder", "folder", "amber"),
+    ("projector", "monitor", "slate"), ("close projectors", "monitor", "slate"), ("screenshot", "shot", "blue"),
+    ("save screenshot", "shot", "blue"), ("lights", "bulb", "yellow"), ("open lights", "bulb", "yellow"),
+    ("sound", "speaker", "teal"), ("loop", "replay", "teal"), ("reload", "refresh", "slate"),
+    ("refresh", "refresh", "slate"), ("link with", "in", "teal"), ("add", "add", "green"), ("new", "add", "green"),
+    ("from a file", "folder", "amber"), ("load", "folder", "amber"), ("starter kit", "garden", "green"),
+    ("types", "funnel", "slate"), ("channels", "chat", "blue"), ("chat link", "chat", "blue"),
+    ("reply", "reply", "blue"), ("pin", "pinmsg", "blue"), ("timeout", "hourglass", "rose"), ("ban", "ban", "red"),
+    ("block", "block", "red"), ("delete", "trash", "red"), ("remove", "trash", "red"), ("forget", "trash", "red"),
+    ("clear", "trash", "red"), ("quit", "power", "red"), ("live states", "live", "rose"), ("canvas", "picture", "slate"),
+    ("output", "picture", "slate"), ("mod log", "note", "slate"), ("used in", "in", "teal"), ("plays in", "bloom", "green"),
+    ("playback", "clock", "teal"), ("keep", "pin", "green"),
+    ("overlay", "star", "yellow"), ("just the", "bloom", "green"), ("every bloom", "bloom", "green"),
+)
+_BY_WORDS = sorted(JOB_TILES, key=lambda row: -len(row[0]))
+
+
+def job_tile(words: str) -> tuple[str, str] | None:
+    """The (icon, tile colour) for a menu entry's words, from their first words; None for a name (a bloom, a font)."""
+    said = plain_words(words).lower().split("\t")[0].strip()
+    for start, name, kind in _BY_WORDS:
+        if said == start or said.startswith(start + " ") or said.startswith(start + "…"):
+            return name, kind
+    return None
 
 
 def caps_of(action: QAction) -> list[str]:
@@ -164,9 +218,15 @@ class V1Menu(QMenu):
         metrics = QFontMetrics(bold)
         icon = self.style().pixelMetric(QStyle.PixelMetric.PM_SmallIconSize, None, self)
         need = 0
+        tiles = self.property(PLAIN) is not True  # a menu of names (fonts, blooms) wears none
         for action in self.actions():
             if action.isSeparator() or not action.isVisible():
                 continue
+            plain_icon = action.icon().isNull() or action.icon().cacheKey() in _LINE_KEYS
+            if tiles and plain_icon and not action.property(GROUP):
+                found = ("trash", "red") if action.property(DANGER) else job_tile(action.text())
+                if found is not None:  # drawn once and kept (icons.tile_icon caches each one)
+                    action.setIcon(icons.tile_icon(found[0], found[1], 16))
             caps = caps_of(action)
             if caps:
                 action.setShortcutVisibleInContextMenu(False)
@@ -176,6 +236,23 @@ class V1Menu(QMenu):
                      + (CAPS_LEFT + self._note_width(note) if note else 0))
             need = max(need, width)
         self.setMinimumWidth(max(need, MIN_WIDE))
+        self._fit_tall()
+
+    def _fit_tall(self) -> None:
+        """A long menu (a leaf's, with its group headings) on a short screen: rows a little closer together, so it
+        still fits whole above the taskbar instead of scrolling (1366x768, 1024x768)."""
+        from PySide6.QtGui import QCursor, QGuiApplication
+
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        room = screen.availableGeometry().height() - 8
+        style = self.styleSheet()
+        base = style[:-len(COMPACT_STYLE)] if style.endswith(COMPACT_STYLE) else style  # a menu's own style kept
+        if style != base:
+            self.setStyleSheet(base)  # measured at the usual spacing first
+        if self.sizeHint().height() > room:
+            self.setStyleSheet(base + COMPACT_STYLE)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         """A grayed-out DIM row still answers a click: the menus close, then its data() runs (it signs you in)."""
@@ -408,10 +485,28 @@ def click_list(parent: QWidget | None) -> V1Menu:
 
 
 def danger(action: QAction) -> QAction:
-    """Draw this row in red (Remove), with a red trash icon."""
+    """Draw this row in red (Remove), with the trash on a red tile (user 2026-12-23 menus with job tiles)."""
     action.setProperty(DANGER, True)
-    made = QIcon()
-    for ratio in (1.0, 1.5, 2.0, 3.0):
-        made.addPixmap(icons.pixmap("pack:trash", theme.BAD, 17, ratio))
-    action.setIcon(made)
+    action.setIcon(icons.tile_icon("trash", "red", 16))
     return action
+
+
+def group_rows(menu: QMenu, groups: tuple[tuple[str, tuple[str, ...]], ...]) -> None:
+    """(user 2026-12-23 "categorized") a small heading over each group of a built menu: before the first row whose
+    words start with one of the group's, in place of the line before it. A group with no row there gets none."""
+    rows = menu.actions()
+    for title, starts in groups:
+        for at, action in enumerate(rows):
+            said = plain_words(action.text()).lower()
+            if action.isSeparator() or action.property(GROUP) or not action.isVisible():
+                continue
+            if any(said.startswith(start.lower()) for start in starts):
+                before = rows[at - 1] if at else None
+                if before is not None and before.property(GROUP):
+                    break  # already headed
+                if before is not None and before.isSeparator():
+                    menu.removeAction(before)
+                if isinstance(menu, V1Menu):
+                    menu.heading(title, action)
+                break
+        rows = menu.actions()
