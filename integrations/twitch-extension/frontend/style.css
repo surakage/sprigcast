@@ -269,4 +269,9 @@ img.tiny { width: 26px; height: 26px; object-fit: contain; }
   display: flex; align-items: center; justify-content: center; }
 
 /* Critter Memes: "Show my name on the meme" */
-label.check { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; font-size: 12px; cursor: pointer; }
+label.check { display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; }
+/* Make a Meme: one even gap between every part */
+.meme-form { display: flex; flex-direction: column; gap: 8px; }
+.meme-form > *, .meme-form > input[type], .meme-form > .primary.wide, .meme-form > .section.meme { margin: 0; }
+.meme-form > .meme { align-self: center; width: 100%; }
+.meme-form > p { margin-top: -2px; }

@@ -631,7 +631,7 @@ function drawCatch(view) {
 }
 
 // Bits (user 2026-12-23): only where Twitch says this channel takes Bits in extensions, for the products set up in the
-// developer console (catch-<n>, throw-<n>). Twitch shows its own box to confirm; its receipt goes to the helper,
+// developer console (catch-<n>, throw-<n>, snap-<n>). Twitch shows its own box to confirm; its receipt goes to the helper,
 // which checks it before SprigCast plays the act.
 function bitsFor(sku) {
   return state.bitsOn ? state.products[sku] || 0 : 0;
@@ -791,7 +791,7 @@ function aimWords(tag) {
 }
 
 function drawPouch(view) {
-  const rows = ((state.acorn || {}).p || []).filter(([id]) => id !== "basket");
+  const rows = ((state.acorn || {}).p || []).filter(([id]) => id !== "basket" && id !== "snap");
   if (!rows.length) return;
   view.append(section("Your Pouch", el("ul", { class: "menu" }, rows.map(([id, n]) => el("li", {},
     el("button", { type: "button", class: "link", onclick: () => { state.item = id; state.pay = "pouch"; draw(); } },
@@ -1040,8 +1040,28 @@ function drawMemes(view) {
       el("button", { type: "button", class: `pill${id === state.memeMood ? " on" : ""}`, "aria-pressed": id === state.memeMood ? "true" : "false",
                      onclick: () => { state.memeMood = id; draw(); } }, name))));
   }
-  const note = state.meme === "cam" ? "A picture of the streamer's webcam is taken as you send it. The streamer sees it first."
+  const cam = state.meme === "cam";
+  const snapSku = `snap-${memes.snap_bits || 0}`;
+  const snapBits = cam && memes.snap_bits ? bitsFor(snapSku) : 0;  // Snap the Streamer takes Bits on Twitch
+  const savedSnaps = cam ? pouchOf("snap") : 0;  // a snap the streamer said no to (or that couldn't show) is kept
+  let note = cam ? "A picture of the streamer's webcam is taken as you send it. The streamer sees it first."
     : memes.ask ? "It shows on stream once the streamer says yes." : "It shows on stream in turn.";
+  if (snapBits || savedSnaps) note += " If it isn't shown, your snap is saved for next time.";
+  const body = () => ({ kind: "meme", id: state.meme, mood: state.meme.startsWith("c:") ? state.memeMood : "",
+                        top: top.value.trim(), bottom: bottom.value.trim(), credit: state.memeCredit });
+  let send;
+  if (savedSnaps) {
+    send = el("button", { type: "button", class: "primary wide", onclick: () => act({ ...body(), saved: true },
+      "Sending your meme…") }, `Send · Use a saved snap (${savedSnaps})`);
+  } else if (snapBits) {
+    send = el("button", { type: "button", class: "primary wide", onclick: () => buy(snapSku, body()) },
+      `Send · ${snapBits.toLocaleString()} Bits`);
+  } else if (cam && memes.snap_bits) {  // the streamer set a Bits price, but Bits aren't on for this channel here
+    send = el("button", { type: "button", class: "primary wide", disabled: true }, "Snap the Streamer needs Bits");
+  } else {
+    send = el("button", { type: "button", class: "primary wide", onclick: () => act(body(), "Sending your meme…") },
+      memes.cost ? `Send · ${memes.cost.toLocaleString()} ${pointsUnit()}` : "Send");
+  }
   const credit = el("input", { type: "checkbox", class: "switch", role: "switch", checked: state.memeCredit,
                               "aria-checked": state.memeCredit ? "true" : "false" });
   credit.addEventListener("change", () => {
@@ -1049,14 +1069,9 @@ function drawMemes(view) {
     credit.setAttribute("aria-checked", credit.checked ? "true" : "false");
   });
   parts.push(top, bottom,
-    el("label", { class: "check" }, credit, "Show my name on the meme"),
-    el("button", { type: "button", class: "primary wide", onclick: () => act({ kind: "meme", id: state.meme,
-      mood: state.meme.startsWith("c:") ? state.memeMood : "", top: top.value.trim(), bottom: bottom.value.trim(),
-      credit: state.memeCredit },
-      "Sending your meme…") },
-      memes.cost ? `Send · ${memes.cost.toLocaleString()} ${pointsUnit()}` : "Send"),
-    el("p", { class: "quiet small" }, note + (memes.wait ? ` You can send one every ${memes.wait} s.` : "")));
-  view.append(section("Make a Meme", ...parts));
+    el("label", { class: "check" }, credit, "Show my name on the meme"), send,
+    el("p", { class: "quiet small" }, note + (memes.wait && !snapBits ? ` You can send one every ${memes.wait} s.` : "")));
+  view.append(section("Make a Meme", el("div", { class: "meme-form" }, ...parts)));
 }
 
 // Quotes: the Chat Bot's latest

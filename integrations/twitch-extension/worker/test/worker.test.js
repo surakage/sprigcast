@@ -301,6 +301,15 @@ test("a Bits purchase plays once, only with Twitch's receipt for that viewer and
   assert.equal((await act({ kind: "throw", id: "mud", receipt: await receipt("throw-50", 50) })).status, 409);  // used
   const { acts } = await (await call(env, "/v1/picks", { token: `42.${key}` })).json();
   assert.deepEqual(acts.map((a) => a.bits), [undefined, 50]);
+  // Snap the Streamer: snap-<n> pays for a webcam meme only
+  assert.equal((await act({ kind: "meme", id: "c:moplet", top: "a", receipt: await receipt("snap-100", 100, "tx-2") })).status, 409);
+  assert.equal((await act({ kind: "meme", id: "cam", top: "a", receipt: await receipt("throw-100", 100, "tx-3") })).status, 409);
+  assert.equal((await act({ kind: "meme", id: "cam", top: "a", receipt: await receipt("snap-100", 100, "tx-4") })).status, 200);
+  const other = await jwt({ role: "viewer", user_id: "9" });  // (a free act waits a moment after one's last)
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: other,
+    body: { kind: "meme", id: "cam", top: "a", saved: true } })).status, 200);
+  const snaps = (await (await call(env, "/v1/picks", { token: `42.${key}` })).json()).acts;
+  assert.deepEqual(snaps.map((a) => [a.id, a.bits, a.saved]), [["cam", 100, undefined], ["cam", undefined, true]]);
 });
 
 test("each viewer sees only their own Pouch, medals and Stamp Card, and a stamp can be bought", async () => {
@@ -315,6 +324,10 @@ test("each viewer sees only their own Pouch, medals and Stamp Card, and a stamp 
   assert.deepEqual((await seen("7")).acorn, { p: [["acorn", 9], ["sp:owl", 1]], m: [["acorn", "gold", 17]], s: [3, 5, 0, 1], g: 1 });
   assert.equal((await seen("8")).acorn, undefined);
   await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["acorn_toss"] } });
+  assert.equal((await seen("7")).acorn, undefined);
+  await send({ 7: { p: [["acorn", 9], ["snap", 2]], m: [], s: [0, 5, 0, 0], g: 0 } });  // a saved Snap the Streamer
+  assert.deepEqual((await seen("7")).acorn, { p: [["snap", 2]] });  // still seen with only Acorn Toss hidden
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["acorn_toss", "critter_memes"] } });
   assert.equal((await seen("7")).acorn, undefined);
   await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: [] } });
   await send({ 7: null });

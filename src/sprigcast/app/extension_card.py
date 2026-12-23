@@ -279,6 +279,8 @@ class WaitingCard(BadgedGroup):
         lay.setSpacing(8)
         if row.get("kind") == "meme":
             what = tr("Meme") + f": \"{row.get('top', '')}\" / \"{row.get('bottom', '')}\""
+            if row.get("paid"):
+                what += " · " + tr("paid snap")  # Bits or a saved snap: a no saves it for the viewer again
             if row.get("anon"):
                 what += " · " + tr("no name shown")  # the viewer left their name off; only you see it here
             lay.addWidget(_meme_picture(row), 0, Qt.AlignmentFlag.AlignTop)

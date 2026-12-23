@@ -525,7 +525,7 @@ class Link:
             bot = (live or {}).get("bot")
             if bot is not None:
                 jobs += self._bot_jobs(bot)
-            if {"acorn_toss", "critter_catch"} & on:  # each viewer's Pouch, medals and Stamp Card that changed
+            if {"acorn_toss", "critter_catch", "critter_memes"} & on:  # Pouches (saved snaps too), medals, Stamp Cards
                 from sprigcast import acorn_extras
 
                 rows = acorn_extras.twitch_rows(acorn_extras.take_changed(ACORN_PER_ROUND),

@@ -54,7 +54,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 73, "adds": "Source",
+PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 74, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, and !meme in Twitch, YouTube and Kick chat",
           "about": "Viewers caption our critters, your own pictures or your webcam; you say yes, it pops up on stream.",
@@ -77,6 +77,11 @@ WHERE = (("middle", "Middle"), ("top_left", "Top Left"), ("top_right", "Top Righ
          ("bottom_right", "Bottom Right"))
 LOOKS = (("random", "Surprise Me"), ("classic", "Classic Meme"), ("bubble", "Speech Bubble"), ("polaroid", "Polaroid"))
 LOOK_IDS = tuple(i for i, _n in LOOKS[1:])
+# Snap the Streamer on Twitch (user 2026-12-23 "make taking a pic of the streamer use bits"): one of the snap-<n>
+# Bits products in the extension's developer console, or Leaves. YouTube and Kick have no Bits: Leaves there.
+SNAP_PRICES = (("0", "Leaves (like other memes)"), ("25", "25 Bits"), ("50", "50 Bits"), ("100", "100 Bits"),
+               ("250", "250 Bits"), ("500", "500 Bits"))
+SNAP = "snap"  # a saved snap, in the viewer's Pouch (Bits can't be given back, so a snap that isn't shown is kept)
 LINK = re.compile(r"https?:|www\.|\.(com|net|org|tv|gg|ly|io)\b", re.IGNORECASE)
 CHAT_PLACES = ("twitch", "youtube", "kick")
 
@@ -136,6 +141,18 @@ def pictures(settings: dict[str, Any]) -> list[list]:
     return out
 
 
+def snap_bits(settings: dict[str, Any]) -> int:
+    """What Snap the Streamer costs in Bits on Twitch (0: Leaves, like any meme)."""
+    value = str(settings.get("snap_bits", "100"))
+    return int(value) if value in {v for v, _n in SNAP_PRICES} else 100
+
+
+def _keep_snap(key: str, name: str) -> None:
+    from sprigcast import acorn_extras
+
+    acorn_extras.pouch_add(key, SNAP, 1, name)
+
+
 def menu(settings: dict[str, Any]) -> dict:
     """For the extension's Memes tab: {"cost", "ask", "wait", "critters": all the extension's own critters or none,
     "cam": your webcam can be snapped, "moods": [[id, name]], "pics": [[id, name]] of your own pictures}. The 151
@@ -143,7 +160,7 @@ def menu(settings: dict[str, Any]) -> dict:
     s = _all(settings)
     return {"cost": int(_n(s, "cost", 300, 0, 10_000_000)), "ask": bool(s.get("ask_first", True)),
             "wait": int(_n(s, "wait_s", 60, 0, 3600)), "critters": bool(s.get("critters", True)),
-            "cam": bool(s.get("webcam")), "moods": [list(m) for m in meme_moods.MOODS] if s.get("poses", True) else [],
+            "cam": bool(s.get("webcam")), "snap_bits": snap_bits(s) if s.get("webcam") else 0, "moods": [list(m) for m in meme_moods.MOODS] if s.get("poses", True) else [],
             "pics": [[_custom_id(p), _custom_name(p)] for p in custom_pictures(s)]}
 
 
@@ -262,30 +279,45 @@ def _snap(api, source_id: str, snap: str) -> None:
 
 
 def from_viewer(key: str, name: str, picture: str, top: str, bottom: str, mood: str = "random",
-                place: str = "twitch", now: float | None = None, api=None, credit: bool = True) -> str:
+                place: str = "twitch", now: float | None = None, api=None, credit: bool = True, bits: int = 0,
+                saved: bool = False) -> str:
     """A meme from the Twitch extension or !meme (the UI thread): what to tell the viewer. credit False: the viewer
     chose to leave their name off (not under the meme, not said in chat, not on the Meme Wall; only you see it, on
-    the Yes card)."""
-    from sprigcast import viewer_requests
+    the Yes card). bits: Twitch Bits paid for Snap the Streamer (the helper checked the receipt); saved: a snap kept
+    in the viewer's Pouch is used. Bits can't be given back, so a paid snap that can't go on is kept for next time."""
+    from sprigcast import acorn_extras, viewer_requests
 
+    def refuse(why: str) -> str:
+        if bits > 0:
+            _keep_snap(key, name)
+            return f"Thanks for the {bits} Bits! {why} Your snap is saved for next time."
+        return f"{why} Your saved snap is still yours." if saved else why
+
+    if saved and (picture != CAM or not acorn_extras.pouch(key).get(SNAP)):
+        return "You don't have a saved snap." if picture == CAM else "A saved snap is for Snap the Streamer."
     settings = dict(_SETTINGS)
     if not settings or not _ON:
-        return "Critter Memes isn't on screen right now."
+        return refuse("Critter Memes isn't on screen right now.")
+    if bits > 0 and picture != CAM:
+        return refuse("Bits only pay for Snap the Streamer.")
+    paid = bits > 0 or saved
+    if picture == CAM and place == "twitch" and snap_bits(settings) and not paid:
+        return "Snap the Streamer takes Bits: send it from the Twitch extension under the stream."
     if _ignored(place, name):
-        return "Memes can't be sent from this account."
+        return refuse("Memes can't be sent from this account.")
     now = time.monotonic() if now is None else now
     wait = _n(settings, "wait_s", 60, 0, 3600)
     left = wait - (now - _LAST.get(key, -1e9))
-    if left > 0:
-        return f"You can send another meme in {int(left) + 1} s."
+    if left > 0 and bits <= 0:  # (a purchase goes through: Twitch's box was the wait)
+        return refuse(f"You can send another meme in {int(left) + 1} s.")
     top, bottom = clean_line(top), clean_line(bottom)
     if not (top or bottom):
-        return "Write a caption first."
+        return refuse("Write a caption first.")
     if blocked(f"{top} {bottom}", settings):
-        return "That caption can't be shown. Try other words (and no links)."
+        return refuse("That caption can't be shown. Try other words (and no links).")
     choice = next((row for row in pictures(settings) if row[0] == picture), None)
     if choice is None:
-        return "That picture isn't one you can caption right now."
+        return refuse("That picture isn't one you can caption right now.")
     webcam = ""
     if picture == CAM:
         if api is None:
@@ -294,13 +326,13 @@ def from_viewer(key: str, name: str, picture: str, top: str, bottom: str, mood: 
             api = community.window_api()
         webcam = _webcam(api)
         if not webcam:
-            return "The streamer's webcam isn't on stream right now."
+            return refuse("The streamer's webcam isn't on stream right now.")
     with _LOCK:
         full = len(QUEUE) >= QUEUE_MOST
     ask = bool(settings.get("ask_first", True)) or picture == CAM  # a webcam meme always waits for a yes
     if full and not ask:
-        return "Lots of memes are in line already. Try again in a minute."
-    cost = int(_n(settings, "cost", 300, 0, 10_000_000))
+        return refuse("Lots of memes are in line already. Try again in a minute.")
+    cost = 0 if paid else int(_n(settings, "cost", 300, 0, 10_000_000))
     seed = random.randrange(1 << 30)
     look = str(settings.get("look") or "classic")
     look = random.Random(seed).choice(LOOK_IDS) if look not in LOOK_IDS else look
@@ -311,13 +343,21 @@ def from_viewer(key: str, name: str, picture: str, top: str, bottom: str, mood: 
         meme["anon"] = True
     if webcam:
         meme["snap"] = f"cam{seed}"
+    if paid:
+        meme["paid"] = True  # a no, or one that can't show, saves the snap again
     if ask:
-        asked, told = viewer_requests.ask("meme", key, name, f"Meme: {choice[1]}", cost, place,
+        if saved and not acorn_extras.pouch_take(key, SNAP):
+            return "You don't have a saved snap."
+        what = f"Meme: {choice[1]}" + (f" ({bits} Bits)" if bits > 0 else " (saved snap)" if saved else "")
+        asked, told = viewer_requests.ask("meme", key, name, what, cost, place,
                                           **{k: v for k, v in meme.items() if k != "name"})
-        if asked:
-            _LAST[key] = now
-            if webcam:
-                _snap(api, webcam, meme["snap"])
+        if not asked:
+            if saved:
+                _keep_snap(key, name)
+            return refuse(told) if bits > 0 else told
+        _LAST[key] = now
+        if webcam:
+            _snap(api, webcam, meme["snap"])
         return told
     why = viewer_requests.charge(key, cost, place)
     if why:
@@ -364,13 +404,21 @@ def _make_for(row: dict, settings: dict[str, Any]) -> None:
 
 
 def _approved(row: dict) -> bool:
-    return show(row)
+    try:
+        shown = show(row)
+    except Exception:  # noqa: BLE001 (viewer_requests logs it; the snap still has to be kept)
+        shown = False
+    if not shown and row.get("paid"):
+        _keep_snap(str(row.get("key") or ""), str(row.get("name") or ""))  # (Bits can't go back: the snap can)
+    return shown
 
 
 def _declined(row: dict) -> None:
     if row.get("snap"):
         with _LOCK:
             _SNAPS.pop(str(row["snap"]), None)  # a no throws the still away
+    if row.get("paid"):
+        _keep_snap(str(row.get("key") or ""), str(row.get("name") or ""))  # and the viewer keeps their snap
 
 
 try:
@@ -711,24 +759,25 @@ class CritterMemesSource(Source):
     defaults = {"ask_first": True, "cost": 300, "critters": True, "folder": "", "show_s": 8, "where": "middle",
                 "size": 100, "blocked": "", "say_chat": True, "wait_s": 60, "poses": True, "webcam": False,
                 "look": "classic", "sound": True, "sound_level": 100, "wall": False, "wall_folder": "",
-                "chat": True}
+                "chat": True, "snap_bits": "100"}
     ranges = {"cost": (0, 10_000_000, 50, ""), "show_s": (3, 60, 1, "s"), "size": (40, 200, 5, "%"),
               "wait_s": (0, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
-    choices = {"where": WHERE, "look": LOOKS}
+    choices = {"where": WHERE, "look": LOOKS, "snap_bits": SNAP_PRICES}
     labels = {"ask_first": "Ask Me First", "cost": "Each Meme Costs", "critters": "Village Critters",
               "folder": "Your Pictures (a folder)", "show_s": "Each Shows For", "where": "Where", "size": "Size",
               "blocked": "Blocked Words (commas between)", "say_chat": "Say Each Meme In Chat",
               "wait_s": "Each Viewer Waits", "poses": "Funny Poses And Faces", "webcam": "Viewers Can Snap My Webcam",
+              "snap_bits": "Snap Price On Twitch",
               "look": "Look", "sound": "Pop Sound", "sound_level": "Pop Volume", "wall": "Meme Wall (save each meme)",
               "wall_folder": "Meme Wall Folder (empty: Pictures)", "chat": "!meme In Chat (YouTube, Kick, Twitch)"}
     cards = (("Memes", ("ask_first", "cost", "wait_s", "chat", "say_chat")),
-             ("Pictures", ("critters", "poses", "folder", "webcam")),
+             ("Pictures", ("critters", "poses", "folder", "webcam", "snap_bits")),
              ("On Screen", ("look", "show_s", "where", "size", "sound", "sound_level")),
              ("Meme Wall", ("wall", "wall_folder")), ("Safety", ("blocked",)))
     steps = (("How Viewers Send Them", ("ask_first", "cost", "wait_s", "chat", "blocked", "say_chat")),
-             ("What They Caption", ("critters", "poses", "folder", "webcam")),
+             ("What They Caption", ("critters", "poses", "folder", "webcam", "snap_bits")),
              ("On Screen", ("look", "show_s", "where", "size", "sound", "sound_level", "wall", "wall_folder")))
-    shows_when = {"sound_level": ("sound", (True,)), "wall_folder": ("wall", (True,))}
+    shows_when = {"sound_level": ("sound", (True,)), "wall_folder": ("wall", (True,)), "snap_bits": ("webcam", (True,))}
     sleeps = True
     own_sprig = (W, H)
     channel_order = painted.Frame.channel_order

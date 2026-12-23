@@ -204,7 +204,7 @@ def test_a_webcam_meme_snaps_only_a_camera_on_stream_and_always_waits_for_a_yes(
     m, vr, wallet, _said = memes
     from sprigcast import chat_extras, plugin_hooks
 
-    m._SETTINGS.update(webcam=True, ask_first=False)
+    m._SETTINGS.update(webcam=True, ask_first=False, snap_bits="0")  # (Leaves; Bits: the test below)
     assert m.pictures(m._SETTINGS)[0] == [m.CAM, "Your Webcam"] and m.menu(m._SETTINGS)["cam"]
     monkeypatch.setattr(chat_extras, "on_break", lambda: False)
     hidden = _Api(False)
@@ -266,3 +266,52 @@ def test_a_viewer_can_leave_their_name_off(memes):
     assert m.show(row) and m.QUEUE[-1]["name"] == ""  # the meme doesn't
     m.CritterMemesSource._started(type("S", (), {"settings": dict(m._SETTINGS)})(), {"name": ""})
     assert said[-1] == "A new meme is on screen!"
+
+
+def test_snap_the_streamer_takes_bits_and_a_no_saves_the_snap(memes, monkeypatch):
+    """(user 2026-12-23 "make taking a pic of the streamer use bits"): Bits can't go back, so the snap is kept."""
+    m, vr, wallet, _said = memes
+    from sprigcast import acorn_extras, chat_extras, plugin_hooks
+
+    pouch: dict = {}
+
+    def add(key, item, n=1, name=""):
+        mine = pouch.setdefault(key, {})
+        mine[item] = mine.get(item, 0) + n
+
+    def take(key, item):
+        if pouch.get(key, {}).get(item, 0) < 1:
+            return False
+        pouch[key][item] -= 1
+        return True
+
+    monkeypatch.setattr(acorn_extras, "pouch", lambda key: dict(pouch.get(key, {})))
+    monkeypatch.setattr(acorn_extras, "pouch_add", add)
+    monkeypatch.setattr(acorn_extras, "pouch_take", take)
+    monkeypatch.setattr(chat_extras, "on_break", lambda: False)
+    on_air = [False]
+    monkeypatch.setattr(plugin_hooks, "on_air_sources", lambda col: {"cam-1"} if on_air[0] else set())
+    m._SETTINGS.update(webcam=True, snap_bits="100")
+    api = _Api(True)
+    assert m.menu(dict(m._SETTINGS))["snap_bits"] == 100
+    assert "takes Bits" in m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=api)
+    assert wallet["twitch:1"] == 1000 and not vr.waiting()  # no Leaves for a snap on Twitch
+    told = m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=api, bits=100)  # webcam off stream
+    assert "saved for next time" in told and pouch["twitch:1"]["snap"] == 1
+    assert "Bits only pay" in m.from_viewer("twitch:1", "Fern", "c:moplet", "x", "y", bits=100)
+    assert pouch["twitch:1"]["snap"] == 2
+    assert m.from_viewer("twitch:1", "Fern", "c:moplet", "x", "y", saved=True) == "A saved snap is for Snap the Streamer."
+    on_air[0] = True
+    assert m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=api, saved=True).startswith("Sent!")
+    assert pouch["twitch:1"]["snap"] == 1 and wallet["twitch:1"] == 1000
+    row = vr.waiting()[-1]
+    assert row["paid"] and row["cost"] == 0 and "saved snap" in row["what"]
+    vr.decline(row["n"])
+    assert pouch["twitch:1"]["snap"] == 2 and not m._SNAPS  # a no: the still goes, the snap stays theirs
+    m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=api, bits=100)
+    vr.approve(vr.waiting()[-1]["n"])
+    assert pouch["twitch:1"]["snap"] == 2 and m.QUEUE  # a yes: shown, nothing saved
+    # YouTube and Kick: Leaves, like any meme
+    m._LAST.clear()
+    assert m.from_viewer("youtube:1", "Fern", m.CAM, "me", "irl", place="youtube", api=api).startswith(("Sent!", "Not"))
+    assert m.snap_bits({"snap_bits": "0"}) == 0 and m.snap_bits({"snap_bits": "7"}) == 100
