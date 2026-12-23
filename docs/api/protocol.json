@@ -1922,6 +1922,48 @@
   ],
   "actions": [
     {
+      "name": "acorns.clear",
+      "group": "acorn",
+      "about": "Wipe every splat off the stream.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Acorn Toss"
+    },
+    {
+      "name": "acorns.throw",
+      "group": "acorn",
+      "about": "Throw something at the stream with Acorn Toss.",
+      "fields": [
+        {
+          "name": "item",
+          "required": false,
+          "about": "acorn, berry, pinecone, leaves, mud (default acorn)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "x",
+          "required": false,
+          "about": "0 to 1 across",
+          "type": "number",
+          "min": 0.0,
+          "max": 1.0
+        },
+        {
+          "name": "y",
+          "required": false,
+          "about": "0 to 1 down",
+          "type": "number",
+          "min": 0.0,
+          "max": 1.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Acorn Toss"
+    },
+    {
       "name": "adbreak.get",
       "group": "adbreak",
       "about": "When the next Twitch ad break comes, how long one playing has left (seconds) and the snoozes left.",
@@ -2420,6 +2462,42 @@
       ],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "bingo.call",
+      "group": "bingo",
+      "about": "Call the next critter now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Bingo"
+    },
+    {
+      "name": "bingo.get",
+      "group": "bingo",
+      "about": "The game of Critter Bingo now.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Critter Bingo"
+    },
+    {
+      "name": "bingo.start",
+      "group": "bingo",
+      "about": "Start a game of Critter Bingo.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Bingo"
+    },
+    {
+      "name": "bingo.stop",
+      "group": "bingo",
+      "about": "End the game of Critter Bingo.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Bingo"
     },
     {
       "name": "bloom.current",
@@ -6809,6 +6887,49 @@
       ],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "memes.show",
+      "group": "meme",
+      "about": "Show a meme with Critter Memes.",
+      "fields": [
+        {
+          "name": "picture",
+          "required": false,
+          "about": "c:<critter> or my:<your picture>",
+          "type": "any"
+        },
+        {
+          "name": "top",
+          "required": false,
+          "about": "top line",
+          "type": "any"
+        },
+        {
+          "name": "bottom",
+          "required": false,
+          "about": "bottom line",
+          "type": "any"
+        },
+        {
+          "name": "name",
+          "required": false,
+          "about": "who made it",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Memes"
+    },
+    {
+      "name": "memes.skip",
+      "group": "meme",
+      "about": "Take the meme on screen off now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Memes"
     },
     {
       "name": "move.camera",
