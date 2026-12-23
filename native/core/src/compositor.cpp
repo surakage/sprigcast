@@ -2,6 +2,8 @@
 // way render/compositor.py draws them (same shader, same order, same maths). See docs/native-engine.md.
 #include "internal.h"
 #include "move.h"
+#include "face_finder.h"
+#include "face_snap.h"
 #include "segmenter.h"
 #include "compose_math.h"
 #include "memory_cap.h"
@@ -9,6 +11,7 @@
 #include "shader_cache.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -86,6 +89,9 @@ struct Renderer {
     // The piece being drawn leans in depth (the Tilt plugin): its corners, and its halos', go through tilt_point.
     const sc_effects *lean = nullptr;
     double lean_x = 0, lean_y = 0, lean_size = 0;
+    // The face finder (face_snap.h): the live bloom being drawn (0: none, or not a canvas going out), and the sprig
+    // or bloom whose picture is being drawn into now.
+    uint64_t face_scene = 0, face_parent = 0;
 
     // The sprig this item shows, when it only lays that sprig over the whole target as it is: the same size, at
     // 0, 0, nothing cut, turned, faded or filtered. Its items are then drawn straight onto the target, which
@@ -228,7 +234,53 @@ struct Renderer {
         if (!item_quad(it, p.size_w, p.size_h, q)) return;
         const sc_effects &fx = (it.effects >= 0 && static_cast<size_t>(it.effects) < snap.effects.size())
                                    ? snap.effects[static_cast<size_t>(it.effects)] : no_effects();
+        if (face_scene && !in_drawn && face::faces_active()) {  // the face finder: a camera, or where a sprig lands
+            const sc_item &shown = shown_by(it);
+            if (shown.part) {
+                face::faces_place(face_scene, shown.part, face_parent, face_corners(q, canvas_w, canvas_h));
+            } else if (shown.source) {
+                find_faces(shown.source, p, q, canvas_w, canvas_h);
+            }
+        }
         draw_piece(it.source, it.fade, p, q, fx, canvas_w, canvas_h);
+    }
+
+    // A quad's corners as 0 to 1 of the target it's drawn on (top left, top right, bottom left, bottom right).
+    static std::array<float, 8> face_corners(const Corner (&q)[4], int canvas_w, int canvas_h) {
+        std::array<float, 8> c{};
+        for (int i = 0; i < 4; ++i) {
+            c[size_t(2 * i)] = static_cast<float>(q[i].x / std::max(1, canvas_w));
+            c[size_t(2 * i + 1)] = static_cast<float>(q[i].y / std::max(1, canvas_h));
+        }
+        return c;
+    }
+
+    // The face finder: this camera leaf drawn small and upright (its crop and flip kept, none of its filters) for a
+    // look, when one is due (face_snap.h); then this renderer's target is set again.
+    void find_faces(uint64_t source, const Piece &p, const Corner (&q)[4], int canvas_w, int canvas_h) {
+        const double quad_w = std::hypot(q[1].x - q[0].x, q[1].y - q[0].y);
+        const double quad_h = std::hypot(q[2].x - q[0].x, q[2].y - q[0].y);
+        const auto corners = face_corners(q, canvas_w, canvas_h);
+        auto changed = dev.comp.changed_at.find(source);
+        const uint64_t frame = changed == dev.comp.changed_at.end() ? 0 : changed->second;
+        ID3D11RenderTargetView *was = target;
+        const int was_w = target_w, was_h = target_h;
+        bool drew = false;
+        face_snap(dev, source, face_scene, face_parent, quad_w, quad_h, corners, frame,
+                  [&](ID3D11RenderTargetView *small, int w, int h) {
+                      bind_target(small, w, h);
+                      Corner upright[4] = {{0, 0, q[0].u, q[0].v},
+                                           {double(w), 0, q[1].u, q[1].v},
+                                           {0, double(h), q[2].u, q[2].v},
+                                           {double(w), double(h), q[3].u, q[3].v}};
+                      draw_piece(0, 1.0, p, upright, no_effects(), w, h);
+                      ID3D11ShaderResourceView *none[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+                      c->PSSetShaderResources(0, 5, none);
+                      drew = true;
+                  });
+        if (!drew) return;
+        if (was) bind_target(was, was_w, was_h);
+        else target = nullptr;
     }
 
     // The person in this picture (the Background filter), the model run again when a mask is due: the picture is
@@ -719,7 +771,10 @@ struct Renderer {
             code = make_target(dev.device.Get(), part.width, part.height, t);
             if (code != SC_OK) return code;
         }
+        const uint64_t face_was = face_parent;
+        face_parent = id;
         draw_scene(part, t.target.Get(), t.width, t.height);
+        face_parent = face_was;
         if (comp.frame) comp.part_frame[id] = comp.frame;
         done.insert(id);
         return SC_OK;
@@ -1010,6 +1065,8 @@ int sc::render_scene(sc_device &dev, ID3D11RenderTargetView *target, int width, 
     }
     set_compositor_state(dev);
     Renderer r{dev, *snap, time, c};
+    face_collect(dev);  // the face finder's copies the card has finished, before drawing new ones
+    r.face_scene = r.face_parent = scene_id;
     const sc_scene &scene = snap->scenes[snap->by_id.at(scene_id)];
     std::set<uint64_t> done, open{scene_id};
     int code = r.draw_lists();
