@@ -248,7 +248,7 @@ def test_the_connections_page_pairs_the_extension(monkeypatch):
     link.status = "not connected: get a code from the extension's setup page"
     page = AppCards()  # (Settings 0.8) Connections › Apps, For Your Viewers
     card = page.extension_card
-    assert isinstance(card, ExtensionCard) and card.badge.text() == "Not connected"
+    assert isinstance(card, ExtensionCard) and card.badge.text() == "Not Connected"
     assert card.code_row.isVisibleTo(card) and not card.disconnect_button.isVisibleTo(card)
     assert not card.line.isVisibleTo(card)
     card.code.setText("k7m 2qx")
@@ -278,7 +278,7 @@ def test_tools_twitch_extension_opens_one_pairing_window(monkeypatch):
     link.status = "not connected: get a code from the extension's setup page"
     main = QWidget()
     window = open_twitch_extension(main)
-    assert isinstance(window.card, ExtensionCard) and window.card.badge.text() == "Not connected"
+    assert isinstance(window.card, ExtensionCard) and window.card.badge.text() == "Not Connected"
     assert window.card.code_row.isVisibleTo(window)
     assert open_twitch_extension(main) is window  # opened again: the same window
     window.close()

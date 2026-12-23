@@ -944,7 +944,7 @@ def delay_card(streaming: bool):
     delay_row.setSpacing(12)
     delay_row.addWidget(quick)
     delay_row.addWidget(spin)
-    delay_row.addStretch(1)
+    spin.hide()  # (Expert shows it) measured without it: the row's name beside the picks, as Ask Me First's rows
     form.addRow(tt("Viewers see it"), delay_row)
     rows_of(form)
     return delay, spin, quick
@@ -1485,20 +1485,18 @@ class RecordingTabs(QWidget):
 
         from sprigcast.app.lowend import recordings_folder
 
+        # (Petal 12-23) Saved To's shape: the box fills the row, Browse and Use Default at its end, one line
         row = QWidget()
-        stack = QVBoxLayout(row)
-        stack.setContentsMargins(0, 0, 0, 0)
-        stack.setSpacing(8)
+        row.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        line = QHBoxLayout(row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(8)
         self.clips_folder = QLineEdit(collection.recording.clips_folder)
         self.clips_folder.setPlaceholderText(str(recordings_folder(collection) / "Clips"))
         self.clips_folder.setToolTip(tr("Empty: the Clips folder inside your recordings folder"))
         self.clips_folder.setAccessibleName(tr("Clips folder"))
-        self.clips_folder.setMinimumWidth(240)
-        self.clips_folder.setMaximumWidth(560)
-        stack.addWidget(self.clips_folder)
-        line = QHBoxLayout()
-        line.setSpacing(8)
-        stack.addLayout(line)
+        self.clips_folder.setMinimumWidth(200)
+        line.addWidget(self.clips_folder, 1)
         from sprigcast.app.card import browse_pill, default_pill
 
         browse = browse_pill()
@@ -1515,7 +1513,6 @@ class RecordingTabs(QWidget):
         default.setToolTip(tr("Back to the Clips folder inside your recordings folder"))
         default.clicked.connect(self.clips_folder.clear)
         line.addWidget(default)
-        line.addStretch(1)
         return row
 
 

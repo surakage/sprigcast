@@ -163,7 +163,7 @@ class SimplePages:
             # (Lichen, build 19 Ubuntu) GNOME shows no tray icons on its own: say why the three do nothing
             for tick in (self.tray_show, self.tray_minimize, self.tray_close):
                 tick.setEnabled(False)
-            closes.layout().addWidget(_note("No tray on this desktop",
+            closes.layout().addWidget(_note("No Tray on This Desktop",
                                             "This desktop has no tray. On GNOME, turn on the AppIndicator extension, "
                                             "then open Settings again."))
 

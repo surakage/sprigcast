@@ -92,7 +92,9 @@ class SetRow(QFrame):
         box.setSpacing(6 if under else 12)
         if under:
             box.addWidget(self.label)
-            box.addWidget(self.control, 0, Qt.AlignmentFlag.AlignLeft)
+            # a control that asks to grow (a folder's box with its buttons) fills the line; others keep their width
+            grows = self.control.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Expanding
+            box.addWidget(self.control, 0, Qt.AlignmentFlag(0) if grows else Qt.AlignmentFlag.AlignLeft)
         else:
             box.addWidget(self.label, 1, Qt.AlignmentFlag.AlignVCenter)
             box.addWidget(self.control, 0, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight)

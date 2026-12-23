@@ -1625,7 +1625,7 @@ class LiveSide(QWidget):
             self.place_rows, self.place_tools, self.place_problems = {}, {}, {}
             self._row_shown: dict[str, tuple] = {}
             if not places:
-                empty = QPushButton(tt("+ Add a place to stream"))
+                empty = QPushButton(tt("+ Add a Destination"))  # (user 12-22: Destinations is the name)
                 empty.setStyleSheet(theme.LINK_STYLE)
                 empty.clicked.connect(self._show_add_menu)
                 self.places.addWidget(empty)
