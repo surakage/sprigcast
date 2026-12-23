@@ -7775,6 +7775,132 @@
       "plugin": "community"
     },
     {
+      "name": "quiz.accept",
+      "group": "quiz",
+      "about": "Canopy Quiz: count an answer right after all (everyone who typed it).",
+      "fields": [
+        {
+          "name": "answer",
+          "required": true,
+          "about": "the answer as typed",
+          "type": "any"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.close",
+      "group": "quiz",
+      "about": "Canopy Quiz: open answers now (while the clue is read), or close them and show the answer.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.end",
+      "group": "quiz",
+      "about": "Canopy Quiz: end the game now; Leaves are paid for the scores so far.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.get",
+      "group": "quiz",
+      "about": "Canopy Quiz: the game on now, its board, the clue and the scores.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.nextRound",
+      "group": "quiz",
+      "about": "Canopy Quiz: go to the next round now (or the end, in the last round).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.open",
+      "group": "quiz",
+      "about": "Canopy Quiz: open a tile (column and row from 1, top left first); none for SprigCast's pick.",
+      "fields": [
+        {
+          "name": "column",
+          "required": false,
+          "about": "category from 1, left to right",
+          "type": "any"
+        },
+        {
+          "name": "row",
+          "required": false,
+          "about": "row from 1, top down",
+          "type": "any"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.pause",
+      "group": "quiz",
+      "about": "Canopy Quiz: pause the game (the clock stops).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.reject",
+      "group": "quiz",
+      "about": "Canopy Quiz: count an answer wrong after all (everyone who typed it).",
+      "fields": [
+        {
+          "name": "answer",
+          "required": true,
+          "about": "the answer as typed",
+          "type": "any"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.resume",
+      "group": "quiz",
+      "about": "Canopy Quiz: carry on after a pause.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.skip",
+      "group": "quiz",
+      "about": "Canopy Quiz: drop the clue on now (nobody scores) and go back to the board.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.start",
+      "group": "quiz",
+      "about": "Canopy Quiz: start a new game (a paused one carries on).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
       "name": "record.chapter",
       "group": "record",
       "about": "Add a chapter mark to the recording at this moment (editors and players list them).",
