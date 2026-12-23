@@ -16,13 +16,13 @@ def _window(qapp, tmp_path, monkeypatch, name):
     from PySide6.QtCore import QCoreApplication, QSettings
     from sprigcast.app.main import load_collection
     from sprigcast.app.main_window import MainWindow
-    from sprigcast.app.part_dialog import NewPartDialog
+    from sprigcast.app import new_sprig
 
     monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
     QCoreApplication.setOrganizationName("SprigCastTests")
     QCoreApplication.setApplicationName(name)
     QSettings().clear()
-    monkeypatch.setattr(NewPartDialog, "ask", staticmethod(lambda *a, **k: ("Critter Catch", "horizontal", False)))
+    monkeypatch.setattr(new_sprig, "ask", lambda *a, **k: new_sprig.SprigChoice("Critter Catch", ["horizontal"]))
     col = load_collection(tmp_path / "scenes.json")
     return col, MainWindow(col, tmp_path / "scenes.json")
 
