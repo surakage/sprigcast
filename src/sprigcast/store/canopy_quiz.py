@@ -1153,7 +1153,8 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
             box.addWidget(self.clue)
             row = QHBoxLayout()
             chip = QLabel("Only You See This")
-            chip.setStyleSheet(pop_look.TAG)
+            chip.setStyleSheet(f"color: {theme.ACCENT}; background: transparent; border: 1px solid {theme.SECTION_EDGE};"
+                               " border-radius: 13px; padding: 4px 12px; font-weight: 700;")  # the quiet chip
             row.addWidget(chip)
             self.answer = pop_look.text("", f"color: {theme.WARN}; font-size: 18px; font-weight: 800;"
                                             " background: transparent;")
@@ -1283,8 +1284,9 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
                 self.grid.addWidget(head, 0, c)
                 for r in range(len(column.clues)):
                     used = r in column.used
-                    tile = QPushButton("" if used else f"{board.values[r]}")
-                    tile.setStyleSheet(theme.button_style(14, "8px 6px"))
+                    tile = QPushButton(f"✓ {board.values[r]}" if used else f"{board.values[r]}")
+                    tile.setStyleSheet(theme.button_style(14, "8px 6px") + (
+                        f"QPushButton:disabled {{ color: {theme.MUTED}; }}" if used else ""))
                     tile.setEnabled(can and not used)
                     tile.setToolTip("" if used else f"Open {column.name} for {board.values[r]}")
                     tile.setCursor(Qt.CursorShape.PointingHandCursor)
