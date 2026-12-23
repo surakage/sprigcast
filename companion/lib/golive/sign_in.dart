@@ -52,9 +52,31 @@ typedef Fetched = ({String key, String? server, String account, String? refresh,
 /// Opens a page inside the app (Custom Tab / Safari view). Tests swap it.
 typedef OpenPage = Future<void> Function(Uri page);
 
+/// The last page went to the phone's own browser instead of opening inside the app.
+bool _outside = false;
+
 Future<void> openInApp(Uri page) async {
-  final ok = await launchUrl(page, mode: LaunchMode.inAppBrowserView).catchError((_) => false);
-  if (!ok) await launchUrl(page, mode: LaunchMode.externalApplication);
+  bool? ok;
+  _outside = false;
+  try {
+    ok = await launchUrl(page, mode: LaunchMode.inAppBrowserView);
+  } catch (_) {}
+  // iPhone: false = the streamer closed the page before it loaded, so don't send them to Safari with it
+  if (ok == false && Platform.isIOS) throw SignInProblem(t('Sign-in stopped.'));
+  if (ok != true) {
+    _outside = true;
+    await launchUrl(page, mode: LaunchMode.externalApplication);
+  }
+}
+
+/// iPhone: is the sign-in page still up over the app? null when that can't be told (Android, or the page is in Safari).
+Future<bool?> pageOpenInApp() async {
+  if (!Platform.isIOS || _outside) return null;
+  try {
+    return await KeySignIn._signInChannel.invokeMethod<bool>('pageOpen');
+  } catch (_) {
+    return null;
+  }
 }
 
 Future<void> closeInApp() async {
@@ -124,10 +146,16 @@ class SignInPort {
 
   Future<bool> _answers() async {
     for (final s in _servers) {
+      // a real page, not just a connection: after sleep a phone can take the call with nobody there to answer it
+      Socket? call;
       try {
-        (await Socket.connect(s.address, port, timeout: const Duration(seconds: 1))).destroy();
+        call = await Socket.connect(s.address, port, timeout: const Duration(seconds: 1));
+        call.write('GET /ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n');
+        await call.first.timeout(const Duration(seconds: 1));
       } catch (_) {
         return false;
+      } finally {
+        call?.destroy();
       }
     }
     return true;
@@ -136,7 +164,11 @@ class SignInPort {
   Future<void> close() async {
     if (_kept[port] == this) _kept.remove(port);
     for (final s in _servers) {
-      await s.close(force: true);
+      // a server the phone already closed may never say it's done
+      await Future.any<void>([
+        s.close(force: true).then<void>((_) {}).catchError((_) {}),
+        Future<void>.delayed(const Duration(seconds: 1)),
+      ]);
     }
   }
 }
@@ -156,19 +188,23 @@ Future<void> _signInPage(HttpRequest req, bool ok) async {
 }
 
 class KeySignIn {
-  KeySignIn({HttpClient Function()? client, OpenPage? open})
+  KeySignIn({HttpClient Function()? client, OpenPage? open, Future<bool?> Function()? pageOpen})
     : _client = client ?? HttpClient.new,
-      _open = open ?? openInApp;
+      _open = open ?? openInApp,
+      _pageOpen = pageOpen ?? pageOpenInApp;
 
   final HttpClient Function() _client;
   final OpenPage _open;
+  final Future<bool?> Function() _pageOpen;
   bool _cancelled = false;
   HttpServer? _server;
   Completer<String>? _got;
+  final _stop = Completer<void>();
 
   /// Stops a sign-in that is waiting (the sheet closed, or Cancel).
   void cancel() {
     _cancelled = true;
+    if (!_stop.isCompleted) _stop.complete();
     _server?.close(force: true);
     if (_got?.isCompleted == false) _got!.completeError(SignInProblem(t('Sign-in stopped.')));
   }
@@ -185,11 +221,15 @@ class KeySignIn {
     PhoneLog.add('sign-in: $place started');
     await _keepAwake(true, name);
     try {
-      final got = await switch (place) {
-        'twitch' => twitch(),
-        'youtube' => youtube(saved: saved),
-        _ => kick(),
-      };
+      // Cancel answers at once, whatever the sign-in is waiting for right then
+      final got = await Future.any([
+        switch (place) {
+          'twitch' => twitch(),
+          'youtube' => youtube(saved: saved),
+          _ => kick(),
+        },
+        _stop.future.then<Fetched>((_) => throw SignInProblem(t('Sign-in stopped.'))),
+      ]);
       PhoneLog.add('sign-in: $place done');
       await _toFront(name);
       return got;
@@ -296,7 +336,14 @@ class KeySignIn {
     }
     final wait = Duration(seconds: (start['interval'] as num?)?.toInt() ?? every.inSeconds);
     final until = DateTime.now().add(Duration(seconds: (start['expires_in'] as num?)?.toInt() ?? 1800));
-    await _open(Uri.parse(page));
+    if (_cancelled) throw SignInProblem(t('Sign-in stopped.'));
+    // not waited for: an iPhone answers only once the page has loaded, and that answer may never come
+    SignInProblem? closed;
+    unawaited(
+      _open(Uri.parse(page)).catchError((Object e) {
+        closed = e is SignInProblem ? e : SignInProblem('$e');
+      }),
+    );
     String? token, refresh;
     var misses = 0;
     PhoneLog.add('twitch sign-in: code made, waiting for the streamer (every ${wait.inSeconds} s)');
@@ -311,7 +358,8 @@ class KeySignIn {
         if (_cancelled) throw SignInProblem(t('Sign-in stopped.'));
         if (DateTime.now().isAfter(until)) throw SignInProblem(t('The Twitch code ran out. Try again.'));
         back = Completer<void>();
-        await Future.any([Future<void>.delayed(wait < every ? wait : every), back.future]);
+        await Future.any([Future<void>.delayed(wait < every ? wait : every), back.future, _stop.future]);
+        if (closed case final e?) throw e;
         if (_cancelled) throw SignInProblem(t('Sign-in stopped.'));
         // One slow or missed answer while the streamer is busy in the browser (the app is in the background, the
         // phone may switch Wi-Fi/mobile) doesn't end the sign-in: keep asking until the code runs out.
@@ -423,19 +471,30 @@ class KeySignIn {
 
     kept?._waiting = answer;
     _server?.listen(answer, onError: (_) {});
+    // The page closed by its own X says nothing, so look when the app is back in front (that alone isn't enough: a
+    // phone that was locked comes back with the page still up).
+    final lifecycle = _lifecycle(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (await _pageOpen() != false || got.isCompleted) return;
+      PhoneLog.add('sign-in: the page was closed');
+      got.completeError(SignInProblem(t('Sign-in stopped.')));
+    });
     try {
       if (_cancelled) throw SignInProblem(t('Sign-in stopped.')); // stopped while the port was opening
       // (in here: with no browser to open, this try lets go too)
-      await _open(page(redirect, challenge, state));
-      final code = await got.future.timeout(const Duration(minutes: 5));
+      // Opening isn't waited for by itself: an iPhone answers only once the page has loaded, and when that answer never
+      // came neither Cancel nor the 5 minutes could end the wait. A page that can't open still ends it.
+      final code = await Future.any([got.future, _open(page(redirect, challenge, state)).then((_) => got.future)])
+          .timeout(const Duration(minutes: 5));
       return (code, redirect, verifier);
     } on TimeoutException {
       throw SignInProblem(t('{0} sign-in took too long. Try again.', [who]));
     } finally {
+      lifecycle?.dispose();
       if (kept?._waiting == answer) kept?._waiting = null; // a newer try may be waiting already
-      await _server?.close(force: true);
+      await closeInApp(); // before anything slow: the next try may open its own page
+      unawaited(_server?.close(force: true));
       _server = null;
-      await closeInApp();
     }
   }
 

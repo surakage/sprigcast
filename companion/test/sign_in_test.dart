@@ -263,6 +263,91 @@ void main() {
     await expectLater(done, throwsA(isA<SignInProblem>()));
   });
 
+  // iPhone, user 2026-12-23: "says waiting for kick", "i cant press the button anymore"
+  test('Cancel ends the wait at once even when the page never says it opened', () async {
+    final never = Completer<void>();
+    final run = KeySignIn(open: (_) => never.future);
+    final done = expectLater(
+      run.loopbackForTest((r, c, s) => Uri.parse('https://example.invalid/auth')),
+      throwsA(isA<SignInProblem>()),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    run.cancel();
+    await done.timeout(const Duration(seconds: 2));
+  });
+
+  testWidgets('back in the app: a closed page ends the wait, one still up does not', (tester) async {
+    await tester.runAsync(() async {
+      bool? up = true;
+      final run = KeySignIn(open: (_) async {}, pageOpen: () async => up);
+      var ended = false;
+      final done = run
+          .loopbackForTest((r, c, s) => Uri.parse('https://example.invalid/auth'))
+          .then<void>((_) {}, onError: (_) => ended = true);
+      Future<void> back() async {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+      }
+
+      await back();
+      expect(ended, isFalse);
+      up = null; // can't be told: keep waiting
+      await back();
+      expect(ended, isFalse);
+      up = false;
+      await back();
+      expect(ended, isTrue);
+      await done;
+    });
+  });
+
+  test('a page that cannot open ends the wait', () async {
+    final run = KeySignIn(open: (_) async => throw SignInProblem('no browser'));
+    await expectLater(
+      run.loopbackForTest((r, c, s) => Uri.parse('https://example.invalid/auth')),
+      throwsA(isA<SignInProblem>()),
+    );
+  });
+
+  testWidgets('while it waits, the button starts a new try, and the old one cannot end it', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final s = GoSetup();
+    await tester.runAsync(s.load);
+    final tries = <Completer<Fetched>>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Canopy.theme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: KeySheet(
+              setup: s,
+              place: 'kick',
+              signIn: () => FakeSignIn((_) => (tries..add(Completer<Fetched>())).last.future),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('signInKey')));
+    await tester.pump();
+    expect(find.text('Waiting for Kick…'), findsOneWidget);
+    await tester.tap(find.text('Try Again'));
+    await tester.pump();
+    expect(tries, hasLength(2));
+    tries[0].completeError(SignInProblem('Sign-in stopped.'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Waiting for Kick…'), findsOneWidget);
+    expect(find.text('Sign-in stopped.'), findsNothing);
+    tries[1].complete((key: 'sk_us-west-2_AbC123xyz', server: null, account: 'cozysloth', refresh: null, chat: null));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Signed In As cozysloth. Key Saved.'), findsOneWidget);
+    expect(find.text('Sign In and Get My Key'), findsOneWidget);
+  });
+
   group("Kick's fixed port", () {
     late int port;
     late SignInPort? held;
