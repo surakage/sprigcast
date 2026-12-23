@@ -195,7 +195,7 @@ class Clue:
                 "also": list(self.also), "source": self.source, "id": self.id}
 
     @classmethod
-    def from_kept(cls, data: dict) -> "Clue":
+    def from_kept(cls, data: dict) -> Clue:
         return cls(str(data["text"]), str(data["answer"]), str(data.get("category") or ""),
                    str(data.get("difficulty") or "medium"), tuple(data.get("also") or ()),
                    str(data.get("source") or "opentdb"), str(data.get("id") or ""))
@@ -348,7 +348,7 @@ class Stock:
             cat = todo[0]
             answer = self._call(f"api.php?amount={FETCH_EACH}&category={cat}&type=multiple&encode=url3986"
                                 f"&token={urllib.parse.quote(self.token)}", now)
-        except Exception as exc:  # noqa: BLE001 (offline, the site down: try again later)
+        except Exception as exc:
             self.error = "offline"
             log.info("canopy quiz: questions not fetched (%s)", type(exc).__name__)
             return True
@@ -459,9 +459,18 @@ class Game:
         self.held = False
         self.held_left: float | None = None
         self.started = 0.0
+        self.opened_at = self.revealed_at = -99.0  # when the clue on now came up, and when its answer showed
+        self.gains: dict[str, int] = {}  # what the clue just revealed gave (or took from) each player
+        self.cues: list[tuple[int, str]] = []  # the moments' sounds: (number, name), newest last
+        self._cue = 0
 
     def changed(self) -> None:
         self.version += 1
+
+    def cue(self, name: str) -> None:
+        """A moment's sound, for the leaf to play once (it remembers the last number it played)."""
+        self._cue += 1
+        self.cues = [*self.cues[-7:], (self._cue, name)]
 
     @property
     def board(self) -> Board | None:
@@ -490,6 +499,8 @@ class Game:
         self.tile, self.clue, self.value = (column, row), board.columns[column].clues[row], board.values[row]
         self.answers = {}
         self.state = "reading"
+        self.opened_at = now
+        self.cue("pick")
         read = min(10.0, 2.0 + len(self.clue.text) * 0.045)  # long enough to read it out loud
         self.open_at = now + read + _num(settings, "fair_start_s", FAIR_START_S_DEFAULT, 0, 15)
         self.close_at = self.open_at + _num(settings, "answer_s", ANSWER_S_DEFAULT, 5, 120)
@@ -592,8 +603,11 @@ class Game:
         out: list[dict] = []
         if self.state == "reading" and now >= self.open_at:
             self.state = "open"
+            self.cue("open")
             self.changed()
             out.append({"kind": "open"})
+        elif self.state == "open" and 0 < self.close_at - now <= 5.0:
+            self.cue("tick")  # the last 5 seconds (Twitch's and Kick's window)
         elif self.state == "open" and now >= self.close_time("youtube", settings):
             out.append(self.reveal(now, settings))
         elif self.state == "reveal" and now >= self.next_at:
@@ -613,10 +627,14 @@ class Game:
         return out
 
     def reveal(self, now: float, settings: dict[str, Any]) -> dict:
+        before = {k: p.score for k, p in self.players.items()}
         self.score_clue(settings)
+        self.gains = {k: p.score - before.get(k, 0) for k, p in self.players.items() if p.score != before.get(k, 0)}
         self.state = "reveal"
+        self.revealed_at = now
         self.next_at = now + _num(settings, "reveal_s", REVEAL_S_DEFAULT, 3, 30)
         right = sorted((a for a in self.answers.values() if a.right), key=lambda a: a.at)
+        self.cue("right" if right else "nobody")
         if right:
             self.picker = right[0].key
         self.last = {"clue": self.clue, "value": self.value, "answers": self.answers}
@@ -634,12 +652,14 @@ class Game:
     def end_round(self, now: float) -> list[dict]:
         if self.round < len(self.boards):
             self.state, self.next_at, self.tile, self.clue = "between", now + ROUND_BREAK_S, None, None
+            self.cue("round")
             self.changed()
             return [{"kind": "between", "round": self.round + 1}]
         return [self.finish(now)]
 
     def finish(self, now: float) -> dict:
         """The game is over: its standings (best first)."""
+        self.cue("over")
         self.state, self.tile, self.clue = "over", None, None
         self.results = [{"key": p.key, "name": p.name, "platform": p.platform, "score": p.score, "right": p.right,
                          "wrong": p.wrong} for p in self.ranked()]

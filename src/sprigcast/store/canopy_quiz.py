@@ -30,12 +30,14 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 from __future__ import annotations
 
 import logging
-import random
 import threading
 import time
 from typing import Any
 
+import numpy as np
+
 from sprigcast import canopy_quiz as cq
+from sprigcast import canopy_quiz_sound as cqs
 from sprigcast import community
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
@@ -78,7 +80,7 @@ def _places(settings: dict[str, Any]) -> tuple[str, ...]:
         from sprigcast import chat_extras
 
         live = chat_extras.live_places()
-    except Exception:  # noqa: BLE001
+    except Exception:
         live = None
     return on if not live else tuple(p for p in on if p in live)
 
@@ -90,7 +92,7 @@ def _say(text: str, settings: dict[str, Any], places: tuple[str, ...] | None = N
         from sprigcast import chat_bot
 
         chat_bot.say(text, places if places is not None else _places(settings), what="canopy quiz")
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.debug("canopy quiz: nothing said", exc_info=True)
 
 
@@ -101,7 +103,7 @@ def _reward(key: str, name: str, leaves: int, settings: dict[str, Any]) -> int:
         from sprigcast import chat_bot
 
         return int(chat_bot.reward(key, leaves, name, "Canopy Quiz") or 0)
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.debug("canopy quiz: no Leaves given", exc_info=True)
         return 0
 
@@ -307,8 +309,12 @@ def tick(settings: dict[str, Any], now: float) -> None:
     _top_up(now)
     if _STATE["loading"] and GAME.state in ("stopped", "over"):
         start_game(settings, now)
+    events: list[dict] = []
+    if GAME.state == "reading" and now >= GAME.open_at and not GAME.held:  # open first: a line that came in since
+        events += GAME.tick(now, settings)  # the green bar counts as an answer
     read_chat(settings, now)
-    _happened(GAME.tick(now, settings), settings)
+    events += GAME.tick(now, settings)  # then close: the last second's lines were read above
+    _happened(events, settings)
 
 
 def look_now(api) -> None:
@@ -499,8 +505,9 @@ def view(now: float) -> dict[str, Any]:
     """What the board shows now, as plain values (painted on the pictures lane)."""
     state = "paused" if GAME.held else "loading" if _STATE["loading"] and GAME.state in ("stopped", "over") \
         else GAME.state
+    gains = GAME.gains if GAME.state in ("reveal", "board") and 0 <= now - GAME.revealed_at < GAIN_S else {}
     out: dict[str, Any] = {"state": state, "round": GAME.round,
-                           "top": [(p.name, p.score, p.platform) for p in GAME.ranked()[:5]]}
+                           "top": [(p.name, p.score, p.platform, gains.get(p.key, 0)) for p in GAME.ranked()[:5]]}
     if state == "loading":
         out["loading"] = loading_words()
     board = GAME.board
@@ -512,7 +519,10 @@ def view(now: float) -> dict[str, Any]:
             out["pick_left"] = cq.clock(GAME.pick_until - now) if GAME.pick_until is not None else ""
     if GAME.clue is not None and GAME.state in ("reading", "open", "reveal"):
         column = board.columns[GAME.tile[0]].name if board is not None and GAME.tile else GAME.clue.category
-        out["clue"] = {"category": column, "value": GAME.value, "text": GAME.clue.text}
+        out["clue"] = {"category": column, "value": GAME.value, "text": GAME.clue.text, "tile": GAME.tile}
+        since = now - GAME.opened_at
+        if GAME.state == "reading" and 0 <= since < GROW_S and not GAME.held:  # it grows out of its tile
+            out["clue"]["grow"] = int(since / GROW_S * GROW_STEPS)
         if GAME.state == "reading":
             out["clue"]["ready"] = cq.clock(GAME.open_at - now)
         elif GAME.state == "open":
@@ -520,12 +530,19 @@ def view(now: float) -> dict[str, Any]:
             out["clue"]["left"] = round(max(0.0, min(1.0, (GAME.close_at - now) / span)), 2)
             out["clue"]["secs"] = cq.clock(max(0.0, GAME.close_at - now))
             out["clue"]["counts"] = tuple(sorted(GAME.counts().items()))
+            out["clue"]["hurry"] = GAME.close_at - now <= 5.0
         else:
             right = sorted((a for a in GAME.answers.values() if a.right), key=lambda a: a.at)
             out["clue"]["answer"] = GAME.clue.answer
             out["clue"]["right"] = len(right)
             out["clue"]["answered"] = len(GAME.answers)
             out["clue"]["first"] = tuple((a.name, a.platform, a.points) for a in right[:cq.NAMES_SHOWN])
+            since = now - GAME.revealed_at
+            if 0 <= since < POP_S:
+                out["clue"]["pop"] = int(since / POP_S * POP_STEPS)
+            shown = int(max(0.0, since - POP_S) / NAME_S) + 1
+            if shown < len(out["clue"]["first"]):
+                out["clue"]["shown"] = shown
     if GAME.state == "between":
         out["next_round"] = GAME.round + 1
     if GAME.state == "over" and GAME.results is not None:
@@ -538,9 +555,29 @@ def _key(v: dict[str, Any]) -> tuple:
     return tuple(sorted((k, repr(x)) for k, x in v.items()))
 
 
+GROW_S, GROW_STEPS = 0.45, 9  # a clue grows out of its tile over this long, in this many frames
+POP_S, POP_STEPS = 0.36, 6  # the answer pops in
+NAME_S = 0.22  # each right name slides in this long after the last
+GAIN_S = 4.0  # what a clue gave each player shows beside their score this long
+
+
+def _ease(share: float) -> float:
+    """Ease out: quick at first, settling softly (every timed move in SprigCast eases)."""
+    share = max(0.0, min(1.0, share))
+    return 1 - (1 - share) ** 3
+
+
 def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
-    from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import (
+        QColor,
+        QFont,
+        QFontMetricsF,
+        QLinearGradient,
+        QPainterPath,
+        QPen,
+        QRadialGradient,
+    )
 
     from sprigcast.core.style import qcolor
 
@@ -549,8 +586,13 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     accent = qcolor(str(settings.get("accent_color") or "#4fd88f"))
     gold = qcolor(str(settings.get("value_color") or "#f2c14e"))
     tile = qcolor(str(settings.get("tile_color") or "#1f3a2e"))
+    base = qcolor(str(settings.get("card_color") or "#0f1814f0"))
     muted = QColor(text_color.red(), text_color.green(), text_color.blue(), 150)
+    shade = QColor(0, 0, 0, 120)
     family = str(settings.get("font") or "") or "Nunito"
+
+    def alpha(color: QColor, a: int) -> QColor:
+        return QColor(color.red(), color.green(), color.blue(), a)
 
     def font(size: float, weight=QFont.Weight.Bold) -> QFont:
         f = QFont(family)
@@ -559,11 +601,15 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         return f
 
     def text(rect: QRectF, words: str, size: float, color: QColor, align=Qt.AlignmentFlag.AlignLeft,
-             weight=QFont.Weight.Bold, wrap: bool = False) -> None:
+             weight=QFont.Weight.Bold, wrap: bool = False, shadow: bool = False) -> None:
         p.setFont(font(size, weight))
-        p.setPen(color)
         flags = int(align | Qt.AlignmentFlag.AlignVCenter) | (int(Qt.TextFlag.TextWordWrap) if wrap else 0)
+        if shadow:  # a soft dark copy under it, so gold reads on any tile
+            p.setPen(shade)
+            p.drawText(rect.translated(0, max(1.5, size / 22)), flags, words)
+        p.setPen(color)
         p.drawText(rect, flags, words)
+        p.setPen(Qt.PenStyle.NoPen)  # shapes drawn after it have no outline unless they ask
 
     def fitted(words: str, size: float, rect: QRectF, weight=QFont.Weight.Bold, wrap: bool = False) -> float:
         while size > 10:
@@ -577,128 +623,196 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             size -= 1
         return size
 
+    def slab(rect: QRectF, color: QColor, radius: float = 14.0, edge: QColor | None = None, lit: bool = True) -> None:
+        """A raised tile: lighter at the top, a faint lit top edge, and an optional outline."""
+        path = QPainterPath()
+        path.addRoundedRect(rect, radius, radius)
+        fill = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+        fill.setColorAt(0.0, color.lighter(118) if lit else color)
+        fill.setColorAt(1.0, color.darker(112) if lit else color)
+        p.fillPath(path, fill)
+        if lit:
+            p.setPen(QPen(QColor(255, 255, 255, 22), 1.5))
+            p.drawLine(QPointF(rect.x() + radius, rect.y() + 1.5), QPointF(rect.right() - radius, rect.y() + 1.5))
+        if edge is not None:
+            p.setPen(QPen(edge, 3))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(path)
+        p.setPen(Qt.PenStyle.NoPen)
+
+    def leaf(x: float, y: float, long: float, turn: float, color: QColor) -> None:
+        path = QPainterPath()
+        path.moveTo(0, 0)
+        path.cubicTo(long * 0.3, -long * 0.32, long * 0.72, -long * 0.26, long, 0)
+        path.cubicTo(long * 0.72, long * 0.26, long * 0.3, long * 0.32, 0, 0)
+        p.save()
+        p.translate(x, y)
+        p.rotate(turn)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawPath(path)
+        p.restore()
+
+    # the card: deep greens, a soft light from above, leaves in the corners
     card = QPainterPath()
     card.addRoundedRect(QRectF(4, 4, W - 8, H - 8), 36, 36)
-    p.fillPath(card, qcolor(str(settings.get("card_color") or "#0f1814f0")))
+    back = QLinearGradient(0, 0, 0, H)
+    back.setColorAt(0.0, base.lighter(130))
+    back.setColorAt(1.0, base)
+    p.fillPath(card, back)
+    p.save()
+    p.setClipPath(card)
+    glow = QRadialGradient(QPointF(W * 0.38, 40), 620)
+    glow.setColorAt(0.0, alpha(accent, 34))
+    glow.setColorAt(1.0, alpha(accent, 0))
+    p.fillRect(QRectF(0, 0, W, H), glow)
+    for x, y, long, turn in ((W - 26, 30, 200, 160), (W - 110, -6, 140, 120), (18, H - 14, 220, -30), (150, H + 8, 150, -70)):
+        leaf(x, y, long, turn, alpha(accent, 16))
+    p.restore()
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QColor(accent.red(), accent.green(), accent.blue(), 80), 3))
+    p.setPen(QPen(alpha(accent, 80), 3))
     p.drawPath(card)
 
     title = str(settings.get("title") or "Canopy Quiz")
     state = v.get("state")
-    head = title + (f" · Round {v['round']}" if v.get("round") and state not in ("stopped", "over", "loading") else "")
-    text(QRectF(40, 22, 820, 56), head, fitted(head, 40, QRectF(0, 0, 820, 56), QFont.Weight.Black), accent,
-         weight=QFont.Weight.Black)
-    if state == "paused":
-        right = "Paused"
-    elif v.get("picker"):
-        right = f"{v['picker']} picks" + (f" · {v['pick_left']}" if v.get("pick_left") else "")
-    else:
-        right = ""
+    leaf(44, 50, 30, -40, accent)
+    leaf(46, 50, 22, -110, alpha(accent, 170))
+    size = fitted(title, 40, QRectF(0, 0, 560, 56), QFont.Weight.Black)
+    text(QRectF(80, 22, 560, 56), title, size, accent, weight=QFont.Weight.Black)
+    if v.get("round") and state not in ("stopped", "over", "loading"):
+        after = 80 + QFontMetricsF(font(size, QFont.Weight.Black)).horizontalAdvance(title) + 18
+        words = f"ROUND {v['round']}"
+        pill = QRectF(after, 32, QFontMetricsF(font(20, QFont.Weight.Black)).horizontalAdvance(words) + 30, 36)
+        p.setPen(QPen(gold, 2))
+        p.setBrush(alpha(gold, 28))
+        p.drawRoundedRect(pill, 18, 18)
+        text(pill, words, 20, gold, Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+    right = "Paused" if state == "paused" else (
+        f"{v['picker']} picks" + (f" · {v['pick_left']}" if v.get("pick_left") else "")) if v.get("picker") else ""
     if right:
-        text(QRectF(860, 22, W - 900, 56), right, fitted(right, 26, QRectF(0, 0, W - 900, 56)), gold,
+        text(QRectF(800, 22, W - 840, 56), right, fitted(right, 26, QRectF(0, 0, W - 840, 56)), gold,
              Qt.AlignmentFlag.AlignRight)
 
     area = QRectF(40, 92, 900, 560)  # the board (or the clue over it); the scores sit to its right
-    if v.get("columns") is not None and state not in ("reading", "open", "reveal") and not (
-            state == "paused" and v.get("clue")):
-        columns = v["columns"]
-        gap = 8.0
-        wide = (area.width() - gap * (len(columns) - 1)) / max(1, len(columns))
+    gap = 8.0
+    columns = v.get("columns")
+    clue = v.get("clue")
+    grow = None if clue is None else clue.get("grow")
+    board_shows = columns is not None and (clue is None or grow is not None)
+
+    def tile_rect(c: int, r: int, count: int) -> QRectF:
+        wide = (area.width() - gap * (count - 1)) / max(1, count)
         tall = (area.height() - gap * 5) / 6
+        return QRectF(area.x() + c * (wide + gap), area.y() + (r + 1) * (tall + gap), wide, tall)
+
+    if board_shows:
+        count = len(columns)
         for c, (name, used) in enumerate(columns):
-            x = area.x() + c * (wide + gap)
-            box = QRectF(x, area.y(), wide, tall)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(tile.darker(130))
-            p.drawRoundedRect(box, 12, 12)
-            inner = box.adjusted(8, 4, -8, -4)
+            head = tile_rect(c, -1, count)
+            slab(head, tile.darker(150), 12, lit=False)
+            inner = head.adjusted(8, 4, -8, -4)
             text(inner, name.upper(), fitted(name.upper(), 20, inner, QFont.Weight.Black, wrap=True), text_color,
                  Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black, wrap=True)
             for r, gone in enumerate(used):
-                box = QRectF(x, area.y() + (r + 1) * (tall + gap), wide, tall)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(255, 255, 255, 10) if gone else tile)
-                p.drawRoundedRect(box, 12, 12)
-                if not gone:
-                    text(box, f"{v['values'][r]:,}", 40, gold, Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
-    elif v.get("clue"):
-        clue = v["clue"]
-        panel = QPainterPath()
-        panel.addRoundedRect(area, 24, 24)
-        p.fillPath(panel, tile)
-        top = f"{clue['category'].upper()} · {clue['value']:,}"
-        text(QRectF(area.x() + 30, area.y() + 18, area.width() - 60, 44), top, fitted(top, 28, QRectF(0, 0, area.width() - 60, 44)),
-             gold, Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black)
-        body = QRectF(area.x() + 40, area.y() + 72, area.width() - 80, 300)
-        if clue.get("answer") is None:
-            text(body, clue["text"], fitted(clue["text"], 44, body, wrap=True), text_color,
-                 Qt.AlignmentFlag.AlignHCenter, wrap=True)
+                box = tile_rect(c, r, count)
+                if gone and not (clue is not None and clue.get("tile") == (c, r)):
+                    slab(box, QColor(255, 255, 255, 8), 12, lit=False)
+                    leaf(box.center().x() - 10, box.center().y() + 6, 22, -35, alpha(accent, 34))
+                else:
+                    slab(box, tile, 12)
+                    text(box, f"{v['values'][r]:,}", 40, gold, Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black,
+                         shadow=True)
+    if clue is not None:
+        full = QRectF(area)
+        share = 1.0
+        if grow is not None and columns is not None and clue.get("tile") is not None:
+            share = _ease(grow / GROW_STEPS)
+            start = tile_rect(*clue["tile"], len(columns))
+            full = QRectF(start.x() + (area.x() - start.x()) * share, start.y() + (area.y() - start.y()) * share,
+                          start.width() + (area.width() - start.width()) * share,
+                          start.height() + (area.height() - start.height()) * share)
+        slab(full, tile, 12 + 12 * share, edge=alpha(gold, int(60 + 140 * share)))
+        if share < 1.0:  # still growing: only its value shows, getting bigger
+            text(full, f"{clue['value']:,}", 40 + 60 * share, gold, Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black,
+                 shadow=True)
         else:
-            small = QRectF(body.x(), body.y(), body.width(), 130)
-            text(small, clue["text"], fitted(clue["text"], 28, small, wrap=True), muted, Qt.AlignmentFlag.AlignHCenter,
-                 wrap=True)
-            answer = clue["answer"]
-            big = QRectF(body.x(), body.y() + 140, body.width(), 110)
-            text(big, answer, fitted(answer, 60, big, QFont.Weight.Black, wrap=True), gold,
-                 Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black, wrap=True)
-        foot = QRectF(area.x() + 30, area.bottom() - 170, area.width() - 60, 150)
-        if clue.get("ready") is not None:  # read it first: answers open after Fair Start
-            bar = QRectF(foot.x(), foot.y() + 40, foot.width(), 18)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#e6c55a"))
-            p.drawRoundedRect(bar, 9, 9)
-            text(QRectF(foot.x(), foot.y() + 70, foot.width(), 50), f"Get ready… answers open in {clue['ready']}", 30,
-                 text_color, Qt.AlignmentFlag.AlignHCenter)
-        elif clue.get("left") is not None:  # answers open: the green bar runs down
-            bar = QRectF(foot.x(), foot.y() + 40, foot.width(), 18)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(255, 255, 255, 30))
-            p.drawRoundedRect(bar, 9, 9)
-            if clue["left"] > 0:
-                p.setBrush(accent)
-                p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(18.0, bar.width() * clue["left"]), bar.height()), 9, 9)
-            counts = dict(clue.get("counts") or ())
-            total = sum(counts.values())
-            line = f"Answer in chat! · {clue['secs']}" + (
-                f" · {total} answered (" + ", ".join(f"{PLACE_NAMES[k]} {counts[k]}" for k in PLACES if counts.get(k)) + ")" if total else "")
-            text(QRectF(foot.x(), foot.y() + 70, foot.width(), 50), line, fitted(line, 30, QRectF(0, 0, foot.width(), 50)),
-                 text_color, Qt.AlignmentFlag.AlignHCenter)
-        else:  # the answer: who got it
-            n = clue.get("right", 0)
-            line = "Nobody got it" if not n else f"{n} of {clue.get('answered', 0)} got it"
-            text(QRectF(foot.x(), foot.y(), foot.width(), 44), line, 30, accent if n else muted,
-                 Qt.AlignmentFlag.AlignHCenter)
-            names = clue.get("first") or ()
-            x = foot.x()
-            room = foot.width() / max(1, len(names)) if names else foot.width()
-            for name, place, points in names:
-                dot = QRectF(x + 10, foot.y() + 72, 14, 14)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(PLACE_COLORS.get(place, "#8fd16a")))
-                p.drawRoundedRect(dot, 4, 4)
-                words = f"{name} +{points:,}"
-                text(QRectF(x + 30, foot.y() + 56, room - 36, 46), words, fitted(words, 24, QRectF(0, 0, room - 36, 46)),
-                     text_color)
-                x += room
-    else:  # no game on: a panel says what's next
-        panel = QPainterPath()
-        panel.addRoundedRect(area, 24, 24)
-        p.fillPath(panel, tile.darker(115))
-        if state == "over" and v.get("results") is not None:
-            text(QRectF(area.x(), area.y() + 30, area.width(), 70), "Final Scores", 52, gold,
+            top = f"{clue['category'].upper()}  ·  {clue['value']:,}"
+            text(QRectF(area.x() + 30, area.y() + 18, area.width() - 60, 44), top,
+                 fitted(top, 28, QRectF(0, 0, area.width() - 60, 44), QFont.Weight.Black), gold,
                  Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black)
+            body = QRectF(area.x() + 40, area.y() + 72, area.width() - 80, 300)
+            if clue.get("answer") is None:
+                text(body, clue["text"], fitted(clue["text"], 46, body, wrap=True), text_color,
+                     Qt.AlignmentFlag.AlignHCenter, wrap=True, shadow=True)
+            else:
+                small = QRectF(body.x(), body.y(), body.width(), 120)
+                text(small, clue["text"], fitted(clue["text"], 28, small, wrap=True), muted,
+                     Qt.AlignmentFlag.AlignHCenter, wrap=True)
+                pop = clue.get("pop", POP_STEPS)
+                grow_by = 1.0 + 0.35 * (1 - _ease(pop / POP_STEPS))
+                big = QRectF(body.x(), body.y() + 130, body.width(), 120)
+                answer = clue["answer"]
+                size = fitted(answer, 62, big, QFont.Weight.Black, wrap=True)
+                text(big.adjusted(-60, -20, 60, 20), answer, size * grow_by, gold, Qt.AlignmentFlag.AlignHCenter,
+                     QFont.Weight.Black, wrap=True, shadow=True)
+            foot = QRectF(area.x() + 30, area.bottom() - 170, area.width() - 60, 150)
+            if clue.get("ready") is not None:  # read it first: answers open after Fair Start
+                bar = QRectF(foot.x(), foot.y() + 40, foot.width(), 18)
+                p.setBrush(QColor("#e6c55a"))
+                p.drawRoundedRect(bar, 9, 9)
+                text(QRectF(foot.x(), foot.y() + 70, foot.width(), 50), f"Get ready… answers open in {clue['ready']}",
+                     30, text_color, Qt.AlignmentFlag.AlignHCenter)
+            elif clue.get("left") is not None:  # answers open: the green bar runs down (red in the last seconds)
+                bar = QRectF(foot.x(), foot.y() + 40, foot.width(), 18)
+                p.setBrush(QColor(255, 255, 255, 30))
+                p.drawRoundedRect(bar, 9, 9)
+                hurry = clue.get("hurry")
+                if clue["left"] > 0:
+                    p.setBrush(QColor("#ff7a6b") if hurry else accent)
+                    p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(18.0, bar.width() * clue["left"]), bar.height()), 9, 9)
+                counts = dict(clue.get("counts") or ())
+                total = sum(counts.values())
+                line = f"Answer in chat! · {clue['secs']}" + (
+                    f" · {total} answered (" + ", ".join(f"{PLACE_NAMES[k]} {counts[k]}" for k in PLACES
+                                                        if counts.get(k)) + ")" if total else "")
+                text(QRectF(foot.x(), foot.y() + 70, foot.width(), 50), line,
+                     fitted(line, 30, QRectF(0, 0, foot.width(), 50)), QColor("#ff9a8e") if hurry else text_color,
+                     Qt.AlignmentFlag.AlignHCenter)
+            else:  # the answer: who got it, sliding in one after another
+                n = clue.get("right", 0)
+                line = "Nobody got it" if not n else f"{n} of {clue.get('answered', 0)} got it"
+                text(QRectF(foot.x(), foot.y(), foot.width(), 44), line, 30, accent if n else muted,
+                     Qt.AlignmentFlag.AlignHCenter)
+                names = clue.get("first") or ()
+                shown = clue.get("shown", len(names))
+                room = foot.width() / max(1, len(names)) if names else foot.width()
+                chip_size = min((fitted(f"{n} +{pts:,}", 24, QRectF(0, 0, room - 60, 46)) for n, _pl, pts in names),
+                                default=24)  # one size for every chip
+                for i, (name, place, points) in enumerate(names[:shown]):
+                    x = foot.x() + i * room
+                    chip = QRectF(x + 6, foot.y() + 58, room - 12, 46)
+                    p.setBrush(QColor(0, 0, 0, 60))
+                    p.drawRoundedRect(chip, 23, 23)
+                    p.setBrush(QColor(PLACE_COLORS.get(place, "#8fd16a")))
+                    p.drawEllipse(QRectF(chip.x() + 14, chip.center().y() - 7, 14, 14))
+                    words = f"{name} +{points:,}"
+                    inner = QRectF(chip.x() + 36, chip.y(), chip.width() - 48, chip.height())
+                    text(inner, words, chip_size, text_color)
+    elif not board_shows:  # no game on: a panel says what's next
+        slab(area, tile.darker(115), 24)
+        if state == "over" and v.get("results") is not None:
+            text(QRectF(area.x(), area.y() + 30, area.width(), 70), "Final Scores", 54, gold,
+                 Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black, shadow=True)
             y = area.y() + 130
             for i, (name, score, place, leaves) in enumerate(v["results"]):
-                p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QColor(PLACE_COLORS.get(place, "#8fd16a")))
-                p.drawRoundedRect(QRectF(area.x() + 110, y + 20, 16, 16), 4, 4)
+                p.drawEllipse(QRectF(area.x() + 106, y + 20, 16, 16))
                 line = f"{i + 1}. {name}"
-                text(QRectF(area.x() + 140, y, 420, 56), line, fitted(line, 36, QRectF(0, 0, 420, 56)),
+                text(QRectF(area.x() + 140, y, 400, 56), line, fitted(line, 36, QRectF(0, 0, 400, 56)),
                      gold if i == 0 else text_color)
                 got = f"{score:,}" + (f" · +{leaves:,} Leaves" if leaves else "")
-                text(QRectF(area.x() + 540, y, 280, 56), got, fitted(got, 26, QRectF(0, 0, 280, 56)), accent,
-                     Qt.AlignmentFlag.AlignRight)
+                text(QRectF(area.x() + 540, y, 280, 56), got, fitted(got, 26, QRectF(0, 0, 280, 56)),
+                     accent if score >= 0 else QColor("#ff7a6b"), Qt.AlignmentFlag.AlignRight)
                 y += 66
             if not v["results"]:
                 text(QRectF(area.x(), area.y() + 230, area.width(), 60), "Nobody played this time", 34, muted,
@@ -708,32 +822,49 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
                     "paused": "Paused"}.get(state, title)
             after = {"loading": v.get("loading") or "", "between": "The values double!",
                      "paused": "The game carries on soon"}.get(state, "A game starts when the streamer says")
-            text(QRectF(area.x(), area.y() + 190, area.width(), 80), head, fitted(head, 56, QRectF(0, 0, area.width() - 40, 80), QFont.Weight.Black),
-                 gold, Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black)
+            leaf(area.center().x() - 24, area.y() + 150, 48, -40, accent)
+            leaf(area.center().x() - 20, area.y() + 150, 36, -110, alpha(accent, 170))
+            text(QRectF(area.x(), area.y() + 190, area.width(), 80), head,
+                 fitted(head, 56, QRectF(0, 0, area.width() - 40, 80), QFont.Weight.Black), gold,
+                 Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black, shadow=True)
             text(QRectF(area.x() + 20, area.y() + 290, area.width() - 40, 60), after,
                  fitted(after, 30, QRectF(0, 0, area.width() - 40, 60)), text_color, Qt.AlignmentFlag.AlignHCenter)
 
-    # the scores, right of the board
+    # the scores, right of the board: a medal for the top 3, and what the last clue gave each
     side = QRectF(964, 92, W - 964 - 40, 560)
-    path = QPainterPath()
-    path.addRoundedRect(side, 24, 24)
-    p.fillPath(path, QColor(255, 255, 255, 12))
+    slab(side, QColor(255, 255, 255, 12), 24, lit=False)
     text(QRectF(side.x(), side.y() + 14, side.width(), 44), "Scores", 30, accent, Qt.AlignmentFlag.AlignHCenter,
          QFont.Weight.Black)
     top = v.get("top") or []
     if not top:
         text(QRectF(side.x() + 16, side.y() + 80, side.width() - 32, 120), "Answer a clue to get on the board", 22,
              muted, Qt.AlignmentFlag.AlignHCenter, wrap=True)
-    for i, (name, score, place) in enumerate(top):
-        y = side.y() + 76 + i * 92
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(PLACE_COLORS.get(place, "#8fd16a")))
-        p.drawRoundedRect(QRectF(side.x() + 18, y + 14, 12, 12), 3, 3)
-        line = f"{i + 1}. {name}"
-        text(QRectF(side.x() + 38, y, side.width() - 52, 40), line, fitted(line, 26, QRectF(0, 0, side.width() - 52, 40)),
+    medals = (gold, QColor("#c9d3d8"), QColor("#d39a62"))
+    for i, (name, score, place, *more) in enumerate(top):
+        gain = more[0] if more else 0
+        y = side.y() + 72 + i * 94
+        medal = QRectF(side.x() + 14, y + 6, 30, 30)
+        p.setBrush(medals[i] if i < 3 else QColor(255, 255, 255, 30))
+        p.drawEllipse(medal)
+        text(medal, str(i + 1), 17, QColor("#1b1b12") if i < 3 else text_color, Qt.AlignmentFlag.AlignCenter,
+             QFont.Weight.Black)
+        line = name
+        text(QRectF(side.x() + 52, y, side.width() - 64, 40), line, fitted(line, 24, QRectF(0, 0, side.width() - 64, 40)),
              text_color)
-        text(QRectF(side.x() + 38, y + 38, side.width() - 56, 36), f"{score:,}", 28, gold if score >= 0 else
-             QColor("#ff7a6b"), Qt.AlignmentFlag.AlignLeft, QFont.Weight.Black)
+        p.setBrush(QColor(PLACE_COLORS.get(place, "#8fd16a")))
+        p.drawRoundedRect(QRectF(side.x() + 52, y + 50, 10, 10), 3, 3)
+        text(QRectF(side.x() + 70, y + 36, 120, 38), f"{score:,}", 28, gold if score >= 0 else QColor("#ff7a6b"),
+             Qt.AlignmentFlag.AlignLeft, QFont.Weight.Black)
+        if gain:
+            words = f"{gain:+,}"
+            wide = QFontMetricsF(font(18, QFont.Weight.Black)).horizontalAdvance(words) + 18
+            pill = QRectF(side.right() - 14 - wide, y + 42, wide, 26)
+            color = accent if gain > 0 else QColor("#ff7a6b")
+            p.setBrush(alpha(color, 40))
+            p.setPen(QPen(color, 1.5))
+            p.drawRoundedRect(pill, 13, 13)
+            p.setPen(Qt.PenStyle.NoPen)
+            text(pill, words, 18, color, Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
 
     credit = str(cq.CREDIT)
     text(QRectF(40, H - 62, W - 80, 40), credit, fitted(credit, 18, QRectF(0, 0, W - 80, 40), QFont.Weight.DemiBold),
@@ -779,6 +910,8 @@ class CanopyQuizSource(Source):
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
                 "leaf_rate": cq.LEAF_RATE_DEFAULT, "top1_leaves": cq.TOP_LEAVES_DEFAULT[0],
                 "top2_leaves": cq.TOP_LEAVES_DEFAULT[1], "top3_leaves": cq.TOP_LEAVES_DEFAULT[2],
+                "sounds": True, "sound_level": 80,
+                **{f"sound_{n}": 100 for n in cqs.NAMES},
                 "say_in_chat": True, "say_clues": True, "say_answers": True, "say_picks": True,
                 "start_words": START_WORDS, "open_words": OPEN_WORDS, "reveal_words": REVEAL_WORDS,
                 "over_words": OVER_WORDS,
@@ -788,7 +921,8 @@ class CanopyQuizSource(Source):
                "wrong_cost": [("half", "Half the Value"), ("full", "The Full Value"), ("none", "Nothing")]}
     ranges = {"columns": (3, cq.MOST_COLUMNS, 1, ""), "answer_s": (5, 120, 1, "s"), "fair_start_s": (0, 15, 1, "s"),
               "youtube_extra_s": (0, 15, 1, "s"), "reveal_s": (3, 30, 1, "s"), "pick_s": (3, 60, 1, "s"),
-              "leaf_rate": (1, 1000, 1, " points"), "top1_leaves": (0, 10000, 5, ""), "top2_leaves": (0, 10000, 5, ""),
+              "leaf_rate": (1, 1000, 1, " points"), "sound_level": (0, 200, 5, "%"),
+              **{f"sound_{n}": (0, 200, 5, "%") for n in cqs.NAMES}, "top1_leaves": (0, 10000, 5, ""), "top2_leaves": (0, 10000, 5, ""),
               "top3_leaves": (0, 10000, 5, "")}
     labels = {"command": "Chat Command", "rounds": "Rounds", "columns": "Categories a Round", "answer_s": "Answer Time",
               "fair_start_s": "Fair Start", "youtube_extra_s": "Extra Time for YouTube", "reveal_s": "Show the Answer For",
@@ -799,7 +933,8 @@ class CanopyQuizSource(Source):
               "top3_leaves": "Third Place Bonus", "say_in_chat": "Talk in Chat", "say_clues": "Say When a Clue Opens",
               "say_answers": "Say the Answer", "say_picks": "Say Who Picks", "start_words": "Start Words",
               "open_words": "Clue Words", "reveal_words": "Answer Words", "over_words": "End Words",
-              "title": "Title", "tile_color": "Tile Color", "value_color": "Value Color"}
+              "title": "Title", "tile_color": "Tile Color", "value_color": "Value Color",
+              "sounds": "Sounds", "sound_level": "Sound Level", **{f"sound_{n}": cqs.LABELS[n] for n in cqs.NAMES}}
     hints = {"command": "No ! Needed", "fair_start_s": "A Wait So Viewers Behind on the Stream Get a Fair Go",
              "speed_bonus": "First 3 Right on Each Platform", "give_leaves": "Chat Bot Points, Never Taken Away",
              "youtube_extra_s": "Its Chat Arrives Later"}
@@ -808,15 +943,18 @@ class CanopyQuizSource(Source):
                   "pick_s": ("auto_pick", (True,)), "say_clues": ("say_in_chat", (True,)),
                   "say_answers": ("say_in_chat", (True,)), "say_picks": ("say_in_chat", (True,)),
                   "start_words": ("say_in_chat", (True,)), "open_words": ("say_clues", (True,)),
-                  "reveal_words": ("say_answers", (True,)), "over_words": ("say_in_chat", (True,))}
+                  "reveal_words": ("say_answers", (True,)), "over_words": ("say_in_chat", (True,)),
+                  "sound_level": ("sounds", (True,)), **{f"sound_{n}": ("sounds", (True,)) for n in cqs.NAMES}}
     long_text = ("start_words", "open_words", "reveal_words", "over_words")
-    step_tabs = {"Who Plays": "Players", "The Game": "Game", "Leaves": "Leaves", "Chat": "Chat", "Pick a Look": "Look"}
+    step_tabs = {"Who Plays": "Players", "The Game": "Game", "Leaves": "Leaves", "Chat": "Chat", "Sound": "Sound",
+                 "Pick a Look": "Look"}
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command")),
              ("The Game", ("rounds", "columns", "answer_s", "fair_start_s", "youtube_extra_s", "wrong_cost",
                            "speed_bonus", "reveal_s", "auto_pick", "pick_s")),
              ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves")),
              ("Chat", ("say_in_chat", "say_clues", "say_answers", "say_picks", "start_words", "open_words",
                        "reveal_words", "over_words")),
+             ("Sound", ("sounds", "sound_level", *(f"sound_{n}" for n in cqs.NAMES))),
              ("Pick a Look", ("title", "accent_color", "tile_color", "value_color", "text_color", "card_color",
                               "font")))
     cards = tuple((title, keys) for title, keys in steps)
@@ -837,6 +975,37 @@ class CanopyQuizSource(Source):
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self.status = "ok"
+        self._heard = GAME.cues[-1][0] if GAME.cues else 0  # a moment from before this leaf came isn't played
+        self._playing: list[list] = []  # [sound, at] playing now (mixer thread)
+        self._quiet: np.ndarray | None = None
+        cqs.warm()
+
+    def read_block(self, count: int) -> np.ndarray:
+        """Its sounds, mixed: each new moment of the game once (GAME.cues), each at its own volume. Nothing is made
+        here: a sound not ready yet is skipped (cqs.warm makes them on its own thread)."""
+        settings = {**self.defaults, **self.settings}
+        cues = GAME.cues
+        if cues and cues[-1][0] != self._heard:
+            if settings.get("sounds", True):
+                level = community.number(settings, "sound_level", 80, 0, 200) / 100
+                for seq, name in cues:
+                    sound = cqs.sfx(name) if seq > self._heard else None
+                    own = community.number(settings, f"sound_{name}", 100, 0, 200) / 100
+                    if sound is not None and level * own > 0:
+                        self._playing.append([sound * (level * own), 0])
+            self._heard = cues[-1][0]
+        if not self._playing:
+            if self._quiet is None or len(self._quiet) != count:
+                self._quiet = np.zeros((count, 2), dtype=np.float32)
+            return self._quiet
+        block = np.zeros((count, 2), dtype=np.float32)
+        for playing in self._playing:
+            sound, at = playing
+            part = sound[at:at + count]
+            block[:len(part)] += part
+            playing[1] = at + count
+        self._playing = [p for p in self._playing if p[1] < len(p[0])][-6:]
+        return block
 
     @property
     def size(self) -> tuple[int, int]:

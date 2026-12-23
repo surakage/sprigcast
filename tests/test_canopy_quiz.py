@@ -41,7 +41,7 @@ def test_talk_and_commands_are_not_answers():
 # The questions ---------------------------------------------------------------------------------------------------
 
 def _item(q, a, difficulty="easy", kind="multiple", category="Science & Nature"):
-    enc = lambda s: urllib.parse.quote(s, safe="")  # noqa: E731 (encode=url3986, as the site sends)
+    enc = lambda s: urllib.parse.quote(s, safe="")
     return {"type": kind, "difficulty": difficulty, "category": enc(category), "question": enc(q),
             "correct_answer": enc(a), "incorrect_answers": [enc("x")] * 3}
 
@@ -321,3 +321,78 @@ def test_the_board_paints_each_moment():
     settings = dict(plugin.CanopyQuizSource.defaults)
     for view in (plugin.sample_view(), plugin.sample_clue(), plugin.sample_reveal(), {"state": "stopped", "top": []}):
         assert plugin.paint(view, settings, 0.5).width() == plugin.W // 2
+
+
+# Step 2: the look and the sounds ---------------------------------------------------------------------------------
+
+def test_each_moment_cues_its_own_sound_once():
+    game = cq.Game(random.Random(1))
+    game.start([_board()], 0.0)
+    game.open_tile(0, 0, 0.0, SETTINGS)
+    game.tick(game.open_at, SETTINGS)
+    for t in range(1, 6):
+        game.tick(game.close_at - 5 + t - 0.5, SETTINGS)
+    game.tick(game.close_time("youtube", SETTINGS), SETTINGS)
+    names = [n for _seq, n in game.cues]
+    assert names[:2] == ["pick", "open"] and names.count("tick") == 5 and names[-1] == "nobody"
+    assert [s for s, _n in game.cues] == sorted(s for s, _n in game.cues)
+
+
+def test_the_sounds_are_made_here_and_are_short():
+    from sprigcast import canopy_quiz_sound as cqs
+
+    for name in cqs.NAMES:
+        sound = cqs.make(name)
+        assert sound.dtype.name == "float32" and sound.shape[1] == 2 and 0 < len(sound) <= 2.1 * 48_000
+        assert 0.05 < float(abs(sound).max()) <= 0.61
+
+
+def test_the_leaf_plays_each_new_moment_at_its_own_volume(monkeypatch):
+    from sprigcast import canopy_quiz_sound as cqs
+    from sprigcast.store import canopy_quiz as plugin
+
+    game = cq.Game(random.Random(1))
+    monkeypatch.setattr(plugin, "GAME", game)
+    monkeypatch.setattr(cqs, "sfx", lambda name: cqs.make(name))
+    leaf = plugin.CanopyQuizSource("q", {"sound_open": 0, "sound_level": 100})
+    assert not leaf.read_block(480).any()  # nothing yet
+    game.cue("pick")
+    assert abs(leaf.read_block(480)).max() > 0
+    leaf._playing = []
+    game.cue("open")  # turned down to 0: not played
+    assert not leaf.read_block(480).any()
+
+
+def test_a_clue_grows_out_of_its_tile_then_the_answer_pops_and_names_slide_in(monkeypatch):
+    from sprigcast.store import canopy_quiz as plugin
+
+    game = cq.Game(random.Random(1))
+    monkeypatch.setattr(plugin, "GAME", game)
+    monkeypatch.setitem(plugin._STATE, "loading", False)
+    game.start([_board()], 0.0)
+    game.open_tile(1, 2, 10.0, SETTINGS)
+    assert plugin.view(10.0)["clue"]["grow"] == 0 and plugin.view(10.0)["clue"]["tile"] == (1, 2)
+    assert "grow" not in plugin.view(10.0 + plugin.GROW_S + 0.01)["clue"]  # grown: the clue shows
+    game.tick(game.open_at, SETTINGS)
+    for i, name in enumerate("ABC"):
+        game.answer(f"twitch:{name}", name, "twitch", game.clue.answer, game.open_at + i, SETTINGS)
+    game.reveal(50.0, SETTINGS)
+    clue = plugin.view(50.0)["clue"]
+    assert clue["pop"] == 0 and clue["shown"] == 1
+    assert "pop" not in plugin.view(51.0)["clue"] and "shown" not in plugin.view(51.5)["clue"]
+    assert {name: gain for name, _s, _p, gain in plugin.view(51.0)["top"]} == {"A": 360, "B": 330, "C": 315}
+    assert all(gain == 0 for *_x, gain in plugin.view(50.0 + plugin.GAIN_S + 1)["top"])
+
+
+def test_a_line_typed_just_after_the_green_bar_counts(plugin, monkeypatch):
+    settings = dict(plugin.CanopyQuizSource.defaults)
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, []))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.tick(settings, 1.0)
+    plugin.start_game(settings, 1.0)
+    plugin.open_clue(settings, 2.0)
+    game = plugin.GAME
+    at = game.open_at + 0.4  # the bar showed, and the next look at chat comes before the game's clock moves
+    feed.version, feed.snapshot = 2, lambda: (2, [_line(game.clue.answer, at=at)])
+    plugin.tick(settings, at + 0.5)
+    assert "twitch:1" in game.answers and game.answers["twitch:1"].right
