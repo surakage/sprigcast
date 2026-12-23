@@ -11747,10 +11747,10 @@ class MainWindow(QMainWindow):
                 kept = settings.track_ids()  # tracks picked after going live aren't there: its own encoder then
                 borrowed = {cid: enc for cid, enc in self.streaming.encoders_by_canvas().items()
                             if all(t in getattr(enc, "tracks", ()) for t in kept)}
-            from sprigcast.audio.mixer import is_music
+            from sprigcast.audio.mixer import is_music, is_music_mode
 
             encoder = settings.encoder
-            if encoder.audio_kbps < MUSIC_KBPS and any(is_music(s) for s in self.collection.sources):
+            if encoder.audio_kbps < MUSIC_KBPS and any(is_music(s) or is_music_mode(s) for s in self.collection.sources):
                 encoder = encoder.model_copy(update={"audio_kbps": MUSIC_KBPS})  # Music Mode: 320 kbps sound
             self.recording = SharedRecording.start(
                 self.encoders, canvases, self._recordings_folder(), settings.bitrate_kbps, settings.container,

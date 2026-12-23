@@ -109,7 +109,7 @@ class TwitchEvents(QObject):
     """`start()` / `stop()`. Pushes each event to EVENTS on the UI thread."""
 
     status = Signal(str)  # "connecting", "live", "live (connect Twitch again for ...)", "offline: why"
-    _subscribed = Signal(list, str)  # from the helper thread
+    _subscribed = Signal(list, str, str)  # from the helper thread: missing, error, the session it was for
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
@@ -128,6 +128,7 @@ class TwitchEvents(QObject):
         self._quiet.timeout.connect(lambda: self._dropped("no word from Twitch"))
         self._subscribed.connect(self._on_subscribed)
         self._old = None  # the socket being replaced on a session_reconnect
+        self._session = ""  # the session id Twitch welcomed the open link with
 
     def start(self) -> None:
         if self._wanted:
@@ -194,6 +195,7 @@ class TwitchEvents(QObject):
             socket.deleteLater()
         self._quiet.stop()
         self._url = URL
+        self._session = ""
         if not self._wanted:
             return
         wait = BACKOFF[min(self._tries, len(BACKOFF) - 1)]
@@ -228,7 +230,10 @@ class TwitchEvents(QObject):
                 return
             # (the back-off restarts only once subscribing worked: with a lost sign-in nothing subscribes, Twitch
             # closes the link ~10 s later, and it retried every 12 s all night, 2,230 times; Dew's PC, 2026-12-10)
-            threading.Thread(target=_subscribe, args=(str(session.get("id") or ""), self._subscribed.emit),
+            session_id = str(session.get("id") or "")
+            self._session = session_id
+            threading.Thread(target=_subscribe,
+                             args=(session_id, lambda missing, error: self._subscribed.emit(missing, error, session_id)),
                              name="twitch-events", daemon=True).start()
         elif kind == "session_reconnect":  # Twitch is moving us: open the new link, keep the old until it welcomes
             url = str((payload.get("session") or {}).get("reconnect_url") or "")
@@ -245,8 +250,11 @@ class TwitchEvents(QObject):
             log.info("twitch events: Twitch stopped %s (%s)", (payload.get("subscription") or {}).get("type"),
                      (payload.get("subscription") or {}).get("status"))
 
-    def _on_subscribed(self, missing: list, error: str) -> None:
+    def _on_subscribed(self, missing: list, error: str, session: str = "") -> None:
         from sprigcast import events
+
+        if session and session != self._session:
+            return  # a link that dropped while it subscribed: its answer says nothing about the open one
 
         self.missing = list(missing)
         events.TWITCH_MISSING[0] = missing_words(missing) if missing and not error else ""

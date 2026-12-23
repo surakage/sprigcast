@@ -179,6 +179,25 @@ def test_a_lost_sign_in_backs_off_instead_of_retrying_every_12_seconds(link, mon
     assert waits[-1] == te.BACKOFF[0]
 
 
+def test_a_dropped_links_late_subscribe_answer_is_ignored(link, monkeypatch):
+    """A link that dropped while it subscribed: its "subscribed" answer, arriving after a new link opened, said
+    "live" and reset the back-off for a link that hadn't subscribed yet."""
+    from sprigcast.chat import twitch_events as te
+
+    held = []
+    monkeypatch.setattr(te, "_subscribe", lambda session, done: held.append(done))
+    monkeypatch.setattr(link, "_close", lambda s: None)
+    link.socket = object()
+    link.handle({"metadata": {"message_type": "session_welcome"}, "payload": {"session": {"id": "OLD"}}}, link.socket)
+    link._session = "NEW"  # dropped, and a new link was welcomed meanwhile
+    link._tries, link.state = 3, "connecting"
+    link._on_subscribed([], "", "OLD")
+    assert link._tries == 3 and link.state == "connecting"
+    link._on_subscribed([], "", "NEW")
+    assert link._tries == 0 and link.state == "live"
+    link.stop()
+
+
 def test_an_expired_sign_in_waits_for_twitch_to_be_connected_again(link, monkeypatch):
     """Owner's PC, build 18: with the sign-in expired the link reconnected about once a minute all night, and 3,386
     of the day's 8,390 log lines were "not followed (Twitch sign-in expired...)"."""

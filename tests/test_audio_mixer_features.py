@@ -256,3 +256,16 @@ def test_same_mix_says_when_two_tracks_hear_the_same_sounds():
     mixer.set_sources([sound("mic"), sound("music", tracks=["stream", "recording"])])
     assert not mixer.same_mix("stream", "clips")  # music kept out of clips: clips need their own sound
     assert mixer.same_mix("stream", "recording")
+
+
+def test_music_mode_and_music_by_group_are_two_checks():
+    """mixer.py had two functions named is_music: the second hid the Music Mode one, so a sound in Music Mode not
+    named or grouped as music didn't get its recording 320 kbps sound."""
+    from types import SimpleNamespace
+
+    from sprigcast.audio import mixer
+
+    guitar = SimpleNamespace(kind="audio_input", name="Guitar", settings={"music_mode": True})
+    spotify = SimpleNamespace(kind="app_audio", name="Spotify", settings={})
+    assert mixer.is_music_mode(guitar) and not mixer.is_music(guitar)
+    assert mixer.is_music(spotify) and not mixer.is_music_mode(spotify)

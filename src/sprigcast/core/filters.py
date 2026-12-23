@@ -1363,7 +1363,7 @@ class EchoReducer(AudioFilter):
         return out[:n]
 
 
-# Filters made for speech, skipped on a sound in Music Mode (audio/mixer.is_music): they cut quiet notes, pump
+# Filters made for speech, skipped on a sound in Music Mode (audio/mixer.is_music_mode): they cut quiet notes, pump
 # sustained ones, dull cymbals or duck the music itself. Gain, EQ, compressor, limiter and polarity still run.
 MUSIC_SKIPS = frozenset({"noise_gate", "noise_suppression", "ducking", "de_esser", "echo_reducer", "low_cut",
                          "expander", "upward_compressor"})
