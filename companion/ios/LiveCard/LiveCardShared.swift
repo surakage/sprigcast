@@ -28,8 +28,8 @@ enum LiveCardPress {
   static var handler: ((String) -> Void)? {
     didSet {
       guard let handler else { return }
-      // a Mute from minutes ago must not land when the app is opened much later
-      for press in waiting where Date().timeIntervalSince(press.at) < 10 { handler(press.name) }
+      // a Mute from minutes ago must not land when the app is opened much later; 20 s covers a slow start
+      for press in waiting where Date().timeIntervalSince(press.at) < 20 { handler(press.name) }
       waiting = []
     }
   }
