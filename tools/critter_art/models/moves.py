@@ -244,9 +244,11 @@ def _arms(c, action, i, P, side):
                 reach = c.reach if up > .6 else 1.0 + (c.reach - 1) * .4
                 x = min(fwd * H * reach, c.half + .60) if side else fwd * H * reach
                 y = -.28 if s == lead or not side else .18
+                if side and s == lead:  # past a round body, not inside it
+                    y = min(y, shoulder.y - .10, -1.08 * c.half)
                 z = up * H * (.92 if up > .7 else 1)
                 wrist = frame @ Vector((x, y, z))
-                pole = Vector((.4 * (1 if x > 0 else -1), .1, -1))
+                pole = Vector((.4 * (1 if x > 0 else -1), -.9 if side and s == lead else .1, -1))
                 look = "fist" if action in ("guard", "punch", "hit", "dodge") else "open" if up > .55 else "relax"
         reachv = wrist - shoulder
         most = L * (1.55 if action == "punch" and s == lead else 1.35)  # (it steps in to land one: no rubber arms)
@@ -259,6 +261,8 @@ def _arms(c, action, i, P, side):
         pole = pole.normalized() if pole.length > 1e-4 else Vector((0, 0, -1))
         bend = math.sqrt(max(0.0, (L / 2) ** 2 - (d / 2) ** 2)) if d < L else 0.0
         elbow = shoulder + reachv * .5 + pole * (bend * .95 + .015)
+        if want is not None and side and s == lead:
+            elbow.y = min(elbow.y, -1.02 * c.half)
         _tube_verts(a["o"], [shoulder, shoulder.lerp(elbow, .55) + pole * bend * .10, elbow, elbow.lerp(wrist, .5) + pole * bend * .06, wrist], a["rs"], a["n"], a["seg"])
         # the hand carries on from the forearm; a waving hand tips further over at each end, palm to you
         down = (wrist - elbow).normalized()
