@@ -558,3 +558,45 @@ def test_unmute_named_unmutes_that_sound(window):
     mic.settings = {**mic.settings, "muted": True}
     window._unmute_named(mic.name)
     assert not window.collection.source(mic.id).settings.get("muted")
+
+
+def test_the_chip_opens_the_two_column_panel(tmp_path, monkeypatch):
+    """(Petal's Build pop-ups s14, user OK 2026-12-22) Gardens | Paths in one drop-down: a row switches, ✎ renames in
+    place, ⋯ holds Duplicate and Remove, and the feet keep New, Import, Missing Files, Set Up, New Path, Import or Export."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    import keyring
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    from sprigcast.app import gardens_panel
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.app.menu_look import V1Menu
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Main", canvas="horizontal")], active_scenes={"horizontal": "b"})
+    w = MainWindow(col, tmp_path / "scenes.json", tmp_path / "plugins")
+    try:
+        g = w.gardens
+        assert g.do("garden", "new", "Cozy Nights") is None
+        menu = V1Menu("", w)
+        panel = gardens_panel.fill(g, menu)
+        names = [r.entry.name for r in panel.rows["garden"]]
+        assert "Cozy Nights" in names and [r.current for r in panel.rows["path"]].count(True) == 1
+        assert set(panel.foots) == {"new", "import", "missing", "setup", "new_path", "path_io"}
+        cozy = next(r for r in panel.rows["garden"] if r.entry.name == "Cozy Nights")
+        cozy.start_rename()
+        cozy.edit.setText("Cozy Evenings")
+        cozy._rename_done()
+        assert "Cozy Evenings" in [e.name for e in g.shelf.gardens()] and cozy.name.text() == "Cozy Evenings"
+        picked = []
+        monkeypatch.setattr(g, "_pick", lambda kind, entry_id: picked.append((kind, entry_id)))
+        panel.pick("garden", cozy.entry.id)
+        for _ in range(3):
+            QApplication.processEvents()
+        assert picked == [("garden", cozy.entry.id)]
+    finally:
+        w.close()

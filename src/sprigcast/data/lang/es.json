@@ -5851,5 +5851,16 @@
  "Nothing Here Yet": "Aún no hay nada",
  "Nothing Here Yet · Add a Camera, Screen, Text or Sprig": "Aún no hay nada · Añade una cámara, pantalla, texto o sprig",
  "Add a Sprig": "Añadir un sprig",
- "Add a Leaf": "Añadir una hoja"
+ "Add a Leaf": "Añadir una hoja",
+ "Your Blooms and Sprigs": "Tus flores y ramitas",
+ "Places and Quality": "Destinos y calidad",
+ "Missing Files…": "Archivos que faltan…",
+ "All There": "Todo está",
+ "{n} Missing": "Faltan {n}",
+ "Import or Export": "Importar o exportar",
+ "{value} Lock While You're Live": "{value} se bloquean en directo",
+ "File · OBS · Streamlabs": "Archivo · OBS · Streamlabs",
+ "Earlier Versions": "Versiones anteriores",
+ "Show File": "Mostrar archivo",
+ "It's in use: switch to another first": "Está en uso: cambia a otro primero"
 }
