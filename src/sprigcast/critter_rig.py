@@ -21,6 +21,7 @@ import math
 import os
 import queue
 import threading
+import time
 import zlib
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
@@ -29,7 +30,8 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import critter_light, critter_models
+from sprigcast import critter_light, critter_models, critter_stage
+from sprigcast.core import pacing
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +40,12 @@ MOST_BYTES = 48 * 1024 * 1024  # strips kept painted; the longest unused goes fi
 # ...and is kept zipped instead (a quarter of the size). 25 big walkers show more moves than MOST_BYTES holds, and each
 # one that came round again was read from its film: 7 a second at Size 200%, a quarter of a core for as long as they walked.
 MOST_ZIPPED = 0 if os.environ.get("SPRIGCAST_CRITTERS_NOT_ZIPPED") == "1" else 32 * 1024 * 1024  # (64 MB cost ~30 MB more on air; a move past it is read from its film on the worker)
+LEAST_BYTES = 24 * 1024 * 1024  # ...of MOST_BYTES, which Critter Catch's films on air count towards
+# Once no walker has been drawn for a while its strips are zipped, and after longer the zipped ones go too:
+# Chat Walkers off air kept everything it had shown until SprigCast closed.
+REST_S = 0.0 if os.environ.get("SPRIGCAST_CRITTERS_STAY") == "1" else 10.0  # (0: never)
+FORGET_S = 60.0
+LOOK_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -125,7 +133,7 @@ class Strip:
         return int(moment * BETWEEN + 0.001) % self.frames
 
 
-_RAW: dict[str, Any] = {}
+_RAW: dict[str, bytes] = {}  # each critter's drawing, zipped JSON (read out, all 151 hold 15 MB; a dozen are ever used)
 _RIGS: dict[str, Rig | None] = {}
 _STRIPS: OrderedDict[tuple, Strip] = OrderedDict()
 # key: (its strip without the picture, the picture's width, height and bytes a line, the picture zipped)
@@ -134,6 +142,7 @@ _LOCK = threading.RLock()  # strips are asked for on the render thread and paint
 _QUEUE: queue.SimpleQueue = queue.SimpleQueue()
 _WANTED: set[tuple] = set()  # asked for, not painted yet
 _WORKER: list[threading.Thread] = []
+_LAST = [0.0]  # when a strip was last asked for
 EYES = 1.16  # a face that looks at you has its eyes drawn this much bigger
 BETWEEN = 2  # pictures for each pose: the pose, and halfway to the next
 ACROSS = 4096  # a strip goes on in another row past this many pixels (old graphics cards' limit is 8192)
@@ -168,10 +177,11 @@ def rig(name: str) -> Rig | None:
         return _RIGS[name]
     if not _RAW:
         try:
-            _RAW.update(json.loads(gzip.decompress(RIGS.read_bytes())))
+            for one, drawing in json.loads(gzip.decompress(RIGS.read_bytes())).items():
+                _RAW[one] = zlib.compress(json.dumps(drawing, separators=(",", ":")).encode(), 1)
         except (OSError, ValueError):
-            _RAW["-"] = None
-    raw = _RAW.get(name)
+            _RAW["-"] = b""
+    raw = json.loads(zlib.decompress(_RAW[name])) if _RAW.get(name) else None
     made = None
     if raw:
         items = []
@@ -755,6 +765,7 @@ def strip(name: str, glimmer: bool, side: int, right: bool, action: str) -> Stri
         kept = _STRIPS.get(key)
         if kept is not None:
             _STRIPS.move_to_end(key)
+            _LAST[0] = time.monotonic()
             return kept
         r = rig(name)
     if r is None or (action not in ACTIONS and action != "dust"):
@@ -765,11 +776,13 @@ def strip(name: str, glimmer: bool, side: int, right: bool, action: str) -> Stri
     elif made is None:
         made = _modelled(r, glimmer, side, right, action) or _painted(r, glimmer, side, right, action)
     gone = []
+    room = max(min(LEAST_BYTES, MOST_BYTES), MOST_BYTES - critter_stage.held())
     with _LOCK:
         _STRIPS[key] = made
+        _LAST[0] = time.monotonic()
         MADE[0] += 1
         held = sum(s.image.sizeInBytes() for s in _STRIPS.values() if s is not None)
-        while held > MOST_BYTES and len(_STRIPS) > 1:
+        while held > room and len(_STRIPS) > 1:
             old, strip_ = _STRIPS.popitem(last=False)
             if strip_ is not None:
                 held -= strip_.image.sizeInBytes()
@@ -777,6 +790,30 @@ def strip(name: str, glimmer: bool, side: int, right: bool, action: str) -> Stri
     for old, strip_ in gone:
         _zip(old, strip_)
     return made
+
+
+def rest(now: float | None = None) -> None:
+    """No walker drawn for REST_S: zips every strip, and for FORGET_S: lets go of the zipped ones too. (While any is
+    drawn they all stay: a move that had to be unzipped would show its critter standing for a frame or two.)"""
+    now = time.monotonic() if now is None else now
+    with _LOCK:
+        if now - _LAST[0] < REST_S:
+            return
+        gone = list(_STRIPS.items())
+        _STRIPS.clear()
+    freed = 0
+    for key, old in gone:
+        if old is not None:
+            _zip(key, old)
+            freed += old.image.sizeInBytes()
+    old = None
+    gone.clear()
+    with _LOCK:
+        if not _STRIPS and _ZIPPED and now - _LAST[0] >= FORGET_S:
+            freed += sum(len(z) for _s, _size, z in _ZIPPED.values())
+            _ZIPPED.clear()
+    if freed >= 8 * 2**20:
+        pacing.give_back_freed_later("critters put away")
 
 
 def _zip(key: tuple, old: Strip) -> None:
@@ -824,6 +861,7 @@ def ready(name: str, glimmer: bool, side: int, right: bool, action: str) -> Stri
         kept = _STRIPS.get(key)
         if kept is not None:
             _STRIPS.move_to_end(key)
+            _LAST[0] = time.monotonic()
             return kept
         if key in _WANTED or (action not in ACTIONS and action != "dust"):
             return None
@@ -837,7 +875,11 @@ def ready(name: str, glimmer: bool, side: int, right: bool, action: str) -> Stri
 
 def _work() -> None:
     while True:
-        key = _QUEUE.get()
+        try:
+            key = _QUEUE.get(timeout=LOOK_S if REST_S and (_STRIPS or _ZIPPED) else None)
+        except queue.Empty:
+            rest()
+            continue
         try:
             strip(*key)
         except Exception:  # noqa: BLE001 (that critter stays a still picture)

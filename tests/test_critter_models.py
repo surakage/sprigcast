@@ -100,3 +100,42 @@ def test_zipped_moves_have_a_limit_and_an_off_switch(monkeypatch):
     for action in ("idle", "walk", "wave", "jump", "sleep"):
         critter_rig.strip("pilfurr", False, 72, True, action)
     assert critter_rig._ZIPPED and sum(len(z) for _s, _size, z in critter_rig._ZIPPED.values()) <= 400_000
+
+
+def test_walkers_off_air_give_their_moves_back(monkeypatch):
+    given = []
+    monkeypatch.setattr(critter_rig.pacing, "give_back_freed_later", given.append)
+    first = critter_rig.strip("pilfurr", False, 72, True, "walk")
+    now = critter_rig._LAST[0]
+    critter_rig.rest(now + critter_rig.REST_S - 1)
+    assert critter_rig._STRIPS and not critter_rig._ZIPPED  # just drawn: all stays as it is
+    critter_rig.rest(now + critter_rig.REST_S)
+    assert not critter_rig._STRIPS and len(critter_rig._ZIPPED) == 1
+    monkeypatch.setattr(critter_models, "frames", lambda *a: pytest.fail("its film was read again"))
+    assert critter_rig.strip("pilfurr", False, 72, True, "walk").image == first.image  # back on air
+    critter_rig.rest(critter_rig._LAST[0] + critter_rig.FORGET_S)
+    assert not critter_rig._STRIPS and not critter_rig._ZIPPED
+
+
+def test_the_painting_thread_puts_them_away_by_itself(monkeypatch):
+    import time
+
+    monkeypatch.setattr(critter_rig, "REST_S", 0.1)
+    monkeypatch.setattr(critter_rig, "FORGET_S", 0.1)
+    monkeypatch.setattr(critter_rig, "LOOK_S", 0.05)
+    end = time.monotonic() + 20
+    while critter_rig.ready("pilfurr", False, 72, True, "guard") is None and time.monotonic() < end:
+        time.sleep(0.01)
+    assert critter_rig._STRIPS
+    while (critter_rig._STRIPS or critter_rig._ZIPPED) and time.monotonic() < end:
+        time.sleep(0.01)
+    assert not critter_rig._STRIPS and not critter_rig._ZIPPED
+
+
+def test_walkers_make_room_for_the_stage_films(monkeypatch):
+    size = critter_rig.strip("pilfurr", False, 72, True, "walk").image.sizeInBytes()
+    monkeypatch.setattr(critter_rig, "MOST_BYTES", size * 10)
+    monkeypatch.setattr(critter_rig, "LEAST_BYTES", 1)
+    monkeypatch.setattr(critter_rig.critter_stage, "held", lambda: size * 10)
+    critter_rig.strip("burrbit", False, 72, True, "walk")
+    assert list(critter_rig._STRIPS) == [("burrbit", False, 72, True, "walk")]

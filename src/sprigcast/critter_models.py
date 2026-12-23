@@ -53,13 +53,20 @@ def frames(name: str, action: str) -> tuple[np.ndarray, list[list[float]]] | Non
     return pictures, known["heads"][first:first + count]
 
 
+def two_threads(stream) -> None:
+    """A film's decoder on two threads, not one for each of the computer's: as quick (the pictures are small), and it
+    held some 40 MB more with 16."""
+    stream.thread_type = "AUTO"
+    stream.codec_context.thread_count = 2
+
+
 def _read(file: Path, first: int, count: int, wide: int, high: int) -> np.ndarray:
     import av
 
     out = np.empty((count, high, wide, 4), np.uint8)
     at = 0
     with av.open(str(file)) as film:
-        film.streams.video[0].thread_type = "AUTO"
+        two_threads(film.streams.video[0])
         for i, frame in enumerate(film.decode(video=0)):
             if i < first:
                 continue
