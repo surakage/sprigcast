@@ -1,0 +1,46 @@
+# Scratch, never merged: an Xcode 27 archive without the owner's signature, for signing on their own Mac later.
+name: Scratch archive
+on:
+  push:
+    branches: [claude/iphone-lock-card-demo]
+    paths: [companion/tool/archive_run.txt]
+jobs:
+  archive:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+          cache: true
+      - run: flutter pub get
+      - run: flutter build ios --release --config-only --no-codesign --build-name=0.1.5 --build-number=1 --dart-define=STORE=appstore
+      - run: |
+          set -o pipefail
+          xcodebuild archive -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath /tmp/SprigCast.xcarchive CODE_SIGNING_ALLOWED=NO | tail -30
+      - name: Sign with no identity, so the App Group is written in for the real signature to pick up
+        run: |
+          APP=$(ls -d /tmp/SprigCast.xcarchive/Products/Applications/*.app)
+          find "$APP/Frameworks" -maxdepth 1 -mindepth 1 -exec codesign -f -s - {} \;
+          for x in "$APP"/PlugIns/*.appex; do
+            n=$(basename "$x" .appex); e="ios/$n/$n.entitlements"
+            if [ -f "$e" ]; then codesign -f -s - --entitlements "$e" "$x"; else codesign -f -s - "$x"; fi
+          done
+          codesign -f -s - --entitlements ios/Runner/Runner.entitlements "$APP"
+          codesign --verify --deep --strict "$APP" && echo "signature holds together"
+          for x in "$APP" "$APP"/PlugIns/*.appex; do echo "== $(basename "$x")"; codesign -d --entitlements - --xml "$x" 2>/dev/null | plutil -p - || echo "no entitlements"; done
+          plutil -p "$APP/Info.plist" | grep -E "DTXcode|DTSDKName|DTPlatformVersion|MinimumOS|CFBundleVersion|CFBundleShort"
+          cat /tmp/SprigCast.xcarchive/Info.plist
+          du -sh "$APP" /tmp/SprigCast.xcarchive
+          tar -C /tmp -czf /tmp/archive.tgz SprigCast.xcarchive
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xcode27-archive
+          path: /tmp/archive.tgz
+          retention-days: 3
