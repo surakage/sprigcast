@@ -144,6 +144,7 @@ class BrandKitWindow(RailWindow):
             name.setStyleSheet(f"QLineEdit {{ background: transparent; border: none; color: {theme.TEXT_BRIGHT};"
                                " font-weight: 800; padding: 0; }")
             code.setFixedHeight(20)
+            self._short_code(code)
             code.setStyleSheet(f"QLineEdit {{ background: transparent; border: none; color: {theme.MUTED};"
                                " font-weight: 600; padding: 0; }")
             words.addWidget(name)
@@ -178,7 +179,9 @@ class BrandKitWindow(RailWindow):
             row.addWidget(label)
             row.addWidget(pick, 1)
             row.addWidget(chip, 1)
-            self._font_follows(pick, chip)
+            chip.add.setStyleSheet(theme.button_style(15, "6px 14px") + "QPushButton { font-weight: 800; }"
+                                   + theme.SAVE_COLORS)  # (Petal) adding a file is an Add job: green
+            self._font_follows(pick, chip, row)
             fbox.addLayout(row)
         pictures, pbox = _card("Pictures")
         for key, words in (("logo", "Logo"), ("frame", "Frame"), ("background", "Backdrop")):
@@ -188,7 +191,11 @@ class BrandKitWindow(RailWindow):
             label.setObjectName("fieldLabel")
             label.setFixedWidth(80)
             row.addWidget(label)
-            row.addWidget(kit.pictures[key], 1)
+            chip = kit.pictures[key]
+            keep = chip.clear.sizePolicy()
+            keep.setRetainSizeWhenHidden(True)  # (Petal) every Choose lines up, with or without its ×
+            chip.clear.setSizePolicy(keep)
+            row.addWidget(chip, 1)
             pbox.addLayout(row)
 
         preview, vbox = _card("Preview")
@@ -219,7 +226,7 @@ class BrandKitWindow(RailWindow):
         return _scrolled(_page(page, stretch=False))
 
     @staticmethod
-    def _font_follows(pick, chip) -> None:
+    def _font_follows(pick, chip, row) -> None:
         """A font is a name (its box) or a file (its chip): only the one in use shows, so neither is squeezed."""
         set_path = chip.set_path
 
@@ -230,9 +237,24 @@ class BrandKitWindow(RailWindow):
             chip.clear.setVisible(has)
             chip.add.setText(tt("Change") if has else tt("Add Font File"))
             pick.setVisible(not has)
+            row.setStretchFactor(chip, 1 if has else 0)  # no file: the button hugs its words
 
         chip.set_path = follow
         follow(chip.path)
+
+    @staticmethod
+    def _short_code(code) -> None:
+        """(Petal) #2F6B4F, not #2f6b4fff: the see-through digits only when it is see-through."""
+
+        def short(text: str) -> None:
+            t = text.strip()
+            if len(t) == 9 and t.startswith("#") and t[7:].lower() == "ff":
+                code.setText(t[:7].upper())
+            elif len(t) == 7 and t.startswith("#") and t != t.upper():
+                code.setText(t.upper())
+
+        code.textChanged.connect(short)
+        short(code.text())
 
     def _show_chips(self) -> None:
         """Every colour with a code; the first free one waits behind "+ Add a Color" (none when all 6 are used)."""
