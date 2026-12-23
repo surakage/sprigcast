@@ -11754,6 +11754,40 @@ class MainWindow(QMainWindow):
         self._warn_note(f"Your new canvas settings start after a restart (this {what} uses the old ones). Stop, "
                         "then restart SprigCast from Settings to use them.", 15000)
 
+    def _record_path_name(self) -> str:
+        try:
+            return self.gardens.shelf.path().name
+        except Exception:
+            return ""
+
+    def _tick_a_canvas_to_record(self) -> bool:
+        """Record pressed with no canvas ticked on this path (the user, 0.7 test build 3: Main had none ticked since a
+        Settings save a week before, and the pop-up had only OK). Names the path, and records a canvas with one
+        press or opens Recording Settings. True when a canvas was ticked here and recording can go on."""
+        shown = [c for c in self.collection.canvases if c.enabled]
+        path = self._record_path_name()
+        text = (tr("The {path} path has no canvas ticked for recording. Tick one now, or pick in Recording "
+                   "Settings.", path=path) if path else
+                tr("No canvas is ticked for recording. Tick one now, or pick in Recording Settings."))
+        box = msgbox.MessageCard(tt("Nothing to Record"), text, self, "warn")
+        cancel = box.add_button(tr("Cancel"))
+        settings_button = box.add_button(tt("Recording Settings…"))
+        # the first canvas (the main one) is the go button, at the right; the others sit before it
+        picks = {box.add_button(tt("Record {canvas}", canvas=tt(c.id.capitalize())), primary=(c is shown[0])): c
+                 for c in [*shown[1:], *shown[:1]]}
+        cancel.setFocus()
+        modal(box)
+        if box.clicked in picks:
+            canvas = picks[box.clicked]
+            self.collection.recording.canvases = [canvas.id]
+            log.info("recording: %s ticked to record from the Nothing to Record card", canvas.id)
+            self._changed()
+            return True
+        if box.clicked is settings_button:
+            # straight to the tab with the Record row (Dew: it opened on Where and the user had to hunt)
+            QTimer.singleShot(0, self, lambda: self._open_settings("Recording/Quality"))
+        return False
+
     def _start_recording(self, remote: bool = False, force: bool = False) -> dict:
         """Start recording. From an app (remote) nothing waits on a pop-up: a problem or the low-space warning
         comes back in the answer ({"problem"} / {"warnings"}), and force records anyway."""
@@ -11763,9 +11797,11 @@ class MainWindow(QMainWindow):
             return self._start_sound_recording(remote)
         canvases = [c for c in self.collection.canvases if c.enabled and c.id in settings.canvases]
         if not canvases:
-            if not remote:
-                msgbox.information(self, tr("SprigCast"), tr("Tick at least one canvas to record."))
-            return {"problem": "Tick at least one canvas to record."}
+            if remote or not self._tick_a_canvas_to_record():
+                log.info("recording: not started: no canvas is ticked to record on this path (%s)",
+                         ", ".join(settings.canvases) or "none ticked")
+                return {"problem": "Tick at least one canvas to record."}
+            canvases = [c for c in self.collection.canvases if c.enabled and c.id in settings.canvases]
         from sprigcast.output import storage
 
         # Room on the drive for every file this recording writes (each canvas, twice with source record).

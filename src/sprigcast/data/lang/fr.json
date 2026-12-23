@@ -6020,5 +6020,11 @@
  "sound plays when {bloom} is on air": "le son joue quand {bloom} est à l'antenne",
  "sound plays when its bloom is on air": "le son joue quand son bloom est à l'antenne",
  "Store": "Boutique",
- "Nothing to see yet: this leaf is see-through right now": "Rien à voir pour l'instant : ce leaf est transparent en ce moment"
+ "Nothing to see yet: this leaf is see-through right now": "Rien à voir pour l'instant : ce leaf est transparent en ce moment",
+ "The {path} path has no canvas ticked for recording. Tick one now, or pick in Recording Settings.": "Le chemin {path} n'a aucun canevas coché pour l'enregistrement. Cochez-en un maintenant, ou choisissez dans Réglages d'Enregistrement.",
+ "No canvas is ticked for recording. Tick one now, or pick in Recording Settings.": "Aucun canevas n'est coché pour l'enregistrement. Cochez-en un maintenant, ou choisissez dans Réglages d'Enregistrement.",
+ "Nothing to Record": "Rien à Enregistrer",
+ "Record {canvas}": "Enregistrer {canvas}",
+ "Nothing is ticked: Record won't work on this path until you tick one.": "Rien n'est coché : Enregistrer ne marchera pas sur ce chemin tant que vous n'en cochez pas un.",
+ "Record the canvases ticked in Recording Settings, to your recordings folder": "Enregistre les canevas cochés dans Réglages d'Enregistrement, dans votre dossier d'enregistrements"
 }

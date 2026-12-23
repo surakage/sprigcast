@@ -6034,5 +6034,11 @@
  "sound plays when {bloom} is on air": "el sonido suena cuando {bloom} está al aire",
  "sound plays when its bloom is on air": "el sonido suena cuando su bloom está al aire",
  "Store": "Tienda",
- "Nothing to see yet: this leaf is see-through right now": "Nada que ver aún: esta leaf es transparente ahora mismo"
+ "Nothing to see yet: this leaf is see-through right now": "Nada que ver aún: esta leaf es transparente ahora mismo",
+ "The {path} path has no canvas ticked for recording. Tick one now, or pick in Recording Settings.": "La ruta {path} no tiene ningún lienzo marcado para grabar. Marca uno ahora o elige en Ajustes de Grabación.",
+ "No canvas is ticked for recording. Tick one now, or pick in Recording Settings.": "No hay ningún lienzo marcado para grabar. Marca uno ahora o elige en Ajustes de Grabación.",
+ "Nothing to Record": "Nada que Grabar",
+ "Record {canvas}": "Grabar {canvas}",
+ "Nothing is ticked: Record won't work on this path until you tick one.": "No hay nada marcado: Grabar no funcionará en esta ruta hasta que marques uno.",
+ "Record the canvases ticked in Recording Settings, to your recordings folder": "Graba los lienzos marcados en Ajustes de Grabación, en tu carpeta de grabaciones"
 }

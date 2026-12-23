@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
     QComboBox,
@@ -18,6 +20,8 @@ from sprigcast.core.systems import is_mac, on_windows
 from sprigcast.app import theme
 from sprigcast.core.scene import Canvas, RecordingSettings
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 # Short names in the box, as in mockup 36; what each means is its tip in the list (ToolTipRole).
 SIZE_SHORT = {None: "Canvas size", 1080: "1080p", 720: "720p"}
@@ -158,6 +162,22 @@ class RecordingPage(QWidget):
         shapes.addStretch(1)
         if canvases:
             form.addRow(tt("Record"), shapes)
+            # (user, 0.7 test build 3) a path saved with nothing ticked records nothing: say so here, as it happens
+            self.none_ticked = QLabel(tr("Nothing is ticked: Record won't work on this path until you tick one."))
+            self.none_ticked.setWordWrap(True)
+            self.none_ticked.setStyleSheet(f"color: {theme.WARN}; font-weight: 700; background: transparent;")
+            form.addRow("", self.none_ticked)
+
+            # (Dew) with Sound Only on, Record records the sound and needs no canvas: no warning then
+            self.sound_only_now = settings.sound_only != "off"
+
+            def say_none() -> None:
+                form.setRowVisible(self.none_ticked, not self.sound_only_now
+                                   and not any(b.isChecked() for b in self.canvas_boxes.values()))
+            self._say_none = say_none
+            for box in self.canvas_boxes.values():
+                box.toggled.connect(lambda _=False: say_none())
+            say_none()
         self.size_box = QComboBox()
         for short, label in SIZE_LABELS.items():
             self.size_box.addItem(tt(SIZE_SHORT[short]), short)
@@ -195,6 +215,12 @@ class RecordingPage(QWidget):
         if folder:
             self.folder.setText(folder)
 
+    def follow_sound_only(self, choice: str) -> None:
+        """The Where tab's Sound Only changed: the nothing-ticked warning shows only when a picture is recorded."""
+        self.sound_only_now = (choice or "off") != "off"
+        if hasattr(self, "_say_none"):
+            self._say_none()
+
     def apply_to(self, settings: RecordingSettings, default_folder: str) -> None:
         folder = self.folder.text().strip()
         settings.folder = "" if folder == default_folder else folder
@@ -205,4 +231,8 @@ class RecordingPage(QWidget):
         q.setValue(REPOT_DELETE, self.repot_delete.isChecked())
         settings.short_side = self.size_box.currentData()
         if self.canvas_boxes:
-            settings.canvases = [cid for cid, box in self.canvas_boxes.items() if box.isChecked()]
+            ticked = [cid for cid, box in self.canvas_boxes.items() if box.isChecked()]
+            if ticked != list(settings.canvases):  # (Dew, 0.7-3: a week-old empty list had no line saying when)
+                log.info("recording: canvases to record %s -> %s", ",".join(settings.canvases) or "none",
+                         ",".join(ticked) or "none")
+            settings.canvases = ticked
