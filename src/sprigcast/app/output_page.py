@@ -1160,6 +1160,7 @@ class RecordingTabs(QWidget):
         self.sound_only.setToolTip(tr("Record just the sound, with no picture: lighter, and ready for a podcast.\n"
                                       "WAV is the best quality, FLAC is smaller with nothing lost, MP3 is smallest."))
         files_form.addRow(tt("Sound only"), self.sound_only)
+        self.sound_only.picked.connect(lambda choice: recording_page.follow_sound_only(choice))
         # (creator list P2) each mic as its own WAV beside the recording, after its filters, for editing
         self.mic_files = Switch()
         self.mic_files.setAccessibleName(tr("Also save each mic as its own WAV (for editing)"))

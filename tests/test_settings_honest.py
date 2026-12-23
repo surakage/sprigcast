@@ -45,3 +45,22 @@ def test_the_recording_page_names_its_path():
     assert page.path_note.text() == "Kept for each path. This is the Main path."
     assert page.picture_form.isRowVisible(page.path_note)
     page.deleteLater()
+
+
+def test_no_warning_when_sound_only_records_without_a_canvas():
+    """Dew: with Sound Only on, Record works with no canvas ticked, so the page mustn't say it won't."""
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.recording_dialog import RecordingPage
+    from sprigcast.core.scene import Canvas, RecordingSettings
+
+    settings = RecordingSettings()
+    settings.canvases, settings.sound_only = [], "wav"
+    page = RecordingPage(settings, "", "x264", canvases=[Canvas(id="horizontal", width=1920, height=1080)])
+    assert not page.picture_form.isRowVisible(page.none_ticked)
+    page.follow_sound_only("off")
+    assert page.picture_form.isRowVisible(page.none_ticked)
+    page.follow_sound_only("mp3")
+    assert not page.picture_form.isRowVisible(page.none_ticked)
+    page.deleteLater()
