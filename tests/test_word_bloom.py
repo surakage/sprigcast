@@ -190,7 +190,7 @@ def plugin(monkeypatch):
     monkeypatch.setattr(plugin, "BOOK", wb.Book())
     monkeypatch.setattr(plugin, "GAME", wb.Game(random.Random(4)))
     monkeypatch.setattr(plugin, "_STATE", {"held": False, "seen": None, "version": -1, "mixed": 0.0, "settings": {}})
-    monkeypatch.setattr(plugin, "output_since", lambda what: 1.0)
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: 1.0)
     plugin.said, plugin.given = said, given
     return plugin
 
@@ -230,7 +230,7 @@ def test_kick_can_be_left_out(plugin, monkeypatch):
 
 def test_only_while_live(plugin, monkeypatch):
     settings = dict(plugin.WordBloomSource.defaults)
-    monkeypatch.setattr(plugin, "output_since", lambda what: None)
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: None)
     plugin.tick(settings, 0.0)
     assert plugin.GAME.state == "stopped"
     plugin.tick({**settings, "only_live": False}, 1.0)
@@ -619,7 +619,7 @@ def test_a_level_carries_on_after_the_stream_or_sprigcast_stops(plugin, monkeypa
     plugin.read_chat(settings, 30.0)
     kept = plugin.BOOK.kept
     assert kept and word in kept["found"] and kept["left"] == 150.0  # kept as each word is found
-    monkeypatch.setattr(plugin, "output_since", lambda what: None)
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: None)
     plugin.tick(settings, 40.0)
     assert plugin.GAME.state == "stopped" and plugin.BOOK.kept["left"] == 140.0 and not plugin.BOOK.rows
     # SprigCast closed and opened: a new game reads the board's file
@@ -627,7 +627,7 @@ def test_a_level_carries_on_after_the_stream_or_sprigcast_stops(plugin, monkeypa
 
     monkeypatch.setattr(plugin, "GAME", wb.Game(random.Random(9)))
     plugin.BOOK.kept = json.loads(json.dumps(plugin.BOOK.kept))
-    monkeypatch.setattr(plugin, "output_since", lambda what: 1.0)
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: 1.0)
     plugin.tick(settings, 5000.0)
     back = plugin.GAME.level
     assert back.root == level.root and back.letters == level.letters and back.rows == level.rows
@@ -643,9 +643,9 @@ def test_a_kept_level_not_carried_on_still_counts(plugin, monkeypatch):
     plugin.tick(settings, 0.0)
     level = plugin.GAME.level
     plugin.GAME.guess(level.rows[0], "twitch:1", "Fern", "twitch", 1.0, settings)
-    monkeypatch.setattr(plugin, "output_since", lambda what: None)
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: None)
     plugin.tick(settings, 2.0)
-    monkeypatch.setattr(plugin, "output_since", lambda what: 1.0)
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: 1.0)
     plugin.start_over(settings, 3.0)
     assert plugin.GAME.level.root != level.root or plugin.GAME.level.found == {}
     assert plugin.BOOK.rows["twitch:1"]["words"] == 1 and plugin.BOOK.kept is None
@@ -1025,7 +1025,7 @@ def test_a_word_duel_in_chat_pays_the_pot_and_keeps_both_out_of_the_level(plugin
 
 def test_a_word_duel_works_with_no_level_on(plugin, monkeypatch):
     settings = dict(plugin.WordBloomSource.defaults)
-    monkeypatch.setattr(plugin, "output_since", lambda what: None)  # not live: the game itself waits
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: None)  # not live: the game itself waits
     purse = {"twitch:1": 50, "twitch:2": 50}
     monkeypatch.setattr(plugin, "_spend", lambda key, cost: purse.get(key, 0) >= cost and not purse.__setitem__(key, purse[key] - cost))
     monkeypatch.setattr(plugin, "_points", lambda key: purse.get(key, 0))

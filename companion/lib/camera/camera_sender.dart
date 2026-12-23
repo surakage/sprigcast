@@ -77,7 +77,11 @@ class CameraSender extends ChangeNotifier {
       level.value = null;
       paused = false;
     }
-    if (next == Sending.off || next == Sending.failed) muted = false;
+    if (next == Sending.off || next == Sending.failed) {
+      // muted while sharing: the next share starts with the sound off too, as its button then says
+      if (muted) mic = false;
+      muted = false;
+    }
     state = next;
     note = text;
     if (_serviceOn) _service.invokeMethod('update', _serviceWords()).catchError((_) => null);
@@ -630,6 +634,33 @@ class CameraSender extends ChangeNotifier {
     if (muted) level.value = 0;
     if (_serviceOn) _service.invokeMethod('update', _serviceWords()).catchError((_) => null);
     notifyListeners();
+  }
+
+  /// The sound goes out now (the Mic button while sharing).
+  bool get soundOn => mic && !muted;
+
+  /// The Mic button while the camera is sharing: mute, unmute, or, when this share started with the mic off, open the
+  /// camera again with the mic (the mic isn't captured at all while it's off, so there is nothing to unmute). Answers
+  /// why it couldn't, or null.
+  Future<String?> tapSound() async {
+    if (mic) {
+      await mute(!muted);
+      return null;
+    }
+    // a screen can't be opened again without another yes from Android
+    if (screen) return t('Sound was off when this share started. Stop, then share again to send it.');
+    // opening again would show the camera for a moment
+    if (paused) return t('Resume first, then turn the mic on.');
+    final mine = _go;
+    // the camera that is sending now is only let go for a SprigCast that answers
+    if (cameraDirect && await signal.caps() == null) {
+      return t("SprigCast didn't answer, so the mic is still off. Try again in a moment.");
+    }
+    if (mine != _go || !_running || paused || mic) return null;
+    mic = true;
+    PhoneLog.add('camera: mic turned on while sharing');
+    await start(again: true);
+    return null;
   }
 
   Future<void> _connect() async {

@@ -139,6 +139,7 @@ def say(text: str) -> None:
     if chat_bot.bot_account():  # a bot account is signed in (Tools > Chat Bot): the plugins' lines are the bot's
         chat_bot.say(text, ("twitch",))
     else:
+        log.info("community plugin: a line goes to your Twitch chat (%s)", chat_bot.sender_name())  # no words
         twitch_call(twitch_auth.send_chat, login, text)
 
 
@@ -852,7 +853,7 @@ def session_redeems(platform: str, reward_id: str) -> list[dict]:
     Each: {"user", "at" (time.monotonic())}. A plain read: cheap, from the UI thread."""
     from sprigcast import plugin_hooks
 
-    since = plugin_hooks.output_since("stream")
+    since = plugin_hooks.live_for_viewers()
     if since is None or _REDEEMED_FOR[0] != since:
         return []
     return [{"user": e[2], "at": e[3]} for e in reversed(list(_REDEEMED))
@@ -862,7 +863,7 @@ def session_redeems(platform: str, reward_id: str) -> list[dict]:
 def _keep_redeem(event) -> None:
     from sprigcast import plugin_hooks
 
-    since = plugin_hooks.output_since("stream")
+    since = plugin_hooks.live_for_viewers()
     if since is None or getattr(event, "test", False):
         return  # offline (or a test from events.test): not part of a stream's session
     if _REDEEMED_FOR[0] != since:  # a new stream: the last one's are gone

@@ -1122,6 +1122,7 @@ class PhoneLive extends ChangeNotifier {
   String _deadJoke = '', _deadStyle = '';
 
   Future<void> _readyDeadZoneCard() async {
+    if (GoSetup.iPhone) return; // no Dead Zone card there
     try {
       final picks = _setup?.cardFor(_setup!.deadCard);
       _deadJoke = picks?.words(() => nextDeadZoneJoke(last: _deadJoke)) ?? nextDeadZoneJoke(last: _deadJoke);
@@ -1135,7 +1136,7 @@ class PhoneLive extends ChangeNotifier {
       );
       await _ch.invokeMethod('deadZoneCard', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
     } catch (e) {
-      PhoneLog.add('go live: dead zone card not handed over: $e'); // an older phone build or the iPhone (for now)
+      PhoneLog.add('go live: dead zone card not handed over: $e'); // an older phone build
     }
   }
 

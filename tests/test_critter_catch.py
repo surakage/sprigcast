@@ -105,6 +105,20 @@ def test_catch_chance_and_rarity_picks(cc):
     assert {c.rarity for c in picks} == {"rare"}
 
 
+def test_a_test_only_stream_brings_no_critters_and_says_nothing(cc):
+    """Dew 2026-12-23: a Twitch Test Only stream had Critter Catch post 22 lines in the real chat."""
+    s = cc._SETTINGS
+    plugin_hooks.output_changed("stream", 1.0)
+    plugin_hooks.viewers_changed(False)  # every place is Test Only
+    for minute in range(0, 60):
+        cc.tick(s, 10.0 + minute * 60)
+    assert cc.STATE.next_at is None and cc.STATE.visit is None
+    assert said(cc) == [] and not [c for c in cc.calls if c[0] == "change_reward" and c[1][-1]]
+    plugin_hooks.viewers_changed(True)  # a real place came on too: live for viewers
+    cc.tick(s, 4000.0)
+    assert cc.STATE.next_at is not None
+
+
 def test_a_visit_comes_while_live_and_leaves(cc):
     s = cc._SETTINGS
     cc.tick(s, 0.0)
