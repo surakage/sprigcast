@@ -95,7 +95,7 @@ class Ducking:
     hold_ms: float = 400.0  # how long to wait after you stop before coming back up (no pumping between words)
 
 
-def is_music_mode(source) -> bool:
+def is_music(source) -> bool:
     """Music Mode (M1, user 2026-12-09): one switch on a sound for music. It stays stereo (its Mono is ignored),
     skips the filters made for speech (core/filters.MUSIC_SKIPS), never leads ducking, and recordings carry its
     sound at 320 kbps."""
