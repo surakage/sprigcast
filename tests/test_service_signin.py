@@ -114,21 +114,20 @@ def test_get_started_signs_in_on_connect_only():
     d = gs.GettingStartedDialog(can_sign_in=lambda s: s == "youtube", sign_in=sign_in)
     d.content["gaming"].click()
     d.shapes["horizontal"].click()
-    d.live.click()
+    d.modes["live"].click()
+    d.go.click()
     d.places["youtube"].click()
     d.places["kick"].click()
-    assert asked == []  # picking never opens a sign-in
-    d.go.click()
+    assert asked == []  # switching on never opens a sign-in
     d.connect_rows["youtube"].connect_button.click()
     # every picked place is listed: Kick (no sign-in here) gets a key box, its server already filled in
     assert asked == ["youtube"] and list(d.connect_rows) == ["youtube", "kick"]
     assert d.connect_rows["kick"].connect_button.isHidden() and d.connect_rows["kick"].server_box is None
-    d.skip.click()
     d.places["youtube"].click()
     d.places["youtube"].click()  # off and on again: still signed in, no second sign-in
     assert asked == ["youtube"]
     assert d._account("youtube") == "Sloth Bloom"  # the sign-in is kept
-    assert d.places["youtube"].note == "" and d.places["kick"].note == ""  # (user 2026-12-04) picked, no words
+    assert not d.place_rows["youtube"].chip.isHidden() and "Sloth Bloom" in d.place_rows["youtube"].state.text()
 
 
 def test_no_secret_ships_in_the_app():

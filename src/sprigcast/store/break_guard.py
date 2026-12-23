@@ -41,7 +41,7 @@ stream):
     A break that would run into the end warning is skipped. Going off air ends everything (a break too).
     Ads, raids and raid picks need Twitch's channel:edit:commercial, channel:manage:raids, user:read:follows and
     channel:manage:redemptions permissions: if you connected Twitch before SprigCast asked for them, connect Twitch
-    once more in Settings → Stream.
+    once more in Settings › Going Live › Destinations.
 
 Break bloom and Ending bloom: a bloom's name; empty finds one with "break", "brb" or
 "be right back" (or "end") in its name.
@@ -92,10 +92,10 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 72, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 73, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "A Test Only stream doesn't count as live: no ads, raids or chat lines."}
+          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
 
 KIND = "break_guard"
 H = cards.H
@@ -690,7 +690,7 @@ def run_ad(api, settings: dict[str, Any], on: str, then=None) -> None:
             if "ads" not in _said_missing:
                 _said_missing.add("ads")
                 _note_later(api, tr("Twitch ads need one more permission"),
-                            "Connect Twitch again once in Settings → Stream, then Break & End Guard can run ads.")
+                            "Connect Twitch again once in Settings › Going Live › Destinations, then Break & End Guard can run ads.")
             log.info("break guard: no ad: Twitch was connected before SprigCast asked to run ads")
         except Exception as exc:  # noqa: BLE001 (not Affiliate, cooling down, offline)
             log.info("break guard: Twitch didn't run the ad: %s", _twitch_reason(exc))
@@ -770,13 +770,13 @@ def begin_raid(api, settings: dict[str, Any]) -> None:
                 went = twitch_auth.start_raid(target)
         except twitch_auth.MissingScope:
             _note_later(api, tr("Twitch raids need one more permission"),
-                        "Connect Twitch again once in Settings → Stream, then Break & End Guard can raid.")
+                        "Connect Twitch again once in Settings › Going Live › Destinations, then Break & End Guard can raid.")
         except Exception as exc:  # noqa: BLE001
             log.info("break guard: the raid didn't start: %s", _twitch_reason(exc))
             _note_later(api, tr("The raid didn't start"), _twitch_reason(exc))
         if missing and not went:
             _note_later(api, tr("Raids from your follows need one more permission"),
-                        "Connect Twitch again once in Settings → Stream so the raid can look at channels you follow.")
+                        "Connect Twitch again once in Settings › Going Live › Destinations so the raid can look at channels you follow.")
         if went:
             wait = GUARD.raid_wait(time.monotonic())
             log.info("break guard: raiding a channel from the %s list; offline in %d s", target.get("list"), wait)
@@ -1088,7 +1088,7 @@ class RaidPicks:
                 log.info("break guard: viewer raid picks open")
             except twitch_auth.MissingScope:
                 _note_later(api, tr("Raid suggestions need one more permission"),
-                            "Connect Twitch again once in Settings → Stream so SprigCast can make the reward.")
+                            "Connect Twitch again once in Settings › Going Live › Destinations so SprigCast can make the reward.")
             except Exception as exc:  # noqa: BLE001
                 log.info("break guard: the raid suggestion reward isn't open: %s", _twitch_reason(exc))
                 _note_later(api, tr("Raid suggestions aren't open"), _twitch_reason(exc))

@@ -234,8 +234,9 @@ class SeedsWindow(CardDialog):
             label.setFixedWidth(LABEL_WIDTH)
             row.addWidget(label)
             widget = self._field(tr(entry), f)
-            row.addWidget(widget, 0 if isinstance(widget, Switch) else 1)
-            if isinstance(widget, Switch):
+            snug = isinstance(widget, (Switch, QDoubleSpinBox))
+            row.addWidget(widget, 0 if snug else 1)
+            if snug:
                 row.addStretch(1)
             holder = QWidget()
             holder.setStyleSheet("background: transparent;")
@@ -275,6 +276,12 @@ class SeedsWindow(CardDialog):
                 box.setSuffix(f" {f['unit']}")
             box.setStyleSheet(SPIN_STYLE)
             box.setMinimumHeight(34)
+            box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            from sprigcast.app.card import snug_number
+
+            digits = len(box.textFromValue(box.maximum())) if box.maximum() < 1e4 else 4
+            snug_number(box, "9" * digits + box.suffix())  # (Petal) snug to its number, centred
+            box.setProperty("snug", True)  # (fit_texts: Qt's hint for a spin box overshoots)
             box.valueChanged.connect(lambda v: save(int(v) if whole else v))
             return box
         if kind == "toggle":

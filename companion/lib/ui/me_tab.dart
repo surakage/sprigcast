@@ -230,7 +230,9 @@ class _MyPcPageState extends State<MyPcPage> {
   void initState() {
     super.initState();
     _measure();
-    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _measure());
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!PhoneLog.away.value) _measure();
+    });
     m.cameraCode().then((c) {
       if (mounted) setState(() => _code = c);
     });

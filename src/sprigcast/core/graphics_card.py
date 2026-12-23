@@ -1,7 +1,7 @@
 """Which graphics card SprigCast draws on, when the PC has more than one (user 2026-12-01: "the ability to choose the
 gpu over the integrated gpu if both are available").
 
-Settings → Video → This PC → Graphics card: Automatic, or one card by name. The row shows only on a PC with two
+Settings › Performance › Graphics Card: Automatic, or one card by name. The row shows only on a PC with two
 or more cards, and only where SprigCast can act on the choice:
 
 - Windows: the native engine draws on the chosen card. Automatic is Windows' high-performance card (the NVIDIA or

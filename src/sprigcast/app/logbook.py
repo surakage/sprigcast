@@ -8,7 +8,7 @@
 * ``crash.log``: where a native library crashed, if one ever does (a section per run, by process id),
   and on the next start what Windows recorded about it (app/crash_report.py).
 
-Day logs and stream reports older than 14 days are deleted at start-up (Settings → General → Privacy:
+Day logs and stream reports older than 14 days are deleted at start-up (Settings › App › Your Data:
 7, 14, 30 or 90 days, or Forever). SPRIGCAST_LOG_DIR puts the folder somewhere else.
 
 Nothing personal reaches these files: every handler, every stream report line and crash.log go through

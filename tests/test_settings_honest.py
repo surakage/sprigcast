@@ -43,6 +43,6 @@ def test_the_recording_page_names_its_path():
     page = RecordingPage(RecordingSettings(), "", "x264", canvases=[Canvas(id="horizontal", width=1920, height=1080)],
                          path="Main")
     assert page.path_note.text() == "Kept for each path. This is the Main path."
-    assert page.picture_form.isRowVisible(page.path_note)
+    assert page.what_form.isRowVisible(page.path_note)
     page.deleteLater()
 

@@ -717,7 +717,8 @@ class CompanionModel extends ChangeNotifier {
 
   void _healthSoon() {
     _healthTimer?.cancel();
-    _healthTimer = Timer(const Duration(seconds: 5), () => _loadStream().catchError((_) {}));
+    // out of sight only the lock screen card reads it, twice a minute
+    _healthTimer = Timer(Duration(seconds: PhoneLog.away.value ? 30 : 5), () => _loadStream().catchError((_) {}));
   }
 
   Future<void> _loadRecord() async {
@@ -1145,9 +1146,23 @@ class CompanionModel extends ChangeNotifier {
   static int sendMax(String platform) => platform == 'tiktok' ? 150 : 500;
 
   void _sightChanged() {
-    if (PhoneLog.away.value) return;
+    _restTimer?.cancel();
+    if (PhoneLog.away.value) return _restLater();
+    if (live && link == Link.connected) _loadStream().catchError((_) {}); // asked less often while away
     if (client.held) PhoneLog.add('link: back in sight, trying now');
     client.backInSight();
+  }
+
+  /// Out of sight this long with nothing running, the link to the PC rests (the battery): not while live or recording,
+  /// and not while the phone streams, shares or is in a friend's call.
+  static const restAfter = Duration(minutes: 5);
+  Timer? _restTimer;
+
+  void _restLater() {
+    _restTimer = Timer(restAfter, () {
+      if (!live && !recording && !KeepAwake.busy) client.rest();
+      if (link == Link.connected) _restLater(); // busy: looked at again later
+    });
   }
 
   /// The phone joined or switched networks: a lost link tries now, and one that looks up is asked. Out of sight it
@@ -1162,6 +1177,7 @@ class CompanionModel extends ChangeNotifier {
   void dispose() {
     PhoneLog.away.removeListener(_sightChanged);
     PcFinder.unwatch(this);
+    _restTimer?.cancel();
     _healthTimer?.cancel();
     _batteryLater?.cancel();
     _watchBattery(false); // the phone stops telling a model that's gone

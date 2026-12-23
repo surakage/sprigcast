@@ -1,6 +1,6 @@
 """Critter Catch: wild Village Critters wander onto the stream now and then, and viewers throw Baskets to catch them.
 
-Add Critter Catch (+ → Plugins → Critter Catch) and connect Twitch, YouTube or Kick (Settings → Stream). While
+Add Critter Catch (+ → Plugins → Critter Catch) and connect Twitch, YouTube or Kick (Settings › Going Live › Destinations). While
 you're live a critter wanders in every 6 to 12 minutes (Shortest / Longest wait) and stays a while (Common 90 s,
 Uncommon 75, Rare 60, Guardian 120). Viewers throw Baskets: on Twitch with the channel point Baskets you pick in
 Tools → Rewards (Basket, Honey Basket 1.5 times the catch chance, Moon Basket 2.5 times), or the Catch button in the
@@ -2166,6 +2166,7 @@ class CritterCatchSource(Source):
     def sleep(self) -> None:
         self._frame.release()
         self._playing = []
+        critter_stage.rest_soon()  # (asleep, its films aren't drawn)
 
     def video_frame(self) -> np.ndarray | None:
         card = self._trial.now() or STATE.card
@@ -2191,6 +2192,7 @@ class CritterCatchSource(Source):
             self._card.drop()
             self._frame.release()
             critter_stage.rest(2.0)
+            critter_stage.rest_soon()  # (a film drawn under 2 s ago outlived the line above)
             return painted.clear_frame(W, TALL)
         self._hidden = False
         move = self._sim_move() if self._trial.now() else moving()

@@ -1,6 +1,6 @@
 """Streamer Punishments: viewers spend channel points on short screen effects or on-camera exercises.
 
-Add Streamer Punishments (+ → Plugins → Streamer Punishments) and connect Twitch (Settings → Stream). Make a channel
+Add Streamer Punishments (+ → Plugins → Streamer Punishments) and connect Twitch (Settings › Going Live › Destinations). Make a channel
 point reward for each line of Screen effects and Exercises in Tools → Rewards (SprigCast's own, so it may refund them)
 and pick it in that line's Reward column. A redeem of a reward no line has picked is left alone (said once in the log).
 
@@ -58,11 +58,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 71, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 72, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "A Test Only stream doesn't count as live, since viewers can't see it."}
+          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)

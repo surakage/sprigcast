@@ -41,6 +41,7 @@ HEADER = 64
 MAX_W = 1920
 BLOCK_SIZE = HEADER + MAX_W * MAX_W * 3 // 2
 STALE_MS = 2000  # no heartbeat for this long: nobody is watching
+WATCHED = [False]  # an app (Zoom, Discord...) is watching SprigCast Camera now: plain read, any thread
 # An app that opens the camera twice at two sizes (TikTok LIVE Studio: 1080x1920 and 1920x1080), or two apps
 # at two sizes, have two copies of the camera writing their size into the one block in turn. The size being
 # fed stays while it was asked for within this long. Two copies writing 30 times a second can fall into step
@@ -653,6 +654,7 @@ class VirtualCamera:
                     self.engine.set_view(VIEW, *self._view)
                 self.engine.add_frame_tap(tap_id, self._on_frame, picture)
                 self.tap, self._shown = want, self._view
+                WATCHED[0] = True
                 log.info("virtual camera: an app is watching at %dx%d, showing %s", width, height, self.choice())
 
     def _still_asked(self, size: tuple[int, int]) -> bool:
@@ -698,6 +700,7 @@ class VirtualCamera:
             if self.tap[0] == VIEW_TAP:
                 self.engine.set_view(VIEW, None)
             self.tap = self._shown = None
+            WATCHED[0] = False
             log.info("virtual camera: nobody watching")
 
     # Render thread -----------------------------------------------------------------------

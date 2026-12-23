@@ -884,5 +884,35 @@ def test_stream_recap_card_and_chat(cc):
     cc.STATE.recap = (time.monotonic() - 1, title, tuple(lines))
     frame = source.video_frame()
     assert cc.STATE.recap == ()  # its time is up: gone
+    from sprigcast import critter_stage
+
+    for timer in critter_stage._SOON:  # (the empty stage set a let-go timer; it isn't this test's business)
+        timer.cancel()
     cc.live(False, s, 200.0)
     assert "Critter Catch this stream: 1 visit, 1 caught. Top Keeper: Fern." in said(cc)
+
+
+def test_kept_films_stay_under_their_size_but_one_being_drawn_stays(monkeypatch):
+    import time
+
+    from sprigcast import critter_stage
+
+    monkeypatch.setattr(critter_stage, "_FILMS", critter_stage.OrderedDict())
+
+    class Kept:
+        def __init__(self, used):
+            self.bytes, self.used, self.done, self.pictures = 30 * 2**20, used, True, [1]
+
+    now = time.monotonic()
+    critter_stage._FILMS["old"] = Kept(now - 60)
+    critter_stage._FILMS["drawn"] = Kept(now)  # drawn just now: kept even past the cap
+    critter_stage._FILMS["new"] = Kept(now)
+    critter_stage._trim()
+    assert list(critter_stage._FILMS) == ["drawn", "new"]
+    critter_stage._FILMS["drawn"].used = now - 60
+    critter_stage._trim()
+    assert list(critter_stage._FILMS) == ["new"]
+    critter_stage._FILMS["new"].used = now - 60
+    critter_stage.rest_soon(0.01)
+    critter_stage._SOON[0].join(2)
+    assert not critter_stage._FILMS

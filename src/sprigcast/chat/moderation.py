@@ -70,7 +70,7 @@ def _kick(scope: str, call, account: str = "kick"):
         if not sd.allowed(account, scope):
             if account == "kick-bot":
                 raise ModerationError("Sign the Kick bot in again (Tools > Chat > Chat Bot).")
-            raise NeedsAllow("kick", "Sign in to Kick again once to allow this (Settings → Stream).")
+            raise NeedsAllow("kick", "Sign in to Kick again once to allow this (Settings › Going Live › Destinations).")
         return sd._with_token(account, call)
     except NeedsAllow:
         raise

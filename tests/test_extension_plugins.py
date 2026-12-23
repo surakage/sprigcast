@@ -337,7 +337,8 @@ def test_scares_and_memes_draw_play_loud_and_stickers_dont_wait(ledger):
 
     acorns = _plugin("acorn_toss")
     rows = {r[0]: r for r in acorns.menu({})}
-    for item in ("tomato", "egg", "snowball", "pie", "balloon", "slime"):
+    for item in ("tomato", "egg", "snowball", "pie", "balloon", "slime", "banana", "duck", "donut", "pillow", "glitter",
+                 "spaghetti", "fish", "paint", "cupcake", "honey", "mushroom", "popcorn"):
         assert item in rows and acorns.drawn_art("item", item, 64) is not None
         assert acorns.drawn_art("splat", item, 64, 2) is not None
         assert abs(acorns.sfx(acorns.LAND_SOUND[item])).max() > 0.9
@@ -388,6 +389,20 @@ def test_memes_follow_the_face_the_webcam_sees_else_sit_where_tapped():
     assert not acorn_pranks.spot(acorns.special("stache", 0.66, 0.35), 1000, 1000).tracked
     acorns._SETTINGS.update(acorns.AcornTossSource.defaults)
     faces.forget()
+
+
+@pytest.mark.parametrize("name", ["acorn_toss", "critter_memes", "critter_bingo", "next_stream"])
+def test_each_new_leaf_can_be_made_and_draws(name):
+    """Every new leaf can be added to a scene (a missing size once stopped Acorn Toss and Critter Memes being made)."""
+    plugin = _plugin(name)
+    cls = next(c for c in vars(plugin).values() if isinstance(c, type) and c.__name__.endswith("Source")
+               and c.__module__ == plugin.__name__)
+    leaf = cls("t", dict(cls.defaults))
+    w, h = leaf.size
+    assert w > 0 and h > 0
+    leaf.wake()
+    leaf.video_frame()
+    leaf.close() if hasattr(leaf, "close") else None
 
 
 def test_your_own_pictures_go_to_the_extension_small(tmp_path):
