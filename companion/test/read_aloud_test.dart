@@ -187,7 +187,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const Key('readAloudTest')), findsOneWidget);
-      expect(find.text('On · Headphones Connected'), findsOneWidget);
+      expect(find.text('On · Headphones in'), findsOneWidget);
       await tester.tap(find.byKey(const Key('readAloudTest')));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
@@ -206,7 +206,7 @@ void main() {
       volume = 0;
       await tester.runAsync(readAloud.checkVolume);
       await tester.pump();
-      expect(find.text('On · Phone Volume Is At 0'), findsOneWidget);
+      expect(find.text('On · Phone volume is at 0'), findsOneWidget);
       await tester.tap(find.byKey(const Key('readAloudTest')));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();

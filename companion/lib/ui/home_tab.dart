@@ -192,8 +192,10 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  void _say(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  void _say(String text) {
+    if (!mounted) return; // the PC answered after this page closed
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  }
 
   Future<void> _run(String action, [Map<String, dynamic> data = const {}]) async {
     if (busy) return;
@@ -1467,8 +1469,11 @@ class _Steps extends CustomPainter {
 
 /// On Air (the timer, or the places while live): how each place is doing, the title, recording, and Hold To End.
 Future<void> showOnAir(BuildContext context, CompanionModel m) {
-  void say(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  void say(String text) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  }
+
   return showKitSheet<void>(
     context,
     (context) => ListenableBuilder(
