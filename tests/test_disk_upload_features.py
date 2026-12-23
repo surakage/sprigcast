@@ -200,16 +200,21 @@ def test_camera_off_hides_it_and_never_starts_it(window, monkeypatch):
     assert window.camera is None and started == [True, False]
 
 
-def test_settings_general_has_the_feature_ticks(app):
+def test_each_feature_switch_lives_with_what_it_turns_on(app):
+    """(Settings 0.8) Clips On on Recording › Clips, Virtual Camera On on Canvas › Virtual Camera."""
     from sprigcast.app import features
     from sprigcast.app.settings_window import SettingsWindow
 
     w = SettingsWindow(_places(), default_recordings_folder="C:/Videos/SprigCast", encoder="NVENC")
     try:
-        w.ensure("App")
-        assert set(w.feature_ticks) == {"clips", "camera"}
-        w.feature_ticks["clips"].setChecked(False)
+        w.open_tab("Recording/Clips")
+        w.recording_tabs.clips_feature.setChecked(False)
         assert w.apply()
         assert features.off() == {"clips"}
+        w.recording_tabs.clips_feature.setChecked(True)
+        assert w.apply()
+        assert features.off() == set()
     finally:
         w.deleteLater()
+
+

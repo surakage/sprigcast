@@ -163,7 +163,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Bandwidth test (Test only)", "Going Live/Destinations", False), ("Ignore service recommendations", "Going Live/Destinations", True),
     ("Stream encoder", "Going Live/Picture and Encoder", False), ("Stream quality", "Going Live/Picture and Encoder", False),
     ("Video encoder (stream)", "Going Live/Picture and Encoder", False),
-    ("Stream delay", "Going Live/Picture and Encoder", False), ("Rate control", "Going Live/Picture and Encoder", True),
+    ("Stream delay", "Going Live/Start and Stop", False), ("Rate control", "Going Live/Picture and Encoder", True),
     ("Keyframe interval", "Going Live/Picture and Encoder", True), ("Preset", "Going Live/Picture and Encoder", True),
     ("B-frames", "Going Live/Picture and Encoder", True), ("Look-ahead", "Going Live/Picture and Encoder", True),
     ("Audio bitrate (stream)", "Going Live/Picture and Encoder", True),
@@ -208,7 +208,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Pair a device", "Connections/Remote Control", False),
     ("OBS-style connection", "Connections/Remote Control", False), ("Port", "Connections/Remote Control", False),
     ("Phones on my network", "Connections/Remote Control", True), ("Web links", "Connections/Remote Control", True),
-    ("Twitch extension", "Connections/Remote Control", False),
+    ("Twitch extension", "Connections/Apps", False),
     ("Updates", "App/Updates", False), ("Check for updates", "App/Updates", False),
     ("What's new", "App/Updates", False), ("About SprigCast", "App/Updates", False),
 ]
@@ -1170,11 +1170,11 @@ class SettingsWindow(SimplePages, QDialog):
                 "theme_mode": "Look", "language": "Look", "auto_updates": "App", "update_channel": "App",
                 "check_updates_button": "App", "go_back_button": "App", "stable_button": "App",
                 **dict.fromkeys(("confirm_go_live", "confirm_stream", "confirm_recording", "record_with_live",
-                                 "keep_recording", "replay_on_live"), "Going Live"),
+                                 "keep_recording", "replay_on_live", "stream_delay", "delay_quick"), "Going Live"),
                 **dict.fromkeys(("snap_on", "snap_distance", "snap_to", "projector_on_top", "projector_hide_pointer",
                                  "projector_reopen", "show_overflow", "show_samples"), "Building"),
                 **dict.fromkeys(("start_with_windows", "start_minimized", "tray_show", "tray_close", "tray_minimize",
-                                 "feature_ticks", "keep_logs", "share_streams", "import_button", "clear_data_button",
+                                 "keep_logs", "share_streams", "import_button", "clear_data_button",
                                  "export_button"), "App")}
 
     def __getattr__(self, name: str):

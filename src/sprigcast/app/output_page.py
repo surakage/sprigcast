@@ -816,39 +816,10 @@ class StreamQuality(QWidget):
             lambda _i: self.audio_quick.set_value(self.stream_form.audio.currentData()))
         sform.addRow(tt("Audio bitrate"), self.audio_quick)
 
-        delay = QGroupBox(tt("Delay"))
-        form = QFormLayout(delay)
-        from sprigcast.output.delay import MAX_DELAY
-
-        self.stream_delay = QSpinBox()
-        self.stream_delay.setRange(0, MAX_DELAY)
-        self.stream_delay.setSingleStep(5)
-        self.stream_delay.setSpecialValueText(tr("Off"))
-        self.stream_delay.setSuffix(" s")
-        self.stream_delay.setValue(int(stream_delay()))
-        self.stream_delay.setFixedWidth(110)
-        self.stream_delay.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.stream_delay.setStyleSheet("QSpinBox::up-button, QSpinBox::down-button { width: 0px; border: none; }")
-        self.stream_delay.setToolTip(tr("Viewers see everything this many seconds late, so nobody can use your stream "
-                                     "to find you in a game.\nRecordings and clips aren't delayed."))
-        self.stream_delay.setEnabled(not streaming)
-        self.delay_quick = Segmented(list(DELAY_PICKS), self.stream_delay.value())
-        self.delay_quick.setToolTip(self.stream_delay.toolTip())
-        self.delay_quick.setEnabled(not streaming)
-        self.delay_quick.picked.connect(self.stream_delay.setValue)
-        self.stream_delay.valueChanged.connect(self.delay_quick.set_value)
-        delay_row = QHBoxLayout()
-        delay_row.setSpacing(12)
-        delay_row.addWidget(self.delay_quick)
-        delay_row.addWidget(self.stream_delay)
-        delay_row.addStretch(1)
-        form.addRow(tt("Viewers see it"), delay_row)
         from sprigcast.app.settings_parts import rows_of
 
-        for each in (sform, form):
-            rows_of(each)
-        self.cards.add(sound)
-        self.cards.add(delay)
+        rows_of(sform)
+        self.cards.add(sound)  # (Settings 0.8) Delay is on Going Live › Start and Stop now: delay_card()
         self.cards.add(self.stream_form.fine, wide=True)
         self._expert = False
         self.show_places(collection.outputs, collection.canvases)
@@ -858,7 +829,6 @@ class StreamQuality(QWidget):
         self._expert = on
         self.stream_form.set_expert(on)
         self.experts.show(on)
-        self.stream_delay.setVisible(on)  # any number of seconds; the quick picks cover most
 
     def _audio_picked(self, kbps: int) -> None:
         combo = self.stream_form.audio
@@ -937,11 +907,47 @@ class StreamQuality(QWidget):
         self.upload.setStyleSheet(f"color: {theme.WARN};" if about and used > about * 0.75 else "")
 
     def apply_to(self, collection: SceneCollection) -> None:
-        from PySide6.QtCore import QSettings
-
         if not self.streaming:
             collection.stream_encoder = self.stream_form.values()
-            QSettings().setValue(STREAM_DELAY, self.stream_delay.value())
+
+
+def delay_card(streaming: bool):
+    """(Settings 0.8, user OK 12-23) the stream delay, on Going Live › Start and Stop: (card, the seconds box, the
+    quick picks). The box is for any number of seconds (Expert); the picks cover most. Locked while live."""
+    from PySide6.QtWidgets import QFormLayout, QHBoxLayout, QSpinBox
+
+    from sprigcast.app.segmented import Segmented
+    from sprigcast.app.settings_parts import rows_of
+
+    delay = QGroupBox(tt("Delay"))
+    form = QFormLayout(delay)
+    from sprigcast.output.delay import MAX_DELAY
+
+    spin = QSpinBox()
+    spin.setRange(0, MAX_DELAY)
+    spin.setSingleStep(5)
+    spin.setSpecialValueText(tr("Off"))
+    spin.setSuffix(" s")
+    spin.setValue(int(stream_delay()))
+    spin.setFixedWidth(110)
+    spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    spin.setStyleSheet("QSpinBox::up-button, QSpinBox::down-button { width: 0px; border: none; }")
+    spin.setToolTip(tr("Viewers see everything this many seconds late, so nobody can use your stream "
+                       "to find you in a game.\nRecordings and clips aren't delayed."))
+    spin.setEnabled(not streaming)
+    quick = Segmented(list(DELAY_PICKS), spin.value())
+    quick.setToolTip(spin.toolTip())
+    quick.setEnabled(not streaming)
+    quick.picked.connect(spin.setValue)
+    spin.valueChanged.connect(quick.set_value)
+    delay_row = QHBoxLayout()
+    delay_row.setSpacing(12)
+    delay_row.addWidget(quick)
+    delay_row.addWidget(spin)
+    delay_row.addStretch(1)
+    form.addRow(tt("Viewers see it"), delay_row)
+    rows_of(form)
+    return delay, spin, quick
 
 
 STREAM_DELAY = "advanced/stream_delay_s"  # QSettings (the name it has had since it lived on Advanced)
@@ -1358,6 +1364,10 @@ class RecordingTabs(QWidget):
         collection.recording.clip_shapes = self.clip_shapes.checkedButton().property("shape")
         collection.recording.clips_on_start = self.clips_on_start.isChecked()
         collection.recording.clips_idle_minutes = int(self.clips_idle.currentData())
+        if getattr(self, "clips_feature", None) is not None:
+            from sprigcast.app import features
+
+            features.set_on("clips", self.clips_feature.isChecked())
         self.space.apply_to(collection)
         self.names.apply()
 
@@ -1440,6 +1450,13 @@ class RecordingTabs(QWidget):
         self.clips_idle.setToolTip(tr("While nothing is streamed or recorded and no clip is saved, clips pause to\n"
                                    "save memory and the graphics card. They come back when you go live or record."))
         shapes.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        from sprigcast.app import features
+
+        # (Settings 0.8, user OK 12-23) Clips' own On switch, moved here from General › Features
+        self.clips_feature = Switch()
+        self.clips_feature.setChecked(features.on("clips"))
+        self.clips_feature.setToolTip(tr("Off: hidden from Live and nothing of it is loaded"))
+        switch_row(form, tt("Clips On"), self.clips_feature)
         form.addRow(tt("Length"), length_row)
         form.addRow(tt("Shapes"), _left(shapes))
         from sprigcast.app.track_picker import TrackPicker
@@ -1565,6 +1582,14 @@ class CameraTab(QWidget):
         form.setHorizontalSpacing(18)
         form.setVerticalSpacing(12)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        from sprigcast.app import features
+
+        # (Settings 0.8, user OK 12-23) the virtual camera's own On switch, moved here from General › Features: off,
+        # it's hidden from Live and nothing of it is loaded
+        self.feature = Switch()
+        self.feature.setChecked(features.on("camera"))
+        self.feature.setToolTip(tr("Off: hidden from Live and nothing of it is loaded"))
+        form.addRow(tt("Virtual Camera On"), self.feature)
         self.on = Switch()  # a whole feature on or off: a switch (Settings redesign, 2026-11-19)
         self.on.setChecked(camera_wanted())
         self.on_text = QLabel()
@@ -1840,6 +1865,9 @@ class CameraTab(QWidget):
     def apply(self) -> None:
         from PySide6.QtCore import QSettings
 
+        from sprigcast.app import features
+
+        features.set_on("camera", self.feature.isChecked())
         QSettings().setValue(CAMERA_ON, self.on.isChecked())
         QSettings().setValue(CAMERA_SHOWS, self.shows.currentData())
         QSettings().setValue(CAMERA_SOUND, self.sound.currentData() or "")

@@ -6076,5 +6076,11 @@
  "Encoder effort": "Esfuerzo del Codificador",
  "Medium": "Medio",
  "What each destination gets": "Lo que Recibe Cada Destino",
- "Destination": "Destino"
+ "Destination": "Destino",
+ "Clips are off (Settings › Recording › Clips).": "Los clips están apagados (Ajustes › Grabación › Clips).",
+ "The virtual camera is off (Settings › Canvas › Virtual Camera).": "La cámara virtual está apagada (Ajustes › Lienzo › Cámara Virtual).",
+ "Clips On": "Clips Activados",
+ "Virtual Camera On": "Cámara Virtual Activada",
+ "Apps on This Computer": "Apps en Este Equipo",
+ "For Your Viewers": "Para Tus Espectadores"
 }

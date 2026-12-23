@@ -12,7 +12,6 @@ import sys
 from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QGridLayout,
     QGroupBox,
@@ -117,7 +116,7 @@ class SimplePages:
     def _startup_part(self) -> QWidget:
         from PySide6.QtWidgets import QSystemTrayIcon
 
-        from sprigcast.app import features, tray
+        from sprigcast.app import tray
         from sprigcast.app.settings_window import CardColumns, _FitCombo
         from sprigcast.core import lang
 
@@ -169,23 +168,16 @@ class SimplePages:
                                             "then open Settings again."))
 
 
-        off = features.off()
-        self.feature_ticks: dict[str, QCheckBox] = {}
-        rows = []
-        for name, label in sorted(features.FEATURES.items(), key=lambda kv: kv[1]):
-            tick = self.feature_ticks[name] = _switch(name not in off, "Off: hidden from Live and nothing of it is loaded")
-            rows.append(SetRow(label, tick))
-        used = rows_card("Features", *rows)
-
+        # (Settings 0.8) the Features card's two switches live with what they turn on: Clips On on Recording ›
+        # Clips, Virtual Camera On on Canvas › Virtual Camera
         page = CardColumns()
         for card in (starts, closes):
             page.add(card)
-        page.add(used, wide=True)
         self._saves["App", "Startup"] = self._save_startup
         return page
 
     def _save_startup(self) -> None:
-        from sprigcast.app import features, tray
+        from sprigcast.app import tray
         from sprigcast.core import lang
 
         settings = QSettings()
@@ -198,7 +190,6 @@ class SimplePages:
                 autostart.set_enabled(self.start_with_windows.isChecked())
             except OSError as exc:
                 msgbox.warning(self, tr("Startup"), tr("That couldn't be changed: {exc}", exc=exc))
-        features.set_off({name for name, tick in self.feature_ticks.items() if not tick.isChecked()}, settings)
 
     def _going_live_part(self) -> QWidget:
         from sprigcast.app import settings_window as sw
@@ -224,9 +215,17 @@ class SimplePages:
         page = sw.CardColumns()
         page.add(ask)
         page.add(also)
+        from sprigcast.app import output_page
+
+        # (Settings 0.8, user OK 12-23) the stream delay is about when viewers see it: here, not with the picture
+        delay, self.stream_delay, self.delay_quick = output_page.delay_card(self.streaming)
+        self.experts.add(self.stream_delay)
+        page.add(delay, wide=True)
 
         def save() -> None:
             settings = QSettings()
+            if not self.streaming:
+                settings.setValue(output_page.STREAM_DELAY, self.stream_delay.value())
             self.collection.recording.record_when_live = self.record_with_live.isChecked()
             for key, tick in ((sw.CONFIRM_STREAM, self.confirm_stream), (sw.CONFIRM_RECORDING, self.confirm_recording),
                               (sw.CONFIRM_GO_LIVE, self.confirm_go_live), (sw.KEEP_RECORDING, self.keep_recording),

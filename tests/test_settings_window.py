@@ -156,7 +156,8 @@ def test_stream_quality_and_recording_encoders(app):
     assert f.quality.currentData() == "custom"
     w.recording_tabs.record_form.keyint.setValue(4)
     w.recording_tabs.record_form.audio.setCurrentIndex(w.recording_tabs.record_form.audio.findData(320))
-    w.stream_quality.stream_delay.setValue(10)
+    w.open_tab("Going Live/Start and Stop")  # (0.8) the delay lives here now
+    w.stream_delay.setValue(10)
     assert w.apply()
     enc = col.stream_encoder
     assert (enc.rate_control, enc.preset, enc.multipass, enc.b_frames, enc.lookahead) == ("cqp", "p7", "qres", 0, True)
@@ -361,7 +362,7 @@ def test_search_jumps_to_the_page_and_turns_expert_on(app):
     assert not w.expert.isChecked()
     w.find("stream delay")
     assert not w.expert.isChecked()  # everyone's row, as it always was
-    assert w.current_tab() == "Going Live" and w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Picture and Encoder"
+    assert w.current_tab() == "Going Live" and w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Start and Stop"
     w.find("Downscale filter")  # an expert row: the tick goes on so it's there to find
     assert w.current_tab() == "Canvas" and w.expert.isChecked() and w.video_tabs.currentIndex() == 0
     w.find("zzqx")  # nothing: stays put
@@ -905,7 +906,6 @@ def test_quality_tab_quick_picks_places_and_delay(app):
     assert "Vertical 1080×1920" in texts and "On" in texts and "Off" in texts
     assert "10.8 Mbps" in q.upload.text()  # 6000 + 4500 + 2 × 160 audio
     q.audio_quick.buttons[192].click()
-    q.delay_quick.buttons[30].click()
     assert not f.load_row.isVisibleTo(f)  # no reading off air
     w.stream_page.outputs[1].enabled = False  # an unsaved change on Places shows on Quality
     w.stream_tabs.setCurrentIndex(0)
@@ -914,6 +914,8 @@ def test_quality_tab_quick_picks_places_and_delay(app):
     assert "YouTube" not in texts
     q.change_places.click()
     assert w.stream_tabs.currentIndex() == 0
+    w.open_tab("Going Live/Start and Stop")
+    w.delay_quick.buttons[30].click()
     assert w.apply()
     from sprigcast.app.output_page import stream_delay
 

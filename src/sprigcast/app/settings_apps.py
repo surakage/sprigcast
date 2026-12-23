@@ -111,14 +111,25 @@ class AppCards(QWidget):
 
         super().__init__(parent)
         self.server = server
+        from sprigcast.app.card import section_title
+        from sprigcast.app.extension_card import ExtensionCard
+
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(10)
+        # (Settings 0.8, user OK 12-23) two groups: the apps on this computer, and what your viewers get
+        col.addWidget(section_title("Apps on This Computer"))
         grid = CardColumns()
         self.cards = [AppCard(*app) for app in known_apps()]
         for card in self.cards:
             card.clicked.connect(self.opened)
             grid.add(card)
         col.addWidget(grid)
+        col.addSpacing(8)
+        col.addWidget(section_title("For Your Viewers"))
+        self.extension_card = ExtensionCard()  # moved here from Remote Control: it pairs, it controls nothing
+        self.extension_card.setTitle(tt("Twitch Extension"))
+        col.addWidget(self.extension_card)
         col.addStretch(1)
         self._timer = QTimer(self, interval=LOOK_MS)
         self._timer.timeout.connect(self.refresh)
