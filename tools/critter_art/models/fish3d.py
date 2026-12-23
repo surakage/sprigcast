@@ -276,10 +276,13 @@ class Fish:
         tail = pond_art._tail(f)
         rays = [((f["end"], t * f["ped"] / 2), (.985, t * f["tail"][1] / 2 * .95)) for t in ((i - 4) / 4 for i in range(9))]
         self.fin(tail, rays, 0, .010)
+        eel = f["tail"][0] == "eel"  # an eel's long fins taper into its tail tip rather than sweep past it
         for start, end, height, kind in f["dorsal"]:
+            end = min(end, .90) if eel else end
             self.fin(*pond_art._fin(top, start, end, height * (1.6 if kind == "sail" else 1.0), kind, True))
         if f.get("anal"):
             a0, a1, ah = f["anal"]
+            a1 = min(a1, .90) if eel else a1
             self.fin(*pond_art._fin(bottom, a0, a1, ah, "soft", False))
         if f.get("adipose"):
             x = f["adipose"]
@@ -366,7 +369,8 @@ def mix(a, b, t):  # (colour tuples 0-255 or #hex) -> linear
 def fit(form):
     f = pond_art.FORMS.get(form, pond_art.FORMS["minnow"])
     tall = max(f["depth"] * 1.25, f["tail"][1] * (1.35 if f["tail"][0] == "shark" else 1.0)) + .12
-    bpy.context.scene.camera.data.ortho_scale = max(S * 1.10, tall * S * 1.08 * W / H)
+    wide = 1.30 if form == "eel" else 1.10  # (an eel's long fins sweep back past its tail)
+    bpy.context.scene.camera.data.ortho_scale = max(S * wide, tall * S * 1.08 * W / H)
 
 
 def make(row):
