@@ -134,8 +134,32 @@ class GoSetup extends ChangeNotifier {
       if (signInFor(p.id) != null) p.id,
   ];
 
+  /// Places that turned their kept sign-in down ([SignInRanOut]): Places offers Sign In Again. The key still works.
+  final Set<String> ranOut = {};
+
+  void setRanOut(String place) {
+    if (ranOut.add(place)) notifyListeners();
+  }
+
+  /// Tokens made from the kept sign-ins, and the asks for them that are running. Kept here for every page together:
+  /// Twitch's and Kick's sign-ins work once and come back new, so two pages asking at once made one of them run out.
+  final Map<String, (String, DateTime)> tokens = {};
+  final Map<String, Future<String>> asking = {};
+
+  /// Sign In Again: the new sign-in and key, with the place's switch and own server left as they were.
+  void keepAgain(String place, Fetched got) {
+    final live = on.contains(place);
+    saveKey(place, got.key, got.server ?? servers[place]);
+    if (!live) setOn(place, false);
+    if (got.chat != null) setChatName(place, got.chat!);
+    keepSignIn(place, got.refresh);
+  }
+
   /// Keep (or with null forget) a place's sign-in.
   void keepSignIn(String place, String? refresh) {
+    ranOut.remove(place);
+    tokens.remove(place);
+    asking.remove(place);
     if (place == 'youtube') return keepYoutubeSignIn(refresh);
     if (refresh == null) {
       signIns.remove(place);
@@ -845,6 +869,7 @@ class PhoneLive extends ChangeNotifier {
       return did == 'made' ? t('YouTube Stream Set Up') : null;
     } catch (e) {
       PhoneLog.add('go live: youtube not set up: $e');
+      if (e is SignInRanOut && setup.youtubeSignIn == signIn) setup.setRanOut('youtube');
       return e is SignInProblem ? t('YouTube: {0}', [e]) : t('YouTube Didn\'t Answer: Check Studio If It Stays Off');
     }
   }

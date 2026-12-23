@@ -209,6 +209,17 @@ Future<void> phoneSetup({bool phone = false}) async {
   netCheck.show(network: 'wifi', mbps: phone ? 4 : 12);
 }
 
+/// Twitch signed in on the phone; [ranOut]: that sign-in timed out.
+void signedTwitch(BuildContext c, Titles titles, {bool ranOut = false, bool sheet = true}) {
+  goSetup.signIns['twitch'] = 'kept';
+  if (ranOut) goSetup.ranOut.add('twitch');
+  addTearDown(() {
+    goSetup.signIns.clear();
+    goSetup.ranOut.clear();
+  });
+  if (sheet) showPlaceSheet(c, goSetup, 'twitch', titles);
+}
+
 void main() {
   final shots = Platform.environment['SHOTS'];
   // every screen on every kind of device, in every language: EVERY=phone,little,duo,duo-open,...
@@ -302,6 +313,18 @@ void main() {
     ('title', tab: 6, live: false, phone: false, open: (c, m, ti) => showTitleSheet(c, ti, ['twitch', 'youtube'])),
     ('own', tab: 6, live: false, phone: true, open: (c, m, _) => showOwnSheet(c, goSetup)),
     ('place', tab: 6, live: false, phone: true, open: (c, m, ti) => showPlaceSheet(c, goSetup, 'twitch', ti)),
+    ('place-signed', tab: 6, live: false, phone: true, open: (c, m, ti) => signedTwitch(c, ti)),
+    ('place-ranout', tab: 6, live: false, phone: true, open: (c, m, ti) => signedTwitch(c, ti, ranOut: true)),
+    (
+      'places-ranout',
+      tab: 6,
+      live: false,
+      phone: true,
+      open: (c, m, ti) {
+        signedTwitch(c, ti, ranOut: true, sheet: false);
+        push(c, PlacesPage(model: m));
+      },
+    ),
     ('youtube', tab: 6, live: false, phone: false, open: (c, m, ti) => push(c, YouTubePage(titles: ti))),
     ('picture', tab: 6, live: false, phone: true, open: (c, m, _) => showPictureSheet(c)),
     ('morepicture', tab: 6, live: false, phone: true, open: (c, m, _) => push(c, MorePicturePage(setup: goSetup))),
