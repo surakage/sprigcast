@@ -469,7 +469,7 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
         odds = int(number(settings, "migration_odds", 10, 0, 1000))
         if odds > 0 and rng.randrange(odds) == 0:
             STATE.migration = MIGRATION_SIZE
-            for place in _places(settings):
+            for place in _places(settings) if STATE.live else ():  # (off air: chat isn't told; Maple 12-23)
                 _say(settings, community.words(MIGRATION, count=MIGRATION_SIZE), place)
     critter = wanted or pick(settings, JOURNAL.guardians, rng)
     if STATE.migration > 0:  # (counted after the pick, so every critter of it gets the better odds)
@@ -492,7 +492,7 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
             sfx(name)  # the mixer thread only plays them
     except Exception:  # noqa: BLE001 (a call that can't be made is only quiet)
         log.debug("critter catch: no call for %s", critter.name, exc_info=True)
-    for place in _places(settings):
+    for place in _places(settings) if STATE.live else ():  # (off air: chat isn't told; Maple 12-23)
         _say(settings, community.words(GLIMMER_SPAWN if glimmer else SPAWN, critter=critter.name,
                                        rarity=critter.rarity.title(), how=_how(settings, place)), place)
     return STATE.visit
@@ -508,7 +508,7 @@ def end(settings: dict[str, Any], now: float, status: str = "left", announce: bo
     STATE.card = card_now(settings, now)
     plan(settings, now)
     if announce and status == "left" and not visit.caught_by:
-        for place in _places(settings):
+        for place in _places(settings) if STATE.live else ():  # (off air: chat isn't told; Maple 12-23)
             _say(settings, community.words(LEFT, critter=visit.critter.name), place)
 
 

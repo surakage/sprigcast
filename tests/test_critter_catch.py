@@ -293,6 +293,7 @@ def test_the_stage_paints_the_critter_and_its_name_plate(cc, monkeypatch):
 
 def test_chat_message_only_keeps_the_stage_and_its_sounds_off(cc, monkeypatch):
     """(user 2026-12-13) "if you dont have the space for the overlay you can still have the message work"."""
+    cc.STATE.live = True  # (on air: spawns are said in chat)
     from sprigcast.core import showing
 
     s = {**cc._SETTINGS, "on_screen": showing.CHAT}
@@ -581,6 +582,7 @@ def test_a_jar_thrown_just_before_times_up_plays_out_before_it_runs(cc):
 
 def test_a_catch_right_as_or_after_it_wanders_off_is_told_too_late_and_throws_nothing(cc):
     """(user 2026-12-19 "also if its thrown after the message or right as the message is sent")"""
+    cc.STATE.live = True  # (on air: spawns are said in chat)
     s = cc._SETTINGS
     visit = cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
     cc.STATE.moves.clear()
@@ -836,6 +838,7 @@ def test_field_journal_milestones_give_titles_once(cc, monkeypatch):
 
 
 def test_a_migration_brings_three_soon_with_better_rare_odds(cc):
+    cc.STATE.live = True  # (on air: spawns are said in chat)
     s = {**cc._SETTINGS, "migrations": True, "migration_odds": 2}
     rng = random.Random(4)
     while cc.STATE.migration == 0:  # roll until one starts
@@ -916,3 +919,10 @@ def test_kept_films_stay_under_their_size_but_one_being_drawn_stays(monkeypatch)
     critter_stage.rest_soon(0.01)
     critter_stage._SOON[0].join(2)
     assert not critter_stage._FILMS
+
+
+def test_off_air_a_critter_says_nothing_in_chat(cc):
+    """Maple 2026-12-23: a test critter sent off air posted "A wild ..." in the real Twitch chat."""
+    cc.spawn(cc._SETTINGS, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.end(cc._SETTINGS, 5.0)
+    assert said(cc) == []
