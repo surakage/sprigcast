@@ -1,4 +1,4 @@
-"""Settings → General → Privacy: keep SprigCast's own windows out of screen captures.
+"""Settings › App › Your Data: keep SprigCast's own windows out of screen captures.
 
 With "Hide SprigCast from screen capture" on, Windows leaves the main window and SprigCast's pop-ups out of every
 capture (Display capture in SprigCast or any other app, Snipping Tool, screen sharing), so a full-screen capture

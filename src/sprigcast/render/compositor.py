@@ -485,7 +485,7 @@ uniform sampler2D canvas;
 uniform vec2 out_size;      // size of the plane being drawn, in pixels
 uniform bool chroma;        // false: Y plane, true: interleaved CbCr at half size
 uniform vec2 texel;         // one output pixel of the full-size picture, in canvas uv
-uniform int scale_mode;     // scaling down: 0 bilinear, 1 area, 2 bicubic, 3 lanczos (Settings → Video)
+uniform int scale_mode;     // scaling down: 0 bilinear, 1 area, 2 bicubic, 3 lanczos (Settings › Canvas)
 out vec4 color;
 
 vec3 rgb_at(vec2 uv) {

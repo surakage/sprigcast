@@ -152,7 +152,7 @@ def _with_code(uri: str, user_code: str) -> str:
 def start_device_flow(cid: str | None = None) -> DeviceCode:
     cid = cid or client_id()
     if not cid:
-        raise TwitchAuthError("SprigCast has no Twitch Client ID yet (Settings → Stream).")
+        raise TwitchAuthError("SprigCast has no Twitch Client ID yet (Settings › Going Live › Destinations).")
     reply = _post(DEVICE_URL, {"client_id": cid, "scopes": SCOPES})
     if "error" in reply:
         raise TwitchAuthError(f"Twitch refused to start sign-in: {reply['error'].get('message', reply['error'])}")
@@ -307,11 +307,11 @@ def _say_refused(why: str) -> None:
     global _refused_said
     if why != _refused_said:
         _refused_said = why
-        log.warning("twitch: the sign-in couldn't be renewed (%s); connect Twitch again in Settings → Stream", why)
+        log.warning("twitch: the sign-in couldn't be renewed (%s); connect Twitch again in Settings › Going Live › Destinations", why)
 
 
 def renew_refused() -> bool:
-    """Twitch turned down renewing the saved sign-in (it's expired until connected again): Settings → Stream then
+    """Twitch turned down renewing the saved sign-in (it's expired until connected again): Settings › Going Live › Destinations then
     says so instead of a green tick (Dew, build 18). Cheap: nothing is read."""
     return bool(_turned_down)
 
@@ -325,9 +325,9 @@ def _refresh(tokens: dict, cid: str) -> dict:
         if not latest.get("refresh_token"):
             _say_refused("no refresh token is saved")
             _turned_down = "(none saved)"  # expired as well: Settings → Stream says so (renew_refused)
-            raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
+            raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings › Going Live › Destinations.")
         if _turned_down and _turned_down == latest["refresh_token"]:  # already refused: Twitch isn't asked again
-            raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
+            raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings › Going Live › Destinations.")
         import os
 
         old = _mark(latest["refresh_token"])
@@ -361,7 +361,7 @@ def _refresh(tokens: dict, cid: str) -> dict:
                          f"{_how_saved(latest)}{_unfinished(latest)}")
             _turned_down = latest["refresh_token"]
             _clear_renewal(latest)  # answered (no): nothing left unfinished
-            raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
+            raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings › Going Live › Destinations.")
         reply.setdefault("refresh_token", latest["refresh_token"])  # not every answer repeats it
         saved = _save_tokens(reply, cid, {"login": latest["login"], "user_id": latest["user_id"]}, by="a renewal")
         new = _mark(saved["refresh_token"])  # a short hash: the token itself never reaches the log
@@ -470,9 +470,9 @@ def helix_get(path_for, scope: str | None = None, cid: str | None = None) -> dic
     cid = cid or client_id()
     tokens = _load()
     if not tokens:
-        raise TwitchAuthError("Connect Twitch first (Settings → Stream).")
+        raise TwitchAuthError("Connect Twitch first (Settings › Going Live › Destinations).")
     if scope and scope not in (tokens.get("scope") or []):
-        raise MissingScope("Connect Twitch again once to allow this (Settings → Stream).")
+        raise MissingScope("Connect Twitch again once to allow this (Settings › Going Live › Destinations).")
     if time.time() >= float(tokens.get("expires_at", 0)):
         tokens = _refresh(tokens, cid)
     try:
@@ -490,9 +490,9 @@ def helix_send(method: str, path_for, body: dict | None = None, scope: str | Non
     cid = cid or client_id()
     tokens = _load()
     if not tokens:
-        raise TwitchAuthError("Connect Twitch first (Settings → Stream).")
+        raise TwitchAuthError("Connect Twitch first (Settings › Going Live › Destinations).")
     if scope and scope not in (tokens.get("scope") or []):
-        raise MissingScope("Connect Twitch again once to allow this (Settings → Stream).")
+        raise MissingScope("Connect Twitch again once to allow this (Settings › Going Live › Destinations).")
     if time.time() >= float(tokens.get("expires_at", 0)):
         tokens = _refresh(tokens, cid)
 
@@ -775,7 +775,7 @@ def _post_json(path: str, body: dict, token: str, cid: str) -> dict:
         except ValueError:
             message = ""
         if exc.code == 403:
-            raise TwitchAuthError("Reconnect Twitch to send chat (Settings → Stream).") from exc
+            raise TwitchAuthError("Reconnect Twitch to send chat (Settings › Going Live › Destinations).") from exc
         raise TwitchAuthError(f"Twitch said {exc.code}: {message or 'could not send'}") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise TwitchAuthError(f"Couldn't reach Twitch: {exc}") from exc
@@ -788,7 +788,7 @@ def send_chat(channel: str, text: str, cid: str | None = None) -> None:
     if not tokens:
         raise TwitchAuthError("Connect Twitch to send chat.")
     if CHAT_SCOPE not in (tokens.get("scope") or []):
-        raise TwitchAuthError("Reconnect Twitch once so SprigCast may send chat (Settings → Stream).")
+        raise TwitchAuthError("Reconnect Twitch once so SprigCast may send chat (Settings › Going Live › Destinations).")
     if time.time() >= float(tokens.get("expires_at", 0)):
         tokens = _refresh(tokens, cid)
     channel = channel.lower().lstrip("#")
@@ -874,7 +874,7 @@ def moderate(channel: str, action: str, *, user_id: str = "", message_id: str = 
         raise NeedsReconnect("Sign in to Twitch to moderate chat.")
     needed = MOD_SCOPES[2] if action == "block" else MOD_SCOPES[1] if action == "delete" else MOD_SCOPES[0]
     if needed not in (tokens.get("scope") or []):
-        raise NeedsReconnect("Sign in to Twitch again once to allow moderation (Settings → Stream).")
+        raise NeedsReconnect("Sign in to Twitch again once to allow moderation (Settings › Going Live › Destinations).")
     if time.time() >= float(tokens.get("expires_at", 0)):
         tokens = _refresh(tokens, cid)
     channel = channel.lower().lstrip("#")
@@ -908,7 +908,7 @@ def moderate(channel: str, action: str, *, user_id: str = "", message_id: str = 
         except PermissionError:
             attempt(_refresh(tokens, cid))
     except PermissionError as exc:
-        raise NeedsReconnect("Sign in to Twitch again to allow moderation (Settings → Stream).") from exc
+        raise NeedsReconnect("Sign in to Twitch again to allow moderation (Settings › Going Live › Destinations).") from exc
     log.info("twitch chat: %s done", action)  # in the logbook, no names
 
 
@@ -926,7 +926,7 @@ def _as_moderator(channel: str, scope: str, call, cid: str | None = None):
     if not tokens:
         raise NeedsReconnect("Sign in to Twitch to moderate chat.")
     if scope not in (tokens.get("scope") or []):
-        raise NeedsReconnect("Sign in to Twitch again once to allow the mod bar (Settings → Stream).")
+        raise NeedsReconnect("Sign in to Twitch again once to allow the mod bar (Settings › Going Live › Destinations).")
     if time.time() >= float(tokens.get("expires_at", 0)):
         tokens = _refresh(tokens, cid)
     channel = channel.lower().lstrip("#")
@@ -946,7 +946,7 @@ def _as_moderator(channel: str, scope: str, call, cid: str | None = None):
         except PermissionError:
             return attempt(_refresh(tokens, cid))
     except PermissionError as exc:
-        raise NeedsReconnect("Sign in to Twitch again to allow the mod bar (Settings → Stream).") from exc
+        raise NeedsReconnect("Sign in to Twitch again to allow the mod bar (Settings › Going Live › Destinations).") from exc
 
 
 def chat_modes(channel: str) -> dict:

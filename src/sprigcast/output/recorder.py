@@ -776,7 +776,7 @@ def next_rate(codec: str, enc, applied: tuple[int, int, int], want_kbps: int) ->
 
 
 def video_options(codec: str, enc, bitrate_kbps: int, hrd: bool = True) -> dict[str, str]:
-    """FFmpeg encoder options for Settings → Stream → Quality's choices (core.scene.EncoderSettings).
+    """FFmpeg encoder options for Settings › Going Live › Destinations → Quality's choices (core.scene.EncoderSettings).
 
     hrd=False leaves out x264's strict CBR signalling, which would stop the bitrate changing mid-stream.
     """

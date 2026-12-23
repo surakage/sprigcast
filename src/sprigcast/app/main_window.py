@@ -777,8 +777,8 @@ def _lighter_hint(collection) -> str:
     """What's left to try when a recording is as light as it goes. Not "30 fps" when the canvas is already there
     (Ubuntu build 36: the note said try 30 fps on a 30 fps canvas)."""
     if all(int(c.fps or 30) <= 30 for c in collection.canvases):
-        return "Try a smaller canvas in Settings → Video, or close other apps while recording"
-    return "Try a smaller canvas or 30 fps in Settings → Video"
+        return "Try a smaller canvas in Settings › Canvas, or close other apps while recording"
+    return "Try a smaller canvas or 30 fps in Settings › Canvas"
 
 
 MUSIC_KBPS = 320  # a recording's sound while any sound is in Music Mode (M1)
@@ -2072,7 +2072,7 @@ class MainWindow(QMainWindow):
     SNAP_DISTANCES = (5, 10, 20, 40)
 
     def _snap_menu(self, menu: QMenu) -> QMenu:
-        """Build's right-click → Snapping (it used to be five rows in Settings → General)."""
+        """Build's right-click → Snapping (it used to be five rows in Settings › App)."""
         from sprigcast.app.preview import snap_settings
 
         now = snap_settings()
@@ -2133,7 +2133,7 @@ class MainWindow(QMainWindow):
             fit.triggered.connect(preview.fit_view)
         menu.addSeparator()
         settings = menu.addAction(line_icon("gear"), tr("Canvas…"))
-        settings.setToolTip(tr("Size and frame rate (Settings → Video)"))
+        settings.setToolTip(tr("Size and frame rate (Settings › Canvas)"))
         if canvas is not None:
             settings.setProperty(NOTE, f"{canvas.width}×{canvas.height} · {canvas.fps} fps")
         # Settings opens once the menu has closed, not inside the menu's own loop (CRGPlays, 2026-11-27: the
@@ -2141,7 +2141,7 @@ class MainWindow(QMainWindow):
         settings.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: self._open_settings("Video")))
 
     def _preview_live_menu(self, menu: QMenu):
-        """Right-click a canvas on Live → Preview, on or off any time: the same switch as Settings → Video → This
+        """Right-click a canvas on Live → Preview, on or off any time: the same switch as Settings › Canvas → This
         PC → Preview (a tester on a slow PC asked to turn the preview off, 2026-11-27). Both canvases; Preview while
         live (Smooth, Light, Off) is its own setting."""
         from sprigcast.app.settings_window import preview_on
@@ -3546,7 +3546,7 @@ class MainWindow(QMainWindow):
             self.build_bar.tools.addWidget(button)
 
     def _edit_destination(self, output_id: str | None) -> None:
-        """Open a destination's pop-up (V1). "new:<service>" (Live's + Add menu) adds one first; "new" opens Settings → Stream."""
+        """Open a destination's pop-up (V1). "new:<service>" (Live's + Add menu) adds one first; "new" opens Settings › Going Live › Destinations."""
         if output_id == "details":  # Live's Destinations card: title, category and the rest
             self.open_stream_details()
             return
@@ -4723,7 +4723,7 @@ class MainWindow(QMainWindow):
         Build are the header tabs, the canvas choice is the Both/Horizontal/Vertical pills, Pop out is on the
         canvas right-click and each panel's ↗, Settings is the gear, the palette is the search button, the
         selected thing's actions are its right-click menu, switching gardens and paths is the header chip,
-        Stats is the line along the bottom, Optimize, Hotkeys and Check for updates are in Settings → General and the
+        Stats is the line along the bottom, Optimize, Hotkeys and Check for updates are in Settings › App and the
         Starter kit is on the + beside Blooms (their keys and the palette still reach them)."""
         from sprigcast.app.menu_look import V1Menu, line_icon
 
@@ -11993,7 +11993,7 @@ class MainWindow(QMainWindow):
             settings = self.collection.recording
             canvases = self._clip_canvases()
             if not canvases:
-                msgbox.information(self, tr("SprigCast"), tr("Turn on a canvas first (Settings → Video)."))
+                msgbox.information(self, tr("SprigCast"), tr("Turn on a canvas first (Settings › Canvas)."))
                 return
             self._set_encoder_tracks()
             self._wake_up()
@@ -12903,7 +12903,7 @@ class MainWindow(QMainWindow):
         return {"started": True, "warnings": warnings}
 
     def _replay_with_stream(self) -> None:
-        """Settings → General → "Start Instant replay when I go live"."""
+        """Settings › App → "Start Instant replay when I go live"."""
         from sprigcast.app import features
         from sprigcast.app.settings_window import REPLAY_ON_LIVE
 
@@ -12911,7 +12911,7 @@ class MainWindow(QMainWindow):
             self._toggle_replay(True)
 
     def _record_with_stream(self) -> None:
-        """Settings → General → Going Live → "Record when I go live": the stream's own recording starts with it
+        """Settings › App → Going Live → "Record when I go live": the stream's own recording starts with it
         (from the stream's encoder when "Same as stream" is on too) and ends with it."""
         self._recording_for_stream = False
         if not self.collection.recording.record_when_live or self.recording is not None:
@@ -13714,7 +13714,7 @@ class MainWindow(QMainWindow):
         self.engine.set_sound_out(self._camera_sound_device() if self.camera.watched else None)
 
     def _camera_sound_device(self) -> str | None:
-        """Settings → Video → Virtual camera → Sound to, unless SprigCast also captures that device (an echo)."""
+        """Settings › Canvas › Virtual Camera → Sound to, unless SprigCast also captures that device (an echo)."""
         from sprigcast.app.output_page import camera_sound
 
         device = camera_sound()
@@ -13767,7 +13767,7 @@ class MainWindow(QMainWindow):
         self.live_side.set_camera(self.camera is not None, getattr(self, "_camera_error", ""))
 
     def _toggle_camera(self) -> None:
-        """Live's Virtual camera button: the same switch as Settings → Video → Virtual camera."""
+        """Live's Virtual camera button: the same switch as Settings › Canvas › Virtual Camera."""
         from PySide6.QtCore import QSettings
 
         from sprigcast.app.output_page import CAMERA_ON
@@ -13861,7 +13861,7 @@ class MainWindow(QMainWindow):
                     time.sleep(0.1)
                 if not virtualcam.installed():
                     if systems.is_mac():
-                        return ("Setup didn't finish. In System Settings > General > Login Items & Extensions, "
+                        return ("Setup didn't finish. In System Settings › App > Login Items & Extensions, "
                                 "switch on SprigCast Camera, then try again.")
                     return systems.on_windows("Setup didn't finish. Try again and allow Windows' prompt.",
                                               "Setup didn't finish. Try again and enter your password.")
@@ -13933,7 +13933,7 @@ class MainWindow(QMainWindow):
         settings_keeper.keep_aside_soon(config_dir())  # the copy that brings settings back if they go missing
 
     def _apply_features(self) -> None:
-        """Settings → General → Startup: a feature that's off leaves Live's bar and stops (nothing kept loaded)."""
+        """Settings › App → Startup: a feature that's off leaves Live's bar and stops (nothing kept loaded)."""
         from sprigcast.app import features
 
         clips, camera = features.on("clips"), features.on("camera")
@@ -14136,7 +14136,7 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(750, self, lambda: wayland_screen.set_parent(handle))
 
     def reopen_projectors(self) -> list:
-        """Open the pop-outs that were open last time (Settings → General → Editing → Reopen them next
+        """Open the pop-outs that were open last time (Settings › App → Editing → Reopen them next
         time). One whose bloom, source, canvas or screen is gone is left out: nothing opens somewhere else."""
         from sprigcast.app import projector as pop_outs
 
@@ -14341,14 +14341,17 @@ class MainWindow(QMainWindow):
         for canvas in self.collection.canvases:
             commands.append(Command(tr("{value} projector", value=canvas.id.capitalize()), tr("Canvas"),
                                     lambda cid=canvas.id: self.open_projector(cid, None)))
-        for tab, label in (("General", "General"), ("Appearance", "Appearance"),
-                           ("Stream/Destinations", "Places to stream"),
-                           ("Stream/Quality", "Stream quality"), ("Audio", "Audio devices"), ("Video", "Canvases"),
-                           ("Video/Virtual camera", "Virtual camera"), ("Recording", "Recording"),
-                           ("Recording/Clips", "Clips"), ("Hotkeys", "Hotkeys"),
-                           ("Connections", "Connections"), ("Plugins", "Plugin store")):
+        # (0.8) the pages as Settings names them now (Dew's recheck 12-23); Ctrl+, opens My Setup
+        for tab, label in (("My Setup", "My Setup"), ("Going Live/Destinations", "Destinations"),
+                           ("Going Live/Picture and Encoder", "Stream Picture and Encoder"),
+                           ("Going Live/Start and Stop", "Start and Stop"), ("Recording", "Recording"),
+                           ("Recording/Clips", "Clips"), ("Canvas", "Canvases"),
+                           ("Canvas/Virtual Camera", "Virtual Camera"), ("Sound", "Sound"), ("Look", "Look"),
+                           ("Building", "Building"), ("Performance", "Performance"), ("Hotkeys", "Hotkeys"),
+                           ("Connections", "Connections"), ("App", "App"), ("App/Your Data", "Your Data")):
             commands.append(Command(tr("Settings: {label}", label=label), tr("Settings"), lambda t=tab: self._open_settings(t),
-                                    "Ctrl+," if tab == "General" else ""))
+                                    "Ctrl+," if tab == "My Setup" else ""))
+        commands.append(Command(tr("Plugin Store"), tr("Plugins"), self.open_plugin_store))
         for part in self.collection.parts():
             if part.states:
                 commands.append(Command(tr("{name}: as built", name=part.name), tr("Sprig"),
@@ -14393,7 +14396,7 @@ class MainWindow(QMainWindow):
         return out
 
     def clear_all_data(self, parent=None) -> bool:
-        """Settings → General → Clear all my data: ask, forget every secret and setting, delete SprigCast's
+        """Settings › App → Clear all my data: ask, forget every secret and setting, delete SprigCast's
         folders once it has closed (app/clear_data.py), and close. True if it went ahead."""
         from sprigcast.app import clear_data
 
@@ -14841,7 +14844,7 @@ class MainWindow(QMainWindow):
         busy = watch.overloaded() if watch is not None else []
         done = make_lighter(self.collection, busy or ["stream", "recording"], watch.codecs if watch else None)
         if not done:
-            return "Already as light as it goes. Try a smaller size in Settings → Stream."
+            return "Already as light as it goes. Try a smaller size in Settings › Going Live › Destinations."
         self._changed()
         log.info("Garden check: made the %s encoder lighter: stream %s, recording %s", " and ".join(done),
                  self.collection.stream_encoder.preset, self.collection.recording.encoder.preset)

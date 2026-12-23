@@ -6079,5 +6079,10 @@
  "{days} Days": "{days} Jours",
  "On the Canvas": "Sur le Canevas",
  "Show Outside the Canvas": "Afficher Hors du Canevas",
- "Show outside the canvas": "Afficher hors du canevas"
+ "Show outside the canvas": "Afficher hors du canevas",
+ "Start Camera": "Démarrer la Caméra",
+ "No Destinations Yet": "Pas Encore de Destination",
+ "Every Destination Is Off": "Toutes les Destinations Sont Éteintes",
+ "No destinations go live yet.": "Aucune destination ne passe encore en direct.",
+ "Add Destination": "Ajouter une Destination"
 }

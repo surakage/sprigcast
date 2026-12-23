@@ -1,6 +1,6 @@
 """A row of quick picks in one rounded box (Faster | Balanced | Sharper): one is lit, a click picks another.
 
-Used where a short list of choices reads better laid out than hidden in a drop-down (Settings → Stream → Quality).
+Used where a short list of choices reads better laid out than hidden in a drop-down (Settings › Going Live › Destinations → Quality).
 A value that none of the buttons stands for (set by hand under Fine tuning, say) lights none of them.
 """
 

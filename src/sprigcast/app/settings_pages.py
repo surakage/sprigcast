@@ -204,6 +204,7 @@ class SimplePages:
         # Going live and recording together (user 2026-12-02): only here, not on the Recording page.
         self.record_with_live = _switch(self.collection.recording.record_when_live,
                                         "Recording starts with the stream and stops when it ends.")
+        self.record_with_live.toggled.connect(lambda _on: self.say_record_with_live())
         # (Dew's settings review 12-23) "Instant replay" here and "Clips" on the Recording page were one thing: one name
         self.replay_on_live = _switch(q.value(sw.REPLAY_ON_LIVE, False, type=bool),
                                       "Keeps your last seconds ready, so Save Replay makes a clip (Recording › Clips)")
@@ -219,7 +220,10 @@ class SimplePages:
 
         # (Settings 0.8, user OK 12-23) the stream delay is about when viewers see it: here, not with the picture
         delay, self.stream_delay, self.delay_quick = output_page.delay_card(self.streaming)
-        self.experts.add(self.stream_delay)
+        # (Dew 12-23) the seconds box: with Expert, and always for a delay none of the picks is (37 s lights none)
+        unusual = lambda: self.stream_delay.value() not in dict(output_page.DELAY_PICKS)  # noqa: E731
+        self.experts.add(self.stream_delay, keep=unusual)
+        self.stream_delay.setVisible(self.experts.on or unusual())  # (add only hides: it was measured hidden)
         page.add(delay, wide=True)
 
         def save() -> None:

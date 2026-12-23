@@ -1,4 +1,4 @@
-"""Settings → Stream → Destinations: the places you stream to as cards, each with its switch (or what it still needs).
+"""Settings › Going Live › Destinations → Destinations: the places you stream to as cards, each with its switch (or what it still needs).
 A card opens that place's own page; its All Places button comes back here."""
 
 from __future__ import annotations
@@ -158,7 +158,7 @@ class PlaceGrid(QWidget):
         col.addStretch(1)
         self.cards: list[PlaceCard] = []
         self.columns = 2
-        self.add_button = QPushButton(tt("Add place"))
+        self.add_button = QPushButton(tt("Add Destination"))
         self.add_button.setObjectName("addPlaceCard")
         self.add_button.setIcon(icons.icon("plus", theme.LABEL, 18))
         self.add_button.setIconSize(QSize(18, 18))

@@ -788,7 +788,7 @@ class StreamQuality(QWidget):
         self.places_grid.setHorizontalSpacing(18)
         self.places_grid.setVerticalSpacing(12)
         places.addWidget(self.places_grid_holder)
-        self.no_places = _hint(tr("No places go live yet."))
+        self.no_places = _hint(tr("No destinations go live yet."))
         places.addWidget(self.no_places)
         upload = QHBoxLayout()
         upload.addWidget(QLabel(tr("Upload used")))
@@ -864,7 +864,7 @@ class StreamQuality(QWidget):
             fits = any(look_fits(key, o, self._canvases) is not None for o in places)
             tile.setEnabled(not self.streaming and (fits or key == lit))
             tile.setToolTip("" if fits or not places else
-                            tr("Needs a canvas of {side}p at {fps} fps or more: Settings → Video", side=side, fps=fps))
+                            tr("Needs a canvas of {side}p at {fps} fps or more: Settings › Canvas", side=side, fps=fps))
             tile.set_chip(tt("Best for your PC") if tier == best_for else "")  # only once Optimize has checked it
 
     def show_places(self, outputs, canvases) -> None:
@@ -1456,6 +1456,7 @@ class RecordingTabs(QWidget):
         self.clips_feature = Switch()
         self.clips_feature.setChecked(features.on("clips"))
         self.clips_feature.setToolTip(tr("Off: hidden from Live and nothing of it is loaded"))
+        self.clips_feature.setAccessibleName(tt("Clips On"))  # (Dew 12-23) read out by its name, not its tooltip
         switch_row(form, tt("Clips On"), self.clips_feature)
         form.addRow(tt("Length"), length_row)
         form.addRow(tt("Shapes"), _left(shapes))
@@ -1586,6 +1587,7 @@ class CameraTab(QWidget):
         self.feature = Switch()
         self.feature.setChecked(features.on("camera"))
         self.feature.setToolTip(tr("Off: hidden from Live and nothing of it is loaded"))
+        self.feature.setAccessibleName(tt("Virtual Camera On"))  # (Dew 12-23) read out by its name, not its tooltip
         form.addRow(tt("Virtual Camera On"), self.feature)
         self.on = Switch()  # a whole feature on or off: a switch (Settings redesign, 2026-11-19)
         self.on.setChecked(camera_wanted())
@@ -1595,7 +1597,9 @@ class CameraTab(QWidget):
         on_row.addWidget(self.on)
         on_row.addWidget(self.on_text)
         on_row.addStretch(1)
-        form.addRow(tt("Camera"), on_row)
+        # (Dew 12-23) apart from Virtual Camera On (loads it): this one starts the camera
+        self.on.setAccessibleName(tt("Start Camera"))
+        form.addRow(tt("Start Camera"), on_row)
         self.status = QLabel()
         self.status.setWordWrap(True)
         form.addRow(tt("Status"), self.status)
@@ -1738,7 +1742,7 @@ class CameraTab(QWidget):
         # A Mac turns the camera on only once it's allowed in System Settings (Login Items & Extensions); macOS
         # opens that page itself when it asks, and this button opens it again.
         self.allow = QPushButton(tt("Open System Settings"))
-        self.allow.setToolTip(tr("System Settings → General → Login Items & Extensions → Camera Extensions: "
+        self.allow.setToolTip(tr("System Settings › App → Login Items & Extensions → Camera Extensions: "
                                  "turn SprigCast Camera on"))
         self.allow.setStyleSheet(theme.PILL_STYLE)
         self.allow.setCursor(Qt.CursorShape.PointingHandCursor)

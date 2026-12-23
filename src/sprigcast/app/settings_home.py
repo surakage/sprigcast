@@ -62,10 +62,10 @@ def stream_state(collection) -> tuple[bool, str]:
     if good:
         return True, _names([label(o) for o in good])
     if not places:
-        return False, tr("No Places Yet")
+        return False, tr("No Destinations Yet")
     on = [o for o in places if o.enabled]
     if not on:
-        return False, tr("Every Place Is Off")
+        return False, tr("Every Destination Is Off")
     return False, f"{label(on[0])}: {tt(problem(on[0], collection, probably_has_key) or '')}"
 
 

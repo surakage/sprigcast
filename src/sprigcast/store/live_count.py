@@ -5,7 +5,7 @@ your bloom, in every shape. Move or resize it like anything else.
 
 Where the numbers come from:
     YouTube, Twitch and Kick   read by SprigCast itself while you're live there, with the sign-ins it already has
-                               for Stream details (Settings → Stream). At most once a minute each, and only while
+                               for Stream details (Settings › Going Live › Destinations). At most once a minute each, and only while
                                a Live count is in your garden. Nothing new to sign in to or approve.
     Any other platform         sent in by an app (StreamBridge, Streamer.bot, a web link) with livecount.set:
                                {"do": "livecount.set", "platform": "Facebook", "viewers": 12}
@@ -42,10 +42,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_count", "name": "Live Count", "version": 70, "adds": "Source",
+PLUGIN = {"id": "live_count", "name": "Live Count", "version": 71, "adds": "Source",
           "works_with": "YouTube, Twitch, Kick and more",
           "about": "How many are watching right now, across YouTube, Twitch, Kick and more, in a small card.",
-          "new": "A simpler settings page in steps, then Pick a Look."}
+          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
 
 KIND = "live_count"
 H = cards.H

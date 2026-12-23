@@ -36,7 +36,7 @@ On a new install, the **Get started** card does the same in two steps: what you 
 
 ## Your first stream
 
-1. Open **Settings → Stream** and add a place to go live, such as Twitch. Stream keys are saved in your computer's password store (Windows Credential Manager, the Mac's Keychain or the Linux keyring), never in your scenes file.
+1. Open **Settings › Going Live › Destinations** and add a destination, such as Twitch. Stream keys are saved in your computer's password store (Windows Credential Manager, the Mac's Keychain or the Linux keyring), never in your scenes file.
 2. On the **Live** screen (Ctrl+1, or ⌘1 on a Mac), pick the bloom you want on air.
 3. Press **Stream doctor** (Ctrl+Shift+D, or ⇧⌘D on a Mac) to check your setup.
 4. Press **Go live**.

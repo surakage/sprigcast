@@ -391,7 +391,7 @@ def expert_on() -> bool:
 
 
 def apply_pending_video(collection: SceneCollection) -> bool:
-    """At startup, move canvas changes from Settings → Video into the collection. True if any applied."""
+    """At startup, move canvas changes from Settings › Canvas into the collection. True if any applied."""
     pending = pending_video()
     if not pending:
         return False
@@ -1707,8 +1707,9 @@ class SettingsWindow(SimplePages, QDialog):
 
         with_stream = QHBoxLayout()
         with_stream.setSpacing(10)
-        state = QLabel(tr("On") if self.collection.recording.record_when_live else tr("Off"))
+        state = self.record_with_live_said = QLabel()
         state.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+        self.say_record_with_live()
         go = _pill("Change in Going Live")
         go.clicked.connect(lambda: self.open_tab("Going Live/Start and Stop"))
         with_stream.addWidget(state)
@@ -1722,6 +1723,15 @@ class SettingsWindow(SimplePages, QDialog):
             holder.layout().setContentsMargins(0, TAB_GAP, 0, 0)
             holder.layout().addWidget(_scrolled(inner))
         return self.recording_tabs
+
+    def say_record_with_live(self) -> None:
+        """Recording › With the Stream: On or Off as Going Live's switch is now, saved or not (Dew 12-23)."""
+        said = getattr(self, "record_with_live_said", None)
+        if said is None:
+            return
+        switch = getattr(self, "record_with_live", None)
+        on = switch.isChecked() if switch is not None else self.collection.recording.record_when_live
+        said.setText(tr("On") if on else tr("Off"))
 
     def _tab_changed(self, row: int) -> None:
         quality = self.__dict__.get("stream_quality")  # (made a tick after the page: then this runs again)
