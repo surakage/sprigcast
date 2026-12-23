@@ -92,3 +92,45 @@ def test_the_palette_opens_without_holding_the_window(app):
     assert palette.isVisible() and palette.windowModality() == Qt.WindowModality.NonModal
     palette.close()
     window.close()
+
+
+def _many(log):
+    items = [(f"Record thing {i}", "Action") for i in range(10)]
+    items += [("Recap  (horizontal)", "Scene"), ("Settings: Recording", "Settings")]
+    return [Command(t, g, lambda t=t: log.append(t)) for t, g in items]
+
+
+def test_results_come_in_groups_with_headings_that_are_skipped(app):
+    palette = CommandPalette(_many([]))
+    palette.search.setText("rec")
+    from sprigcast.app.palette import HEADER_ROLE
+    rows = [palette.list.item(i) for i in range(palette.list.count())]
+    headings = [r.text() for r in rows if r.data(HEADER_ROLE)]
+    assert len(headings) == 3  # Commands, Blooms and Sprigs, Settings
+    assert not palette.list.currentItem().data(HEADER_ROLE)  # the pick starts on a real row
+    assert None not in palette.shown()
+
+
+def test_tab_jumps_to_the_next_group(app):
+    palette = CommandPalette(_many([]))
+    palette.search.setText("rec")
+    first = palette.list.currentItem().text()
+    palette.next_group()
+    assert palette.list.currentItem().text() != first
+    from sprigcast.app.palette import section_of
+    sections = {section_of(c.group) for c in palette.shown()}
+    assert len(sections) == 3
+
+
+def test_small_screens_fold_long_groups_into_a_more_row(app):
+    palette = CommandPalette(_many([]))
+    palette.small = True
+    palette._filter("rec")
+    from sprigcast.app.palette import MORE_ROLE
+    more = [palette.list.item(i) for i in range(palette.list.count()) if palette.list.item(i).data(MORE_ROLE)]
+    assert more and "7" in more[0].text()  # 10 commands, 3 shown
+    section = more[0].data(MORE_ROLE)
+    palette._run(more[0])  # opens the whole group
+    still = [palette.list.item(i).data(MORE_ROLE) for i in range(palette.list.count())]
+    assert section not in still
+    assert sum(1 for c in palette.shown() if c.title.startswith("Record thing")) == 10
