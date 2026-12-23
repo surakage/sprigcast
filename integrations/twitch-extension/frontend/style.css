@@ -195,16 +195,27 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--accent); outli
 .words li.found span { color: var(--accent); }
 .words .slots { color: var(--edge); letter-spacing: 0; }
 .words small { font-size: 10px; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bingo { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.bingo.s3 { grid-template-columns: repeat(3, 1fr); } .bingo.s4 { grid-template-columns: repeat(4, 1fr); }
-.bingo.s5 { grid-template-columns: repeat(5, 1fr); }
-.bingo li { position: relative; aspect-ratio: 1; display: grid; place-items: center; padding: 2px; border-radius: 10px;
-  background: var(--panel); border: 1.5px solid var(--edge); text-align: center; overflow: hidden; }
-.bingo li img { width: 70%; height: 70%; object-fit: contain; }
-.bingo li span { font-size: 9px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.bingo li.marked { border-color: var(--gold); background: linear-gradient(180deg, #4a3b12, var(--panel)); }
-.bingo li.marked::after { content: ""; position: absolute; inset: 14%; border-radius: 50%; border: 3px solid var(--gold); opacity: 0.85; }
-.bingo li b { color: var(--gold); font-weight: 900; }
+.bingo { list-style: none; margin: 0 auto; padding: 0; display: grid; gap: 3px; width: min(100%, 236px); }
+.bingo.s3 { grid-template-columns: repeat(3, 1fr); width: min(100%, 222px); }
+.bingo.s4 { grid-template-columns: repeat(4, 1fr); } .bingo.s5 { grid-template-columns: repeat(5, 1fr); }
+.bingo li { position: relative; aspect-ratio: 1; display: grid; place-items: center; padding: 2px; border-radius: 9px;
+  background: var(--panel); border: 2px solid transparent; overflow: hidden; }
+.bingo li img { width: 74%; height: 74%; object-fit: contain; }
+.bingo li span { display: none; }
+.bingo.s3 li img { width: 62%; height: 62%; } .bingo.s3 li.marked::after { inset: 6% 18% 22%; } .bingo.s3 li span { display: block; font-size: 9px; font-weight: 800;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.bingo li.goal { border-color: var(--edge); border-style: dashed; }
+.bingo li.marked { border-color: var(--gold); border-style: solid; background: linear-gradient(180deg, #4a3b12, var(--panel)); }
+.bingo li.marked::after { content: ""; position: absolute; inset: 12%; border-radius: 50%; border: 3px solid var(--gold); opacity: 0.85; }
+.bingo li b { color: var(--gold); font-weight: 900; font-size: 11px; }
+.bingo-head { flex-direction: row; align-items: center; gap: 10px; padding: 5px 12px; margin-bottom: 8px; }
+.bingo-head img { width: 40px; height: 40px; object-fit: contain; }
+.bingo-head b { display: block; font-size: 17px; line-height: 1.1; }
+.bingo-head small { display: block; }
+.bingo-win { text-align: center; margin: 6px 0 0; }
+.bingo-go { position: sticky; bottom: -10px; margin: 6px -10px -10px; padding: 4px 10px 10px; background: var(--bg); text-align: center; }
+.bingo-go small { display: block; }
+.bingo-go .primary.wide { margin-top: 6px; }
 .meme { position: relative; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--panel);
   border: 1px solid var(--edge); display: grid; place-items: center; }
 .meme img { width: 86%; height: 86%; object-fit: contain; }
