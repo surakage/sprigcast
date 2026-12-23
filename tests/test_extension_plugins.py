@@ -337,7 +337,8 @@ def test_scares_and_memes_draw_play_loud_and_stickers_dont_wait(ledger):
 
     acorns = _plugin("acorn_toss")
     rows = {r[0]: r for r in acorns.menu({})}
-    for item in ("tomato", "egg", "snowball", "pie", "balloon", "slime"):
+    for item in ("tomato", "egg", "snowball", "pie", "balloon", "slime", "banana", "duck", "donut", "pillow", "glitter",
+                 "spaghetti", "fish", "paint", "cupcake", "honey", "mushroom", "popcorn"):
         assert item in rows and acorns.drawn_art("item", item, 64) is not None
         assert acorns.drawn_art("splat", item, 64, 2) is not None
         assert abs(acorns.sfx(acorns.LAND_SOUND[item])).max() > 0.9

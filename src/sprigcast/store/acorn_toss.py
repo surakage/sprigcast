@@ -6,7 +6,8 @@ on top of everything else, and stays see-through. Viewers open the extension on 
 button on the video), pick something, tap where it should land, and it flies in from the bottom and splats there.
 Each costs Chat Bot points (your "Leaves"), set per item; a viewer waits Each Viewer Waits between throws.
 
-    Acorn, Berry, Pinecone, Leaf Pile, Mud Ball, Tomato, Egg, Snowball, Cream Pie, Water Balloon, Slime
+    Acorn, Berry, Pinecone, Leaf Pile, Mud Ball, Tomato, Egg, Snowball, Cream Pie, Water Balloon, Slime, Banana,
+    Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom, Popcorn
                        our own throwables, each with its own splat and sound (on/off and a cost each)
     Your Pictures      a folder of your own pictures: each one is a throwable named after its file (Your Cost each);
                        a small copy of each (96 px) goes to the extension so viewers see what they pick
@@ -66,10 +67,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 76, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 77, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
-          "new": "New: Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
+          "new": "New: Banana, Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom and Popcorn, each with its own splat and sound; Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
 
 KIND = "acorn_toss"
 W, H = 1920, 1080
@@ -78,11 +79,13 @@ W, H = 1920, 1080
 # console (throw-<n>: the Bits amounts in BITS_TIERS); 0: Leaves only
 BITS_TIERS = (0, 10, 25, 50, 100, 250, 500, 1000)
 BITS_DEFAULT = {"acorn": 10, "berry": 10, "pinecone": 25, "leaves": 25, "mud": 50, "tomato": 10, "egg": 10,
-                "snowball": 10, "pie": 50, "balloon": 25, "slime": 50}
+                "snowball": 10, "pie": 50, "balloon": 25, "slime": 50,
+                "banana": 10, "duck": 25, "donut": 25, "pillow": 10, "glitter": 50, "spaghetti": 25, "fish": 25, "paint": 50, "cupcake": 25, "honey": 50, "mushroom": 25, "popcorn": 10}
 # (user 2026-12-23 "acorn toss points for some bits for others") how each throwable is paid for in the Twitch extension
 PAY_WAYS = (("both", "Leaves or Bits"), ("leaves", "Leaves Only"), ("bits", "Bits Only"))
 PAY_DEFAULT = {"acorn": "leaves", "berry": "leaves", "leaves": "leaves", "pinecone": "both", "mud": "bits",
                "tomato": "both", "egg": "both", "snowball": "leaves", "pie": "bits", "balloon": "both", "slime": "bits",
+               "banana": "both", "duck": "both", "donut": "both", "pillow": "leaves", "glitter": "bits", "spaghetti": "both", "fish": "both", "paint": "bits", "cupcake": "both", "honey": "bits", "mushroom": "both", "popcorn": "leaves",
                "custom": "both", **{f"sp_{sid}": "bits" for sid in acorn_specials.IDS}}
 BITS_DEFAULT.update({f"sp_{sid}": bits for sid, _n, _c, _s, bits, _a in acorn_specials.SPECIALS})
 SPECIALS = acorn_specials.SPECIALS  # (user 2026-12-23 "premium ones like sounds") scenes with the Village Critters
@@ -95,7 +98,20 @@ ITEMS = (("acorn", "Acorn", 50, "#8a5a2b"), ("berry", "Berry", 50, "#c0304a"), (
          ("leaves", "Leaf Pile", 100, "#d9822b"), ("mud", "Mud Ball", 200, "#5e4128"),
          # (user 2026-12-23 "add more throwables")
          ("tomato", "Tomato", 100, "#d8342a"), ("egg", "Egg", 100, "#f3c21f"), ("snowball", "Snowball", 100, "#eef5ff"),
-         ("pie", "Cream Pie", 250, "#fff6e4"), ("balloon", "Water Balloon", 150, "#6cc4f2"), ("slime", "Slime", 250, "#7fd23e"))
+         ("pie", "Cream Pie", 250, "#fff6e4"), ("balloon", "Water Balloon", 150, "#6cc4f2"), ("slime", "Slime", 250, "#7fd23e"),
+         # (user 2026-12-23 "need more throwables", "more options")
+         ("banana", "Banana", 100, "#f5d23c"),
+         ("duck", "Rubber Duck", 150, "#ffd83a"),
+         ("donut", "Donut", 150, "#ff8fc4"),
+         ("pillow", "Pillow", 100, "#e6e0fa"),
+         ("glitter", "Glitter Bomb", 250, "#e86ad0"),
+         ("spaghetti", "Spaghetti", 200, "#e0402a"),
+         ("fish", "Fish", 200, "#7fb8d8"),
+         ("paint", "Paint Bomb", 250, "#b06aff"),
+         ("cupcake", "Cupcake", 150, "#ffb0d6"),
+         ("honey", "Honey Pot", 250, "#f0a020"),
+         ("mushroom", "Mushroom", 150, "#e8382e"),
+         ("popcorn", "Popcorn", 100, "#fff2c8"))
 NAMES = {i: n for i, n, _c, _s in ITEMS}
 FLY_S = 0.6
 POP_S = 0.18
@@ -962,10 +978,85 @@ def _slime(rate: int, rnd) -> np.ndarray:  # a deep gloopy splat with bubbles
     return (gloop + bubbles + _wet(rate, rnd, 0.7, 60, 0.0, 10, 9) * 0.5).astype(np.float32)
 
 
+def _tone(rate: int, seconds: float, f0: float, f1: float, decay: float) -> np.ndarray:
+    t = np.arange(int(rate * seconds), dtype=np.float32) / rate
+    f = f0 + (f1 - f0) * t / seconds
+    return (np.sin(2 * np.pi * np.cumsum(f) / rate) * np.exp(-t * decay)).astype(np.float32)
+
+
+def _at(out: np.ndarray, part: np.ndarray, rate: int, when: float, gain: float = 1.0) -> np.ndarray:
+    a = int(rate * when)
+    n = max(0, min(len(part), len(out) - a))
+    out[a:a + n] += part[:n] * gain
+    return out
+
+
+def _squeak(rate: int, rnd) -> np.ndarray:  # a rubber duck: a soft bonk, two squeaks
+    out = _wet(rate, rnd, 0.7, 120, 0.6, 6, 26)
+    for when, f0, f1 in ((0.05, 1400, 2100), (0.28, 1700, 1250)):
+        sq = _tone(rate, 0.16, f0, f1, 6) + 0.4 * _tone(rate, 0.16, f0 * 2, f1 * 2, 8)
+        _at(out, sq * np.sin(np.linspace(0, np.pi, len(sq))).astype(np.float32), rate, when, 0.8)
+    return out
+
+
+def _slip(rate: int, rnd) -> np.ndarray:  # a squelch and a slide whistle going down
+    out = _wet(rate, rnd, 1.0, 90, 0.5, 6, 14)
+    return _at(out, _tone(rate, 0.6, 1500, 350, 2), rate, 0.1, 0.6)
+
+
+def _fwump(rate: int, rnd) -> np.ndarray:  # a pillow: a soft whump and feathers fluttering
+    t = np.arange(int(rate * 0.9), dtype=np.float32) / rate
+    noise = rnd.standard_normal(len(t)).astype(np.float32)
+    whump = np.sin(2 * np.pi * 70 * t) * np.exp(-t * 14) * 0.9
+    flutter = np.convolve(noise, np.ones(12, dtype=np.float32) / 12, mode="same") * np.exp(-t * 3) * (0.5 + 0.5 * np.sin(t * 70)) * 0.8
+    return (whump + flutter).astype(np.float32)
+
+
+def _sparkle(rate: int, rnd) -> np.ndarray:  # glitter: a pop, then bright tinkles
+    out = _wet(rate, rnd, 1.1, 200, 0.3, 2, 40)
+    for k in range(9):
+        f = float(rnd.choice((1760, 2093, 2349, 2637, 3136)))
+        _at(out, _tone(rate, 0.3, f, f, 14), rate, 0.05 + k * 0.09, 0.35)
+    return out
+
+
+def _slap(rate: int, rnd) -> np.ndarray:  # a wet fish slap and a flop
+    out = _wet(rate, rnd, 0.7, 160, 0.5, 2, 30)
+    return _at(out, _wet(rate, rnd, 0.3, 120, 0.4, 3, 30), rate, 0.32, 0.6)
+
+
+def _drizzle(rate: int, rnd) -> np.ndarray:  # honey: a thick glug and slow drips
+    out = _wet(rate, rnd, 1.2, 60, 0.8, 14, 5)
+    for when in (0.35, 0.7, 1.0):
+        _at(out, _tone(rate, 0.12, 500, 900, 30), rate, when, 0.4)
+    return out
+
+
+def _boing(rate: int, rnd) -> np.ndarray:  # a mushroom: a springy boing and a spore puff
+    out = _snow(rate, rnd)
+    t = np.arange(int(rate * 0.6), dtype=np.float32) / rate
+    boing = np.sin(2 * np.pi * np.cumsum(180 + 80 * np.sin(t * 50) * np.exp(-t * 4)) / rate) * np.exp(-t * 6)
+    return _at(np.pad(out, (0, int(rate * 0.2))), boing.astype(np.float32), rate, 0.0, 0.8)
+
+
+def _pops(rate: int, rnd) -> np.ndarray:  # popcorn: a scatter of pops
+    out = np.zeros(int(rate * 0.9), np.float32)
+    for _ in range(14):
+        pop = rnd.standard_normal(int(rate * 0.012)).astype(np.float32) * np.exp(-np.arange(int(rate * 0.012)) / rate * 400)
+        _at(out, pop, rate, float(rnd.uniform(0, 0.75)), float(rnd.uniform(0.4, 1.0)))
+    return out
+
+
 LANDINGS = {"tomato": lambda r, rnd: _wet(r, rnd, 0.4, 90, 0.6, 5, 11), "egg": _egg, "poof": _snow,
-            "pie": lambda r, rnd: _wet(r, rnd, 0.55, 70, 0.7, 9, 8), "splash": _splash, "gloop": _slime}
+            "pie": lambda r, rnd: _wet(r, rnd, 0.55, 70, 0.7, 9, 8), "splash": _splash, "gloop": _slime,
+            "squeak": _squeak, "slip": _slip, "fwump": _fwump, "sparkle": _sparkle, "slap": _slap, "drizzle": _drizzle,
+            "boing": _boing, "pops": _pops, "squish": lambda r, rnd: _wet(r, rnd, 0.5, 80, 0.6, 8, 10),
+            "slop": lambda r, rnd: _wet(r, rnd, 0.7, 70, 0.5, 6, 7)}
 LAND_SOUND = {"acorn": "thud", "pinecone": "thud", "leaves": "rustle", "golden": "thud", "tomato": "tomato",
-              "egg": "egg", "snowball": "poof", "pie": "pie", "balloon": "splash", "slime": "gloop"}
+              "egg": "egg", "snowball": "poof", "pie": "pie", "balloon": "splash", "slime": "gloop",
+              "banana": "slip", "duck": "squeak", "donut": "squish", "pillow": "fwump", "glitter": "sparkle",
+              "spaghetti": "slop", "fish": "slap", "paint": "splash", "cupcake": "squish", "honey": "drizzle",
+              "mushroom": "boing", "popcorn": "pops"}
 
 
 BITS_CHOICES = tuple((str(b), f"{b} Bits" if b else "Off") for b in BITS_TIERS)
