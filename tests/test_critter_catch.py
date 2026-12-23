@@ -53,6 +53,7 @@ def cc(tmp_path, monkeypatch):
         module.REWARDS[jar].id = jar
     module._SETTINGS.clear()
     module._SETTINGS.update(module.CritterCatchSource.defaults)
+    module._SETTINGS["migrations"] = False  # (a random Migration would change the waits; its own test turns it on)
     module._SEEN[:] = [-1, None]
     FEED.clear()
     calls = []
@@ -348,8 +349,9 @@ def test_reset_each_month_and_by_hand(cc):
     assert cc.JOURNAL.keepers["1"]["month"] == 0 and cc.JOURNAL.keepers["1"]["v"] == "1"  # journal kept
     added = []
     cc._menu(None, SimpleNamespace(kind="critter_catch"), lambda label, job: added.append(label))
-    assert added == ["Reset This Month"]
+    assert added == ["Show Recap", "Reset This Month"]
     assert cc._hotkeys(SimpleNamespace(sources=[SimpleNamespace(kind="critter_catch")])) == [
+        ("critter_catch:recap", "Critter Catch: Show Recap"),
         ("critter_catch:reset_month", "Critter Catch: Reset This Month")]
 
 
@@ -801,3 +803,86 @@ def test_a_look_changed_as_it_walks_in_waits_for_the_next_move(cc):
     cc.tick(s, 1.0)
     (_, began, *_), (_, thrown, *_) = cc.STATE.moves
     assert thrown == pytest.approx(began + cc._move_length("spawn"))  # no gap: it never blinks out between them
+
+
+def test_rarer_critters_pay_more_leaves(cc):
+    """User 2026-12-23: a catch pays by rarity (Common x1 .. Guardian x10), a Glimmer twice that; off: flat."""
+    s = cc._SETTINGS
+    common = next(c for c in cc.village() if c.rarity == "common")
+    guardian = next(c for c in cc.village() if c.rarity == "guardian")
+    assert cc.pays(common, False, s) == 25 and cc.pays(cc.find("Moplet"), False, s) == 50
+    assert cc.pays(guardian, False, s) == 250 and cc.pays(guardian, True, s) == 500
+    assert cc.pays(guardian, True, {**s, "rarer_pays_more": False}) == 25
+
+
+def test_field_journal_milestones_give_titles_once(cc, monkeypatch):
+    from sprigcast import chat_bot
+
+    given = []
+    monkeypatch.setattr(chat_bot, "reward", lambda key, amount, name="", why="": given.append((why, amount)) or amount)
+    s = cc._SETTINGS
+    keeper = cc.JOURNAL.keeper("twitch:1", "Fern")
+    for c in cc.village()[:24]:
+        keeper["v"] = cc._with(keeper["v"], c.num)
+    critter = cc.village()[30]
+    cc.spawn(s, 0.0, critter, rng=Rolls())
+    assert cc.throw(s, "twitch:1", "Fern", "moon", 1.0, paid=True, rng=Rolls([0.0])) == "caught"
+    lines = said(cc)
+    assert any("is now a Sprout Keeper! +100 Leaves." in line for line in lines), lines
+    assert ("Critter Catch milestone", 100) in given and cc.JOURNAL.keepers["twitch:1"]["title"] == "Sprout Keeper"
+    assert cc.milestones(cc.JOURNAL.keepers["twitch:1"], 25) == []  # once only
+    cc.command("!catch journal", "Fern", "twitch:1", False, s, 30.0)
+    assert said(cc)[-1].endswith("Title: Sprout Keeper.")
+
+
+def test_a_migration_brings_three_soon_with_better_rare_odds(cc):
+    s = {**cc._SETTINGS, "migrations": True, "migration_odds": 2}
+    rng = random.Random(4)
+    while cc.STATE.migration == 0:  # roll until one starts
+        cc.STATE.visit = None
+        cc.spawn(s, 0.0, rng=rng)
+    assert cc.STATE.migration == cc.MIGRATION_SIZE - 1
+    assert any("Critter Migration" in line for line in said(cc))
+    cc.end(s, 10.0)
+    assert 10.0 + 20 <= cc.STATE.next_at <= 10.0 + 40  # the next one comes soon
+    cc.STATE.visit = None
+    cc.spawn(s, 50.0, rng=rng)
+    cc.STATE.visit = None
+    cc.spawn(s, 90.0, rng=rng)
+    assert cc.STATE.migration == 0
+    cc.end(s, 100.0)  # back to the usual wait (unless a new one starts with the next visit)
+    assert cc.STATE.next_at >= 100.0 + 6 * 60
+
+
+def test_seasonal_critters_turn_up_more(cc, monkeypatch):
+    s = cc._SETTINGS
+    monkeypatch.setattr(cc, "season_type", lambda wall: "Night")
+    rng = random.Random(9)
+    picks = [cc.pick({**s, "uncommon_share": 0, "rare_share": 0, "guardian_share": 0}, 0, rng) for _ in range(400)]
+    share = sum("Night" in c.type for c in picks) / len(picks)
+    plain = [cc.pick({**s, "seasonal": False, "uncommon_share": 0, "rare_share": 0, "guardian_share": 0}, 0, rng)
+             for _ in range(400)]
+    assert share > 1.6 * sum("Night" in c.type for c in plain) / len(plain)
+    assert cc.season_type(__import__("datetime").datetime(2026, 12, 23).timestamp()) == "Night"
+
+
+def test_stream_recap_card_and_chat(cc):
+    s = cc._SETTINGS
+    cc.live(True, s, 0.0)
+    cc.spawn(s, 1.0, cc.find("Moplet"), rng=Rolls())
+    assert cc.throw(s, "twitch:1", "Fern", "moon", 2.0, paid=True, rng=Rolls([0.0])) == "caught"
+    title, lines = cc.recap_lines()
+    assert title == "Stream Recap" and lines[0] == "1 visit, 1 caught" and lines[1] == "Top Keepers: Fern 1"
+    cc.show_recap(100.0)
+    source = create_source("critter_catch", "cc-recap", dict(s))
+    cc.STATE.visit = None
+    cc.STATE.card = ()
+    cc.STATE.moves = []
+    cc.STATE.recap = (time.monotonic() + 5, title, tuple(lines))
+    frame = source.video_frame()
+    assert frame is not None and frame[..., 3].max() > 0  # the card is on the stage
+    cc.STATE.recap = (time.monotonic() - 1, title, tuple(lines))
+    frame = source.video_frame()
+    assert cc.STATE.recap == ()  # its time is up: gone
+    cc.live(False, s, 200.0)
+    assert "Critter Catch this stream: 1 visit, 1 caught. Top Keeper: Fern." in said(cc)

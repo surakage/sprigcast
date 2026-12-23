@@ -199,7 +199,8 @@ def twitch_journals(keepers: dict[str, dict]) -> dict[str, dict]:
     for key, row in keepers.items():
         platform, _, uid = key.partition(":")
         if platform == "twitch" and uid.isdigit():
-            out[uid] = {"name": str(row.get("name", ""))[:40], "v": str(row.get("v", "")), "g": str(row.get("g", ""))}
+            out[uid] = {"name": str(row.get("name", ""))[:40], "v": str(row.get("v", "")), "g": str(row.get("g", "")),
+                        "title": str(row.get("title", ""))[:40]}  # (Critter Catch milestones; "" till earned)
     return out
 
 

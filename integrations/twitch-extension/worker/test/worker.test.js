@@ -74,12 +74,13 @@ test("viewers see the snapshot and their journal, and pick only critters they ca
   assert.equal((await call(env, "/v1/snapshot", { method: "POST", token: sprig, body: "x".repeat(5000) })).status, 413);
   await call(env, "/v1/snapshot", { method: "POST", token: sprig, body: { boards: { rollcall: [["Fern", 3]] } } });
   await call(env, "/v1/journals", { method: "POST", token: sprig,
-                                     body: { keepers: { 7: { name: "Fern", v: (1n << 1n).toString(16), g: "" } } } });
+                                     body: { keepers: { 7: { name: "Fern", v: (1n << 1n).toString(16), g: "", title: "Sprout Keeper" } } } });
   const anon = await (await call(env, "/v1/state", { token: await jwt({ role: "viewer" }) })).json();
   assert.deepEqual(anon, { snapshot: { boards: { rollcall: [["Fern", 3]] } } });
   const fern = await jwt({ role: "viewer", user_id: "7" });
   const mine = await (await call(env, "/v1/state", { token: fern })).json();
   assert.equal(mine.journal.name, "Fern");
+  assert.equal(mine.journal.title, "Sprout Keeper");  // (Critter Catch milestones)
   assert.equal((await call(env, "/v1/pick", { method: "POST", token: fern, body: { num: 2 } })).status, 409);
   assert.equal((await call(env, "/v1/pick", { method: "POST", token: fern, body: { num: 1, glimmer: true } })).status, 409);
   assert.equal((await call(env, "/v1/pick", { method: "POST", token: await jwt({ role: "viewer" }), body: { num: 1 } })).status, 403);
