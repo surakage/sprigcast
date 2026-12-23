@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { test } from "node:test";
-import { checkRound, dailyOk, dailyRoot, dailyRoots, dayOf, leavesOf, lettersFor, wordSet } from "../board.js";
+import { checkRound, dailyOk, dailyRoot, dailyRoots, dayAskable, dayOf, leavesOf, lettersFor, readList, wordSet } from "../board.js";
 
 const words = new Set(["plant", "pant", "ant", "tan", "lap", "pal", "nap"]);
 const player = (id, found, name = `viewer${id}`) => ({ key: `twitch:${id}`, name, words: found });
@@ -98,4 +98,14 @@ test("a Daily Bloom round has 7 letters whatever level the game is on", () => {
   const body = { channel: "twitch:suraruisuh", level: 3, letters: "trwkeno", players };
   assert.ok(checkRound(body, words).error); // level 3 has 5 letters
   assert.equal(checkRound(body, words, { daily: true }).players.length, 3);
+});
+
+test("one pass over the list gives every word and the Daily Bloom's roots; a day board is today or 30 days back", () => {
+  const text = gunzipSync(readFileSync(new URL("../../../src/sprigcast/store/assets/word_bloom/words.txt.gz", import.meta.url))).toString("ascii");
+  const { all, roots } = readList(text);
+  assert.equal(all.size, wordSet(text).size);
+  assert.deepEqual(roots, dailyRoots(text));
+  const now = Date.parse("2026-12-24T12:00:00Z");
+  assert.ok(dayAskable("2026-12-24", now) && dayAskable("2026-11-24", now));
+  assert.ok(!dayAskable("2026-11-23", now) && !dayAskable("2026-12-25", now) && !dayAskable("2026-13-45", now));
 });

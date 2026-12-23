@@ -33,12 +33,24 @@ export const NEVER = new Set(`abortion anuses behead beheaded beheads bondage bo
 
 /** The familiar words of the Daily Bloom's size that can be a bloom word, sorted as SprigCast sorts them. */
 export function dailyRoots(text) {
-  const roots = [];
+  return readList(text).roots;
+}
+
+/** The word list in one pass (a cold start has 10 ms of CPU on the free plan): {all, roots} (wordSet, dailyRoots). */
+export function readList(text) {
+  const all = new Set();
+  const roots = new Set();
+  let familiar = true;
   for (const line of text.split("\n")) {
-    if (line === "#") break;
-    if (line.length === DAILY_SIZE && !NEVER.has(line) && new Set(line).size >= DAILY_SIZE - 1) roots.push(line);
+    if (!line) continue;
+    if (line === "#") {
+      familiar = false;
+      continue;
+    }
+    all.add(line);
+    if (familiar && line.length === DAILY_SIZE && !NEVER.has(line) && new Set(line).size >= DAILY_SIZE - 1) roots.add(line);
   }
-  return [...new Set(roots)].sort();
+  return { all, roots: [...roots].sort() };
 }
 
 /** The day's bloom word: a sha256 of "wordbloom-daily:<day>", its first 4 bytes as a number, into the roots. */
@@ -47,6 +59,15 @@ export async function dailyRoot(day, roots) {
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`wordbloom-daily:${day}`)));
   const pick = ((hash[0] << 24) >>> 0) + (hash[1] << 16) + (hash[2] << 8) + hash[3];
   return roots[pick % roots.length];
+}
+
+export const DAILY_KEPT_DAYS = 30; // GET /wordbloom/daily answers for today and this many days back
+
+/** A day a board can be asked for: today (UTC) or up to DAILY_KEPT_DAYS back, nothing ahead or made up. */
+export function dayAskable(day, now = Date.now()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  for (let back = 0; back <= DAILY_KEPT_DAYS; back++) if (dayOf(now, back) === day) return true;
+  return false;
 }
 
 /** A day as "YYYY-MM-DD" in UTC, `back` days ago. */

@@ -6,7 +6,7 @@
 //        -> {ok: true, counted: n}   (each word checked, score worked out again: board.js)
 //   GET  /wordbloom/top?n=50   -> [{name, place, score, at}]   (kept 60 s at the edge)
 //   GET  /wordbloom/daily?day=YYYY-MM-DD&n=50 -> {day, top: [{name, place, score, at}]}  (the day's Daily Bloom,
-//        today in UTC when no day is given; kept 60 s at the edge)
+//        today in UTC when no day is given, up to 30 days back; kept 60 s at the edge)
 //   POST /wordbloom/hide   {key, hidden?: true|false}   (a viewer's "!bloom hide"; false shows them again)
 //   GET  /v1/health        -> {ok: true}
 //
@@ -18,7 +18,7 @@
 // real words from the round's letters, the game's own scoring, 3 players or more, one round per channel per 20 s.
 
 import WORDS_GZ from "../../src/sprigcast/store/assets/word_bloom/words.txt.gz";
-import { ROUND_GAP_MS, checkRound, dailyOk, dailyRoots, dayOf, wordSet } from "./board.js";
+import { ROUND_GAP_MS, checkRound, dailyOk, dailyRoots, dayAskable, dayOf, wordSet } from "./board.js";
 
 const TOP_SECONDS = 60;
 const TOP_MOST = 100;
@@ -26,12 +26,22 @@ const MAX_BODY = 64 * 1024;
 const KEY = /^(twitch|youtube|kick):[A-Za-z0-9_-]{1,64}$/;
 const CORS = { "access-control-allow-origin": "*" };
 
+// The list is read once per Worker start; the Daily Bloom's roots only when a daily round first needs them, so a
+// cold start's request stays inside the free plan's 10 ms of CPU (Spruce's review of PR 2337).
+let textPromise = null;
 let wordsPromise = null;
+let rootsPromise = null;
+function listText() {
+  textPromise ??= new Response(new Blob([WORDS_GZ]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+  return textPromise;
+}
 function words() {
-  wordsPromise ??= new Response(new Blob([WORDS_GZ]).stream().pipeThrough(new DecompressionStream("gzip")))
-    .text()
-    .then((text) => ({ all: wordSet(text), roots: dailyRoots(text) }));
+  wordsPromise ??= listText().then(wordSet);
   return wordsPromise;
+}
+function roots() {
+  rootsPromise ??= listText().then(dailyRoots);
+  return rootsPromise;
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -59,12 +69,11 @@ async function readJson(request) {
 async function round(request, env) {
   const body = await readJson(request);
   if (!body) return json({ error: "send JSON (at most 64 KB)" }, 400);
-  const { all, roots } = await words();
   const day = body.daily == null ? "" : String(body.daily);
-  if (day && !(DAY.test(day) && (await dailyOk(day, String(body.letters ?? "").toLowerCase(), roots)))) {
+  if (day && !(DAY.test(day) && (await dailyOk(day, String(body.letters ?? "").toLowerCase(), await roots())))) {
     return json({ ok: false, error: "those aren't that day's Daily Bloom letters" }, 200);
   }
-  const result = checkRound(body, all, { daily: Boolean(day) });
+  const result = checkRound(body, await words(), { daily: Boolean(day) });
   if (result.error) return json({ ok: false, error: result.error }, result.soft ? 200 : 400);
 
   const now = Date.now();
@@ -117,7 +126,7 @@ async function top(url, env, ctx) {
 // The day's Daily Bloom board: one cached copy of its top 100 per day, like top().
 async function daily(url, env, ctx) {
   const asked = url.searchParams.get("day") || dayOf(Date.now());
-  if (!DAY.test(asked)) return json({ error: "day must look like 2026-12-24" }, 400);
+  if (!dayAskable(asked)) return json({ error: "day must be today or one of the last 30 days, like 2026-12-24" }, 404);
   const n = Math.min(TOP_MOST, Math.max(1, Number.parseInt(url.searchParams.get("n") || "50", 10) || 50));
   const cache = caches.default;
   const key = new Request(`${url.origin}/wordbloom/daily/${asked}`);
