@@ -481,7 +481,7 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         note.setContentsMargins(14, 0, 0 if action else 12, 0)
         note.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; background: transparent;")
         note.setVisible(False)
-        if action:  # (Petal) a green button beside the line: {key: (word, tooltip, fn(dialog), shown(values))}
+        if action:  # (Petal) a sky blue button beside the line: {key: (word, tooltip, fn(dialog), shown(values))}
             line = QHBoxLayout()
             line.setContentsMargins(0, 0, 12, 0)
             line.setSpacing(8)
@@ -499,7 +499,8 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
 
 def _note_button(dialog, key: str, word: str, tip: str, press, wanted) -> QPushButton:
     button = QPushButton(tt(word))
-    button.setStyleSheet(theme.PRIMARY_STYLE + theme.SAVE_COLORS + "QPushButton { border-radius: 11px; padding: 2px 12px;"
+    # (Petal 12-23, Acorn Toss) the raised sky blue Apply pill: it sets boxes now, as Try It and Apply do
+    button.setStyleSheet(theme.button_style(12, "2px 14px") + theme.APPLY_COLORS + "QPushButton { border-radius: 12px;"
                          " font-size: 12px; font-weight: 800; min-height: 0; }")
     button.setFixedHeight(24)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
