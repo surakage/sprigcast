@@ -69,19 +69,20 @@ class SourceBoxes(QWidget):
 
     changed = Signal()
 
-    def __init__(self, editor: LayoutEditor):
+    def __init__(self, editor: LayoutEditor, size: tuple[int, int] = SOURCE):
         super().__init__()
         self.editor = editor
-        self.setFixedSize(*SOURCE)
+        self.setFixedSize(*size)
         self.setMouseTracking(True)
         self._drag: _Drag | None = None
 
     def picture_rect(self) -> QRectF:
         image = self.editor.image
         aspect = self.editor.source_aspect
-        w, h = (SOURCE[0], SOURCE[0] / aspect) if aspect >= SOURCE[0] / SOURCE[1] else (SOURCE[1] * aspect, SOURCE[1])
+        room_w, room_h = self.width(), self.height()
+        w, h = (room_w, room_w / aspect) if aspect >= room_w / room_h else (room_h * aspect, room_h)
         del image
-        return QRectF((SOURCE[0] - w) / 2, (SOURCE[1] - h) / 2, w, h)
+        return QRectF((room_w - w) / 2, (room_h - h) / 2, w, h)
 
     def box(self, which: str) -> QRectF:
         pic = self.picture_rect()
@@ -188,12 +189,13 @@ class PhonePreview(QWidget):
     def __init__(self, editor: LayoutEditor):
         super().__init__()
         self.editor = editor
-        self.setFixedSize(PHONE[0] + 12, PHONE[1] + 12)
+        self.room = getattr(editor, "phone_size", PHONE)
+        self.setFixedSize(self.room[0] + 12, self.room[1] + 12)
         self.setMouseTracking(True)
         self._drag: _Drag | None = None
 
     def screen(self) -> QRectF:  # noqa: D102 - the phone's picture, inside its black edge
-        return QRectF(6, 6, *PHONE)
+        return QRectF(6, 6, *self.room)
 
     def cam_rect(self) -> QRectF:
         screen = self.screen()
@@ -294,7 +296,11 @@ class LayoutEditor(QWidget):
 
     changed = Signal()
 
-    def __init__(self, parent: QWidget | None = None, own_kind_row: bool = True):
+    def __init__(self, parent: QWidget | None = None, own_kind_row: bool = True,
+                 source_size: tuple[int, int] = SOURCE, place_pictures: bool = True,
+                 phone_size: tuple[int, int] = PHONE):
+        """place_pictures False: the host window puts self.source, self.phone and self.hint where it wants them
+        (Trim and Export: the boxes on its big picture, the phone in its Layout card)."""
         from sprigcast.app.segmented import Segmented
 
         super().__init__(parent)
@@ -312,22 +318,24 @@ class LayoutEditor(QWidget):
             row.addWidget(self.kind)
             row.addStretch(1)
             layout.addLayout(row)
-        pictures = QHBoxLayout()
-        pictures.setSpacing(16)
-        left = QVBoxLayout()
-        left.setSpacing(6)
-        left.addWidget(pop_look.text(tr("Your recording: drag the boxes"), pop_look.NOTE, wrap=False))
-        self.source = SourceBoxes(self)
-        left.addWidget(self.source)
+        self.phone_size = phone_size
+        self.source = SourceBoxes(self, source_size)
         self.hint = pop_look.text("", pop_look.NOTE)
-        self.hint.setFixedWidth(SOURCE[0])
-        left.addWidget(self.hint)
-        left.addStretch(1)
-        pictures.addLayout(left)
         self.phone = PhonePreview(self)
-        pictures.addWidget(self.phone, 0, Qt.AlignmentFlag.AlignTop)
-        pictures.addStretch(1)
-        layout.addLayout(pictures)
+        if place_pictures:
+            pictures = QHBoxLayout()
+            pictures.setSpacing(16)
+            left = QVBoxLayout()
+            left.setSpacing(6)
+            left.addWidget(pop_look.text(tr("Your recording: drag the boxes"), pop_look.NOTE, wrap=False))
+            left.addWidget(self.source)
+            self.hint.setFixedWidth(SOURCE[0])
+            left.addWidget(self.hint)
+            left.addStretch(1)
+            pictures.addLayout(left)
+            pictures.addWidget(self.phone, 0, Qt.AlignmentFlag.AlignTop)
+            pictures.addStretch(1)
+            layout.addLayout(pictures)
         for part in (self.source, self.phone):
             part.changed.connect(self._changed)
         self.set_kind("full")
