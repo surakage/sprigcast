@@ -168,8 +168,13 @@ class RecordingPage(QWidget):
             self.none_ticked.setStyleSheet(f"color: {theme.WARN}; font-weight: 700; background: transparent;")
             form.addRow("", self.none_ticked)
 
+            # (Dew) with Sound Only on, Record records the sound and needs no canvas: no warning then
+            self.sound_only_now = settings.sound_only != "off"
+
             def say_none() -> None:
-                form.setRowVisible(self.none_ticked, not any(b.isChecked() for b in self.canvas_boxes.values()))
+                form.setRowVisible(self.none_ticked, not self.sound_only_now
+                                   and not any(b.isChecked() for b in self.canvas_boxes.values()))
+            self._say_none = say_none
             for box in self.canvas_boxes.values():
                 box.toggled.connect(lambda _=False: say_none())
             say_none()
@@ -209,6 +214,12 @@ class RecordingPage(QWidget):
         folder = QFileDialog.getExistingDirectory(self, tr("Recording folder"), self.folder.text())
         if folder:
             self.folder.setText(folder)
+
+    def follow_sound_only(self, choice: str) -> None:
+        """The Where tab's Sound Only changed: the nothing-ticked warning shows only when a picture is recorded."""
+        self.sound_only_now = (choice or "off") != "off"
+        if hasattr(self, "_say_none"):
+            self._say_none()
 
     def apply_to(self, settings: RecordingSettings, default_folder: str) -> None:
         folder = self.folder.text().strip()
