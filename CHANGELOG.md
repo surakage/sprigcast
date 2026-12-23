@@ -64,6 +64,10 @@ Connect Twitch again once in 0.7 test build 3, so SprigCast can reach Hype Train
   graphics (#2179).
 - Alerts settings open without a ~0.45 s hold: sub-tab pages are made one at a time after opening (#2178).
 - Find Lights asks on every network adapter and falls back to checking Elgato's port on the local network (#2182).
+- Critter Catch v72: the same critters, larger, with moves of their own (they walk in, look about, call, spot the
+  Basket, kick in its light, burst free and run), and three Baskets in 3D that fall, open, wobble, bloom on a catch
+  and break apart on an escape. Chat, alerts, plugin previews and the Twitch extension show the new critters, and in
+  the extension a critter moves when it's pointed at (#2292).
 - New leaves come in at their real size (or the Width and Height you set), centred, and shrink only when bigger
   than the canvas (#2246). Leaf borders sit right beside the leaf's pixels (#2227).
 - Alerts: the box fits each picture, GIF or video, and the sub message has its own words and look; Preview is on
@@ -84,6 +88,13 @@ Connect Twitch again once in 0.7 test build 3, so SprigCast can reach Hype Train
 - The Lights window no longer cuts off on the right (#2182).
 - Linux: the Alerts Text tab shows whole, the free part of Tools > AI fades when Test is off, the TikTok tab shows
   only on Windows, the Lights window uses Linux words, and Pip is off the Sprigs list (#2183).
+- Critter Catch: Simulate's catch no longer brings the critter back; a critter sent by hand waits for the last one's move
+  and shows from its first moment; a rush of throws no longer drops the Basket playing; one that only some caught runs
+  off when time's up; "Broke free!" and "It ran off!" show at their moment and aren't cut short; a throw while the last
+  Basket plays is told the critter is in a Basket; the running sound plays as it runs, not while it looks about; a
+  !catch just after it left is told it was too late; taking Critter Catch off the garden hides its rewards; big paws,
+  antlers and ears are never cut off or behind the name (#2292).
+- The Twitch extension's upload file can be made again after the font was split into weights (#2292).
 - Lights: a bloom's rule belongs to its garden, a light that doesn't answer no longer stops the others, and the
   "..." menu is no longer see-through (#2184, #2189, #2193, #2204).
 - Twitch: a 429 or server error while renewing no longer counts as an expired sign-in; Twitch and Kick chat retry a

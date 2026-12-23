@@ -60,3 +60,42 @@ def test_the_menu_shows_the_last_recording(tmp_path, monkeypatch):
         assert parts["card"].detail.text().endswith("MKV")
     finally:
         w.close()
+
+
+def test_the_last_recording_words_are_never_cut(tmp_path, monkeypatch):
+    """Dew 0.7-3 at 132% scaling: the menu took its width from "Looking…", so "Press Record and it shows here"
+    came later and was cut to "Press Record and it sh"."""
+    import keyring
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    from sprigcast.app import record_menu
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.app.menu_look import V1Menu
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Main", canvas="horizontal")], active_scenes={"horizontal": "b"})
+    w = MainWindow(col, tmp_path / "scenes.json", tmp_path / "plugins")
+    try:
+        empty = tmp_path / "rec"
+        empty.mkdir()
+        monkeypatch.setattr(w, "_recordings_folder", lambda: empty)
+        menu = V1Menu("", w)
+        parts = record_menu.fill(w, menu)
+        menu.popup(w.mapToGlobal(w.rect().topRight()))
+        for _ in range(100):
+            app.processEvents()
+            if "path" in parts:
+                break
+            time.sleep(0.02)
+        app.processEvents()
+        card = parts["card"]
+        assert card.detail.text() == "Press Record and it shows here"
+        for label in (card.when, card.detail):
+            assert label.width() >= label.fontMetrics().horizontalAdvance(label.text()), label.text()
+        menu.close()
+    finally:
+        w.close()
+        w.deleteLater()

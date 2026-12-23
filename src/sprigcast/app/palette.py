@@ -56,6 +56,7 @@ class Command:
     shortcut: str = ""
     checked: bool | None = None  # for on/off commands: shows a tick when on
     where: str = ""  # the right side's words, when the group's own aren't right ("Sprig · in Gaming")
+    also: str = ""  # other words it is found by, never shown ("stats" for All the Numbers)
 
     @property
     def key(self) -> str:
@@ -148,7 +149,9 @@ def rank(commands: list[Command], query: str, recent: list[str] | None = None) -
     for i, c in enumerate(commands):
         s = score(f"{c.group} {c.title}", query)
         own = score(c.title, query)
-        best = max(v for v in (s, own) if v is not None) if (s is not None or own is not None) else None
+        other = score(c.also, query) if c.also else None
+        found = [v for v in (s, own, other) if v is not None]
+        best = max(found) if found else None
         if best is not None:
             bonus = 0.5 if c.key in recent else 0.0
             scored.append((-(best + bonus), i, c))

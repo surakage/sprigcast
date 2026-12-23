@@ -134,3 +134,12 @@ def test_small_screens_fold_long_groups_into_a_more_row(app):
     still = [palette.list.item(i).data(MORE_ROLE) for i in range(palette.list.count())]
     assert section not in still
     assert sum(1 for c in palette.shown() if c.title.startswith("Record thing")) == 10
+
+
+def test_all_the_numbers_is_found_by_numbers_and_by_stats():
+    """Dew 0.7-3: "numbers" said Nothing matches, though the card is called All the Numbers."""
+    cmds = [Command("All the Numbers", "Panel", lambda: None, "Ctrl+Shift+S", also="stats"),
+            Command("Stream details", "Action", lambda: None)]
+    assert rank(cmds, "numbers")[0].title == "All the Numbers"
+    assert rank(cmds, "stats")[0].title == "All the Numbers"
+    assert [c.title for c in rank(cmds, "details")] == ["Stream details"]  # its hidden words don't pull it in

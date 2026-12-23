@@ -336,7 +336,9 @@ class StatsPanel(QWidget):
             pc["SprigCast CPU"].say(tr("{value}%", value=format(cpu, ".0f")),
                                     tip=tr("SprigCast and its helpers, as a share of the whole Mac" if MAC else
                                            "SprigCast and its helpers, as a share of the whole PC"))
-            pc["SprigCast Memory"].say(_gb(resources.get("ram_mb", 0.0)), tip=tr("SprigCast and its helpers"))
+            from sprigcast.app.resources import memory_tip
+
+            pc["SprigCast Memory"].say(_gb(resources.get("ram_mb", 0.0)), tip=memory_tip(resources))
         else:
             pc["SprigCast CPU"].say("—", theme.MUTED)
             pc["SprigCast Memory"].say("—", theme.MUTED)
