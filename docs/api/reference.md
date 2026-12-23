@@ -944,7 +944,7 @@ Categories on Twitch or Kick matching what was typed (2 letters or more), for de
 
 #### `details.get`
 
-Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings → Stream). *(looks only)*
+Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings › Going Live › Destinations). *(looks only)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -4562,7 +4562,7 @@ High volume: only when asked for by name.
 | `conflict` | Two spellings of one field (bloom and bloomId) name different things. |
 | `not_mine` | Twitch and Kick let only the app that made a reward change it, and SprigCast didn't make this one. |
 | `needs_affiliate` | The channel needs Twitch Affiliate or Partner for this (channel points, polls, predictions). |
-| `missing_scope` | The sign-in is missing a permission; scope names it, and Settings → Stream reconnects. |
+| `missing_scope` | The sign-in is missing a permission; scope names it, and Settings › Going Live › Destinations reconnects. |
 | `not_paired` | Only a paired device (Settings → Connections) may ask this, not a web link or password sign-in. |
 
 ## Close codes
