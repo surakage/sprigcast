@@ -31,8 +31,10 @@ class _Bank:
 @pytest.fixture(autouse=True)
 def table():
     g.TABLE.reset()
+    g.show("", "")
     yield
     g.TABLE.reset()
+    g.show("", "")
 
 
 def games(**over):
@@ -65,7 +67,7 @@ def test_clean_keeps_words_apart_and_bets_in_range():
     assert data["words"]["slots"] == "slots"  # a word used twice falls back
     assert data["min_bet"] == 50 and data["max_bet"] == 50
     assert g.words(g.clean({})) == {}  # off by default
-    assert set(g.words(games())) == {"roulette", "slots", "coinflip", "duel", "pot", "accept"}
+    assert set(g.words(games())) == {"roulette", "slots", "coinflip", "duel", "pot", "wins", "accept"}
 
 
 def test_bets_read_numbers_all_half_and_percent():
@@ -180,3 +182,56 @@ def test_someone_with_a_duel_waiting_cannot_start_another():
                   find=lambda name: ("twitch:1", "Fern"))
     assert "already has a duel waiting" in out
     assert len(g.TABLE.duels) == 1
+
+
+class _BoardBank(_Bank):
+    def __init__(self, **points):
+        super().__init__(**points)
+        self.records = []
+
+    def bank(self):
+        return g.Bank(self.points_of, self.add, self.save, "Leaves", lambda k, net, name: self.records.append((k, net)),
+                      lambda key: {"wins": [{"name": "Fern", "best": 900}, {"name": "Moss", "best": 300}],
+                                   "streak": {"name": "Moss", "best": 4}, "mine": {"best": 300, "streak": 1}})
+
+
+def test_each_play_is_recorded_for_the_board_and_wins_answers():
+    bank = _BoardBank(**{"twitch:1": 500, "twitch:2": 500})
+    play("roulette", ["100"], bank=bank, rnd=_Rnd([0.1]))
+    play("roulette", ["50"], bank=bank, rnd=_Rnd([0.9]), now=200.0)
+    assert bank.records == [("twitch:1", 100), ("twitch:1", -50)]
+    play("duel", ["@moss", "40"], bank=bank, now=300.0)
+    g.play("accept", [], "twitch:2", "Moss", "twitch", False, games(), bank.bank(), 301.0, True, lambda t: None,
+           lambda n: ("", ""), _Rnd([0.9]))  # the second player wins
+    assert bank.records[-2:] == [("twitch:2", 40), ("twitch:1", -40)]
+    out, _ = play("wins", [], bank=bank, name="Moss", now=400.0)
+    assert out.startswith("🏆 Biggest wins this month: 1. Fern 900 · 2. Moss 300 Leaves.")
+    assert "Best streak: Moss, 4 in a row." in out and "Moss: best 300, 1 in a row now." in out and len(out) <= 200
+    assert play("wins", [], bank=bank, now=401.0)[0] == ""  # once per HINT_GAP_S each
+    assert "No wins yet" in play("wins", [], key="twitch:9", bank=_Bank())[0]
+
+
+def test_the_loss_limit_stops_a_viewer_going_further_down_this_stream():
+    bank = _Bank(**{"twitch:1": 10_000})
+    s = games(loss_limit=300, max_bet=1000)
+    play("roulette", ["200"], bank=bank, rnd=_Rnd([0.9]), settings=s)  # lost 200: 100 of room left
+    out, _ = play("roulette", ["150"], bank=bank, settings=s, now=200.0)
+    assert "up to 100 more Leaves this stream" in out and bank.points["twitch:1"] == 9_800
+    play("roulette", ["100"], bank=bank, rnd=_Rnd([0.9]), settings=s, now=300.0)  # now 300 down: the limit
+    assert "the games' limit for this stream" in play("slots", ["10"], bank=bank, settings=s, now=400.0)[0]
+    g.TABLE.lost["twitch:1"] -= 250  # a win gives room back (as _settle does)
+    assert "lost 200" in play("roulette", ["200"], bank=bank, rnd=_Rnd([0.9]), settings=s, now=500.0)[0]
+    g.TABLE.reset()  # a new stream
+    assert g.room("twitch:1", s) == 300 and g.room("twitch:1", games(loss_limit=0)) is None
+
+
+def test_the_card_hears_big_moments_only():
+    bank = _Bank(**{"twitch:1": 5_000, "twitch:2": 5_000})
+    play("roulette", ["100"], bank=bank, rnd=_Rnd([0.1]))
+    assert g.SHOWN["kind"] == ""  # a small win isn't a moment
+    play("slots", ["100"], bank=bank, rnd=_Rnd(picks=["🦥", "🦥", "🦥"]), now=200.0)
+    assert g.SHOWN["kind"] == "jackpot" and g.SHOWN["small"] == "Three Sloths!" and g.SHOWN["at"] == 200.0
+    play("pot", ["100"], bank=bank, now=300.0)
+    assert g.SHOWN["kind"] == "pot" and g.SHOWN["ends"] == 300.0 + 60
+    g.tick(400.0, bank.bank(), lambda text, place: None)  # nobody joined: the pot's card goes
+    assert g.SHOWN["kind"] == ""

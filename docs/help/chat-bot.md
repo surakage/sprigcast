@@ -84,7 +84,17 @@ With **Points** on, the **Games** tab lets viewers play with their points in cha
 - `!duel @name 100`: they type `!accept` within 30 seconds, and the winner takes the bet. With Chat Walkers' duels on, its own `!duel` answers instead and the walkers fight on screen.
 - `!pot 100`: opens a pot, or puts more in one that's open. When it closes, one winner takes it all. A bigger share is a bigger chance, and the others lose only what they put in.
 
+- `!wins`: this month's biggest single wins, the longest win streak, and the asker's own best. The Twitch extension shows the same Biggest Wins board.
+
 A bet can be a number, `all`, `half` or a percent like `25%`, between your Smallest and Biggest Bet. Each viewer can play once per Wait Between Plays, and with Only While Live on the games open only while you stream. Points move only when a game ends, so nobody loses more than they still have.
+
+**Loss Limit Per Stream** (5,000 at first, 0 for none) stops a viewer from losing everything in a few minutes: once they're that far down in one stream, bets that could take them further are refused until the next stream. Their wins that stream give room back.
+
+What viewers win at the games isn't counted as earned, so this month's points board shows what they earned by chatting, watching and plugins, not how much they bet. Typing a game wrong (like `!slots` with no bet) gets a short how-to once every 15 seconds at most, and gives no XP.
+
+To turn the games on or off from your phone or a Stream Deck button, use the Control API action `chatbot.games` (with `on` true or false) in the Stream Deck's Run action or the phone's deck.
+
+**Points Games Card** (+ Add → Plugins) shows the big moments on stream: a jackpot or three alike at the slots, any win of 500 or more, a duel's winner, and an open pot with a timer and then its winner. Each stays up for Card Seconds and then the card hides. Show Big Wins, Show Duels and Show Pots pick which. It draws nothing between moments.
 
 Plugins can give Chat Bot points too: First Five claims, Roll Call check-ins, Fan Crown captures and Critter Catch catches each have a **Chat Bot Points** box, and Chat Walkers' duel and Battle Royale winners get its **Win Bonus**. Chat Walkers can also keep **House Walkers on the Hill**: the garden's own walkers, each marked "(house)", so a quiet stream still looks alive; a viewer's walker takes a house walker's place when the hill is full. With **Battle Royale on Its Own** on, a royale opens by itself at a random moment between the two times you set, while you're live. Viewers type `!join` as usual; when the join time is up the house walkers step in, and if nobody joined they battle it out alone. A house walker never gets or takes points; a viewer who wins gets the Win Bonus.
 

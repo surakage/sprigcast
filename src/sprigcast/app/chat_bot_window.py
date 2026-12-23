@@ -926,7 +926,7 @@ _PAGE_OF = {**dict.fromkeys(("bot_on", "bot_rows", "account", "sign_in", "sign_o
             **dict.fromkeys(("levels_on", "level_rates", "level_base", "level_growth", "level_word", "titles_box",
                              "title_rows", "titles_replies", "level_places", "level_tabs", "level_stack"), "levels"),
             **dict.fromkeys(("walk_on", "walk_rows", "walk_box"), "walkons"),
-            **dict.fromkeys(("games_on", "games_live", "min_bet", "max_bet", "game_wait", "win_chance", "pot_open",
+            **dict.fromkeys(("games_on", "games_live", "min_bet", "max_bet", "game_wait", "loss_limit", "win_chance", "pot_open",
                              "game_switches", "game_words"), "games")}
 
 
@@ -2293,6 +2293,10 @@ class ChatBotWindow(CardDialog):
         self.game_wait.setToolTip(tr("Each viewer can play once this often"))
         self.game_wait.valueChanged.connect(self._settings_changed)
         box.addLayout(_column("Wait Between Plays", self.game_wait, unit="s"))
+        self.loss_limit = _number(5000, 0, 1_000_000_000)
+        self.loss_limit.setToolTip(tr("How far down a viewer can go in one stream (0 for no limit)"))
+        self.loss_limit.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Loss Limit Per Stream", self.loss_limit))
         tip = QLabel(tr("Bets can be a number, all, half or 25%."))
         tip.setStyleSheet(QUIET)
         box.addWidget(tip)
@@ -2612,6 +2616,7 @@ class ChatBotWindow(CardDialog):
         self.min_bet.setValue(games["min_bet"])
         self.max_bet.setValue(games["max_bet"])
         self.game_wait.setValue(games["cooldown_s"])
+        self.loss_limit.setValue(games["loss_limit"])
         self.win_chance.setValue(games["win_chance"])
         self.pot_open.setValue(games["pot_join_s"])
         for game, switch in self.game_switches.items():
@@ -3315,6 +3320,7 @@ class ChatBotWindow(CardDialog):
             games = {**old, "enabled": self.games_on.isChecked(), "live_only": self.games_live.isChecked(),
                      "min_bet": self.min_bet.value(), "max_bet": max(self.min_bet.value(), self.max_bet.value()),
                      "cooldown_s": self.game_wait.value(), "win_chance": self.win_chance.value(),
+                     "loss_limit": self.loss_limit.value(),
                      "pot_join_s": self.pot_open.value(),
                      "on": {g: s.isChecked() for g, s in self.game_switches.items()},
                      "words": {g: e.text().strip().lstrip("!") or (old.get("words") or {}).get(g) or g

@@ -110,7 +110,7 @@ FEATURES = (
     "sound.type",          # sound.type {sound, type}; sounds.list type, soundTypes (Browser is Web Pages)
     "clips.length",        # clips.set seconds (5-600) and tracks; clips.status tracks, trackNames
     "automod.bans",        # automod.bans, automod.unban, automod.addDefaults
-    "chatbot.phone",       # chatbot.list, chatbot.run, chatbot.timers; event chatbot.changed (group "chat")
+    "chatbot.phone",       # chatbot.list, chatbot.run, chatbot.timers, chatbot.games; event chatbot.changed (group "chat")
     "chat.modes",          # chat.modes.get / chat.modes.set / chat.clear; event chat.modes.changed (group "chat")
     "audio.split",         # audioSplit.get/set/toggle/setChannel/addApp/removeApp
     "leaf.record",         # leafRecord.list, leafRecord.set, leafRecord.sendSound
@@ -2491,6 +2491,17 @@ class NativeApi:
         paused = chat_bot.set_timers_paused(_get(data, "paused", bool))
         send_event(self, "chatbot.changed", {"timersPaused": paused}, group="chat")
         return {"paused": paused}
+
+    @action("chatbot.games", "Turn the Chat Bot's points games (!roulette, !slots, !coinflip, !duel, !pot, !wins) "
+            "on or off, or leave on out to read whether they're on.", on="?true to turn them on, false off")
+    def chatbot_games(self, data):
+        from sprigcast import chat_bot
+
+        on = _get(data, "on", bool, True, None)
+        out = chat_bot.set_games_on(on)
+        if on is not None:
+            send_event(self, "chatbot.changed", {"games": out["on"]}, group="chat")
+        return out
 
     @action("chatbot.unfollows", "Unfollows (Twitch only, private): who stopped following your Twitch channel and "
             "when, from a look at your follower list every 30 minutes while tracking is on. track turns tracking on "

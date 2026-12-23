@@ -179,6 +179,20 @@ def test_the_points_board_goes_in_the_snapshot_only_while_its_points_are_on():
     assert "ranks" not in text and "twitch:" not in text  # viewers' ids never go to every viewer
 
 
+def test_the_biggest_wins_board_goes_along_only_while_the_games_are_on():
+    """(user 2026-12-23) the points games' board in the extension: names and biggest wins, never ids."""
+    ranked = [{"key": "twitch:7", "name": "Fern", "score": 50}]
+    wins = [{"key": "twitch:7", "name": "Fern", "best": 900}, {"key": "kick:m", "name": "Moss", "best": 300}]
+    assert "games_board" not in ext.bot_view(_bot_data(), ranked, {}, "2026-12", wins)  # games off
+    data = _bot_data()
+    data["games"] = {**data["games"], "enabled": True}
+    view = ext.bot_view(data, ranked, {}, "2026-12", wins)
+    assert view["games_board"] == {"rows": [["Fern", 900], ["Moss", 300]], "unit": "Leaves", "resets": "Jan 1"}
+    shown = json.loads(ext.snapshot({ext.BOT, ext.GAMES}, {}, {}, {"bot": view}))
+    assert shown["on"] == ["chat_games", "chat_points"] and shown["boards"]["chat_games"]["rows"][0] == ["Fern", 900]
+    assert "twitch:" not in json.dumps(shown)
+
+
 def test_commands_and_points_are_sent_only_when_they_change(monkeypatch):
     monkeypatch.setattr(ext.community, "data_file", lambda name: name)
     monkeypatch.setattr(ext.community, "load_json", lambda path: {})

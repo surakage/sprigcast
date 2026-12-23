@@ -155,6 +155,7 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
     "until": ["number", "null"],
     "timersPaused": "boolean",
     "automod": "boolean",
+    "games": "boolean",
 }
 
 
@@ -332,8 +333,9 @@ EVENTS: dict[str, dict[str, Any]] = {
     "sprouts.changed": {"group": "plugin", "about": "A Sprout started, ended or joined the line, or your Sprouts "
                         "changed: read sprouts.list again.", "fields": []},
     "chatbot.changed": {"group": "chat", "about": "The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto "
-                        "Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list "
-                        "again).", "fields": ["timersPaused", "automod"]},
+                        "Mod on or off), games (chatbot.games: the points games on or off), or neither when commands "
+                        "were added, removed or renamed (read chatbot.list again).",
+                        "fields": ["timersPaused", "automod", "games"]},
     "chatbot.unfollows.changed": {"group": "chat", "about": "The Unfollows list changed (a look found who left "
                                   "or came back): read chatbot.unfollows again.", "fields": []},
     "chat.modes.changed": {"group": "chat", "about": "Chat modes changed (chat.modes.set): places as chat.modes.get.",
@@ -542,7 +544,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                       "a place turned down last time)"), ("timersPaused", "boolean", "timed messages paused"),
                      ("youtubeLines", "object", "today's bot lines on YouTube (its chat costs quota): {day, sent, games, "
                       "limit, gameLimit, quotaGone}"),
-                     ("automod", "object", "{on}")],
+                     ("automod", "object", "{on}"), ("games", "object", "{on}: the points games")],
+    "chatbot.games": [("on", "boolean", "the points games are on"),
+                      ("pointsOn", "boolean", "Points are on (the games need them)")],
     "chat.modes.get": [("places", "object", "{twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places "
                                             "an app may set")],
     "automod.bans": [("bans", "array", "{id, when, platform, user, rule, text, places, undone}, newest first")],

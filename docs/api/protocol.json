@@ -796,14 +796,16 @@
     {
       "name": "chatbot.changed",
       "group": "chat",
-      "about": "The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list again).",
+      "about": "The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), games (chatbot.games: the points games on or off), or neither when commands were added, removed or renamed (read chatbot.list again).",
       "fields": [
         "timersPaused",
-        "automod"
+        "automod",
+        "games"
       ],
       "fieldTypes": {
         "timersPaused": "boolean",
-        "automod": "boolean"
+        "automod": "boolean",
+        "games": "boolean"
       }
     },
     {
@@ -3085,6 +3087,33 @@
       ]
     },
     {
+      "name": "chatbot.games",
+      "group": "chatbot",
+      "about": "Turn the Chat Bot's points games (!roulette, !slots, !coinflip, !duel, !pot, !wins) on or off, or leave on out to read whether they're on.",
+      "fields": [
+        {
+          "name": "on",
+          "required": false,
+          "about": "true to turn them on, false off",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "the points games are on"
+        },
+        {
+          "name": "pointsOn",
+          "type": "boolean",
+          "about": "Points are on (the games need them)"
+        }
+      ]
+    },
+    {
       "name": "chatbot.list",
       "group": "chatbot",
       "about": "The Chat Bot's commands (name with \"!\", about, level everyone/subs/mods, alsoDoes, on, group, asks user/words), its timed messages (id, name, everyMin, on), timersPaused and Auto Mod's on.",
@@ -3116,6 +3145,11 @@
           "name": "automod",
           "type": "object",
           "about": "{on}"
+        },
+        {
+          "name": "games",
+          "type": "object",
+          "about": "{on}: the points games"
         }
       ]
     },
