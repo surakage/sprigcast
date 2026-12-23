@@ -435,8 +435,14 @@ def tournament(settings: dict[str, Any], now: float) -> None:
 def _answer() -> dict[str, Any]:
     cast = POND.now
     t = POND.tournament
+    fight = (cast or {}).get("fight")
+    fighting = fight is not None and "caught" not in cast and "lost" not in cast
     return {"paused": POND.paused, "waiting": len(POND.line), "month": BOARD.top(), "spot": POND.spot,
+            "season": POND.season, "time": POND.time,
             "casting": cast["name"] if cast else "", "caught": (cast or {}).get("caught", {}).get("name", ""),
+            "lost": (cast or {}).get("lost", ""),
+            "fight": None if not fighting else {"reels": fight.reels, "need": fight.need, "helpers": len(fight.helpers),
+                                                "secondsLeft": int(max(0.0, fight.until - time.monotonic()) + 0.999)},
             "tournament": None if t is None else {"secondsLeft": round(t.left(time.monotonic())), "score": t.score,
                                                   "top": [{"name": r["name"], "points": r["points"]}
                                                           for _k, r in t.standings()[:5]]}}

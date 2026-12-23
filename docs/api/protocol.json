@@ -6149,6 +6149,33 @@
       "oneStep": false
     },
     {
+      "name": "letterrace.get",
+      "group": "letterrace",
+      "about": "Letter Race: the round on now and this month's board.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Letter Race"
+    },
+    {
+      "name": "letterrace.next",
+      "group": "letterrace",
+      "about": "Letter Race: score this round now and start the next.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Letter Race"
+    },
+    {
+      "name": "letterrace.stop",
+      "group": "letterrace",
+      "about": "Letter Race: stop (the card waits).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Letter Race"
+    },
+    {
       "name": "livecount.get",
       "group": "livecount",
       "about": "The Live count: the total, each platform's number, and whether you're live.",
@@ -7303,6 +7330,42 @@
       "oneStep": false
     },
     {
+      "name": "picturepeek.get",
+      "group": "picturepeek",
+      "about": "Picture Peek: the round on now and this month's board.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Picture Peek"
+    },
+    {
+      "name": "picturepeek.next",
+      "group": "picturepeek",
+      "about": "Picture Peek: the next picture now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Picture Peek"
+    },
+    {
+      "name": "picturepeek.reveal",
+      "group": "picturepeek",
+      "about": "Picture Peek: show the answer now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Picture Peek"
+    },
+    {
+      "name": "picturepeek.stop",
+      "group": "picturepeek",
+      "about": "Picture Peek: stop (the card waits).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Picture Peek"
+    },
+    {
       "name": "pin.clear",
       "group": "pin",
       "about": "Take the pinned message down.",
@@ -7620,6 +7683,69 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "PNGtuber"
+    },
+    {
+      "name": "pondcast.clear",
+      "group": "pondcast",
+      "about": "Pond Cast: empty the line of waiting casts.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pond Cast"
+    },
+    {
+      "name": "pondcast.get",
+      "group": "pondcast",
+      "about": "Pond Cast: who's casting, the line, the spot, the tournament and this month's board.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Pond Cast"
+    },
+    {
+      "name": "pondcast.move",
+      "group": "pondcast",
+      "about": "Pond Cast: move to the next fishing spot.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pond Cast"
+    },
+    {
+      "name": "pondcast.pause",
+      "group": "pondcast",
+      "about": "Pond Cast: pause the pond.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pond Cast"
+    },
+    {
+      "name": "pondcast.resume",
+      "group": "pondcast",
+      "about": "Pond Cast: carry on after a pause.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pond Cast"
+    },
+    {
+      "name": "pondcast.skip",
+      "group": "pondcast",
+      "about": "Pond Cast: end the cast on the pond now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pond Cast"
+    },
+    {
+      "name": "pondcast.tournament",
+      "group": "pondcast",
+      "about": "Pond Cast: start a tournament, or end the one on now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pond Cast"
     },
     {
       "name": "punish.add",
@@ -9100,6 +9226,42 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "News Ticker"
+    },
+    {
+      "name": "tiervote.get",
+      "group": "tiervote",
+      "about": "Tier Vote: the list, the item being voted on and the votes so far.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.next",
+      "group": "tiervote",
+      "about": "Tier Vote: place this item now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.start",
+      "group": "tiervote",
+      "about": "Tier Vote: the next list now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.stop",
+      "group": "tiervote",
+      "about": "Tier Vote: stop (the card waits).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
     },
     {
       "name": "timer.add",

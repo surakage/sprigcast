@@ -119,6 +119,34 @@ Reach the goal (the star on the bar) to pass the level with 1 star. Finding more
 
 No bloom word comes back until every one of its size has been played (about 5,200 in all). Your own blocked chat words (Chat → Blocked Words) never come up in the game.
 
+## More chat games
+
+Four more games your whole chat plays on screen, on Twitch, YouTube and Kick at once. Each is a store plugin (+ Add → Plugins) with a sprig of its own, pays Leaves (Chat Bot points, while Points are on), keeps this month's board (it starts again on the 1st) and each viewer's best, and reads the chat SprigCast already has once a second, only while its leaf is in your garden.
+
+### Pond Cast
+
+Viewers type `!cast` to fish. Casts wait in a line and take turns on the pond, and a bite brings up a fish, worth Leaves by how rare it is (common, uncommon, rare, epic, legendary), or a curio: junk such as an old boot, or treasure such as a chest of coins. There are 162 fish, 18 of them legendary, and 20 curios.
+
+- **Spots:** Garden Pond, Willow Marsh, Lantern Pond and Pine Lake each have fish of their own, and some fish swim everywhere. With **Spot** on Rotate, the pond moves every **Spot Time** (30 minutes at first) and chat hears where (**Say When the Spot Moves**). Moderators type `!pond move` or `!pond move marsh`.
+- **Seasons, day and night:** **Season** follows the calendar (Auto, or Auto for the Southern Half of the world, or one season always), and **Day and Night** follows your clock: night from **Night Starts** (7 PM) to **Day Starts** (6 AM). Many fish bite only in one season or at one time of day, and every spot always has every rarity. The pond changes with them: ice in winter, blossom in spring, orange leaves in fall, and lanterns, stars and fireflies at night.
+- **Rods and bait:** `!pond shop` lists them, `!pond buy willow` buys a rod with Leaves, and `!cast honey` casts with bait. Better rods find rarer and bigger fish and hold the line better. Bait costs Leaves on each cast and works best at its own spot. **Shop Prices** makes everything dearer or cheaper.
+- **Fights:** an uncommon or rarer fish fights back. Chat sees who hooked it, and anyone types `!reel` to help pull it in. When enough pulls come before the time runs out, it lands, and everyone who helped other than the angler gets **Leaves for Helping** (5). If not, it gets away. Big fish can also snap the line (**Big Fish Fight Back** and **Lines Can Snap**), less often with a better rod. Each viewer counts once a second, and nothing asks for quick timing, so stream delay doesn't matter. **Pulls Needed** and **Fight Time** make fights easier or harder.
+- **Fish Book:** `!pond book` says how many fish a viewer has found. Each spot is a page, and finishing one gives a **Page Bonus** (250). `!pond best` says their biggest fish, and `!pond record` the pond's record for a fish. `!pond season` and `!pond time` say what's on now.
+- **Tournaments:** `!pond tournament 5` (moderators) starts one for 5 minutes (**Tournament Length**), won by the biggest fish or the total (**Tournament Winner**). The top three win **Tournament Prizes** (300, 150, 75). **Tournament Every** starts one on its own.
+- **Controls:** right-click the leaf, Settings → Hotkeys → Plugins, the Stream Deck's Run action or the phone's deck: Skip This Cast, Empty the Line, Pause, Carry On, Next Spot and Start or End a Tournament (`pondcast.skip`, `pondcast.clear`, `pondcast.pause`, `pondcast.resume`, `pondcast.move`, `pondcast.tournament`).
+
+### Tier Vote
+
+Chat ranks things together into tiers. Each list is a topic and up to 12 items. Each item comes up in turn, and chat votes by typing a tier letter (S, A, B, C, D or F) on its own, or `!tier S`. When **Vote Time** ends the item goes to the tier most of chat picked, and everyone who picked it gets Leaves. Moderators type `!tier start`, `!tier next` and `!tier stop` (`tiervote.start`, `tiervote.next`, `tiervote.stop`).
+
+### Picture Peek
+
+A blurred picture comes clear step by step, and the first viewer to type its name wins Leaves, more the sooner they get it. Halfway, the name's shape and first letter show. The pictures are the Village Critters at first, or your own folder, where each file's name is its answer. Moderators type `!peek next` and `!peek stop` (`picturepeek.next`, `picturepeek.reveal`, `picturepeek.stop`).
+
+### Letter Race
+
+Each round shows a letter and a category, such as "An animal". Viewers type an answer that starts with that letter, and each viewer's first answer counts. During **Review Time** moderators can throw an answer out with `!nope <answer>`. An answer only one viewer gave wins **Unique Leaves**, and one others gave too wins **Shared Leaves**. Moderators type `!letters next` and `!letters stop` (`letterrace.next`, `letterrace.stop`).
+
 ## Character limits
 
 Each place has its own limit: Twitch and Kick 500 characters, YouTube 200. A longer line goes out as up to 4 messages, split between words, a moment apart. Each box's count turns orange past its limit and says how many messages it will be.
