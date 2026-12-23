@@ -51,6 +51,32 @@ function art(critter, glimmer = false) {
   return `critters/${critter.name.toLowerCase()}${glimmer ? "-glimmer" : ""}.webp`;
 }
 
+// A critter's picture. Pointed at, touched or reached with the keyboard it comes alive (a small moving picture, only
+// loaded then); `always` for the one you walk as. Still for anyone who asked their device for less motion.
+const CALM = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function portrait(critter, glimmer, attrs = {}, always = false) {
+  const still = art(critter, glimmer);
+  const image = el("img", { src: still, ...attrs });
+  if (!CALM && always) comeAlive(image, true);
+  return image;
+}
+
+function comeAlive(image, on) {
+  const src = image.getAttribute("src").replace(/(-alive)?\.webp$/, on && !CALM ? "-alive.webp" : ".webp");
+  if (src !== image.getAttribute("src")) image.setAttribute("src", src);
+  image.classList.toggle("alive", on && !CALM);
+  image.onerror = on ? () => comeAlive(image, false) : null;
+}
+
+function wakes(cell) {
+  const image = cell.querySelector("img");
+  for (const [event, on] of [["pointerenter", true], ["focusin", true], ["pointerleave", false], ["focusout", false]]) {
+    cell.addEventListener(event, () => comeAlive(image, on));
+  }
+  return cell;
+}
+
 function tabsOn() {
   const on = new Set(state.snapshot.on || []);
   const tabs = [["home", "Home"]];
@@ -121,10 +147,11 @@ function drawDex(view) {
   for (const critter of state.village) {
     const mine = has(journal.v, critter.num);
     const shiny = has(journal.g, critter.num);
-    grid.append(el("li", { class: `cell ${mine ? "caught" : "unknown"} ${critter.rarity}`,
-                           title: mine ? `#${critter.num} ${critter.name}` : `#${critter.num} ???` },
-      el("img", { src: art(critter, shiny), alt: mine ? critter.name : "Not caught yet", loading: "lazy" }),
-      el("span", {}, mine ? critter.name : `#${critter.num}`)));
+    const cell = el("li", { class: `cell ${mine ? "caught" : "unknown"} ${critter.rarity}`,
+                            title: mine ? `#${critter.num} ${critter.name}` : `#${critter.num} ???` },
+      portrait(critter, shiny, { alt: mine ? critter.name : "Not caught yet", loading: "lazy" }),
+      el("span", {}, mine ? critter.name : `#${critter.num}`));
+    grid.append(mine ? wakes(cell) : cell);
   }
   view.append(section("Field Journal", grid));
 }
@@ -168,10 +195,10 @@ function drawWalker(view) {
   for (const critter of mine) {
     for (const glimmer of has(journal.g, critter.num) ? [false, true] : [false]) {
       const chosen = state.walker && state.walker.num === critter.num && state.walker.glimmer === glimmer;
-      grid.append(el("li", { class: `cell caught ${critter.rarity}${chosen ? " chosen" : ""}` },
+      grid.append(wakes(el("li", { class: `cell caught ${critter.rarity}${chosen ? " chosen" : ""}` },
         el("button", { type: "button", "aria-pressed": chosen ? "true" : "false", onclick: () => pick(critter, glimmer) },
-          el("img", { src: art(critter, glimmer), alt: "" }),
-          el("span", {}, glimmer ? `${critter.name} ✦` : critter.name))));
+          portrait(critter, glimmer, { alt: "" }),
+          el("span", {}, glimmer ? `${critter.name} ✦` : critter.name)))));
     }
   }
   view.append(section("Pick Your Walker", grid));
@@ -180,7 +207,7 @@ function drawWalker(view) {
 function walkerHero() {
   const now = state.walker && state.village.find((c) => c.num === state.walker.num);
   return el("div", { class: "card hero" }, now
-    ? el("div", { class: "walking" }, el("img", { src: art(now, state.walker.glimmer), alt: "" }),
+    ? el("div", { class: "walking" }, portrait(now, state.walker.glimmer, { alt: "" }, true),
          el("div", {}, el("small", { class: "quiet" }, "You walk as"),
             el("b", { class: "big" }, `${now.name}${state.walker.glimmer ? " ✦" : ""}`)))
     : el("b", {}, "Chat while the stream is live and you'll walk in."));
@@ -351,7 +378,7 @@ function drawHome(view, tabs) {
     const now = state.village.find((c) => c.num === state.walker.num);
     if (now) {
       view.append(snippet("walker", "Your Walker", el("div", { class: "walking" },
-        el("img", { src: art(now, state.walker.glimmer), alt: "" }),
+        portrait(now, state.walker.glimmer, { alt: "" }, true),
         el("b", { class: "big" }, `${now.name}${state.walker.glimmer ? " ✦" : ""}`))));
     }
   }
@@ -423,6 +450,7 @@ async function start() {
   }
   const open = $("open");
   if (open) {
+    wakes(open);
     open.addEventListener("click", () => {
       const app = $("app");
       app.hidden = !app.hidden;
