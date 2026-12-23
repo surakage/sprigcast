@@ -863,6 +863,7 @@ class TransitionsPanel(QWidget):
             self.kind_pick.setCursor(Qt.CursorShape.PointingHandCursor)
             self.kind_pick.setToolTip(tr("How blooms change on air"))
             menu = V1Menu("", self.kind_pick)
+            menu.setProperty("menuPlain", True)  # a list of names: no job tiles
             menu.setStyleSheet(MENU_STYLE)
             menu.aboutToShow.connect(lambda: menu.setMinimumWidth(self.kind_pick.width()))
             picks = {}
@@ -1225,6 +1226,7 @@ class TransitionsPanel(QWidget):
         pill.setToolTip(tr(tip))
         pill.setCursor(Qt.CursorShape.PointingHandCursor)
         menu = V1Menu("", pill)
+        menu.setProperty("menuPlain", True)  # a list of names: no job tiles
         menu.setStyleSheet(MENU_STYLE)
         pill.choices = choices
         pill.actions_by_value = {}
@@ -1261,6 +1263,7 @@ class TransitionsPanel(QWidget):
 
     def _build_matte_menu(self) -> None:
         menu = V1Menu("", self.matte)
+        menu.setProperty("menuPlain", True)  # a list of names: no job tiles
         for value, label in MATTES:
             menu.addAction(tt(label), lambda v=value: self._set_matte(v))
         self.matte.setMenu(menu)
