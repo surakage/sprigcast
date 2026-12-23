@@ -426,48 +426,83 @@ def test_kick_jars_throw_and_settle_on_kick(cc):
 
 
 def test_just_the_critter_breathes_blinks_and_calls(cc, monkeypatch):
-    """User 2026-12-08 "i want it to feel alive": it breathes (a new picture as time goes by), blinks where its art
-    has eyes, and now and then hops and calls out while it waits."""
+    """User 2026-12-08 "i want it to feel alive": it breathes, looks about, blinks, and now and then calls out while
+    it waits; a new picture only when its film has one."""
     s = cc._SETTINGS
     assert s.get("look", "critter") == "critter"
-    assert len(cc.art_info("moplet")["eyes"]) == 2 and cc.art_info("moplet")["shadow"]
-    clock = [10.0]
+    clock = [70.0]
     monkeypatch.setattr(cc.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(cc, "_standing", lambda now: int(now))
     source = create_source("critter_catch", "cc-1", dict(s))
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
     cc.STATE.moves = []
     cc.STATE.card = cc.card_now(s, 1.0)
+    cc._standing = lambda now: 0 if now < 71 else 4
     first = np.asarray(source.video_frame()).copy()
     assert source.video_frame() is None  # the same moment: nothing painted again
-    clock[0] += cc.BREATH_S / 2
+    clock[0] = 71.0
     assert not np.array_equal(first, np.asarray(source.video_frame()))  # breathing
-    blinks = []
-    for i in range(int(cc.BLINK_EVERY_S * 100)):
-        pose = cc._Pose()
-        cc._alive(pose, cc.STATE.card, i / 100)
-        blinks.append(pose.blink)
-    assert max(blinks) > 0.9 and blinks.count(0.0) > len(blinks) * 0.8
     cc.STATE.next_call = 0.0
     count = cc.STATE.call[0]
     cc.tick(s, 5.0)
     assert cc.STATE.call[0] == count + 1 and cc.STATE.moves[-1][0] == "call"
 
 
+def test_waiting_it_mostly_breathes_and_once_a_round_looks_about_and_blinks(cc):
+    seen = [cc._standing(i / 100) for i in range(int(cc.ROUND_S * 1000))]
+    assert set(range(8)) <= set(seen) and set(range(8, 24)) <= set(seen) and max(seen) == 24
+    looking, blinking = sum(8 <= i < 24 for i in seen) / len(seen), seen.count(24) / len(seen)
+    assert 0.15 < looking < 0.25 and 0.015 < blinking < 0.03
+    # each picture it asks for is one its film has
+    film = cc.critter_stage.film("moplet")
+    assert film.count("idle") == 26
+
+
+def test_every_moment_of_every_move_has_its_picture(cc):
+    """Each move, start to end: the film has the picture asked for, and nothing leaves the stage's right edge."""
+    card = ("moplet", False, "A wild Moplet", "Uncommon · Moss", "uncommon", 0.5, True)
+    critter = dict(cc.critter_stage.info("moplet")["actions"])
+    basket = dict(cc.critter_stage.info("basket-jar")["actions"])
+    used, baskets = set(), set()
+    for look in ("critter", "card"):
+        cc.STATE.look = look
+        for kind, result, flung in (("spawn", "", False), ("call", "", False), ("run", "", False),
+                                    ("throw", "caught", False), ("throw", "missed", False), ("throw", "fled", True)):
+            for i in range(int(cc._move_length(kind, result) * 60)):
+                pose = cc._pose(card, (kind, i / 60, "jar", result, "Fern", flung), look, 0.0)
+                move, picture = pose.act
+                assert 0 <= picture < critter[move], (kind, i, move, picture)
+                used.add(move)
+                if pose.basket:
+                    assert 0 <= pose.basket[5] < basket[pose.basket[4]], (kind, i, pose.basket)
+                    baskets.add(pose.basket[4])
+    assert used == set(critter) and baskets == set(basket)
+
+
+def test_a_film_that_cannot_be_read_leaves_the_still_picture(cc, monkeypatch):
+    s = {"look": "critter"}
+    card = ("moplet", False, "A wild Moplet", "Uncommon · Moss", "uncommon", 0.5, True)
+    monkeypatch.setattr(cc.critter_stage, "film", lambda *a: None)
+    shown = painted.Frame()(cc.paint(card, s, 0.5, (), 0.0))
+    assert np.asarray(shown)[..., 3].any()
+    assert not np.asarray(painted.Frame()(cc.paint(card, s, 0.5, ("throw", 3.0, "jar", "caught", "F", False), 0.0)))[..., 3].max() > 200
+
+
 def test_the_basket_breaks_before_the_critter_shows_again(cc):
     """User 2026-12-08: the Basket falls from the sky; on a break-out it breaks (or flies away) first, then the
-    critter grows back from small; a fled one hops off only once it's back."""
+    critter springs back from small; a fled one hops off only once it's back."""
     cc.spawn(cc._SETTINGS, 0.0, cc.find("Moplet"), rng=Rolls())
     card = cc.card_now(cc._SETTINGS, 1.0)
     start = cc._pose(card, ("throw", 0.05, "jar", "missed", "Fern", False))
-    assert start.basket[1] < 0  # above the stage: it comes from the sky
+    assert start.basket[1] - cc.BASKET_H < -100  # above the stage: it comes from the sky
     out = cc.PRE_S + cc.STRUGGLE_WAIT_S + cc.STRUGGLE_S
     for flung in (False, True):
         breaking = cc._pose(card, ("throw", out + 0.3, "jar", "fled", "Fern", flung))
         assert not breaking.shown  # the critter isn't out yet
-        assert (breaking.basket is not None) == flung and bool(breaking.pieces) != flung
+        assert breaking.basket[4] == ("tumble" if flung else "burst")
         grown = cc._pose(card, ("throw", out + cc.BREAK_S + cc.OUT_GAP_S + 0.1, "jar", "fled", "Fern", flung))
-        assert grown.shown and grown.basket is None and not grown.pieces and grown.critter[2] < 1  # growing
-        assert grown.critter[0] == 0  # still where it was: no hopping off yet
+        assert grown.shown and grown.basket is None and grown.critter[2] < 1  # growing
+        assert grown.critter[0] == 0  # still where it was: no running off yet
     hop = cc._pose(card, ("throw", out + cc.BREAK_S + cc.OUT_GAP_S + cc.GROW_S + cc.OUT_HOLD_S + 0.3, "jar",
                           "fled", "Fern", False))
     assert hop.critter[0] < 0

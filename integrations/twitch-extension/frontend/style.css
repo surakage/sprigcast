@@ -74,6 +74,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .cell { text-align: center; border-radius: 12px; padding: 4px 2px; border: 1.5px solid var(--edge);
   background: linear-gradient(180deg, #26332d, var(--panel)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
 .cell img { width: 46px; height: 46px; object-fit: contain; display: block; margin: 0 auto; }
+img.alive { animation: breathe 2.2s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes breathe { 50% { transform: scale(1.03, 0.965); } }
+@media (prefers-reduced-motion: reduce) { img.alive { animation: none; } }
 .cell span { display: block; font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cell.unknown { background: var(--bg); border-color: #26302b; box-shadow: none; }
 .cell.unknown img { filter: brightness(0) opacity(0.4); }

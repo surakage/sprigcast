@@ -61,7 +61,7 @@ def build(name):
 def main():
     name, out, want = sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else ""
     s = setup(int(os.environ.get("SMP", "8")))
-    data = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "poses.json")))[name]["actions"]
+    data = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.environ.get("POSES", "poses.json"))))[name]["actions"]
     c = build(name)
     os.makedirs(out, exist_ok=True)
     jobs = []

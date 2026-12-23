@@ -3,7 +3,7 @@ from kit import *
 
 ART = .0112  # one unit of the drawn art, here
 SIDE = ("walk", "run", "guard", "punch", "hit", "dodge", "ko")
-LAUGH = {"wave", "cheer", "dance"}
+LAUGH = {"wave", "cheer", "dance", "call"}
 
 
 def show(objects, on):
@@ -35,7 +35,7 @@ def pose(c, action, i, run):
     if action == "ko" and c.belly_up and -100 < run[-1]["tilt"] < -60:  # a beetle rolls right over, legs in the air
         over = min(1.0, P["tilt"] / run[-1]["tilt"])
         P = {**P, "tilt": P["tilt"] * 2.1, "lift": P["lift"] - over * (c.tall - c.belly_up) / ART}
-    loops = action in ("walk", "run", "idle", "sleep", "dance", "guard", "cheer")
+    loops = action in ("walk", "run", "idle", "sleep", "dance", "guard", "cheer", "flail")
     before = run[i - 1] if i or loops else P
     earlier = run[i - 2] if i > 1 or loops else before
     # what hangs loose follows a moment behind: ears and tails fly up as it drops, and flop as it rises
@@ -69,6 +69,8 @@ def pose(c, action, i, run):
         b[c.head].rotation_euler.x += -.05 if side else 0
     else:
         b["hips"].rotation_euler.z += turn * .8
+    if P.get("nod"):  # looking up (Critter Catch: a call, the Basket overhead)
+        b[c.head or "hips"].rotation_euler.x -= P["nod"] * (.75 if c.head else .30)
     beat = P["sway"]
     for o, x, y, z, lag in c.swayers:
         v = 1.35 * beat * math.cos(lag) + math.sin(lag) * math.sin(i / len(run) * math.tau * max(1, round(len(run) / 8))) + trail
@@ -104,7 +106,7 @@ def pose(c, action, i, run):
         for name, objects in looks.items():
             show(objects, name == ("open" if how == "half" else how))
         e.scale = (1.04, 1, .5) if how == "half" else (1, 1, 1)
-    laugh = action in LAUGH and how != "shut" or action == "jump" and 4 <= i <= 11 or how == "hurt" or action == "dodge" and i > 3
+    laugh = action in LAUGH and how != "shut" or action == "jump" and 4 <= i <= 11 or how == "hurt" or action == "dodge" and i > 3 or action == "spawn" and 2 <= i <= 15
     for smile, wide in c.mouths:
         show(smile, not laugh)
         if wide is not smile:
