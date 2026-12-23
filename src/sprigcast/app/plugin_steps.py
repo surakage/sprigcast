@@ -351,8 +351,13 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         colours = [k for k in members if k in COLOR_LOOK or k == "color" or k.endswith("_color")]
         if len(colours) == 1:  # one colour: a plain row of its own, not a Colors card holding one (Petal)
             colours = []
+        groups = dict(getattr(cls, "row_groups", None) or {})
+        grouped = {k for lead, under in groups.items() if lead in members for k in under}
         for key in members:
-            if key in colours:
+            if key in colours or key in grouped:
+                continue
+            if key in groups:
+                inner.addWidget(_group_row(dialog, key, [k for k in groups[key] if k in made], made, _label))
                 continue
             inner.addWidget(_row(dialog, key, made[key], _label))
         if colours:
@@ -495,6 +500,27 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         dialog.rows[key] = holder
         return holder
     return row
+
+
+def _group_row(dialog, lead: str, under: list[str], made: dict[str, QWidget], label) -> QWidget:
+    """`row_groups` {lead: (key, ...)} (Petal 2026-12-23, Acorn Toss): one raised row per thing: the lead's name and
+    switch on top, its other boxes under it on plain lines. Each line is still the pop-up's own row, so shows_when
+    and greys_when work on it as before; the whole row follows the lead's shows_when."""
+    from PySide6.QtWidgets import QFrame
+
+    group = QFrame()
+    group.setObjectName("setRow")
+    box = QVBoxLayout(group)
+    box.setContentsMargins(0, 0, 0, 4)
+    box.setSpacing(0)
+    for key in (lead, *under):
+        line = _row(dialog, key, made[key], label)
+        for row in (line, *line.findChildren(QFrame, "setRow")):
+            if row.objectName() == "setRow":
+                row.setObjectName("setSubRow")  # no edge of its own: the group's raised row holds it
+        box.addWidget(line)
+    dialog.rows[lead] = group
+    return group
 
 
 def _note_button(dialog, key: str, word: str, tip: str, press, wanted) -> QPushButton:
