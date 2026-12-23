@@ -22,14 +22,24 @@
 //   POST /v1/points          body {"viewers": {"<twitch user id>": [rank this month, earned this month, to spend]}}:
 //                            Chat Bot points that changed ([0, 0, 0]: gone), at most 64 KB; and "levels": {"<twitch
 //                            user id>": [place, level, XP into it, XP it takes, XP in all]}, the same way
-//   GET  /v1/picks           walker picks waiting since the last call: [{"user", "name", "num", "glimmer"}]
+//   GET  /v1/picks           walker picks waiting since the last call: [{"user", "name", "num", "glimmer"}], and
+//                            "acts": what viewers did in the extension since ([{"user", "kind", ...}], see act())
+//   POST /v1/told            body {"told": {"<twitch user id>": "what happened"}}: the answer to a viewer's act,
+//                            shown to that viewer only (they ask for it with /v1/told)
+//   POST /v1/extras          body {"requests", "throws", "memes", "quotes"}: lists viewers pick from, at most 16 KB
+// and live or not, when it changed:
+//   POST /v1/schedule        body {"next": <unix s>, "slots": [<unix s>], "label"}: Next Stream's times
 // From the extension (Authorization: Bearer <the viewer's extension JWT>, checked with the extension secret):
 //   GET  /v1/state           the snapshot and the commands, plus the viewer's own journal, walker and Chat Bot
 //                            points ({"rank", "score", "points"}) and level when they shared their id
 //   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared)
+//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo", ...}: a viewer's act
+//                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
+//   GET  /v1/told            the answer to the viewer's last act ({"text", "at"} or null)
 //
-// Kept per channel (one Durable Object each): the snapshot, what the streamer hides, what's on in their SprigCast, viewers' Twitch ids + names + caught critters, waiting
-// picks, the Chat Bot's commands, viewers' Twitch ids + their points and levels (numbers only), the SprigCast key. A channel
+// Kept per channel (one Durable Object each): the snapshot, what the streamer hides, what's on in their SprigCast, viewers' Twitch ids + names + caught critters,
+// waiting acts (what kind, the Twitch id, what was picked or typed) and the answer to each viewer's last one (5 min), the lists viewers pick from, Next Stream's times,
+// waiting picks, the Chat Bot's commands, viewers' Twitch ids + their points and levels (numbers only), the SprigCast key. A channel
 // that sends nothing for 30 days is deleted. Nothing else, no IP addresses.
 // Secrets: EXT_SECRET (the extension's base64 secret), EXT_CLIENT_ID, EXT_OWNER_ID (the developer's Twitch id).
 
@@ -41,11 +51,18 @@ export const MAX_COMMAND_ROWS = 40;
 export const MAX_POINTS = 64 * 1024;
 export const MAX_RANKED = 5000;
 export const CODE_TTL_MS = 10 * 60 * 1000;
+export const MAX_EXTRAS = 16 * 1024;
+export const MAX_ACTS = 300;
+export const ACT_GAP_MS = 2000;  // one act per viewer every 2 s at most
+export const TOLD_KEEP_MS = 5 * 60 * 1000;
 export const FORGET_AFTER_MS = 30 * 24 * 3600 * 1000;
 // What a streamer can hide on the setup page: the plugins and the Chat Bot's points as the snapshot names them, and
 // the Chat Bot's commands
 export const PARTS = ["break_guard", "punishments", "chat_walkers", "commands", "critter_catch", "fan_crown", "roll_call",
-                      "first_five", "word_bloom", "chat_points", "levels"];
+                      "first_five", "word_bloom", "chat_points", "levels", "next_stream", "catch_button",
+                      "requests", "acorn_toss", "critter_memes", "quotes", "critter_bingo"];
+// Lists viewers pick from (POST /v1/extras), each hidden with its switch
+const EXTRAS = { requests: "requests", throws: "acorn_toss", memes: "critter_memes", quotes: "quotes" };
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 // JWT (HS256, what Twitch extensions use) ---------------------------------------------------------------------
@@ -145,6 +162,10 @@ export function without(text, hide) {
   for (const kind of hide) if (shown.boards) delete shown.boards[kind];
   if (hide.includes("punishments")) delete shown.punish;
   if (hide.includes("break_guard")) delete shown.stream;
+  if (hide.includes("word_bloom")) delete shown.bloom;
+  if (hide.includes("critter_catch") || hide.includes("catch_button")) delete shown.catch;
+  if (hide.includes("acorn_toss")) delete shown.storm;
+  if (hide.includes("critter_bingo")) delete shown.bingo;
   return JSON.stringify(shown);
 }
 
@@ -265,6 +286,12 @@ export class ChannelData {
     const out = { snapshot: JSON.parse(await this.shown()) };
     const commands = (await this.storage.get("commands")) || [];
     if (commands.length && !hide.includes("commands")) out.commands = commands;
+    const schedule = await this.storage.get("schedule");
+    if (schedule && !hide.includes("next_stream") && (schedule.next || schedule.slots.length)) out.schedule = schedule;
+    const extras = (await this.storage.get("extras")) || {};
+    for (const [key, part] of Object.entries(EXTRAS)) {
+      if (extras[key] !== undefined && !hide.includes(part)) out[key] = extras[key];
+    }
     if (userId) {
       const keepers = (await this.storage.get("keepers")) || {};
       const walkers = (await this.storage.get("walkers")) || {};
@@ -298,6 +325,80 @@ export class ChannelData {
     const picks = (await this.storage.get("picks")) || [];
     await this.storage.put("picks", []);
     return picks;
+  }
+
+  // What SprigCast set out for viewers to pick from, without what the streamer hides
+  async setExtras(body) {
+    const kept = {};
+    for (const key of Object.keys(EXTRAS)) if (body && body[key] !== undefined) kept[key] = body[key];
+    await this.storage.put("extras", kept);
+  }
+
+  async setSchedule(body) {
+    const whole = (n) => Number.isInteger(n) && n > 0 && n < 1e11;
+    const slots = (Array.isArray(body && body.slots) ? body.slots : []).filter(whole).slice(0, 14);
+    await this.storage.put("schedule", { next: whole(body && body.next) ? body.next : 0, slots,
+                                         label: String((body && body.label) || "").slice(0, 40) });
+  }
+
+  // A viewer's act, checked for shape only (SprigCast checks the rest, spends points and answers). "" or why not.
+  async act(userId, body, now = Date.now()) {
+    const kind = String((body && body.kind) || "");
+    const hide = await this.hidden();
+    const part = { catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
+                   guess: "word_bloom", bingo: "critter_bingo" }[kind];
+    if (!part) return "not something the extension does";
+    if (hide.includes(part)) return "the streamer turned this off";
+    const last = (await this.storage.get("actAt")) || {};
+    if (now - (last[userId] || 0) < ACT_GAP_MS) return "one moment: try again in a couple of seconds";
+    const row = { user: userId, kind, at: now };
+    const short = (text, most) => String(text || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, most);
+    if (kind === "request" || kind === "throw") {
+      row.id = short(body.id, 40);
+      if (!row.id) return "pick one first";
+      if (kind === "request") row.note = short(body.note, 100);
+      if (kind === "throw") {
+        row.x = Math.min(1, Math.max(0, Number(body.x) || 0));
+        row.y = Math.min(1, Math.max(0, Number(body.y) || 0));
+      }
+    } else if (kind === "meme") {
+      row.id = short(body.id, 40);
+      row.top = short(body.top, 60);
+      row.bottom = short(body.bottom, 60);
+      if (!row.id || !(row.top || row.bottom)) return "pick a picture and write a caption";
+    } else if (kind === "bingo") {
+      row.round = short(body.round, 20);
+      if (!row.round) return "no game of Critter Bingo is on";
+    } else if (kind === "guess") {
+      row.word = short(body.word, 20).toLowerCase().replace(/[^a-z]/g, "");
+      if (!row.word) return "type a word";
+    }
+    const acts = (await this.storage.get("acts")) || [];
+    acts.push(row);
+    await this.storage.put("acts", acts.slice(-MAX_ACTS));
+    last[userId] = now;
+    for (const [id, at] of Object.entries(last)) if (now - at > 60000) delete last[id];
+    await this.storage.put("actAt", last);
+    return "";
+  }
+
+  async takeActs() {
+    const acts = (await this.storage.get("acts")) || [];
+    if (acts.length) await this.storage.put("acts", []);
+    return acts;
+  }
+
+  async setTold(told, now = Date.now()) {
+    const all = (await this.storage.get("told")) || {};
+    for (const [id, text] of Object.entries(told || {})) {
+      if (/^\d{1,20}$/.test(id)) all[id] = { text: String(text || "").slice(0, 200), at: now };
+    }
+    for (const [id, row] of Object.entries(all)) if (now - row.at > TOLD_KEEP_MS) delete all[id];
+    await this.storage.put("told", all);
+  }
+
+  async told(userId) {
+    return ((await this.storage.get("told")) || {})[userId] || null;
   }
 }
 
@@ -378,7 +479,26 @@ export class Channel {
       await this.data.mergeLevels(body.levels);
       return reply({ ok: true });
     }
-    if (op === "picks") return reply({ picks: await this.data.takePicks() });
+    if (op === "picks") return reply({ picks: await this.data.takePicks(), acts: await this.data.takeActs() });
+    if (op === "extras") {
+      await this.data.setExtras(body.extras);
+      return reply({ ok: true });
+    }
+    if (op === "schedule") {
+      await this.data.setSchedule(body.schedule);
+      await this.data.touch(now);
+      await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      return reply({ ok: true });
+    }
+    if (op === "told") {
+      if (body.user) return reply({ told: await this.data.told(body.user) });
+      await this.data.setTold(body.told, now);
+      return reply({ ok: true });
+    }
+    if (op === "act") {
+      const why = await this.data.act(body.user, body.act, now);
+      return why ? reply({ error: why }, 409) : reply({ ok: true });
+    }
     if (op === "state") return reply(await this.data.state(body.user || ""));
     if (op === "pick") {
       const why = await this.data.pick(body.user, body.num, body.glimmer);
@@ -480,7 +600,8 @@ export default {
       return reply({ channel, key });
     }
 
-    const fromApp = ["/v1/snapshot", "/v1/journals", "/v1/picks", "/v1/commands", "/v1/points", "/v1/setup"];
+    const fromApp = ["/v1/snapshot", "/v1/journals", "/v1/picks", "/v1/commands", "/v1/points", "/v1/setup",
+                     "/v1/extras", "/v1/schedule"];
     if (fromApp.includes(path)) {
       const who = await fromSprigCast(request, env);
       if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
@@ -490,7 +611,8 @@ export default {
         if (text.length > MAX_SNAPSHOT) return reply({ error: "snapshot too big" }, 413);
         return ask(who.stub, "snapshot", { channel: who.channel, text });
       }
-      const most = { "/v1/commands": MAX_COMMANDS, "/v1/points": MAX_POINTS, "/v1/setup": MAX_SNAPSHOT }[path];
+      const most = { "/v1/commands": MAX_COMMANDS, "/v1/points": MAX_POINTS, "/v1/setup": MAX_SNAPSHOT,
+                     "/v1/extras": MAX_EXTRAS, "/v1/schedule": MAX_SNAPSHOT }[path];
       if (most && text.length > most) return reply({ error: "too big" }, 413);
       let body = {};
       try {
@@ -500,10 +622,41 @@ export default {
       }
       if (path === "/v1/commands") return ask(who.stub, "commands", { commands: body.commands || [] });
       if (path === "/v1/setup") return ask(who.stub, "setup", { parts: body.parts });
+      if (path === "/v1/extras") return ask(who.stub, "extras", { extras: body });
+      if (path === "/v1/schedule") return ask(who.stub, "schedule", { schedule: body });
       if (path === "/v1/points") return ask(who.stub, "points", { viewers: body.viewers || {}, levels: body.levels || {} });
       return ask(who.stub, "journals", { keepers: body.keepers || {} });
     }
 
+    if (path === "/v1/told" && request.method === "POST") {
+      const who = await fromSprigCast(request, env);
+      if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
+      const text = await request.text();
+      if (text.length > MAX_SNAPSHOT) return reply({ error: "too big" }, 413);
+      let body = {};
+      try {
+        body = JSON.parse(text) || {};
+      } catch {
+        return reply({ error: "not JSON" }, 400);
+      }
+      return ask(who.stub, "told", { told: body.told || {} });
+    }
+    if (path === "/v1/act" || path === "/v1/told") {
+      const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
+      if (!claims) return reply({ error: "not signed by Twitch" }, 401);
+      if (!claims.user_id) return reply({ error: "share your Twitch ID first" }, 403);
+      const stub = channelStub(env, claims.channel_id);
+      if (path === "/v1/told") return ask(stub, "told", { user: claims.user_id });
+      const text = await request.text();
+      if (text.length > 1024) return reply({ error: "too big" }, 413);
+      let act = {};
+      try {
+        act = JSON.parse(text) || {};
+      } catch {
+        return reply({ error: "not JSON" }, 400);
+      }
+      return ask(stub, "act", { user: claims.user_id, act });
+    }
     if (path === "/v1/state" || path === "/v1/pick") {
       const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
       if (!claims) return reply({ error: "not signed by Twitch" }, 401);

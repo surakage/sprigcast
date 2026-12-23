@@ -11,6 +11,15 @@ Tabs, most wanted first (each shows only while its plugin is added):
 - **Punish**: Streamer Punishments' screen effects and exercises with their costs, the one counting down now, what's
   owed and this month's totals.
 - **Walker**: pick which caught critter walks for them in Chat Walkers.
+- **Play**: the Catch button (a free Basket at the critter out now, as !catch), Acorn Toss (pick a throwable, tap
+  where it lands in the aim box, or on the video itself behind the video button; the Acorn Storm bar), Words (play
+  Word Bloom: the petals, the words found, a guess box) and Critter Bingo (the viewer's own free card, marked as
+  SprigCast calls critters, and a BINGO! button). Each sub-tab only while its plugin is on.
+- **Spend**: Requests (the streamer's list, for Chat Bot points, with a note; the streamer says yes or no in Tools →
+  Twitch Extension, and a no gives the points back) and Critter Memes (pick a critter, write a top and bottom line,
+  see it as it'll show).
+- **Quotes**: the Chat Bot's 40 latest quotes.
+- Next Stream's times (the soonest, then the rest of the week) in each viewer's own time, on Home, live or not.
 - **Commands**: the streamer's Chat Bot commands viewers can use on Twitch, each with what it says (short) and who
   may use it or what it costs. Off, moderators-only and Kick/YouTube-only commands, and any that read like something
   private (a password, a key), are left out.
@@ -47,6 +56,12 @@ tools/      pack.py: makes dist/sprigcast-extension.zip to upload to Twitch (run
 4. The helper keeps the latest of each per channel and passes the boards on to viewers through Twitch (at most
    once a second). The commands, and a viewer's own points (only to that viewer, after they share their Twitch ID),
    come when the extension opens. A channel that sends nothing for 30 days is deleted. No IP addresses are stored.
+5. What viewers do in the extension (a Catch, a throw, a meme, a request, a guess, a Bingo) goes to the helper
+   (POST /v1/act, with their Twitch id: Share My Twitch ID first), which queues it. While one of those plugins is on,
+   SprigCast collects the queue every 3 s, looks up each viewer's name itself (so nobody can pass as someone else),
+   plays it as the plugin's chat command would (cooldowns, points) and sends each viewer their own answer, which
+   their page asks for a few times (GET /v1/told). Critter Bingo keeps no cards: each card is made from the game and
+   the viewer's Twitch id, the same way in the page and in SprigCast.
 
 ## Setting it up (once, by the SlothBloom account)
 

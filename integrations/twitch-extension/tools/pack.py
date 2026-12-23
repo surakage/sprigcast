@@ -1,5 +1,6 @@
 """Packs the SprigCast extension's front end for Twitch: the pages, and every Village Critter at 96 px, as a still
-picture and as a small moving one (looking about, a blink) that's only loaded when it's pointed at.
+picture and as a small moving one (looking about, a blink) that's only loaded when it's pointed at, and Acorn Toss's
+throwables.
 
     python integrations/twitch-extension/tools/pack.py        ->  integrations/twitch-extension/dist/sprigcast-extension.zip
 
@@ -75,6 +76,45 @@ def pictures(critter: str) -> list[tuple[str, bytes]]:
     return files
 
 
+def throwables() -> list[tuple[str, bytes]]:
+    """Acorn Toss's throwables as the extension shows them (drawn by the plugin itself), and one picture for the
+    streamer's own throwables and pictures (custom.png), which stay on their computer."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    sys.path.insert(0, str(ROOT / "src"))
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt
+    from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPen
+
+    from sprigcast.store import acorn_toss
+
+    _app = QGuiApplication.instance() or QGuiApplication([])
+
+    def png(image: QImage) -> bytes:
+        data = QByteArray()
+        buffer = QBuffer(data)
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, "PNG")
+        return bytes(data)
+
+    files = [(f"{item}.png", png(acorn_toss.paint_item(item, SIDE))) for item, *_rest in acorn_toss.ITEMS]
+    image = QImage(SIDE, SIDE, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(QColor("#b9c6bf"), 5))
+    p.setBrush(QColor("#26322c"))
+    p.drawRoundedRect(QRectF(12, 18, 72, 60), 12, 12)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#f2c14e"))
+    p.drawEllipse(QRectF(54, 28, 16, 16))
+    p.setBrush(QColor("#4fd88f"))
+    p.drawPolygon([QRectF(20, 70, 0, 0).topLeft(), QRectF(42, 42, 0, 0).topLeft(), QRectF(60, 70, 0, 0).topLeft()])
+    p.end()
+    files.append(("custom.png", png(image)))
+    return files
+
+
 def pack(out: Path) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     rows = json.loads((CRITTERS / "village.json").read_text("utf-8"))
@@ -83,6 +123,8 @@ def pack(out: Path) -> Path:
         for name in ("panel.html", "video_overlay.html", "config.html", "app.js", "config.js", "style.css"):
             z.write(HERE / "frontend" / name, name)
         z.writestr("village.json", json.dumps(village, separators=(",", ":")))
+        for name, data in throwables():
+            z.writestr(f"throws/{name}", data)
         for font in ("Nunito-Regular.ttf", "Nunito-SemiBold.ttf", "Nunito-Bold.ttf", "Nunito-ExtraBold.ttf", "Nunito-Black.ttf",
                      "Nunito-OFL.txt"):  # SprigCast's font, in the weights style.css uses
             z.write(ROOT / "src" / "sprigcast" / "data" / "fonts" / font, f"fonts/{font}")

@@ -3,6 +3,9 @@
 
 Not paired: the 6-letter code from the extension's setup page on Twitch, and Connect. Paired: what viewers see, and
 Disconnect. Chat Walkers' own Twitch Extension card pairs the same link; whichever is used, both show it paired.
+
+The window also has Viewer Requests (the list viewers spend Chat Bot points on, viewer_requests) and Waiting for You:
+each request and Critter Memes' meme, with Yes and No (No gives the points back).
 """
 
 from __future__ import annotations
@@ -10,16 +13,20 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy,
+                               QVBoxLayout, QWidget)
 
-from sprigcast import extension_link
+from sprigcast import extension_link, viewer_requests
 from sprigcast.app import theme
 from sprigcast.app.badged import BadgedGroup
-from sprigcast.app.card import CardDialog
+from sprigcast.app.card import SAVE_PILL, CardDialog
 from sprigcast.core.lang import tr, tt
 
 WAIT_MS = 300  # Connect takes a moment: the card looks again this often
 WAIT_S = 15.0  # and gives up looking after this long (the link says why on its own)
+# Yes beside No: the same small pill as Remove's, in Save's green
+YES_PILL = ("QPushButton { border-radius: 15px; padding: 5px 16px; min-height: 20px; font-weight: 800; }"
+            + theme.SAVE_COLORS)
 PLAIN = ("connected", "not connected: get a code from the extension's setup page")  # said by the badge alone
 
 
@@ -120,6 +127,134 @@ class ExtensionCard(BadgedGroup):
         self.refresh()  # paired in Chat Walkers' card meanwhile, or the helper said something new
 
 
+class RequestsCard(BadgedGroup):
+    """Viewer Requests: on or off, the list ("Name, cost" a line) and Say In Chat; saved with Save."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(tt("Viewer Requests"), "", theme.SELECT_TEXT, parent)
+        box = QVBoxLayout(self)
+        box.setSpacing(10)
+        about = QLabel(tr("Viewers spend Chat Bot points on something from your list in the SprigCast extension."
+                          " You say yes or no below; a no gives their points back."))
+        about.setWordWrap(True)
+        about.setStyleSheet(f"color: {theme.TEXT}")
+        box.addWidget(about)
+        self.on = QCheckBox(tr("Viewers can send requests"))
+        box.addWidget(self.on)
+        self.list = QPlainTextEdit()
+        self.list.setAccessibleName(tr("Requests, one a line: name, cost"))
+        self.list.setPlaceholderText(tr("One a line: Sing a song, 1000"))
+        self.list.setFixedHeight(110)
+        box.addWidget(self.list)
+        row = QHBoxLayout()
+        self.say = QCheckBox(tr("Say yes and no in chat"))
+        row.addWidget(self.say, 1)
+        self.save_button = _pill("Save", SAVE_PILL)
+        self.save_button.clicked.connect(self._save)
+        row.addWidget(self.save_button)
+        box.addLayout(row)
+        self.refresh()
+
+    def refresh(self) -> None:
+        data = viewer_requests.load()
+        self.on.setChecked(bool(data.get("enabled")))
+        self.list.setPlainText(str(data.get("list", "")))
+        self.say.setChecked(bool(data.get("say", True)))
+        count = len(viewer_requests.items())
+        self.set_badge(f"{count} on the list" if count else "Off")
+
+    def _save(self) -> None:
+        viewer_requests.set_settings(self.on.isChecked(), self.list.toPlainText(), self.say.isChecked())
+        self.refresh()
+
+
+class WaitingCard(BadgedGroup):
+    """Waiting for You: each request and meme from the extension, oldest first, with Yes and No."""
+
+    MOST_SHOWN = 20
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(tt("Waiting for You"), "", theme.SELECT_TEXT, parent)
+        self.box = QVBoxLayout(self)
+        self.box.setSpacing(8)
+        self.rows = QVBoxLayout()
+        self.rows.setSpacing(6)
+        self.box.addLayout(self.rows)
+        self.empty = QLabel(tr("Nothing waiting. Requests and memes from viewers show up here."))
+        self.empty.setWordWrap(True)
+        self.empty.setStyleSheet(f"color: {theme.MUTED}")
+        self.box.addWidget(self.empty)
+        self.all_no = _pill("No to All", theme.REMOVE_PILL)
+        self.all_no.setToolTip(tr("Say no to everything waiting: their points go back"))
+        self.all_no.clicked.connect(lambda: (viewer_requests.decline_all(), self.refresh()))
+        self.all_no.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.box.addWidget(self.all_no, 0, Qt.AlignmentFlag.AlignRight)
+        self._seen = -1
+        self._look = QTimer(self, interval=1000)  # what's waiting changes on the UI thread: shown within a second
+        self._look.timeout.connect(self._looked)
+        self.refresh()
+
+    def _looked(self) -> None:
+        if viewer_requests.VERSION[0] != self._seen:
+            self.refresh()
+
+    def refresh(self) -> None:
+        self._seen = viewer_requests.VERSION[0]
+        while self.rows.count():
+            item = self.rows.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        waiting = viewer_requests.waiting()
+        for row in waiting[: self.MOST_SHOWN]:
+            self.rows.addWidget(self._row(row))
+        self.empty.setVisible(not waiting)
+        self.all_no.setVisible(len(waiting) > 1)
+        self.set_badge(f"{len(waiting)} waiting" if waiting else "None")
+
+    def _row(self, row: dict) -> QWidget:
+        line = QWidget()
+        lay = QHBoxLayout(line)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        if row.get("kind") == "meme":
+            what = tr("Meme") + f": \"{row.get('top', '')}\" / \"{row.get('bottom', '')}\""
+        else:
+            what = str(row.get("what", ""))
+            if row.get("note"):
+                what += f" ({row['note']})"
+        words = QLabel(f"<b>{_plain(row.get('name', ''))}</b>  {_plain(what)}"
+                       + (f"  <span style='color:{theme.MUTED}'>· {int(row.get('cost') or 0):,}</span>" if row.get("cost") else ""))
+        words.setTextFormat(Qt.TextFormat.RichText)
+        words.setWordWrap(True)
+        lay.addWidget(words, 1)
+        yes = _pill("Yes", YES_PILL)
+        yes.setMinimumWidth(60)
+        yes.clicked.connect(lambda _=False, n=row["n"]: (viewer_requests.approve(n), self.refresh()))
+        no = _pill("No", theme.REMOVE_PILL)
+        no.setMinimumWidth(60)
+        no.setToolTip(tr("Their points go back"))
+        no.clicked.connect(lambda _=False, n=row["n"]: (viewer_requests.decline(n), self.refresh()))
+        lay.addWidget(yes, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(no, 0, Qt.AlignmentFlag.AlignTop)
+        return line
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self.refresh()
+        self._look.start()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        super().hideEvent(event)
+        self._look.stop()
+
+
+def _plain(text) -> str:
+    """A viewer's words, never read as markup."""
+    import html
+
+    return html.escape(str(text or ""))
+
+
 class ExtensionWindow(CardDialog):
     """Tools → Twitch Extension: the pairing card on its own, left open beside the app while you get a code on Twitch."""
 
@@ -129,6 +264,10 @@ class ExtensionWindow(CardDialog):
         self.card = ExtensionCard()
         self.card.setTitle(tr("Pair With Your Channel"))  # the window's heading already says "Twitch Extension"
         self.body.addWidget(self.card)
+        self.waiting = WaitingCard()
+        self.body.addWidget(self.waiting)
+        self.requests = RequestsCard()
+        self.body.addWidget(self.requests)
 
 
 def open_twitch_extension(window) -> ExtensionWindow:

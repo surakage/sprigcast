@@ -68,11 +68,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 72, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "All 151 critters move like Chat Walkers', with new 3D Baskets: leaps, wobbles, break-outs and all."}
+          "new": "A Catch button in the SprigCast Twitch extension throws a Basket while a critter is out."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -517,6 +517,31 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
     if settings.get("say_misses", False):
         said_after(start, "missed", community.words(MISSED, **words))
     return "missed"
+
+
+EXTENSION_SAYS = {"caught": "You caught it! It's in your Field Journal.", "missed": "It broke out of your Basket! Try again.",
+                  "fled": "It broke out and ran off!", "none": "No critter is out right now.",
+                  "too late": "Too late, it wandered off.", "in a basket": "It's in a Basket right now. Wait a moment.",
+                  "already": "You caught this one already.", "have it": "It's already in your Field Journal.",
+                  "cooldown": "Your arm needs a rest. Try again in a few seconds."}
+
+
+def extension_throw(settings: dict[str, Any], key: str, name: str, now: float | None = None) -> str:
+    """The Catch button in the SprigCast Twitch extension: a plain Basket, as !catch throws one (free, with Chat
+    Cooldown). What to tell the viewer."""
+    if not settings.get("extension_button", True):
+        return "The Catch button is off for this stream."
+    result = throw(settings, key, name, "jar", time.monotonic() if now is None else now, paid=False)
+    return EXTENSION_SAYS.get(result, "Something went wrong. Try again.")
+
+
+def extension_view(now: float, wall: float) -> dict | None:
+    """For the extension's Catch button: the critter out now and when it leaves (Unix seconds), or None."""
+    visit = STATE.visit
+    if visit is None or visit.status != "wild" or now >= visit.ends:
+        return None
+    return {"name": visit.critter.name, "art": visit.critter.art, "glimmer": bool(visit.glimmer),
+            "until": int(wall + visit.ends - now)}
 
 
 def heard(event: StreamEvent, now: float | None = None) -> str | None:
@@ -1785,7 +1810,7 @@ def _editing_picture(cls, settings: dict[str, Any], detail: float):
 @register(KIND)
 class CritterCatchSource(Source):
     label = "Critter Catch"
-    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "chat_points": 25, "jar_rewards": True,
+    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "chat_points": 25, "jar_rewards": True, "extension_button": True,
                 "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "jar_title": "Throw a Basket",
                 "honey_title": "Throw a Honey Basket", "moon_title": "Throw a Moon Basket", "wait_min": 6, "wait_max": 12,
                 "first_catch_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
@@ -1806,8 +1831,8 @@ class CritterCatchSource(Source):
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("On Screen", ("on_screen", "look")),
-        ("Catching", ("command", "chat_throws", "twitch_typed", "chat_cooldown", "first_catch_only", "catch_again",
-                      "chat_points")),
+        ("Catching", ("command", "chat_throws", "twitch_typed", "extension_button", "chat_cooldown",
+                      "first_catch_only", "catch_again", "chat_points")),
         # (user 2026-12-08: plugins never make their own rewards) each basket is a reward picked from Tools > Rewards;
         # their old name and cost boxes sat in the last tab (Sound) as leftovers (Dew's sweep 48)
         ("Channel Point Baskets", ("jar_reward_id", "honey_reward_id", "moon_reward_id", "kick_jars",
@@ -1822,7 +1847,8 @@ class CritterCatchSource(Source):
     # (user 2026-12-22 "simplify ... easy to setup", Petal's step pages) the everyday settings as steps; the odds,
     # shares and caps (fine as they are for most streams) wait under More
     steps = (("Put It On Screen", ("on_screen", "look")),
-             ("How Viewers Catch", ("command", "chat_throws", "twitch_typed", "chat_cooldown", "first_catch_only",
+             ("How Viewers Catch", ("command", "chat_throws", "twitch_typed", "extension_button", "chat_cooldown",
+                                    "first_catch_only",
                                     "catch_again", "chat_points")),
              ("Channel Point Baskets", ("jar_rewards", "jar_reward_id", "honey_reward_id", "moon_reward_id",
                                         "kick_jars", "kick_jar_reward_id", "kick_honey_reward_id",
@@ -1832,7 +1858,8 @@ class CritterCatchSource(Source):
     reward_picks = {**{f"{jar}_reward_id": ("twitch", lambda jar=jar: REWARDS.get(jar)) for jar in JARS},
                     **{f"kick_{jar}_reward_id": ("kick", lambda jar=jar: KICK_REWARDS.get(jar)) for jar in JARS}}
     form_hides = ("jar_cost", "honey_cost", "moon_cost", "jar_title", "honey_title", "moon_title")
-    labels = {"chat_points": "Chat Bot Points", "chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too", "kick_jars": "Kick Baskets",
+    labels = {"chat_points": "Chat Bot Points", "chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too",
+              "extension_button": "Catch Button In the Twitch Extension", "kick_jars": "Kick Baskets",
               "jar_reward_id": "Basket", "honey_reward_id": "Honey Basket", "moon_reward_id": "Moon Basket",
               "kick_jar_reward_id": "Kick Basket", "kick_honey_reward_id": "Kick Honey Basket",
               "kick_moon_reward_id": "Kick Moon Basket",

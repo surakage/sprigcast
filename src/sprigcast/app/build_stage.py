@@ -447,6 +447,7 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "emote_wall": ("shapes", "magenta"), "fan_crown": ("health", "rose"), "first_five": ("flag", "teal"),
     "punishments": ("ban", "orange"), "roll_call": ("people", "teal"), "text_to_speech": ("sound", "blue"),
     "ending_cards": ("power", "violet"), "word_bloom": ("bloom", "rose"),
+    "acorn_toss": ("target", "orange"), "critter_memes": ("chat", "magenta"), "critter_bingo": ("star", "teal"),
 }
 PLUGIN_TILE = ("plugleaf", "green")  # a plugin that names no icon of its own
 

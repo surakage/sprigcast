@@ -12,6 +12,12 @@ Walkers leaf):
                 names), so a viewer who shared their Twitch ID sees their own place; with levels on, their XP and
                 level the same way
     every 10 s  walker picks viewers made in the extension are collected (only with a Chat Walkers leaf)
+    every 3 s   what viewers did in the extension (a Catch, a throw, a meme, a request, a Word Bloom guess, a bingo
+                card or call) is collected while one of those is on, with their Twitch ids; names come from the
+                Chat Bot's points or Critter Catch, else Twitch. The answer to each goes back to that viewer only.
+                The lists viewers pick from (Viewer Requests, Acorn Toss, Critter Memes, the Chat Bot's latest
+                quotes) are sent when they change.
+    every 10 s  live or not, when it changed: Next Stream's times, so the extension shows them offline too
     every 10 s  live or not, when it changed: which of these are on in SprigCast and the step that turns the others on
                 (setup_now), for the streamer's own Configure page on Twitch. Viewers never get it.
 The calls run on a helper thread. The key is kept like your other keys (encrypted on Windows). Nothing viewers see is
@@ -39,12 +45,18 @@ EBS = "https://extension.slothbloom.com"
 SECRET = "chat_walkers/extension"
 SNAPSHOT_EVERY_S = 5.0
 PICKS_EVERY_S = 10.0
+ACTS_EVERY_S = 3.0  # while viewers can do something in the extension: a Catch shouldn't wait long
+ACTS_KINDS = ("critter_catch", "word_bloom", "acorn_toss", "critter_memes", "critter_bingo")
+REQUESTS = "requests"  # Viewer Requests (not a leaf: on while its list is)
+QUOTES_SENT = 40
+MAX_EXTRAS = 16 * 1024
+EXTRAS_EVERY_S = 20.0  # the lists (a folder of pictures, the quote book) are looked at this often
 SETUP_EVERY_S = 10.0
 SETUP_RETRY_S = 300.0  # after a round that didn't get through
 MAX_SNAPSHOT = 4096
 BOARD_ROWS = 10
 KINDS = ("critter_catch", "chat_walkers", "fan_crown", "roll_call", "first_five", "punishments", "break_guard",
-         "word_bloom")
+         "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo")
 BOT = "chat_points"  # the Chat Bot's points board (not a leaf: on while the bot's points are on for Twitch)
 LEVELS = "levels"  # the Chat Bot's levels board (on while levels are on for Twitch)
 LEVEL_ROWS = 15
@@ -159,7 +171,8 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
     levels = ((live or {}).get("bot") or {}).get("levels")
     if LEVELS in on and levels is not None:
         shown["boards"][LEVELS] = {**levels, "rows": [list(r) for r in levels.get("rows") or []]}
-    for key, kind in (("punish", "punishments"), ("stream", "break_guard")):
+    for key, kind in (("punish", "punishments"), ("stream", "break_guard"), ("catch", "critter_catch"),
+                      ("bloom", "word_bloom"), ("storm", "acorn_toss"), ("bingo", "critter_bingo")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
     text = json.dumps(shown, separators=(",", ":"))
@@ -342,6 +355,13 @@ class Link:
         self._setup_at = float("-inf")
         self._snapshot_at = 0.0
         self._picks_at = 0.0
+        self._last_extras = ""
+        self._last_schedule: dict | None = None
+        self._schedule_at = float("-inf")
+        self.acts: list[dict] = []  # what viewers did in the extension, with their names (appended on a helper thread)
+        self._names: dict[str, str] = {}  # Twitch id -> name, looked up once a run
+        self._acts_lock = threading.Lock()
+        self.extras_at = float("-inf")
         self._busy = threading.Lock()
         self._missing: set[str] = set()  # helper paths that answered 404 (an older helper): not sent this run
         self.picks: list[dict] = []  # collected, for the plugin to apply (appended on a helper thread)
@@ -413,7 +433,9 @@ class Link:
             return
         now = time.monotonic() if now is None else now
         send_snapshot = now - self._snapshot_at >= SNAPSHOT_EVERY_S
-        take_picks = "chat_walkers" in on and now - self._picks_at >= PICKS_EVERY_S
+        acting = bool(on & {*ACTS_KINDS, REQUESTS})
+        take_picks = (("chat_walkers" in on and now - self._picks_at >= PICKS_EVERY_S)
+                      or (acting and now - self._picks_at >= ACTS_EVERY_S))
         if not (send_snapshot or take_picks):
             return
         if not self._busy.acquire(blocking=False):
@@ -426,6 +448,41 @@ class Link:
 
         workers.run(lambda: self._round(auth, set(on), dict(monthly), send_snapshot, take_picks, live),
                     name="extension-link")
+
+    def schedule_due(self, now: float) -> bool:
+        return "/v1/schedule" not in self._missing and now - self._schedule_at >= SETUP_EVERY_S
+
+    def send_schedule(self, times: dict | None, now: float) -> None:
+        """Next Stream's times, live or not: sent only when they changed (none: an empty schedule)."""
+        self._schedule_at = now
+        times = times or {"next": 0, "slots": [], "label": ""}
+        auth = self.auth()
+        if not auth or times == self._last_schedule or not self._busy.acquire(blocking=False):
+            return
+        self._last_schedule = times
+        from sprigcast.core import workers
+
+        workers.run(lambda: self._send(auth, lambda: [("/v1/schedule", times, "POST")]), name="extension-schedule")
+
+    def tell(self, told: dict[str, str]) -> None:
+        """The answers to viewers' acts, each to its viewer only (a helper thread of its own: never held up by a
+        round)."""
+        auth = self.auth()
+        if not auth or not told or "/v1/told" in self._missing:
+            return
+        from sprigcast.core import workers
+
+        def go() -> None:
+            try:
+                _post("/v1/told", auth, {"told": dict(list(told.items())[:50])})
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:
+                    self._missing.add("/v1/told")
+                log.info("twitch extension: an answer to viewers didn't go (%s)", exc.code)
+            except Exception as exc:  # noqa: BLE001
+                log.info("twitch extension: an answer to viewers didn't go (%s)", type(exc).__name__)
+
+        workers.run(go, name="extension-told")
 
     def setup_due(self, now: float) -> bool:
         """Time to look at what's on in SprigCast again (setup_now), for a helper that takes it."""
@@ -464,6 +521,12 @@ class Link:
             bot = (live or {}).get("bot")
             if bot is not None:
                 jobs += self._bot_jobs(bot)
+            extras = (live or {}).get("extras")
+            if extras is not None:
+                text = extras_text(extras)
+                if text != self._last_extras:
+                    self._last_extras = text
+                    jobs.append(("/v1/extras", text.encode(), "POST"))
         if take_picks:
             jobs.append(("/v1/picks", None, "GET"))
         return jobs
@@ -500,6 +563,7 @@ class Link:
         """Everything goes again next round (after pairing, or a round that didn't go through)."""
         self._last_snapshot, self._last_journals, self._last_commands, self._last_ranks = "", {}, "", {}
         self._last_levels, self._last_setup = {}, {}
+        self._last_extras, self._last_schedule = "", None
         self._setup_at = time.monotonic() + SETUP_RETRY_S - SETUP_EVERY_S  # (off air too, so not every few seconds)
 
     def _round(self, auth: str, on: set[str], monthly: dict[str, bool], send_snapshot: bool,
@@ -525,6 +589,15 @@ class Link:
                     continue
                 if path == "/v1/picks":
                     self.picks.extend(p for p in answer.get("picks") or [] if isinstance(p, dict))
+                    del self.picks[:-200]
+                    acts = [a for a in answer.get("acts") or [] if isinstance(a, dict) and str(a.get("user", "")).isdigit()]
+                    if acts:
+                        names = self.names_of({str(a["user"]) for a in acts})
+                        for a in acts:
+                            a["name"] = names.get(str(a["user"])) or "A viewer"
+                        with self._acts_lock:
+                            self.acts.extend(acts)
+                            del self.acts[:-300]
             self.status = "connected" if not self._missing - {"/v1/setup"} else \
                 "connected (the extension's helper needs an update for the Chat Bot's commands and points)"
         except urllib.error.HTTPError as exc:
@@ -541,6 +614,65 @@ class Link:
             self._sent_nothing()
         finally:
             self._busy.release()
+
+
+    def take_acts(self) -> list[dict]:
+        with self._acts_lock:
+            acts, self.acts = self.acts, []
+        return acts
+
+    def names_of(self, uids: set[str]) -> dict[str, str]:
+        """Twitch id -> name, on the helper thread: the Chat Bot's points and Critter Catch know most viewers;
+        the rest are asked of Twitch once (kept for the run)."""
+        out = {u: self._names[u] for u in uids if u in self._names}
+        todo = [u for u in uids if u not in out]
+        if todo:
+            try:
+                from sprigcast import chat_bot
+
+                ledger = chat_bot._ledger()["viewers"]
+                for u in list(todo):
+                    row = ledger.get(f"twitch:{u}")
+                    if row and row.get("name"):
+                        out[u] = self._names[u] = str(row["name"])[:40]
+            except Exception:  # noqa: BLE001 (no points file yet)
+                pass
+            todo = [u for u in todo if u not in out]
+        if todo and (cc := _loaded("critter_catch")) is not None:
+            for u in list(todo):
+                row = cc.JOURNAL.keepers.get(f"twitch:{u}")
+                if row and row.get("name"):
+                    out[u] = self._names[u] = str(row["name"])[:40]
+            todo = [u for u in todo if u not in out]
+        if todo:
+            try:
+                from urllib.parse import urlencode
+
+                from sprigcast.output import twitch_auth
+
+                query = urlencode([("id", u) for u in todo[:100]])
+                for row in twitch_auth.helix_get(lambda _uid: f"/users?{query}").get("data") or []:
+                    out[str(row["id"])] = self._names[str(row["id"])] = str(row.get("display_name") or row.get("login"))[:40]
+            except Exception as exc:  # noqa: BLE001 (not signed in to Twitch: "A viewer")
+                log.info("twitch extension: viewers' names couldn't be looked up (%s)", type(exc).__name__)
+        return out
+
+
+def extras_text(extras: dict) -> str:
+    """The lists viewers pick from, as the JSON sent, trimmed to fit MAX_EXTRAS (quotes go first, then memes'
+    pictures)."""
+    shown = {k: v for k, v in extras.items() if v is not None}
+    text = json.dumps(shown, separators=(",", ":"))
+    for key in ("quotes", "memes"):
+        while len(text) > MAX_EXTRAS and shown.get(key):
+            if key == "memes":
+                if not shown["memes"].get("pics"):
+                    break
+                shown["memes"]["pics"].pop()
+            else:
+                shown["quotes"].pop()
+            text = json.dumps(shown, separators=(",", ":"))
+    return text
 
 
 LINK = Link()
@@ -583,6 +715,37 @@ def live_parts(found: dict[str, dict]) -> dict:
             picks = list(g.picks)
         cost = int(settings.get("raid_pick_cost", 500) or 500) if settings.get("viewer_raid_picks", False) else None
         out["stream"] = stream_view(guard, picks, cost, now_mono, now_wall)
+    if "critter_catch" in found and (c := _loaded("critter_catch")) is not None:
+        settings = {**c.CritterCatchSource.defaults, **found["critter_catch"]}
+        if settings.get("extension_button", True) and (view := c.extension_view(now_mono, now_wall)) is not None:
+            out["catch"] = view
+    if "word_bloom" in found and (w := _loaded("word_bloom")) is not None:
+        out["bloom"] = w.extension_view(now_mono, now_wall)
+    if "acorn_toss" in found and (a := _loaded("acorn_toss")) is not None:
+        out["storm"] = a.storm_view({**a.AcornTossSource.defaults, **found["acorn_toss"]}, now_mono)
+    if "critter_bingo" in found and (b := _loaded("critter_bingo")) is not None:
+        out["bingo"] = b.extension_view(now_mono, now_wall)
+    return out
+
+
+def extras_now(found: dict[str, dict]) -> dict:
+    """The lists viewers pick from (on the UI thread): Viewer Requests, Acorn Toss's throwables, Critter Memes'
+    pictures, the Chat Bot's latest quotes."""
+    from sprigcast import viewer_requests
+
+    out: dict[str, Any] = {"requests": [[i["id"], i["name"], i["cost"]] for i in viewer_requests.items()] or None}
+    if "acorn_toss" in found and (a := _loaded("acorn_toss")) is not None:
+        out["throws"] = a.menu(found["acorn_toss"])
+    if "critter_memes" in found and (m := _loaded("critter_memes")) is not None:
+        out["memes"] = m.menu(found["critter_memes"])
+    try:
+        from sprigcast import chat_quotes
+
+        rows = chat_quotes.listing("", 0, QUOTES_SENT, newest_first=True).get("quotes") or []
+        out["quotes"] = [[int(r["id"]), str(r["text"])[:300], str(r.get("game") or "")[:40], str(r.get("at") or "")[:10]]
+                         for r in rows] or None
+    except Exception:  # noqa: BLE001 (no quote book yet)
+        out["quotes"] = None
     return out
 
 
@@ -591,11 +754,14 @@ def live_parts(found: dict[str, dict]) -> dict:
 
 STORE_NAMES = {"break_guard": "Break & End Guard", "punishments": "Streamer Punishments", "chat_walkers": "Chat Walkers",
                "critter_catch": "Critter Catch", "fan_crown": "Fan Crown", "roll_call": "Roll Call",
-               "first_five": "First Five", "word_bloom": "Word Bloom"}
+               "first_five": "First Five", "word_bloom": "Word Bloom", "next_stream": "Next Stream",
+               "acorn_toss": "Acorn Toss", "critter_memes": "Critter Memes", "critter_bingo": "Critter Bingo"}
+SPENDS = ("acorn_toss", "critter_memes", REQUESTS)  # viewers spend Chat Bot points on these
 REDEEMED = ("punishments", "fan_crown", "roll_call", "first_five")  # viewers use these with Twitch channel points only
 
 
-def setup_of(found: dict[str, dict], installed: set[str], bot: dict, commands: int, signed_in: bool) -> dict[str, list]:
+def setup_of(found: dict[str, dict], installed: set[str], bot: dict, commands: int, signed_in: bool,
+             requests: int = 0, quotes: int = 0) -> dict[str, list]:
     """{part: [on, words]} for each switch on the Configure page. Off: the step that turns it on. On: "" or what's
     left off in it. `found`: the plugins in the garden with their settings; `bot`: the Chat Bot's settings;
     `commands`: how many of its commands viewers can use on Twitch."""
@@ -619,7 +785,22 @@ def setup_of(found: dict[str, dict], installed: set[str], bot: dict, commands: i
             out["critter_catch"][1] = "Baskets for channel points are off in its settings."
         elif not signed_in:
             out["critter_catch"][1] = "Sign in to Twitch in SprigCast, so viewers can redeem Baskets."
+    if out["critter_catch"][0]:
+        out["catch_button"] = [True, ""] if found["critter_catch"].get("extension_button", True) else \
+            [False, "The Catch button is off. Turn on Catch Button In the Twitch Extension in Critter Catch's settings."]
+    else:
+        out["catch_button"] = [False, "Needs Critter Catch. " + out["critter_catch"][1]]
+    if out["next_stream"][0] and not str(found["next_stream"].get("when", "")).strip():
+        out["next_stream"] = [False, "No times yet. Add When in Next Stream's settings."]
+    out[REQUESTS] = [True, ""] if requests else \
+        [False, "No requests yet. Turn on Viewer Requests and write your list in Tools → Twitch Extension."]
     where = "in Tools → Chat → Chat Bot"
+    out["quotes"] = [True, ""] if quotes else [False, f"No quotes yet. Add some with !addquote or {where} → Quotes."]
+    points = bot.get("points") or {}
+    if not (bot.get("enabled", True) and points.get("enabled") and "twitch" in (points.get("places") or ())):
+        for part in SPENDS:
+            if out[part][0]:
+                out[part][1] = "Free for now: viewers pay with Chat Bot points once Points are on for Twitch."
     if not bot.get("enabled", True):
         for part in ("commands", BOT, LEVELS):
             out[part] = [False, f"The Chat Bot is off. Turn it on {where}."]
@@ -648,7 +829,16 @@ def setup_now(api) -> dict[str, list]:
             found[source.kind] = {**getattr(source_class(source.kind), "defaults", {}), **source.settings}
     installed = {kind for kind in STORE_NAMES if source_class(kind) is not None}
     bot = chat_bot.load()
-    return setup_of(found, installed, bot, len(bot_commands(bot)), twitch_auth.remembered_login() != "")  # (None: not known)
+    from sprigcast import viewer_requests
+
+    try:
+        from sprigcast import chat_quotes
+
+        quotes = chat_quotes.count()
+    except Exception:  # noqa: BLE001 (no quote book)
+        quotes = 0
+    return setup_of(found, installed, bot, len(bot_commands(bot)), twitch_auth.remembered_login() != "",  # (None: not known)
+                    len(viewer_requests.items()), quotes)
 
 
 def look(api) -> None:
@@ -662,15 +852,32 @@ def look(api) -> None:
     now = time.monotonic()
     if LINK.setup_due(now):
         LINK.send_setup(setup_now(api), now)
-    if live_for_viewers() is None:  # a Test Only stream isn't live for viewers
-        return
     found: dict[str, dict] = {}
     for source in api.col.sources:
         if source.kind in KINDS and source.kind not in found:
             found[source.kind] = source.settings
+    if LINK.schedule_due(now):
+        times = None
+        if "next_stream" in found and (ns := _loaded("next_stream")) is not None:
+            times = ns.schedule({**ns.NextStreamSource.defaults, **found["next_stream"]})
+        LINK.send_schedule(times, now)
+    if live_for_viewers() is None:  # a Test Only stream isn't live for viewers
+        LINK.take_acts()
+        return
+    if LINK.acts:
+        from sprigcast import extension_acts
+
+        LINK.tell(extension_acts.handle(LINK.take_acts(), found))
     monthly = {kind: bool(settings.get("monthly_reset", True)) for kind, settings in found.items()}
     live = live_parts(found)
+    if now - LINK.extras_at >= EXTRAS_EVERY_S:  # (sent only when they changed)
+        LINK.extras_at = now
+        live["extras"] = extras_now(found)
     on = set(found)
+    from sprigcast import viewer_requests
+
+    if viewer_requests.items():
+        on.add(REQUESTS)
     bot = live_bot()
     if bot is not None:
         live["bot"] = bot

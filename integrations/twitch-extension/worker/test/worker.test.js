@@ -226,3 +226,56 @@ test("the setup page hears what's on in SprigCast, and viewers don't", async () 
   assert.equal(seen.includes("installed"), false);
   assert.equal((await call(env, "/v1/setup", { method: "POST", token: `42.${key}`, body: {} })).status, 200);
 });
+
+test("viewers' acts reach SprigCast once, checked and spaced, and each viewer hears only their own answer", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const app = `42.${key}`;
+  const viewer = await jwt({ role: "viewer", user_id: "7" });
+  const act = (token, body) => call(env, "/v1/act", { method: "POST", token, body });
+  assert.equal((await act(await jwt({ role: "viewer" }), { kind: "catch" })).status, 403);  // not shared
+  assert.equal((await act(viewer, { kind: "hack" })).status, 409);
+  assert.equal((await act(viewer, { kind: "throw", id: "acorn", x: 4, y: -1 })).status, 200);
+  assert.equal((await act(viewer, { kind: "catch" })).status, 409);  // too soon after the last
+  const { picks, acts } = await (await call(env, "/v1/picks", { token: app })).json();
+  assert.deepEqual(picks, []);
+  assert.equal(acts.length, 1);
+  assert.deepEqual([acts[0].user, acts[0].kind, acts[0].id, acts[0].x, acts[0].y], ["7", "throw", "acorn", 1, 0]);
+  assert.deepEqual((await (await call(env, "/v1/picks", { token: app })).json()).acts, []);
+  await call(env, "/v1/told", { method: "POST", token: app, body: { told: { 7: "Your acorn flew!", 8: "Nope" } } });
+  assert.equal((await (await call(env, "/v1/told", { token: viewer })).json()).told.text, "Your acorn flew!");
+  const other = await jwt({ role: "viewer", user_id: "9" });
+  assert.equal((await (await call(env, "/v1/told", { token: other })).json()).told, null);
+  assert.equal((await call(env, "/v1/told", { method: "POST", body: { told: {} } })).status, 401);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["word_bloom"] } });
+  assert.equal((await act(other, { kind: "guess", word: "Bloom!" })).status, 409);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: [] } });
+  assert.equal((await act(other, { kind: "meme", id: "moplet" })).status, 409);  // no caption
+});
+
+test("the lists and Next Stream's times reach viewers, live or not, unless hidden", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const app = `42.${key}`;
+  const extras = { requests: [["r1", "Sing a song", 500]], throws: [["acorn", "Acorn", 50]], quotes: [[1, "hi"]],
+                   other: "never kept" };
+  assert.equal((await call(env, "/v1/extras", { method: "POST", token: app, body: extras })).status, 200);
+  assert.equal((await call(env, "/v1/schedule", { method: "POST", token: app,
+                                                   body: { next: 1900000000, slots: [1900000000, "x"], label: "On next" } })).status, 200);
+  const seen = async () => (await call(env, "/v1/state", { token: await jwt({ role: "viewer" }) })).json();
+  let state = await seen();
+  assert.deepEqual(state.requests, extras.requests);
+  assert.deepEqual(state.throws, extras.throws);
+  assert.equal(state.other, undefined);
+  assert.deepEqual(state.schedule, { next: 1900000000, slots: [1900000000], label: "On next" });
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["requests", "next_stream"] } });
+  state = await seen();
+  assert.equal(state.requests, undefined);
+  assert.equal(state.schedule, undefined);
+  assert.deepEqual(state.quotes, [[1, "hi"]]);
+  assert.equal((await call(env, "/v1/extras", { method: "POST", token: app, body: { quotes: "x".repeat(20000) } })).status, 413);
+});

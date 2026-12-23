@@ -1,4 +1,8 @@
 {
+ "acorn_toss": [
+  70,
+  "d5d81a4ccc882184d80c5811453e32214a3471a0be4daa3e609b86084b80ec92"
+ ],
  "ad_break": [
   71,
   "126b112acb7bde758389f3fa599d493ed5460703447ff1b893d52754370f7de6"
@@ -35,9 +39,17 @@
   70,
   "2280e529dac656683788a4e25c264c30354f119e002ae00f310776116d5b8b35"
  ],
+ "critter_bingo": [
+  70,
+  "5c8157b2ea3758be4bd8d20f79f9c4a6ef33dd2117738fced7772fa34349c838"
+ ],
  "critter_catch": [
-  72,
-  "48a14ecb03a4cc1c9a6e3a637c7c1c8841c0b892022fef7febcca0000e5bdf89"
+  73,
+  "1f3d4615a33623f55bb6a39f0430ac2b132591b8e6e1d991bbee74bd40d43248"
+ ],
+ "critter_memes": [
+  70,
+  "a81da80b1f063e53b0a03eafe33b3d9480860a8a4ec3ee9bb6d92676422d19a5"
  ],
  "death_count": [
   70,
@@ -108,8 +120,8 @@
   "f1585eeb72930112fca1947e95981bb43ceb6248844c0f5ac025d7d8d02b3414"
  ],
  "next_stream": [
-  70,
-  "4630a1f91dcdcb958304dc08fce3e2e868c6bcdd9cc6982d0fbde40142dd327a"
+  71,
+  "58dea2bd2d8fbf97d608f8434140e535f20b4b00462965463440264885d47f28"
  ],
  "now_playing": [
   70,
@@ -176,8 +188,8 @@
   "2926fe0a278ea0d6b34dbcd70d90bc080c32d7241de9b9bc6fd8d31d2e833d2b"
  ],
  "word_bloom": [
-  71,
-  "55c8c551d4dc0c73b0d9c6168a1803c8b5420065fe35de695787c6c2af219248"
+  72,
+  "8bc12fabdb4234a56bba085cb2f436acee5912f52e889e720ea69d330f984613"
  ],
  "word_count": [
   71,
