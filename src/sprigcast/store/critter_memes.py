@@ -300,6 +300,9 @@ def from_viewer(key: str, name: str, picture: str, top: str, bottom: str, mood: 
         return refuse("Critter Memes isn't on screen right now.")
     if bits > 0 and picture != CAM:
         return refuse("Bits only pay for Snap the Streamer.")
+    if 0 < bits < snap_bits(settings):  # an older, cheaper product (the price went up): not a snap, not saved
+        log.info("critter memes: a snap paid below the Snap Price wasn't used")
+        return f"A snap is {snap_bits(settings)} Bits now, so that {bits} Bits purchase couldn't be used."
     paid = bits > 0 or saved
     if picture == CAM and place == "twitch" and snap_bits(settings) and not paid:
         return "Snap the Streamer takes Bits: send it from the Twitch extension under the stream."

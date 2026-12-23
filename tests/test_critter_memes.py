@@ -315,3 +315,11 @@ def test_snap_the_streamer_takes_bits_and_a_no_saves_the_snap(memes, monkeypatch
     m._LAST.clear()
     assert m.from_viewer("youtube:1", "Fern", m.CAM, "me", "irl", place="youtube", api=api).startswith(("Sent!", "Not"))
     assert m.snap_bits({"snap_bits": "0"}) == 0 and m.snap_bits({"snap_bits": "7"}) == 100
+    # the receipt has to match the Snap Price now; a saved snap needs one in the Pouch
+    m._LAST.clear()
+    waiting = len(vr.waiting())
+    assert "couldn't be used" in m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=api, bits=25)
+    assert pouch["twitch:1"]["snap"] == 2 and len(vr.waiting()) == waiting
+    pouch["twitch:1"]["snap"] = 0
+    assert m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=api, saved=True) == "You don't have a saved snap."
+    assert len(vr.waiting()) == waiting
