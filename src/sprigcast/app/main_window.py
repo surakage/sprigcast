@@ -1016,6 +1016,7 @@ class MainWindow(QMainWindow):
         self.meter_label.setToolTip(tr(self._meter_tip))
         self.stats_strip = StatsStrip(self.status, self.meter_label, self.stats_panel)
         self.stats_strip.on_open = self._refresh_stats_panel
+        self.stats_panel.on_garden_check = lambda: (self.stats_strip.card.hide(), self._open_garden_check())
         # Version 1: no status bar. Its messages show in a small card at the bottom (app/notes.py); the numbers it
         # showed are in the status pill, which (and Ctrl+Shift+S) opens the same "all the numbers" card.
         from sprigcast.app.notes import Notes
@@ -5112,6 +5113,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_meter(self) -> None:
         self.last_resources = self.meter.sample()
+        self.stats_panel.remember(cpu=self.last_resources.get("cpu"))
         self._watch_encoders()
         self.meter_label.setText(describe(self.last_resources))
         self.live_side.stats.setText(describe(self.last_resources))
@@ -5435,6 +5437,7 @@ class MainWindow(QMainWindow):
                 break
             if isinstance(event, Stats):
                 self._last_stats = event
+                self.stats_panel.remember(frame_ms=event.render_ms)
                 if self.stats_strip.is_open():
                     self._refresh_stats_panel()
                 self._show_render_health(event)
@@ -15338,12 +15341,32 @@ class MainWindow(QMainWindow):
         modal(doctor.DoctorDialog(self._checkup, self))
 
     def _refresh_stats_panel(self) -> None:
+        """All the Numbers (Ctrl+Shift+S): only while it is open (once a second, with the engine's numbers)."""
+        from sprigcast.core.scene import drawing_fps
+
+        services = {o.id: o.service for o in self.collection.outputs if o.type == "stream"}
         outputs = []
         if self.streaming is not None:
-            outputs += [(f"Stream: {st.name}", st) for _, st in self.streaming.streamers]
+            for _, st in self.streaming.streamers:
+                outputs.append((st.name, st, services.get(getattr(st, "output_id", None)) or "custom"))
         if self.recording is not None:
-            outputs += [(f"Recording: {canvas_id}", rec) for canvas_id, rec in self.recording.recorders]
-        self.stats_panel.refresh(self._last_stats, outputs, self._recordings_folder())
+            recorders = list(self.recording.recorders)
+            for canvas_id, rec in recorders:
+                label = tt("Recording") if len(recorders) == 1 else f"{tt('Recording')} · {tt(str(canvas_id).title())}"
+                outputs.append((label, rec))
+        parts = getattr(self, "_side_parts", None) or {}
+        clock = ""
+        for kind, word in (("live", "Live"), ("rec", "Recording")):
+            if kind in parts:
+                top = parts[kind][0]
+                clock = f"{tt(word)} {top // 3600}:{top // 60 % 60:02d}:{top % 60:02d}"
+                break
+        judge = getattr(self, "_judge", None)
+        canvases = self.collection.canvases
+        self.stats_panel.refresh(self._last_stats, outputs, self._recordings_folder(),
+                                 resources=getattr(self, "last_resources", None),
+                                 word=getattr(judge, "word", "") or "Starting", clock=clock,  # (no word before the first second is judged)
+                                 canvas=canvases[0] if canvases else None, drawing_fps=drawing_fps(canvases))
 
 
 class _RowsNeed(QObject):
