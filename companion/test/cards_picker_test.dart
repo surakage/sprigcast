@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/golive/my_pictures.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/cards_page.dart';
+import 'package:sprigcast_companion/golive/privacy_card.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/golive/stand_by.dart';
 import 'package:sprigcast_companion/i18n.dart';
@@ -29,6 +30,14 @@ Future<Uint8List> _photo(Color color) async {
   final image = await rec.endRecording().toImage(800, 450);
   return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
 }
+
+/// The picture on each card shown (a privacy look's own; null = not read yet).
+Iterable<ui.Image?> _art(WidgetTester tester) => tester
+    .widgetList<CustomPaint>(find.byType(CustomPaint))
+    .map((p) => p.painter)
+    .whereType<CardPainter>()
+    .where((p) => privacyStyles.contains(p.style))
+    .map((p) => p.art);
 
 void main() {
   late Directory folder;
@@ -162,6 +171,13 @@ void main() {
       await tester.tap(find.byKey(const Key('card-privacy')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('standBy-padlock')), findsOneWidget);
+      // the pictures are read one after the other
+      for (var i = 0; i < 200 && !_art(tester).every((p) => p != null); i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      expect(_art(tester), isNotEmpty);
+      expect(_art(tester).every((p) => p != null), isTrue); // the shared pictures, not a bare card
       await shot('privacy');
       s.privacyCard.addPictures(['a.png', 'b.png']);
       s.privacyCard.set(line: 'none');

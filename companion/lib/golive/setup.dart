@@ -1,5 +1,6 @@
 // Pieces of Go Live On Phone: the key and sign-in sheet of each place, keys from the PC, Read Chat Aloud, and the
 // cards' pictures and names.
+import 'dart:ui' as ui;
 import 'dart:io' show File;
 
 import 'package:flutter/services.dart' show Clipboard;
@@ -592,18 +593,21 @@ String cardName(String style) => standByNames[style] ?? privacyNames[style] ?? d
 
 /// A card as viewers get it: its look and its words.
 class CardPainter extends CustomPainter {
-  CardPainter(this.style, [this.words = '']);
+  CardPainter(this.style, {this.words = '', this.art});
   final String style, words;
+
+  /// A privacy look's picture ([privacyPicture]).
+  final ui.Image? art;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (standByStyles.contains(style)) return drawStandBy(canvas, style, words, size.width, size.height);
     final dead = deadZoneStyles.contains(style);
-    drawPrivacy(canvas, style, words, size.width, size.height, locked: !dead, micOn: false, deadZone: dead);
+    drawPrivacy(canvas, style, words, size.width, size.height, locked: !dead, micOn: false, deadZone: dead, art: art);
   }
 
   @override
-  bool shouldRepaint(CardPainter old) => old.style != style || old.words != words;
+  bool shouldRepaint(CardPainter old) => old.style != style || old.words != words || old.art != art;
 }
 
 /// One of a card's jokes, for its picture in the app.
