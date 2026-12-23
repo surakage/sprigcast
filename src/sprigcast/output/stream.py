@@ -76,13 +76,13 @@ class Service:
 
 SERVICES: dict[str, Service] = {
     "twitch": Service("Twitch", "rtmp://live.twitch.tv/app", 6000, "horizontal",
-                      "Key: Twitch Creator Dashboard → Settings › Going Live › Destinations → Primary Stream key.",
+                      "Key: Twitch Creator Dashboard → Settings → Stream → Primary Stream key.",
                       1920, 60, 6000, bandwidth_test=True),
     # RTMPS on 443, as Kick and Facebook (which never dropped) go: plain RTMP on 1935 is the port networks shape.
     "youtube": Service("YouTube", "rtmps://a.rtmps.youtube.com:443/live2", 20000, "horizontal",
                        "Key: YouTube Studio → Go live → Stream → Stream key.", 1920, 60, 9000),
     "kick": Service("Kick", "", 8000, "horizontal",
-                    "Key: Kick dashboard → Settings › Going Live › Destinations URL & Key.",
+                    "Key: Kick dashboard → Settings → Stream URL & Key.",
                     1920, 60, 8000, default_server="rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/"),
     "tiktok": Service("TikTok", "", 6000, "vertical",
                       "Server and key: TikTok LIVE Producer (needs LIVE access), copy Server URL and Stream key.",

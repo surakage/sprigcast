@@ -1742,7 +1742,7 @@ class CameraTab(QWidget):
         # A Mac turns the camera on only once it's allowed in System Settings (Login Items & Extensions); macOS
         # opens that page itself when it asks, and this button opens it again.
         self.allow = QPushButton(tt("Open System Settings"))
-        self.allow.setToolTip(tr("System Settings › App → Login Items & Extensions → Camera Extensions: "
+        self.allow.setToolTip(tr("System Settings → General → Login Items & Extensions → Camera Extensions: "
                                  "turn SprigCast Camera on"))
         self.allow.setStyleSheet(theme.PILL_STYLE)
         self.allow.setCursor(Qt.CursorShape.PointingHandCursor)

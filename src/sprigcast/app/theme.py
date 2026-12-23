@@ -1,6 +1,6 @@
 """The Slothbloom look, "Night Canopy": calm near-neutral greens, one green accent, pink only for Live.
 
-Uses Qt's Fusion style so it looks the same on every Windows version. Settings › App picks
+Uses Qt's Fusion style so it looks the same on every Windows version. Settings › Look picks
 the theme (saved in QSettings "general/theme"); the environment variable SPRIGCAST_THEME=system
 overrides it.
 """

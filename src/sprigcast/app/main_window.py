@@ -2141,8 +2141,8 @@ class MainWindow(QMainWindow):
         settings.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: self._open_settings("Video")))
 
     def _preview_live_menu(self, menu: QMenu):
-        """Right-click a canvas on Live → Preview, on or off any time: the same switch as Settings › Canvas → This
-        PC → Preview (a tester on a slow PC asked to turn the preview off, 2026-11-27). Both canvases; Preview while
+        """Right-click a canvas on Live → Preview, on or off any time: the same switch as Settings › Performance ›
+        Preview While Live (a tester on a slow PC asked to turn the preview off, 2026-11-27). Both canvases; Preview while
         live (Smooth, Light, Off) is its own setting."""
         from sprigcast.app.settings_window import preview_on
 
@@ -13861,7 +13861,7 @@ class MainWindow(QMainWindow):
                     time.sleep(0.1)
                 if not virtualcam.installed():
                     if systems.is_mac():
-                        return ("Setup didn't finish. In System Settings › App > Login Items & Extensions, "
+                        return ("Setup didn't finish. In System Settings > General > Login Items & Extensions, "
                                 "switch on SprigCast Camera, then try again.")
                     return systems.on_windows("Setup didn't finish. Try again and allow Windows' prompt.",
                                               "Setup didn't finish. Try again and enter your password.")

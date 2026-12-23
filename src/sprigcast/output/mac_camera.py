@@ -2,7 +2,7 @@
 
 The camera is a system extension inside SprigCast.app (packaging/unix/mac_camera_extension.m). Setting it up asks
 macOS to turn it on (the app's own program, "SprigCast --camera install"); macOS then asks the person once to allow
-it under System Settings › App > Login Items & Extensions. macOS turns on system extensions only for an app in
+it under System Settings > General > Login Items & Extensions. macOS turns on system extensions only for an app in
 the Applications folder.
 
 While the camera is on, SprigCast's feed helper (Contents/MacOS/SprigCastCameraFeed, mac_camera_feed.m) hands the
