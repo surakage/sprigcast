@@ -432,3 +432,31 @@ def test_a_bloom_add_menu_filled_again_never_focuses_a_deleted_find_field():
     assert all(shiboken6.isValid(f) for f in fields)
     assert menu._sprig_find_field in fields
     menu.deleteLater()
+
+
+def test_find_a_sprig_finds_every_word_in_folders_and_plugin_lists():
+    """Dew, PC 0.7-3: "video req" found nothing. Every word counts, anywhere in the name, inside submenus too."""
+    from unittest.mock import MagicMock
+
+    from PySide6.QtWidgets import QApplication, QMenu
+
+    from sprigcast.app.main_window import MainWindow
+
+    QApplication.instance() or QApplication([])
+    menu = QMenu()
+    MainWindow._sprig_finder(MagicMock(), menu)
+    new = menu.addAction("New Bloom…")
+    plugins = menu.addMenu("Plugin Sprig")
+    requests = plugins.addAction("Video Requests")
+    alerts = plugins.addAction("Alerts")
+    folder = menu.addMenu("Plugins")
+    folder.menuAction().setProperty("sprigFolder", True)
+    walkers = folder.addAction("Chat Walkers")
+    menu._sprig_find_field.setText("video req")
+    assert requests.isVisible() and plugins.menuAction().isVisible()
+    assert not alerts.isVisible() and not new.isVisible() and not folder.menuAction().isVisible()
+    menu._sprig_find_field.setText("walkers chat")  # words in any order
+    assert walkers.isVisible() and folder.menuAction().isVisible() and not requests.isVisible()
+    menu._sprig_find_field.setText("")
+    assert all(a.isVisible() for a in (new, requests, alerts, walkers))
+    menu.deleteLater()

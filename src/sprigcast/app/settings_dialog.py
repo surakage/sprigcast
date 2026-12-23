@@ -1042,6 +1042,18 @@ class SettingsDialog(CardDialog):
         if isinstance(text, (QLineEdit, QPlainTextEdit)):  # a text source: type straight away
             text.selectAll()
             text.setFocus()
+        # (Dew, PC 0.7-3) what the form shows as it opens: Save says (and writes) only what was really changed
+        self._shown_values = self.values()
+
+    def to_save(self, before: dict[str, Any]) -> dict[str, Any]:
+        """The leaf's settings after Save: what it had, with every box the person changed, and the boxes it already
+        had a value for. A box left untouched that the leaf never had stays out (it runs on its default, as it
+        did), so a Save no longer writes hundreds of defaults into the garden (Alerts wrote 762)."""
+        shown = getattr(self, "_shown_values", None)
+        now = self.values()
+        if shown is None:
+            return {**before, **now}
+        return {**before, **{k: v for k, v in now.items() if k in before or v != shown.get(k)}}
 
     def _ignore_link(self) -> QPushButton:
         """Edit Ignore List, at the left of Save: Chat Bot's tile and plain words, opening Tools > Chat > Chat Bot on its
@@ -2559,7 +2571,8 @@ class SettingsDialog(CardDialog):
     def accept(self) -> None:
         for key, edit in self.secret_fields.items():
             save_secret(self.secrets[key], edit.text().strip())
-        changed = sorted(k for k, v in self.values().items() if v != self._opened_with.get(k))
+        shown = getattr(self, "_shown_values", None) or self._opened_with  # what the form opened showing
+        changed = sorted(k for k, v in self.values().items() if v != shown.get(k))
         log.info("settings %r: OK, changed %s", self.windowTitle(), ", ".join(changed) or "nothing")
         super().accept()
 
