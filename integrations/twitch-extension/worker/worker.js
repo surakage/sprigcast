@@ -373,20 +373,26 @@ export class ChannelData {
     await this.storage.put("extras", kept);
   }
 
-  // Small pictures of the streamer's own throwables: data URLs of pictures only, each a little one
+  // Small pictures of the streamer's own throwables (and Critter Memes' own pictures, under "memes"): data URLs of
+  // pictures only, each a little one, both inside the one body limit (MAX_PICTURES)
   async setPictures(body) {
-    const kept = {};
-    for (const [id, url] of Object.entries((body && body.throws) || {}).slice(0, 24)) {
-      if (/^my:.{1,30}$/.test(id) && typeof url === "string" && url.length <= MAX_PICTURE && PICTURE_URL.test(url)) {
-        kept[id] = url;
+    const only = (from) => {
+      const kept = {};
+      for (const [id, url] of Object.entries(from || {}).slice(0, 24)) {
+        if (/^my:.{1,30}$/.test(id) && typeof url === "string" && url.length <= MAX_PICTURE && PICTURE_URL.test(url)) {
+          kept[id] = url;
+        }
       }
-    }
-    await this.storage.put("pictures", kept);
+      return kept;
+    };
+    await this.storage.put("pictures", only(body && body.throws));
+    await this.storage.put("memePictures", only(body && body.memes));
   }
 
   async pictures() {
-    if ((await this.hidden()).includes("acorn_toss")) return { throws: {} };
-    return { throws: (await this.storage.get("pictures")) || {} };
+    const hide = await this.hidden();
+    return { throws: hide.includes("acorn_toss") ? {} : (await this.storage.get("pictures")) || {},
+             memes: hide.includes("critter_memes") ? {} : (await this.storage.get("memePictures")) || {} };
   }
 
   async setSchedule(body) {
@@ -429,6 +435,8 @@ export class ChannelData {
       row.id = short(body.id, 40);
       row.top = short(body.top, 60);
       row.bottom = short(body.bottom, 60);
+      const mood = short(body.mood, 12).toLowerCase().replace(/[^a-z]/g, "");
+      if (mood) row.mood = mood;  // the critter's pose and face (SprigCast knows which there are)
       if (!row.id || !(row.top || row.bottom)) return "pick a picture and write a caption";
     } else if (kind === "bingo") {
       row.round = short(body.round, 20);

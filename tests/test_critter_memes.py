@@ -1,0 +1,253 @@
+"""Critter Memes 71 (user 2026-12-23 "implemement 1-10", "make the critters have random poses and funny expression so
+they can be meme worthy", "also allow users to take a picture of my webcam and create memes with them", "make sure it
+is lightweight")."""
+
+import json
+import time
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+pytest.importorskip("PySide6.QtWidgets")
+
+from test_extension_plugins import _plugin, _put_away, requests  # noqa: E402,F401 (shared fixtures)
+
+
+@pytest.fixture
+def memes(requests):  # noqa: F811
+    vr, wallet, said = requests
+    m = _plugin("critter_memes")
+    with m._LOCK:
+        m.QUEUE.clear()
+        m._NOW.clear()
+        m._SNAPS.clear()
+    m._LAST.clear()
+    m._ON.clear()
+    m._ON.add("memes-1")
+    m._SETTINGS.clear()
+    m._SETTINGS.update(m.CritterMemesSource.defaults)
+    m._PREVIEWS.clear()
+    yield m, vr, wallet, said
+    m._ON.clear()
+
+
+def _settle(m, row, timeout=10.0):
+    """Wait for a queued meme's picture (made on the pictures lane)."""
+    end = time.monotonic() + timeout
+    while row.get("picture") is None and time.monotonic() < end:
+        time.sleep(0.02)
+    return row.get("picture")
+
+
+def test_a_full_line_refuses_a_meme_before_its_points_go(memes):
+    m, _vr, wallet, _said = memes
+    m._SETTINGS.update(ask_first=False, wait_s=0, cost=10)
+    with m._LOCK:
+        m.QUEUE.extend({"id": "c:moplet", "top": "x", "picture": False} for _ in range(m.QUEUE_MOST))
+    told = m.from_viewer("twitch:1", "Fern", "c:moplet", "hi", "there")
+    assert "in line already" in told and wallet["twitch:1"] == 1000  # nothing taken, nothing dropped
+    assert len(m.QUEUE) == m.QUEUE_MOST
+
+
+def test_a_yes_while_critter_memes_is_off_gives_the_points_back(memes):
+    m, vr, wallet, _said = memes
+    assert m.from_viewer("twitch:1", "Fern", "c:moplet", "When the stream", "starts") == \
+        "Sent! It shows once the streamer says yes."
+    assert wallet["twitch:1"] == 700
+    m._ON.clear()  # taken off meanwhile
+    vr.approve(vr.waiting()[0]["n"])
+    assert wallet["twitch:1"] == 1000 and not m.QUEUE
+
+
+def test_viewer_requests_still_behave_the_same(memes):
+    """(Heather) the meme hooks never touch a request: a yes keeps its points spent, a no gives them back."""
+    _m, vr, wallet, said = memes
+    vr.set_settings(True, "Sing a song, 300", True)
+    song = vr.items()[0]["id"]
+    vr.request("twitch:1", "Fern", song)
+    assert vr.approve(vr.waiting()[0]["n"]) and wallet["twitch:1"] == 700 and "is a yes" in said[-1]
+    vr.request("twitch:1", "Fern", song)
+    assert vr.decline(vr.waiting()[0]["n"]) and wallet["twitch:1"] == 700 and "points are back" in said[-1]
+
+
+def test_each_viewer_waits_between_memes_and_ignored_accounts_cant_send(memes, monkeypatch):
+    m, _vr, _wallet, _said = memes
+    m._SETTINGS.update(wait_s=60)
+    assert m.from_viewer("twitch:1", "Fern", "c:moplet", "a", "b", now=100.0).startswith("Sent!")
+    assert m.from_viewer("twitch:1", "Fern", "c:moplet", "a", "b", now=130.0) == "You can send another meme in 31 s."
+    assert m.from_viewer("twitch:1", "Fern", "c:moplet", "a", "b", now=161.0).startswith("Sent!")
+    from sprigcast import ignored
+
+    monkeypatch.setattr(ignored, "is_ignored", lambda place, name, *a, **k: name == "SpamBot")
+    assert m.from_viewer("twitch:2", "SpamBot", "c:moplet", "a", "b") == "Memes can't be sent from this account."
+
+
+def test_every_critter_can_be_captioned_and_the_list_sent_stays_small(memes):
+    m, _vr, _wallet, _said = memes
+    ids = [row[0] for row in m.pictures(m._SETTINGS)]
+    assert len(ids) == 151 and all(i.startswith("c:") for i in ids)
+    menu = m.menu(m._SETTINGS)
+    assert menu["critters"] and menu["pics"] == [] and not menu["cam"]
+    assert [i for i, _n in menu["moods"]][:3] == ["random", "shocked", "angry"]
+    assert len(json.dumps(menu)) < 800  # the extension has the critters: they're never listed
+    assert m.from_viewer("twitch:1", "Fern", "c:zephyrling", "a", "b").startswith(("Sent!", "That picture"))
+
+
+def test_a_pose_and_its_marks_come_from_the_seed():
+    m = _plugin("critter_memes")
+    from sprigcast import meme_moods
+
+    one = meme_moods.pose("moplet", "shocked", 5)
+    two = meme_moods.pose("moplet", "shocked", 5)
+    assert one is not None and one[0].size() == two[0].size() and one[0] == two[0]
+    assert meme_moods.pick("random", 1) == meme_moods.pick("random", 1) and meme_moods.pick("love", 9) == "love"
+    for mood in meme_moods.MOOD_IDS:
+        assert meme_moods.pose("burrbit", mood, 2) is not None
+    assert meme_moods.pose("not-a-critter", "shocked", 1) is None
+    del m
+
+
+@pytest.mark.parametrize("look", ["classic", "bubble", "polaroid"])
+def test_each_look_paints_a_meme(look):
+    m = _plugin("critter_memes")
+    image = m.make({**m.SAMPLE, "look": look}, m._all({}))
+    assert (image.width(), image.height()) == (m.CARD, m.CARD + 56)
+    corner = image.pixelColor(m.CARD // 2, m.CARD // 2)
+    assert corner.alpha() > 0
+
+
+def test_a_yes_card_shows_the_meme_made_off_the_window_thread(memes):
+    m, _vr, _wallet, _said = memes
+    row = {**m.SAMPLE, "n": 7}
+    assert m.preview(row, 72) is None  # on its way
+    end = time.monotonic() + 10
+    while m._PREVIEWS[7][1] is None and time.monotonic() < end:
+        time.sleep(0.02)
+    picture = m.preview(row, 72)
+    assert picture is not None and max(picture.width(), picture.height()) == 72
+
+
+def test_a_shown_meme_is_made_before_its_turn_and_pops(memes):
+    m, _vr, _wallet, _said = memes
+    src = m.CritterMemesSource("memes-2", {"say_chat": False})
+    assert m.show({**m.SAMPLE, "seed": 4})
+    assert _settle(m, m.QUEUE[0]) not in (None, False)
+    frame = src.video_frame()
+    assert frame is not None and m._NOW
+    block = src.read_block(480)
+    assert float(np.abs(block).max()) > 0.1  # the pop
+    quiet = src.read_block(480 * 40)
+    assert quiet.shape == (480 * 40, 2)
+    src.stop()
+
+
+def test_the_meme_wall_keeps_each_meme_and_lets_the_oldest_go(memes, tmp_path, monkeypatch):
+    m, _vr, _wallet, _said = memes
+    monkeypatch.setattr(m, "WALL_MOST", 2)
+    picture = m.make(m.SAMPLE, m._all({}))
+    settings = {"wall_folder": str(tmp_path)}
+    from datetime import datetime
+
+    for k in range(3):
+        assert m.save_to_wall(picture, "Fern/../x", settings, datetime(2026, 12, 23, 10, 0, k)) is not None
+    kept = sorted(p.name for p in tmp_path.iterdir())
+    assert kept == ["2026-12-23 10-00-01 by Fernx.png", "2026-12-23 10-00-02 by Fernx.png"]
+
+
+def test_meme_in_chat_reads_a_critter_a_mood_and_two_lines(memes):
+    m, _vr, _wallet, _said = memes
+    s = m._all({})
+    assert m.parse_command("!meme moplet shocked when the stream / starts on time", s) == \
+        ("c:moplet", "shocked", "when the stream", "starts on time")
+    assert m.parse_command("!meme Moplet In Love hi", s)[:2] == ("c:moplet", "random")  # "In" isn't a mood word
+    assert m.parse_command("!meme Moplet love hi", s)[:3] == ("c:moplet", "love", "hi")
+    picked = m.parse_command("!meme nobody knows | why", s)
+    assert picked[0].startswith("c:") and picked[2:] == ("nobody knows", "why")
+    assert m.parse_command("!meme", s) is None and m.parse_command("!meme moplet", s) is None
+    assert m.parse_command("!meme cam hi", s)[0] != m.CAM  # the webcam is off
+
+
+def test_meme_in_youtube_chat_pays_with_youtube_points_and_answers_there(memes, monkeypatch):
+    m, vr, wallet, _said = memes
+    from sprigcast import chat_bot
+    from sprigcast.chat import ChatMessage
+    from sprigcast.chat.feed import Line
+
+    places, replies = [], []
+    monkeypatch.setattr(vr, "charge", lambda key, cost, place="twitch": places.append(place) or "")
+    monkeypatch.setattr(chat_bot, "say", lambda text, where=("twitch",), *a, **k: replies.append((text, where)))
+    lines = [Line(ChatMessage("youtube", "Moss", "!meme moplet hyped we did it / chat", user_id="UC1"), 5.0)]
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, lines))
+    monkeypatch.setattr(m, "FEED", feed)
+    m._CHAT.update(version=-1, seen=1.0)
+    m.read_chat(None, 100.0)
+    assert places == ["youtube"] and replies[-1][1] == ("youtube",) and "Sent!" in replies[-1][0]
+    row = vr.waiting()[-1]
+    assert (row["id"], row["mood"], row["top"], row["bottom"]) == ("c:moplet", "hyped", "we did it", "chat")
+
+
+class _Api:
+    """A window with a camera on stream (or not), handing its next picture back as the engine would."""
+
+    def __init__(self, on_air: bool):
+        self.col = SimpleNamespace(sources=[SimpleNamespace(kind="camera", id="cam-1", name="Facecam", settings={})])
+        self.on_air = on_air
+        self.grabbed = []
+
+    def grab_picture(self, source_id, callback):
+        self.grabbed.append(source_id)
+        callback(np.full((90, 160, 4), 200, np.uint8))
+
+
+def test_a_webcam_meme_snaps_only_a_camera_on_stream_and_always_waits_for_a_yes(memes, monkeypatch):
+    m, vr, wallet, _said = memes
+    from sprigcast import chat_extras, plugin_hooks
+
+    m._SETTINGS.update(webcam=True, ask_first=False)
+    assert m.pictures(m._SETTINGS)[0] == [m.CAM, "Your Webcam"] and m.menu(m._SETTINGS)["cam"]
+    monkeypatch.setattr(chat_extras, "on_break", lambda: False)
+    hidden = _Api(False)
+    monkeypatch.setattr(plugin_hooks, "on_air_sources", lambda col: {"cam-1"} if api_now[0].on_air else set())
+    api_now = [hidden]
+    assert m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=hidden) == \
+        "The streamer's webcam isn't on stream right now."
+    assert hidden.grabbed == [] and wallet["twitch:1"] == 1000
+    live = _Api(True)
+    api_now[0] = live
+    monkeypatch.setattr(chat_extras, "on_break", lambda: True)  # BRB on air: refused too
+    assert "isn't on stream" in m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=live)
+    monkeypatch.setattr(chat_extras, "on_break", lambda: False)
+    told = m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=live)
+    assert told == "Sent! It shows once the streamer says yes."  # Ask Me First is off, a webcam meme still asks
+    assert live.grabbed == ["cam-1"] and not m.QUEUE and len(m._SNAPS) == 1
+    row = vr.waiting()[-1]
+    vr.decline(row["n"])
+    assert not m._SNAPS and wallet["twitch:1"] == 1000  # a no throws the still away
+    m._LAST.clear()
+    m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=live)
+    vr.approve(vr.waiting()[-1]["n"])
+    assert m.QUEUE and not m._SNAPS and _settle(m, m.QUEUE[-1]) not in (None, False)
+
+
+def test_a_webcam_meme_whose_still_is_gone_gives_its_points_back(memes):
+    m, vr, wallet, _said = memes
+    m._SETTINGS.update(webcam=True)
+    vr.ask("meme", "twitch:1", "Fern", "Meme: Your Webcam", 300, id=m.CAM, top="a", bottom="b", snap="cam1", seed=1,
+           mood="random", look="classic")
+    assert wallet["twitch:1"] == 700
+    vr.approve(vr.waiting()[-1]["n"])  # SprigCast was restarted: the still lived in memory only
+    assert wallet["twitch:1"] == 1000 and not m.QUEUE
+
+
+def test_meme_pictures_share_the_helpers_one_limit():
+    from sprigcast import extension_link
+
+    url = "data:image/webp;base64," + "A" * 11000
+    throws = {f"my:T{i}": url for i in range(8)}
+    memes = {f"my:M{i}": url for i in range(8)}
+    text = extension_link.pictures_text(throws, memes)
+    assert len(text) <= extension_link.MAX_PICTURES
+    sent = json.loads(text)
+    assert len(sent["throws"]) == 8 and 0 < len(sent["memes"]) < 8
+    assert json.loads(extension_link.pictures_text(throws)) == {"throws": throws}

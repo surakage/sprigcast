@@ -279,6 +279,7 @@ class WaitingCard(BadgedGroup):
         lay.setSpacing(8)
         if row.get("kind") == "meme":
             what = tr("Meme") + f": \"{row.get('top', '')}\" / \"{row.get('bottom', '')}\""
+            lay.addWidget(_meme_picture(row), 0, Qt.AlignmentFlag.AlignTop)
         else:
             what = str(row.get("what", ""))
             if row.get("note"):
@@ -307,6 +308,24 @@ class WaitingCard(BadgedGroup):
     def hideEvent(self, event) -> None:  # noqa: N802
         super().hideEvent(event)
         self._look.stop()
+
+
+def _meme_picture(row: dict) -> QLabel:
+    """A waiting meme as it will show, small (Critter Memes makes it off this thread; until then a stand-in)."""
+    label = QLabel()
+    label.setFixedSize(72, 80)
+    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    module = extension_link._loaded("critter_memes")
+    picture = module.preview(row, 72) if module is not None and hasattr(module, "preview") else None
+    if picture is not None:
+        from PySide6.QtGui import QPixmap
+
+        label.setPixmap(QPixmap.fromImage(picture))
+    else:
+        label.setText("…")
+        label.setStyleSheet(f"color: {theme.MUTED}")
+        label.setToolTip(tr("The meme's picture is on its way"))
+    return label
 
 
 def _plain(text) -> str:

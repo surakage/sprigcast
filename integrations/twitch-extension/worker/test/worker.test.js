@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import worker, { Channel, ChannelData, Pairing, code, signJwt, verifyJwt, without } from "../worker.js";
+import worker, { Channel, ChannelData, Pairing, code, signJwt, verifyJwt, without, MAX_PICTURES } from "../worker.js";
 
 const SECRET = btoa("a test extension secret, 32 bytes");
 
@@ -342,9 +342,43 @@ test("the streamer's own throwables' small pictures reach viewers, pictures only
                            acorn: good } };
   assert.equal((await call(env, "/v1/pictures", { method: "POST", token: app, body })).status, 200);
   const seen = async () => (await call(env, "/v1/pictures", { token: await jwt({ role: "viewer" }) })).json();
-  assert.deepEqual(await seen(), { throws: { "my:Tomato": good } });
+  assert.deepEqual(await seen(), { throws: { "my:Tomato": good }, memes: {} });
   assert.equal((await call(env, "/v1/pictures", {})).status, 401);
   assert.equal((await call(env, "/v1/pictures", { method: "POST", token: "42.wrong", body })).status, 401);
   await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["acorn_toss"] } });
-  assert.deepEqual(await seen(), { throws: {} });
+  assert.deepEqual(await seen(), { throws: {}, memes: {} });
+});
+
+test("Critter Memes' own pictures come with Acorn Toss's, inside the same limit, unless Critter Memes is hidden", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const app = `42.${key}`;
+  const good = "data:image/webp;base64,UklGRg==";
+  const body = { throws: { "my:Tomato": good }, memes: { "my:Cat": good, "my:Bad": "javascript:alert(1)", cam: good } };
+  assert.equal((await call(env, "/v1/pictures", { method: "POST", token: app, body })).status, 200);
+  const seen = async () => (await call(env, "/v1/pictures", { token: await jwt({ role: "viewer" }) })).json();
+  assert.deepEqual(await seen(), { throws: { "my:Tomato": good }, memes: { "my:Cat": good } });
+  // both lists count toward one body limit: a body past MAX_PICTURES is turned away whole
+  const big = `data:image/webp;base64,${"A".repeat(11000)}`;
+  const many = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`my:P${i}`, big]));
+  const tooBig = { throws: many(6), memes: many(6) };
+  assert.ok(JSON.stringify(tooBig).length > MAX_PICTURES);
+  assert.equal((await call(env, "/v1/pictures", { method: "POST", token: app, body: tooBig })).status, 413);
+  assert.deepEqual(await seen(), { throws: { "my:Tomato": good }, memes: { "my:Cat": good } });
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["critter_memes"] } });
+  assert.deepEqual(await seen(), { throws: { "my:Tomato": good }, memes: {} });
+});
+
+test("a meme act keeps its mood, letters only", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const viewer = await jwt({ role: "viewer", user_id: "7" });
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: viewer,
+    body: { kind: "meme", id: "c:moplet", mood: "Shocked!<b>", top: "hi" } })).status, 200);
+  const { acts } = await (await call(env, "/v1/picks", { token: `42.${key}` })).json();
+  assert.deepEqual(acts.map((a) => [a.kind, a.id, a.mood, a.top]), [["meme", "c:moplet", "shockedb", "hi"]]);
 });

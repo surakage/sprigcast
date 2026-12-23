@@ -171,9 +171,9 @@ img.alive { animation: breathe 2.2s ease-in-out infinite; transform-origin: 50% 
 .config .menu .say { color: var(--gold); }
 
 /* Play and Spend: typing boxes, the aim box, Word Bloom's petals, the bingo card, a meme, quotes */
-input[type="text"], select { width: 100%; margin: 6px 0 0; padding: 8px 12px; border-radius: 12px; font: inherit;
+input[type="text"], input[type="search"], select { width: 100%; margin: 6px 0 0; padding: 8px 12px; border-radius: 12px; font: inherit;
   color: var(--text); background: var(--bg); border: 1px solid var(--edge); }
-input[type="text"]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type="text"]:focus, input[type="search"]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .row { display: flex; gap: 6px; align-items: center; }
 .row input { margin: 0; }
 .primary.wide { display: block; width: 100%; margin-top: 10px; }
@@ -212,6 +212,19 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--accent); outli
   text-transform: uppercase; overflow-wrap: anywhere;
   text-shadow: 2px 2px 0 #000, -2px 2px 0 #000, 2px -2px 0 #000, -2px -2px 0 #000; }
 .meme .top { top: 6px; } .meme .bottom { bottom: 6px; }
+.section .meme { max-width: 210px; margin: 0 auto; }
+.section .meme b { font-size: 16px; }
+.meme .mood { position: absolute; right: 8px; top: 40%; padding: 1px 8px; border-radius: 999px; font-style: normal;
+  font-size: 11px; font-weight: 800; background: rgba(11, 16, 13, 0.75); color: var(--gold); }
+.pics { list-style: none; margin: 6px 0; padding: 2px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px;
+  max-height: 132px; overflow-y: auto; }
+.pics button { width: 100%; aspect-ratio: 1; padding: 2px; border-radius: 8px; background: var(--panel);
+  border: 1.5px solid var(--edge); cursor: pointer; }
+.pics button.on { border-color: var(--gold); }
+.pics img { width: 100%; height: 100%; object-fit: contain; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 2px; }
+.chips .pill { padding: 3px 10px; font-size: 11px; font-weight: 800; }
+.chips .pill.on { border-color: var(--gold); color: var(--gold); }
 .quotes { list-style: none; margin: 0; padding: 0; }
 .quotes li { padding: 8px 2px; border-bottom: 1px solid #2c3a33; }
 .quotes li:last-child { border-bottom: 0; }

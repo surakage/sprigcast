@@ -540,7 +540,7 @@ class Link:
                     jobs.append(("/v1/extras", text.encode(), "POST"))
             pictures = (live or {}).get("pictures")
             if pictures is not None:
-                text = pictures_text(pictures)
+                text = pictures_text(pictures, (live or {}).get("meme_pictures"))
                 if text != self._last_pictures:
                     self._last_pictures = text
                     jobs.append(("/v1/pictures", text.encode(), "POST"))
@@ -695,16 +695,20 @@ def extras_text(extras: dict) -> str:
     return text
 
 
-def pictures_text(pictures: dict[str, str]) -> str:
-    """Acorn Toss's own throwables' small pictures as the JSON sent, the last left out past MAX_PICTURES."""
-    kept: dict[str, str] = {}
-    size = 20
-    for key, url in pictures.items():
-        if size + len(key) + len(url) + 8 > MAX_PICTURES:
-            break
-        kept[key] = url
-        size += len(key) + len(url) + 8
-    return json.dumps({"throws": kept}, separators=(",", ":"))
+def pictures_text(pictures: dict[str, str], memes: dict[str, str] | None = None) -> str:
+    """Acorn Toss's own throwables' small pictures (and Critter Memes' own, under "memes") as the JSON sent, the last
+    left out past MAX_PICTURES: both count toward the one limit, throwables first."""
+    out: dict[str, dict[str, str]] = {"throws": {}}
+    if memes:
+        out["memes"] = {}
+    size = 40
+    for into, given in (("throws", pictures), ("memes", memes or {})):
+        for key, url in given.items():
+            if size + len(key) + len(url) + 8 > MAX_PICTURES:
+                break
+            out[into][key] = url
+            size += len(key) + len(url) + 8
+    return json.dumps(out, separators=(",", ":"))
 
 
 LINK = Link()
@@ -914,6 +918,9 @@ def look(api) -> None:
         live["extras"] = extras_now(found)
         if "acorn_toss" in found and (a := _loaded("acorn_toss")) is not None:
             live["pictures"] = a.thumbnails(found["acorn_toss"])
+        if "critter_memes" in found and (m := _loaded("critter_memes")) is not None:
+            live.setdefault("pictures", {})
+            live["meme_pictures"] = m.thumbnails(found["critter_memes"])
     on = set(found)
     from sprigcast import viewer_requests
 
