@@ -44,11 +44,11 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **viewers**: [`viewers.counts`](#viewerscounts)
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
 - [Store plugin actions](#store-plugin-actions)
-  - **[Ad Break Countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget), [`adbreak.pause`](#adbreakpause), [`adbreak.snooze`](#adbreaksnooze)
+  - **[Ad Break Countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget), [`adbreak.snooze`](#adbreaksnooze)
   - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
   - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
-  - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
+  - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.pause`](#breakpause), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
   - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.test`](#walkerstest)
   - **[Chat Word Counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
@@ -2638,18 +2638,6 @@ When the next Twitch ad break comes, how long one playing has left (seconds) and
 {"id": "1", "do": "adbreak.get"}
 ```
 
-#### `adbreak.pause`
-
-Pause ads (SprigCast snoozes each one as it comes, while Twitch has snoozes) or resume them.
-
-| Field | Needed | Type | About |
-| --- | --- | --- | --- |
-| `on` | no | boolean | true pauses, false resumes (default: switch) |
-
-```json
-{"id": "1", "do": "adbreak.pause"}
-```
-
 #### `adbreak.snooze`
 
 Push Twitch's next ad break back 5 minutes (while you have snoozes left).
@@ -2762,6 +2750,18 @@ Put the next break off.
 
 ```json
 {"id": "1", "do": "break.later"}
+```
+
+#### `break.pause`
+
+Pause Break & End Guard (breaks and the stream limit hold still) or resume it.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `on` | no | boolean | true pauses, false resumes (default: switch) |
+
+```json
+{"id": "1", "do": "break.pause"}
 ```
 
 #### `break.start`

@@ -14,9 +14,7 @@ to an ad, every 2 minutes when the next one is more than 10 minutes away). When 
 connect Twitch once more in Settings → Stream (the card says so in its status). Nothing new to approve elsewhere.
 
 Snooze Next Ad (right-click the card, a hotkey in Tools → Hotkeys → Plugins, or {"do": "adbreak.snooze"}) pushes
-Twitch's next ad break back 5 minutes, while you have snoozes left (Twitch gives them back over time). Pause Ads
-(same places, {"do": "adbreak.pause"}) keeps doing that by itself as each ad comes near, until you pick Resume Ads,
-the stream ends, or Twitch has no snoozes left; Twitch has no real pause, so that is as long as it can hold them. It needs
+Twitch's next ad break back 5 minutes, while you have snoozes left (Twitch gives them back over time). It needs
 Twitch's channel:manage:ads permission: connect Twitch once more in Settings → Stream if SprigCast asks.
 
 Settings: Lead, Before and During words, Last seconds color, and the Style tab's colors, font, text size and
@@ -51,8 +49,7 @@ PLUGIN = {"id": "ad_break", "name": "Ad Break Countdown", "version": 70, "adds":
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "Snooze Next Ad and Pause Ads: right-click the card or use a hotkey. Connect Twitch once more to allow "
-                 "them."}
+          "new": "Snooze Next Ad: right-click the card or use a hotkey. Connect Twitch once more to allow it."}
 
 KIND = "ad_break"
 H = cards.H
@@ -237,75 +234,12 @@ def look_now(api) -> None:
     if output_since("stream") is None:
         SCHEDULE.clear()
         _ending.update(guard=False, bloom=False)
-        PAUSE.update(on=False, tried=-1e9, out_said=False)  # a pause ends with the stream
         return
     _ending["bloom"] = _ending_on_air(api)
-    _hold_off(api)
     if SCHEDULE.due(time.monotonic(), time.time()):
         with SCHEDULE.lock:
             SCHEDULE.busy = True
         threading.Thread(target=_read, name="ad-schedule", daemon=True).start()
-
-
-# Pause Ads (user 2026-12-23 "pause breaks and resume it back"): Twitch has no pause, so while paused SprigCast
-# snoozes each ad as it comes near, for as long as Twitch gives snoozes; Resume lets them run as scheduled.
-PAUSE: dict[str, Any] = {"on": False, "tried": -1e9, "out_said": False}
-PAUSE_TRY_S = 20.0  # one snooze try at a time, and not again within this long
-
-
-def _lead(api) -> float:
-    found = next((s for s in api.col.sources if s.kind == KIND), None)
-    return lead_s(found.settings) if found is not None else 60.0
-
-
-def _hold_off(api) -> None:
-    """While paused: an ad within the Lead (plus 15 s) is snoozed on a worker, while snoozes are left."""
-    if not PAUSE["on"]:
-        return
-    now, mono = time.time(), time.monotonic()
-    with SCHEDULE.lock:
-        next_ad, left = SCHEDULE.next_ad, SCHEDULE.snoozes
-    if not next_ad or next_ad - now > _lead(api) + 15 or mono - PAUSE["tried"] < PAUSE_TRY_S:
-        return
-    if left == 0:
-        if not PAUSE["out_said"]:
-            PAUSE["out_said"] = True
-            log.info("ad break: paused, but Twitch has no snoozes left: the ad runs")
-        return
-    PAUSE["tried"] = mono
-
-    def job():
-        try:
-            _snooze(None, {})
-        except ApiError as exc:
-            log.info("ad break: paused, couldn't snooze: %s", exc.message)
-
-    threading.Thread(target=job, name="ad-snooze", daemon=True).start()
-
-
-def pause_words(on: bool) -> str:
-    if not on:
-        return "Ads resumed: they run when Twitch schedules them."
-    with SCHEDULE.lock:
-        left = SCHEDULE.snoozes
-    if left == 0:
-        return "Ads paused, but Twitch has no snoozes left right now, so the next ad still runs."
-    more = f" ({left} snooze{'s' if left != 1 else ''} left, 5 minutes each)" if left > 0 else ""
-    return "Ads paused: SprigCast snoozes each ad as it comes near, while Twitch has snoozes" + more + "."
-
-
-def _pause(api, data):
-    if api is not None and not any(s.kind == KIND for s in api.col.sources):
-        raise ApiError("not_found", "Add Ad Break Countdown first (+ → Plugins → Ad Break Countdown).")
-    on = data.get("on")
-    PAUSE.update(on=(not PAUSE["on"]) if on is None else bool(on), tried=-1e9, out_said=False)
-    words = pause_words(PAUSE["on"])
-    log.info("ad break: %s", words)
-    return {"paused": PAUSE["on"], "said": words}
-
-
-register_action("adbreak.pause", "Pause ads (SprigCast snoozes each one as it comes, while Twitch has snoozes) or "
-                "resume them.", {"on": "?true pauses, false resumes (default: switch)"}, _pause)
 
 
 def _window_api():
@@ -521,17 +455,13 @@ register_action("adbreak.snooze", "Push Twitch's next ad break back 5 minutes (w
 SNOOZE_HOTKEY = "adbreak:snooze"
 
 
-PAUSE_HOTKEY = "adbreak:pause"
-
-
 def _hotkeys(collection):
-    return [(SNOOZE_HOTKEY, "Ad Break Countdown: Snooze Next Ad"),
-            (PAUSE_HOTKEY, "Ad Break Countdown: Pause or Resume Ads")] if any(
+    return [(SNOOZE_HOTKEY, "Ad Break Countdown: Snooze Next Ad")] if any(
         s.kind == KIND for s in collection.sources) else []
 
 
 def _run_hotkey(api, hid):
-    run = {SNOOZE_HOTKEY: _snooze, PAUSE_HOTKEY: _pause}.get(hid)
+    run = {SNOOZE_HOTKEY: _snooze}.get(hid)
     if run is None:
         return None
     try:
@@ -546,7 +476,6 @@ register_hotkeys(_hotkeys, _run_hotkey)
 def _menu(api, source, add):
     if source is not None and source.kind == KIND:
         add("Snooze Next Ad", lambda: _run_hotkey(api, SNOOZE_HOTKEY))
-        add("Resume Ads" if PAUSE["on"] else "Pause Ads", lambda: _run_hotkey(api, PAUSE_HOTKEY))
 
 
 register_item_menu(_menu)

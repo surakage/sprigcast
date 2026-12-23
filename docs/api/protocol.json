@@ -1931,22 +1931,6 @@
       "plugin": "Ad Break Countdown"
     },
     {
-      "name": "adbreak.pause",
-      "group": "adbreak",
-      "about": "Pause ads (SprigCast snoozes each one as it comes, while Twitch has snoozes) or resume them.",
-      "fields": [
-        {
-          "name": "on",
-          "required": false,
-          "about": "true pauses, false resumes (default: switch)",
-          "type": "boolean"
-        }
-      ],
-      "looksOnly": false,
-      "oneStep": false,
-      "plugin": "Ad Break Countdown"
-    },
-    {
       "name": "adbreak.snooze",
       "group": "adbreak",
       "about": "Push Twitch's next ad break back 5 minutes (while you have snoozes left).",
@@ -2672,6 +2656,22 @@
           "required": false,
           "about": "how many minutes (default 30)",
           "type": "number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Break & End Guard"
+    },
+    {
+      "name": "break.pause",
+      "group": "break",
+      "about": "Pause Break & End Guard (breaks and the stream limit hold still) or resume it.",
+      "fields": [
+        {
+          "name": "on",
+          "required": false,
+          "about": "true pauses, false resumes (default: switch)",
+          "type": "boolean"
         }
       ],
       "looksOnly": false,

@@ -189,27 +189,7 @@ def _menu_of(ad, api):
     return found
 
 
-def test_pause_snoozes_each_ad_as_it_comes_until_resumed(ad, monkeypatch):
-    """User 2026-12-23 "pause breaks and resume it back": Twitch has no pause, so a paused countdown snoozes
-    each ad as it comes near, while Twitch has snoozes; Resume, or the stream ending, lets them run."""
-    snoozed = []
-    monkeypatch.setattr(ad, "_snooze", lambda api, data: snoozed.append(1) or {"said": "", "snoozesLeft": 1})
-    monkeypatch.setattr(ad.threading, "Thread", lambda target, **k: SimpleNamespace(start=target))
-    api = SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind="ad_break", settings={"lead": 60})]))
-    now = ad.time.time()
-    ad.SCHEDULE.take({"next_ad_at": now + 70, "duration": 60, "snooze_count": 3}, ad.time.monotonic())
-    ad._hold_off(api)
-    assert snoozed == []  # not paused
-    assert ad._pause(api, {})["paused"] and "Ads paused" in ad.pause_words(True)
-    labels = [label for label, _fn in _menu_of(ad, api)]
-    assert "Resume Ads" in labels
-    ad._hold_off(api)
-    assert snoozed == [1]  # 70 s off, within the Lead plus 15 s
-    ad._hold_off(api)
-    assert snoozed == [1]  # one try at a time
-    ad.SCHEDULE.snoozes = 0
-    ad.PAUSE["tried"] = -1e9
-    ad._hold_off(api)
-    assert snoozed == [1]  # none left: the ad runs
-    assert not ad._pause(api, {"on": False})["paused"]
-    assert "Pause Ads" in [label for label, _fn in _menu_of(ad, api)]
+def test_menu_offers_snooze(ad):
+    api = SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind="ad_break", settings={})]))
+    assert [label for label, _fn in _menu_of(ad, api)] == ["Snooze Next Ad"]
+
