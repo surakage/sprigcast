@@ -1,6 +1,6 @@
-"""Ad break countdown: when a Twitch ad break is coming, and how long it has left, in a small card on stream.
+"""Ad Break Countdown: when a Twitch ad break is coming, and how long it has left, in a small card on stream.
 
-Add Ad break countdown (+ → Plugins → Ad break countdown): it gets a sprig of its own with the card at the top
+Add Ad Break Countdown (+ → Plugins → Ad Break Countdown): it gets a sprig of its own with the card at the top
 right of your bloom. It shows only around an ad break:
     before    "Ads in 0:45" with "Quick break coming", from Lead seconds (60) before Twitch runs them
     during    "Back in 0:30" with "Ads are playing" ("Ending in 0:30" while your stream ends: Break & End Guard's
@@ -9,7 +9,8 @@ The last 10 seconds turn the Last seconds color. The rest of the time it's hidde
 
 Where the times come from: Twitch's ad schedule (Get Ad Schedule), read by SprigCast with the Twitch sign-in it
 already has, about every 30 seconds while you're live and a countdown is in your garden (every 10 seconds close
-to an ad). It needs Twitch's channel:read:ads permission: if you connected Twitch before SprigCast asked for it,
+to an ad, every 2 minutes when the next one is more than 10 minutes away). When SprigCast's Twitch events are on
+(for Alerts and the like), Twitch's own "ad break began" shows "Back in" at once. It needs Twitch's channel:read:ads permission: if you connected Twitch before SprigCast asked for it,
 connect Twitch once more in Settings → Stream (the card says so in its status). Nothing new to approve elsewhere.
 
 Settings: Lead, Before and During words, Last seconds color, and the Style tab's colors, font, text size and
@@ -39,17 +40,19 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 10, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad Break Countdown", "version": 70, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "\"Back in\" shows the moment Twitch starts an ad break, and it checks Twitch less often when no ad is near."}
 
 KIND = "ad_break"
 H = cards.H
 W = 560
 LOOK_EVERY_MS = 5000
 READ_EVERY_S = 30.0
+READ_FAR_S = 120.0  # (Thyme, 2026-12-22) the next ad more than 10 minutes away: Twitch's own "ad began" event
+FAR_S = 600.0  # and the 30 s reads once it's near catch any change, so far off it's read every 2 minutes
 READ_CLOSE_S = 10.0  # close to an ad, or during one
 FAILED_AGAIN_S = 120.0
 LAST_S = 10.0
@@ -96,13 +99,26 @@ class Schedule:
                 return "during", self.next_ad + self.duration - now, self.duration  # began, not read yet
             return None
 
+    def began(self, duration: float, now: float, now_mono: float) -> None:
+        """Twitch said an ad break began (its EventSub event): "Back in" shows at once, not at the next read. The
+        schedule is read again as it ends, for the next one."""
+        if not (math.isfinite(duration) and duration > 0):
+            return
+        with self.lock:
+            self.last_ad, self.duration, self.problem = now, duration, ""
+            if self.next_ad and self.next_ad <= now + 5:
+                self.next_ad = 0.0  # this one: the read after it brings the next
+            self.read_at = now_mono + duration - READ_CLOSE_S
+
     def due(self, now_mono: float, now: float) -> bool:
         with self.lock:
             if self.busy:
                 return False
             close = (self.next_ad and -self.duration - 5 < self.next_ad - now < 90) or (
                 self.last_ad and now < self.last_ad + self.duration + 5)
-            return now_mono - self.read_at >= (READ_CLOSE_S if close else READ_EVERY_S)
+            far = self.next_ad and self.next_ad - now > FAR_S and not close
+            every = READ_CLOSE_S if close else READ_FAR_S if far else READ_EVERY_S
+            return now_mono - self.read_at >= every
 
 
 SCHEDULE = Schedule()
@@ -156,10 +172,19 @@ def _ending_on_air(api) -> bool:
     return bloom is not None and bloom.id in dict(api.col.active_scenes).values()
 
 
+def _heard(event) -> None:
+    """Twitch's "ad break began" (EventSub, when SprigCast's Twitch events link is already on for Alerts and the
+    rest: this plugin never opens it alone, its reads are enough). Test and made-up events don't count."""
+    if event.kind == "ad" and event.platform == "twitch" and not event.test:
+        SCHEDULE.began(float(event.amount or 0), time.time(), time.monotonic())
+
+
 try:
     from sprigcast import community
+    from sprigcast.events import EVENTS
 
     community.on_ending(_heard_ending)
+    EVENTS.listen(_heard)
 except Exception:  # pragma: no cover
     log.debug("ad break: can't hear the ending", exc_info=True)
 
@@ -253,14 +278,18 @@ def paint_fitted(words: cards.Words, settings: dict[str, Any], last: bool, detai
 
 @register(KIND)
 class AdBreakSource(Source):
-    label = "Ad break countdown"
+    label = "Ad Break Countdown"
     defaults = {"lead": 60, "before_text": "Quick break coming", "during_text": "Ads are playing",
                 "last_color": "#f2b84b", "text_color": "#f2f7f3", "card_color": "#151c19e0",
                 "accent_color": "#a970ff", "font": "", "text_scale": 100, "corners": "leaf",
                 "custom_look": ""}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Countdown", ("lead",)), ("Card Words", ("before_text", "during_text", "last_color")))
+    # (user 2026-12-22, Petal's 3-step plugin pages) Bramble's page frame reads these; the look keys go to step 3
+    steps = (("Put It On Screen", ()), ("What It Shows", ("lead", "before_text", "during_text")),
+             ("Pick a Look", ("last_color",)))
     units = {"lead": "s"}
+    ranges = {"lead": (15, 300, 15, "s")}  # (user 2026-12-22 "can this be improved") a slider, the number beside it
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -313,7 +342,7 @@ class AdBreakSource(Source):
 
 def _get(api, data):
     if not any(s.kind == KIND for s in api.col.sources):
-        raise ApiError("not_found", "Add Ad break countdown first (+ → Plugins → Ad break countdown).")
+        raise ApiError("not_found", "Add Ad Break Countdown first (+ → Plugins → Ad Break Countdown).")
     now = time.time()
     with SCHEDULE.lock:
         next_in = round(SCHEDULE.next_ad - now) if SCHEDULE.next_ad > now else None

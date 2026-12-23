@@ -275,7 +275,7 @@ class TwitchChat(QObject):
                 self.message.emit(message)
 
 
-# One reader per channel for plugins (Random clip player's raid clips, Break & End Guard's raid picks): each had
+# One reader per channel for plugins (Random Clip Player's raid clips, Break & End Guard's raid picks): each had
 # its own link to the same chat, so a wake dropped and logged every link (Maple, Mac build 9: each drop twice).
 _listening: dict[str, tuple[TwitchChat, list]] = {}
 

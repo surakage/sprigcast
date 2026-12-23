@@ -44,34 +44,34 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **viewers**: [`viewers.counts`](#viewerscounts)
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
 - [Store plugin actions](#store-plugin-actions)
-  - **[Ad break countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget)
+  - **[Ad Break Countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget)
   - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
-  - **[Audio visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
+  - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
   - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.test`](#walkerstest)
-  - **[Chat word counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
+  - **[Chat Word Counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
-  - **[Death count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
-  - **[Emote wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
+  - **[Death Count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
+  - **[Emote Wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
   - **[First Five](#first-five)**: [`firstfive.get`](#firstfiveget), [`firstfive.reset`](#firstfivereset), [`firstfive.resetMonth`](#firstfiveresetmonth)
   - **[Freeze](#freeze)**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
-  - **[Goal tracker](#goal-tracker)**: [`goal.add`](#goaladd), [`goal.get`](#goalget), [`goal.set`](#goalset)
+  - **[Goal Tracker](#goal-tracker)**: [`goal.add`](#goaladd), [`goal.get`](#goalget), [`goal.set`](#goalset)
   - **[Hang](#hang)**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
-  - **[Hide it](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
+  - **[Hide It](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
   - **[Hydration](#hydration)**: [`hydrate.get`](#hydrateget), [`hydrate.show`](#hydrateshow), [`hydrate.snooze`](#hydratesnooze)
-  - **[Instant replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.save`](#replaysave), [`replay.status`](#replaystatus), [`replay.stop`](#replaystop)
-  - **[Live count](#live-count)**: [`livecount.get`](#livecountget), [`livecount.set`](#livecountset)
+  - **[Instant Replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.save`](#replaysave), [`replay.status`](#replaystatus), [`replay.stop`](#replaystop)
+  - **[Live Count](#live-count)**: [`livecount.get`](#livecountget), [`livecount.set`](#livecountset)
   - **[Move](#move)**: [`move.camera`](#movecamera), [`move.play`](#moveplay), [`move.toggle`](#movetoggle), [`move.value`](#movevalue)
-  - **[Name tag](#name-tag)**: [`nametag.show`](#nametagshow)
-  - **[News ticker](#news-ticker)**: [`ticker.add`](#tickeradd), [`ticker.get`](#tickerget), [`ticker.hide`](#tickerhide), [`ticker.remove`](#tickerremove), [`ticker.set`](#tickerset), [`ticker.show`](#tickershow), [`ticker.toggle`](#tickertoggle)
+  - **[Name Tag](#name-tag)**: [`nametag.show`](#nametagshow)
+  - **[News Ticker](#news-ticker)**: [`ticker.add`](#tickeradd), [`ticker.get`](#tickerget), [`ticker.hide`](#tickerhide), [`ticker.remove`](#tickerremove), [`ticker.set`](#tickerset), [`ticker.show`](#tickershow), [`ticker.toggle`](#tickertoggle)
   - **[PNGtuber](#pngtuber)**: [`pngtuber.expression`](#pngtuberexpression), [`pngtuber.expressions`](#pngtuberexpressions), [`pngtuber.next`](#pngtubernext), [`pngtuber.outfit`](#pngtuberoutfit), [`pngtuber.outfits`](#pngtuberoutfits), [`pngtuber.react`](#pngtuberreact), [`pngtuber.reset`](#pngtuberreset)
-  - **[Pinned message](#pinned-message)**: [`pin.clear`](#pinclear), [`pin.get`](#pinget), [`pin.set`](#pinset)
-  - **[Random clip player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
+  - **[Pinned Message](#pinned-message)**: [`pin.clear`](#pinclear), [`pin.get`](#pinget), [`pin.set`](#pinset)
+  - **[Random Clip Player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
   - **[Roll Call](#roll-call)**: [`rollcall.get`](#rollcallget), [`rollcall.resetMonth`](#rollcallresetmonth)
-  - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
+  - **[Stream Timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
   - **[Streamer Punishments](#streamer-punishments)**: [`punish.add`](#punishadd), [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
@@ -2628,7 +2628,7 @@ While live on YouTube: how many watch, in all and on each YouTube stream (read f
 
 These come with a store plugin. While it isn't added, the action answers `plugin_missing` naming the plugin to add. `plugins.list` says which are added.
 
-### Ad break countdown
+### Ad Break Countdown
 
 #### `adbreak.get`
 
@@ -2676,7 +2676,7 @@ Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).
 {"id": "1", "do": "alerts.test", "kind": "Name"}
 ```
 
-### Audio visualizer
+### Audio Visualizer
 
 #### `visualizer.set`
 
@@ -2708,7 +2708,7 @@ Barrel roll a sprig (every place it's shown) or one thing in a bloom.
 | `seconds` | no | number | how long |
 | `turns` | no | integer | whole turns (default: from the speed) |
 | `speed` | no | number | turns a second (default: the filter's Speed, 0.5) |
-| `direction` | no | string | clockwise or anticlockwise |
+| `direction` | no | string | clockwise, anticlockwise or either (one at random) |
 
 ```json
 {"id": "1", "do": "roll.spin"}
@@ -2842,7 +2842,7 @@ Made-up walkers come in (even off air), to see how it looks.
 {"id": "1", "do": "walkers.test"}
 ```
 
-### Chat word counter
+### Chat Word Counter
 
 #### `wordcount.add`
 
@@ -3003,7 +3003,7 @@ Send a critter now (a random one, or the one named).
 {"id": "1", "do": "crittercatch.spawn"}
 ```
 
-### Death count
+### Death Count
 
 #### `deaths.add`
 
@@ -3012,7 +3012,7 @@ One more death (or amount more). The gravestone pops up with the new count.
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `amount` | no | integer | how many (default 1) |
-| `source` | no | string | which Death count (default: all of them) (name or id) |
+| `source` | no | string | which Death Count (default: all of them) (name or id) |
 
 ```json
 {"id": "1", "do": "deaths.add"}
@@ -3024,7 +3024,7 @@ The death count, without showing it. *(looks only)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `source` | no | string | which Death count (default: all of them) (name or id) |
+| `source` | no | string | which Death Count (default: all of them) (name or id) |
 
 ```json
 {"id": "1", "do": "deaths.get"}
@@ -3037,7 +3037,7 @@ One less death (or amount less), never below 0.
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `amount` | no | integer | how many (default 1) |
-| `source` | no | string | which Death count (default: all of them) (name or id) |
+| `source` | no | string | which Death Count (default: all of them) (name or id) |
 
 ```json
 {"id": "1", "do": "deaths.remove"}
@@ -3049,7 +3049,7 @@ Back to 0 deaths.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `source` | no | string | which Death count (default: all of them) (name or id) |
+| `source` | no | string | which Death Count (default: all of them) (name or id) |
 
 ```json
 {"id": "1", "do": "deaths.reset"}
@@ -3062,7 +3062,7 @@ Set the death count to a number.
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `count` | yes | integer | the new count |
-| `source` | no | string | which Death count (default: all of them) (name or id) |
+| `source` | no | string | which Death Count (default: all of them) (name or id) |
 
 ```json
 {"id": "1", "do": "deaths.set", "count": 1}
@@ -3074,17 +3074,17 @@ Pop the gravestone up with the count as it is.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `source` | no | string | which Death count (default: all of them) (name or id) |
+| `source` | no | string | which Death Count (default: all of them) (name or id) |
 
 ```json
 {"id": "1", "do": "deaths.show"}
 ```
 
-### Emote wall
+### Emote Wall
 
 #### `emotes.burst`
 
-Send a shower of one emote across the Emote wall.
+Send a shower of one emote across the Emote Wall.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -3097,7 +3097,7 @@ Send a shower of one emote across the Emote wall.
 
 #### `emotes.clear`
 
-Take every emote off the Emote wall.
+Take every emote off the Emote Wall.
 
 ```json
 {"id": "1", "do": "emotes.clear"}
@@ -3200,7 +3200,7 @@ Freeze a sprig or source until toggled again, or let it go if it's frozen.
 {"id": "1", "do": "freeze.toggle"}
 ```
 
-### Goal tracker
+### Goal Tracker
 
 #### `goal.add`
 
@@ -3284,7 +3284,7 @@ Flip a sprig or source until toggled again, or flip it back if it's hanging.
 {"id": "1", "do": "hang.toggle"}
 ```
 
-### Hide it
+### Hide It
 
 #### `hide.blackout`
 
@@ -3376,15 +3376,15 @@ Put the next Hydration reminder off (10 minutes, or minutes).
 {"id": "1", "do": "hydrate.snooze"}
 ```
 
-### Instant replay
+### Instant Replay
 
 #### `replay.play`
 
-Play the last seconds back on stream (every Instant replay, or one).
+Play the last seconds back on stream (every Instant Replay, or one).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `source` | no | string | name or id of an Instant replay (default: all) |
+| `source` | no | string | name or id of an Instant Replay (default: all) |
 | `seconds` | no | number | how far back, 1-120 |
 | `speed` | no | number | 1 normal, 0.5 slow motion (0.25-1) |
 
@@ -3398,7 +3398,7 @@ Save This Replay: the replay that just played (or the last seconds) as a file in
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `source` | no | string | name or id of an Instant replay (default: all) |
+| `source` | no | string | name or id of an Instant Replay (default: all) |
 
 ```json
 {"id": "1", "do": "replay.save"}
@@ -3406,11 +3406,11 @@ Save This Replay: the replay that just played (or the last seconds) as a file in
 
 #### `replay.status`
 
-Each Instant replay: on air, seconds ready, playing, and chat's cooldown left. *(looks only)*
+Each Instant Replay: on air, seconds ready, playing, and chat's cooldown left. *(looks only)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `source` | no | string | name or id of an Instant replay (default: all) |
+| `source` | no | string | name or id of an Instant Replay (default: all) |
 
 ```json
 {"id": "1", "do": "replay.status"}
@@ -3422,13 +3422,13 @@ End a replay that's playing (it wipes out).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `source` | no | string | name or id of an Instant replay (default: all) |
+| `source` | no | string | name or id of an Instant Replay (default: all) |
 
 ```json
 {"id": "1", "do": "replay.stop"}
 ```
 
-### Live count
+### Live Count
 
 #### `livecount.get`
 
@@ -3499,7 +3499,7 @@ Move something there if it's home, or back home if it's there (one key for both)
 
 #### `move.value`
 
-Slide a setting the way the thing's Move value filter says (or back).
+Slide a setting the way the thing's Move Value filter says (or back).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -3512,7 +3512,7 @@ Slide a setting the way the thing's Move value filter says (or back).
 {"id": "1", "do": "move.value"}
 ```
 
-### Name tag
+### Name Tag
 
 #### `nametag.show`
 
@@ -3522,7 +3522,7 @@ Slide the name tag in again.
 {"id": "1", "do": "nametag.show"}
 ```
 
-### News ticker
+### News Ticker
 
 #### `ticker.add`
 
@@ -3709,7 +3709,7 @@ Back to the PNGtuber's default expression.
 {"id": "1", "do": "pngtuber.reset"}
 ```
 
-### Pinned message
+### Pinned Message
 
 #### `pin.clear`
 
@@ -3740,7 +3740,7 @@ Pin a message on stream (Pinned message).
 {"id": "1", "do": "pin.set", "text": "Name"}
 ```
 
-### Random clip player
+### Random Clip Player
 
 #### `clips.get`
 
@@ -3776,7 +3776,7 @@ Start this month's Roll Call counts again.
 {"id": "1", "do": "rollcall.resetMonth"}
 ```
 
-### Stream timer
+### Stream Timer
 
 #### `timer.add`
 

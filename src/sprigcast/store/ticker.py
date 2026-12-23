@@ -1,6 +1,6 @@
 """News ticker: a thin bar along the bottom of your bloom that scrolls your own news, like a TV news crawl.
 
-Add News ticker (+ → Plugins → News ticker): it gets a sprig of its own, a bar across the bottom of your bloom
+Add News Ticker (+ → Plugins → News Ticker): it gets a sprig of its own, a bar across the bottom of your bloom
 in every shape. Move or resize it like anything else.
 
 Messages: one a line, such as "No stream Friday: back Saturday 7 PM" or "Follow on X @yourname". They scroll
@@ -48,11 +48,11 @@ from sprigcast.plugin_hooks import register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ticker", "name": "News ticker", "version": 4, "adds": "Source",
+PLUGIN = {"id": "ticker", "name": "News Ticker", "version": 70, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A thin bar along the bottom that scrolls your own news: schedule changes, socials, "
                    "shout-outs.",
-          "new": "New: a news ticker that scrolls your own messages."}
+          "new": "A simpler settings page in steps: the messages, how it moves, then Pick a Look."}
 
 KIND = "ticker"
 W = 1920  # the bar's box is the width of a 1080p canvas; Bar Height says how tall
@@ -362,13 +362,13 @@ class TickerSource(Source):
     otherwise video_frame slides them along and hands over a new frame only when they've moved a whole pixel (at
     most MOST_FPS a second)."""
 
-    label = "News ticker"
+    label = "News Ticker"
     defaults = {"messages": DEFAULT_MESSAGES, "label": "News", "speed": 4, "bar_height": BAR_H, "separator": "dot",
                 "text_color": LOOK_BASE["text_color"], "card_color": LOOK_BASE["card_color"],
                 "accent_color": LOOK_BASE["accent_color"], "font": "", "text_scale": 100, "corners": "round",
                 "show_label": True, "custom_look": ""}
     choices = {"separator": SEPARATORS}
-    ranges = {"speed": (1, 10, 1, ""), "bar_height": (LEAST_H, MOST_H, 2, "")}
+    ranges = {"speed": (1, 10, 1, ""), "bar_height": (LEAST_H, MOST_H, 2, " px")}
     placeholders = {"messages": "One message a line", "label": "None"}
     looks = {  # ready-made ones to start from (A-Z)
         "Bulletin": {"text_color": "#ffffff", "card_color": "#0e1a2ee8", "accent_color": "#e5484d"},
@@ -376,6 +376,10 @@ class TickerSource(Source):
         "Daylight": {"text_color": "#14201a", "card_color": "#f4f7f2ee", "accent_color": "#2f9e63"},
     }
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    # (user 2026-12-22, Petal's step pages) numbered steps
+    steps = (("The Messages", ("messages", "label", "show_label", "separator")), ("How It Moves", ("speed", "bar_height")),
+             ("Pick a Look", ()))
+    labels = {"label": "Label at the Start", "show_label": "Show the Label", "bar_height": "Bar Height"}
     cards = (("Messages", ("messages", "label", "separator")), ("Motion", ("speed", "bar_height")))
     units = {"bar_height": "px"}
     sleeps = True
@@ -383,6 +387,16 @@ class TickerSource(Source):
     own_sprig = (W, BAR_H)
     own_sprig_corner = "bottom_edge"
     channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """(Petal: a Preview is never empty) the bar with its words part way along, standing still."""
+        bar = draw({**cls.defaults, **settings}, detail)
+        if bar is None:
+            return None
+        r0, r1 = bar.room
+        picture = _image(frame(bar, (r1 - r0) % bar.period if bar.period > 0 else 0))  # the first message at the label
+        return picture.copy(0, 0, min(picture.width(), 5 * picture.height()), picture.height())  # its start, about as wide as the Preview's box (Petal: readable at 1024)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -482,7 +496,7 @@ def _tickers(api, data: dict) -> list:
         return [source]
     found = [s for s in api.col.sources if s.kind == KIND]
     if not found:
-        raise ApiError("not_found", "Add a News ticker first (+ → Plugins → News ticker).")
+        raise ApiError("not_found", "Add a News ticker first (+ → Plugins → News Ticker).")
     return found
 
 

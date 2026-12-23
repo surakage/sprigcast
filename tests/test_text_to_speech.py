@@ -110,7 +110,7 @@ def test_the_form_shows_only_the_picked_services_key():
     app.processEvents()
     shown = {k for k, row in dialog.rows.items() if not row.isHidden()}  # V1: each row is its own widget
     assert "voice" in shown and not {"elevenlabs_key", "polly_secret", "backup_voice"} & shown
-    assert dialog.card_frames["Your Key"][0].isHidden()  # a free voice needs no key: no Your Key card
+    assert "Your Key" not in dialog.card_frames  # (step page) the key boxes sit in Pick a Voice, shown for paid voices only
     engine = dialog.fields["engine"]
     engine.setCurrentIndex(engine.findData("polly"))
     app.processEvents()

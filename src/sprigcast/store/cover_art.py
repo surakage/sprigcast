@@ -1,12 +1,12 @@
-"""Cover art: the box art of the category (game) you're streaming in, kept up to date by itself.
+"""Cover Art: the box art of the category (game) you're streaming in, kept up to date by itself.
 
-Add Cover art (+ → Plugins → Cover art): it gets a sprig of its own at the bottom right of your bloom, and you can
+Add Cover Art (+ → Plugins → Cover Art): it gets a sprig of its own at the bottom right of your bloom, and you can
 move and resize it like any Leaf. It reads your category from Twitch (or Kick: Category from) with the sign-in
-SprigCast already has for Stream details, about once a minute and only while a Cover art Leaf is in your garden, so
+SprigCast already has for Stream details, about once a minute and only while a Cover Art Leaf is in your garden, so
 a change in Stream details (or on the platform's own site) shows by itself. The art sits in a rounded frame you can
 recolour or turn off (Border). With no category, or no art for it, it hides.
 
-The art is fetched once per category from the platform's own image servers and kept in SprigCast's Cover art folder.
+The art is fetched once per category from the platform's own image servers and kept in SprigCast's Cover Art folder.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -28,11 +28,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "cover_art", "name": "Cover art", "version": 5, "adds": "Source",
+PLUGIN = {"id": "cover_art", "name": "Cover Art", "version": 70, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch or Kick category",
           "about": "The box art of the game you're streaming in, from Twitch or Kick, kept up to date by itself.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps: where it reads your category, then Pick a Look."}
 
 KIND = "cover_art"
 W, H = 285, 380  # 3:4, as Twitch and Kick give it
@@ -73,7 +73,7 @@ def art_dir() -> Path:
         base = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation))
     except Exception:  # noqa: BLE001
         base = Path.home() / ".sprigcast"
-    return base / "Cover art"
+    return base / "Cover Art"
 
 
 def fetch(key: str, url: str) -> str:
@@ -224,14 +224,19 @@ def _number(settings: dict[str, Any], key: str, default: float, low: float, high
 
 @register(KIND)
 class CoverArtSource(Source):
-    label = "Cover art"
+    label = "Cover Art"
     defaults = {"follow": "twitch", "border": True, "border_color": "#a970ff", "border_width": 6,
                 "corner_radius": 14}
     choices = {"follow": FROM}
-    ranges = {"border_width": (0, 30, 1, ""), "corner_radius": (0, 60, 1, "")}
+    ranges = {"border_width": (0, 30, 1, " px"), "corner_radius": (0, 60, 1, " px")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Cover Art", ("follow",)), ("Border", ("border_width", "border_color", "corner_radius")))
     card_switches = {"Border": "border"}
+    # (user 2026-12-22, Petal's step pages) numbered steps
+    steps = (("Where It Reads", ("follow",)),
+             ("Pick a Look", ("border", "border_width", "border_color", "corner_radius")))
+    labels = {"follow": "Category From", "border_width": "Border Width", "border_color": "Border Color",
+              "corner_radius": "Corners"}
     shows_when = {"border_width": ("border", (True,)), "border_color": ("border", (True,))}
     sleeps = True
     keeps_picture = True

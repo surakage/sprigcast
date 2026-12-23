@@ -1,7 +1,7 @@
 """Now playing: the song you're listening to, on stream, with its cover, how far in it is, and bars that move
 with the music.
 
-Add Now playing (+ → Plugins → Now playing): it gets a sprig of its own with a card in the bottom left
+Add Now Playing (+ → Plugins → Now Playing): it gets a sprig of its own with a card in the bottom left
 corner of your bloom, in every shape. Move or resize it like anything else.
 
 It reads what Windows already knows is playing (the media keys and the volume pop-up use the same thing),
@@ -46,11 +46,11 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "now_playing", "name": "Now playing", "version": 12, "adds": "Source",
+PLUGIN = {"id": "now_playing", "name": "Now Playing", "version": 70, "adds": "Source",
           "works_with": "Spotify, YouTube Music or a browser (Windows only)", "systems": ["win32"],
           "about": "The song you're playing in Spotify, YouTube Music or a browser, with its cover, a time bar and "
                    "sound bars. No keys needed.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps: what it reads, what it shows, then Pick a Look."}
 
 KIND = "now_playing"
 W, H = 1100, 200  # the card's box (the card hugs the words, from the left); scale it on the canvas like anything else
@@ -1005,7 +1005,7 @@ _LATEST: dict[str, Track | None] = {}  # source id -> what it shows, for nowplay
 
 
 def _sounds() -> list[tuple[str, str]]:
-    return [(listen.MIX, "Everything (stream)"), *listen.sounds()]
+    return [(listen.MIX, "Everything on Stream"), *listen.sounds()]
 
 
 @register(KIND)
@@ -1014,13 +1014,17 @@ class NowPlayingSource(Source):
     one and, when something moves, asks for the next (at most BAR_FPS a second while the words slide or the
     bars move, once a second for the time alone). Standing still, nothing is drawn or uploaded."""
 
-    label = "Now playing"
+    label = "Now Playing"
     defaults = {"style": "canopy", "show_art": True, "show_album": False, "show_time": True, "sound_bars": True,
                 "sound": listen.MIX, "slide_speed": 2, "only_from": "", "accent_color": ACCENT,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "font": "", "corners": "round",
                 "show_dot": True, "custom_look": ""}
     choices = {"style": STYLES, "sound": _sounds, "slide_speed": SPEEDS}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
+    # (user 2026-12-22, Petal's step pages) numbered steps
+    steps = (("What It Reads", ("only_from", "sound")),
+             ("What It Shows", ("show_art", "show_album", "show_time", "sound_bars", "show_dot")),
+             ("Pick a Look", ("style", "slide_speed")))
     cards = (("Music", ("only_from", "sound", "sound_bars")), ("Motion", ("style", "slide_speed")))
     sleeps = True  # off screen it stops listening to Windows altogether
     sharp = True  # drawn at the size it's shown
@@ -1377,7 +1381,7 @@ def _tell(source_id: str, track: Track | None) -> None:
 def _get(api, data):
     found = [s for s in api.col.sources if s.kind == KIND]
     if not found:
-        raise ApiError("not_found", "Add Now playing first (+ → Plugins → Now playing).")
+        raise ApiError("not_found", "Add Now Playing first (+ → Plugins → Now Playing).")
     track = next((_LATEST.get(s.id) for s in found if _LATEST.get(s.id) is not None), None)
     return _answer(track)
 

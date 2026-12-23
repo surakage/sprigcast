@@ -653,8 +653,8 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `break.get` | Break & End Guard | `{"onBreak", "breakLeft", "nextBreakIn", "endIn", "ending"}` (seconds or null; `ending`: the step of the end running now, `ad`, `wait`, `raid` or `offline`, else null). | |
 | `end.stop` | Break & End Guard | Stop the ending (ad, raid, offline): stay live. | |
 | `adbreak.get` | Ad break countdown | `{"nextAdIn", "adLeft", "duration"}` (seconds or null). | |
-| `clips.next` | Random clip player | Skip to the next clip. | |
-| `clips.get` | Random clip player | `{"title", "by", "problem"}` of the clip playing. | |
+| `clips.next` | Random Clip Player | Skip to the next clip. | |
+| `clips.get` | Random Clip Player | `{"title", "by", "problem"}` of the clip playing. | |
 | `wordcount.get` | Chat word counter | `{"count", "word"}`. | |
 | `wordcount.add` | Chat word counter | More (or fewer, negative). | `amount` (optional, default 1) |
 | `wordcount.reset` | Chat word counter | Back to 0. | |
@@ -740,7 +740,7 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 
 **Text to Speech** reads chat (everyone or subs, VIPs or mods; every message or only `!tts`), one channel point reward's text and cheer/resub messages out loud, one line at a time, in your computer's own voices (free), Piper (free, offline) or a service with your own key (ElevenLabs, Amazon Polly, Azure, Google Cloud, IBM Watson, Gemini, Acapela, CereProc, TTS Monster; keys kept encrypted, never in the garden file); a service that fails falls back to a free voice. `punish.add` puts one of Streamer Punishments' exercises on its owed list (`name`, optional `viewer`). `tts.say` takes `text`; `tts.skip`, `tts.clear`, `tts.pause` and `tts.resume` take nothing.
 
-**Ad break countdown** reads Twitch's ad schedule (`channel:read:ads`) about every 30 seconds while you're live (every 10 close to an ad) and shows "Ads in 0:45" before and "Back in 0:30" while ads play. **Random clip player** plays your own Twitch clips (Get Clips, then Get Clips Download with `channel:manage:clips`), fetched one ahead on a worker and played by SprigCast itself; **Clip title** shows each one's title and who clipped it. Both permissions are asked for when you connect Twitch; a sign-in from before asks you to connect Twitch once more (the plugin's status says so).
+**Ad break countdown** reads Twitch's ad schedule (`channel:read:ads`) about every 30 seconds while you're live (every 10 close to an ad) and shows "Ads in 0:45" before and "Back in 0:30" while ads play. **Random Clip Player** plays your own Twitch clips (Get Clips, then Get Clips Download with `channel:manage:clips`), fetched one ahead on a worker and played by SprigCast itself; **Clip title** shows each one's title and who clipped it. Both permissions are asked for when you connect Twitch; a sign-in from before asks you to connect Twitch once more (the plugin's status says so).
 
 **Socials** shows your handles one at a time (one line each, `Twitch: @yourname`) with each platform's icon. **Next stream** shows your next stream's day and time ("Friday 7 PM", "in 2 days") and moves on a week once it's passed. **Chat word counter** counts a word or emote in the Chat panel's chat across platforms ("GG × 42"), starting over each stream. **Playing now** shows your Twitch (or Kick) category, read once a minute. **Pinned message** shows a chat line you pick (right-click it in the Chat panel, Pin on stream). **Name tag** is a lower third that slides in when its bloom comes on.
 

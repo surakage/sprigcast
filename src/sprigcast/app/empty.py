@@ -217,7 +217,8 @@ class EmptyState(QWidget):
     """The napping sloth, a short line, and an optional button for the first thing to do."""
 
     def __init__(self, text: str, action: str | None = None, on_action: Callable[[], None] | None = None,
-                 scale: float = 1.0, parent: QWidget | None = None):
+                 scale: float = 1.0, parent: QWidget | None = None, green: bool = False):
+        """green: the button is the green Add pill (Add is green, Petal 2026-12-23), not a link."""
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         col = QVBoxLayout(self)
@@ -233,14 +234,23 @@ class EmptyState(QWidget):
         self.button = None
         if action and on_action is not None:
             self.button = QPushButton(tt(action))
-            self.button.setStyleSheet(theme.LINK_STYLE)
+            if green:
+                from sprigcast.app.card import PRIMARY_PILL
+
+                self.button.setStyleSheet(PRIMARY_PILL)
+                self.button.setAutoDefault(False)
+            else:
+                self.button.setStyleSheet(theme.LINK_STYLE)
             self.button.setCursor(Qt.CursorShape.PointingHandCursor)
             self.button.clicked.connect(on_action)
             col.addWidget(self.button, 0, Qt.AlignmentFlag.AlignHCenter)
         self.setMinimumHeight(self.sizeHint().height())  # never squeezed so the picture overlaps the words
 
-    def set_text(self, text: str) -> None:
+    def set_text(self, text: str, action: str | None = None) -> None:
+        """action: the button's new words (Add a Sprig / Add a Leaf)."""
         self.label.setText(text)
+        if action is not None and self.button is not None:
+            self.button.setText(action)
         need = self.layout().totalHeightForWidth(self.width())
         self.setMinimumHeight(max(need, self.sizeHint().height()))
 

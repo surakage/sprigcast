@@ -220,11 +220,13 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([homeSounds, pcPlaces]),
     builder: (context, _) {
-      final tight = _tight(context);
       final connected = m.link == Link.connected;
       final bloom = _now(_shape);
       return LayoutBuilder(
         builder: (context, box) {
+          // a short phone (iPhone SE) gets the small sizes too, so Clip and Mark stay above the tab bar
+          final tight =
+              _tight(context) || box.maxHeight < 560 * (0.55 + 0.45 * MediaQuery.textScalerOf(context).scale(1));
           final side = tight ? 14.0 : 18.0;
           final wide = box.maxWidth - side * 2;
           final scale = MediaQuery.textScalerOf(context).scale(1);

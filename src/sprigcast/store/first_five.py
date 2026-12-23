@@ -46,11 +46,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 21, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 70, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "A claim also gives Chat Bot points (Chat Bot Points box), while the Chat Bot's Points are on."}
+          "new": "A simpler settings page in steps: the places, the card, what chat says; the queue waits under More."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -319,6 +319,13 @@ class FirstFiveSource(Source):
         ("Chat", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")),
         ("Queue", community.WAIT_KEYS),
     )
+    # (user 2026-12-22, Petal's step pages) numbered steps; the queue waits under More
+    steps = (("The Places", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "cost", "chat_points",
+                             "monthly_reset")),
+             ("The Card", ("claim_title", "claimed_title", "on_screen", "card_seconds")),
+             ("What Chat Says", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")))
+    step_platforms = {"The Places": "twitch"}  # Twitch rewards: greyed with Sign In until Twitch is signed in
+    long_text = ("claimed_words", "refund_words", "winner_words")
     # (user 2026-12-08) each place's reward picked from Tools > Rewards; only the places used show
     reward_picks = {f"reward_id_{n}": ("twitch", lambda n=n: REWARDS[n - 1]) for n in range(1, len(PLACES) + 1)}
     labels = {**community.WAIT_LABELS, "chat_points": "Chat Bot Points", **{f"reward_id_{n}": f"{place} Place Reward" for n, place in enumerate(PLACES, 1)}}

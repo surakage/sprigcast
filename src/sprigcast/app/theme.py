@@ -1940,13 +1940,20 @@ def nature_pictures(folder: str | None = None) -> dict[str, str]:
     import tempfile
     from pathlib import Path
 
+    # (Hemlock 2026-12-23) the pictures only change with these colours: remaking all of them and their sha1 just to
+    # find the cache key cost 1.7 ms a call, once per drop-down (14 ms for the AI window, a plugin card's long hold)
+    colours = (folder, ACCENT, ACCENT_TEXT, CHROME, EDGE, EDGE_STRONG, LEAF_OFF, MUTED, PANEL, TEXT, V1_KNOB)
+    known = _NATURE_BY_COLOURS.get(colours)
+    if known is not None:
+        return dict(known)
     base = Path(folder or QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
                 or tempfile.gettempdir()) / "theme"
     files = {name: f"{name}-{hashlib.sha1(make().encode()).hexdigest()[:8]}.svg"  # new colours, new file
              for name, make in NATURE_PICTURES.items()}
     key = (str(base), tuple(files.values()))
     if key in _NATURE_WRITTEN:  # written already this run: no disk work (a mkdir on every Last streams open
-        return dict(_NATURE_WRITTEN[key])  # held the window 137 ms on the PC while live, 2026-11-18)
+        _NATURE_BY_COLOURS[colours] = _NATURE_WRITTEN[key]  # held the window 137 ms on the PC while live, 2026-11-18)
+        return dict(_NATURE_WRITTEN[key])
     base.mkdir(parents=True, exist_ok=True)
     out = {}
     for name, file in files.items():
@@ -1954,11 +1961,12 @@ def nature_pictures(folder: str | None = None) -> dict[str, str]:
         if not path.exists():
             path.write_text(NATURE_PICTURES[name](), encoding="utf-8")
         out[name] = path.as_posix()
-    _NATURE_WRITTEN[key] = dict(out)
+    _NATURE_WRITTEN[key] = _NATURE_BY_COLOURS[colours] = dict(out)
     return out
 
 
 _NATURE_WRITTEN: dict[tuple, dict[str, str]] = {}  # nature_pictures' answers, by folder and picture files
+_NATURE_BY_COLOURS: dict[tuple, dict[str, str]] = {}  # the same answers, by folder and the colours they're drawn in
 
 
 def section_title_rule(pic: dict[str, str], selector: str = "QGroupBox::title") -> str:

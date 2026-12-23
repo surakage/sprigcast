@@ -1,7 +1,7 @@
 """Barrel Roll: spin a sprig (or anything in a bloom) round and round, then land exactly where it was.
 
 It eases in, spins whole turns and eases out, so it always ends the right way up. Pick how long it
-spins and how fast (turns a second) in the Barrel roll filter (a source's Filters window), or per trigger:
+spins, how fast (turns a second) and which way (or Either Way, at random) in the Barrel Roll filter (a source's Filters window), or per trigger:
     {"do": "roll.spin", "sprig": "Cam frame", "seconds": 15}
     {"do": "roll.spin", "source": "Logo", "turns": 3, "seconds": 2, "direction": "anticlockwise"}
 
@@ -12,25 +12,29 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 
 from __future__ import annotations
 
+import random
+
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core.filters import Field, register_filter
 from sprigcast.plugin_hooks import (Place, filter_on, find_filter, not_here, on_air, place_on_air, place_targets,
                                     register_hotkeys, target_by_id)
 
-PLUGIN = {"id": "barrel_roll", "name": "Barrel Roll", "version": 7, "adds": "Effect",
+PLUGIN = {"id": "barrel_roll", "name": "Barrel Roll", "version": 70, "adds": "Effect",
           "works_with": "Any Leaf or sprig",
           "about": "Spin a sprig round and round for a few seconds, then it lands back exactly where it was.",
-          "new": "Speed: pick how fast it spins (turns a second). It spins gentler by default now."}
+          "new": "Either Way: it can pick clockwise or anticlockwise at random each spin."}
 
 SPEED = 0.5  # turns a second (user 2026-12-08: one a second "speeds up ridiculous fast"); it eases in and out, so
 # its fastest moment is 1.5 times this
 SPEED_RANGE = (0.1, 3.0)
+DIRECTIONS = ("clockwise", "anticlockwise", "either")
 ITEM_RUNS = 1_000_000  # an item's own rolls count from here
 
 register_filter("barrel_roll", "Spin", "video", [
-    Field("seconds", "Spin for", 3.0, 0.5, 120.0, 0.5, " s"),
+    Field("seconds", "Spin For", 3.0, 0.5, 120.0, 0.5, " s"),
     Field("speed", "Speed", SPEED, SPEED_RANGE[0], SPEED_RANGE[1], 0.1, " turns/s"),
-    Field("direction", "Direction", "clockwise", choices=(("clockwise", "Clockwise"), ("anticlockwise", "Anticlockwise"))),
+    Field("direction", "Direction", "clockwise", choices=(("clockwise", "Clockwise"), ("anticlockwise", "Anticlockwise"),
+                                                         ("either", "Either Way"))),
 ])(None)
 
 
@@ -72,7 +76,10 @@ def spin(api, sources, seconds: float | None = None, turns: int | None = None, d
         if isinstance(source, Place) and run < ITEM_RUNS:
             run += ITEM_RUNS  # the engine times a roll by (source, run): an item's own never shares its source's
         settings = {"seconds": secs, "turns": n, "run": run}
-        if direction in ("clockwise", "anticlockwise"):
+        way = direction if direction in DIRECTIONS else usual.get("direction")
+        if way == "either":  # (Thyme 2026-12-22) a surprise each time: picked here, the engine just spins
+            settings["direction"] = random.choice(("clockwise", "anticlockwise"))
+        elif direction in ("clockwise", "anticlockwise"):
             settings["direction"] = direction
         filter_on(api, source, "barrel_roll", "Spin", settings, secs + 0.25)  # off just after it lands
         done.append(source.name)
@@ -85,8 +92,8 @@ def _spin_action(api, data):
         if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
             raise ApiError("bad_request", f"{key} must be a number.")
     direction = data.get("direction")
-    if direction is not None and direction not in ("clockwise", "anticlockwise"):
-        raise ApiError("bad_request", "direction must be clockwise or anticlockwise.")
+    if direction is not None and direction not in DIRECTIONS:
+        raise ApiError("bad_request", "direction must be clockwise, anticlockwise or either.")
     if data.get("in") is not None:
         sources = place_targets(api, data, "sprig" if data.get("sprig") is not None else "source")
     elif data.get("sprig") is not None:
@@ -103,7 +110,7 @@ register_action("roll.spin", "Barrel roll a sprig (every place it's shown) or on
                  "in": "?a bloom or sprig: only the one in there", "seconds": "?how long",
                  "turns": "?whole turns (default: from the speed)",
                  "speed": "?turns a second (default: the filter's Speed, 0.5)",
-                 "direction": "?clockwise or anticlockwise"},
+                 "direction": "?clockwise, anticlockwise or either (one at random)"},
                 _spin_action)
 
 
