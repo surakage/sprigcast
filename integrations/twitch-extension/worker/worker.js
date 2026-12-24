@@ -59,9 +59,9 @@ export const MAX_ACTS = 300;
 export const MAX_PICTURES = 120 * 1024;
 export const MAX_PICTURE = 12 * 1024;
 const PICTURE_URL = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
-export const BITS_SKU = /^(catch|throw)-\d{1,5}$/;
+export const BITS_SKU = /^(catch|throw|snap)-\d{1,5}$/;
 export const ACORN_PER_CALL = 100;  // viewers' Acorn Toss parts in one /v1/points (each its own key)
-const SKU_OF = { catch: "catch-", throw: "throw-", stamp: "throw-" };  // which products pay for which act  // the products in the developer console (README)
+const SKU_OF = { catch: "catch-", throw: "throw-", stamp: "throw-", meme: "snap-" };  // which products pay for which act  // the products in the developer console (README)
 const TXS_KEPT = 2000;  // purchases already used, so one receipt never plays twice
 export const ACT_GAP_MS = 2000;  // one act per viewer every 2 s at most
 export const TOLD_KEEP_MS = 5 * 60 * 1000;
@@ -337,7 +337,12 @@ export class ChannelData {
       out.journal = keepers[userId] || { v: "", g: "" };
       out.walker = walkers[userId] || null;
       out.points = points && !hide.includes("chat_points") ? { rank: points[0], score: points[1], points: points[2] } : null;
-      const acorn = hide.includes("acorn_toss") ? null : await this.storage.get(`acorn:${userId}`);
+      let acorn = hide.includes("acorn_toss") && hide.includes("critter_memes") ? null
+        : await this.storage.get(`acorn:${userId}`);
+      if (acorn && hide.includes("acorn_toss")) {  // Acorn Toss hidden: only the saved snaps (Critter Memes) show
+        const snaps = (acorn.p || []).filter(([item]) => item === "snap");
+        acorn = snaps.length ? { p: snaps } : null;
+      }
       if (acorn) out.acorn = acorn;
       if (level && !hide.includes("levels")) {
         out.level = { rank: level[0], level: level[1], into: level[2], next: level[3], xp: level[4] };
@@ -373,20 +378,26 @@ export class ChannelData {
     await this.storage.put("extras", kept);
   }
 
-  // Small pictures of the streamer's own throwables: data URLs of pictures only, each a little one
+  // Small pictures of the streamer's own throwables (and Critter Memes' own pictures, under "memes"): data URLs of
+  // pictures only, each a little one, both inside the one body limit (MAX_PICTURES)
   async setPictures(body) {
-    const kept = {};
-    for (const [id, url] of Object.entries((body && body.throws) || {}).slice(0, 24)) {
-      if (/^my:.{1,30}$/.test(id) && typeof url === "string" && url.length <= MAX_PICTURE && PICTURE_URL.test(url)) {
-        kept[id] = url;
+    const only = (from) => {
+      const kept = {};
+      for (const [id, url] of Object.entries(from || {}).slice(0, 24)) {
+        if (/^my:.{1,30}$/.test(id) && typeof url === "string" && url.length <= MAX_PICTURE && PICTURE_URL.test(url)) {
+          kept[id] = url;
+        }
       }
-    }
-    await this.storage.put("pictures", kept);
+      return kept;
+    };
+    await this.storage.put("pictures", only(body && body.throws));
+    await this.storage.put("memePictures", only(body && body.memes));
   }
 
   async pictures() {
-    if ((await this.hidden()).includes("acorn_toss")) return { throws: {} };
-    return { throws: (await this.storage.get("pictures")) || {} };
+    const hide = await this.hidden();
+    return { throws: hide.includes("acorn_toss") ? {} : (await this.storage.get("pictures")) || {},
+             memes: hide.includes("critter_memes") ? {} : (await this.storage.get("memePictures")) || {} };
   }
 
   async setSchedule(body) {
@@ -429,6 +440,11 @@ export class ChannelData {
       row.id = short(body.id, 40);
       row.top = short(body.top, 60);
       row.bottom = short(body.bottom, 60);
+      const mood = short(body.mood, 12).toLowerCase().replace(/[^a-z]/g, "");
+      if (mood) row.mood = mood;  // the critter's pose and face (SprigCast knows which there are)
+      if (body.credit === false) row.credit = false;  // the viewer leaves their name off the meme
+      if (body.saved === true) row.saved = true;  // a saved snap from Snap the Streamer (SprigCast checks it)
+      if (bits && row.id !== "cam") return "Bits only pay for Snap the Streamer";
       if (!row.id || !(row.top || row.bottom)) return "pick a picture and write a caption";
     } else if (kind === "bingo") {
       row.round = short(body.round, 20);

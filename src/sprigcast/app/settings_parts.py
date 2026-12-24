@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 from sprigcast.app import theme
 from sprigcast.core.lang import tt
 
-ROW_GAP = 8  # between the rows of a card
+ROW_GAP = 0  # (0.8 flat) rows touch: a hairline under each splits them
 ROW_H = 44
 BESIDE = 300  # a control wider than this goes under its name instead of beside it
 
@@ -33,19 +33,20 @@ def style() -> str:
     t = theme
     return f"""
 #settingsWindow QTabWidget::tab-bar {{ left: 0px; alignment: left; }}
-#settingsWindow QFrame#setRow {{ background: {t.RAISED}; border: 1px solid {t.SECTION_EDGE}; border-radius: 12px; }}
+#settingsWindow QFrame#setRow {{ background: transparent; border: none; border-bottom: 1px solid {t.PANE_LINE};
+    border-radius: 0px; }}
 #settingsWindow QFrame#setSubRow {{ background: transparent; border: none; }}
 #settingsWindow QLabel#setRowName {{ color: {t.TEXT_BRIGHT}; font-weight: 800; background: transparent; }}
 #settingsWindow QLabel#setRowName:disabled {{ color: {t.LABEL}; }}
-#settingsWindow QPushButton#choiceTile, #settingsWindow QFrame#placeCard {{ background: {t.RAISED};
-    border: 1px solid {t.CARD_EDGE}; border-radius: 14px; padding: 0px; min-height: 0px; }}
-#settingsWindow QPushButton#choiceTile:hover, #settingsWindow QFrame#placeCard:hover {{ background: {t.RAISED_HOVER}; }}
-#settingsWindow QPushButton#choiceTile:checked {{ border: 2px solid {t.TEXT_BRIGHT}; }}
+#settingsWindow QPushButton#choiceTile, #settingsWindow QFrame#placeCard {{ background: {t.PANE_FILL};
+    border: 1px solid {t.PANE_LINE}; border-radius: 12px; padding: 0px; min-height: 0px; }}
+#settingsWindow QPushButton#choiceTile:hover, #settingsWindow QFrame#placeCard:hover {{ background: {t.RAISED}; }}
+#settingsWindow QPushButton#choiceTile:checked {{ background: {t.RAISED}; border: 2px solid {t.TEXT_BRIGHT}; }}
 #settingsWindow QLabel#tileName {{ color: {t.TEXT_BRIGHT}; font-size: 16px; font-weight: 800; background: transparent; }}
 #settingsWindow QLabel#tileNote {{ color: {t.LABEL}; font-size: 13px; font-weight: 700; background: transparent; }}
 #settingsWindow QLabel#tileNote[good="true"] {{ color: {t.ACCENT}; }}
-#settingsWindow QLabel#tileChip {{ background: {t.ACCENT}; color: {t.ACCENT_TEXT}; border-radius: 10px;
-    padding: 2px 10px; font-size: 12px; font-weight: 800; }}
+#settingsWindow QLabel#tileChip {{ background: transparent; color: {t.ACCENT}; border: none;
+    padding: 2px 0px; font-size: 12px; font-weight: 800; }}
 """
 
 
@@ -89,7 +90,7 @@ class SetRow(QFrame):
         # A one-line name keeps its own words' width; a wide control goes under it
         under = self.control.sizeHint().width() > BESIDE
         box = QVBoxLayout(self) if under else QHBoxLayout(self)
-        box.setContentsMargins(14, 7, 12, 9 if under else 7)
+        box.setContentsMargins(2, 7, 2, 9 if under else 7)  # (0.8: flat rows on the page, no card round them)
         box.setSpacing(6 if under else 12)
         if under:
             box.addWidget(self.label)
@@ -195,8 +196,8 @@ class ChoiceTile(QPushButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(f"{name}, {note}" if note else name)
         box = QVBoxLayout(self)
-        box.setContentsMargins(16, 12, 14, 12)
-        box.setSpacing(4)
+        box.setContentsMargins(14, 9, 14, 9)  # (0.8 flat) snug: the page fits a 1280×800 screen unscrolled
+        box.setSpacing(3)
         self.name, self.note, self.chip = QLabel(name), QLabel(note), QLabel()
         self.chip.hide()
         for label, kind in ((self.name, "tileName"), (self.note, "tileNote"), (self.chip, "tileChip")):
@@ -205,15 +206,48 @@ class ChoiceTile(QPushButton):
             box.addWidget(label, 0, Qt.AlignmentFlag.AlignLeft if label is self.chip else Qt.AlignmentFlag(0))
         self.note.setWordWrap(True)
         self.note.setVisible(bool(note))
+        # (0.8 flat, Petal pc-08) the chip is quiet: a small leaf and green words, on one line
+        box.removeWidget(self.chip)
+        self.chip_line = QWidget()
+        self.chip_line.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.chip_line.setStyleSheet("background: transparent;")
+        line = QHBoxLayout(self.chip_line)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(5)
+        self.chip_leaf = QLabel()
+        self.chip_leaf.setStyleSheet("background: transparent; border: none;")
+        line.addWidget(self.chip_leaf)
+        line.addWidget(self.chip)
+        line.addStretch(1)
+        self.chip_line.hide()
+        box.addWidget(self.chip_line)
         box.addStretch(1)
         policy = self.sizePolicy()
         policy.setHorizontalPolicy(QSizePolicy.Policy.Expanding)
         policy.setVerticalPolicy(QSizePolicy.Policy.Preferred)
         self.setSizePolicy(policy)
 
+    def compact(self) -> None:
+        """(0.8 flat) the name and its numbers on one line: a short screen keeps the whole page in view."""
+        box = self.layout()
+        line = QHBoxLayout()
+        line.setSpacing(10)
+        for label in (self.name, self.note):
+            box.removeWidget(label)
+            line.addWidget(label, 0, Qt.AlignmentFlag.AlignBaseline)
+        self.note.setWordWrap(False)
+        line.addStretch(1)
+        box.insertLayout(0, line)
+
     def set_chip(self, text: str) -> None:
         self.chip.setText(text)
         self.chip.setVisible(bool(text))
+        self.chip_line.setVisible(bool(text))
+        if text and self.chip_leaf.pixmap().isNull():
+            from sprigcast.app import theme
+            from sprigcast.app.icons import icon
+
+            self.chip_leaf.setPixmap(icon("leaf", theme.ACCENT, 13).pixmap(13, 13))
 
     def sizeHint(self) -> QSize:  # noqa: N802 (a button measures its own text, not what's laid out in it)
         return self.layout().sizeHint()

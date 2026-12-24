@@ -26,6 +26,8 @@ Each costs Chat Bot points (your "Leaves"), set per item; a viewer waits Each Vi
     Memes              Cool Shades, Clown Nose, Party Hat, Crown, Fancy Mustache, Googly Eyes stick on the
                        streamer's face (they follow the face the webcam sees, core.faces; with no webcam or no face found, they sit
                        where the viewer tapped; Meme Size), and Air Horn, Ba Dum Tss, Sad Trombone
+    Screen Shows       (user 2026-12-24) Rain Shower, Thunderstorm, Fireworks, Blizzard, Autumn Gust, Confetti Party,
+                       Meteor Shower, Bubble Bath, Fog Bank: weather and parties over the whole screen (acorn_weather)
     Paid With          Leaves only, Bits only, both, or Free, for each throwable, special, scare, meme and your own
     Set Them All       one Paid With, Leaves price and Bits price for a whole group (or everything) at once
     The Pouch          what a viewer bought and didn't throw yet (bundles, a Stamp Card's prize, a saved Bits Basket,
@@ -69,10 +71,14 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 84, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 88, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
+          "needs": ("The SprigCast Twitch extension, for viewers to throw",
+                    "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
+                    "Bits turned on for the extension, for throws paid with Bits (optional)",
+                    "A webcam, for memes that follow your face (optional)"),
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
-          "new": "New: set any throwable, special, scare or meme to Free, Leaves, Bits or both, and set prices for a whole group at once in Prices for All; Banana, Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom and Popcorn, each with its own splat and sound; Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
+          "new": "New: Screen Shows that fill the whole screen (Rain Shower, Thunderstorm, Fireworks, Blizzard, Autumn Gust, Confetti Party, Meteor Shower, Bubble Bath, Fog Bank), each with its own sound; every throwable, splat and meme prop is remodelled to look like the real thing; set any throwable, special, scare or meme to Free, Leaves, Bits or both, and set prices for a whole group at once in Prices for All; Banana, Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom and Popcorn, each with its own splat and sound; Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
 
 KIND = "acorn_toss"
 W, H = 1920, 1080
@@ -286,7 +292,7 @@ def leaves_cost(settings: dict[str, Any], item: str) -> int:
 
 # (user 2026-12-23 "allow the streamer to modify the points, and the bits they want") Set Them All: one price for a group
 ALL_GROUPS = (("everything", "Everything"), ("throwables", "Throwables"), ("custom", "Your Own Pictures"),
-              ("special", "Specials"), ("scare", "Scares"), ("meme", "Memes"))
+              ("special", "Specials"), ("scare", "Scares"), ("meme", "Memes"), ("show", "Screen Shows"))
 
 
 def parts_of(group: str) -> list[str]:
@@ -297,7 +303,7 @@ def parts_of(group: str) -> list[str]:
     if group == "custom":
         return ["custom"]
     specials = [f"sp_{sid}" for sid in acorn_specials.IDS]
-    if group in ("special", "scare", "meme"):
+    if group in ("special", "scare", "meme", "show"):
         return [p for p in specials if acorn_specials.GROUP[p[3:]] == group]
     return [*throwables, "custom", *specials]
 
@@ -435,6 +441,9 @@ def special(kind: str, x: float, y: float, name: str = "", note: str = "", now: 
             now = min(sp.born + sp.seconds for sp in playing)
     size = acorn_pranks.MEME_SIZES.get(str(_SETTINGS.get("meme_size") or "medium"), 1.0)
     sp = acorn_specials.make(kind, x, y, now, name, note, size)
+    if _SETTINGS.get("sound", True):  # its sounds made here, before it plays: never on the sound's own thread
+        for _at, sound in acorn_specials.CUES.get(kind, ()):
+            acorn_specials.sfx(sound)
     if sticker and not _SETTINGS.get("follow_face", True):
         sp.track["off"] = True  # stays where the viewer tapped
     with _LOCK:
@@ -558,6 +567,8 @@ def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float |
     _LAST[key] = now
     for k in [k for k, at in _LAST.items() if now - at > max(gap, 60)]:
         del _LAST[k]
+    for k in [k for k, at in _FREE.items() if now - at > max(free_every, 60)]:  # their free throw is back: forgotten
+        del _FREE[k]
     _launch(settings, key, name, item, x, y, now, note)
     log.info("acorn toss: a viewer threw from the Twitch extension")
     if settings.get("say_chat", False):
@@ -874,7 +885,7 @@ def _art_folder() -> Path:
 
 def drawn_art(kind: str, item: str, px: int, seed: int = 0):
     """(user 2026-12-23 "draw the throwables properly with proper splatter") the throwable or one of its splats as
-    drawn in the critters' cartoon paint (tools/critter_art/models/throwables.py), at px; None when it isn't there."""
+    modelled to look like the real thing (tools/critter_art/models/throwables.py), at px; None when it isn't there."""
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage
 
@@ -910,6 +921,9 @@ class _Pictures:
         if len(self._made) > 80:
             self._made.pop(next(iter(self._made)))
         return image
+
+    def forget(self) -> None:
+        self._made.clear()
 
 
 def _squashed(image):
@@ -1041,9 +1055,21 @@ def sfx(name: str) -> np.ndarray:
             wet = np.convolve(noise, np.ones(6, dtype=np.float32) / 6, mode="same") * np.exp(-t * (30 if name == "thud" else 14))
             mono = (low * 0.6 + wet * (0.25 if name == "thud" else 0.45)).astype(np.float32)
         mono = acorn_specials.loud(mono)
-    mono = mono.astype(np.float32)
-    _SFX[name] = np.stack([mono, mono], axis=1)
+    _SFX[name] = acorn_specials.both_ears(mono)
     return _SFX[name]
+
+
+REST_S = 120.0  # this long with nothing on screen, and every picture and sound made for the throws is let go
+
+
+def rest() -> None:
+    """Lets go of everything made for throws, splats, specials, scares, memes and shows (pictures and sounds): it's
+    made again, quickly, the next time one is thrown. The critters' films are critter_stage's, which lets go of its
+    own."""
+    PICTURES.forget()
+    _SFX.clear()
+    _BAR.clear()
+    acorn_specials.rest()
 
 
 def _wet(rate: int, rnd, seconds: float, low_hz: float, low: float, k: int, decay: float) -> np.ndarray:
@@ -1231,10 +1257,10 @@ class AcornTossSource(Source):
               "mods": "Moderators Can Use !toss", "meme_size": "Meme Size (on the streamer's face)",
               "follow_face": "Memes Follow My Face (webcam)", "all_group": "Set Prices For",
               "all_pay": "Paid With", "all_cost": "Leaves Each", "all_bits": "Bits Each"}
-    _SPECIAL_KEYS, _SCARE_KEYS, _MEME_KEYS = (
+    _SPECIAL_KEYS, _SCARE_KEYS, _MEME_KEYS, _SHOW_KEYS = (
         tuple(k for sid in acorn_specials.IDS if acorn_specials.GROUP[sid] == group
               for k in (f"on_sp_{sid}", f"pay_sp_{sid}", f"bits_sp_{sid}", f"cost_sp_{sid}"))
-        for group in ("special", "scare", "meme"))
+        for group in ("special", "scare", "meme", "show"))
     _ALL = ("all_pay", "all_cost", "all_bits", "all_group")
     _PAYING = ("pay_points", *(k for i, _n, _c, _s in ITEMS for k in (f"pay_{i}", f"bits_{i}")), "pay_custom",
                "bits_custom", "say_bits")
@@ -1249,6 +1275,7 @@ class AcornTossSource(Source):
              ("Specials", (*_SPECIAL_KEYS, "blocked")),
              ("Scares", _SCARE_KEYS),
              ("Memes", (*_MEME_KEYS, "meme_size", "follow_face")),
+             ("Screen Shows", _SHOW_KEYS),
              ("Throwing", ("cooldown", "free_every", "on_screen", "size_pick", "stay", "say_chat")),
              ("Paying", _PAYING),
              ("Pouch, Stamps and Medals", _EXTRAS),
@@ -1346,6 +1373,7 @@ class AcornTossSource(Source):
         self._empty_sent = False
         self._playing: list[list] = []
         self._quiet: np.ndarray | None = None
+        self._shown_at = 0.0  # when something was last on screen; 0: nothing since the last rest
         self.status = "waiting for a throw"
         _LEAVES[source_id] = self
         _SETTINGS.clear()
@@ -1367,6 +1395,8 @@ class AcornTossSource(Source):
 
     def sleep(self) -> None:
         self._playing = []
+        self._shown_at = 0.0
+        rest()
 
     def video_frame(self) -> np.ndarray | drawn.Drawn | None:
         now = time.monotonic()
@@ -1379,13 +1409,16 @@ class AcornTossSource(Source):
             scenes = [sp for sp in PLAYING if sp.born <= now]
         if not shown and not scenes and storm_bar(self.settings, now) is None and banner_picture(now) is None:
             self.status = "waiting for a throw"
+            if self._shown_at and now - self._shown_at > REST_S:
+                self._shown_at, self._playing = 0.0, []
+                rest()
             if self._empty_sent:
                 return None
             self._empty_sent = True
             return painted.clear_frame(W, H)
         if now - self._last < 1.0 / motion.fps(MOST_FPS) - 0.002:
             return None
-        self._last, self._empty_sent = now, False
+        self._last, self._empty_sent, self._shown_at = now, False, now
         self.status = f"{len(shown) + len(scenes)} on screen"
         size = size_px(self.settings)
         folder = custom_pictures(self.settings) if any(t.item.startswith("my:") for t in shown) else []
@@ -1434,13 +1467,13 @@ class AcornTossSource(Source):
                 age = now - t.born
                 if 0 <= age < 0.3 and "whoosh" not in t.heard:
                     t.heard.add("whoosh")
-                    self._playing.append([sfx("whoosh"), 0])
+                    self._playing.append([sfx("whoosh"), 0, 1.0])
                 if FLY_S <= age < FLY_S + 0.4 and "land" not in t.heard:
                     t.heard.add("land")
                     volume = _n(self.settings, f"vol_{t.item}", 100, 0, 200) / 100
-                    self._playing.append([sfx(LAND_SOUND.get(t.item, "splat")) * volume, 0])
+                    self._playing.append([sfx(LAND_SOUND.get(t.item, "splat")), 0, volume])
                     if t.item == "golden":
-                        self._playing.append([acorn_specials.sfx("sparkle"), 0])
+                        self._playing.append([acorn_specials.sfx("sparkle"), 0, 1.0])
             with _LOCK:
                 scenes = list(PLAYING)
             for sp in scenes:
@@ -1449,16 +1482,16 @@ class AcornTossSource(Source):
                 for at, name in acorn_specials.CUES.get(sp.kind, ()):
                     if at <= age < at + 0.5 and (at, name) not in sp.heard:
                         sp.heard.add((at, name))
-                        self._playing.append([acorn_specials.sfx(name) * volume, 0])
+                        self._playing.append([acorn_specials.sfx(name), 0, volume])
         if not self._playing:
             if self._quiet is None or len(self._quiet) != count:
                 self._quiet = np.zeros((count, 2), dtype=np.float32)
             return self._quiet
         block = np.zeros((count, 2), dtype=np.float32)
         for playing in self._playing:
-            sound, at = playing
+            sound, at, volume = playing  # the kept sound itself (never a louder or quieter copy of all of it)
             part = sound[at:at + count]
-            block[:len(part)] += part
+            block[:len(part)] += part if volume == 1.0 else part * volume
             playing[1] = at + count
         self._playing = [p for p in self._playing if p[1] < len(p[0])][-8:]
         level = _n(self.settings, "sound_level", 100, 0, 200) / 100

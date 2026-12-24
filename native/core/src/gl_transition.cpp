@@ -238,6 +238,8 @@ int sc_device::warm_up() {
     glUniform1i(comp.program.where("tex"), 0);  // its samplers on their own units, as gl_compositor.cpp sets them
     glUniform1i(comp.program.where("lut"), 1);
     glUniform1i(comp.program.where("mask"), 2);
+    glUniform1i(comp.program.where("person_mask"), 3);
+    glUniform1i(comp.program.where("backdrop"), 4);
     glBindVertexArray(comp.program.vao);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glBindVertexArray(0);

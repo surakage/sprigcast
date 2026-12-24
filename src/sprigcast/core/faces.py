@@ -9,6 +9,12 @@ there), and then do without (Acorn Toss falls back to where the viewer tapped).
 A face is a dict, every number 0 to 1 of the canvas (x across, y down):
     {"box": (x, y, w, h), "eyes": ((x, y), (x, y)), "nose": (x, y), "mouth": (x, y), "score": 0..1}
 "eyes" are left then right as seen on the canvas.
+
+The engine's finder (render/native_faces.py) also hands over, and these are kept when they make sense: "top" (the top
+of the face), "chin", "ears" (points as above), "roll", "yaw", "pitch" (degrees), "size", "mouth_open", "eye_open"
+(0 to 1, one for each eye), "mesh" (the 468 face mesh points, x, y and z, while want(detail=True) asks), "skin" (how light the cheeks are, 0 to 1, for colours that show on any skin), "id" (the
+same face keeps it), "time", "source", "canvas", "leaf" (the camera leaf's four corners) and "local" (the same face on
+the camera's own picture, for core/drawn.py's drawing on faces). Critter Faces (store/critter_faces.py) follows the face with them.
 """
 
 from __future__ import annotations
@@ -18,22 +24,35 @@ import time
 from typing import Any
 
 _LOCK = threading.Lock()
-_WANT = {"until": 0.0}
+_WANT = {"until": 0.0, "detail": 0.0}
+CALM, QUICK = 10, 30  # looks a second: enough for stickers, and what paint needs to keep up with a head
+RATE = CALM  # (render/native_faces.py reads it)
+DETAIL = False  # (render/native_faces.py reads it) the 468-point face mesh too, while a face filter asks for it
 _SEEN: dict[str, Any] = {"faces": [], "at": float("-inf")}
 MOST = 8  # faces kept from one look
+MESH_POINTS = 468
 
 
-def want(seconds: float, now: float | None = None) -> None:
-    """Keep the finder looking for at least `seconds` more."""
+def want(seconds: float, now: float | None = None, detail: bool = False) -> None:
+    """Keep the finder looking for at least `seconds` more; detail: with the 468-point face mesh ("mesh") for that
+    long too, and three times as often (Critter Faces' face paint)."""
+    global DETAIL, RATE
     now = time.monotonic() if now is None else now
     with _LOCK:
         _WANT["until"] = max(_WANT["until"], now + max(0.0, seconds))
+        if detail:
+            _WANT["detail"] = max(_WANT["detail"], now + max(0.0, seconds))
+        DETAIL = now < _WANT["detail"]
+        RATE = QUICK if DETAIL else CALM
 
 
 def wanted(now: float | None = None) -> bool:
     """For the engine: whether anyone needs faces now (if not, it doesn't look)."""
+    global DETAIL, RATE
     now = time.monotonic() if now is None else now
     with _LOCK:
+        DETAIL = now < _WANT["detail"]
+        RATE = QUICK if DETAIL else CALM
         return now < _WANT["until"]
 
 
@@ -64,7 +83,7 @@ def nearest(x: float, y: float, reach: float = 0.25, now: float | None = None) -
 
 def forget() -> None:
     with _LOCK:
-        _WANT["until"] = 0.0
+        _WANT.update(until=0.0, detail=0.0)
         _SEEN.update(faces=[], at=float("-inf"))
 
 
@@ -74,6 +93,15 @@ def _point(p) -> tuple[float, float] | None:
     except (TypeError, ValueError, IndexError):
         return None
     return (x, y) if -0.5 <= x <= 1.5 and -0.5 <= y <= 1.5 else None
+
+
+def _corner(p) -> tuple[float, float] | None:
+    """A corner of the camera's leaf, which may hang well off the canvas."""
+    try:
+        x, y = float(p[0]), float(p[1])
+    except (TypeError, ValueError, IndexError):
+        return None
+    return (x, y) if abs(x) <= 50 and abs(y) <= 50 else None
 
 
 def _clean(face: dict) -> dict | None:
@@ -87,7 +115,41 @@ def _clean(face: dict) -> dict | None:
     out = {"box": (x, y, w, h), "score": float(face.get("score", 1.0))}
     if len(eyes) == 2 and all(eyes):
         out["eyes"] = tuple(sorted(eyes))
-    for part in ("nose", "mouth"):
+    for part in ("nose", "mouth", "top", "chin"):
         if (p := _point(face.get(part))) is not None:
             out[part] = p
+    ears = [_point(p) for p in (face.get("ears") or ())][:2]
+    if len(ears) == 2 and all(ears):
+        out["ears"] = tuple(ears)
+    for key, low, high in _NUMBERS:
+        try:
+            v = float(face[key])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if low <= v <= high:
+            out[key] = v
+    try:
+        eo = tuple(min(1.0, max(0.0, float(v))) for v in face["eye_open"])[:2]
+        if len(eo) == 2:
+            out["eye_open"] = eo
+    except (KeyError, TypeError, ValueError):
+        pass
+    mesh = face.get("mesh")
+    if isinstance(mesh, (list, tuple)) and len(mesh) == MESH_POINTS:
+        try:
+            out["mesh"] = [(float(p[0]), float(p[1]), float(p[2]) if len(p) > 2 else 0.0) for p in mesh]
+        except (TypeError, ValueError, IndexError):
+            pass
+    if isinstance(face.get("local"), dict):
+        out["local"] = face["local"]
+    leaf = [_corner(p) for p in (face.get("leaf") or ())]
+    if len(leaf) == 4 and all(leaf):
+        out["leaf"] = tuple(leaf)
+    for key in ("id", "source", "canvas"):
+        if face.get(key) is not None:
+            out[key] = face[key]
     return out
+
+
+_NUMBERS = (("roll", -180.0, 180.0), ("yaw", -90.0, 90.0), ("pitch", -90.0, 90.0), ("size", 0.0, 2.0),
+            ("mouth_open", 0.0, 1.0), ("skin", 0.0, 1.0), ("time", float("-inf"), float("inf")))

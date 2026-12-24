@@ -16,12 +16,12 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import pop_look, theme
-from sprigcast.app.card import FIELD_STYLE, SECTION_STYLE, section_title
+from sprigcast.app.card import FIELD_STYLE, section_title
 from sprigcast.app.hotkeys import SCENE_PREFIX, STATE_PREFIX, heard_everywhere, sections, taken_by, to_pynput
 from sprigcast.core.scene import SceneCollection
 from sprigcast.core.lang import tr, tt
 
-KEY_W = 190  # every key box the same width, so the column reads straight down
+KEY_W = 160  # every key box the same width, so the column reads straight down
 
 
 def _key_style() -> str:
@@ -50,8 +50,11 @@ class HotkeyRow(QWidget):
     def __init__(self, action: str, label: str, combo: str, parent: QWidget | None = None):
         super().__init__(parent)
         self.action, self.label = action, label
+        # (0.8 flat, Petal set13, user OK 12-24) a flat line split from the next by a hairline
+        self.setObjectName("hotkeyRow")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         row = QHBoxLayout(self)
-        row.setContentsMargins(0, 2, 0, 2)
+        row.setContentsMargins(2, 5, 2, 5)
         row.setSpacing(10)
         from sprigcast.app.live_stage import Elided
 
@@ -93,7 +96,11 @@ class HotkeysPage(QWidget):
         super().__init__(parent)
         self.setStyleSheet(_key_style() + theme.button_style(16, "0", selector="QPushButton#hotkeyClear",
                                                              extra="font-size: 16px;")
-                           + SECTION_STYLE.replace("sectionCard", "hotkeyCard"))
+                           # (0.8 flat) sections are a title over flat lines, no card
+                           + "QFrame#hotkeyCard { background: transparent; border: none; border-radius: 0px; }"
+                           + f"QWidget#hotkeyRow {{ background: transparent; border: none;"
+                             f" border-bottom: 1px solid {theme.PANE_LINE}; }}"
+                           + f"QLabel#hotkeyTitle {{ border-bottom: 1px solid {theme.PANE_LINE}; padding: 4px 0px 8px 0px; }}")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(16)
@@ -121,6 +128,11 @@ class HotkeysPage(QWidget):
         layout.addWidget(self.nothing)
         self.nothing.hide()
 
+        from sprigcast.app.settings_window import CardColumns
+
+        self._columns = CardColumns()
+        self._columns.MIN_COLUMN = 380
+        layout.addWidget(self._columns)
         self.edits: dict[str, QKeySequenceEdit] = {}
         self.rows: list[HotkeyRow] = []
         self.cards: list[tuple[QFrame, list[HotkeyRow]]] = []
@@ -146,11 +158,13 @@ class HotkeysPage(QWidget):
             card.setObjectName("hotkeyCard")
             card.setProperty("section", title)
             box = self._box = QVBoxLayout(card)
-            box.setContentsMargins(24, 18, 16, 18)
-            box.setSpacing(8)
-            box.addWidget(section_title(tr(title)))
+            box.setContentsMargins(0, 4, 0, 8)
+            box.setSpacing(0)
+            heading = section_title(tr(title))
+            heading.setObjectName("hotkeyTitle")
+            box.addWidget(heading)
             self.cards.append((card, []))
-            self._layout.insertWidget(self._layout.count() - 1, card)  # above the stretch
+            self._columns.add(card)  # (0.8 flat) two columns when there's room
         card, rows = self.cards[-1]
         box = self._box
         for action, label in items:
@@ -210,7 +224,7 @@ class HotkeysPage(QWidget):
         self._say_count(sum(1 for e in self.edits.values() if not e.keySequence().isEmpty()))
 
     def _say_count(self, n: int) -> None:
-        self.count.setText((tr("No keys set") if n == 0 else (tr("1 key set") if n == 1 else tr("{n} keys set", n=n))))
+        self.count.setText((tt("No keys set") if n == 0 else (tt("1 key set") if n == 1 else tt("{n} keys set", n=n))))
 
     def result_hotkeys(self) -> dict[str, str]:
         self.finish()

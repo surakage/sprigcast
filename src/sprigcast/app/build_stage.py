@@ -28,6 +28,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QBoxLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -57,6 +58,14 @@ NARROW_UNDER, NARROW_LEFT, NARROW_RIGHT, NARROW_GAP = 1240, 208, 312, 12
 SHORT_GAP = 8  # set_short: the gaps round the canvas in a short window
 # Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER the blooms list gives up a little more.
 SMALL_UNDER, SMALL_LEFT = 1000, 184
+# (0.8, Petal pc-08 at 1280) under MID_UNDER both side panes give the picture room: the lists MID_LEFT wide, the
+# inspector NARROW_RIGHT; the row over the picture puts the path on a line of its own under HEAD_WRAP
+MID_UNDER, MID_LEFT, HEAD_WRAP = 1600, 232, 980
+FLAT_GAP = 1  # (0.8) the line between panes
+WELL_MARGINS = (16, 10, 16, 12)  # round the bar and the picture in the work area
+NARROW_PAD = 8  # its sides in a narrow window
+LISTS_SHARE = 0.56  # the top list hugs its rows up to this share of the column
+PATH_SHARE = 0.42  # Bloom › Sprig › Leaf's most of the row over the picture
 RIGHT_WIDTH = 328  # the inspector's cards fit beside its scroll bar (26s: Filters and the cards cut off on the right)
 
 
@@ -184,76 +193,44 @@ class BuildStage(QWidget):
     def __init__(self, library: QWidget, bar: BuildBar):
         super().__init__()
         self.setObjectName("buildStage")
-        self.setStyleSheet(f"#buildStage {{ background: {theme.CHROME}; }}")
+        # (0.8 flat layout, user 12-23 "New flat layout") panes sit 1 px apart on the line colour, flush with the
+        # window: the line between them is this background. No cards, edges or corners.
+        self.setStyleSheet(f"#buildStage {{ background: {theme.PANE_LINE}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         body = self.body = QHBoxLayout(self)
-        body.setContentsMargins(20, 6, 20, 16)
-        body.setSpacing(22)
+        body.setContentsMargins(0, 1, 0, 0)
+        body.setSpacing(FLAT_GAP)
         self.narrow = False
         self.right_need = 0  # what the inspector's rows need beside its scroll bar (fit_right), 0: not measured
         self.bar = bar
-        # Left: every bloom and sprig.
-        self.rail_panel, self.rail = column(LEFT_WIDTH)
+        from sprigcast.app.live_stage import FlatPane, Elided
+
+        # Left: both lists in working order (Petal pc-08): Blooms or Sprigs on top, then what's inside the open one
+        # under it ("Sprigs in <Bloom>", "Leaves in <Sprig>"). The line between them drags and remembers its spot.
+        self.rail_panel = QWidget()
+        self.rail_panel.setFixedWidth(LEFT_WIDTH)
+        rail_box = QVBoxLayout(self.rail_panel)
+        rail_box.setContentsMargins(0, 0, 0, 0)
+        rail_box.setSpacing(0)
+        self.left_split = QSplitter(Qt.Orientation.Vertical)
+        self.left_split.setChildrenCollapsible(False)
+        self.left_split.setHandleWidth(FLAT_GAP)
+        self.left_split.setStyleSheet(f"QSplitter::handle {{ background: {theme.PANE_LINE}; }}")
+        rail_box.addWidget(self.left_split)
+        self.rail = rail_box
         self.library = library
-        self.rail.addWidget(library, 3)
-        body.addWidget(self.rail_panel)
-        # Middle: what you're editing, then the canvas.
-        middle = self.middle = QVBoxLayout()
-        middle.setSpacing(16)
-        self.short = False  # a short window: tighter gaps round the canvas (set_short)
-        middle.addWidget(bar)
-        bar.hide()  # the shape tabs say where you are now; the list shows the bloom
-        from sprigcast.app.build_path import PathBar
-
-        self.path_bar = PathBar()  # Bloom › Sprig › Leaf: the level you're on (0.7)
-        middle.addWidget(self.path_bar)
-        # (V1) Over the canvas: the shape tabs on the left, the zoom and canvas tools on the right. The main
-        # window fills it.
-        # The row never makes the window wider: it takes the canvas's width and its parts fit themselves to it
-        # (the main window listens to `resized` and drops the sizes from the tabs, then padding, and so on).
-        self.tools_bar = ToolsBar()
-        self.tools_row = self.tools_bar.row
-        middle.addWidget(self.tools_bar)
-        from sprigcast.app.edit_once import EditOnceLine
-
-        self.edit_once = EditOnceLine()  # a sprig other blooms show too: say so over the canvas
-        middle.addWidget(self.edit_once)
-        self.card = QFrame()
-        self.card.setObjectName("buildCard")
-        self.card.setStyleSheet(f"#buildCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 28px; }}"
-                                "#buildCard QSplitter::handle { background: transparent; }")
-        self.card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        card_layout = QVBoxLayout(self.card)
-        card_layout.setContentsMargins(13, 13, 13, 13)  # with the card's 1 px edge: 14 as before
-        self.card_slot = card_layout
-        # (user 2026-12-19) the card's row: Sound joins it beside a tall canvas in a short window (set_sound_beside)
-        self.card_row = QHBoxLayout()
-        self.card_row.setContentsMargins(0, 0, 0, 0)
-        self.card_row.setSpacing(16)
-        self.card_row.addWidget(self.card, 1)
-        self._aspect = 0.0  # the open canvas's height over its width (set_aspect)
-        self.card.installEventFilter(self)
-        middle.addLayout(self.card_row, 1)
-        self.below_card = middle  # Sound's strips go under the canvas
-        self.sound_beside = False
-        body.addLayout(middle, 1)
-        # Right: what's inside, then the inspector for the picked thing. Drag the gap to share the room.
-        self.right_panel = QSplitter(Qt.Orientation.Vertical)
-        self.right_panel.setFixedWidth(RIGHT_WIDTH)
-        self.right_panel.setChildrenCollapsible(False)
-        self.right_panel.setHandleWidth(16)
-        self.right_panel.setStyleSheet(
-            "QSplitter::handle { background: transparent; }")
-        inside = _card("leavesCard")
-        self.left = QVBoxLayout(inside)  # "left" for history: Inside used to be the left column
-        self.left.setContentsMargins(16, 14, 14, 14)
-        self.left.setSpacing(10)
+        self.left_split.addWidget(library)
+        inside = FlatPane()
+        inside.setObjectName("leavesCard")
+        inside.setStyleSheet(theme.flat_pane("leavesCard"))
+        self.inside_card = inside
+        self.left = QVBoxLayout(inside)  # what's inside the open bloom or sprig
+        self.left.setContentsMargins(12, 7, 10, 10)  # (the title row in the middle of FlatPane.bar)
+        self.left.setSpacing(12)
         top = QHBoxLayout()
         top.setSpacing(8)
         self.inside_title = heading(tr("Leaves"), 15)  # "Sprigs" in a bloom (MainWindow._name_inside)
         top.addWidget(self.inside_title)
-        from sprigcast.app.live_stage import Elided
-
         # (Dew's sweep 14) a long sprig name ends in "…": it squashed the green + beside it
         self.inside_note = Elided("")
         self.inside_note.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px;")
@@ -261,29 +238,122 @@ class BuildStage(QWidget):
         self.add_slot = QHBoxLayout()
         top.addLayout(self.add_slot)
         self.left.addLayout(top)
-        inspector = _card("inspectorCard")
+        self.left_split.addWidget(inside)
+        self.left_split.setStretchFactor(0, 0)
+        self.left_split.setStretchFactor(1, 1)
+        saved = QSettings().value("build/lists_split")
+        if saved is not None:
+            self.left_split.restoreState(saved)  # where you last left the line
+        self.left_split.splitterMoved.connect(
+            lambda *_: QSettings().setValue("build/lists_split", self.left_split.saveState()))
+        body.addWidget(self.rail_panel)
+        self._hug_soon = QTimer(self)
+        self._hug_soon.setSingleShot(True)
+        self._hug_soon.setInterval(0)
+        self._hug_soon.timeout.connect(self._hug_library)
+        tree = getattr(library, "tree", None)
+        if tree is not None:
+            model = tree.model()
+            for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset, tree.expanded, tree.collapsed):
+                signal.connect(lambda *_: self._hug_soon.start())
+        # Right of it: the picture with the picked thing beside it, and Sound low under both.
+        work = QVBoxLayout()
+        work.setContentsMargins(0, 0, 0, 0)
+        work.setSpacing(FLAT_GAP)
+        upper = QHBoxLayout()
+        upper.setContentsMargins(0, 0, 0, 0)
+        upper.setSpacing(FLAT_GAP)
+        self.well = QWidget()  # the work area: the well colour, the bar over the picture on it
+        self.well.setObjectName("buildWell")
+        self.well.setStyleSheet(f"#buildWell {{ background: {theme.BG}; }}")
+        self.well.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        middle = self.middle = QVBoxLayout(self.well)
+        middle.setContentsMargins(*WELL_MARGINS)
+        middle.setSpacing(10)
+        self.short = False  # a short window: tighter gaps round the canvas (set_short)
+        middle.addWidget(bar)
+        bar.hide()  # the shape tabs say where you are now; the list shows the bloom
+        from sprigcast.app.build_path import PathBar
+
+        # One row over the picture: Bloom › Sprig › Leaf, the shape tabs, then the zoom and canvas tools.
+        head = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(16)
+        self.path_bar = PathBar()  # Bloom › Sprig › Leaf: the level you're on (0.7)
+        head.addWidget(self.path_bar, 0, Qt.AlignmentFlag.AlignVCenter)
+        # The tools never make the window wider: they take what the path leaves and fit themselves to it (the main
+        # window listens to `resized` and drops the sizes from the tabs, then padding, and so on).
+        self.tools_bar = ToolsBar()
+        self.tools_row = self.tools_bar.row
+        head.addWidget(self.tools_bar, 1)
+        self.head = head
+        middle.addLayout(head)
+        from sprigcast.app.edit_once import EditOnceLine
+
+        self.edit_once = EditOnceLine()  # a sprig other blooms show too: say so over the canvas
+        middle.addWidget(self.edit_once)
+        self.card = QFrame()  # the picture's own box: no fill or edge of its own now, the well shows round it
+        self.card.setObjectName("buildCard")
+        self.card.setStyleSheet("#buildCard { background: transparent; border: none; }"
+                                "#buildCard QSplitter::handle { background: transparent; }")
+        self.card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        card_layout = QVBoxLayout(self.card)
+        card_layout.setContentsMargins(0, 0, 0, 0)
+        self.card_slot = card_layout
+        # (user 2026-12-19) the card's row: Sound joins it beside a tall canvas in a short window (set_sound_beside)
+        self.card_row = QHBoxLayout()
+        self.card_row.setContentsMargins(0, 0, 0, 0)
+        self.card_row.setSpacing(12)
+        self.card_row.addWidget(self.card, 1)
+        self._aspect = 0.0  # the open canvas's height over its width (set_aspect)
+        self.card.installEventFilter(self)
+        self.well.installEventFilter(self)
+        middle.addLayout(self.card_row, 1)
+        upper.addWidget(self.well, 1)
+        # Right: only what's picked (the inspector). A sound picked swaps it for that sound's controls.
+        inspector = FlatPane()
+        inspector.titled = False
+        inspector.setObjectName("inspectorCard")
+        inspector.setStyleSheet(theme.flat_pane("inspectorCard"))
         self.right = QVBoxLayout(inspector)
-        self.right.setContentsMargins(16, 14, 8, 8)
+        self.right.setContentsMargins(14, 12, 6, 6)
         self.right.setSpacing(10)
-        self.right_panel.addWidget(inside)  # the leaves on top, the picked leaf's settings below
-        self.right_panel.addWidget(inspector)
-        self.right_panel.setStretchFactor(0, 2)
-        self.right_panel.setStretchFactor(1, 3)
-        # A sound picked in the library swaps the right column for its controls (sound has no place on a canvas).
+        self.right_panel = inspector
         self.right_stack = QStackedWidget()
         self.right_stack.setFixedWidth(RIGHT_WIDTH)
+        self.right_panel.setFixedWidth(RIGHT_WIDTH)
         self.sound_page = QWidget()
+        self.sound_page.setObjectName("soundPage")
+        self.sound_page.setStyleSheet(theme.flat_pane("soundPage"))
+        self.sound_page.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.sound_slot = QVBoxLayout(self.sound_page)
-        self.sound_slot.setContentsMargins(0, 0, 0, 0)
+        self.sound_slot.setContentsMargins(14, 12, 6, 6)
         self.sound_slot.setSpacing(12)
-        saved = QSettings().value("build/leaves_split2")
-        if saved is not None:
-            self.right_panel.restoreState(saved)  # where you last left the gap
-        self.right_panel.splitterMoved.connect(
-            lambda *_: QSettings().setValue("build/leaves_split2", self.right_panel.saveState()))
         self.right_stack.addWidget(self.right_panel)
         self.right_stack.addWidget(self.sound_page)
-        body.addWidget(self.right_stack)
+        upper.addWidget(self.right_stack)
+        work.addLayout(upper, 1)
+        self.below_card = work  # Sound's pane goes under the picture and the inspector
+        self.sound_beside = False
+        body.addLayout(work, 1)
+
+    def _hug_library(self) -> None:
+        need = getattr(self.library, "rows_need", None)
+        if need is not None:
+            self.hug_lists(need())
+
+    def hug_lists(self, need: int) -> None:
+        """(Petal pc-08) until you drag the line yourself, the top list is as tall as its rows (`need`, at most half
+        the column); what's inside the open one gets the rest."""
+        if QSettings().value("build/lists_split") is not None:
+            return
+        sizes = self.left_split.sizes()
+        total = sum(sizes)
+        if total <= 0:
+            return
+        need = max(self.library.minimumSizeHint().height(), min(need, round(total * LISTS_SHARE)))
+        if abs(sizes[0] - need) > 4:
+            self.left_split.setSizes([need, total - need])
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         """As narrow as the narrow layout goes: the window can then be made that small, and set_narrow follows."""
@@ -291,25 +361,37 @@ class BuildStage(QWidget):
         left = self.rail_panel.width() if self.rail_panel.minimumWidth() == self.rail_panel.maximumWidth() else 0
         saved = 0
         if not self.narrow:
-            saved += 2 * (20 - NARROW_GAP) + 2 * (22 - NARROW_GAP) + RIGHT_WIDTH - NARROW_RIGHT
+            saved += 2 * (WELL_MARGINS[0] - NARROW_PAD) + RIGHT_WIDTH - NARROW_RIGHT
         saved += max(0, (left or self.rail_panel.minimumWidth()) - SMALL_LEFT)  # down to the small list
         return QSize(hint.width() - saved, hint.height())
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
+        self.mid = self.width() < MID_UNDER
         self.set_narrow(self.width() < NARROW_UNDER)
         small = self.width() < SMALL_UNDER
-        self.rail_panel.setFixedWidth(SMALL_LEFT if small else NARROW_LEFT if self.narrow else LEFT_WIDTH)
+        self.rail_panel.setFixedWidth(self._left_width())
+        self._right_width()
         if hasattr(self.library, "set_small"):
             self.library.set_small(small)  # Blooms | Sprigs and the Add tile in the small list
+        if event.size().height() != event.oldSize().height():
+            self._hug_soon.start()
+            self._give_sound_soon()
 
     def set_narrow(self, narrow: bool) -> None:
         if narrow == self.narrow:
             return
         self.narrow = narrow
         self._gaps()
-        self.rail_panel.setFixedWidth(NARROW_LEFT if narrow else LEFT_WIDTH)
+        self.rail_panel.setFixedWidth(self._left_width())
         self._right_width()
+
+    mid = False
+
+    def _left_width(self) -> int:
+        if self.width() < SMALL_UNDER and self.width() > 0:
+            return SMALL_LEFT
+        return NARROW_LEFT if self.narrow else MID_LEFT if self.mid else LEFT_WIDTH
 
     def set_short(self, short: bool) -> None:
         """(user 2026-12-16 "scaled for smaller screen ... so that everything is visible") a short window keeps the
@@ -317,12 +399,10 @@ class BuildStage(QWidget):
         if short == self.short:
             return
         self.short = short
-        self.middle.setSpacing(SHORT_GAP if short else 16)
-        self.card_row.setSpacing(SHORT_GAP if short else 16)
+        self.middle.setSpacing(SHORT_GAP if short else 10)
+        self.card_row.setSpacing(SHORT_GAP if short else 12)
         self.tools_bar.set_short(short)
         self.path_bar.set_short(short)
-        inner = 8 if short else 13  # with the card's 1 px edge
-        self.card_slot.setContentsMargins(inner, inner, inner, inner)
         self._gaps()
 
     def set_aspect(self, tall_over_wide: float) -> None:
@@ -340,8 +420,52 @@ class BuildStage(QWidget):
             most = max(160, round(inner * self._aspect) + margins.top() + margins.bottom() + 20)
         if self.card.maximumHeight() != most:
             self.card.setMaximumHeight(most)
+        self._give_sound_soon()
+
+    def _give_sound_soon(self) -> None:
+        timer = getattr(self, "_give_timer", None)
+        if timer is None:
+            timer = self._give_timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(0)
+            timer.timeout.connect(self._give_sound)
+        timer.start()
+
+    def _sound(self) -> QWidget | None:
+        for i in range(self.below_card.count()):
+            widget = self.below_card.itemAt(i).widget()
+            if widget is not None:
+                return widget
+        return None
+
+    def _give_sound(self) -> None:
+        """(0.8, Petal: no empty bands) the picture is as tall as its width allows; the height it can't use goes to
+        Sound under it (more lines show), never to empty well round the picture."""
+        sound = self._sound()
+        if sound is None:
+            return
+        least = 0
+        if not self.sound_beside and sound.isVisibleTo(self) and self.card.maximumHeight() < 16777215 and self.height() > 0:
+            m = self.middle.contentsMargins()
+            need = m.top() + m.bottom() + self.head.sizeHint().height() + self.middle.spacing() + self.card.maximumHeight()
+            if not self.edit_once.isHidden():
+                need += self.edit_once.sizeHint().height() + self.middle.spacing()
+            least = self.height() - self.body.contentsMargins().top() - FLAT_GAP - need
+            if least <= sound.minimumSizeHint().height():
+                least = 0
+        if sound.minimumHeight() != least:
+            sound.setMinimumHeight(least)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched is self.well and event.type() == QEvent.Type.Resize:
+            # the path gets at most this share of the row; the tools fit themselves to the rest
+            wrap = event.size().width() < HEAD_WRAP
+            want = QBoxLayout.Direction.TopToBottom if wrap else QBoxLayout.Direction.LeftToRight
+            if self.head.direction() != want:
+                self.head.setDirection(want)
+                self.head.setSpacing(8 if wrap else 16)
+            inner = event.size().width() - self.middle.contentsMargins().left() - self.middle.contentsMargins().right()
+            self.path_bar.setMaximumWidth(max(120, inner if wrap else round(event.size().width() * PATH_SHARE)))
         if watched is self.card and event.type() == QEvent.Type.Resize:
             if event.size().width() != event.oldSize().width():
                 self._cap_card()
@@ -367,13 +491,13 @@ class BuildStage(QWidget):
             self.below_card.addWidget(sound)
 
     def _gaps(self) -> None:
-        gap = NARROW_GAP if self.narrow else 20
-        bottom = SHORT_GAP if self.short else gap if self.narrow else 16
-        self.body.setContentsMargins(gap, 2 if self.short else 6, gap, bottom)
-        self.body.setSpacing(NARROW_GAP if self.narrow else 22)
+        """The room round the bar and the picture in the work area: less in a narrow or short window."""
+        side = NARROW_PAD if self.narrow else WELL_MARGINS[0]
+        top, bottom = (6, 6) if self.short else (WELL_MARGINS[1], WELL_MARGINS[3])
+        self.middle.setContentsMargins(side, top, side, bottom)
 
     def _right_width(self) -> None:
-        width = max(NARROW_RIGHT if self.narrow else RIGHT_WIDTH, self.right_need)
+        width = max(NARROW_RIGHT if self.narrow or self.mid else RIGHT_WIDTH, self.right_need)
         for panel in (self.right_panel, self.right_stack):
             if panel.width() != width or panel.minimumWidth() != width:
                 panel.setFixedWidth(width)
@@ -448,6 +572,9 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "punishments": ("ban", "orange"), "roll_call": ("people", "teal"), "text_to_speech": ("sound", "blue"),
     "ending_cards": ("power", "violet"), "word_bloom": ("bloom", "rose"), "points_games": ("gamepad", "amber"),
     "acorn_toss": ("target", "orange"), "critter_memes": ("chat", "magenta"), "critter_bingo": ("star", "teal"),
+    "critter_faces": ("avatar", "lime"),
+    "canopy_quiz": ("info", "yellow"),
+    "wheel_puzzle": ("gamepad", "amber"),
 }
 PLUGIN_TILE = ("plugleaf", "green")  # a plugin that names no icon of its own
 
@@ -707,10 +834,23 @@ def tag_badges(tag: str) -> list[tuple[str, str]]:
     return out
 
 
+FOLD_UNDER = 220  # (0.8, Petal pc-08 "a row's three small buttons fold into a More button") a narrower row folds them
+
+
+def folded(top: QRectF) -> bool:
+    return top.width() < FOLD_UNDER
+
+
 def action_rects(top: QRectF) -> list[QRectF]:
-    """Where a row's icons go: evenly spaced at the right end, lock first."""
+    """Where a row's icons go: evenly spaced at the right end, lock first. A narrow row has one, More, at the end."""
     right = top.right() - 6
+    if folded(top):
+        return [QRectF(right - ACTION_W, top.y(), ACTION_W, top.height())]
     return [QRectF(right - ACTION_W * (len(ACTIONS) - i), top.y(), ACTION_W, top.height()) for i in range(len(ACTIONS))]
+
+
+def row_actions(top: QRectF) -> tuple:
+    return ("more",) if folded(top) else ACTIONS
 
 
 class InsideDelegate(QStyledItemDelegate):
@@ -757,11 +897,14 @@ class InsideDelegate(QStyledItemDelegate):
             p.setFont(font)
             x += ICON + 10
         locked = bool(index.data(ROLE_LOCKED))
-        lock_w = ACTION_W * len(ACTIONS) + 4
+        actions = row_actions(top)
+        lock_w = ACTION_W * len(actions) + 4
         tools = hover or selected  # settings and remove only show when you point at (or pick) the row
         quiet = theme.LABEL
         slots = action_rects(top)
-        for action, slot in zip(ACTIONS, slots):
+        if actions == ("more",) and locked and not tools:
+            actions = ("lock",)  # at rest a narrow locked row shows its lock alone, as a wide one
+        for action, slot in zip(actions, slots):
             if action == "lock" and locked and not tools:
                 # (Lichen, build 19 Ubuntu: "Night backg…") a locked row at rest has its lock alone, at the end,
                 # so the name gets the room of the two tools that aren't showing
@@ -775,6 +918,8 @@ class InsideDelegate(QStyledItemDelegate):
                 tile = ("sprig", "green") if index.data(ROLE_OPENS) else ("gear", theme.TOOL_TILES["settings"])
             elif action == "remove" and tools:
                 tile = ("trash", "red")  # (Dew's sweep 55) red like every Remove; pink is Live's
+            elif action == "more" and tools:
+                tile = ("menu", "slate")  # More: lock, settings and remove in its menu
             if tile is not None:
                 _paint_tile(p, QRectF(slot.center().x() - TOOL_TILE / 2, slot.center().y() - TOOL_TILE / 2,
                                       TOOL_TILE, TOOL_TILE), *tile)
@@ -838,7 +983,8 @@ class InsideDelegate(QStyledItemDelegate):
             pos = event.position()
             if pos.y() - option.rect.y() < ROW_H:
                 top = QRectF(option.rect).adjusted(0, 1, 0, -1)
-                for action, slot in zip(ACTIONS, action_rects(QRectF(top.x(), top.y(), top.width(), ROW_H - 2))):
+                row_top = QRectF(top.x(), top.y(), top.width(), ROW_H - 2)
+                for action, slot in zip(row_actions(row_top), action_rects(row_top)):
                     if slot.contains(pos):
                         self.parent().action_clicked.emit(index.row(), action)
                         return True
