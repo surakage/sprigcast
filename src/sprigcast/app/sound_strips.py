@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
+from sprigcast.app.level_box import LevelBox
 from sprigcast.app.sound_card import (  # the garden's sound types: these change in place
     GROUP_COLOURS,
     GROUPS,
@@ -370,9 +371,9 @@ class Strip(QFrame):
         col.addWidget(self.tag)
         # (user 2026-12-04 "place the db up the slider to show instead of being bare") the level in a small chip
         # over the slider
-        self.db = QLabel()
-        self.db.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.db.setStyleSheet(_db_chip(False))
+        # (0.8 flat, Petal pc-08) the level is a number box with dB outside, as on the Sound window: type it in
+        self.db = LevelBox(sound.volume_db, small=True)
+        self.db.valueChanged.connect(self._typed)
         chip_row = self.chip_row = QHBoxLayout()
         chip_row.setContentsMargins(0, 2, 0, 0)
         chip_row.addStretch(1)
@@ -592,6 +593,7 @@ class Strip(QFrame):
             self.name.setFixedWidth(ROW_NAME_W)
             self.chip_row.addWidget(self.name)
             self.chip_row.addWidget(self.fader, 1)
+            self.db.set_small(True)  # (1024 px) the slider keeps its length beside the box
             self.chip_row.addWidget(self.db, 0, Qt.AlignmentFlag.AlignVCenter)
             for button in (self.mute, play, self.more):
                 if button is not None:
@@ -603,6 +605,7 @@ class Strip(QFrame):
             self.col.setSpacing(0)
             self.tag.hide()
         elif on:
+            self.db.set_small(False)
             self.name.setMinimumWidth(0)
             self.name.setMaximumWidth(16777215)
             self.chip_row.setContentsMargins(0, 0, 0, 0)
@@ -626,6 +629,7 @@ class Strip(QFrame):
             self.col.setSpacing(2)
             self.tag.hide()
         else:
+            self.db.set_small(True)
             self.name.setMinimumWidth(0)
             self.name.setMaximumWidth(16777215)
             self.chip_row.setContentsMargins(0, 0 if self.compact else 2, 0, 0)
@@ -650,8 +654,6 @@ class Strip(QFrame):
             self.col.setContentsMargins(STRIP_SIDE, 6 if self.compact else 10, STRIP_SIDE, 6 if self.compact else 10)
             self.col.setSpacing(2 if self.compact else 4)
             self.tag.setVisible(not self.compact and getattr(self, "tag_room", True))
-        # by its slider the level keeps one width, so every slider in the grid is as long as the next
-        self.db.setMinimumWidth(QFontMetrics(_bold(self.db.font(), 11)).horizontalAdvance("+12 dB0") + 18 if grid else 0)
         self.fader.set_across(on)
         self._style()
         self.name.set_align("left" if on else "center")
@@ -727,7 +729,13 @@ class Strip(QFrame):
             self.on_rename(self.sound_id, name)
 
     def _volume(self, db: float) -> None:
-        self.db.setText((tr("{db} dB", db=format(db, '+.0f')) if db else tr("0 dB")))
+        self.db.set_db(db)
+        self.on_change(self.sound_id, {"volume_db": db})
+
+    def _typed(self, db: float) -> None:
+        """A level typed in its box: the fader follows, then the sound."""
+        self.fader.db = db
+        self.fader.update()
         self.on_change(self.sound_id, {"volume_db": db})
 
     def show_sound(self, sound) -> None:
@@ -746,15 +754,16 @@ class Strip(QFrame):
             self.fader.db = sound.volume_db
         self.fader.muted = sound.muted
         self.fader.update()
-        self.db.setText((tr("Muted") if sound.muted else (tr("{volume_db} dB", volume_db=format(sound.volume_db, '+.0f')) if sound.volume_db else tr("0 dB"))))
+        self.db.set_db(sound.volume_db)
         if self.mute.isChecked() != sound.muted:
             self.mute.blockSignals(True)  # showing the state, not changing it
             self.mute.setChecked(sound.muted)
             self.mute.blockSignals(False)
         self.mute.setIcon(icons.icon("volume-off", theme.MUTE_OFF_INK, ICON_PX) if sound.muted
                           else icons.icon("volume-on", theme.MUTE_ON_INK, ICON_PX))
-        # Muted: the words in amber (V1 mockup 10); the button is the pearl, its speaker red (user 2026-12-04)
-        self.db.setStyleSheet(_db_chip(sound.muted))
+        # Muted: the level stays (what it comes back at), faint; the button is the pearl, its speaker red (user 12-04)
+        self.db.set_muted(sound.muted)
+        self.db.box.setAccessibleName(tr("Volume of {name} in dB", name=sound.name))
         has = bool(getattr(sound, "filters", None))
         self.filters.setIcon(icons.icon("filters", theme.MUTE_ON_INK if has else theme.PEARL_INK, ICON_PX))
         self.filters.setToolTip(tr("Filters: {names}", names=", ".join(sound.filters)) if has else tr("Filters"))
@@ -768,13 +777,6 @@ def _empty(layout) -> None:
     """Take every part out of a strip's row (its widgets stay the strip's; stretches go)."""
     while layout.count():
         layout.takeAt(0)
-
-
-def _db_chip(muted: bool) -> str:
-    """The level over the slider in a small chip; muted, its words amber (V1 mockup 10)."""
-    return (f"QLabel {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 9px;"
-            f" padding: 1px 8px; color: {theme.WARN if muted else theme.TEXT_BRIGHT}; font-size: 11px;"
-            " font-weight: 700; }")
 
 
 CHEVRON_ICON_W = 16 + 5 + 10  # the type's icon, a gap, the chevron

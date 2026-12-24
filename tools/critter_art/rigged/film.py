@@ -1,0 +1,227 @@
+"""film.py <out dir> [action[/i/i...],...]: every picture of every Chat Walkers move for the rigged critter, in the
+app's own frame (size, camera and poses of tools/critter_art/models/render.py). PX: pixels a unit (75 ships)."""
+import json, math, os, sys, time
+import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import raccoon as R
+import anim_lib as AL
+from stage import Stage
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ART = .0112
+SIDE = ("walk", "run", "guard", "punch", "hit", "dodge", "ko")
+LAUGH = {"wave", "cheer", "dance", "call"}
+PX = int(os.environ.get("PX", "150"))
+W, H = round(4.6 * PX / 4) * 4, round(3.4 * PX / 4) * 4
+tau = math.tau
+TALL = 1.78  # how tall Pilfurr stands in the app
+
+
+def roty(a):
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]], np.float32)
+
+
+def rotz(a):
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]], np.float32)
+
+
+def hand(m, s, want, side, fist):
+    """The app asks for a hand at (forward, up) in shares of its height -> a point from the shoulder, in the body's own space."""
+    fwd, up = want
+    Hh = m.tall
+    sh = m.arms[s]["S"]
+    if side:  # forward is the way it faces (-y here); both paws a little apart
+        T = np.array([s * .26, -fwd * Hh * .62 - .12, up * Hh * .80])
+    return tuple(T - sh)
+
+
+def raised(m, s, k, swing=0.0):
+    """A paw held up beside the cheek, palm out (k: 0 hanging .. 1 right up), the same way it waves: the elbow out
+    and up, the forearm standing on it. Its head is big, so a paw goes up beside it, never behind it."""
+    a = m.arms[s]
+    e0, e1 = np.array([s * .60, -.05, -.80]), np.array([s * .92, -.34, .28])
+    ed = e0 * (1 - k) + e1 * k
+    ed /= np.linalg.norm(ed)
+    th = .80 + .25 * swing
+    f0, f1 = np.array([s * .45, -.20, -.87]), np.array([s * math.sin(th), -.38, math.cos(th)])
+    fd = f0 * (1 - k) + f1 * k
+    fd /= np.linalg.norm(fd)
+    return tuple(a["L1"] * ed + a["L2"] * fd), tuple(ed)
+
+
+DOWN = lambda t: (t, (0, -t[2], t[1]))  # toes along t (in the plane it faces); the palm is under them when they point
+# ahead, faces ahead when they point up, and faces back when they hang down: a wrist only bends that one way
+
+
+def slash(m, i, n):
+    """A raccoon fights with its claws. The whole body does it: it coils back with the near paw high and the toes
+    spread, then throws itself forward and rakes down and through, and comes back to guard."""
+    u = i / (n - 1)
+    #       when  paw from the shoulder     toes            coil  lunge
+    keys = [(0.00, (-.20, -.34, .10), (0, -.75, .65), 0.0, 0.0), (0.14, (-.36, -.10, .34), (0, -.35, .94), .7, 0.0), (0.26, (-.40, -.04, .38), (0, -.10, 1.0), 1.0, 0.0),
+            (0.38, (-.22, -.36, .34), (0, -.80, .60), .2, .6), (0.50, (-.06, -.47, .02), (0, -.95, -.30), 0.0, 1.0), (0.62, (.08, -.36, -.26), (0, -.45, -.90), 0.0, 1.0),
+            (0.76, (.06, -.34, -.24), (0, -.50, -.87), 0.0, .7), (1.00, (-.20, -.34, .10), (0, -.75, .65), 0.0, 0.0)]
+    for (u0, h0, t0, c0, l0), (u1, h1, t1, c1, l1) in zip(keys[:-1], keys[1:]):
+        if u <= u1:
+            w = (u - u0) / (u1 - u0)
+            w = w * w * (3 - 2 * w)
+            h = np.array(h0) * (1 - w) + np.array(h1) * w
+            a0, a1 = math.atan2(t0[2], -t0[1]), math.atan2(t1[2], -t1[1])  # the toes swing round steadily, never flip
+            ang = a0 * (1 - w) + a1 * w
+            coil, lunge = c0 * (1 - w) + c1 * w, l0 * (1 - w) + l1 * w
+            break
+    t = (0, -math.cos(ang), math.sin(ang))
+    lean = .30 * lunge - .14 * coil
+    return {"hips": (0, -.10 * lunge + .05 * coil, -.05 * lunge, .10 * coil + .16 * lunge, lean), "chest": (.12 * coil + .16 * lunge, .16 * lunge - .10 * coil, 0),
+            "head": (-.08 * coil - .14 * lunge, -.20 * lunge + .08 * coil, 0),
+            "hand": {-1: tuple(h), 1: (.20, -.30, .04)}, "pole": {-1: (-.9, .5, .1), 1: (.9, .6, -.2)}, "paw": {-1: DOWN(t), 1: DOWN((0, -.75, .65))},
+            "open": {-1: 1.0, 1: .3}, "leg": {1: lean + .45 * lunge - .15 * coil, -1: lean - .35 * lunge + .10 * coil}, "tail": (1.2 * (coil - lunge), .6 + .5 * lunge),
+            "ear": {1: -.10 * lunge, -1: .10 * lunge}, "eyes": "open", "mouth": "open" if .30 < u < .8 else "shut", "look": (.25, 0)}, lunge, coil
+
+
+def gallop(m, i, n):
+    """A raccoon runs on all fours in bounds. One bound: the back feet push off, it flies stretched out long and low
+    with the front paws reaching, the front paws land one just after the other, the back arches as the back feet swing
+    in under the belly, and they push off again. Returns the pose and how stretched it is (0 gathered .. 1 flying)."""
+    u = i / n
+    ext = .5 + .5 * math.cos(math.tau * (u - .2))
+    fly = max(0.0, math.cos(math.tau * (u - .2))) ** 1.5
+    lean = .92 + .43 * ext
+    curl = .34 * (1 - ext) - .10 * ext
+    hands, paws = {}, {}
+    for s in (-1, 1):
+        v = (u - (.0 if s > 0 else .05)) % 1.0
+        if .5 <= v < .85:  # on the ground, the body passing over it
+            w = (v - .5) / .35
+            y, z, tip = -.66 + .42 * w, .07, .35 * w
+        else:  # in the air: lifted, swung forward and reached out
+            w = ((v - .85) % 1.0) / .65
+            e = w * w * (3 - 2 * w)
+            y, z, tip = -.24 - .42 * e - .12 * math.sin(math.pi * w), .07 + .36 * math.sin(math.pi * w) ** .8, -.9 * math.sin(math.pi * w) * (1 - e) + .25 * e
+        hands[s] = (s * .21, y, z)
+        paws[s] = DOWN((0, -math.cos(tip), math.sin(-tip) if tip < 0 else -math.sin(tip) * 0 + math.sin(tip) * -1))
+    legs = {s: lean - .12 + .85 * math.cos(math.tau * (u - .75 - (.0 if s > 0 else .04))) for s in (-1, 1)}
+    p = {"hips": (0, .26, -.13 + .09 * ext, 0, lean), "chest": (0, curl, 0), "head": (0, -(lean + curl) * .80, 0), "hand_at": hands, "hand": {}, "paw": paws,
+         "pole": {1: (.5, .8, .7), -1: (-.5, .8, .7)}, "open": {1: .7, -1: .7}, "leg": legs, "tail": (.2 * math.sin(math.tau * u), TAIL_RUN[0] + TAIL_RUN[1] * ext),
+         "ear": {1: -.10 - .10 * ext, -1: .10 + .10 * ext}, "eyes": "open", "mouth": "open" if fly > .3 else "shut", "look": (.2, 0)}
+    return p, ext, fly
+
+
+TAIL_RUN = [float(v) for v in os.environ.get("TAIL", "1.4,0.8").split(",")]
+
+
+def frame(m, action, i, run):
+    P = run[i]
+    if action == "sleep":
+        P = {**P, "tilt": 0, "lean": 0}
+    side = action in SIDE
+    lead = -1 if side else 1
+    beat = P["sway"]
+    n = len(run)
+    if action == "wave":  # its own wave: elbow first, forearm swinging from the elbow, the paw trailing
+        u = .06 + i / 4 * .24 if i < 4 else .30 + (i - 4) / 12 * .25
+        p = AL.wave(u * 32, 32)
+        p["blink"] = 0
+        p["eyes"] = "happy" if i >= 5 else "open"
+        p["mouth"] = "open" if i >= 3 else "shut"
+    elif action == "punch":
+        p, lunge, coil = slash(m, i, n)
+        P = {**P, "up": 0, "lean": 0, "tilt": 0, "sx": 1 + .07 * lunge - .03 * coil, "sy": 1 - .05 * lunge + .03 * coil, "lift": 0, "along": (14 * lunge - 5 * coil)}
+    elif action == "run":
+        p, ext, fly = gallop(m, i, n)  # stretched long and low in the air, bunched up as it lands
+        P = {**P, "up": 0, "lean": 0, "tilt": 0, "sx": 1 + .13 * ext - .04 * (1 - ext), "sy": 1 - .08 * ext + .05 * (1 - ext), "lift": 13 * fly, "along": 0}
+    else:
+        yaw_h = P["turn"] * (0 if side else .30)
+        nod = htilt = 0.0
+        nod -= P.get("nod", 0) * 1.2  # Critter Catch: its head thrown back to call or to stare up
+        bob = P["up"] * ART
+        step, stride, tuck = P["step"], P["stride"], P["tuck"]
+        legs, croll = {-1: 0.0, 1: 0.0}, 0.0
+        hyaw = 0.0
+        if step is not None and stride:
+            a = step * tau
+            for s in (-1, 1):
+                legs[s] = .56 * stride * math.sin(a + (0 if s > 0 else math.pi))
+            hyaw = .10 * stride * math.sin(a)
+            croll = -.14 * stride * math.sin(a)
+            yaw_h -= .08 * stride * math.sin(a)
+            nod = .03 * math.cos(2 * a)
+        elif tuck:
+            legs = {1: .45 * max(0.0, tuck), -1: -.35 * max(0.0, tuck)}
+        hands, opens, rolls, poles, paws = {}, {}, {}, {}, {}
+        fist = action in ("guard", "punch", "hit", "dodge")
+        for s in (-1, 1):
+            want = P["front"] if s == lead else P["back"]
+            if action == "ko":  # out cold: the arms go slack and flop beside it
+                k = min(1.0, i / 4)
+                hands[s] = (s * (.22 + .10 * k), -.12 + .10 * k, -.20 - .14 * k)
+                opens[s] = .5
+                paws[s] = (None, (-s * .5, .85, 0))
+            elif want is None:
+                sw = math.sin(step * tau + (math.pi if s > 0 else 0)) * stride if step is not None else 0.0
+                hands[s] = (s * .22, -.07 - .19 * sw, -.37 + .06 * abs(sw))
+                opens[s] = .45
+                if action in ("hit", "ko", "dodge"):  # a loose arm: the palm turns in to its side
+                    paws[s] = (None, (-s * .5, .85, 0))
+            else:
+                up = want[1]
+                if side:  # paws held out in front: toes forward and up, palms down, claws ready
+                    hands[s] = hand(m, s, want, side, fist)
+                    opens[s] = .75 if action == "guard" else .6
+                    poles[s] = (s * .9, .6, -.2)
+                    tz = max(-.3, min(.8, (up - .45) * 2.2)) if action != "guard" else .62 + .1 * s
+                    paws[s] = DOWN((0, -math.sqrt(1 - tz * tz), tz))
+                else:
+                    k = min(1.0, max(0.0, (up - .38) / .55))
+                    k = k * k * (3 - 2 * k)
+                    hands[s], poles[s] = raised(m, s, k, (abs(want[0]) - .44) / .10)
+                    opens[s] = .45 + .55 * k
+                    rolls[s] = -s * math.pi * k
+        how = P["eyes"]
+        laugh = action in LAUGH and how != "shut" or action == "jump" and 4 <= i <= 11 or how == "hurt" or action == "dodge" and i > 3
+        if action == "sleep":
+            k = (.45, .85, 1)[min(i, 2)]
+            nod += (.28 + .03 * beat) * k
+            bob -= .03 * k
+        p = {"hips": (0, 0, bob, hyaw, 0), "chest": (croll, 0, 0), "head": (yaw_h, nod, htilt), "hand": hands, "open": opens, "roll": rolls, "pole": poles, "paw": paws,
+             "leg": legs, "tail": (.9 * beat, .35 * abs(beat)), "ear": {1: .07 * beat, -1: -.07 * beat},
+             "look": (max(-1, min(1, P["turn"])) * .4 if not side else .25, 0), "eyes": how, "mouth": "open" if laugh else "shut"}
+    k = TALL / m.tall
+    yaw = 1.0 if side else .40
+    if action == "dance" and i >= 16:
+        yaw += min(1.0, (i - 16 + .5) / 15) * tau
+    tilt = math.radians(P["tilt"])
+    M = roty(tilt) @ np.diag([P["sx"], P["sx"], P["sy"]]).astype(np.float32) @ roty(P["lean"] * .0095) @ rotz(yaw) * k
+    mid = np.array([0, 0, TALL * .5], np.float32)
+    t = np.array([P["along"] * ART, 0, P["lift"] * ART], np.float32) + mid - roty(tilt) @ mid
+    return p, M, t
+
+
+def main():
+    out, want = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else ""
+    data = json.load(open(os.environ.get("POSES") or f"{HERE}/poses2.json"))  # POSES=stage_poses.json with PX=220: Critter Catch's moves
+    os.makedirs(out, exist_ok=True)
+    jobs = []
+    for a in (want.split(",") if want else data):
+        a, *pick = a.split("/")
+        jobs += [(a, int(i)) for i in pick] if pick else [(a, i) for i in range(len(data[a]))]
+    share, of = (int(v) for v in os.environ.get("PART", "0/1").split("/"))
+    jobs = [j for j in jobs[share::of] if not os.path.exists(f"{out}/pilfurr-{j[0]}-{j[1]:02d}.png")]
+    if not jobs:
+        return
+    E = os.environ.get
+    m = R.build(cache=f"{HERE}/pilfurr.npz")
+    st = Stage(m, res=(W, H), ss=int(E("SS", "1")), samples=int(E("S", "12")), fur=R.FUR, shadow=False)
+    st.camera((0, 0, 1.22), (0, -10, 2.35), W / PX)
+    t0 = time.time()
+    for a, i in jobs:
+        p, M, t = frame(m, a, i, data[a])
+        V, A = R.pose(m, p)
+        st.shot(V @ M.T + t, np.einsum("ij,vjk->vik", M, A), f"{out}/pilfurr-{a}-{i:02d}.png", bg=E("BG") or None)
+        print(a, i, round(time.time() - t0), flush=True)
+
+
+if __name__ == "__main__":
+    main()

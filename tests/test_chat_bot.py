@@ -657,3 +657,44 @@ def test_the_raffle_only_while_open_and_situational_commands_arent_listed(sent):
     from sprigcast import extension_link
 
     assert "join" not in [row[0] for row in extension_link.bot_commands(chat_bot.load())]
+
+
+def test_a_refused_action_gives_the_points_back(sent, monkeypatch):
+    """A command that costs points took them before its Also Does ran, and kept them when the action was refused
+    (a busy voice, a clip that can't be made). Nothing happened for the viewer, so they get them back; once the first
+    action worked the points stay spent."""
+    from sprigcast.core import workers
+
+    later, out, works = [], [], {"sound": False}
+    monkeypatch.setattr(workers, "run", lambda fn, *a, name="": later.append((fn, a)))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": out.append(text))
+    monkeypatch.setattr(chat_bot, "plugin_words", lambda api=None: {})
+
+    def clip(message, args):
+        raise ValueError("A clip can't be made right now.")
+
+    def sound(message, args, target=""):
+        if not works["sound"]:
+            raise ValueError("That sound is missing.")
+
+    monkeypatch.setitem(chat_bot.ACTION_RUNNERS, "clip", clip)
+    monkeypatch.setitem(chat_bot.ACTION_RUNNERS, "sound", sound)
+    data = chat_bot.defaults()
+    data["points"]["enabled"] = True
+    data["commands"] = [{"name": "boom", "reply": "Boom!", "cost": 25, "cooldown_s": 0, "viewer_cooldown_s": 0,
+                         "also": [{"kind": "sound", "target": "boom.wav"}, {"kind": "clip"}]}]
+    chat_bot.save(data, taken={})
+    chat_bot._chatted(msg("hi", user="Fern", user_id="f"), 0.0)
+    chat_bot.add_points("twitch:f", 60)
+
+    def use():
+        later.clear(), out.clear()
+        chat_bot.heard(msg("!boom", user="Fern", user_id="f"), taken={})
+        for fn, args in later:
+            fn(*args)
+
+    use()
+    assert out == ["That sound is missing."] and chat_bot.points_of("twitch:f") == 60  # given back
+    works["sound"] = True
+    use()
+    assert out == ["A clip can't be made right now."] and chat_bot.points_of("twitch:f") == 35  # the sound played

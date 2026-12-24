@@ -380,15 +380,17 @@ def test_tiktok_sign_out_revokes_through_the_helper(monkeypatch):
     assert stream_details.account("tiktok") == "" and not stream_details.get_key(stream_details.TOKEN_REF["tiktok"])
 
 
-def test_tiktok_sign_in_stays_hidden_until_tiktok_approves(monkeypatch):
-    """User 2026-11-30: no TikTok sign-in anywhere (Settings → Stream, Accounts) until TikTok approves the app."""
+def test_tiktok_sign_in_shows_now_tiktok_approved_and_hides_with_the_switch(monkeypatch):
+    """User 2026-11-30: no TikTok sign-in anywhere (Settings → Stream, Accounts) until TikTok approves the app.
+    TikTok approved it 2026-12-23, with the production key in DEFAULTS."""
     from sprigcast.app import accounts_page
 
+    assert service_signin.DEFAULTS["tiktok/client_id"] == "awy8zwh15qauwcaq"
     monkeypatch.setattr(service_signin, "setting", lambda name: {"tiktok/client_id": "tt-key", "kick/client_id": "k"}.get(name, ""))
+    assert service_signin.available("tiktok") and accounts_page.offered("tiktok")
+    monkeypatch.setattr(service_signin, "TIKTOK_APPROVED", False)
     assert not service_signin.available("tiktok") and not accounts_page.offered("tiktok")
     assert service_signin.available("kick")
-    monkeypatch.setattr(service_signin, "TIKTOK_APPROVED", True)
-    assert service_signin.available("tiktok")
 
 
 def test_a_bot_account_signs_in_apart_from_yours(ids, monkeypatch):

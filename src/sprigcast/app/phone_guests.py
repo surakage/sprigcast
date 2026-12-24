@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -120,26 +121,34 @@ class PhoneGuestsWindow(RailWindow):
         self._shown_phones = self._signature()
         here = self.pairer._here()
         phones = sorted(self.pairer.phones(), key=lambda d: d.key not in here)  # connected ones first
-        for device in phones:
-            box.addWidget(self._phone_card(device, device.key in here))
+        # (0.8 flat, Petal 417) one group, a flat row a phone with a hairline between them: no card around each
+        card = QGroupBox(tt("Your Phones"))
+        inside = QVBoxLayout(card)
+        inside.setSpacing(0)
+        for at, device in enumerate(phones):
+            if at:
+                line = QFrame()
+                line.setFixedHeight(1)
+                line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+                inside.addWidget(line)
+            inside.addWidget(self._phone_card(device, device.key in here))
+        box.addWidget(card)
         if not phones:
-            card = QGroupBox(tt("Your Phones"))
-            inside = QVBoxLayout(card)
             inside.addWidget(EmptyState("No phones yet. Pair one and it comes back by itself after that.",
                                         "+ " + tt("Add a Phone"), lambda: self.open_page("add"), green=True))
-            box.addWidget(card)
         box.addWidget(self._used_in_card())
         box.addStretch(1)  # (Petal, Sprouts) cards hug what's in them
         self._sw.line_up_labels(self._phones_page)
 
-    def _phone_card(self, device, connected: bool) -> QGroupBox:
+    def _phone_card(self, device, connected: bool) -> QFrame:
         from sprigcast.app.connections_page import last_seen
         from sprigcast.app.phone_chat_window import PHONE_NAMES
 
-        card = QGroupBox()
+        card = QFrame()
         card.setObjectName("phoneCard")
-        card.setStyleSheet("#settingsWindow QGroupBox#phoneCard { padding: 16px 18px 16px 18px; }")
+        card.setStyleSheet("QFrame#phoneCard { background: transparent; border: none; }")
         box = QVBoxLayout(card)
+        box.setContentsMargins(0, 14, 0, 14)
         box.setSpacing(12)
         top = QHBoxLayout()
         top.setSpacing(14)

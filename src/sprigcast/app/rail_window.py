@@ -43,7 +43,7 @@ class _Rule(QWidget):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(theme.SECTION_EDGE))
+        painter.fillRect(self.rect(), QColor(theme.PANE_LINE))  # (0.8 flat) the panes' own line
         painter.end()
 
 
@@ -82,7 +82,7 @@ class RailWindow(QDialog):
             if entry == RULE:
                 row = QListWidgetItem(self.rail)
                 row.setFlags(Qt.ItemFlag.NoItemFlags)
-                row.setSizeHint(QSize(0, 25))  # the item sheet's padding and margin leave the line 1 px
+                row.setSizeHint(QSize(0, 27))  # the item sheet's padding, margin and edge (26) leave the line 1 px
                 self.rail.setItemWidget(row, _Rule())
                 continue
             self._add_rail_row(entry)
@@ -102,14 +102,13 @@ class RailWindow(QDialog):
         mark = QLabel()
         mark.setPixmap(icons.tile_icon(self.ICON, size=26).pixmap(QSize(26, 26)))
         mark.setStyleSheet("background: transparent;")
+        top.addWidget(mark)  # (0.8 flat, Petal pc-08) the window's tile, then its name, as every flat head
         top.addWidget(title)
-        top.addWidget(mark)
         top.addStretch(1)
         self.top = top
 
         self.foot = QHBoxLayout()
         self.foot.setSpacing(10)
-        self.foot.setContentsMargins(0, 0, GUTTER, 0)  # its buttons end where the cards do
         self.foot.addStretch(1)
         self.done_button = QPushButton(tt("Done"))
         self.done_button.setStyleSheet(theme.REMOVE_PILL + theme.CANCEL_COLORS + sw.FOOT_STYLE)
@@ -119,16 +118,32 @@ class RailWindow(QDialog):
         self.done_button.clicked.connect(self.accept)
         self.foot.addWidget(self.done_button)
 
+        # (0.8 flat, Petal pc-08) the head, the rail, the page and the foot are flat panes to the window's edge, one
+        # hairline between them: the window's own fill is the line's colour and shows in the 1 px gaps (as Settings).
+        # Without the panes that fill was the page's whole background.
+        edge, high = (18, 8) if self._short else (24, 12)
+        head_bar, body, foot_bar = (QWidget() for _ in range(3))
+        for bar, name, inside, margins in ((head_bar, "settingsBar", top, (edge, high, edge, high)),
+                                           (body, "railPage", None, (16, 10 if self._short else 14, 24 - GUTTER, 10)),
+                                           (foot_bar, "settingsBar", self.foot, (edge, high, edge, high))):
+            bar.setObjectName(name)
+            bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            if inside is None:
+                inside = QVBoxLayout()
+                inside.addWidget(self.stack)
+            inside.setContentsMargins(*margins)
+            bar.setLayout(inside)
+        self.setStyleSheet(self.styleSheet() + f"#railPage {{ background: {theme.PANE_FILL}; border: none; }}")
         middle = QHBoxLayout()
-        middle.setSpacing(16)
+        middle.setSpacing(1)
         middle.addWidget(self._side)
-        middle.addWidget(self.stack, 1)
+        middle.addWidget(body, 1)
         root = QVBoxLayout(self)
-        root.setContentsMargins(*((18, 12, 18 - GUTTER, 12) if self._short else (24, 20, 24 - GUTTER, 18)))
-        root.setSpacing(10 if self._short else 16)
-        root.addLayout(top)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(1)
+        root.addWidget(head_bar)
         root.addLayout(middle, 1)
-        root.addLayout(self.foot)
+        root.addWidget(foot_bar)
 
         self._first = page if page in self.keys else self.keys[0]
         self.rail.blockSignals(True)

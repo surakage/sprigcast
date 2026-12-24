@@ -12841,18 +12841,55 @@ class MainWindow(QMainWindow):
     def _on_live_clicked(self) -> None:
         from sprigcast.app.settings_window import CONFIRM_GO_LIVE
 
+        shared: list = []
         if self.streaming is None and QSettings().value(CONFIRM_GO_LIVE, False, type=bool):
-            answer = msgbox.question(self, tr("SprigCast"), tr("Go live now?"))
-            if answer != QMessageBox.StandardButton.Yes:
+            # (Petal Batch 3, user OK 2026-12-22) the Go Live sheet is the "ask me first": title once for every
+            # place, the Ready Check, where it goes and what starts with it
+            from sprigcast.app.go_live_sheet import START_IN, GoLiveSheet
+
+            sheet = GoLiveSheet(self)
+            if modal(sheet) != sheet.DialogCode.Accepted:
                 return
+            shared = sheet.shared()
+            self.collection.save(self.scenes_path)  # (Record's switch)
+            start_in = QSettings().value(START_IN, "", type=str)
+            if start_in and any(s.id == start_in for s in self.collection.scenes):
+                self._switch_to_scene(start_in)
         if self.streaming is not None and confirm_enabled(CONFIRM_STREAM):
             card = getattr(self, "_end_card", None) or self._make_end_card()
             self._end_card = card
             if msgbox.ask(card) != QMessageBox.StandardButton.Yes:
                 return
         self._toggle_streaming()
+        if shared and self.streaming is not None:
+            self._send_shared_details(shared)
         if self.streaming is not None and confirm_enabled(CONFIRM_STREAM):  # built while the stream settles: asking
             QTimer.singleShot(5000, self._ready_end_card)  # later makes no window (a PC paging took 21 s: SC-LYWWRD)
+
+    def _send_shared_details(self, shared: list) -> None:
+        """The Go Live sheet's title, category and tags to each place that shares them, on a worker (never the
+        window's thread: each is a web call or two). A place that says no is told in the status bar; the stream
+        carries on either way."""
+        from sprigcast.app import go_live_sheet
+        from sprigcast.app.stream_details_dialog import Jobs
+        from sprigcast.output import stream_details as sd
+
+        jobs = getattr(self, "_golive_jobs", None)
+        if jobs is None:
+            jobs = self._golive_jobs = Jobs(self)
+
+        def told(service: str, sent, error) -> None:
+            label = sd.LABELS.get(service, service)
+            if error is not None:
+                log.warning("go live sheet: %s didn't take the title: %s", service, error)
+                self.statusBar().showMessage(tr("Live, but {place} didn't take the title: {why}", place=label,
+                                                why=str(error)), 10000)
+            else:
+                log.info("go live sheet: %s %s", service, "title sent" if sent else "already had it")
+
+        for service, title, category, tags, key_ref in shared:
+            jobs.run(go_live_sheet.apply_shared, service, title, category, tags, key_ref,
+                     done=lambda sent, error, s=service: told(s, sent, error))
 
     def _make_end_card(self):
         return msgbox.prepare_confirm(self, "End the Stream?", "You'll go offline everywhere you're live.",
@@ -14705,7 +14742,7 @@ class MainWindow(QMainWindow):
         theme.ui_burst()
         pop = garden_check_popup(self._garden_snapshot, self._health_records(), self, self._open_logs,
                                  "health" if tab == "health" else "now", make_lighter=self._make_encoding_lighter,
-                                 copies=self._shareable_copies, share=self._share_copy)
+                                 copies=self._shareable_copies, share=self._share_copy, gather=self._checkup)
         pop.open()
         return pop
 
@@ -15551,7 +15588,9 @@ class MainWindow(QMainWindow):
         return False
 
     def _open_doctor(self) -> None:
-        modal(doctor.DoctorDialog(self._checkup, self))
+        """(0.8, Petal set 14) Stream Doctor and Garden Check are one window: the doctor's findings and their
+        one-click fixes are its "Needs a Look" rows."""
+        self._open_garden_check()
 
     def _refresh_stats_panel(self) -> None:
         """All the Numbers (Ctrl+Shift+S): only while it is open (once a second, with the engine's numbers)."""

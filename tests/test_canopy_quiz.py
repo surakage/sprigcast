@@ -616,3 +616,208 @@ def test_the_specials_paint():
                    "of": 3}):
         image = plugin.paint({**base, "state": "wager", "wager": wager}, settings, 0.5)
         assert image is not None
+
+
+# Step 5: Contestants and Platform Teams --------------------------------------------------------------------------
+
+CONTEST = {**SETTINGS, "mode": "contestants", "contestants": 3, "join_s": 30, "buzz_s": 10, "contest_answer_s": 10,
+           "golden_acorns": False, "play_along": True}
+
+
+def _seated(joiners=("twitch:1", "youtube:2", "kick:3")):
+    game = cq.Game(random.Random(2))
+    game.start([_board()], 0.0, settings=CONTEST)
+    assert game.state == "joining"
+    for key in joiners:
+        game.join(key, key.split(":")[0].title() + key[-1], key.split(":")[0])
+    events = game.tick(30.0, CONTEST)
+    assert events[0]["kind"] == "seated" and game.state == "board"
+    return game
+
+
+def test_contestants_join_then_three_are_seated_at_random_and_talkers_fill_empty_seats():
+    game = cq.Game(random.Random(2))
+    game.start([_board()], 0.0, settings=CONTEST)
+    for i in range(6):
+        game.join(f"twitch:{i}", f"P{i}", "twitch")
+    game.hear("kick:9", "Talker", "kick")
+    game.tick(30.0, CONTEST)
+    assert len(game.contestants) == 3 and set(game.contestants) <= {f"twitch:{i}" for i in range(6)}
+    assert set(game.players) == set(game.contestants) and game.picker == game.contestants[0]
+
+    game = cq.Game(random.Random(2))
+    game.start([_board()], 0.0, settings=CONTEST)
+    game.join("twitch:1", "Fern", "twitch")
+    game.hear("kick:9", "Talker", "kick")
+    game.tick(30.0, CONTEST)
+    assert set(game.contestants) == {"twitch:1", "kick:9"}  # one joined: the talker fills a seat
+
+    game = cq.Game(random.Random(2))
+    game.start([_board()], 0.0, settings=CONTEST)
+    assert game.tick(30.0, CONTEST) == [{"kind": "no_contestants"}]
+    assert game.mode == "everyone" and game.state == "board"  # nobody at all: Everyone Plays instead
+
+
+def test_the_earliest_buzz_answers_allowing_for_youtubes_later_chat():
+    game = _seated()
+    game.open_tile(0, 2, 0.0, CONTEST)
+    assert game.buzz("twitch:1", "twitch", 1.0, CONTEST) == "early"  # the light isn't on yet: locked a moment
+    game.tick(game.open_at, CONTEST)
+    assert game.state == "open" and game.close_at == game.open_at + 10
+    t = game.open_at
+    assert game.buzz("kick:3", "kick", t + 1.0, CONTEST) == "in"
+    assert game.state == "buzzed"  # the clock stops; YouTube's buzz may still be on its way
+    assert game.gather_until == pytest.approx(t + 1.0 + cq.BUZZ_GATHER_S + 3)
+    assert game.buzz("youtube:2", "youtube", t + 3.5, CONTEST) == "in"  # pressed at t + 0.5: earlier than Kick's
+    assert game.buzz("kick:3", "kick", t + 3.6, CONTEST) == ""  # one buzz each
+    events = game.tick(game.gather_until, CONTEST)
+    assert events == [{"kind": "buzzed", "name": "Youtube2"}] and game.answerer == "youtube:2"
+    assert game.answer("kick:3", "Kick3", "kick", "Answer02", game.gather_until, CONTEST) is None  # not their go
+
+
+def test_a_wrong_contestant_loses_and_the_others_buzz_with_the_time_left_then_one_gets_it():
+    game = _seated()
+    game.open_tile(0, 2, 0.0, CONTEST)  # 300 points
+    game.tick(game.open_at, CONTEST)
+    t = game.open_at
+    game.buzz("twitch:1", "twitch", t + 2, CONTEST)
+    game.tick(game.gather_until, CONTEST)
+    assert game.state == "answering"
+    game.answer("twitch:1", "Twitch1", "twitch", "no idea", game.gather_until + 1, CONTEST)
+    events = game.tick(game.gather_until + 1, CONTEST)
+    assert events[0]["kind"] == "miss" and events[0]["lost"] == 150 and game.players["twitch:1"].score == -150
+    assert game.state == "open" and game.close_at == pytest.approx(game.gather_until + 1 + 8)  # 8 s were left
+    assert game.buzz("twitch:1", "twitch", game.gather_until + 2, CONTEST) == ""  # they've had their go
+    now = game.gather_until + 2
+    game.buzz("kick:3", "kick", now, CONTEST)
+    game.tick(game.gather_until, CONTEST)
+    game.answer("kick:3", "Kick3", "kick", "answer02", game.gather_until + 1, CONTEST)
+    events = game.tick(game.gather_until + 1, CONTEST)
+    assert events[0]["kind"] == "reveal" and events[0]["first"] == ["Kick3"] and events[0]["contest"]
+    assert game.players["kick:3"].score == 300 and game.picker == "kick:3"  # no speed bonus for contestants
+    assert game.gains == {"twitch:1": -150, "kick:3": 300}
+
+
+def test_a_contestant_who_says_nothing_loses_and_when_all_miss_the_answer_shows():
+    game = _seated(("twitch:1",))
+    game.open_tile(0, 0, 0.0, CONTEST)
+    game.tick(game.open_at, CONTEST)
+    game.buzz("twitch:1", "twitch", game.open_at + 1, CONTEST)
+    game.tick(game.gather_until, CONTEST)
+    events = game.tick(game.answer_until, CONTEST)
+    assert events[0] == {"kind": "miss", "name": "Twitch1", "late": True, "lost": 50}
+    assert events[1]["kind"] == "reveal" and events[1]["right"] == 0  # nobody left to buzz
+
+
+def test_chat_plays_along_for_fun_points_that_never_cost_anything():
+    game = _seated()
+    game.open_tile(0, 1, 0.0, CONTEST)
+    game.tick(game.open_at, CONTEST)
+    t = game.open_at
+    assert game.answer("twitch:1", "Twitch1", "twitch", "Answer01", t + 1, CONTEST) is None  # contestants buzz
+    game.answer("twitch:7", "Fan", "twitch", "Answer01", t + 1, CONTEST)
+    game.answer("kick:8", "Guess", "kick", "wrong", t + 1, CONTEST)
+    reveal = game.reveal(t + 2, CONTEST)
+    assert reveal["along"] == 1 and game.along["twitch:7"].score == 200 and game.along["kick:8"].score == 0
+    assert "twitch:7" not in game.players  # play-along isn't on the board or paid
+    over = game.finish(t + 3)
+    assert over["along"] == [{"name": "Fan", "platform": "twitch", "score": 200}]
+
+
+def test_the_host_rules_a_contestants_answer_right_after_all():
+    game = _seated()
+    game.open_tile(0, 0, 0.0, CONTEST)
+    game.tick(game.open_at, CONTEST)
+    game.buzz("twitch:1", "twitch", game.open_at + 1, CONTEST)
+    game.tick(game.gather_until, CONTEST)
+    game.answer("twitch:1", "Twitch1", "twitch", "Answr 00 really", game.gather_until + 1, CONTEST)
+    game.tick(game.gather_until + 1, CONTEST)
+    assert game.state == "open" and game.players["twitch:1"].score == -50
+    assert game.rule("Answr 00 really", True, CONTEST) == 1
+    events = game.tick(game.gather_until + 2, CONTEST)
+    assert events[0]["kind"] == "reveal" and game.players["twitch:1"].score == 100
+
+
+TEAMS = {**SETTINGS, "mode": "teams", "golden_acorns": False}
+
+
+def test_platform_teams_score_for_their_platform_and_the_team_tiebreaker():
+    game = cq.Game(random.Random(1))
+    game.start([_board()], 0.0, settings=TEAMS)
+    assert game.mode == "teams" and game.state == "board"
+    t = _open(game)
+    game.answer("twitch:1", "A", "twitch", "Answer00", t + 1, TEAMS)
+    game.answer("twitch:2", "B", "twitch", "Answer00", t + 2, TEAMS)
+    game.answer("kick:3", "C", "kick", "Answer00", t + 1, TEAMS)
+    game.answer("youtube:4", "D", "youtube", "nope", t + 1, TEAMS)
+    game.reveal(t + 30, TEAMS)
+    teams = game.team_scores()
+    assert [(x["place"], x["score"], x["players"]) for x in teams] == [("twitch", 230, 2), ("kick", 120, 1),
+                                                                       ("youtube", -50, 1)]
+    game.team_average = True
+    assert game.team_scores()[0] == {"place": "kick", "score": 120, "players": 1}  # Twitch averages 115
+
+    game = cq.Game(random.Random(1))
+    game.start([_board()], 0.0, tie=cq.Clue("Tie?", "Knot", "Cat"), settings={**TEAMS, "final_bloom": False})
+    game.players = {"twitch:1": cq.Player("twitch:1", "A", "twitch", 300),
+                    "kick:2": cq.Player("kick:2", "B", "kick", 200), "kick:3": cq.Player("kick:3", "C", "kick", 100)}
+    events = game._after_final(0.0, TEAMS)
+    assert events == [{"kind": "tie", "names": ["Twitch", "Kick"], "teams": True}]
+    assert set(game.tied) == {"twitch:1", "kick:2", "kick:3"}
+    game.tick(game.open_at, TEAMS)
+    game.answer("kick:3", "C", "kick", "knot", game.open_at + 1, TEAMS)
+    game.tick(game.open_at + 1, TEAMS)
+    over = game.after_reveal(game.next_at, TEAMS)[0]
+    assert over["teams"][0]["place"] == "kick" and game.team_winner == "kick"
+
+
+def test_contestants_through_chat_with_join_buzz_and_the_winning_team_bonus(plugin, monkeypatch):
+    settings = {**plugin.CanopyQuizSource.defaults, "mode": "contestants", "golden_acorns": False}
+    plugin.start_game(settings, 0.0)
+    assert plugin.GAME.state == "joining" and "!quiz join" in plugin.said[-1]
+    plugin.command("!join", "Fern", "twitch:1", "twitch", False, settings, 1.0)
+    plugin.command("!quiz join", "Ivy", "youtube:2", "youtube", False, settings, 2.0)
+    plugin.open_now(settings, 3.0)  # the host: pick the contestants now
+    game = plugin.GAME
+    assert set(game.contestants) == {"twitch:1", "youtube:2"} and "This game's contestants" in plugin.said[-1]
+    plugin.open_clue(settings, 4.0)
+    plugin.tick(settings, game.open_at)
+    assert "Contestants, type !buzz" in plugin.said[-1]
+    plugin.command("!buzz", "Fern", "twitch:1", "twitch", False, settings, game.open_at + 2, at=game.open_at + 1)
+    assert game.buzzes == [(game.open_at + 1, "twitch:1")]
+    v = plugin.view(game.open_at + 2)
+    assert v["clue"]["buzzed"] and [s[0] for s in v["seats"]] == [game.players[k].name for k in game.contestants]
+    plugin.tick(settings, game.gather_until)
+    assert plugin.said[-1] == "Fern buzzed in! Type your answer in 10 s."
+    assert plugin.view(game.gather_until)["clue"]["answering"]["name"] == "Fern"
+
+    plugin.given.clear()
+    teams = {**plugin.CanopyQuizSource.defaults, "mode": "teams", "team_leaves": 20}
+    monkeypatch.setattr(plugin, "GAME", cq.Game(random.Random(3)))
+    plugin._finish([{"key": "twitch:1", "name": "A", "platform": "twitch", "score": 300},
+                    {"key": "kick:2", "name": "B", "platform": "kick", "score": 100}], teams,
+                   [{"place": "twitch", "score": 300, "players": 1}, {"place": "kick", "score": 100, "players": 1}])
+    assert ("twitch:1", 20) in plugin.given and ("kick:2", 20) not in plugin.given
+    assert "Twitch wins with 300! Then Kick 100." in plugin.said[-1]
+
+
+def test_the_new_ways_to_play_paint():
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import canopy_quiz as plugin
+
+    QApplication.instance() or QApplication([])
+    settings = dict(plugin.CanopyQuizSource.defaults)
+    base = plugin.sample_view()
+    seats = (("Fernbeetle", 900, "twitch", 300, "answering"), ("Moplet", -150, "youtube", 0, "out"),
+             ("Budling", 200, "kick", 0, ""))
+    teams = (("twitch", 5400, 31, 600), ("youtube", 3200, 12, 0), ("kick", -100, 4, 0))
+    clue = plugin.sample_clue()["clue"]
+    for v in ({"state": "joining", "join": {"secs": "18", "count": 11, "seats": 3,
+                                             "names": ("Fernbeetle", "Moplet", "Budling")}, "top": []},
+              {**base, "seats": seats}, {**base, "teams": teams},
+              {"state": "open", "seats": seats, "clue": {**clue, "buzz": True}},
+              {"state": "answering", "seats": seats,
+               "clue": {**clue, "left": None, "answering": {"name": "Fernbeetle", "platform": "twitch", "secs": "7",
+                                                             "left": 0.7}}}):
+        assert plugin.paint(v, settings, 0.5) is not None
