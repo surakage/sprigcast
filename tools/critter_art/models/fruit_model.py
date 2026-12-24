@@ -364,8 +364,93 @@ def pineapple():
               lambda p, long=long: mix(mix("#3a6a2a", "#6a9a4a", .5 + .5 * nz(p, 5)), "#8a8a5a", .5 * step(long * .8, long, p[2])), cup=.6, curl=.25 * (1 - t), thick=.014, nu=18, nv=8)
 
 
+def pumpkin():
+    def body(n, p):
+        a = math.atan2(n.y, n.x)
+        side = math.sqrt(max(0, 1 - n.z * n.z))
+        ribs = 1 - .075 * (1 - abs(math.sin(5.5 * a))) ** 2.2 * side ** .6             # eleven deep grooves from top to bottom
+        lump = 1 + .03 * math.sin(2 * a + .8) + .02 * nz(n, 1.2)
+        tall = .78 * (1 - .22 * dent(1 - n.z, .09)) * (1 - .1 * dent(1 + n.z, .07))
+        return Vector((p.x * ribs * lump * 1.08, p.y * ribs * lump * 1.08, p.z * tall))
+
+    def skin(p):
+        a = math.atan2(p.y, p.x)
+        groove = (1 - abs(math.sin(5.5 * a))) ** 2.2
+        c = mix("#e2701a", "#f08a22", .5 + .5 * nz(p, 1.4))
+        c = mix(c, "#b84e12", .55 * groove)                                               # darker down in the grooves
+        c = mix(c, "#f2a83a", .3 * step(.1, .6, nz(p, 1.1, 4)))                           # paler where it sat in the sun
+        c = mix(c, "#8a7a2a", .5 * dent(math.hypot(p.x, p.y), .12) * step(.3, .6, p.z))   # green round the stalk
+        return mix(c, "#c9863a", .4) if nz(p, 32) > .66 else c
+
+    look(rough=.55, spec=.25, sss=.15, coat=.05, bump=.2, grain=75)
+    soft(root, (0, 0, -.08), (1, 1, 1), skin, body, det=7)
+    look(rough=.8, spec=.1, bump=.6, grain=45)                                            # a thick, ridged, twisting stalk
+    sweep(root, [(0, 0, .52), (.0, .0, .7), (.05, -.02, .88), (.16, -.05, 1.0)], [.17, .11, .095, .11],
+          lambda p: mix("#5a5a22", "#8a7a3a", .5 + .5 * nz(p, 6)), n=28, seg=20, cross=lambda a, t: 1 + .14 * math.cos(6 * a), twist=1.2)
+
+
+def snowman():
+    def ball(n, p):
+        k = 1 + .025 * nz(n, 2.2) + .012 * nz(n, 6, 3)                                    # packed by hand: never quite round
+        return Vector((p.x * k, p.y * k, p.z * k * .97))
+
+    def snow(p):
+        c = mix("#e8eef6", "#ffffff", .5 + .5 * nz(p, 3))
+        return mix(c, "#cfdcec", .5 * step(.1, .6, nz(p, 1.3, 2)))                        # blue in the hollows
+
+    look(rough=.85, spec=.25, sss=.5, bump=.8, grain=170)
+    soft(root, (0, 0, -.12), (.92, .92, .92), snow, ball, det=7)
+    look(rough=.75, spec=.12, sheen=.3, bump=.5, grain=90)                                # a top hat, a little crooked
+    hat = bone("hat", root, (0.03, 0, .66))
+    hat.rotation_euler = (0, math.radians(-7), 0)
+    felt = lambda p: mix("#1c1c22", "#2c2c34", .5 + .5 * nz(p, 9))  # noqa: E731
+    turned(hat, (0, 0, 0), [(.0, 0), (.74, 0), (.76, .025), (.74, .05), (.5, .055), (.47, .1), (.46, .5), (.49, .56), (.0, .57)], felt, seg=72, rows=60)
+    look(rough=.6, spec=.2, sheen=.4, bump=.4, grain=120)
+    turned(hat, (0, 0, .055), [(.485, 0), (.495, .02), (.49, .13), (.475, .15)], lambda p: mix("#a81c22", "#c8262a", .5 + .5 * nz(p, 14)), seg=72, rows=12, caps=False)
+    look(rough=.9, spec=.05, sheen=.5, bump=.9, grain=60)                                 # a knitted scarf round where the neck would be
+
+    def knit(a, t, r, z):
+        return r * (1 + .03 * math.sin(a * 46) * math.sin(z * 90)), z
+
+    stripes = lambda p: mix("#c8262a", "#f2efe6", step(.4, .6, .5 + .5 * math.sin(math.atan2(p[1], p[0]) * 7)))  # noqa: E731
+    turned(root, (0, 0, -.98), [(.5, 0), (.66, .04), (.7, .13), (.64, .22), (.5, .24)], stripes, seg=96, rows=24, push=knit)
+    sweep(root, [(.5, -.4, -.84), (.56, -.5, -1.0), (.54, -.52, -1.2)], [.16, .15, .15], stripes, n=16, seg=20, cross=lambda a, t: 1 - .55 * abs(math.sin(a)))
+
+
+def potato():
+    def body(n, p):
+        k = 1 + .09 * nz(n, 1.1, 2) + .045 * nz(n, 2.3, 5)                                # lumps, big and small
+        eyes = 1 - .03 * max(0, nz(n, 5.5, 8) - .35) * 3                                   # the little dents its eyes sit in
+        return Vector((p.x * .82 * k * eyes, p.y * .72 * k * eyes, p.z * 1.02 * k + .07 * n.x * n.z))
+
+    def skin(p):
+        c = mix("#b08a52", "#c9a468", .5 + .5 * nz(p, 2))
+        c = mix(c, "#8f6a3a", .5 * step(.05, .55, nz(p, 1.2, 3)))                         # earthier patches
+        c = mix(c, "#5f4526", .8 * step(.35, .5, nz(p, 5.5, 8)))                          # the eyes
+        return mix(c, "#7a5a32", .6) if nz(p, 36) > .55 else c                             # the fine freckling of the skin
+
+    look(rough=.88, spec=.08, sss=.05, bump=.55, grain=110)
+    soft(root, (0, 0, 0), (1, 1, 1), skin, body, det=7)
+
+
+def egg():
+    def body(n, p):
+        t = (n.z + 1) / 2
+        wide = .78 * (1 - .16 * step(.35, 1, t))                                          # blunt below, narrower above
+        return Vector((p.x * wide, p.y * wide, p.z * 1.04))
+
+    def shell(p):
+        c = mix("#c98f62", "#dba577", .5 + .5 * nz(p, 1.5))
+        c = mix(c, "#b9794c", .35 * step(.2, .7, nz(p, 2.6, 4)))
+        return mix(c, "#8a5632", .7) if nz(p, 30) > .7 else c                               # speckles
+
+    look(rough=.5, spec=.3, sss=.1, bump=.12, grain=260)
+    soft(root, (0, 0, 0), (1, 1, 1), shell, body, det=7)
+
+
 FRUIT = {"tomato": tomato, "apple": apple, "lemon": citrus, "lime": lambda: citrus(True), "pear": pear, "pomegranate": pomegranate, "kiwi": kiwi,
-         "onion": onion, "banana": banana, "strawberry": strawberry, "carrot": carrot, "broccoli": broccoli, "pineapple": pineapple}
+         "onion": onion, "banana": banana, "strawberry": strawberry, "carrot": carrot, "broccoli": broccoli, "pineapple": pineapple,
+         "pumpkin": pumpkin, "snowman": snowman, "potato": potato, "egg": egg}
 FRUIT[NAME]()
 for turn in sys.argv[3:]:
     yaw, pitch = (float(x) for x in turn.split(":"))

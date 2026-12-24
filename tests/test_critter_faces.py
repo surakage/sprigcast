@@ -300,6 +300,8 @@ def test_every_filter_has_its_pictures(cf):
     info = cf.ARTWORK.info()
     for key, _name in cf.FILTERS:
         kind = cf.kind_of(key)
+        if key in cf.REACTIONS + cf.SHAPES:  # nothing worn
+            continue
         assert key in info[{"paint": "paint", "fruit": "fruit", "props": "props"}[kind]], key
     assert {"glam", "glam@deep"} <= set(info["paint"]) and "lion" in info["props"]
 
@@ -314,3 +316,84 @@ def test_pictures_no_longer_drawn_are_let_go(cf):
     art._used["stand-in.webp"] = start + 30
     assert art.tidy(start + 40) == 1 and list(art._images) == ["stand-in.webp"]
     assert art.image(file) is not None  # and it's read again when it's wanted
+
+
+def reaction(cf, monkeypatch, name, change):
+    look = cf.Look()
+    look.follow(meshed(), 0.0, cf.W, cf.H)
+    look.started = -1.0
+    change(look)
+    d = drawn.Drawn(cf.W, cf.H)
+    cf.draw_filter(d, name, look, 0.4)
+    return [p.key for p in d.places]
+
+
+def test_reactions_wait_for_the_face_to_do_something(cf, monkeypatch):
+    """user 2026-12-24: "the more filters": an open mouth pours a rainbow, a blink sends up hearts, raised brows spark."""
+    still = lambda look: look.v.update(open=0.0)  # noqa: E731
+    for name in cf.REACTIONS:
+        assert reaction(cf, monkeypatch, name, still) == [], name
+    assert reaction(cf, monkeypatch, "rainbow", lambda look: look.v.update(open=0.4))
+    assert reaction(cf, monkeypatch, "blinks", lambda look: setattr(look, "blink_at", 0.2))
+
+    def raised(look):
+        cf.brows_up(look)  # learns where they rest
+        look.mesh = look.mesh.copy()
+        for brow, eye in ((105, 159), (334, 386)):  # a quarter further from the eye
+            look.mesh[brow] = look.mesh[eye] + (look.mesh[brow] - look.mesh[eye]) * 1.25
+
+    assert reaction(cf, monkeypatch, "sparks", raised)
+
+
+def test_a_guest_wears_a_filter_of_their_own(cf, monkeypatch):
+    """The biggest face is the streamer's; a second one wears the guest's filter, if one is picked."""
+    from sprigcast.core.source import create_source
+
+    worn = []
+    monkeypatch.setattr(cf, "draw_filter", lambda d, name, look, *a, **k: worn.append((name, round(look.v["tall"]))))
+    for guest, wants in (("witch", ["crown", "witch"]), ("", ["crown", "crown"]), ("apple", ["crown", "crown"])):
+        worn.clear()
+        src = create_source(cf.KIND, f"cf-{guest}", {"filter": "crown", "guest": guest})
+        faces.publish([face(x=0.2, gap=0.04, id=2, top=(0.2, 0.34), chin=(0.2, 0.56), mouth=(0.2, 0.5)), face()])
+        src.video_frame()
+        assert [name for name, _gap in sorted(worn, key=lambda w: -w[1])] == wants
+
+
+def test_face_shapes_move_the_face_and_take_the_touch_up_with_them(cf, monkeypatch):
+    """The engine reshapes the camera's own face (drawn.WARP). With a beauty look on, both go in one call."""
+    calls = []
+
+    class Canvas(drawn.Drawn):
+        def face_warp(self, face, points, moved, opacity=1.0):
+            calls.append(("warp", float(abs(moved - points).max())))
+
+        def face_beauty(self, face, points, moved=None, **how):
+            calls.append(("beauty", moved is not None))
+
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(drawn, "FACES", True)
+    monkeypatch.setattr(drawn, "BEAUTY", True, raising=False)
+    look = cf.Look()
+    look.follow(meshed(), 0.0, cf.W, cf.H)
+    look.started = -1.0
+    monkeypatch.setattr(drawn, "WARP", False, raising=False)
+    cf.draw_filter(Canvas(cf.W, cf.H), "bigeyes", look, 0.4)
+    assert calls == []  # an engine that can't: the face is left alone
+    monkeypatch.setattr(drawn, "WARP", True, raising=False)
+    for name in cf.SHAPES:
+        calls.clear()
+        cf.draw_filter(Canvas(cf.W, cf.H), name, look, 0.4)
+        assert [c[0] for c in calls] == ["warp"] and (calls[0][1] > 3 or name == "bigeyes"), name
+    calls.clear()
+    cf.draw_filter(Canvas(cf.W, cf.H), "tiny", look, 0.4, beauty="soft")
+    assert calls == [("beauty", True)]
+    moved = cf.shaped("tiny", look.mesh, look.v["gap"])
+    assert np.ptp(moved[:, 0]) == pytest.approx(np.ptp(look.mesh[:, 0]) * 0.8, rel=0.01)  # never under 0.8
+    points = np.zeros((468, 3), np.float32)  # big eyes: what's near an eye moves out from its middle, the rest stays
+    points[:, 0] = 1000
+    points[list(cf.LEFT_EYE), :2] = [(100 + 10 * math.cos(i), 100 + 10 * math.sin(i)) for i in range(16)]
+    grown = cf.shaped("bigeyes", points, 60.0)
+    middle = points[list(cf.LEFT_EYE), :2].mean(0)
+    before = np.linalg.norm(points[list(cf.LEFT_EYE), :2] - middle, axis=1)
+    after = np.linalg.norm(grown[list(cf.LEFT_EYE), :2] - middle, axis=1)
+    assert (after > before * 1.3).all() and (grown[0] == points[0]).all()

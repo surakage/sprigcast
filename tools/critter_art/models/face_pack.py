@@ -28,7 +28,8 @@ PROPS = ["sparkle"]
 FRUIT = {"banana": (0.48, 0.86, 2.2), "apple": (0.56, 0.50, 1.75), "lemon": (0.50, 0.58, 2.0), "lime": (0.50, 0.58, 1.95),
          "pear": (0.66, 0.58, 2.2), "pomegranate": (0.56, 0.52, 1.95), "kiwi": (0.50, 0.58, 1.95), "onion": (0.60, 0.52, 2.1),
          "tomato": (0.56, 0.50, 1.8), "strawberry": (0.50, 0.52, 2.0), "carrot": (0.50, 0.80, 2.3), "broccoli": (0.36, 0.42, 2.2),
-         "pineapple": (0.66, 0.62, 2.4)}
+         "pineapple": (0.66, 0.62, 2.4),
+         "pumpkin": (0.60, 0.46, 1.75), "snowman": (0.56, 0.50, 2.4), "potato": (0.48, 0.62, 2.1), "egg": (0.54, 0.60, 2.1)}
 PAINT = ["fox", "sloth", "bear", "bunny", "bunny@deep", "cat", "lion", "skull", "love", "butterfly",
          *(n + deep for n in ("glam", "rosy", "bold", "smoky", "sunkissed", "groomed", "stubble") for deep in ("", "@deep"))]
 
@@ -73,7 +74,7 @@ for name, (down, fit, tall) in FRUIT.items():
     row = {"turns": {}, "nods": {}, "box": [box[2] - box[0], box[3] - box[1]], "fit": fit, "tall": tall}
     for (yaw, nod), im in sorted(shots.items()):
         file = f"fruit-{name}{yaw:+03d}{nod:+03d}.webp"
-        im.crop(box).save(os.path.join(OUT, file), "WEBP", quality=80, method=6)
+        im.crop(box).save(os.path.join(OUT, file), "WEBP", quality=70, method=6)  # 14% smaller than 80, no change to see
         (row["nods"].setdefault(str(-nod), {}) if nod else row["turns"])[str(yaw)] = file  # "nods": degrees bent forward
     turns = {0: shots[0, 0]}
     ahead = np.asarray(turns[0].crop(box))

@@ -21,9 +21,10 @@ from PIL import Image, ImageDraw, ImageFilter
 from scipy import ndimage
 
 SRC, OUT = sys.argv[1], sys.argv[2]
-BLUE = ("crown", "glasses", "flowers", "mask", "reindeer", "mushroom", "lion")
-HATS = {"crown": .75, "santa": .75, "witch": .75, "flowers": .75, "mushroom": .75, "horns": .35, "reindeer": .6}
-FLAT = ("shades", "glasses", "hearts", "stache", "mask", "lion")  # worn on the face: put on at the eyes
+BLUE = ("crown", "glasses", "flowers", "mask", "reindeer", "mushroom", "lion", "wigpink", "beard")
+HATS = {"crown": .75, "santa": .75, "witch": .75, "flowers": .75, "mushroom": .75, "horns": .35, "reindeer": .6,
+        "astronaut": .75, "wigpink": .75, "wigcurly": .75}
+FLAT = ("shades", "glasses", "hearts", "stache", "mask", "lion", "beard")  # worn on the face: put on at the eyes
 SHADED = ("crown", "santa", "witch", "flowers", "mushroom")  # hats that throw a soft shadow on the forehead
 EARS = {"bunny": 1.0, "fox": .85, "cat": .95, "bear": .9, "sloth": .7}  # how big, of the size they were made
 LEFT, RIGHT, TOP, CHIN = (33, 133, 159, 145), (263, 362, 386, 374), 10, 152
@@ -106,6 +107,9 @@ for name in (*HATS, *FLAT, *EARS):
     if name == "lion":  # nor is the tip of a hair
         dull = np.clip((a[..., 2] / np.maximum(a[..., 0], 1) - .55) / .25, 0, 1)[..., None]
         a[..., :3] = a[..., :3] * (1 - dull) + a[..., :3].mean(2, keepdims=True) * np.array([1.12, .84, .5]) * dull
+    if name in ("beard", "wigpink"):  # hair's fine tips keep the blue behind them: brown stays brown, pink stays pink
+        most = a[..., 1] * .72 if name == "beard" else a[..., 0] * .93
+        a[..., 2] = np.minimum(a[..., 2], most)
     if name == "mushroom":  # its gills are cream, not sky blue
         pale = a[..., 1] > a[..., 0] * .8
         a[..., 0] = np.where(pale, np.maximum(a[..., 0], a[..., 1] * 1.02), a[..., 0])
@@ -146,6 +150,9 @@ for name in (*HATS, *FLAT, *EARS):
     row.update(eyes=[round(float(mid[0]) - row["box"][0], 1), round(float(mid[1]) - row["box"][1], 1)], gap=round(gap, 1))
     if name in HATS:  # what goes round the head is put on from the top of the forehead, sized to the head's width
         row.update(deep=HATS[name], top=[round(float(top[0]) - row["box"][0], 1), round(float(top[1]) - row["box"][1], 1)],
+                   wide=round(float(np.linalg.norm(mesh[454] - mesh[234])), 1))
+    if name == "beard":  # a beard hangs from the mouth, not the eyes: put on there, sized to the head (the mouth by hand)
+        row.update(mouth=[round(386 - row["box"][0], 1), round(428 - row["box"][1], 1)],
                    wide=round(float(np.linalg.norm(mesh[454] - mesh[234])), 1))
     info["props"][name] = row
 json.dump(info, open(os.path.join(OUT, "faces.json"), "w"), indent=1)

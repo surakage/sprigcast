@@ -120,6 +120,50 @@ for name, file in info["paint"].items():
 for look in ("soft", "fresh"):
     stand["wearing"][look] = save(touched(look), f"stand-in-{look}.webp")
 
+
+def shaped(name):
+    """The face shapes (Big Eyes, Tiny Face, Wide Grin) as the engine's face warp makes them: the same moves as
+    critter_faces.shaped, and the picture round the face stretched to join up."""
+    from scipy.spatial import Delaunay
+    moved = p.copy()
+
+    def swell(middle, reach, by):
+        away = p - middle
+        near = np.clip(1 - (np.linalg.norm(away, axis=1) / reach) ** 2, 0, 1) ** 2
+        moved[:] = moved + away * (by * near)[:, None]
+
+    if name == "bigeyes":
+        for eye in (LE, RE):
+            swell(p[eye].mean(0), gap * .62, .42)
+    elif name == "tiny":
+        middle = p[[4, 168, 0]].mean(0)
+        moved[:] = middle + (p - middle) * .8
+    elif name == "grin":
+        up = (p[10] - p[152]) / np.linalg.norm(p[10] - p[152])
+        for corner, other in ((61, 291), (291, 61)):
+            out = (p[corner] - p[other]) / np.linalg.norm(p[corner] - p[other])
+            near = np.clip(1 - (np.linalg.norm(p - p[corner], axis=1) / (gap * .62)) ** 2, 0, 1) ** 2
+            moved[:] = moved + (out * gap * .2 + up * gap * .11) * near[:, None]
+    ring = grow(p[OVAL], 1.45)  # what stays put round the face
+    was, now = np.vstack([p, ring]).astype(np.float32), np.vstack([moved, ring]).astype(np.float32)
+    out = photo.astype(np.float32).copy()
+    for tri in Delaunay(now).simplices:
+        to, of = now[tri], was[tri]
+        x0, y0 = np.maximum(np.floor(to.min(0)).astype(int) - 1, 0)
+        x1, y1 = np.minimum(np.ceil(to.max(0)).astype(int) + 2, (W, H))
+        if x1 <= x0 or y1 <= y0:
+            continue
+        m = cv2.getAffineTransform(of.astype(np.float32), (to - (x0, y0)).astype(np.float32))
+        part = cv2.warpAffine(photo, m, (int(x1 - x0), int(y1 - y0)), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+        k = np.zeros(part.shape[:2], np.uint8)
+        cv2.fillConvexPoly(k, np.round((to - (x0, y0)) * 16).astype(np.int32), 1, cv2.LINE_8, 4)
+        out[y0:y1, x0:x1][k > 0] = part[k > 0]
+    return np.dstack([out, mask([grow(ring, .97)], gap * .04) * 255])
+
+
+for name in ("bigeyes", "tiny", "grin"):
+    stand["wearing"][name] = save(shaped(name), f"stand-in-{name}.webp")
+
 # their eyes, brows and mouth on each fruit: the skin round them in the fruit's colour, with soft edges
 mid = (eyes.mean(0) + p[LIPS].mean(0)) / 2
 shapes = [grow(np.concatenate([p[LE], p[LB]])[cv2.convexHull(np.concatenate([p[LE], p[LB]]), returnPoints=False)[:, 0]], 1.12),
