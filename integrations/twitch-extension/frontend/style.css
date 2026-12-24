@@ -209,6 +209,10 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--accent); outli
 .bingo li.marked { border-color: var(--gold); border-style: solid; background: linear-gradient(180deg, #4a3b12, var(--panel)); }
 .bingo li.marked::after { content: ""; position: absolute; inset: 12%; border-radius: 50%; border: 3px solid var(--gold); opacity: 0.85; }
 .bingo li b { color: var(--gold); font-weight: 900; font-size: 11px; }
+.bingo li.own em { font-style: normal; font-size: 10px; font-weight: 800; line-height: 1.15; text-align: center;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow-wrap: break-word; hyphens: auto; }
+.bingo.s5 li.own em { font-size: 8.5px; -webkit-line-clamp: 3; }
+.bingo li.own.marked::after { inset: 4%; border-radius: 10px; }
 .bingo-head { flex-direction: row; align-items: center; gap: 10px; padding: 5px 12px; margin-bottom: 8px; }
 .bingo-head img { width: 40px; height: 40px; object-fit: contain; }
 .bingo-head b { display: block; font-size: 17px; line-height: 1.1; }

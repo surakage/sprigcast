@@ -21,6 +21,13 @@ Viewers play two ways:
     Winners          how many Bingos end the game (3)
     Play Again       start the next game by itself, after a short break (off)
 
+Your own squares (On the Cards): type what might happen on stream, one a line ("Rage quits", "Cat on the desk",
+"Someone raids"), and pick Your Own Squares, or Your Squares + Critters to mix them with critters SprigCast calls by
+itself. Your squares are never called by themselves: you or a mod tick each one off when it happens, from the
+scoreboard's right-click menu, a hotkey or Stream Deck button for each (bingo.mark), or "!bingo mark rage" in chat
+(part of its words or its number on the list; "!bingo unmark ..." takes a tick back). A picture in Square Pictures
+named like a square ("rage quits.png") shows on the scoreboard; without one, its words do.
+
 Fair calls: a Bingo counts from the call that finished the card, not from when the press arrived, as long as it
 comes before the next call (and a few seconds more). Two viewers finished by the same call share the place and its
 prize, so a slow phone never loses to a fast one.
@@ -41,6 +48,7 @@ import random
 import threading
 import time
 from collections import deque
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -54,12 +62,12 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 71, "adds": "Source",
+PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 72, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, or chat on Twitch, YouTube and Kick",
           "about": "Free critter bingo cards in the Twitch extension and in chat: SprigCast calls critters, the first "
                    "Bingo wins points.",
-          "new": "New: chat cards on YouTube and Kick, four ways to win, fair calls, and sounds."}
+          "new": "New: your own squares (what might happen on stream), ticked by you or your mods."}
 
 KIND = "critter_bingo"
 CHAT_READERS.add(KIND)
@@ -81,9 +89,14 @@ CHAT_SIZE = 3  # chat cards are 3 x 3: nine names fit in one chat line everywher
 CHAT_MOST = 500  # chat players a game
 TELL_EVERY_S = 15.0  # one card line a viewer this often ("!bingo card", "not yet")
 LINES_A_TICK = 2  # card lines sent each second, the rest wait their turn (a crowd typing !bingo at the start)
+DECKS = (("critters", "Village Critters"), ("own", "Your Own Squares"), ("mixed", "Your Squares + Critters"))
+OWN = 1000  # your own squares are numbered OWN + 1, OWN + 2 ... on cards (critters are 1 to 151)
+SQUARES_MOST, SQUARE_LONGEST = 40, 28  # what fits a card, a chat line and the extension's 4 KB snapshot
+CHAT_SQUARE = 14  # a square's words on a chat card are cut to this
 
 _LOCK = threading.Lock()
 GAME: dict[str, Any] = {"round": "", "pool": [], "called": [], "times": [], "winners": [], "next": 0.0, "over": True,
+                        "deck": "critters", "squares": {},
                         "ended": 0.0, "size": 4, "win": "line", "next_wall": 0, "closing": 0.0, "last_done": 0,
                         "called_at": float("-inf"), "won_at": float("-inf")}
 CHAT: dict[str, Any] = {"players": {}, "told": {}, "version": None, "seen": None, "same": [], "out": deque(maxlen=60)}
@@ -217,6 +230,28 @@ def _say(text: str, places: tuple[str, ...] = ("twitch", "kick")) -> None:
         log.debug("critter bingo: nothing said", exc_info=True)
 
 
+def squares_of(settings: dict[str, Any]) -> list[str]:
+    """Your own squares, one a line (Your Squares), each said once, cut to fit."""
+    out: list[str] = []
+    for line in str(settings.get("squares") or "").splitlines():
+        words = " ".join(line.split())[:SQUARE_LONGEST].strip()
+        if words and words.lower() not in {w.lower() for w in out}:
+            out.append(words)
+    return out[:SQUARES_MOST]
+
+
+def deck_of(settings: dict[str, Any]) -> str:
+    deck = str(settings.get("deck") or "critters")
+    return deck if deck in dict(DECKS) else "critters"
+
+
+def label(num: int) -> str:
+    """A square's words: a critter's name or one of your own."""
+    if num > OWN:
+        return GAME["squares"].get(num, "?")
+    return next((name for n, name, _art in community.village() if n == num), "?")
+
+
 def start(settings: dict[str, Any] | None = None, now: float | None = None) -> str:
     settings = {**CritterBingoSource.defaults, **(settings or _SETTINGS)}
     now = time.monotonic() if now is None else now
@@ -226,14 +261,23 @@ def start(settings: dict[str, Any] | None = None, now: float | None = None) -> s
     win = str(settings.get("win") or "line")
     if win not in WIN_WORDS:
         win = random.choice(tuple(WIN_WORDS)) if win == "mix" else "line"
+    deck = deck_of(settings)
     round_id = f"{random.randrange(36**6):06x}"
-    pool = pool_of(round_id, max(count, cells))
-    if len(pool) < cells:
-        return "Critter Bingo needs the Village Critters (Critter Catch's art)."
+    own = {OWN + 1 + i: words for i, words in enumerate(squares_of(settings))} if deck != "critters" else {}
+    if deck == "own":
+        pool = pick(list(own), len(own), f"{round_id}:pool")
+        if len(pool) < max(cells, CHAT_SIZE * CHAT_SIZE if settings.get("chat_cards", True) else 0):
+            need = max(cells, CHAT_SIZE * CHAT_SIZE)
+            return f"Critter Bingo needs at least {need} of Your Squares for this card size ({len(pool)} now)."
+    else:
+        critters = max(count, cells) - (len(own) if deck == "mixed" else 0)
+        pool = pool_of(round_id, max(critters, cells // 2)) + list(own)
+        if len(pool) < cells:
+            return "Critter Bingo needs the Village Critters (Critter Catch's art)."
     with _LOCK:
         GAME.update(round=round_id, pool=pool, called=[], times=[], winners=[], over=False, ended=0.0, size=size,
-                    win=win, next=now + 6.0, next_wall=int(time.time() + 6), closing=0.0, last_done=0,
-                    called_at=float("-inf"), won_at=float("-inf"))
+                    win=win, next=now + 6.0, next_wall=int(time.time() + 6) if deck != "own" else 0, closing=0.0, last_done=0,
+                    called_at=float("-inf"), won_at=float("-inf"), deck=deck, squares=own)
         CHAT["players"].clear()
         CHAT["told"].clear()
     _cue("start")
@@ -245,10 +289,13 @@ def start(settings: dict[str, Any] | None = None, now: float | None = None) -> s
     return ""
 
 
-def call(settings: dict[str, Any], now: float) -> int | None:
-    """The next critter called (its number), or None when every one is out."""
+def call(settings: dict[str, Any], now: float, num: int | None = None) -> int | None:
+    """The next critter called (its number), or None when every one is out. With `num`: that square, ticked by
+    hand (your own squares are only ever ticked by hand, when they happen on stream)."""
     with _LOCK:
-        left = [n for n in GAME["pool"] if n not in GAME["called"]]
+        left = [n for n in GAME["pool"] if n not in GAME["called"] and (n <= OWN or num is not None)]
+        if num is not None:
+            left = [num] if num in left else []
         if GAME["over"] or GAME["closing"] or not left:
             return None
         num = random.choice(left)
@@ -260,6 +307,56 @@ def call(settings: dict[str, Any], now: float) -> int | None:
         GAME["next_wall"] = int(time.time() + gap)
     _cue("call")
     return num
+
+
+def find_square(words: str) -> tuple[list[int], str]:
+    """Your squares on this game's cards that `words` names: its number on the list (1, 2 ...), its words, or a
+    part of them. ([matches], what to say when it isn't exactly one)."""
+    words = " ".join(str(words or "").lower().split())
+    own = GAME["squares"]
+    if not own:
+        return [], "This game has no squares of your own."
+    if words.isdigit():
+        num = OWN + int(words)
+        return ([num], "") if num in own else ([], f"There's no square {words}.")
+    exact = [n for n, w in own.items() if w.lower() == words]
+    found = exact or [n for n, w in own.items() if words and words in w.lower()]
+    if not found:
+        return [], f'No square has "{words}" in it.'
+    if len(found) > 1:
+        return found, "Which one? " + ", ".join(own[n] for n in found[:4])
+    return found, ""
+
+
+def mark(words: str, now: float | None = None) -> str:
+    """Tick one of your squares off: it happened on stream. "" or why not."""
+    now = time.monotonic() if now is None else now
+    if GAME["over"] or not GAME["round"]:
+        return "No game of Critter Bingo is on."
+    found, why = find_square(words)
+    if len(found) != 1:
+        return why
+    if found[0] in GAME["called"]:
+        return f"{GAME['squares'][found[0]]} is already ticked."
+    if call({**CritterBingoSource.defaults, **_SETTINGS}, now, found[0]) is None:
+        return "The game already has its winners."
+    log.info("critter bingo: a square of yours was ticked")
+    return ""
+
+
+def unmark(words: str) -> str:
+    """Take a tick back (a mistake). Bingos already won stay won. "" or why not."""
+    found, why = find_square(words)
+    if len(found) != 1:
+        return why
+    with _LOCK:
+        if found[0] not in GAME["called"]:
+            return f"{GAME['squares'][found[0]]} isn't ticked."
+        at = GAME["called"].index(found[0])
+        del GAME["called"][at]
+        if at < len(GAME["times"]):
+            del GAME["times"][at]
+    return ""
 
 
 def end(now: float, why: str = "") -> None:
@@ -280,9 +377,12 @@ def tick(_api=None, now: float | None = None) -> None:
     read_chat(settings, now)
     if GAME["closing"] and now >= GAME["closing"]:
         end(now, "enough winners")
-    elif not GAME["over"] and not GAME["closing"] and now >= GAME["next"]:
+    elif not GAME["over"] and not GAME["closing"] and now >= GAME["next"] and GAME.get("deck") != "own":
         if call(settings, now) is None:
-            end(now, "every critter called")
+            if all(n in GAME["called"] for n in GAME["pool"]):
+                end(now, "every square called")
+            else:  # every critter is out; your own squares wait to be ticked
+                GAME["next"], GAME["next_wall"] = float("inf"), 0
     elif GAME["over"] and settings.get("again", False) and GAME["round"] \
             and now - GAME["ended"] >= _n(settings, "again_s", 60, 15, 3600):
         start(settings, now)
@@ -357,7 +457,8 @@ def from_viewer(key: str, name: str, round_id: str, now: float | None = None) ->
 
 def _names(card: list[int], called: set[int]) -> str:
     named = {num: name for num, name, _art in community.village()}
-    cells = [("✓" if num in called else "") + named.get(num, "?") for num in card]
+    cells = [("✓" if num in called else "") + (GAME["squares"].get(num, "?")[:CHAT_SQUARE].strip() if num > OWN
+                                                else named.get(num, "?")) for num in card]
     return " | ".join(" ".join(cells[r * CHAT_SIZE:(r + 1) * CHAT_SIZE]) for r in range(CHAT_SIZE))
 
 
@@ -373,6 +474,12 @@ def chat_command(text: str, name: str, key: str, platform: str, mod: bool, setti
     """One "!bingo ..." line. What it did (for tests)."""
     parts = text[1:].split()
     sub = parts[1].lower() if len(parts) > 1 else ""
+    if mod and sub in ("mark", "tick", "unmark", "untick"):
+        words = " ".join(parts[2:])
+        said = unmark(words) if sub.startswith("un") else mark(words, now)
+        if said:
+            _tell(key, platform, f"@{name} {said}", now, always=True)
+        return sub
     if mod and sub in ("start", "stop", "end", "call"):
         if sub == "start":
             if not GAME["over"]:
@@ -446,9 +553,13 @@ def extension_view(now: float, wall: float) -> dict | None:
     with _LOCK:
         if not GAME["round"]:
             return None
-        return {"round": GAME["round"], "count": len(GAME["pool"]), "size": GAME["size"], "win": GAME["win"],
-                "called": list(GAME["called"]), "winners": [w[1] for w in GAME["winners"]][:10],
-                "over": GAME["over"], "next": 0 if GAME["over"] or GAME["closing"] else GAME["next_wall"]}
+        out = {"round": GAME["round"], "count": len(GAME["pool"]), "size": GAME["size"], "win": GAME["win"],
+               "called": list(GAME["called"]), "winners": [w[1] for w in GAME["winners"]][:10],
+               "over": GAME["over"], "next": 0 if GAME["over"] or GAME["closing"] else GAME["next_wall"]}
+        if GAME.get("squares"):  # your own squares: the extension can't make the pool, so it's sent, with the words
+            out["pool"] = list(GAME["pool"])
+            out["squares"] = {str(n): w for n, w in GAME["squares"].items()}
+        return out
 
 
 # Sounds: three short ones, made once from tones (no sound files) --------------------------------------------------
@@ -484,10 +595,34 @@ def sounds() -> dict[str, np.ndarray]:
 # The scoreboard -------------------------------------------------------------------------------------------------
 
 
-@functools.lru_cache(maxsize=SHOWN_BEFORE + 2)  # the critters on the board now: read from disk once, not per redraw
-def _art(num: int):
+PICTURE_TYPES = (".png", ".webp", ".jpg", ".jpeg", ".gif")
+
+
+def _slug(text: str) -> str:
+    return "".join(c for c in str(text).lower() if c.isalnum())
+
+
+def square_picture(folder: str, words: str) -> str:
+    """The picture in Your Pictures named like the square ("Rage quits" -> rage-quits.png, Rage Quits.webp ...),
+    or ""."""
+    folder = str(folder or "").strip().strip('"')
+    if not folder or not words:
+        return ""
+    try:
+        found = [f for f in Path(folder).iterdir() if f.suffix.lower() in PICTURE_TYPES and _slug(f.stem) == _slug(words)]
+    except OSError:
+        return ""
+    return str(found[0]) if found else ""
+
+
+@functools.lru_cache(maxsize=SHOWN_BEFORE + 2)  # the squares on the board now: read from disk once, not per redraw
+def _art(num: int, words: str = "", folder: str = ""):
     from PySide6.QtGui import QImage
 
+    if num > OWN:
+        path = square_picture(folder, words)
+        image = QImage(path) if path else None
+        return (image if image is not None and not image.isNull() else None), words
     critter = next((c for c in community.village() if c[0] == num), None)
     path = community.sample_art(critter[2]) if critter else ""
     return (QImage(path), critter[1]) if path else (None, critter[1] if critter else "")
@@ -541,17 +676,29 @@ def paint_board(view: dict, settings: dict[str, Any], detail: float = 1.0):
         scale = _pop(float(view.get("pop", 1.0)))
         ring = QRectF(26, 66, 170, 170)
         p.setBrush(QColor(255, 255, 255, 18))
-        if scale != 1.0:
-            p.setPen(QPen(accent, 4))
+        p.setPen(QPen(accent, 4) if scale != 1.0 else Qt.PenStyle.NoPen)
         p.drawEllipse(ring.adjusted(*(85 * (1 - scale),) * 2, *(-85 * (1 - scale),) * 2))
         p.setPen(Qt.PenStyle.NoPen)
+        own = view.get("squares") or {}
+        folder = str(settings.get("folder") or "")
         if called:
-            art, name = _art(called[-1])
+            art, name = _art(called[-1], own.get(called[-1], ""), folder)
+            side = 142 * scale
             if art is not None and not art.isNull():
-                side = 142 * scale
                 p.drawImage(QRectF(111 - side / 2, 151 - side / 2, side, side), art)
-            text(206, 92, W - 230, 50, name, 40, "#ffffff", QFont.Weight.Black)
-            text(206, 140, W - 230, 30, "just called: it's marked on your card", 20, "#9fb8a8")
+            elif called[-1] > OWN:  # one of your own squares with no picture: its words in the ring
+                font = QFont("Nunito")
+                font.setPixelSize(max(12, int((26 if len(name) <= 12 else 20) * scale)))
+                font.setWeight(QFont.Weight.Black)
+                p.setFont(font)
+                p.setPen(accent)
+                p.drawText(QRectF(111 - side / 2, 151 - side / 2, side, side),
+                           int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap), name)
+                p.setPen(Qt.PenStyle.NoPen)
+            big = 40 if len(name) <= 12 else 30 if len(name) <= 18 else 24
+            text(206, 92, W - 230, 50, name, big, "#ffffff", QFont.Weight.Black)
+            text(206, 140, W - 230, 30, "it happened: it's marked on your card" if called[-1] > OWN
+                 else "just called: it's marked on your card", 20, "#9fb8a8")
         else:
             text(206, 104, W - 230, 60, "Get your free card in the\nSprigCast extension or !bingo", 22, "#ffffff")
         # the calls before it
@@ -561,9 +708,12 @@ def paint_board(view: dict, settings: dict[str, Any], detail: float = 1.0):
             p.setBrush(QColor(255, 255, 255, 22))
             p.setPen(Qt.PenStyle.NoPen)
             p.drawEllipse(QRectF(x, 182, 50, 50))
-            art, _ = _art(num)
+            art, words = _art(num, own.get(num, ""), folder)
             if art is not None and not art.isNull():
                 p.drawImage(QRectF(x + 4, 186, 42, 42), art)
+            elif num > OWN:  # its first letters
+                text(x, 182, 50, 50, "".join(w[0] for w in words.split()[:2]).upper(), 18, accent, QFont.Weight.Black,
+                     Qt.AlignmentFlag.AlignHCenter)
         winners = view.get("winners") or []
         win = WIN_WORDS.get(view.get("win", "line"), WIN_WORDS["line"]).split(" (")[0]
         line = ("Bingo: " + ", ".join(winners[:4])) if winners else f"To win: {win}" + ("  ·  type !bingo" if settings.get("chat_cards", True) else "")
@@ -594,7 +744,8 @@ def board_view(now: float) -> dict[str, Any]:
     redraws and nothing is redrawn while the board is still."""
     with _LOCK:
         view = {"round": GAME["round"], "count": len(GAME["pool"]), "called": list(GAME["called"]),
-                "winners": [w[1] for w in GAME["winners"]], "over": GAME["over"], "win": GAME["win"]}
+                "winners": [w[1] for w in GAME["winners"]], "over": GAME["over"], "win": GAME["win"],
+                "squares": {n: w for n, w in GAME["squares"].items() if n in GAME["called"][-SHOWN_BEFORE - 1:]}}
         since_call, since_win = now - GAME["called_at"], now - GAME["won_at"]
     if since_call < POP_S:
         view["pop"] = round(int(since_call / POP_STEP_S) * POP_STEP_S / POP_S, 3)
@@ -608,18 +759,21 @@ def board_view(now: float) -> dict[str, Any]:
 @register(KIND)
 class CritterBingoSource(Source):
     label = "Critter Bingo"
-    defaults = {"size": "4", "win": "line", "pool": 30, "call_s": 15, "prize": 500, "winners": 3, "again": False,
+    defaults = {"deck": "critters", "squares": "", "folder": "", "size": "4", "win": "line", "pool": 30, "call_s": 15, "prize": 500, "winners": 3, "again": False,
                 "again_s": 60, "chat_cards": True, "command": "bingo", "say_chat": True, "sounds": True,
                 "sound_level": 80, "card_color": "#151c19e8", "accent_color": "#f5c842"}
     ranges = {"pool": (12, 80, 1, ""), "call_s": (5, 120, 1, "s"), "prize": (0, 10_000_000, 50, ""),
               "winners": (1, 20, 1, ""), "again_s": (15, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
-    choices = {"size": SIZES, "win": WINS}
-    labels = {"size": "Card Size", "win": "Way to Win", "pool": "Critters a Game", "call_s": "Calls Every",
+    choices = {"size": SIZES, "win": WINS, "deck": DECKS}
+    long_text = ("squares",)
+    hints = {"squares": "One a Line: What Might Happen on Stream", "folder": "Optional: a Picture Named Like a Square"}
+    labels = {"deck": "On the Cards", "squares": "Your Squares", "folder": "Square Pictures (a folder)",
+              "size": "Card Size", "win": "Way to Win", "pool": "Critters a Game", "call_s": "Calls Every",
               "prize": "First Prize (points)", "winners": "Winners a Game", "again": "Play Again By Itself",
               "again_s": "Break Between Games", "chat_cards": "Cards in Chat (Twitch, YouTube, Kick)",
               "command": "Chat Command", "say_chat": "Say It In Chat", "sounds": "Sounds",
               "sound_level": "Sound Level", "card_color": "Card Color", "accent_color": "Accent Color"}
-    cards = (("The Game", ("size", "win", "pool", "call_s")), ("Prizes", ("prize", "winners")),
+    cards = (("The Cards", ("deck", "squares", "folder")), ("The Game", ("size", "win", "pool", "call_s")), ("Prizes", ("prize", "winners")),
              ("Chat", ("chat_cards", "command", "say_chat")), ("Play Again", ("again", "again_s")),
              ("Sound", ("sounds", "sound_level")))
     steps = cards
@@ -744,6 +898,14 @@ def _get(api, data):
     return extension_view(time.monotonic(), time.time()) or {"round": None}
 
 
+def _mark(api, data):
+    _need(api)
+    why = mark(str((data or {}).get("name", "")))
+    if why:
+        raise ApiError("not_ready", why)
+    return {"called": GAME["called"][-1]}
+
+
 ACTIONS = {"bingo.start": ("Start a game of Critter Bingo.", _start, "Start Game"),
            "bingo.call": ("Call the next critter now.", _call, "Call the Next Critter"),
            "bingo.stop": ("End the game of Critter Bingo.", _stop, "End Game")}
@@ -752,6 +914,8 @@ register_action("bingo.start", ACTIONS["bingo.start"][0], {}, _start)
 register_action("bingo.call", ACTIONS["bingo.call"][0], {}, _call)
 register_action("bingo.stop", ACTIONS["bingo.stop"][0], {}, _stop)
 register_action("bingo.get", "The game of Critter Bingo now.", {}, _get)
+register_action("bingo.mark", "Tick one of Your Squares off: it happened on stream.",
+                {"name": "the square: its number on your list (1, 2 ...), its words, or a part of them"}, _mark)
 
 HOTKEYS = {f"bingo:{do.split('.', 1)[1]}": (f"Critter Bingo: {label.lower()}", fn)
            for do, (_about, fn, label) in ACTIONS.items()}
@@ -760,10 +924,15 @@ HOTKEYS = {f"bingo:{do.split('.', 1)[1]}": (f"Critter Bingo: {label.lower()}", f
 def _hotkeys(collection):
     if not any(s.kind == KIND for s in collection.sources):
         return []
-    return [(hid, label) for hid, (label, _fn) in HOTKEYS.items()]
+    squares = squares_of(_SETTINGS) if deck_of(_SETTINGS) != "critters" else []
+    return [(hid, label) for hid, (label, _fn) in HOTKEYS.items()] + \
+        [(f"bingo:mark:{i + 1}", f"Critter Bingo: tick {words}") for i, words in enumerate(squares)]
 
 
 def _run_hotkey(api, hid):
+    if hid.startswith("bingo:mark:"):
+        why = mark(hid.rpartition(":")[2])
+        return why or None
     entry = HOTKEYS.get(hid)
     if entry is None:
         return None
@@ -793,6 +962,10 @@ def _menu(api, source, add):
                 log.info("critter bingo: %s", exc.message)
 
         add(label, run)
+    if playing:
+        for num, words in GAME["squares"].items():
+            if num not in GAME["called"]:
+                add(f"Tick: {words}", lambda num=num: mark(str(num - OWN)))
 
 
 register_item_menu(_menu)

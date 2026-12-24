@@ -925,7 +925,8 @@ function shuffled(items, count, seedText) {
 }
 
 function bingoCard(game, userId) {
-  const pool = shuffled(state.village.map((c) => c.num), game.count, `${game.round}:pool`);
+  // your own squares: SprigCast sends the pool (the extension can't make it from the critters alone)
+  const pool = game.pool || shuffled(state.village.map((c) => c.num), game.count, `${game.round}:pool`);
   const cells = shuffled(pool, game.size * game.size - (game.size === 5 ? 1 : 0), `${game.round}:${userId}`);
   if (game.size === 5) cells.splice(12, 0, 0);
   return cells;
@@ -958,9 +959,11 @@ function drawBingo(view) {
   const game = state.snapshot.bingo;
   const called = new Set(game.called || []);
   const win = BINGO_WINS[game.win] ? game.win : "line";
-  const last = state.village.find((c) => c.num === (game.called || []).slice(-1)[0]);
+  const lastNum = (game.called || []).slice(-1)[0];
+  const own = game.squares || {};
+  const last = state.village.find((c) => c.num === lastNum) || (own[lastNum] ? { name: own[lastNum], own: true } : null);
   view.append(el("div", { class: "card bingo-head" + (game.over ? "" : " live") },
-    last ? portrait(last, false, { alt: "" }, true) : "",
+    last && !last.own ? portrait(last, false, { alt: "" }, true) : "",
     el("div", {}, el("small", { class: "quiet" }, game.over ? "Game over" : last ? "Just called" : "Starting soon…"),
        last ? el("b", {}, last.name) : "",
        el("small", { class: "quiet" }, `Win: ${BINGO_SHORT[win]}`, bingoNext(game.next)))));
@@ -970,7 +973,8 @@ function drawBingo(view) {
     const cardCells = bingoCard(game, userId);
     view.append(el("ul", { class: `bingo s${game.size}` }, cardCells.map((num, i) => {
       const critter = state.village.find((c) => c.num === num);
-      const marks = (num === 0 || called.has(num) ? "marked " : "") + (goal.has(i) ? "goal" : "");
+      const marks = (num === 0 || called.has(num) ? "marked " : "") + (goal.has(i) ? "goal " : "") + (own[num] ? "own" : "");
+      if (own[num]) return el("li", { class: marks.trim(), title: own[num] }, el("em", {}, own[num]));
       return el("li", { class: marks.trim(), title: critter ? critter.name : "Free" }, critter
         ? [el("img", { src: art(critter), alt: critter.name, loading: "lazy" }), el("span", {}, critter.name)]
         : el("b", {}, "FREE"));

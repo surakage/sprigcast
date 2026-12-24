@@ -255,6 +255,59 @@ def test_bingo_scoreboard_pops_a_few_frames_then_sits_still(monkeypatch):
     assert set(sounds) == {"call", "bingo", "start"} and sum(s.nbytes for s in sounds.values()) < 1_000_000
 
 
+SQUARES = "\n".join(["Rage quits", "Dies to the first boss", "Cat on the desk", "Says chat look", "Hydrate check",
+                     "Someone raids", "Mic muted by mistake", "Rage quits", "Laughs at own joke", "Forgets the timer",
+                     "New follower", "Song gets stuck", "Asks chat for help", "Spills a drink",
+                     "A very long square that keeps going past the limit", "Snack break", "Wins a round"])
+
+
+def test_your_own_squares_are_ticked_by_hand_not_called(monkeypatch):
+    bingo, _said, paid = _bingo_game(monkeypatch, deck="own", squares=SQUARES, winners=1)
+    assert "at least 16" in bingo.start({**bingo._SETTINGS, "squares": "one\ntwo"}, now=0.0)  # too few for 4 x 4
+    squares = bingo.squares_of(bingo._SETTINGS)
+    assert len(squares) == 16 and squares.count("Rage quits") == 1 and max(map(len, squares)) <= bingo.SQUARE_LONGEST
+    assert bingo.start(bingo._SETTINGS, now=0.0) == ""
+    game = bingo.GAME
+    assert all(n > bingo.OWN for n in game["pool"]) and len(game["pool"]) == 16
+    bingo._SEEN[0] = 100.0
+    bingo.tick(now=100.0)
+    assert game["called"] == []  # nothing calls itself
+    assert bingo.mark("cat", now=101.0) == "" and bingo.label(game["called"][-1]) == "Cat on the desk"
+    assert bingo.mark("the", now=102.0).startswith("Which one? Dies to the first boss")  # several have "the"
+    assert "already" in bingo.mark("Cat on the desk", now=103.0)
+    assert "No square" in bingo.mark("pizza", now=103.0)
+    assert bingo.unmark("cat") == "" and game["called"] == [n for n in game["called"] if bingo.label(n) != "Cat on the desk"]
+    # a viewer's card is made from the pool SprigCast sends; ticking its line wins
+    view = bingo.extension_view(0, 0)
+    assert view["pool"] == game["pool"] and view["squares"][str(game["pool"][0])] and len(str(view)) < 2500
+    card = bingo.card_of(game["round"], "7", view["pool"], 4)
+    game["called"], game["times"] = [], []
+    for n in card[:4]:
+        assert bingo.mark(str(n - bingo.OWN), now=200.0) == ""
+    assert bingo.from_viewer("twitch:7", "Fern", game["round"], now=201.0).startswith("BINGO!") and paid
+
+
+def test_mods_tick_squares_in_chat_and_mixed_games_call_only_critters(monkeypatch):
+    bingo, _said, _paid = _bingo_game(monkeypatch, deck="mixed", squares=SQUARES, call_s=5)
+    game = bingo.GAME
+    own = [n for n in game["pool"] if n > bingo.OWN]
+    assert len(own) == 16 and len(game["pool"]) >= 30
+    bingo._SEEN[0] = 0.0
+    for t in range(6, 60, 5):
+        bingo._SEEN[0] = float(t)
+        bingo.tick(now=float(t))
+    assert game["called"] and all(n <= bingo.OWN for n in game["called"])
+    assert bingo.chat_command("!bingo mark snack", "Kay", "kick:9", "kick", False, bingo._SETTINGS, 61.0) != "mark"
+    assert bingo.chat_command("!bingo mark snack", "Mod", "kick:5", "kick", True, bingo._SETTINGS, 61.0) == "mark"
+    assert bingo.label(game["called"][-1]) == "Snack break"
+    assert bingo.chat_command("!bingo unmark snack", "Mod", "kick:5", "kick", True, bingo._SETTINGS, 62.0) == "unmark"
+    assert bingo.label(game["called"][-1]) != "Snack break"
+    bingo.chat_command("!bingo", "Kay", "youtube:UC1", "youtube", False, bingo._SETTINGS, 63.0)
+    assert len(bingo.CHAT["out"][-1][0]) <= 200  # YouTube's line length, with squares' words on the card
+    hotkeys = dict(bingo._hotkeys(type("C", (), {"sources": [type("S", (), {"kind": bingo.KIND})()]})()))
+    assert hotkeys["bingo:mark:3"] == "Critter Bingo: tick Cat on the desk"
+
+
 def test_next_stream_sends_the_whole_week_soonest_first():
     nxt = _plugin("next_stream")
     now = datetime(2026, 12, 23, 12, 0)  # a Wednesday
