@@ -926,3 +926,31 @@ def test_off_air_a_critter_says_nothing_in_chat(cc):
     cc.spawn(cc._SETTINGS, 0.0, cc.find("Moplet"), rng=Rolls())
     cc.end(cc._SETTINGS, 5.0)
     assert said(cc) == []
+
+
+def test_films_nobody_draws_are_let_go_by_themselves(monkeypatch):
+    """An Acorn Toss special's critters were kept for the rest of the stream (72 MB, measured 2026-12-24): the keeper
+    lets go of a film nobody has drawn from for QUIET_S, whoever asked for it, and stops watching once it holds none."""
+    import time
+
+    from sprigcast import critter_stage
+
+    critter_stage.rest()
+    for t in critter_stage._WATCH:
+        t.cancel()
+    critter_stage._WATCH.clear()
+    monkeypatch.setattr(critter_stage, "QUIET_S", 0.4)
+    film = critter_stage.film("moplet")
+    end = time.monotonic() + 20
+    while not film.done and time.monotonic() < end:
+        time.sleep(0.05)
+    assert critter_stage.held() > 0
+    film.at("idle" if "idle" in film.first else next(iter(film.first)), 0)  # drawn now: it stays past the first look
+    time.sleep(0.25)
+    assert critter_stage.held() > 0
+    end = time.monotonic() + 5
+    while critter_stage.held() and time.monotonic() < end:
+        time.sleep(0.05)
+    assert critter_stage.held() == 0
+    time.sleep(0.5)
+    assert not (critter_stage._WATCH and critter_stage._WATCH[0].is_alive())  # nothing kept, nothing ticking
