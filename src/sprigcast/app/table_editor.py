@@ -20,6 +20,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -107,7 +108,22 @@ class _Row(QWidget):
             bottom.setSpacing(8)
             outer.addLayout(top)
             outer.addLayout(bottom)
+            # (Petal 12-24) with as many parts below as above, or more, the two lines share column edges: the
+            # lower line's last parts sit under the top's (Reward under Effect), any extra share the first column
+            up_top_n = min(3, (len(columns) + 1) // 2)
+            under = len(columns) - up_top_n
+            grid = QGridLayout() if under >= up_top_n else None
+            if grid is not None:
+                outer.removeItem(top)
+                outer.removeItem(bottom)
+                grid.setHorizontalSpacing(6)  # (1024 px: the settings column is 570 wide, every pixel counts)
+                grid.setVerticalSpacing(8)
+                outer.addLayout(grid)
+                first = QHBoxLayout()
+                first.setSpacing(6)
+                grid.addLayout(first, 1, 0)
         else:
+            grid = None
             line = QHBoxLayout(self)
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(8)
@@ -188,11 +204,30 @@ class _Row(QWidget):
                 cell.setSpacing(4)
                 name = QLabel(tt(title))
                 name.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
-                cell.addWidget(name)
+                if grid is not None and i == up_top - 1:
+                    # (1024 px) the trash rides on the last name's line, so its column goes to the lists
+                    head = QHBoxLayout()
+                    head.setSpacing(4)
+                    head.addWidget(name, 1)
+                    cell.addLayout(head)
+                    trash_at = head
+                else:
+                    cell.addWidget(name)
                 cell.addWidget(box)
                 # (12-24, 1024 px) a typed name takes twice a list's share, so "Freeze Frame" reads whole
                 stretch = 0 if kind == "number" else 1 if kind in ("choice", "leaf", "reward") else 2
-                (top if i < up_top else bottom).addLayout(cell, stretch)
+                if grid is not None:
+                    if isinstance(box, QComboBox) and not box.isEditable():
+                        box.setMinimumContentsLength(8)  # its column's share is wider: this only lets it fit 1024 px
+                    if i < up_top:
+                        grid.addLayout(cell, 0, i)
+                        grid.setColumnStretch(i, 1)  # even columns: the lists get room for "Freeze Frame"
+                    elif (col := up_top - (len(columns) - i)) > 0:
+                        grid.addLayout(cell, 1, col)
+                    else:
+                        first.addLayout(cell, stretch)
+                else:
+                    (top if i < up_top else bottom).addLayout(cell, stretch)
                 if kind == "number":
                     box.setFixedWidth(NUMBER_WIDTH + 12)
                 continue
@@ -211,7 +246,10 @@ class _Row(QWidget):
         trash.setCursor(Qt.CursorShape.PointingHandCursor)
         trash.setAutoDefault(False)
         trash.clicked.connect(lambda: self.removed.emit(self))
-        if stacked:
+        if stacked and grid is not None:
+            trash.setFixedSize(TRASH - 8, TRASH - 8)
+            trash_at.addWidget(trash)
+        elif stacked:
             top.addWidget(trash, 0, Qt.AlignmentFlag.AlignBottom)
         else:
             line.addWidget(trash)
@@ -264,12 +302,17 @@ class _RowsScroll(QScrollArea):
         return sum(r.sizeHint().height() for r in rows) + spacing * (len(rows) - 1)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.widget().sizeHint().width(), self._tall(SHOW_ROWS))
+        return QSize(self.widget().sizeHint().width() + self._bar(), self._tall(SHOW_ROWS))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         # (user 2026-12-19, Punishments' Exercises: the second row cut in half) every row up to SHOW_ROWS shows whole;
         # past that the rows scroll, never a row cut part way
-        return QSize(self.widget().minimumSizeHint().width(), self._tall(SHOW_ROWS))
+        return QSize(self.widget().minimumSizeHint().width() + self._bar(), self._tall(SHOW_ROWS))
+
+    def _bar(self) -> int:
+        """Room for the up-down scroll bar when it shows, so it never covers a row's right edge (1024 px)."""
+        bar = self.verticalScrollBar()
+        return bar.sizeHint().width() if bar.isVisible() else 0
 
 
 class TableEditor(QWidget):
@@ -332,7 +375,7 @@ class TableEditor(QWidget):
         tall = self.rows_scroll.minimumSizeHint().height() + box.spacing() + self.add.sizeHint().height()
         if not self.stacked:
             tall += box.spacing() + max((box.itemAt(0).sizeHint().height() if box.count() else 0), 0)
-        return QSize(least.width(), max(least.height(), tall))
+        return QSize(max(least.width(), self.rows_scroll.minimumSizeHint().width()), max(least.height(), tall))
 
     def _add_row(self, parts: list[str], focus: bool = False) -> None:
         row = _Row(self.columns, parts, self.names, self.field_style, self.widths, self.stacked)
