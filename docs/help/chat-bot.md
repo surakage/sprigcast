@@ -183,6 +183,8 @@ Each round shows a category, such as "An animal", and spins up a letter on a gol
 
 **Check Answers** is on at first: only an answer that fits the category is placed. Every built-in category has its own list of right answers, so "banana" doesn't count as an animal, and "bees" and "bee" are the same answer. An answer that doesn't fit isn't placed and doesn't use up the viewer's turn. The game only asks a letter the category has right answers for, and never the same letter twice in a row. If a right answer is missing from the list, a moderator types `!yes <answer>` and it counts from then on. For a category of your own, write its right answers beside it, with commas; leave them out and every answer with the right letter counts. **Hard Letters** adds Q, U, V, X, Y and Z.
 
+**Way to Play** changes what wins the most. **Classic**: an answer nobody else gave. **Fastest First**: the first three right answers. **Many Answers**: up to 8 answers each, and every one nobody else gave. **Longest Word**: the longest right answer. **Rounds per Game** ends a game after that many rounds and shows its three winners, with **Winner's Leaves** for first place; at 0 it never ends. **Fastest Bonus** goes to the first gold answer of a round, and **Streak Bonus** to a viewer with a gold answer several rounds in a row. **Sounds** plays a soft tone as a round starts, as answers come in, for the last five seconds and for the results.
+
 All three wait for you to go live. To try one first, right-click its leaf and start a round. **Hide When Not Playing** takes the card away between games.
 
 ## Character limits

@@ -8,6 +8,12 @@ answers show for Review Time: moderators can throw one out with !nope <answer>. 
 wins Unique Leaves, one that others gave too wins Shared Leaves (Chat Bot points). Restart On Its Own (on): the next
 round starts after the review; off, it waits for you. Your blocked chat words never count.
 
+Way to Play: Classic (an answer nobody else gave wins the most), Fastest First (the first three right answers),
+Many Answers (up to eight each) or Longest Word. Rounds per Game (0: it never ends) closes a game with its three
+winners and Winner's Leaves; Fastest Bonus is for a round's first gold answer, Streak Bonus for gold answers several
+rounds running. Sounds: Word Bloom's soft tones for a round starting, answers coming in, the last five seconds and
+the results.
+
 Check Answers (on): only an answer that fits the category is placed. Each built-in category has its list of right
 answers (WordNet 3.0 and lists written for SprigCast, see letter_words.py), "bees" and "bee" are one answer, and an
 answer that doesn't fit ("banana" for an animal) isn't placed and doesn't use up the viewer's turn. A right answer the
@@ -37,7 +43,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, letter_words as lw, stream_games as sg
+from sprigcast import community, letter_words as lw, stream_games as sg, word_bloom_sound as sounds
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import register_action
 from sprigcast.core import painted
@@ -45,7 +51,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 71, "adds": "Source",
+PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 72, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A letter and a category: chat races to answer, and answers nobody else gave win more Leaves.",
@@ -65,6 +71,12 @@ CATEGORIES = "\n".join((
     "A breakfast food", "Something round", "Something you find at the beach", "A dessert", "A vehicle",
     "Something with buttons", "A board or card game", "Something soft"))
 MOST_SHOWN, MOST_NAMES = 16, 24
+MODES = [("classic", "Classic: Nobody Else Said It"), ("fastest", "Fastest First"), ("many", "Many Answers"),
+         ("longest", "Longest Word")]
+MANY_EACH = 8  # Many Answers: this many from each viewer in a round
+FIRST_SHARES = (1.0, 0.75, 0.5)  # Fastest First: the first three win this share of Unique Leaves
+STREAK_MOST = 4  # the streak bonus stops growing after this many rounds in a row
+CUES_KEPT = 12
 SPIN_S, POP_S, ROW_S = 1.1, 0.35, 0.07  # the letter spinning, a name popping in, one answer after another
 
 
@@ -112,7 +124,13 @@ class Game:
         self.started = 0.0
         self.changed_at = 0.0  # when the newest answers came, or the answers were shown
         self.before = 0  # how many had answered before those
-        self._order: list[str] = []
+        self.mode = "classic"
+        self.round = 0  # the round of this game (Rounds per Game)
+        self.totals: dict[str, dict] = {}  # this game: viewer -> {"name", "place", "leaves", "first"}
+        self.streaks: dict[str, int] = {}  # viewer -> rounds in a row with a gold answer
+        self.podium: list[dict] = []  # the game's winners, while state is "over"
+        self.cues: list[tuple[int, str]] = []  # (count, moment) for the sounds: each leaf plays a new one once
+        self._order: list = []
 
     def start(self, categories: list[tuple[str, str]], now: float, settings: dict[str, Any],
               also: dict[str, list[str]] | None = None) -> bool:
@@ -138,6 +156,12 @@ class Game:
         self.category, self.allowed, self.also = category, allowed, extra
         self.letter = self.rng.choice(fresh or letters)
         self.answers, self.refused, self.thrown, self.scores, self.next_at = {}, {}, set(), [], None
+        self.mode = str(settings.get("mode") or "classic")
+        rounds = int(settings.get("rounds", 0) or 0)
+        if self.state == "over" or not self.round or (rounds and self.round >= rounds):  # a new game
+            self.totals, self.podium, self.round = {}, [], 0
+        self.round += 1
+        self.cue("level")
         self.started, self.changed_at, self.before = now, now, 0
         self.ends = now + max(10, int(settings.get("answer_s", 40) or 40))
         self.state = "answering"
@@ -145,20 +169,29 @@ class Game:
         return True
 
     def answer(self, key: str, name: str, place: str, text: str) -> bool:
-        if self.state != "answering" or key in self.answers:
+        if self.state != "answering":
+            return False
+        mine = [r["answer"] for r in self.answers.values() if r["who"] == key]
+        if len(mine) >= (MANY_EACH if self.mode == "many" else 1):
             return False
         said = fits(text, self.letter)
         if not said:
             return False
-        row = {"name": name, "place": place, "answer": said, "shown": shown_of(text)}
+        row = {"who": key, "name": name, "place": place, "answer": said, "shown": shown_of(text)}
         answer = lw.right(said, self.allowed, self.also)
         if not answer:  # it doesn't fit the category: not placed, and the viewer may try again
             self.refused[key] = row
             return False
+        if answer in mine:  # Many Answers: the same one twice
+            return False
         self.refused.pop(key, None)
-        self.answers[key] = {**row, "answer": answer}
+        self.answers[key if not mine else f"{key}|{len(mine)}"] = {**row, "answer": answer}
         self.version += 1
         return True
+
+    def cue(self, name: str) -> None:
+        count = self.cues[-1][0] + 1 if self.cues else 1
+        self.cues = [*self.cues, (count, name)][-CUES_KEPT:]
 
     def let_in(self, text: str) -> str:
         """A moderator's !yes <answer>: it counts for this category from now on, and whoever said it this round is
@@ -170,8 +203,9 @@ class Game:
         self.thrown.discard(answer)
         for key, row in list(self.refused.items()):
             counted = lw.right(row["answer"], self.allowed, self.also)
-            if counted and key not in self.answers:
-                self.answers[key] = {**row, "answer": counted}
+            mine = [r["answer"] for r in self.answers.values() if r["who"] == key]
+            if counted and counted not in mine and len(mine) < (MANY_EACH if self.mode == "many" else 1):
+                self.answers[key if not mine else f"{key}|{len(mine)}"] = {**row, "answer": counted}
                 del self.refused[key]
         self.version += 1
         return answer
@@ -192,13 +226,64 @@ class Game:
                 out[row["answer"]] = out.get(row["answer"], 0) + 1
         return out
 
-    def score(self, settings: dict[str, Any]) -> list[dict]:
+    def judge(self, settings: dict[str, Any]) -> dict[str, tuple[str, int]]:
+        """Each answer on the board -> ("gold" | "plain" | "out", its Leaves), by the way being played:
+        classic and many: gold when nobody else said it (Unique Leaves), plain when shared (Shared Leaves), and the
+        first gold answer of the round wins the Fastest Bonus too; fastest: the first three right answers are gold
+        (all, three quarters and half of Unique Leaves), the rest plain; longest: the longest answer is gold (a tie:
+        each of them), the rest plain."""
         counts = self.counts()
         unique, shared = int(settings.get("unique_leaves", 20) or 0), int(settings.get("shared_leaves", 8) or 0)
-        self.scores = [{"key": k, "name": r["name"], "place": r["place"], "answer": r["shown"],
-                        "leaves": unique if counts[r["answer"]] == 1 else shared}
-                       for k, r in self.answers.items() if r["answer"] in counts]
+        fast = int(settings.get("fast_bonus", 5) or 0)
+        live = [(k, r) for k, r in self.answers.items() if r["answer"] in counts]
+        longest = max((len(r["answer"].replace(" ", "")) for _k, r in live), default=0)
+        out: dict[str, tuple[str, int]] = {k: ("out", 0) for k in self.answers}
+        first_gold = True
+        for n, (key, row) in enumerate(live):
+            if self.mode == "fastest":
+                gold = n < len(FIRST_SHARES)
+                leaves = round(unique * FIRST_SHARES[n]) if gold else shared
+            elif self.mode == "longest":
+                gold = len(row["answer"].replace(" ", "")) == longest
+                leaves = unique if gold else shared
+            else:
+                gold = counts[row["answer"]] == 1
+                leaves = unique + (fast if gold and first_gold else 0) if gold else shared
+                first_gold = first_gold and not gold
+            out[key] = ("gold" if gold else "plain", leaves)
+        return out
+
+    def score(self, settings: dict[str, Any]) -> list[dict]:
+        """The round's Leaves, one row a viewer (Many Answers adds a viewer's answers up), the streak bonus on top:
+        Streak Bonus for each round in a row with a gold answer, from the second, up to STREAK_MOST of them."""
+        marks, rows = self.judge(settings), {}
+        for key, row in self.answers.items():
+            kind, leaves = marks[key]
+            if kind == "out":
+                continue
+            mine = rows.setdefault(row["who"], {"key": row["who"], "name": row["name"], "place": row["place"],
+                                                "answer": row["shown"], "leaves": 0, "gold": False})
+            mine["leaves"] += leaves
+            mine["gold"] = mine["gold"] or kind == "gold"
+        bonus = int(settings.get("streak_bonus", 5) or 0)
+        for who in list(self.streaks):
+            if who not in rows or not rows[who]["gold"]:
+                del self.streaks[who]
+        for who, mine in rows.items():
+            if mine["gold"]:
+                self.streaks[who] = self.streaks.get(who, 0) + 1
+                mine["streak"] = self.streaks[who]
+                mine["leaves"] += bonus * min(self.streaks[who] - 1, STREAK_MOST)
+            total = self.totals.setdefault(who, {"name": mine["name"], "place": mine["place"], "leaves": 0,
+                                                 "first": len(self.totals)})
+            total.update(name=mine["name"], leaves=total["leaves"] + mine["leaves"])
+        self.scores = list(rows.values())
         return self.scores
+
+    def winners(self) -> list[dict]:
+        """This game's best three so far."""
+        ranked = sorted(self.totals.items(), key=lambda kv: (-kv[1]["leaves"], kv[1]["first"]))
+        return [{"key": k, **t} for k, t in ranked[:3] if t["leaves"] > 0]
 
     def tick(self, now: float, settings: dict[str, Any]) -> str:
         """"review" (answers close), "scored" (review over: score now), "next" (start a round now) or ""."""
@@ -206,19 +291,32 @@ class Game:
             self.state, self.ends = "review", now + max(0, int(settings.get("review_s", 10) or 0))
             self.changed_at = now
             self.version += 1
+            self.cue("bud")
             return "review"
+        if self.state == "answering" and 0 < self.ends - now <= 5:
+            self.cue("tick")
         if self.state == "review" and now >= self.ends:
             auto = settings.get("auto_restart", True)
             self.state = "done" if auto else "waiting"
             self.next_at = now + max(3, int(settings.get("next_s", 8) or 8)) if auto else None
             self.version += 1
             return "scored"
+        rounds = int(settings.get("rounds", 0) or 0)
         if self.state == "done" and self.next_at is not None and now >= self.next_at:
+            if rounds and self.round >= rounds:  # the game's last round is scored: its winners, then a new game
+                self.state, self.podium, self.changed_at = "over", self.winners(), now
+                self.next_at = now + max(8, int(settings.get("next_s", 8) or 8))
+                self.version += 1
+                self.cue("bloom")
+                return "over"
+            return "next"
+        if self.state == "over" and self.next_at is not None and now >= self.next_at:
             return "next"
         return ""
 
     def stop(self) -> None:
         self.state, self.next_at = "stopped", None
+        self.round, self.totals, self.podium = 0, {}, []
         self.version += 1
 
 
@@ -241,7 +339,9 @@ def _start(settings: dict[str, Any], now: float) -> None:
     sg.turn_month(BOARD, settings, "Letter Race", time.time())
     if GAME.start(categories_of(settings.get("categories") or CATEGORIES), now, settings, BOARD.extra.get("also")) \
             and settings.get("say_rounds", True):
-        sg.say(f"Letter Race: {GAME.category} starting with {GAME.letter}! One answer each, go!", settings)
+        how = {"fastest": "The first three win the most, go!", "many": f"Up to {MANY_EACH} answers each, go!",
+               "longest": "The longest answer wins the most, go!"}.get(GAME.mode, "One answer each, go!")
+        sg.say(f"Letter Race: {GAME.category} starting with {GAME.letter}! {how}", settings)
 
 
 def _scored(settings: dict[str, Any]) -> None:
@@ -250,10 +350,28 @@ def _scored(settings: dict[str, Any]) -> None:
         sg.reward(row["key"], row["name"], row["leaves"], settings, "Letter Race")
         BOARD.add(row["key"], row["name"], row["leaves"], time.time())
     BOARD.save()
+    GAME.cue("pass" if any(r["gold"] for r in scores) else "fail")
     if settings.get("say_rounds", True) and scores:
-        unique = [r["name"] for r in scores if r["leaves"] == int(settings.get("unique_leaves", 20) or 0)]
-        sg.say(f"Letter Race done: {len(scores)} answers count" +
-               (f". Unique: {', '.join(unique[:5])}" if unique else ""), settings)
+        gold = [r["name"] for r in scores if r["gold"]]
+        word = {"fastest": "Fastest", "longest": "Longest"}.get(GAME.mode, "Unique")
+        sg.say(f"Letter Race done: {len(scores)} {'viewer scores' if len(scores) == 1 else 'viewers score'}" +
+               (f". {word}: {', '.join(gold[:5])}" if gold else ""), settings)
+
+
+def _over(settings: dict[str, Any]) -> None:
+    """The game's last round is done: the winner's Leaves, and who won, said once."""
+    if not GAME.podium:
+        return
+    best, prize = GAME.podium[0], int(settings.get("winner_leaves", 50) or 0)
+    if prize:
+        sg.reward(best["key"], best["name"], prize, settings, "Letter Race")
+        BOARD.add(best["key"], best["name"], prize, time.time())
+        BOARD.save()
+        best["leaves"] += prize
+    if settings.get("say_rounds", True):
+        others = ", ".join(f"{r['name']} {r['leaves']:,}" for r in GAME.podium[1:])
+        sg.say(f"{best['name']} wins Letter Race with {best['leaves']:,} Leaves!" +
+               (f" Then: {others}." if others else ""), settings)
 
 
 def tick(settings: dict[str, Any], now: float) -> None:
@@ -263,7 +381,9 @@ def tick(settings: dict[str, Any], now: float) -> None:
         return
     if GAME.state == "stopped":
         _start(settings, now)
+    _STATE["settings"] = settings
     blocked, before = None, len(GAME.answers)
+    had, round_was = before, GAME.round
     for message in READER.new(FEED, settings):
         text = message.text.strip()
         low = text.lower()
@@ -285,9 +405,13 @@ def tick(settings: dict[str, Any], now: float) -> None:
         GAME.answer(sg.key_of(message), message.user or "Someone", message.platform, text)
     if len(GAME.answers) > before:
         GAME.before, GAME.changed_at = before, now
+    if len(GAME.answers) > had and GAME.round == round_was:
+        GAME.cue("find")
     happened = GAME.tick(now, settings)
     if happened == "scored":
         _scored(settings)
+    elif happened == "over":
+        _over(settings)
     elif happened == "next":
         _start(settings, now)
 
@@ -332,7 +456,9 @@ def stop(settings: dict[str, Any], now: float) -> None:
 
 def _answer() -> dict[str, Any]:
     out: dict[str, Any] = {"state": "paused" if _STATE["held"] else GAME.state, "letter": GAME.letter,
-                           "category": GAME.category, "answers": len(GAME.answers), "month": BOARD.top()}
+                           "category": GAME.category, "answers": len(GAME.answers), "month": BOARD.top(),
+                           "mode": GAME.mode, "round": GAME.round,
+                           "winners": [{"name": r["name"], "leaves": r["leaves"]} for r in GAME.winners()]}
     if GAME.state in ("answering", "review"):
         out["secondsLeft"] = max(0, int(GAME.ends - time.monotonic() + 0.999))
     return out
@@ -358,10 +484,13 @@ register_action("letterrace.stop", ACTIONS["letterrace.stop"][0], {}, _act(stop)
 # The card -------------------------------------------------------------------------------------------------------
 
 def view(now: float) -> dict[str, Any]:
-    counts, state = GAME.counts(), GAME.state
+    state = GAME.state
     everyone = list(GAME.answers.values())
+    settings = _STATE.get("settings") or LetterRaceSource.defaults
+    rounds = int(settings.get("rounds", 0) or 0)
     out: dict[str, Any] = {"state": "paused" if _STATE["held"] else state, "letter": GAME.letter,
-                           "category": GAME.category, "count": len(everyone),
+                           "category": GAME.category, "count": len(everyone), "mode": GAME.mode,
+                           "round": (GAME.round, rounds) if rounds and GAME.round else None,
                            "top": [(r["name"], r["score"]) for r in BOARD.top(3)]}
     if state == "answering":
         passed = now - GAME.started
@@ -372,9 +501,11 @@ def view(now: float) -> dict[str, Any]:
         new = len(everyone) - GAME.before
         if new and now - GAME.changed_at < POP_S + 0.08 * min(new, 12):
             out.update(new=new, since=sg.moment(now - GAME.changed_at))
-    elif state in ("review", "done", "waiting"):  # the unique ones first, then the shared, then any thrown out
-        rows = sorted(everyone, key=lambda r: (counts.get(r["answer"], 0) != 1, not counts.get(r["answer"], 0)))
-        out["rows"] = [(r["shown"], r["name"], r["place"], counts.get(r["answer"], 0)) for r in rows[:MOST_SHOWN]]
+    elif state in ("review", "done", "waiting"):  # the gold ones first, then the rest, then any thrown out
+        marks, order = GAME.judge(settings), {"gold": 0, "plain": 1, "out": 2}
+        streaks = {r["key"]: r.get("streak", 0) for r in GAME.scores} if state != "review" else {}
+        rows = sorted(GAME.answers.items(), key=lambda kr: order[marks[kr[0]][0]])
+        out["rows"] = [(r["shown"], r["name"], r["place"], *marks[k], streaks.get(k, 0)) for k, r in rows[:MOST_SHOWN]]
         out["more"] = max(0, len(rows) - MOST_SHOWN)
         if state == "review":
             out["left"] = sg.clock(GAME.ends - now)
@@ -382,6 +513,11 @@ def view(now: float) -> dict[str, Any]:
                 out["since"] = sg.moment(now - GAME.changed_at)
         elif GAME.next_at is not None:
             out["next"] = sg.clock(GAME.next_at - now)
+    elif state == "over":
+        out["winners"] = [(r["name"], r["place"], r["leaves"]) for r in GAME.podium]
+        out["next"] = sg.clock((GAME.next_at or now) - now)
+        if now - GAME.changed_at < POP_S + 0.25 * 3:
+            out["since"] = sg.moment(now - GAME.changed_at)
     return out
 
 
@@ -516,37 +652,73 @@ def _names(p, pen, v: dict[str, Any], area) -> None:
         x += width + 12
 
 
+def _slip(p, x: float, y: float, gold: bool) -> None:
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor
+
+    slip = _picture("slip-brass" if gold else "slip-paper")
+    if slip.isNull():
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#e2b757" if gold else CHIP))
+        p.drawRoundedRect(QRectF(x, y, 372, 48), 12, 12)
+    else:
+        p.drawImage(QRectF(x - 10, y - 8, 392, 64), slip)
+
+
 def _rows(p, pen, v: dict[str, Any], settings: dict[str, Any], scored: bool) -> None:
-    """The answers on their slips, sliding in one after another: brass when nobody else said it, paper when shared."""
+    """The answers on their slips, sliding in one after another: brass for the gold ones, paper for the rest."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont
 
     pays, black = settings.get("give_leaves", True), QFont.Weight.Black
-    for i, (shown, name, place, same) in enumerate((v.get("rows") or [])[:MOST_SHOWN]):
+    for i, (shown, name, place, kind, leaves, streak) in enumerate((v.get("rows") or [])[:MOST_SHOWN]):
         t = sg.ease_out((v["since"] - i * ROW_S) / POP_S) if "since" in v else 1.0
         if t <= 0:
             continue
         column, row = divmod(i, MOST_SHOWN // 2)
-        x, y, unique = 424 + column * 396 + 40 * (1 - t), 140.0 + row * 58, same == 1
-        p.setOpacity(t * (1.0 if same else 0.45))
-        slip = _picture("slip-brass" if unique else "slip-paper")
-        if slip.isNull():
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#e2b757" if unique else CHIP))
-            p.drawRoundedRect(QRectF(x, y, 372, 48), 12, 12)
-        else:
-            p.drawImage(QRectF(x - 10, y - 8, 392, 64), slip)
+        x, y, gold, out = 424 + column * 396 + 40 * (1 - t), 140.0 + row * 58, kind == "gold", kind == "out"
+        p.setOpacity(t * (0.45 if out else 1.0))
+        _slip(p, x, y, gold)
         sg.place_dot(p, x + 6, y + 17, place, 14)
-        leaves = int(settings.get("unique_leaves" if unique else "shared_leaves", 0) or 0)
-        badge = f"+{leaves}" if pays and scored and same and leaves else ""
+        badge = f"+{leaves}" if pays and scored and not out and leaves else ""
         right = x + 362 - (pen.width(badge, 22, black) + 12 if badge else 0)
-        who = pen.short(name if same else "thrown out", 19, 120)
+        who = pen.short("thrown out" if out else f"{name} x{streak}" if streak > 1 else name, 19, 120)
         room = right - pen.width(who, 19) - 12 - (x + 30)
         pen.text(QRectF(x + 30, y, room, 48), pen.short(shown, 23, room, black), 23, QColor(INK), weight=black, fit=False)
         pen.text(QRectF(right - 130, y, 130, 48), who, 19, QColor(INK_SOFT), Qt.AlignmentFlag.AlignRight, fit=False)
         if badge:
-            pen.text(QRectF(x + 232, y, 130, 48), badge, 22, QColor("#3b2a05" if unique else "#2f6a1c"),
+            pen.text(QRectF(x + 232, y, 130, 48), badge, 22, QColor("#3b2a05" if gold else "#2f6a1c"),
                      Qt.AlignmentFlag.AlignRight, black, fit=False)
+        p.setOpacity(1.0)
+
+
+def _podium(p, pen, v: dict[str, Any], settings: dict[str, Any]) -> None:
+    """The game's winners: first on brass, second and third on paper, each sliding in."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont
+
+    black, center = QFont.Weight.Black, Qt.AlignmentFlag.AlignCenter
+    winners = v.get("winners") or []
+    _words(pen, QRectF(240, 132, 800, 60), "Winners" if winners else "Nobody scored this game", 44, QColor(GOLD),
+           center, black)
+    for i, (name, place, leaves) in enumerate(winners[:3]):
+        t = sg.ease_out((v["since"] - i * 0.25) / POP_S) if "since" in v else 1.0
+        if t <= 0:
+            continue
+        x, y = 454.0, 230.0 + i * 96 + 30 * (1 - t)
+        p.setOpacity(t)
+        p.save()
+        p.translate(x + 186, y + 24)
+        p.scale(1.5, 1.5)
+        _slip(p, -186, -24, i == 0)
+        sg.place_dot(p, -180, -7, place, 14)
+        total = f"{leaves:,}" if settings.get("give_leaves", True) else ""
+        room = 300 - pen.width(total, 22, black)
+        pen.text(QRectF(-156, -24, room, 48), pen.short(f"{('1st', '2nd', '3rd')[i]}  {name}", 23, room, black), 23,
+                 QColor(INK), weight=black, fit=False)
+        pen.text(QRectF(46, -24, 130, 48), total, 22, QColor("#3b2a05" if i == 0 else "#2f6a1c"),
+                 Qt.AlignmentFlag.AlignRight, black, fit=False)
+        p.restore()
         p.setOpacity(1.0)
 
 
@@ -567,9 +739,16 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         else:
             p.drawImage(QRectF(0, 0, W, H), board)
     state, count = v.get("state"), v.get("count", 0)
+    mode, of = v.get("mode") or "classic", v.get("round")
+    last = bool(of) and of[0] >= of[1]
     right = {"answering": f"{v.get('left', '')} left", "review": f"Scores in {v.get('left', '')}",
-             "done": f"Next round in {v.get('next', '')}"}.get(state, "")
-    bottom = {"answering": f"Type one answer that starts with {v.get('letter', '')}",
+             "done": f"{'Winners' if last else 'Next round'} in {v.get('next', '')}",
+             "over": f"New game in {v.get('next', '')}"}.get(state, "")
+    if of and state in ("answering", "review", "done"):
+        right = f"Round {of[0]} of {of[1]} · {right}"
+    ask = {"many": f"Type up to {MANY_EACH} answers that start with", "longest": "Type your longest answer that starts with",
+           "fastest": "Be quick: type one answer that starts with"}.get(mode, "Type one answer that starts with")
+    bottom = {"answering": f"{ask} {v.get('letter', '')}",
               "review": "Moderators: !nope <answer> throws one out"}.get(state, "")
     if "spin" in v and v["spin"] < SPIN_S:
         bottom = "Here comes the letter..."
@@ -584,20 +763,27 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     if state == "answering":
         words = f"{count} answer{'' if count == 1 else 's'} so far" if count else "Be the first to answer"
         _words(pen, QRectF(area.x(), area.y() + 8, area.width(), 48), words, 38, pen.accent, weight=black)
-        _words(pen, QRectF(area.x(), area.y() + 58, area.width(), 34),
-               "Answers show when time's up. One nobody else gives wins the most.", 21, pen.dim)
+        tip = {"fastest": "Answers show when time's up. The first three win the most.",
+               "longest": "Answers show when time's up. The longest one wins the most.",
+               "many": "Answers show when time's up. Each one nobody else gives wins the most."}.get(
+                   mode, "Answers show when time's up. One nobody else gives wins the most.")
+        _words(pen, QRectF(area.x(), area.y() + 58, area.width(), 34), tip, 21, pen.dim)
         _names(p, pen, v, area)
     elif playing:
         rows = v.get("rows") or []
         if not rows:
             _words(pen, QRectF(area.x(), area.y() + 180, area.width(), 60), "No answers this round", 34, pen.dim, center)
         _rows(p, pen, v, settings, state != "review")
-        foot = ["Gold: nobody else said it"] if any(r[3] == 1 for r in rows) else []
+        gold = {"fastest": "Gold: the first three", "longest": "Gold: the longest answer"}.get(
+            mode, "Gold: nobody else said it")
+        foot = [gold] if any(r[3] == "gold" for r in rows) else []
         if v.get("more"):
             foot.append(f"and {v['more']} more")
         if state == "waiting":
             bottom = "Next round when you start it"
         note = " · ".join(foot)
+    elif state == "over":
+        _podium(p, pen, v, settings)
     else:
         _medallion(p, pen, v.get("letter") or "L", W / 2, 300, 300)
         words = "Start a round to play again" if state == "paused" else "Starts when you go live"
@@ -613,8 +799,9 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
 
 
 def sample_view() -> dict[str, Any]:
-    rows = [("Beaver", "Budling", "kick", 1), ("Bat", "Hootlet", "youtube", 1), ("Bison", "Kettlekit", "twitch", 1),
-            ("Bobcat", "Ivy", "kick", 1), ("Bear", "Moplet", "twitch", 2), ("Bear", "Fernbeetle", "twitch", 2)]
+    rows = [("Beaver", "Budling", "kick", "gold", 25, 0), ("Bat", "Hootlet", "youtube", "gold", 20, 2),
+            ("Bison", "Kettlekit", "twitch", "gold", 20, 0), ("Bobcat", "Ivy", "kick", "gold", 20, 0),
+            ("Bear", "Moplet", "twitch", "plain", 8, 0), ("Bear", "Fernbeetle", "twitch", "plain", 8, 0)]
     return {"state": "done", "letter": "B", "category": "An animal", "count": 6, "rows": rows, "next": "0:07",
             "more": 0, "top": []}
 
@@ -624,35 +811,48 @@ class LetterRaceSource(Source):
     label = "Letter Race"
     defaults = {"categories": CATEGORIES, "answer_s": 40, "review_s": 10, "auto_restart": True, "next_s": 8,
                 "check_answers": True, "hard_letters": False,
+                "mode": "classic", "rounds": 0, "winner_leaves": 50, "fast_bonus": 5, "streak_bonus": 5,
+                "sounds": True, "sound_level": 80,
                 "only_live": True, "hide_idle": False, **sg.PLACE_DEFAULTS, "give_leaves": True, "unique_leaves": 20, "shared_leaves": 8,
                 "monthly_reset": True, "say_rounds": True, "say_winner": True, "title": "Letter Race",
                 **sg.LOOK_DEFAULTS}
     ranges = {"answer_s": (10, 600, 5, "s"), "review_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s"),
-              "unique_leaves": (0, 10_000, 1, ""), "shared_leaves": (0, 10_000, 1, "")}
+              "unique_leaves": (0, 10_000, 1, ""), "shared_leaves": (0, 10_000, 1, ""), "rounds": (0, 50, 1, ""),
+              "winner_leaves": (0, 100_000, 1, ""), "fast_bonus": (0, 10_000, 1, ""), "streak_bonus": (0, 10_000, 1, ""),
+              "sound_level": (0, 200, 5, "%")}
     labels = {"categories": "Categories", "answer_s": "Answer Time", "review_s": "Review Time",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing",
-              "check_answers": "Check Answers", "hard_letters": "Hard Letters",
+              "check_answers": "Check Answers", "hard_letters": "Hard Letters", "mode": "Way to Play",
+              "rounds": "Rounds per Game", "winner_leaves": "Winner's Leaves", "fast_bonus": "Fastest Bonus",
+              "streak_bonus": "Streak Bonus", "sounds": "Sounds", "sound_level": "Sound Level",
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "unique_leaves": "Unique Leaves",
               "shared_leaves": "Shared Leaves", "monthly_reset": "Reset Board Each Month",
               "say_rounds": "Say Each Round", "say_winner": "Say the Month's Winner", "title": "Title"}
     tables = {"categories": (("Category", "text", "A tree"), ("Right answers, with commas (yours only)", "text", "oak, elm, birch"))}
+    choices = {"mode": MODES}
     shows_when = {"next_s": ("auto_restart", (True,)), "unique_leaves": ("give_leaves", (True,)),
-                  "shared_leaves": ("give_leaves", (True,))}
-    cards = (("Game", ("categories", "check_answers", "hard_letters", "answer_s", "review_s", "auto_restart", "next_s",
-                       "only_live")),
+                  "shared_leaves": ("give_leaves", (True,)), "fast_bonus": ("give_leaves", (True,)),
+                  "streak_bonus": ("give_leaves", (True,)), "winner_leaves": ("give_leaves", (True,)),
+                  "sound_level": ("sounds", (True,))}
+    cards = (("Game", ("mode", "rounds", "categories", "check_answers", "hard_letters", "answer_s", "review_s",
+                       "auto_restart", "next_s", "only_live")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "unique_leaves", "shared_leaves",
-                       "say_rounds")),
+                       "fast_bonus", "streak_bonus", "winner_leaves", "say_rounds")),
+             ("Sound", ("sounds", "sound_level")),
              ("This Month", ("monthly_reset", "say_winner")),
              ("Board", ("hide_idle", "title", "accent_color", "text_color", "font")))
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "only_live", "give_leaves", "unique_leaves",
-                            "shared_leaves")),
-             ("The Rounds", ("categories", "check_answers", "hard_letters", "answer_s", "review_s", "auto_restart", "next_s", "say_rounds",
+                            "shared_leaves", "fast_bonus", "streak_bonus", "winner_leaves")),
+             ("The Rounds", ("mode", "rounds", "categories", "check_answers", "hard_letters", "answer_s", "review_s", "auto_restart", "next_s", "say_rounds",
                              "monthly_reset", "say_winner")),
+             ("Sound", ("sounds", "sound_level")),
              ("Pick a Look", ("hide_idle", "title", "accent_color", "text_color", "font")))
     hints = {"give_leaves": "Chat Bot Points", "only_live": "Start It by Hand to Try It",
              "unique_leaves": "Nobody Else Said It", "shared_leaves": "Someone Else Said It Too",
              "review_s": "Time to Throw Out Bad Answers", "check_answers": "Only Answers That Fit Are Placed",
-             "hard_letters": "Q, U, V, X, Y and Z Too"}
+             "hard_letters": "Q, U, V, X, Y and Z Too", "rounds": "0 Means It Never Ends",
+             "winner_leaves": "For Winning a Game", "fast_bonus": "First Gold Answer of a Round",
+             "streak_bonus": "Each Gold Round in a Row"}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -670,6 +870,11 @@ class LetterRaceSource(Source):
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self.status = "ok"
+        self._heard = GAME.cues[-1][0] if GAME.cues else 0  # a moment from before this leaf came isn't played
+        self._playing: list[list] = []  # [sound, at] playing now (mixer thread)
+        self._quiet: np.ndarray | None = None
+        if {**self.defaults, **settings}.get("sounds", True):
+            sounds.warm(False)
 
     @property
     def size(self) -> tuple[int, int]:
@@ -678,6 +883,34 @@ class LetterRaceSource(Source):
     def update(self, settings: dict[str, Any]) -> None:
         super().update(settings)
         self._card.forget()
+        if {**self.defaults, **settings}.get("sounds", True):
+            sounds.warm(False)
+
+    def read_block(self, count: int) -> np.ndarray:
+        """Its sounds (mixer thread): each new moment of the game once (GAME.cues). They are Word Bloom's soft tones,
+        made by word_bloom_sound on a thread of its own: one not ready yet is skipped, nothing is made here."""
+        cues = GAME.cues
+        if cues and cues[-1][0] != self._heard:
+            settings = {**self.defaults, **self.settings}
+            if settings.get("sounds", True):
+                level = community.number(settings, "sound_level", 80, 0, 200) / 100
+                for seq, name in cues:
+                    sound = sounds.sfx(name) if seq > self._heard else None
+                    if sound is not None:
+                        self._playing.append([sound * level if level != 1.0 else sound, 0])
+            self._heard = cues[-1][0]
+        if not self._playing:
+            if self._quiet is None or len(self._quiet) != count:
+                self._quiet = np.zeros((count, 2), dtype=np.float32)
+            return self._quiet
+        block = np.zeros((count, 2), dtype=np.float32)
+        for playing in self._playing:
+            sound, at = playing
+            part = sound[at:at + count]
+            block[:len(part)] += part
+            playing[1] = at + count
+        self._playing = [p for p in self._playing if p[1] < len(p[0])][-6:]
+        return block
 
     def sleep(self) -> None:
         self._frame.release()

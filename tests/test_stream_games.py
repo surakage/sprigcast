@@ -264,7 +264,7 @@ def test_letter_race_answers_and_scores(monkeypatch, quiet):
     assert game.state == "review" and len(game.answers) == 4
     lr.tick(settings, 27.0)
     given = dict(quiet.given)
-    assert given == {"twitch:1": 8, "kick:2": 8, "youtube:3": 20}  # shared, shared, unique; Rue's thrown out
+    assert given == {"twitch:1": 8, "kick:2": 8, "youtube:3": 25}  # shared, shared, unique and first; Rue's thrown out
 
 
 def test_letter_race_places_only_answers_that_fit_the_category(monkeypatch, quiet):
@@ -289,7 +289,7 @@ def test_letter_race_places_only_answers_that_fit_the_category(monkeypatch, quie
     assert lr.BOARD.extra["also"] == {"animal": ["blorptail"]}
     lr.tick(settings, 21.0)
     lr.tick(settings, 27.0)
-    assert dict(quiet.given) == {"twitch:4": 8, "kick:5": 8, "youtube:6": 20, "twitch:1": 20, "twitch:7": 20}
+    assert dict(quiet.given) == {"twitch:4": 8, "kick:5": 8, "youtube:6": 25, "twitch:1": 20, "twitch:7": 20}  # 25: fastest
     game.start([("An animal", "")], 30.0, settings, lr.BOARD.extra["also"])  # kept for the rounds after
     assert game.answer("twitch:7", "Kit", "twitch", "Blorptail")
 
@@ -334,6 +334,83 @@ def test_letter_race_asks_only_letters_a_category_has_answers_for():
     assert seen & set(lr.HARD_LETTERS) and not set("QUVXYZ") & {g for g in lr.LETTERS}
 
 
+def test_letter_race_ways_to_play_rounds_and_bonuses(monkeypatch, quiet):
+    from sprigcast.store import letter_race as lr
+
+    def play(mode, lines, **more):
+        feed = Feed()
+        game, settings = _letter_round(lr, monkeypatch, feed, mode=mode, **more)
+        quiet.given.clear()
+        feed.say(*lines)
+        lr.tick(settings, 1.0)
+        lr.tick(settings, 21.0)
+        lr.tick(settings, 27.0)
+        totals: dict[str, int] = {}
+        for key, leaves in quiet.given:
+            totals[key] = totals.get(key, 0) + leaves
+        return game, settings, totals
+
+    lines = [_message("bear"), _message("bat", "kick", "Ivy", "2"), _message("bear", "youtube", "Moss", "3"),
+             _message("bumblebee", user="Rue", uid="4"), _message("boa", user="Kit", uid="5")]
+    _game, _s, given = play("fastest", lines)  # the first three: all, three quarters, half; then Shared Leaves
+    assert given == {"twitch:1": 20, "kick:2": 15, "youtube:3": 10, "twitch:4": 8, "twitch:5": 8}
+    _game, _s, given = play("longest", lines)  # "bumblebee" is the longest
+    assert given == {"twitch:1": 8, "kick:2": 8, "youtube:3": 8, "twitch:4": 20, "twitch:5": 8}
+    game, _s, given = play("many", [_message("bear"), _message("bat"), _message("Bats"), _message("banana"),
+                                    _message("bear", "kick", "Ivy", "2"),
+                                    *(_message(w, "youtube", "Moss", "3") for w in
+                                      ("bee", "boa", "bison", "badger", "baboon", "bobcat", "beaver", "bull", "bug"))])
+    assert [r["answer"] for r in game.answers.values() if r["who"] == "twitch:1"] == ["bear", "bat"]  # not twice
+    assert len([r for r in game.answers.values() if r["who"] == "youtube:3"]) == lr.MANY_EACH
+    assert given == {"twitch:1": 8 + 20 + 5, "kick:2": 8, "youtube:3": lr.MANY_EACH * 20}  # Fern's bat came first
+
+    # Rounds per Game: two rounds, a streak for a gold answer in both, then the winners and the winner's Leaves
+    feed = Feed()
+    game, settings = _letter_round(lr, monkeypatch, feed, rounds=2, next_s=5, winner_leaves=50)
+    quiet.given.clear()
+    feed.say(_message("bear"), _message("bat", "kick", "Ivy", "2"))
+    for now in (1.0, 21.0, 27.0):
+        lr.tick(settings, now)
+    assert game.state == "done" and lr.view(27.0)["round"] == (1, 2)
+    lr.tick(settings, 33.0)
+    assert (game.state, game.round) == ("answering", 2)
+    feed.say(_message("bison"), _message("bear", "kick", "Ivy", "2"), _message("bear", "youtube", "Moss", "3"))
+    for now in (34.0, 54.0, 60.0):
+        lr.tick(settings, now)
+    assert [r for r in game.scores if r["key"] == "twitch:1"][0]["streak"] == 2
+    lr.tick(settings, 66.0)
+    assert game.state == "over" and [w["key"] for w in game.podium] == ["twitch:1", "kick:2", "youtube:3"]
+    totals: dict[str, int] = {}
+    for key, leaves in quiet.given:
+        totals[key] = totals.get(key, 0) + leaves
+    assert totals == {"twitch:1": (20 + 5) + (20 + 5 + 5) + 50, "kick:2": 20 + 8, "youtube:3": 8}
+    assert any(s.startswith("Fern wins Letter Race with 105 Leaves") for s in quiet.said)
+    shown = lr.view(66.5)
+    assert shown["state"] == "over" and shown["winners"][0] == ("Fern", "twitch", 105)
+    lr.tick(settings, 80.0)
+    assert (game.state, game.round, game.totals) == ("answering", 1, {})  # a new game
+    assert [name for _n, name in game.cues][-3:] == ["pass", "bloom", "level"]
+
+
+def test_letter_race_plays_each_moment_once(monkeypatch, quiet):
+    from sprigcast import word_bloom_sound
+    from sprigcast.store import letter_race as lr
+
+    feed = Feed()
+    game, settings = _letter_round(lr, monkeypatch, feed)
+    monkeypatch.setattr(word_bloom_sound, "sfx", lambda name: np.ones((100, 2), np.float32))
+    monkeypatch.setattr(word_bloom_sound, "warm", lambda with_music=True: None)
+    leaf = lr.LetterRaceSource("x", {})
+    assert not leaf.read_block(64).any()  # the round began before the leaf came: not played
+    feed.say(_message("bear"))
+    lr.tick(settings, 1.0)
+    assert leaf.read_block(64).max() == pytest.approx(0.8) and leaf.read_block(64)[:36].all()  # "find", at Sound Level
+    assert not leaf.read_block(64).any()
+    muted = lr.LetterRaceSource("y", {"sounds": False})
+    game.cue("pass")
+    assert not muted.read_block(64).any() and leaf.read_block(64).any()
+
+
 def test_letter_race_writes_nothing_over_the_boards_rim():
     """Every category, the widest names and the longest answers: all that is written stays on the felt."""
     pytest.importorskip("PySide6.QtWidgets")
@@ -348,8 +425,8 @@ def test_letter_race_writes_nothing_over_the_boards_rim():
     assert not lr._picture("board").isNull() and not lr._picture("slip-paper").isNull() and not lr._picture("slip-brass").isNull()
     settings = dict(lr.LetterRaceSource.defaults)
     wide = [("W" * 25, "twitch")] * lr.MOST_NAMES
-    long_rows = [("Bioluminescent jellyfish in the deep sea", "a_very_long_viewer_name_here", "kick", 1 + i % 2)
-                 for i in range(lr.MOST_SHOWN)]
+    long_rows = [("Bioluminescent jellyfish in the deep sea", "a_very_long_viewer_name_here", "kick",
+                  ("gold", "plain", "out")[i % 3], 100_000, 12) for i in range(lr.MOST_SHOWN)]
     categories = [c for c, _own in lr.categories_of(lr.CATEGORIES)]
     categories += ["Something you would never ever want to find", "W" * 48, "Supercalifragilisticexpialidocious things"]
     views = []
@@ -361,7 +438,10 @@ def test_letter_race_writes_nothing_over_the_boards_rim():
     views += [{"state": "review", "letter": "B", "category": categories[0], "count": 30, "left": "10:00",
                "rows": long_rows, "more": 14},
               {"state": "waiting", "letter": "B", "category": categories[0], "count": 0, "rows": [], "more": 0},
-              {"state": "stopped", "letter": ""}, {"state": "paused", "letter": "T"}]
+              {"state": "stopped", "letter": ""}, {"state": "paused", "letter": "T"},
+              {"state": "over", "letter": "B", "next": "10:00", "winners": [("W" * 25, "twitch", 1_000_000)] * 3},
+              {"state": "over", "letter": "B", "next": "10:00", "winners": []}]
+    views += [{**v, "mode": mode, "round": (50, 50)} for v in views[:2] for mode in ("fastest", "many", "longest")]
     long_title = {**settings, "title": "My Extremely Long Letter Race Title That Goes On And On And On"}
     left, top, right, bottom = (int(v) for v in lr.SAFE)
     lr._BARE = True
