@@ -240,9 +240,9 @@ def _no_engine_lists_left_on():
     (core/drawn.py ENGINE) in the next test."""
     from sprigcast.core import drawn
 
-    drawn.ENGINE = False
+    drawn.ENGINE = drawn.FACES = False
     yield
-    drawn.ENGINE = False
+    drawn.ENGINE = drawn.FACES = False
 
 
 @pytest.fixture(autouse=True)

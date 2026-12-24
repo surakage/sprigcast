@@ -3,6 +3,7 @@
 #pragma once
 
 #include "base.h"
+#include "face_draw.h"
 #include "gl.h"
 #include "move.h"
 
@@ -101,6 +102,7 @@ struct Mask {
 struct Drawn {
     int width = 0, height = 0;
     std::vector<sc_item> items;
+    std::vector<sc_face_draw> faces;  // drawn among them (sc_source_draws_faces)
     bool dirty = true;
     Target target;
 };
@@ -154,6 +156,8 @@ struct Shaded {
     uint64_t stamp = 0;
 };
 
+struct FaceArt;
+
 struct Compositor {
     Program program;
     std::unordered_map<uint64_t, ItemShader> shaders;   // sc_shader_set, by id
@@ -165,6 +169,8 @@ struct Compositor {
     std::unordered_map<uint64_t, uint64_t> changed_at;
     uint64_t all_changed_at = 0;
     std::unordered_map<uint64_t, uint64_t> part_frame;  // the engine frame each sprig's picture was drawn in
+    std::map<std::pair<uint64_t, uint64_t>, sc::face::LeafSpot> face_leaf;  // (camera, live bloom) -> its leaf
+    std::shared_ptr<FaceArt> face_art;                   // gl_face_draw.h, once something is drawn on a face
     GLuint shade_sampler = 0;                            // past a picture's edge is see-through (shaders read it)
     Program transition, nv12;                            // NV12_VERTEX with TRANSITION_FRAGMENT / NV12_FRAGMENT
     std::unordered_map<uint64_t, Source> sources;
@@ -183,6 +189,7 @@ struct Compositor {
 
 namespace sc::gl {
 struct FaceSnaps;
+struct PersonFinder;
 }
 
 struct sc_device {
@@ -190,6 +197,7 @@ struct sc_device {
     std::atomic<bool> faulted{false};
     sc::gl::Compositor comp;
     std::shared_ptr<sc::gl::FaceSnaps> face_snaps;  // the face finder's small copies (gl_face_snap.h), while wanted
+    std::shared_ptr<sc::gl::PersonFinder> person_finder;  // the Backdrop filter's (gl_person.h), while one is on
     int prepare_compositor();
     int prepare_outputs();  // the transition and NV12 programs (gl_transition.cpp)
     int warm_up();          // every program made and drawn once (gl_transition.cpp), so no frame waits on it
