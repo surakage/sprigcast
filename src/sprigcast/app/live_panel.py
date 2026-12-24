@@ -110,7 +110,7 @@ class ColumnsLayout(QLayout):
     """(0.8 flat layout) Tiles in equal columns, read left to right then down: two across while each column has
     `least` px, else one. Every tile in a row is as tall as the tallest there (a long name on two lines)."""
 
-    def __init__(self, parent: QWidget | None = None, spacing: int = 6, least: int = 130, most: int = 2):
+    def __init__(self, parent: QWidget | None = None, spacing: int = 6, least: int = 110, most: int = 2):
         super().__init__(parent)
         self._items: list = []
         self._spacing, self.least, self.most = spacing, least, most

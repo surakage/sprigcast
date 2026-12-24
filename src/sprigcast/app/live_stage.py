@@ -57,6 +57,7 @@ NARROW_MIN_WIDTH = 1000  # what the narrow layout needs across (a 1024-wide scre
 # Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER, Clip, Screenshot and Virtual Cam show
 # their icons alone. SMALL_MIN_WIDTH is what that layout needs across.
 SMALL_UNDER, SMALL_MIN_WIDTH, SMALL_SIDE = 1000, 780, 232
+MID_UNDER, MID_SIDE = 1600, 312  # (0.8) a laptop screen: Chat a little narrower, so the bottom row keeps its columns
 
 
 
@@ -2453,7 +2454,11 @@ class LiveStage(QWidget):
     def _side_width(self) -> int:
         """Chat's column: SIDE_WIDTH, NARROW_SIDE on a small screen, SMALL_SIDE in a half-screen window (0.8: Chat
         runs the whole height now, so the bottom row shares what's left of the width)."""
-        return SMALL_SIDE if self.small else NARROW_SIDE if self.narrow else SIDE_WIDTH
+        if self.small:
+            return SMALL_SIDE
+        if self.narrow:
+            return NARROW_SIDE
+        return MID_SIDE if 0 < self.width() < MID_UNDER else SIDE_WIDTH  # (Petal's flat plan: 312 under 1600)
 
     def _fit_side(self, side: int) -> None:
         """Chat's column at `side`. Destinations sits under the stage now and never goes under what its title and

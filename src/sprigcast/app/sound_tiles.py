@@ -11,7 +11,6 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QPushButton, QSizePolicy, QWidget
 
 from sprigcast.app import icons, theme
-from sprigcast.app.fit import draw_name
 from sprigcast.app.live_stage import ThinMeter
 from sprigcast.core.lang import tr, tt
 
@@ -30,7 +29,7 @@ SPEAKER = 16
 NAME_AT = 13  # the name starts this far after its dot
 # (0.8 flat layout) lines, not boxes: a line ROW_H tall (ROW_H_SMALL on a small screen), ROW_GAP between, columns at
 # least COLUMN_LEAST wide with a hairline between them, filled top to bottom then the next column.
-ROW_H, ROW_H_SMALL, ROW_GAP, COLUMN_LEAST, MOST_COLUMNS = 32, 26, 4, 250, 3
+ROW_H, ROW_H_SMALL, ROW_GAP, COLUMN_LEAST, MOST_COLUMNS = 32, 26, 4, 180, 3
 LINE_NAME_W = 118  # the names' column, so the bars line up
 
 
@@ -96,7 +95,8 @@ class SoundTile(QPushButton):
         self._place_meter()
 
     def _name_w(self) -> int:
-        return min(LINE_NAME_W, max(60, self.width() // 2 - 30))
+        """The names' column: LINE_NAME_W, less on a narrow column, always leaving the bar 60 px."""
+        return max(56, min(LINE_NAME_W, self.width() - NAME_AT - 6 - 8 - 60 - SPEAKER - 14))
 
     def _place_meter(self) -> None:
         thick = 6  # (0.8) a slim bar on a line
@@ -131,7 +131,11 @@ class SoundTile(QPushButton):
         font.setPixelSize(self.px)
         font.setWeight(QFont.Weight.Bold if lit else QFont.Weight.DemiBold)
         p.setPen(QColor(theme.TEXT_BRIGHT if lit else theme.MUTED))
-        draw_name(p, QRectF(6 + NAME_AT, 0, self._name_w(), self.height()).toRect(), self.name, font, 0.84)
+        # one line, never wrapped: a point or two smaller first, then "…" (the whole name is in the tooltip)
+        room = self._name_w()  # (the size is shared: SoundTiles._lay_out takes every name down together)
+        p.setFont(font)
+        p.drawText(QRectF(6 + NAME_AT, 0, room, self.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   QFontMetrics(font).elidedText(self.name, Qt.TextElideMode.ElideRight, room))
         p.end()
 
 
@@ -176,7 +180,7 @@ class SoundTiles(QWidget):
             tile.set_lit(sid in lit)
 
     def row_h(self) -> int:
-        return ROW_H_SMALL if self.width() < 2 * COLUMN_LEAST else ROW_H
+        return ROW_H_SMALL if self.width() < 2 * COLUMN_LEAST + 17 else ROW_H
 
     def rows(self) -> int:
         """(0.8) as many lines as the pane's height holds (at least ROWS)."""
@@ -248,6 +252,17 @@ class SoundTiles(QWidget):
                 self._columns.append(left - GAP - 1)
             if box.isHidden():
                 box.show()
+        # one long name takes every name down a point or two, so they all match (then "…", the tooltip has it)
+        if self.shown:
+            room = self.tiles[self.shown[0]]._name_w()
+            px = 13
+            while px > 11:
+                font.setPixelSize(px)
+                if all(QFontMetrics(font).horizontalAdvance(self.tiles[sid].name) <= room for sid in self.shown):
+                    break
+                px -= 1
+            for sid in self.shown:
+                self.tiles[sid].set_look(False, px)
         self.update()
 
     def paintEvent(self, _event) -> None:  # noqa: N802

@@ -263,13 +263,18 @@ def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app
             for _ in range(10):
                 app.processEvents()
             assert not (w.build_stage if mode == "build" else w.live_stage).narrow
-        assert w.live_side.width() == live_stage.SIDE_WIDTH and w.live_side.add_place.text() == ""  # icon-only (V1)
+        # (0.8) under 1600 wide Chat is MID_SIDE; Destinations' + is icon-only (V1)
+        assert w.live_side.width() == live_stage.MID_SIDE and w.live_side.add_place.text() == ""
         assert not w._tools_level and "16:9" == w.canvas_tabs.tabText(0)  # (still under 1600 wide)
         w.resize(1700, 900)
         for _ in range(10):
             app.processEvents()
         assert not w._tools_level and "Horizontal" == w.canvas_tabs.tabText(0)
         assert w.zoom_control.out.isVisibleTo(w.zoom_control)
+        w._set_mode("live")
+        for _ in range(10):
+            app.processEvents()
+        assert w.live_side.width() == live_stage.SIDE_WIDTH
     finally:
         w.close()
 
