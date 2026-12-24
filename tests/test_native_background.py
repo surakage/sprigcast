@@ -6,6 +6,7 @@ the same program in numpy (run_program). The engine's mask must match it."""
 
 import importlib.util
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -121,9 +122,11 @@ def test_the_model_finds_the_person():
 
 # ---- the engine ------------------------------------------------------------------------------------------------
 
-# The person finder runs on Direct3D only: the OpenGL engine (Mac, Linux) leaves the filter off and says so.
-needs_engine = pytest.mark.skipif(sys.platform != "win32" or not sprigcore.available(),
-                                  reason="sprigcore.dll isn't built here")
+# Windows finds the person on the graphics card, in the frame that asks. The OpenGL engine (Mac, Linux) finds them on
+# the processor, on a thread of its own, so its mask lands a frame or more later: draw() draws until it has settled.
+GL = sys.platform != "win32"
+needs_engine = pytest.mark.skipif(not (sprigcore.drawing_available() if GL else sprigcore.available()),
+                                  reason="the engine isn't built here")
 
 
 @pytest.fixture(scope="module")
@@ -132,7 +135,8 @@ def device():
         yield dev
 
 
-def draw(device, fx: VideoEffects, picture: np.ndarray, size=(W, H), backdrop: np.ndarray | None = None):
+def draw(device, fx: VideoEffects, picture: np.ndarray, size=(W, H), backdrop: np.ndarray | None = None,
+         settle: float = 1.0):
     device.upload("cam", picture)
     if backdrop is not None:
         device.set_mask(native_snapshot.backdrop_name("room.png"), backdrop, False)
@@ -141,6 +145,12 @@ def draw(device, fx: VideoEffects, picture: np.ndarray, size=(W, H), backdrop: n
     native_snapshot.hand_over(device, built)
     with sprigcore.Canvas(device, size[0], size[1]) as canvas:
         canvas.render("b")
+        ends = time.monotonic() + (settle if GL and fx.bg_mode else 0)
+        drawn = 1
+        while time.monotonic() < ends or (GL and fx.bg_mode and drawn < 6):  # (a Mac runner draws one in seconds)
+            time.sleep(1 / 60)
+            canvas.render("b")
+            drawn += 1
         got = np.frombuffer(canvas.read_bgra(), np.uint8).reshape(size[1], size[0], 4)[..., [2, 1, 0, 3]]
     device.forget("cam")
     return got.astype(np.float32) / 255
@@ -222,7 +232,6 @@ def test_the_finder_lets_go_when_no_picture_uses_the_filter(device, caplog):
     for the rest of the run. Ten seconds with no picture asking, the next scene drawn lets all of it go; the filter
     put back on works as before."""
     import logging
-    import time
 
     pic = person()
     draw(device, VideoEffects(bg_mode=1, bg_edge=1.0), pic)

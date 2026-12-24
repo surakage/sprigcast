@@ -2484,6 +2484,22 @@
       "plugin": "Critter Bingo"
     },
     {
+      "name": "bingo.mark",
+      "group": "bingo",
+      "about": "Tick one of Your Squares off: it happened on stream.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "the square: its number on your list (1, 2 ...), its words, or a part of them",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Bingo"
+    },
+    {
       "name": "bingo.start",
       "group": "bingo",
       "about": "Start a game of Critter Bingo.",
@@ -9879,6 +9895,15 @@
       "name": "wordbloom.pause",
       "group": "wordbloom",
       "about": "Word Bloom: pause the game (the card waits).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.practice",
+      "group": "wordbloom",
+      "about": "Word Bloom: a practice round while not live (nothing is saved or said in chat).",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,

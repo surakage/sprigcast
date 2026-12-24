@@ -1,6 +1,7 @@
 """The Twitch extension's new parts (user 2026-12-23: "1-6", and Critter Bingo): Viewer Requests, Acorn Toss, Critter
 Memes, Critter Bingo and Next Stream's week."""
 
+import json
 import sys
 import time
 from datetime import datetime
@@ -134,10 +135,10 @@ def test_bingo_cards_are_the_same_in_sprigcast_and_the_extension():
 
 def test_bingo_checks_a_line_and_pays_the_winners_in_turn(monkeypatch):
     bingo = _plugin("critter_bingo")
-    from sprigcast import chat_bot, community
+    from sprigcast import chat_bot
 
     paid = []
-    monkeypatch.setattr(community, "say", lambda text: None)
+    monkeypatch.setattr(chat_bot, "say", lambda *a, **k: None)
     monkeypatch.setattr(chat_bot, "reward", lambda key, amount, name="", why="": paid.append((key, amount)) or amount)
     bingo._SETTINGS.clear()
     bingo._SETTINGS.update({**bingo.CritterBingoSource.defaults, "winners": 2})
@@ -154,16 +155,19 @@ def test_bingo_checks_a_line_and_pays_the_winners_in_turn(monkeypatch):
     other = bingo.card_of(game["round"], "8", game["pool"], 4)
     game["called"] += [other[i] for i in (0, 5, 10, 15)]  # corner to corner
     assert "second" in bingo.from_viewer("twitch:8", "Moss", game["round"], now=4.0)
-    assert paid == [("twitch:7", 500), ("twitch:8", 250)] and game["over"]  # two winners end it
+    assert paid == [("twitch:7", 500), ("twitch:8", 250)] and game["closing"] and not game["over"]
+    bingo._SEEN[0] = 4.0
+    bingo.tick(now=4.0 + bingo.TIE_S)
+    assert game["over"]  # two winners end it, once a tie from the same call has had its moment
     five = bingo.card_of("r", "1", list(range(1, 31)), 5)
     assert len(five) == 25 and five[12] == 0 and bingo.has_bingo(five, set(five[10:15]), 5)
 
 
 def test_bingo_calls_every_few_seconds_only_while_its_scoreboard_is_up(monkeypatch):
     bingo = _plugin("critter_bingo")
-    from sprigcast import community
+    from sprigcast import chat_bot
 
-    monkeypatch.setattr(community, "say", lambda text: None)
+    monkeypatch.setattr(chat_bot, "say", lambda *a, **k: None)
     bingo._SETTINGS.clear()
     bingo._SETTINGS.update({**bingo.CritterBingoSource.defaults, "call_s": 10})
     bingo.start(now=0.0)
@@ -177,6 +181,260 @@ def test_bingo_calls_every_few_seconds_only_while_its_scoreboard_is_up(monkeypat
     assert len(bingo.GAME["called"]) == 2
     view = bingo.extension_view(30.0, 1_900_000_000.0)
     assert view["round"] == bingo.GAME["round"] and view["count"] == 30 and len(view["called"]) == 2
+
+
+def _bingo_game(monkeypatch, **settings):
+    bingo = _plugin("critter_bingo")
+    from sprigcast import chat_bot
+
+    said, paid = [], []
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), **k: said.append((text, tuple(places))))
+    monkeypatch.setattr(chat_bot, "reward", lambda key, amount, name="", why="": paid.append((key, amount)) or amount)
+    bingo._SETTINGS.clear()
+    bingo._SETTINGS.update({**bingo.CritterBingoSource.defaults, **settings})
+    bingo.CHAT["out"].clear()
+    assert bingo.start(now=0.0) == ""
+    return bingo, said, paid
+
+
+def test_bingo_ways_to_win():
+    bingo = _plugin("critter_bingo")
+    card = list(range(1, 17))
+    assert bingo.has_bingo(card, {1, 4, 13, 16}, 4, "corners") and not bingo.has_bingo(card, {1, 2, 3, 4}, 4, "corners")
+    assert bingo.has_bingo(card, {1, 6, 11, 16, 4, 7, 10, 13}, 4, "x") and not bingo.has_bingo(card, {1, 6, 11, 16}, 4, "x")
+    assert bingo.has_bingo(card, set(card), 4, "full") and not bingo.has_bingo(card, set(card[1:]), 4, "full")
+    assert bingo.done_at(card, [9, 1, 2, 3, 30, 4], 4, "line") == 6 and bingo.done_at(card, [1, 2], 4) == 0
+    five = bingo.card_of("r", "1", list(range(1, 31)), 5)
+    assert bingo.done_at(five, [five[i] for i in (10, 11, 13, 14)], 5) == 4  # the free middle counts
+
+
+def test_a_slow_bingo_press_keeps_its_place_and_ties_share_it(monkeypatch):
+    bingo, _said, paid = _bingo_game(monkeypatch, winners=3, call_s=10)
+    game, settings = bingo.GAME, bingo._SETTINGS
+    first, tie, later = list(range(1, 17)), [1, 2, 3, 4] + list(range(40, 52)), list(range(17, 33))
+    game["called"], game["times"] = [1, 2, 3, 4, 17, 18, 19, 20], [float(i) for i in range(8)]
+    # the later card's fast phone presses first; the slow one finished on call 4 and comes before it's too late
+    assert bingo.claim("twitch:2", "Fast", later, 4, 8.0, settings)[0].startswith("BINGO! You're first")
+    assert bingo.claim("twitch:1", "Slow", first, 4, 9.0, settings)[0].startswith("BINGO! You're first")
+    assert bingo.claim("twitch:3", "Tie", tie, 4, 9.5, settings)[0].startswith("BINGO! You're first")  # same call
+    assert paid == [("twitch:2", 500), ("twitch:1", 500), ("twitch:3", 500)] and game["closing"]
+    assert game["last_done"] == 4
+    # once a game has its winners, only a tie from that call still gets in
+    assert "So close" in bingo.claim("twitch:4", "Next", later[4:] + later[:4], 4, 10.0, settings)[0]
+    # a press long after its call counts from the call on now (no taking a place back much later)
+    bingo.start(now=20.0)
+    game["called"], game["times"] = [1, 2, 3, 4, 60, 61, 62], [20.0, 21.0, 22.0, 23.0, 33.0, 43.0, 53.0]
+    assert bingo.claim("twitch:5", "Late", first, 4, 60.0, settings)[0].startswith("BINGO!")
+    assert game["winners"][-1][2] == 7
+
+
+def test_bingo_in_chat_deals_a_card_and_takes_a_bingo(monkeypatch):
+    bingo, said, paid = _bingo_game(monkeypatch, winners=1)
+    game = bingo.GAME
+    assert bingo.chat_command("!bingo", "Kay", "youtube:UC1", "youtube", False, bingo._SETTINGS, 1.0) == "card"
+    text, places = bingo.CHAT["out"][-1]
+    assert places == ("youtube",) and text.startswith("@Kay your Bingo card:") and text.count("|") == 2
+    assert len(text) <= 200  # YouTube's line length
+    card = bingo.chat_card_of(game["round"], "youtube:UC1", game["pool"])
+    assert bingo.chat_command("!bingo", "Kay", "youtube:UC1", "youtube", False, bingo._SETTINGS, 2.0) == "shown"
+    game["called"], game["times"] = card[:3], [2.0, 2.0, 2.0]
+    assert bingo.chat_command("!bingo", "Kay", "youtube:UC1", "youtube", False, bingo._SETTINGS, 3.0) == "claim"
+    assert paid == [("youtube:UC1", 500)] and "BINGO!" in bingo.CHAT["out"][-1][0]
+    assert all("youtube" not in p for _t, p in said)  # the game's own lines skip YouTube (its quota)
+    # mods run the game from chat; viewers can't
+    assert bingo.chat_command("!bingo stop", "Kay", "kick:9", "kick", False, bingo._SETTINGS, 4.0) != "stop"
+    assert bingo.chat_command("!bingo stop", "Mod", "kick:5", "kick", True, bingo._SETTINGS, 4.0) == "stop"
+    assert game["over"] and bingo.chat_command("!bingo start", "Mod", "kick:5", "kick", True, bingo._SETTINGS, 5.0) == "start"
+    assert not game["over"]
+
+
+def test_bingo_scoreboard_pops_a_few_frames_then_sits_still(monkeypatch):
+    bingo, _said, _paid = _bingo_game(monkeypatch)
+    bingo.call(bingo._SETTINGS, 10.0)
+    keys = {bingo.board_view(10.0 + i / 100).get("pop") for i in range(200)}
+    assert 3 <= len(keys) <= 6  # a handful of redraws per call, then none
+    assert bingo.board_view(12.0).get("pop") is None
+    sounds = bingo.sounds()
+    assert set(sounds) == {"call", "bingo", "start"} and sum(s.nbytes for s in sounds.values()) < 1_000_000
+
+
+SQUARES = "\n".join(["Rage quits", "Dies to the first boss", "Cat on the desk", "Says chat look", "Hydrate check",
+                     "Someone raids", "Mic muted by mistake", "Rage quits", "Laughs at own joke", "Forgets the timer",
+                     "New follower", "Song gets stuck", "Asks chat for help", "Spills a drink",
+                     "A very long square that keeps going past the limit", "Snack break", "Wins a round"])
+
+
+def test_your_own_squares_are_ticked_by_hand_not_called(monkeypatch):
+    bingo, _said, paid = _bingo_game(monkeypatch, deck="own", squares=SQUARES, winners=1)
+    assert "at least 16" in bingo.start({**bingo._SETTINGS, "squares": "one\ntwo"}, now=0.0)  # too few for 4 x 4
+    squares = bingo.squares_of(bingo._SETTINGS)
+    assert len(squares) == 16 and squares.count("Rage quits") == 1 and max(map(len, squares)) <= bingo.SQUARE_LONGEST
+    assert bingo.start(bingo._SETTINGS, now=0.0) == ""
+    game = bingo.GAME
+    assert all(n > bingo.OWN for n in game["pool"]) and len(game["pool"]) == 16
+    bingo._SEEN[0] = 100.0
+    bingo.tick(now=100.0)
+    assert game["called"] == []  # nothing calls itself
+    assert bingo.mark("cat", now=101.0) == "" and bingo.label(game["called"][-1]) == "Cat on the desk"
+    assert bingo.mark("the", now=102.0).startswith("Which one? Dies to the first boss")  # several have "the"
+    assert "already" in bingo.mark("Cat on the desk", now=103.0)
+    assert "No square" in bingo.mark("pizza", now=103.0)
+    assert bingo.unmark("cat") == "" and game["called"] == [n for n in game["called"] if bingo.label(n) != "Cat on the desk"]
+    # a viewer's card is made from the pool SprigCast sends; ticking its line wins
+    view = bingo.extension_view(0, 0)
+    assert view["pool"] == game["pool"] and view["squares"][str(game["pool"][0])] and len(str(view)) < 2500
+    card = bingo.card_of(game["round"], "7", view["pool"], 4)
+    game["called"], game["times"] = [], []
+    for n in card[:4]:
+        assert bingo.mark(str(n - bingo.OWN), now=200.0) == ""
+    assert bingo.from_viewer("twitch:7", "Fern", game["round"], now=201.0).startswith("BINGO!") and paid
+
+
+def test_the_panel_says_a_card_wins_only_when_sprigcast_would(tmp_path):
+    """The Bingo tab's "Your card wins" (app.js bingoShapes, bingoAway) against critter_bingo.has_bingo on the same
+    cards: every way to win, every size, the FREE square on 5 x 5."""
+    import random
+    import re
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node here")
+    bingo = _plugin("critter_bingo")
+    source = (Path(__file__).parents[1] / "integrations/twitch-extension/frontend/app.js").read_text("utf-8")
+    code = "".join(re.search(rf"^function {name}\(.*?^}}\n", source, re.S | re.M).group(0)
+                   for name in ("bingoShapes", "bingoAway"))
+    rng = random.Random(7)
+    cases = []
+    for size in (3, 4, 5):
+        for win in ("line", "corners", "x", "full"):
+            for share in (0.3, 0.6, 0.85, 1.0):
+                for _ in range(40):
+                    card = rng.sample(range(1, 60), size * size)
+                    if size == 5:
+                        card[12] = 0  # FREE
+                    called = [n for n in card if n and rng.random() < share]
+                    cases.append({"size": size, "win": win, "card": card, "called": called})
+    script = tmp_path / "check.js"
+    script.write_text(code + """
+const cases = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+console.log(JSON.stringify(cases.map((c) => {
+  const called = new Set(c.called);
+  const got = bingoAway(c.size, c.win, c.card.map((n) => n === 0 || called.has(n)));
+  return [got.away, bingoShapes(c.size, c.win).map((s) => s.slice().sort((a, b) => a - b))];
+})));
+""", "utf-8")
+    (tmp_path / "cases.json").write_text(json.dumps(cases), "utf-8")
+    out = json.loads(subprocess.run([node, str(script), str(tmp_path / "cases.json")], capture_output=True, text=True,
+                                    check=True, timeout=60).stdout)
+    wins = 0
+    for case, (away, shapes) in zip(cases, out):
+        ours = bingo.has_bingo(case["card"], set(case["called"]), case["size"], case["win"])
+        assert (away == 0) == ours, case
+        assert sorted(shapes) == sorted(sorted(s) for s in bingo.shapes(case["size"], case["win"]))
+        wins += ours
+    assert 100 < wins < len(cases) - 100  # both answers were really tried
+
+
+def test_viewers_add_squares_in_chat_a_mod_oks_them_and_they_join_the_next_game(monkeypatch, tmp_path):
+    from sprigcast import community, viewer_requests
+
+    monkeypatch.setattr(community, "account_file", lambda name: tmp_path / name)
+    viewer_requests._DATA.clear()
+    bingo, _said, _paid = _bingo_game(monkeypatch, blocked="badword", say_chat=False)
+    monkeypatch.setattr(bingo, "_chat_filter", lambda: __import__("re").compile(r"(?<!\w)chatban(?!\w)", 2))
+    bingo.VIEWER["ok"] = None
+    assert bingo.GAME["deck"] == "critters" and not bingo.GAME["squares"]
+
+    def chat(line, who="Moss", mod=False):
+        bingo.CHAT["out"].clear()
+        bingo.CHAT["told"].clear()  # (a refusal is said at most every TELL_EVERY_S to each viewer)
+        did = bingo.chat_command(line, who, f"twitch:{who}", "twitch", mod, bingo._SETTINGS, 10.0)
+        return did, (bingo.CHAT["out"][-1][0] if bingo.CHAT["out"] else "")
+
+    assert "waiting for a mod" in chat("!bingo add   Cat walks   by the cam")[1]
+    assert "still waiting" in chat("!bingo add Another one")[1]  # one at a time each
+    assert "no links" in chat("!bingo add go to spam.com now", "Pip")[1]
+    assert "can't go on" in chat("!bingo add a BadWord here", "Pip")[1]  # Critter Bingo's own Blocked Words
+    assert "can't go on" in chat("!bingo add says CHATBAN", "Pip")[1]  # the words chat blocks
+    assert "already" in chat("!bingo add cat walks by the cam", "Pip")[1]
+    assert "waiting" in chat("!bingo add The streamer sings along to every single song", "Pip")[1]
+    # every idea is in Waiting for You (Tools > Twitch Extension) for a Yes or No, like requests and memes
+    rows = viewer_requests.waiting()
+    assert [r["kind"] for r in rows] == ["bingo", "bingo"] and rows[0]["what"] == "Bingo square: Cat walks by the cam"
+    assert rows[1]["square"] == "The streamer sings along to"  # cut at a space, not in a word
+    assert bingo.GAME["squares"] == {}  # nothing is on a card before an OK
+    assert chat("!bingo ok", "Pip")[0] != "ok"  # not a mod
+    assert "1. Cat walks by the cam (Moss)" in chat("!bingo ideas", "Mod", mod=True)[1]
+    assert "OK" in chat("!bingo ok", "Mod", mod=True)[1]  # the oldest
+    assert "Taken off" in chat("!bingo no sings", "Mod", mod=True)[1]
+    assert viewer_requests.waiting() == [] and bingo.viewer_ok() == [["Cat walks by the cam", "Moss"]]
+    assert json.loads((tmp_path / bingo.VIEWERS_FILE).read_text())["ok"] == [["Cat walks by the cam", "Moss"]]
+    assert "waiting" in chat("!bingo add Lag spike", "Fern")[1]
+    viewer_requests.approve(viewer_requests.waiting()[0]["n"])  # Yes in Waiting for You
+    assert [w for w, _n in bingo.viewer_ok()] == ["Cat walks by the cam", "Lag spike"]
+    bingo.end(11.0, "test")
+    assert bingo.start(bingo._SETTINGS, now=12.0) == ""
+    game = bingo.GAME
+    assert game["deck"] == "mixed" and sorted(game["squares"].values()) == ["Cat walks by the cam", "Lag spike"]
+    assert bingo.mark("cat walks", now=13.0) == ""  # ticked like your own
+    bingo.VIEWER["ok"] = None  # read back from the file next time
+    assert len(bingo.viewer_ok()) == 2
+    assert "Taken off" in chat("!bingo no cat walks", "Mod", mod=True)[1] and len(bingo.viewer_ok()) == 1
+    assert "are off" in bingo.suggest("Rain", "Moss", "twitch:Moss", {**bingo._SETTINGS, "viewer_squares": "off"})
+    assert bingo.cut("A very long square that keeps going") == "A very long square that"
+    assert bingo.cut("W" * 40) == "W" * bingo.SQUARE_LONGEST
+    bingo.VIEWER["ok"] = []
+    viewer_requests._DATA.clear()
+
+
+def test_the_biggest_bingo_still_fits_the_extension_next_to_everything_else(monkeypatch):
+    """40 own squares of 28 letters, all ticked, on a 5 x 5 card, beside full boards, a long Punishments menu and the
+    Acorn Storm: the snapshot stays under the helper's 4 KB (over it, every viewer's view stops) and keeps Bingo."""
+    from sprigcast import extension_link as ext
+
+    squares = "\n".join(f"{i:02d} " + "w" * (28 - 3) for i in range(40))
+    bingo, _said, _paid = _bingo_game(monkeypatch, deck="own", squares=squares, size=5, winners=10)
+    for n in range(1, 41):
+        assert bingo.mark(str(n), now=float(n)) == ""
+    view = bingo.extension_view(now=50.0, wall=1_000_000.0)
+    assert len(view["pool"]) == 40 and len(view["called"]) == 40 and view["size"] == 5
+    acorns = _plugin("acorn_toss")
+    storm = acorns.storm_view({"storm_goal": 5000, "storm_bits_goal": 1000}, now=0.0)
+    menu = [[f"Effect number {i:02d} with a long name", 500, "effect"] for i in range(20)]
+    owed = [{"name": "Pushups with a very long name here", "reps": 10, "viewer": "v" * 25} for _ in range(10)]
+    live = {"punish": ext.punish_view(menu, None, owed, {f"E{i}": 5 for i in range(10)}, 0.0, 0.0),
+            "storm": storm, "acorn": acorns.extension_view({"golden_goal": 500}, 0.0), "bingo": view}
+    big = [{"name": f"viewer{i:03d}" * 2, "points": 100 - i, "count": 100 - i, "month": 100 - i} for i in range(10)]
+    files = {k: {"month": "2026-12", "board": {str(i): r for i, r in enumerate(big)},
+                 "rows": {str(i): r for i, r in enumerate(big)}} for k in ("fan_crown", "roll_call", "first_five")}
+    on = {"punishments", "fan_crown", "roll_call", "first_five", "acorn_toss", "critter_bingo"}
+    text = ext.snapshot(on, files, {k: True for k in files}, live)
+    assert len(text.encode()) <= ext.MAX_SNAPSHOT
+    shown = json.loads(text)
+    assert shown["bingo"]["squares"] == view["squares"] and shown["storm"] and shown["acorn"]
+
+
+def test_mods_tick_squares_in_chat_and_mixed_games_call_only_critters(monkeypatch):
+    bingo, _said, _paid = _bingo_game(monkeypatch, deck="mixed", squares=SQUARES, call_s=5)
+    game = bingo.GAME
+    own = [n for n in game["pool"] if n > bingo.OWN]
+    assert len(own) == 16 and len(game["pool"]) >= 30
+    bingo._SEEN[0] = 0.0
+    for t in range(6, 60, 5):
+        bingo._SEEN[0] = float(t)
+        bingo.tick(now=float(t))
+    assert game["called"] and all(n <= bingo.OWN for n in game["called"])
+    assert bingo.chat_command("!bingo mark snack", "Kay", "kick:9", "kick", False, bingo._SETTINGS, 61.0) != "mark"
+    assert bingo.chat_command("!bingo mark snack", "Mod", "kick:5", "kick", True, bingo._SETTINGS, 61.0) == "mark"
+    assert bingo.label(game["called"][-1]) == "Snack break"
+    assert bingo.chat_command("!bingo unmark snack", "Mod", "kick:5", "kick", True, bingo._SETTINGS, 62.0) == "unmark"
+    assert bingo.label(game["called"][-1]) != "Snack break"
+    bingo.chat_command("!bingo", "Kay", "youtube:UC1", "youtube", False, bingo._SETTINGS, 63.0)
+    assert len(bingo.CHAT["out"][-1][0]) <= 200  # YouTube's line length, with squares' words on the card
+    hotkeys = dict(bingo._hotkeys(type("C", (), {"sources": [type("S", (), {"kind": bingo.KIND})()]})()))
+    assert hotkeys["bingo:mark:3"] == "Critter Bingo: tick Cat on the desk"
 
 
 def test_next_stream_sends_the_whole_week_soonest_first():

@@ -266,6 +266,7 @@ class Engine:
         self._sprigs_held: frozenset = frozenset()  # canvases whose new bloom's sprigs weren't drawn this tick
         self._woke = 0  # sources woken this tick (the waking-frame log line)
         self._tick_now = 0.0
+        self._face_feed = None  # render/native_faces.py FaceFeed, made on the native engine's first frame
         self._tap_last: dict[int, float] = {}  # id(tap callback) -> when it last took a frame (_tap_due)
         self._clean_scenes: dict[str, tuple] = {}  # canvas id -> (bloom on air, left out, the bloom without them)
         self._stirred = True  # something was asked of the render thread since its last working tick: no rest
@@ -3508,6 +3509,16 @@ class Engine:
                         views=self._engine_views, held=kept, move_pieces=self._move_layout,
                         holds=self._item_frozen, split=getattr(compositor, "split_sources", frozenset()))
             native.check(now)
+            if self._face_feed is None:  # the face finder: idle (one check) until a meme or face filter wants faces
+                from sprigcast.render.native_faces import FaceFeed
+
+                self._face_feed = FaceFeed()
+            if self._face_feed:
+                try:
+                    self._face_feed.tick(self._collection)
+                except Exception:  # never the engine's problem: faces stop for this run (Oak)
+                    log.exception("faces: the face feed failed, so memes and face filters go without faces")
+                    self._face_feed = False
             sprigcore_drain()
             self._mark("native engine")
         else:

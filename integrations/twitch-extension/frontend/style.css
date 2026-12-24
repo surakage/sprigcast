@@ -196,16 +196,62 @@ input[type="text"]:focus, input[type="search"]:focus, select:focus { outline: 2p
 .words li.found span { color: var(--accent); }
 .words .slots { color: var(--edge); letter-spacing: 0; }
 .words small { font-size: 10px; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bingo { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.bingo.s3 { grid-template-columns: repeat(3, 1fr); } .bingo.s4 { grid-template-columns: repeat(4, 1fr); }
-.bingo.s5 { grid-template-columns: repeat(5, 1fr); }
-.bingo li { position: relative; aspect-ratio: 1; display: grid; place-items: center; padding: 2px; border-radius: 10px;
-  background: var(--panel); border: 1.5px solid var(--edge); text-align: center; overflow: hidden; }
-.bingo li img { width: 70%; height: 70%; object-fit: contain; }
-.bingo li span { font-size: 9px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.bingo li.marked { border-color: var(--gold); background: linear-gradient(180deg, #4a3b12, var(--panel)); }
-.bingo li.marked::after { content: ""; position: absolute; inset: 14%; border-radius: 50%; border: 3px solid var(--gold); opacity: 0.85; }
-.bingo li b { color: var(--gold); font-weight: 900; }
+.bingo { list-style: none; margin: 0 auto; padding: 0; display: grid; gap: 4px; width: min(100%, 236px); }
+.bingo.s3 { grid-template-columns: repeat(3, 1fr); width: min(100%, 222px); }
+.bingo.s4 { grid-template-columns: repeat(4, 1fr); } .bingo.s5 { grid-template-columns: repeat(5, 1fr); }
+.bingo li { position: relative; aspect-ratio: 1; display: grid; place-items: center; padding: 2px; border-radius: 9px;
+  background: var(--panel); border: 2px solid transparent; overflow: hidden; }
+.bingo li img { width: 74%; height: 74%; object-fit: contain; }
+.bingo li span { display: none; }
+.bingo.s3 li img { width: 62%; height: 62%; } .bingo.s3 li span { display: block; font-size: 9px; font-weight: 800;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.bingo li.goal { border-color: var(--accent-deep); border-style: dashed; }
+/* marked: one gold edge, a warm fill and a small tick in the corner (nothing drawn over the picture or the words) */
+.bingo li.marked { border-color: var(--gold); border-style: solid; background: #3d3112; }
+.bingo li.marked::after { content: "✓"; position: absolute; top: 2px; right: 3px; font-size: 9px; font-weight: 900;
+  line-height: 1; color: var(--gold); }
+.bingo li b { color: var(--gold); font-weight: 900; font-size: 11px; }
+/* the card uses the whole width: wider cells (not square), so words have room and pictures sit big */
+.bingo.wordy { width: 100%; }
+.bingo.wordy li { aspect-ratio: auto; height: 76px; padding: 3px 4px; } .bingo.wordy.s4 li { height: 62px; }
+.bingo.wordy.s5 li { height: 48px; padding: 2px 3px; }
+.bingo.wordy li img { width: 44px; height: 44px; } .bingo.wordy.s3 li img { width: 48px; height: 48px; }
+.bingo.wordy.s5 li img { width: 38px; height: 38px; }
+.bingo li.own em { font-style: normal; font-size: 10px; font-weight: 800; line-height: 1.15; text-align: center;
+  letter-spacing: 0; max-height: calc(4 * 1.15em); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical; overflow-wrap: anywhere; width: 100%; }
+.bingo.s3 li.own em { font-size: 12px; }
+.bingo.s5 li.own em { font-size: 8.5px; -webkit-line-clamp: 3; max-height: calc(3 * 1.15em); }
+/* top: what was just called, with the game's count at the right; under it the way to win and the calls before */
+.bingo-head { flex-direction: row; align-items: center; gap: 10px; padding: 6px 12px; margin-bottom: 6px; }
+.bingo-head img { width: 44px; height: 44px; object-fit: contain; flex: none; }
+.bingo-dot { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  font-style: normal; font-weight: 900; font-size: 18px; color: #2b1d00; background: var(--gold); }
+.bingo-now { flex: 1; min-width: 0; }
+.bingo-now b { display: block; font-size: 16px; line-height: 1.15; color: var(--bright); overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.bingo-head small { display: block; }
+.bingo-count { flex: none; text-align: center; padding-left: 10px; border-left: 1px solid var(--section-edge); }
+.bingo-count b { display: block; font-size: 20px; font-weight: 900; line-height: 1; color: var(--accent); }
+.bingo-count small { font-size: 10px; }
+.bingo-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; min-height: 26px; }
+.bingo-pill { flex: none; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; color: var(--gold);
+  background: var(--panel); border: 1px solid var(--section-edge); }
+.bingo-before { list-style: none; margin: 0 0 0 auto; padding: 0; display: flex; gap: 4px; overflow: hidden; }
+.bingo-before li { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--panel); display: grid;
+  place-items: center; font-size: 9px; font-weight: 900; color: var(--gold); }
+.bingo-before li:nth-child(n+5) { opacity: 0.55; }
+.bingo-before img { width: 20px; height: 20px; object-fit: contain; }
+.bingo-win { text-align: center; margin: 6px 0 0; }
+/* bottom: how many to go, and BINGO! (quiet until the card wins, then the bright one) */
+.bingo-go { position: sticky; bottom: -10px; margin: 6px -10px -10px; padding: 4px 10px 10px; background: var(--bg); text-align: center; }
+.bingo-go small { display: block; font-size: 12px; }
+.bingo-go .bingo-ready { color: var(--gold); font-weight: 900; }
+.bingo-go .wide { margin-top: 5px; width: 100%; }
+.bingo-go .bingo-wait { padding: 9px; border-radius: 999px; font-weight: 900; color: var(--quiet); background: var(--raised);
+  border: 1px solid var(--section-edge); }
+.bingo.won li.goal.marked { background: var(--gold); border-color: #fff1c9; }
+.bingo.won li.goal.marked em, .bingo.won li.goal.marked b, .bingo.won li.goal.marked::after { color: #2b1d00; }
 .meme { position: relative; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--panel);
   border: 1px solid var(--edge); display: grid; place-items: center; }
 .meme img { width: 86%; height: 86%; object-fit: contain; }
