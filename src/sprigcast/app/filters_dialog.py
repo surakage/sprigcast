@@ -191,6 +191,7 @@ class FilterForm(QWidget):
         self.setters: dict[str, Callable[[object], None]] = {}
         self.rows: dict[str, QWidget] = {}
         self.form = form = QFormLayout(self)
+        form.setContentsMargins(0, 0, 0, 0)  # (Petal 414) the rows on the bar's left edge
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         form.setFormAlignment(Qt.AlignmentFlag.AlignTop)
@@ -205,6 +206,22 @@ class FilterForm(QWidget):
             form.addRow(tr(label), self.rows[f.key])
         self.changed.connect(self._show_rows)
         self._show_rows()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        """(0.8 flat, Petal 414) a hairline between the shown rows, halfway down the gap, as in the other flat pop-ups."""
+        rows = []
+        for i in range(self.form.rowCount()):
+            item = self.form.itemAt(i, QFormLayout.ItemRole.FieldRole) or self.form.itemAt(i, QFormLayout.ItemRole.SpanningRole)
+            widget = item.widget() if item is not None else None
+            if widget is not None and widget.isVisible():
+                rows.append(widget.geometry())
+        if len(rows) < 2:
+            return
+        p = QPainter(self)
+        gap = self.form.verticalSpacing() // 2
+        for above in rows[:-1]:
+            p.fillRect(QRect(0, above.bottom() + gap, self.width(), 1), QColor(theme.PANE_LINE))
+        p.end()
 
     def _show_rows(self) -> None:
         """Show only the rows that matter for the current choices (a file row only when "from a file")."""
@@ -337,16 +354,17 @@ class FilterForm(QWidget):
             spin.setRange(f.minimum, f.maximum)
             spin.setDecimals(2 if f.step < 0.1 else 1 if f.step < 1 else 0)
         spin.setSingleStep(f.step)
-        spin.setSuffix(f.suffix)
+        # (0.8 flat, Petal 414) the unit sits outside the box, in a slot every row keeps, so all boxes are one width
+        # and the sliders end on one line
         # (user rule 2026-12-03, Petal 2026-12-23) as wide as its widest value and no wider, the number in the middle;
         # the room it frees goes to the slider
         from PySide6.QtGui import QFontMetrics
 
         bold = QFont(spin.font())
         bold.setWeight(QFont.Weight.Bold)
-        ends = [spin.textFromValue(v) + f.suffix for v in (f.minimum, f.maximum)]
+        ends = [spin.textFromValue(v) for v in (f.minimum, f.maximum)]
         widest = max(QFontMetrics(bold).horizontalAdvance(t) for t in ends)
-        spin.setFixedWidth(max(64, widest + 10 * 2 + 2 + 14))  # its padding, its edge, a little air
+        spin.setFixedWidth(max(NUMBER_BOX, widest + 10 * 2 + 2 + 14))  # its padding, its edge, a little air
         spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
         spin.setValue(value)
         slider.setValue(round(float(value) * scale))
@@ -361,6 +379,11 @@ class FilterForm(QWidget):
         spin.valueChanged.connect(from_spin)
         layout.addWidget(slider, 1)
         layout.addWidget(spin)
+        unit = QLabel(f.suffix.strip())
+        unit.setObjectName("filterUnit")
+        unit.setFixedWidth(UNIT_SLOT)
+        unit.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 12px; background: transparent;")
+        layout.addWidget(unit)
         self.getters[f.key] = spin.value
         self.setters[f.key] = lambda v: spin.setValue(v)
         return row
@@ -385,6 +408,24 @@ RESET_SMALL = SMALL_BUTTON + theme.RESET_COLORS
 # A part of the Filters window (the list, a filter's settings): a soft card on the window, so the parts read apart.
 SECTION_STYLE = "#{name} {{ background: %s; border: 1px solid %s; border-radius: 18px; }}" % (theme.SECTION,
                                                                                          theme.SECTION_EDGE)
+
+
+def flat_bar(top_line: bool = True, height: int = 40) -> tuple[QFrame, QHBoxLayout]:
+    """(0.8 flat, Petal filters) a tinted title bar across its column, a hairline under it (and over it, unless it
+    sits right under the head), its words 16 px in: the Filters window's one left edge."""
+    bar = QFrame()
+    bar.setObjectName("filtersBar")
+    bar.setStyleSheet(f"#filtersBar {{ background: {theme.PANE_TITLE}; border: none; border-radius: 0px;"
+                      + (f" border-top: 1px solid {theme.PANE_LINE};" if top_line else "")
+                      + f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+    bar.setMinimumHeight(height)
+    row = QHBoxLayout(bar)
+    row.setContentsMargins(16, 0, 16, 0)
+    row.setSpacing(8)
+    return bar, row
+
+
+FLAT_PART = "#{name} {{ background: transparent; border: none; border-radius: 0px; }}"
 NUMBER_STYLE = (
     # (V1 mockup 15) the value boxes are fields: the field fill with its edge, green while typing in one
     f"QSpinBox, QDoubleSpinBox, QLineEdit, QComboBox {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT};"
@@ -433,7 +474,7 @@ class FilterRow(QStyledItemDelegate):
         return QSize(option.rect.width(), self.HEIGHT)
 
     def _switch_rect(self, rect: QRect) -> QRect:
-        return QRect(rect.right() - 10 - self.SWITCH.width(), rect.center().y() - self.SWITCH.height() // 2 + 1,
+        return QRect(rect.right() - 16 - self.SWITCH.width(), rect.center().y() - self.SWITCH.height() // 2 + 1,
                      self.SWITCH.width(), self.SWITCH.height())
 
     def paint(self, p: QPainter, option, index) -> None:
@@ -441,32 +482,33 @@ class FilterRow(QStyledItemDelegate):
 
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = option.rect.adjusted(0, 2, 0, -2)
+        r = option.rect  # (0.8 flat) a full-width row, a hairline under it
         picked = bool(option.state & QStyle.StateFlag.State_Selected)
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
         on = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked.value or \
             index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked
         if picked or hover:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.SELECT_BG if picked else theme.RAISED_HOVER))
-            p.drawRoundedRect(QRectF(r), 12, 12)
+            p.setBrush(QColor(theme.RAISED if picked else theme.RAISED_HOVER))
+            p.drawRect(r)
+        p.fillRect(QRect(r.left(), r.bottom(), r.width(), 1), QColor(theme.PANE_LINE))
         kind = index.data(Qt.ItemDataRole.UserRole + 1) or ""
         info = filter_kind(kind)
         if info is not None and info.media == "audio":
             # (V1 mockup 42) a sound filter's place in the chain: a grip to drag it by, then its number
-            tile = QRectF(r.left() + 8, r.top(), 40, r.height())
+            tile = QRectF(r.left() + 12, r.top(), 40, r.height())
             p.setPen(QColor(theme.MUTED))
             p.setFont(option.font)
             p.drawText(QRectF(tile.left(), tile.top(), 14, tile.height()), Qt.AlignmentFlag.AlignCenter, "⠿")
             number = QFont(option.font)
             number.setWeight(QFont.Weight.Bold)
             p.setFont(number)
-            p.setPen(QColor(theme.SELECT_TEXT if picked else theme.TEXT))
+            p.setPen(QColor(theme.TEXT_BRIGHT if picked else theme.TEXT))
             p.drawText(QRectF(tile.left() + 16, tile.top(), 24, tile.height()), Qt.AlignmentFlag.AlignCenter,
                        str(index.row() + 1))
         else:
             # (V1 mockup 15) the filter's own colored tile, a white glyph on it; dimmed while the filter is off
-            tile = QRectF(r.left() + 8, r.center().y() - 13, 26, 26)
+            tile = QRectF(r.left() + 16, r.center().y() - 13, 26, 26)
             p.setPen(Qt.PenStyle.NoPen)
             if not on:
                 p.setOpacity(0.55)
@@ -477,25 +519,25 @@ class FilterRow(QStyledItemDelegate):
         font = QFont(option.font)
         font.setWeight(QFont.Weight.Bold)
         p.setFont(font)
-        p.setPen(QColor(theme.SELECT_TEXT if picked else (theme.TEXT_BRIGHT if on else theme.LABEL)))
+        p.setPen(QColor(theme.TEXT_BRIGHT if on or picked else theme.LABEL))
         name = QFontMetrics(font).elidedText(index.data(Qt.ItemDataRole.DisplayRole) or "", Qt.TextElideMode.ElideRight,
                                              text.width())
         p.drawText(text, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
         # on the picked row's green (Light) the switch kept its shape only by a thin edge in the row's ink
         # (user 2026-12-09 "toggles look too bright when selected") a calmer green, no white ring on the picked row
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.ACCENT).darker(135) if on else QColor(theme.BUTTON_EDGE))
+        p.setBrush(QColor(theme.ACCENT) if on else QColor(theme.EDGE_STRONG))  # (Petal 414) the app's Switch
         p.drawRoundedRect(QRectF(sw), sw.height() / 2, sw.height() / 2)
         p.setPen(Qt.PenStyle.NoPen)
         knob = sw.height() - 6
         x = sw.right() - 2 - knob if on else sw.left() + 3
-        p.setBrush(QColor(theme.TEXT_BRIGHT if on else theme.TEXT))  # (mockups 15, 42) a light knob on the green
+        p.setBrush(QColor("#ffffff" if on else theme.MUTED))  # (Petal 414) the white knob on green in both looks
         p.drawEllipse(QRectF(x, sw.top() + 3, knob, knob))
         p.restore()
 
     def editorEvent(self, event, model, option, index) -> bool:  # noqa: N802
         if event.type() == QEvent.Type.MouseButtonRelease and \
-                self._switch_rect(option.rect.adjusted(0, 2, 0, -2)).adjusted(-6, -6, 6, 6).contains(event.position().toPoint()):
+                self._switch_rect(option.rect).adjusted(-6, -6, 6, 6).contains(event.position().toPoint()):
             now = index.data(Qt.ItemDataRole.CheckStateRole)
             on = now == Qt.CheckState.Checked or now == Qt.CheckState.Checked.value
             model.setData(index, Qt.CheckState.Unchecked if on else Qt.CheckState.Checked, Qt.ItemDataRole.CheckStateRole)
@@ -1066,7 +1108,8 @@ class SoundView(QWidget):
         # title, the view under it, and the two meters standing beside the view.
         self.bottom = QFrame(self)
         self.bottom.setObjectName("soundMeters")
-        self.bottom.setStyleSheet(SECTION_STYLE.format(name="soundMeters"))
+        self.bottom.setStyleSheet(f"#soundMeters {{ background: transparent; border: none; border-radius: 0px;"
+                                  f" border-bottom: 1px solid {theme.PANE_LINE}; }}")  # (0.8 flat)
         card = QVBoxLayout(self.bottom)
         card.setContentsMargins(18, 12, 14, 14)
         card.setSpacing(10)
@@ -1376,7 +1419,10 @@ class CanvasSwitch(QWidget):
 
 
 PREVIEW_TALL = 200
+NUMBER_BOX = 76  # (Petal 414) every settings row's number box, so the sliders end on one line
+UNIT_SLOT = 22  # its unit's place outside the box (°, %, px), kept empty when there's none
 LEFT = 266  # the list's width (Petal 2026-12-23: Quick Looks' names whole, three across)
+COLUMN = LEFT + 32  # (0.8 flat) the left column: Quick Looks' LEFT plus 16 px each side
 _WHAT = {"camera": "Camera", "display_capture": "Screen", "window_capture": "Window", "game_capture": "Game",
          "image": "Picture", "media": "Video", "browser": "Page", "text": "Text", "color": "Color", "chat": "Chat",
          "scene": "Sprig", "android_screen": "Phone"}
@@ -1412,6 +1458,11 @@ class FiltersDialog(CardWindow):
     picture. Sound filters get a SoundView instead: hear(source_id, filters) makes the audio/preview.py Preview
     that runs the window's draft filters on the sound as it comes in."""
 
+    MARGINS = (4, 4, 4, 4)  # (0.8 flat, Petal 409) no drawn shadow round a flat pop-up, so no room kept for one
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        pass  # its 1 px edge only
+
     def __init__(self, source: SourceConfig, on_change: Callable[..., None], parent: QWidget | None = None,
                  media: str | None = None, sounds: list[tuple[str, str]] | None = None, collection=None,
                  grab: Callable | None = None, hear: Callable | None = None):
@@ -1421,10 +1472,9 @@ class FiltersDialog(CardWindow):
         live_sound = sound and hear is not None
         super().__init__(tr("Filters for “{name}”", name=source.name), parent,
                          (980, 720) if picture else (920, 760) if live_sound else (820, 540))  # (mockup 42) every setting shows
-        edge = QColor(theme.ACCENT)
-        edge.setAlpha(80)  # a soft green edge, so the window stands off whatever is behind it
-        self.card.setStyleSheet(f"#windowCard {{ background: {theme.PANEL}; border: 1px solid {edge.name(QColor.NameFormat.HexArgb)};"
-                                " border-radius: 22px; }")
+        # (0.8 flat) the pop-ups' flat card: its 1 px edge, no drawn shadow
+        self.card.setStyleSheet(f"#windowCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
+                                " border-radius: 18px; }")
         # Preview first (user 2026-11-21): with a picture, the window edits a copy. Changes show only in the
         # After side until Apply puts them on the source (and the stream); Cancel or × drops them. Sound filters
         # Sound filters too (user 2026-11-21): you hear the draft in the window (Listen After), not on the stream.
@@ -1502,11 +1552,14 @@ class FiltersDialog(CardWindow):
         header.addWidget(whose)
 
         self.list = QListWidget()
-        self.list.setFixedWidth(LEFT)
+        self.list.setFixedWidth(COLUMN)
         self.list.setItemDelegate(FilterRow(self.list))
         self.list.setMouseTracking(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.list.setStyleSheet("QListWidget { background: transparent; border: none; outline: none; }")
+        self.list.setStyleSheet("QListWidget { background: transparent; border: none; outline: none; padding: 0px; }"
+                                "QListWidget::item { margin: 0px; padding: 0px; border: none; }")
+        self.list.setSpacing(0)
+        self.list.setViewportMargins(0, 0, 0, 0)
         if self.media == "audio":  # sound filters run top to bottom; effects run in a fixed order on the GPU
             self.list.setDragDropMode(QListWidget.DragDropMode.InternalMove)
             self.list.setDefaultDropAction(Qt.DropAction.MoveAction)
@@ -1537,8 +1590,8 @@ class FiltersDialog(CardWindow):
         add.clicked.connect(self._open_picker)
         header.addStretch(1)
         if self.preview_first:  # (Petal) what the window promises, where the × was: Cancel is the one way out
-            first = QLabel(tt("Changes Show Here First"))
-            first.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 14px; background: transparent;")
+            first = QLabel(tr("Changes show here first."))
+            first.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 13px; background: transparent;")
             header.addWidget(first)
             close.hide()
         header.addWidget(close)
@@ -1563,35 +1616,38 @@ class FiltersDialog(CardWindow):
         # Each part of the window on a card of its own (user 2026-11-25: "they all blend into one").
         self.list_card = QFrame()
         self.list_card.setObjectName("filterListCard")
-        self.list_card.setStyleSheet(SECTION_STYLE.format(name="filterListCard"))
+        self.list_card.setStyleSheet(FLAT_PART.format(name="filterListCard"))
         left = QVBoxLayout(self.list_card)
-        left.setContentsMargins(12, 14, 12, 14)
-        self.list_card.setFixedWidth(LEFT + 24)  # the list's width, whether or not there are filters yet
-        left.setSpacing(10)
-        # (Petal) "On This Camera 3" with the green Add tile at its end
-        on_this = QHBoxLayout()
-        on_this.setContentsMargins(4, 0, 0, 0)
-        on_this.setSpacing(8)
+        left.setContentsMargins(0, 0, 0, 0)
+        self.list_card.setFixedWidth(COLUMN)  # the list's width, whether or not there are filters yet
+        left.setSpacing(0)
+        # (Petal) "On This Camera 3" with the green Add tile at its end, in the column's title bar
+        on_this_bar, on_this = flat_bar(top_line=False)
         self.on_this = QLabel(tt("On This {what}", what=tt(_what(source, self.media))))
-        self.on_this.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
+        self.on_this.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX - 1}px;"
                                    " background: transparent;")
         self.count = QLabel()
-        self.count.setStyleSheet(f"color: {theme.LABEL}; font-weight: 800; font-size: 14px; background: transparent;")
+        self.count.setStyleSheet(f"color: {theme.LABEL}; font-weight: 800; font-size: 13px; background: transparent;")
         on_this.addWidget(self.on_this)
         on_this.addWidget(self.count)
         on_this.addStretch(1)
         on_this.addWidget(add)
-        left.addLayout(on_this)
+        left.addWidget(on_this_bar)
+        self.canvas_switch.setContentsMargins(16, 8, 16, 8)  # (in the column's edge, gone with it when hidden)
         left.addWidget(self.canvas_switch)
         left.addWidget(self.list, 1)
         left.addWidget(self.empty, 1)
         # true of this list: sound filters run top to bottom (drag them); picture ones in their own fixed places
-        self.hint = QLabel(tt("Top Runs First · Drag to Reorder") if self.media == "audio"
-                           else tt("Switch One Off to See Without It"))
-        self.hint.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 13px; background: transparent;")
-        self.hint.setContentsMargins(4, 0, 0, 0)
-        left.addWidget(self.hint)
-        left.addWidget(self.same)
+        self.hint = QLabel(tr("Top runs first. Drag to reorder.") if self.media == "audio"
+                           else tr("Switch one off to see without it."))
+        self.hint.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 12px; background: transparent;")
+        self.hint.setWordWrap(True)
+        tail = QVBoxLayout()
+        tail.setContentsMargins(16, 10, 16, 12)
+        tail.setSpacing(10)
+        tail.addWidget(self.hint)
+        tail.addWidget(self.same)
+        left.addLayout(tail)
         # Quick Looks (Petal, user OK): set the Tone filter (and Crisp) to a look; picture leaves only
         self.looks = None
         if picture and filter_kind("color_correction") is not None:
@@ -1599,29 +1655,30 @@ class FiltersDialog(CardWindow):
 
             self.looks_card = QFrame()
             self.looks_card.setObjectName("filterLooksCard")
-            self.looks_card.setStyleSheet(SECTION_STYLE.format(name="filterLooksCard"))
-            self.looks_card.setFixedWidth(LEFT + 24)
+            self.looks_card.setStyleSheet(FLAT_PART.format(name="filterLooksCard"))
+            self.looks_card.setFixedWidth(COLUMN)
             looks_box = QVBoxLayout(self.looks_card)
-            looks_box.setContentsMargins(12, 14, 12, 14)
-            looks_box.setSpacing(10)
-            looks_head = QHBoxLayout()
-            looks_head.setContentsMargins(4, 0, 0, 0)
-            looks_head.setSpacing(8)
+            looks_box.setContentsMargins(0, 0, 0, 0)
+            looks_box.setSpacing(0)
+            looks_bar, looks_head = flat_bar()
             looks_title = QLabel(tt("Quick Looks"))
             looks_title.setStyleSheet(self.on_this.styleSheet())
             looks_note = QLabel(tt("Sets Tone"))
             looks_note.setToolTip(tr("A look sets the Tone filter (Crisp sets Crisp too); fine-tune it after"))
-            looks_note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 13px; background: transparent;")
+            looks_note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 12px; background: transparent;")
             looks_head.addWidget(looks_title)
             looks_head.addWidget(looks_note)
             looks_head.addStretch(1)
-            looks_box.addLayout(looks_head)
+            looks_box.addWidget(looks_bar)
             self.looks = LookGrid(self.use_look)
-            looks_box.addWidget(self.looks)
+            grid_pad = QVBoxLayout()
+            grid_pad.setContentsMargins(16, 12, 16, 14)
+            grid_pad.addWidget(self.looks)
+            looks_box.addLayout(grid_pad)
 
         # The picked filter's name (and a plugin's note), over its settings.
         self.title = QLabel("")
-        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 17px; font-weight: 800; background: transparent;")
+        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: {theme.SECTION_TITLE_PX - 1}px; font-weight: 800; background: transparent;")
         # A long note wraps under the name rather than widening the window (Dew row 162).
         self.title.setWordWrap(True)
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -1658,32 +1715,33 @@ class FiltersDialog(CardWindow):
         card.setStyleSheet(NUMBER_STYLE + _pick_style("filterPick"))
         right = QVBoxLayout(card)
         right.setContentsMargins(0, 0, 0, 0)
-        right.setSpacing(14)
+        right.setSpacing(0)
         if picture:
             self.preview = BeforeAfter(source.id, grab,
                                        draft=lambda: [f.model_copy(deep=True) for f in self._drawn_filters()])
             # (Petal) the picture on a card of its own, saying what to do with it
             self.preview_card = QFrame()
             self.preview_card.setObjectName("filterPreviewCard")
-            self.preview_card.setStyleSheet(SECTION_STYLE.format(name="filterPreviewCard"))
+            self.preview_card.setStyleSheet(FLAT_PART.format(name="filterPreviewCard"))
             seen = QVBoxLayout(self.preview_card)
-            seen.setContentsMargins(14, 12, 14, 14)
-            seen.setSpacing(10)
-            seen_head = QHBoxLayout()
-            seen_head.setContentsMargins(4, 0, 0, 0)
-            seen_head.setSpacing(8)
+            seen.setContentsMargins(0, 0, 0, 0)
+            seen.setSpacing(0)
+            seen_bar, seen_head = flat_bar(top_line=False)
             seen_title = QLabel(tt("Before and After"))
-            seen_title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
+            seen_title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX - 1}px;"
                                      " background: transparent;")
             seen_note = QLabel(tt("Drag the Line"))
-            seen_note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 13px; background: transparent;")
+            seen_note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 12px; background: transparent;")
             seen_head.addWidget(seen_title)
             seen_head.addWidget(seen_note)
             seen_head.addStretch(1)
-            seen.addLayout(seen_head)
-            seen.addWidget(self.preview, 1)
+            seen.addWidget(seen_bar)
+            picture_pad = QVBoxLayout()
+            picture_pad.setContentsMargins(16, 12, 16, 12)
+            picture_pad.addWidget(self.preview, 1)
+            seen.addLayout(picture_pad)
             self.preview.setFixedHeight(PREVIEW_TALL)  # a little shorter in its card, so Tone's settings keep their room
-            self.preview_card.setFixedHeight(12 + 22 + 10 + PREVIEW_TALL + 14)  # never squeezed: the picture whole
+            self.preview_card.setFixedHeight(40 + 12 + PREVIEW_TALL + 12)  # never squeezed: the picture whole
             right.addWidget(self.preview_card)
         if live_sound:
             try:
@@ -1699,12 +1757,13 @@ class FiltersDialog(CardWindow):
             right.addWidget(self.sound_view)
         self.form_card = QFrame()
         self.form_card.setObjectName("filterFormCard")
-        self.form_card.setStyleSheet(SECTION_STYLE.format(name="filterFormCard"))
+        self.form_card.setStyleSheet(FLAT_PART.format(name="filterFormCard"))
         form_box = QVBoxLayout(self.form_card)
-        form_box.setContentsMargins(18, 14, 14, 14)
-        form_box.setSpacing(12)
-        title_row = QHBoxLayout()
-        title_row.setSpacing(10)
+        form_box.setContentsMargins(0, 0, 0, 0)
+        form_box.setSpacing(0)
+        # the picked filter's bar: a line over it only under the picture (sound's view draws its own)
+        title_bar, title_row = flat_bar(top_line=picture, height=44)
+        title_row.setContentsMargins(16, 6, 16, 6)
         self.title_mark = QLabel()  # (Petal) the picked filter's tile before its name
         self.title_mark.setStyleSheet("background: transparent;")
         self.title_mark.setFixedSize(26, 26)
@@ -1713,25 +1772,39 @@ class FiltersDialog(CardWindow):
         title_row.addWidget(self.save_look_button)
         title_row.addWidget(self.reset_button)
         title_row.addWidget(self.remove_button)
-        form_box.addLayout(title_row)
-        form_box.addWidget(self.form_area, 1)
+        form_box.addWidget(title_bar)
+        form_pad = QVBoxLayout()
+        form_pad.setContentsMargins(16, 10, 8, 10)
+        form_pad.addWidget(self.form_area, 1)
+        form_box.addLayout(form_pad, 1)
         right.addWidget(self.form_card, 1)
 
         body = QHBoxLayout()
-        body.setSpacing(16)
+        body.setSpacing(0)
+        # (0.8 flat) the left column on one hairline down its right side
+        left_column = QFrame()
+        left_column.setObjectName("filtersLeft")
+        left_column.setStyleSheet(f"#filtersLeft {{ background: transparent; border: none; border-radius: 0px;"
+                                  f" border-right: 1px solid {theme.PANE_LINE}; }}")
+        left_column.setFixedWidth(COLUMN + 1)
+        column = QVBoxLayout(left_column)
+        column.setContentsMargins(0, 0, 1, 0)
+        column.setSpacing(0)
+        column.addWidget(self.list_card, 1)
         if self.looks is not None:
-            column = QVBoxLayout()
-            column.setSpacing(14)
-            column.addWidget(self.list_card, 1)
             column.addWidget(self.looks_card, 0)
-            body.addLayout(column, 0)
-        else:
-            body.addWidget(self.list_card, 0)
+        body.addWidget(left_column, 0)
         body.addWidget(card, 1)
+        head = QWidget()  # (0.8 flat) the head bar over one hairline
+        head.setObjectName("filtersHead")
+        head.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        head.setStyleSheet(f"#filtersHead {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        header.setContentsMargins(16, 12, 16, 12)
+        head.setLayout(header)
         root = QVBoxLayout(self.card)
-        root.setContentsMargins(24, 20, 24, 22)
-        root.setSpacing(16)
-        root.addLayout(header)
+        root.setContentsMargins(1, 1, 1, 1)
+        root.setSpacing(0)
+        root.addWidget(head)
         root.addLayout(body, 1)
         self.apply_button = QPushButton(tt("Apply"))
         self.apply_button.setStyleSheet(theme.PRIMARY_STYLE + theme.APPLY_COLORS)
@@ -1743,15 +1816,19 @@ class FiltersDialog(CardWindow):
             cancel.setStyleSheet(RAISED_PILL + theme.CANCEL_COLORS)
             cancel.setCursor(Qt.CursorShape.PointingHandCursor)
             cancel.clicked.connect(self.reject)
-            footer = QHBoxLayout()
-            promise = QLabel(tt("Nothing Changes on Stream Until You Press Apply") if picture
-                             else tt("Nothing Changes on Stream Until You Press Apply"))
-            promise.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 13px; background: transparent;")
+            foot = QWidget()  # (0.8 flat) the foot bar under one hairline
+            foot.setObjectName("filtersFoot")
+            foot.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            foot.setStyleSheet(f"#filtersFoot {{ background: transparent; border: none; border-top: 1px solid {theme.PANE_LINE}; }}")
+            footer = QHBoxLayout(foot)
+            footer.setContentsMargins(16, 10, 16, 10)
+            promise = QLabel(tr("Nothing changes on stream until you press Apply."))
+            promise.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 12px; background: transparent;")
             footer.addWidget(promise)
             footer.addStretch(1)
             footer.addWidget(cancel)
             footer.addWidget(self.apply_button)
-            root.addLayout(footer)
+            root.addWidget(foot)
         self._refresh(0)
         self.list.setFocus()  # (not the Add tile, which drew its focus ring as the window opened)
 

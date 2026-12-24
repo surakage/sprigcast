@@ -665,7 +665,8 @@ function drawCatch(view) {
   view.append(el("div", { class: "card hero live" },
     el("div", { class: "walking" }, critter.num ? portrait(critter, c.glimmer, { alt: "" }, true) : "",
        el("div", {}, el("small", { class: "quiet" }, c.glimmer ? "A Glimmer is out!" : "A wild critter is out!"),
-          el("b", { class: "big" }, `${c.name}${c.glimmer ? " ✦" : ""}`),
+          el("b", { class: "big" }, `${c.name}${c.glimmer ? "\u00a0✦" : ""}`),
+          Number.isInteger(c.level) ? el("small", { class: "chip level" }, `Lv ${c.level}`) : "",  // Critters Have Levels
           c.until ? el("small", { class: "quiet" }, ticking("Runs off in ", c.until)) : "")),
     bitsFor(sku) ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
       el("span", {}, `Throw a ${jar}`), el("b", { class: "bits" }, `${bitsFor(sku)}`)) : "",
@@ -803,6 +804,7 @@ function drawThrow(view) {
       type: "button", role: "tab", "aria-selected": id === state.pay ? "true" : "false",
       onclick: () => { state.pay = id; draw(); } }, id === "pouch" ? `From ${label}` : `Use ${label}`))));
   }
+  if (state.pay === "points" && chosen[2] > 0) view.append(subLine());
   if (state.pay === "points" && extras.bundles && chosen[2] > 0) {  // bundles: into the Pouch, a little cheaper
     const [off10, off25] = extras.bundles;
     const price = (n, off) => Math.round((chosen[2] * n * (100 - off)) / 100);
@@ -849,7 +851,8 @@ function aimWords(tag) {
 }
 
 function drawPouch(view) {
-  const rows = ((state.acorn || {}).p || []).filter(([id]) => !["basket", "snap", "snap_bits"].includes(id));
+  const rows = ((state.acorn || {}).p || []).filter(([id]) => !["basket", "snap", "snap_bits"].includes(id)
+    && !id.startsWith("boost:"));
   if (!rows.length) return;
   view.append(section("Your Pouch", el("ul", { class: "menu" }, rows.map(([id, n]) => el("li", {},
     el("button", { type: "button", class: "link", onclick: () => { state.item = id; state.pay = "pouch"; draw(); } },
@@ -930,6 +933,40 @@ function drawBloom(view) {
   input.addEventListener("keydown", (event) => { if (event.key === "Enter") send(); });
   view.append(section("Your Guess", el("div", { class: "row" }, input,
     el("button", { type: "button", class: "primary", onclick: send }, "Send"))));
+  drawBoosts(view, "word_bloom", b.boosts);
+}
+
+// A game's boosts (user 2026-12-24, Bits in applicable places): a named thing that happens now, for Bits. Twitch's
+// rules: never a bet, a prize draw or better odds. One SprigCast couldn't play is saved for the viewer (their Pouch,
+// "boost:<game>:<id>") and used from here with no more Bits.
+function drawBoosts(view, part, boosts) {
+  const rows = (boosts || []).map(([id, label, bits]) => {
+    const sku = `boost-${bits}`;
+    const saved = pouchOf(`boost:${part}:${id}`);
+    const body = { kind: "boost", part, id };
+    if (!saved && !bitsFor(sku)) return null;
+    return el("li", {}, el("span", {}, label, saved ? el("small", { class: "quiet" }, ` ${saved} saved`) : ""),
+      saved ? el("button", { type: "button", class: "primary", onclick: () => act({ ...body, saved: true }, "Using your saved one…") }, "Use")
+        : el("button", { type: "button", class: "bits-button small", "aria-label": `${label}: use ${bitsFor(sku)} Bits`,
+                         onclick: () => buy(sku, body) }, el("b", { class: "bits" }, `${bitsFor(sku)}`)));
+  }).filter(Boolean);
+  if (rows.length) view.append(section("Use Bits", el("ul", { class: "menu boosts" }, rows)));
+}
+
+// Subscribers get part of the points they use here back (SprigCast asks Twitch who is subscribed; what Twitch
+// tells this page only words the line)
+function subLine() {
+  const back = state.snapshot.subs;
+  if (!Array.isArray(back) || !back.some((n) => n > 0)) return "";
+  const unit = pointsUnit();
+  const sub = (window.Twitch.ext.viewer || {}).subscriptionStatus;
+  const tier = sub && { 1000: 1, 2000: 2, 3000: 3 }[sub.tier];
+  if (tier && back[tier - 1] > 0) {
+    return el("p", { class: "quiet small sub-line" }, el("b", { class: "sub-mark" }, "Subscriber"),
+      ` You get ${back[tier - 1]}% of the ${unit} you use back.`);
+  }
+  const tiers = back.map((n, i) => (n > 0 ? `${n}% Tier ${i + 1}` : "")).filter(Boolean).join(", ");
+  return el("p", { class: "quiet small sub-line" }, `Subscribers get ${unit} back: ${tiers}.`);
 }
 
 // Critter Bingo: every viewer's card is made from the game and their Twitch id, the same way SprigCast makes it
@@ -1095,6 +1132,7 @@ function drawSpend(view) {
   if (!state.linked) view.append(shareButton(`Share your Twitch ID to spend your ${pointsUnit()}.`));
   else if (state.points) view.append(el("p", { class: "quiet small" },
     `You have ${Number(state.points.points || 0).toLocaleString()} ${pointsUnit()}.`));
+  if (state.linked) view.append(subLine());
   if (state.spend === "requests") drawRequests(view);
   else if (state.spend === "memes") drawMemes(view);
 }

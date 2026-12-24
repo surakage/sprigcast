@@ -66,7 +66,7 @@ def test_extension_picks_change_the_walker(monkeypatch, tmp_path):
     from sprigcast.store import chat_walkers as cw
 
     monkeypatch.setattr(cw, "PICKS", cw.Picks(tmp_path / "picks.json"))
-    source = cw.ChatWalkersSource("w", {})
+    source = cw.ChatWalkersSource("w", {"starters": False})  # Starter Critters off: picks as before
     kind = cw.village()[3]
     w = source.crowd.come("twitch:42", "Ann", 0.0, source.settings)
     ext.LINK.picks[:] = [{"user": "42", "name": "Ann", "num": kind.num, "glimmer": True},
@@ -75,6 +75,22 @@ def test_extension_picks_change_the_walker(monkeypatch, tmp_path):
     assert (w.num, w.glimmer) == (kind.num, True)
     assert cw.PICKS.of("twitch:42", "Ann") == (kind.num, True)
     assert ext.LINK.picks == []
+
+
+def test_extension_starter_pick_and_switch_with_starter_critters_on(monkeypatch, tmp_path):
+    from sprigcast import partners
+    from sprigcast.store import chat_walkers as cw
+
+    monkeypatch.setattr(partners, "PARTNERS", partners.Partners(tmp_path / "partners.json"))
+    monkeypatch.setattr(cw, "JOURNALS", cw.Journals(tmp_path / "cc.json"))
+    source = cw.ChatWalkersSource("w", {})
+    ext.LINK.picks[:] = [{"user": "42", "name": "Ann", "num": 83, "starter": True},  # not a starter: refused
+                         {"user": "42", "name": "Ann", "num": 4, "starter": True}]
+    source._extension_picks(0.0)
+    assert partners.PARTNERS.partner("twitch:42") == (4, False, partners.START_LEVEL)
+    ext.LINK.picks[:] = [{"user": "42", "name": "Ann", "num": 1, "starter": True}]  # only once
+    source._extension_picks(0.0)
+    assert partners.PARTNERS.partner("twitch:42")[0] == 4 and ext.LINK.picks == []
 
 
 def test_punishments_and_break_tabs_go_in_the_snapshot_only_when_those_plugins_are_on():

@@ -5,7 +5,7 @@ one go, then opens it.
     Name [Face Cam        ]   Canvas (Horizontal | Vertical | Both)   Folder [● Nested Sprigs ▾]
     Start From   [Blank] [Face Cam] [Game] [Chat Box] [Name Bar] [Plugin]
     Put It In    Gaming (on)   Just Chatting   Starting Soon ...                  [All Blooms]
-    Face Cam Uses Logitech C920 · Opens Inside the Sprig Next                  Cancel  Create
+    Face Cam uses Logitech C920. Opens inside the sprig next.                  Cancel  Create
 
 `fill` is plain data in, data out, so it's tested without a screen. A device already in the garden is used again,
 never opened twice; devices are listed on a worker once the sheet shows, so it opens at once. Plugin hands over to
@@ -22,7 +22,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy
 
 from sprigcast.app import icons, theme
-from sprigcast.app.card import FIELD_STYLE, SMALL_SHAPE, CardDialog, screen_room, section_title
+from sprigcast.app.card import BAR_BUTTON, FIELD_STYLE, CardDialog, flat_bar_row, screen_room
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.new_bloom import Found, Pick, _camera_of, _item, _shaded, find_devices, picks_for
 from sprigcast.core.lang import tr, tt
@@ -214,16 +214,18 @@ class StartTile(QAbstractButton):
 class BloomRow(QFrame):
     """A bloom it can go in: its name and a switch. A click anywhere on the row turns it on or off."""
 
-    def __init__(self, bloom_id: str, name: str, has: bool):
+    def __init__(self, bloom_id: str, name: str, has: bool, right: bool = True, last: bool = True):
         super().__init__()
         self.bloom_id = bloom_id
         self.setObjectName("bloomRow")
-        self.setStyleSheet(f"#bloomRow {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
-                           f" border-radius: 12px; }}")
+        # (0.8 flat) a flat row on hairlines: a line under it (not the last row), one between the columns
+        lines = ("" if last else f" border-bottom: 1px solid {theme.PANE_LINE};") + ("" if right else f" border-right: 1px solid {theme.PANE_LINE};")
+        self.setStyleSheet(f"#bloomRow {{ background: transparent; border: none; border-radius: 0px;{lines} }}"
+                           f"#bloomRow:hover {{ background: {theme.RAISED}; }}")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(44)
+        self.setFixedHeight(40)
         row = QHBoxLayout(self)
-        row.setContentsMargins(12, 0, 12, 0)
+        row.setContentsMargins(16, 0, 16, 0)
         row.setSpacing(10)
         mark = QLabel()
         mark.setPixmap(icons.tile_icon("bloom", "green", 22).pixmap(22, 22))
@@ -264,19 +266,13 @@ class NewSprigSheet(CardDialog):
         self.pick: Pick | None = None
         self._named = False
         self._started = False
-        top = QHBoxLayout()
-        top.setSpacing(10)
-        self.body.removeWidget(self.heading)
-        self.heading.setWordWrap(False)
-        top.addWidget(self.heading)
-        mark = QLabel()
-        mark.setPixmap(icons.tile_icon("sprig", "green", 24).pixmap(24, 24))
-        mark.setStyleSheet("background: transparent;")
-        top.addWidget(mark)
-        top.addStretch(1)
-        self.body.addLayout(top)
+        # (0.8 flat, Petal newsprig) the head bar with the sprig tile, flat sections, the foot bar
+        self.flat_shell(("sprig", "green"))
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
 
         line = QHBoxLayout()
+        line.setContentsMargins(24, 12, 20, 14)
         line.setSpacing(16)
         self.name = self.line_edit("Webcam frame, Alerts, Brand bar")
         self.name.setStyleSheet(FIELD_STYLE + f"QLineEdit:disabled {{ color: {theme.MUTED}; background: transparent;"
@@ -307,8 +303,6 @@ class NewSprigSheet(CardDialog):
         line.addLayout(self._labelled("Folder", self.folder))
         self.body.addLayout(line)
 
-        starts = self.section(spacing=10)
-        starts.addWidget(section_title("Start From"))
         tiles = QHBoxLayout()
         tiles.setSpacing(10)
         self.tiles: dict[str, StartTile] = {}
@@ -316,32 +310,33 @@ class NewSprigSheet(CardDialog):
             tile = self.tiles[start.key] = StartTile(start)
             tile.clicked.connect(lambda _=False, key=start.key: self.start_from(key))
             tiles.addWidget(tile, 1)
+        starts = self.flat_section("Start From", margins=(16, 12, 16, 12))
         starts.addLayout(tiles)
 
-        puts = self.section(spacing=10)
-        head = QHBoxLayout()
-        head.setSpacing(10)
-        head.addWidget(section_title("Put It In"))
-        quiet = QLabel(tt("Edits Show in Every Bloom It's In"))
-        quiet.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+        puts = self.flat_section("Put It In", spacing=0, margins=(0, 0, 0, 0))
+        head = flat_bar_row(self.body.itemAt(self.body.count() - 1).widget())  # the note and All Blooms ride in the bar
+        quiet = QLabel(tr("Edits show in every bloom it's in."))
+        quiet.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 12px; background: transparent;")
         head.addWidget(quiet)
         head.addStretch(1)
         self.all = QPushButton(tt("All Blooms"))
-        self.all.setStyleSheet(theme.button_style(16, "6px 18px") + SMALL_SHAPE)
+        self.all.setStyleSheet(theme.button_style(14, "0px 14px") + BAR_BUTTON)
+        self.all.setFixedHeight(28)  # (Petal 412) air above and below it in the 40 px bar
         self.all.setAutoDefault(False)
         self.all.setCursor(Qt.CursorShape.PointingHandCursor)
         self.all.clicked.connect(self._all)
         head.addWidget(self.all)
-        puts.addLayout(head)
         grid = QGridLayout()
-        grid.setSpacing(8)
+        grid.setSpacing(0)
         self.blooms: list[BloomRow] = []
         open_family = {b.id for b in collection.linked_with(bloom.id)} if bloom is not None else set()
         shows = [s for s in collection.scenes if s.kind == "show"]
         ids = {s.id for s in shows}
-        for i, show in enumerate(s for s in shows if s.linked_to not in ids):  # one row a family, as Add to Blooms…
+        families = [s for s in shows if s.linked_to not in ids]  # one row a family, as Add to Blooms…
+        last = (len(families) - 1) // 3
+        for i, show in enumerate(families):
             bloom_id, name = show.id, show.name
-            row = BloomRow(bloom_id, name, False)
+            row = BloomRow(bloom_id, name, False, right=i % 3 == 2 or i == len(families) - 1, last=i // 3 == last)
             row.switch.setChecked(bloom_id in open_family)
             grid.addWidget(row, i // 3, i % 3)
             self.blooms.append(row)
@@ -351,7 +346,7 @@ class NewSprigSheet(CardDialog):
             puts.addLayout(grid)
         else:
             none = QLabel(tr("No blooms yet: it waits in the Sprigs list until you put it in one."))
-            none.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
+            none.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent; padding: 12px 20px;")
             puts.addWidget(none)
             self.all.hide()
 
@@ -381,6 +376,8 @@ class NewSprigSheet(CardDialog):
         folders = self.collection.part_folders()
         self._folder = picked if any(f.id == picked for f in folders) else None
         button = KindPick()
+        button.setStyleSheet(button.styleSheet() + f"QPushButton {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+                             " border-radius: 10px; }" f"QPushButton:hover {{ border-color: {theme.ACCENT}; }}")  # (Petal 411) a pick: the field look
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setAccessibleName(tt("Folder"))
         menu = V1Menu("", button)
@@ -451,17 +448,17 @@ class NewSprigSheet(CardDialog):
             return
         start = BY_KEY[self.start]
         if self.start == "plugin":
-            self.sum.setText(tt("Pick the Plugin Next · It Gets a Sprig of Its Own in Plugins"))
+            self.sum.setText(tr("Pick the plugin next. It gets a sprig of its own in Plugins."))
             return
         first = ""
         if start.uses == "camera":
-            first = tt("{name} Uses {device}", name=self._title(), device=self.pick.name) if self.pick else \
-                tt("No Camera Found")
+            first = tr("{name} uses {device}.", name=self._title(), device=self.pick.name) if self.pick else \
+                tr("No camera found.")
         elif start.uses == "game":
-            first = tt("{name} Uses {device}", name=self._title(), device=self.pick.name) if self.pick else \
-                tt("Shows the Game in Front")
+            first = tr("{name} uses {device}.", name=self._title(), device=self.pick.name) if self.pick else \
+                tr("Shows the game in front.")
         words = [first] if first else []
-        self.sum.setText(" · ".join([*words, tt("Opens Inside the Sprig Next")]))
+        self.sum.setText(" ".join([*words, tr("Opens inside the sprig next.")]))
 
     def _title(self) -> str:
         return self.name.text().strip() or tt(BY_KEY[self.start].name)

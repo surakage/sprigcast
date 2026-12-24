@@ -26,6 +26,10 @@ const PARTS = [
   ["roll_call", "Roll Call", "Leaderboard", "Boards"],
   ["first_five", "First Five", "Leaderboard", "Boards"],
   ["word_bloom", "Word Bloom", "Leaderboard", "Boards"],
+  ["picture_peek", "Picture Peek", "Leaderboard", "Boards"],
+  ["letter_race", "Letter Race", "Leaderboard", "Boards"],
+  ["pond_cast", "Pond Cast", "Leaderboard", "Boards"],
+  ["tier_vote", "Tier Vote", "Leaderboard", "Boards"],
   ["chat_points", "Chat Points", "Leaderboard, and each viewer's own points", "Boards"],
   ["levels", "Levels", "Leaderboard, titles, and each viewer's own XP", "Boards"],
 ];

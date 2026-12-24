@@ -27,6 +27,9 @@ def cw(tmp_path, monkeypatch):
     module = sys.modules["sprigcast_plugin_chat_walkers"]
     module.PICKS = module.Picks(tmp_path / "walkers.json")
     module.JOURNALS = module.Journals(tmp_path / "critter-catch.json")
+    from sprigcast import partners
+
+    monkeypatch.setattr(partners, "PARTNERS", partners.Partners(tmp_path / "critter-partners.json"))
     said = []
     monkeypatch.setattr(community, "say", said.append)
     monkeypatch.setattr(module, "_chat_live", lambda: True)  # chat lines go out only while live
@@ -40,7 +43,9 @@ def cw(tmp_path, monkeypatch):
 
 
 def settings(cw, **more):
-    return {**cw.ChatWalkersSource.defaults, **more}
+    """A leaf's settings. Starter Critters off unless asked: these tests are about walkers, not partners (those are
+    at the end)."""
+    return {**cw.ChatWalkersSource.defaults, "starters": False, **more}
 
 
 def test_walkers_keep_chat_read_and_know_the_151_critters(cw):
@@ -238,7 +243,7 @@ def test_too_few_for_a_royale(cw, arena):
 def test_walkers_come_from_chat_only_while_live_and_are_drawn(cw, monkeypatch):
     monkeypatch.setattr(cw.critter_rig, "ready", cw.critter_rig.strip)  # (its moves there at once)
     monkeypatch.setattr(drawn, "wanted", lambda: True)
-    source = create_source("chat_walkers", "w", {})
+    source = create_source("chat_walkers", "w", {"starters": False})
     clock = [100.0]
     monkeypatch.setattr(cw.time, "monotonic", lambda: clock[0])
     assert source.video_frame() is not None  # one clear frame
@@ -409,7 +414,7 @@ def test_bots_and_listed_accounts_never_walk_and_long_lines_walk_quietly(cw):
     _random = random
     cw._OWN_BOT.update(names=frozenset({"slothbot", "sprigkick"}), at=0.0)
     crowd = cw.Crowd()
-    s = {**cw.ChatWalkersSource.defaults, "hidden_accounts": "Pal, @Bramble"}
+    s = settings(cw, hidden_accounts="Pal, @Bramble")
     rnd = _random.Random(1)
     assert cw.heard(crowd, "twitch:1", "Nightbot", "hello", 1.0, s, rnd) == "hidden"
     assert cw.heard(crowd, "twitch:2", "SlothBot", "hello", 1.0, s, rnd) == "hidden"  # your own chat bot
@@ -794,3 +799,72 @@ def test_nothing_is_said_in_chat_off_air(cw, arena, monkeypatch):
     before = len(cw.said)
     walker_arena.open_royale(walker_arena.ARENA, 0, 0.0, settings(cw, royale=True), lambda line: cw._say({}, line))
     assert walker_arena.ARENA.mode == "royale" and len(cw.said) == before
+
+
+# Starter Critters (user 2026-12-24, partners.py) ------------------------------------------------------------------
+
+def test_a_viewer_walks_only_once_they_pick_a_starter_and_is_told_once(cw):
+    from sprigcast import partners
+
+    cw._ASKED_STARTER.clear()
+    crowd = cw.Crowd()
+    on = settings(cw, starters=True)
+    assert cw.heard(crowd, "twitch:1", "Fern", "hello", 0.0, on) == "no partner"
+    assert not crowd.walkers and "!starter" in cw.said[-1] and "Moplet, Cinderpup, Puddlepip" in cw.said[-1]
+    told = len(cw.said)
+    cw.heard(crowd, "twitch:1", "Fern", "hello again", 1.0, on)
+    assert len(cw.said) == told  # once a stream, not every line
+    cw.heard(crowd, "twitch:1", "Fern", "!join", 2.0, on)  # a game they try to join tells them once more
+    assert len(cw.said) == told + 1
+    cw.heard(crowd, "twitch:1", "Fern", "!join", 3.0, on)
+    assert len(cw.said) == told + 1
+    assert cw.heard(crowd, "twitch:1", "Fern", "!starter cinderpup", 4.0, on) == "starter"
+    assert "picked Cinderpup" in cw.said[-1]
+    w = crowd.walkers["twitch:1"]
+    assert (w.num, w.level) == (4, partners.START_LEVEL) and w.tag(on) == f"Fern Lv {partners.START_LEVEL}"
+    assert w.tag(settings(cw, starters=True, show_levels=False)) == "Fern"
+    cw.heard(crowd, "twitch:1", "Fern", "!critter", 5.0, on)
+    assert "Fern's partner: Cinderpup" in cw.said[-1] and "Bellowhound" in cw.said[-1]
+    house = cw.Crowd()
+    house.keep_house(3, 0.0, on)
+    assert len(house.walkers) == 3  # house walkers never need a partner
+
+
+def test_a_partner_that_grows_changes_its_walker_with_a_sparkle(cw):
+    from sprigcast import partners
+
+    crowd = cw.Crowd()
+    on = settings(cw, starters=True)
+    cw.heard(crowd, "twitch:1", "Fern", "!starter moplet", 0.0, on)
+    w = crowd.walkers["twitch:1"]
+    crowd.follow_partners(on, 1.0)
+    assert w.num == 1 and not cw.growing(w, 1.0)
+    partners.PARTNERS.feed("twitch:1", partners.xp_for(partners.grows_at(1)))
+    crowd.follow_partners(on, 2.0)
+    assert w.num == 2 and w.level >= partners.grows_at(1) and cw.growing(w, 2.5) and not cw.growing(w, 4.0)
+    assert cw._still_key([w], {}, 2.5) is None  # the hill draws while it sparkles
+
+
+def test_walker_switches_to_a_journal_critter_at_its_caught_level(cw, tmp_path):
+    from sprigcast import partners
+
+    crowd = cw.Crowd()
+    on = settings(cw, starters=True)
+    cw.heard(crowd, "twitch:1", "Fern", "!starter puddlepip", 0.0, on)
+    w = crowd.walkers["twitch:1"]
+    assert cw.pick(w, "pilfurr", on) == "not caught"
+    cw.JOURNALS.keepers = {"twitch:1": {"v": format(1 << 83, "x"), "g": "", "lv": {"83": 21}}}
+    cw.JOURNALS.path = None
+    assert cw.pick(w, "pilfurr", on) == "picked"
+    assert partners.PARTNERS.partner("twitch:1") == (83, False, 21) and w.level == 21
+    assert cw.pick(w, "puddlepip", on) == "picked" and w.level == partners.START_LEVEL  # back to the starter
+
+
+def test_a_mod_with_no_starter_still_opens_a_royale_and_anyone_can_ask_wins(cw):
+    crowd = cw.Crowd()
+    on = settings(cw, starters=True, royale=True)
+    assert cw.heard(crowd, "twitch:9", "Mod", "!royale", 0.0, on, boss=True) == "open"
+    assert cw.arena(0.0)["mode"] == "royale" and "twitch:9" not in crowd.walkers
+    cw._WINS_ASKED.clear()
+    assert cw.heard(crowd, "twitch:8", "Fern", "!wins", 1.0, on) == "wins"
+    assert cw.heard(crowd, "twitch:8", "Fern", "!wins", 2.0, on) == "too soon"
