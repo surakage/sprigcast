@@ -919,7 +919,7 @@ class RewardsWindow(CardDialog):
         frame.setObjectName("formRow")
         frame.setStyleSheet(f"#formRow {{ background: transparent; border: none;"
                             f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
-        frame.setMinimumHeight(self.row_tall)
+        frame.setFixedHeight(self.row_tall)  # one height for every row: a two-line note stays inside its row
         outer = QVBoxLayout(frame)
         outer.setContentsMargins(14, 5, 14, 5)
         outer.setSpacing(4)
@@ -958,7 +958,7 @@ class RewardsWindow(CardDialog):
         # (Petal, 1024x768) a short screen: the rows a little shorter, so Limits shows whole
         room = screen_room(self)
         self.short = room is not None and room.height() < 860
-        self.row_tall = FORM_ROW - 4 if self.short else FORM_ROW
+        self.row_tall = FORM_ROW  # (the boxes are 36 high: a shorter row crowds them)
         self.label_w = max(field_label(words).sizeHint().width() for words in ("Name", "Description", "Cost",
                                                                               "Show In")) + 6
         self.fields = QWidget()
