@@ -6087,5 +6087,16 @@
  "Every Destination Is Off": "Toutes les Destinations Sont Éteintes",
  "No destinations go live yet.": "Aucune destination ne passe encore en direct.",
  "Add Destination": "Ajouter une Destination",
- "{n} Found": "{n} trouvés"
+ "{n} Found": "{n} trouvés",
+ "Up to {n} Pictures": "Jusqu'à {n} images",
+ "Record {seconds} s": "Enregistrer {seconds} s",
+ "Stop · {seconds} s": "Arrêter · {seconds} s",
+ "{n} Attached": "{n} joints",
+ "Pick a report to see the conversation.": "Choisissez un signalement pour voir la conversation.",
+ "We'll Add for You": "Nous ajoutons pour vous",
+ "What's on Your Mind?": "Qu'avez-vous en tête ?",
+ "We Fix It Fast": "Nous réparons vite",
+ "Make SprigCast Better": "Améliorer SprigCast",
+ "We Write Back": "Nous répondons",
+ "Drop pictures here, or click to pick": "Déposez des images ici, ou cliquez pour choisir"
 }
