@@ -540,13 +540,14 @@ class ImportWindow(cards.CardDialog):
             facts.append((tr("{n} Blooms", n=len(col.scenes)), tr("All Scenes") if info and info.get("scenes") ==
                           len(col.scenes) else tr("From {n} Scenes", n=info["scenes"]) if info else ""))
             facts.append((tr("{n} Leaves", n=len(leaves)),
-                          tr("of {n} Sources", n=info["sources"]) if info and "sources" in info else ""))
+                          tr("Of {n} Sources", n=info["sources"]) if info and "sources" in info else ""))
             if sounds:
                 facts.append((tr("{n} Sounds", n=len(sounds)), tr("Volume and Filters")))
         if info and info.get("profile"):
             facts.append((tr("Stream Settings"), tr("Frame Rate and Encoder")))
         for n, (top, line) in enumerate(facts):
-            self.brought.addWidget(_fact("", "", top, line), n // 2, n % 2)
+            last_alone = n == len(facts) - 1 and n % 2 == 0  # (Petal 421) its line runs the full width
+            self.brought.addWidget(_fact("", "", top, line), n // 2, n % 2, 1, 2 if last_alone else 1)
         _clear(self.look_rows)
         notes = list(getattr(self.menu, "last_notes", []) or [])
         plugins = plugin_store.needed(w.collection, getattr(w, "plugins_dir", None)) if is_open else []

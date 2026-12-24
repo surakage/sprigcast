@@ -292,7 +292,10 @@ class FeedbackCard(CardDialog):
         self.tab_group = QButtonGroup(self)
         self.send_tab = QPushButton(tt("Send Feedback"))
         self.reports_tab = QPushButton(tt("My Reports"))
+        from sprigcast.app.segmented import room_for_bold
+
         for tab in (self.send_tab, self.reports_tab):
+            room_for_bold(tab)  # (Petal 421) the same side room on both, picked or not
             tab.setCheckable(True)
             tab.setCursor(Qt.CursorShape.PointingHandCursor)
             self.tab_group.addButton(tab)
@@ -481,22 +484,21 @@ class FeedbackCard(CardDialog):
         chat_col.setSpacing(0)
         self.chat_head = QFrame()
         self.chat_head.setObjectName("fbChatBar")
-        self.chat_head.setFixedHeight(40)
+        self.chat_head.setMinimumHeight(40)
         self.chat_head.setStyleSheet(f"#fbChatBar {{ background: {theme.PANE_TITLE}; border: none;"
                                      f" border-bottom: 1px solid {theme.PANE_LINE}; }}"
                                      " #fbChatBar QLabel { background: transparent; border: none; }")
         top = QHBoxLayout(self.chat_head)
-        top.setContentsMargins(EDGE, 0, 20, 0)
+        top.setContentsMargins(EDGE, 8, 20, 8)
         top.setSpacing(8)
-        from sprigcast.app.live_stage import Elided
-
-        self.chat_title = Elided("")
+        self.chat_title = QLabel()
+        self.chat_title.setWordWrap(True)  # (Petal 421) never cut
         self.chat_title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800;"
                                       f" font-size: {theme.SECTION_TITLE_PX - 1}px;")
         top.addWidget(self.chat_title, 1)
         self.chat_id = QLabel()
         self.chat_id.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; font-weight: 600;")
-        top.addWidget(self.chat_id)
+        top.addWidget(self.chat_id, 0, Qt.AlignmentFlag.AlignVCenter)
         self.chat_status = QHBoxLayout()
         top.addLayout(self.chat_status)
         chat_col.addWidget(self.chat_head)
@@ -601,6 +603,9 @@ class FeedbackCard(CardDialog):
     def _show_unread(self) -> None:
         new = sum(1 for report in self.reports or [] if report.get("unread"))
         self.reports_tab.setText(tt("My Reports") + (f" · {new}" if new else ""))
+        from sprigcast.app.segmented import room_for_bold
+
+        room_for_bold(self.reports_tab)  # its new words: room for them lit
 
     def _clear(self, layout) -> None:
         while layout.count():
@@ -665,9 +670,9 @@ class FeedbackCard(CardDialog):
                           f" border-bottom: 1px solid {theme.PANE_LINE}; }}"
                           f"#fbReport:hover {{ background: {theme.RAISED if picked else theme.SELECT_BG}; }}"
                           " #fbReport QLabel { background: transparent; border: none; }")
-        row.setFixedHeight(54)
+        row.setMinimumHeight(54)
         line = QHBoxLayout(row)
-        line.setContentsMargins(EDGE - 16, 0, 16, 0)
+        line.setContentsMargins(EDGE - 16, 8, 16, 8)
         line.setSpacing(8)
         dot = QLabel()
         dot.setFixedSize(8, 8)
@@ -677,7 +682,8 @@ class FeedbackCard(CardDialog):
         line.addWidget(dot)
         col = QVBoxLayout()
         col.setSpacing(1)
-        title = Elided(report.get("title") or tt(KINDS.get(report.get("kind"), KINDS["bug"])[0]))
+        title = QLabel(report.get("title") or tt(KINDS.get(report.get("kind"), KINDS["bug"])[0]))
+        title.setWordWrap(True)  # (Petal 421) names are never cut: a long one takes a second line
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 13px; font-weight: 800;")
         col.addWidget(title)
         bits = [str(report["id"])] if report.get("id") else []
@@ -746,7 +752,7 @@ class FeedbackCard(CardDialog):
         extra = message.get("attachments")
         who = (tt("You") if mine else tt("SlothBloom Team")) + " · " + when(message.get("at"))
         name = QLabel(who + (f" · {tr('{n} Attached', n=extra)}" if extra else ""))
-        name.setStyleSheet(f"color: {theme.MUTED if mine else theme.ACCENT}; font-size: 12px; font-weight: 800;")
+        name.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; font-weight: 800;")
         col.addWidget(name)
         text = QLabel(str(message.get("text") or ""))
         text.setWordWrap(True)
