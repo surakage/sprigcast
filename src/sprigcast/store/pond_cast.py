@@ -1219,22 +1219,50 @@ _HAS_SET: dict[str, bool] = {}
 
 def angler_of(key: str) -> str:
     """Which critter fishes for this viewer: their own partner critter when it has a fishing set (pictures named
-    <critter>-<move><n>.webp in the angler folder), else the default angler."""
+    <critter>-<move><n>.webp in the angler folder), the default angler when theirs has no set yet, and "" when they
+    haven't chosen a critter: then the rod stands in a holder on the dock and fishes without one (user 2026-12-24:
+    "if a critter is not chosen then continue the games ... animation without them as well")."""
     try:
         from sprigcast import partners
 
         critter = str(partners.critter_id(key) or "")
-    except Exception:  # no partners yet in this build, or none picked
+    except Exception:  # no partners in this build
         critter = ""
+    if not critter:
+        return ""
     critter = critter.split("-glimmer")[0]
     if critter and critter not in _HAS_SET:
         _HAS_SET[critter] = (ANGLER / f"{critter}-stand0.webp").is_file()
-    return critter if critter and _HAS_SET[critter] else ANGLER_DEFAULT
+    return critter if _HAS_SET[critter] else ANGLER_DEFAULT
 
 
 # A set without its own strike, cheer or droop pictures borrows these.
 POSE_STAND_INS = {"strike": "pull", "cheer": "back", "droop": "stand"}
 _SETS: dict[str, dict] = {}
+
+
+def _rod_holder(p, camera) -> tuple[float, float, bool]:
+    """A steel rod holder clamped to the dock, for a cast with no critter: a post, a cradle and its shadow. Returns
+    where the rod's butt sits in it."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QLinearGradient, QPen
+
+    x, y, k = camera.point(ANGLER_AT[0] + 0.5, ANGLER_AT[1], ANGLER_AT[2])
+    top = (x + 0.12 * k, y - 1.15 * k)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(0, 0, 0, 70))
+    p.drawEllipse(QRectF(x - 0.5 * k, y - 0.1 * k, 1.0 * k, 0.2 * k))
+    steel = QLinearGradient(QPointF(x - 0.12 * k, 0), QPointF(x + 0.14 * k, 0))
+    for stop, shade in ((0.0, "#4a5056"), (0.45, "#c9d0d6"), (1.0, "#5b6269")):
+        steel.setColorAt(stop, QColor(shade))
+    p.setBrush(steel)
+    p.drawRoundedRect(QRectF(x - 0.3 * k, y - 0.12 * k, 0.6 * k, 0.16 * k), 0.05 * k, 0.05 * k)  # its foot plate
+    p.setPen(QPen(steel, max(1.5, 0.16 * k), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawLine(QPointF(x, y - 0.08 * k), QPointF(*top))
+    p.setPen(QPen(QColor("#2e3338"), max(1.5, 0.2 * k), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawLine(QPointF(top[0] - 0.1 * k, top[1] + 0.22 * k), QPointF(top[0] + 0.12 * k, top[1] - 0.18 * k))  # the cradle
+    p.setPen(Qt.PenStyle.NoPen)
+    return top[0], top[1], True
 
 
 def fishing_set(critter: str) -> dict:
@@ -2779,7 +2807,11 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
         def draw_angler() -> None:
             nonlocal hand
             pose, tilt, squash = angler_pose(phase, at, clock)
-            who = str(v.get("angler") or ANGLER_DEFAULT)
+            who = str(v.get("angler", ANGLER_DEFAULT))
+            if not who:  # nobody's critter: the rod stands in a holder on the dock
+                hand = _rod_holder(p, camera)
+                draw_rod()
+                return
             hand = _angler(p, camera, pose, detail, tilt, squash, False, who)
             if hand[2]:  # this critter's set says the rod shows in front of it here
                 _angler(p, camera, pose, detail, tilt, squash, True, who)

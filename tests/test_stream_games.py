@@ -1050,4 +1050,9 @@ def test_a_cast_from_outside_chat_says_why_not_and_a_quiet_pond_stays_alive(quie
             [f"pull{i}" for i in range(8)]:
         assert (pc.ANGLER / f"moplet-{pose}.webp").is_file(), pose
     assert all((pc.LURES / f"{look}.webp").is_file() for look in pc.ROD_LURES.values())
+    # a viewer with no critter chosen fishes without one: the rod stands in a holder, in every view
+    assert pc.angler_of("twitch:nobody-has-this-key") == ""
+    for phase, at, more in (("cast", 0.5, {}), ("fight", 1.0, {"fight": (2.0, 7, 9, 2, "epic")}), ("lost", 0.5, {"lost": ("away", "Koi", "rare")})):
+        shown = {**base, "name": "Fern", "spot": "garden", "season": "summer", "time": "day", "phase": phase, "at": at, **more}
+        assert pc.paint({**shown, "angler": ""}, settings, 0.5) != pc.paint(shown, settings, 0.5)
     assert {pc.view_of(p) for p in ("cast", "wait", "bite", "fight", "leap", "lost", "idle")} == {"behind", "close", "fight", ""}
