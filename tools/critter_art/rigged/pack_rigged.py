@@ -1,7 +1,7 @@
 """pack_rigged.py <frames dir> <critter>: a rigged critter's pictures into the app's film, as the repo's pack.py does
 (which it uses), with two differences: a knocked-out critter's dust pictures sit where the lying one does, and the
 critter's glimmer colours (<critter>-glimmer.json: [[plain, glimmer], ...]) go into models.json for the app."""
-import json, sys
+import json, os, sys
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -11,7 +11,7 @@ sys.path.insert(0, str(REPO / "tools/critter_art/models"))
 import pack as PK
 
 folder, name = Path(sys.argv[1]), sys.argv[2]
-poses = json.load(open(Path(__file__).resolve().parent / "poses2.json"))
+poses = json.load(open(os.environ.get("POSES") or Path(__file__).resolve().parent / "poses2.json"))  # POSES: a critter's own list
 said = json.loads((folder / f"{name}.0.json").read_text())
 smaller = PK.UNIT / said["px"]
 foot_x, foot_y = (v * smaller for v in said["foot"])
