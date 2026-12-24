@@ -28,9 +28,10 @@ TAU = math.tau
 # from store/pond_cast.py: x across, y up, z away; here that is x, z, y
 SCENE = (28.0, 108.0, 712.0, 484.0)
 EYE, LOOK_AT, FOV = (0.0, 31.0, -60.0), (0.0, 0.0, -4.0), 36.0
-# Two more views of each pond for a cast (VIEW=behind|close; the game's VIEWS in store/pond_cast.py): from behind the
+# Two more views of each pond for a cast (VIEW=behind|close|fight; the game's VIEWS in store/pond_cast.py): from behind the
 # angler on the dock, and low over the water right at the float, with the far bank out of focus.
-VIEWS = {"behind": ((-17.0, 10.0, -31.0), (1.0, -3.5, 3.0), 38.0, 0.0), "close": ((1.2, 1.5, -8.5), (5.0, 0.5, 1.0), 26.0, 0.9)}
+VIEWS = {"behind": ((-17.0, 10.0, -31.0), (1.0, -3.5, 3.0), 38.0, 0.0), "close": ((1.2, 1.5, -8.5), (5.0, 0.5, 1.0), 26.0, 0.9),
+         "fight": ((-15.5, 6.0, -21.5), (0.0, -2.5, -1.0), 40.0, 0.0)}
 VIEW = os.environ.get("VIEW", "")
 BLUR = 0.0  # the lens's f-stop when the far bank should blur (0: everything sharp)
 if VIEW:

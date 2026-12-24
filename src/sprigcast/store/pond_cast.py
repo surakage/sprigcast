@@ -1107,11 +1107,19 @@ _SCENES: dict[tuple, Any] = {}  # (detail, spot, season, time) -> the pond's pic
 # for the fight and the catch. The same numbers as VIEWS in tools/fish_art/pond_scenes.py, which renders each pond from
 # there; a pond without those pictures keeps the whole-pond view throughout.
 VIEWS = {"": (EYE, LOOK_AT, FOV), "behind": ((-17.0, 10.0, -31.0), (1.0, -3.5, 3.0), 38.0),
-         "close": ((1.2, 1.5, -8.5), (5.0, 0.5, 1.0), 26.0)}
+         "close": ((1.2, 1.5, -8.5), (5.0, 0.5, 1.0), 26.0), "fight": ((-15.5, 6.0, -21.5), (0.0, -2.5, -1.0), 40.0)}
 ANGLER_AT = (DOCK_X + 0.3, 1.25, DOCK_END - 2.2)  # where the angler stands on the dock
 ANGLER = Path(__file__).resolve().parent / "assets" / "pond_cast" / "angler"
-ANGLER_FOOT, ANGLER_TALL, ANGLER_PX = (138 / 280, 299 / 308), 308, 150 / 2.3  # its feet in the picture; dots a game unit
+ANGLER_FOOT, ANGLER_TALL, ANGLER_PX = (138 / 286, 305 / 314), 314, 150 / 2.3  # its feet in the picture; dots a game unit
+ANGLER_HAND = (1.05, 2.0)  # where it holds the rod: game units right of and above its feet
+# The rod's tip with nothing on the line, per view: seen close from behind, the angler holds it lower and further out.
+ROD_TIPS = {"fight": (ANGLER_AT[0] + 5.2, 6.4, ANGLER_AT[2] + 3.0)}
+LURES = Path(__file__).resolve().parent / "assets" / "pond_cast" / "lures"
+LURE_TIE, LURE_MIDDLE, LURE_MOUTH = (0.116, 0.375), (0.5, 0.47), (0.2, 0.47)  # shares of the lure's picture
+LURE_LONG = 3.4  # game units, nose ring to tail hook, on the whole pond (sign-sized, like the old float)
+ROD_LURES = {"twig": "perch", "bamboo": "shad", "willow": "fire", "moon": "night"}  # each rod comes with its own
 _ANGLERS: dict[tuple, Any] = {}
+_LURES: dict[str, Any] = {}
 _NO_VIEW: set[tuple] = set()
 
 
@@ -1122,11 +1130,11 @@ def _camera(view: str = ""):
 
 
 def view_of(phase: str) -> str:
-    return {"cast": "behind", "wait": "close", "bite": "close"}.get(phase, "")
+    return {"cast": "behind", "wait": "close", "bite": "close", "fight": "fight"}.get(phase, "")
 
 
 def _view_picture(detail: float, spot: str, season: str, time: str, view: str):
-    """A pond seen from behind the angler or close at the float, or None when that picture isn't there."""
+    """A pond seen from behind the angler or close at the lure, or None when that picture isn't there."""
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage
 
@@ -1145,24 +1153,114 @@ def _view_picture(detail: float, spot: str, season: str, time: str, view: str):
     return _keep_scene(key, image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied))
 
 
-def _angler(p, camera, pose: str, detail: float) -> None:
-    """The angler on the dock, seen from behind."""
-    from PySide6.QtCore import QRectF
-    from PySide6.QtGui import QImage
+def angler_pose(phase: str, at: float, clock: float) -> tuple[str, float, float]:
+    """Which picture of the angler to show, how far it leans (degrees, back from the water is below zero) and how
+    much it squashes down (0-1): it winds up and throws on a cast, stands breathing while it waits, braces and heaves
+    against a fish, throws its arms up at a catch and droops when one gets away."""
+    if phase == "cast":
+        if at < 0.3:  # winds up, leaning back
+            return f"back{min(2, int(at / 0.1))}", -9.0 * math.sin(at / 0.3 * math.pi / 2), 0.0
+        if at < 0.72:  # and throws, following through
+            u = (at - 0.3) / 0.42
+            return f"throw{min(5, int(u * 6))}", -9.0 + 17.0 * _ease_out(u), 0.05 * math.sin(u * math.pi)
+        return f"stand{int(clock * 5) % 6}", 8.0 * math.exp(-(at - 0.72) * 7.0), 0.0
+    if phase == "bite":  # it starts, then sets the hook
+        return "pull0", -12.0 * min(1.0, at / 0.18), 0.06 * math.exp(-at * 8.0)
+    if phase == "fight":
+        heave = tug(clock)
+        return f"pull{int(clock * 9) % 8}", -7.0 - 9.0 * heave + 1.2 * math.sin(clock * 13.0), 0.05 * heave
+    if phase == "leap":
+        if at < 0.6:
+            return "pull2", -16.0 * (1 - at / 0.6), 0.0
+        hop = abs(math.sin((at - 0.6) * 7.0)) * math.exp(-(at - 0.6) * 0.9)  # a few happy hops
+        return f"back{(0, 1, 2, 1)[int(at * 8) % 4]}", 0.0, -0.07 * hop
+    if phase == "lost":
+        return "stand0", 5.0 * (1 - math.exp(-at * 3.0)), 0.07 * (1 - math.exp(-at * 3.0))
+    return f"stand{int(clock * 5) % 6}", 0.0, 0.0
+
+
+def tug(clock: float) -> float:
+    """How hard a hooked fish is pulling right now, 0-1: it surges, eases while the angler gains line, and surges
+    again, never quite on the beat."""
+    return max(0.0, math.sin(clock * 2.3) * 0.75 + math.sin(clock * 3.7 + 1.3) * 0.35) ** 1.6
+
+
+def _angler(p, camera, pose: str, detail: float, lean: float = 0.0, squash: float = 0.0) -> tuple[float, float]:
+    """The angler on the dock, seen from behind, turned about its feet by `lean`. Returns where its hand holds the rod."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QImage
 
     x, y, k = camera.point(*ANGLER_AT)
     tall = ANGLER_TALL / ANGLER_PX * k
-    key = (pose, round(tall * detail / 16))
-    image = _ANGLERS.get(key)
+    image = _ANGLERS.get(pose)
     if image is None:
         image = QImage(str(ANGLER / f"moplet-{pose}.webp"))
-        if len(_ANGLERS) > 6:
-            _ANGLERS.pop(next(iter(_ANGLERS)))
-        _ANGLERS[key] = image
+        _ANGLERS[pose] = image  # a couple of dozen small pictures at most
+    turn = math.radians(lean)
+    up = 1.0 - squash
+    hx, hy = ANGLER_HAND[0] * k * (1 + squash * 0.6), -ANGLER_HAND[1] * k * up
+    hand = (x + hx * math.cos(turn) - hy * math.sin(turn), y + hx * math.sin(turn) + hy * math.cos(turn))
     if image.isNull():
-        return
+        return hand
     wide = tall * image.width() / image.height()
-    p.drawImage(QRectF(x - wide * ANGLER_FOOT[0], y - tall * ANGLER_FOOT[1], wide, tall), image)
+    p.save()
+    p.translate(x, y)
+    p.rotate(lean)
+    p.scale(1 + squash * 0.6, up)
+    p.setBrush(QColor(0, 0, 0, 60))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.drawEllipse(QRectF(-wide * 0.36, -tall * 0.045, wide * 0.72, tall * 0.09))  # its shadow on the boards
+    p.drawImage(QRectF(-wide * ANGLER_FOOT[0], -tall * ANGLER_FOOT[1], wide, tall), image)
+    p.restore()
+    return hand
+
+
+def _lure(p, at, long: float, turn: float = 0.0, look: str = "perch", hold=LURE_MIDDLE, water: float | None = None,
+          alpha: float = 1.0) -> tuple[float, float]:
+    """The lure: a painted minnow plug with a diving lip, split rings and two treble hooks, nose to the left where the
+    line ties. `hold` (a share of its picture) is put at `at` and it is turned about that point by `turn` degrees.
+    With `water` (the surface's height on screen) what is under it shows dimly, and a bright line marks where the
+    water meets it. Returns where the line ties, so the line always ends on its ring."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QPen
+
+    image = _LURES.get(look)
+    if image is None:
+        image = QImage(str(LURES / f"{look}.webp"))
+        _LURES[look] = image
+    tall = long / 0.87 * 220 / 380  # the lure fills 87 in 100 of its picture's width
+    wide = long / 0.87
+    angle = math.radians(turn)
+    dx, dy = (LURE_TIE[0] - hold[0]) * wide, (LURE_TIE[1] - hold[1]) * tall
+    tie = (at[0] + dx * math.cos(angle) - dy * math.sin(angle), at[1] + dx * math.sin(angle) + dy * math.cos(angle))
+    if image.isNull():
+        return tie
+    reach = wide + tall
+
+    def draw(top: float, bottom: float, see: float) -> None:
+        if bottom <= top:
+            return
+        p.save()
+        p.setClipRect(QRectF(at[0] - reach, top, 2 * reach, bottom - top), Qt.ClipOperation.IntersectClip)
+        p.setOpacity(see)
+        p.translate(at[0], at[1])
+        p.rotate(turn)
+        p.drawImage(QRectF(-hold[0] * wide, -hold[1] * tall, wide, tall), image)
+        p.restore()
+
+    if water is None:
+        draw(at[1] - reach, at[1] + reach, alpha)
+        return tie
+    draw(at[1] - reach, water, alpha)
+    draw(water, at[1] + reach, 0.34 * alpha)
+    half = math.sqrt(max(0.0, 1 - ((water - at[1]) / (0.21 * tall)) ** 2)) * 0.36 * wide  # the body is an oval, about
+    if half > 1.0:
+        p.setPen(QPen(QColor(255, 255, 255, int(190 * alpha)), max(1.2, 0.012 * wide), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        middle = at[0] + (0.47 - hold[0]) * wide * math.cos(angle)
+        p.drawArc(QRectF(middle - half, water - half * 0.09, 2 * half, half * 0.18), 180 * 16, 180 * 16)
+        p.drawLine(QPointF(middle - half, water), QPointF(middle - half * 0.82, water))
+    return tie
 
 
 def _shore(x: float, z: float) -> float:
@@ -1732,52 +1830,6 @@ def _drops(p, camera, seed: int, x: float, z: float, t: float, count: int = 10, 
         lp.orb(p, qx, qy, rng.uniform(0.22, 0.45) * qk * size, "#d6f1f6")
 
 
-def _bobber(p, camera, x: float, y: float, z: float, size: float = 1.0, afloat: bool = False) -> tuple[float, float, float]:
-    """A round float: glossy red on top, white below, a dark band and a little stem. Seen close (afloat), it sits in
-    the water to its band: what is under the surface shows dimly, with a bright line where the water meets it."""
-    from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QPen, QRadialGradient
-
-    if afloat:
-        wx, wy, k = camera.point(x, 0.0, z)
-        r = 0.98 * k * size
-        sx, sy = wx, wy + y * k - 0.12 * r
-        p.save()
-        p.setClipRect(QRectF(sx - 3 * r, sy - 4 * r, 6 * r, wy - (sy - 4 * r)))
-        _bobber(p, camera, x, (sy - wy) / k - 0.5 + 0.0, z, size)
-        p.restore()
-        p.save()
-        p.setClipRect(QRectF(sx - 3 * r, wy, 6 * r, 3 * r))
-        p.setOpacity(0.3)
-        _bobber(p, camera, x, (sy - wy) / k - 0.5, z, size)
-        p.restore()
-        half = math.sqrt(max(0.0, r * r - (wy - sy) ** 2))
-        p.setPen(QPen(QColor(255, 255, 255, 200), max(1.2, 0.05 * r), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawArc(QRectF(sx - half, wy - half * 0.16, 2 * half, half * 0.32), 180 * 16, 180 * 16)
-        return sx, sy, k * size
-    sx, sy, k = camera.point(x, y + 0.5, z)
-    k *= size
-    r = 0.98 * k
-    ball = QRectF(sx - r, sy - r, 2 * r, 2 * r)
-    p.setPen(QPen(QColor("#b01c1c"), 0.42 * k, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawLine(QPointF(sx, sy - r), QPointF(sx, sy - 1.42 * r))
-    p.setPen(Qt.PenStyle.NoPen)
-    for start, light, middle, dark in ((0, "#ff8a78", "#e22a24", "#8e1010"), (180, "#ffffff", "#f1efe8", "#8f9aa4")):
-        shade = QRadialGradient(QPointF(sx - 0.35 * r, sy - 0.45 * r), 1.75 * r)
-        shade.setColorAt(0.0, QColor(light))
-        shade.setColorAt(0.45, QColor(middle))
-        shade.setColorAt(1.0, QColor(dark))
-        p.setBrush(shade)
-        p.drawChord(ball, start * 16, 180 * 16)
-    p.setPen(QPen(QColor(34, 30, 32), max(1.0, 0.16 * k)))
-    p.drawLine(QPointF(sx - r * 0.97, sy), QPointF(sx + r * 0.97, sy))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(255, 255, 255, 210))
-    p.drawEllipse(QPointF(sx - 0.36 * r, sy - 0.48 * r), 0.2 * r, 0.13 * r)
-    return sx, sy, k
-
-
 # How each rod looks: (dark edge, wood, light edge, grip, wrapping, metal, thickness at the butt)
 ROD_LOOKS = {"twig": ("#3f2a17", "#7d5836", "#b48a5c", "#5e4128", "#c9b083", "#8f8a80", 6.4),
              "bamboo": ("#7a6430", "#cfb566", "#f3e2a4", "#b98a58", "#3f6a3a", "#c9a24a", 5.6),
@@ -1893,13 +1945,13 @@ def _line(p, tip, end, sag: float, alpha: int = 170, shake: float = 0.0, tint=No
 LAND = (-4.0, -1.5)  # where a fish is brought in to, off the end of the dock
 
 
-def _fish_at(clock: float, share: float, ice: bool = False) -> tuple[float, float]:
+def _fish_at(clock: float, share: float, ice: bool = False, come: float = 0.85) -> tuple[float, float]:
     """Where a hooked fish is: it runs from side to side, and comes in toward the dock as the reeling goes (share 0-1).
     Under ice it can only tug at the hole."""
     share = max(0.0, min(1.0, share))
     if ice:
         return BOBBER[0] + 0.5 * math.sin(clock * 7.0), BOBBER[2] + 0.3 * math.sin(clock * 5.0 + 1.0)
-    cx, cz = BOBBER[0] + (LAND[0] - BOBBER[0]) * share * 0.85, BOBBER[2] + (LAND[1] - BOBBER[2]) * share * 0.85
+    cx, cz = BOBBER[0] + (LAND[0] - BOBBER[0]) * share * come, BOBBER[2] + (LAND[1] - BOBBER[2]) * share * come
     run = 7.5 * (1 - 0.6 * share)
     return (cx + run * (math.sin(clock * 1.9) + 0.3 * math.sin(clock * 4.3 + 1.0)),
             cz + 0.42 * run * math.sin(clock * 1.3 + 0.8))
@@ -2566,7 +2618,7 @@ def _small_bobber(p, circle, phase: str, at: float, clock: float, bite_in: float
 
 
 def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image) -> None:
-    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 
     from sprigcast.core import lowpoly as lp
@@ -2603,14 +2655,13 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
     bar = None
     word = "!" + (str(settings.get("command") or "cast").strip().lstrip("!") or "cast")
     card = False
-    if v.get("name"):  # the rod leans out from the dock's end; it bends and turns toward a fish that pulls
-        base = camera.point(DOCK_X + 0.5, 1.7, DOCK_END - 1.0)
-        if view == "behind":  # the angler holds it
-            pose = "back" if at < 0.26 else "swing" if at < 0.44 else "throw" if at < 0.9 else "stand"
-            _angler(p, camera, pose if phase == "cast" else "stand", detail)
-            base = camera.point(ANGLER_AT[0] + 0.9, ANGLER_AT[1] + 1.9, ANGLER_AT[2] + 0.4)
+    if v.get("name"):  # the angler stands on the dock with the rod; it bends and turns toward a fish that pulls
+        look = ROD_LURES.get(v.get("rod") or "twig", "perch")
+        long = LURE_LONG * small  # the lure's length in game units
+        rod_tip = ROD_TIPS.get(view, ROD_TIP)
         bend, lean = 0.0, 0.0
         fx, fz = bx, bz
+        heave = 0.0
         if phase == "cast":
             bend = -3.4 * math.sin(min(1.0, at / 0.3) * math.pi) if at < 0.3 else \
                 2.6 * math.exp(-(at - 0.3) * 6.0) * math.sin((at - 0.3) * 14.0 + 1.2)  # back, then it whips forward
@@ -2621,10 +2672,14 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
         elif phase == "fight":
             progress, need, left, helpers, rarity = v["fight"]
             share = min(1.0, progress / need) if need else 0.25
-            fx, fz = _fish_at(clock, share, ice)
+            come = 0.12 if view == "fight" else 0.85  # seen from the dock, it stays out in front of the angler
+            fx, fz = _fish_at(clock, share, ice, come)
+            heave = tug(clock)
             far = min(1.3, math.hypot(fx - ROD_TIP[0], fz - ROD_TIP[2]) / 13.0)
-            bend = 2.2 + 2.2 * far + 0.3 * math.sin(clock * 15.0) + 0.5 * math.sin(clock * 2.3) * far
+            bend = 2.0 + 1.8 * far + 1.9 * heave + 0.25 * math.sin(clock * 15.0)
             lean = (fx - ROD_TIP[0]) * 0.3
+            if view == "fight":  # seen close, the same pull is a smaller share of the rod
+                bend, lean = bend * 0.5, lean * 0.3
         elif phase == "bite":
             bend = 3.0 * min(1.0, at / 0.2)
         elif phase == "leap":
@@ -2636,52 +2691,79 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
             sway = 0.28 * math.sin(clock * 3.1) + 0.14 * math.sin(clock * 7.3)
         elif phase in ("wait", "idle"):
             sway = 0.06 * math.sin(clock * 1.7)
-        rest = camera.point(*ROD_TIP)
-        tip = camera.point(ROD_TIP[0] + bend * 0.62 + lean + sway, ROD_TIP[1] - bend * (1.0 if bend > 0 else 0.6),
-                           ROD_TIP[2] + bend * 0.25)
-        if view != "close":  # close at the float the rod is out of the picture: only its line comes in
-            tip = (*_rod(p, base, rest, tip, v.get("rod") or "twig"), tip[2])
+        rest = camera.point(*rod_tip)
+        tip = camera.point(rod_tip[0] + bend * 0.62 + lean + sway, rod_tip[1] - bend * (1.0 if bend > 0 else 0.6),
+                           rod_tip[2] + bend * 0.25)
+
+        def draw_rod() -> None:  # in the angler's hand; seen close from behind it is drawn bigger, like the angler
+            nonlocal tip
+            grow = max(1.0, camera.point(*ANGLER_AT)[2] / 24.0)
+            p.save()
+            p.translate(hand[0], hand[1])
+            p.scale(grow, grow)
+            end = _rod(p, (0.0, 0.0), ((rest[0] - hand[0]) / grow, (rest[1] - hand[1]) / grow),
+                       ((tip[0] - hand[0]) / grow, (tip[1] - hand[1]) / grow), v.get("rod") or "twig")
+            p.restore()
+            tip = (hand[0] + end[0] * grow, hand[1] + end[1] * grow, tip[2])
+
+        hand = (0.0, 0.0)
+        def draw_angler() -> None:
+            nonlocal hand
+            pose, tilt, squash = angler_pose(phase, at, clock)
+            hand = _angler(p, camera, pose, detail, tilt, squash)
+            draw_rod()
+
+        if not near and phase != "fight":  # close at the lure the angler and rod are out of the picture
+            draw_angler()  # (in a fight it is drawn after the water, which it stands in front of)
         gear = pg.RODS.get(v.get("rod") or "twig", pg.RODS["twig"])[0]
         if v.get("bait") in pg.BAIT:
             gear += f" · {pg.BAIT[v['bait']][0]}"
-        if phase == "cast":  # the bobber flies out in an arc, the line trailing loose behind it, and lands with a splash
+        if phase == "cast":  # the lure flies out in an arc, the line trailing loose behind it, and lands with a splash
             u = _ease_out(at / pg.CAST_S)
-            x = ROD_TIP[0] + (bx - ROD_TIP[0]) * u
-            z = ROD_TIP[2] + (bz - ROD_TIP[2]) * u
-            y = ROD_TIP[1] * (1 - u) + 7.0 * math.sin(u * math.pi)
-            end = _bobber(p, camera, x, y, z)
-            _line(p, tip, (end[0], end[1] - 0.9 * end[2]), -18 * math.sin(u * math.pi) + 22 * u, 190, 5 * math.sin(at * 14) * (1 - u))
+            x = rod_tip[0] + (bx - rod_tip[0]) * u
+            z = rod_tip[2] + (bz - rod_tip[2]) * u
+            y = rod_tip[1] * (1 - u) + 7.0 * math.sin(u * math.pi)
+            sx, sy, k = camera.point(x, y + 0.2, z)
+            tie = _lure(p, (sx, sy), long * k, -38 + 80 * u + 10 * math.sin(at * 23), look)
+            _line(p, tip, tie, -18 * math.sin(u * math.pi) + 22 * u, 190, 5 * math.sin(at * 14) * (1 - u))
             banner = [(f"{v['name']} cast a line!", 28, pen.text_color, QFont.Weight.Black), (gear, 20, pen.dim, QFont.Weight.DemiBold)]
         elif phase == "wait":
-            bob = 0.16 * math.sin(clock * 3.7) - dip
-            for i in range(3):  # rings spread from the bobber
+            twitch = math.exp(-((clock % 2.6) / 0.22) ** 2) if dip < 0.05 else 0.0  # now and then the angler twitches it
+            bob = 0.1 * math.sin(clock * 3.7) - 1.1 * dip
+            lx = bx - 0.7 * small * twitch
+            for i in range(3):  # rings spread from the lure
                 grow = ((clock * 0.45 + i / 3) % 1.0)
-                _ring(p, camera, bx, bz, 1.6 + grow * 6.5, int(150 * (1 - grow)), 1.8)
+                _ring(p, camera, lx, bz, 1.6 + grow * 6.5, int(150 * (1 - grow)), 1.8)
             if at < 0.6:
-                _drops(p, camera, 11, bx, bz, at, 9, 0.8 * small, small)
+                _drops(p, camera, 11, bx, bz, at, 9, 0.8 * small, small * small)
                 _ring(p, camera, bx, bz, 2 + at * 10, int(200 * (1 - at / 0.6)), 2.5)
             if dip > 0.05:
                 _ring(p, camera, bx, bz, 1.2 + dip * 3, int(220 * min(1.0, dip * 2)), 2.2)
-            if near and not ice:  # something dark noses up to the float before each nibble, and at the bite
+            if near and not ice:  # something dark noses up to the lure before each nibble, and at the bite
                 for n in (1.6, 0.7, 0.0):
                     come = 1 - min(1.0, abs(bite_in - n - 0.25) / 0.9)
                     if come > 0:
                         lp.shadow(p, camera, bx + 1.2 + (1 - come) * 5.0, -0.3, bz + 0.8 + (1 - come) * 2.5,
                                   1.3 + 0.5 * come, int(170 * come))
-            end = _bobber(p, camera, bx, bob * small, bz, small, near)
-            settle = min(1.0, at / 0.8)  # the line settles after the cast, sways in the breeze, and twitches at a nibble
-            sag = 22 + 12 * settle + 4.5 * math.sin(clock * 1.1) - 30 * min(1.0, dip * 1.6)
-            _line(p, tip, (end[0], end[1] - 0.9 * end[2]), sag, 185, 2.2 * math.sin(clock * 0.9 + 1) + 6 * dip * math.sin(clock * 30))
+            wx, wy, k = camera.point(lx, 0.0, bz)
+            settle = min(1.0, at / 0.8)  # it plunges in after the cast and bobs back up; a nibble tips its tail down
+            plunge = 0.9 * math.exp(-at * 5.0) * math.cos(at * 9.0)
+            tie = _lure(p, (wx, wy - (bob - plunge) * small * k - 0.03 * long * k), long * k,
+                        3 * math.sin(clock * 2.1) - 16 * twitch + 24 * min(1.0, dip * 2), look, water=wy)
+            sag = 22 + 12 * settle + 4.5 * math.sin(clock * 1.1) - 30 * min(1.0, dip * 1.6) - 26 * twitch
+            _line(p, tip, tie, sag, 185, 2.2 * math.sin(clock * 0.9 + 1) + 6 * dip * math.sin(clock * 30))
             banner = [(f"{v['name']} is fishing…", 28, pen.text_color, QFont.Weight.Bold), (gear, 20, pen.dim, QFont.Weight.DemiBold)]
-        elif phase == "bite":
-            under = min(1.0, at / 0.15)
+        elif phase == "bite":  # the lure is snatched under and dragged off, the line going tight
+            under = _ease_out(min(1.0, at / 0.22))
             _ring(p, camera, bx, bz, 2.4 + (clock * 9) % 4.0, 160, 2.4)
             _ring(p, camera, bx, bz, 5.0 + (clock * 7) % 4.0, 90)
-            _drops(p, camera, 12, bx, bz, at, 12, 1.0 * small, small)
             if near and not ice:
-                lp.shadow(p, camera, bx + 0.5, -0.3, bz + 0.4, 1.9, 190)
-            end = _bobber(p, camera, bx, (-0.35 - 0.6 * under) * small, bz, small, near)
-            _line(p, tip, (end[0], end[1] - 0.5 * end[2]), 26 * (1 - under), 220, 1.6 * math.sin(clock * 38))
+                lp.shadow(p, camera, bx + 0.9 + 0.8 * under, -0.3, bz + 0.4, 1.9, 190)
+            wx, wy, k = camera.point(bx + 0.9 * small * under + 0.12 * small * math.sin(at * 31), 0.0, bz)
+            tie = _lure(p, (wx, wy + (1.5 * under - 0.03) * small * k * 0.9 + 0.05 * long * k * under), long * k,
+                        -34 * under + 5 * math.sin(at * 27), look, water=wy, alpha=1.0 - 0.25 * under)
+            _drops(p, camera, 12, bx, bz, at, 14, 1.0 * small, small * small)
+            _line(p, tip, tie, 26 * (1 - under), 220, 1.6 * math.sin(clock * 38))
             sx, sy, k = camera.point(bx, 6.5 if not near else 1.9, bz)
             _alert(p, pen, sx, sy - 10 + 4 * math.sin(at * 18), _pop(at / 0.25) * (1.0 if at < 0.9 else max(0.0, (1.1 - at) / 0.2)),
                    QColor("#ffd24a"))
@@ -2689,28 +2771,37 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
         elif phase == "fight":
             tint = QColor(RARITY.get(rarity, RARITY["common"])[2])
             big = {"common": 0.0, "uncommon": 0.3, "rare": 0.6, "epic": 0.9, "legendary": 1.3}.get(rarity, 0.5)
-            ahead = _fish_at(clock + 0.1, share, ice)
+            ahead = _fish_at(clock + 0.1, share, ice, come)
             hx, hz = ahead[0] - fx, ahead[1] - fz
-            long = math.hypot(hx, hz) or 1.0
-            hx, hz = hx / long, hz / long
+            long_way = math.hypot(hx, hz) or 1.0
+            hx, hz = hx / long_way, hz / long_way
             for n in range(1, 6):  # its wake: rings left behind where it has just been
                 if ice:
                     break
-                wx, wz = _fish_at(clock - 0.14 * n, share)
+                wx, wz = _fish_at(clock - 0.14 * n, share, False, come)
                 _ring(p, camera, wx, wz, 0.9 + 0.55 * n, int(120 * (1 - n / 6)), 1.4)
-            if not ice:  # the fish, dark under the water: body and tail
+            if not ice:  # the fish, dark under the water: body and a tail that beats harder as it surges
+                beat = math.sin(clock * (9.0 + 9.0 * heave)) * (0.5 + 0.7 * heave)
                 lp.shadow(p, camera, fx, -0.3, fz, 2.8 + big, 210)
-                lp.shadow(p, camera, fx - hx * (2.2 + big), -0.3, fz - hz * (2.2 + big),
+                lp.shadow(p, camera, fx - hx * (2.2 + big) - hz * beat, -0.3, fz - hz * (2.2 + big) + hx * beat,
                           1.8 + 0.6 * big, 170)
-            burst = clock / 1.1  # now and then it thrashes at the top
+            burst = clock / 1.1  # now and then it thrashes at the top; a surge throws water too
             _drops(p, camera, int(burst), fx, fz, (burst % 1.0) * 1.1, 9, 0.75 if not ice else 0.45)
+            if heave > 0.55:
+                _drops(p, camera, int(clock * 2.3 / math.tau), fx, fz, (heave - 0.55) * 0.9, 12, 0.9 if not ice else 0.5)
+                _ring(p, camera, fx, fz, 2.0 + 5.0 * (heave - 0.55), int(200 * (1 - heave) + 40), 2.2)
             if not ice:
                 _ring(p, camera, fx, fz, 1.0 + 0.35 * math.sin(clock * 9), 210, 1.8)
-            end = camera.point(fx, -0.1, fz)
+            draw_angler()
+            end = camera.point(fx - hx * 0.4, -0.1, fz - hz * 0.4)
             close = max(0.0, 1 - left / 4.0) if need else 0.0  # the line reddens when time is nearly up
             strain = QColor(255, int(255 - 150 * close), int(255 - 170 * close))
-            _line(p, tip, end, 0, 235, 1.3 + 1.6 * close, strain)
-            sx, sy, _k = camera.point(fx, 6.0, fz)
+            _line(p, tip, end, 0, 235, 0.8 + 1.8 * heave + 1.6 * close, strain)
+            p.setPen(QPen(QColor(255, 255, 255, 210), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            cut = 3.0 + 0.16 * end[2]  # the little V where the line cuts the water
+            p.drawLine(QPointF(end[0], end[1]), QPointF(end[0] + cut, end[1] - cut * 0.3))
+            p.drawLine(QPointF(end[0], end[1]), QPointF(end[0] + cut, end[1] + cut * 0.3))
+            sx, sy, _k = camera.point(fx, 3.2 if view == "fight" else 6.0, fz)
             if at < 1.0:
                 _alert(p, pen, sx, sy - 10 + 4 * math.sin(at * 18), _pop(at / 0.25) * (1.0 if at < 0.9 else max(0.0, (1.1 - at) / 0.2)), tint)
             reel = "!" + _reel_word(settings)
@@ -2737,7 +2828,6 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
                 turn = math.radians(-64 + 58 * u + 9 * math.sin(at * 34))
                 grow = 0.55 + 0.45 * u
                 mouth = (sx - math.cos(turn) * size * 0.44 * grow, sy - math.sin(turn) * size * 0.44 * grow)
-                _line(p, tip, mouth if picture is not None else (sx, sy), 0, 230, 1.2)
                 if picture is not None:
                     p.save()
                     p.translate(sx, sy)
@@ -2746,6 +2836,10 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
                     tall = size * picture.height() / picture.width()
                     p.drawImage(QRectF(-size / 2, -tall / 2, size, tall), picture)
                     p.restore()
+                else:
+                    mouth = (sx, sy)
+                mouth = _lure(p, mouth, 30 + 16 * grow, math.degrees(turn) + 62, look, hold=LURE_MOUTH)  # in its lip
+                _line(p, tip, mouth, 0, 230, 1.2)
                 _drops(p, camera, 14, x, z, at * 0.7, 8, 0.5)  # water running off it
             card = True
             curio = bool(caught.get("curio"))
@@ -2761,15 +2855,15 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
             hang = (tip[0] + 10 + 26 * math.exp(-at * 3.0) * math.sin(at * 20), tip[1] + (64 if how == "snapped" else 118))
             end = (was[0] + (hang[0] - was[0]) * back, was[1] + (hang[1] - was[1]) * back)
             _line(p, tip, end, 30 * math.sin(back * math.pi), 190, 9 * math.exp(-at * 2.5) * math.sin(at * 26))
-            if how != "snapped":  # the empty hook swings on the end
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.setPen(QPen(QColor(220, 226, 230, 220), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                p.drawArc(QRectF(end[0] - 5, end[1] - 2, 9, 9), 0, -200 * 16)
+            if how != "snapped":  # the lure comes back with nothing on it, swinging on the end
+                swing = 90 - 70 * (1 - back) + 24 * math.exp(-at * 2.0) * math.sin(at * 9.0)
+                _lure(p, end, LURE_LONG * 0.8 * camera.point(*ROD_TIP)[2], swing, look, hold=LURE_TIE)
             _ring(p, camera, gone_x, gone_z, 3.0 + at * 5, int(150 * max(0.0, 1 - at / 2.5)), 2.0)
             if not ice:
                 lp.shadow(p, camera, gone_x + at * 4.5, -0.5, gone_z + at * 1.5, 4.0, int(110 * max(0.0, 1 - at / 3)))
             if how == "snapped" and not ice:  # the bobber drifts away on its own
-                _bobber(p, camera, gone_x + at * 1.2, 0.12 * math.sin(clock * 3.7), gone_z - at * 0.5)
+                wx, wy, k = camera.point(gone_x + at * 1.2, 0.0, gone_z - at * 0.5)
+                _lure(p, (wx, wy - 0.1 * k * math.sin(clock * 3.7)), LURE_LONG * k, 4 * math.sin(clock * 2.1), look, water=wy)
             shake = 6 * math.exp(-at * 4) * math.sin(at * 40)
             words = "SNAP! The line broke" if how == "snapped" else "It got away…"
             sign = QRectF(box.x() + 90 + shake, box.y() + 132, box.width() - 180, 84)
