@@ -6111,5 +6111,6 @@
  "The whole graphics card, every app": "Toute la carte graphique, toutes les applis",
  "Colors From My Logo": "Couleurs de mon logo",
  "{n} Installed": "{n} installés",
- "{n} Paired": "{n} associés"
+ "{n} Paired": "{n} associés",
+ "{seconds} s": "{seconds} s"
 }

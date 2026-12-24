@@ -16,6 +16,10 @@ studio light. Pilfurr the raccoon is the template.
   tongue). `frogfilm.py <kind> <out>` / `tadfilm.py <out>`: the 13 moves; with `STAGE=1 PX=220`: Critter Catch's, laid
   out as the game plays them. To pack: copy the ko-06 picture over ko-07..13, `frog_clean.py <frames> <kind>`,
   `frog_heads.py <frames> <kind> [stage <tall>]`, `frog_shiny.py` (the family's Glimmer pairs), `frog_pack.py <frames> <kind>`.
+- `otter.py` (Pebblotter, Raftotter, Weirwarden; `OTTER=<name>`) and `hare.py` (Crumbun, Loafhare, Hearthare; `HARE=<name>`): families on the
+  raccoon's rig. `family_film.py`, `family_fish.py`, `family_heads.py` are `film.py`, `fish.py`, `heads.py` taking the critter file from
+  `CRITTER=<module>` (its NAME, TALL, TAIL_RUN and its own MOVES, such as the hare's hop and hind-leg kick).
+  `family_stills.py <frames root> <names> --write`: the Field Journal pictures, plain and Glimmer.
 - `ko_dust.py`: dust ending for preview clips only (the game makes its own). `record_game.py <out.mp4>`: the real
   plugin drawing two Pilfurrs, plain and Glimmer, walking, running and duelling.
 

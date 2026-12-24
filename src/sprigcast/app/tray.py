@@ -69,18 +69,26 @@ class Tray:
                 self.icon = None
             if self.icon is None:
                 return
-            from PySide6.QtWidgets import QMenu
+            from sprigcast.app import icons
+            from sprigcast.app.menu_look import V1Menu, danger
 
-            self.menu = QMenu(self.window)
-            self.menu.addAction(tt("Open SprigCast"), self.open)
+            # (0.8 flat, Petal set 7) one-edge panel, where things stand on a tinted bar, flat rows with the app's
+            # own icons, Quit in red
+            self.menu = V1Menu("", self.window)
+            self.menu.set_flat()
+            self.status_action = self.menu.heading(tt("Offline"))
+            self.menu.addAction(icons.press_tile_icon("home", "slate", 16), tt("Open SprigCast"), self.open)
             self.menu.addSeparator()
-            self.live_action = self.menu.addAction(tt("Go live"), self._live)
-            self.record_action = self.menu.addAction(tt("Start recording"), self._record)
+            self.live_action = self.menu.addAction(icons.press_tile_icon("live", "rose", 16), tt("Go live"), self._live)
+            self.record_action = self.menu.addAction(icons.press_tile_icon("record", "red", 16), tt("Start recording"),
+                                                     self._record)
             # (creator list R2) your screen and mic in one click, from the tray too
-            self.screen_action = self.menu.addAction(tt("Record My Screen"), self._record_screen)
+            self.screen_action = self.menu.addAction(icons.press_tile_icon("monitor", "blue", 16),
+                                                     tt("Record My Screen"), self._record_screen)
             self.menu.aboutToShow.connect(lambda: getattr(self.window, "_name_screen_record", lambda: None)())
             self.menu.addSeparator()
-            self.menu.addAction(tt("Quit"), self.quit)
+            quit_action = danger(self.menu.addAction(tt("Quit SprigCast"), self.quit))
+            quit_action.setIcon(icons.press_tile_icon("power", "red", 16))
             self.icon.setContextMenu(self.menu)
             self._state = (None, None)
             self.show_state(False, False)
@@ -109,8 +117,12 @@ class Tray:
         self._state = (live, recording)
         doing = " and ".join(what for what, on in (("Live", live), ("Recording", recording)) if on)
         self.icon.setToolTip((tr("SprigCast · {doing}", doing=doing) if doing else tr("SprigCast")))
-        self.live_action.setText((tr("End stream") if live else tr("Go live")))
-        self.record_action.setText((tr("Stop recording") if recording else tr("Start recording")))
+        self.live_action.setText((tt("End stream") if live else tt("Go live")))
+        self.record_action.setText((tt("Stop recording") if recording else tt("Start recording")))
+        status = getattr(self, "status_action", None)
+        if status is not None:
+            status.setText(" · ".join(tt(what) for what, on in (("Live", live), ("Recording", recording)) if on)
+                           or tt("Offline"))
 
     def _live(self) -> None:
         """As the Go live button: it asks where the window would, so the window comes up for the question."""
