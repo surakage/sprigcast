@@ -29,7 +29,7 @@ LABEL_W, FIELD_W, CANVAS_W, EXTRA_W = 96, 120, 232, 206  # the mockup's label co
 
 
 # (0.8 flat) whose account it is: a quiet outline chip, its words green (amber when Twitch turned down renewing it)
-QUIET_CHIP = ("QLabel {{ background: transparent; color: {colour}; border: 1px solid {colour};"
+QUIET_CHIP = ("QLabel {{ background: transparent; color: {ink}; border: 1px solid {ink};"
               " border-radius: 15px; padding: 4px 13px; font-weight: 800; }}")
 
 
@@ -601,7 +601,7 @@ class PlaceDialog(CardDialog):
         self.account.setToolTip(tr("Signed in as {name}", name=name) if name else "")
         if self.account.property("expired") != expired:
             self.account.setProperty("expired", expired)
-            self.account.setStyleSheet(QUIET_CHIP.format(colour=theme.WARN if expired else theme.ACCENT))
+            self.account.setStyleSheet(QUIET_CHIP.format(ink=theme.WARN if expired else theme.ACCENT))
         self.account.setVisible(bool(name))
         for label in getattr(self, "_account_names", ()):
             label.setText(_short_name(name or ""))
