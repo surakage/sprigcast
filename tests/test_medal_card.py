@@ -88,6 +88,20 @@ def test_a_long_name_and_a_long_message_are_never_cut(qt):
     assert "…" not in shown and shown.replace(" ", "") == f"“{SAID}”".replace(" ", "")
 
 
+def test_a_very_long_message_gets_more_of_the_box_and_is_still_whole(qt, monkeypatch):
+    """(user 2026-12-10: every message shows in full) Text to Speech reads up to 500 letters."""
+    seen = []
+    real = medal_card.fit
+    monkeypatch.setattr(medal_card, "fit", lambda text, *a: seen.append((text, real(text, *a))) or seen[-1][1])
+    said = ("word " * 100)[:499]
+    for name in ("Christmas", "Night Canopy Pixel", "Glass"):
+        seen.clear()
+        _alert(_look(name), "Fern", said)
+        text, (lines, *_rest) = next(one for one in seen if one[0].startswith("“word"))
+        shown = "".join(word for line in lines for word, _ in line)
+        assert "…" not in shown and shown.replace(" ", "") == text.replace(" ", ""), name
+
+
 def test_the_scene_keeps_clear_of_a_long_name(qt):
     """(user 2026-12-24 "each piece and design is fighting for a space") where a long name runs to the bar's end
     the scene's shapes are wiped away under it: the same card with and without them differs only past the words."""

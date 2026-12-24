@@ -21,6 +21,7 @@ from sprigcast.core import style
 MARK = "\u2063"  # cards.MARK
 EDGE = 2.0  # the card's box keeps this much round it
 BUBBLE_FROM = 0.65  # with a message, the bar's foot sits this far down the box; the message has the rest
+LONG, LONG_FROM = 240, 0.5  # a message over this many letters (Text to Speech) gets more of the box: shown whole
 # How far each ring reaches past the picture's edge, in picture radii: (left, top, right, foot). Measured from the
 # ring pictures (tests/test_medal_card.py keeps them true); the drawn rings' reach is known.
 REACH = {
@@ -90,12 +91,13 @@ class Shape:
     bubble: float  # where a message's bubble starts (its left); it runs from the bar's foot to the box's
 
 
-def shape(width: float, height: float, look: style.Style, kind: str, message: bool, crown: bool = False) -> Shape:
+def shape(width: float, height: float, look: style.Style, kind: str, message: bool, crown: bool = False,
+          long: bool = False) -> Shape:
     left, up, right, down = REACH.get(kind, REACH[""])
     if crown:
         up = max(up, CROWN_REACH)
     if message:
-        r = (height * BUBBLE_FROM - EDGE) / (up + 1.0)
+        r = (height * (LONG_FROM if long else BUBBLE_FROM) - EDGE) / (up + 1.0)
     else:
         r = (height - 2 * EDGE) / (up + down)
     r = min(r, (width - 2 * EDGE) / (left + right + 0.5))  # (a very narrow card: the medal gives way)
@@ -280,7 +282,7 @@ def _lay_words(x: float, y: float, w: float, h: float, spec: Spec, look: style.S
     lf.setPixelSize(round(25 * look.scale))
     ll, lm, ls, lh = [], None, 0.0, 0.0
     if spec.line:
-        ll, lf, lm, ls = fit(spec.line, lf, w, max(20.0, room * 0.36), 3, 13, 1.3)
+        ll, lf, lm, ls = fit(spec.line, lf, w, max(12.0, min(room * 0.36, room - 22.0)), 3, 12, 1.3)
         lh = block_height(ll, lm, ls)
     gap = 11.0 if spec.line and spec.title else 0.0
     tf = QFont(big)
@@ -293,6 +295,8 @@ def _lay_words(x: float, y: float, w: float, h: float, spec: Spec, look: style.S
         th = block_height(tl, tm, ts)
         if gap and not spec.line_on_top:  # the line under big words stays clear of their tails (g, y, @)
             gap = min(max(gap, tm.descent() * 0.8), max(gap, h - lab_h - th - lh))
+    if lab_h + th + gap + lh > h:  # a short bar (a long message under it): the gaps give way, not the words
+        gap = max(3.0, min(gap, h - lab_h - th - lh))
     at = y + max(0.0, (h - (lab_h + th + gap + lh)) / 2)
     label_w = em.horizontalAdvance(label)
     tag_at = x + (label_w + 26 if label else 12)
@@ -336,8 +340,8 @@ def _message(p, x: float, y: float, w: float, h: float, text: str, look: style.S
 
     qf = QFont(cards._fonts(look)[1])
     qf.setPixelSize(round(23 * look.scale))
-    lines, qf, qm, step = fit(f"\u201c{text}\u201d", qf, w - 2 * pad, h - 2 * pad, 6, 11, 1.3)
-    tall = block_height(lines, qm, step)
+    lines, qf, qm, step = fit(f"\u201c{text}\u201d", qf, w - 2 * pad, h - 2 * pad, 9, 10, 1.3 if len(text) <= LONG else 1.22)
+    tall = block_height(lines, qm, step) + qm.descent()  # (its tails count: as much air under the words as over)
     draw_lines(p, lines, qf, qm, step, x + pad, y + (h - tall) / 2, w - 2 * pad, _q(look.text, 0.92), _q(look.accent))
 
 
@@ -521,7 +525,8 @@ def paint(width: int, height: int, spec: Spec, look: style.Style, detail: float 
     kind = kind_of(look)
     k = _inks(look)
     said = bool(spec.quote)
-    s = shape(width, height, look, kind, said, bool(spec.person is not None and spec.person.crown))
+    s = shape(width, height, look, kind, said, bool(spec.person is not None and spec.person.crown),
+              len(spec.quote) > LONG)
     half = s.bar_h / 2
     end = s.cx + half + (s.right - s.cx - half) * max(0.0, min(1.0, grow))
     if grow > 0.01:
@@ -564,7 +569,8 @@ def paint(width: int, height: int, spec: Spec, look: style.Style, detail: float 
             p.setClipRect(QRectF(0, foot, width, height))
             p.setOpacity(_ease((drop - 0.4) / 0.6))
             p.translate(0, slide)
-            _message(p, s.bubble + 8, foot, s.right - s.bubble - 16, bubble_h, spec.quote, look)
+            inset = 4.0 if kind == "pixel" else 0.0  # (the pixel look's thick line)
+            _message(p, s.bubble + 8, foot, s.right - s.bubble - 16, bubble_h - inset, spec.quote, look)
             p.restore()
     _medal(p, s, spec, look, kind, detail, pop)
     p.end()
@@ -634,6 +640,8 @@ def paint_podium(width: int, height: int, spec: Spec, people: list, look: style.
     scale = min(1.0, (w - 56 - first * out) / total, max(0.4, (y + h - under - row_top) / (first + over)))
     at = x + w / 2 - total * scale / 2
     base = row_top + (over + first) * scale + max(0.0, (y + h - under - row_top - (first + over) * scale) / 2)
+    # every name on one line, under the biggest picture's tag
+    names_at = base + first * scale / 2 * out * 0.5 + (nm.height() * 0.7 + 2) / 2 + 8 + nm.ascent()
     for place in order:
         person = people[place]
         side = sizes[place] * scale
@@ -668,7 +676,7 @@ def paint_podium(width: int, height: int, spec: Spec, people: list, look: style.
                                                    side + gap * scale - 6)
         if name:
             p.setFont(font)
-            p.drawText(QPointF(cx - metrics.horizontalAdvance(name) / 2, tag.bottom() + 6 + nm.ascent()), name)
+            p.drawText(QPointF(cx - metrics.horizontalAdvance(name) / 2, names_at), name)
         at += side + gap * scale
     p.end()
     return image
