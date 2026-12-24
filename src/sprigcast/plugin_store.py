@@ -247,18 +247,28 @@ def weight(memory_mb: float, cpu: float) -> str:
 
 
 def cost_rows(plugin_id: str) -> list[tuple[str, str]]:
-    """The Your Computer row (SprigCast's own minimum) and the Plugin Uses row (this plugin's measured memory and processor, or
+    """The Your Computer row (SprigCast's own minimum) and the Plugin Uses row (this plugin's measured memory and
+    processor, or
     Not measured yet)."""
     rows = [("Your Computer", "SprigCast's own minimum: " + APP_MINIMUM)]
     cost = _cost_table().get(plugin_id)
     try:
-        memory, cpu = float(cost["memory_mb"]), float(cost["cpu"])
+        memory = float(cost["memory_mb"])
     except (TypeError, KeyError, ValueError):
         rows.append(("Plugin Uses", NOT_MEASURED))
         return rows
-    words = f"{weight(memory, cpu)}: about {max(0, round(memory))} MB of memory and {max(0.0, round(cpu, 1)):g}% of one core"
+    try:  # memory only until the real-PC run gives the processor (cloud CPU reads too high: software drawing)
+        cpu = float(cost["cpu"])
+    except (KeyError, TypeError, ValueError):
+        cpu = None
     where = str(cost.get("measured", "") or "").strip()
-    rows.append(("Plugin Uses", words + (f" (measured {where})" if where else "")))
+    measured = f" (measured {where})" if where else ""
+    mb = f"about {max(0, round(memory))} MB of memory"
+    if cpu is None:
+        words = f"{mb[0].upper()}{mb[1:]}{measured}; processor not measured yet"
+    else:
+        words = f"{weight(memory, cpu)}: {mb} and {max(0.0, round(cpu, 1)):g}% of one core{measured}"
+    rows.append(("Plugin Uses", words))
     return rows
 
 

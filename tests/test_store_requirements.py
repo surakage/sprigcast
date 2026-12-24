@@ -21,6 +21,9 @@ def test_measured_costs_and_weight_words(monkeypatch):
         "Plugin Uses", "Light: about 13 MB of memory and 1.2% of one core (measured on a PC, 12-24)")
     assert plugin_store.weight(30, 1) == "Medium" and plugin_store.weight(10, 12) == "Heavy"
     assert plugin_store.weight(24, 2.9) == "Light"
+    monkeypatch.setattr(plugin_store, "_costs", {"y": {"memory_mb": 40, "measured": "in a test machine, 12-24"}})
+    assert plugin_store.cost_rows("y")[1] == (
+        "Plugin Uses", "About 40 MB of memory (measured in a test machine, 12-24); processor not measured yet")
 
 
 def test_every_store_plugin_has_requirements():
