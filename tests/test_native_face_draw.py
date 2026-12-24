@@ -168,7 +168,8 @@ def send(target, d: drawn.Drawn, **keep) -> None:
              for k, im, x, y, w, h, turn, crop, opacity in d.items()]
     faces = [{"kind": on.kind, "before": d.shown[on.before], "picture": art(on.key, on.image) if on.image else "",
               "camera": on.camera, "scene": on.canvas, "opacity": on.opacity, "light": on.light, "skin": on.skin,
-              "soft": on.soft, "tint": on.tint, "amount": on.amount, "points": on.points, "seen": on.seen, "from_": on.came_from}
+              "soft": on.soft, "tint": on.tint, "amount": on.amount, "points": on.points, "seen": on.seen,
+              "from_": on.came_from}
              for on in d.faces]
     target.draws("fx", d.width, d.height, items, faces)
 

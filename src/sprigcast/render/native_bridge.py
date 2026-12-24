@@ -477,7 +477,8 @@ class NativeCanvases:
                 return
             faces.append({"kind": on.kind, "before": picture.shown[on.before], "picture": art_id, "camera": on.camera,
                           "scene": canvas_key(on.canvas), "opacity": on.opacity, "light": on.light, "skin": on.skin,
-                          "soft": on.soft, "tint": on.tint, "amount": on.amount, "points": on.points, "seen": on.seen, "from_": on.came_from})
+                          "soft": on.soft, "tint": on.tint, "amount": on.amount, "points": on.points, "seen": on.seen,
+                          "from_": on.came_from})
         spare = sorted((k for k in arts if k not in used), key=lambda k: arts[k][3], reverse=True)  # newest first
         kept, held = 0, 0
         for art_key in spare:

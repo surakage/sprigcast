@@ -181,7 +181,8 @@ class FaceDraw(ctypes.Structure):
 def face_draws(faces):
     """[dict, ...] as the engine's faces: kind, before, camera (source id), scene (the live bloom's name, as
     :meth:`Engine.show` takes it), picture (source id, paint only), opacity, light, skin, soft, tint, amount, points
-    (468 x 3 floats), seen and from_ (468 x 2 floats; from_: warp only); hidden people only 4 points, their camera leaf's corners."""
+    (468 x 3 floats), seen and from_ (468 x 2 floats; from_: warp only); hidden
+    people only 4 points, their camera leaf's corners."""
     import numpy as np
 
     array = (FaceDraw * max(1, len(faces)))()
