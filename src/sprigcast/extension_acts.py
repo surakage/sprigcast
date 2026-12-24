@@ -12,6 +12,7 @@ to each viewer alone.
     meme     Critter Memes: a picture with a caption (for the streamer's OK unless that's off)
     guess    Word Bloom: a word, played as if typed in Twitch chat
     bingo    Critter Bingo: the viewer pressed Bingo (their card is checked)
+    punish   Streamer Punishments: a line off the Punish page, for the Chat Bot's points
     boost    a game's named boost, for Bits (extension_perks): a hint, a cast. Never lost: one that can't be
              played now waits in the viewer's Pouch
 
@@ -25,9 +26,9 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-PART_OF = {"catch": "critter_catch", "throw": "acorn_toss", "meme": "critter_memes", "guess": "word_bloom",
+PART_OF = {"punish": "punishments", "catch": "critter_catch", "throw": "acorn_toss", "meme": "critter_memes", "guess": "word_bloom",
            "bingo": "critter_bingo", "stamp": "acorn_toss"}
-NOT_ON = {"critter_catch": "Critter Catch isn't on right now.", "acorn_toss": "Acorn Toss isn't on right now.",
+NOT_ON = {"punishments": "Streamer Punishments isn't on right now.", "critter_catch": "Critter Catch isn't on right now.", "acorn_toss": "Acorn Toss isn't on right now.",
           "critter_memes": "Critter Memes isn't on right now.", "word_bloom": "Word Bloom isn't on right now.",
           "critter_bingo": "Critter Bingo isn't on right now."}
 
@@ -102,6 +103,8 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
     bits = int(act.get("bits") or 0)  # only when the helper checked Twitch's receipt
     if module is None:
         return _kept(key, name, kind, str(act.get("id", "")), bits) if bits > 0 else NOT_ON[part]
+    if kind == "punish":
+        return module.extension_buy(key, name, int(act.get("id") or 0), int(act.get("cost") or 0))
     if kind == "catch":
         settings = {**module.CritterCatchSource.defaults, **found[part]}
         return module.extension_throw(settings, key, name, bits=bits)

@@ -29,7 +29,7 @@ DEFAULTS: dict[str, Any] = {"subs": True, "back": [10, 20, 30]}
 BACK_MOST = 50  # percent
 TIER_KEEP_S = 600.0
 SCOPE = "channel:read:subscriptions"
-BOOST_PARTS = ("word_bloom", "letter_race", "picture_peek", "tier_vote", "pond_cast", "chat_walkers")
+BOOST_PARTS = ("word_bloom", "letter_race", "picture_peek", "tier_vote", "pond_cast", "chat_walkers", "punishments")
 
 _LOCK = threading.RLock()
 _DATA: dict[str, Any] = {}

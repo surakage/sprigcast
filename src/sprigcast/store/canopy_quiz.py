@@ -47,14 +47,15 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 71, "adds": "Source",
+PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 72, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The internet, to fetch questions from the Open Trivia Database (kept on your computer after)",
                     "Chat Bot points (Leaves), for paying out scores (optional)",),
           "about": "A quiz-board game show chat plays together: real trivia questions, you host, viewers answer in "
                    "chat and earn Leaves.",
-          "new": "New: the first version, played in chat on Twitch, YouTube and Kick."}
+          "new": "New: Golden Acorns (hidden tiles the picker wagers on), Final Bloom (one last clue everyone with "
+                 "points wagers on) and a sudden-death tiebreaker."}
 
 KIND = "canopy_quiz"
 CHAT_READERS.add(KIND)
@@ -161,6 +162,21 @@ def _deal(settings: dict[str, Any]) -> list[cq.Board] | None:
     return boards
 
 
+def _spares(boards: list[cq.Board]) -> tuple[cq.Clue | None, cq.Clue | None]:
+    """Two hard clues from categories not on the boards: Final Bloom's and the tiebreaker's."""
+    on_board = {c.name for b in boards for c in b.columns}
+    played = set(STOCK.played) | {clue.id for b in boards for c in b.columns for clue in c.clues}
+    with _LOCK:
+        pool = [c for cat, rows in STOCK.clues.items() if cq.CATEGORIES.get(cat) not in on_board
+                for c in rows if c.id not in played]
+    hard = [c for c in pool if c.difficulty == "hard"] or [c for c in pool if c.difficulty == "medium"] or pool
+    GAME.rng.shuffle(hard)
+    final = hard[0] if hard else None
+    tie = next((c for c in hard[1:] if c.category != (final.category if final else "")), hard[1] if len(hard) > 1
+               else None)
+    return final, tie
+
+
 def loading_words() -> str:
     need = _columns(_STATE["settings"] or {}) * _rounds(_STATE["settings"] or {})
     ready = min(need, STOCK.ready_count())
@@ -184,7 +200,8 @@ def start_game(settings: dict[str, Any], now: float) -> None:
         log.info("canopy quiz: waiting for questions (%s)", loading_words())
         return
     _STATE["loading"] = False
-    GAME.start(boards, now)
+    final, tie = _spares(boards)
+    GAME.start(boards, now, final, tie, settings)
     log.info("canopy quiz: a game starts (%d rounds, %d categories each)", len(boards), len(boards[0].columns))
     _say(community.words(str(settings.get("start_words") or START_WORDS), cost=_cost_words(settings)), settings)
 
@@ -204,7 +221,13 @@ def _happened(events: list[dict], settings: dict[str, Any]) -> None:
     word = _command_word(settings)
     for event in events:
         kind = event["kind"]
-        if kind == "open" and GAME.clue is not None:
+        if kind == "open" and GAME.clue is not None and GAME.special:
+            if settings.get("say_clues", True):
+                _say({"acorn": f"Golden Acorn: {GAME.players[GAME.picker].name if GAME.picker in GAME.players else ''}"
+                               f", answer in chat!",
+                      "final": "Final Bloom is open: one answer each, in chat!",
+                      "tie": "Tiebreaker is open: first right answer wins!"}[GAME.special], settings)
+        elif kind == "open" and GAME.clue is not None:
             if settings.get("say_clues", True):
                 _say(community.words(str(settings.get("open_words") or OPEN_WORDS), category=GAME.clue.category
                                      if not GAME.tile else GAME.board.columns[GAME.tile[0]].name, value=GAME.value),
@@ -214,10 +237,33 @@ def _happened(events: list[dict], settings: dict[str, Any]) -> None:
                 with _LOCK:
                     STOCK.mark_played(GAME.clue)
                     STOCK.save()
+            if GAME.state == "wager" and GAME.special == "acorn":
+                picker = GAME.players[GAME.picker].name
+                _say(f"🌰 Golden Acorn! {picker}, you play this one alone. Wager up to "
+                     f"{GAME.most_wager(GAME.picker):,} points: !{word} wager 500 (or !{word} wager all), "
+                     f"in {int(community.number(settings, 'wager_s', cq.WAGER_S_DEFAULT, 5, 60))} s.", settings)
+        elif kind == "final" and GAME.clue is not None:
+            with _LOCK:
+                STOCK.mark_played(GAME.clue)
+                STOCK.save()
+            secs = int(community.number(settings, "final_wager_s", cq.FINAL_WAGER_S_DEFAULT, 10, 120))
+            _say(f"Final Bloom! The category is {event['category']}. Everyone with points: wager some or all of "
+                 f"them with !{word} wager <amount> in the next {secs} s. Then one clue, one answer each.", settings)
+        elif kind == "tie" and GAME.clue is not None:
+            with _LOCK:
+                STOCK.mark_played(GAME.clue)
+                STOCK.save()
+            _say(f"It's a tie between {' and '.join(event['names'])}! Tiebreaker: the first right answer wins.",
+                 settings)
         elif kind == "reveal":
             n = event["right"]
             got = ("Nobody got it." if n == 0 else f"{event['first'][0]} got it." if n == 1
                    else f"{n} got it. First: {', '.join(event['first'])}.")
+            if event.get("special") == "acorn":
+                got = (f"{event['first'][0]} wins {event['wager']:,} points!" if n
+                       else f"That's {event['wager']:,} points lost.")
+            elif event.get("special") == "tie":
+                got = f"{event['first'][0]} wins the tiebreaker!" if n else "Nobody got it, so they share first place."
             if settings.get("say_answers", True):
                 _say(community.words(str(settings.get("reveal_words") or REVEAL_WORDS), answer=event["answer"],
                                      got=got), settings)
@@ -274,6 +320,16 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
     if boss and sub == "undo" and settings.get("mod_rulings", True):
         GAME.undo(settings)
         return sub
+    if sub in ("wager", "bet") and GAME.state == "wager":
+        how = (parts[2].lower().replace(",", "") if len(parts) > 2 else "")
+        amount = GAME.most_wager(key) if how in ("all", "max", "everything") else int(how) if how.isdigit() else None
+        if amount is None:
+            _say(f"@{name} say how much, like !{word} wager 500 (or !{word} wager all).", settings, here)
+            return "wager"
+        got = GAME.wager(key, amount, now, settings)
+        if got is not None and GAME.special == "acorn":
+            _say(f"{name} wagers {got:,}. Here's the clue!", settings)
+        return "wager"
     if sub == "score":
         player = GAME.players.get(key)
         rank = next((i for i, p in enumerate(GAME.ranked(), 1) if p.key == key), None)
@@ -570,9 +626,19 @@ def view(now: float) -> dict[str, Any]:
         if GAME.state == "board" and GAME.picker in GAME.players:
             out["picker"] = GAME.players[GAME.picker].name
             out["pick_left"] = cq.clock(GAME.pick_until - now) if GAME.pick_until is not None else ""
+    if GAME.state == "wager" and GAME.clue is not None:
+        column = board.columns[GAME.tile[0]].name if board is not None and GAME.tile else GAME.clue.category
+        out["wager"] = {"kind": GAME.special, "category": column, "secs": cq.clock(max(0.0, GAME.wager_until - now)),
+                        "name": GAME.players[GAME.picker].name if GAME.special == "acorn" else "",
+                        "most": GAME.most_wager(GAME.picker) if GAME.special == "acorn" else 0,
+                        "count": len(GAME.wagers), "of": len(GAME.finalists)}
     if GAME.clue is not None and GAME.state in ("reading", "open", "reveal"):
         column = board.columns[GAME.tile[0]].name if board is not None and GAME.tile else GAME.clue.category
         out["clue"] = {"category": column, "value": GAME.value, "text": GAME.clue.text, "tile": GAME.tile}
+        if GAME.special:
+            out["clue"]["special"] = SPECIAL_NAMES[GAME.special]
+            if GAME.special == "acorn":
+                out["clue"]["value"] = GAME.wagers.get(GAME.picker, 0)
         since = now - GAME.opened_at
         if GAME.state == "reading" and 0 <= since < GROW_S and not GAME.held:  # it grows out of its tile
             out["clue"]["grow"] = int(since / GROW_S * GROW_STEPS)
@@ -608,6 +674,7 @@ def _key(v: dict[str, Any]) -> tuple:
     return tuple(sorted((k, repr(x)) for k, x in v.items()))
 
 
+SPECIAL_NAMES = {"acorn": "Golden Acorn", "final": "Final Bloom", "tie": "Tiebreaker"}
 GROW_S, GROW_STEPS = 0.45, 9  # a clue grows out of its tile over this long, in this many frames
 POP_S, POP_STEPS = 0.36, 6  # the answer pops in
 NAME_S = 0.22  # each right name slides in this long after the last
@@ -775,6 +842,46 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         p.drawEllipse(QPointF(cx - r * 0.2, cy - r * 0.5), r * 0.26, r * 0.15)
         p.restore()
 
+    def golden_acorn(cx: float, cy: float, r: float) -> None:
+        """A shining gold acorn under a brown cap, with a small stem."""
+        p.save()
+        p.setPen(Qt.PenStyle.NoPen)
+        nut = QPainterPath()
+        nut.moveTo(cx - r * 0.78, cy - r * 0.1)
+        nut.cubicTo(cx - r * 0.82, cy + r * 0.7, cx - r * 0.2, cy + r * 1.05, cx, cy + r * 1.15)
+        nut.cubicTo(cx + r * 0.2, cy + r * 1.05, cx + r * 0.82, cy + r * 0.7, cx + r * 0.78, cy - r * 0.1)
+        nut.closeSubpath()
+        fill = QLinearGradient(cx - r, cy - r * 0.2, cx + r, cy + r)
+        fill.setColorAt(0.0, gold.lighter(140))
+        fill.setColorAt(0.55, gold)
+        fill.setColorAt(1.0, gold.darker(160))
+        p.setBrush(fill)
+        p.drawPath(nut)
+        p.setBrush(QColor(255, 255, 255, 110))
+        p.drawEllipse(QPointF(cx - r * 0.36, cy + r * 0.3), r * 0.13, r * 0.3)
+        cap = QPainterPath()
+        cap.moveTo(cx - r * 0.95, cy)
+        cap.cubicTo(cx - r * 0.9, cy - r * 0.75, cx + r * 0.9, cy - r * 0.75, cx + r * 0.95, cy)
+        cap.cubicTo(cx + r * 0.5, cy + r * 0.16, cx - r * 0.5, cy + r * 0.16, cx - r * 0.95, cy)
+        brown = QLinearGradient(cx, cy - r * 0.7, cx, cy + r * 0.1)
+        brown.setColorAt(0.0, QColor("#a0703f"))
+        brown.setColorAt(1.0, QColor("#5e3b1e"))
+        p.setBrush(brown)
+        p.drawPath(cap)
+        p.save()
+        p.setClipPath(cap)
+        p.setPen(QPen(QColor(0, 0, 0, 55), max(1.0, r / 22)))
+        for k in range(-5, 6):  # the cap's cross-hatch
+            x = cx + k * r * 0.22
+            p.drawLine(QPointF(x - r * 0.4, cy - r * 0.8), QPointF(x + r * 0.4, cy + r * 0.2))
+            p.drawLine(QPointF(x + r * 0.4, cy - r * 0.8), QPointF(x - r * 0.4, cy + r * 0.2))
+        p.restore()
+        stem = QPen(QColor("#5e3b1e"), r * 0.14)
+        stem.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(stem)
+        p.drawLine(QPointF(cx, cy - r * 0.52), QPointF(cx + r * 0.16, cy - r * 0.86))
+        p.restore()
+
     # the card: deep greens, a soft light from above, leaf sprays in the corners
     card = QPainterPath()
     card.addRoundedRect(QRectF(4, 4, W - 8, H - 8), 36, 36)
@@ -820,7 +927,8 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     columns = v.get("columns")
     clue = v.get("clue")
     grow = None if clue is None else clue.get("grow")
-    board_shows = columns is not None and (clue is None or grow is not None)
+    wager = v.get("wager")
+    board_shows = columns is not None and (clue is None or grow is not None) and wager is None
 
     def tile_rect(c: int, r: int, count: int) -> QRectF:
         wide = (area.width() - gap * (count - 1)) / max(1, count)
@@ -844,7 +952,34 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
                     slab(box, tile, 12)
                     text(box, f"{v['values'][r]:,}", 40, gold, Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black,
                          shadow=True)
-    if clue is not None:
+    if wager is not None:  # a Golden Acorn found, or Final Bloom's category: wagers first
+        slab(area, tile.darker(108), 24, edge=alpha(gold, 200))
+        glow = QRadialGradient(area.center() - QPointF(0, 90), 300)
+        glow.setColorAt(0.0, alpha(gold, 60))
+        glow.setColorAt(1.0, alpha(gold, 0))
+        p.fillRect(area, glow)
+        if wager["kind"] == "acorn":
+            golden_acorn(area.center().x(), area.y() + 120, 62)
+            head = "Golden Acorn!"
+            lines = (f"{wager['name']} found it and plays it alone", f"Category: {wager['category']}",
+                     f"Wager up to {wager['most']:,} points  ·  {wager['secs']}")
+        else:
+            canopy_mark(area.center().x(), area.y() + 112, 62)
+            head = "Final Bloom"
+            lines = ("Everyone with points wagers in chat", f"Category: {wager['category']}",
+                     f"{wager['count']} of {wager['of']} in  ·  {wager['secs']}")
+        text(QRectF(area.x(), area.y() + 196, area.width(), 84), head, 64, gold, Qt.AlignmentFlag.AlignHCenter,
+             QFont.Weight.Black, shadow=True)
+        y = area.y() + 300
+        for i, line in enumerate(lines):
+            box = QRectF(area.x() + 30, y, area.width() - 60, 56)
+            text(box, line, fitted(line, 36 if i == 1 else 30, box), text_color if i else accent,
+                 Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black if i == 1 else QFont.Weight.Bold)
+            y += 64
+        command = f"!{_command_word(settings)} wager 500"
+        text(QRectF(area.x(), area.bottom() - 70, area.width(), 50), f"Type {command}  ·  or wager all", 26, muted,
+             Qt.AlignmentFlag.AlignHCenter)
+    elif clue is not None:
         full = QRectF(area)
         share = 1.0
         if grow is not None and columns is not None and clue.get("tile") is not None:
@@ -859,6 +994,10 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
                  shadow=True)
         else:
             top = f"{clue['category'].upper()}  ·  {clue['value']:,}"
+            if clue.get("special") == "Golden Acorn":
+                top = f"GOLDEN ACORN  ·  {clue['category'].upper()}  ·  WAGER {clue['value']:,}"
+            elif clue.get("special"):
+                top = f"{clue['special'].upper()}  ·  {clue['category'].upper()}"
             text(QRectF(area.x() + 30, area.y() + 18, area.width() - 60, 44), top,
                  fitted(top, 28, QRectF(0, 0, area.width() - 60, 44), QFont.Weight.Black), gold,
                  Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black)
@@ -1029,7 +1168,9 @@ class CanopyQuizSource(Source):
                 "fair_start_s": cq.FAIR_START_S_DEFAULT, "youtube_extra_s": cq.YOUTUBE_EXTRA_S_DEFAULT,
                 "reveal_s": cq.REVEAL_S_DEFAULT, "pick_s": cq.PICK_S_DEFAULT, "auto_pick": True,
                 "wrong_cost": "half", "speed_bonus": True, "mod_rulings": True, "autopilot": False,
-                "autopilot_gap_s": 120,
+                "autopilot_gap_s": 120, "golden_acorns": True, "wager_s": cq.WAGER_S_DEFAULT, "final_bloom": True,
+                "final_wager_s": cq.FINAL_WAGER_S_DEFAULT, "final_answer_s": cq.FINAL_ANSWER_S_DEFAULT,
+                "tiebreaker": True,
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
                 "leaf_rate": cq.LEAF_RATE_DEFAULT, "top1_leaves": cq.TOP_LEAVES_DEFAULT[0],
                 "top2_leaves": cq.TOP_LEAVES_DEFAULT[1], "top3_leaves": cq.TOP_LEAVES_DEFAULT[2],
@@ -1043,7 +1184,8 @@ class CanopyQuizSource(Source):
     choices = {"rounds": [("2", "Two Rounds"), ("1", "One Round")],
                "wrong_cost": [("half", "Half the Value"), ("full", "The Full Value"), ("none", "Nothing")]}
     ranges = {"columns": (3, cq.MOST_COLUMNS, 1, ""), "answer_s": (5, 120, 1, "s"), "fair_start_s": (0, 15, 1, "s"),
-              "youtube_extra_s": (0, 15, 1, "s"), "autopilot_gap_s": (10, 3600, 10, "s"), "reveal_s": (3, 30, 1, "s"), "pick_s": (3, 60, 1, "s"),
+              "youtube_extra_s": (0, 15, 1, "s"), "autopilot_gap_s": (10, 3600, 10, "s"),
+              "wager_s": (5, 60, 1, "s"), "final_wager_s": (10, 120, 5, "s"), "final_answer_s": (10, 120, 5, "s"), "reveal_s": (3, 30, 1, "s"), "pick_s": (3, 60, 1, "s"),
               "leaf_rate": (1, 1000, 1, " points"), "sound_level": (0, 200, 5, "%"),
               **{f"sound_{n}": (0, 200, 5, "%") for n in cqs.NAMES}, "top1_leaves": (0, 10000, 5, ""), "top2_leaves": (0, 10000, 5, ""),
               "top3_leaves": (0, 10000, 5, "")}
@@ -1052,6 +1194,8 @@ class CanopyQuizSource(Source):
               "pick_s": "Time to Pick a Tile", "auto_pick": "SprigCast Picks When Nobody Does",
               "wrong_cost": "A Wrong Answer Costs", "speed_bonus": "Speed Bonus",
               "mod_rulings": "Moderators Can Rule", "autopilot": "Autopilot", "autopilot_gap_s": "Time Between Games",
+              "golden_acorns": "Golden Acorns", "wager_s": "Time to Wager", "final_bloom": "Final Bloom",
+              "final_wager_s": "Time to Wager", "final_answer_s": "Time to Answer", "tiebreaker": "Tiebreaker",
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "give_leaves": "Give Leaves",
               "leaf_rate": "Points for 1 Leaf", "top1_leaves": "Winner's Bonus", "top2_leaves": "Second Place Bonus",
               "top3_leaves": "Third Place Bonus", "say_in_chat": "Talk in Chat", "say_clues": "Say When a Clue Opens",
@@ -1063,21 +1207,28 @@ class CanopyQuizSource(Source):
              "speed_bonus": "First 3 Right on Each Platform", "give_leaves": "Chat Bot Points, Never Taken Away",
              "youtube_extra_s": "Its Chat Arrives Later",
              "mod_rulings": "!quiz right mars, !quiz wrong mars, !quiz undo",
-             "autopilot": "Starts Games by Itself While You're Live"}
+             "autopilot": "Starts Games by Itself While You're Live",
+             "golden_acorns": "Hidden Tiles: the Picker Wagers Their Points",
+             "final_bloom": "One Last Clue: Everyone With Points Wagers",
+             "tiebreaker": "A Tie at the Top: First Right Answer Wins"}
     shows_when = {"leaf_rate": ("give_leaves", (True,)), "top1_leaves": ("give_leaves", (True,)),
                   "top2_leaves": ("give_leaves", (True,)), "top3_leaves": ("give_leaves", (True,)),
-                  "pick_s": ("auto_pick", (True,)), "autopilot_gap_s": ("autopilot", (True,)), "say_clues": ("say_in_chat", (True,)),
+                  "pick_s": ("auto_pick", (True,)), "autopilot_gap_s": ("autopilot", (True,)),
+                  "wager_s": ("golden_acorns", (True,)), "final_wager_s": ("final_bloom", (True,)),
+                  "final_answer_s": ("final_bloom", (True,)), "say_clues": ("say_in_chat", (True,)),
                   "say_answers": ("say_in_chat", (True,)), "say_picks": ("say_in_chat", (True,)),
                   "start_words": ("say_in_chat", (True,)), "open_words": ("say_clues", (True,)),
                   "reveal_words": ("say_answers", (True,)), "over_words": ("say_in_chat", (True,)),
                   "sound_level": ("sounds", (True,)), **{f"sound_{n}": ("sounds", (True,)) for n in cqs.NAMES}}
     long_text = ("start_words", "open_words", "reveal_words", "over_words")
-    step_tabs = {"Who Plays": "Players", "The Game": "Game", "Leaves": "Leaves", "Chat": "Chat", "Sound": "Sound",
+    step_tabs = {"Who Plays": "Players", "The Game": "Game", "Specials": "Specials", "Leaves": "Leaves", "Chat": "Chat", "Sound": "Sound",
                  "Pick a Look": "Look"}
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command")),
              ("The Game", ("rounds", "columns", "answer_s", "fair_start_s", "youtube_extra_s", "wrong_cost",
                            "speed_bonus", "reveal_s", "auto_pick", "pick_s", "mod_rulings", "autopilot",
                            "autopilot_gap_s")),
+             ("Specials", ("golden_acorns", "wager_s", "final_bloom", "final_wager_s", "final_answer_s",
+                           "tiebreaker")),
              ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves")),
              ("Chat", ("say_in_chat", "say_clues", "say_answers", "say_picks", "start_words", "open_words",
                        "reveal_words", "over_words")),
@@ -1306,7 +1457,16 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
             words = {"stopped": "No game on. Start one when you're ready.", "over": "The game is over.",
                      "board": "Pick a tile, or let the picker choose in chat.", "reading": "The clue is showing.",
                      "open": "Chat is answering.", "reveal": "The answer is showing.",
-                     "between": "Round two is next.", "paused": "Paused."}.get(state, "")
+                     "between": "Round two is next.", "paused": "Paused.",
+                     "wager": "Golden Acorn: the picker is wagering." if GAME.special == "acorn"
+                     else "Final Bloom: wagers are coming in."}.get(state, "")
+            if GAME.state == "wager" and not GAME.held:
+                words += f" {cq.clock(max(0.0, GAME.wager_until - now))} s left"
+                if GAME.special == "final":
+                    words += f", {len(GAME.wagers)} of {len(GAME.finalists)} in"
+                words += "."
+            elif GAME.special in ("final", "tie") and GAME.state in ("reading", "open", "reveal"):
+                words = f"{SPECIAL_NAMES[GAME.special]}. " + words
             if not added:
                 words = "Add Canopy Quiz first (+ → Plugins → Canopy Quiz)."
             elif _STATE.get("loading"):
@@ -1320,8 +1480,8 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
             playing = GAME.state not in ("stopped", "over")
             for button, on in ((self.b_start, added and not playing), (self.b_end, playing),
                                (self.b_pause, playing), (self.b_open, GAME.state == "reading" and not GAME.held),
-                               (self.b_show, GAME.state == "open" and not GAME.held),
-                               (self.b_skip, GAME.state in ("reading", "open")),
+                               (self.b_show, GAME.state in ("open", "wager") and not GAME.held),
+                               (self.b_skip, GAME.state in ("reading", "open", "wager")),
                                (self.b_next, GAME.state in ("board", "reveal") and playing),
                                (self.b_undo, bool(GAME.rulings))):
                 button.setEnabled(bool(on))
@@ -1331,10 +1491,12 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
                 return
             self._seen = key
             self._fill_board(board)
-            clue = GAME.clue if GAME.state in ("reading", "open", "reveal") else (GAME.last or {}).get("clue")
+            clue = GAME.clue if GAME.state in ("reading", "open", "reveal", "wager") else (GAME.last or {}).get("clue")
             if clue is not None:
                 column = board.columns[GAME.tile[0]].name if board is not None and GAME.tile else clue.category
-                self.clue.setText(f"{column} · {GAME.value:,}\n{clue.text}" if GAME.clue is not None else
+                worth = (f"{SPECIAL_NAMES[GAME.special]} · wager {GAME.wagers.get(GAME.picker, 0):,}"
+                         if GAME.special == "acorn" else SPECIAL_NAMES.get(GAME.special) or f"{GAME.value:,}")
+                self.clue.setText(f"{column} · {worth}\n{clue.text}" if GAME.clue is not None else
                                   f"Last clue: {clue.text}")
                 self.answer.setText(clue.answer)
             else:

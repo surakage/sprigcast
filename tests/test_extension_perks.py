@@ -180,3 +180,69 @@ def test_the_packed_extension_has_every_fish_in_number_order_with_a_small_pictur
     assert [r[0] for r in rows] == list(range(1, len(pond_game.DEX) + 1)) and all(len(r) == 6 and r[5] > 0 for r in rows)
     assert len(facts) == sum(r[4] for r in rows) and all(len(f) == 4 for f in facts.values())
     assert len(pictures) == len(rows) and max(len(data) for _name, data in pictures) < 12_000
+
+
+def test_punishments_from_the_extension_for_points_and_bits(monkeypatch, tmp_path):
+    """(user 2026-12-24) a punishment can be triggered from the extension for Chat Bot points or Bits. Bits only
+    go to SprigCast's own names (Twitch's rule 6.2.8); points and Bits come back when one can't run."""
+    from sprigcast import acorn_extras, viewer_requests
+    from sprigcast.store import punishments as p
+
+    monkeypatch.setattr(p, "TRACK", p.Tracker(tmp_path / "punish.json"))
+    monkeypatch.setattr(p.community, "say", lambda text: None)
+    took, back, pouch = [], [], []
+    monkeypatch.setattr(viewer_requests, "charge", lambda key, cost, place="twitch": took.append((key, cost)) and "")
+    monkeypatch.setattr(viewer_requests, "give_back", lambda key, cost, name="": back.append((key, cost)))
+    monkeypatch.setattr(acorn_extras, "pouch_add", lambda key, item, n, name="": pouch.append((key, item)))
+    settings = {**p.PunishmentsSource.defaults,
+                "effects": "Lights Out | blackout | Game | 10 | 500 | none | both\nSecond | blackout | Cam | 5 | 100 |  | points"
+                           "\nOld Line | roll | Game | 5 | 100\nIce | freeze | Game | 5 | 100 |  | bits",
+                "exercises": "Push-Up | 10 | 1000 |  | bits\nSing a Song | 1 | 300 |  | both\nSquats | 5 | 50 |  | points",
+                "most_exercises": 2, "ext_effect_bits": 90, "ext_exercise_bits": 250}
+    monkeypatch.setattr(p, "_SETTINGS", settings)
+    assert p.extension_menu(settings)[0] == ["Lights Out", 500, "effect", 1]
+    assert [row[3] for row in p.extension_menu(settings)] == [1, 1, 0, 0, 0, 1, 1]  # a line from before the column: off
+    # Bits: SprigCast's names, never the streamer's; the custom exercise isn't offered
+    assert p.extension_boosts(settings) == [["blackout", "Blackout · 10s", 100], ["freeze", "Freeze Frame · 5s", 100],
+                                            ["pushups", "10 Pushups", 250]]
+    # points: any line, at its cost; a changed list is refused before anything is taken
+    assert "changed" in p.extension_buy("twitch:1", "Ann", 0, 499) and not took
+    assert "on its way" in p.extension_buy("twitch:1", "Ann", 0, 500) and took == [("twitch:1", 500)]
+    assert "still waiting" in p.extension_buy("twitch:1", "Ann", 1, 100) and back == [("twitch:1", 100)]
+    assert "added" in p.extension_buy("twitch:2", "Bo", 5, 300) and p.TRACK.now["name"] == "Sing a Song"
+    played, text = p.extension_boost("twitch:3", "Cy", "pushups")
+    assert played and p.TRACK.owed[-1] == {"name": "Pushups", "reps": 10, "viewer": "Cy"}
+    played, text = p.extension_boost("twitch:4", "Di", "pushups")  # the stream's limit: not played, so it's saved
+    assert not played and "No exercises left" in text
+    assert p.extension_boost("twitch:4", "Di", "sing")[0] is False
+    # an effect that can't run gives back what it took
+    p._undo(settings, ("points", "twitch:1", 500), "Ann", "Lights Out", "there's no Game")
+    p._undo(settings, ("bits", "twitch:5", "boost:punishments:blackout"), "Eve", "Blackout", "there's no Game")
+    assert back[-1] == ("twitch:1", 500) and pouch == [("twitch:5", "boost:punishments:blackout")]
+    assert "isn't for points" in p.extension_buy("twitch:1", "Ann", 4, 1000)  # a Bits-only line
+
+
+def test_starter_critters_reach_the_panel(monkeypatch):
+    """(user 2026-12-24, Starter Critters) the snapshot names the three starters while Chat Walkers asks for one,
+    and each Twitch viewer's partner goes to the helper as its own row."""
+    from sprigcast import extension_link as el
+    from sprigcast import partners
+
+    views = {"twitch:7": {"key": "cinderpup", "num": 4, "glimmer": False, "level": 3, "xp": [20, 90],
+                          "next": "bellowhound", "at": 16}, "youtube:UCx": {"key": "moplet"}, "twitch:9": None}
+
+    import threading
+
+    class Fake:
+        viewers = views
+        lock = threading.RLock()
+
+        @staticmethod
+        def view(key):
+            return views[key]
+
+    monkeypatch.setattr(partners, "PARTNERS", Fake)
+    assert el.partner_views() == {"7": views["twitch:7"]}
+    assert el.live_parts({"chat_walkers": {}})["starters"] == partners.starters()
+    assert "starters" not in el.live_parts({"chat_walkers": {"starters": False}})
+    assert "starters" not in el.live_parts({})

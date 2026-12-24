@@ -114,7 +114,7 @@ class CameraSender extends ChangeNotifier {
     // here with "link it again", instead of capturing and retrying against a leaf that isn't there
     if (!again) {
       try {
-        await signal.check();
+        await signal.check(wanted: () => mine == _go);
       } on CameraError catch (e) {
         if (mine != _go) return;
         lost = e.kind == 'unpaired' || e.kind == 'changedCertificate' || e.kind == 'gone';

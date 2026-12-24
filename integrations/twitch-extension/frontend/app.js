@@ -157,6 +157,7 @@ async function load(keepNote = false) {
     state.snapshot = body.snapshot || {};
     state.journal = body.journal || null;
     state.walker = body.walker || null;
+    state.partner = body.partner || null;  // Starter Critters: the critter that walks with them, and its level
     state.commands = Array.isArray(body.commands) ? body.commands : [];
     state.points = body.points || null;
     state.level = body.level || null;
@@ -352,8 +353,12 @@ async function pick(critter, glimmer) {
 function drawWalker(view) {
   if (!state.linked) return view.append(shareButton("Share your Twitch ID to pick the critter you walk as."));
   const journal = state.journal || { v: "", g: "" };
-  const now = state.walker && state.village.find((c) => c.num === state.walker.num);
-  view.append(walkerHero());
+  // Starter Critters (user 2026-12-24): nobody walks until they pick one of the three starters; then their partner
+  // critter shows with its level, and the grid below switches among the critters they caught
+  const starters = state.snapshot.starters;
+  const starting = Array.isArray(starters) && starters.length > 0;
+  if (starting && !state.partner) return drawStarters(view, starters);
+  view.append(starting ? partnerCard() : walkerHero());
   const mine = state.village.filter((c) => has(journal.v, c.num));
   if (!mine.length) {
     view.append(el("p", { class: "quiet" }, "Catch critters in Critter Catch (!catch) to walk as them."));
@@ -370,6 +375,56 @@ function drawWalker(view) {
     }
   }
   view.append(section("Pick Your Walker", grid));
+}
+
+function drawStarters(view, starters) {
+  const three = starters.map((num) => state.village.find((c) => c.num === num)).filter(Boolean);
+  const chosen = three.find((c) => c.num === state.starter);
+  if (state.starterSent) {
+    const sent = three.find((c) => c.num === state.starterSent);
+    view.append(el("div", { class: "card hero" }, el("div", { class: "walking" }, sent ? portrait(sent, false, { alt: "" }, true) : "",
+      el("div", {}, el("b", { class: "big" }, sent ? `You picked ${sent.name}!` : "Picked!"),
+        el("small", { class: "quiet" }, "It shows up here in a few seconds.")))));
+    return;
+  }
+  const grid = el("ul", { class: "grid starters" }, three.map((critter) => wakes(el("li", {
+    class: `cell caught ${critter.rarity}${chosen === critter ? " chosen" : ""}` },
+    el("button", { type: "button", "aria-pressed": chosen === critter ? "true" : "false",
+                   onclick: () => { state.starter = critter.num; draw(); } },
+      portrait(critter, false, { alt: "" }), el("span", {}, critter.name))))));
+  view.append(section("Pick Your Starter",
+    el("p", { class: "quiet small" }, "Your first critter walks with you on stream and grows as you chat. You pick once."),
+    grid,
+    el("button", { type: "button", class: "primary wide", ...(chosen ? {} : { disabled: "" }), onclick: () => pickStarter(chosen) },
+      chosen ? `Pick ${chosen.name}` : "Pick One Above")));
+}
+
+async function pickStarter(critter) {
+  if (!critter) return;
+  state.note = "…";
+  draw();
+  try {
+    await ask("/v1/pick", { method: "POST", body: JSON.stringify({ num: critter.num, starter: true }) });
+    state.starterSent = critter.num;
+    state.note = "";
+  } catch (error) {
+    state.note = error.message;
+  }
+  draw();
+}
+
+function partnerCard() {
+  const p = state.partner;
+  const critter = state.village.find((c) => c.num === p.num) || { num: p.num, name: p.key, rarity: "common" };
+  const next = p.next && state.village.find((c) => c.name.toLowerCase() === p.next);
+  const [have, need] = p.xp || [0, 0];
+  return el("div", { class: "card hero" },
+    el("div", { class: "walking" }, portrait(critter, p.glimmer, { alt: "" }, true),
+      el("div", {}, el("small", { class: "quiet" }, "Your Partner"),
+        el("b", { class: "big" }, `${critter.name}${p.glimmer ? "\u00a0✦" : ""}`),
+        el("small", { class: "chip level" }, `Lv ${p.level}`))),
+    el("div", { class: "bar" }, el("i", { style: `width:${need ? Math.min(100, Math.round((have / need) * 100)) : 100}%` })),
+    el("small", { class: "quiet" }, next && p.at ? `Grows into ${next.name} at Lv ${p.at}` : "Fully grown"));
 }
 
 function walkerHero() {
@@ -478,11 +533,16 @@ function myLevel(mine) {
   ];
 }
 
+// A long name breaks after an underscore before it breaks mid-word
+function soft(name) {
+  return String(name).split(/(?<=_)/).flatMap((part, i) => (i ? [document.createElement("wbr"), part] : [part]));
+}
+
 function boardList(rows, unit, most, mine = 0) {
   if (!rows.length) return el("p", { class: "quiet" }, "Nobody yet this month.");
   return el("ol", { class: "board" }, rows.slice(0, most).map(([name, value], i) => el("li", {
     class: `${i < 3 ? `top${i + 1}` : ""}${i + 1 === mine ? " me" : ""}` },
-    el("i", { class: "rank" }, `${i + 1}`), el("span", {}, name),
+    el("i", { class: "rank" }, `${i + 1}`), el("span", {}, soft(name)),
     el("b", {}, `${Number(value).toLocaleString()}`, el("small", {}, ` ${unit}`)))));
 }
 
@@ -526,21 +586,31 @@ function drawPunish(view) {
       : card(`${what} now!`, `from ${p.now.viewer}`, "live"));
   }
   const menu = p.menu || [];
-  view.append(section("Spend Your Points", menu.length
-    ? el("ul", { class: "menu" }, menu.map(([name, cost, kind]) => el("li", {},
-        el("span", { class: "two" }, name, el("small", { class: "quiet" }, kind === "effect" ? "Screen effect" : "Exercise")),
-        el("b", { class: "points" }, `${cost.toLocaleString()}`))))
-    : el("p", { class: "quiet" }, "Nothing to buy yet."),
-    menu.length ? el("p", { class: "quiet small" }, "Redeem with channel points under the chat.") : ""));
+  // (user 2026-12-24) a line can be triggered here for the Chat Bot's points when the streamer turned that on;
+  // SprigCast's own punishments also for Bits (the Use Bits rows below)
+  const unit = pointsUnit();
+  const any = menu.some((row) => row[3]);  // some lines can be triggered here for points
+  view.append(section(any ? `Use Your ${unit.replace(/^./, (c) => c.toUpperCase())}` : "Spend Your Points", menu.length
+    ? el("ul", { class: "menu" }, menu.map(([name, cost, kind, here], id) => el("li", {},
+        el("span", { class: "two" }, name, el("small", { class: "quiet" }, kind === "effect" ? "Screen Effect" : "Exercise")),
+        here ? el("button", { type: "button", class: "points points-button", "aria-label": `${name}: use ${cost.toLocaleString()} ${unit}`,
+                              onclick: () => act({ kind: "punish", id, cost }, "Sending…") }, `${cost.toLocaleString()}`)
+             : el("b", { class: "points" }, `${cost.toLocaleString()}`))))
+    : el("p", { class: "quiet" }, "Nothing to trigger yet."),
+    menu.length ? el("p", { class: "quiet small" }, any
+      ? (state.linked ? `Tap a raised price to use your ${unit}, or redeem with channel points under the chat.`
+                      : `Share your Twitch ID to use your ${unit} here, or redeem with channel points under the chat.`)
+      : "Redeem with channel points under the chat.") : "", any ? subLine() : ""));
+  drawBoosts(view, "punishments", p.boosts);
   const owed = p.owed || [];
   view.append(section(`Owed · ${owed.length}`, owed.length
     ? el("ul", { class: "menu" }, owed.map(([reps, name, viewer]) => el("li", {}, el("span", {}, `${reps} ${name}`),
-                                                                       el("small", { class: "quiet" }, viewer))))
+                                                                       el("small", { class: "quiet who" }, viewer))))
     : el("p", { class: "quiet" }, "All paid up.")));
   const month = p.month || [];
   if (month.length) {
     view.append(section("This Month", el("ul", { class: "menu" }, month.map(([name, reps]) => el("li", {},
-      el("span", {}, name), el("b", {}, `${reps}`))))));
+      el("span", {}, name), el("b", {}, `${Number(reps).toLocaleString()}`))))));
   }
 }
 
@@ -1213,7 +1283,7 @@ function drawRequests(view) {
   const note = el("input", { type: "text", maxlength: "100", placeholder: "A note (optional)", "aria-label": "A note" });
   view.append(section("Request", el("ul", { class: "menu" }, (state.requests || []).map(([id, name, cost]) => el("li", {},
     el("span", {}, name),
-    el("button", { type: "button", class: "pill", onclick: () => act({ kind: "request", id, note: note.value.trim() },
+    el("button", { type: "button", class: cost ? "points points-button" : "pill", onclick: () => act({ kind: "request", id, note: note.value.trim() },
       "Sending your request…") }, cost ? `${cost.toLocaleString()}` : "Free")))), note,
     el("p", { class: "quiet small" }, `The streamer says yes or no. A no gives your ${pointsUnit()} back.`)));
 }
@@ -1305,13 +1375,14 @@ function drawMemes(view) {
     send = el("button", { type: "button", class: "primary wide", onclick: () => act({ ...body(), saved: true },
       "Sending your meme…") }, `Send · Use a saved snap (${savedSnaps})`);
   } else if (snapBits) {
-    send = el("button", { type: "button", class: "primary wide", onclick: () => buy(snapSku, body()) },
+    send = el("button", { type: "button", class: "bits-button", onclick: () => buy(snapSku, body()) },
       `Send · ${snapBits.toLocaleString()} Bits`);
   } else if (cam && memes.snap_bits) {  // the streamer set a Bits price, but Bits aren't on for this channel here
     send = el("button", { type: "button", class: "primary wide", disabled: true }, "Snap the Streamer needs Bits");
   } else {
-    send = el("button", { type: "button", class: "primary wide", onclick: () => act(body(), "Sending your meme…") },
-      memes.cost ? `Send · ${memes.cost.toLocaleString()} ${pointsUnit()}` : "Send");
+    send = el("button", { type: "button", class: memes.cost ? "primary wide gold" : "primary wide",
+                          onclick: () => act(body(), "Sending your meme…") },
+      memes.cost ? `Send · ◆ ${memes.cost.toLocaleString()}` : "Send");
   }
   const credit = el("input", { type: "checkbox", class: "switch", role: "switch", checked: state.memeCredit,
                               "aria-checked": state.memeCredit ? "true" : "false" });
@@ -1320,7 +1391,7 @@ function drawMemes(view) {
     credit.setAttribute("aria-checked", credit.checked ? "true" : "false");
   });
   parts.push(top, bottom,
-    el("label", { class: "check" }, credit, "Show my name on the meme"), send,
+    el("label", { class: "check" }, credit, "Show My Name on the Meme"), send,
     el("p", { class: "quiet small" }, note + (memes.wait && !snapBits ? ` You can send one every ${memes.wait} s.` : "")));
   view.append(section("Make a Meme", el("div", { class: "meme-form" }, ...parts)));
 }
