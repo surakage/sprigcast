@@ -11,7 +11,7 @@ How it works:
 * A viewer picks one of three starters (!starter <name>, or the Twitch extension): their first partner, level 5.
 * Every critter a viewer owns keeps its own level. The partner earns the XP the viewer earns in chat (chat_bot's
   add_xp calls feed()), on the chat levels curve (chat_levels.need).
-* A Sprout grows into its family's Bloomed form at `grow_bloomed` (15), a Bloomed into its Elder at `grow_elder`
+* A Sprout grows into its family's Bloomed form at Lv 15 (GROW_BLOOMED), a Bloomed into its Elder at Lv 30 (GROW_ELDER),
   (30). The families are already in village.json: a Sprout, then the Bloomed (and Elder) numbered right after it.
   A last form, a critter that never grows and a Guardian only level up. A Glimmer grows into a Glimmer.
 * Critter Catch hands over each catch at its level (caught()); !walker <name> switches to any owned critter.
@@ -106,13 +106,11 @@ def next_form(num: int) -> int | None:
 
 
 def grows_at(num: int, settings: dict[str, Any] | None = None) -> int | None:
-    """The level `num` grows at, None for a last form."""
+    """The level `num` grows at, None for a last form. Fixed for everyone (user 2026-12-24: "Levels should be set n
+    can't change"), so no setting changes it."""
     if next_form(num) is None:
         return None
-    settings = settings or {}
-    if stage_of(num) == "Sprout":
-        return int(community.number(settings, "grow_bloomed", GROW_BLOOMED, 2, MAX_LEVEL))
-    return int(community.number(settings, "grow_elder", GROW_ELDER, 2, MAX_LEVEL))
+    return GROW_BLOOMED if stage_of(num) == "Sprout" else GROW_ELDER
 
 
 def find(text: str) -> int | None:
@@ -126,10 +124,8 @@ def find(text: str) -> int | None:
 
 
 def starters(settings: dict[str, Any] | None = None) -> list[int]:
-    """The three starters: the streamer's picks (Sprouts of three-form families) or the default three."""
-    picked = [int(n) for n in (settings or {}).get("starters") or [] if str(n).isdigit()]
-    good = [n for n in picked if stage_of(n) == "Sprout"][:3]
-    return good if len(good) == 3 else list(STARTERS)
+    """The three starters, the same for everyone."""
+    return list(STARTERS)
 
 
 # Levels and catching ----------------------------------------------------------------------------------------------
