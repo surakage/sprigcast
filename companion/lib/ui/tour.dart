@@ -351,7 +351,7 @@ class _Shade extends CustomPainter {
 BoxDecoration _card() => BoxDecoration(
   color: Canopy.panel,
   borderRadius: BorderRadius.circular(24),
-  border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+  border: Border.all(color: Canopy.sectionEdge),
 );
 
 class _Hello extends StatelessWidget {

@@ -28,12 +28,30 @@ class Person:
     open: bool = False  # a place not taken yet
 
 
-def face(name: str):
-    """A viewer's picture for a card: their own profile picture once read (core/avatars.py), else their Village
-    Critter (the same one every time)."""
-    from sprigcast.core import avatars, family
+def partner_picture(name: str, place: str = "twitch") -> str:
+    """(user 2026-12-24 "if a critter is not chosen then continue ... without them") the viewer's own partner critter
+    (the starter they picked, partners.py) as its picture file, or "" when they have none: never a random one."""
+    if not name:
+        return ""
+    try:
+        from sprigcast import partners, plugin_store
 
-    return avatars.by_name(name) or (family.critter_for(name) if name else None)
+        critter = partners.critter_by_name(place or "twitch", name)
+    except Exception:  # noqa: BLE001 (no partner data: no critter)
+        return ""
+    if not critter:
+        return ""
+    path = plugin_store.STORE_DIR / "assets" / "critters" / f"{critter}.webp"
+    return str(path) if path.is_file() else ""
+
+
+def face(name: str, place: str = "twitch"):
+    """A viewer's picture for a card: the partner critter they picked, else their own profile picture once read
+    (core/avatars.py; user 2026-12-24 "if they do not have a critter just show there profile picture"), else None
+    (the plain disc with their first letter, so the row keeps its shape)."""
+    from sprigcast.core import avatars
+
+    return partner_picture(name, place) or avatars.by_name(name) or None
 
 
 def is_square(look: style.Style) -> bool:

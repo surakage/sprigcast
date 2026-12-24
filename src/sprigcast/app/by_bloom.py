@@ -204,7 +204,7 @@ class ByBloom(QFrame):
         top.addStretch(1)
         # The green Add tile in the title picks a bloom to change (it was a "+ Add bloom" button under the rows)
         self.add = QPushButton()
-        self.add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        self.add.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], 26))
         self.add.setIconSize(QSize(26, 26))
         self.add.setFixedSize(30, 30)
         self.add.setStyleSheet(theme.BARE_ICON_STYLE)

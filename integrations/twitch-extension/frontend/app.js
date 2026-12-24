@@ -116,6 +116,7 @@ function tabsOn() {
   if (spendParts().length) tabs.push(["spend", "Spend"]);
   if (state.commands.length) tabs.push(["commands", "Commands"]);
   if (on.has("critter_catch")) tabs.push(["dex", "Dex"]);
+  if (on.has("pond_cast")) tabs.push(["fish", "Fish"]);
   if (BOARDS.some(([id]) => on.has(id))) tabs.push(["boards", "Boards"]);
   if ((state.quotes || []).length) tabs.push(["quotes", "Quotes"]);
   return tabs;
@@ -128,7 +129,7 @@ const TAB_GROUPS = [
   ["live", "Stream", ["stream", "punish", "commands", "quotes"]],
   ["play", "Play", ["play"]],
   ["spend", "Spend", ["spend"]],
-  ["mine", "You", ["walker", "dex"]],
+  ["mine", "You", ["walker", "dex", "fish"]],
   ["boards", "Boards", ["boards"]],
 ];
 const PAGE_NAMES = { stream: "Now" };
@@ -156,6 +157,7 @@ async function load(keepNote = false) {
     state.snapshot = body.snapshot || {};
     state.journal = body.journal || null;
     state.walker = body.walker || null;
+    state.partner = body.partner || null;  // Starter Critters: the critter that walks with them, and its level
     state.commands = Array.isArray(body.commands) ? body.commands : [];
     state.points = body.points || null;
     state.level = body.level || null;
@@ -165,6 +167,7 @@ async function load(keepNote = false) {
     state.memes = body.memes && Array.isArray(body.memes.pics) ? body.memes : null;  // pics: the streamer's own; critters: all of ours
     state.quotes = Array.isArray(body.quotes) ? body.quotes : [];
     state.acorn = body.acorn || null;
+    state.pond = body.pond || null;  // the viewer's own fish Dex (Pond Cast)
     state.saved = pouchOf("basket") > 0;
     loadPictures();
     state.loadedAt = Date.now();
@@ -242,6 +245,76 @@ function drawDex(view) {
   view.append(section("Field Journal", grid));
 }
 
+// Pond Cast's Dex (user 2026-12-24: "allow viewers to view there dex in the twitch extension"): the viewer's own
+// catches. The list of fish and their small pictures come with the extension (fish.json, fish/<number>.webp), read
+// the first time this page opens; a picture loads only when its row is on screen. Other viewers' are by chat command.
+const FISH_TYPES = { fish: "Fish", crustacean: "Crustacean", shellfish: "Shellfish", ray: "Ray", shark: "Shark", squid: "Squid" };
+const FISH_GRADES = [[1.25, "Trophy"], [1.1, "Memorable"], [0.95, "Quality"], [0.8, "Keeper"], [0, "Small"]];
+
+function loadFish() {
+  if (state.fish || state.fishAsked) return;
+  state.fishAsked = true;
+  fetch("fish.json").then((r) => r.json()).then((rows) => { state.fish = Array.isArray(rows) ? rows : []; draw(); })
+    .catch(() => { state.fish = []; draw(); });
+  fetch("fish-facts.json").then((r) => r.json()).then((facts) => { state.fishFacts = facts || {}; if (state.fishOpen) draw(); })
+    .catch(() => {});
+}
+
+function fishPicture(number, name, mine) {
+  const image = el("img", { src: `fish/${number}.webp`, alt: mine ? name : "Not caught yet", loading: "lazy" });
+  image.addEventListener("error", () => image.replaceWith(el("b", { class: "no-picture" }, `#${number}`)));
+  return image;
+}
+
+function fishGrade(row, cm) {
+  const share = cm / (row[5] || 1);
+  return FISH_GRADES.find(([least]) => share >= least)[1];
+}
+
+function drawFish(view) {
+  drawBoosts(view, "pond_cast", (state.snapshot.pond || {}).boosts);
+  if (!state.linked) return view.append(shareButton("Share your Twitch ID to see the fish you caught."));
+  loadFish();
+  if (!state.fish) return view.append(el("p", { class: "quiet" }, "Opening your Dex…"));
+  const mine = state.pond || { v: "", n: 0, best: [] };
+  const all = state.fish.length;
+  const caught = state.fish.filter(([n]) => has(mine.v, n - 1));
+  const best = mine.best && mine.best.length === 2 && state.fish.find(([n]) => n === mine.best[0]);
+  view.append(el("div", { class: "card hero" },
+    el("div", { class: "walking" }, best ? fishPicture(best[0], best[1], true) : "",
+      el("div", {}, el("b", { class: "big" }, `${caught.length}`, el("small", {}, ` of ${all} caught`)),
+        best ? el("small", { class: "title" }, `Longest: ${best[1]}, ${mine.best[1]} cm · ${fishGrade(best, mine.best[1])}`) : "")),
+    el("div", { class: "bar" }, el("i", { style: `width:${all ? Math.round((caught.length / all) * 100) : 0}%` }))));
+  const open = state.fishOpen && state.fish.find(([n]) => n === state.fishOpen && has(mine.v, n - 1));
+  if (open) {
+    const [n, name, type, rarity, real] = open;
+    const facts = (state.fishFacts || {})[n] || [];
+    view.append(section(name, el("div", { class: "fish-card" }, fishPicture(n, name, true),
+      el("div", {}, el("div", { class: "chips" }, el("span", { class: "chip" }, `No. ${n}`),
+          el("span", { class: `chip ${rarity}` }, rarity), el("span", { class: "chip" }, FISH_TYPES[type] || "Fish")),
+        facts[0] ? el("p", { class: "small species" }, facts[0]) : "",
+        real ? "" : el("p", { class: "quiet small" }, "A Pond Cast original."))),
+      facts.length ? el("ul", { class: "menu facts" },
+        [["Lives", facts[1]], ["Eats", facts[2]], ["Did You Know", facts[3]]].filter(([, text]) => text).map(([label, text]) =>
+          el("li", {}, el("small", { class: "quiet" }, label), el("span", {}, text)))) : ""));
+  }
+  const grid = el("ul", { class: "grid" });
+  for (const [n, name, , rarity] of state.fish) {
+    const have = has(mine.v, n - 1);
+    const cell = el("li", { class: `cell ${have ? "caught" : "unknown"} ${rarity}${state.fishOpen === n && have ? " chosen" : ""}`,
+                            title: have ? `No. ${n} ${name}` : `No. ${n} ???` });
+    if (have) {
+      cell.append(el("button", { type: "button", "aria-pressed": state.fishOpen === n ? "true" : "false",
+        onclick: () => { state.fishOpen = state.fishOpen === n ? 0 : n; draw(); document.getElementById("view").scrollTop = 0; } },
+        fishPicture(n, name, true), el("span", {}, name)));
+    } else {
+      cell.append(fishPicture(n, name, false), el("span", {}, `#${n}`));
+    }
+    grid.append(cell);
+  }
+  view.append(section("Fishing Book", grid, el("p", { class: "quiet small" }, "Tap a fish you caught to read about it. See someone else's with !dex @name in chat.")));
+}
+
 // The Field Journal's star: the rarest critter the viewer has (a Glimmer first), moving while the panel shows
 function dexStar(caught, journal) {
   const order = { guardian: 0, rare: 1, uncommon: 2, common: 3 };
@@ -280,8 +353,12 @@ async function pick(critter, glimmer) {
 function drawWalker(view) {
   if (!state.linked) return view.append(shareButton("Share your Twitch ID to pick the critter you walk as."));
   const journal = state.journal || { v: "", g: "" };
-  const now = state.walker && state.village.find((c) => c.num === state.walker.num);
-  view.append(walkerHero());
+  // Starter Critters (user 2026-12-24): nobody walks until they pick one of the three starters; then their partner
+  // critter shows with its level, and the grid below switches among the critters they caught
+  const starters = state.snapshot.starters;
+  const starting = Array.isArray(starters) && starters.length > 0;
+  if (starting && !state.partner) return drawStarters(view, starters);
+  view.append(starting ? partnerCard() : walkerHero());
   const mine = state.village.filter((c) => has(journal.v, c.num));
   if (!mine.length) {
     view.append(el("p", { class: "quiet" }, "Catch critters in Critter Catch (!catch) to walk as them."));
@@ -298,6 +375,56 @@ function drawWalker(view) {
     }
   }
   view.append(section("Pick Your Walker", grid));
+}
+
+function drawStarters(view, starters) {
+  const three = starters.map((num) => state.village.find((c) => c.num === num)).filter(Boolean);
+  const chosen = three.find((c) => c.num === state.starter);
+  if (state.starterSent) {
+    const sent = three.find((c) => c.num === state.starterSent);
+    view.append(el("div", { class: "card hero" }, el("div", { class: "walking" }, sent ? portrait(sent, false, { alt: "" }, true) : "",
+      el("div", {}, el("b", { class: "big" }, sent ? `You picked ${sent.name}!` : "Picked!"),
+        el("small", { class: "quiet" }, "It shows up here in a few seconds.")))));
+    return;
+  }
+  const grid = el("ul", { class: "grid starters" }, three.map((critter) => wakes(el("li", {
+    class: `cell caught ${critter.rarity}${chosen === critter ? " chosen" : ""}` },
+    el("button", { type: "button", "aria-pressed": chosen === critter ? "true" : "false",
+                   onclick: () => { state.starter = critter.num; draw(); } },
+      portrait(critter, false, { alt: "" }), el("span", {}, critter.name))))));
+  view.append(section("Pick Your Starter",
+    el("p", { class: "quiet small" }, "Your first critter walks with you on stream and grows as you chat. You pick once."),
+    grid,
+    el("button", { type: "button", class: "primary wide", ...(chosen ? {} : { disabled: "" }), onclick: () => pickStarter(chosen) },
+      chosen ? `Pick ${chosen.name}` : "Pick One Above")));
+}
+
+async function pickStarter(critter) {
+  if (!critter) return;
+  state.note = "…";
+  draw();
+  try {
+    await ask("/v1/pick", { method: "POST", body: JSON.stringify({ num: critter.num, starter: true }) });
+    state.starterSent = critter.num;
+    state.note = "";
+  } catch (error) {
+    state.note = error.message;
+  }
+  draw();
+}
+
+function partnerCard() {
+  const p = state.partner;
+  const critter = state.village.find((c) => c.num === p.num) || { num: p.num, name: p.key, rarity: "common" };
+  const next = p.next && state.village.find((c) => c.name.toLowerCase() === p.next);
+  const [have, need] = p.xp || [0, 0];
+  return el("div", { class: "card hero" },
+    el("div", { class: "walking" }, portrait(critter, p.glimmer, { alt: "" }, true),
+      el("div", {}, el("small", { class: "quiet" }, "Your Partner"),
+        el("b", { class: "big" }, `${critter.name}${p.glimmer ? "\u00a0✦" : ""}`),
+        el("small", { class: "chip level" }, `Lv ${p.level}`))),
+    el("div", { class: "bar" }, el("i", { style: `width:${need ? Math.min(100, Math.round((have / need) * 100)) : 100}%` })),
+    el("small", { class: "quiet" }, next && p.at ? `Grows into ${next.name} at Lv ${p.at}` : "Fully grown"));
 }
 
 function walkerHero() {
@@ -454,12 +581,22 @@ function drawPunish(view) {
       : card(`${what} now!`, `from ${p.now.viewer}`, "live"));
   }
   const menu = p.menu || [];
-  view.append(section("Spend Your Points", menu.length
-    ? el("ul", { class: "menu" }, menu.map(([name, cost, kind]) => el("li", {},
-        el("span", { class: "two" }, name, el("small", { class: "quiet" }, kind === "effect" ? "Screen effect" : "Exercise")),
-        el("b", { class: "points" }, `${cost.toLocaleString()}`))))
-    : el("p", { class: "quiet" }, "Nothing to buy yet."),
-    menu.length ? el("p", { class: "quiet small" }, "Redeem with channel points under the chat.") : ""));
+  // (user 2026-12-24) a line can be triggered here for the Chat Bot's points when the streamer turned that on;
+  // SprigCast's own punishments also for Bits (the Use Bits rows below)
+  const unit = pointsUnit();
+  const any = menu.some((row) => row[3]);  // some lines can be triggered here for points
+  view.append(section(any ? `Use Your ${unit.replace(/^./, (c) => c.toUpperCase())}` : "Spend Your Points", menu.length
+    ? el("ul", { class: "menu" }, menu.map(([name, cost, kind, here], id) => el("li", {},
+        el("span", { class: "two" }, name, el("small", { class: "quiet" }, kind === "effect" ? "Screen Effect" : "Exercise")),
+        here ? el("button", { type: "button", class: "points points-button", "aria-label": `${name}: use ${cost.toLocaleString()} ${unit}`,
+                              onclick: () => act({ kind: "punish", id, cost }, "Sending…") }, `${cost.toLocaleString()}`)
+             : el("b", { class: "points" }, `${cost.toLocaleString()}`))))
+    : el("p", { class: "quiet" }, "Nothing to trigger yet."),
+    menu.length ? el("p", { class: "quiet small" }, any
+      ? (state.linked ? `Tap a raised price to use your ${unit}, or redeem with channel points under the chat.`
+                      : `Share your Twitch ID to use your ${unit} here, or redeem with channel points under the chat.`)
+      : "Redeem with channel points under the chat.") : "", any ? subLine() : ""));
+  drawBoosts(view, "punishments", p.boosts);
   const owed = p.owed || [];
   view.append(section(`Owed · ${owed.length}`, owed.length
     ? el("ul", { class: "menu" }, owed.map(([reps, name, viewer]) => el("li", {}, el("span", {}, `${reps} ${name}`),
@@ -665,7 +802,8 @@ function drawCatch(view) {
   view.append(el("div", { class: "card hero live" },
     el("div", { class: "walking" }, critter.num ? portrait(critter, c.glimmer, { alt: "" }, true) : "",
        el("div", {}, el("small", { class: "quiet" }, c.glimmer ? "A Glimmer is out!" : "A wild critter is out!"),
-          el("b", { class: "big" }, `${c.name}${c.glimmer ? " ✦" : ""}`),
+          el("b", { class: "big" }, `${c.name}${c.glimmer ? "\u00a0✦" : ""}`),
+          Number.isInteger(c.level) ? el("small", { class: "chip level" }, `Lv ${c.level}`) : "",  // Critters Have Levels
           c.until ? el("small", { class: "quiet" }, ticking("Runs off in ", c.until)) : "")),
     bitsFor(sku) ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
       el("span", {}, `Throw a ${jar}`), el("b", { class: "bits" }, `${bitsFor(sku)}`)) : "",
@@ -803,6 +941,7 @@ function drawThrow(view) {
       type: "button", role: "tab", "aria-selected": id === state.pay ? "true" : "false",
       onclick: () => { state.pay = id; draw(); } }, id === "pouch" ? `From ${label}` : `Use ${label}`))));
   }
+  if (state.pay === "points" && chosen[2] > 0) view.append(subLine());
   if (state.pay === "points" && extras.bundles && chosen[2] > 0) {  // bundles: into the Pouch, a little cheaper
     const [off10, off25] = extras.bundles;
     const price = (n, off) => Math.round((chosen[2] * n * (100 - off)) / 100);
@@ -849,7 +988,8 @@ function aimWords(tag) {
 }
 
 function drawPouch(view) {
-  const rows = ((state.acorn || {}).p || []).filter(([id]) => !["basket", "snap", "snap_bits"].includes(id));
+  const rows = ((state.acorn || {}).p || []).filter(([id]) => !["basket", "snap", "snap_bits"].includes(id)
+    && !id.startsWith("boost:"));
   if (!rows.length) return;
   view.append(section("Your Pouch", el("ul", { class: "menu" }, rows.map(([id, n]) => el("li", {},
     el("button", { type: "button", class: "link", onclick: () => { state.item = id; state.pay = "pouch"; draw(); } },
@@ -930,6 +1070,40 @@ function drawBloom(view) {
   input.addEventListener("keydown", (event) => { if (event.key === "Enter") send(); });
   view.append(section("Your Guess", el("div", { class: "row" }, input,
     el("button", { type: "button", class: "primary", onclick: send }, "Send"))));
+  drawBoosts(view, "word_bloom", b.boosts);
+}
+
+// A game's boosts (user 2026-12-24, Bits in applicable places): a named thing that happens now, for Bits. Twitch's
+// rules: never a bet, a prize draw or better odds. One SprigCast couldn't play is saved for the viewer (their Pouch,
+// "boost:<game>:<id>") and used from here with no more Bits.
+function drawBoosts(view, part, boosts) {
+  const rows = (boosts || []).map(([id, label, bits]) => {
+    const sku = `boost-${bits}`;
+    const saved = pouchOf(`boost:${part}:${id}`);
+    const body = { kind: "boost", part, id };
+    if (!saved && !bitsFor(sku)) return null;
+    return el("li", {}, el("span", {}, label, saved ? el("small", { class: "quiet" }, ` ${saved} saved`) : ""),
+      saved ? el("button", { type: "button", class: "primary", onclick: () => act({ ...body, saved: true }, "Using your saved one…") }, "Use")
+        : el("button", { type: "button", class: "bits-button small", "aria-label": `${label}: use ${bitsFor(sku)} Bits`,
+                         onclick: () => buy(sku, body) }, el("b", { class: "bits" }, `${bitsFor(sku)}`)));
+  }).filter(Boolean);
+  if (rows.length) view.append(section("Use Bits", el("ul", { class: "menu boosts" }, rows)));
+}
+
+// Subscribers get part of the points they use here back (SprigCast asks Twitch who is subscribed; what Twitch
+// tells this page only words the line)
+function subLine() {
+  const back = state.snapshot.subs;
+  if (!Array.isArray(back) || !back.some((n) => n > 0)) return "";
+  const unit = pointsUnit();
+  const sub = (window.Twitch.ext.viewer || {}).subscriptionStatus;
+  const tier = sub && { 1000: 1, 2000: 2, 3000: 3 }[sub.tier];
+  if (tier && back[tier - 1] > 0) {
+    return el("p", { class: "quiet small sub-line" }, el("b", { class: "sub-mark" }, "Subscriber"),
+      ` You get ${back[tier - 1]}% of the ${unit} you use back.`);
+  }
+  const tiers = back.map((n, i) => (n > 0 ? `${n}% Tier ${i + 1}` : "")).filter(Boolean).join(", ");
+  return el("p", { class: "quiet small sub-line" }, `Subscribers get ${unit} back: ${tiers}.`);
 }
 
 // Critter Bingo: every viewer's card is made from the game and their Twitch id, the same way SprigCast makes it
@@ -1095,6 +1269,7 @@ function drawSpend(view) {
   if (!state.linked) view.append(shareButton(`Share your Twitch ID to spend your ${pointsUnit()}.`));
   else if (state.points) view.append(el("p", { class: "quiet small" },
     `You have ${Number(state.points.points || 0).toLocaleString()} ${pointsUnit()}.`));
+  if (state.linked) view.append(subLine());
   if (state.spend === "requests") drawRequests(view);
   else if (state.spend === "memes") drawMemes(view);
 }
@@ -1103,7 +1278,7 @@ function drawRequests(view) {
   const note = el("input", { type: "text", maxlength: "100", placeholder: "A note (optional)", "aria-label": "A note" });
   view.append(section("Request", el("ul", { class: "menu" }, (state.requests || []).map(([id, name, cost]) => el("li", {},
     el("span", {}, name),
-    el("button", { type: "button", class: "pill", onclick: () => act({ kind: "request", id, note: note.value.trim() },
+    el("button", { type: "button", class: cost ? "points points-button" : "pill", onclick: () => act({ kind: "request", id, note: note.value.trim() },
       "Sending your request…") }, cost ? `${cost.toLocaleString()}` : "Free")))), note,
     el("p", { class: "quiet small" }, `The streamer says yes or no. A no gives your ${pointsUnit()} back.`)));
 }
@@ -1255,6 +1430,7 @@ function draw() {
   else if (state.tab === "spend") drawSpend(view);
   else if (state.tab === "quotes") drawQuotes(view);
   else if (state.tab === "dex") drawDex(view);
+  else if (state.tab === "fish") drawFish(view);
   else if (state.tab === "walker") drawWalker(view);
   else if (state.tab === "punish") drawPunish(view);
   else if (state.tab === "stream") drawStream(view);

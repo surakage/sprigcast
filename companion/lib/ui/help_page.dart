@@ -145,6 +145,7 @@ class _HelpPageState extends State<HelpPage> {
           ),
           Group(
             label: t('Something Wrong?'),
+            rows: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -522,7 +523,7 @@ class _ReportPageState extends State<ReportPage> {
                         decoration: BoxDecoration(
                           color: m['from'] == 'you' ? Canopy.button : Canopy.section,
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+                          border: Border.all(color: Canopy.sectionEdge),
                         ),
                         child: Text(
                           '${m['text'] ?? ''}',

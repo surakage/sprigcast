@@ -26,12 +26,12 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QSizePolicy,
-    QVBoxLayout,
     QWidget,
 )
 
 from sprigcast.app import icons, theme
-from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, SMALL_SHAPE, CardDialog, keep_on_screen, screen_room, section, section_title
+from sprigcast.app.card import (BAR_BUTTON, FIELD_STYLE, PRIMARY_PILL, CardDialog, flat_bar_row, flat_section, keep_on_screen,
+                                screen_room)
 from sprigcast.app.segmented import Segmented
 from sprigcast.core.lang import tr, tt
 
@@ -47,20 +47,20 @@ class Kind:
 
 
 SHOW_ME = (
-    Kind("camera:camera", "Camera", "Your Webcam or Any Camera Plugged In", "Camera", "camera"),
-    Kind("camera:card", "Capture Card", "A Console or Second PC Through a Capture Card", "Capture Card", "capture_card"),
-    Kind("game_capture", "Game", "The Game in Front, With Its Own Sound", "Game Capture", "game_capture"),
-    Kind("display_capture", "Screen", "A Whole Screen", "Display Capture", "display_capture"),
-    Kind("window_capture", "Window", "One App's Window", "Window Capture", "window_capture"),
-    Kind("browser:phone", "Phone", "Your Phone's Camera or Screen", "Phone Camera", "phone"),
+    Kind("camera:camera", "Camera", "Your webcam or any camera plugged in", "Camera", "camera"),
+    Kind("camera:card", "Capture Card", "A console or second PC through a capture card", "Capture Card", "capture_card"),
+    Kind("game_capture", "Game", "The game in front, with its own sound", "Game Capture", "game_capture"),
+    Kind("display_capture", "Screen", "A whole screen", "Display Capture", "display_capture"),
+    Kind("window_capture", "Window", "One app's window", "Window Capture", "window_capture"),
+    Kind("browser:phone", "Phone", "Your phone's camera or screen", "Phone Camera", "phone"),
 )
 DECORATE = (
-    Kind("text", "Text", "Words on Screen: Titles, Names, Notes", "Text", "text"),
-    Kind("image", "Picture", "A Logo, a Frame or Any Picture", "Image", "image"),
-    Kind("media:video", "Video", "A Video File, With Its Own Sound", "Video File", "media"),
-    Kind("browser", "Web Page", "Alerts, Widgets and Overlays", "Web Pages", "browser"),
-    Kind("chat", "Chat", "Your Twitch, YouTube and Kick Chat", "Chat", "chat", picks=False),
-    Kind("color", "Color", "A Block of Color", "Color", "color"),
+    Kind("text", "Text", "Words on screen: titles, names, notes", "Text", "text"),
+    Kind("image", "Picture", "A logo, a frame or any picture", "Image", "image"),
+    Kind("media:video", "Video", "A video file, with its own sound", "Video File", "media"),
+    Kind("browser", "Web Page", "Alerts, widgets and overlays", "Web Pages", "browser"),
+    Kind("chat", "Chat", "Your Twitch, YouTube and Kick chat", "Chat", "chat", picks=False),
+    Kind("color", "Color", "A block of color", "Color", "color"),
 )
 # Phone's three ways in (all three were + Add entries): its camera, its screen over Wi-Fi, its screen over USB
 PHONES = (("browser:phone", "Camera", "Phone Camera"), ("browser:phone_screen", "Screen Over Wi-Fi", "Phone Screen (Wi-Fi)"),
@@ -111,7 +111,7 @@ class LeafTile(QAbstractButton):
         self.kind = kind
         self.setText(tt(kind.name))
         self.setAccessibleName(self.text())
-        self.setAccessibleDescription(tt(kind.small))
+        self.setAccessibleDescription(tr(kind.small))
         self.setCheckable(True)  # one pick across both cards: the sheet's tile_group (auto-exclusive only spans
         # one parent, so a Camera picked in Capture stayed picked beside Text in Decorate, Lichen 0.7-3)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -164,13 +164,20 @@ class LeafTile(QAbstractButton):
         p.end()
 
 
+# (0.8 flat, Petal 413) a chip is a thin-edged pill on the pane, not a raised button: the same in Dark and Light
+CHIP_STYLE = (f"QPushButton {{ background: transparent; color: {theme.TEXT_BRIGHT}; border: 1px solid {theme.EDGE_STRONG};"
+              " border-radius: 17px; padding: 0px 14px 0px 8px; font-size: 14px; font-weight: 800; min-height: 32px;"
+              f" max-height: 32px; }} QPushButton:hover {{ background: {theme.RAISED}; border-color: {theme.ACCENT}; }}"
+              f"QPushButton:focus {{ border-color: {theme.ACCENT}; }}")
+
+
 def chip_button(chip: Chip) -> QPushButton:
-    """A chip: its icon and name, raised like the app's other pills."""
+    """A chip: its icon and name, a thin-edged pill."""
     button = QPushButton(chip.name.replace("&", "&&"))
-    button.setIcon(icons.tile_icon("sprig", "green", 22) if chip.icon == "sprig" else QIcon(_kind_pixmap(chip.icon, 22)))
+    button.setIcon(icons.press_tile_icon("sprig", "green", 22) if chip.icon == "sprig" else QIcon(_kind_pixmap(chip.icon, 22)))
     button.setIconSize(QSize(22, 22))
-    button.setStyleSheet(theme.button_style(14, "6px 14px 6px 8px") + "QPushButton { font-size: 15px; font-weight: 800; }")
-    button.setFixedHeight(38)
+    button.setStyleSheet(CHIP_STYLE)
+    button.setFixedHeight(34)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setAutoDefault(False)
     button.setToolTip(tr("Shares {name}: the same leaf, change one and both change", name=chip.name)
@@ -186,7 +193,7 @@ class ChipLine(QWidget):
         super().__init__()
         self.setObjectName("leafChips")
         self.setStyleSheet("#leafChips { background: transparent; }")
-        self.setFixedHeight(38)
+        self.setFixedHeight(34)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.take = take
         row = QHBoxLayout(self)
@@ -199,8 +206,8 @@ class ChipLine(QWidget):
             row.addWidget(button)
             self.buttons.append((button, chip))
         self.more = QPushButton()
-        self.more.setStyleSheet(theme.button_style(14, "6px 14px") + "QPushButton { font-size: 15px; font-weight: 800; }")
-        self.more.setFixedHeight(38)
+        self.more.setStyleSheet(CHIP_STYLE.replace("padding: 0px 14px 0px 8px", "padding: 0px 14px"))
+        self.more.setFixedHeight(34)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.setAutoDefault(False)
         self.more.clicked.connect(self._more_menu)
@@ -269,15 +276,13 @@ class AddLeafSheet(CardDialog):
         self.chips: list[tuple[QPushButton, Chip]] = []
         self.lines: list[ChipLine] = []  # Plugins' and Use Again's chips
 
-        top = QHBoxLayout()
-        top.setSpacing(10)
-        self.body.removeWidget(self.heading)
-        self.heading.setWordWrap(False)
-        mark = QLabel()
-        mark.setPixmap(icons.tile_icon("sprig", "orange", 24).pixmap(24, 24))
-        mark.setStyleSheet("background: transparent;")
-        top.addWidget(mark)
-        top.addWidget(self.heading)
+        # (0.8 flat, Petal addleaf) the head bar: tile, title, "To …" and Find Anything; flat sections; the foot bar
+        self.flat_shell(("sprig", "orange"))
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
+        top = self._head.layout()
+        top.setStretchFactor(self.heading, 0)
+        top.setContentsMargins(24, 12, 20, 12)
         self.to = QLabel(tt("To {name}", name=sprig_name) if sprig_name else "")
         self.to.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 15px; background: transparent;")
         top.addWidget(self.to)
@@ -295,11 +300,11 @@ class AddLeafSheet(CardDialog):
         self.find.textChanged.connect(self._filter)
         self.find.returnPressed.connect(self.add_picked)
         top.addWidget(self.find, 1)
-        self.body.addLayout(top)
 
         co = QPushButton(tt("Co-Stream Bloom…"))
-        co.setStyleSheet(theme.button_style(16, "6px 18px") + SMALL_SHAPE)
-        co.setIcon(icons.tile_icon("people", None, 18))
+        co.setStyleSheet(theme.button_style(14, "0px 14px") + BAR_BUTTON)
+        co.setFixedHeight(28)
+        co.setIcon(icons.press_tile_icon("people", None, 18))
         co.setToolTip(tr("One bloom with both screens on top and both cameras below"))
         co.setAutoDefault(False)
         co.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -309,10 +314,11 @@ class AddLeafSheet(CardDialog):
         self.body.addWidget(self._tile_card("Decorate", [k for k in DECORATE if shown(k.key)]))
 
         lower = self.lower = QHBoxLayout()
-        lower.setSpacing(14)
+        lower.setSpacing(0)
         more = QPushButton(tt("Get More"))
-        more.setStyleSheet(theme.button_style(16, "6px 18px") + SMALL_SHAPE)
-        more.setIcon(icons.tile_icon("add", "green", 18))
+        more.setStyleSheet(PRIMARY_PILL + BAR_BUTTON + theme.SAVE_COLORS)  # (Petal) Get More green, the pop-ups' green
+        more.setIcon(icons.icon("plus", theme.ACCENT_TEXT, 16))  # (the same + as before, in the green's dark ink)
+        more.setFixedHeight(28)
         more.setToolTip(tr("Every plugin: one picked gets a sprig of its own in Plugins"))
         more.setAutoDefault(False)
         more.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -320,8 +326,9 @@ class AddLeafSheet(CardDialog):
         self.more = more
         # each its share of the width by how much it holds, so neither wraps to a second line while the other has room
         lower.addWidget(self._chip_card("Plugins", "", plugins, "No Plugin Sprigs Yet", more), 2 + min(len(plugins), 4))
-        lower.addWidget(self._chip_card("Use Again", "Same Leaf, Shared", again, "Nothing to Use Again Yet"),
-                        2 + min(len(again), 8))
+        right = self._chip_card("Use Again", "Same Leaf, Shared", again, "Nothing to Use Again Yet")
+        right.setStyleSheet(f"#flatSection {{ background: transparent; border: none; border-left: 1px solid {theme.PANE_LINE}; }}")
+        lower.addWidget(right, 2 + min(len(again), 8))
         self.body.addLayout(lower)
 
         self.add = self.add_buttons("Add")
@@ -351,7 +358,7 @@ class AddLeafSheet(CardDialog):
         sends.addWidget(self.phone)
         sends.addStretch(1)
         self.phone_row.hide()
-        show_me.layout().addWidget(self.phone_row)
+        show_me.box.addWidget(self.phone_row)
         first = next(iter(self.tiles.values()), None)
         if first is not None:
             first.setChecked(True)
@@ -360,15 +367,12 @@ class AddLeafSheet(CardDialog):
     # Parts
 
     def _tile_card(self, title: str, kinds: list[Kind], extra: QWidget | None = None):
-        card, col = section(spacing=12)
-        col.setContentsMargins(18, 14, 18, 18)
-        head = QHBoxLayout()
-        head.setContentsMargins(0, 0, 0, 0)
-        head.addWidget(section_title(title))
-        head.addStretch(1)
+        card, col = flat_section(title, spacing=10, margins=(20, 12, 20, 12))  # (Petal 413) the bar words' edges
+        card.box = col  # (Phone Sends goes under the tiles, inside the margins)
         if extra is not None:
+            head = flat_bar_row(card)
+            head.addStretch(1)
             head.addWidget(extra)
-        col.addLayout(head)
         row = QHBoxLayout()
         row.setSpacing(10)
         for kind in kinds:
@@ -382,20 +386,15 @@ class AddLeafSheet(CardDialog):
         return card
 
     def _chip_card(self, title: str, small: str, chips: list[Chip], none: str, extra: QWidget | None = None):
-        card, col = section(spacing=12)
-        col.setContentsMargins(18, 14, 18, 18)
-        head = QHBoxLayout()
-        head.setContentsMargins(0, 0, 0, 0)
-        head.setSpacing(10)
-        head.addWidget(section_title(title))
+        card, col = flat_section(title, spacing=10, margins=(20, 10, 20, 10))
+        head = flat_bar_row(card)
         if small:
             note = QLabel(tt(small))
-            note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 13px; background: transparent;")
+            note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 12px; background: transparent;")
             head.addWidget(note)
         head.addStretch(1)
         if extra is not None:
             head.addWidget(extra)
-        col.addLayout(head)
         line = ChipLine(chips, none, self._take)
         self.lines.append(line)
         self.chips.extend((button, chip) for button, chip in line.buttons)
@@ -420,11 +419,12 @@ class AddLeafSheet(CardDialog):
         self.add.setEnabled(tile is not None)
         if tile is None:
             self.add.setText(tt("Add"))
-            self.sum.setText(tt("Nothing Here Matches"))
+            self.sum.setText(tr("Nothing here matches."))
             return
         self.add.setText(f"{tt('Add')} {tile.text()}")
-        then = tt("Opens Its Settings Next") if tile.kind.picks else tt("Shows Here Right Away")
-        self.sum.setText(f"{tile.text()}: {tt(tile.kind.small)} · {then}")
+        then = tr("Opens its settings next.") if tile.kind.picks else tr("Shows here right away.")
+        small = tr(tile.kind.small)
+        self.sum.setText(f"{tile.text()}: {small[:1].lower() + small[1:]}. {then}")  # (Petal 408) a hint is sentences
 
     def _filter(self, text: str) -> None:
         """Find Anything: the kinds that don't match fade where they are; chips that don't match step aside."""

@@ -13,6 +13,7 @@ import '../api/model.dart';
 import 'chat_bubble.dart' show chatPieces;
 import 'chat_tab.dart' show PlatformMark;
 import 'event_look.dart';
+import 'raised.dart';
 import 'theme.dart';
 import '../i18n.dart';
 
@@ -237,7 +238,7 @@ class DeckChatPanel extends StatelessWidget {
         decoration: BoxDecoration(
           color: Canopy.panel.withValues(alpha: 0.97),
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+          border: Border.all(color: Canopy.sectionEdge),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -366,16 +367,12 @@ class _Round extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Tooltip(
     message: tip,
-    child: Material(
-      color: Canopy.chat.fill,
-      shape: CircleBorder(side: BorderSide(color: Canopy.chat.edge, width: 1.5)),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(6),
-          child: Icon(icon, size: 18, color: Canopy.chat.ink),
-        ),
+    child: Raised(
+      job: Canopy.chat,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Icon(icon, size: 18, color: Canopy.chat.ink),
       ),
     ),
   );

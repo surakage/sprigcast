@@ -466,7 +466,7 @@ class Library(QFrame):
             button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         row.addWidget(pill, 1)
         self.add = QPushButton()
-        self.add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        self.add.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], 26))
         self.add.setIconSize(QSize(26, 26))
         self.add.setFixedSize(30, 30)
         self.add.setStyleSheet(theme.BARE_ICON_STYLE)

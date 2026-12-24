@@ -21,7 +21,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QRadialGradien
 from PySide6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
 from sprigcast.app import icons, theme
-from sprigcast.app.card import FIELD_STYLE, CardDialog, field_label, screen_room, section_title
+from sprigcast.app.card import FIELD_STYLE, CardDialog, field_label, screen_room
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.segmented import Segmented
 from sprigcast.core import systems
@@ -349,7 +349,7 @@ class PartRow(QFrame):
 
     turned = Signal()
 
-    def __init__(self, key: str, name: str, tile: tuple[str, str]):
+    def __init__(self, key: str, name: str, tile: tuple[str, str], left: bool = False, last: bool = False):
         super().__init__()
         self.key, self.name = key, tt(name)
         self.picks: list[Pick] = []
@@ -358,11 +358,14 @@ class PartRow(QFrame):
         self.ready = False
         self._detail = ""
         self.setObjectName("partRow")
-        self.setStyleSheet(f"#partRow {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 12px; }}")
+        # (0.8 flat) a flat row on hairlines: a line under it (not the last), and one between the two columns
+        lines = ("" if last else f" border-bottom: 1px solid {theme.PANE_LINE};") + (f" border-right: 1px solid {theme.PANE_LINE};" if left else "")
+        self.setStyleSheet(f"#partRow {{ background: transparent; border: none; border-radius: 0px;{lines} }}"
+                           f"#partRow:hover {{ background: {theme.RAISED}; }}")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(44)
+        self.setFixedHeight(40)
         row = QHBoxLayout(self)
-        row.setContentsMargins(12, 0, 12, 0)
+        row.setContentsMargins(16, 0, 16, 0)
         row.setSpacing(10)
         mark = QLabel()
         mark.setPixmap(icons.tile_icon(*tile, 22).pixmap(22, 22))
@@ -379,6 +382,13 @@ class PartRow(QFrame):
             f" text-align: left; min-width: 0px; }} QPushButton:enabled:hover {{ color: {theme.TEXT_BRIGHT}; }}"
             f"QPushButton:focus {{ color: {theme.TEXT_BRIGHT}; text-decoration: underline; }}")
         self.detail.clicked.connect(self._choose)
+        self._chevron = QLabel(self.detail)  # (Petal 411) the same chevron as every drop-down, not a solid ▾
+        self._chevron.setPixmap(icons.pixmap("chevron-down", theme.LABEL, 14))
+        self._chevron.setFixedSize(14, 14)
+        self._chevron.setStyleSheet("background: transparent;")
+        self._chevron.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._chevron.hide()
+        self._choosing = False
         row.addWidget(self.detail, 1)
         self.switch = Switch()
         self.switch.setAccessibleName(self.name)
@@ -436,13 +446,16 @@ class PartRow(QFrame):
             self.switch.click()
 
     def _fit(self) -> None:
-        words = self._detail + ("  ▾" if self._choosing else "")
+        """The device's name, cut short when it must, then (when it opens a list) the drop-downs' own chevron."""
+        words = self._detail
         metrics = self.detail.fontMetrics()
-        if metrics.horizontalAdvance(words) > self.detail.width() > 20:
-            tail = "  ▾" if self._choosing else ""
-            words = metrics.elidedText(self._detail, Qt.TextElideMode.ElideRight,
-                                       self.detail.width() - metrics.horizontalAdvance(tail)) + tail
+        tail = 22 if self._choosing else 0
+        if metrics.horizontalAdvance(words) + tail > self.detail.width() > 20:
+            words = metrics.elidedText(self._detail, Qt.TextElideMode.ElideRight, self.detail.width() - tail)
         self.detail.setText(words.replace("&", "&&"))
+        chevron = self._chevron
+        chevron.setVisible(self._choosing)
+        chevron.move(metrics.horizontalAdvance(words) + 6, (self.detail.height() - chevron.height()) // 2)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -462,19 +475,13 @@ class NewBloomSheet(CardDialog):
         self.collection, self.plugins_dir, self.find = collection, plugins_dir, find
         self._named = False  # the name is yours once you type; until then it follows Start From
         self._started = False
-        top = QHBoxLayout()
-        top.setSpacing(10)
-        self.body.removeWidget(self.heading)
-        self.heading.setWordWrap(False)
-        top.addWidget(self.heading)
-        mark = QLabel()
-        mark.setPixmap(icons.tile_icon("bloom", "green", 24).pixmap(24, 24))
-        mark.setStyleSheet("background: transparent;")
-        top.addWidget(mark)
-        top.addStretch(1)
-        self.body.addLayout(top)
+        # (0.8 flat, Petal newbloom.js) the head bar with the bloom tile, flat sections, the foot bar
+        self.flat_shell(("bloom", "green"))
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
 
         line = QHBoxLayout()
+        line.setContentsMargins(24, 12, 20, 14)
         line.setSpacing(16)
         self.name = self.line_edit("Name")
         self.name.setStyleSheet(FIELD_STYLE)
@@ -501,17 +508,16 @@ class NewBloomSheet(CardDialog):
             tile.clicked.connect(lambda _=False, key=template.key: self.start_from(key))
             tiles.addWidget(tile, 1)
             self.tiles[template.key] = tile
-        starts = self.section(spacing=10)
-        starts.addWidget(section_title("Start From"))
+        starts = self.flat_section("Start From", margins=(16, 12, 16, 12))
         starts.addLayout(tiles)
 
-        holds = self.section(spacing=10)
-        holds.addWidget(section_title("What Goes In It"))
+        holds = self.flat_section("What Goes in It", spacing=0, margins=(0, 0, 0, 0))
         grid = QGridLayout()
-        grid.setSpacing(8)
+        grid.setSpacing(0)
         self.rows: dict[str, PartRow] = {}
+        last = (len(PARTS) - 1) // 2
         for i, (key, name, tile) in enumerate(PARTS):
-            row = PartRow(key, name, tile)
+            row = PartRow(key, name, tile, left=i % 2 == 0, last=i // 2 == last)
             grid.addWidget(row, i // 2, i % 2)
             grid.setColumnStretch(i % 2, 1)
             self.rows[key] = row
@@ -557,6 +563,8 @@ class NewBloomSheet(CardDialog):
         folders = self.collection.folders_for(here)
         self._folder = next((f.name for f in folders if f.id == picked), None)
         button = KindPick()
+        button.setStyleSheet(button.styleSheet() + f"QPushButton {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+                             " border-radius: 10px; }" f"QPushButton:hover {{ border-color: {theme.ACCENT}; }}")  # (Petal 411) a pick: the field look
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setAccessibleName(tt("Folder"))
         menu = V1Menu("", button)
@@ -619,10 +627,10 @@ class NewBloomSheet(CardDialog):
     def _say_where(self) -> None:
         shapes = self.canvases()
         if len(shapes) > 1:
-            where = tt("Shows Horizontal and Vertical") if len(shapes) == 2 else tt("Shows on Every Canvas")
+            where = tr("Shows Horizontal and Vertical") if len(shapes) == 2 else tr("Shows on every canvas")
         else:
-            where = tt("Shows {shape} Only", shape=tt(shapes[0].capitalize()))
-        self.sum.setText(f"{where} · {tt('You Can Change All of This Later')}")
+            where = tr("Shows {shape} only", shape=tt(shapes[0].capitalize()))
+        self.sum.setText(tr("{where}. You can change all of this later.", where=where))  # (Petal 408) a hint is a sentence
 
     def canvases(self) -> list[str]:
         value = self.canvas.value() if self.canvas is not None else self._here
@@ -720,7 +728,7 @@ def plugin_line(kind: str, plugins_dir) -> tuple[str, str, bool]:
     plugin = next((p for p in plugin_store.catalog() if p.id == kind), None)
     here = source_class(kind) is not None
     if not here and (plugin is None or plugins_dir is None):
-        return tr("Not On This Computer"), "", False
+        return tr("Not on This Computer"), "", False
     needs = plugin_store.needs_sign_in(plugin.platforms) if plugin is not None else ""
     if needs:
         return tt("Sign In First"), tr(needs), False

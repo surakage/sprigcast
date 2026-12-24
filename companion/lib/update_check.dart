@@ -22,6 +22,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'feel.dart';
 import 'golive/phone_live.dart' show phoneLive;
 import 'log.dart';
+import 'ui/raised.dart';
 import 'ui/theme.dart';
 import 'ui/tip.dart' show store;
 import 'whats_new.dart' show appVersion;
@@ -157,7 +158,7 @@ Future<String?> showUpdateOffer(BuildContext context, UpdateOffer offer) => show
   context: context,
   isScrollControlled: true,
   backgroundColor: Colors.transparent,
-  builder: (context) => SafeArea(top: false, child: _UpdateSheet(offer: offer)),
+  builder: (context) => _UpdateSheet(offer: offer),
 );
 
 class _UpdateSheet extends StatefulWidget {
@@ -197,61 +198,59 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     return Container(
       key: const Key('updateSheet'),
       constraints: const BoxConstraints(maxWidth: 560),
-      margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-      decoration: BoxDecoration(
-        color: Canopy.chrome,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.system_update_rounded, color: Canopy.apply.fill, size: 26),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  t('Update Ready'),
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: Canopy.bright),
+      decoration: ShapeDecoration(color: Canopy.panel, shape: sheetShape),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.system_update_rounded, color: Canopy.apply.fill, size: 26),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    t('Update Ready'),
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: Canopy.bright),
+                  ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              t('{0} of SprigCast Companion is out. {1}', [
+                widget.offer.version,
+                ios ? t('Update Now opens the App Store.') : t('Update Now downloads it and reopens the app.'),
+              ]),
+              style: TextStyle(color: Canopy.text, fontSize: 15),
+            ),
+            if (problem != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                problem!,
+                style: TextStyle(color: Canopy.bad, fontSize: 14, fontWeight: FontWeight.w600),
               ),
             ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            t('{0} of SprigCast Companion is out. {1}', [
-              widget.offer.version,
-              ios ? t('Update Now opens the App Store.') : t('Update Now downloads it and reopens the app.'),
-            ]),
-            style: TextStyle(color: Canopy.text, fontSize: 15),
-          ),
-          if (problem != null) ...[
+            const SizedBox(height: 14),
+            CanopyButton.job(
+              Canopy.apply,
+              key: const Key('updateNow'),
+              label: going ? t('Starting…') : t('Update Now'),
+              onTap: going ? null : _go,
+            ),
             const SizedBox(height: 8),
-            Text(
-              problem!,
-              style: TextStyle(color: Canopy.bad, fontSize: 14, fontWeight: FontWeight.w600),
+            CanopyButton(
+              key: const Key('updateLater'),
+              label: t('Later'),
+              onTap: () {
+                PhoneLog.add('update check: Later');
+                Navigator.pop(context, 'later');
+              },
             ),
           ],
-          const SizedBox(height: 14),
-          CanopyButton.job(
-            Canopy.apply,
-            key: const Key('updateNow'),
-            label: going ? t('Starting…') : t('Update Now'),
-            onTap: going ? null : _go,
-          ),
-          const SizedBox(height: 8),
-          CanopyButton(
-            key: const Key('updateLater'),
-            label: t('Later'),
-            onTap: () {
-              PhoneLog.add('update check: Later');
-              Navigator.pop(context, 'later');
-            },
-          ),
-        ],
+        ),
       ),
     );
   }

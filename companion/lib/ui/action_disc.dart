@@ -1,19 +1,12 @@
 // Icon-first buttons for the phone app (user 2026-12-12: "icons instead of text, button style follow SprigCast
 // color code"). One colour, one job, from Canopy's job colours; pink only for On Air.
 //
-// ActionDisc: a round raised button with its icon and a short label under it. Depth comes from a lit middle that
-// darkens toward the edge and one soft shadow under it (cheap: no blur layers, no animation).
+// ActionDisc: a round raised button with its icon and a short label under it. It stands up like every button you press
+// (raised.dart).
 import 'package:material_ui/material_ui.dart';
 
+import 'raised.dart';
 import 'theme.dart';
-
-/// The fill for a raised disc: lit in the middle, a little darker toward every edge (the main app's pearl_fill).
-Gradient raisedFill(Color c) => RadialGradient(
-  center: const Alignment(-0.25, -0.35),
-  radius: 0.95,
-  colors: [Color.lerp(c, Colors.white, 0.18)!, c, Color.lerp(c, Colors.black, 0.18)!],
-  stops: const [0, 0.6, 1],
-);
 
 class ActionDisc extends StatelessWidget {
   const ActionDisc({
@@ -73,28 +66,18 @@ class ActionDisc extends StatelessWidget {
     final disc = Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: raisedFill(color),
-        border: Border.all(
-          color: on
-              ? Canopy.live
-              : picked
-              ? Canopy.pickRing
-              : ring ?? Color.lerp(color, Colors.black, 0.32)!,
-          width: on || picked
-              ? 3.5
-              : ring != null
-              ? 2.5
-              : 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: Canopy.dark ? 0.45 : 0.22),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+      decoration: RaisedLook(
+        color == Canopy.pearl
+            ? Canopy.mute
+            : color == Canopy.button
+            ? Canopy.plain
+            : Job.of(color),
+        ring: on
+            ? Canopy.live
+            : picked
+            ? Canopy.pickRing
+            : ring,
+        ringWidth: on || picked ? 3.5 : 2.5,
       ),
       child: Icon(icon, size: size * 0.46, color: ink),
     );
@@ -182,9 +165,9 @@ class IconPick<T> extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: Canopy.dark ? Canopy.bg : Canopy.panel,
+        color: Canopy.button,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+        border: Border.all(color: Canopy.sectionEdge),
       ),
       child: Row(
         children: [

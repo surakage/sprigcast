@@ -47,6 +47,10 @@ CANCEL_PILL = theme.button_style(20, "9px 30px") + theme.CANCEL_COLORS + PILL_SH
 PRIMARY_PILL = theme.PRIMARY_STYLE + PILL_SHAPE + \
     f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.BUTTON_OFF_EDGE}; }}"
 SAVE_PILL = PRIMARY_PILL + theme.SAVE_COLORS  # every big Save: light green, faded (not grey) when nothing changed
+# (0.8 flat) a small button riding in a flat title bar: 28 px in the 40 px bar (Petal 412/413). Its own min-height, as
+# SMALL_SHAPE's 18 px plus padding made 32 px whatever setFixedHeight said.
+BAR_BUTTON = ("QPushButton { border-radius: 14px; padding: 0px 14px; font-size: 13px; font-weight: 800;"
+              " min-height: 26px; max-height: 26px; }")
 SMALL_SHAPE = ("QPushButton { border-radius: 16px; padding: 6px 18px; font-size: 14px; font-weight: 800;"
                " min-height: 18px; }")
 
@@ -104,6 +108,43 @@ def section(title: str = "", spacing: int = 12) -> tuple[QFrame, QVBoxLayout]:
     if title:
         box.addWidget(section_title(title))
     return frame, box
+
+
+def flat_section(title: str = "", spacing: int = 10, margins=(24, 12, 20, 12)) -> tuple[QFrame, QVBoxLayout]:
+    """(0.8 flat, Petal pc-08) a section with no card: a tinted title bar between two hairlines, edge to edge, over
+    its contents. Returns (the section, the layout under the bar). Put it in a body with no side margins."""
+    frame = QFrame()
+    frame.setObjectName("flatSection")
+    frame.setStyleSheet("#flatSection { background: transparent; border: none; }")
+    outer = QVBoxLayout(frame)
+    outer.setContentsMargins(0, 0, 0, 0)
+    outer.setSpacing(0)
+    if title:
+        bar = QLabel(tt(title))
+        bar.setObjectName("flatBar")
+        bar.setStyleSheet(f"#flatBar {{ background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT}; font-weight: 800;"
+                          f" font-size: {theme.SECTION_TITLE_PX - 1}px; padding: 8px 20px 8px 20px;"  # (Petal 411) one left edge with the labels
+                          f" border: none; border-top: 1px solid {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        outer.addWidget(bar)
+        frame.bar = bar
+    box = QVBoxLayout()
+    box.setContentsMargins(*margins)
+    box.setSpacing(spacing)
+    outer.addLayout(box)
+    return frame, box
+
+
+def flat_bar_row(frame: QFrame) -> QHBoxLayout:
+    """A layout inside a flat_section's title bar, just right of its words, for a quiet note and a small button that
+    ride in the bar (Petal's New Sprig / Add a Leaf). The bar becomes 40 px with side padding only, since a layout
+    works inside the padding."""
+    bar = frame.bar
+    bar.setStyleSheet(bar.styleSheet().replace("padding: 8px 20px 8px 20px;", "padding: 0px 20px 0px 20px;"))
+    bar.setFixedHeight(40)
+    row = QHBoxLayout(bar)
+    row.setContentsMargins(bar.fontMetrics().horizontalAdvance(bar.text()) + 10, 0, 0, 0)
+    row.setSpacing(10)
+    return row
 
 
 def section_title(text: str) -> QLabel:
@@ -649,6 +690,12 @@ class CardDialog(QDialog):
         if self.isVisible() and event.oldSize().isValid() and event.size().height() > event.oldSize().height():
             QTimer.singleShot(0, self, lambda: keep_on_screen(self))
 
+    def flat_section(self, title: str = "", spacing: int = 10, margins=(24, 12, 20, 12)) -> QVBoxLayout:
+        """A flat section (title bar over its contents) added to a flat_shell body; returns its layout."""
+        frame, box = flat_section(title, spacing, margins)
+        self.body.addWidget(frame)
+        return box
+
     def section(self, title: str = "", spacing: int = 12) -> QVBoxLayout:
         """A titled section card added to the body; returns its layout to fill."""
         frame, box = section(tr(title), spacing)
@@ -682,7 +729,8 @@ class CardDialog(QDialog):
                 self._cross.hide()
         yes = QPushButton(tt(primary))
         yes.setStyleSheet(PRIMARY_PILL + theme.CANCEL_COLORS if close
-                          else SAVE_PILL if primary in ("Save", tr("Save")) else PRIMARY_PILL)
+                          else SAVE_PILL if primary in ("Save", tr("Save")) or self._flat  # (Petal 409) flat: light green, dark words
+                          else PRIMARY_PILL)
         yes.setDefault(True)
         yes.clicked.connect(self.accept)
         buttons.append(yes)

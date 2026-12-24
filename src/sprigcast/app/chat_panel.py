@@ -225,7 +225,7 @@ class _EmptyChatPage(QWidget):
         for button in self.row._shown():
             words, name, kind = button.property("words"), button.property("icon_name"), button.property("ink")
             button.setText("" if on else words)
-            button.setIcon(icons.tile_icon(name, kind, TILE_PX) if on else QIcon())
+            button.setIcon(icons.press_tile_icon(name, kind, TILE_PX) if on else QIcon())
             button.setIconSize(QSize(TILE_PX, TILE_PX))
             button.setToolTip(words if on else "")
             button.setAccessibleName(words)
@@ -1360,7 +1360,7 @@ class ChatPanel(QWidget):
         _icon_only(self.clear_button, icon_only, self._mod_chip)
         if icon_only:
             self.clear_button.setText("")
-            self.clear_button.setIcon(icons.tile_icon("trash", "red", TILE_PX))
+            self.clear_button.setIcon(icons.press_tile_icon("trash", "red", TILE_PX))
             self.clear_button.setIconSize(QSize(TILE_PX, TILE_PX))
         else:
             self.clear_button.setIcon(QIcon())

@@ -55,9 +55,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 76, "adds": "Source",
+PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 77, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, and !meme in Twitch, YouTube and Kick chat",
+          "needs": ("The SprigCast Twitch extension, for viewers to make memes with pictures (optional)",
+                    "The Chat Bot with Points on, for !meme in chat (optional)",
+                    "A camera on stream, for Snap the Streamer (optional)",),
           "about": "Viewers caption our critters, your own pictures or your webcam; you say yes, it pops up on stream.",
           "new": "New: all 151 critters in funny poses and faces, your webcam, three looks, a pop sound, the Meme "
                  "Wall, a wait between each viewer's memes, and !meme on YouTube and Kick."}

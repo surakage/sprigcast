@@ -684,16 +684,19 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `pondcast.resume` | Pond Cast | Carry on after a pause. | |
 | `pondcast.move` | Pond Cast | Move to the next fishing spot. | |
 | `pondcast.tournament` | Pond Cast | Start a tournament, or end the one on now. | |
-| `tiervote.get` | Tier Vote | `{"state", "topic", "tiers", "month"}`, and `item`, `votes`, `secondsLeft` while chat votes. | |
-| `tiervote.start` | Tier Vote | The next list now. | |
+| `tiervote.get` | Tier Vote | `{"state", "topic", "tiers", "month", "skipped", "picks", "ideas"}`, and `item`, `votes`, `pick`, `secondsLeft` while chat votes. `ideas` is `{"topic", "open", "in", "waiting": [{"item", "by"}]}`. | |
+| `tiervote.start` | Tier Vote | The next list now, or the one named. | `list`? (its topic, or its number) |
 | `tiervote.next` | Tier Vote | Place this item now. | |
 | `tiervote.stop` | Tier Vote | Stop (the card waits). | |
+| `tiervote.pick` | Tier Vote | Your own tier for this item, beside chat's (hidden until it lands). | `tier` (S, A, B, C, D or F) |
+| `tiervote.ask` | Tier Vote | Ask chat for ideas for a list. | `topic`? |
+| `tiervote.approve` | Tier Vote | Let one of chat's ideas in, or all of them. | `item`? |
 | `picturepeek.get` | Picture Peek | `{"state", "month"}`, and `secondsLeft` while chat guesses, or `name` and `winner` once it shows. | |
 | `picturepeek.start` | Picture Peek | Start a round now, also before you go live. | |
 | `picturepeek.next` | Picture Peek | The next picture now. | |
 | `picturepeek.reveal` | Picture Peek | Show the answer now. | |
 | `picturepeek.stop` | Picture Peek | Stop (the card waits). | |
-| `letterrace.get` | Letter Race | `{"state", "letter", "category", "answers", "month"}`, and `secondsLeft` while answering or in review. | |
+| `letterrace.get` | Letter Race | `{"state", "letter", "category", "answers", "month", "mode", "round", "winners"}` (`mode`: `classic`, `fastest`, `many` or `longest`; `winners`: this game's best three as `{"name", "leaves"}`), and `secondsLeft` while answering or in review. | |
 | `letterrace.start` | Letter Race | Start a round now, also before you go live. | |
 | `letterrace.next` | Letter Race | Score this round now and start the next. | |
 | `letterrace.stop` | Letter Race | Stop (the card waits). | |

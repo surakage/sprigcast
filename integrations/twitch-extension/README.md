@@ -127,7 +127,37 @@ Turn it on in the developer console (once):
    `snap-25` 25, `snap-50` 50, `snap-100` 100, `snap-250` 250, `snap-500` 500 pay for Critter Memes' Snap the
    Streamer (its Snap Price On Twitch setting picks one). A snap that isn't shown is saved for the viewer.
 
+   For games' boosts (below): `boost-25` 25, `boost-50` 50, `boost-100` 100, `boost-250` 250, `boost-500` 500.
+
 Buying on your own channel while testing spends no Bits.
+
+### Boosts (Bits in games)
+
+A game can offer named boosts for Bits (a hint in Word Bloom, a cast in Pond Cast). Twitch's rules for Bits in
+extensions decide what a boost may be: a known, named thing that happens now. Never a bet, a prize draw, better
+odds, or something the streamer or a viewer wrote. Buttons say "Use Bits", never buy, pay or spend.
+
+A game's part: list its boosts in its extension view, `"boosts": [[id, label, Bits]]` (Bits one of 25, 50, 100, 250,
+500), and play them in `extension_boost(key, name, id) -> (played, what to tell the viewer)`. The panel sends
+`{"kind": "boost", "part": "<the game's kind>", "id"}`; the game's kind must be in `BOOST_PARTS` (worker.js and
+`sprigcast.extension_perks`). A boost that can't be played (returns `False`, the game isn't on, SprigCast isn't
+live) is saved in the viewer's Pouch as `boost:<kind>:<id>` and used later from the same row with no more Bits.
+
+## Fish Dex (Pond Cast)
+
+You > Fish shows the viewer's own Fishing Book: which of Pond Cast's fish they caught and their longest catch.
+`tools/pack.py` puts the list (`fish.json`), the real fish's facts (`fish-facts.json`) and a 96 px picture of each
+(`fish/<number>.webp`) in the zip; SprigCast sends each Twitch viewer's own Dex to the helper (about 110 bytes: the
+caught numbers as hex, how many, their longest), which shows it to that viewer only. Other viewers' books are by
+chat command (`!dex @name`).
+
+## Subscribers
+
+Subscribers get part of the Chat Bot points they use in the extension back: 10%, 20% or 30% by tier (Tools >
+Twitch Extension > Subscriber Perks). SprigCast asks Twitch who is subscribed with the streamer's own sign-in
+(`channel:read:subscriptions`), once per viewer every ten minutes and only for viewers who just did something; the
+panel is never trusted with it. For the panel to word its line for a subscriber, turn on "Subscriber support
+enabled" under Version settings > Monetization (optional: without it every viewer reads the general line).
 
 ## Tests
 

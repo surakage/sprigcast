@@ -60,18 +60,19 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 log = logging.getLogger(__name__)
 
 NAME = "Lucky Leaf Wheel"
-PLUGIN = {"id": "wheel_puzzle", "name": NAME, "version": 72, "adds": "Source",
+PLUGIN = {"id": "wheel_puzzle", "name": NAME, "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
                    "viewers earn Leaves.",
-          "new": "New: 700 real proverbs from Wiktionary, and !solve holds the puzzle for that viewer."}
+          "new": "New: a Bonus Round for the top scorer, and Platform Teams: Twitch, YouTube and Kick as rivals."}
 
 KIND = "wheel_puzzle"
 CHAT_READERS.add(KIND)
 W, H = 1280, 720
 PLACES = ("twitch", "youtube", "kick")
 PLACE_COLORS = {"twitch": "#9146ff", "youtube": "#ff2d48", "kick": "#3ccf12"}
+PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
 MODS = {"moderator", "broadcaster", "owner"}
 ART = Path(__file__).parent / "assets" / "wheel_puzzle"
 START_WORDS = ("{name} is starting! When the wheel stops, type one letter in chat. Know the answer? Type "
@@ -192,7 +193,8 @@ def start_game(settings: dict[str, Any], now: float) -> None:
         return
     rounds = int(community.number(settings, "rounds", 3, 1, wp.MOST_ROUNDS))
     played = set(_STATE["played"][-200:])
-    puzzles = wp.pick_puzzles(pack(settings), rounds, GAME.rng, played)
+    extra = 1 if settings.get("bonus_round", True) else 0  # one more for the Bonus Round
+    puzzles = wp.pick_puzzles(pack(settings), rounds + extra, GAME.rng, played)
     if not puzzles:
         log.warning("wheel: no puzzles to play")
         return
@@ -261,6 +263,20 @@ def _happened(events: list[dict] | None, settings: dict[str, Any]) -> None:
                                  bonus=f"{event['bonus']:,}"), settings)
         elif kind == "unsolved" and settings.get("say_rounds", True):
             _say(f"Nobody solved it. It was: {event['answer']}.", settings)
+        elif kind == "bonus":
+            _say(f"Bonus Round for @{event['name']}! The category is {event['category']}. R S T L N E are free. "
+                 f"@{event['name']}, type 3 more consonants and a vowel in one message, like: C D M A", settings)
+        elif kind == "bonus_bad":
+            _say(f"@{event['name']} that needs 3 new consonants and 1 new vowel, like: C D M A", settings)
+        elif kind == "bonus_letters":
+            picks = " ".join(event["letters"]) or "no letters"
+            _say(f"@{event['name']} picked {picks}. {event['secs']} seconds: type the answer!", settings)
+        elif kind == "bonus_won":
+            leaves = int(community.number(settings, "bonus_leaves", wp.BONUS_LEAVES_DEFAULT, 0, 10000))
+            _say(f"@{event['name']} wins the Bonus Round: {event['answer']}!"
+                 + (f" +{leaves:,} Leaves." if leaves and settings.get("give_leaves", True) else ""), settings)
+        elif kind == "bonus_lost":
+            _say(f"So close, @{event['name']}. It was: {event['answer']}.", settings)
         elif kind == "over":
             _finish(event["results"], settings)
 
@@ -270,12 +286,18 @@ def _finish(results: list[dict], settings: dict[str, Any]) -> None:
     top = tuple(int(community.number(settings, f"top{i}_leaves", d, 0, 10000))
                 for i, d in enumerate(wp.TOP_LEAVES_DEFAULT, 1))
     paid = 0
-    for row, leaves in wp.leaves_for(results, rate, top):
+    teams = GAME.teams() if settings.get("teams") else []
+    team = teams[0][0] if len(teams) > 1 and teams[0][1] > teams[1][1] else ""  # a win needs a rival and no tie
+    for row, leaves in wp.leaves_for(
+            results, rate, top, int(community.number(settings, "bonus_leaves", wp.BONUS_LEAVES_DEFAULT, 0, 10000)),
+            team, int(community.number(settings, "team_leaves", wp.TEAM_LEAVES_DEFAULT, 0, 10000))):
         given = _reward(row["key"], row["name"], leaves, settings)
         row["leaves"] = given
         paid += given
     log.info("wheel: game over, %d players, %d Leaves paid", len(results), paid)
     best = ", ".join(f"{i}. {r['name']} {r['score']:,}" for i, r in enumerate(results[:3], 1))
+    if team:
+        best = f"Team {PLACE_NAMES[team]} wins! " + best
     _say(community.words(str(settings.get("over_words") or OVER_WORDS), name=_title(settings),
                          top=(f"{best}. Leaves are paid out." if best else "Nobody scored this time.")), settings)
 
@@ -289,7 +311,9 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
     rest = " ".join(parts[1:])
     here = (platform,)
     if first == "!solve":
-        if rest.strip():
+        if GAME.state == "bonus_solve":
+            _happened(GAME.bonus_guess(key, rest, now, settings), settings)
+        elif rest.strip():
             _happened(GAME.solve(key, name, platform, rest, now, settings), settings)
         elif settings.get("solve_lock", True):
             _happened(GAME.claim_solve(key, name, platform, now, settings), settings)
@@ -343,6 +367,10 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
         name = message.user or "Someone"
         if GAME.claim is not None and GAME.claim[0] == key and not message.text.startswith("!"):
             _happened(GAME.answer(key, message.text, now, settings), settings)  # the solver's line is the answer
+            continue
+        if GAME.state in wp.BONUS_STATES and key == GAME.bonus_player and not message.text.startswith("!"):
+            play = GAME.bonus_letters if GAME.state == "bonus_pick" else GAME.bonus_guess
+            _happened(play(key, message.text, now, settings), settings)
             continue
         if message.text.startswith("!"):
             command(message.text, name, key, message.platform, bool(MODS & set(message.badges)), settings, now)
@@ -530,6 +558,14 @@ def view(now: float) -> dict[str, Any]:
     if GAME.claim is not None and not GAME.held:
         out["claim"] = (GAME.claim[1], int(math.ceil(max(0.0, GAME.claim[3] - now))))
         out.pop("left", None)
+    if GAME.state in wp.BONUS_STATES or (GAME.kind == "bonus" and GAME.state == "between"):
+        player = GAME.players.get(GAME.bonus_player or "")
+        out["bonus"] = player.name if player else ""
+        out["picks"] = "".join(GAME.bonus_picks)
+        if GAME.state != "between" and not GAME.held:
+            out["secs"] = int(math.ceil(max(0.0, GAME.until - now)))
+    if settings.get("teams") and GAME.state not in ("stopped", "joining"):
+        out["teams"] = tuple(GAME.teams())
     if GAME.state == "joining":
         out["joined"] = len(GAME.joined)
         out["secs"] = int(math.ceil(max(0.0, GAME.until - now)))
@@ -731,6 +767,8 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     if v.get("rounds") and state not in ("stopped", "over", "joining"):
         sub = {"tossup": "Toss-Up", "speed": "Speed Round"}.get(v.get("kind"), "Puzzle") + \
               f" {v['round']} of {v['rounds']}"
+        if v.get("kind") == "bonus":
+            sub = "Bonus Round"
     if state == "paused":
         sub = "Paused"
     if sub:
@@ -839,8 +877,20 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         solver = v.get("solver")
         head = f"{solver[0]} solved it!" if solver else "Nobody solved it"
         line, hint = "Next puzzle in a moment", ""
+        if v.get("kind") == "bonus":
+            head = f"{solver[0]} wins the Bonus Round!" if solver else "So close!"
+            line = "That's the game"
+    elif state == "bonus_pick":
+        head, hint = "Bonus Round", f"{v.get('secs', 0)} s"
+        line = f"{v.get('bonus')}: type 3 more consonants and a vowel"
+    elif state == "bonus_solve":
+        head, hint = "Bonus Round", f"{v.get('secs', 0)} s"
+        line = f"{v.get('bonus')}: type the answer!"
     elif state == "over":
         head, line, hint = "Game Over", "Thanks for playing! Leaves are paid out.", ""
+        rivals = v.get("teams") or ()
+        if len(rivals) > 1 and rivals[0][1] > rivals[1][1]:
+            line = f"Team {PLACE_NAMES.get(rivals[0][0], rivals[0][0])} wins! Leaves are paid out."
     elif state == "paused":
         head, line = "Paused", "Back in a moment"
     elif state == "turning":
@@ -885,6 +935,16 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             p.setBrush(QColor("#ff7a6b") if v.get("secs", 99) <= 3 else accent)
             p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(9.0, bar.width() * v["left"]), bar.height()), 4.5, 4.5)
     rows_y = inner.y() + 98
+    teams = v.get("teams") or ()
+    if teams:  # Platform Teams: one line of team averages above the players
+        x = inner.x()
+        for place, average, _count in teams[:3]:
+            p.setBrush(QColor(PLACE_COLORS.get(place, "#888888")))
+            p.drawEllipse(QPointF(x + 8, rows_y + 13), 6, 6)
+            label = f"{PLACE_NAMES.get(place, place)} {average:,}"
+            text(QRectF(x + 22, rows_y, 220, 26), label, 19, text_color)
+            x += 22 + 11.5 * len(label) + 18
+        rows_y += 30
     results = v.get("results")
     listed = [(n, s, pl, lv) for n, s, pl, lv in results] if results else [(n, s, pl, 0) for n, s, pl in v.get("top") or ()]
     row_h = max(20.0, min(36.0, (inner.bottom() - rows_y) / max(1, min(4, len(listed) or 1))))
@@ -922,6 +982,9 @@ class WheelPuzzleSource(Source):
                 "call_s": wp.CALL_S_DEFAULT, "fair_start_s": wp.FAIR_START_S_DEFAULT,
                 "solve_bonus": wp.SOLVE_BONUS_DEFAULT, "solve_wait_s": wp.SOLVE_WAIT_S_DEFAULT,
                 "solve_lock": True, "solve_lock_s": wp.SOLVE_LOCK_S_DEFAULT,
+                "bonus_round": True, "bonus_pick_s": wp.BONUS_PICK_S_DEFAULT,
+                "bonus_solve_s": wp.BONUS_SOLVE_S_DEFAULT, "bonus_leaves": wp.BONUS_LEAVES_DEFAULT,
+                "teams": False, "team_leaves": wp.TEAM_LEAVES_DEFAULT,
                 "between_s": wp.BETWEEN_S_DEFAULT, "tossup_value": wp.TOSSUP_VALUE_DEFAULT,
                 "seats": 3, "seat_by": "draw", "join_s": wp.JOIN_S_DEFAULT, "turn_s": wp.TURN_LIMIT_S_DEFAULT,
                 "vowel_cost": wp.VOWEL_COST_DEFAULT,
@@ -939,7 +1002,8 @@ class WheelPuzzleSource(Source):
     choices = {"mode": [("everyone", "Everyone Plays"), ("contestants", "Contestants"), ("tossup", "Toss-Up Race")],
                "seat_by": [("draw", "A Lucky Draw"), ("first", "First to Join")]}
     ranges = {"rounds": (1, wp.MOST_ROUNDS, 1, ""), "call_s": (5, 120, 1, "s"), "fair_start_s": (0, 15, 1, "s"),
-              "solve_bonus": (0, 100000, 50, ""), "solve_wait_s": (0, 300, 5, "s"), "solve_lock_s": (5, 60, 1, "s"), "between_s": (3, 60, 1, "s"),
+              "solve_bonus": (0, 100000, 50, ""), "solve_wait_s": (0, 300, 5, "s"), "solve_lock_s": (5, 60, 1, "s"), "bonus_pick_s": (10, 120, 1, "s"),
+              "bonus_solve_s": (5, 60, 1, "s"), "bonus_leaves": (0, 10000, 5, ""), "team_leaves": (0, 10000, 1, ""), "between_s": (3, 60, 1, "s"),
               "tossup_value": (0, 100000, 50, ""), "seats": (1, 6, 1, ""), "join_s": (5, 300, 5, "s"),
               "turn_s": (8, 120, 1, "s"), "vowel_cost": (0, 10000, 50, ""), "leaf_rate": (1, 1000, 1, " points"),
               "top1_leaves": (0, 10000, 5, ""), "top2_leaves": (0, 10000, 5, ""), "top3_leaves": (0, 10000, 5, ""),
@@ -949,7 +1013,10 @@ class WheelPuzzleSource(Source):
               "speed_final": "Last Puzzle Is a Speed Round", "auto_spin": "The Wheel Spins on Its Own",
               "call_s": "Time to Call a Letter", "fair_start_s": "Fair Start", "solve_bonus": "Solve Bonus",
               "solve_wait_s": "Wait After a Wrong Solve", "solve_lock": "Lock the Puzzle to the Solver",
-              "solve_lock_s": "Time to Type the Answer", "between_s": "Show the Answer For",
+              "solve_lock_s": "Time to Type the Answer", "bonus_round": "Bonus Round for the Top Scorer",
+              "bonus_pick_s": "Time to Pick Letters", "bonus_solve_s": "Time to Solve the Bonus",
+              "bonus_leaves": "Leaves for a Bonus Round Win", "teams": "Platform Teams",
+              "team_leaves": "Leaves for Each Winning Teammate", "between_s": "Show the Answer For",
               "tossup_value": "Toss-Up Prize", "seats": "Seats", "seat_by": "Seats Go To", "join_s": "Time to Join",
               "turn_s": "Time for Each Move", "vowel_cost": "A Vowel Costs", "wedges": "Wedges",
               "own_puzzles": "Your Puzzles", "only_own": "Only Mine",
@@ -963,6 +1030,8 @@ class WheelPuzzleSource(Source):
               "sounds": "Sounds", "sound_level": "Sound Level", **{f"sound_{n}": wps.LABELS[n] for n in wps.NAMES}}
     hints = {"command": "No ! Needed", "fair_start_s": "A Wait So Viewers Behind on the Stream Get a Fair Go",
              "give_leaves": "Chat Bot Points, Never Taken Away",
+             "bonus_round": "One More Puzzle, Alone: R S T L N E Free, Then 3 Consonants and a Vowel",
+             "teams": "Twitch, YouTube and Kick as Rivals, Scored by Their Average",
              "wedges": "24 in Order: Numbers, wilt, nap, free, acorn",
              "own_puzzles": "One a Line: Category | ANSWER",
              "online_sayings": "Real Published Proverbs, Credited on the Card", "auto_spin": "Off: You or a Mod Spin Each Time"}
@@ -971,10 +1040,12 @@ class WheelPuzzleSource(Source):
                   "vowel_cost": ("mode", ("contestants",)), "call_s": ("mode", ("everyone",)),
                   "auto_spin": ("mode", ("everyone",)), "speed_final": ("mode", ("everyone", "contestants")),
                   "tossup_value": ("mode", ("tossup",)), "solve_bonus": ("mode", ("everyone", "contestants")),
-                  "solve_lock_s": ("solve_lock", (True,)),
+                  "solve_lock_s": ("solve_lock", (True,)), "bonus_pick_s": ("bonus_round", (True,)),
+                  "bonus_solve_s": ("bonus_round", (True,)),
                   "leaf_rate": ("give_leaves", (True,)), "top1_leaves": ("give_leaves", (True,)),
                   "top2_leaves": ("give_leaves", (True,)), "top3_leaves": ("give_leaves", (True,)),
-                  "acorn_leaves": ("give_leaves", (True,)), "say_rounds": ("say_in_chat", (True,)),
+                  "acorn_leaves": ("give_leaves", (True,)), "bonus_leaves": ("give_leaves", (True,)),
+                  "team_leaves": ("give_leaves", (True,)), "say_rounds": ("say_in_chat", (True,)),
                   "start_words": ("say_in_chat", (True,)), "solved_words": ("say_in_chat", (True,)),
                   "over_words": ("say_in_chat", (True,)),
                   "sound_level": ("sounds", (True,)), **{f"sound_{n}": ("sounds", (True,)) for n in wps.NAMES}}
@@ -983,10 +1054,12 @@ class WheelPuzzleSource(Source):
                  "Chat": "Chat", "Sound": "Sound", "Pick a Look": "Look"}
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command")),
              ("The Game", ("mode", "rounds", "call_s", "fair_start_s", "auto_spin", "speed_final", "solve_bonus",
-                           "solve_wait_s", "solve_lock", "solve_lock_s", "between_s", "tossup_value", "seats", "seat_by", "join_s", "turn_s",
+                           "solve_wait_s", "solve_lock", "solve_lock_s", "between_s", "bonus_round",
+                           "bonus_pick_s", "bonus_solve_s", "teams", "tossup_value", "seats", "seat_by", "join_s", "turn_s",
                            "vowel_cost")),
              ("Wheel & Puzzles", ("wedges", "online_sayings", "own_puzzles", "only_own")),
-             ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves", "acorn_leaves")),
+             ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves", "acorn_leaves",
+                        "bonus_leaves", "team_leaves")),
              ("Chat", ("say_in_chat", "say_rounds", "start_words", "solved_words", "over_words")),
              ("Sound", ("sounds", "sound_level", *(f"sound_{n}" for n in wps.NAMES))),
              ("Pick a Look", ("title", "accent_color", "value_color", "text_color", "card_color", "font")))

@@ -1,6 +1,6 @@
 /* SprigCast extension in SprigCast's flat look (user 2026-12-23, Petal's pc-08): flat panes that touch the edge and are
    split by one clear line, section titles on a plain tinted bar, rows as flat lines, no card inside a card, no
-   shadows and no gradients. Same Night Canopy colours, Nunito, pearl pick and one colour per job. Areas never blend:
+   shadows. Buttons alone are raised (see the end of this file). Same Night Canopy colours, Nunito, pearl pick and one colour per job. Areas never blend:
    the well, the panes and the title bars are three clearly different shades, in Dark and in Light (Twitch's theme).
    Light on the viewer's device: plain fills only, no blur, no filters beyond the not-caught silhouettes. */
 @font-face { font-family: "Nunito"; src: url("fonts/Nunito-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
@@ -315,7 +315,7 @@ input[type="text"]:focus, input[type="search"]:focus, select:focus { outline: 2p
 .bits-button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; margin-top: 10px;
   padding: 9px 18px; border-radius: 999px; font-weight: 900; color: #fff; border: 1px solid #5c16c5;
   background: #8b4dff; }
-.bits-button .bits { background: rgba(0, 0, 0, 0.25); border-color: rgba(255, 255, 255, 0.35); }
+.bits-button .bits { background: none; border: 0; padding: 0; font-size: 14px; }  /* the price is plain words on the one pill */
 .channel-points { flex: none; padding: 1px 10px; border-radius: 999px; font-weight: 900; font-size: 12px; color: var(--points-text);
   border: 1px solid var(--points-deep); background: var(--field); }
 .channel-points::before { content: "◎ "; }
@@ -379,3 +379,56 @@ button:not(.snippet) { overflow-wrap: normal; }  /* a Home block is a button too
 #view::-webkit-scrollbar-track { background: var(--band); border-left: 1px solid var(--line); }
 #view::-webkit-scrollbar-thumb { background: var(--edge); border-radius: 999px; border: 2px solid var(--band); }
 #view::-webkit-scrollbar-thumb:hover { background: var(--bright); }
+
+/* Raised buttons (user 2026-12-24, Petal's pc-08 "softer foot"): what you press to do something is shaded top to
+   bottom, with a light line inside the top, a rim in its darker shade and one thin shadow line under it. Panes,
+   rows, tabs, picks, switches and chips stay flat. Pressed: flat fill, no light, no shadow. Off: own colour, faded. */
+:root { --foot: rgba(0, 0, 0, 0.45); --plain-top: #34443b; --plain-bottom: #27342d; --plain-rim: #5c7166; --plain-light: rgba(255, 255, 255, 0.14); }
+body.light { --foot: rgba(0, 0, 0, 0.18); --plain-top: #f3ecd9; --plain-bottom: #dfd3b6; --plain-rim: #a8956a; --plain-light: rgba(255, 255, 255, 0.45); }
+.primary, .bits-button, .pill, .overlay #open, .cell:not(.chosen):has(> button) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 1px 0 var(--foot); }
+.primary { background: linear-gradient(#6fe6a6, #3fc77c); border-color: #23915a; color: #07130d; }
+.primary:hover { background: linear-gradient(#86ecb6, #52d08c); }
+.primary:active { background: #3fc77c; }
+.bits-button { background: linear-gradient(#a983ff, #7d3df2); border-color: #5c16c5; }
+.bits-button:hover { background: linear-gradient(#b796ff, #8b4dff); }
+.bits-button:active { background: #7d3df2; }
+.pill, .cell:not(.chosen):has(> button) { background: linear-gradient(var(--plain-top), var(--plain-bottom)); }
+.pill { border-color: var(--plain-rim); }
+.pill, .cell:not(.chosen):has(> button) { box-shadow: inset 0 1px 0 var(--plain-light), 0 1px 0 var(--foot); }
+.pill:hover, .cell:not(.chosen):has(> button):hover { background: var(--plain-top); }
+.pill:active, .cell:not(.chosen):has(> button):active { background: var(--plain-bottom); }
+.overlay #open { background: linear-gradient(#f4f7f5, #d3ddd7); }
+.overlay #open:active { background: #d3ddd7; }
+.primary:active, .bits-button:active, .pill:active, .overlay #open:active, .cell:not(.chosen):has(> button):active { box-shadow: none; }
+.primary:disabled, .bits-button:disabled, .pill:disabled { opacity: 0.55; cursor: default; box-shadow: none; }
+body.light.overlay #open { background: linear-gradient(#4b5b53, #36443d); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 0 var(--foot); }
+body.light.overlay #open:active { background: #36443d; box-shadow: none; }
+.chip.level { display: table; margin: 3px 0 2px; color: var(--points-text); }
+/* a game's boosts for Bits, and what subscribers get back */
+.boosts .bits-button.small { width: auto; flex: none; margin: 0; padding: 5px 10px; }
+.boosts .primary { padding: 6px 16px; }
+.sub-mark { display: inline-block; margin-right: 4px; padding: 0 8px; border-radius: 999px; font-size: 11px; color: #fff;
+  background: #8b4dff; border: 1px solid #5c16c5; }
+/* Pond Cast's Dex: the fish's own rarities, a fish's page, and a number where a picture is missing */
+:root { --epic: #f08fc0; } body.light { --epic: #b8347a; }
+.cell.epic { border-color: var(--epic); } .chip.epic { color: var(--epic); }
+.cell.legendary { border-color: var(--guardian); } .chip.legendary { color: var(--guardian); }
+.cell .no-picture { display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; margin: 0 auto;
+  font-size: 11px; color: var(--quiet); }
+.fish-card { display: flex; gap: 10px; align-items: center; }
+.fish-card > img, .fish-card > .no-picture { flex: none; width: 84px; height: 84px; object-fit: contain; }
+.fish-card .species { font-style: italic; margin: 6px 0 0; }
+.facts li { display: block; } .facts li small { display: block; font-size: 11px; font-weight: 800; }
+/* Starter Critters: three big cards to pick from */
+.grid.starters { grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0 2px; }
+.grid.starters .cell img { width: 72px; height: 72px; }
+.grid.starters .cell span, .grid.starters .cell button span { font-size: 12px; letter-spacing: 0; }
+/* (user 2026-12-24: a pill inside a button "looks tacky") a price you press IS the button: the same chip, raised,
+   never a chip sitting on a second button */
+.points-button { padding: 5px 13px 5px 11px; font-size: 14px; cursor: pointer; background: linear-gradient(#ffd97a, #f2b53a);
+  border-color: #a9741a; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 0 var(--foot); }
+.points-button:hover { background: linear-gradient(#ffe394, #f7c254); }
+.points-button:active { background: #f2b53a; box-shadow: none; }
+.bits-button.small { padding: 5px 13px 5px 11px; }
+.bits-button.small .bits { background: none; border: 0; padding: 0; font-size: 14px; }

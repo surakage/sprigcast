@@ -82,7 +82,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Stream Timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
   - **[Streamer Punishments](#streamer-punishments)**: [`punish.add`](#punishadd), [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
-  - **[Tier Vote](#tier-vote)**: [`tiervote.get`](#tiervoteget), [`tiervote.next`](#tiervotenext), [`tiervote.start`](#tiervotestart), [`tiervote.stop`](#tiervotestop)
+  - **[Tier Vote](#tier-vote)**: [`tiervote.approve`](#tiervoteapprove), [`tiervote.ask`](#tiervoteask), [`tiervote.get`](#tiervoteget), [`tiervote.next`](#tiervotenext), [`tiervote.pick`](#tiervotepick), [`tiervote.start`](#tiervotestart), [`tiervote.stop`](#tiervotestop)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
   - **[Word Bloom](#word-bloom)**: [`wordbloom.end`](#wordbloomend), [`wordbloom.get`](#wordbloomget), [`wordbloom.next`](#wordbloomnext), [`wordbloom.pause`](#wordbloompause), [`wordbloom.practice`](#wordbloompractice), [`wordbloom.restart`](#wordbloomrestart), [`wordbloom.resume`](#wordbloomresume), [`wordbloom.shuffle`](#wordbloomshuffle), [`wordbloom.start`](#wordbloomstart), [`wordbloom.startOver`](#wordbloomstartover)
   - **[community](#community)**: [`ignore.add`](#ignoreadd), [`ignore.get`](#ignoreget), [`ignore.remove`](#ignoreremove), [`ignore.set`](#ignoreset), [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
@@ -4430,9 +4430,33 @@ Stop the line being said now.
 
 ### Tier Vote
 
+#### `tiervote.approve`
+
+Tier Vote: let one of chat's ideas in, or all of them with no item.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `item` | yes | string | str? (one idea's words; every idea when left out) |
+
+```json
+{"id": "1", "do": "tiervote.approve", "item": "Name"}
+```
+
+#### `tiervote.ask`
+
+Tier Vote: ask chat for ideas for a list on this topic.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `topic` | yes | string | str? (what the ideas are for) |
+
+```json
+{"id": "1", "do": "tiervote.ask", "topic": "Name"}
+```
+
 #### `tiervote.get`
 
-Tier Vote: the list, the item being voted on and the votes so far. *(looks only)*
+Tier Vote: the list, the item being voted on, the votes so far and chat's ideas. *(looks only)*
 
 ```json
 {"id": "1", "do": "tiervote.get"}
@@ -4446,12 +4470,28 @@ Tier Vote: place this item now.
 {"id": "1", "do": "tiervote.next"}
 ```
 
-#### `tiervote.start`
+#### `tiervote.pick`
 
-Tier Vote: the next list now.
+Tier Vote: your own tier for this item (S, A, B, C, D or F), beside chat's.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `tier` | yes | `S` \| `A` \| `B` \| `C` \| `D` \| `F` | str |
 
 ```json
-{"id": "1", "do": "tiervote.start"}
+{"id": "1", "do": "tiervote.pick", "tier": "S"}
+```
+
+#### `tiervote.start`
+
+Tier Vote: the next list now, or the one named.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `list` | yes | string | str? (a list's topic, or its number) |
+
+```json
+{"id": "1", "do": "tiervote.start", "list": "Name"}
 ```
 
 #### `tiervote.stop`
