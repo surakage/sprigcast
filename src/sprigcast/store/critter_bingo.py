@@ -28,9 +28,11 @@ scoreboard's right-click menu, a hotkey or Stream Deck button for each (bingo.ma
 (part of its words or its number on the list; "!bingo unmark ..." takes a tick back). A picture in Square Pictures
 named like a square ("rage quits.png") shows on the scoreboard; without one, its words do.
 
-Viewers' Squares: viewers type "!bingo add Cat walks by" in chat. With Ask First (the default) the idea waits for you
-or a mod: right-click the scoreboard (OK Viewer's Square / No to), or "!bingo ok" (the oldest, or its words or its
-number), "!bingo no ...", "!bingo ideas" in chat. One idea waits per viewer, no links, never a Blocked Word. OKed
+Viewers' Squares: viewers type "!bingo add Cat walks by" in chat. Every idea waits for your or a mod's OK (every
+viewer sees a card's words, so nothing goes on one unchecked): Waiting for You (Tools → Twitch Extension), the
+scoreboard's right-click menu (OK Viewer's Square / No to), or "!bingo ok" (the oldest, or its words or its number),
+"!bingo no ...", "!bingo ideas" in chat. One idea waits per viewer; no links, never a word blocked in chat (the Chat
+panel's list) or in Critter Bingo's own Blocked Words. OKed
 squares are kept (in the account's critter-bingo-squares.json) and go on the cards from the next game, ticked like
 yours; on a critters card they mix in. "!bingo no <words>" takes one off the list for good.
 
@@ -108,10 +110,11 @@ GAME: dict[str, Any] = {"round": "", "pool": [], "called": [], "times": [], "win
 CHAT: dict[str, Any] = {"players": {}, "told": {}, "version": None, "seen": None, "same": [], "out": deque(maxlen=60)}
 CUES: list[tuple[int, str]] = []  # (number, sound name): moments for the sprig to play, newest last
 _SETTINGS: dict[str, Any] = {}
-# Viewers' squares: "!bingo add <words>" in chat. "waiting": [words, name, key] for a mod to OK (Ask First);
+# Viewers' squares: "!bingo add <words>" in chat waits in Waiting for You (viewer_requests, kind "bingo") for your
+# or a mod's OK: every viewer sees a card's words in the extension, so Twitch wants them moderated first (Heather).
 # "ok": [words, name], kept in the account's file till removed, and on the cards from the next game on
-VIEWER_MODES = (("off", "Off"), ("ask", "Ask First: You or a Mod OKs Each"), ("auto", "Add Them Straight Away"))
-VIEWER: dict[str, Any] = {"waiting": [], "ok": None}
+VIEWER_MODES = (("off", "Off"), ("ask", "On: You or a Mod OKs Each"))
+VIEWER: dict[str, Any] = {"ok": None}
 WAITING_MOST = 20  # ideas waiting for an OK at once (one each viewer)
 VIEWERS_FILE = "critter-bingo-squares.json"
 _SEEN = [float("-inf")]  # when the scoreboard was last drawn
@@ -242,11 +245,20 @@ def _say(text: str, places: tuple[str, ...] = ("twitch", "kick")) -> None:
         log.debug("critter bingo: nothing said", exc_info=True)
 
 
+def cut(words: str) -> str:
+    """A square's words on one line, cut to SQUARE_LONGEST at the last space (mid-word only with no space)."""
+    words = " ".join(str(words or "").split())
+    if len(words) <= SQUARE_LONGEST:
+        return words
+    head = words[:SQUARE_LONGEST + 1]
+    return (head.rsplit(" ", 1)[0] if " " in head else words[:SQUARE_LONGEST]).strip()
+
+
 def squares_of(settings: dict[str, Any]) -> list[str]:
     """Your own squares, one a line (Your Squares), each said once, cut to fit."""
     out: list[str] = []
     for line in str(settings.get("squares") or "").splitlines():
-        words = " ".join(line.split())[:SQUARE_LONGEST].strip()
+        words = cut(line)
         if words and words.lower() not in {w.lower() for w in out}:
             out.append(words)
     return out[:SQUARES_MOST]
@@ -261,7 +273,7 @@ def viewer_ok() -> list[list[str]]:
     """The viewers' squares that were OKed: [words, who], read from the account's file the first time."""
     if VIEWER["ok"] is None:
         data = community.load_json(community.account_file(VIEWERS_FILE)) or {}
-        VIEWER["ok"] = [[str(w)[:SQUARE_LONGEST], str(n)[:40]] for w, n in data.get("ok") or [] if str(w).strip()]
+        VIEWER["ok"] = [[cut(w), str(n)[:40]] for w, n in data.get("ok") or [] if str(w).strip()]
     return VIEWER["ok"]
 
 
@@ -269,96 +281,127 @@ def _save_viewers() -> None:
     community.save_json(community.account_file(VIEWERS_FILE), {"ok": viewer_ok()})
 
 
+def _requests():
+    from sprigcast import viewer_requests
+
+    return viewer_requests
+
+
+def waiting_ideas() -> list[dict]:
+    """The viewers' squares waiting for an OK (in Waiting for You), oldest first."""
+    return [row for row in _requests().waiting() if row.get("kind") == "bingo"]
+
+
+def _chat_filter():
+    """The Chat panel's blocked words (the same list chat uses), as one pattern; None when there are none."""
+    try:
+        from sprigcast.chat import word_filter
+
+        return word_filter.pattern(word_filter.load()[0])
+    except Exception:  # noqa: BLE001 (no app settings: tests)
+        return None
+
+
 def clean_square(words: str, settings: dict[str, Any]) -> tuple[str, str]:
-    """(the square, "") or ("", why not): one line, no links, no blocked word, cut to SQUARE_LONGEST."""
-    import re
+    """(the square, "") or ("", why not): one line, no links, no blocked word (chat's or Critter Bingo's own)."""
+    from sprigcast.chat import word_filter
 
     words = " ".join(str(words or "").split())
-    if re.search(r"https?://|www\.|\.(com|net|org|tv|gg)\b", words, re.IGNORECASE):
+    if word_filter.has_link(words):
         return "", "no links on the cards."
-    low = words.lower()
-    blocked = [w.strip().lower() for w in str(settings.get("blocked") or "").replace("\n", ",").split(",") if w.strip()]
-    if any(w in low for w in blocked):
+    own = word_filter.pattern(word_filter.parse(str(settings.get("blocked") or "")))
+    chat = _chat_filter()
+    if any(p is not None and p.search(words) for p in (own, chat)):
         return "", "that one can't go on the cards."
-    words = words[:SQUARE_LONGEST].strip()
+    words = cut(words)
     if len(words) < 3:
         return "", f"say what might happen, like: !{settings.get('command') or 'bingo'} add Cat walks by"
     taken = {w.lower() for w in squares_of(settings)} | {w.lower() for w, _n in viewer_ok()} | {
-        w.lower() for w, _n, _k in VIEWER["waiting"]}
+        str(r.get("square", "")).lower() for r in waiting_ideas()}
     if words.lower() in taken:
         return "", "that square is on the list already."
     return words, ""
 
 
 def suggest(words: str, name: str, key: str, settings: dict[str, Any]) -> str:
-    """A viewer's idea for a square. What to tell them."""
-    mode = viewer_mode(settings)
-    if mode == "off":
+    """A viewer's idea for a square: it waits for your or a mod's OK. What to tell them."""
+    if viewer_mode(settings) == "off":
         return "viewers' squares are off right now."
-    with _LOCK:
-        if mode == "ask" and any(k == key for _w, _n, k in VIEWER["waiting"]):
-            return "your last idea is still waiting for a mod. One at a time!"
-        square, why = clean_square(words, settings)
-        if why:
-            return why
-        if mode == "auto":
-            if len(viewer_ok()) >= SQUARES_MOST:
-                return "the viewers' list is full for now."
-            viewer_ok().append([square, name[:40]])
-            _save_viewers()
-            return f'"{square}" goes on the cards from the next game. Thanks!'
-        if len(VIEWER["waiting"]) >= WAITING_MOST:
-            return "lots of ideas are waiting already. Try again in a bit!"
-        VIEWER["waiting"].append([square, name[:40], key])
-    return f'thanks! "{square}" is waiting for a mod to OK it.'
+    ideas = waiting_ideas()
+    if any(r.get("key") == key for r in ideas):
+        return "your last idea is still waiting for a mod. One at a time!"
+    if len(ideas) >= WAITING_MOST:
+        return "lots of ideas are waiting already. Try again in a bit!"
+    square, why = clean_square(words, settings)
+    if why:
+        return why
+    asked, told = _requests().ask("bingo", key, name, f"Bingo square: {square}", 0, square=square)
+    return f'thanks! "{square}" is waiting for a mod to OK it.' if asked else told
 
 
-def _find_idea(words: str, rows: list) -> tuple[int, str]:
-    """(index, "") of the idea named by its number in the list or its words, else (-1, why)."""
+def _find(words: str, rows: list[str]) -> tuple[int, str]:
+    """(index, "") of the one named by its number in the list or its words, else (-1, why)."""
     words = " ".join(str(words or "").split()).lower()
-    if not rows:
-        return -1, "no ideas are waiting."
     if not words:
         return 0, ""
     if words.isdigit():
         n = int(words) - 1
         return (n, "") if 0 <= n < len(rows) else (-1, f"there's no idea {words}.")
-    found = [i for i, row in enumerate(rows) if words in row[0].lower()]
-    if len(found) == 1 or (found and rows[found[0]][0].lower() == words):
+    found = [i for i, row in enumerate(rows) if words in row.lower()]
+    if len(found) == 1 or (found and rows[found[0]].lower() == words):
         return found[0], ""
-    return -1, ("Which one? " + ", ".join(rows[i][0] for i in found[:4])) if found else f'No idea says "{words}".'
+    return -1, ("Which one? " + ", ".join(rows[i] for i in found[:4])) if found else f'No idea says "{words}".'
+
+
+def _approved(row: dict) -> None:
+    """Yes in Waiting for You (or a mod's !bingo ok): on the cards from the next game."""
+    with _LOCK:
+        square = cut(row.get("square", ""))
+        if not square or square.lower() in {w.lower() for w, _n in viewer_ok()}:
+            return
+        if len(viewer_ok()) >= SQUARES_MOST:
+            viewer_ok().pop(0)  # the list is full: the oldest makes room
+        viewer_ok().append([square, str(row.get("name", ""))[:40]])
+        _save_viewers()
+    platform = str(row.get("key", "twitch")).partition(":")[0] or "twitch"
+    _tell(str(row.get("key", "")), platform, f'@{row.get("name", "")} "{square}" goes on the cards from the next game!',
+          time.monotonic(), always=True)
+    log.info("critter bingo: a viewer's square was OKed")
 
 
 def approve(words: str = "") -> str:
-    """OK a waiting idea (the oldest when no words): it's on the cards from the next game. "" or why not."""
-    with _LOCK:
-        i, why = _find_idea(words, VIEWER["waiting"])
-        if why:
-            return why
-        if len(viewer_ok()) >= SQUARES_MOST:
-            return "the viewers' list is full: take one off first (!bingo no <words>)."
-        square, name = VIEWER["waiting"].pop(i)[:2]
-        viewer_ok().append([square, name])
-        _save_viewers()
-    log.info("critter bingo: a viewer's square was OKed")
-    return ""
+    """OK a waiting idea (the oldest when no words). "" or why not."""
+    ideas = waiting_ideas()
+    if not ideas:
+        return "no ideas are waiting."
+    i, why = _find(words, [str(r.get("square", "")) for r in ideas])
+    if why:
+        return why
+    return "" if _requests().approve(ideas[i]["n"]) else "that one was answered already."
 
 
 def refuse(words: str = "") -> str:
-    """Say no to a waiting idea, or take an OKed one off the list. "" or why not."""
+    """Say no to a waiting idea, or take an OKed square off the list. "" or why not."""
+    ideas = waiting_ideas()
+    i, why = _find(words, [str(r.get("square", "")) for r in ideas]) if ideas else (-1, "no ideas are waiting.")
+    if not why:
+        _requests().decline(ideas[i]["n"])
+        return ""
+    if not words:
+        return why
     with _LOCK:
-        i, why = _find_idea(words, VIEWER["waiting"])
-        if not why:
-            VIEWER["waiting"].pop(i)
-            return ""
-        if not words:
-            return why
-        i, why = _find_idea(words, viewer_ok())
+        i, why = _find(words, [w for w, _n in viewer_ok()])
         if why:
-            return why.replace("no ideas are waiting.", "there are no viewers' squares.")
+            return why if viewer_ok() else "there are no viewers' squares."
         viewer_ok().pop(i)
         _save_viewers()
     return ""
+
+
+try:
+    _requests().on_approved("bingo", _approved)
+except Exception:  # noqa: BLE001 (tests without the app)
+    log.debug("critter bingo: Waiting for You isn't here")
 
 
 def deck_of(settings: dict[str, Any]) -> str:
@@ -613,9 +656,9 @@ def chat_command(text: str, name: str, key: str, platform: str, mod: bool, setti
         return "add"
     if mod and sub in ("ok", "yes", "no", "nope", "ideas"):
         if sub == "ideas":
-            rows = VIEWER["waiting"]
-            said = ("Waiting: " + "; ".join(f"{i}. {w} ({n})" for i, (w, n, _k) in enumerate(rows[:6], 1))
-                    if rows else "No ideas are waiting.")
+            rows = waiting_ideas()
+            said = ("Waiting: " + "; ".join(f"{i}. {r.get('square', '')} ({r.get('name', '')})"
+                                            for i, r in enumerate(rows[:6], 1)) if rows else "No ideas are waiting.")
         else:
             words = " ".join(parts[2:])
             said = (approve(words) if sub in ("ok", "yes") else refuse(words)) or (
@@ -914,7 +957,7 @@ class CritterBingoSource(Source):
     choices = {"size": SIZES, "win": WINS, "deck": DECKS, "viewer_squares": VIEWER_MODES}
     long_text = ("squares", "blocked")
     hints = {"squares": "One a Line: What Might Happen on Stream", "folder": "Optional: a Picture Named Like a Square",
-             "viewer_squares": "Viewers Type !bingo add <what might happen>; Mods: !bingo ok, !bingo no, !bingo ideas",
+             "viewer_squares": "Viewers Type !bingo add <what might happen>; OK Each in Waiting for You, or Mods: !bingo ok, !bingo no",
              "blocked": "Words Kept Off the Cards, Split by Commas"}
     labels = {"deck": "On the Cards", "squares": "Your Squares", "folder": "Square Pictures (a folder)",
               "viewer_squares": "Viewers' Squares", "blocked": "Blocked Words",
@@ -1116,9 +1159,9 @@ def _menu(api, source, add):
         for num, words in GAME["squares"].items():
             if num not in GAME["called"]:
                 add(f"Tick: {words}", lambda num=num: mark(str(num - OWN)))
-    for i, (words, name, _key) in enumerate(list(VIEWER["waiting"])[:8], 1):
-        add(f"OK Viewer's Square: {words} ({name})", lambda i=i: approve(str(i)))
-        add(f"No to: {words}", lambda i=i: refuse(str(i)))
+    for i, row in enumerate(waiting_ideas()[:8], 1):
+        add(f"OK Viewer's Square: {row.get('square', '')} ({row.get('name', '')})", lambda i=i: approve(str(i)))
+        add(f"No to: {row.get('square', '')}", lambda i=i: refuse(str(i)))
 
 
 register_item_menu(_menu)

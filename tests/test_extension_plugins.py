@@ -289,11 +289,13 @@ def test_your_own_squares_are_ticked_by_hand_not_called(monkeypatch):
 
 
 def test_viewers_add_squares_in_chat_a_mod_oks_them_and_they_join_the_next_game(monkeypatch, tmp_path):
-    from sprigcast import community
+    from sprigcast import community, viewer_requests
 
     monkeypatch.setattr(community, "account_file", lambda name: tmp_path / name)
+    viewer_requests._DATA.clear()
     bingo, _said, _paid = _bingo_game(monkeypatch, blocked="badword", say_chat=False)
-    bingo.VIEWER.update(waiting=[], ok=None)
+    monkeypatch.setattr(bingo, "_chat_filter", lambda: __import__("re").compile(r"(?<!\w)chatban(?!\w)", 2))
+    bingo.VIEWER["ok"] = None
     assert bingo.GAME["deck"] == "critters" and not bingo.GAME["squares"]
 
     def chat(line, who="Moss", mod=False):
@@ -304,28 +306,38 @@ def test_viewers_add_squares_in_chat_a_mod_oks_them_and_they_join_the_next_game(
 
     assert "waiting for a mod" in chat("!bingo add   Cat walks   by the cam")[1]
     assert "still waiting" in chat("!bingo add Another one")[1]  # one at a time each
-    assert "no links" in chat("!bingo add go to www.spam.com", "Pip")[1]
-    assert "can't go on" in chat("!bingo add a BadWord here", "Pip")[1]
+    assert "no links" in chat("!bingo add go to spam.com now", "Pip")[1]
+    assert "can't go on" in chat("!bingo add a BadWord here", "Pip")[1]  # Critter Bingo's own Blocked Words
+    assert "can't go on" in chat("!bingo add says CHATBAN", "Pip")[1]  # the words chat blocks
     assert "already" in chat("!bingo add cat walks by the cam", "Pip")[1]
-    assert chat("!bingo add Streamer sings along", "Pip")[0] == "add"
+    assert "waiting" in chat("!bingo add The streamer sings along to every single song", "Pip")[1]
+    # every idea is in Waiting for You (Tools > Twitch Extension) for a Yes or No, like requests and memes
+    rows = viewer_requests.waiting()
+    assert [r["kind"] for r in rows] == ["bingo", "bingo"] and rows[0]["what"] == "Bingo square: Cat walks by the cam"
+    assert rows[1]["square"] == "The streamer sings along to"  # cut at a space, not in a word
+    assert bingo.GAME["squares"] == {}  # nothing is on a card before an OK
     assert chat("!bingo ok", "Pip")[0] != "ok"  # not a mod
     assert "1. Cat walks by the cam (Moss)" in chat("!bingo ideas", "Mod", mod=True)[1]
     assert "OK" in chat("!bingo ok", "Mod", mod=True)[1]  # the oldest
     assert "Taken off" in chat("!bingo no sings", "Mod", mod=True)[1]
-    assert bingo.VIEWER["waiting"] == [] and bingo.viewer_ok() == [["Cat walks by the cam", "Moss"]]
+    assert viewer_requests.waiting() == [] and bingo.viewer_ok() == [["Cat walks by the cam", "Moss"]]
     assert json.loads((tmp_path / bingo.VIEWERS_FILE).read_text())["ok"] == [["Cat walks by the cam", "Moss"]]
+    assert "waiting" in chat("!bingo add Lag spike", "Fern")[1]
+    viewer_requests.approve(viewer_requests.waiting()[0]["n"])  # Yes in Waiting for You
+    assert [w for w, _n in bingo.viewer_ok()] == ["Cat walks by the cam", "Lag spike"]
     bingo.end(11.0, "test")
     assert bingo.start(bingo._SETTINGS, now=12.0) == ""
     game = bingo.GAME
-    assert game["deck"] == "mixed" and list(game["squares"].values()) == ["Cat walks by the cam"]
+    assert game["deck"] == "mixed" and sorted(game["squares"].values()) == ["Cat walks by the cam", "Lag spike"]
     assert bingo.mark("cat walks", now=13.0) == ""  # ticked like your own
     bingo.VIEWER["ok"] = None  # read back from the file next time
-    assert bingo.viewer_ok() == [["Cat walks by the cam", "Moss"]]
-    assert "Taken off" in chat("!bingo no cat walks", "Mod", mod=True)[1] and bingo.viewer_ok() == []
+    assert len(bingo.viewer_ok()) == 2
+    assert "Taken off" in chat("!bingo no cat walks", "Mod", mod=True)[1] and len(bingo.viewer_ok()) == 1
     assert "are off" in bingo.suggest("Rain", "Moss", "twitch:Moss", {**bingo._SETTINGS, "viewer_squares": "off"})
-    assert "next game" in bingo.suggest("Rain starts", "Moss", "twitch:Moss", {**bingo._SETTINGS, "viewer_squares": "auto"})
-    assert bingo.viewer_ok() == [["Rain starts", "Moss"]]
-    bingo.VIEWER.update(waiting=[], ok=[])
+    assert bingo.cut("A very long square that keeps going") == "A very long square that"
+    assert bingo.cut("W" * 40) == "W" * bingo.SQUARE_LONGEST
+    bingo.VIEWER["ok"] = []
+    viewer_requests._DATA.clear()
 
 
 def test_the_biggest_bingo_still_fits_the_extension_next_to_everything_else(monkeypatch):
