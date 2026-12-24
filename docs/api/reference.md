@@ -3833,7 +3833,7 @@ Pond Cast: a viewer's Fishing Book, and the size boards.
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `viewer` | no | string | the viewer's name (left out: only the boards). |
-| `what` | no | any | a type (shark, ray, crustacean, shellfish, squid, fish) or a fish's name, for the boards. |
+| `what` | no | string | a type (shark, ray, crustacean, shellfish, squid, fish) or a fish's name, for the boards. (a type of fish or a fish's name) |
 
 ```json
 {"id": "1", "do": "pondcast.book"}

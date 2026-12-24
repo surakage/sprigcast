@@ -7699,7 +7699,8 @@
           "name": "what",
           "required": false,
           "about": "a type (shark, ray, crustacean, shellfish, squid, fish) or a fish's name, for the boards.",
-          "type": "any"
+          "type": "string",
+          "accepts": "a type of fish or a fish's name"
         }
       ],
       "looksOnly": false,
