@@ -347,3 +347,41 @@ def test_the_free_templates_are_free_small_and_can_be_captioned(memes):
     assert m.from_viewer("twitch:1", "Fern", "t:scream", "when chat", "is right").startswith("Sent!")
     vr.approve(vr.waiting()[-1]["n"])
     assert _settle(m, m.QUEUE[-1]) not in (None, False)
+
+
+def test_a_gif_plays_lightly_and_goes_on_the_wall_as_a_gif(memes, tmp_path):
+    """(user 2026-12-23 "also gifs as well")"""
+    from PIL import Image
+
+    m, _vr, _wallet, _said = memes
+    frames = [Image.new("RGB", (900, 700), (i * 4, 80, 160)) for i in range(60)]
+    frames[0].save(tmp_path / "Dance.gif", save_all=True, append_images=frames[1:], duration=50, loop=0)
+    (tmp_path / "Broken.gif").write_bytes(b"GIF89a nope")
+    frames[0].save(tmp_path / "Still.gif")
+    arts, held = m.moves(tmp_path / "Dance.gif")
+    assert len(arts) == m.MOVES_MOST and abs(held * len(arts) - 3.0) < 0.01  # its own speed, fewer pictures
+    assert max(arts[0].width(), arts[0].height()) <= m.CARD
+    assert m.moves(tmp_path / "Broken.gif") == ([], 0.0) and m.moves(tmp_path / "Still.gif") == ([], 0.0)
+    wall = tmp_path / "wall"
+    m._SETTINGS.update(folder=str(tmp_path), wall=True, wall_folder=str(wall))
+    leaf = m.CritterMemesSource("memes-1", dict(m._SETTINGS))
+    assert m.show({"id": "my:Dance", "top": "me", "bottom": "live", "name": "Fern", "look": "classic", "seed": 1})
+    row = m.QUEUE[-1]
+    _settle(m, row)
+    assert "cards" not in row  # nothing is kept for a meme that only waits
+    leaf.video_frame()
+    end = time.monotonic() + 10
+    while not list(wall.glob("*.gif")) and time.monotonic() < end:
+        time.sleep(0.05)
+    assert len(row["cards"]) == m.MOVES_MOST
+    with Image.open(next(wall.glob("* by Fern.gif"))) as saved:
+        assert saved.n_frames > 10
+    seen = set()
+    for _ in range(12):
+        leaf.video_frame()
+        seen.add(leaf._last_key[1])
+        time.sleep(0.05)
+    assert len(seen) > 2  # it moves
+    assert m.thumbnails(m._SETTINGS)["my:Dance"].startswith("data:image/")
+    m._SETTINGS.update(wall=False)
+    leaf.stop()

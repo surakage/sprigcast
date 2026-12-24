@@ -55,7 +55,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 75, "adds": "Source",
+PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 76, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, and !meme in Twitch, YouTube and Kick chat",
           "about": "Viewers caption our critters, your own pictures or your webcam; you say yes, it pops up on stream.",
@@ -66,7 +66,11 @@ KIND = "critter_memes"
 W, H = 1920, 1080
 CARD = 560  # the meme's picture, in canvas pixels
 LINE_MOST = 60
-PICTURE_TYPES = (".png", ".webp", ".jpg", ".jpeg")
+PICTURE_TYPES = (".png", ".webp", ".jpg", ".jpeg", ".gif")
+MOVING_TYPES = (".gif", ".webp")
+# A moving meme (user 2026-12-23 "also gifs as well"): at most this many cards, made only for the meme that's showing
+# and let go after it (about 33 MB for its few seconds), from at most this much of the GIF.
+MOVES_MOST, MOVES_S, MOVING_BYTES, MOVING_PIXELS = 24, 4.0, 16 * 1024 * 1024, 4_000_000
 CUSTOM_MOST = 24
 QUEUE_MOST = 20  # memes in line to show at most: past it a new one is refused before its points are taken
 WALL_MOST = 500  # pictures the Meme Wall keeps at most (the oldest go)
@@ -224,13 +228,106 @@ def thumbnails(settings: dict[str, Any]) -> dict[str, str]:
     return out
 
 
+def _qimage(picture):
+    """A Pillow picture as a QImage of its own."""
+    from PySide6.QtGui import QImage
+
+    rgba = picture.convert("RGBA")
+    return QImage(rgba.tobytes(), rgba.width, rgba.height, rgba.width * 4, QImage.Format.Format_RGBA8888).copy()
+
+
+def _read(path: Path):
+    """A picture file as a QImage; a GIF's first frame (Pillow reads it: Qt's GIF reader isn't in every build)."""
+    from PySide6.QtGui import QImage
+
+    if path.suffix.lower() != ".gif":
+        return QImage(str(path))
+    try:
+        from PIL import Image
+
+        with Image.open(path) as opened:
+            return _qimage(opened)
+    except Exception:  # noqa: BLE001 (a broken file is no picture)
+        return QImage()
+
+
+def _file_of(picture: str, settings: dict[str, Any]) -> Path | None:
+    """The file behind one of your pictures or a free template."""
+    if picture.startswith("my:"):
+        return next((p for p in custom_pictures(settings) if p.stem[:30] == picture[3:]), None)
+    if picture.startswith("t:"):
+        row = next((t for t in templates() if t["id"] == picture[2:]), None)
+        return TEMPLATES / str(row["file"]) if row else None
+    return None
+
+
+def moves(path: Path) -> tuple[list, float]:
+    """(a GIF's or moving WebP's frames as small QImages, how long each shows), evenly picked from its first MOVES_S
+    seconds; ([], 0) for a still picture or one too big to play lightly. On the pictures lane, never the window's."""
+    try:
+        if path.suffix.lower() not in MOVING_TYPES or path.stat().st_size > MOVING_BYTES:
+            return [], 0.0
+        from PIL import Image
+
+        with Image.open(path) as film:
+            count = int(getattr(film, "n_frames", 1))
+            if count < 2 or film.width * film.height > MOVING_PIXELS:
+                return [], 0.0
+            ends, length = [], 0.0
+            for i in range(count):  # when each frame ends
+                film.seek(i)
+                if film.format == "WEBP":
+                    film.load()  # (its duration is known only once it's read)
+                held = float(film.info.get("duration") or 100) / 1000
+                length += held if held >= 0.02 else 0.1  # as browsers play a GIF that says 0
+                ends.append(length)
+                if length >= MOVES_S:
+                    break
+            many = min(MOVES_MOST, len(ends))
+            out, at = [], -1
+            for k in range(many):
+                want = next(i for i, end in enumerate(ends) if end > length * k / many or i == len(ends) - 1)
+                if want != at or not out:
+                    film.seek(want)
+                    small = film.convert("RGBA")
+                    small.thumbnail((CARD, CARD))
+                    out.append(_qimage(small))
+                    at = want
+                else:
+                    out.append(out[-1])
+            return out, length / many
+    except Exception:  # noqa: BLE001 (a broken GIF shows as a still)
+        log.info("critter memes: a moving picture couldn't be read")
+        return [], 0.0
+
+
+def _make_moves(meme: dict, settings: dict[str, Any]) -> None:
+    """The showing meme's cards, one for each frame of its GIF (on the pictures lane); then the Meme Wall's GIF."""
+    path = _file_of(str(meme.get("id") or ""), settings)
+    arts, held = moves(path) if path is not None and settings.get("animate", True) else ([], 0.0)
+    cards = []
+    for art in arts:
+        with _LOCK:
+            if _NOW.get("meme") is not meme:
+                return  # it left already
+        cards.append(make(meme, settings, art))
+    if cards:
+        meme["held"] = held
+        meme["cards"] = cards
+    if settings.get("wall"):
+        from sprigcast.core import workers
+
+        workers.run(save_to_wall, meme["picture"], str(meme.get("name") or ""), settings, None, cards, held,
+                    name="meme wall")  # (a GIF takes a moment to write: not on the pictures lane)
+
+
 def _thumb(path: Path) -> str:
     import base64
 
     from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
     from PySide6.QtGui import QImage
 
-    image = QImage(str(path))
+    image = _read(path)
     if image.isNull():
         return ""
     image = image.scaled(THUMB_PX, THUMB_PX, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
@@ -494,13 +591,8 @@ def _picture_of(meme: dict, settings: dict[str, Any]):
                 return posed[0]
         path = community.sample_art(picture[2:])
         return QImage(path) if path else None
-    if picture.startswith("my:"):
-        path = next((p for p in custom_pictures(settings) if p.stem[:30] == picture[3:]), None)
-        return QImage(str(path)) if path else None
-    if picture.startswith("t:"):
-        row = next((t for t in templates() if t["id"] == picture[2:]), None)
-        return QImage(str(TEMPLATES / str(row["file"]))) if row else None
-    return None
+    path = _file_of(picture, settings)
+    return _read(path) if path is not None else None
 
 
 def _font(size: float, weight=None):
@@ -767,16 +859,36 @@ def wall_folder(settings: dict[str, Any]) -> Path:
     return Path(pictures_dir) / "SprigCast Memes"
 
 
-def save_to_wall(picture, name: str, settings: dict[str, Any], when: datetime | None = None) -> Path | None:
-    """The meme as a PNG in the Meme Wall's folder (on a worker), the oldest let go past WALL_MOST."""
+def _save_gif(path: Path, cards: list, held: float) -> bool:
+    """A moving meme's cards as a GIF, to share."""
+    from PIL import Image
+    from PySide6.QtGui import QImage
+
+    frames = []
+    for card in cards:
+        rgb = card.convertToFormat(QImage.Format.Format_RGBA8888)
+        frame = Image.frombuffer("RGBA", (rgb.width(), rgb.height()), bytes(rgb.constBits()), "raw", "RGBA",
+                                 rgb.bytesPerLine(), 1)
+        flat = Image.new("RGB", frame.size, (21, 28, 25))  # (a GIF has no soft edges)
+        flat.paste(frame, mask=frame.getchannel("A"))
+        frames.append(flat.quantize(128, Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE))
+    part = path.with_suffix(".part")  # whole or not there: a folder being watched never sees half a GIF
+    frames[0].save(part, "GIF", save_all=True, append_images=frames[1:], duration=max(20, int(held * 1000)), loop=0)
+    part.replace(path)
+    return True
+
+
+def save_to_wall(picture, name: str, settings: dict[str, Any], when: datetime | None = None, cards: list | None = None,
+                 held: float = 0.1) -> Path | None:
+    """The meme as a PNG (a moving one as a GIF) in the Meme Wall's folder (on a worker), the oldest let go past WALL_MOST."""
     folder = wall_folder(settings)
     try:
         folder.mkdir(parents=True, exist_ok=True)
         who = re.sub(r"[^A-Za-z0-9 _-]+", "", name)[:30].strip() or "viewer"
-        path = folder / f"{(when or datetime.now()).strftime('%Y-%m-%d %H-%M-%S')} by {who}.png"
-        if not picture.save(str(path), "PNG"):
+        path = folder / f"{(when or datetime.now()).strftime('%Y-%m-%d %H-%M-%S')} by {who}.{'gif' if cards else 'png'}"
+        if not (_save_gif(path, cards, held) if cards else picture.save(str(path), "PNG")):
             return None
-        kept = sorted(folder.glob("* by *.png"))
+        kept = sorted(p for p in folder.glob("* by *.*") if p.suffix in (".png", ".gif"))
         for old in kept[:-WALL_MOST]:
             old.unlink(missing_ok=True)
         return path
@@ -809,7 +921,7 @@ class CritterMemesSource(Source):
     defaults = {"ask_first": True, "cost": 300, "critters": True, "folder": "", "show_s": 8, "where": "middle",
                 "size": 100, "blocked": "", "say_chat": True, "wait_s": 60, "poses": True, "webcam": False,
                 "look": "classic", "sound": True, "sound_level": 100, "wall": False, "wall_folder": "",
-                "chat": True, "snap_bits": "100", "templates": True}
+                "chat": True, "snap_bits": "100", "templates": True, "animate": True}
     ranges = {"cost": (0, 10_000_000, 50, ""), "show_s": (3, 60, 1, "s"), "size": (40, 200, 5, "%"),
               "wait_s": (0, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
     choices = {"where": WHERE, "look": LOOKS, "snap_bits": SNAP_PRICES}
@@ -818,15 +930,15 @@ class CritterMemesSource(Source):
               "blocked": "Blocked Words (commas between)", "say_chat": "Say Each Meme In Chat",
               "wait_s": "Each Viewer Waits", "poses": "Funny Poses And Faces", "webcam": "Viewers Can Snap My Webcam",
               "snap_bits": "Snap Price On Twitch",
-              "templates": "Free Meme Templates",
+              "templates": "Free Meme Templates", "animate": "Moving Pictures (GIFs Play)",
               "look": "Look", "sound": "Pop Sound", "sound_level": "Pop Volume", "wall": "Meme Wall (save each meme)",
               "wall_folder": "Meme Wall Folder (empty: Pictures)", "chat": "!meme In Chat (YouTube, Kick, Twitch)"}
     cards = (("Memes", ("ask_first", "cost", "wait_s", "chat", "say_chat")),
-             ("Pictures", ("critters", "poses", "templates", "folder", "webcam", "snap_bits")),
+             ("Pictures", ("critters", "poses", "templates", "folder", "animate", "webcam", "snap_bits")),
              ("On Screen", ("look", "show_s", "where", "size", "sound", "sound_level")),
              ("Meme Wall", ("wall", "wall_folder")), ("Safety", ("blocked",)))
     steps = (("How Viewers Send Them", ("ask_first", "cost", "wait_s", "chat", "blocked", "say_chat")),
-             ("What They Caption", ("critters", "poses", "templates", "folder", "webcam", "snap_bits")),
+             ("What They Caption", ("critters", "poses", "templates", "folder", "animate", "webcam", "snap_bits")),
              ("On Screen", ("look", "show_s", "where", "size", "sound", "sound_level", "wall", "wall_folder")))
     shows_when = {"sound_level": ("sound", (True,)), "wall_folder": ("wall", (True,)), "snap_bits": ("webcam", (True,))}
     sleeps = True
@@ -915,13 +1027,14 @@ class CritterMemesSource(Source):
             self._last_key = None
             return painted.clear_frame(W, H)
         meme, age = showing["meme"], now - showing["at"]
-        picture = meme["picture"]
+        cards = meme.get("cards")  # a GIF's, once they're made
+        picture = cards[int(age / meme["held"]) % len(cards)] if cards else meme["picture"]
         # pops in, holds, shrinks away
         grow = min(1.0, age / POP_S)
         leave = max(0.0, min(1.0, (age - stay) / POP_S))
         pop = (0.6 + 0.4 * grow + 0.06 * (1 - abs(1 - 2 * grow))) * (1 - 0.4 * leave)
         opacity = min(1.0, grow * 2) * (1 - leave)
-        key = (id(meme), round(pop, 3), round(opacity, 3))
+        key = (id(meme), id(picture), round(pop, 3), round(opacity, 3))
         if key == self._last_key:
             return None
         self._last_key, self._empty_sent = key, False
@@ -944,7 +1057,11 @@ class CritterMemesSource(Source):
             from sprigcast import community
 
             community.say(f"A meme from {meme['name']} is on screen!" if meme.get("name") else "A new meme is on screen!")
-        if settings.get("wall"):
+        if str(meme.get("id") or "").startswith(("my:", "t:")) and settings.get("animate", True):  # it may move: its cards, then the wall
+            from sprigcast.core import workers
+
+            workers.picture(_make_moves, meme, _all(settings), name="moving meme")
+        elif settings.get("wall"):
             from sprigcast.core import workers
 
             workers.run(save_to_wall, meme["picture"], str(meme.get("name") or ""), _all(settings), name="meme wall")
