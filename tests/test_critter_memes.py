@@ -90,7 +90,7 @@ def test_every_critter_can_be_captioned_and_the_list_sent_stays_small(memes):
     menu = m.menu(m._SETTINGS)
     assert menu["critters"] and menu["pics"] == [] and not menu["cam"]
     assert [i for i, _n in menu["moods"]][:3] == ["random", "shocked", "angry"]
-    assert len(json.dumps(menu)) < 800  # the extension has the critters: they're never listed
+    assert len(json.dumps(menu)) < 2000  # (the free templates are about 1 KB of it; the 16 KB is shared)
     assert m.from_viewer("twitch:1", "Fern", "c:zephyrling", "a", "b").startswith(("Sent!", "That picture"))
 
 
