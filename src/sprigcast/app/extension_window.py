@@ -397,7 +397,13 @@ class ExtensionWindow(RailWindow):
             inside = QVBoxLayout(pane)
             inside.setContentsMargins(18, 12, 18, 16)
             inside.addWidget(made)
-            return _scrolled(_page(pane))
+            scrolled = _scrolled(_page(pane))
+            from PySide6.QtWidgets import QScrollArea
+
+            for area in [scrolled, *scrolled.findChildren(QScrollArea)]:  # (Petal) the app's thin scroll bar
+                if isinstance(area, QScrollArea):
+                    area.setStyleSheet(area.styleSheet() + theme.SCROLL_BARS)
+            return scrolled
         return super().make_page(key)
 
     # Connect ---------------------------------------------------------------------------------------------------

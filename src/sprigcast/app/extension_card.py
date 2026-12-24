@@ -134,21 +134,36 @@ class RequestsCard(BadgedGroup):
         super().__init__(tt("Viewer Requests"), "", theme.SELECT_TEXT, parent)
         box = QVBoxLayout(self)
         box.setSpacing(10)
+        m = box.contentsMargins()  # (Petal 416) the words share the title's left edge, as on the other pages
+        box.setContentsMargins(2, m.top(), 2, m.bottom())
         about = QLabel(tr("Viewers spend Chat Bot points on something from your list in the SprigCast extension."
                           " You say yes or no below; a no gives their points back."))
         about.setWordWrap(True)
         about.setStyleSheet(f"color: {theme.TEXT}")
         box.addWidget(about)
-        self.on = QCheckBox(tr("Viewers can send requests"))
-        box.addWidget(self.on)
+        from sprigcast.app.live_stage import Switch
+
+        def switch_line(label: str) -> Switch:  # (Petal) as on Subscriber Perks: the words, the switch at the right
+            line = QHBoxLayout()
+            words = QLabel(tt(label))
+            words.setStyleSheet(f"color: {theme.TEXT}")
+            line.addWidget(words, 1)
+            switch = Switch()
+            switch.setAccessibleName(tt(label))
+            line.addWidget(switch)
+            box.addLayout(line)
+            return switch
+
+        self.on = switch_line("Viewers Can Send Requests")
         self.list = QPlainTextEdit()
         self.list.setAccessibleName(tr("Requests, one a line: name, cost"))
         self.list.setPlaceholderText(tr("One a line: Sing a song, 1000"))
         self.list.setFixedHeight(110)
+        self.list.setStyleSheet(f"QPlainTextEdit {{ color: {theme.TEXT}; }}" + theme.SCROLL_BARS)  # readable in Dark
         box.addWidget(self.list)
+        self.say = switch_line("Say Yes and No in Chat")
         row = QHBoxLayout()
-        self.say = QCheckBox(tr("Say yes and no in chat"))
-        row.addWidget(self.say, 1)
+        row.addStretch(1)
         self.save_button = _pill("Save", SAVE_PILL)
         self.save_button.clicked.connect(self._save)
         row.addWidget(self.save_button)
@@ -336,7 +351,7 @@ class WaitingCard(BadgedGroup):
     MOST_SHOWN = 20
 
     def __init__(self, parent: QWidget | None = None):
-        from sprigcast.app import needs_you_alert  # Needs You: how SprigCast tells you something came in
+        from sprigcast.app import card, needs_you_alert  # Needs You: how SprigCast tells you something came in
         from sprigcast.app.live_stage import Switch
 
         super().__init__(tt("Waiting for You"), "", theme.SELECT_TEXT, parent)
@@ -387,12 +402,19 @@ class WaitingCard(BadgedGroup):
         self.take_down.setToolTip(tr("The viewer's drawing on stream goes now (Doodle Patch)"))
         self.take_down.clicked.connect(self._take_down)
         self.take_down.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        ends = QHBoxLayout()
-        ends.addStretch(1)
-        ends.addWidget(self.take_down)
-        ends.addWidget(self.all_no)
-        self.box.addLayout(ends)
+        # (Petal) always in view, however long the list: at the right of the title line, beside "4 Waiting"
+        self.all_no.setStyleSheet(theme.REMOVE_PILL + card.BAR_BUTTON)
+        self.take_down.setStyleSheet(theme.SMALL_PILL_STYLE + card.BAR_BUTTON)
+        ends = QWidget()
+        ends.setStyleSheet("background: transparent;")
+        ends_line = QHBoxLayout(ends)
+        ends_line.setContentsMargins(0, 0, 0, 0)
+        ends_line.setSpacing(8)
+        ends_line.addWidget(self.take_down)
+        ends_line.addWidget(self.all_no)
+        self.ends = ends
         self.take_down.hide()
+        self.set_corner(ends)
         self._seen = -1
         self._look = QTimer(self, interval=1000)  # what's waiting changes on the UI thread: shown within a second
         self._look.timeout.connect(self._looked)
@@ -402,7 +424,14 @@ class WaitingCard(BadgedGroup):
         if viewer_requests.VERSION[0] != self._seen:
             self.refresh()
         doodles = extension_link._loaded("doodle_patch")
-        self.take_down.setVisible(bool(doodles is not None and doodles.showing()))
+        showing = bool(doodles is not None and doodles.showing())
+        if showing != self.take_down.isVisible():
+            self.take_down.setVisible(showing)
+            self._fit_ends()
+
+    def _fit_ends(self) -> None:
+        self.ends.adjustSize()
+        self.set_corner(self.ends)
 
     def _take_down(self) -> None:
         doodles = extension_link._loaded("doodle_patch")
@@ -421,6 +450,7 @@ class WaitingCard(BadgedGroup):
             self.rows.addWidget(self._row(row))
         self.empty.setVisible(not waiting)
         self.all_no.setVisible(len(waiting) > 1)
+        self._fit_ends()
         self.set_badge(tt("{n} Waiting", n=f"{len(waiting):,}") if waiting else "None")
 
     def _row(self, row: dict) -> QWidget:
