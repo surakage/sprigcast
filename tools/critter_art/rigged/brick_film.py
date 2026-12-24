@@ -4,6 +4,7 @@ They move as their animals do: Brickling crawls like a caterpillar (a hump runs 
 inchworm; Chimnipede ripples its legs in a wave and snakes its body. Both attack with a body slam: rear up, crash down.
 Side moves face right (turned 1.0), front moves are turned .40 with the body curled round so the bricks show."""
 import math, os, sys, time
+sys.path.insert(0, "/tmp/jk")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import brick as C
@@ -75,7 +76,7 @@ def move(m, a, i):
         p["segs"] = curl(m, front_curl, .10, tau * u)
         p["head"] = (.06 * math.sin(tau * u), .02 * br, .05 * math.sin(tau * u + 1))
         p["ant"] = (.5 * math.sin(tau * 2 * u), .3 * math.sin(tau * u))
-        p["blink"] = 1 if i in (12, 13) else 0
+        p["blink"] = 1 if 11.5 <= i < 13.5 else 0
         p["look"] = (.3 * math.sin(tau * u), 0)
         p["smoke"] = u
     elif a == "walk" and not long:
@@ -287,12 +288,79 @@ def move(m, a, i):
     return p, X
 
 
+def played(move, sleep_period=10.0):
+    """A film's moves laid out the way the games play them (chat_walkers.pose, critter_catch._standing):
+    idle: pictures 0-7 are a breath loop shown at only 2 to 4 a second, so it is the rest pose breathing very softly;
+          8-23 are the look-about (the whole lively cycle, out from the rest pose and back); 24-25 the blink.
+    jump: the game adds the height itself, so none is drawn in. wave: 0-3 raise, 4-15 loop (out along the wave and
+    back again, so 15 joins 4). sleep: 0-3 lie down, 4-11 one breath, looped."""
+    def f(m, a, i):
+        if a == "idle":
+            if i < 8 or i >= 24:
+                p, X = move(m, "idle", 0.0)
+                if i >= 24:
+                    p["eyes"], p["blink"] = "shut", 1
+                else:
+                    b = .5 - .5 * math.cos(tau * i / 8)
+                    X["sy"], X["sx"] = X["sy"] * (1 + .014 * b), X["sx"] * (1 - .007 * b)
+                return p, X
+            return move(m, "idle", (i - 7) * 26 / 17)
+        if a == "jump":
+            p, X = move(m, a, i)
+            X["lift"] = 0.0
+            return p, X
+        if a == "wave" and i >= 4:
+            return move(m, a, 4.8 + 4.0 * (.5 - .5 * math.cos(tau * (i - 4) / 12)))
+        if a == "sleep" and i >= 4:
+            return move(m, a, 4 + (i - 4) * sleep_period / 8)
+        return move(m, a, i)
+    return f
+
+
+STAND = 72  # Critter Catch's standing loop: this many pictures, 12 a second, one seamless loop
+
+
+def stand_beat(i, n=STAND):
+    """The shared timing of the standing loop (after Hickory's raccoon): two breaths, a slow weight shift, a look to
+    one side and then the other with the eyes leading the head and the body following, a blink in each turn, and one
+    small flick late on. Everything is 0 on picture 0, which is the plain standing pose, and pictures 0-8 face ahead."""
+    u = i / n
+    turn = [(0, 0), (.13, 0), (.27, .30), (.42, .36), (.58, -.24), (.72, -.30), (.88, 0), (1, 0)]
+    yaw = keyed(turn, u)
+    eye = keyed([(max(0.0, w - .035), v) for w, v in turn], u)
+    body = keyed([(min(1.0, w + .03), v) for w, v in turn], u)
+    b1, b2 = round(.19 * n), round(.50 * n)
+    return dict(u=u, br=math.sin(tau * 2 * u), late=math.sin(tau * 2 * u - .7) + math.sin(.7), yaw=yaw, body=body,
+                look=max(-1.0, min(1.0, (eye - yaw) * 6 + eye * 1.1)), shift=math.sin(tau * u),
+                blink=i in (b1, b1 + 1, b2, b2 + 1), flick=math.exp(-((u - .80) * n / 2.2) ** 2), wake=math.sin(pi * u) ** 2)
+
+
+def plus(a, b):
+    return tuple(x + y for x, y in zip(a, b))
+
+
+def stand_move(m, i):
+    """Brickling and Chimnipede standing and waiting: the brick body breathes and its curl sways, the feelers wave,
+    the head looks each way, the chimney keeps puffing."""
+    B = stand_beat(i)
+    p, X = move(m, "idle", 0.0)
+    u = B["u"]
+    p["segs"] = curl(m, .34 if m.K["long"] else .42, .10, tau * u)
+    p["head"] = plus(p["head"], (.9 * B["yaw"], .02 * B["late"] - .04 * abs(B["yaw"]), .10 * B["yaw"] + .02 * B["shift"]))
+    p["ant"] = (.5 * math.sin(tau * 3 * u) + .5 * B["flick"], .3 * math.sin(tau * 2 * u))
+    p["blink"] = 1 if B["blink"] else 0
+    p["look"] = (B["look"], 0)
+    p["smoke"] = (3 * u) % 1.0
+    X["sy"], X["sx"] = 1 + .010 * B["br"], 1 - .005 * B["br"]
+    return p, X
+
+
 def stage_move(m, a, i, P):
     """Critter Catch's stage moves, timed by the game's own pose list (the raccoon's stage_poses.json): each signal
     there is read the way this body can show it. Paws up = front end reared and the front legs flung out; tuck = legs
     pulled in; nod and turn = the head; sway = the bricks behind wagging."""
     if a in ("idle", "run"):
-        return move(m, a, i)
+        return played(move)(m, a, i)
     long, S = m.K["long"], m.n
     up = {s: ez(cl(((P.get(k) or (0, 0))[1] - .38) / .55)) for s, k in ((-1, "front"), (1, "back"))}
     k = max(up.values())
@@ -312,12 +380,40 @@ def stage_move(m, a, i, P):
     return p, X
 
 
+ROUND = ("alarm", "flail")  # (these two go round and round)
+
+
+def eased(run, i, a):
+    """Critter Catch's poses were drawn for flat cut-outs and jump from one to the next. A rigged body is eased through
+    the pictures either side, squashed about half as hard, and each move ends exactly on its last pose (Hickory's fix
+    for the raccoon, user 12-24 19:55Z: "it does not flow smoothly after spawning")."""
+    if a not in ("spawn", "call", "alarm", "flail", "burst", "look"):
+        return run[i]
+    n = len(run)
+
+    def near(reach):
+        if a not in ROUND and i == n - 1:
+            return [(run[i], 1)]
+        return [(run[(i + d) % n if a in ROUND and i + d >= 0 else min(n - 1, max(0, i + d))], reach + 1 - abs(d)) for d in range(-reach, reach + 1)]
+    P = dict(run[i])
+    nr = near(1)
+    tot = sum(w for _p, w in nr)
+    for k in ("sx", "sy", "tilt", "lift", "sway", "nod", "turn", "tuck", "along"):
+        P[k] = sum((p.get(k) or 0.0) * w for p, w in nr) / tot
+    nr = near(2)
+    tot = sum(w for _p, w in nr)
+    for k in ("front", "back"):
+        P[k] = [(run[i].get(k) or (0, 0))[0], sum((p.get(k) or (0, 0))[1] * w for p, w in nr) / tot]
+    P["sx"], P["sy"] = 1 + (P["sx"] - 1) * .55, 1 + (P["sy"] - 1) * .55
+    return P
+
+
 STAGE = None
 TOP = 2.72  # the frame's top edge is near 2.9 units up; keep a margin
 
 
 def shape(m, a, i):
-    p, X = stage_move(m, a, i, STAGE[a][i]) if STAGE else move(m, a, i)
+    p, X = stand_move(m, i) if a == "stand" else stage_move(m, a, i, eased(STAGE[a], i, a)) if STAGE else played(move)(m, a, i)
     V, A = C.pose(m, p)
     # nothing may leave the picture: if the top (the chimney smoke, on a rear or a hop) would pass the frame's top edge,
     # the smoke is drawn in first, and only then is the hop made lower
@@ -353,13 +449,13 @@ def main():
         STAGE = json.load(open(os.environ["POSES"]))
     for a in (want.split(",") if want else (STAGE or N)):
         a, *pick = a.split("/")
-        jobs += [(a, int(i)) for i in pick] if pick else [(a, i) for i in range(len(STAGE[a]) if STAGE else N[a] if a != "ko" else 7)]
+        jobs += [(a, int(i)) for i in pick] if pick else [(a, i) for i in range(72 if a == "stand" else len(STAGE[a]) if STAGE else N[a] if a != "ko" else 7)]
     share, of = (int(v) for v in os.environ.get("PART", "0/1").split("/"))
     jobs = [j for j in jobs[share::of] if not os.path.exists(f"{out}/{kind}-{j[0]}-{j[1]:02d}.png")]
     if not jobs:
         return
     E = os.environ.get
-    m = C.build(kind, cache=os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{kind}.npz"))
+    m = C.build(kind, cache=f"/tmp/jk/{kind}.npz")
     st = Stage(m, res=(W, H), ss=int(E("SS", "1")), samples=int(E("S", "12")), fur=None, grain=(110, .5), shadow=False)
     st.camera((0, 0, 1.22), (0, -10, 2.35), W / PX)
     t0 = time.time()
