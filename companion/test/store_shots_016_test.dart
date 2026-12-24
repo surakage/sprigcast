@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/golive/net_check.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
+import 'package:sprigcast_companion/golive/go_sheet.dart';
 import 'package:sprigcast_companion/ui/home.dart';
 import 'package:sprigcast_companion/whats_new.dart';
 
@@ -45,8 +46,7 @@ FakeSprigCast nicePc({bool live = true, String first = 'Starting Soon'}) {
       {'shape': 'horizontal', 'png': base64Encode(File('test/data/store_scene.png').readAsBytesSync())},
     ],
   };
-  if (!live) return pc;
-  pc.answers['stream.status'] = {
+  if (live) pc.answers['stream.status'] = {
     'on': true,
     'seconds': 3725,
     'frames': 1000,
@@ -63,7 +63,7 @@ FakeSprigCast nicePc({bool live = true, String first = 'Starting Soon'}) {
         {'id': 'o${i + 1}', 'service': s, 'name': n, 'shape': 'horizontal', 'on': true, 'ready': true},
     ],
   };
-  pc.answers['viewers.counts'] = {
+  if (live) pc.answers['viewers.counts'] = {
     'platforms': {
       'twitch': {'live': true, 'viewers': 142},
       'youtube': {'live': true, 'viewers': 87},
@@ -147,7 +147,7 @@ void main() {
     ('ipad-13-side', const Size(1366, 1024), 2.0, 24.0, 20.0),
     ('ipad-13-up', const Size(1024, 1366), 2.0, 24.0, 20.0),
   ]) {
-    for (final (name, tab) in [('home', 0), ('chat', 1), ('deck', 4), ('share', 2), ('privacy', 6), ('phone', 0)]) {
+    for (final (name, tab) in [('home', 0), ('chat', 1), ('deck', 4), ('share', 2), ('privacy', 6), ('phone', 0), ('golive', 0)]) {
       if (kind.startsWith('ipad') && name == 'chat') continue;
       testWidgets('$kind $name', (tester) async {
         await phoneSetup(phone: name == 'phone');
@@ -156,10 +156,14 @@ void main() {
         goSetup.on.add('kick');
         GoSetup.testAndroid = false;
         debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-        final model = await openHome(tester, nicePc(live: name != 'phone', first: kind == 'duo-inner' ? 'Intro' : 'Starting Soon'), size: size, tab: tab, folds: kind == 'duo-inner');
+        final model = await openHome(tester, nicePc(live: name != 'phone' && name != 'golive', first: kind == 'duo-inner' ? 'Intro' : 'Starting Soon'), size: size, tab: tab, folds: kind == 'duo-inner');
         tester.view.padding = FakeViewPadding(top: top * 2, bottom: bottom * 2);
         tester.view.viewPadding = tester.view.padding;
         await settle(tester);
+        if (name == 'golive') {
+          showGoLive(tester.element(find.byType(Home)), model);
+          await settle(tester);
+        }
         if (name == 'privacy') {
           await tester.tap(find.byKey(const Key('meCards')));
           await settle(tester);
