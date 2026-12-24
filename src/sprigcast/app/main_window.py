@@ -601,7 +601,9 @@ def aspect_mark(width: int, height: int) -> str:
 def shape_tabs_style(padding: int = 16) -> str:
     """The look of Build's shape tabs; the padding beside the words is the first thing a tight header gives up."""
     return ("#shapeTabs { background: transparent; }"
-            f"#shapeTabs::tab {{ padding: 0px {padding}px; margin: 4px 2px; height: 28px;"
+            # (user 2026-12-24 "make sure they stay flush") no margin round a tab: the pill's own even inset
+            # holds the pick, the same gap above, below and at both ends
+            f"#shapeTabs::tab {{ padding: 0px {padding}px; margin: 0px; height: 28px;"
             f" border: 1px solid transparent; border-radius: 15px; background: transparent; color: {theme.SEG_TEXT};"
             " font-weight: 700; }"
             f"#shapeTabs::tab:hover {{ color: {theme.TEXT}; }}"
@@ -4202,6 +4204,9 @@ class MainWindow(QMainWindow):
             self.mode_buttons = getattr(self, "mode_buttons", {})
             self.mode_buttons[mode] = button
         self.mode_actions["build"].setChecked(True)
+        from sprigcast.app.segmented import same_width
+
+        same_width(self.mode_buttons.values())  # (user 2026-12-24) Live and Build halves the same: the pick sits flush
         from sprigcast.app import restyle
 
         restyle.on_new_look(self._paint_mode_icons)  # (a new theme on Apply: the icons' inks follow)
@@ -4213,9 +4218,9 @@ class MainWindow(QMainWindow):
         shapes.setObjectName("shapePill")
         shapes.setStyleSheet(f"#shapePill {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
                              " border-radius: 19px; }")
-        shapes.setFixedHeight(38)  # tabs 30 high + 4 each side: the highlight sits evenly inside the pill
+        shapes.setFixedHeight(38)  # tabs 30 high + the edge + 3 each side: the highlight sits evenly inside the pill
         shapes_row = QHBoxLayout(shapes)
-        shapes_row.setContentsMargins(2, 0, 2, 0)
+        shapes_row.setContentsMargins(3, 3, 3, 3)
         shapes_row.addWidget(self.canvas_tabs)
         # (V1) The shape tabs and the canvas tools sit over Build's canvas, not in the top bar; the top bar keeps
         # the status pill in Build too.
