@@ -106,6 +106,30 @@ def section(title: str = "", spacing: int = 12) -> tuple[QFrame, QVBoxLayout]:
     return frame, box
 
 
+def flat_section(title: str = "", spacing: int = 10, margins=(24, 12, 20, 12)) -> tuple[QFrame, QVBoxLayout]:
+    """(0.8 flat, Petal pc-08) a section with no card: a tinted title bar between two hairlines, edge to edge, over
+    its contents. Returns (the section, the layout under the bar). Put it in a body with no side margins."""
+    frame = QFrame()
+    frame.setObjectName("flatSection")
+    frame.setStyleSheet("#flatSection { background: transparent; border: none; }")
+    outer = QVBoxLayout(frame)
+    outer.setContentsMargins(0, 0, 0, 0)
+    outer.setSpacing(0)
+    if title:
+        bar = QLabel(tt(title))
+        bar.setObjectName("flatBar")
+        bar.setStyleSheet(f"#flatBar {{ background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT}; font-weight: 800;"
+                          f" font-size: {theme.SECTION_TITLE_PX - 1}px; padding: 8px 24px 8px 24px;"
+                          f" border: none; border-top: 1px solid {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        outer.addWidget(bar)
+        frame.bar = bar
+    box = QVBoxLayout()
+    box.setContentsMargins(*margins)
+    box.setSpacing(spacing)
+    outer.addLayout(box)
+    return frame, box
+
+
 def section_title(text: str) -> QLabel:
     heading = QLabel(tt(text))
     heading.setObjectName("sectionTitle")
@@ -649,6 +673,12 @@ class CardDialog(QDialog):
         if self.isVisible() and event.oldSize().isValid() and event.size().height() > event.oldSize().height():
             QTimer.singleShot(0, self, lambda: keep_on_screen(self))
 
+    def flat_section(self, title: str = "", spacing: int = 10, margins=(24, 12, 20, 12)) -> QVBoxLayout:
+        """A flat section (title bar over its contents) added to a flat_shell body; returns its layout."""
+        frame, box = flat_section(title, spacing, margins)
+        self.body.addWidget(frame)
+        return box
+
     def section(self, title: str = "", spacing: int = 12) -> QVBoxLayout:
         """A titled section card added to the body; returns its layout to fill."""
         frame, box = section(tr(title), spacing)
@@ -682,7 +712,8 @@ class CardDialog(QDialog):
                 self._cross.hide()
         yes = QPushButton(tt(primary))
         yes.setStyleSheet(PRIMARY_PILL + theme.CANCEL_COLORS if close
-                          else SAVE_PILL if primary in ("Save", tr("Save")) else PRIMARY_PILL)
+                          else SAVE_PILL if primary in ("Save", tr("Save")) or self._flat  # (Petal 409) flat: light green, dark words
+                          else PRIMARY_PILL)
         yes.setDefault(True)
         yes.clicked.connect(self.accept)
         buttons.append(yes)
