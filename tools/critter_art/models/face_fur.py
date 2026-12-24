@@ -78,6 +78,8 @@ for name in (*WHOLE, *PART):
     if name in PART:
         changed = np.abs(worn - plain).max(2)
         alpha *= np.clip((cv2.GaussianBlur(changed, (0, 0), 2.5) - 22) / 26, 0, 1)
+        # ...and only round the eyes, where the wings are: lower down, skin that merely changed its shade isn't paint
+        alpha *= np.clip(shape(LE, 5.4, 9.0, soft=8) + shape(RE, 5.4, 9.0, soft=8), 0, 1)
     Image.fromarray(np.dstack([worn, np.clip(alpha, 0, 1) * 255]).clip(0, 255).astype(np.uint8), "RGBA").save(
         os.path.join(OUT, f"paint-{name}.webp"), "WEBP", quality=88, method=6)
     info["paint"][name] = f"paint-{name}.webp"
