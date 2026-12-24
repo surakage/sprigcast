@@ -29,7 +29,7 @@ class PluginsWindow(RailWindow):
     ICON = "plug"
     SIZE = (1240, 820)
     BASE = (("store", "Store", "plug"), ("yours", "Your Plugins", "plugleaf"))
-    EDGE_PAGES = frozenset({"yours"})
+    EDGE_PAGES = frozenset({"store", "yours"})
 
     def __init__(self, window, page: str = "store", parent: QWidget | None = None, known=None):
         """window: the main window (its plugins folder, garden, previews). known: (the store's plugins, their
@@ -163,7 +163,11 @@ class PluginsWindow(RailWindow):
         mine = self.store.mine.parentWidget()  # (Your Plugins › Made by You has them: not twice)
         if mine is not None and mine is not self.store.browse:
             mine.hide()
-        holder.layout().addWidget(_scrolled(self.store))
+        from sprigcast.app.rail_window import edge_page
+
+        scroll, page = edge_page()  # (0.8 flat, Petal set 5) the store's bars and grid run to the pane's edges
+        page.layout().addWidget(self.store)
+        holder.layout().addWidget(scroll)
         self._sw.line_up_labels(self.store)
         if getattr(self, "_find", ""):
             self.store.search.setText(self._find)
