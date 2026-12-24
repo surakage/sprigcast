@@ -13,7 +13,7 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy,
+from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy,
                                QVBoxLayout, QWidget)
 
 from sprigcast import acorn_extras, extension_link, viewer_requests
@@ -328,20 +328,56 @@ def _bars(days: list, w: int, h: int):
 
 
 class WaitingCard(BadgedGroup):
-    """Waiting for You: each request and meme from the extension, oldest first, with Yes and No."""
+    """Waiting for You: what viewers sent from the extension (drawings, memes and snaps, requests, Bingo squares),
+    oldest first. Laid out like the window's other pages (user 2026-12-24: "it looks misplaced with all thats already
+    there"): a line on what it is, the alert switches as label-and-switch lines (as Subscriber Perks), then one
+    raised row each (as Connect's rows) with its picture or icon, who sent it and what, and Yes and No."""
 
     MOST_SHOWN = 20
 
     def __init__(self, parent: QWidget | None = None):
+        from sprigcast.app import needs_you_alert  # Needs You: how SprigCast tells you something came in
+        from sprigcast.app.live_stage import Switch
+
         super().__init__(tt("Waiting for You"), "", theme.SELECT_TEXT, parent)
         self.box = QVBoxLayout(self)
-        self.box.setSpacing(8)
+        self.box.setSpacing(10)
+        m = self.box.contentsMargins()  # (Petal 416) the words and rows share the title's left edge
+        self.box.setContentsMargins(2, m.top(), 2, m.bottom())
+        about = QLabel(tr("What viewers send from the SprigCast extension waits here. Nothing shows on stream until"
+                          " you say yes. A no gives their points back, and Bits come back as a saved turn."))
+        about.setWordWrap(True)
+        about.setStyleSheet(f"color: {theme.TEXT}")
+        self.box.addWidget(about)
+        for label, key, tip in (("Pop Up a Card When Something Comes In", needs_you_alert.CARD_KEY,
+                                 "A card at the top right of SprigCast says what came in (only you see it)"),
+                                ("Chime in My Headphones", needs_you_alert.CHIME_KEY,
+                                 "A soft chime on your Listen through device, never on the stream")):
+            line = QHBoxLayout()
+            words = QLabel(tt(label))
+            words.setToolTip(tr(tip))
+            words.setStyleSheet(f"color: {theme.TEXT}")
+            line.addWidget(words, 1)
+            switch = Switch()
+            switch.setAccessibleName(tt(label))
+            switch.setToolTip(tr(tip))
+            switch.setChecked(QSettings().value(key, True, type=bool))
+            switch.toggled.connect(lambda on, key=key: QSettings().setValue(key, bool(on)))
+            line.addWidget(switch)
+            self.box.addLayout(line)
         self.rows = QVBoxLayout()
-        self.rows.setSpacing(6)
+        self.rows.setSpacing(8)
+        self.rows.setContentsMargins(0, 6, 0, 0)
         self.box.addLayout(self.rows)
-        self.empty = QLabel(tr("Nothing waiting. Requests and memes from viewers show up here."))
-        self.empty.setWordWrap(True)
-        self.empty.setStyleSheet(f"color: {theme.MUTED}")
+        self.empty = _waiting_frame()
+        empty_line = QHBoxLayout(self.empty)
+        empty_line.setContentsMargins(14, 16, 14, 16)
+        nothing = QLabel(tr("Nothing waiting right now. When a viewer sends something, it shows here and SprigCast"
+                            " lets you know."))
+        nothing.setWordWrap(True)
+        nothing.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        nothing.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+        empty_line.addWidget(nothing)
         self.box.addWidget(self.empty)
         self.all_no = _pill("No to All", theme.REMOVE_PILL)
         self.all_no.setToolTip(tr("Say no to everything waiting: their points go back"))
@@ -352,25 +388,6 @@ class WaitingCard(BadgedGroup):
         self.take_down.clicked.connect(self._take_down)
         self.take_down.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         ends = QHBoxLayout()
-        from sprigcast.app import needs_you_alert  # Needs You: how SprigCast tells you something came in
-
-        for label, key, tip in (("Alert Card", needs_you_alert.CARD_KEY,
-                                 "A card at the top right of SprigCast says what came in (only you see it)"),
-                                ("Alert Chime", needs_you_alert.CHIME_KEY,
-                                 "A soft chime in your headphones (Listen through), never on the stream")):
-            from sprigcast.app.live_stage import Switch
-
-            words = QLabel(tt(label))
-            words.setToolTip(tr(tip))
-            words.setStyleSheet(f"color: {theme.TEXT}")
-            switch = Switch()
-            switch.setAccessibleName(tt(label))
-            switch.setToolTip(tr(tip))
-            switch.setChecked(QSettings().value(key, True, type=bool))
-            switch.toggled.connect(lambda on, key=key: QSettings().setValue(key, bool(on)))
-            ends.addWidget(words)
-            ends.addWidget(switch)
-            ends.addSpacing(10)
         ends.addStretch(1)
         ends.addWidget(self.take_down)
         ends.addWidget(self.all_no)
@@ -400,43 +417,58 @@ class WaitingCard(BadgedGroup):
             if item.widget():
                 item.widget().deleteLater()
         waiting = viewer_requests.waiting()
-        for i, row in enumerate(waiting[: self.MOST_SHOWN]):
-            if i:  # (Petal) a 1 px line between rows
-                rule = QWidget()
-                rule.setFixedHeight(1)
-                rule.setStyleSheet(f"background: {theme.EDGE};")
-                self.rows.addWidget(rule)
+        for row in waiting[: self.MOST_SHOWN]:
             self.rows.addWidget(self._row(row))
         self.empty.setVisible(not waiting)
         self.all_no.setVisible(len(waiting) > 1)
         self.set_badge(tt("{n} Waiting", n=f"{len(waiting):,}") if waiting else "None")
 
     def _row(self, row: dict) -> QWidget:
-        line = QWidget()
-        lay = QHBoxLayout(line)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
-        if row.get("kind") == "meme":
-            what = tr("Meme") + f": \"{row.get('top', '')}\" / \"{row.get('bottom', '')}\""
+        frame = _waiting_frame()
+        lay = QHBoxLayout(frame)
+        lay.setContentsMargins(12, 10, 14, 10)
+        lay.setSpacing(14)
+        kind = row.get("kind")
+        cost = int(row.get("cost") or 0)
+        bits = int(row.get("bits") or 0)
+        bits_text = tr("{n} Bits").format(n=f"{bits:,}")
+        if kind == "meme":
+            title, detail = tr("Meme"), f"\u201c{row.get('top', '')}\u201d / \u201c{row.get('bottom', '')}\u201d"
             if row.get("paid"):
-                what += " · " + tr("paid snap")  # Bits or a saved snap: a no saves it for the viewer again
+                detail += " · " + tr("paid snap")  # Bits or a saved snap: a no saves it for the viewer again
             if row.get("anon"):
-                what += " · " + tr("no name shown")  # the viewer left their name off; only you see it here
+                detail += " · " + tr("no name shown")  # the viewer left their name off; only you see it here
             lay.addWidget(_slot(_meme_picture(row)), 0, Qt.AlignmentFlag.AlignVCenter)
-        elif row.get("kind") == "drawing":
-            what = str(row.get("what", ""))
+        elif kind == "drawing":
+            title, detail = tr("Drawing"), str(row.get("what", ""))
+            if bits:
+                detail += " · " + bits_text
+            elif row.get("paid"):
+                detail += " · " + tr("a saved turn")
             lay.addWidget(_slot(_drawing_picture(row)), 0, Qt.AlignmentFlag.AlignVCenter)
         else:
-            lay.addWidget(_slot(None), 0, Qt.AlignmentFlag.AlignVCenter)  # (Petal) every row's words start at one edge
-            what = str(row.get("what", ""))
+            title = tr("Bingo Square") if kind == "bingo" else tr("Request")
+            detail = str(row.get("square") or row.get("what", "")) if kind == "bingo" else str(row.get("what", ""))
             if row.get("note"):
-                what += f" ({row['note']})"
-        words = QLabel(f"<b>{_breakable(_plain(row.get('name', '')))}</b>  {_plain(what)}"
-                       + (f"  <span style='color:{theme.MUTED}'>· {int(row.get('cost') or 0):,}</span>" if row.get("cost") else ""))
-        words.setTextFormat(Qt.TextFormat.RichText)
-        words.setWordWrap(True)
-        words.setStyleSheet(f"color: {theme.TEXT}")  # (Petal) the theme's text, never the default near-black
-        lay.addWidget(words, 1, Qt.AlignmentFlag.AlignVCenter)
+                detail += f" ({row['note']})"
+            lay.addWidget(_slot(None, "target" if kind == "bingo" else "note"), 0, Qt.AlignmentFlag.AlignVCenter)
+        if cost:
+            detail += " · " + tr("{n} points").format(n=f"{cost:,}")
+        words = QVBoxLayout()
+        words.setSpacing(3)
+        who = QLabel(f"{_breakable(_plain(row.get('name', '')))}"
+                     f"  <span style='color:{theme.LABEL}; font-weight: 700; font-size: 12px;'>{_plain(title)}</span>")
+        who.setTextFormat(Qt.TextFormat.RichText)
+        who.setWordWrap(True)
+        who.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800; background: transparent;")
+        what = QLabel(_plain(detail))
+        what.setWordWrap(True)
+        what.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
+        words.addStretch(1)  # the two lines sit together in the row's middle
+        words.addWidget(who)
+        words.addWidget(what)
+        words.addStretch(1)
+        lay.addLayout(words, 1)
         yes = _pill("Yes", YES_PILL)
         yes.setMinimumWidth(60)
         yes.clicked.connect(lambda _=False, n=row["n"]: (viewer_requests.approve(n), self.refresh()))
@@ -444,13 +476,13 @@ class WaitingCard(BadgedGroup):
         no.setMinimumWidth(60)
         no.setToolTip(tr("Their points go back"))
         no.clicked.connect(lambda _=False, n=row["n"]: (viewer_requests.decline(n), self.refresh()))
-        if row.get("kind") == "drawing":
+        if kind == "drawing":
             yes.setText(tr("Yes, Show It"))
             yes.setMinimumWidth(yes.sizeHint().width())  # a long name beside it never squeezes it
             no.setToolTip(tr("Points go back; a Big Card or Spotlight is saved as a turn for their next drawing"))
-        lay.addWidget(yes, 0, Qt.AlignmentFlag.AlignVCenter)  # (Petal) one line a row: words left, buttons right
+        lay.addWidget(yes, 0, Qt.AlignmentFlag.AlignVCenter)
         lay.addWidget(no, 0, Qt.AlignmentFlag.AlignVCenter)
-        return line
+        return frame
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -462,16 +494,34 @@ class WaitingCard(BadgedGroup):
         self._look.stop()
 
 
-SLOT = (160, 90)  # every waiting row's picture place (a drawing's size), so rows are one height and words line up
+SLOT = (128, 72)  # every waiting row's picture place, so rows are one height and the words line up
 
 
-def _slot(picture: QWidget | None) -> QWidget:
-    """A row's picture, centred in one even place; an empty place for a row with no picture."""
+def _waiting_frame() -> QFrame:
+    """A waiting row: raised, with the section edge, as the Connect page's rows (extension_window._row_frame)."""
+    frame = QFrame()
+    frame.setObjectName("waitRow")
+    frame.setStyleSheet(f"#waitRow {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
+                        " border-radius: 14px; }")
+    return frame
+
+
+def _slot(picture: QWidget | None, icon: str = "") -> QWidget:
+    """A row's picture, centred in one even place; a row with no picture gets its kind's icon tile there."""
     box = QWidget()
     box.setFixedSize(*SLOT)
+    box.setStyleSheet("background: transparent;")
+    lay = QHBoxLayout(box)
+    lay.setContentsMargins(0, 0, 0, 0)
+    if picture is None and icon:
+        from PySide6.QtCore import QSize
+
+        from sprigcast.app import icons
+
+        picture = QLabel()
+        picture.setPixmap(icons.tile_icon(icon, None, size=40).pixmap(QSize(40, 40)))
+        picture.setFixedSize(40, 40)
     if picture is not None:
-        lay = QHBoxLayout(box)
-        lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(picture, 0, Qt.AlignmentFlag.AlignCenter)
     return box
 
@@ -479,17 +529,20 @@ def _slot(picture: QWidget | None) -> QWidget:
 def _meme_picture(row: dict) -> QLabel:
     """A waiting meme as it will show, small (Critter Memes makes it off this thread; until then a stand-in)."""
     label = QLabel()
-    label.setFixedSize(72, 80)
+    label.setFixedSize(64, 72)  # inside a waiting row's picture place (SLOT)
     label.setAlignment(Qt.AlignmentFlag.AlignCenter)
     module = extension_link._loaded("critter_memes")
-    picture = module.preview(row, 72) if module is not None and hasattr(module, "preview") else None
+    picture = module.preview(row, 64) if module is not None and hasattr(module, "preview") else None
     if picture is not None:
         from PySide6.QtGui import QPixmap
 
         label.setPixmap(QPixmap.fromImage(picture))
-    else:
-        label.setText("…")
-        label.setStyleSheet(f"color: {theme.MUTED}")
+    else:  # its picture is still being made: the memes icon until then
+        from PySide6.QtCore import QSize
+
+        from sprigcast.app import icons
+
+        label.setPixmap(icons.tile_icon("picture", None, size=40).pixmap(QSize(40, 40)))
         label.setToolTip(tr("The meme's picture is on its way"))
     return label
 
@@ -500,7 +553,7 @@ class _DrawingPicture(QLabel):
     def __init__(self, row: dict):
         super().__init__()
         self.row = row
-        self.setFixedSize(160, 90)
+        self.setFixedSize(*SLOT)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(tr("Press to see it big"))
@@ -526,15 +579,16 @@ def _drawing_picture(row: dict) -> QLabel:
     """A viewer's waiting drawing (Doodle Patch keeps it in memory until yes or no)."""
     label = _DrawingPicture(row)
     module = extension_link._loaded("doodle_patch")
-    picture = module.preview(row, 160) if module is not None else None
+    picture = module.preview(row, SLOT[0]) if module is not None else None
     if picture is not None:
         from PySide6.QtGui import QPixmap
 
         label.setPixmap(QPixmap.fromImage(picture))
     else:
-        label.setText(tr("Gone (SprigCast was closed): say no"))
+        label.setText(tr("Picture gone (SprigCast was closed): say no"))
         label.setWordWrap(True)
-        label.setStyleSheet(f"color: {theme.MUTED}")
+        label.setStyleSheet(f"color: {theme.LABEL}; background: {theme.PANEL}; border: 1px dashed {theme.EDGE_STRONG};"
+                            " border-radius: 8px; padding: 4px; font-size: 11px;")
     return label
 
 
