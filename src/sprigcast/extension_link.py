@@ -38,7 +38,6 @@ from datetime import date
 from typing import Any
 
 from sprigcast import community
-from sprigcast.stream_games import extension_rows
 
 log = logging.getLogger(__name__)
 
@@ -130,6 +129,8 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
               str(data.get("month") or ""))
     for kind in GAME_BOARDS:
         if kind in on:
+            from sprigcast.stream_games import extension_rows
+
             data = files.get(kind, {})
             board(kind, _rows(extension_rows(data)), str(data.get("month") or ""))
     return out

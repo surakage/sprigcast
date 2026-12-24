@@ -9,15 +9,16 @@
 
 const EBS = "https://extension.slothbloom.com";
 const RARITIES = ["common", "uncommon", "rare", "guardian"];
+const POINT_BOARDS = new Set(["picture_peek", "letter_race", "pond_cast"]);  // counted in the streamer's own points
 const BOARDS = [
   ["critter_catch", "Critter Keepers", "caught"],
   ["fan_crown", "Fan Crown", "points"],
   ["roll_call", "Roll Call", "check-ins"],
   ["first_five", "First Five", "points"],
   ["word_bloom", "Word Bloom", "letters"],
-  ["picture_peek", "Picture Peek", "Leaves"],
-  ["letter_race", "Letter Race", "Leaves"],
-  ["pond_cast", "Pond Cast", "Leaves"],
+  ["picture_peek", "Picture Peek", "points"],
+  ["letter_race", "Letter Race", "points"],
+  ["pond_cast", "Pond Cast", "points"],
   ["tier_vote", "Tier Vote", "matches"],
   ["chat_points", "Chat Points", "points"],  // the Chat Bot's: its title and unit are the streamer's own name for them
   ["levels", "Levels", "level"],  // the Chat Bot's: [name, level], and the titles with the level that gives each
@@ -261,7 +262,8 @@ function boardsOn() {
   const boards = state.snapshot.boards || {};
   return BOARDS.filter(([id]) => on.has(id)).map(([id, title, unit]) => {
     const named = id === "chat_points" && (boards[id] || {}).unit;
-    return named ? [id, named, named.toLowerCase()] : [id, title, unit];
+    if (named) return [id, named, named.toLowerCase()];
+    return [id, title, POINT_BOARDS.has(id) ? pointsUnit().toLowerCase() : unit];
   });
 }
 
