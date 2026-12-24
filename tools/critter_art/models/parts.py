@@ -40,7 +40,7 @@ def inkmat():
 
 
 def inked(o, w=.016):
-    if w:
+    if w and not REAL:
         o.data.materials.append(inkmat())
         d = o.modifiers.new("ink", "SOLIDIFY")
         d.thickness, d.offset, d.use_flip_normals, d.use_rim, d.material_offset = w * 1.4, 1, True, False, 1

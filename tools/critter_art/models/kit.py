@@ -24,7 +24,24 @@ WET=("eye","gl","lm")
 DULL,DIM=float(os.environ.get("DULL",".90")),float(os.environ.get("DIM",".95"))
 def soften(c):
     top=max(c);return tuple((top+(v-top)*DULL)*DIM for v in c)
+REAL=bool(os.environ.get("REAL"))  # (user 2026-12-23 "could we use a real looking fruits") real surfaces, no ink
+SURF={"rough":float(os.environ.get("ROUGH",".32")),"coat":float(os.environ.get("COAT",".5")),"sss":float(os.environ.get("SSS",".12")),
+      "bump":float(os.environ.get("BUMP",".06")),"bscale":float(os.environ.get("BSCALE","70"))}
+def real(name,col=None,attr=False,emit=0):
+    m=bpy.data.materials.new(name);m.use_nodes=True;nt=m.node_tree;b=next(n for n in nt.nodes if n.type=='BSDF_PRINCIPLED')
+    if col: b.inputs['Base Color'].default_value=(*lin(col),1)
+    if attr:
+        a=nt.nodes.new('ShaderNodeAttribute');a.attribute_name='tint';nt.links.new(a.outputs['Color'],b.inputs['Base Color'])
+        if SURF["sss"]: nt.links.new(a.outputs['Color'],b.inputs['Subsurface Radius'])
+    b.inputs['Roughness'].default_value=SURF["rough"];b.inputs['Coat Weight'].default_value=SURF["coat"];b.inputs['Coat Roughness'].default_value=.15
+    b.inputs['Subsurface Weight'].default_value=SURF["sss"];b.inputs['Subsurface Scale'].default_value=.05
+    if emit: b.inputs['Emission Color'].default_value=(*lin(col or "#ffffff"),1);b.inputs['Emission Strength'].default_value=emit
+    if SURF["bump"]:
+        n=nt.nodes.new('ShaderNodeTexNoise');n.inputs['Scale'].default_value=SURF["bscale"];n.inputs['Detail'].default_value=8;u=nt.nodes.new('ShaderNodeBump');u.inputs['Strength'].default_value=SURF["bump"];u.inputs['Distance'].default_value=.01
+        tc=nt.nodes.new('ShaderNodeTexCoord');nt.links.new(tc.outputs['Object'],n.inputs['Vector']);nt.links.new(n.outputs[0],u.inputs['Height']);nt.links.new(u.outputs[0],b.inputs['Normal'])
+    return m
 def mat(name,col=None,rough=.55,sss=0.0,coat=0.0,sheen=0.0,attr=False,bump=0,bscale=30,emit=0):
+    if REAL and name not in ("eye","glint"): return real(name,col,attr,emit)
     if name!='gl': return cel(name,col,attr,emit)
     wet=name in WET
     if not wet: rough,coat,sss=1.0,0.0,0.0

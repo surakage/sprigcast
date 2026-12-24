@@ -1,0 +1,279 @@
+{
+ "paint": {
+  "fox": "paint-fox.webp",
+  "sloth": "paint-sloth.webp",
+  "bear": "paint-bear.webp",
+  "bunny": "paint-bunny.webp",
+  "bunny@deep": "paint-bunny@deep.webp"
+ },
+ "ears": {
+  "bunny": [
+   {
+    "file": "ear-bunny-0.webp",
+    "box": [
+     183,
+     0,
+     60,
+     102
+    ],
+    "pivot": [
+     42.0,
+     121.0
+    ],
+    "side": -1
+   },
+   {
+    "file": "ear-bunny-1.webp",
+    "box": [
+     271,
+     0,
+     58,
+     102
+    ],
+    "pivot": [
+     16.0,
+     121.0
+    ],
+    "side": 1
+   }
+  ],
+  "fox": [
+   {
+    "file": "ear-fox-0.webp",
+    "box": [
+     146,
+     62,
+     67,
+     78
+    ],
+    "pivot": [
+     47.9,
+     74.5
+    ],
+    "side": -1
+   },
+   {
+    "file": "ear-fox-1.webp",
+    "box": [
+     299,
+     62,
+     65,
+     78
+    ],
+    "pivot": [
+     19.1,
+     74.5
+    ],
+    "side": 1
+   }
+  ],
+  "sloth": [
+   {
+    "file": "ear-sloth-0.webp",
+    "box": [
+     158,
+     87,
+     44,
+     56
+    ],
+    "pivot": [
+     32.8,
+     49.5
+    ],
+    "side": -1
+   },
+   {
+    "file": "ear-sloth-1.webp",
+    "box": [
+     310,
+     87,
+     44,
+     54
+    ],
+    "pivot": [
+     11.2,
+     49.5
+    ],
+    "side": 1
+   }
+  ],
+  "bear": [
+   {
+    "file": "ear-bear.webp",
+    "box": [
+     0,
+     0,
+     200,
+     200
+    ],
+    "pivot": [
+     100,
+     130
+    ],
+    "side": -1
+   },
+   {
+    "file": "ear-bear.webp",
+    "box": [
+     0,
+     0,
+     200,
+     200
+    ],
+    "pivot": [
+     100,
+     130
+    ],
+    "side": 1
+   }
+  ]
+ },
+ "props": {
+  "flowers": {
+   "file": "prop-flowers.webp",
+   "box": [
+    136,
+    103,
+    240,
+    43
+   ],
+   "eyes": [
+    120.0,
+    120.4
+   ],
+   "gap": 74.5
+  },
+  "glasses": {
+   "file": "prop-glasses.webp",
+   "box": [
+    148,
+    188,
+    216,
+    70
+   ],
+   "eyes": [
+    108.0,
+    35.4
+   ],
+   "gap": 74.5
+  },
+  "hearts": {
+   "file": "prop-hearts.webp",
+   "box": [
+    178,
+    199,
+    155,
+    75
+   ],
+   "eyes": [
+    78.0,
+    24.4
+   ],
+   "gap": 74.5
+  },
+  "mushroom": {
+   "file": "prop-mushroom.webp",
+   "box": [
+    118,
+    56,
+    277,
+    108
+   ],
+   "eyes": [
+    138.0,
+    167.4
+   ],
+   "gap": 74.5
+  },
+  "mask": {
+   "file": "prop-mask.webp",
+   "box": [
+    138,
+    182,
+    236,
+    80
+   ],
+   "eyes": [
+    118.0,
+    41.4
+   ],
+   "gap": 74.5
+  },
+  "sparkle": {
+   "file": "prop-sparkle.webp",
+   "box": [
+    95,
+    67,
+    318,
+    238
+   ],
+   "eyes": [
+    161.0,
+    156.4
+   ],
+   "gap": 74.5
+  }
+ },
+ "fruit": {
+  "tomato": {
+   "file": "fruit-tomato.webp",
+   "box": [
+    102,
+    125,
+    308,
+    271
+   ],
+   "skin": "#e2483a"
+  },
+  "banana": {
+   "file": "fruit-banana.webp",
+   "box": [
+    119,
+    0,
+    244,
+    469
+   ],
+   "skin": "#f6d65c"
+  },
+  "strawberry": {
+   "file": "fruit-strawberry.webp",
+   "box": [
+    142,
+    89,
+    226,
+    363
+   ],
+   "skin": "#e23646"
+  },
+  "pineapple": {
+   "file": "fruit-pineapple.webp",
+   "box": [
+    126,
+    24,
+    261,
+    445
+   ],
+   "skin": "#ecb23c"
+  },
+  "carrot": {
+   "file": "fruit-carrot.webp",
+   "box": [
+    167,
+    36,
+    179,
+    476
+   ],
+   "skin": "#f08028"
+  },
+  "broccoli": {
+   "file": "fruit-broccoli.webp",
+   "box": [
+    64,
+    55,
+    387,
+    457
+   ],
+   "skin": "#60a046"
+  }
+ }
+}

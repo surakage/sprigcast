@@ -55,6 +55,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Critter Bingo](#critter-bingo)**: [`bingo.call`](#bingocall), [`bingo.get`](#bingoget), [`bingo.start`](#bingostart), [`bingo.stop`](#bingostop)
   - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
+  - **[Critter Faces](#critter-faces)**: [`faces.off`](#facesoff), [`faces.wear`](#faceswear)
   - **[Critter Memes](#critter-memes)**: [`memes.show`](#memesshow), [`memes.skip`](#memesskip)
   - **[Death Count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
   - **[Emote Wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
@@ -3082,6 +3083,30 @@ Send a critter now (a random one, or the one named).
 
 ```json
 {"id": "1", "do": "crittercatch.spawn"}
+```
+
+### Critter Faces
+
+#### `faces.off`
+
+Take a viewer's Critter Faces pick off now (your own filter comes back).
+
+```json
+{"id": "1", "do": "faces.off"}
+```
+
+#### `faces.wear`
+
+Put on a Critter Faces filter for a while.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `face` | yes | string | a face (sloth, bunny, bear, fox, flowers, glasses, hearts, mushroom, mask, sparkle, tomato, banana, carrot, strawberry, broccoli, pineapple) (a Critter Faces filter (faces.wear)) |
+| `seconds` | no | number | how long (30) |
+| `name` | no | string | who picked it |
+
+```json
+{"id": "1", "do": "faces.wear", "face": "Name"}
 ```
 
 ### Critter Memes

@@ -4231,6 +4231,44 @@
       "plugin": "events"
     },
     {
+      "name": "faces.off",
+      "group": "face",
+      "about": "Take a viewer's Critter Faces pick off now (your own filter comes back).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Faces"
+    },
+    {
+      "name": "faces.wear",
+      "group": "face",
+      "about": "Put on a Critter Faces filter for a while.",
+      "fields": [
+        {
+          "name": "face",
+          "required": true,
+          "about": "a face (sloth, bunny, bear, fox, flowers, glasses, hearts, mushroom, mask, sparkle, tomato, banana, carrot, strawberry, broccoli, pineapple)",
+          "type": "string",
+          "accepts": "a Critter Faces filter (faces.wear)"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "how long (30)",
+          "type": "number"
+        },
+        {
+          "name": "name",
+          "required": false,
+          "about": "who picked it",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Faces"
+    },
+    {
       "name": "fancrown.get",
       "group": "fancrown",
       "about": "Who holds the Fan Crown, its price, and this month's leaderboard.",
