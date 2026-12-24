@@ -17,11 +17,11 @@ The wheel's wedges: values, Wilt (this round's points wilt away), Nap (no letter
 Acorn (Leaves for everyone who called a right letter). At the end game points turn into Leaves (Chat Bot points):
 1 Leaf for every 10 points, plus a bonus for the top 3. Nobody ever loses Leaves to the wheel.
 
-The puzzles: real, published sayings from Wiktionary (its English proverbs and idioms lists, CC BY-SA 4.0, credited
-on the card while one is up), fetched in the background one call at least 5 seconds apart and kept on your PC; and
-SprigCast's own pack of everyday phrases, places, foods, animals and things (store/assets/wheel_puzzle/puzzles.txt,
-with its source note), so a game never needs the internet. Sayings with a word unfit for a family stream, or one of
-your blocked chat words, never come up. Add your own under Your Puzzles: one a line, "Category | ANSWER".
+The puzzles: more than 700 real, published proverbs whose wording comes from Wiktionary (CC BY-SA 4.0, credited on
+the card while one is up; store/assets/wheel_puzzle/sayings.txt, each one read through for family streams), and
+SprigCast's own pack of everyday phrases, places, foods, animals and things (puzzles.txt, with its source note).
+Both ship with the app, so a game never needs the internet, and a saying with one of your blocked chat words never
+comes up. Add your own under Your Puzzles: one a line, "Category | ANSWER".
 
 Chat: !wheel (how to play), !wheel score, !solve <answer>; moderators: !wheel start, end, skip, pause, resume, spin.
 
@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import logging
 import math
-import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -66,7 +65,7 @@ PLUGIN = {"id": "wheel_puzzle", "name": NAME, "version": 72, "adds": "Source",
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
                    "viewers earn Leaves.",
-          "new": "New: real sayings from Wiktionary join the puzzles, and sounds for the wheel and the letters."}
+          "new": "New: 700 real proverbs from Wiktionary, and !solve holds the puzzle for that viewer."}
 
 KIND = "wheel_puzzle"
 CHAT_READERS.add(KIND)
@@ -82,7 +81,6 @@ SOLVED_WORDS = "{who} solved it: {answer}! +{bonus} points."
 OVER_WORDS = "{name} is over! {top}"
 
 GAME = wp.Game()
-SAYINGS = wp.Sayings(community.data_file("wheel_puzzle.json"), community.load_json, community.save_json)
 _STATE: dict[str, Any] = {"seen": None, "version": -1, "settings": {}, "pack": None, "pack_key": None, "played": []}
 
 
@@ -159,12 +157,13 @@ def _blocked() -> frozenset[str]:
 
 
 def pack(settings: dict[str, Any]) -> list[wp.Puzzle]:
-    """The puzzles in play: the streamer's own (when given), then, unless Only Mine is on, Wiktionary's sayings
-    (while Sayings From Wiktionary is on and some have come) and SprigCast's pack. Read once and kept until the
-    settings for it change or more sayings come."""
+    """The puzzles in play: the streamer's own (when given), then, unless Only Mine is on, the real sayings from
+    Wiktionary (while Sayings From Wiktionary is on) and SprigCast's pack. Read once and kept until the settings for
+    it, or the streamer's blocked words, change."""
     own = str(settings.get("own_puzzles") or "")
     online = bool(settings.get("online_sayings", True))
-    key = (own, bool(settings.get("only_own")), online, SAYINGS.version)
+    blocked = _blocked() if online else frozenset()
+    key = (own, bool(settings.get("only_own")), online, blocked)
     if _STATE["pack_key"] == key and _STATE["pack"] is not None:
         return _STATE["pack"]
     mine = wp.puzzles_from(own)
@@ -173,30 +172,14 @@ def pack(settings: dict[str, Any]) -> list[wp.Puzzle]:
     if not (mine and settings.get("only_own")):
         try:
             ours = wp.puzzles_from((_art_folder() / "puzzles.txt").read_text(encoding="utf-8"))
+            if online:
+                theirs = wp.sayings_from((_art_folder() / "sayings.txt").read_text(encoding="utf-8"), blocked)
         except OSError:
-            log.warning("wheel: the puzzle pack is missing")
-        if online:
-            have = {p.answer for p in mine + ours}
-            theirs = [p for p in SAYINGS.puzzles(_blocked()) if p.answer not in have]
+            log.warning("wheel: a puzzle pack is missing")
+        have = {p.answer for p in theirs}
+        ours = [p for p in ours if p.answer not in have]  # the same saying keeps its credit
     _STATE["pack"], _STATE["pack_key"] = mine + theirs + ours, key
     return _STATE["pack"]
-
-
-def _fetch_once() -> None:
-    try:
-        SAYINGS.step()
-    finally:
-        _STATE["fetching"] = False
-
-
-def _top_up(settings: dict[str, Any]) -> None:
-    """One call to Wiktionary on a helper thread, when its sayings are on, a list is short and the last call was
-    long enough ago."""
-    if not settings.get("online_sayings", True) or _STATE.get("fetching") \
-            or time.time() - SAYINGS.last_call < wp.CALL_GAP_S or not SAYINGS.wanted():
-        return
-    _STATE["fetching"] = True
-    threading.Thread(target=_fetch_once, name="wheel-puzzle-sayings", daemon=True).start()
 
 
 # The game's moments ---------------------------------------------------------------------------------------------
@@ -375,8 +358,7 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
 
 
 def tick(settings: dict[str, Any], now: float) -> None:
-    """Once a second on the window thread: sayings topped up, chat's letters and solves, then the game's clock."""
-    _top_up(settings)
+    """Once a second on the window thread: chat's letters and solves, then the game's clock."""
     read_chat(settings, now)
     _happened(GAME.tick(now, settings), settings)
 
@@ -983,7 +965,7 @@ class WheelPuzzleSource(Source):
              "give_leaves": "Chat Bot Points, Never Taken Away",
              "wedges": "24 in Order: Numbers, wilt, nap, free, acorn",
              "own_puzzles": "One a Line: Category | ANSWER",
-             "online_sayings": "Real Published Proverbs and Idioms, Credited on the Card", "auto_spin": "Off: You or a Mod Spin Each Time"}
+             "online_sayings": "Real Published Proverbs, Credited on the Card", "auto_spin": "Off: You or a Mod Spin Each Time"}
     shows_when = {"seats": ("mode", ("contestants",)), "seat_by": ("mode", ("contestants",)),
                   "join_s": ("mode", ("contestants",)), "turn_s": ("mode", ("contestants",)),
                   "vowel_cost": ("mode", ("contestants",)), "call_s": ("mode", ("everyone",)),

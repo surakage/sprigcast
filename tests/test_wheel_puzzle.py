@@ -390,72 +390,33 @@ def test_the_leaf_plays_each_moment_once_and_a_spin_peg_by_peg(plugin, monkeypat
 
 # Sayings from Wiktionary ------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("title,ok", [
-    ("a stitch in time saves nine", True), ("the early bird gets the worm", True), ("kick the bucket", True),
-    ("pull someone's leg", False), ("mind one's own business", False), ("proverb", False), ("Appendix:English", False),
-    ("go to hell", False), ("catch-22 situation", False), ("a rolling stone gathers no moss (proverb)", False),
-    ("supercalifragilisticexpialidocious word", False), ("up to", False)])
-def test_only_sayings_that_suit_the_board_and_a_family_stream_are_kept(title, ok):
-    got = wp.saying_from(title, "Proverb")
-    assert (got is not None) == ok, title
-    if ok:
-        assert got.source == "wiktionary" and got.answer == title.upper()
+SAYINGS = Path(__file__).resolve().parents[1] / "src/sprigcast/store/assets/wheel_puzzle/sayings.txt"
+
+
+def test_the_sayings_pack_names_its_source_and_every_saying_fits_the_board():
+    text = SAYINGS.read_text(encoding="utf-8")
+    assert "Wiktionary" in text and "CC BY-SA 4.0" in text
+    sayings = wp.sayings_from(text)
+    assert len(sayings) > 600 and len({p.answer for p in sayings}) == len(sayings)
+    for p in sayings:
+        assert p.source == "wiktionary" and p.category == "Proverb" and wp.lay_out(p.answer), p.answer
+    words = {w for p in sayings for w in wp.plain(p.answer).split()}
+    assert not words & {"DICKS", "HOES", "BULLSHIT", "ASSHOLES", "HYMEN", "BOOB", "WOKE"}
 
 
 def test_the_streamers_blocked_words_keep_a_saying_out():
-    assert wp.saying_from("kick the bucket", "Saying", frozenset({"bucket"})) is None
+    text = "Proverb | HASTE MAKES WASTE\nProverb | STILL WATERS RUN DEEP\n"
+    assert [p.answer for p in wp.sayings_from(text, frozenset({"waste"}))] == ["STILL WATERS RUN DEEP"]
 
 
-def _site(pages):
-    calls = []
-
-    def get(url):
-        calls.append(url)
-        return pages[len(calls) - 1] if len(calls) <= len(pages) else {"query": {"categorymembers": []}}
-
-    return get, calls
-
-
-def test_sayings_come_one_call_at_a_time_and_are_kept():
-    kept = {}
-    page1 = {"query": {"categorymembers": [{"title": "a stitch in time saves nine"}, {"title": "go to hell"},
-                                           {"title": "haste makes waste"}]}, "continue": {"cmcontinue": "page|2"}}
-    page2 = {"query": {"categorymembers": [{"title": "still waters run deep"}, {"title": "haste makes waste"}]}}
-    get, calls = _site([page1, page2])
-    stock = wp.Sayings("f", lambda p: {}, lambda p, d: kept.update(d), get)
-    assert stock.step(100.0) and len(calls) == 1 and "English+proverbs" in calls[0] and "cmcontinue" not in calls[0]
-    assert not stock.step(102.0)  # too soon: one call every 5 seconds at most
-    assert stock.step(106.0) and "cmcontinue=page%7C2" in calls[1]
-    assert kept["lists"]["English proverbs"] == ["A STITCH IN TIME SAVES NINE", "HASTE MAKES WASTE",
-                                                 "STILL WATERS RUN DEEP"]
-    assert stock.wanted(120.0) == ["English idioms"]  # the proverbs list ended: left alone for now
-    again = wp.Sayings("f", lambda p: kept, lambda p, d: None, get)
-    assert [p.answer for p in again.puzzles()][:1] == ["A STITCH IN TIME SAVES NINE"]
-    assert again.puzzles()[0].category == "Proverb"
-
-
-def test_a_failed_call_waits_and_the_game_still_has_puzzles(plugin):
-    def down(url):
-        raise OSError("offline")
-
-    stock = wp.Sayings("f", get=down)
-    assert stock.step(100.0) and stock.error == "offline" and stock.wanted(110.0) == ["English idioms"]
-    assert "English proverbs" in stock.wanted(100.0 + 601)
+def test_sayings_join_the_pack_with_their_credit_and_can_be_switched_off(plugin):
     mod, _said, _paid = plugin
-    assert len(mod.pack(dict(mod.WheelPuzzleSource.defaults))) > 1000
-
-
-def test_wiktionary_sayings_join_the_pack_with_their_credit(plugin, monkeypatch):
-    mod, _said, _paid = plugin
-    stock = wp.Sayings("f")
-    stock.lists["English proverbs"] = ["STILL WATERS RUN DEEP", "BETTER LATE THAN NEVER"]
-    stock.version = 99
-    monkeypatch.setattr(mod, "SAYINGS", stock)
     s = dict(mod.WheelPuzzleSource.defaults)
     both = mod.pack(s)
     theirs = [p for p in both if p.source == "wiktionary"]
-    assert [p.answer for p in theirs] == ["STILL WATERS RUN DEEP"]  # one already in our pack isn't doubled
+    assert len(theirs) > 600 and len({p.answer for p in both}) == len(both)  # the same saying isn't in twice
     assert not [p for p in mod.pack({**s, "online_sayings": False}) if p.source]
+    assert len(mod.pack({**s, "online_sayings": False})) > 1000
     mod.GAME.start([theirs[0]], 0.0, {**s, "rounds": 1})
     assert mod.view(1.0)["credit"] == wp.WIKTIONARY_CREDIT
 

@@ -23,19 +23,12 @@ Wedges are our own: values, Wilt (this round's points wilt away), Nap (the wheel
 
 from __future__ import annotations
 
-import json
-import logging
 import random
 import re
-import time
 import unicodedata
-import urllib.parse
-import urllib.request
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
-
-log = logging.getLogger(__name__)
 
 COLUMNS, ROWS = 15, 4
 VOWELS = frozenset("AEIOU")
@@ -871,114 +864,13 @@ def pick_puzzles(pack: list[Puzzle], count: int, rng: random.Random, played: set
     return out
 
 
-# Sayings from Wiktionary ------------------------------------------------------------------------------------------
-# Real, published sayings: the page titles of Wiktionary's English proverbs and idioms categories, fetched through its
-# public API. Wiktionary's text is CC BY-SA 4.0; the board credits it while one of its sayings is up. Only titles are
-# read (no definitions), one call at least CALL_GAP_S apart, and what came is kept in a small file on the PC.
-
-WIKTIONARY_API = "https://en.wiktionary.org/w/api.php"
+# Real sayings: store/assets/wheel_puzzle/sayings.txt holds proverbs whose wording comes from Wiktionary (CC BY-SA
+# 4.0; made and read through by tools/wheel_puzzle/sayings.py). The card credits it while one of them is up.
 WIKTIONARY_CREDIT = "Saying from Wiktionary · CC BY-SA 4.0"
-WIKTIONARY_LISTS = (("English proverbs", "Proverb"), ("English idioms", "Saying"))
-CALL_GAP_S = 5.0
-FETCH_EACH = 500  # titles a call (the API's most)
-STOCK_EACH = 400  # usable sayings wanted from each list
-MOST_KEPT = 1500  # sayings kept from each list
-RETRY_S = 6 * 3600  # after a call fails or a list ends, leave it this long
-# Words that keep a saying off a family stream (matched as whole words); the streamer's blocked words are added
-RUDE = frozenset("""ARSE ASS ASSES BALLS BASTARD BITCH BLOODY BOLLOCKS BONER BOOB BOOBS BUGGER BUTT COCK CRAP CUNT DAMN
-DAMNED DEAD DEATH DEVIL DICK DIE DIES DRUNK DYING FART FUCK FUCKING GOD GODS HELL HOOKER JESUS KILL KILLED KILLS
-KNOB LORD MURDER NAKED NUDE NUTS PECKER PISS PISSED PISSING PORN PRICK PUSSY RAPE SATAN SCREW SEX SHAG SHIT SHITS
-SLUT SUICIDE TIT TITS TURD WANK WHORE""".split())
 
 
-def saying_from(title: str, category: str, blocked: frozenset[str] = frozenset()) -> Puzzle | None:
-    """A Wiktionary page title as a puzzle, or None when it doesn't suit: too short or long for the board, a single
-    word, a name with brackets or a placeholder ("one's", "someone"), or a word unfit for a family stream."""
-    title = str(title or "").strip()
-    if ":" in title or "(" in title or "/" in title or any(ch.isdigit() for ch in title):
-        return None
-    answer = clean_answer(title)
-    words = plain(answer).split()
-    if len(words) < 2 or not 8 <= len(letters_of(answer)) <= 40 or lay_out(answer) is None:
-        return None
-    if {"ONE", "ONES", "ONESELF", "SOMEONE", "SOMEONES", "SOMEBODY", "SOMETHING"} & set(plain(answer.replace("'", "")).split()):
-        return None  # dictionary forms ("pull someone's leg") read oddly on the board
-    if (RUDE | {b.upper() for b in blocked}) & set(words):
-        return None
-    return Puzzle(category, answer, "wiktionary")
-
-
-def http_json(url: str, timeout: float = 15.0) -> dict:
-    request = urllib.request.Request(url, headers={"user-agent": "SprigCast (https://sprigcast.slothbloom.com)"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # en.wiktionary.org, https only
-        return json.loads(response.read() or b"{}")
-
-
-class Sayings:
-    """Wiktionary's sayings, kept in a small file and filled one call at a time (step(), on a helper thread)."""
-
-    def __init__(self, path=None, load: Callable = lambda p: {}, save: Callable = lambda p, d: None,
-                 get: Callable[[str], dict] = http_json):
-        self.path, self._save, self._get = path, save, get
-        data = load(path) or {}
-        self.lists: dict[str, list[str]] = {name: [str(t) for t in (data.get("lists") or {}).get(name) or []][:MOST_KEPT]
-                                            for name, _label in WIKTIONARY_LISTS}
-        self.next: dict[str, str] = {str(k): str(v) for k, v in (data.get("next") or {}).items()}
-        self.rest: dict[str, float] = {str(k): float(v) for k, v in (data.get("rest") or {}).items()}
-        self.last_call = 0.0
-        self.error = ""
-        self.version = 0
-
-    def save(self) -> None:
-        self._save(self.path, {"lists": self.lists, "next": self.next, "rest": self.rest})
-
-    def wanted(self, now: float | None = None) -> list[str]:
-        now = time.time() if now is None else now
-        return [name for name, _label in WIKTIONARY_LISTS
-                if len(self.lists.get(name, ())) < STOCK_EACH and (name not in self.rest or now - self.rest[name] >= RETRY_S)]
-
-    def step(self, now: float | None = None) -> bool:
-        """One call to Wiktionary if one is due and a list is short. True when a call was made."""
-        now = time.time() if now is None else now
-        todo = self.wanted(now)
-        if now - self.last_call < CALL_GAP_S or not todo:
-            return False
-        name = todo[0]
-        self.last_call = now
-        query = {"action": "query", "list": "categorymembers", "cmtitle": f"Category:{name}", "cmtype": "page",
-                 "cmnamespace": "0", "cmlimit": str(FETCH_EACH), "format": "json", "maxlag": "5"}
-        if self.next.get(name):
-            query["cmcontinue"] = self.next[name]
-        try:
-            answer = self._get(f"{WIKTIONARY_API}?{urllib.parse.urlencode(query)}")
-            members = answer["query"]["categorymembers"]
-        except Exception as exc:  # noqa: BLE001 (offline, a busy site, an answer in another shape)
-            self.error = "offline"
-            self.rest[name] = now - RETRY_S + 600  # try again in 10 minutes
-            log.info("wheel: sayings not fetched (%s)", type(exc).__name__)
-            return True
-        self.error = ""
-        label = dict(WIKTIONARY_LISTS)[name]
-        have = set(self.lists.setdefault(name, []))
-        for member in members:
-            puzzle = saying_from(member.get("title", ""), label)
-            if puzzle is not None and puzzle.answer not in have and len(have) < MOST_KEPT:
-                have.add(puzzle.answer)
-                self.lists[name].append(puzzle.answer)
-        more = str(((answer.get("continue") or {}).get("cmcontinue")) or "")
-        self.next[name] = more
-        if not more:  # the list's end: nothing more to ask for a while
-            self.rest[name] = now
-        self.version += 1
-        self.save()
-        log.info("wheel: %d sayings kept from Wiktionary's %s", len(self.lists[name]), name)
-        return True
-
-    def puzzles(self, blocked: frozenset[str] = frozenset()) -> list[Puzzle]:
-        out = []
-        for name, label in WIKTIONARY_LISTS:
-            for title in self.lists.get(name, ()):
-                puzzle = saying_from(title, label, blocked)
-                if puzzle is not None:
-                    out.append(puzzle)
-        return out
+def sayings_from(text: str, blocked: frozenset[str] = frozenset()) -> list[Puzzle]:
+    """The sayings file as puzzles, without any that hold one of the streamer's blocked words."""
+    blocked = frozenset(word.upper() for word in blocked)
+    return [Puzzle(p.category, p.answer, "wiktionary") for p in puzzles_from(text)
+            if not blocked & set(plain(p.answer).split())]
