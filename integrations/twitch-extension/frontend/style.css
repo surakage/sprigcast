@@ -240,7 +240,7 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--accent); outli
   letter-spacing: 0; max-height: calc(4 * 1.15em); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4;
   -webkit-box-orient: vertical; overflow-wrap: anywhere; width: 100%; }
 .bingo.s3 li.own em { font-size: 12px; }
-.bingo.s5 li.own em { font-size: 8.5px; -webkit-line-clamp: 3; max-height: calc(3 * 1.15em); }
+.bingo.s5 li.own em { font-size: 8px; line-height: 1.1; -webkit-line-clamp: 4; max-height: calc(4 * 1.1em); }
 /* top: what was just called, with the game's count at the right; under it the way to win and the calls before */
 .bingo-head { flex-direction: row; align-items: center; gap: 10px; padding: 6px 12px; margin-bottom: 6px; }
 .bingo-head img { width: 44px; height: 44px; object-fit: contain; flex: none; }
