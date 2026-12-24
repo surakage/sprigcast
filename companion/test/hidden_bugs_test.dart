@@ -35,7 +35,7 @@ class Leaf extends CameraSignal {
   @override
   Future<Map<String, dynamic>?> caps() => given;
   @override
-  Future<void> check() async {}
+  Future<void> check({bool Function()? wanted}) async {}
   @override
   Future<void> state(String state) async {}
 }
