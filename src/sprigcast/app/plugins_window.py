@@ -109,7 +109,7 @@ class PluginsWindow(RailWindow):
 
                 row = QListWidgetItem()
                 row.setFlags(Qt.ItemFlag.NoItemFlags)
-                row.setSizeHint(QSize(0, 25))
+                row.setSizeHint(QSize(0, 27))  # (as RailWindow: 25 left the line 0 px tall, Petal set 4)
                 self.rail.insertItem(at, row)
                 self.rail.setItemWidget(row, _Rule())
             elif entry[0] not in have:
