@@ -22,7 +22,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy
 
 from sprigcast.app import icons, theme
-from sprigcast.app.card import FIELD_STYLE, SMALL_SHAPE, CardDialog, screen_room
+from sprigcast.app.card import FIELD_STYLE, SMALL_SHAPE, CardDialog, flat_bar_row, screen_room
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.new_bloom import Found, Pick, _camera_of, _item, _shaded, find_devices, picks_for
 from sprigcast.core.lang import tr, tt
@@ -314,18 +314,14 @@ class NewSprigSheet(CardDialog):
         starts.addLayout(tiles)
 
         puts = self.flat_section("Put It In", spacing=0, margins=(0, 0, 0, 0))
-        bar = self.body.itemAt(self.body.count() - 1).widget().bar  # the note and All Blooms ride in the title bar
-        bar.setStyleSheet(bar.styleSheet().replace("padding: 8px 20px 8px 20px;", "padding: 0px 20px 0px 20px;"))
-        bar.setFixedHeight(40)  # the layout below works inside the padding, so the bar keeps only side padding
-        head = QHBoxLayout(bar)
-        head.setContentsMargins(bar.fontMetrics().horizontalAdvance(bar.text()) + 10, 0, 0, 0)
-        head.setSpacing(10)
+        head = flat_bar_row(self.body.itemAt(self.body.count() - 1).widget())  # the note and All Blooms ride in the bar
         quiet = QLabel(tr("Edits show in every bloom it's in."))
         quiet.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 12px; background: transparent;")
         head.addWidget(quiet)
         head.addStretch(1)
         self.all = QPushButton(tt("All Blooms"))
         self.all.setStyleSheet(theme.button_style(14, "3px 14px") + SMALL_SHAPE)
+        self.all.setFixedHeight(28)  # (Petal 412) air above and below it in the 40 px bar
         self.all.setAutoDefault(False)
         self.all.setCursor(Qt.CursorShape.PointingHandCursor)
         self.all.clicked.connect(self._all)

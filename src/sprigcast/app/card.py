@@ -130,6 +130,19 @@ def flat_section(title: str = "", spacing: int = 10, margins=(24, 12, 20, 12)) -
     return frame, box
 
 
+def flat_bar_row(frame: QFrame) -> QHBoxLayout:
+    """A layout inside a flat_section's title bar, just right of its words, for a quiet note and a small button that
+    ride in the bar (Petal's New Sprig / Add a Leaf). The bar becomes 40 px with side padding only, since a layout
+    works inside the padding."""
+    bar = frame.bar
+    bar.setStyleSheet(bar.styleSheet().replace("padding: 8px 20px 8px 20px;", "padding: 0px 20px 0px 20px;"))
+    bar.setFixedHeight(40)
+    row = QHBoxLayout(bar)
+    row.setContentsMargins(bar.fontMetrics().horizontalAdvance(bar.text()) + 10, 0, 0, 0)
+    row.setSpacing(10)
+    return row
+
+
 def section_title(text: str) -> QLabel:
     heading = QLabel(tt(text))
     heading.setObjectName("sectionTitle")
