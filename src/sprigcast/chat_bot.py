@@ -121,6 +121,8 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
     "text_to_speech": ("chat_command", "tts"),
     "word_bloom": ("command", "bloom"),
     "pond_cast": ("command", "cast"),
+    "canopy_quiz": ("command", "quiz"),
+    "wheel_puzzle": ("command", "wheel"),
 }
 # A plugin's words that can't be renamed. Chat Walkers' !jump !wave !dance !sleep were missing, so typo help
 # answered "!wave" with "Did you mean !wake?" on the 24/7 stream (user 2026-12-20).
@@ -130,15 +132,17 @@ PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishmen
                                             "video_requests": ("skip",), "tier_vote": ("tier",),
                                             "picture_peek": ("peek",), "letter_race": ("letters", "nope"),
                                             "pond_cast": ("pond", "reel", "fishhelp", "dex", "fishdex",
-                                                          "fishtop", "fishstats")}
+                                                          "fishtop", "fishstats"),
+                                            "wheel_puzzle": ("solve", "join", "spin", "buy")}
 # Words a plugin lets you rename, kept as "!word" or "word" under this settings key (default), and the setting that
 # must be on for chat to use it ("" = always).
 PLUGIN_ASKS: dict[str, tuple[str, str, str]] = {"video_requests": ("chat_command", "vr", ""),
                                                 "instant_replay": ("chat_command", "replay", "chat_on")}
 PLUGIN_NAMES = {"critter_catch": "Critter Catch", "chat_walkers": "Chat Walkers", "text_to_speech": "Text to Speech",
-                "punishments": "Punishments", "word_bloom": "Word Bloom", "video_requests": "Video Requests",
-                "instant_replay": "Instant Replay", "tier_vote": "Tier Vote", "picture_peek": "Picture Peek",
-                "letter_race": "Letter Race", "pond_cast": "Pond Cast"}
+                "punishments": "Punishments", "word_bloom": "Word Bloom", "canopy_quiz": "Canopy Quiz",
+                "video_requests": "Video Requests", "instant_replay": "Instant Replay", "tier_vote": "Tier Vote",
+                "picture_peek": "Picture Peek", "letter_race": "Letter Race", "pond_cast": "Pond Cast",
+                "wheel_puzzle": "Lucky Leaf Wheel"}
 
 # Groups (user 2026-12-13 "ability to organize by type and ability to minimize and maximize type along with
 # organizing them in alphabetical order"): a command's or timed message's "group"; "" shows as NO_GROUP
@@ -1419,6 +1423,10 @@ _ASKS_GAME = re.compile(r"\b(?:what|which|name of)\b.{0,20}\bgame\b|\bwhat (?:ar
                         re.IGNORECASE)
 
 
+_ASKS_BOT = re.compile(r"\b(?:are|r)\s+(?:you|u)\s+(?:really\s+)?(?:a\s+|an\s+)?(?:real\b|human|bot|ai\b|robot|person)|"
+                       r"\b(?:you['’]?re|ur|you\s+are)\s+(?:just\s+|only\s+)?(?:a\s+|an\s+)?(?:bot|ai\b|robot)", re.IGNORECASE)
+
+
 def known_answer(text: str, message, data: dict) -> tuple[str, tuple[str, ...]]:
     """What the Chat Bot knows for certain about this question: (the plain answer, the words it must have), or
     ("", ()). Their own level, title and points, how long you've been live, the game, and a command that answers it."""
@@ -1434,6 +1442,8 @@ def known_answer(text: str, message, data: dict) -> tuple[str, tuple[str, ...]]:
             re.search(rf"\bhow many\b.*\b(?:points|{re.escape(unit)})\b", text, re.IGNORECASE):
         have = f"{points_of(key):,}"
         return f"You have {have} {points['name']}.", (have,)
+    if _ASKS_BOT.search(text):  # always the truth (platforms ask that AI replies are plain about it)
+        return "Yep, I'm the stream's AI chat bot.", ("bot",)
     if _ASKS_LIVE.search(text) and _live_since() is not None:
         return f"The stream has been live for {uptime()}.", tuple(re.findall(r"\d+", uptime()))
     if _ASKS_GAME.search(text) and (game := _info(platform, "game")):
@@ -2336,7 +2346,8 @@ def _ai_reply(text: str, message, data: dict, now: float) -> str:
     elif greet:
         system += f" They just arrived, so start with a few words of this hello: \"{greet}\""
     fact, must = known_answer(text, message, data) if setting["knows"] else ("", ())
-    asked = f"{message.user} says: {text}" + (f"\n(The true answer: {fact})" if fact else "")
+    asked = chat_ai.reply_line(setting, message.user, text, fact)
+    turns = chat_ai.talk_with(key, message.user)  # what the two of them said just before
     platform, who, place = message.platform, message.user, reply_place(message)
     shown = _at_named(message, data)
 
@@ -2347,14 +2358,15 @@ def _ai_reply(text: str, message, data: dict, now: float) -> str:
             return
         words = ""
         try:
-            if fact and small:
-                words = fact  # nothing to ask: a small free model gets even a fact it was given wrong
+            if fact and not chat_ai.follows_chat(setting):
+                words = fact  # nothing to ask: the smallest free models get even a fact they were given wrong
             else:
-                words = chat_ai.tidy(chat_ai.ask(setting, system, asked), setting["max_words"],
-                                     CHAT_LIMITS.get(platform, REPLY_MAX))
+                words = chat_ai.tidy(chat_ai.ask(setting, system, asked, most=1600, turns=turns),
+                                     setting["max_words"], CHAT_LIMITS.get(platform, REPLY_MAX))
             if fact:
                 words = chat_ai.sure(words, fact, must)
             if words:
+                chat_ai.talked(key, text, _unnamed(words, who))
                 words = f"{greet} {_unnamed(words, who)}" if greet and small else f"{shown} {_unnamed(words, who)}"
                 words = words[:CHAT_LIMITS.get(platform, REPLY_MAX)]
                 chat_ai.said(words)
@@ -2382,6 +2394,7 @@ def _at_named(message, data: dict) -> str:
 def _unnamed(words: str, who: str) -> str:
     """The answer without the name the model began it with (the bot puts it there itself)."""
     rest = re.sub(rf"^(?:hey|hi|hello)?[\s,]*@?{re.escape(who)}\b(?!['’])[\s,:!.-]*", "", words, count=1, flags=re.IGNORECASE)
+    rest = re.sub(rf"\s*@{re.escape(who)}\b,?", "", rest, flags=re.IGNORECASE).strip()  # ("🤔 @Moss, I think...")
     return rest or words
 
 

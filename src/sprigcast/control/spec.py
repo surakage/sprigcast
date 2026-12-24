@@ -32,7 +32,11 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "hotkey": {"type": "string", "accepts": "hotkey action id"},
     "audio": {"type": "string", "values": ["stream", "vod"]},
     "queue": {"type": "string", "accepts": "queue name"},
+    "face": {"type": "string", "accepts": "a Critter Faces filter (faces.wear)"},
     "name": {"type": "string"},
+    "answer": {"type": "string", "accepts": "what a viewer typed (Canopy Quiz)"},
+    "column": {"type": "integer", "accepts": "1 = the first column"},
+    "row": {"type": "integer", "accepts": "1 = the cheapest tile"},
     "lines": {"type": "array", "items": "string"},
     "all": {"type": "boolean"},
     "code": {"type": "string"},
@@ -206,6 +210,9 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("look.shake", "strength"): {"type": "string", "values": ["light", "medium", "strong"], "default": "medium"},
     ("look.tint", "strength"): {"type": "integer", "default": 100},
     ("look.stop", "look"): {"type": "string", "values": ["flash", "shake", "blur", "tint"]},
+    ("memes.show", "mood"): {"type": "string", "values": ["random", "shocked", "angry", "crying", "dizzy", "hyped",
+                                                    "love", "sleepy", "confused", "dancing", "nervous"]},
+    ("memes.show", "look"): {"type": "string", "values": ["classic", "bubble", "polaroid"]},
 
 }
 

@@ -27,8 +27,8 @@ def stage(monkeypatch):
     monkeypatch.setattr(chat_bot, "_live_since", lambda: time.monotonic() - 3960)
     monkeypatch.setattr(chat_extras, "live_places", lambda: {"twitch"})
 
-    def ask(setting, system, line, most=400, kind="reply", load_s=0):
-        asked.append((system, line))
+    def ask(setting, system, line, most=400, kind="reply", load_s=0, turns=()):
+        asked.append((system, line, turns))
         found = answers.pop(0) if answers else ""
         if isinstance(found, Exception):
             raise found
@@ -171,12 +171,19 @@ def test_a_wrong_answer_to_something_known_is_put_right(stage, ask, wrong, right
     assert sent == [f"Sprout @Fern {right}"]
 
 
-def test_a_free_model_is_not_asked_what_is_already_known(stage):
-    sent, asked, _answers = stage
+def test_the_smallest_free_model_is_not_asked_what_is_already_known(stage):
+    sent, asked, answers = stage
     level_twelve()
-    turn_on("local")
+    turn_on("local", model=chat_ai.SMALL_MODEL)
     chat_bot.heard(line("@sproutbot what's my title?"), taken={})
     assert sent == ["Sprout @Fern You're level 12 and your title is Sprout."] and not asked
+    # the one a fresh setup starts with says it its own way, and is put right when it gets it wrong
+    turn_on("local")
+    chat_ai.GATE.last = -1e9
+    chat_ai.GATE.viewer.clear()
+    answers += ["Level 12, and they call you Sprout around here."]
+    chat_bot.heard(line("@sproutbot what's my title?"), taken={})
+    assert sent[-1] == "Sprout @Fern Level 12, and they call you Sprout around here." and len(asked) == 1
 
 
 def test_knows_your_viewers_can_be_off(stage):
@@ -369,3 +376,67 @@ def test_lines_from_the_chat_feed_reach_the_summary(stage):
     Join In found no lines in the last minutes."""
     _tick_with(line("that boss is so hard"))
     assert chat_ai.transcript(30) == ["Fern: that boss is so hard"]
+
+
+def test_a_reply_sees_the_chat_around_it_and_what_it_just_answered(stage, monkeypatch):
+    """(user 2026-12-24 "the AI response is lacking does not have any life behind it and sounds confusing at times")
+    each answer used to see only its own line, so "why though" meant nothing to it."""
+    sent, asked, answers = stage
+    turn_on("local", cooldown_s=5)
+    for user, text in (("Moss", "told you the farm is cursed"), ("Ash", "nacho is standing in the rain again")):
+        chat_ai.hear(line(text, user=user, uid=user.lower()))
+    answers[:] = ["fishing. the mines can wait", "because the mines are cursed, ask Moss"]
+    first = line("@sproutbot mines or fishing today?")
+    chat_ai.hear(first)
+    chat_bot.heard(first, now=1000.0, taken={})
+    system, words, turns = asked[-1]
+    assert "Moss: told you the farm is cursed" in words and "Ash: nacho is standing in the rain again" in words
+    assert words.count("mines or fishing today?") == 1 and words.endswith("Your reply to Fern:") and turns == ()
+    assert chat_ai.STYLE in system and "one short, kind sentence" not in system
+    chat_bot.heard(line("@sproutbot why though"), now=1100.0, taken={})
+    assert asked[-1][2] == (("Fern says to you: @sproutbot mines or fishing today?", "fishing. the mines can wait"),)
+    assert sent[-1].endswith("because the mines are cursed, ask Moss")
+    # another viewer's talk with the bot isn't theirs, and an old one isn't the same conversation any more
+    assert chat_ai.talk_with("twitch:moss", "Moss") == ()
+    monkeypatch.setattr(chat_ai, "TALK_S", -1.0)
+    assert chat_ai.talk_with("twitch:7", "Fern") == ()
+
+
+def test_a_small_model_is_asked_only_the_line(stage, monkeypatch):
+    """A 1B model shown the chat answered whoever spoke last in it, not the viewer who asked (tried 2026-12-24)."""
+    _sent, asked, answers = stage
+    turn_on("local", model=chat_ai.SMALL_MODEL)
+    chat_ai.hear(line("told you the farm is cursed", user="Moss", uid="moss"))
+    answers[:] = ["fishing, easy"]
+    chat_bot.heard(line("@sproutbot mines or fishing today?"), now=1000.0, taken={})
+    assert asked[-1][1] == "Fern says to you: @sproutbot mines or fishing today?"
+    for name, follows in (("llama3.2:1b", False), ("gemma3:1b", False), ("qwen2.5:0.5b", False), ("qwen3:1.7b", False),
+                          ("llama3.2:3b", True), ("llama3.2", True), ("gemma3:4b", True), ("gemma4:e2b", True),
+                          ("mistral-nemo:12b", True), ("qwen3:32b", True)):
+        assert chat_ai.follows_chat({"provider": "local", "model": name}) is follows, name
+
+
+def test_the_starting_persona_is_swapped_for_the_livelier_one_and_yours_is_kept():
+    old = chat_ai.clean({"persona": chat_ai.OLD_PERSONA}, chat_ai.PLACES, chat_ai.WHO)
+    assert old["persona"] == chat_ai.PERSONA
+    mine = chat_ai.clean({"persona": "You are {bot}, a grumpy wizard."}, chat_ai.PLACES, chat_ai.WHO)
+    assert mine["persona"] == "You are {bot}, a grumpy wizard."
+    said = chat_ai.persona_for(mine, "Sprout", "moplet")
+    assert said.startswith("You are Sprout, a grumpy wizard.") and said.endswith(chat_ai.STYLE)
+
+
+def test_it_never_says_it_is_a_person_or_the_streamer(stage):
+    """Tried 2026-12-24: told "you're just a bot", a 1B model answered "I'm not a bot, I'm just the streamer"."""
+    sent, asked, answers = stage
+    for said in ("I'm not a bot, I'm just the streamer, Sprout!", "Nope, I am a real person", "trust me, not a bot"):
+        assert chat_ai.tidy(said, 30, 200) == ""
+    assert chat_ai.tidy("Yep, I'm a bot. Not a farmer though!", 30, 200)
+    turn_on("local", model=chat_ai.SMALL_MODEL)
+    chat_bot.heard(line("@sproutbot you're just a bot you don't know farming"), taken={})
+    assert sent == ["@Fern Yep, I'm the stream's AI chat bot."] and not asked  # the smallest model isn't even asked
+    turn_on("openai")
+    chat_ai.GATE.last = -1e9
+    chat_ai.GATE.viewer.clear()
+    answers += ["Me? I'm not a bot, promise."]
+    chat_bot.heard(line("@sproutbot are you a bot?"), taken={})
+    assert sent[-1] == "@Fern Yep, I'm the stream's AI chat bot."

@@ -30,6 +30,8 @@ MOST_BYTES = 48 * 2**20  # ...and their pictures together (a big critter and the
 # longest unused goes first, but never one drawn in the last RECENT_S (it would be read again for every picture)
 RECENT_S = 3.0
 WAIT_S = 2.0  # the longest a picture is waited for; then the stage draws without it
+QUIET_S = 60.0  # nobody has drawn from a film for this long: it's let go, whoever asked for it (an Acorn Toss special's
+# critters were kept for the rest of the stream: up to 72 MB, measured 2026-12-24). Read again in well under a second.
 _INDEX: dict[str, Any] = {}
 _FILMS: OrderedDict[tuple[str, bool], "Film"] = OrderedDict()
 _LOCK = threading.Lock()
@@ -135,6 +137,7 @@ def film(name: str, glimmer: bool = False) -> Film | None:
                 _FILMS.popitem(last=False)
         _FILMS.move_to_end(key)
         _trim_locked()
+        _watch_locked()
         return kept if not kept.done or kept.pictures else None
 
 
@@ -157,6 +160,26 @@ def _trim_locked() -> None:
 
 
 _SOON: list[threading.Timer] = []
+_WATCH: list[threading.Timer] = []
+
+
+def _watch_locked() -> None:
+    """One sleeping timer while any film is kept; none at all once they're gone."""
+    if _WATCH and _WATCH[0].is_alive():
+        return
+    timer = threading.Timer(QUIET_S / 2, _quiet)
+    timer.daemon = True
+    timer.name = "critter-stage-quiet"
+    _WATCH[:] = [timer]
+    timer.start()
+
+
+def _quiet() -> None:
+    rest(QUIET_S)
+    with _LOCK:
+        _WATCH.clear()
+        if _FILMS:
+            _watch_locked()
 
 
 def rest_soon(after_s: float = RECENT_S) -> None:

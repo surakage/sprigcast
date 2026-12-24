@@ -190,7 +190,7 @@ def test_switching_a_canvas_off_centres_the_other_and_gives_it_the_stage(app, tm
 
     w = _window(tmp_path, monkeypatch)
     try:
-        w.resize(1600, 900)
+        w.resize(1920, 1000)  # (0.8: Chat runs the whole height, so the stage needs a wider window for spare room)
         w.show()
         w._set_mode("live")
         QTest.qWait(50)
@@ -263,13 +263,18 @@ def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app
             for _ in range(10):
                 app.processEvents()
             assert not (w.build_stage if mode == "build" else w.live_stage).narrow
-        assert w.live_side.width() == live_stage.SIDE_WIDTH and w.live_side.add_place.text() == ""  # icon-only (V1)
+        # (0.8) under 1600 wide Chat is MID_SIDE; Destinations' + is icon-only (V1)
+        assert w.live_side.width() == live_stage.MID_SIDE and w.live_side.add_place.text() == ""
         assert not w._tools_level and "16:9" == w.canvas_tabs.tabText(0)  # (still under 1600 wide)
         w.resize(1700, 900)
         for _ in range(10):
             app.processEvents()
         assert not w._tools_level and "Horizontal" == w.canvas_tabs.tabText(0)
         assert w.zoom_control.out.isVisibleTo(w.zoom_control)
+        w._set_mode("live")
+        for _ in range(10):
+            app.processEvents()
+        assert w.live_side.width() == live_stage.SIDE_WIDTH
     finally:
         w.close()
 
@@ -314,7 +319,8 @@ def test_both_shape_tabs_stay_whole_when_the_words_run_wider_than_planned(app, t
         w.resize(1900, 1000)
         for _ in range(10):
             app.processEvents()
-        assert not w._tools_level and tabs.tabText(0).startswith("Horizontal")
+        # (0.8) Bloom › Sprig shares the row now: with these long words the sizes may rest, the names come back
+        assert w._tools_level <= 1 and tabs.tabText(0).startswith("Horizontal")
     finally:
         w.close()
 
@@ -456,8 +462,8 @@ def test_a_half_screen_window_fits_with_nothing_cut_off(app, tmp_path, monkeypat
         stage, side = w.live_stage, w.live_side
         assert stage.small and side.clip.text() == "" and not side.clip.icon().isNull()
         assert not stage.transitions_card.isVisible()
-        card = stage.blooms_card
-        for part in (w.live_panel.transition_chip, w.live_panel.edit_button):
+        # (0.8) the chip sits in the slim row over the pictures; Edit stays in Blooms' title
+        for part, card in ((w.live_panel.transition_chip, stage.card), (w.live_panel.edit_button, stage.blooms_card)):
             right = part.mapTo(card, part.rect().topRight()).x()
             assert part.isVisible() and right < card.width(), (part.text(), right, card.width())
         assert w.build_stage.rail_panel.width() == build_stage.SMALL_LEFT

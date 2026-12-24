@@ -69,8 +69,9 @@ from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import not_here, on_air, register_hotkeys, register_item_menu
 from sprigcast.core.lang import tr
 
-PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 71, "adds": "Source",
+PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 72, "adds": "Source",
           "works_with": "Your mic",
+          "needs": ("A microphone",),
           "about": "Your avatar pictures talk when you do: blinks, a little bounce and expressions.",
           "new": "Part of the SprigCast 0.7 plugin set: same look and version as every plugin."}
 
