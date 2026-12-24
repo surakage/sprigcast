@@ -355,3 +355,79 @@ def test_wrong_calls_are_refused_not_crashed(device):
         device.draws("fx", W, H, [], [one] * 65)
     device.draws("fx", W, H, [], [one, {**one, "kind": 9}, {**one, "points": np.full((468, 3), np.nan)}])
     device.forget("fx")
+
+
+# ---- touch-ups --------------------------------------------------------------------------------------------------
+
+def test_touch_ups_wait_for_an_engine_that_has_them(monkeypatch):
+    d = drawn.Drawn(W, H)
+    d.face_beauty(face(), on_list(mesh()), smooth=1)
+    monkeypatch.setattr(drawn, "BEAUTY", True)
+    d.face_beauty(face(), on_list(mesh()))  # nothing asked for
+    assert d.faces == []
+    d.face_beauty(face(), on_list(mesh()), smooth=2, eyes=0.5, under=0.25, glow=-1)
+    (on,) = d.faces
+    assert (on.kind, on.soft, on.tint) == (sprigcore.FACE_BEAUTY, 1.0, (0.5, 0.25, 0.0))
+
+
+def skin_with_grain(tone, beard=None) -> np.ndarray:
+    """A face-coloured picture with blotches a few pixels wide, the chin darker when it has a beard."""
+    spots = np.random.default_rng(3).normal(0, 1, (H // 3 + 1, W // 3 + 1)).repeat(3, 0).repeat(3, 1)[:H, :W]
+    pic = np.array(tone, float)[None, None] * (1 + 0.04 * spots[..., None])
+    if beard:
+        low = int((0.1 + 0.8 * 0.85) * H)
+        pic[low:] *= beard
+    out = grey()
+    out[..., :3] = np.clip(np.round(pic), 0, 255)
+    return out
+
+
+def touched(device, monkeypatch, camera, tone, **how):
+    monkeypatch.setattr(drawn, "BEAUTY", True)
+    d = drawn.Drawn(W, H)
+    light = float(np.dot(tone, (0.2126, 0.7152, 0.0722)) / 255)
+    d.face_beauty(face(skin=light), on_list(mesh()), **how)
+    return draw(device, camera, d)
+
+
+def round_point(pic, point, r=6):
+    x, y = (int(v) for v in on_list(mesh())[point, :2])
+    return pic[y - r:y + r, x - r:x + r, :3].astype(float)
+
+
+@needs_engine
+@pytest.mark.parametrize("tone", [(236, 198, 176), (150, 98, 70), (78, 50, 38)], ids=["light", "brown", "dark"])
+def test_smoother_skin_keeps_its_own_colour_on_every_skin(device, monkeypatch, tone):
+    camera = skin_with_grain(tone)
+    got = touched(device, monkeypatch, camera, tone, smooth=1.0)
+    for cheek in (205, 425):
+        before, after = round_point(camera, cheek), round_point(got, cheek)
+        assert after.std(axis=(0, 1)).max() < before.std(axis=(0, 1)).max() * 0.75, (before.std(), after.std())
+        assert np.abs(after.mean((0, 1)) - before.mean((0, 1))).max() <= 2.5
+    assert np.abs(got[:12] - camera[:12, :, :3].astype(int)).max() <= 1  # above the face: untouched
+
+
+@needs_engine
+def test_a_beard_stays_a_beard(device, monkeypatch):
+    tone = (170, 115, 85)
+    camera = skin_with_grain(tone, beard=0.25)
+    got = touched(device, monkeypatch, camera, tone, smooth=1.0, glow=1.0, under=1.0)
+    x = int(0.45 * W)
+    chin = slice(int(0.84 * H), int(0.88 * H)), slice(x - 8, x + 8)
+    assert np.abs(got[chin] - camera[chin][..., :3].astype(int)).max() <= 2
+
+
+@needs_engine
+def test_glow_and_clear_eyes_are_only_where_they_belong(device, monkeypatch):
+    tone = (150, 98, 70)
+    camera = grey()
+    camera[..., :3] = tone
+    glow = touched(device, monkeypatch, camera, tone, glow=1.0)
+    assert 1.08 < round_point(glow, 50, 1).mean() / np.mean(tone) < 1.16
+    assert np.abs(round_point(glow, 199, 1) - tone).max() <= 2  # the chin
+    lids = touched(device, monkeypatch, camera, tone, eyes=1.0)
+    assert np.abs(lids - np.array(tone)).max() <= 2  # all skin, as a shut eye is: nothing to clear
+    x, y = (int(v) for v in on_list(mesh())[list(EYE), :2].mean(0))
+    camera[y - 3:y + 3, x - 12:x + 12, :3] = 140  # the white of the eye, in this light
+    clear = touched(device, monkeypatch, camera, tone, eyes=1.0)
+    assert clear[y, x].mean() > 155

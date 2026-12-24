@@ -164,7 +164,7 @@ def draw_items(items):
 
 
 FACE_POINTS = 468
-FACE_PAINT, FACE_PARTS, FACE_HIDE = 1, 2, 3
+FACE_PAINT, FACE_PARTS, FACE_HIDE, FACE_BEAUTY = 1, 2, 3, 4
 
 
 class FaceDraw(ctypes.Structure):
@@ -377,7 +377,7 @@ _WINDOWS_ONLY = frozenset({
 _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 
 # Functions an older library may lack: only what they are for is missing then (core/drawn.py FACES).
-_MAY_LACK = frozenset({"sc_source_draws_faces", "sc_engine_source_draws_faces"})
+_MAY_LACK = frozenset({"sc_source_draws_faces", "sc_engine_source_draws_faces", "sc_face_draw_kinds"})
 
 
 def shader_cache_folder() -> Path | None:
@@ -446,6 +446,7 @@ def _lib():
         "sc_source_forget": (c_int, [vp, ctypes.c_uint64]),
         "sc_source_hold": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_double]),
         "sc_source_draws": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int]),
+        "sc_face_draw_kinds": (c_int, []),
         "sc_source_draws_faces": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int,
                                           ctypes.POINTER(FaceDraw), c_int]),
         "sc_look_set": (c_int, [vp, ctypes.c_uint64, vp, c_int]),
@@ -877,6 +878,7 @@ def _gl_lib():
         "sc_source_forget": (c_int, [vp, ctypes.c_uint64]),
         "sc_source_hold": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_double]),
         "sc_source_draws": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int]),
+        "sc_face_draw_kinds": (c_int, []),
         "sc_source_draws_faces": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int,
                                           ctypes.POINTER(FaceDraw), c_int]),
         "sc_look_set": (c_int, [vp, ctypes.c_uint64, vp, c_int]),
@@ -1347,6 +1349,11 @@ class Engine:
     def draws_faces(self) -> bool:
         """Whether this engine draws on faces (an older library doesn't)."""
         return hasattr(_need(), "sc_engine_source_draws_faces")
+
+    def touches_up_faces(self) -> bool:
+        """Whether this engine has FACE_BEAUTY."""
+        kinds = getattr(_need(), "sc_face_draw_kinds", None)
+        return kinds is not None and kinds() >= FACE_BEAUTY
 
     def draws(self, source_id: str, width: int, height: int, items, faces=()) -> None:
         """As :meth:`Device.draws`, drawn from the next frame on (and again after a rebuild)."""

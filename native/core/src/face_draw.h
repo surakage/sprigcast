@@ -38,7 +38,8 @@ struct Shape {
 struct Numbers {
     float k[7][4] = {};
 };
-enum { DRAW_PAINT = 1, DRAW_PARTS = 2, DRAW_HIDE = 3, DRAW_ROOM = 4 };  // DRAW_ROOM: into the room's own picture
+enum { DRAW_PAINT = 1, DRAW_PARTS = 2, DRAW_HIDE = 3, DRAW_ROOM = 4, DRAW_BEAUTY = 5 };
+// DRAW_ROOM: into the room's own picture
 
 // The camera leaf's four corners on the camera's picture (its crop and flip): top left, top right, bottom left.
 struct LeafSpot {
@@ -175,15 +176,17 @@ inline void soft_shape(const std::vector<Spot> &ring, float soft, float core, co
     }
 }
 
+// Mesh points: the eyes' rims, the brows and the lips' outer rim.
+inline constexpr int EYES[2][16] = {
+    {33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246},
+    {263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466}};
+inline constexpr int BROWS[2][10] = {{70, 63, 105, 66, 107, 55, 65, 52, 53, 46},
+                                     {300, 293, 334, 296, 336, 285, 295, 282, 283, 276}};
+inline constexpr int LIPS[20] = {61, 146, 91, 181, 84, 17, 314, 405, 321, 375,
+                                 291, 409, 270, 269, 267, 0, 37, 39, 40, 185};
+
 // The eyes with their brows, and the lips: first the skin round them (tinted), then themselves on top.
 inline void parts_shape(const sc_face_draw &f, const ToCamera &camera, Shape &out) {
-    static constexpr int EYES[2][16] = {
-        {33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246},
-        {263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466}};
-    static constexpr int BROWS[2][10] = {{70, 63, 105, 66, 107, 55, 65, 52, 53, 46},
-                                         {300, 293, 334, 296, 336, 285, 295, 282, 283, 276}};
-    static constexpr int LIPS[20] = {61, 146, 91, 181, 84, 17, 314, 405, 321, 375,
-                                     291, 409, 270, 269, 267, 0, 37, 39, 40, 185};
     out.clear();
     if (!camera.ok) return;
     const auto middle_of = [&](const int *ids, int n) {
@@ -260,8 +263,75 @@ inline Numbers numbers_for(const sc_face_draw &f, int draws, float width, float 
     return n;
 }
 
+// Where on the face map each touch-up goes, once for all faces: how much of it each mesh point takes.
+struct BeautyWeights {
+    float skin[MAP_POINTS], eyes[MAP_POINTS], under[MAP_POINTS], glow[MAP_POINTS];
+};
+
+inline const BeautyWeights &beauty_weights() {
+    static const BeautyWeights made = [] {
+        static constexpr int OVAL[36] = {10,  338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288,
+                                         397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136,
+                                         172, 58,  132, 93,  234, 127, 162, 21,  54,  103, 67,  109};
+        BeautyWeights w;
+        std::fill_n(w.skin, MAP_POINTS, 1.0f);
+        std::fill_n(w.eyes, MAP_POINTS, 0.0f);
+        const auto at = [](int i) { return Spot{MAP_PLACES[i * 2], MAP_PLACES[i * 2 + 1]}; };
+        Spot eye[2] = {{0, 0}, {0, 0}};
+        for (int i : OVAL) w.skin[i] = 0;
+        for (int i : LIPS) w.skin[i] = 0;
+        for (int side = 0; side < 2; ++side) {
+            for (int i : BROWS[side]) w.skin[i] = 0;
+            for (int i : EYES[side]) {
+                w.skin[i] = 0;
+                w.eyes[i] = 1;
+                eye[side].x += at(i).x / 16, eye[side].y += at(i).y / 16;
+            }
+        }
+        const float gap = std::hypot(eye[1].x - eye[0].x, eye[1].y - eye[0].y);
+        const auto near_to = [&](Spot p, Spot middle, float across, float down) {
+            const float x = (p.x - middle.x) / (gap * across), y = (p.y - middle.y) / (gap * down);
+            return std::exp(-(x * x + y * y));
+        };
+        for (int i = 0; i < MAP_POINTS; ++i) {
+            w.under[i] = std::max(near_to(at(i), {eye[0].x, eye[0].y + gap * 0.17f}, 0.27f, 0.1f),
+                                  near_to(at(i), {eye[1].x, eye[1].y + gap * 0.17f}, 0.27f, 0.1f));
+            w.glow[i] = std::max({near_to(at(i), at(50), 0.17f, 0.09f), near_to(at(i), at(280), 0.17f, 0.09f),
+                                  near_to(at(i), at(4), 0.07f, 0.09f), near_to(at(i), at(151), 0.07f, 0.09f)});
+        }
+        return w;
+    }();
+    return made;
+}
+
+// The camera's own face, touched up: its mesh, each point with how much of each touch it takes.
+inline void beauty_shape(const sc_face_draw &f, const ToCamera &camera, Shape &out, Numbers &n) {
+    out.clear();
+    if (!camera.ok) return;
+    paint_shape(f, camera, out);
+    const BeautyWeights &w = beauty_weights();
+    for (size_t i = 0; i < out.vertices.size(); ++i) {
+        Vertex &v = out.vertices[i];
+        v.u = w.skin[i], v.v = w.eyes[i], v.edge = w.under[i], v.core = w.glow[i];
+    }
+    double eye[2][3] = {};
+    for (int side = 0; side < 2; ++side)
+        for (int i : EYES[side])
+            for (int axis = 0; axis < 3; ++axis) eye[side][axis] += f.points[i * 3 + axis] / 16.0;
+    const double gap = std::hypot(eye[1][0] - eye[0][0], eye[1][1] - eye[0][1], eye[1][2] - eye[0][2]);
+    // (one distance between the eyes, as the camera's u, v: across and down the list)
+    const double step[4] = {camera.a[0] * gap, camera.a[3] * gap, camera.a[1] * gap, camera.a[4] * gap};
+    const auto share = [](float v) { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f; };
+    const float much[4] = {share(f.soft), share(f.tint[0]), share(f.tint[1]), share(f.tint[2])};
+    for (int i = 0; i < 4; ++i) n.k[5][i] = static_cast<float>(step[i]);
+    std::memcpy(n.k[6], much, sizeof much);
+    n.k[0][2] = DRAW_BEAUTY;
+}
+
 // Whether a list with this in it is drawn again with each new picture of its camera.
-inline bool follows_camera(const sc_face_draw &f) { return f.kind == SC_FACE_PARTS || f.kind == SC_FACE_HIDE; }
+inline bool follows_camera(const sc_face_draw &f) {
+    return f.kind == SC_FACE_PARTS || f.kind == SC_FACE_HIDE || f.kind == SC_FACE_BEAUTY;
+}
 
 constexpr float ROOM_STEADY = 0.3f;   // the Backdrop filter's own default
 constexpr int ROOM_SIDE = 960;        // the room's picture: its long side at most
