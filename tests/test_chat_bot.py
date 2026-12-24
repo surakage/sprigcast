@@ -690,7 +690,7 @@ def test_a_refused_action_gives_the_points_back(sent, monkeypatch):
     def use():
         later.clear(), out.clear()
         chat_bot.heard(msg("!boom", user="Fern", user_id="f"), taken={})
-        for fn, args in list(later):
+        for fn, args in later:
             fn(*args)
 
     use()
