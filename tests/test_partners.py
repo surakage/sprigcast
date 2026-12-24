@@ -14,7 +14,9 @@ def test_the_village_families_grow_in_order():
     assert partners.next_form(3) is None  # an Elder is a last form
     assert partners.next_form(100) == 101 and partners.next_form(101) is None  # Kettlekit > Steamtabby
     assert partners.next_form(136) is None and partners.next_form(148) is None  # never grows, Guardian
-    assert partners.grows_at(1) == partners.GROW_BLOOMED and partners.grows_at(2) == partners.GROW_ELDER
+    assert partners.grows_at(1) == 16 and partners.grows_at(2) == 36  # the starters
+    assert partners.grows_at(10) != partners.grows_at(13)  # each family its own levels
+    assert all(partners.grows_at(n) for n in partners._NEXT) and partners.grows_at(3) is None
     assert partners.starters() == [1, 4, 7]
 
 
@@ -31,10 +33,10 @@ def test_a_starter_is_picked_once(tmp_path):
 def test_chat_xp_levels_the_partner_and_it_grows_twice(tmp_path):
     p = fresh(tmp_path)
     p.choose_starter("twitch:1", "Fern", 1)
-    got = p.feed("twitch:1", partners.xp_for(partners.GROW_BLOOMED) - partners.xp_for(partners.START_LEVEL))
+    got = p.feed("twitch:1", partners.xp_for(partners.grows_at(1)) - partners.xp_for(partners.START_LEVEL))
     assert got[0][0] == "grew" and got[0][1]["new"] == "Mosslow"
     assert p.partner("twitch:1")[:2] == (2, False)
-    got = p.feed("twitch:1", partners.xp_for(partners.GROW_ELDER))
+    got = p.feed("twitch:1", partners.xp_for(partners.grows_at(2)))
     assert [w for w, _ in got] == ["grew"] and p.partner("twitch:1")[0] == 3
     level = p.partner("twitch:1")[2]
     p.feed("twitch:1", 100_000)  # a last form only levels
@@ -66,7 +68,7 @@ def test_a_glimmer_grows_into_a_glimmer(tmp_path):
     p = fresh(tmp_path)
     p.give("twitch:1", "Fern", 10, True, 14)
     p.switch("twitch:1", "Fern", 10, True)
-    got = p.feed("twitch:1", partners.xp_for(partners.GROW_BLOOMED))
+    got = p.feed("twitch:1", partners.xp_for(partners.grows_at(1)))
     assert got[0][1]["new"] == "Saplimb Glimmer" and p.partner("twitch:1")[:2] == (11, True)
 
 
@@ -74,7 +76,7 @@ def test_growing_into_a_form_already_owned_keeps_the_higher_level(tmp_path):
     p = fresh(tmp_path)
     p.choose_starter("twitch:1", "Fern", 1)
     p.give("twitch:1", "Fern", 2, False, 25)  # caught a Mosslow at 25
-    p.feed("twitch:1", partners.xp_for(partners.GROW_BLOOMED))
+    p.feed("twitch:1", partners.xp_for(partners.grows_at(1)))
     assert p.partner("twitch:1")[:2] == (2, False) and p.partner("twitch:1")[2] >= 25
 
 
@@ -93,7 +95,7 @@ def test_the_extension_view_is_small(tmp_path):
     view = p.view("twitch:1")
     assert view == {"key": "cinderpup", "num": 4, "glimmer": False, "level": partners.START_LEVEL,
                     "xp": [0, partners.CURVE["base"] + partners.CURVE["growth"] * partners.START_LEVEL],
-                    "next": "bellowhound", "at": partners.GROW_BLOOMED}
+                    "next": "bellowhound", "at": 16}
     assert p.view("twitch:2") is None
 
 
@@ -107,7 +109,7 @@ def test_chat_words(tmp_path, monkeypatch):
     assert "Puddlepip, Lv 5" in partners.show("twitch:1", "Fern") and "Rillnewt" in partners.show("twitch:1", "Fern")
     said, grown = [], []
     monkeypatch.setattr(partners, "ON_GROW", {"test": lambda *a: grown.append(a)})
-    partners.feed("twitch:1", partners.xp_for(partners.GROW_BLOOMED), said.append)
+    partners.feed("twitch:1", partners.xp_for(partners.grows_at(1)), said.append)
     assert said == [f"✨ Fern's Puddlepip grew into Rillnewt! Lv {p.partner('twitch:1')[2]}."]
     assert grown == [("twitch:1", "Fern", 8, False)]
     p.flush()

@@ -11,7 +11,7 @@ How it works:
 * A viewer picks one of three starters (!starter <name>, or the Twitch extension): their first partner, level 5.
 * Every critter a viewer owns keeps its own level. The partner earns the XP the viewer earns in chat (chat_bot's
   add_xp calls feed()), on the chat levels curve (chat_levels.need).
-* A Sprout grows into its family's Bloomed form at Lv 15 (GROW_BLOOMED), a Bloomed into its Elder at Lv 30 (GROW_ELDER).
+* A Sprout grows into its family's Bloomed form, a Bloomed into its Elder, each family at its own fixed level (GROWS).
   The families are already in village.json: a Sprout, then the Bloomed (and Elder) numbered right after it.
   A last form, a critter that never grows and a Guardian only level up. A Glimmer grows into a Glimmer.
 * Critter Catch hands over each catch at its level (caught()); !walker <name> switches to any owned critter.
@@ -37,8 +37,18 @@ log = logging.getLogger(__name__)
 FILE = "critter-partners.json"
 STARTERS = (1, 4, 7)  # Moplet (Moss), Cinderpup (Ember), Puddlepip (Brook): the Village's first three families
 START_LEVEL = 5
-GROW_BLOOMED = 15  # a Sprout grows into its Bloomed form at this level
-GROW_ELDER = 30  # a Bloomed grows into its Elder form at this level
+# The level each form grows into its next form at: every family its own, fixed for everyone (user 2026-12-24: "each
+# as different levels to evolve not set one specific level", "Levels should be set n can't change"). Sprouts of
+# three-form families grow at 12-18 and their Bloomed at 31-37; the starters at 16 and 36; Sprouts of two-form
+# families take one bigger step, at 18-24. Forms not listed are last forms.
+GROWS: dict[int, int] = {
+    1: 16, 2: 36, 4: 16, 5: 36, 7: 16, 8: 36, 10: 14, 11: 36, 13: 16, 14: 32, 16: 18, 17: 35, 19: 13, 20: 31, 22:
+    15, 23: 34, 25: 17, 26: 37, 28: 12, 29: 33, 31: 14, 32: 36, 34: 16, 35: 32, 37: 18, 38: 35, 40: 13, 41: 31, 43:
+    15, 44: 34, 46: 17, 47: 37, 49: 12, 50: 33, 52: 14, 53: 36, 55: 16, 56: 32, 58: 18, 59: 35, 61: 13, 62: 31, 64:
+    15, 65: 34, 67: 17, 68: 37, 70: 12, 71: 33, 73: 14, 74: 36, 76: 16, 77: 32, 79: 18, 80: 35, 82: 13, 83: 31, 85:
+    15, 86: 34, 88: 17, 89: 37, 91: 12, 92: 33, 94: 14, 95: 36, 97: 16, 98: 32, 100: 21, 102: 24, 104: 20, 106: 23,
+    108: 19, 110: 22, 112: 18, 114: 21, 116: 24, 118: 20, 120: 23, 122: 19, 124: 22, 126: 18, 128: 21, 130: 24, 132:
+    20, 134: 23}
 CURVE = {"base": 100, "growth": 50}  # XP a level: chat levels' default curve (chat_levels.need)
 MAX_LEVEL = 100
 MOST_VIEWERS = 20000
@@ -110,7 +120,7 @@ def grows_at(num: int, settings: dict[str, Any] | None = None) -> int | None:
     can't change"), so no setting changes it."""
     if next_form(num) is None:
         return None
-    return GROW_BLOOMED if stage_of(num) == "Sprout" else GROW_ELDER
+    return GROWS.get(num)
 
 
 def find(text: str) -> int | None:
