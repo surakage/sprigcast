@@ -44,11 +44,11 @@ def test_optimize_makes_its_suggestions_page_when_needed():
     wizard = OptimizeWizard(col, {}, run_in_thread=True)
     try:
         assert not wizard._later_built and "upload_row" not in wizard.__dict__
-        assert wizard.pages.count() == 4
-        wizard.upload_row.setVisible(False)  # asked for: both pages are made, in their places
-        assert wizard._later_built and wizard.pages.count() == 4
+        assert wizard.pages.count() == 3
+        wizard.upload_row.setVisible(False)  # asked for: the page is made, in its place
+        assert wizard._later_built and wizard.pages.count() == 3
         assert wizard.pages.widget(2).isAncestorOf(wizard.upload_row)
-        assert wizard.pages.widget(3).isAncestorOf(wizard.done_title)
+        assert wizard.pages.widget(2).isAncestorOf(wizard.change_rows.parentWidget())
     finally:
         wizard._timer.stop()
         wizard.deleteLater()
