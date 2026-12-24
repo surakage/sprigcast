@@ -20,8 +20,10 @@ guide entry, once caught). A critter already in someone's Field Journal is said 
 points come back), unless Catch Again is on; a Glimmer of one they have is still new. Moderators and you: !catch spawn [name], !catch end,
 !catch pause, !catch resume. Replies go to the chat the throw came from.
 
-Levels (Critters Have Levels, on; user 2026-12-24): every critter turns up at a level, by how grown it is (Sprout 2 to
-14, Bloomed 15 to 29, Elder 30 to 45, one that never grows 5 to 40, a Guardian 50; high levels are the uncommon ones),
+Levels (always on, the numbers are fixed and not a setting; user 2026-12-24 "Levels should be set n can't change"): every critter turns up at a level, by how grown it is and its
+family (each family grows at its own levels: a Sprout from 2 to just under the level it grows at, 12 to 24; a Bloomed
+from there to just under its own, 31 to 37; an Elder from there to 12 above; one that never grows 5 to 40, a Guardian
+50; high levels are the uncommon ones),
 shown as "Lv 22" on screen and in chat. Each Basket is comfortable up to a level (Basket 15, Honey Basket 30, Moon
 Basket any): every level above it takes 3% off the catch chance, never below a quarter of it, so a strong critter wants
 a better Basket but is never impossible. The Field Journal keeps the highest level caught of each critter, and one a
@@ -74,7 +76,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, critter_stage
+from sprigcast import community, critter_growth, critter_stage
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
@@ -91,7 +93,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 78, "adds":
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Critters turn up at different levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps."}
+          "new": "Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -111,8 +113,9 @@ JARS = {"jar": ("Basket", 1.0, 500, "Throw a Basket at the critter on screen!"),
         "moon": ("Moon Basket", 2.5, 4000, "A glowing Moon Basket: 2.5 times the catch chance.")}
 # (user 2026-12-24 "caught at different levels not just level 1 which increases the catch difficulty ... some are
 # easier to catch with the basic, while other are harder ... not impossible but harder and would need to use a better
-# basket") Numbers agreed with Fennel (Starter Critter Office), whose partners grow at 15 and 30.
-LEVELS = {"Sprout": (2, 14), "Bloomed": (15, 29), "Elder": (30, 45), "Never grows": (5, 40), "Guardian": (50, 50)}
+# basket") Numbers agreed with Fennel (Starter Critter Office).
+# (07:33Z "each as different levels to evolve not set one specific level") The levels are critter_growth's, one table
+# for the wild levels here and the partners' growing: a wild one never turns up past the level it would have grown at.
 COMFORT = {"jar": 15, "honey": 30, "moon": 999}  # the highest level a Basket holds with no trouble
 LEVEL_OFF, LEVEL_FLOOR = 0.03, 0.25  # each level above it, and the least that's left of the chance
 ON_CATCH: list[Any] = []  # fn(key, name, critter, glimmer, level) on every catch (Fennel's partners); a failing one is skipped
@@ -215,7 +218,7 @@ def find(text: str) -> Critter | None:
 
 
 def level_range(critter: Critter) -> tuple[int, int]:
-    return LEVELS.get(critter.stage) or LEVELS["Never grows"]
+    return critter_growth.wild_range(critter.num, critter.stage)
 
 
 def roll_level(critter: Critter, rng: random.Random | None = None) -> int:
@@ -233,7 +236,7 @@ def level_factor(jar: str, level: int) -> float:
 
 def chance(critter: Critter, jar: str, glimmer: bool, settings: dict[str, Any], level: int = 0) -> float:
     """Percent that one throw lands: base rate x the Jar, x0.8 for a Glimmer, less for a level above the Jar's
-    comfort (level 0, or Critters Have Levels off: no levels), capped."""
+    comfort (level 0: none rolled), capped. Levels aren't a setting; only tests of the plain odds pass "levels": False."""
     cap = (number(settings, "guardian_cap", 25, 1, 100) if critter.rarity == "guardian"
            else number(settings, "catch_cap", 90, 1, 100))
     value = critter.rate * JARS.get(jar, JARS["jar"])[1] * (0.8 if glimmer else 1.0)
@@ -2079,7 +2082,7 @@ def _editing_picture(cls, settings: dict[str, Any], detail: float):
 @register(KIND)
 class CritterCatchSource(Source):
     label = "Critter Catch"
-    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "chat_points": 25, "levels": True, "rarer_pays_more": True, "milestones": True, "migrations": True, "migration_odds": 10, "seasonal": True, "recap_chat": True, "jar_rewards": True, "extension_button": True, "extension_bits": "50", "extension_jar": "honey",
+    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "chat_points": 25, "rarer_pays_more": True, "milestones": True, "migrations": True, "migration_odds": 10, "seasonal": True, "recap_chat": True, "jar_rewards": True, "extension_button": True, "extension_bits": "50", "extension_jar": "honey",
                 "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "jar_title": "Throw a Basket",
                 "honey_title": "Throw a Honey Basket", "moon_title": "Throw a Moon Basket", "wait_min": 6, "wait_max": 12,
                 "first_catch_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
@@ -2103,7 +2106,7 @@ class CritterCatchSource(Source):
     cards = (
         ("On Screen", ("on_screen", "look")),
         ("Catching", ("command", "chat_throws", "twitch_typed", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
-                      "first_catch_only", "catch_again", "levels", "chat_points", "rarer_pays_more", "milestones")),
+                      "first_catch_only", "catch_again", "chat_points", "rarer_pays_more", "milestones")),
         # (user 2026-12-08: plugins never make their own rewards) each basket is a reward picked from Tools > Rewards;
         # their old name and cost boxes sat in the last tab (Sound) as leftovers (Dew's sweep 48)
         ("Channel Point Baskets", ("jar_reward_id", "honey_reward_id", "moon_reward_id", "kick_jars",
@@ -2120,7 +2123,7 @@ class CritterCatchSource(Source):
     steps = (("Put It On Screen", ("on_screen", "look")),
              ("How Viewers Catch", ("command", "chat_throws", "twitch_typed", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
                                     "first_catch_only",
-                                    "catch_again", "levels", "chat_points", "rarer_pays_more", "milestones")),
+                                    "catch_again", "chat_points", "rarer_pays_more", "milestones")),
              ("Channel Point Baskets", ("jar_rewards", "jar_reward_id", "honey_reward_id", "moon_reward_id",
                                         "kick_jars", "kick_jar_reward_id", "kick_honey_reward_id",
                                         "kick_moon_reward_id")),
@@ -2130,7 +2133,7 @@ class CritterCatchSource(Source):
     reward_picks = {**{f"{jar}_reward_id": ("twitch", lambda jar=jar: REWARDS.get(jar)) for jar in JARS},
                     **{f"kick_{jar}_reward_id": ("kick", lambda jar=jar: KICK_REWARDS.get(jar)) for jar in JARS}}
     form_hides = ("jar_cost", "honey_cost", "moon_cost", "jar_title", "honey_title", "moon_title")
-    labels = {"chat_points": "Chat Bot Points", "levels": "Critters Have Levels", "rarer_pays_more": "Rarer Critters Pay More",
+    labels = {"chat_points": "Chat Bot Points", "rarer_pays_more": "Rarer Critters Pay More",
               "milestones": "Field Journal Titles", "migrations": "Migrations", "migration_odds": "A Migration About 1 In",
               "seasonal": "Seasonal Critters", "recap_chat": "Recap In Chat", "chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too",
               "extension_button": "Catch Button In the Twitch Extension",
