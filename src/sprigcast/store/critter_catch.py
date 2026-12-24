@@ -80,9 +80,13 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 77, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 78, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
+          "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
+                    "The SprigCast Twitch extension, for its Catch button (optional)",
+                    "Bits turned on for the extension, for the Catch button (optional)",
+                    "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
           "new": "New 3D Baskets with real lighting: fine woven cane, a rope rim, a braided handle, glossy honey and a bud that opens into a flower."}
 
