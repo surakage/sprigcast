@@ -1092,10 +1092,67 @@ def look_of(spot: str, season: str, time: str) -> dict[str, Any]:
 _SCENES: dict[tuple, Any] = {}  # (detail, spot, season, time) -> the pond's picture (drawn once: it never changes)
 
 
-def _camera():
+# A cast is shown from three places (user 2026-12-24: "third person view and a close up at the lure in the water"): from
+# behind the angler as the line goes out, low over the water at the float while it waits and bites, and the whole pond
+# for the fight and the catch. The same numbers as VIEWS in tools/fish_art/pond_scenes.py, which renders each pond from
+# there; a pond without those pictures keeps the whole-pond view throughout.
+VIEWS = {"": (EYE, LOOK_AT, FOV), "behind": ((-17.0, 10.0, -31.0), (1.0, -3.5, 3.0), 38.0),
+         "close": ((1.2, 1.5, -8.5), (5.0, 0.5, 1.0), 26.0)}
+ANGLER_AT = (DOCK_X + 0.3, 1.25, DOCK_END - 2.2)  # where the angler stands on the dock
+ANGLER = Path(__file__).resolve().parent / "assets" / "pond_cast" / "angler"
+ANGLER_FOOT, ANGLER_TALL, ANGLER_PX = (138 / 280, 299 / 308), 308, 150 / 2.3  # its feet in the picture; dots a game unit
+_ANGLERS: dict[tuple, Any] = {}
+_NO_VIEW: set[tuple] = set()
+
+
+def _camera(view: str = ""):
     from sprigcast.core import lowpoly
 
-    return lowpoly.Camera(EYE, LOOK_AT, FOV, SCENE)
+    return lowpoly.Camera(*VIEWS.get(view, VIEWS[""]), SCENE)
+
+
+def view_of(phase: str) -> str:
+    return {"cast": "behind", "wait": "close", "bite": "close"}.get(phase, "")
+
+
+def _view_picture(detail: float, spot: str, season: str, time: str, view: str):
+    """A pond seen from behind the angler or close at the float, or None when that picture isn't there."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+
+    key = (detail, spot, season, time, view)
+    if key in _SCENES:
+        return _SCENES[key]
+    if key[1:] in _NO_VIEW:
+        return None
+    image = QImage(str(PONDS / f"{spot}-{season}-{time}-{view}.webp"))
+    if image.isNull():
+        _NO_VIEW.add(key[1:])
+        return None
+    _x, _y, w, h = SCENE
+    image = image.scaled(max(1, round(w * detail)), max(1, round(h * detail)), Qt.AspectRatioMode.IgnoreAspectRatio,
+                         Qt.TransformationMode.SmoothTransformation)
+    return _keep_scene(key, image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied))
+
+
+def _angler(p, camera, pose: str, detail: float) -> None:
+    """The angler on the dock, seen from behind."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage
+
+    x, y, k = camera.point(*ANGLER_AT)
+    tall = ANGLER_TALL / ANGLER_PX * k
+    key = (pose, round(tall * detail / 16))
+    image = _ANGLERS.get(key)
+    if image is None:
+        image = QImage(str(ANGLER / f"moplet-{pose}.webp"))
+        if len(_ANGLERS) > 6:
+            _ANGLERS.pop(next(iter(_ANGLERS)))
+        _ANGLERS[key] = image
+    if image.isNull():
+        return
+    wide = tall * image.width() / image.height()
+    p.drawImage(QRectF(x - wide * ANGLER_FOOT[0], y - tall * ANGLER_FOOT[1], wide, tall), image)
 
 
 def _shore(x: float, z: float) -> float:
@@ -1192,7 +1249,7 @@ PONDS = Path(__file__).resolve().parent / "assets" / "pond_cast" / "ponds"
 
 
 def _keep_scene(key: tuple, image):
-    if len(_SCENES) > 2:  # keep the look on screen and one more, not all 40
+    if len(_SCENES) > 4:  # keep the look on screen with its two cast views and a little more, not all 40
         _SCENES.pop(next(iter(_SCENES)))
     _SCENES[key] = image
     return image
@@ -1650,7 +1707,8 @@ def _how_line(settings: dict[str, Any]) -> str:
     return f"Type {word} · !fishhelp"
 
 
-def _drops(p, camera, seed: int, x: float, z: float, t: float, count: int = 10, power: float = 1.0) -> None:
+def _drops(p, camera, seed: int, x: float, z: float, t: float, count: int = 10, power: float = 1.0,
+           size: float = 1.0) -> None:
     """Water thrown up at (x, z) t seconds ago, falling back."""
     from sprigcast.core import lowpoly as lp
 
@@ -1661,15 +1719,35 @@ def _drops(p, camera, seed: int, x: float, z: float, t: float, count: int = 10, 
         if y < 0:
             continue
         qx, qy, qk = camera.point(x + vx * t, y, z + vz * t)
-        lp.orb(p, qx, qy, rng.uniform(0.22, 0.45) * qk, "#d6f1f6")
+        lp.orb(p, qx, qy, rng.uniform(0.22, 0.45) * qk * size, "#d6f1f6")
 
 
-def _bobber(p, camera, x: float, y: float, z: float) -> tuple[float, float, float]:
-    """A round float: glossy red on top, white below, a dark band and a little stem."""
+def _bobber(p, camera, x: float, y: float, z: float, size: float = 1.0, afloat: bool = False) -> tuple[float, float, float]:
+    """A round float: glossy red on top, white below, a dark band and a little stem. Seen close (afloat), it sits in
+    the water to its band: what is under the surface shows dimly, with a bright line where the water meets it."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QPen, QRadialGradient
 
+    if afloat:
+        wx, wy, k = camera.point(x, 0.0, z)
+        r = 0.98 * k * size
+        sx, sy = wx, wy + y * k - 0.12 * r
+        p.save()
+        p.setClipRect(QRectF(sx - 3 * r, sy - 4 * r, 6 * r, wy - (sy - 4 * r)))
+        _bobber(p, camera, x, (sy - wy) / k - 0.5 + 0.0, z, size)
+        p.restore()
+        p.save()
+        p.setClipRect(QRectF(sx - 3 * r, wy, 6 * r, 3 * r))
+        p.setOpacity(0.3)
+        _bobber(p, camera, x, (sy - wy) / k - 0.5, z, size)
+        p.restore()
+        half = math.sqrt(max(0.0, r * r - (wy - sy) ** 2))
+        p.setPen(QPen(QColor(255, 255, 255, 200), max(1.2, 0.05 * r), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawArc(QRectF(sx - half, wy - half * 0.16, 2 * half, half * 0.32), 180 * 16, 180 * 16)
+        return sx, sy, k * size
     sx, sy, k = camera.point(x, y + 0.5, z)
+    k *= size
     r = 0.98 * k
     ball = QRectF(sx - r, sy - r, 2 * r, 2 * r)
     p.setPen(QPen(QColor("#b01c1c"), 0.42 * k, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
@@ -2108,7 +2186,7 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
     p.restore()
 
 
-def _weather(p, box, v: dict[str, Any]) -> None:
+def _weather(p, box, v: dict[str, Any], camera=None) -> None:
     """Rain with rings where it lands, a storm's heavier slanted rain and lightning, snow in three depths, drifting
     fog banks, and wind: streaks, blown leaves and ruffled water. A few dozen plain shapes each, nothing blurred."""
     from PySide6.QtCore import QPointF, QRectF, Qt
@@ -2116,13 +2194,17 @@ def _weather(p, box, v: dict[str, Any]) -> None:
 
     weather, clock = v.get("weather", "clear"), float(v.get("clock") or 0.0)
     w, h, x0, y0 = box.width(), box.height(), box.x(), box.y()
-    camera = _camera()
+    camera = camera or _camera()
     open_water = not (v.get("season") == "winter" and v.get("spot") != "cove")  # not iced over
 
     def on_water(rng: random.Random) -> tuple[float, float, float]:
-        """A place on the pond (and how big things look there), spread evenly over it."""
+        """A place on the pond (and how big things look there), spread evenly over it; off the picture when it is
+        behind the camera."""
         turn, out = rng.uniform(0, math.tau), math.sqrt(rng.uniform(0.0, 0.72))
-        return camera.point(POND_A * out * math.cos(turn), 0.0, POND_B * out * math.sin(turn))
+        spot = (POND_A * out * math.cos(turn), 0.0, POND_B * out * math.sin(turn))
+        if float(camera.project((spot,))[1][0]) < 2.0:
+            return -9999.0, -9999.0, 0.0
+        return camera.point(*spot)
 
     if weather in ("rain", "storm"):
         storm = weather == "storm"
@@ -2490,16 +2572,33 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
     window.addRoundedRect(box, 30, 30)
     p.save()
     p.setClipPath(window)
-    camera = _camera()
     bx, _by, bz = BOBBER
     ice = v.get("season") == "winter" and v.get("spot") != "cove"  # fishing through a hole
     phase, at, clock = v.get("phase", "idle"), float(v.get("at") or 0.0), float(v.get("clock") or 0.0)
+    view = view_of(phase) if v.get("name") and settings.get("cast_views", True) else ""
+    if view:
+        plate = _view_picture(detail, v["spot"], v["season"], v["time"], view)
+        if plate is None:
+            view = ""
+        else:
+            p.drawImage(box, plate)
+            tint = {"fog": (226, 232, 230, 70), "rain": (40, 54, 70, 60), "storm": (40, 54, 70, 100),
+                    "snow": (214, 226, 240, 44), "wind": (206, 214, 200, 22)}.get(v.get("weather", "clear"))
+            if tint:
+                p.fillRect(box, QColor(*tint))
+    camera = _camera(view)
+    near = view == "close"
+    small = 0.55 if near else 1.0  # close at the float, things are drawn at their true size, not the sign-sized ones
     banner: list[tuple[str, float, Any, Any]] = []
     bar = None
     word = "!" + (str(settings.get("command") or "cast").strip().lstrip("!") or "cast")
     card = False
     if v.get("name"):  # the rod leans out from the dock's end; it bends and turns toward a fish that pulls
         base = camera.point(DOCK_X + 0.5, 1.7, DOCK_END - 1.0)
+        if view == "behind":  # the angler holds it
+            pose = "back" if at < 0.26 else "swing" if at < 0.44 else "throw" if at < 0.9 else "stand"
+            _angler(p, camera, pose if phase == "cast" else "stand", detail)
+            base = camera.point(ANGLER_AT[0] + 0.9, ANGLER_AT[1] + 1.9, ANGLER_AT[2] + 0.4)
         bend, lean = 0.0, 0.0
         fx, fz = bx, bz
         if phase == "cast":
@@ -2530,7 +2629,8 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
         rest = camera.point(*ROD_TIP)
         tip = camera.point(ROD_TIP[0] + bend * 0.62 + lean + sway, ROD_TIP[1] - bend * (1.0 if bend > 0 else 0.6),
                            ROD_TIP[2] + bend * 0.25)
-        tip = (*_rod(p, base, rest, tip, v.get("rod") or "twig"), tip[2])
+        if view != "close":  # close at the float the rod is out of the picture: only its line comes in
+            tip = (*_rod(p, base, rest, tip, v.get("rod") or "twig"), tip[2])
         gear = pg.RODS.get(v.get("rod") or "twig", pg.RODS["twig"])[0]
         if v.get("bait") in pg.BAIT:
             gear += f" · {pg.BAIT[v['bait']][0]}"
@@ -2548,11 +2648,17 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
                 grow = ((clock * 0.45 + i / 3) % 1.0)
                 _ring(p, camera, bx, bz, 1.6 + grow * 6.5, int(150 * (1 - grow)), 1.8)
             if at < 0.6:
-                _drops(p, camera, 11, bx, bz, at, 9, 0.8)
+                _drops(p, camera, 11, bx, bz, at, 9, 0.8 * small, small)
                 _ring(p, camera, bx, bz, 2 + at * 10, int(200 * (1 - at / 0.6)), 2.5)
             if dip > 0.05:
                 _ring(p, camera, bx, bz, 1.2 + dip * 3, int(220 * min(1.0, dip * 2)), 2.2)
-            end = _bobber(p, camera, bx, bob, bz)
+            if near and not ice:  # something dark noses up to the float before each nibble, and at the bite
+                for n in (1.6, 0.7, 0.0):
+                    come = 1 - min(1.0, abs(bite_in - n - 0.25) / 0.9)
+                    if come > 0:
+                        lp.shadow(p, camera, bx + 1.2 + (1 - come) * 5.0, -0.3, bz + 0.8 + (1 - come) * 2.5,
+                                  1.3 + 0.5 * come, int(170 * come))
+            end = _bobber(p, camera, bx, bob * small, bz, small, near)
             settle = min(1.0, at / 0.8)  # the line settles after the cast, sways in the breeze, and twitches at a nibble
             sag = 22 + 12 * settle + 4.5 * math.sin(clock * 1.1) - 30 * min(1.0, dip * 1.6)
             _line(p, tip, (end[0], end[1] - 0.9 * end[2]), sag, 185, 2.2 * math.sin(clock * 0.9 + 1) + 6 * dip * math.sin(clock * 30))
@@ -2561,10 +2667,12 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
             under = min(1.0, at / 0.15)
             _ring(p, camera, bx, bz, 2.4 + (clock * 9) % 4.0, 160, 2.4)
             _ring(p, camera, bx, bz, 5.0 + (clock * 7) % 4.0, 90)
-            _drops(p, camera, 12, bx, bz, at, 12, 1.0)
-            end = _bobber(p, camera, bx, -0.35 - 0.6 * under, bz)
+            _drops(p, camera, 12, bx, bz, at, 12, 1.0 * small, small)
+            if near and not ice:
+                lp.shadow(p, camera, bx + 0.5, -0.3, bz + 0.4, 1.9, 190)
+            end = _bobber(p, camera, bx, (-0.35 - 0.6 * under) * small, bz, small, near)
             _line(p, tip, (end[0], end[1] - 0.5 * end[2]), 26 * (1 - under), 220, 1.6 * math.sin(clock * 38))
-            sx, sy, k = camera.point(bx, 6.5, bz)
+            sx, sy, k = camera.point(bx, 6.5 if not near else 1.9, bz)
             _alert(p, pen, sx, sy - 10 + 4 * math.sin(at * 18), _pop(at / 0.25) * (1.0 if at < 0.9 else max(0.0, (1.1 - at) / 0.2)),
                    QColor("#ffd24a"))
             banner = [("A bite!", 30, QColor("#ffd24a"), QFont.Weight.Black), (gear, 20, pen.dim, QFont.Weight.DemiBold)]
@@ -2666,7 +2774,7 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
         how = "use channel points or type " + word if settings.get("twitch_reward_id") or \
             settings.get("kick_reward_id") else "type " + word
         banner = [(f"The pond is quiet. To fish, {how}", 26, pen.text_color, QFont.Weight.Bold)]
-    _weather(p, box, v)
+    _weather(p, box, v, camera)
     if v.get("sheet"):
         banner = []
         _sheet(p, pen, box, v["sheet"], detail)
