@@ -247,6 +247,7 @@ class Pen:
 
         if fit:
             size = self.fit(words, size, rect.width(), weight)
+            words = self.short(words, size, rect.width(), weight)  # at the smallest size it ends in "…", never spills
         self.p.setFont(self.font(size, weight))
         self.p.setPen(color if color is not None else self.text_color)
         align = align if align is not None else Qt.AlignmentFlag.AlignLeft

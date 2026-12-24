@@ -58,7 +58,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 83, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 84, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
@@ -1857,7 +1857,7 @@ def _hud(p, pen, box, banner, bar) -> None:
         fill = QRectF(track.x(), track.y(), max(14.0, track.width() * share), track.height())
         p.setBrush(tint)
         p.drawRoundedRect(fill, 7, 7)
-    fx, fy = track.x() + max(7.0, track.width() * share), track.center().y()
+    fx, fy = track.x() + max(22.0, track.width() * share), track.center().y()  # its tail stays on the track
     p.setBrush(QColor(255, 255, 255))
     p.drawEllipse(QPointF(fx, fy), 13, 8.5)  # a little fish, nose toward the hook
     p.drawPolygon(QPolygonF([QPointF(fx - 11, fy), QPointF(fx - 21, fy - 8), QPointF(fx - 21, fy + 8)]))
@@ -1869,6 +1869,8 @@ def _hud(p, pen, box, banner, bar) -> None:
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(QColor(230, 236, 240), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
     p.drawPath(hook)
+    if not need:  # nobody can help with this one
+        return
     chip = QRectF(plate.right() - 164, y - 2, 146, 30)
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(tint.red(), tint.green(), tint.blue(), 70))
@@ -2048,11 +2050,24 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
         pen.text(QRectF(x + 16, y + 410, w - 32, 24), f"{v.get('name', '')} has {v['total']:,} Leaves", 17, soft,
                  Qt.AlignmentFlag.AlignCenter, QFont.Weight.Bold)
     if v.get("helped"):  # who reeled, and each one's share
-        words = " · ".join(f"{n} +{got}" for n, _p, got in v["helped"][:3])
-        more = len(v["helped"]) - 3
-        size = pen.fit("Helpers: " + words, 17, w - 60, QFont.Weight.Bold)
-        pen.text(QRectF(x + 16, y + 410, w - 32, 24), "Helpers: " + words + (f" +{more} more" if more > 0 else ""), size,
-                 QColor(60, 140, 50), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Bold)
+        for shown_n in (3, 2, 1):  # as many helpers as fit at a readable size, long names cut short
+            names = [(n if len(n) <= 14 else n[:13].rstrip(" _-") + "…", got) for n, _p, got in v["helped"][:shown_n]]
+            more = len(v["helped"]) - len(names)
+            words = "Helpers: " + " · ".join(f"{n} +{got}" for n, got in names) + (f" +{more} more" if more > 0 else "")
+            if pen.width(words, 14, QFont.Weight.Bold) <= w - 40:
+                break
+        pen.text(QRectF(x + 20, y + 408, w - 40, 22), words, 17, QColor(60, 140, 50), Qt.AlignmentFlag.AlignCenter,
+                 QFont.Weight.Bold)
+    p.setBrush(Qt.BrushStyle.NoBrush)  # the card's edge goes on before the stamps, so it never cuts across them
+    p.setPen(QPen(tint, 5))
+    p.drawPath(shape)
+    if v.get("page") in pg.SPOTS:  # a ribbon on the card's bottom edge, inside the pond's picture
+        ribbon = QRectF(cx - 150, y + h - 14, 300, 30)
+        p.setPen(QPen(QColor(RARITY["legendary"][2]), 2))
+        p.setBrush(QColor(24, 28, 26, 240))
+        p.drawRoundedRect(ribbon, 15, 15)
+        pen.text(ribbon.adjusted(12, 0, -12, 0), f"{pg.SPOTS[v['page']]['name']} page done!", 19,
+                 QColor(RARITY["legendary"][2]), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
     stamp = _pop((at - 0.9) / 0.3)
     for words, color, sx, turn, shown_ in (("NEW!", QColor(230, 60, 60), x + 12, -14, v.get("new")),
                                            ("RECORD!", QColor(236, 176, 40), x + w - 12, 12, v.get("record"))):
@@ -2062,7 +2077,7 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
         p.translate(sx, y + 64)
         p.rotate(turn)
         p.scale(stamp, stamp)
-        width = 92 if words == "NEW!" else 132
+        width = 112 if words == "NEW!" else 156  # the burst is as wide as its word needs, so no letter is cut
         star = QPainterPath()
         for i in range(24):
             r = (width / 2) * (1.0 if i % 2 == 0 else 0.84)
@@ -2073,20 +2088,17 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
         p.setPen(QPen(QColor(255, 255, 255), 3))
         p.setBrush(color)
         p.drawPath(star)
-        pen.text(QRectF(-width / 2 + 10, -18, width - 20, 36), words, 21, QColor(255, 255, 255), Qt.AlignmentFlag.AlignCenter,
-                 QFont.Weight.Black)
+        room = width * 0.66
+        pen.text(QRectF(-width / 2, -20, width, 40), words, pen.fit(words, 22, room, QFont.Weight.Black),
+                 QColor(255, 255, 255), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
         p.restore()
-    if v.get("page") in pg.SPOTS:
-        pen.text(QRectF(x, y + h + 4, w, 30), f"{pg.SPOTS[v['page']]['name']} page done!", 22, QColor(RARITY["legendary"][2]),
-                 Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(tint, 5))
-    p.drawPath(shape)
     if rare:  # sparkles round the card
         for i in range(8):
             a = at * 1.3 + i * math.pi / 4
             sx, sy = cx + math.cos(a) * w * 0.56, cy + math.sin(a) * h * 0.53
             s = 7 + 4 * math.sin(at * 5 + i)
+            sx = max(SCENE[0] + 24, min(SCENE[0] + SCENE[2] - 24, sx))  # they stay inside the pond's picture
+            sy = max(SCENE[1] + 24, min(SCENE[1] + SCENE[3] - 24, sy))
             spark = QPainterPath(QPointF(sx, sy - s))
             for dx, dy in ((0.25, -0.25), (1, 0), (0.25, 0.25), (0, 1), (-0.25, 0.25), (-1, 0), (-0.25, -0.25), (0, -1)):
                 spark.lineTo(QPointF(sx + dx * s, sy + dy * s))
@@ -2228,7 +2240,8 @@ def _sheet(p, pen, box, sheet: dict[str, Any], detail: float) -> None:
                 picture(kind, QRectF(row.x() + 62, row.y() + 5, 104, 56))
                 shift = 182
             room = row.width() - shift - 170
-            pen.text(QRectF(row.x() + shift, row.y() + 7, room, 30), name, pen.fit(name, 23, room, black), ink, left, black)
+            pen.text(QRectF(row.x() + shift, row.y() + 7, room, 30), pen.short(name, 18, room, black),
+                     max(18, pen.fit(name, 23, room, black)), ink, left, black, fit=False)
             pen.text(QRectF(row.x() + shift, row.y() + 35, room, 24), what, pen.fit(what, 17, room, bold), soft, left, bold)
             pen.text(QRectF(row.right() - 166, row.y(), 150, 66), much, 26, QColor(46, 122, 44), right, black)
         return
@@ -2245,15 +2258,17 @@ def _sheet(p, pen, box, sheet: dict[str, Any], detail: float) -> None:
         p.drawRoundedRect(cell, 14, 14)
         p.setBrush(QColor(RARITY[rarity][2]))
         p.drawRoundedRect(QRectF(cell.x() + 12, cell.y() + 8, cell.width() - 24, 5), 2.5, 2.5)
-        top = cell.height() * (0.52 if single else 0.42)
+        top = cell.height() * (0.44 if single else 0.42)
         picture(kind, QRectF(cell.x() + 14, cell.y() + 18, cell.width() - 28, top - 4))
         lines = [(name, 18, ink, black), (f"{cm} cm · {kg} kg", 17, QColor(46, 122, 44), black),
                  (("★" * stars + "☆" * (3 - stars) + "  " if stars else "") + f"Caught {n}", 15, soft, bold),
                  (" · ".join(t for t in (spot, day) if t), 14, soft, bold)]
         if single and kind in ROW_BY_ID:
-            lines.append((_when_line(kind).split(" bites ", 1)[-1].capitalize(), 13, soft, bold))
+            lines.append(("Bites " + _when_line(kind).split(" bites ", 1)[-1], 13, soft, bold))
         if single and helped:
-            lines.append(("Reeled in with " + ", ".join(helped), 14, soft, bold))
+            cut = [n if len(n) <= 16 else n[:15].rstrip(" _-") + "…" for n in helped[:3]]
+            lines.append(("Reeled in with " + ", ".join(cut) + (f" +{len(helped) - 3}" if len(helped) > 3 else ""),
+                          14, soft, bold))
         at = cell.y() + 18 + top
         for words, size, color, weight in lines:
             fitted = pen.fit(words, size * big, cell.width() - 16, weight)
