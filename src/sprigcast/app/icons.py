@@ -806,13 +806,19 @@ def paint_bubble_tile(p: QPainter, r: QRectF, top: str, bottom: str, edge: str, 
     if not glow:
         # (user 2026-12-04 "why do they still look like they have a glow") a button's tile as the buttons are: its
         # colour evenly, a light shade just inside the edge (theme.pearl_fill), the dark rim; no lit cap or line
+        # (user 2026-12-24 "along with the icons give them life as well") lit like the buttons: lighter through the
+        # top, its colour through the body, a darker ledge at the foot, a lit hairline inside the top edge and the
+        # firm dark rim. Drawn once per size into the tile cache, so it costs nothing per paint.
+        lit = QLinearGradient(box.topLeft(), box.bottomLeft())  # (Petal: the tile's light shade to its middle shade)
+        lit.setColorAt(0, QColor(top))
+        lit.setColorAt(1, QColor(bottom))
         p.setPen(QPen(QColor(edge), rim))
-        p.setBrush(QColor(bottom))
+        p.setBrush(lit)
         p.drawRoundedRect(box, radius, radius)
-        inner = QRectF(box.x() + rim, box.y() + rim, box.width() - 2 * rim, box.height() - 2 * rim)
-        p.setPen(QPen(QColor(0, 0, 0, 45), 1.5 * hair))
+        p.setPen(QPen(QColor(255, 255, 255, 140), 1.5 * hair))  # the light line inside the top
+        p.drawLine(QPointF(box.x() + radius * 0.85, box.y() + rim + hair),
+                   QPointF(box.right() - radius * 0.85, box.y() + rim + hair))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(inner, radius * 0.85, radius * 0.85)
         return
     shade = QLinearGradient(r.topLeft(), r.bottomLeft())
     shade.setColorAt(0, QColor(top))

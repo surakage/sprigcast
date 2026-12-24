@@ -616,8 +616,7 @@ def raised(color: str, top: float = 0.14, bottom: float = -0.07, shine: float = 
     # (user 2026-12-04 "do it for the others too that has a glow like the send button for chat or anything else")
     # no lit top or glow on any button: the colour evenly, shading a little darker just inside every edge (as
     # pearl_fill); `top`, `bottom` and `shine` kept for callers, unused
-    return (f"qradialgradient(cx:0.5, cy:0.5, radius:0.6, fx:0.5, fy:0.5, stop:0 {color}, stop:0.6 {color},"
-            f" stop:0.86 {shade(color, -0.035)}, stop:1 {shade(color, -0.1)})")
+    return lit_fill(color)  # (user 2026-12-24) lit, shaded, on its ledge, as every button
 
 
 def rim(color: str) -> str:
@@ -708,8 +707,21 @@ def pearl_fill(c: str, glow: float = 1.0, toward: str = "#000000", depth: float 
     # (user 2026-12-04 "the glow inside the button is too strong remove the glow and leave the shadow in the
     # interior around the button") flat colour through the middle, only the shade toward the edge; `glow` kept for
     # callers, unused
-    return (f"qradialgradient(cx:0.5, cy:0.5, radius:0.6, fx:0.5, fy:0.5, stop:0 {c},"
-            f" stop:0.6 {c}, stop:0.86 {mix(c, toward, 0.035 * depth)}, stop:1 {mix(c, toward, 0.1 * depth)})")
+    return lit_fill(c, toward, depth)
+
+
+def lit_fill(c: str, toward: str = "#000000", depth: float = 1.0) -> str:
+    """(user 2026-12-24 "make sure the buttons pop ... proper shading, lighting, outlining and shadow to show that
+    its an actual thing to press"; Petal's "Raised buttons" recipe, user "perfect") a raised button in one gradient:
+    a light line along the inside top (lighting), lighter at the top to a touch darker lower down (shading), then a
+    hard dark ledge along its foot (its shadow), inside the button's rim (outline). The ledge sits in the button's
+    own box, so no button changes size and nothing around it moves; pressed and off states use a flat fill, so a
+    pressed button loses its ledge and reads sunk. No effect, no blur: as cheap to draw as a flat fill."""
+    line = 0.16 if luminance(c) < 0.2 else 0.45  # (Petal) a softer light line on the dark plain button
+    ledge = mix(c, toward, 0.34 * depth)
+    return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {mix(c, '#ffffff', line)},"
+            f" stop:0.05 {mix(c, '#ffffff', line)}, stop:0.06 {mix(c, '#ffffff', 0.16)},"
+            f" stop:0.86 {mix(c, toward, 0.06 * depth)}, stop:0.87 {ledge}, stop:1 {ledge})")
 
 
 def pearl_rim(c: str) -> str:
@@ -878,7 +890,7 @@ def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "Q
     Every one-off button style in the app builds on this rather than painting its own fill."""
     parts = [x.strip() for x in selector.split(",")]
     sel = lambda state: ", ".join(f"{x}{state}" for x in parts)  # noqa: E731
-    fill = pearl_fill  # (user 2026-12-04) no glow on any button: an even fill, a light shade inside the edge
+    fill = pearl_fill  # (user 2026-12-24) every button raised: lit_fill
     return (
         f"{sel('')} {{ background: {fill(_FILL)}; color: {TEXT}; border: 1px solid {_RIM};"
         f" border-radius: {radius}px; padding: {padding}; font-weight: 700; {extra} }}"
