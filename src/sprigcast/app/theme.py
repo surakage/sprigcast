@@ -7,6 +7,8 @@ overrides it.
 
 from __future__ import annotations
 
+import re
+
 import logging
 import os
 import sys
@@ -721,6 +723,19 @@ def lit_fill(c: str, toward: str = "#000000", depth: float = 1.0) -> str:
     return _lit(c, toward, depth, 0.07, 0.86)
 
 
+_RIM_AT = re.compile(r"(border: 1px solid (#[0-9a-fA-F]{6});)")
+
+
+def raise_up(style: str) -> str:
+    """(user 2026-12-24) the button's shadow: its foot edge a deeper shade of its rim, the same 1 px width, so the
+    button sits up off the surface without a stripe and without changing size."""
+    return _RIM_AT.sub(lambda m: f"{m.group(1)} border-bottom-color: {foot_edge(m.group(2))};", style)
+
+
+def foot_edge(rim_colour: str) -> str:
+    return mix(rim_colour, "#000000", 0.45)
+
+
 def disc_fill(c: str, toward: str = "#000000", depth: float = 1.0) -> str:
     """lit_fill for a round button: its light line and ledge sit further in, where the circle is wide enough to
     show them (Petal 415: on the header discs they were clipped away by the round edge)."""
@@ -728,13 +743,15 @@ def disc_fill(c: str, toward: str = "#000000", depth: float = 1.0) -> str:
 
 
 def _lit(c: str, toward: str, depth: float, line_end: float, ledge_at: float, start: float = 0.0) -> str:
-    line = 0.14 if luminance(c) < 0.2 else 0.45  # (Petal) white 45%; 14% on the dark plain button
+    """(user 2026-12-24 "The shadow at the bottom makes it look weird": no hard band) the light line at the top,
+    then a smooth shade from a touch lighter down to a touch darker at the foot; the shadow is the darker foot edge
+    (raise_up), not a stripe inside the button."""
+    line = 0.14 if luminance(c) < 0.2 else 0.4  # (Petal) a softer light line on the dark plain button
     lit = mix(c, '#ffffff', line)
-    ledge = mix(c, toward, 0.34 * depth)
-    head = f"stop:0 {mix(c, '#ffffff', 0.16)}, stop:{start} {lit}," if start else f"stop:0 {lit},"
+    head = f"stop:0 {mix(c, '#ffffff', 0.12)}, stop:{start} {lit}," if start else f"stop:0 {lit},"
     return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, {head}"
-            f" stop:{line_end} {lit}, stop:{line_end + 0.01:.2f} {mix(c, '#ffffff', 0.16)},"
-            f" stop:{ledge_at} {mix(c, toward, 0.06 * depth)}, stop:{ledge_at + 0.01:.2f} {ledge}, stop:1 {ledge})")
+            f" stop:{line_end} {lit}, stop:{line_end + 0.01:.2f} {mix(c, '#ffffff', 0.14)},"
+            f" stop:0.55 {c}, stop:1 {mix(c, toward, 0.16 * depth)})")
 
 
 def pearl_rim(c: str) -> str:
@@ -745,13 +762,13 @@ def pearl_disc(size: int, selector: str = "QPushButton") -> str:
     inner = size - 2
     body = disc_fill(PEARL)
     hover = disc_fill("#fbfaf6")
-    return (
+    return raise_up((
         f"{selector} {{ background: {body}; border: 1px solid #8f8c82; border-radius: {size // 2}px; padding: 0;"
         f" min-height: {inner}px; max-height: {inner}px; min-width: {inner}px; max-width: {inner}px; }}"
         f"{selector}:hover {{ background: {hover}; }}"
         f"{selector}:pressed {{ background: #d6d4cb; }}"
         f"{selector}::menu-indicator {{ width: 0; image: none; }}"
-    )
+    ))
 
 
 def pearl_mute_disc(size: int, selector: str = "QPushButton") -> str:
@@ -759,7 +776,7 @@ def pearl_mute_disc(size: int, selector: str = "QPushButton") -> str:
     sound's mute: the off-white pearl of Record and Go Live with a deeper shade inside its edge and a darker rim;
     only the icon's colour says playing (green) or muted (red)."""
     inner = size - 2
-    return (
+    return raise_up((
         f"{selector} {{ background: {pearl_fill(PEARL, depth=2.2)}; border: 1px solid #6f6c63;"
         f" border-radius: {size // 2}px; padding: 0;"
         f" min-height: {inner}px; max-height: {inner}px; min-width: {inner}px; max-width: {inner}px; }}"
@@ -767,7 +784,7 @@ def pearl_mute_disc(size: int, selector: str = "QPushButton") -> str:
         f"{selector}:pressed {{ background: {pearl_fill('#dedcd3', depth=2.2)}; }}"
         f"{selector}:checked {{ background: {pearl_fill(PEARL, depth=2.2)}; border-color: #6f6c63; }}"
         f"{selector}::menu-indicator {{ width: 0; image: none; }}"
-    )
+    ))
 
 
 MUTE_ON_INK = "#17a85a"  # a sound playing: its speaker green on the pearl
@@ -780,14 +797,14 @@ def job_style(colour: str, radius: int, padding: str, selector: str = "QPushButt
     parts = [x.strip() for x in selector.split(",")]
     sel = lambda state: ", ".join(f"{x}{state}" for x in parts)  # noqa: E731
     rim_c = bubble_rim(colour)
-    return (
+    return raise_up((
         f"{sel('')} {{ background: {bubble(colour)}; color: #ffffff; border: 1px solid {rim_c};"
         f" border-radius: {radius}px; padding: {padding}; font-weight: 700; {extra} }}"
         f"{sel(':hover')} {{ background: {bubble(mix(colour, '#ffffff', 0.1))}; border-color: {rim_c}; }}"
         f"{sel(':pressed')} {{ background: {shade(colour, -0.1)}; border-color: {rim_c}; }}"
         f"{sel(':disabled')} {{ background: {mix(colour, BG, 0.5)}; color: rgba(255, 255, 255, 0.7); }}"
         + "".join(f"{x}::menu-indicator {{ width: 0; image: none; }}" for x in parts)
-    )
+    ))
 
 
 def hue_ink(colour: str) -> str:
@@ -809,7 +826,7 @@ def disc_style(size: int = 38, selector: str = "QPushButton", extra: str = "", r
     # (user 2026-12-04) Light's pale discs: the pearl bubble, darker toward the edge from the inside
     fill = lambda c: disc_fill(c)  # noqa: E731 (user 2026-12-24) raised like every round button
     edge = pearl_rim(DISC) if _pale(DISC) else rim(DISC)
-    return (
+    return raise_up((
         f"{selector} {{ background: {fill(DISC)}; color: {DISC_ICON}; border: 1px solid {edge};"
         f" border-radius: {size // 2}px; padding: 0; min-height: {inner}px; max-height: {inner}px;"
         f" min-width: {inner}px; max-width: {inner}px; {extra} }}"
@@ -819,7 +836,7 @@ def disc_style(size: int = 38, selector: str = "QPushButton", extra: str = "", r
         + (f"{selector}:focus {{ border-color: {ACCENT}; }}" if ring else "") +
         f"{selector}:disabled {{ background: {shade(DISC, -0.02)}; }}"
         f"{selector}::menu-indicator {{ width: 0; image: none; }}"
-    )
+    ))
 
 
 CLOSE_RED = "#ec3b48"  # every × (Close, Cancel, Remove, Clear): a red disc with a white cross (user 2026-12-02)
@@ -841,7 +858,7 @@ def color_disc(size: int, base: str, selector: str = "QPushButton", extra: str =
     def rim(c: str) -> str:
         return bubble_rim(c)
 
-    return (
+    return raise_up((
         f"{selector} {{ background: {raised(base)}; color: #ffffff; border: 1px solid {rim(base)};"
         f" border-radius: {size // 2}px; padding: 0; min-height: {inner}px; max-height: {inner}px;"
         f" min-width: {inner}px; max-width: {inner}px; {extra} }}"
@@ -851,7 +868,7 @@ def color_disc(size: int, base: str, selector: str = "QPushButton", extra: str =
         f"{selector}:checked:hover {{ background: {raised(shade(on, 0.06))}; }}"
         f"{selector}:disabled {{ background: {shade(base, -0.2)}; }}"
         f"{selector}::menu-indicator {{ width: 0; image: none; }}"
-    )
+    ))
 
 
 PRIMARY_STYLE = (  # the one big "do it" button on a panel, such as Go
@@ -875,8 +892,10 @@ GO_LIVE_STYLE = (
     f"QPushButton:hover {{ background: {GO_FILL_HOVER}; border-color: {GO_RIM}; }}"
     f"QPushButton:disabled {{ background: transparent; color: {MUTED}; border-color: {BUTTON_OFF_EDGE}; }}"
 )
+GO_LIVE_STYLE = raise_up(GO_LIVE_STYLE)
 NOTE_STYLE = f"background: {SELECT_BG}; color: {SELECT_TEXT}; border-radius: 12px;"  # inline notes and banners
 MUTED_STYLE = f"color: {MUTED}"
+PRIMARY_STYLE = raise_up(PRIMARY_STYLE)  # (user 2026-12-24) a darker foot edge: its shadow
 
 
 # Light's buttons (mockup "body.light .btn"): white shading down to a pale grey-green, a grey edge.
@@ -904,7 +923,7 @@ def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "Q
     parts = [x.strip() for x in selector.split(",")]
     sel = lambda state: ", ".join(f"{x}{state}" for x in parts)  # noqa: E731
     fill = pearl_fill  # (user 2026-12-24) every button raised: lit_fill
-    return (
+    return raise_up((
         f"{sel('')} {{ background: {fill(_FILL)}; color: {TEXT}; border: 1px solid {_RIM};"
         f" border-radius: {radius}px; padding: {padding}; font-weight: 700; {extra} }}"
         f"{sel(':hover')} {{ background: {fill(_FILL_HOVER)}; border-color: {_RIM}; }}"
@@ -912,7 +931,7 @@ def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "Q
         f"{sel(':checked')} {{ background: {SELECT_BG}; color: {SELECT_TEXT}; border-color: {SELECT_EDGE}; }}"
         f"{sel(':disabled')} {{ background: transparent; color: {MUTED}; border-color: {BUTTON_OFF_EDGE}; }}"
         + "".join(f"{x}::menu-indicator {{ width: 0; image: none; }}" for x in parts)
-    )
+    ))
 
 
 
@@ -952,6 +971,7 @@ REMOVE_PILL = (
     "QPushButton:pressed { background: #b02a31; }"
     "QPushButton:disabled { background: rgba(214, 64, 72, 0.35); color: rgba(255, 255, 255, 0.7);"
     " border-color: rgba(156, 34, 41, 0.45); }")
+REMOVE_PILL = raise_up(REMOVE_PILL)  # (user 2026-12-24) a darker foot edge: its shadow
 
 # (user 2026-12-02: "all save buttons are green, remove buttons are red, apply I will let you decide")
 # Save: the mockup's light green in both modes, dark words; a Save with nothing to save stays green, just faded.
@@ -973,6 +993,8 @@ APPLY_COLORS = (
     "QPushButton:enabled:pressed { background: #4c9bd1; }"
     "QPushButton:disabled { background: rgba(98, 174, 226, 0.35); color: rgba(11, 34, 54, 0.6);"
     " border: 1px solid rgba(58, 128, 181, 0.5); }")
+SAVE_COLORS = raise_up(SAVE_COLORS)  # (user 2026-12-24) a darker foot edge: its shadow
+APPLY_COLORS = raise_up(APPLY_COLORS)  # (user 2026-12-24) a darker foot edge: its shadow
 
 # Defaults (user 2026-12-03: "give default a color as well"): warm amber, "put it back", apart from Save's green,
 # Apply's blue and Remove's red.
@@ -984,6 +1006,7 @@ RESET_COLORS = (
     "QPushButton:enabled:pressed { background: #d9982c; }"
     "QPushButton:disabled { background: rgba(232, 168, 58, 0.35); color: rgba(58, 37, 4, 0.6);"
     " border: 1px solid rgba(176, 122, 30, 0.5); }")
+RESET_COLORS = raise_up(RESET_COLORS)  # (user 2026-12-24) a darker foot edge: its shadow
 
 # Cancel (user 2026-12-03: "Cancel buttons need a color"): a cool slate, "leave it as it was", calmer than the
 # four above so it never reads as the main button.
@@ -995,6 +1018,7 @@ CANCEL_COLORS = (
     "QPushButton:enabled:pressed { background: #7a8ca2; }"
     "QPushButton:disabled { background: rgba(133, 151, 173, 0.35); color: rgba(16, 27, 39, 0.6);"
     " border: 1px solid rgba(93, 111, 134, 0.5); }")
+CANCEL_COLORS = raise_up(CANCEL_COLORS)  # (user 2026-12-24) a darker foot edge: its shadow
 
 # Sap (user 2026-12-16, Chat Bot live data): teal, "pull live data in", a job of its own (Insert Sap, Look).
 SAP_COLORS = (
@@ -1024,6 +1048,9 @@ TEST_COLORS = (
     "QPushButton:enabled:pressed { background: #8a6bdc; }"
     "QPushButton:disabled { background: rgba(154, 123, 232, 0.35); color: rgba(29, 15, 61, 0.6);"
     " border: 1px solid rgba(107, 79, 192, 0.5); }")
+SAP_COLORS = raise_up(SAP_COLORS)  # (user 2026-12-24) a darker foot edge: its shadow
+INFO_COLORS = raise_up(INFO_COLORS)  # (user 2026-12-24) a darker foot edge: its shadow
+TEST_COLORS = raise_up(TEST_COLORS)  # (user 2026-12-24) a darker foot edge: its shadow
 
 
 def make_cross(button, size: int = 30, styled: bool = True, extra: str = "", red: bool = False):

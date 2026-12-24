@@ -794,14 +794,6 @@ def tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = Fals
     return _tiles[key]
 
 
-def _lifted(box: QRectF, radius: float, rim: float, band: float) -> QPainterPath:
-    """The tile's face above its ledge: the inner rounded shape raised by the ledge's height."""
-    face = QPainterPath()
-    face.addRoundedRect(QRectF(box.x() + rim / 2, box.y() + rim / 2, box.width() - rim, box.height() - rim - band),
-                        radius * 0.9, radius * 0.9)
-    return face
-
-
 def paint_bubble_tile(p: QPainter, r: QRectF, top: str, bottom: str, edge: str, ratio: float = 1.0,
                       bold: bool = False, glow: bool = True, ledge: bool = False) -> None:
     """(user 2026-12-04 "the icons need a make over ... it does not feel clean and looks fuzzy") A leaf's tile in the
@@ -824,15 +816,12 @@ def paint_bubble_tile(p: QPainter, r: QRectF, top: str, bottom: str, edge: str, 
         p.setPen(QPen(QColor(edge), rim))
         p.setBrush(lit)
         p.drawRoundedRect(box, radius, radius)
-        if ledge:  # (Petal 415, user OK) a tile you press stands on a hard dark ledge at its foot, inside its rim
-            band = 2 * hair  # two screen pixels
-            foot = QPainterPath()
-            foot.addRoundedRect(box, radius, radius)
-            cut = QPainterPath()
-            cut.addRect(QRectF(box.x(), box.bottom() - rim - band - radius, box.width(), rim + band + radius))
+        if ledge:  # (user 2026-12-24: no hard band) a tile you press: its rim deeper along the foot, its shadow
             p.save()
-            p.setClipPath(foot.intersected(cut).subtracted(_lifted(box, radius, rim, band)))
-            p.fillRect(box, QColor(edge))
+            p.setClipRect(QRectF(box.x() - rim, box.center().y() + box.height() * 0.2, box.width() + 2 * rim, box.height()))
+            p.setPen(QPen(QColor(edge).darker(170), rim))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(box, radius, radius)
             p.restore()
         p.setPen(QPen(QColor(255, 255, 255, 140), 1.5 * hair))  # the light line inside the top
         p.drawLine(QPointF(box.x() + radius * 0.85, box.y() + rim + hair),

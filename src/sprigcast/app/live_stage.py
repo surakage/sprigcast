@@ -242,12 +242,16 @@ HEADER_WARN_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0 16px", extra=
 # (0.8 flat layout, user OK 12-23) the one loud button: Go Live in Go's green with its word; live, it turns On Air pink
 # and says End Stream, its waves blinking white and pale pink.
 HEADER_GO_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 18px 0px 14px", extra=_PIN + " font-weight: 800;") + (
-    f"QPushButton {{ background: {theme.lit_fill(theme.ACCENT)}; color: {theme.ACCENT_TEXT}; border-color: #2fae6b; }}"
-    f"QPushButton:hover {{ background: {theme.lit_fill(theme.ACCENT_HOVER)}; border-color: #2fae6b; }}"
+    f"QPushButton {{ background: {theme.lit_fill(theme.ACCENT)}; color: {theme.ACCENT_TEXT}; border-color: #2fae6b;"
+    f" border-bottom-color: {theme.foot_edge('#2fae6b')}; }}"
+    f"QPushButton:hover {{ background: {theme.lit_fill(theme.ACCENT_HOVER)}; border-color: #2fae6b;"
+    f" border-bottom-color: {theme.foot_edge('#2fae6b')}; }}"
     f"QPushButton:pressed {{ background: #3cc27c; }}")
 HEADER_END_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 18px 0px 14px", extra=_PIN + " font-weight: 800;") + (
-    f"QPushButton {{ background: {theme.lit_fill(theme.LIVE)}; color: #ffffff; border-color: {theme.LIVE_EDGE}; }}"
-    f"QPushButton:hover {{ background: {theme.lit_fill(theme.LIVE_HOVER)}; border-color: {theme.LIVE_EDGE}; }}")
+    f"QPushButton {{ background: {theme.lit_fill(theme.LIVE)}; color: #ffffff; border-color: {theme.LIVE_EDGE};"
+    f" border-bottom-color: {theme.foot_edge(theme.LIVE_EDGE)}; }}"
+    f"QPushButton:hover {{ background: {theme.lit_fill(theme.LIVE_HOVER)}; border-color: {theme.LIVE_EDGE};"
+    f" border-bottom-color: {theme.foot_edge(theme.LIVE_EDGE)}; }}")
 LIVE_BLINK = "#ffd6e4"  # the waves' second step on the pink button
 GO_INK = theme.ACCENT_TEXT
 
