@@ -6947,7 +6947,7 @@
  "Names on the Card": "Noms sur la carte",
  "Names split by commas or spaces. kick:name, twitch:name or youtube:name keeps a name to one place. Up to 25 names. Leave empty for everyone Who Can Use It allows.": "Noms séparés par des virgules ou des espaces. kick:nom, twitch:nom ou youtube:nom limite un nom à une plateforme. Jusqu'à 25 noms. Laissez vide pour tous ceux qu'autorise Qui peut l'utiliser.",
  "Nap": "Sieste",
- "Needs a Look": "Il faut un style",
+ "Needs a Look": "À vérifier",
  "Needs a canvas of {side}p at {fps} fps or more: Settings › Canvas": "Il faut un canevas de {side}p à {fps} i/s ou plus : Réglages › Canevas",
  "Needs {plugin}": "Nécessite {plugin}",
  "Neon": "Néon",
@@ -8532,5 +8532,12 @@
  "Best for This PC": "Le mieux pour ce PC",
  "Checking Your PC": "Vérification de votre PC",
  "Where it crashed (the dump itself stays on this PC)": "Où il a planté (le vidage reste sur ce PC)",
- "{n} Found on This PC": "{n} trouvés sur ce PC"
+ "{n} Found on This PC": "{n} trouvés sur ce PC",
+ "Changed Today": "Modifié aujourd'hui",
+ "Changed Yesterday": "Modifié hier",
+ "Changed This Week": "Modifié cette semaine",
+ "Changed This Month": "Modifié ce mois-ci",
+ "Changed Last Month": "Modifié le mois dernier",
+ "Changed This Year": "Modifié cette année",
+ "Changed Over a Year Ago": "Modifié il y a plus d'un an"
 }

@@ -6961,7 +6961,7 @@
  "Names on the Card": "Nombres en la tarjeta",
  "Names split by commas or spaces. kick:name, twitch:name or youtube:name keeps a name to one place. Up to 25 names. Leave empty for everyone Who Can Use It allows.": "Nombres separados por comas o espacios. kick:nombre, twitch:nombre o youtube:nombre limita un nombre a un sitio. Hasta 25 nombres. Déjalo vacío para todos los que permita Quién puede usarlo.",
  "Nap": "Siesta",
- "Needs a Look": "Necesita un estilo",
+ "Needs a Look": "Por revisar",
  "Needs a canvas of {side}p at {fps} fps or more: Settings › Canvas": "Necesita un lienzo de {side}p a {fps} fps o más: Ajustes › Lienzo",
  "Needs {plugin}": "Necesita {plugin}",
  "Neon": "Neón",
@@ -7946,7 +7946,7 @@
  "‹ Lighter": "‹ Más claro",
  "↑↓ Move  ·  Enter Run  ·  Esc Close": "↑↓ Mover  ·  Intro Ejecutar  ·  Esc Cerrar",
  "✓ Open Now": "✓ Abrir ahora",
- "Brought In": "Traído",
+ "Brought In": "Importado",
  "Of {n} Sources": "De {n} fuentes",
  "Pick One": "Elige uno",
  "What Comes Over": "Lo que se trae",
@@ -8548,5 +8548,12 @@
  "Best for This PC": "Lo mejor para este PC",
  "Checking Your PC": "Revisando tu PC",
  "Where it crashed (the dump itself stays on this PC)": "Dónde falló (el volcado se queda en este PC)",
- "{n} Found on This PC": "{n} encontrados en este PC"
+ "{n} Found on This PC": "{n} encontrados en este PC",
+ "Changed Today": "Cambiado hoy",
+ "Changed Yesterday": "Cambiado ayer",
+ "Changed This Week": "Cambiado esta semana",
+ "Changed This Month": "Cambiado este mes",
+ "Changed Last Month": "Cambiado el mes pasado",
+ "Changed This Year": "Cambiado este año",
+ "Changed Over a Year Ago": "Cambiado hace más de un año"
 }
