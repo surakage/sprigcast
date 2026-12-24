@@ -48,11 +48,13 @@ def test_the_list_switch_is_the_alerts_own(form):
     assert d.values()["raid_on"] is False
     alert_list.pick(d, "raid_on")
     QApplication.processEvents()
-    assert d.preview_focus is None and not d.play.isEnabled()  # off: nothing of its own to play
+    # off: the Preview still shows the picked alert, faint, and there's nothing to play
+    assert d.preview_focus == "twitch:raid" and d.preview.faded and not d.play.isEnabled()
     assert not d._list_pages["raid_on"].off_note.isHidden()
     d.fields["raid_on"].setChecked(True)
     d._show_rows()
     assert row.switch.isChecked() and d.preview_focus == "twitch:raid" and d.play.isEnabled()
+    assert not d.preview.faded
     alert_list.pick(d, "All Alerts")  # the Preview keeps the last alert
     assert d.preview_focus == "twitch:raid"
 

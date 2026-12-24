@@ -64,7 +64,7 @@ class _Row(QPushButton):
         self.setStyleSheet(
             f"QPushButton {{ background: transparent; border: none; border-bottom: 1px solid {line};"
             f" border-radius: 0px; min-height: {ROW_H - 1}px; max-height: {ROW_H - 1}px; padding: 0px; }}"
-            f"QPushButton:hover {{ background: {theme.PANE_TITLE}; }}"
+            f"QPushButton:hover {{ background: {theme.mix(theme.PANE_FILL, theme.RAISED, 0.5)}; }}"
             f"QPushButton:checked {{ background: {theme.RAISED}; }}")
         row = QHBoxLayout(self)
         row.setContentsMargins(EDGE, 0, 14, 0)
@@ -87,7 +87,7 @@ def _group_row(name: str) -> QWidget:
     row.setObjectName("alertGroup")
     row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     row.setFixedHeight(ROW_H - 4)
-    row.setStyleSheet(f"#alertGroup {{ background: transparent; border: none;"
+    row.setStyleSheet(f"#alertGroup {{ background: {theme.PANE_TITLE}; border: none;"  # (Petal 418) groups stand apart
                       f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
     line = QHBoxLayout(row)
     line.setContentsMargins(EDGE - 4, 0, 14, 0)
@@ -286,12 +286,22 @@ def finish(d) -> None:
     frame.setStyleSheet(f"#{frame.objectName()} {{ background: transparent; border: none; }}")
     frame.layout().setContentsMargins(0, 0, 0, 0)
     left.setStretchFactor(frame, 1)
+    view.stage_fill = theme.BG  # (Petal 418) one well shade edge to edge, in both looks: no box in the pane
     view.setMinimumHeight(150)
     view.setMaximumHeight(16777215)
     frame.layout().setStretchFactor(view, 1)
     menu = getattr(d, "simulate_button", None)
     if menu is not None:  # Play, under the picture, shows the picked alert; no second play mark beside the title
         menu.hide()
+    link = next((d.button_row.itemAt(i).widget() for i in range(d.button_row.count())
+                 if isinstance(d.button_row.itemAt(i).widget(), QPushButton)
+                 and d.button_row.itemAt(i).widget().objectName() == "ignoreLink"), None)
+    if link is not None:  # (Petal 418) something to press: a plain raised button, as a bar's
+        from sprigcast.app.card import BAR_BUTTON
+        from PySide6.QtGui import QIcon
+
+        link.setIcon(QIcon())
+        link.setStyleSheet(theme.button_style(14, "0px 14px") + BAR_BUTTON)
     _sync(d)
 
 
@@ -466,11 +476,21 @@ def _sync(d) -> None:
             bar.setVisible(any_shown)
             inner.setVisible(any_shown and (fold is None or d._list_folds.get(fold, False)))
     d._focus_preview()
+    path = d._list_path or []
+    ref, on_key = next(((e[2], e[1]) for g, e in d._list_entries.values() if [g, e[0]] == path), ("", ""))
+    off = bool(on_key) and not bool(values.get(on_key, True))
+    if off and ref and d.preview_focus != ref:  # (Petal 418) the Preview shows the picked alert, faint while off
+        d.preview_focus = ref
+        if hasattr(getattr(d, "_grab", None), "focus"):
+            d._grab.focus = ref
+    view = getattr(d, "preview", None)
+    if view is not None and getattr(view, "faded", None) is not off:
+        view.faded = off
+        view.update()
     play = getattr(d, "play", None)
     if play is not None:
-        ready = bool(d.preview_focus) and getattr(d, "_grab", None) is not None
+        ready = bool(d.preview_focus) and not off and getattr(d, "_grab", None) is not None
         play.setEnabled(ready)
-        path = d._list_path or []
         what = " ".join(tt(p) for p in path)
         play.setToolTip(tr("Show a made-up {alert} in the Preview", alert=what) if ready
                         else tr("{alert} is off", alert=what) if path else "")

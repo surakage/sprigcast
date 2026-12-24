@@ -1081,6 +1081,7 @@ class SettingsDialog(CardDialog):
         from sprigcast.app import icons
 
         link = QPushButton(tt("Edit Ignore List"))
+        link.setObjectName("ignoreLink")
         link.setIcon(icons.press_tile_icon("chat", theme.TOOL_TILES["chat"], 22))
         link.setIconSize(QSize(22, 22))
         link.setCursor(Qt.CursorShape.PointingHandCursor)
