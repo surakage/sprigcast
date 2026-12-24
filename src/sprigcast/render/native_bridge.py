@@ -305,6 +305,7 @@ class NativeCanvases:
         drawn.ENGINE = True  # store plugins may hand over lists of pictures (core/drawn.py)
         drawn.MARQUEE = hasattr(self.engine, "source_marquee")  # ...and sliding ones (the News ticker)
         drawn.FACES = getattr(self.engine, "draws_faces", bool)()  # ...and things on faces (Critter Faces)
+        drawn.BEAUTY = drawn.FACES and getattr(self.engine, "touches_up_faces", bool)()
 
     def _tell_card(self) -> None:
         """Browser pages are drawn on the engine's card (sources/browser.use_card), once it has a device."""
@@ -348,7 +349,7 @@ class NativeCanvases:
     def fail(self, why: str) -> None:
         if not self.failed:
             self.failed = True
-            drawn.ENGINE = drawn.FACES = False
+            drawn.ENGINE = drawn.FACES = drawn.BEAUTY = False
             log.error("native engine: %s; the Python compositor draws the previews again", why)
             sprigcore.note_engine_failed(why)  # the window says the old engine is in use (app/main.py)
             self._unlink_all()
@@ -1217,7 +1218,7 @@ class NativeCanvases:
         self._hung_ticks = stats.get("ticks", 0)
 
     def close(self) -> None:
-        drawn.ENGINE = drawn.FACES = False
+        drawn.ENGINE = drawn.FACES = drawn.BEAUTY = False
         self._unlink_all()
         try:
             self.engine.close()
