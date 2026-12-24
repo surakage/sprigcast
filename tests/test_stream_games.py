@@ -572,7 +572,8 @@ def test_a_tournament_pays_the_biggest_catches(monkeypatch, quiet):
     feed = Feed()
     _fresh(pc, monkeypatch, feed)
     monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(8)))
-    settings = {**pc.PondCastSource.defaults, "spot": "garden", "tournament_prizes": "100, 50"}
+    settings = {**pc.PondCastSource.defaults, "spot": "garden", "tournament_prizes": "100, 50",
+                "tournament_score": "biggest", "tournament_big_fish": 0}
     pc.tick(settings, 0.0)
     feed.say(_message("!pond tournament 2"))  # not a mod
     pc.tick(settings, 1.0)
@@ -929,3 +930,51 @@ def test_the_pond_tells_chat_its_weather_fish_and_paints_every_weather(tmp_path,
             for phase, more in (("wait", {"bite_in": 3.0}), ("fight", {"fight": (2.0, 6, 7, 2, "epic")})):
                 view = {**base, "season": season, "weather": weather, "phase": phase, "at": 0.4, "clock": 12.5, **more}
                 assert not pc.paint(view, settings, 0.5).isNull(), (weather, season, phase)
+
+
+def test_tournaments_are_scored_the_ways_real_ones_are(monkeypatch, quiet):
+    """User 2026-12-24: "research how fishing competitions are and the way they grade fishes by size, weight, lenght"."""
+    from sprigcast import pond_game as pg
+    from sprigcast.store import pond_cast as pc
+
+    def fish(kg, cm, kind="bluegill", rarity="common"):
+        return {"id": kind, "name": kind.title(), "rarity": rarity, "cm": cm, "kg": kg}
+
+    limit = pg.Tournament(10.0, "limit")  # five heaviest: a sixth only counts by replacing a lighter one
+    for kg in (1.0, 2.0, 0.5, 3.0, 1.5):
+        assert limit.add("a", "A", "twitch", fish(kg, 30))
+    assert limit.rows["a"]["points"] == 8.0
+    assert not limit.add("a", "A", "twitch", fish(0.4, 20))  # too light to make the five
+    assert limit.add("a", "A", "twitch", fish(2.5, 44)) and limit.rows["a"]["points"] == 10.0  # culls the 0.5
+    length = pg.Tournament(10.0, "length")
+    for cm in (30, 41, 22, 55, 38, 47):
+        length.add("a", "A", "twitch", fish(1.0, cm))
+    assert length.rows["a"]["points"] == 30 + 41 + 55 + 38 + 47
+    weight = pg.Tournament(10.0, "weight")
+    weight.add("a", "A", "twitch", fish(1.25, 30))
+    assert not weight.add("a", "A", "twitch", fish(0.05, 8))  # under the scorable weight
+    weight.add("a", "A", "twitch", fish(0.75, 25))
+    assert weight.rows["a"]["points"] == 2.0
+    slam = pg.Tournament(10.0, "slam")
+    assert slam.add("a", "A", "twitch", fish(1, 30, "bluegill"))
+    assert not slam.add("a", "A", "twitch", fish(2, 35, "bluegill"))  # the same kind counts once
+    assert slam.add("a", "A", "twitch", fish(1, 30, "walleye"))
+    slam.add("b", "B", "kick", fish(1, 30, "walleye"))
+    slam.add("b", "B", "kick", fish(1, 30, "bluegill"))
+    assert [k for k, _r in slam.standings()] == ["a", "b"]  # level: whoever got there first
+    assert not slam.add("b", "B", "kick", {"id": "old-garden-boot", "name": "Boot", "rarity": "treasure", "cm": 20, "curio": True})
+    assert slam.big["key"] == "a" and slam.big["kg"] == 2  # the heaviest single fish is the Big Fish
+    assert pg.points_text(8.0, "limit") == "8.00 kg" and pg.points_text(2, "slam") == "2 kinds"
+    assert pg.points_text(1, "slam") == "1 kind" and pg.points_text(211, "length") == "211 cm"
+    feed = Feed()
+    _fresh(pc, monkeypatch, feed)
+    monkeypatch.setattr(pc, "POND", pg.Pond(random.Random(8)))
+    settings = {**pc.PondCastSource.defaults, "tournament_prizes": "100", "tournament_big_fish": 40}
+    pc.start_tournament(settings, 0.0, 1)
+    assert pc.POND.tournament.score == "limit"  # the default: a five-fish limit
+    pc.POND.tournament.add("twitch:1", "Fern", "twitch", fish(1.0, 30))
+    pc.POND.tournament.add("kick:2", "Ivy", "kick", fish(3.0, 60))
+    pc.POND.tournament.add("twitch:1", "Fern", "twitch", fish(2.5, 50))
+    quiet.given.clear()
+    pc.end_tournament(settings)
+    assert quiet.given == [("twitch:1", 100), ("kick:2", 40)]  # Fern's two outweigh Ivy's one; Ivy has the Big Fish

@@ -58,7 +58,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 84, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 85, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
@@ -345,9 +345,11 @@ def start_tournament(settings: dict[str, Any], now: float, minutes: float | None
                                     pg.prizes_of(settings.get("tournament_prizes", "300, 150, 75")))
     POND.waits.clear()  # everyone can cast straight away
     POND.version += 1
-    what = "biggest catch" if POND.tournament.score == "biggest" else "most caught (cm added up)"
-    sg.say(f"Pond Cast tournament! {int(length)} minutes, {what} wins. Prizes: "
-           f"{', '.join(str(p) for p in POND.tournament.prizes)} Leaves. Type {_word(settings)}!", settings)
+    title, what, _unit = pg.SCORING[POND.tournament.score]
+    big = _big_prize(settings)
+    sg.say(f"Pond Cast tournament: {title}! {int(length)} minutes, {what} wins. Prizes: "
+           f"{', '.join(str(p) for p in POND.tournament.prizes)} Leaves"
+           + (f", and {big} for the Big Fish" if big else "") + f". Type {_word(settings)}!", settings)
     log.info("pond cast: tournament starts (%d min, %s)", int(length), POND.tournament.score)
     return True
 
@@ -361,14 +363,21 @@ def end_tournament(settings: dict[str, Any]) -> list[tuple[str, dict, int]]:
     for (key, row), prize in zip(tourney.standings(), tourney.prizes):
         sg.reward(key, row["name"], prize, settings, "Pond Cast tournament")
         paid.append((key, row, prize))
+    big, prize = tourney.big, _big_prize(settings)
+    if big and prize:
+        sg.reward(big["key"], big["name"], prize, settings, "Pond Cast Big Fish")
     if paid:
-        unit = "cm"
-        sg.say("Tournament over! " + ", ".join(f"{i}. {row['name']} {row['points']} {unit} +{prize}"
-                                               for i, (_k, row, prize) in enumerate(paid, 1)), settings)
+        sg.say("Tournament over! " + ", ".join(f"{i}. {row['name']} {pg.points_text(row['points'], tourney.score)} +{prize}"
+                                               for i, (_k, row, prize) in enumerate(paid, 1))
+               + (f". Big Fish: {big['name']}'s {big['fish']}, {big['kg']} kg +{prize}" if big and prize else ""), settings)
     else:
         sg.say("Tournament over: nobody caught a fish.", settings)
     log.info("pond cast: tournament over, %d anglers", len(tourney.rows))
     return paid
+
+
+def _big_prize(settings: dict[str, Any]) -> int:
+    return max(0, int(settings.get("tournament_big_fish", 100) or 0))
 
 
 def _move(settings: dict[str, Any], spot: str = "") -> bool:
@@ -945,7 +954,8 @@ def view(now: float, small: bool = False) -> dict[str, Any]:
                            "weather": _STATE.get("weather", "clear"), "frenzy": _frenzy_left(now) > 0,
                            "top": [(r["name"], r["score"]) for r in BOARD.top(3)], "phase": "idle"}
     if t is not None:
-        out["tourney"] = (int(t.left(now) + 0.999), t.score, tuple((r["name"], r["points"]) for _k, r in t.standings()[:3]))
+        out["tourney"] = (int(t.left(now) + 0.999), t.score,
+                          tuple((r["name"], pg.points_text(r["points"], t.score)) for _k, r in t.standings()[:3]))
     if out["weather"] != "clear" and not POND.paused:
         out["clock"] = round(math.floor((now % 600) * 12) / 12, 3)  # rain, snow and fog drift while it waits too
     sheet = _STATE.get("sheet")
@@ -1676,12 +1686,12 @@ def _base(v: dict[str, Any], settings: dict[str, Any], detail: float):
     if tourney:  # a tournament takes the board's place: time left and the leaders
         left, score, rows = tourney
         gold = QColor(RARITY["legendary"][2])
-        heading(board_y, "Tournament", gold, sg.clock(left))
+        heading(board_y, pg.SCORING.get(score, pg.SCORING["biggest"])[0], gold, sg.clock(left))
         if not rows:
             pen.text(QRectF(inner.x(), board_y + 40, inner.width(), 30),
-                     "Biggest catch wins" if score == "biggest" else "Most caught wins", 20, pen.dim)
+                     pg.SCORING.get(score, pg.SCORING["biggest"])[1].capitalize() + " wins", 20, pen.dim)
         for i, (name, points) in enumerate(rows):
-            row(board_y + 40 + i * 42, str(i + 1), medals[i % 3], name, f"{points} cm", gold)
+            row(board_y + 40 + i * 42, str(i + 1), medals[i % 3], name, str(points), gold)
     elif v.get("top"):
         heading(board_y, "This month")
         for i, (name, score) in enumerate(v["top"]):
@@ -2805,13 +2815,17 @@ class PondCastSource(Source):
                 "season": "auto", "daytime": "auto", "day_from": 6, "night_from": 19,
                 "fights": True, "snaps": True, "reel_command": "reel", "fight_reels": 100, "fight_time": 100,
                 "help_leaves": 5, "help_share": 50, "show_book": True,
-                "tournament_min": 5, "tournament_score": "biggest", "tournament_prizes": "300, 150, 75",
+                "tournament_min": 5, "tournament_score": "limit", "tournament_prizes": "300, 150, 75",
+                "tournament_big_fish": 100,
                 "tournament_wait_s": 20, "auto_tournament_min": 0,
                 "say_catches": True, "monthly_reset": True, "say_winner": True, "title": "Pond Cast",
                 **sg.LOOK_DEFAULTS}
     choices = {"card_size": [("full", "Full Pond"), ("small", "Small Strip")],
                "spot": [("rotate", "Move On Its Own"), *((k, s["name"]) for k, s in pg.SPOTS.items())],
-               "tournament_score": [("biggest", "Biggest Catch Wins"), ("total", "Most Caught (cm Added Up)")],
+               "tournament_score": [("biggest", "Big Fish: Longest Fish Wins"), ("limit", "Five-Fish Limit: Five Heaviest"),
+                                    ("length", "Catch and Release: Five Longest"),
+                                    ("weight", "Every Fish Counts: Weight Added Up"), ("slam", "Slam: Most Kinds"),
+                                    ("total", "Total Length: All Added Up")],
                "season": [("auto", "Follow the Calendar"), ("auto_south", "Follow the Calendar (South of the Equator)"),
                           *((k, k.title()) for k in pg.SEASONS)],
                "daytime": [("auto", "Follow Your Clock"), ("day", "Always Day"), ("night", "Always Night")],
@@ -2820,7 +2834,7 @@ class PondCastSource(Source):
                            ("snow", "Always Snow")]}
     ranges = {"cast_wait_s": (0, 3600, 10, "s"), "spot_minutes": (5, 240, 5, " min"), "price_scale": (0, 500, 10, "%"),
               "page_bonus": (0, 10000, 50, ""), "tournament_min": (1, 60, 1, " min"),
-              "tournament_wait_s": (0, 600, 5, "s"), "auto_tournament_min": (0, 240, 5, " min"),
+              "tournament_wait_s": (0, 600, 5, "s"), "tournament_big_fish": (0, 100000, 25, ""), "auto_tournament_min": (0, 240, 5, " min"),
               "day_from": (0, 23, 1, ":00"), "night_from": (0, 23, 1, ":00"), "fight_reels": (25, 300, 25, "%"),
               "fight_time": (50, 300, 25, "%"), "help_leaves": (0, 500, 1, ""), "help_share": (0, 200, 5, "%"), "cast_cost": (0, 100000, 5, ""),
               "bits_per_cast": (0, 100000, 50, ""), "sub_casts": (0, 10, 1, ""), "gift_casts": (0, 10, 1, ""),
@@ -2829,7 +2843,8 @@ class PondCastSource(Source):
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "spot": "Fishing Spot",
               "spot_minutes": "Spot Time", "say_spot": "Say When the Spot Moves", "price_scale": "Shop Prices",
               "page_bonus": "Page Bonus", "tournament_min": "Tournament Length",
-              "tournament_score": "Tournament Winner", "tournament_prizes": "Tournament Prizes",
+              "tournament_score": "Tournament Kind", "tournament_prizes": "Tournament Prizes",
+              "tournament_big_fish": "Big Fish Prize",
               "tournament_wait_s": "Cast Wait in a Tournament", "auto_tournament_min": "Tournament Every",
               "say_catches": "Say Each Catch", "monthly_reset": "Reset Board Each Month",
               "say_winner": "Say the Month's Winner", "title": "Title", "season": "Season",
@@ -2864,7 +2879,7 @@ class PondCastSource(Source):
                               "bits_many", "sub_casts", "gift_casts", "cast_delay_s")),
              ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
              ("Shop and Book", ("price_scale", "page_bonus", "show_book")),
-             ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_wait_s",
+             ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish", "tournament_wait_s",
                               "auto_tournament_min")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "say_catches")),
              ("Board", ("monthly_reset", "say_winner")),
@@ -2878,7 +2893,7 @@ class PondCastSource(Source):
                            "weather", "frenzy_every_min", "rare_boost", "own_folder",
                            "price_scale", "page_bonus", "show_book", "say_catches", "monthly_reset", "say_winner")),
              ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
-             ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_wait_s",
+             ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish", "tournament_wait_s",
                               "auto_tournament_min")),
              ("Pick a Look", ("card_size", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     sleeps = True
