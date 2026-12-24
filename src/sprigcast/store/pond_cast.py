@@ -56,16 +56,17 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 79, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 80, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "New: a Fishing Book with every catch's size and weight, size boards by type of fish, and a share for everyone who reels."}
+          "new": "New: a small strip for a corner of your stream, and real photos of almost every real fish and sea creature."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
 W, H = 1100, 620
+SMALL_W, SMALL_H = 470, 132  # Card Size: Small, a strip for a corner of the stream
 RARITY = pg.RARITY
 FISH, FISH_BY_ID, ROW_BY_ID = pg.FISH, pg.FISH_BY_ID, pg.ROW_BY_ID
 BOOK_PAGE, BOOK_PAGES, PAGE_S, BOARD_S = 6, 4, 6.0, 10.0  # the Fishing Book on the card: fish a page, pages, seconds
@@ -882,6 +883,7 @@ register_action("pondcast.tournament", ACTIONS["pondcast.tournament"][0], {}, _a
 
 FPS = 30  # new pictures a second while something moves on the pond (Light plug-in motion: fewer); none when quiet
 FADE_S = 0.4  # a catch card fades out over its last moments
+ROW_S, ROWS_SMALL = 2.0, 8  # the small card: seconds on each fish of a book or board, and the most it shows
 HIDE_AFTER_S = 8.0  # Hide When Nobody Fishes: the card goes this long after the last cast
 
 
@@ -893,7 +895,15 @@ def _step(seconds: float) -> float:
     return round(math.floor(seconds * rate) / rate, 3)
 
 
-def view(now: float) -> dict[str, Any]:
+def _small(settings: dict[str, Any]) -> bool:
+    return settings.get("card_size") == "small"
+
+
+def _box(settings: dict[str, Any]) -> tuple[int, int]:
+    return (SMALL_W, SMALL_H) if _small(settings) else (W, H)
+
+
+def view(now: float, small: bool = False) -> dict[str, Any]:
     """What the card shows at `now`: the parts that change only when something happens, and the moving parts as
     a phase ("idle", "cast", "wait", "bite", "fight", "leap", "lost") and how far into it (seconds, to the frame)."""
     cast = POND.now
@@ -911,8 +921,14 @@ def view(now: float) -> dict[str, Any]:
         opened = sheet.setdefault("open", now)  # it waits for a catch or a fight to finish first
         turns = max(1, math.ceil(len(sheet["rows"]) / BOOK_PAGE)) if sheet["kind"] == "book" else 1
         long = turns * PAGE_S if sheet["kind"] == "book" else BOARD_S
+        if small:  # the small card shows a book or board one fish at a time
+            long = ROW_S * max(1, min(ROWS_SMALL, len(sheet["rows"])))
         if now - opened >= long:
             _STATE["sheet"] = None
+        elif small:
+            row = int((now - opened) / ROW_S)
+            out["sheet"] = {**{k: v for k, v in sheet.items() if k not in ("open", "asked")},
+                            "rows": sheet["rows"][row:row + 1], "row": row + 1}
         else:
             turn = min(turns - 1, int((now - opened) / PAGE_S))
             rows = sheet["rows"][turn * BOOK_PAGE:(turn + 1) * BOOK_PAGE] if sheet["kind"] == "book" else sheet["rows"]
@@ -1916,6 +1932,8 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     v = {**v, "spot": v.get("spot") if v.get("spot") in pg.SPOTS else "garden",
          "season": v.get("season") if v.get("season") in pg.SEASONS else "summer",
          "time": v.get("time") if v.get("time") in pg.TIMES else "day"}
+    if _small(settings):
+        return _paint_small(v, settings, detail)
     image = _base(v, settings, detail).copy()
     p = QPainter(image)
     try:
@@ -1923,6 +1941,183 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     finally:  # a painter left open on a picture brings SprigCast down
         p.end()
     return image
+
+
+_ROUND: dict[tuple, Any] = {}  # the small card's round look at the pond, one for each spot, season and time
+
+
+def _porthole(spot: str, season: str, daytime: str, detail: float):
+    """The pond in a circle for the small card, cut once from the big picture."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QImage, QPainter, QPainterPath
+
+    key = (spot, season, daytime, detail)
+    image = _ROUND.get(key)
+    if image is None:
+        side = max(8, round(108 * detail))
+        image = QImage(side, side, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        pond = pond_picture(detail, spot, season, daytime)
+        q = QPainter(image)
+        q.setRenderHint(QPainter.RenderHint.Antialiasing)
+        q.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        circle = QPainterPath()
+        circle.addEllipse(QRectF(0, 0, side, side))
+        q.setClipPath(circle)
+        cut = pond.height() * 0.62  # the water and the bank behind it
+        q.drawImage(QRectF(0, 0, side, side), pond, QRectF(pond.width() * 0.56 - cut / 2, pond.height() * 0.2, cut, cut))
+        q.end()
+        if len(_ROUND) > 3:
+            _ROUND.pop(next(iter(_ROUND)))
+        _ROUND[key] = image
+    return image
+
+
+def _paint_small(v: dict[str, Any], settings: dict[str, Any], detail: float):
+    """Card Size: Small. One strip: the pond (or the catch) on the left, two lines and a fight's bar beside it."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QPainterPath, QPen
+
+    from sprigcast.core.style import qcolor
+
+    image, p = painted.canvas(SMALL_W, SMALL_H, detail)
+    pen = sg.Pen(p, settings)
+    black, bold = QFont.Weight.Black, QFont.Weight.Bold
+    phase, at, clock = v.get("phase", "idle"), float(v.get("at") or 0.0), float(v.get("clock") or 0.0)
+    name = str(v.get("name") or "")
+    sheet = v.get("sheet")
+    edge, picture, stamp, bar = QColor(143, 209, 106, 90), None, "", None
+    lines: list[tuple[str, float, Any, Any]] = []
+    if sheet and sheet.get("rows"):
+        row = sheet["rows"][0]
+        if sheet["kind"] == "book":
+            kind, what, rarity, cm, kg, _stars, n = row[:7]
+            edge = QColor(RARITY[rarity][2])
+            lines = [(f"{sheet['who']}'s Fishing Book · {sheet['found']} of {sheet['of']}", 17, pen.dim, bold),
+                     (what, 26, pen.text_color, black),
+                     (f"{cm} cm · {kg} kg · caught {n}", 18, pen.accent, bold)]
+        else:
+            who, what, much, kind = row
+            lines = [(sheet["title"], 17, pen.dim, bold), (f"{sheet['row']}. {who}", 26, pen.text_color, black),
+                     (" · ".join(t for t in (much, what) if t), 18, pen.accent, bold)]
+        picture = {"id": kind} if kind in pg.ROW_BY_ID else None
+    elif phase == "leap":
+        caught = v["caught"]
+        edge = picture_tint = QColor(RARITY[caught["rarity"]][2])
+        picture = caught
+        stamp = "RECORD!" if v.get("record") else "NEW!" if v.get("new") else ""
+        shown = round(caught["leaves"] * _ease_out(min(1.0, max(0.0, (at - 0.3) / 0.8))))
+        size = "" if caught.get("curio") else f"{caught['cm']} cm · {caught.get('kg', 0)} kg · "
+        lines = [(f"{name} {'fished up' if caught.get('curio') else 'caught'}", 17, pen.dim, bold),
+                 (caught["name"], 26, picture_tint, black), (f"{size}+{shown} Leaves", 18, pen.text_color, bold)]
+    elif phase == "lost":
+        how, fish_name, rarity = v["lost"]
+        edge = QColor(RARITY.get(rarity, RARITY["common"])[2])
+        lines = [("SNAP! The line broke" if how == "snapped" else "It got away…", 24, pen.text_color, black),
+                 (f"It was {pg.an(fish_name)}", 18, edge, bold)]
+    elif phase == "fight":
+        progress, need, left, helpers, rarity = v["fight"]
+        edge = QColor(RARITY.get(rarity, RARITY["common"])[2])
+        lines = [(f"{name} hooked something {rarity}!", 22, edge, black),
+                 (f"Help: type !{_reel_word(settings)} · {sg.clock(left)}" if need else f"Hold on… {sg.clock(left)}", 18,
+                  pen.text_color, bold)]
+        bar = (progress, need, helpers)
+    elif name and phase in ("cast", "wait", "bite"):
+        lines = [("A bite!" if phase == "bite" else f"{name} is fishing…", 24,
+                  QColor("#ffd24a") if phase == "bite" else pen.text_color, black),
+                 ("Feeding frenzy!" if v.get("frenzy") else pg.SPOTS[v["spot"]]["name"], 18,
+                  QColor(RARITY["epic"][2]) if v.get("frenzy") else pen.dim, bold)]
+    else:
+        lines = [(f"Next up: {v['line'][0]}" if v.get("line") else str(settings.get("title") or "Pond Cast"), 24,
+                  pen.text_color, black), (_how_line(settings), 18, pen.dim, bold)]
+    fade = min(1.0, max(0.0, v.get("left", 9.0) / FADE_S))
+    p.setOpacity(fade)
+    card = QRectF(3, 3, SMALL_W - 6, SMALL_H - 6)
+    p.setBrush(qcolor(str(settings.get("card_color") or "#151c19e8")))
+    p.setPen(QPen(edge, 3))
+    p.drawRoundedRect(card, 34, 34)
+    left = 134.0
+    shot = _fish_image(picture, int(152 * detail)) if picture is not None else None
+    if shot is not None:  # the catch, popping in over a soft glow of its rarity
+        left = 178.0
+        room = QRectF(16, 14, 152, SMALL_H - 28)
+        k = min(room.width() / shot.width(), room.height() / shot.height()) * (_pop(at / 0.35) if phase == "leap" else 1.0)
+        w, h = shot.width() * k, shot.height() * k
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 26))
+        p.drawRoundedRect(QRectF(12, 12, 158, SMALL_H - 24), 26, 26)
+        bob = math.sin(at * 2.4) * 2 if phase == "leap" else 0.0
+        p.drawImage(QRectF(room.center().x() - w / 2, room.center().y() - h / 2 + bob, w, h), shot)
+    elif picture is None:
+        circle = QRectF(12, 12, 108, 108)
+        p.drawImage(circle, _porthole(v["spot"], v["season"], v["time"], detail))
+        if name:
+            _small_bobber(p, circle, phase, at, clock, float(v.get("bite_in", 9.0)), edge)
+    tall = sum(size * 1.32 for _w, size, _c, _b in lines) + (22 if bar else 0)
+    y, wide = (SMALL_H - tall) / 2, SMALL_W - left - 20
+    for words, size, color, weight in lines:
+        pen.text(QRectF(left, y, wide, size * 1.32), words, size, color, weight=weight)
+        y += size * 1.32
+    if bar:
+        progress, need, helpers = bar
+        words = f"{helpers} helping"
+        room = pen.width(words, 15, bold) + 10
+        track = QRectF(left, y + 7, wide - room, 12)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 46))
+        p.drawRoundedRect(track, 6, 6)
+        if need:
+            p.setBrush(edge)
+            p.drawRoundedRect(QRectF(track.x(), track.y(), max(12.0, track.width() * min(1.0, progress / need)), 12), 6, 6)
+        pen.text(QRectF(track.right() + 10, y + 2, room, 22), words, 15, pen.text_color, weight=bold)
+    if stamp and at > 0.5:
+        k = _pop((at - 0.5) / 0.3)
+        color = QColor(230, 60, 60) if stamp == "NEW!" else QColor(200, 134, 20)
+        width = pen.width(stamp, 14, black) + 18
+        p.translate(QPointF(16 + width / 2, 20))
+        p.rotate(-6)
+        p.scale(k, k)
+        tag = QPainterPath()
+        tag.addRoundedRect(QRectF(-width / 2, -11, width, 22), 11, 11)
+        p.fillPath(tag, color)
+        pen.text(QRectF(-width / 2, -11, width, 22), stamp, 14, QColor(255, 255, 255), Qt.AlignmentFlag.AlignCenter, black)
+    p.end()
+    return image
+
+
+def _small_bobber(p, circle, phase: str, at: float, clock: float, bite_in: float, tint) -> None:
+    """The bobber on the small card's round pond: it lands, bobs, dips before a bite and thrashes in a fight."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QPen
+
+    if phase in ("lost", "leap"):
+        return
+    x, water = circle.center().x(), circle.center().y() + 16
+    y, sunk = water, 0.0
+    if phase == "cast":
+        u = _ease_out(min(1.0, at / pg.CAST_S))
+        x, y = circle.x() + 14 + (x - circle.x() - 14) * u, water - 40 * math.sin(u * math.pi)
+    elif phase == "wait":
+        y += 1.6 * math.sin(clock * 3.7)
+        sunk = 7 * sum(math.exp(-((bite_in - n) / 0.12) ** 2) for n in (1.6, 0.7))
+    else:
+        sunk = 9
+        if phase == "fight":
+            x += 15 * math.sin(clock * 2.3)
+    if phase != "cast":
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for i in range(2):
+            grow = (clock * (0.45 if phase == "wait" else 1.4) + i / 2) % 1.0
+            p.setPen(QPen(QColor(255, 255, 255, int(170 * (1 - grow))), 1.8))
+            p.drawEllipse(QPointF(x, water + 5), 6 + 20 * grow, 2.5 + 8 * grow)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.save()
+    p.setClipRect(QRectF(circle.x(), circle.y(), circle.width(), water + 6 - circle.y()), Qt.ClipOperation.IntersectClip)
+    p.setBrush(QColor(250, 250, 246))
+    p.drawEllipse(QPointF(x, y + sunk), 8, 8)
+    p.setBrush(QColor("#e8503a") if phase != "fight" else tint)
+    p.drawPie(QRectF(x - 8, y + sunk - 8, 16, 16), 0, 180 * 16)
+    p.restore()
 
 
 def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image) -> None:
@@ -2103,7 +2298,7 @@ def sample_view() -> dict[str, Any]:
 class PondCastSource(Source):
     label = "Pond Cast"
     defaults = {"command": "cast", "cast_cost": 25, "twitch_chat_too": False, "bits_per_cast": 100, "bits_many": True,
-                "sub_casts": 1, "gift_casts": 1, "cast_delay_s": 0, "hide_idle": False,
+                "sub_casts": 1, "gift_casts": 1, "cast_delay_s": 0, "card_size": "full", "hide_idle": False,
                 "weather": "auto", "frenzy_every_min": 20, "rare_boost": 100, "own_folder": "",
                 "cast_wait_s": 60, "only_live": True, **sg.PLACE_DEFAULTS, "give_leaves": True,
                 "spot": "rotate", "spot_minutes": 30, "say_spot": True, "price_scale": 100, "page_bonus": 250,
@@ -2114,7 +2309,8 @@ class PondCastSource(Source):
                 "tournament_wait_s": 20, "auto_tournament_min": 0,
                 "say_catches": True, "monthly_reset": True, "say_winner": True, "title": "Pond Cast",
                 **sg.LOOK_DEFAULTS}
-    choices = {"spot": [("rotate", "Move On Its Own"), *((k, s["name"]) for k, s in pg.SPOTS.items())],
+    choices = {"card_size": [("full", "Full Pond"), ("small", "Small Strip")],
+               "spot": [("rotate", "Move On Its Own"), *((k, s["name"]) for k, s in pg.SPOTS.items())],
                "tournament_score": [("biggest", "Biggest Catch Wins"), ("total", "Most Caught (cm Added Up)")],
                "season": [("auto", "Follow the Calendar"), ("auto_south", "Follow the Calendar (South of the Equator)"),
                           *((k, k.title()) for k in pg.SEASONS)],
@@ -2143,9 +2339,9 @@ class PondCastSource(Source):
               "cast_cost": "Chat Cast Costs", "twitch_chat_too": "Chat Casts Too", "twitch_reward_id": "Twitch Reward",
               "kick_reward_id": "Kick Reward", "bits_per_cast": "Bits for a Cast", "bits_many": "More Bits, More Casts",
               "sub_casts": "Casts for a Sub", "gift_casts": "Casts for Each Gifted Sub", "cast_delay_s": "Cast Delay",
-              "hide_idle": "Hide When Nobody Fishes", "weather": "Weather", "frenzy_every_min": "Feeding Frenzy Every",
+              "card_size": "Card Size", "hide_idle": "Hide When Nobody Fishes", "weather": "Weather", "frenzy_every_min": "Feeding Frenzy Every",
               "rare_boost": "Rare Boost", "own_folder": "Your Own Catches (Picture Folder)"}
-    shows_when = {"spot_minutes": ("spot", ("rotate",)), "say_spot": ("spot", ("rotate",)),
+    shows_when = {"hide_idle": ("card_size", ("full",)), "spot_minutes": ("spot", ("rotate",)), "say_spot": ("spot", ("rotate",)),
                   "day_from": ("daytime", ("auto",)), "night_from": ("daytime", ("auto",)),
                   "snaps": ("fights", (True,)), "reel_command": ("fights", (True,)),
                   "fight_reels": ("fights", (True,)), "fight_time": ("fights", (True,)),
@@ -2158,12 +2354,11 @@ class PondCastSource(Source):
              "cast_cost": "Leaves; YouTube and Kick", "twitch_chat_too": "!cast as Well as Rewards",
              "bits_per_cast": "0 Means Off", "cast_delay_s": "After the Alert", "frenzy_every_min": "0 Means Never",
              "rare_boost": "Rare, Epic, Legendary", "own_folder": "\"Name (rare).png\"",
-             "hide_idle": "Shows Again With the Next Cast", "weather": "Rain, Fog, Storms, Snow"}
+             "card_size": "Small Shows Only While Someone Fishes", "hide_idle": "Shows Again With the Next Cast", "weather": "Rain, Fog, Storms, Snow"}
     reward_picks = {"twitch_reward_id": ("twitch", lambda: REWARDS.get("twitch")),
                     "kick_reward_id": ("kick", lambda: REWARDS.get("kick"))}
     cards = (("Game", ("command", "cast_wait_s", "only_live", "spot", "spot_minutes", "say_spot", "season",
-                       "daytime", "day_from", "night_from", "weather", "frenzy_every_min", "rare_boost", "own_folder",
-                       "hide_idle")),
+                       "daytime", "day_from", "night_from", "weather", "frenzy_every_min", "rare_boost", "own_folder")),
              ("How to Cast", ("twitch_reward_id", "kick_reward_id", "cast_cost", "twitch_chat_too", "bits_per_cast",
                               "bits_many", "sub_casts", "gift_casts", "cast_delay_s")),
              ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
@@ -2172,19 +2367,19 @@ class PondCastSource(Source):
                               "auto_tournament_min")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "say_catches")),
              ("Board", ("monthly_reset", "say_winner")),
-             ("Card", ("title", "accent_color", "text_color", "card_color", "font")))
+             ("Card", ("card_size", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     step_tabs = {"Who Plays": "Players", "How to Cast": "Casting", "The Pond": "Pond", "Fights": "Fights", "Tournaments": "Tournaments",
                  "Pick a Look": "Look"}
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "only_live", "give_leaves")),
              ("How to Cast", ("twitch_reward_id", "kick_reward_id", "command", "cast_cost", "twitch_chat_too",
                               "bits_per_cast", "bits_many", "sub_casts", "gift_casts", "cast_delay_s", "cast_wait_s")),
              ("The Pond", ("spot", "spot_minutes", "say_spot", "season", "daytime", "day_from", "night_from",
-                           "weather", "frenzy_every_min", "rare_boost", "own_folder", "hide_idle",
+                           "weather", "frenzy_every_min", "rare_boost", "own_folder",
                            "price_scale", "page_bonus", "show_book", "say_catches", "monthly_reset", "say_winner")),
              ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
              ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_wait_s",
                               "auto_tournament_min")),
-             ("Pick a Look", ("title", "accent_color", "text_color", "card_color", "font")))
+             ("Pick a Look", ("card_size", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -2201,11 +2396,12 @@ class PondCastSource(Source):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
+        self._size = _box({**self.defaults, **self.settings})  # of what is on screen, so nothing stretches on a change
         self.status = "ok"
 
     @property
     def size(self) -> tuple[int, int]:
-        return W, H
+        return self._size
 
     def update(self, settings: dict[str, Any]) -> None:
         super().update(settings)
@@ -2217,18 +2413,24 @@ class PondCastSource(Source):
     def video_frame(self) -> np.ndarray | None:
         settings = {**self.defaults, **self.settings}
         now = time.monotonic()
-        shown = view(now)
+        small = _small(settings)
+        shown = view(now, small)
         if shown["phase"] != "idle" or shown.get("line") or shown.get("sheet"):
             _STATE["busy_at"] = now
-        elif settings.get("hide_idle") and now - float(_STATE.get("busy_at") or 0.0) > HIDE_AFTER_S:
-            if self._card.landed != "hidden":
+        elif small or settings.get("hide_idle"):
+            hidden = ("hidden", _box(settings))
+            if self._card.landed == hidden:
+                return None
+            if self._card.landed is None or now - float(_STATE.get("busy_at") or 0.0) > (0.0 if small else HIDE_AFTER_S):
                 self._card.drop()
-                self._card.landed = "hidden"
-                return painted.clear_frame(W, H)
-            return None
+                self._card.landed = hidden
+                self._size = hidden[1]
+                return painted.clear_frame(*hidden[1])
         key = (repr(sorted(shown.items())), repr(sorted(settings.items())), self.detail)
-        return self._card.picture(key, paint, shown, settings, self.detail)
+        frame = self._card.picture(key, paint, shown, settings, self.detail)
+        if frame is not None and self._card.box:
+            self._size = self._card.box
+        return frame
 
 
 sg.controls(KIND, "Pond Cast", ACTIONS, PondCastSource.defaults)
-

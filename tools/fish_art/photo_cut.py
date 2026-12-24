@@ -1,10 +1,12 @@
-"""Cut the fish and sea creatures of Pond Cast out of CC0 photos.
+"""Cut the fish and sea creatures of Pond Cast out of free photos.
 
     python photo_cut.py <isnet-general-use.onnx> <out dir> [names]
 
 PHOTOS lists each picture: its iNaturalist photo number, the observation it
-comes from, and what to do with it. A photo is only taken while iNaturalist
-still marks it CC0. The model file is the one rembg uses, from its releases
+comes from, and what to do with it. CREDITED lists the same for photos shared
+under CC BY 4.0, whose takers must be named: this writes their names, with a
+link to each photo, to credits.txt in the out folder. A photo is only taken
+while iNaturalist still marks it CC0 or CC BY. The model file is the one rembg uses, from its releases
 page; it is only needed here, never by SprigCast.
 
 Needs numpy, scipy, pillow and onnxruntime.
@@ -40,7 +42,7 @@ PHOTOS: dict[str, tuple[int, int, float, bool, float]] = {
     "freshwater-mussel": (245378089, 143095224, 0, False, 0.0),  # Lampsilis siliquoidea
     "gizzard-shad": (704697231, 384947153, 0, True, 0.0),  # Dorosoma cepedianum
     "grayling": (324575634, 185810488, 0, False, 0.3),  # Thymallus arcticus
-    "hard-clam": (58253806, 36812639, 0, False, 0.0),  # Mercenaria campechiensis
+    "hard-clam": (310929350, 178663015, 0, False, 0.0),  # Mercenaria mercenaria
     "hermit-crab": (23615191, 15800579, 0, False, 0.0),  # Pagurus pollicaris
     "ide": (423749228, 238050795, 0, False, 0.0),  # Leuciscus idus
     "koi": (769825713, 417891821, -38, False, 0.0),  # Cyprinus rubrofuscus
@@ -64,8 +66,48 @@ PHOTOS: dict[str, tuple[int, int, float, bool, float]] = {
     "zander": (435417903, 244120121, 30, True, 0.0),  # Sander lucioperca
 }
 
+# The same, for photos that may be used by anyone who names the taker.
+CREDITED: dict[str, tuple[int, int, float, bool, float]] = {
+    "american-lobster": (199013775, 117819446, 0, True, 0.0),  # Homarus americanus
+    "arctic-char": (311639131, 179035052, -10, False, 0.0),  # Salvelinus alpinus
+    "atlantic-mackerel": (525854242, 292218118, 28, False, 0.0),  # Scomber scombrus
+    "black-sea-bass": (667818774, 365764475, 0, False, 0.0),  # Centropristis striata
+    "blacktip-shark": (149311213, 90347709, 0, False, 0.0),  # Carcharhinus limbatus
+    "blue-crab": (304871164, 175426172, 0, False, 0.0),  # Callinectes sapidus
+    "blue-ringed-octopus": (721801465, 393772050, 0, False, 0.0),  # Hapalochlaena lunulata
+    "bull-shark": (438498979, 245702242, 0, True, 0.0),  # Carcharhinus leucas
+    "chambered-nautilus": (200970795, 118915803, 0, False, 0.0),  # Nautilus pompilius
+    "chinook-salmon": (52550336, 33458258, 0, False, 0.0),  # Oncorhynchus tshawytscha
+    "common-bream": (485624748, 270055691, 0, False, 0.0),  # Abramis brama
+    "cutthroat-trout": (8335062, 6570140, 0, True, 0.0),  # Oncorhynchus clarkii
+    "ghost-shrimp": (32258476, 20903471, 0, False, 0.0),  # Palaemon paludosus
+    "giant-pacific-octopus": (201456473, 119186862, 0, False, 0.0),  # Enteroctopus dofleini
+    "golden-trout": (530060369, 294484483, 0, True, 0.0),  # Oncorhynchus aguabonita
+    "grass-carp": (565606180, 313219833, 0, False, 0.0),  # Ctenopharyngodon idella
+    "great-white-shark": (451580161, 252279056, 0, False, 0.75),  # Carcharodon carcharias
+    "lake-sturgeon": (206360906, 121916940, 0, False, 0.0),  # Acipenser fulvescens
+    "leopard-shark": (242747922, 141665059, 0, True, 0.0),  # Triakis semifasciata
+    "longfin-squid": (747939512, 407043620, -28, True, 0.0),  # Doryteuthis pealeii
+    "mahseer": (344101899, 195573756, 0, False, 0.4),  # Tor putitora
+    "manta-ray": (459064525, 256087855, 0, True, 0.5),  # Mobula birostris
+    "peacock-bass": (468799307, 260990546, 0, True, 0.0),  # Cichla ocellaris
+    "pink-shrimp": (680870910, 372594586, 0, True, 0.3),  # Penaeus duorarum
+    "red-king-crab": (731993840, 398998498, 0, False, 0.0),  # Paralithodes camtschaticus
+    "red-snapper": (80300714, 50570290, -90, True, 0.0),  # Lutjanus campechanus
+    "rock-bass": (420036155, 236125118, 0, True, 0.0),  # Ambloplites rupestris
+    "scalloped-hammerhead": (29428647, 19164555, 0, True, 0.0),  # Sphyrna lewini
+    "wels-catfish": (680696, 535275, 0, True, 0.0),  # Silurus glanis
+}
+
+# Grey creatures that the water made blue all over: made grey again rather than untinted, which turns them pink.
+GREY = {"great-white-shark", "manta-ray"}
+
+# Pictures whose tail left the photo: how much of the right side fades away, instead of ending in a straight cut.
+FADE = {"great-white-shark": 0.16, "leopard-shark": 0.06}
+
 # Something else in the photo that touches the creature: the corners of a patch to clear, in the finished picture.
 ERASE = {
+    "peacock-bass": [(292, 34), (330, 0), (372, 0), (360, 14), (306, 38)],
     "hermit-crab": [(25, 312), (52, 312), (78, 350), (62, 395), (25, 395)],
     "mantis-shrimp": [(130, 297), (130, 240), (165, 228), (200, 210), (240, 196), (268, 182), (285, 180), (262, 215),
                       (215, 240), (175, 262), (150, 297)],
@@ -80,13 +122,13 @@ def fetch(url: str) -> bytes:
         return answer.read()
 
 
-def photo(number: int, observation: int) -> tuple[Image.Image, str]:
-    """The picture and its credit line, if it is still CC0."""
+def photo(number: int, observation: int, licence: str) -> tuple[Image.Image, str]:
+    """The picture and its credit line, if it still has that licence."""
     found = json.loads(fetch(f"https://api.inaturalist.org/v1/observations/{observation}"))
     for each in found["results"][0]["photos"]:
         if each["id"] == number:
-            if each.get("license_code") != "cc0":
-                raise ValueError(f"photo {number} is not CC0 any more")
+            if each.get("license_code") != licence:
+                raise ValueError(f"photo {number} is not {licence} any more")
             picture = Image.open(BytesIO(fetch(each["url"].replace("square", "large"))))
             return ImageOps.exif_transpose(picture).convert("RGB"), each["attribution"]
     raise ValueError(f"photo {number} is gone")
@@ -100,6 +142,10 @@ def mask(model: onnxruntime.InferenceSession, picture: Image.Image) -> np.ndarra
     seen = (seen - seen.min()) / (np.ptp(seen) + 1e-6)
     alpha = Image.fromarray((np.clip((seen - 0.25) / 0.5, 0, 1) * 255).astype("u1"))
     alpha = np.array(alpha.resize(picture.size, Image.Resampling.BILINEAR))
+    return biggest(alpha)
+
+
+def biggest(alpha: np.ndarray) -> np.ndarray:
     pieces, count = ndimage.label(alpha > 60)
     if count > 1:
         sizes = ndimage.sum(alpha > 60, pieces, range(1, count + 1))
@@ -125,11 +171,20 @@ def trim(picture: Image.Image) -> Image.Image:
     return picture.crop(picture.getchannel("A").point(lambda a: 255 * (a > 60)).getbbox())
 
 
+def grey(pixels: np.ndarray, alpha: np.ndarray) -> np.ndarray:
+    light = pixels.astype("f") @ np.array([0.3, 0.4, 0.3], "f")
+    low, high = np.percentile(light[alpha > 200], (1, 99))
+    light = np.clip((light - low) / max(high - low, 1), 0, 1) * 200 + 30
+    return np.clip(light[..., None] * np.array([0.95, 1.0, 1.05], "f"), 0, 255).astype("u1")
+
+
 def cut(model: onnxruntime.InferenceSession, kind: str) -> tuple[Image.Image, str]:
-    number, observation, turn, mirror, share = PHOTOS[kind]
-    picture, credit = photo(number, observation)
+    number, observation, turn, mirror, share = PHOTOS.get(kind) or CREDITED[kind]
+    picture, credit = photo(number, observation, "cc0" if kind in PHOTOS else "cc-by")
     alpha = mask(model, picture)
-    out = Image.fromarray(untint(np.asarray(picture), alpha, share)).convert("RGBA")
+    pixels = np.asarray(picture)
+    pixels = grey(pixels, alpha) if kind in GREY else untint(pixels, alpha, share)
+    out = Image.fromarray(pixels).convert("RGBA")
     out.putalpha(Image.fromarray(alpha))
     if turn:
         out = out.rotate(turn, Image.Resampling.BICUBIC, expand=True)
@@ -140,8 +195,13 @@ def cut(model: onnxruntime.InferenceSession, kind: str) -> tuple[Image.Image, st
     if kind in ERASE:
         clear = out.getchannel("A")
         ImageDraw.Draw(clear).polygon(ERASE[kind], fill=0)
-        out.putalpha(clear)
+        out.putalpha(Image.fromarray(biggest(np.array(clear))))
         out = trim(out)
+    if kind in FADE:
+        alpha = np.array(out.getchannel("A")).astype("f")
+        wide = int(out.width * FADE[kind])
+        alpha[:, -wide:] *= np.linspace(1, 0, wide) ** 0.8
+        out.putalpha(Image.fromarray(alpha.astype("u1")))
     return out, credit
 
 
@@ -149,10 +209,13 @@ def main() -> None:
     model = onnxruntime.InferenceSession(sys.argv[1], providers=["CPUExecutionProvider"])
     folder = Path(sys.argv[2])
     folder.mkdir(parents=True, exist_ok=True)
-    for kind in sys.argv[3:] or PHOTOS:
+    for kind in sys.argv[3:] or [*PHOTOS, *CREDITED]:
         out, credit = cut(model, kind)
         out.save(folder / f"{kind}.webp", quality=88, method=6)
         print(f"{kind} {out.size} {credit}", flush=True)
+        if kind in CREDITED:
+            with open(folder / "credits.txt", "a", encoding="utf-8") as credits:
+                credits.write(f"{kind}\t{credit}\thttps://www.inaturalist.org/photos/{CREDITED[kind][0]}\n")
 
 
 if __name__ == "__main__":

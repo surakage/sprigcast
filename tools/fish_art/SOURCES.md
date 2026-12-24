@@ -61,7 +61,7 @@ have confirmed. `photo_cut.py` cuts the creature out, straightens it and takes o
 | freshwater-mussel | Lampsilis siliquoidea | https://www.inaturalist.org/observations/143095224 | 245378089 |
 | gizzard-shad | Dorosoma cepedianum | https://www.inaturalist.org/observations/384947153 | 704697231 |
 | grayling | Thymallus arcticus | https://www.inaturalist.org/observations/185810488 | 324575634 |
-| hard-clam | Mercenaria campechiensis | https://www.inaturalist.org/observations/36812639 | 58253806 |
+| hard-clam | Mercenaria mercenaria | https://www.inaturalist.org/observations/178663015 | 310929350 |
 | hermit-crab | Pagurus pollicaris | https://www.inaturalist.org/observations/15800579 | 23615191 |
 | ide | Leuciscus idus | https://www.inaturalist.org/observations/238050795 | 423749228 |
 | koi | Cyprinus rubrofuscus | https://www.inaturalist.org/observations/417891821 | 769825713 |
@@ -83,5 +83,44 @@ have confirmed. `photo_cut.py` cuts the creature out, straightens it and takes o
 | tench | Tinca tinca | https://www.inaturalist.org/observations/99984054 | 166804489 |
 | whale-shark | Rhincodon typus | https://www.inaturalist.org/observations/371910102 | 679551348 |
 | zander | Sander lucioperca | https://www.inaturalist.org/observations/244120121 | 435417903 |
+
+## Photos that need a credit
+
+The same, but shared under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): free for any use, also commercial,
+when the taker is named and changes are mentioned. Their names ship with the pictures
+(`src/sprigcast/store/assets/pond_cast/CREDITS.txt`) and are in the help (`docs/help/picture-credits.md`). A new one goes
+in all three.
+
+| Picture | Species | Taken by | Observation | Photo |
+|---|---|---|---|---|
+| american-lobster | Homarus americanus | Ghostomelon | https://www.inaturalist.org/observations/117819446 | 199013775 |
+| arctic-char | Salvelinus alpinus | Alison Copeland | https://www.inaturalist.org/observations/179035052 | 311639131 |
+| atlantic-mackerel | Scomber scombrus | nebrooks | https://www.inaturalist.org/observations/292218118 | 525854242 |
+| black-sea-bass | Centropristis striata | Pauline Walsh Jacobson | https://www.inaturalist.org/observations/365764475 | 667818774 |
+| blacktip-shark | Carcharhinus limbatus | Tia Offner | https://www.inaturalist.org/observations/90347709 | 149311213 |
+| blue-crab | Callinectes sapidus | Falk Viczian Solarboot-Projekte gGmbH | https://www.inaturalist.org/observations/175426172 | 304871164 |
+| blue-ringed-octopus | Hapalochlaena lunulata | Gregor Bailar | https://www.inaturalist.org/observations/393772050 | 721801465 |
+| bull-shark | Carcharhinus leucas | James-LaFontaine | https://www.inaturalist.org/observations/245702242 | 438498979 |
+| chambered-nautilus | Nautilus pompilius | 胡正恆(Jackson Hu) | https://www.inaturalist.org/observations/118915803 | 200970795 |
+| chinook-salmon | Oncorhynchus tshawytscha | Rob Foster | https://www.inaturalist.org/observations/33458258 | 52550336 |
+| common-bream | Abramis brama | Ludovic Trochadero | https://www.inaturalist.org/observations/270055691 | 485624748 |
+| cutthroat-trout | Oncorhynchus clarkii | Lee Cain | https://www.inaturalist.org/observations/6570140 | 8335062 |
+| ghost-shrimp | Palaemon paludosus | Kyle Elshoff | https://www.inaturalist.org/observations/20903471 | 32258476 |
+| giant-pacific-octopus | Enteroctopus dofleini | Erin McKittrick | https://www.inaturalist.org/observations/119186862 | 201456473 |
+| golden-trout | Oncorhynchus aguabonita | Matt Berger | https://www.inaturalist.org/observations/294484483 | 530060369 |
+| grass-carp | Ctenopharyngodon idella | Viktor Strenada | https://www.inaturalist.org/observations/313219833 | 565606180 |
+| great-white-shark | Carcharodon carcharias | brendanboyd | https://www.inaturalist.org/observations/252279056 | 451580161 |
+| lake-sturgeon | Acipenser fulvescens | Nicole Michel | https://www.inaturalist.org/observations/121916940 | 206360906 |
+| leopard-shark | Triakis semifasciata | mdettling | https://www.inaturalist.org/observations/141665059 | 242747922 |
+| longfin-squid | Doryteuthis pealeii | Corey Leamy | https://www.inaturalist.org/observations/407043620 | 747939512 |
+| mahseer | Tor putitora | Jagdish Singh Negi | https://www.inaturalist.org/observations/195573756 | 344101899 |
+| manta-ray | Mobula birostris | Alicia Christman | https://www.inaturalist.org/observations/256087855 | 459064525 |
+| peacock-bass | Cichla ocellaris | Brian Gratwicke | https://www.inaturalist.org/observations/260990546 | 468799307 |
+| pink-shrimp | Penaeus duorarum | Eliass Tāre | https://www.inaturalist.org/observations/372594586 | 680870910 |
+| red-king-crab | Paralithodes camtschaticus | Rachel Crane | https://www.inaturalist.org/observations/398998498 | 731993840 |
+| red-snapper | Lutjanus campechanus | Joseph McPhail | https://www.inaturalist.org/observations/50570290 | 80300714 |
+| rock-bass | Ambloplites rupestris | Patrick Jackson | https://www.inaturalist.org/observations/236125118 | 420036155 |
+| scalloped-hammerhead | Sphyrna lewini | coenobita | https://www.inaturalist.org/observations/19164555 | 29428647 |
+| wels-catfish | Silurus glanis | Mattia Menchetti | https://www.inaturalist.org/observations/535275 | 680696 |
 
 Every other fish, sea creature and curio is our own, made in Blender (`tools/critter_art/models`).

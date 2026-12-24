@@ -552,6 +552,49 @@ def test_each_spot_draws_in_every_season(spot, season):
         pc.paint(v, dict(pc.PondCastSource.defaults), 0.25)
 
 
+def test_the_small_card_paints_every_moment_in_its_own_size():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import pond_cast as pc
+
+    QApplication.instance() or QApplication([])
+    settings = {**pc.PondCastSource.defaults, "card_size": "small"}
+    book = {"kind": "book", "who": "Fern", "found": 3, "of": 40, "row": 1,
+            "rows": [("rainbow-trout", "Rainbow Trout", "uncommon", 51, 1.6, 2, 4, "", "garden", False)]}
+    board = {"kind": "board", "title": "Biggest Fish", "row": 2, "rows": [("Fern", "Rainbow Trout", "51 cm", "rainbow-trout")]}
+    moments = [{}, {"phase": "cast", "at": 0.5}, {"phase": "wait", "at": 0.3, "bite_in": 0.7}, {"phase": "bite", "at": 0.2},
+               {"phase": "fight", "at": 2.0, "fight": (2.5, 7, 9, 3, "epic")}, {"phase": "leap", "at": 0.8},
+               {"phase": "lost", "at": 0.4, "lost": ("snapped", "Moonscale", "legendary")},
+               {"phase": "idle", "name": None, "line": ["Fern"]}, {"phase": "idle", "sheet": book},
+               {"phase": "idle", "sheet": board}]
+    for moment in moments:
+        image = pc.paint({**pc.sample_view(), **moment}, settings, 1.0)
+        assert (image.width(), image.height()) == (pc.SMALL_W, pc.SMALL_H)
+
+
+def test_the_small_card_is_empty_until_someone_fishes(monkeypatch, quiet):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.core import painted
+    from sprigcast.store import pond_cast as pc
+
+    QApplication.instance() or QApplication([])
+    _fresh(pc, monkeypatch, Feed())
+    monkeypatch.setattr(painted, "DRAW_ASIDE", False)
+    source = pc.PondCastSource("pond", {"card_size": "small"})
+    frame = source.video_frame()
+    assert isinstance(frame, painted.Clear) and source.size == (pc.SMALL_W, pc.SMALL_H)
+    assert source.video_frame() is None  # nothing more to draw while it is quiet
+    rows = [("Fern", f"Fish {n}", "51 cm", "bluegill") for n in range(10)]
+    monkeypatch.setitem(pc._STATE, "sheet", {"kind": "board", "title": "Biggest Fish", "rows": rows, "open": 100.0})
+    assert [pc.view(100.0 + t, True)["sheet"]["row"] for t in (0, 2.1, 15.9)] == [1, 2, 8]  # one fish at a time
+    assert "sheet" not in pc.view(116.0, True)
+    source.update({"card_size": "full"})
+    assert source.video_frame() is not None and source.size == (pc.W, pc.H)
+
+
 def test_channel_points_bits_and_subs_cast_and_chat_casts_cost_leaves(monkeypatch, quiet):
     from sprigcast.events import StreamEvent
     from sprigcast.store import pond_cast as pc
