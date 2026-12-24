@@ -158,7 +158,8 @@ img.alive { animation: breathe 2.2s ease-in-out infinite; transform-origin: 50% 
   padding: 4px 14px 4px 4px; border-radius: 999px; font-weight: 900; color: var(--pearl-text); border: 1px solid var(--pearl-edge);
   background: var(--pearl); }
 .overlay #open img { width: 32px; height: 32px; }
-.overlay #app { position: fixed; right: 12px; bottom: 136px; width: 330px; height: 62vh; border-radius: 14px;
+/* on a small video the panel stops 12 px short of the top edge, it never touches or passes it */
+.overlay #app { position: fixed; right: 12px; bottom: 136px; width: 330px; height: min(62vh, calc(100vh - 148px)); max-width: calc(100vw - 24px); border-radius: 14px;
   border: 1px solid var(--edge); overflow: hidden; }
 .overlay #app[hidden] { display: none; }
 /* the setup page: one pane with a header bar; its own lines of words keep the pane's padding */
@@ -200,7 +201,10 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--accent); outli
 .row input { margin: 0; }
 .primary.wide { display: block; width: 100%; margin-top: 10px; }
 .hero .primary { margin-top: 8px; }
-.cell small.points { display: inline-block; margin-top: 2px; font-size: 10px; padding: 0 5px; letter-spacing: -0.2px; max-width: 100%; box-sizing: border-box; }
+.cell small.points { display: inline-block; margin-top: 2px; font-size: 10px; padding: 0 6px; }
+.cell small.points.big { font-size: 9px; padding: 0 5px; letter-spacing: -0.2px; }
+.cell small.points.huge { font-size: 8px; padding: 0 4px; letter-spacing: -0.3px; }
+.cell small.points.big::before, .cell small.points.huge::before { font-size: 7px; }
 .aim { display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: 12px; cursor: crosshair; margin-bottom: 8px;
   background: var(--field); border: 1px dashed var(--edge); }
 .aim:focus-visible { outline: 2px solid var(--accent); }
@@ -333,3 +337,14 @@ img.tiny { width: 26px; height: 26px; object-fit: contain; }
 /* a button's own word is never broken in two; a button beside a typing box keeps its width */
 button:not(.snippet) { overflow-wrap: normal; }  /* a Home block is a button too, and its names still wrap */
 .primary { flex: none; }
+
+/* more below: the bottom of the page fades out, so a row is never sliced flat by the window's edge */
+#view.more-down { -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 36px), transparent); }
+
+/* a short video (a small or embedded player): the panel takes the height from the top edge down to just above
+   Twitch's own controls, and the Critters button steps to its left, so the panel isn't squeezed above the button */
+@media (max-height: 420px) {
+  .overlay #app { bottom: 84px; height: calc(100vh - 96px); }
+  .overlay #open[aria-expanded="true"] { right: calc(12px + min(330px, 100vw - 24px) + 8px); bottom: 84px; }
+}

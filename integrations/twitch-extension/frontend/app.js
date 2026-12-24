@@ -740,7 +740,9 @@ function cell(row, chosen, pick) {
     el("button", { type: "button", "aria-pressed": chosen ? "true" : "false", onclick: pick },
       el("img", { src: itemPicture(id), alt: "" }), el("span", {}, name),
       left ? el("small", { class: "pouch-count" }, `${left} in Pouch`) : "",
-      cost >= 0 ? el("small", { class: "points" }, cost ? cost.toLocaleString() : "Free") : "",
+      // a big price gets smaller numbers, so its pill keeps room on both sides and stays centered
+      cost >= 0 ? el("small", { class: "points" + (cost >= 1000000 ? " huge" : cost >= 10000 ? " big" : "") },
+                     cost ? cost.toLocaleString() : "Free") : "",
       bitsFor(`throw-${bits}`) ? el("small", { class: "bits" }, `${bits}`) : ""));
 }
 
@@ -1172,6 +1174,14 @@ function draw() {
 
 // A row of tabs wider than the window slides: fade the edge that has more, and keep the picked one in view
 function fitTabs() {
+  const view = $("view");
+  const down = () => view.classList.toggle("more-down", !view.querySelector(".bingo-go")
+    && view.scrollTop + view.clientHeight < view.scrollHeight - 2);  // not over Bingo's own bottom bar
+  if (!view.dataset.watched) {
+    view.dataset.watched = "1";
+    view.addEventListener("scroll", down, { passive: true });
+  }
+  down();
   for (const row of document.querySelectorAll("#tabs, .subtabs")) {
     const picked = row.querySelector('[aria-selected="true"]');
     if (picked && !row.dataset.fitted) {
