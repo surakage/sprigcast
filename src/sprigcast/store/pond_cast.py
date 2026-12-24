@@ -57,7 +57,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 81, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 82, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
@@ -953,6 +953,7 @@ def view(now: float, small: bool = False) -> dict[str, Any]:
             out.update(phase="bite", at=_step(now - cast.get("landed_at", now)))
         else:
             out.update(phase="leap", at=_step(now - show), caught=cast["caught"], new=cast.get("new", False),
+                       fought=fight is not None,
                        record=cast.get("record", False), page=cast.get("page", ""), total=cast.get("total"),
                        helped=tuple(cast.get("helped") or ()))
             out["left"] = _step(max(0.0, cast.get("until", now) - now))
@@ -1520,7 +1521,6 @@ def _base(v: dict[str, Any], settings: dict[str, Any], detail: float):
         return image
     image, p = painted.canvas(W, H, detail)
     right = f"{pg.SPOTS[spot]['name']} · {season.title()} {daytime.title()}" + (" · Paused" if v.get("paused") else "")
-    word = "!" + (str(settings.get("command") or "cast").strip().lstrip("!") or "cast")
     pen = sg.frame(p, W, H, settings, str(settings.get("title") or "Pond Cast"), right)
     box = QRectF(*SCENE)
     window = QPainterPath()
@@ -1537,40 +1537,68 @@ def _base(v: dict[str, Any], settings: dict[str, Any], detail: float):
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(QColor(255, 255, 255, 40), 2))
     p.drawPath(window)
-    side = QRectF(772, 120, 280, 400)
+    side = QRectF(766, 112, 292, 476)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255, 255, 255, 10))
+    p.drawRoundedRect(side, 26, 26)
+    inner = side.adjusted(16, 14, -16, -14)
+    quiet = QColor(pen.dim)
+
+    def heading(y: float, words: str, colour=quiet, right: str = "") -> None:
+        pen.text(QRectF(inner.x(), y, inner.width(), 26), words.upper(), 19, colour, weight=QFont.Weight.Black)
+        if right:
+            pen.text(QRectF(inner.x(), y, inner.width(), 26), right, 19, colour, Qt.AlignmentFlag.AlignRight, QFont.Weight.Black)
+        p.setPen(QPen(QColor(255, 255, 255, 28), 1))
+        p.drawLine(int(inner.x()), int(y + 29), int(inner.right()), int(y + 29))
+
+    def row(y: float, mark: str, mark_colour, name: str, right: str = "", right_colour=None) -> None:
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 14))
+        p.drawRoundedRect(QRectF(inner.x(), y, inner.width(), 36), 18, 18)
+        p.setBrush(mark_colour)
+        p.drawEllipse(QRectF(inner.x() + 5, y + 5, 26, 26))
+        pen.text(QRectF(inner.x() + 5, y + 5, 26, 26), mark, 17, QColor(22, 26, 24), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+        room = inner.width() - 50 - (84 if right else 0)
+        pen.text(QRectF(inner.x() + 40, y, room, 36), pen.short(name, 23, room, QFont.Weight.Bold), 23, weight=QFont.Weight.Bold)
+        if right:
+            pen.text(QRectF(inner.right() - 90, y, 80, 36), right, 22, right_colour or pen.accent, Qt.AlignmentFlag.AlignRight,
+                     QFont.Weight.Black)
+
+    y = inner.y()
     if v.get("frenzy"):
-        pen.text(QRectF(side.x(), side.y() - 6, side.width(), 34), "Feeding frenzy!", 24,
-                 QColor(RARITY["epic"][2]), weight=QFont.Weight.Black)
+        band = QColor(RARITY["epic"][2])
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(band.red(), band.green(), band.blue(), 60))
+        p.drawRoundedRect(QRectF(inner.x(), y, inner.width(), 32), 16, 16)
+        pen.text(QRectF(inner.x(), y, inner.width(), 32), "Feeding frenzy!", 20, band, Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+        y += 42
     if v.get("line"):
-        top = side.y() + (34 if v.get("frenzy") else 0)
-        pen.text(QRectF(side.x(), top, side.width(), 34), "Next up", 24, pen.dim)
+        heading(y, "Next up")
         for i, name in enumerate(v["line"][:4 if not v.get("frenzy") else 3]):
-            pen.text(QRectF(side.x(), top + 40 + i * 36, side.width(), 34), name, 24)
+            row(y + 40 + i * 42, str(i + 1), QColor(255, 255, 255, 150), name)
+    medals = (QColor("#f2c14e"), QColor("#cfd6da"), QColor("#d0905a"))
     tourney = v.get("tourney")
+    board_y = inner.y() + 222
     if tourney:  # a tournament takes the board's place: time left and the leaders
         left, score, rows = tourney
         gold = QColor(RARITY["legendary"][2])
-        band = QRectF(side.x() - 14, side.y() + 206, side.width() + 28, 172)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(gold.red(), gold.green(), gold.blue(), 34))
-        p.drawRoundedRect(band, 16, 16)
-        pen.text(QRectF(side.x(), side.y() + 214, 190, 34), "Tournament", 24, gold, weight=QFont.Weight.Black)
-        pen.text(QRectF(side.x() + 150, side.y() + 214, 130, 34), sg.clock(left), 24, gold,
-                 Qt.AlignmentFlag.AlignRight, QFont.Weight.Bold)
+        heading(board_y, "Tournament", gold, sg.clock(left))
         if not rows:
-            pen.text(QRectF(side.x(), side.y() + 256, side.width(), 34),
+            pen.text(QRectF(inner.x(), board_y + 40, inner.width(), 30),
                      "Biggest catch wins" if score == "biggest" else "Most caught wins", 20, pen.dim)
         for i, (name, points) in enumerate(rows):
-            y = side.y() + 256 + i * 36
-            pen.text(QRectF(side.x(), y, 190, 34), f"{i + 1}. {name}", 22)
-            pen.text(QRectF(side.x() + 190, y, 90, 34), f"{points} cm", 22, gold, Qt.AlignmentFlag.AlignRight)
+            row(board_y + 40 + i * 42, str(i + 1), medals[i % 3], name, f"{points} cm", gold)
     elif v.get("top"):
-        pen.text(QRectF(side.x(), side.y() + 220, side.width(), 34), "This month", 24, pen.dim)
+        heading(board_y, "This month")
         for i, (name, score) in enumerate(v["top"]):
-            y = side.y() + 260 + i * 36
-            pen.text(QRectF(side.x(), y, 190, 34), f"{i + 1}. {name}", 22)
-            pen.text(QRectF(side.x() + 190, y, 90, 34), f"{score:,}", 22, pen.accent, Qt.AlignmentFlag.AlignRight)
-    pen.text(QRectF(side.x(), box.bottom() - 40, side.width(), 34), _how_line(settings), 22, pen.dim)
+            row(board_y + 40 + i * 42, str(i + 1), medals[i % 3], name, f"{score:,}")
+    how = QRectF(inner.x(), inner.bottom() - 38, inner.width(), 38)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QColor(pen.accent.red(), pen.accent.green(), pen.accent.blue(), 120), 1.5))
+    p.drawRoundedRect(how, 19, 19)
+    words = _how_line(settings)
+    pen.text(how, words, pen.fit(words, 20, how.width() - 24, QFont.Weight.Bold), pen.accent, Qt.AlignmentFlag.AlignCenter,
+             QFont.Weight.Bold)
     p.end()
     if len(_BASES) > 3:
         _BASES.pop(next(iter(_BASES)))
@@ -1699,15 +1727,99 @@ def _rod(p, base, tip, kind: str, bend: float) -> None:
     p.drawEllipse(QPointF(rx + 6.0, ry + 4.5), 1.9, 1.9)
 
 
-def _line(p, tip, end, sag: float, alpha: int = 170) -> None:
+def _line(p, tip, end, sag: float, alpha: int = 170, shake: float = 0.0, tint=None) -> None:
+    """The fishing line from the rod's tip: it hangs in a curve when slack (sag), and runs straight and quivers
+    (shake, in pixels) when a fish pulls. A thin dark edge keeps it readable over bright water and snow."""
     from PySide6.QtCore import QPointF, Qt
     from PySide6.QtGui import QColor, QPainterPath, QPen
 
-    path = QPainterPath(QPointF(tip[0], tip[1]))
-    path.quadTo(QPointF((tip[0] + end[0]) / 2, (tip[1] + end[1]) / 2 + sag), QPointF(end[0], end[1]))
+    ax, ay, bx, by = tip[0], tip[1], end[0], end[1]
+    long = math.hypot(bx - ax, by - ay) or 1.0
+    nx, ny = -(by - ay) / long, (bx - ax) / long
+    path = QPainterPath(QPointF(ax, ay))
+    path.cubicTo(QPointF(ax + (bx - ax) * 0.33 + nx * shake, ay + (by - ay) * 0.33 + sag * 0.75 + ny * shake),
+                 QPointF(ax + (bx - ax) * 0.70 - nx * shake, ay + (by - ay) * 0.70 + sag - ny * shake), QPointF(bx, by))
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QColor(255, 255, 255, alpha), 1.6))
+    p.setPen(QPen(QColor(10, 20, 24, alpha // 3), 3.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
     p.drawPath(path)
+    colour = QColor(tint) if tint is not None else QColor(255, 255, 255)
+    colour.setAlpha(alpha)
+    p.setPen(QPen(colour, 1.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawPath(path)
+
+
+LAND = (-4.0, -1.5)  # where a fish is brought in to, off the end of the dock
+
+
+def _fish_at(clock: float, share: float, ice: bool = False) -> tuple[float, float]:
+    """Where a hooked fish is: it runs from side to side, and comes in toward the dock as the reeling goes (share 0-1).
+    Under ice it can only tug at the hole."""
+    share = max(0.0, min(1.0, share))
+    if ice:
+        return BOBBER[0] + 0.5 * math.sin(clock * 7.0), BOBBER[2] + 0.3 * math.sin(clock * 5.0 + 1.0)
+    cx, cz = BOBBER[0] + (LAND[0] - BOBBER[0]) * share * 0.85, BOBBER[2] + (LAND[1] - BOBBER[2]) * share * 0.85
+    run = 7.5 * (1 - 0.6 * share)
+    return (cx + run * (math.sin(clock * 1.9) + 0.3 * math.sin(clock * 4.3 + 1.0)),
+            cz + 0.42 * run * math.sin(clock * 1.3 + 0.8))
+
+
+def _hud(p, pen, box, banner, bar) -> None:
+    """The words over the bottom of the pond, on a floating dark plate: what is happening, and the fight's bar."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
+
+    tall = 20 + sum(size + 12 for _w, size, _c, _b in banner) + (34 if bar else 0)
+    plate = QRectF(box.x() + 14, box.bottom() - tall - 14, box.width() - 28, tall)
+    shape = QPainterPath()
+    shape.addRoundedRect(plate, 22, 22)
+    p.fillPath(shape, QColor(10, 16, 14, 214))
+    lead = QColor(banner[0][2])
+    if lead == QColor(pen.text_color):
+        lead = QColor(pen.accent)
+    p.save()
+    p.setClipPath(shape)
+    p.fillRect(QRectF(plate.x(), plate.y(), 7, plate.height()), lead)
+    p.restore()
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QColor(255, 255, 255, 46), 1.2))
+    p.drawPath(shape)
+    y = plate.y() + 9
+    for words, size, color, weight in banner:
+        fitted = pen.fit(words, size, plate.width() - 48, weight)
+        pen.text(QRectF(plate.x() + 24, y, plate.width() - 48, size + 10), words, fitted, color, Qt.AlignmentFlag.AlignCenter, weight)
+        y += size + 12
+    if not bar:
+        return
+    progress, need, helpers, tint = bar  # the fight: the fish is pulled along the track to the hook at its end
+    track = QRectF(plate.x() + 34, y + 6, plate.width() - 230, 14)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255, 255, 255, 40))
+    p.drawRoundedRect(track, 7, 7)
+    share = min(1.0, progress / need) if need else 0.0
+    if need:
+        for n in range(1, int(need)):  # a notch for each pull it takes
+            x = track.x() + track.width() * n / need
+            p.fillRect(QRectF(x - 0.75, track.y() + 3, 1.5, track.height() - 6), QColor(255, 255, 255, 70))
+        fill = QRectF(track.x(), track.y(), max(14.0, track.width() * share), track.height())
+        p.setBrush(tint)
+        p.drawRoundedRect(fill, 7, 7)
+    fx, fy = track.x() + max(7.0, track.width() * share), track.center().y()
+    p.setBrush(QColor(255, 255, 255))
+    p.drawEllipse(QPointF(fx, fy), 13, 8.5)  # a little fish, nose toward the hook
+    p.drawPolygon(QPolygonF([QPointF(fx - 11, fy), QPointF(fx - 21, fy - 8), QPointF(fx - 21, fy + 8)]))
+    p.setBrush(QColor(20, 26, 24))
+    p.drawEllipse(QPointF(fx + 7, fy - 2), 1.8, 1.8)
+    hook = QPainterPath(QPointF(track.right() + 14, track.y() - 6))
+    hook.lineTo(QPointF(track.right() + 14, track.y() + 12))
+    hook.arcTo(QRectF(track.right() + 2, track.y() + 6, 12, 12), 0, -200)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QColor(230, 236, 240), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawPath(hook)
+    chip = QRectF(plate.right() - 164, y - 2, 146, 30)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(tint.red(), tint.green(), tint.blue(), 70))
+    p.drawRoundedRect(chip, 15, 15)
+    pen.text(chip, f"{helpers} helping", 18, pen.text_color, Qt.AlignmentFlag.AlignCenter)
 
 
 def _alert(p, pen, x: float, y: float, grow: float, color) -> None:
@@ -1778,7 +1890,7 @@ def _fish_image(caught: dict, width: int):
 
 
 _CURIOS: dict[tuple, Any] = {}
-CARD = (190.0, 128.0, 388.0, 446.0)  # the catch card, over the pond
+CARD = (190.0, 122.0, 388.0, 446.0)  # the catch card, over the pond
 
 
 def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, detail: float) -> None:
@@ -1799,6 +1911,7 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
     pop = _pop((at - 0.45) / 0.35)
     if pop <= 0:
         return
+    pop = min(pop, 1 + (pop - 1) * 0.3)  # only a small bounce: the card stays on the pond
     fade = min(1.0, max(0.0, v.get("left", 9.0) / FADE_S))
     x, y, w, h = CARD
     cx, cy = x + w / 2, y + h / 2
@@ -1810,12 +1923,12 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
     card = QRectF(x, y, w, h)
     shape = QPainterPath()
     shape.addRoundedRect(card, 28, 28)
-    glow = QRadialGradient(QPointF(cx, cy), w * 0.75)
+    glow = QRadialGradient(QPointF(cx, cy), w * 0.66)
     glow.setColorAt(0.6, QColor(tint.red(), tint.green(), tint.blue(), 90))
     glow.setColorAt(1.0, QColor(tint.red(), tint.green(), tint.blue(), 0))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(glow)
-    p.drawEllipse(QPointF(cx, cy), w * 0.75, h * 0.7)
+    p.drawEllipse(QPointF(cx, cy), w * 0.66, h * 0.56)
     paper = QLinearGradient(card.topLeft(), card.bottomLeft())
     paper.setColorAt(0.0, QColor.fromRgbF(1 - (1 - tint.redF()) * 0.25, 1 - (1 - tint.greenF()) * 0.25,
                                           1 - (1 - tint.blueF()) * 0.25))
@@ -1850,11 +1963,10 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
         room = picture.adjusted(4, 4, -4, -4)
         tall = room.width() * image.height() / image.width()
         p.drawImage(QRectF(room.x(), room.center().y() - tall / 2 + bob, room.width(), tall), image)
-    band = QPainterPath()
-    band.addRoundedRect(QRectF(x, y, w, 46), 28, 28)
-    band.addRect(QRectF(x, y + 22, w, 24))
-    p.setBrush(tint)
-    p.drawPath(band.simplified())
+    p.save()
+    p.setClipPath(shape)
+    p.fillRect(QRectF(x, y, w, 46), tint)
+    p.restore()
     pen.text(QRectF(x, y + 4, w, 40), caught["rarity"].upper(), 24, QColor(24, 24, 22), Qt.AlignmentFlag.AlignCenter,
              QFont.Weight.Black)
     ink, soft = QColor(32, 36, 34), QColor(96, 100, 96)
@@ -2232,7 +2344,7 @@ def _small_bobber(p, circle, phase: str, at: float, clock: float, bite_in: float
 
 
 def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image) -> None:
-    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 
     from sprigcast.core import lowpoly as lp
@@ -2250,35 +2362,49 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
     p.setClipPath(window)
     camera = _camera()
     bx, _by, bz = BOBBER
+    ice = v.get("season") == "winter" and v.get("spot") != "cove"  # fishing through a hole
     phase, at, clock = v.get("phase", "idle"), float(v.get("at") or 0.0), float(v.get("clock") or 0.0)
     banner: list[tuple[str, float, Any, Any]] = []
     bar = None
     word = "!" + (str(settings.get("command") or "cast").strip().lstrip("!") or "cast")
-    if v.get("name"):  # the rod leans out from the dock's end; it bends while a fish pulls
+    card = False
+    if v.get("name"):  # the rod leans out from the dock's end; it bends and turns toward a fish that pulls
         base = camera.point(DOCK_X + 0.5, 1.7, DOCK_END - 1.0)
-        bend = 0.0
+        bend, lean = 0.0, 0.0
+        fx, fz = bx, bz
         if phase == "cast":
             bend = -2.2 * math.sin(min(1.0, at / 0.5) * math.pi)
+        elif phase == "wait":
+            bite_in = float(v.get("bite_in", 9.0))
+            dip = sum(0.55 * math.exp(-((bite_in - n) / 0.12) ** 2) for n in (1.6, 0.7))  # two nibbles first
+            bend = 0.9 * dip
         elif phase == "fight":
-            bend = 1.6 + 0.6 * math.sin(clock * 6.0)
+            progress, need, left, helpers, rarity = v["fight"]
+            share = min(1.0, progress / need) if need else 0.25
+            fx, fz = _fish_at(clock, share, ice)
+            far = min(1.3, math.hypot(fx - ROD_TIP[0], fz - ROD_TIP[2]) / 13.0)
+            bend = 1.1 + 1.5 * far + 0.22 * math.sin(clock * 15.0)
+            lean = (fx - ROD_TIP[0]) * 0.14
         elif phase == "bite":
-            bend = 1.4 * min(1.0, at / 0.2)
-        tip = camera.point(ROD_TIP[0] + bend * 0.5, ROD_TIP[1] - bend, ROD_TIP[2])
+            bend = 1.6 * min(1.0, at / 0.2)
+        elif phase == "leap":
+            bend = 2.4 * max(0.0, 1 - at / 0.6)
+        elif phase == "lost":
+            bend = -1.2 * math.exp(-at * 5.0) * math.cos(at * 16.0)  # it springs back
+        tip = camera.point(ROD_TIP[0] + bend * 0.5 + lean, ROD_TIP[1] - bend, ROD_TIP[2])
         _rod(p, base, tip, v.get("rod") or "twig", bend)
         gear = pg.RODS.get(v.get("rod") or "twig", pg.RODS["twig"])[0]
         if v.get("bait") in pg.BAIT:
             gear += f" · {pg.BAIT[v['bait']][0]}"
-        if phase == "cast":  # the bobber flies out in an arc and lands with a splash
+        if phase == "cast":  # the bobber flies out in an arc, the line trailing loose behind it, and lands with a splash
             u = _ease_out(at / pg.CAST_S)
             x = ROD_TIP[0] + (bx - ROD_TIP[0]) * u
             z = ROD_TIP[2] + (bz - ROD_TIP[2]) * u
             y = ROD_TIP[1] * (1 - u) + 7.0 * math.sin(u * math.pi)
             end = _bobber(p, camera, x, y, z)
-            _line(p, tip, (end[0], end[1] - 0.9 * end[2]), 10 * u)
+            _line(p, tip, (end[0], end[1] - 0.9 * end[2]), -18 * math.sin(u * math.pi) + 22 * u, 190, 5 * math.sin(at * 14) * (1 - u))
             banner = [(f"{v['name']} cast a line!", 28, pen.text_color, QFont.Weight.Black), (gear, 20, pen.dim, QFont.Weight.DemiBold)]
         elif phase == "wait":
-            bite_in = float(v.get("bite_in", 9.0))
-            dip = sum(0.55 * math.exp(-((bite_in - n) / 0.12) ** 2) for n in (1.6, 0.7))  # two nibbles first
             bob = 0.16 * math.sin(clock * 3.7) - dip
             for i in range(3):  # rings spread from the bobber
                 grow = ((clock * 0.45 + i / 3) % 1.0)
@@ -2286,59 +2412,86 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
             if at < 0.6:
                 _drops(p, camera, 11, bx, bz, at, 9, 0.8)
                 _ring(p, camera, bx, bz, 2 + at * 10, int(200 * (1 - at / 0.6)), 2.5)
+            if dip > 0.05:
+                _ring(p, camera, bx, bz, 1.2 + dip * 3, int(220 * min(1.0, dip * 2)), 2.2)
             end = _bobber(p, camera, bx, bob, bz)
-            _line(p, tip, (end[0], end[1] - 0.9 * end[2]), 26)
+            settle = min(1.0, at / 0.8)  # the line settles after the cast, sways in the breeze, and twitches at a nibble
+            sag = 22 + 12 * settle + 4.5 * math.sin(clock * 1.1) - 30 * min(1.0, dip * 1.6)
+            _line(p, tip, (end[0], end[1] - 0.9 * end[2]), sag, 185, 2.2 * math.sin(clock * 0.9 + 1) + 6 * dip * math.sin(clock * 30))
             banner = [(f"{v['name']} is fishing…", 28, pen.text_color, QFont.Weight.Bold), (gear, 20, pen.dim, QFont.Weight.DemiBold)]
-        elif phase in ("bite", "fight"):
-            rarity = (v.get("fight") or (None, None, None, None, "common"))[4]
-            tint = QColor(RARITY.get(rarity, RARITY["common"])[2])
-            sway = (2.2 * math.sin(clock * 2.3), 1.1 * math.sin(clock * 1.7)) if phase == "fight" else (0.0, 0.0)
-            fx, fz = bx + sway[0], bz + sway[1]
+        elif phase == "bite":
             under = min(1.0, at / 0.15)
-            _ring(p, camera, fx, fz, 2.4 + (clock * 9) % 4.0, 160, 2.4)
-            _ring(p, camera, fx, fz, 5.0 + (clock * 7) % 4.0, 90)
-            if phase == "fight":
-                burst = clock / 0.7
-                _drops(p, camera, int(burst), fx, fz, (burst % 1.0) * 0.7, 8, 0.7)
-            else:
-                _drops(p, camera, 12, fx, fz, at, 12, 1.0)
-            end = _bobber(p, camera, fx, -0.35 - 0.6 * under, fz) if under < 1.0 or phase == "bite" else \
-                camera.point(fx, -0.2, fz)
-            _line(p, tip, (end[0], end[1] - 0.5 * end[2]), 0, 210)
-            sx, sy, k = camera.point(fx, 6.5, fz)
-            if phase == "bite" or at < 1.0:
-                _alert(p, pen, sx, sy - 10 + 4 * math.sin(at * 18), _pop(at / 0.25) * (1.0 if at < 0.9 else max(0.0, (1.1 - at) / 0.2)),
-                       tint if phase == "fight" else QColor("#ffd24a"))
-            if phase == "fight":
-                progress, need, left, helpers, _r = v["fight"]
-                reel = "!" + _reel_word(settings)
-                banner = [(f"{v['name']} hooked something {rarity}!", 28, tint, QFont.Weight.Black),
-                          ((f"Everyone but {v['name']}: type {reel} · {sg.clock(left)}" if need else
-                            f"Hold on… {sg.clock(left)}"), 20, pen.text_color, QFont.Weight.Bold)]
-                bar = (progress, need, helpers, tint)
-            else:
-                banner = [("A bite!", 30, QColor("#ffd24a"), QFont.Weight.Black), (gear, 20, pen.dim, QFont.Weight.DemiBold)]
+            _ring(p, camera, bx, bz, 2.4 + (clock * 9) % 4.0, 160, 2.4)
+            _ring(p, camera, bx, bz, 5.0 + (clock * 7) % 4.0, 90)
+            _drops(p, camera, 12, bx, bz, at, 12, 1.0)
+            end = _bobber(p, camera, bx, -0.35 - 0.6 * under, bz)
+            _line(p, tip, (end[0], end[1] - 0.5 * end[2]), 26 * (1 - under), 220, 1.6 * math.sin(clock * 38))
+            sx, sy, k = camera.point(bx, 6.5, bz)
+            _alert(p, pen, sx, sy - 10 + 4 * math.sin(at * 18), _pop(at / 0.25) * (1.0 if at < 0.9 else max(0.0, (1.1 - at) / 0.2)),
+                   QColor("#ffd24a"))
+            banner = [("A bite!", 30, QColor("#ffd24a"), QFont.Weight.Black), (gear, 20, pen.dim, QFont.Weight.DemiBold)]
+        elif phase == "fight":
+            tint = QColor(RARITY.get(rarity, RARITY["common"])[2])
+            big = {"common": 0.0, "uncommon": 0.3, "rare": 0.6, "epic": 0.9, "legendary": 1.3}.get(rarity, 0.5)
+            ahead = _fish_at(clock + 0.1, share, ice)
+            hx, hz = ahead[0] - fx, ahead[1] - fz
+            long = math.hypot(hx, hz) or 1.0
+            hx, hz = hx / long, hz / long
+            for n in range(1, 6):  # its wake: rings left behind where it has just been
+                if ice:
+                    break
+                wx, wz = _fish_at(clock - 0.14 * n, share)
+                _ring(p, camera, wx, wz, 0.9 + 0.55 * n, int(120 * (1 - n / 6)), 1.4)
+            if not ice:  # the fish, dark under the water: body and tail
+                lp.shadow(p, camera, fx, -0.3, fz, 2.8 + big, 210)
+                lp.shadow(p, camera, fx - hx * (2.2 + big), -0.3, fz - hz * (2.2 + big),
+                          1.8 + 0.6 * big, 170)
+            burst = clock / 1.1  # now and then it thrashes at the top
+            _drops(p, camera, int(burst), fx, fz, (burst % 1.0) * 1.1, 9, 0.75 if not ice else 0.45)
+            if not ice:
+                _ring(p, camera, fx, fz, 1.0 + 0.35 * math.sin(clock * 9), 210, 1.8)
+            end = camera.point(fx, -0.1, fz)
+            close = max(0.0, 1 - left / 4.0) if need else 0.0  # the line reddens when time is nearly up
+            strain = QColor(255, int(255 - 150 * close), int(255 - 170 * close))
+            _line(p, tip, end, 0, 235, 1.3 + 1.6 * close, strain)
+            sx, sy, _k = camera.point(fx, 6.0, fz)
+            if at < 1.0:
+                _alert(p, pen, sx, sy - 10 + 4 * math.sin(at * 18), _pop(at / 0.25) * (1.0 if at < 0.9 else max(0.0, (1.1 - at) / 0.2)), tint)
+            reel = "!" + _reel_word(settings)
+            banner = [(f"{v['name']} hooked something {rarity}!", 28, tint, QFont.Weight.Black),
+                      ((f"Everyone but {v['name']}: type {reel} · {sg.clock(left)}" if need else
+                        f"Hold on… {sg.clock(left)}"), 20, pen.text_color, QFont.Weight.Bold)]
+            bar = (progress, need, helpers, tint)
         elif phase == "leap":
             caught = v["caught"]
             tint = QColor(RARITY[caught["rarity"]][2])
-            u = min(1.0, at / 0.55)
+            from_x, from_z = (BOBBER[0] + (LAND[0] - BOBBER[0]) * 0.85, BOBBER[2] + (LAND[1] - BOBBER[2]) * 0.85) if \
+                v.get("fought") and not ice else (bx, bz)
+            u = min(1.0, at / 0.6)
             if at < 0.9:
-                _ring(p, camera, bx, bz, 2.0 + at * 12, int(200 * max(0.0, 1 - at / 0.9)), 2.5)
-                _drops(p, camera, 13, bx, bz, at, 16, 1.2)
-            if u < 1.0:  # the fish leaps out of the water toward where its card will be
-                sx, sy, k = camera.point(bx - 3 * u, 1.0 + 12 * math.sin(u * math.pi * 0.62), bz)
-                size = 150 + 140 * min(1.0, caught["cm"] / 120)
+                _ring(p, camera, from_x, from_z, 2.0 + at * 12, int(200 * max(0.0, 1 - at / 0.9)), 2.5)
+                _ring(p, camera, from_x, from_z, 1.0 + at * 7, int(160 * max(0.0, 1 - at / 0.7)), 2.0)
+                _drops(p, camera, 13, from_x, from_z, at, 18, 1.2)
+            if u < 1.0:  # the fish comes out of the water on the line, swinging in toward where its card will be
+                x = from_x + (-1.0 - from_x) * u
+                z = from_z + (2.0 - from_z) * u
+                sx, sy, k = camera.point(x, 0.4 + 7.5 * math.sin(u * math.pi * 0.72), z)
+                size = 130 + 120 * min(1.0, caught["cm"] / 120)
                 picture = _fish_image(caught, int(size * detail))
+                turn = math.radians(-64 + 58 * u + 9 * math.sin(at * 34))
+                grow = 0.55 + 0.45 * u
+                mouth = (sx - math.cos(turn) * size * 0.44 * grow, sy - math.sin(turn) * size * 0.44 * grow)
+                _line(p, tip, mouth if picture is not None else (sx, sy), 0, 230, 1.2)
                 if picture is not None:
                     p.save()
                     p.translate(sx, sy)
-                    p.rotate(-50 + 70 * u)
-                    p.scale(0.6 + 0.4 * u, 0.6 + 0.4 * u)
+                    p.rotate(math.degrees(turn))
+                    p.scale(grow, grow)
                     tall = size * picture.height() / picture.width()
                     p.drawImage(QRectF(-size / 2, -tall / 2, size, tall), picture)
                     p.restore()
-            _line(p, tip, camera.point(bx, 0.2, bz)[:2], 0, int(170 * max(0.0, 1 - u)))
-            _catch_card(p, pen, v, settings, at, detail)
+                _drops(p, camera, 14, x, z, at * 0.7, 8, 0.5)  # water running off it
+            card = True
             curio = bool(caught.get("curio"))
             if at < 0.45:
                 banner = [(f"{v['name']} {'fished up' if curio else 'caught'} {pg.an(caught['name'])}!", 28, tint,
@@ -2346,18 +2499,30 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
         elif phase == "lost":
             how, fish_name, rarity = v["lost"]
             tint = QColor(RARITY.get(rarity, RARITY["common"])[2])
-            whip = math.exp(-at * 3.0) * math.sin(at * 22)
-            p.setPen(QPen(QColor(255, 255, 255, 170), 1.6))  # the line flies loose from the rod's tip
-            drop = (60 if how == "snapped" else 110) * min(1.0, 0.3 + at)
-            p.drawLine(QPointF(tip[0], tip[1]), QPointF(tip[0] + 6 + whip * 40, tip[1] + drop))
-            _ring(p, camera, bx, bz, 3.0 + at * 5, int(150 * max(0.0, 1 - at / 2.5)), 2.0)
-            lp.shadow(p, camera, bx + 4 + at * 4.5, -0.5, bz + 2 + at * 1.5, 5.0, int(90 * max(0.0, 1 - at / 4)))
-            if how == "snapped":  # the bobber drifts away on its own
-                _bobber(p, camera, bx + at * 1.4, 0.12 * math.sin(clock * 3.7), bz - at * 0.6)
+            gone_x, gone_z = _fish_at(clock - at, 0.3, ice)  # where it was when it got off
+            back = _ease_out(at / 0.45)  # the loose line flies back toward the rod and hangs from its tip
+            was = camera.point(gone_x, 0.0, gone_z)
+            hang = (tip[0] + 10 + 26 * math.exp(-at * 3.0) * math.sin(at * 20), tip[1] + (64 if how == "snapped" else 118))
+            end = (was[0] + (hang[0] - was[0]) * back, was[1] + (hang[1] - was[1]) * back)
+            _line(p, tip, end, 30 * math.sin(back * math.pi), 190, 9 * math.exp(-at * 2.5) * math.sin(at * 26))
+            if how != "snapped":  # the empty hook swings on the end
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(QColor(220, 226, 230, 220), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                p.drawArc(QRectF(end[0] - 5, end[1] - 2, 9, 9), 0, -200 * 16)
+            _ring(p, camera, gone_x, gone_z, 3.0 + at * 5, int(150 * max(0.0, 1 - at / 2.5)), 2.0)
+            if not ice:
+                lp.shadow(p, camera, gone_x + at * 4.5, -0.5, gone_z + at * 1.5, 4.0, int(110 * max(0.0, 1 - at / 3)))
+            if how == "snapped" and not ice:  # the bobber drifts away on its own
+                _bobber(p, camera, gone_x + at * 1.2, 0.12 * math.sin(clock * 3.7), gone_z - at * 0.5)
             shake = 6 * math.exp(-at * 4) * math.sin(at * 40)
             words = "SNAP! The line broke" if how == "snapped" else "It got away…"
-            pen.text(QRectF(box.x() + shake, box.y() + 150, box.width(), 70), words, 46 * _pop(at / 0.3) if at < 0.3 else 46,
-                     QColor(255, 255, 255), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+            sign = QRectF(box.x() + 90 + shake, box.y() + 132, box.width() - 180, 84)
+            grow = _pop(at / 0.3) if at < 0.3 else 1.0
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(10, 16, 14, int(200 * min(1.0, grow))))
+            p.drawRoundedRect(sign, 26, 26)
+            pen.text(sign, words, 42 * grow, QColor(255, 120, 110) if how == "snapped" else QColor(255, 255, 255),
+                     Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
             banner = [(f"It was {pg.an(fish_name)} ({rarity})", 24, tint, QFont.Weight.Bold)]
     else:
         how = "use channel points or type " + word if settings.get("twitch_reward_id") or \
@@ -2368,27 +2533,10 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
         banner = []
         _sheet(p, pen, box, v["sheet"], detail)
     if banner:
-        tall = 22 + sum(size + 12 for _w, size, _c, _b in banner) + (30 if bar else 0)
-        strip = QRectF(box.x(), box.bottom() - tall, box.width(), tall)
-        p.fillRect(strip, QColor(12, 18, 16, 190))
-        y = strip.y() + 10
-        for words, size, color, weight in banner:
-            fitted = pen.fit(words, size, strip.width() - 40, weight)
-            pen.text(QRectF(strip.x() + 20, y, strip.width() - 40, size + 10), words, fitted, color,
-                     Qt.AlignmentFlag.AlignCenter, weight)
-            y += size + 12
-        if bar:  # the fight: how far in the fish is (it pulls back all the time)
-            progress, need, helpers, tint = bar
-            track = QRectF(strip.x() + 60, y + 2, strip.width() - 240, 16)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(255, 255, 255, 40))
-            p.drawRoundedRect(track, 8, 8)
-            if need:
-                fill = QRectF(track.x(), track.y(), max(16.0, track.width() * min(1.0, progress / need)), track.height())
-                p.setBrush(tint)
-                p.drawRoundedRect(fill, 8, 8)
-            pen.text(QRectF(track.right() + 12, y - 6, 170, 30), f"{helpers} helping", 18, pen.text_color)
+        _hud(p, pen, box, banner, bar)
     p.restore()
+    if card:  # over everything, and free of the pond's edge: it pops a little past it
+        _catch_card(p, pen, v, settings, at, detail)
 
 
 def sample_view() -> dict[str, Any]:

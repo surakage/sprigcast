@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 from types import SimpleNamespace
 
@@ -836,3 +837,38 @@ def test_every_pond_look_has_its_picture_and_a_missing_one_falls_back():
                 assert (pc.PONDS / f"{spot}-{season}-{time}.webp").is_file(), (spot, season, time)
     assert pc._real_pond(1.0, "garden", "summer", "day") is not None
     assert pc._real_pond(1.0, "nowhere", "summer", "day") is None
+
+
+def test_a_hooked_fish_comes_in_as_chat_reels_and_stays_at_the_hole_under_ice():
+    from sprigcast.store import pond_cast as pc
+
+    def middle(share, ice=False):
+        places = [pc._fish_at(n * 0.05, share, ice) for n in range(400)]
+        return sum(x for x, _z in places) / 400, sum(z for _x, z in places) / 400, max(x for x, _z in places) - min(x for x, _z in places)
+
+    far, near = middle(0.0), middle(1.0)
+    gap = lambda at: math.hypot(at[0] - pc.LAND[0], at[1] - pc.LAND[1])  # noqa: E731
+    assert gap(near) < gap(far) / 3 and near[2] < far[2]  # closer to the dock, and tired: shorter runs
+    hole = middle(0.5, ice=True)
+    assert abs(hole[0] - pc.BOBBER[0]) < 0.2 and hole[2] <= 1.0
+
+
+def test_the_pond_card_paints_every_moment_of_a_cast_in_every_kind_of_pond():
+    pytest.importorskip("PySide6.QtGui")
+    from PySide6.QtGui import QGuiApplication
+
+    from sprigcast.store import pond_cast as pc
+
+    _app = QGuiApplication.instance() or QGuiApplication([])
+    settings = dict(pc.PondCastSource.defaults)
+    base = {k: v for k, v in pc.sample_view().items() if k not in ("caught", "new", "phase", "at")}
+    fish = pc.sample_view()["caught"]
+    moments = [("cast", 0.4, {}), ("wait", 2.0, {"bite_in": 0.7}), ("bite", 0.1, {}),
+               ("fight", 1.5, {"fight": (2.0, 7, 3, 2, "epic")}), ("fight", 1.5, {"fight": (0.0, 0, 5, 0, "rare")}),
+               ("leap", 0.3, {"caught": fish, "fought": True}), ("leap", 1.4, {"caught": fish, "new": True, "left": 5.0}),
+               ("lost", 0.2, {"lost": ("snapped", "Koi", "legendary")}), ("lost", 0.9, {"lost": ("away", "Koi", "rare")})]
+    for spot, season in (("garden", "summer"), ("pine", "winter"), ("cove", "winter")):
+        for phase, at, more in moments:
+            view = {**base, "spot": spot, "season": season, "time": "day", "phase": phase, "at": at, "clock": 12.3, **more}
+            image = pc.paint(view, settings, 0.5)
+            assert not image.isNull() and image.width() == pc.W // 2, (spot, phase)
