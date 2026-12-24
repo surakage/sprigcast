@@ -238,8 +238,11 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
   }
 
   /// Signs in to the place on this phone (the same sign-ins as SprigCast on the PC) and fills in its key.
+  /// Tapped while one is waiting: that one stops and a new one starts (closing the sign-in page by its own X never
+  /// tells the app, so the button must not stay grey until the 5 minutes run out; iPhone, user 2026-12-23).
   Future<void> _signIn() async {
     Buzz.selectionClick();
+    signingIn?.cancel();
     final run = widget.signIn?.call() ?? KeySignIn();
     setState(() {
       signingIn = run;
@@ -268,10 +271,10 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
         fetched = (ok: true, words: t('Signed In As {0}. Key Saved.', [got.account]));
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || signingIn != run) return; // a newer try took over
       setState(() => fetched = (ok: false, words: '$e'));
     } finally {
-      if (mounted) setState(() => signingIn = null);
+      if (mounted && signingIn == run) setState(() => signingIn = null);
     }
   }
 
@@ -347,7 +350,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
               enableSuggestions: false,
               style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, letterSpacing: show ? 0 : 2),
               decoration: _box(
-                hint: t('Paste or type your key'),
+                hint: t('Paste your key'),
                 suffix: IconButton(
                   tooltip: show ? t('Hide The Key') : t('Show The Key'),
                   icon: Icon(show ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: Canopy.text),
@@ -362,19 +365,28 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                 Canopy.apply,
                 key: const Key('signInKey'),
                 icon: Icons.login_rounded,
-                label: signingIn != null ? t('Waiting for {0}…', [p.name]) : t('Sign In and Get My Key'),
-                onTap: signingIn != null ? null : _signIn,
+                label: signingIn != null ? t('Try Again') : t('Sign In and Get My Key'),
+                onTap: _signIn,
               ),
               if (signingIn != null)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: () => signingIn?.cancel(),
-                    child: Text(
-                      t('Cancel'),
-                      style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w800),
+                Row(
+                  children: [
+                    SizedBox(width: 2),
+                    Expanded(
+                      child: Text(
+                        t('Waiting for {0}…', [p.name]),
+                        style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700, fontSize: 14),
+                      ),
                     ),
-                  ),
+                    TextButton(
+                      key: const Key('stopSignIn'),
+                      onPressed: () => signingIn?.cancel(),
+                      child: Text(
+                        t('Stop Waiting'),
+                        style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
                 )
               else
                 Align(
@@ -519,7 +531,10 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                               widget.setup.saveKey(widget.place, key.text, ownServer ? server.text : null);
                               widget.setup.setChatName(widget.place, chatName.text);
                               // the sign-in stays with its key: Stream Details (and YouTube's Go Live) use it
-                              if (signedIn != null && key.text.trim() == signedIn!.key) {
+                              // (already kept when it finished; by now it may have been swapped for a newer one)
+                              if (signedIn != null &&
+                                  key.text.trim() == signedIn!.key &&
+                                  widget.setup.signInFor(widget.place) == null) {
                                 widget.setup.keepSignIn(widget.place, signedIn!.refresh);
                               }
                               Navigator.pop(context);

@@ -7,6 +7,17 @@ Royale:  !royale [entry]       you or a mod opens it; viewers type !join for Joi
                                when knocked out, if Points are on). Round by round, walkers pair up and box; one of
                                each pair is knocked out; the last walker standing wins every entry.
 
+Teams:   !teams [entry]        (you or a mod; Team Battles, off) viewers !join (or !join acorn / !join dew) and are
+                               split into two teams; each round pairs one of each side; the last team with walkers
+                               standing wins, and its members share the entries (and each gets the Win Bonus).
+Cup:     !tourney [entry]      (you or a mod; Tournaments, off) up to CUP_MOST walkers join; they're drawn into a
+                               bracket and box one match at a time (the bracket shows between matches); the last one
+                               wins every entry.
+Viewers can open a Battle Royale too (Viewers Can Start One, off): !royale costs them Cost to Start, and nobody can
+start another for Wait Between minutes.
+Wins (user 2026-12-23): every duel, royale, team and cup win is counted per viewer (this month and ever), kept in
+chat-walkers-wins.json beside the account's other boards: !wins says yours, !champions the month's top three.
+
 Nothing is held back while it runs: points move only at the end of a duel (loser to winner) and as each walker is
 knocked out (to the pot, paid to the winner), so a viewer who leaves never loses more than they had, and nothing
 needs refunding. Points won count toward the leaderboard as earned. With Points on, the winner also gets the Win
@@ -19,10 +30,11 @@ chat there); chat lines go out through community.say on a helper thread.
 from __future__ import annotations
 
 import random
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from sprigcast import walker_fight
+from sprigcast import community, walker_fight
 
 DUEL_ASK_S = 30.0  # the challenged walker has this long to !accept
 FIGHT_S = 7.2  # one royale round: run in, trade a few blows, one goes down
@@ -37,6 +49,13 @@ STAKE_DEFAULT = 100  # Most Stake
 JOIN_DEFAULT = 60  # Join Time, seconds
 BONUS_DEFAULT = 50  # Win Bonus (user 2026-12-17: duel and royale winners get rewarded points), from the house
 MOST_FIGHTERS = 32
+CUP_MOST = 16  # a bracket of at most 16 (four rounds): it stays watchable, one match at a time
+CUP_FIGHT_S = 8.4  # one cup match: a duel's three hearts, a little quicker
+NEXT_S = 3.2  # between cup matches: the bracket shows who's next
+TEAMS = (("Acorn", "#f4b860"), ("Dew", "#6fd3e8"))  # (name, colour of its name tags and banner)
+VIEWER_COST_DEFAULT = 200  # Cost to Start, for a viewer's own Battle Royale
+VIEWER_WAIT_DEFAULT = 15  # Wait Between, minutes
+WINS_SAY_S = 30.0  # one !wins / !champions answer per viewer this often
 
 CHALLENGE = "{a} challenges {b} to a duel{for_stake}! {b}, type !accept within {secs} seconds."
 NO_ANSWER = "{b} didn't answer {a}'s duel."
@@ -49,6 +68,18 @@ HOUSE = "house:"  # a house walker's key (the garden's own, not a viewer): never
 HOUSE_ALONE = "Nobody joined, so the house walkers battle it out!"
 HOUSE_TOO = "The house walkers join in. {count} walkers enter the Battle Royale. Fight!"
 SHORT = "{name}, you need {stake} {points} for that."
+VIEWER_OPENS = "{name} spent {cost} {points} to start a Battle Royale!"
+VIEWER_WAIT = "{name}, the next viewer Battle Royale can start in {mins} min."
+TEAMS_OPEN = "Team Battle! Type !join in the next {secs} seconds (or !join acorn / !join dew){entry}."
+TEAMS_START = "Team Acorn ({a}) vs Team Dew ({b}). Fight!"
+TEAMS_WON = "Team {team} wins the Team Battle{took}!"
+CUP_OPEN = "Tournament! Type !join in the next {secs} seconds to get in the bracket (up to {most}){entry}."
+CUP_START = "{count} walkers are in the bracket. First up: {a} vs {b}!"
+CUP_WON = "{winner} wins the Tournament{took}!"
+WINS = "{name}: {month} win{ms} this month, {all} in all ({duels} duel, {royales} royale, {teams} team, {cups} cup)."
+NO_WINS = "{name}, no wins yet. Try !duel, or !join the next Battle Royale!"
+CHAMPS = "This month's champions: {rows}."
+NO_CHAMPS = "No wins this month yet. Be the first!"
 
 
 def _bank():
@@ -98,6 +129,78 @@ def _take(bank, key: str, amount: int) -> int:
     return taken
 
 
+class Wins:
+    """Who won what: {"month": "2026-12", "rows": {key: {"name", "month", "all", "duel", "royale", "team", "cup"}}}.
+    Saved after each win (a few a stream), per Twitch account like the other boards. House walkers never count."""
+
+    KINDS = ("duel", "royale", "team", "cup")
+
+    def __init__(self, path=None):
+        self.path = path
+        data = community.load_json(path)
+        self.month = str(data.get("month") or "")
+        self.rows: dict[str, dict] = dict(data.get("rows") or {})
+
+    def _roll(self, when: float) -> None:
+        month = community.month_of(when)
+        if month != self.month:  # a new month: this month's count starts again, the rest stays
+            self.month = month
+            for row in self.rows.values():
+                row["month"] = 0
+
+    def won(self, key: str, name: str, kind: str, when: float | None = None) -> dict:
+        self._roll(time.time() if when is None else when)
+        row = self.rows.setdefault(key, {"name": name, "month": 0, "all": 0, **{k: 0 for k in self.KINDS}})
+        row["name"] = name or row.get("name", "")
+        for field_ in ("month", "all", kind):
+            row[field_] = int(row.get(field_, 0)) + 1
+        if len(self.rows) > 5000:  # the quietest go first
+            del self.rows[min(self.rows, key=lambda k: (self.rows[k].get("all", 0), k))]
+        community.save_json(self.path, {"month": self.month, "rows": self.rows})
+        return row
+
+    def of(self, key: str, when: float | None = None) -> dict | None:
+        self._roll(time.time() if when is None else when)
+        return self.rows.get(key)
+
+    def top(self, count: int = 3, when: float | None = None) -> list[dict]:
+        self._roll(time.time() if when is None else when)
+        rows = [r for r in self.rows.values() if int(r.get("month", 0)) > 0]
+        return sorted(rows, key=lambda r: (-int(r.get("month", 0)), -int(r.get("all", 0)), r.get("name", "")))[:count]
+
+
+WINS_BOARD = community.board("chat-walkers-wins.json", Wins(community.account_file("chat-walkers-wins.json")),
+                             Wins.__init__)
+
+
+def count_win(key: str, name: str, kind: str) -> None:
+    if not key.startswith(HOUSE) and key:
+        try:
+            WINS_BOARD.won(key, name, kind)
+        except Exception:  # noqa: BLE001 (a board that can't save never stops the fight)
+            pass
+
+
+def wins_line(key: str, name: str) -> str:
+    """!wins: what this viewer has won."""
+    row = WINS_BOARD.of(key)
+    if not row or not int(row.get("all", 0)):
+        return NO_WINS.format(name=name)
+    month = int(row.get("month", 0))
+    return WINS.format(name=name, month=month, ms="" if month == 1 else "s", all=int(row.get("all", 0)),
+                       duels=int(row.get("duel", 0)), royales=int(row.get("royale", 0)),
+                       teams=int(row.get("team", 0)), cups=int(row.get("cup", 0)))
+
+
+def champions_line() -> str:
+    """!champions: this month's top three."""
+    rows = WINS_BOARD.top(3)
+    if not rows:
+        return NO_CHAMPS
+    return CHAMPS.format(rows=", ".join(f"{i + 1}. {r.get('name', '')} ({int(r.get('month', 0))})"
+                                        for i, r in enumerate(rows)))
+
+
 @dataclass
 class Arena:
     mode: str = ""  # "", "duel" or "royale"
@@ -117,14 +220,20 @@ class Arena:
     last_challenge: dict[str, float] = field(default_factory=dict)  # key -> when they last challenged
     bouts: list[dict[str, Any]] = field(default_factory=list)  # each pair's fight, blow by blow (_bout)
     house: bool = False  # a royale the garden opened itself: its house walkers join when the join time is up
+    teams: dict[str, int] = field(default_factory=dict)  # Team Battle: key -> 0 (Acorn) or 1 (Dew)
+    winners: list[str] = field(default_factory=list)  # Team Battle: everyone on the winning side
+    bracket: list[list[str]] = field(default_factory=list)  # Tournament: each round's walkers in bracket order
+    match: int = 0  # Tournament: which match of this round is on (pairs of bracket[-1])
+    ahead: list[str] = field(default_factory=list)  # Tournament: who won this round's matches so far
+    viewer_royale_at: float = -1e9  # when a viewer last paid to open a Battle Royale (kept on reset)
 
     def busy(self) -> bool:
         return bool(self.mode)
 
     def reset(self) -> None:
-        keep = self.last_challenge
+        keep, paid = self.last_challenge, self.viewer_royale_at
         self.__init__()
-        self.last_challenge = keep
+        self.last_challenge, self.viewer_royale_at = keep, paid
 
     def state(self, now: float) -> dict[str, Any]:
         """What the picture draws: mode ("" when nothing runs), phase, fighters / out / pairs / winner (keys, with
@@ -134,6 +243,8 @@ class Arena:
                 "pairs": [list(p) for p in self.pairs], "names": dict(self.names),
                 "bouts": self.bouts, "winner": self.winner,
                 "round": self.round, "pot": self.pot, "stake": self.stake,
+                "teams": dict(self.teams), "winners": list(self.winners),
+                "bracket": [list(r) for r in self.bracket], "match": self.match, "ahead": list(self.ahead),
                 "left_s": max(0.0, self.ends_at - now), "phase_s": max(0.0, now - self.started),
                 "changes": [{"key": k, "amount": a, "age_s": now - at} for k, a, at in self.changes]}
 
@@ -185,22 +296,63 @@ def accept(arena: Arena, key: str, now: float, say) -> str:
 def open_royale(arena: Arena, entry: int, now: float, settings: dict[str, Any], say, house: bool = False) -> str:
     """!royale [entry], from you or a mod. `house`: opened by the garden itself (on its timer, or from an app):
     house walkers join when the join time is up, so it runs even when no viewer joins."""
+    return open_game(arena, "royale", entry, now, settings, say, house)
+
+
+def open_game(arena: Arena, mode: str, entry: int, now: float, settings: dict[str, Any], say,
+              house: bool = False) -> str:
+    """Open a Battle Royale ("royale"), a Team Battle ("teams") or a Tournament ("cup") for Join Time seconds."""
     if arena.busy():
         return "busy"
-    arena.house = bool(house)
+    arena.house = bool(house) and mode == "royale"
     bank = _bank()
     most = max(0, int(settings.get("duel_max_stake", STAKE_DEFAULT) or 0))
-    arena.mode, arena.stake = "royale", max(0, min(int(entry), most)) if bank is not None else 0
+    arena.mode, arena.stake = mode, max(0, min(int(entry), most)) if bank is not None else 0
     arena.bonus = _bonus(bank, settings)
     seconds = max(10, min(300, int(settings.get("royale_join_s", JOIN_DEFAULT) or JOIN_DEFAULT)))
     arena._phase("join", now, seconds)
-    say(ROYALE_OPEN.format(secs=seconds, entry=f" (entry {arena.stake} {_points_word()})" if arena.stake else ""))
+    price = f" (entry {arena.stake} {_points_word()})" if arena.stake else ""
+    if mode == "teams":
+        say(TEAMS_OPEN.format(secs=seconds, entry=price))
+    elif mode == "cup":
+        say(CUP_OPEN.format(secs=seconds, most=CUP_MOST, entry=price))
+    else:
+        say(ROYALE_OPEN.format(secs=seconds, entry=price))
     return "open"
 
 
-def join(arena: Arena, key: str, name: str, say) -> str:
-    """!join while a royale takes walkers."""
-    if arena.mode != "royale" or arena.phase != "join" or key in arena.names or len(arena.fighters) >= MOST_FIGHTERS:
+def viewer_royale(arena: Arena, key: str, name: str, now: float, settings: dict[str, Any], say) -> str:
+    """!royale from a viewer (Viewers Can Start One): it costs Cost to Start, and only one every Wait Between
+    minutes, so chat can't keep the hill fighting. The one who paid is in it."""
+    bank = _bank()
+    if not settings.get("viewer_royale", False) or bank is None or key.startswith(HOUSE):
+        return "off"
+    if arena.busy():
+        return "busy"
+    wait = max(1, min(720, int(settings.get("viewer_royale_wait", VIEWER_WAIT_DEFAULT) or VIEWER_WAIT_DEFAULT))) * 60
+    if now - arena.viewer_royale_at < wait:
+        mins = max(1, int((wait - (now - arena.viewer_royale_at) + 59) // 60))
+        say(VIEWER_WAIT.format(name=name, mins=mins))
+        return "wait"
+    cost = max(0, min(100000, int(settings.get("viewer_royale_cost", VIEWER_COST_DEFAULT) or 0)))
+    if cost and bank.points_of(key) < cost:
+        say(SHORT.format(name=name, stake=cost, points=_points_word()))
+        return "short"
+    if cost:
+        bank.add_points(key, -cost)
+        _save(bank)
+    arena.viewer_royale_at = now
+    say(VIEWER_OPENS.format(name=name, cost=cost, points=_points_word()))
+    open_game(arena, "royale", 0, now, settings, say)
+    join(arena, key, name, say)
+    return "open"
+
+
+def join(arena: Arena, key: str, name: str, say, side: str = "") -> str:
+    """!join while a royale, Team Battle or Tournament takes walkers. side: "acorn" or "dew" (Team Battle)."""
+    most = CUP_MOST if arena.mode == "cup" else MOST_FIGHTERS
+    if arena.mode not in ("royale", "teams", "cup") or arena.phase != "join" or key in arena.names \
+            or len(arena.fighters) >= most:
         return "nothing"
     bank = _bank()
     if arena.stake and bank is not None and bank.points_of(key) < arena.stake:
@@ -208,6 +360,10 @@ def join(arena: Arena, key: str, name: str, say) -> str:
         return "short"
     arena.names[key] = name
     arena.fighters.append(key)
+    if arena.mode == "teams":
+        picked = next((i for i, (team, _c) in enumerate(TEAMS) if side.lower() == team.lower()), None)
+        sizes = [sum(1 for t in arena.teams.values() if t == i) for i in range(2)]
+        arena.teams[key] = picked if picked is not None else (0 if sizes[0] <= sizes[1] else 1)
     return "joined"
 
 
@@ -247,18 +403,32 @@ def tick(arena: Arena, now: float, say, rnd=random, quiet_start: bool = False) -
         if took:
             arena.changes.append((loser, -took, now))
         _save(bank)
+        count_win(winner, arena.names[winner], "duel")
         arena.winner, arena.out, arena.pairs, arena.bouts = winner, [loser], [], []
         arena._phase("done", now, DONE_S)
         say(DUEL_WON.format(winner=arena.names[winner], loser=arena.names[loser],
                             took=f" and gets {won} {_points_word()}" if won else ""))
     elif arena.phase == "join":
         if len(arena.fighters) < 2:
-            say(ROYALE_FEW)
+            say(ROYALE_FEW.replace("Battle Royale", {"teams": "Team Battle", "cup": "Tournament"}.get(arena.mode, "Battle Royale")))
             arena.reset()
             return
-        if not quiet_start:
-            say(ROYALE_START.format(count=len(arena.fighters)))
-        _next_round(arena, now, rnd)
+        if arena.mode == "teams":
+            _balance(arena, rnd)
+            say(TEAMS_START.format(a=_side(arena, 0), b=_side(arena, 1)))
+            _next_round(arena, now, rnd)
+        elif arena.mode == "cup":
+            order = list(arena.fighters)
+            rnd.shuffle(order)
+            arena.bracket, arena.match, arena.ahead = [order], 0, []
+            say(CUP_START.format(count=len(order), a=arena.names[order[0]], b=arena.names[order[1]]))
+            arena._phase("next", now, NEXT_S)
+        else:
+            if not quiet_start:
+                say(ROYALE_START.format(count=len(arena.fighters)))
+            _next_round(arena, now, rnd)
+    elif arena.mode == "cup":
+        _cup_tick(arena, now, say, rnd, bank)
     else:  # a royale round is over: one of each pair is out
         for bout in arena.bouts:
             loser = bout["loser"]
@@ -268,6 +438,13 @@ def tick(arena: Arena, now: float, say, rnd=random, quiet_start: bool = False) -
             arena.pot += took
             if took:
                 arena.changes.append((loser, -took, now))
+        if arena.mode == "teams":
+            left = {arena.teams.get(k) for k in arena.fighters}
+            if len(left) > 1:
+                _next_round(arena, now, rnd)
+                return
+            _teams_won(arena, now, say, bank, left.pop() if left else 0)
+            return
         if len(arena.fighters) > 1:
             _next_round(arena, now, rnd)
             return
@@ -277,6 +454,7 @@ def tick(arena: Arena, now: float, say, rnd=random, quiet_start: bool = False) -
             bank.add_points(winner, won, arena.names[winner])
             arena.changes.append((winner, won, now))
         _save(bank)
+        count_win(winner, arena.names[winner], "royale")
         arena.winner, arena.pairs, arena.bouts = winner, [], []
         arena._phase("done", now, DONE_S)
         say(ROYALE_WON.format(winner=arena.names[winner],
@@ -303,10 +481,105 @@ def _bout(a: str, b: str, hearts: int, seconds: float, rnd, early: float = 0.0) 
 
 
 def _next_round(arena: Arena, now: float, rnd) -> None:
-    order = list(arena.fighters)
-    rnd.shuffle(order)
-    arena.pairs = [(order[i], order[i + 1]) for i in range(0, len(order) - 1, 2)]  # an odd one out waits a round
+    if arena.mode == "teams":  # one of each side in every pair; the bigger side's extras wait a round
+        sides = [[k for k in arena.fighters if arena.teams.get(k) == i] for i in range(2)]
+        for side in sides:
+            rnd.shuffle(side)
+        arena.pairs = list(zip(sides[0], sides[1]))
+    else:
+        order = list(arena.fighters)
+        rnd.shuffle(order)
+        arena.pairs = [(order[i], order[i + 1]) for i in range(0, len(order) - 1, 2)]  # an odd one out waits a round
     apart = APART_S / max(1, len(arena.pairs) - 1)
     arena.bouts = [_bout(a, b, 2, FIGHT_S, rnd, apart * i) for i, (a, b) in enumerate(arena.pairs)]
     arena.round += 1
     arena._phase("fight", now, FIGHT_S)
+
+
+def _side(arena: Arena, team: int) -> int:
+    return sum(1 for k in arena.fighters if arena.teams.get(k) == team)
+
+
+def _balance(arena: Arena, rnd) -> None:
+    """Before a Team Battle starts: no side is left empty, nor more than one bigger than the other (the last to
+    join the big side move over)."""
+    for key in arena.fighters:
+        arena.teams.setdefault(key, 0)
+    while abs(_side(arena, 0) - _side(arena, 1)) > 1:
+        big = 0 if _side(arena, 0) > _side(arena, 1) else 1
+        mover = [k for k in arena.fighters if arena.teams[k] == big][-1]
+        arena.teams[mover] = 1 - big
+
+
+def _teams_won(arena: Arena, now: float, say, bank, team: int) -> None:
+    """The last side standing shares the pot, and each of its viewers gets the Win Bonus."""
+    side = [k for k in arena.names if arena.teams.get(k) == team]
+    viewers = [k for k in side if not k.startswith(HOUSE)]
+    share = arena.pot // len(viewers) if viewers and bank is not None else 0
+    got = share + arena.bonus if bank is not None else 0
+    for key in viewers:
+        if got:
+            bank.add_points(key, got, arena.names[key])
+            arena.changes.append((key, got, now))
+        count_win(key, arena.names[key], "team")
+    _save(bank)
+    arena.winners, arena.pairs, arena.bouts = side, [], []
+    arena.winner = arena.fighters[0] if arena.fighters else ""
+    arena._phase("done", now, DONE_S)
+    say(TEAMS_WON.format(team=TEAMS[team][0], took=f" and each gets {got} {_points_word()}" if got else ""))
+
+
+def _cup_pair(arena: Arena) -> tuple[str, str] | None:
+    """The match on now in the bracket's latest round, or None when the round is through (a bye walks on)."""
+    walkers = arena.bracket[-1]
+    i = arena.match * 2
+    if i + 1 < len(walkers):
+        return walkers[i], walkers[i + 1]
+    if i < len(walkers):  # the odd one out gets a bye
+        arena.ahead.append(walkers[i])
+        arena.match += 1
+    return None
+
+
+def _cup_tick(arena: Arena, now: float, say, rnd, bank) -> None:
+    """A Tournament: after the bracket shows (next), the next match; after a match (fight), its loser is out."""
+    if arena.phase == "fight":
+        bout = arena.bouts[0]
+        loser = bout["loser"]
+        winner = bout["a"] if loser == bout["b"] else bout["b"]
+        arena.fighters.remove(loser)
+        arena.out.append(loser)
+        took = _take(bank, loser, arena.stake)
+        arena.pot += took
+        if took:
+            arena.changes.append((loser, -took, now))
+        arena.ahead.append(winner)
+        arena.match += 1
+        arena.pairs, arena.bouts = [], []
+        if _cup_pair(arena) is None:  # the round is through: the winners make the next one
+            arena.bracket.append(list(arena.ahead))
+            arena.ahead, arena.match = [], 0
+        if len(arena.bracket[-1]) == 1:
+            champ = arena.bracket[-1][0]
+            won = arena.pot + arena.bonus if bank is not None and not champ.startswith(HOUSE) else 0
+            if won:
+                bank.add_points(champ, won, arena.names[champ])
+                arena.changes.append((champ, won, now))
+            _save(bank)
+            count_win(champ, arena.names[champ], "cup")
+            arena.winner = champ
+            arena._phase("done", now, DONE_S)
+            say(CUP_WON.format(winner=arena.names[champ], took=f" and {won} {_points_word()}" if won else ""))
+            return
+        arena._phase("next", now, NEXT_S)
+        return
+    pair = _cup_pair(arena)  # the bracket has shown: the next match
+    if pair is None:
+        arena.bracket.append(list(arena.ahead))
+        arena.ahead, arena.match = [], 0
+        pair = _cup_pair(arena)
+    a, b = pair
+    arena.pairs = [(a, b)]
+    arena.bouts = [_bout(a, b, 3, CUP_FIGHT_S, rnd)]
+    arena.round += 1
+    arena._phase("fight", now, CUP_FIGHT_S)
