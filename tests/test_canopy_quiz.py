@@ -603,11 +603,11 @@ def test_chat_wagers_and_hears_about_the_specials(plugin):
 
 
 def test_the_specials_paint():
-    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtWidgets import QApplication
 
     from sprigcast.store import canopy_quiz as plugin
 
-    QGuiApplication.instance() or QGuiApplication([])
+    QApplication.instance() or QApplication([])
     settings = dict(plugin.CanopyQuizSource.defaults)
     base = plugin.sample_view()
     for wager in ({"kind": "acorn", "category": "History", "secs": "12", "name": "Fern", "most": 1000, "count": 0,
