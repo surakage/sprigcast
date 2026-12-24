@@ -222,7 +222,7 @@ _PIN = f"min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT
 # (0.8 flat layout, user OK 12-23 9:08 PM CT: "Record and Go Live were round icon bubbles, now buttons with words")
 # Record is a plain raised pill with its word; its ⌄ (the recording menu) sits beside it. The dot stays plain ink until
 # it records (user 2026-12-04: a red dot looked like it was recording), then blinks red.
-HEADER_RECORD_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 14px 0px 12px", extra=_PIN + " font-weight: 800;")
+HEADER_RECORD_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 34px 0px 12px", extra=_PIN + " font-weight: 800;")  # (room for its ⌄ inside)
 RECORD_BLINK = "#e8203a"  # the red the recording dot blinks to
 HEADER_RECORDING_STYLE = HEADER_RECORD_STYLE  # the same pill: the blinking red dot and "Recording" say it
 # Pause (user 2026-12-03: "set a color for pause"): Defaults' amber, "hold on"; Resume is Save's green, "carry on"
@@ -231,7 +231,7 @@ HEADER_PAUSE_STYLE = HEADER_RESUME_STYLE = theme.button_style(HEADER_PILL_HEIGHT
     f" min-width: {HEADER_PILL_HEIGHT - 2}px; max-width: {HEADER_PILL_HEIGHT - 2}px;"))
 PAUSED_INK = "#e0901c"
 # A place whose server won't connect, named beside Go live before it's pressed: amber, never pink (pink is Live).
-HEADER_WARN_STYLE = theme.button_style(20, "0 16px", extra=_PIN) + (
+HEADER_WARN_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0 16px", extra=_PIN) + (  # (a radius past half the height drew square corners)
     f"QPushButton {{ color: {theme.WARN}; border-color: {theme.WARN}; background: transparent; }}"
     f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; border-color: {theme.WARN}; }}")
 # (user 2026-12-04 "the same for go live just the icon and it blinks when its live ... so we can save space at the
@@ -1191,12 +1191,15 @@ class LiveSide(QWidget):
             f"QPushButton#recordMore {{ background: transparent; border: none; border-radius: 11px; padding: 0px;"
             f" min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT - 2}px; }}"
             f"QPushButton#recordMore:hover {{ background: {theme.RAISED}; }}")
-        record_pair = QHBoxLayout()
-        record_pair.setContentsMargins(0, 0, 0, 0)
-        record_pair.setSpacing(2)
-        record_pair.addWidget(self.record)
-        record_pair.addWidget(self.record_more)
-        head.addLayout(record_pair)
+        # (user 12-24) the ⌄ sits inside Record's pill, so it reads as Record's own menu
+        self.record_more.setParent(self.record)
+        self.record_more.setFixedSize(26, HEADER_PILL_HEIGHT - 8)
+        self.record_more.setStyleSheet(
+            f"QPushButton#recordMore {{ background: transparent; border: none; border-left: 1px solid {theme.EDGE};"
+            f" border-radius: 0px; padding: 0px; min-height: 0px; }}"
+            f"QPushButton#recordMore:hover {{ background: {theme.RAISED_HOVER}; }}")
+        self.record.installEventFilter(self)
+        head.addWidget(self.record)
         # Shown only while recording: pause and carry on in the same file.
         self.on_pause: Callable[[], None] = lambda: None
         self.pause = pill("", HEADER_PAUSE_STYLE)
@@ -1525,8 +1528,8 @@ class LiveSide(QWidget):
         Destinations shows each place's health then). Go live still sends to the others."""
         self._unreachable_names = list(names)
         if names:
-            text = text or (tr("{name} won't connect", name=names[0]) if len(names) == 1 else
-                            tr("{count} places won't connect", count=len(names)))
+            text = tt(text) if text else (tt("{name} won't connect", name=names[0]) if len(names) == 1 else
+                                          tt("{count} places won't connect", count=len(names)))  # short status: Title Case
             self.unreachable.setText("  " + text)
             self.unreachable.setToolTip((tr(why) + "\n\n" if why else "") +
                                         tr("Go live still sends to the others. Click for the Stream doctor."))
@@ -1552,6 +1555,12 @@ class LiveSide(QWidget):
             error = (f'{error} <a href="{PRIVACY_PAGE}" style="color: {theme.ACCENT};">Open settings</a>')
         self.camera_note.setText(error)
         self.camera_note.setVisible(bool(error) and not on)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched is self.record and event.type() == QEvent.Type.Resize:  # the ⌄ at the pill's right, inside it
+            more = self.record_more
+            more.move(watched.width() - more.width() - 6, (watched.height() - more.height()) // 2)
+        return super().eventFilter(watched, event)
 
     def set_header_bare(self, bare: bool) -> None:
         """The header's last saving in a half-screen window (Version 1): Record shows its dot alone (its tooltip
