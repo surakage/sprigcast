@@ -169,6 +169,64 @@ def test_tier_vote_pictures_come_from_the_folder_by_name(tmp_path, monkeypatch):
     assert found == {"ice cream": str(tmp_path / "Ice_Cream.png"), "popcorn": str(tmp_path / "ours" / "popcorn.webp")}
 
 
+def test_tier_vote_finds_pictures_online_only_when_asked(monkeypatch, quiet, tmp_path):
+    import json
+    import urllib.parse
+
+    from sprigcast.store import tier_vote as tv
+
+    monkeypatch.setattr(tv.community, "data_file", lambda name: tmp_path / name)
+    asked = []
+
+    def get(url):
+        asked.append(url)
+        if url.startswith(tv.WIKI):
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+            words, free = q["gsrsearch"][0], q["pilicense"][0] == "free"
+            pages = {"1": {"index": 2, "thumbnail": {"source": "https://upload.wikimedia.org/a/second.jpg"}},
+                     "2": {"index": 1, "thumbnail": {"source": "https://upload.wikimedia.org/a/naruto.jpg"}}}
+            if words.startswith("Mystery") or (free and words.startswith("Naruto")):
+                pages = {"3": {"index": 1}}  # a page with no picture
+            if words.startswith("Trick"):
+                pages = {"4": {"index": 1, "thumbnail": {"source": "https://elsewhere.example/x.jpg"}}}
+            return json.dumps({"query": {"pages": pages}}).encode()
+        return b"picture bytes"
+
+    assert tv.picture_link("Naruto", "Anime", "any", get) == "https://upload.wikimedia.org/a/naruto.jpg"  # the top result
+    assert "gsrsearch=Naruto+Anime" in asked[0] and "pilicense=any" in asked[0]
+    assert tv.picture_link("Naruto", "Anime", "free", get) == "" and "pilicense=free" in asked[-1]
+    assert tv.picture_link("Trick", "Anime", "any", get) == ""  # only Wikipedia's own picture host
+    monkeypatch.setattr(tv.time, "sleep", lambda s: None)
+    tv.find_pictures(["Naruto", "Mystery"], "Anime", "any", get)
+    kept = tv._kept("Naruto", "Anime", "any")
+    assert kept.read_bytes() == b"picture bytes" and tv._kept("Mystery", "Anime", "any").with_suffix(".none").exists()
+    before = len(asked)
+    tv.find_pictures(["Naruto", "Mystery"], "Anime", "any", get)  # kept, and a miss remembered: nothing asked again
+    assert len(asked) == before
+    settings = {"find_online": "any"}
+    assert tv.art_of(["Naruto", "Mystery"], settings, "Anime") == {"Naruto": str(kept)}
+    assert tv.art_of(["Naruto"], {}, "Anime") == {}  # off at first: never online, never a found picture
+    assert tv.art_of(["Naruto"], {"find_online": "free"}, "Anime") == {}  # free never shows what "any" found
+    assert tv.TierVoteSource.defaults["find_online"] == "off"
+
+    feed = Feed()  # in a game: the worker's finds reach the card at the next look, with the credit
+    _fresh(tv, monkeypatch, feed)
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    monkeypatch.setattr(tv, "IDEAS", tv.Ideas())
+    later = []
+    monkeypatch.setattr(tv, "_find_later", lambda items, topic, how: later.append((items, topic, how)))
+    play = {**tv.TierVoteSource.defaults, "lists": "Anime | Naruto, Bleach", "find_online": "any", "save_lists": False}
+    tv.tick(play, 0.0)
+    assert later == [(["Bleach"], "Anime", "any")] and tv.view(0.0)["credit"]
+    tv.find_pictures(["Bleach"], "Anime", "any", get)
+    tv.tick(play, 1.0)
+    assert set(tv.GAME.art) == {"Naruto", "Bleach"}
+    later.clear()
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    tv.tick({**play, "find_online": "off"}, 0.0)
+    assert not later and not tv.GAME.art and "credit" not in tv.view(0.0)
+
+
 def test_tier_vote_ideas_wait_for_a_yes(monkeypatch, quiet):
     from sprigcast.store import tier_vote as tv
 

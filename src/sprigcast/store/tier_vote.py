@@ -10,7 +10,13 @@ voted on is left off the list. How Chat Votes can ask for !tier S only, so a lon
 
 Pictures: Pictures Folder gives each item its picture: one named like the item ("popcorn.png" for popcorn, or
 "Ice Cream.jpg"). SprigCast's own pictures (assets/tier_vote) fill in for an item your folder doesn't have. An
-item with no picture shows as its name.
+item with no picture shows as its name. Lists can be anything: shows, movies, anime, characters, food.
+
+Find Pictures Online (off at first): for an item with no picture of yours, SprigCast looks its name and the list's
+topic up on Wikipedia, once, on a worker, and keeps the small picture it finds (plugins-data/tier_vote_pictures, the
+newest 400). "Free Pictures Only" takes only pictures under a free licence; "Any Picture" takes posters and cover
+art too, which are copyrighted: none of them ships with SprigCast, and showing them is the streamer's choice. The
+card says "Pictures: Wikipedia" while one shows.
 
 My Pick Against Chat: your own tier for each item (a hotkey or Stream Deck key for each tier, or !tier S typed by
 you) stays hidden and isn't counted with chat; when the item lands its chip shows a tick where you agreed or your
@@ -37,12 +43,18 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+import queue
 import random
 import threading
 import time
+import urllib.parse
+import urllib.request
 from collections import Counter
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -55,11 +67,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 71, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 72, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
-          "new": "New: your own pictures on the items, your pick against chat's, viewers' ideas for lists, and "
+          "new": "New: lists for shows, movies, anime and characters, your own pictures on the items, your pick against chat's, viewers' ideas for lists, and "
                  "the finished list saved as a picture."}
 
 KIND = "tier_vote"
@@ -75,6 +87,12 @@ LISTS = ("Snacks | chips, popcorn, cookies, pretzels, fruit, ice cream, candy, c
          "Breakfast | pancakes, waffles, cereal, toast, eggs, bagel, oatmeal, smoothie\n"
          "Fruit | apple, banana, orange, strawberry, grapes, watermelon, pineapple, mango\n"
          "Fast food | burger, pizza, hot dog, fries, taco, sushi, fried chicken, burrito\n"
+         "Movies | Titanic, Jaws, Shrek, The Matrix, Toy Story, Jurassic Park, Frozen, Star Wars\n"
+         "TV shows | The Office, Friends, Breaking Bad, Stranger Things, The Simpsons, Game of Thrones, "
+         "SpongeBob SquarePants, Seinfeld\n"
+         "Anime | Naruto, One Piece, Dragon Ball Z, Attack on Titan, Pokémon, Sailor Moon, Death Note, "
+         "My Hero Academia\n"
+         "Video game characters | Mario, Sonic, Pikachu, Link, Kirby, Donkey Kong, Pac-Man, Lara Croft\n"
          "Game genres | platformer, puzzle, racing, shooter, farming, horror, rhythm, strategy")
 PICTURE_TYPES = (".png", ".jpg", ".jpeg", ".webp")
 ART = Path(__file__).resolve().parent / "assets" / "tier_vote"
@@ -130,19 +148,119 @@ def _files(folder: Path) -> dict[str, str]:
     return {sg.plain(p.stem.replace("_", " ").replace("-", " ")): str(p) for p in found}
 
 
-def art_of(items: list[str], settings: dict[str, Any]) -> dict[str, str]:
-    """{item: picture file} for the items that have one: the streamer's folder first, then SprigCast's own."""
+def art_of(items: list[str], settings: dict[str, Any], topic: str = "") -> dict[str, str]:
+    """{item: picture file} for the items that have one: the streamer's folder first, then SprigCast's own, then
+    one found online before (only with Find Pictures Online on; looking one up is find_pictures' job)."""
     if not settings.get("pictures", True):
         return {}
     own = str(settings.get("folder") or "").strip()
     mine = _files(Path(own).expanduser()) if own else {}
     ours = _files(_art_folder())
-    out = {}
+    how, out = find_how(settings), {}
     for item in items:
         file = mine.get(sg.plain(item)) or ours.get(sg.plain(item))
+        if not file and how != "off":
+            kept = _kept(item, topic, how)
+            file = str(kept) if kept is not None and kept.is_file() else ""
         if file:
             out[item] = file
     return out
+
+
+# Pictures found online ------------------------------------------------------------------------------------------
+
+WIKI = "https://en.wikipedia.org/w/api.php"
+PICTURE_HOST = "upload.wikimedia.org"  # the only place a found picture is fetched from
+MOST_KEPT, MISS_DAYS = 400, 7
+FOUND: queue.SimpleQueue = queue.SimpleQueue()  # (topic, item, file) from the worker to the next tick
+_FINDING = threading.Lock()
+
+
+def find_how(settings: dict[str, Any]) -> str:
+    how = str(settings.get("find_online") or "off")
+    return how if how in ("free", "any") and settings.get("pictures", True) else "off"
+
+
+def _kept(item: str, topic: str, how: str) -> Path | None:
+    """Where this item's found picture is kept (free and any are kept apart, so free never shows a poster)."""
+    base = community.data_file("tier_vote_pictures")
+    if base is None:
+        return None
+    name = hashlib.sha1(f"{sg.plain(topic)}|{sg.plain(item)}|{how}".encode()).hexdigest()[:24]  # noqa: S324
+    return base / f"{name}.jpg"
+
+
+def _get(url: str) -> bytes:
+    from sprigcast import __version__
+
+    request = urllib.request.Request(url, headers={"User-Agent": f"SprigCast/{__version__} (Tier Vote pictures)"})
+    with urllib.request.urlopen(request, timeout=10) as reply:  # noqa: S310 (Wikipedia and its picture host only)
+        return reply.read(3_000_000)
+
+
+def picture_link(item: str, topic: str, how: str, get: Callable[[str], bytes] = _get) -> str:
+    """The link of Wikipedia's small picture for an item ("" when it has none): the item with its topic first
+    ("Titanic Movies" finds the film), then the item alone."""
+    for words in dict.fromkeys((f"{item} {topic}".strip(), item)):
+        ask = urllib.parse.urlencode({
+            "action": "query", "format": "json", "generator": "search", "gsrsearch": words, "gsrlimit": 3,
+            "prop": "pageimages", "piprop": "thumbnail", "pithumbsize": 330,
+            "pilicense": "any" if how == "any" else "free"})
+        pages = (json.loads(get(f"{WIKI}?{ask}")).get("query") or {}).get("pages") or {}
+        for page in sorted(pages.values(), key=lambda p: p.get("index", 99)):
+            link = str((page.get("thumbnail") or {}).get("source") or "")
+            if urllib.parse.urlsplit(link).scheme == "https" and urllib.parse.urlsplit(link).hostname == PICTURE_HOST:
+                return link
+    return ""
+
+
+def find_pictures(items: list[str], topic: str, how: str, get: Callable[[str], bytes] = _get,
+                  still: Callable[[], bool] = lambda: True) -> None:
+    """Look up and keep a picture for each item (a worker's job; one list at a time). An item with none is marked,
+    so it isn't asked for again for a week."""
+    for item in items:
+        file = _kept(item, topic, how)
+        if file is None or not still():
+            return
+        miss = file.with_suffix(".none")
+        try:
+            if file.is_file() or (miss.is_file() and time.time() - miss.stat().st_mtime < MISS_DAYS * 86400):
+                continue
+            file.parent.mkdir(parents=True, exist_ok=True)
+            link = picture_link(item, topic, how, get)
+            if not link:
+                miss.write_bytes(b"")
+                continue
+            part = file.with_suffix(".part")
+            part.write_bytes(get(link))
+            part.replace(file)
+            FOUND.put((topic, item, str(file)))
+        except Exception:  # noqa: BLE001
+            log.info("tier vote: no picture found online for %r", item, exc_info=True)
+            return  # offline, or asked to slow down: the rest wait for the next list
+        time.sleep(0.25)  # gentle on Wikipedia
+    _prune(file.parent if items and file is not None else None)
+
+
+def _prune(folder: Path | None) -> None:
+    try:
+        kept = sorted(folder.glob("*.jpg"), key=lambda p: p.stat().st_mtime) if folder is not None else []
+        for old in kept[:-MOST_KEPT]:
+            old.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _find_later(items: list[str], topic: str, how: str) -> None:
+    def run() -> None:
+        if not _FINDING.acquire(blocking=False):
+            return
+        try:
+            find_pictures(items, topic, how, still=lambda: GAME.topic == topic and GAME.state != "stopped")
+        finally:
+            _FINDING.release()
+
+    threading.Thread(target=run, name="tier-vote-pictures", daemon=True).start()
 
 
 _ART: dict[tuple[str, int], Any] = {}  # (file, side) -> a square picture, read once
@@ -444,11 +562,20 @@ def tick(settings: dict[str, Any], now: float) -> None:
         return
     if GAME.state == "stopped":
         _start(settings, now)
-    looks = (bool(settings.get("pictures", True)), str(settings.get("folder") or ""), GAME.topic, len(GAME.items))
+    how = find_how(settings)
+    looks = (bool(settings.get("pictures", True)), str(settings.get("folder") or ""), GAME.topic, len(GAME.items), how)
     if looks != GAME.art_from:  # once a list, and when the pictures' settings change
-        GAME.art, GAME.art_from = art_of(GAME.items, settings), looks
+        GAME.art, GAME.art_from = art_of(GAME.items, settings, GAME.topic), looks
+        lacking = [item for item in GAME.items if item not in GAME.art]
+        if how != "off" and lacking and GAME.state != "stopped":
+            _find_later(lacking, GAME.topic, how)
+    while not FOUND.empty():  # pictures the worker found since the last look
+        topic, item, file = FOUND.get_nowait()
+        if topic == GAME.topic and item in GAME.items and item not in GAME.art:
+            GAME.art = {**GAME.art, item: file}
+            GAME.version += 1
     before, changed = dict(Counter(GAME.votes.values())), False
-    how = str(settings.get("vote_how") or "letters")
+    vote_how = str(settings.get("vote_how") or "letters")
     ask_word = str(settings.get("idea_command") or "!suggest").strip().lower()
     for message in READER.new(FEED, settings):
         text = message.text.strip()
@@ -459,7 +586,7 @@ def tick(settings: dict[str, Any], now: float) -> None:
             if IDEAS.suggest(sg.key_of(message), message.user or "Someone", text[len(ask_word):]):
                 GAME.version += 1
             continue
-        tier = vote_of(text, how)
+        tier = vote_of(text, vote_how)
         if tier and settings.get("my_pick", True) and STREAMER & set(getattr(message, "badges", ()) or ()):
             GAME.my_pick(tier)  # the streamer's own: beside chat's, never counted with it
             continue
@@ -582,11 +709,17 @@ def _ideas_view() -> dict[str, Any] | None:
     return {"topic": IDEAS.topic, "open": IDEAS.open, "waiting": len(IDEAS.waiting), "in": list(IDEAS.inside)}
 
 
+def _online(art: dict[str, str]) -> bool:
+    base = community.data_file("tier_vote_pictures")
+    return base is not None and any(Path(file).parent == base for file in art.values())
+
+
 def final_view() -> dict[str, Any]:
     """The finished list at rest, as its saved picture shows it."""
     best = sorted(GAME.matches.items(), key=lambda kv: -kv[1])[:3]
     return {"state": "waiting", "topic": GAME.topic, "placed": {t: list(v) for t, v in GAME.placed.items()},
             "art": dict(GAME.art), "picks": dict(GAME.picks), "agreed": GAME.agreed(), "saved": True,
+            "credit": _online(GAME.art),
             "best": [(GAME.names.get(k, (k, ""))[0], n) for k, n in best], "items": len(GAME.items)}
 
 
@@ -596,6 +729,8 @@ def view(now: float) -> dict[str, Any]:
     ideas = _ideas_view()
     if ideas is not None:
         out["ideas"] = ideas
+    if _online(GAME.art):
+        out["credit"] = True
     if GAME.state == "voting":
         out.update(item=GAME.items[GAME.at], number=GAME.at + 1, of=len(GAME.items),
                    votes=dict(Counter(GAME.votes.values())), left=sg.clock(GAME.ends - now), picked=bool(GAME.pick),
@@ -699,6 +834,9 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             _chip(p, pen, spot, words, size, color, file=art.get(words), detail=detail)
             if words in picks:
                 _mark(p, pen, spot, picks[words], tier)
+    if v.get("credit"):
+        pen.text(QRectF(140, top + step * len(TIERS) - 4, 696, 22), "Pictures: Wikipedia", 14, pen.dim,
+                 Qt.AlignmentFlag.AlignRight, fit=False)
     if v.get("item"):
         _votes(p, pen, v, detail)
     elif v.get("state") in ("done", "waiting"):
@@ -858,7 +996,7 @@ def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
 def sample_view() -> dict[str, Any]:
     items = ["cookies", "chips", "pretzels", "popcorn"]
     return {"state": "voting", "topic": "Snacks", "item": "popcorn", "number": 4, "of": 8, "left": "0:12", "bar": 0.6,
-            "votes": {"S": 9, "A": 14, "B": 4, "C": 1}, "art": art_of(items, {}), "picks": {"cookies": "S", "chips": "B"},
+            "votes": {"S": 9, "A": 14, "B": 4, "C": 1}, "art": art_of(items, {}, "Snacks"), "picks": {"cookies": "S", "chips": "B"},
             "picked": True, "placed": {"S": ["cookies"], "A": ["chips"], "B": [], "C": ["pretzels"], "D": [], "F": []}}
 
 
@@ -866,7 +1004,7 @@ def sample_view() -> dict[str, Any]:
 class TierVoteSource(Source):
     label = "Tier Vote"
     defaults = {"lists": LISTS, "order": "in_order", "vote_s": 20, "vote_how": "letters", "auto_restart": True, "next_s": 30,
-                "only_live": True, "hide_idle": False, "pictures": True, "folder": "", "my_pick": True,
+                "only_live": True, "hide_idle": False, "pictures": True, "folder": "", "find_online": "off", "my_pick": True,
                 "save_lists": True, "ideas": True, "idea_command": "!suggest", "idea_topic": "Chat's Picks",
                 "idea_leaves": 10,
                 **sg.PLACE_DEFAULTS, "give_leaves": True, "match_leaves": 5, "monthly_reset": True,
@@ -874,11 +1012,12 @@ class TierVoteSource(Source):
     ranges = {"vote_s": (5, 300, 5, "s"), "next_s": (5, 600, 5, "s"), "match_leaves": (0, 10_000, 1, ""),
               "idea_leaves": (0, 10_000, 1, "")}
     choices = {"order": [("in_order", "In Order"), ("shuffle", "Shuffled")],
-               "vote_how": [("letters", "A Letter, or !tier S"), ("command", "Only !tier S")]}
+               "vote_how": [("letters", "A Letter, or !tier S"), ("command", "Only !tier S")],
+               "find_online": [("off", "Off"), ("free", "Free Pictures Only"), ("any", "Any Picture (Posters Too)")]}
     labels = {"lists": "Lists", "order": "List Order", "vote_s": "Vote Time", "vote_how": "How Chat Votes",
               "auto_restart": "Restart On Its Own",
               "next_s": "Pause Between Lists", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing", **sg.PLACE_LABELS,
-              "pictures": "Show Pictures", "folder": "Pictures Folder", "my_pick": "My Pick Against Chat",
+              "pictures": "Show Pictures", "folder": "Pictures Folder", "find_online": "Find Pictures Online", "my_pick": "My Pick Against Chat",
               "save_lists": "Save Finished Lists", "ideas": "Viewers Suggest Items", "idea_command": "Idea Command",
               "idea_topic": "Ideas Topic", "idea_leaves": "Leaves for an Idea Let In",
               "give_leaves": "Give Leaves", "match_leaves": "Leaves for Matching Chat",
@@ -886,21 +1025,22 @@ class TierVoteSource(Source):
               "Say the Month's Winner", "title": "Title"}
     tables = {"lists": (("Topic", "text", "Snacks"), ("Items, with commas", "text", "chips, popcorn, cookies"))}
     shows_when = {"next_s": ("auto_restart", (True,)), "match_leaves": ("give_leaves", (True,)),
-                  "folder": ("pictures", (True,)), "idea_command": ("ideas", (True,)), "idea_topic": ("ideas", (True,)),
+                  "folder": ("pictures", (True,)), "find_online": ("pictures", (True,)), "idea_command": ("ideas", (True,)), "idea_topic": ("ideas", (True,)),
                   "idea_leaves": ("ideas", (True,))}
     cards = (("Game", ("lists", "order", "vote_s", "vote_how", "auto_restart", "next_s", "only_live", "my_pick")),
-             ("Pictures", ("pictures", "folder", "save_lists")),
+             ("Pictures", ("pictures", "folder", "find_online", "save_lists")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "match_leaves", "say_rounds")),
              ("Viewers' Ideas", ("ideas", "idea_command", "idea_topic", "idea_leaves")),
              ("Board", ("monthly_reset", "say_winner")),
              ("Card", ("hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "only_live", "vote_how", "my_pick", "give_leaves",
                             "match_leaves")),
-             ("The Lists", ("lists", "order", "pictures", "folder", "vote_s", "auto_restart", "next_s", "ideas",
+             ("The Lists", ("lists", "order", "pictures", "folder", "find_online", "vote_s", "auto_restart", "next_s", "ideas",
                             "idea_command", "idea_topic", "idea_leaves", "say_rounds", "monthly_reset", "say_winner")),
              ("Pick a Look", ("hide_idle", "save_lists", "title", "accent_color", "text_color", "card_color", "font")))
     hints = {"give_leaves": "Chat Bot Points", "lists": "Up to 12 Items Each", "only_live": "Start It by Hand to Try It",
-             "match_leaves": "For Each Item", "folder": "A Picture Named Like Each Item", "my_pick": "A Hotkey, or !tier S From You",
+             "match_leaves": "For Each Item", "folder": "A Picture Named Like Each Item",
+             "find_online": "Wikipedia, for Items Your Folder Lacks", "my_pick": "A Hotkey, or !tier S From You",
              "save_lists": "Recordings Folder → Tier Lists", "ideas": "!tier ask, Then !tier ok to Let Them In",
              "vote_how": "\"Only !tier S\" Ignores a Lone F in Chat"}
     sleeps = True
