@@ -347,7 +347,16 @@ class WaitingCard(BadgedGroup):
         self.all_no.setToolTip(tr("Say no to everything waiting: their points go back"))
         self.all_no.clicked.connect(lambda: (viewer_requests.decline_all(), self.refresh()))
         self.all_no.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        self.box.addWidget(self.all_no, 0, Qt.AlignmentFlag.AlignRight)
+        self.take_down = _pill("Take Drawing Down")
+        self.take_down.setToolTip(tr("The viewer's drawing on stream goes now (Doodle Patch)"))
+        self.take_down.clicked.connect(self._take_down)
+        self.take_down.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        ends = QHBoxLayout()
+        ends.addStretch(1)
+        ends.addWidget(self.take_down)
+        ends.addWidget(self.all_no)
+        self.box.addLayout(ends)
+        self.take_down.hide()
         self._seen = -1
         self._look = QTimer(self, interval=1000)  # what's waiting changes on the UI thread: shown within a second
         self._look.timeout.connect(self._looked)
@@ -356,6 +365,14 @@ class WaitingCard(BadgedGroup):
     def _looked(self) -> None:
         if viewer_requests.VERSION[0] != self._seen:
             self.refresh()
+        doodles = extension_link._loaded("doodle_patch")
+        self.take_down.setVisible(bool(doodles is not None and doodles.showing()))
+
+    def _take_down(self) -> None:
+        doodles = extension_link._loaded("doodle_patch")
+        if doodles is not None:
+            doodles.take_down()
+        self.take_down.hide()
 
     def refresh(self) -> None:
         self._seen = viewer_requests.VERSION[0]
@@ -382,11 +399,14 @@ class WaitingCard(BadgedGroup):
             if row.get("anon"):
                 what += " · " + tr("no name shown")  # the viewer left their name off; only you see it here
             lay.addWidget(_meme_picture(row), 0, Qt.AlignmentFlag.AlignTop)
+        elif row.get("kind") == "drawing":
+            what = str(row.get("what", ""))
+            lay.addWidget(_drawing_picture(row), 0, Qt.AlignmentFlag.AlignTop)
         else:
             what = str(row.get("what", ""))
             if row.get("note"):
                 what += f" ({row['note']})"
-        words = QLabel(f"<b>{_plain(row.get('name', ''))}</b>  {_plain(what)}"
+        words = QLabel(f"<b>{_breakable(_plain(row.get('name', '')))}</b>  {_plain(what)}"
                        + (f"  <span style='color:{theme.MUTED}'>· {int(row.get('cost') or 0):,}</span>" if row.get("cost") else ""))
         words.setTextFormat(Qt.TextFormat.RichText)
         words.setWordWrap(True)
@@ -398,6 +418,10 @@ class WaitingCard(BadgedGroup):
         no.setMinimumWidth(60)
         no.setToolTip(tr("Their points go back"))
         no.clicked.connect(lambda _=False, n=row["n"]: (viewer_requests.decline(n), self.refresh()))
+        if row.get("kind") == "drawing":
+            yes.setText(tr("Yes, Show It"))
+            yes.setMinimumWidth(yes.sizeHint().width())  # a long name beside it never squeezes it
+            no.setToolTip(tr("Points go back; a Big Card or Spotlight is saved as a turn for their next drawing"))
         lay.addWidget(yes, 0, Qt.AlignmentFlag.AlignTop)
         lay.addWidget(no, 0, Qt.AlignmentFlag.AlignTop)
         return line
@@ -428,6 +452,58 @@ def _meme_picture(row: dict) -> QLabel:
         label.setStyleSheet(f"color: {theme.MUTED}")
         label.setToolTip(tr("The meme's picture is on its way"))
     return label
+
+
+class _DrawingPicture(QLabel):
+    """A waiting drawing, small; pressed, it opens big (View Big) to look at closely before saying yes."""
+
+    def __init__(self, row: dict):
+        super().__init__()
+        self.row = row
+        self.setFixedSize(160, 90)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(tr("Press to see it big"))
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        module = extension_link._loaded("doodle_patch")
+        big = module.picture_of(self.row) if module is not None else None
+        if big is None:
+            return
+        from PySide6.QtGui import QPixmap
+        from PySide6.QtWidgets import QDialog, QVBoxLayout
+
+        box = QDialog(self.window())
+        box.setWindowTitle(tt("Drawing") + f" · {self.row.get('name', '')}")
+        lay = QVBoxLayout(box)
+        view = QLabel()
+        view.setPixmap(QPixmap.fromImage(big.scaledToWidth(960, Qt.TransformationMode.SmoothTransformation)))
+        lay.addWidget(view)
+        box.show()
+
+
+def _drawing_picture(row: dict) -> QLabel:
+    """A viewer's waiting drawing (Doodle Patch keeps it in memory until yes or no)."""
+    label = _DrawingPicture(row)
+    module = extension_link._loaded("doodle_patch")
+    picture = module.preview(row, 160) if module is not None else None
+    if picture is not None:
+        from PySide6.QtGui import QPixmap
+
+        label.setPixmap(QPixmap.fromImage(picture))
+    else:
+        label.setText(tr("Gone (SprigCast was closed): say no"))
+        label.setWordWrap(True)
+        label.setStyleSheet(f"color: {theme.MUTED}")
+    return label
+
+
+def _breakable(text: str) -> str:
+    """A 25-letter name with no spaces may break onto a second line (a zero-width space every 12 letters of a long
+    word), so it never pushes the Yes and No buttons narrower."""
+    import re
+
+    return re.sub(r"(\S{12})(?=\S{4})", "\\1\u200b", text)
 
 
 def _plain(text) -> str:

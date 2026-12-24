@@ -4179,6 +4179,15 @@
       "oneStep": false
     },
     {
+      "name": "doodles.take_down",
+      "group": "doodle",
+      "about": "Take the viewer's drawing on screen off now (Doodle Patch).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Doodle Patch"
+    },
+    {
       "name": "edit.redo",
       "group": "edit",
       "about": "Put back the change that was just undone (as Ctrl+Y in SprigCast).",

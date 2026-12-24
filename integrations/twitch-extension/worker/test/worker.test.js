@@ -467,3 +467,42 @@ test("a viewer picks one starter critter once, sees their own partner, and trigg
   assert.equal(hidden.partner, undefined);
   assert.equal(hidden.snapshot.starters, undefined);
 });
+
+test("a drawing waits apart from the acts, is taken once by SprigCast, and Bits pay only for a Big Card or Spotlight", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const sprig = `42.${key}`;
+  const viewer = (id) => jwt({ role: "viewer", user_id: id });
+  const act = async (id, body) => call(env, "/v1/act", { method: "POST", token: await viewer(id), body });
+  const receipt = (sku, amount, tx, userId) => signJwt({ topic: "bits_transaction_receipt",
+    exp: Math.floor(Date.now() / 1000) + 60, data: { transactionId: tx, userId,
+      product: { sku, cost: { amount, type: "bits" } } } }, SECRET);
+  const picture = `data:image/webp;base64,${"A".repeat(20000)}`;
+  assert.equal((await act("1", { kind: "drawing", style: "corner", picture })).status, 200);  // points
+  assert.equal((await act("2", { kind: "drawing", style: "card", picture })).status, 409);  // Bits only
+  assert.equal((await act("3", { kind: "drawing", style: "corner", picture,
+    receipt: await receipt("draw-250", 250, "d1", "3") })).status, 409);  // a Small Corner is points only
+  assert.equal((await act("4", { kind: "drawing", style: "spotlight", picture,
+    receipt: await receipt("snap-500", 500, "d2", "4") })).status, 409);  // another kind of product
+  assert.equal((await act("5", { kind: "drawing", style: "spotlight", picture,
+    receipt: await receipt("draw-500", 500, "d3", "5") })).status, 200);
+  assert.equal((await act("6", { kind: "drawing", style: "card", picture, saved: true })).status, 200);  // a saved turn
+  assert.equal((await act("7", { kind: "drawing", style: "corner", picture: "javascript:alert(1)" })).status, 409);
+  assert.equal((await act("8", { kind: "drawing", style: "corner", picture: `data:image/webp;base64,${"A".repeat(40000)}` })).status, 413);
+  assert.equal((await act("9", { kind: "meme", id: "cam", top: "x".repeat(5000) })).status, 413);  // only a drawing is big
+  const { acts } = await (await call(env, "/v1/picks", { token: sprig })).json();
+  assert.deepEqual(acts.map((a) => [a.user, a.style, a.bits, a.saved]),
+    [["1", "corner", undefined, undefined], ["5", "spotlight", 500, undefined], ["6", "card", undefined, true]]);
+  assert.ok(acts.every((a) => a.picture === undefined && /^[A-Za-z0-9_-]{16}$/.test(a.id)));  // never in the act row
+  const take = (id, token = sprig) => call(env, `/v1/drawing?id=${id}`, { token });
+  assert.equal((await take(acts[0].id, await viewer("1"))).status, 401);  // only the paired SprigCast
+  assert.deepEqual(await (await take(acts[0].id)).json(), { picture });
+  assert.equal((await take(acts[0].id)).status, 404);  // taken once: gone from the helper
+  // a drawing nobody took goes after ten minutes
+  const data = env.CHANNELS.get("42").obj.data;
+  await data.keepDrawing(picture, Date.now() + 11 * 60 * 1000);
+  assert.equal(await data.storage.get(`drawing:${acts[1].id}`), undefined);
+  assert.equal((await data.storage.get("drawings")).length, 1);
+});
