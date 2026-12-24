@@ -59,7 +59,7 @@ def back():
     for y, c in ((760, "#cdb893"), (840, "#d2be9b")):
         d.rectangle((0, y, S, y + 12), fill=c)
     im = soft(im, 9)
-    shadow(im, [(235, 862, 150, 24), (520, 796, 150, 20), (812, 792, 130, 18)])
+    shadow(im, [(160, 780, 120, 19), (482, 762, 140, 18), (806, 746, 120, 17)])
     return im
 
 
@@ -138,6 +138,15 @@ def rain(im, t=0.0):
     im.alpha_composite(over)
 
 
+def twinkle(im, spots):
+    """Four-pointed sparkles round something shiny."""
+    d = ImageDraw.Draw(im)
+    for x, y, r in spots:
+        for k, c in ((1.0, "#5a3d10"), (.72, "#fffbe0")):
+            d.polygon([(x + math.sin(i * math.pi / 4) * r * k * (1 if i % 2 == 0 else .30),
+                        y - math.cos(i * math.pi / 4) * r * k * (1 if i % 2 == 0 else .30)) for i in range(8)], fill=c)
+
+
 def put(im, cut):
     im = im.convert("RGBA")
     im.alpha_composite(Image.open(cut).convert("RGBA").resize((S, S), Image.Resampling.LANCZOS))
@@ -150,6 +159,7 @@ def main(cuts, out):
     for name in ("back", "yell", "buttons", "mind", "boat"):
         made[name] = put(globals()[name](), cuts / f"{name}.png")
     rain(made["boat"])
+    twinkle(made["back"], ((52, 392, 34), (262, 408, 26), (318, 480, 18)))
     for name in MOVES:
         at = sorted(cuts.glob(f"{name}-*.png"))
         frames = []
