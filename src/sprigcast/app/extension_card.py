@@ -180,6 +180,8 @@ class PerksCard(BadgedGroup):
         super().__init__(tt("Subscriber Perks"), "", theme.SELECT_TEXT, parent)
         box = QVBoxLayout(self)
         box.setSpacing(10)
+        m = box.contentsMargins()  # (Petal 416) the hint and rows share the title's left edge
+        box.setContentsMargins(2, m.top(), 2, m.bottom())
         about = QLabel(tr("Your Twitch subscribers get part of the Chat Bot points they use in the SprigCast extension"
                           " back. SprigCast checks with Twitch who is subscribed."))
         about.setWordWrap(True)
