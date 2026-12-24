@@ -290,12 +290,13 @@ class EarningsCard(BadgedGroup):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(tt("Earnings"), "", theme.SELECT_TEXT, parent)
         box = QVBoxLayout(self)
-        box.setSpacing(8)
+        box.setSpacing(10)
+        m = box.contentsMargins()  # (the words share the title's left edge, as on the other pages)
+        box.setContentsMargins(2, m.top(), 2, m.bottom())
         self.totals = QLabel()
-        self.totals.setStyleSheet(f"color: {theme.TEXT}; font-weight: 800")
+        self.totals.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800")
         box.addWidget(self.totals)
-        self.chart = QLabel()
-        self.chart.setMinimumHeight(96)
+        self.chart = _Bars()  # (as wide as the card, never a fixed 520 px with a gap beside it)
         box.addWidget(self.chart)
         self.top = QLabel()
         self.top.setWordWrap(True)
@@ -312,34 +313,52 @@ class EarningsCard(BadgedGroup):
         self.set_badge(f"{got['bits']:,} Bits" if got["bits"] else "Nothing yet")
         self.totals.setText(tr("Last {days} days: {bits} Bits and {leaves} Leaves").format(
             days=self.DAYS, bits=f"{got['bits']:,}", leaves=f"{got['leaves']:,}"))
-        self.chart.setPixmap(_bars(got["days"], 520, 96))
+        self.chart.days = list(got["days"])
+        self.chart.update()
         if got["top"]:
             self.top.setText(tr("Thrown most: ") + ", ".join(f"{acorn_extras.thrown_name(i)} ({n:,})" for i, n in got["top"][:6]))
         else:
             self.top.setText(tr("Thrown most: nothing yet."))
 
 
-def _bars(days: list, w: int, h: int):
-    """A bar a day of Bits (purple) over the last days, the busiest the tallest."""
-    from PySide6.QtCore import QRectF
-    from PySide6.QtGui import QColor, QPainter, QPixmap
+class _Bars(QWidget):
+    """The 30 days' bars, drawn at the card's width; with no Bits yet, one quiet line says where they'll show."""
 
-    pix = QPixmap(w, h)
-    pix.fill(QColor(0, 0, 0, 0))
-    p = QPainter(pix)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(QColor(theme.TEXT))
-    p.drawLine(0, h - 1, w, h - 1)
-    most = max([d[1] for d in days] or [0]) or 1
-    width = w / max(30, len(days))
-    p.setPen(QColor(0, 0, 0, 0))
-    p.setBrush(QColor("#9147ff"))
-    for n, (_day, bits, _leaves) in enumerate(days[-30:]):
-        tall = (h - 6) * bits / most
-        if tall > 0:
-            p.drawRoundedRect(QRectF(n * width + 1, h - 1 - tall, max(2.0, width - 3), tall), 2, 2)
-    p.end()
-    return pix
+    def __init__(self):
+        super().__init__()
+        self.days: list = []
+        self.setFixedHeight(110)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 (Qt)
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QFont, QPainter, QPen
+
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height() - 18
+        p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
+        p.drawLine(0, h, w, h)
+        font = QFont(self.font())
+        font.setPixelSize(11)
+        p.setFont(font)
+        p.setPen(QColor(theme.LABEL))
+        p.drawText(QRectF(0, h + 3, w / 2, 15), int(Qt.AlignmentFlag.AlignLeft), tr("30 days ago"))
+        p.drawText(QRectF(w / 2, h + 3, w / 2, 15), int(Qt.AlignmentFlag.AlignRight), tr("Today"))
+        most = max([d[1] for d in self.days] or [0])
+        if not most:
+            p.drawText(QRectF(0, 0, w, h), int(Qt.AlignmentFlag.AlignCenter),
+                       tr("A bar a day shows here once viewers use Bits"))
+            p.end()
+            return
+        width = w / 30
+        p.setPen(QColor(0, 0, 0, 0))
+        p.setBrush(QColor("#9147ff"))
+        days = self.days[-30:]
+        for n, (_day, bits, _leaves) in enumerate(days, start=30 - len(days)):
+            tall = (h - 6) * bits / most
+            if tall > 0:
+                p.drawRoundedRect(QRectF(n * width + 1, h - tall, max(2.0, width - 3), tall), 2, 2)
+        p.end()
 
 
 class WaitingCard(BadgedGroup):

@@ -558,7 +558,8 @@ class ExtensionWindow(RailWindow):
             note = QLabel(tr("Nothing yet. Add Critter Catch, Chat Walkers, Fan Crown, Streamer Punishments or Break"
                              " Guard to a bloom, or turn on Chat Bot points for Twitch, and its tab shows."))
             note.setWordWrap(True)
-            note.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+            note.setContentsMargins(24, 12, 20, 12)  # (on the rows' left edge, never against the pane's line)
+            note.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
             box.addWidget(note)
         self.shows.setVisible(paired)
         self.preview.fill(paired, parts, top_points() if paired else [])
