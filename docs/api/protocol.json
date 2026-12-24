@@ -7014,6 +7014,36 @@
           "required": false,
           "about": "who made it",
           "type": "string"
+        },
+        {
+          "name": "mood",
+          "required": false,
+          "about": "random, shocked, angry, crying, dizzy, hyped, love, sleepy, confused, dancing or nervous",
+          "type": "string",
+          "values": [
+            "random",
+            "shocked",
+            "angry",
+            "crying",
+            "dizzy",
+            "hyped",
+            "love",
+            "sleepy",
+            "confused",
+            "dancing",
+            "nervous"
+          ]
+        },
+        {
+          "name": "look",
+          "required": false,
+          "about": "classic, bubble or polaroid",
+          "type": "string",
+          "values": [
+            "classic",
+            "bubble",
+            "polaroid"
+          ]
         }
       ],
       "looksOnly": false,
@@ -7958,6 +7988,154 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "community"
+    },
+    {
+      "name": "quiz.accept",
+      "group": "quiz",
+      "about": "Canopy Quiz: count an answer right after all (everyone who typed it).",
+      "fields": [
+        {
+          "name": "answer",
+          "required": true,
+          "about": "the answer as typed",
+          "type": "string",
+          "accepts": "what a viewer typed (Canopy Quiz)"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.answers",
+      "group": "quiz",
+      "about": "Canopy Quiz: every different answer to the clue on now (or the last one), how many typed it and whether it counts, with the right answer (for the host only).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.close",
+      "group": "quiz",
+      "about": "Canopy Quiz: open answers now (while the clue is read), or close them and show the answer.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.end",
+      "group": "quiz",
+      "about": "Canopy Quiz: end the game now; Leaves are paid for the scores so far.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.get",
+      "group": "quiz",
+      "about": "Canopy Quiz: the game on now, its board, the clue and the scores.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.nextRound",
+      "group": "quiz",
+      "about": "Canopy Quiz: go to the next round now (or the end, in the last round).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.open",
+      "group": "quiz",
+      "about": "Canopy Quiz: open a tile (column and row from 1, top left first); none for SprigCast's pick.",
+      "fields": [
+        {
+          "name": "column",
+          "required": false,
+          "about": "category from 1, left to right",
+          "type": "integer",
+          "accepts": "1 = the first column"
+        },
+        {
+          "name": "row",
+          "required": false,
+          "about": "row from 1, top down",
+          "type": "integer",
+          "accepts": "1 = the cheapest tile"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.pause",
+      "group": "quiz",
+      "about": "Canopy Quiz: pause the game (the clock stops).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.reject",
+      "group": "quiz",
+      "about": "Canopy Quiz: count an answer wrong after all (everyone who typed it).",
+      "fields": [
+        {
+          "name": "answer",
+          "required": true,
+          "about": "the answer as typed",
+          "type": "string",
+          "accepts": "what a viewer typed (Canopy Quiz)"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.resume",
+      "group": "quiz",
+      "about": "Canopy Quiz: carry on after a pause.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.skip",
+      "group": "quiz",
+      "about": "Canopy Quiz: drop the clue on now (nobody scores) and go back to the board.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.start",
+      "group": "quiz",
+      "about": "Canopy Quiz: start a new game (a paused one carries on).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.undo",
+      "group": "quiz",
+      "about": "Canopy Quiz: take back the last right-or-wrong ruling.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
     },
     {
       "name": "record.chapter",
@@ -9871,6 +10049,78 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Chat Walkers"
+    },
+    {
+      "name": "wheel.call",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: play chat's letter now, without waiting for the clock.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
+      "name": "wheel.end",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: end the game now; Leaves are paid for the scores so far.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
+      "name": "wheel.get",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: the game on now, its board, the letters called and the scores.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
+      "name": "wheel.pause",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: pause the game (the clock stops).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
+      "name": "wheel.resume",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: carry on after a pause.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
+      "name": "wheel.skip",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: show this puzzle's answer and go to the next one.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
+      "name": "wheel.spin",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: spin the wheel (when it waits for a spin).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
+      "name": "wheel.start",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: start a new game (a paused one carries on).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
     },
     {
       "name": "wordbloom.end",

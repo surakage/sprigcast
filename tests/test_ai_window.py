@@ -272,11 +272,11 @@ def test_the_setup_steps_tick_off_by_themselves(window, monkeypatch):
     def pull(setting, heard, stop):
         asked.append(setting["model"])
         heard(0.5)
-        has.append("llama3.2:1b")
+        has.append(chat_ai.DEFAULT_MODEL)
 
     monkeypatch.setattr(chat_ai, "pull", pull)
     window._download()
-    assert asked == ["llama3.2:1b"] and second.text() == "✓" and window.download.isHidden()
+    assert asked == [chat_ai.DEFAULT_MODEL] and second.text() == "✓" and window.download.isHidden()
     assert window.pulling.isHidden() and "Press Test" in window.note.text()
     monkeypatch.setattr(chat_ai, "test", lambda *a: {"ok": True, "reply": "Hi!", "why": "", "ms": 5})
     window._test()

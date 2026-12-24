@@ -44,7 +44,7 @@ def requests(monkeypatch, tmp_path):
     monkeypatch.setattr(community, "account_file", lambda name: tmp_path / name)
     monkeypatch.setattr(community, "say", said.append)
 
-    def charge(key, cost):
+    def charge(key, cost, place="twitch"):
         if wallet.get(key, 0) < cost:
             return "Not enough points."
         wallet[key] = wallet.get(key, 0) - cost
@@ -115,6 +115,8 @@ def test_a_meme_waits_for_the_streamers_yes(requests):
     memes._SETTINGS.clear()
     memes._SETTINGS.update(memes.CritterMemesSource.defaults)
     memes.QUEUE.clear()
+    memes._LAST.clear()
+    memes._ON.add("memes-1")
     told = memes.from_viewer("twitch:1", "Fern", "c:moplet", "When the stream", "starts on time")
     assert told == "Sent! It shows once the streamer says yes." and wallet["twitch:1"] == 700 and not memes.QUEUE
     vr.approve(vr.waiting()[0]["n"])
@@ -653,6 +655,45 @@ def test_a_bits_act_for_a_plugin_that_isnt_on_waits_in_the_pouch(ledger):
     assert list(rows) == ["7"] and rows["7"]["p"] == [["sp:bees", 1]] and rows["7"]["s"] == [0, 5, 0, 0]
 
 
+def test_screen_shows_fill_the_screen_stay_light_and_flash_softly(ledger):
+    """(user 2026-12-24 "also throw animations like rain, thunderstorm, fireworks that explode all over the screen in
+    different colors, blizzard, etc")"""
+    from sprigcast import acorn_specials, acorn_weather
+    from sprigcast.core import drawn
+
+    acorns = _plugin("acorn_toss")
+    rows = {r[0]: r for r in acorns.menu({})}
+    assert {"rain", "storm", "fireworks", "blizzard"} <= set(acorn_weather.GROUP)
+    assert acorns.parts_of("show") == [f"sp_{sid}" for sid in acorn_weather.GROUP]
+    assert acorns._thing("thunderstorm") == "sp_storm"
+    for sid in acorn_weather.GROUP:
+        assert rows[f"sp:{sid}"][4] == "show" and rows[f"sp:{sid}"][3] in (10, 25, 50, 100, 250, 500, 1000)
+        sp = acorn_specials.make(sid, 0.6, 0.5, 0.0, "Fern")
+        most, seen = 0, set()
+        for step in range(int(sp.seconds * 10)):
+            d = drawn.Drawn(1280, 720)
+            acorn_specials.draw(d, sp, step / 10, 1280, 720)
+            most = max(most, len(d.places))
+            seen |= {place.key for place in d.places}
+            for place in d.places:  # nothing lights the whole screen up brightly (easy on the eyes)
+                if place.key.startswith("fill:") and place.w >= 1280:
+                    r, g, b, a = (int(v) for v in place.key[5:].split(","))
+                    assert a * place.opacity <= 140, place.key
+                    assert sid != "storm" or min(r, g, b) < 200 or a <= acorn_weather.FLASH_MOST, place.key  # lightning
+        assert 8 <= most <= 260, (sid, most)  # a full screen from a couple of hundred pictures at the very most
+        assert len(seen) <= 40, sid  # and few different ones (each painted once and kept)
+        d = drawn.Drawn(1280, 720)
+        acorn_specials.draw(d, sp, sp.seconds * 0.5, 1280, 720)
+        boxes = [(place.transform[4] + place.x, abs(place.w)) for place in d.places if not place.key.startswith("fill:")]
+        assert min(x for x, _w in boxes) < 420 and max(x + wide for x, wide in boxes) > 860, sid  # all over the screen, not only at the spot
+        for _at, name in acorn_specials.CUES[sid]:
+            assert 0.2 < abs(acorn_specials.sfx(name)).max() <= 1.0, name
+            assert len(acorn_specials.sfx(name)) <= 4 * 48000 + 8  # the long sounds are short ones, started again
+        assert acorn_weather.icon(sid) is not None
+    assert all(b - a >= 1.0 for a, b in zip(acorn_weather.STRIKES, acorn_weather.STRIKES[1:], strict=False))
+    assert acorn_weather.FLASH_MOST <= 90
+
+
 def test_scares_and_memes_draw_play_loud_and_stickers_dont_wait(ledger):
     """(user 2026-12-23 "add more throwables and louder sounds", "to scare", "and meme the streamer")"""
     from sprigcast import acorn_pranks, acorn_specials
@@ -712,6 +753,42 @@ def test_memes_follow_the_face_the_webcam_sees_else_sit_where_tapped():
     assert not acorn_pranks.spot(acorns.special("stache", 0.66, 0.35), 1000, 1000).tracked
     acorns._SETTINGS.update(acorns.AcornTossSource.defaults)
     faces.forget()
+
+
+def test_acorn_toss_lets_go_of_its_pictures_and_sounds_when_nothing_is_thrown(monkeypatch, ledger):
+    """(user 2026-12-24 "make them lightweight, efficient and not bleed or store memory for long periods")"""
+    from sprigcast import acorn_pranks, acorn_specials, acorn_weather
+
+    acorns = _plugin("acorn_toss")
+    clock = [1000.0]
+    monkeypatch.setattr(acorns.time, "monotonic", lambda: clock[0])
+    acorns.THROWS.clear()
+    acorns.PLAYING.clear()
+    acorns._SETTINGS.update(acorns.AcornTossSource.defaults)
+    leaf = acorns.AcornTossSource("t", dict(acorns.AcornTossSource.defaults))
+    leaf.wake()
+    for kind in ("storm", "fireworks", "dark", "peck"):
+        acorns.special(kind, 0.5, 0.5, now=clock[0]).born = clock[0]
+    assert "thunder" in acorn_specials._SFX  # made as it was thrown, not later on the sound's own thread
+    thunder = acorn_specials.sfx("thunder")
+    assert thunder.shape[1] == 2 and thunder.base is not None and thunder.base.nbytes == thunder.shape[0] * 4  # kept once
+    for _ in range(40):
+        clock[0] += 0.25
+        leaf.video_frame()
+        leaf.read_block(480)
+    held = (acorn_weather._PAINTED, acorn_pranks._PAINTED, acorn_specials._PAINTED, acorn_specials._SFX)
+    assert all(held)
+    clock[0] += 30  # all over: still kept for a while (another is likely soon), and nothing is drawn
+    assert leaf.video_frame() is None and all(held)
+    clock[0] += acorns.REST_S
+    leaf.video_frame()
+    assert not any(held) and not acorns.PICTURES._made and not acorns._SFX and not leaf._playing
+    acorns.special("rain", 0.5, 0.5, now=clock[0])  # and it all comes back when the next one is thrown
+    clock[0] += 0.2
+    assert leaf.video_frame() is not None and acorn_weather._PAINTED and abs(leaf.read_block(480)).max() > 0
+    leaf.sleep()  # off screen (another bloom): let go at once
+    assert not any(held)
+    acorns.PLAYING.clear()
 
 
 @pytest.mark.parametrize("name", ["acorn_toss", "critter_memes", "critter_bingo", "next_stream"])

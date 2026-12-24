@@ -659,6 +659,13 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `wordcount.get` | Chat word counter | `{"count", "word"}`. | |
 | `wordcount.add` | Chat word counter | More (or fewer, negative). | `amount` (optional, default 1) |
 | `wordcount.reset` | Chat word counter | Back to 0. | |
+| `wheel.get` | Lucky Leaf Wheel | `{"state", "mode", "round", "rounds", "scores"}`, and while a puzzle is up `category`, `board` (4 rows of 15: a space where there is no tile, `_` for a hidden letter), `called` and `wedge`. `state`: `stopped`, `joining`, `spinning`, `calling`, `turning`, `tossup`, `between`, `over` or `paused`. | |
+| `wheel.start` | Lucky Leaf Wheel | Start a new game (a paused one carries on). | |
+| `wheel.end` | Lucky Leaf Wheel | End the game now; Leaves are paid for the scores so far. | |
+| `wheel.spin` | Lucky Leaf Wheel | Spin the wheel, when it waits for a spin. | |
+| `wheel.call` | Lucky Leaf Wheel | Play chat's letter now, without waiting for the clock. | |
+| `wheel.skip` | Lucky Leaf Wheel | Show this puzzle's answer and go to the next one. | |
+| `wheel.pause` / `wheel.resume` | Lucky Leaf Wheel | Pause the game (the clock stops), and carry on. | |
 | `wordbloom.get` | Word Bloom | `{"state", "level", "letters", "found", "words", "goal", "earned", "secondsLeft", "month", "best"}` (the level's parts only while one plays). `state`: `playing`, `between`, `waiting`, `stopped`, `paused`, `over` (a level wasn't passed: game over) or `ended` (ended by hand: waits for `wordbloom.start`). | |
 | `wordbloom.start` | Word Bloom | Start a game (a new one from level 1 after one ended; a paused one carries on). | |
 | `wordbloom.end` | Word Bloom | End the game now (its finds count); nothing starts until `wordbloom.start`. | |
