@@ -53,9 +53,10 @@ from sprigcast.plugin_hooks import live_for_viewers, output_since, register_hotk
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 72, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, YouTube chat",
+          "needs": ("The internet, to play YouTube videos",),
           "about": "Viewers ask for YouTube videos; you play, pause, skip and reorder the list, and they play on stream "
                    "one after another.",
           "new": "A Test Only stream doesn't count as live, since viewers can't see it."}

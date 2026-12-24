@@ -168,7 +168,8 @@ def send(target, d: drawn.Drawn, **keep) -> None:
              for k, im, x, y, w, h, turn, crop, opacity in d.items()]
     faces = [{"kind": on.kind, "before": d.shown[on.before], "picture": art(on.key, on.image) if on.image else "",
               "camera": on.camera, "scene": on.canvas, "opacity": on.opacity, "light": on.light, "skin": on.skin,
-              "soft": on.soft, "tint": on.tint, "amount": on.amount, "points": on.points, "seen": on.seen}
+              "soft": on.soft, "tint": on.tint, "amount": on.amount, "points": on.points, "seen": on.seen,
+              "from_": on.came_from}
              for on in d.faces]
     target.draws("fx", d.width, d.height, items, faces)
 
@@ -431,3 +432,74 @@ def test_glow_and_clear_eyes_are_only_where_they_belong(device, monkeypatch):
     camera[y - 3:y + 3, x - 12:x + 12, :3] = 140  # the white of the eye, in this light
     clear = touched(device, monkeypatch, camera, tone, eyes=1.0)
     assert clear[y, x].mean() > 155
+
+
+# ---- a face reshaped ----------------------------------------------------------------------------------------------
+
+def scaled(points, by) -> np.ndarray:
+    """The face made smaller or bigger round its own middle."""
+    middle = (points.min(axis=0) + points.max(axis=0)) / 2
+    return (middle + (points - middle) * by).astype(np.float32)
+
+
+def places() -> np.ndarray:
+    """A camera picture that says where each dot of it is: red across, green down."""
+    out = grey()
+    out[..., 0] = np.linspace(20, 235, W).round()[None]
+    out[..., 1] = np.linspace(20, 235, H).round()[:, None]
+    return out
+
+
+def reshaped(device, monkeypatch, camera, at, by, **more):
+    monkeypatch.setattr(drawn, "WARP", True)
+    d = drawn.Drawn(W, H)
+    d.face_warp(face(at, **more), on_list(at), scaled(on_list(at), by))
+    return draw(device, camera, d)
+
+
+def test_reshaping_waits_for_an_engine_that_has_it(monkeypatch):
+    d = drawn.Drawn(W, H)
+    at = on_list(mesh())
+    d.face_warp(face(), at, scaled(at, 0.8))
+    assert d.faces == []
+    monkeypatch.setattr(drawn, "WARP", True)
+    d.face_warp(face(), at[:100], scaled(at, 0.8))
+    assert d.faces == []
+    d.translate(10, 20)
+    d.face_beauty(face(), at, smooth=0.5, moved=scaled(at, 0.8))
+    (on,) = d.faces
+    assert (on.kind, on.soft) == (sprigcore.FACE_WARP, 0.5)
+    assert np.allclose(on.came_from, at[:, :2] + (10, 20), atol=1e-3)
+    assert np.allclose(on.points[:, :2], scaled(at, 0.8)[:, :2] + (10, 20), atol=1e-3)
+
+
+@needs_engine
+def test_a_face_that_didnt_move_looks_as_it_was(device, monkeypatch):
+    camera = places()
+    got = reshaped(device, monkeypatch, camera, mesh(), 1.0)
+    assert np.abs(got[..., :3].astype(int) - camera[..., :3]).max() <= 2
+
+
+@needs_engine
+@pytest.mark.parametrize("by", [0.75, 1.2], ids=["tiny", "big"])
+def test_each_part_of_a_reshaped_face_goes_where_it_was_moved(device, monkeypatch, by):
+    camera, at = places(), mesh(0.3, 0.2, 0.3, 0.6)
+    got = reshaped(device, monkeypatch, camera, at, by)
+    was, now = on_list(at), scaled(on_list(at), by)
+    for point in (205, 425, 1, 152, 10, 33, 263):  # cheeks, nose, chin, forehead, eyes
+        x, y = was[point, :2].astype(int).clip(0, (W - 1, H - 1))
+        to_x, to_y = now[point, :2].astype(int)
+        assert np.abs(got[to_y, to_x, :3].astype(int) - camera[y, x, :3]).max() <= 5, point
+    assert np.abs(got[:, :30, :3].astype(int) - camera[:, :30, :3]).max() <= 1  # far from the face: untouched
+    # and nothing torn between the face and the room: neighbours stay close all the way out
+    across = got[int(was[:, 1].mean()), :, 0].astype(int)
+    assert np.abs(np.diff(across)).max() <= 6
+
+
+@needs_engine
+def test_a_reshaped_face_at_the_leafs_edge_stays_inside_it(device, monkeypatch):
+    """The camera's leaf is the whole canvas here, the face half out of it."""
+    camera, at = places(), mesh(-0.12, 0.15, 0.35, 0.7)
+    got = reshaped(device, monkeypatch, camera, at, 0.8)
+    middle = got[H // 2, :, 0].astype(int)
+    assert np.abs(np.diff(middle)).max() <= 25 and middle.min() >= 18  # no dark or smeared band

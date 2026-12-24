@@ -626,6 +626,9 @@ the last use. Finding the person is the Backdrop filter's own finder. The camera
 `face_beauty` (while `drawn.BEAUTY`) draws the camera's own face over itself, touched up in one pass: an edge-keeping
 blur of the skin with the finest grain put back, clearer eyes, less shadow under them and a little light on the high
 points. How bright the cheeks are sets what counts as skin, so a beard stays and any skin keeps its own colour.
+`face_warp` (while `drawn.WARP`; `face_beauty`'s `moved` does both in one pass) reshapes the face: the camera's own
+picture with each of the 468 points moved to the plugin's new place. A ring of the picture round the face stretches to
+join up and fades out 1.7 face sizes from its middle, stopping at the leaf's edge.
 `src/face_map.h` is made by `native/core/tools/make_face_map.py` from MediaPipe's canonical face model (Apache 2.0).
 Checked by `tests/test_native_face_draw.py`.
 

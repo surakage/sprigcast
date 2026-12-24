@@ -46,6 +46,28 @@ struct LeafSpot {
     float u[3] = {0, 1, 0}, v[3] = {0, 0, 1};
 };
 
+// The part of the camera's picture its leaf shows (a leaf turned on the canvas shows the same part).
+struct LeafEdges {
+    float u0, v0, u1, v1;
+    explicit LeafEdges(const LeafSpot &leaf) {
+        const float u3 = leaf.u[1] + leaf.u[2] - leaf.u[0], v3 = leaf.v[1] + leaf.v[2] - leaf.v[0];
+        u0 = std::min({leaf.u[0], leaf.u[1], leaf.u[2], u3}), u1 = std::max({leaf.u[0], leaf.u[1], leaf.u[2], u3});
+        v0 = std::min({leaf.v[0], leaf.v[1], leaf.v[2], v3}), v1 = std::max({leaf.v[0], leaf.v[1], leaf.v[2], v3});
+    }
+    // How much of the way from (u, v) to (to_u, to_v) is inside, 0..1.
+    float reach(float u, float v, float to_u, float to_v) const {
+        float t = 1;
+        const auto stop = [&](float at, float to, float low, float high) {
+            if (at < low || at > high) t = 0;
+            else if (to > high) t = std::min(t, (high - at) / (to - at));
+            else if (to < low) t = std::min(t, (low - at) / (to - at));
+        };
+        stop(u, to_u, u0, u1);
+        stop(v, to_v, v0, v1);
+        return t;
+    }
+};
+
 // List pixels -> the camera's u, v: a plain stretch, turn and shift, the best one for all the points together.
 struct ToCamera {
     double a[6] = {0, 0, 0, 0, 0, 0};
@@ -57,6 +79,9 @@ struct ToCamera {
 };
 
 inline ToCamera to_camera(const sc_face_draw &f, const LeafSpot &leaf) {
+    const bool warp = f.kind == SC_FACE_WARP;  // (its points were moved: the places they came from say)
+    const float *places = warp ? f.from : f.points;
+    const int step = warp ? 2 : 3;
     ToCamera out;
     double mx = 0, my = 0, mu = 0, mv = 0;
     const auto seen = [&](int i, double &u, double &v) {
@@ -67,8 +92,8 @@ inline ToCamera to_camera(const sc_face_draw &f, const LeafSpot &leaf) {
     for (int i = 0; i < MAP_POINTS; ++i) {
         double u, v;
         seen(i, u, v);
-        mx += f.points[i * 3];
-        my += f.points[i * 3 + 1];
+        mx += places[i * step];
+        my += places[i * step + 1];
         mu += u;
         mv += v;
     }
@@ -77,7 +102,7 @@ inline ToCamera to_camera(const sc_face_draw &f, const LeafSpot &leaf) {
     for (int i = 0; i < MAP_POINTS; ++i) {
         double u, v;
         seen(i, u, v);
-        const double x = f.points[i * 3] - mx, y = f.points[i * 3 + 1] - my;
+        const double x = places[i * step] - mx, y = places[i * step + 1] - my;
         u -= mu, v -= mv;
         xx += x * x, xy += x * y, yy += y * y;
         xu += x * u, yu += y * u, xv += x * v, yv += y * v;
@@ -263,6 +288,11 @@ inline Numbers numbers_for(const sc_face_draw &f, int draws, float width, float 
     return n;
 }
 
+// The mesh's rim, round the face.
+inline constexpr int OVAL[36] = {
+    10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377,
+    152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109};
+
 // Where on the face map each touch-up goes, once for all faces: how much of it each mesh point takes.
 struct BeautyWeights {
     float skin[MAP_POINTS], eyes[MAP_POINTS], under[MAP_POINTS], glow[MAP_POINTS];
@@ -270,9 +300,6 @@ struct BeautyWeights {
 
 inline const BeautyWeights &beauty_weights() {
     static const BeautyWeights made = [] {
-        static constexpr int OVAL[36] = {10,  338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288,
-                                         397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136,
-                                         172, 58,  132, 93,  234, 127, 162, 21,  54,  103, 67,  109};
         BeautyWeights w;
         std::fill_n(w.skin, MAP_POINTS, 1.0f);
         std::fill_n(w.eyes, MAP_POINTS, 0.0f);
@@ -305,19 +332,22 @@ inline const BeautyWeights &beauty_weights() {
 }
 
 // The camera's own face, touched up: its mesh, each point with how much of each touch it takes.
-inline void beauty_shape(const sc_face_draw &f, const ToCamera &camera, Shape &out, Numbers &n) {
+inline void beauty_shape(const sc_face_draw &f, const ToCamera &camera, const LeafSpot &leaf, Shape &out, Numbers &n) {
     out.clear();
     if (!camera.ok) return;
     paint_shape(f, camera, out);
     const BeautyWeights &w = beauty_weights();
+    const bool warp = f.kind == SC_FACE_WARP;
     for (size_t i = 0; i < out.vertices.size(); ++i) {
         Vertex &v = out.vertices[i];
+        if (warp) camera.at(f.from[i * 2], f.from[i * 2 + 1], v.cu, v.cv);
         v.u = w.skin[i], v.v = w.eyes[i], v.edge = w.under[i], v.core = w.glow[i];
     }
     double eye[2][3] = {};
     for (int side = 0; side < 2; ++side)
         for (int i : EYES[side])
-            for (int axis = 0; axis < 3; ++axis) eye[side][axis] += f.points[i * 3 + axis] / 16.0;
+            for (int axis = 0; axis < 3; ++axis)
+                eye[side][axis] += (warp && axis < 2 ? f.from[i * 2 + axis] : f.points[i * 3 + axis]) / 16.0;
     const double gap = std::hypot(eye[1][0] - eye[0][0], eye[1][1] - eye[0][1], eye[1][2] - eye[0][2]);
     // (one distance between the eyes, as the camera's u, v: across and down the list)
     const double step[4] = {camera.a[0] * gap, camera.a[3] * gap, camera.a[1] * gap, camera.a[4] * gap};
@@ -326,11 +356,52 @@ inline void beauty_shape(const sc_face_draw &f, const ToCamera &camera, Shape &o
     for (int i = 0; i < 4; ++i) n.k[5][i] = static_cast<float>(step[i]);
     std::memcpy(n.k[6], much, sizeof much);
     n.k[0][2] = DRAW_BEAUTY;
+    const LeafEdges edges(leaf);  // nothing past the leaf's own picture
+    n.k[1][2] = edges.u0, n.k[1][3] = edges.v0, n.k[2][0] = edges.u1, n.k[2][1] = edges.v1;
+    n.k[4][3] = warp ? 1.0f : 0.0f;  // the whole face, not only what is touched up
+}
+
+// Round a reshaped face: the camera's picture stretched from the face's new rim out to where nothing moved, then
+// faded. Drawn before the face, as SC_FACE_PARTS are (numbers for those).
+inline void round_shape(const sc_face_draw &f, const ToCamera &camera, const LeafSpot &leaf, Shape &out) {
+    constexpr float REACH = 1.55f, FADE = 1.7f;  // times the face's own size
+    out.clear();
+    if (!camera.ok) return;
+    const LeafEdges edges(leaf);
+    Spot middle{0, 0};
+    for (int i : OVAL) middle.x += f.from[i * 2] / 36, middle.y += f.from[i * 2 + 1] / 36;
+    const auto add = [&](Spot at, Spot from, float edge) {
+        Vertex v{at.x, at.y, 0, 0, 0, 0, edge, 1};
+        camera.at(from.x, from.y, v.cu, v.cv);
+        out.vertices.push_back(v);
+    };
+    for (int i : OVAL) {
+        const Spot rim{f.from[i * 2], f.from[i * 2 + 1]};
+        add({f.points[i * 3], f.points[i * 3 + 1]}, rim, 1);
+        float u, v, far_u, far_v;
+        camera.at(rim.x, rim.y, u, v);
+        const Spot last{middle.x + (rim.x - middle.x) * FADE, middle.y + (rim.y - middle.y) * FADE};
+        camera.at(last.x, last.y, far_u, far_v);
+        const float share = edges.reach(u, v, far_u, far_v);  // up to the leaf's edge
+        const auto out_at = [&](float by) {
+            const float t = std::min(share, (by - 1) / (FADE - 1));
+            return Spot{rim.x + (last.x - rim.x) * t, rim.y + (last.y - rim.y) * t};
+        };
+        add(out_at(REACH), out_at(REACH), 1);
+        add(out_at(FADE), out_at(FADE), 0);
+    }
+    for (int i = 0; i < 36; ++i)
+        for (int band = 0; band < 2; ++band) {
+            const auto a = static_cast<uint16_t>(i * 3 + band), b = static_cast<uint16_t>((i + 1) % 36 * 3 + band);
+            const auto a_out = static_cast<uint16_t>(a + 1), b_out = static_cast<uint16_t>(b + 1);
+            for (uint16_t corner : {a, a_out, b, b, a_out, b_out}) out.corners.push_back(corner);
+        }
 }
 
 // Whether a list with this in it is drawn again with each new picture of its camera.
 inline bool follows_camera(const sc_face_draw &f) {
-    return f.kind == SC_FACE_PARTS || f.kind == SC_FACE_HIDE || f.kind == SC_FACE_BEAUTY;
+    return f.kind == SC_FACE_PARTS || f.kind == SC_FACE_HIDE || f.kind == SC_FACE_BEAUTY ||
+           f.kind == SC_FACE_WARP;
 }
 
 constexpr float ROOM_STEADY = 0.3f;   // the Backdrop filter's own default

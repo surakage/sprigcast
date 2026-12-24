@@ -801,6 +801,7 @@ const GROUPS = [
   ["special", "Specials", "The Village Critters take over the stream, with sound."],
   ["scare", "Scares", "Give the streamer a fright, with a loud sound."],
   ["meme", "Memes", "Stick something on the streamer, or play a meme sound."],
+  ["show", "Screen Shows", "Weather and parties over the whole stream, with sound."],
 ];
 
 function aimWords(tag) {
@@ -925,7 +926,8 @@ function shuffled(items, count, seedText) {
 }
 
 function bingoCard(game, userId) {
-  const pool = shuffled(state.village.map((c) => c.num), game.count, `${game.round}:pool`);
+  // your own squares: SprigCast sends the pool (the extension can't make it from the critters alone)
+  const pool = game.pool || shuffled(state.village.map((c) => c.num), game.count, `${game.round}:pool`);
   const cells = shuffled(pool, game.size * game.size - (game.size === 5 ? 1 : 0), `${game.round}:${userId}`);
   if (game.size === 5) cells.splice(12, 0, 0);
   return cells;
@@ -936,13 +938,6 @@ const BINGO_WINS = { line: "a full line across, down or corner to corner", corne
                      x: "an X: both corner-to-corner lines", full: "every square" };
 const BINGO_SHORT = { line: "Any line", corners: "Four corners", x: "An X", full: "Full card" };
 
-function bingoGoal(size, win) {
-  const corners = [0, size - 1, size * (size - 1), size * size - 1];
-  const x = [];
-  for (let i = 0; i < size; i++) x.push(i * size + i, i * size + size - 1 - i);
-  return new Set(win === "corners" ? corners : win === "x" ? x : []);
-}
-
 // " · next in 0:09", gone once it reaches 0 (a late call or an old snapshot never sits on 0:00)
 function bingoNext(at) {
   const left = (at || 0) * 1000 - Date.now();
@@ -952,32 +947,84 @@ function bingoNext(at) {
   return part;
 }
 
-// Fits the 500 px panel with no scrolling: a one-line "just called" row, the card sized to the room left (names
-// only on 3 x 3), and BINGO! kept at the bottom of the view
+// Every group of squares that wins (store/critter_bingo.py shapes): rows, columns and both corner-to-corner lines
+// for "line", else the one shape
+function bingoShapes(size, win) {
+  const all = [...Array(size * size).keys()];
+  const diag = [all.filter((i) => i % (size + 1) === 0), all.filter((i) => i % (size - 1) === 0 && i > 0 && i < size * size - 1)];
+  if (win === "corners") return [[0, size - 1, size * (size - 1), size * size - 1]];
+  if (win === "x") return [[...new Set([...diag[0], ...diag[1]])]];
+  if (win === "full") return [all];
+  const lines = [...diag];
+  for (let r = 0; r < size; r++) {
+    lines.push(all.filter((i) => Math.floor(i / size) === r), all.filter((i) => i % size === r));
+  }
+  return lines;
+}
+
+// The win that's nearest on a card (`has`: each square marked or not): how many squares it still needs, and which
+// squares it is. 0 to go is a Bingo, the same answer as critter_bingo.has_bingo (tests run both on the same cards)
+function bingoAway(size, win, has) {
+  let best = [], away = Infinity;
+  for (const shape of bingoShapes(size, win)) {
+    const left = shape.filter((i) => !has[i]).length;
+    if (left < away) { away = left; best = shape; }
+  }
+  return { away, best };
+}
+
+// One of the calls before the newest, small: its picture, or the first letters of a square of words
+function bingoChip(num, own) {
+  const critter = state.village.find((c) => c.num === num);
+  if (critter) return el("li", { title: critter.name }, el("img", { src: art(critter), alt: critter.name, loading: "lazy" }));
+  const words = own[num] || "?";
+  return el("li", { title: words, "aria-label": words, class: "own" }, words.split(" ").slice(0, 2).map((w) => w[0]).join("").toUpperCase());
+}
+
+// Fits the 500 px panel with no scrolling. Top: what was just called, how far the game is, the calls before it.
+// Middle: the card (words get wider cells), the squares of the nearest win outlined. Bottom: how many to go, and
+// BINGO!, bright once the card wins
 function drawBingo(view) {
   const game = state.snapshot.bingo;
-  const called = new Set(game.called || []);
+  const calls = game.called || [];
+  const called = new Set(calls);
   const win = BINGO_WINS[game.win] ? game.win : "line";
-  const last = state.village.find((c) => c.num === (game.called || []).slice(-1)[0]);
+  const lastNum = calls.slice(-1)[0];
+  const own = game.squares || {};
+  const last = state.village.find((c) => c.num === lastNum) || (own[lastNum] ? { name: own[lastNum], own: true } : null);
+  const total = (game.pool || []).length || game.count || 0;
   view.append(el("div", { class: "card bingo-head" + (game.over ? "" : " live") },
-    last ? portrait(last, false, { alt: "" }, true) : "",
-    el("div", {}, el("small", { class: "quiet" }, game.over ? "Game over" : last ? "Just called" : "Starting soon…"),
-       last ? el("b", {}, last.name) : "",
-       el("small", { class: "quiet" }, `Win: ${BINGO_SHORT[win]}`, bingoNext(game.next)))));
+    last && !last.own ? portrait(last, false, { alt: "" }, true) : el("i", { class: "bingo-dot" }, last ? "✓" : "…"),
+    el("div", { class: "bingo-now" },
+       el("small", { class: "quiet" }, game.over ? "Game over" : last ? (last.own ? "It happened" : "Just called") : "Starting soon…",
+          bingoNext(game.next)),
+       last ? el("b", {}, last.name) : el("b", {}, "Get ready")),
+    el("div", { class: "bingo-count", title: "Calls so far" }, el("b", {}, `${calls.length}`), el("small", { class: "quiet" }, `of ${total}`))));
+  const before = calls.slice(0, -1).reverse().slice(0, 7);
+  view.append(el("div", { class: "bingo-row" },
+    el("span", { class: "bingo-pill" }, `Win: ${BINGO_SHORT[win]}`),
+    before.length ? el("ul", { class: "bingo-before", "aria-label": "Called before" }, before.map((num) => bingoChip(num, own))) : ""));
   const userId = window.Twitch.ext.viewer.id;
   if (state.linked && userId) {
-    const goal = bingoGoal(game.size, win);
     const cardCells = bingoCard(game, userId);
-    view.append(el("ul", { class: `bingo s${game.size}` }, cardCells.map((num, i) => {
+    const has = cardCells.map((num) => num === 0 || called.has(num));
+    // the win that's nearest: its squares are outlined, and "to go" counts what it still needs
+    const { away, best } = bingoAway(game.size, win, has);
+    const near = new Set(win !== "line" || away <= 2 ? best : []);
+    view.append(el("ul", { class: `bingo s${game.size}` + " wordy" + (away === 0 ? " won" : "") }, cardCells.map((num, i) => {
       const critter = state.village.find((c) => c.num === num);
-      const marks = (num === 0 || called.has(num) ? "marked " : "") + (goal.has(i) ? "goal" : "");
+      const marks = (has[i] ? "marked " : "") + (near.has(i) ? "goal " : "") + (own[num] ? "own" : "");
+      if (own[num]) return el("li", { class: marks.trim(), title: own[num] }, el("em", {}, own[num]));
       return el("li", { class: marks.trim(), title: critter ? critter.name : "Free" }, critter
         ? [el("img", { src: art(critter), alt: critter.name, loading: "lazy" }), el("span", {}, critter.name)]
         : el("b", {}, "FREE"));
     })));
     if (!game.over) {
-      view.append(el("div", { class: "bingo-go" }, el("small", { class: "quiet" }, `To win: ${BINGO_WINS[win]}.`), el("button", { type: "button", class: "primary wide",
-        onclick: () => act({ kind: "bingo", round: game.round }, "Checking your card…") }, "BINGO!")));
+      view.append(el("div", { class: "bingo-go" },
+        el("small", { class: away === 0 ? "bingo-ready" : "quiet" }, away === 0 ? "Your card wins: call it!"
+          : `${away} to go · ${BINGO_WINS[win]}`),
+        el("button", { type: "button", class: "wide " + (away === 0 ? "primary" : "bingo-wait"),
+          onclick: () => act({ kind: "bingo", round: game.round }, "Checking your card…") }, "BINGO!")));
     }
   } else {
     view.append(el("p", { class: "quiet small bingo-win" }, `To win: ${BINGO_WINS[win]}. Cards are free.`));
