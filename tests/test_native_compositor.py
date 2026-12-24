@@ -407,6 +407,53 @@ def test_the_engine_rebuilds_after_faults_and_its_kept_pictures_come_back(device
             eng.read_bgra(0)
 
 
+@needs_engine
+@pytest.mark.parametrize("still", ["card", "photo"])
+def test_a_kept_still_is_packed_and_comes_back_the_same(device, still):
+    pic = np.zeros((180, 320, 4), np.uint8)
+    if still == "card":  # a card on nothing, as most stills are: packed
+        pic[30:150, 40:280] = (40, 90, 60, 255)
+        pic[60:90, 60:200] = np.random.default_rng(1).integers(0, 255, (30, 140, 4), np.uint8)
+    else:  # no two pixels alike: kept as it came
+        pic[...] = np.random.default_rng(2).integers(0, 255, pic.shape, np.uint8)
+    scene = Scene(id="b", name="b", canvas="h", items=[SceneItem(source="a", align="top_left")])
+    built = native_snapshot.build([native_snapshot.SceneDraw("b", scene, (320, 180))], {})
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.upload("a", pic, keep=True)
+        eng.set_snapshot(built.struct)
+        eng.set_canvas(0, 320, 180)
+        eng.show(0, "b")
+        want = eng.read_bgra(0)
+        assert any(want[:4000]) or any(want)
+        eng.debug_fault(3)
+        deadline = time.monotonic() + 5
+        while eng.stats()["rebuilds"] < 1 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert eng.stats()["rebuilds"] == 1 and eng.read_bgra(0) == want
+
+
+@needs_engine
+def test_an_empty_picture_is_one_dot_and_looks_the_same(device):
+    """A plugin with nothing to show: its filters (a border round its box) come out as with the whole empty picture."""
+    from sprigcast.core import painted
+    from sprigcast.render.native_bridge import CLEAR_DOT
+
+    empty = painted.clear_frame(200, 100)
+    scene = Scene(id="b", name="b", canvas="h", items=[SceneItem(source="a", align="center")])
+    fx = {"a": VideoEffects(shape=nc.SHAPE_IDS["circle"], border=4.0, opacity=0.8, border_color=(1.0, 0.5, 0.0))}
+    built = native_snapshot.build([native_snapshot.SceneDraw("b", scene, (320, 180))], fx)
+    shown = []
+    for frame, size in ((np.asarray(empty), None), (CLEAR_DOT, (200, 100))):
+        device.upload("a", frame, "RGBA", size)
+        device.set_snapshot(built.struct)
+        with sprigcore.Canvas(device, 320, 180) as c:
+            c.render("b")
+            shown.append(c.read_bgra())
+        device.forget("a")
+    assert shown[0] == shown[1]
+    assert any(shown[0])  # (the border shows)
+
+
 def _next_output_frame(eng, share: bool, within: float) -> bool:
     """Whether output slot 0 of canvas 0 hands over a frame within `within` seconds (given straight back)."""
     end = time.monotonic() + within

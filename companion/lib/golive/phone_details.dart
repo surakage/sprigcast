@@ -34,7 +34,6 @@ class PhoneDetails {
   PhoneDetails(this.setup, {KeySignIn Function()? signIn}) : _signIn = signIn ?? KeySignIn.new;
   final GoSetup setup;
   final KeySignIn Function() _signIn;
-  final _tokens = <String, (String, DateTime)>{};
   String? _twitchId;
 
   /// A YouTube stream waits on the key (Studio's upcoming or Stream now one), as last read or made by Save.
@@ -49,7 +48,7 @@ class PhoneDetails {
     if (refresh == null || key == null) return;
     _youtubePulled = true;
     try {
-      final d = await _signIn().youtubeDetails(refresh: refresh, key: key);
+      final d = await _youtube(refresh, () => _signIn().youtubeDetails(refresh: refresh, key: key));
       if (d.isEmpty) return;
       _youtubeWaiting = d['waiting'] == true;
       setup.setYoutubeDetails(
@@ -114,13 +113,53 @@ class PhoneDetails {
   }
 
   Future<String> _token(String place) async {
-    final kept = _tokens[place];
+    final kept = setup.tokens[place];
     if (kept != null && DateTime.now().isBefore(kept.$2)) return kept.$1;
     final refresh = setup.signInFor(place);
     if (refresh == null) throw SignInProblem(t('Sign in to {0} under Places first.', [_name(place)]));
-    final token = await _signIn().access(place, refresh, rotated: (next) => setup.keepSignIn(place, next));
-    _tokens[place] = (token, DateTime.now().add(const Duration(minutes: 30)));
-    return token;
+    if (setup.asking[place] case final running?) return running;
+    final ask = _askToken(place, refresh);
+    setup.asking[place] = ask;
+    try {
+      return await ask;
+    } finally {
+      if (setup.asking[place] == ask) setup.asking.remove(place);
+    }
+  }
+
+  Future<String> _askToken(String place, String refresh) async {
+    var mine = refresh;
+    bool still() => setup.signInFor(place) == mine; // not signed in anew, or out, meanwhile
+    try {
+      final token = await _signIn().access(
+        place,
+        refresh,
+        rotated: (next) {
+          if (!still()) return;
+          mine = next;
+          setup.keepSignIn(place, next);
+        },
+      );
+      if (still()) {
+        setup.tokens[place] = (token, DateTime.now().add(const Duration(minutes: 30)));
+        setup.ranOut.remove(place);
+      }
+      _twitchId = null; // may be another account now
+      return token;
+    } on SignInRanOut {
+      if (still()) setup.setRanOut(place);
+      rethrow;
+    }
+  }
+
+  /// YouTube's own calls, which take the sign-in itself.
+  Future<T> _youtube<T>(String refresh, Future<T> Function() call) async {
+    try {
+      return await call();
+    } on SignInRanOut {
+      if (setup.youtubeSignIn == refresh) setup.setRanOut('youtube');
+      rethrow;
+    }
   }
 
   static String _name(String place) => switch (place) {
@@ -143,7 +182,7 @@ class PhoneDetails {
     final status = r['_status'] as int? ?? 200;
     if (method != 'GET') PhoneLog.add('details: ${_name(place)} answered $status to $method');
     if (status == 401 || status == 403) {
-      _tokens.remove(place);
+      setup.tokens.remove(place);
       throw SignInProblem(
         t('{0} needs one more permission to change these. Tap {1} under Places, Sign In again and allow it.', [
           _name(place),
@@ -296,17 +335,20 @@ class PhoneDetails {
         // on the key takes them, or Save makes one, like the PC's Stream Details Save
         final refresh = setup.youtubeSignIn, key = setup.keys['youtube'];
         if (refresh == null || key == null) return;
-        final did = await _signIn().youtubeReady(
-          refresh: refresh,
-          key: key,
-          title: setup.title,
-          privacy: setup.ytPrivacy,
-          description: setup.ytDescription,
-          tags: setup.ytTags,
-          category: setup.ytCategory,
-          madeForKids: setup.ytKids,
-          latency: setup.ytLatency,
-          dvr: setup.ytDvr,
+        final did = await _youtube(
+          refresh,
+          () => _signIn().youtubeReady(
+            refresh: refresh,
+            key: key,
+            title: setup.title,
+            privacy: setup.ytPrivacy,
+            description: setup.ytDescription,
+            tags: setup.ytTags,
+            category: setup.ytCategory,
+            madeForKids: setup.ytKids,
+            latency: setup.ytLatency,
+            dvr: setup.ytDvr,
+          ),
         );
         _youtubeWaiting = true;
         PhoneLog.add('details: youtube stream $did');
