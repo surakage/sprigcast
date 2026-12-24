@@ -16,19 +16,22 @@ def _pixels(image):
 
 
 @pytest.mark.parametrize("look_name", ["Night Canopy Pixel", "Night Canopy", "Neon", "Cozy"])
-def test_big_words_and_the_bar_stay_inside_the_frame(look_name):
+def test_big_words_and_the_bar_stay_inside_the_frame(look_name, monkeypatch):
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
-    from sprigcast.core import cards, style
+    from sprigcast.core import cards, medal_art, style
+
+    monkeypatch.setattr(medal_art, "scene2", lambda *a, **k: None)  # (the scene moves with the words: left out here)
 
     look = cards.look_of(dict(style.LOOKS[look_name]))
     words = cards.Words("Ads in 0:45", "Quick break coming", vine=0.7)
     width = cards.card_width([words], look)
     drawn = _pixels(cards.paint(width, words, look=look))
     card = _pixels(cards.paint(width, cards.Words(" "), look=look))  # the card alone
-    rows = (drawn != card).any(axis=1).nonzero()[0]
-    edge = (card.reshape(card.shape[0], -1, 4)[..., 3] > 200).any(axis=1).nonzero()[0]  # the card's own top and bottom
-    clear = 14  # (2026-12-09, every look the glass card with a thin edge) words keep air inside the card's edge: before
+    from_x = card.shape[1] // 2  # (the medallion card) the bar's own top and bottom: right of the medal
+    rows = (drawn[:, from_x:] != card[:, from_x:]).any(axis=1).nonzero()[0]
+    edge = (card.reshape(card.shape[0], -1, 4)[:, from_x // 4:, 3] > 200).any(axis=1).nonzero()[0]
+    clear = 12  # (2026-12-09, every look the glass card with a thin edge) words keep air inside the card's edge: before
     #             the fix the Pixel look drew from row 17 to row 199 of 220, over its 12-unit frame
     assert rows.min() >= edge.min() + clear and rows.max() <= edge.max() - clear

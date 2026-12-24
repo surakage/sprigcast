@@ -76,7 +76,7 @@ def test_a_card_plugin_gets_looks_before_after_and_a_font_file(form):
     assert form.extras is not None
     names = [form.extras.picker.itemData(i) for i in range(form.extras.picker.count())]
     assert set(style.LOOKS) <= set(names) and card_style.BRAND not in names  # no kit yet: no Brand
-    assert form.extras.picker.currentData() == "Night Canopy"  # what a new card is
+    assert form.extras.picker.currentData() == "Seasonal (Auto)"  # what a new card is (user 2026-12-24)
     assert "show_badge" not in form.fields and "font_file" not in form.fields
     assert form.values()["font_file"] == ""
     assert form.extras.before.pixmap().isNull()  # (2026-12-08) not drawn while its tab isn't shown: opens quicker

@@ -54,6 +54,8 @@ class RailWindow(QDialog):
     SIZE = (1180, 720)
     COMPACT_BELOW = 1000
 
+    EDGE_PAGES: frozenset = frozenset()  # pages with no inset: they draw their own tinted bars to the edge
+
     def __init__(self, page: str = "", parent: QWidget | None = None):
         from sprigcast.app import settings_window as sw
         from sprigcast.app.settings_parts import style as parts_style
@@ -129,7 +131,8 @@ class RailWindow(QDialog):
             bar.setObjectName(name)
             bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
             if inside is None:
-                inside = QVBoxLayout()
+                inside = self._page_box = QVBoxLayout()
+                self._page_margins = margins
                 inside.addWidget(self.stack)
             inside.setContentsMargins(*margins)
             bar.setLayout(inside)
@@ -150,7 +153,15 @@ class RailWindow(QDialog):
         self.rail.setCurrentItem(self._row_of(self._first))
         self.rail.blockSignals(False)
         self.stack.setCurrentWidget(self._holders[self._first])
+        self.stack.currentChanged.connect(lambda _i: self._page_edge())
+        self._page_edge()
         self._set_compact(self.width() < self.COMPACT_BELOW)
+
+    def _page_edge(self) -> None:
+        """(0.8 flat, Petal set 4) a page in EDGE_PAGES runs to the pane's edges (tinted bars, flat rows edge to
+        edge); the others keep the pane's inset."""
+        key = next((k for k, h in self._holders.items() if h is self.stack.currentWidget()), "")
+        self._page_box.setContentsMargins(*((0, 0, 0, 0) if key in self.EDGE_PAGES else self._page_margins))
 
     def _add_rail_row(self, entry: tuple, at: int | None = None) -> None:
         """A page's line in the rail and its empty holder. Its icon: a pack name, or (name, tile colour)."""
