@@ -1633,8 +1633,21 @@ class PopUpGrip(QSizeGrip):
 class PopUp(QDialog):
     """A rounded, raised pop-up card with pill tabs along the top. Drag it by any empty spot."""
 
+    _flat = False
+
     def paintEvent(self, event) -> None:  # noqa: N802
-        theme.paint_card_shadow(self, self._card)
+        if not self._flat:  # a flat pop-up has its 1 px edge only
+            theme.paint_card_shadow(self, self._card)
+
+    def flat(self) -> None:
+        """(0.8 flat, Petal pc-08) no drawn shadow and no room inside the card: the page's own bars and hairlines
+        run edge to edge, inside the card's 1 px edge (as CardDialog.flat_shell)."""
+        self._flat = True
+        self.layout().setContentsMargins(4, 4, 4, 4)
+        self._card.layout().setContentsMargins(1, 1, 1, 1)
+        self._card.layout().setSpacing(0)
+        self._card.setStyleSheet(f"#popCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
+                                 " border-radius: 18px; }" + theme.v1_controls())
 
     def __init__(self, title: str, parent: QWidget | None = None, bare: bool = False):
         """bare: no title row and no Done button (the page brings its own)."""

@@ -164,7 +164,7 @@ def test_dragging_a_sound_rows_bar_sets_its_volume(app):
     row = card.rows["mic"]
     QTest.mouseClick(meter, Qt.MouseButton.LeftButton, pos=QPoint(6, meter.height() // 2))
     assert changes[-1] == ("mic", {"volume_db": -60.0})
-    assert card.notes["mic"].text() == "-60 dB"
+    assert card.rows["mic"].level.value() == -60.0  # (0.8) the level in its number box
     card.show_sound([Sound("mic", "Mic", group="Voice", volume_db=-60.0)])
     assert card.rows["mic"] is row  # a volume change doesn't rebuild the rows (a drag keeps going)
     QTest.mouseDClick(meter, Qt.MouseButton.LeftButton, pos=QPoint(20, meter.height() // 2))
@@ -240,8 +240,10 @@ def test_a_new_set_of_sounds_reuses_the_rows(app):
     card.show_sound([Sound("mic2", "Other mic", group="Voice", volume_db=-6.0),
                      Sound("music", "Music", group="Game", muted=True), Sound("x", "Extra", group="Game")])
     assert set(map(id, card.rows.values())) == rows  # the same widgets, showing the new sounds
-    assert card.names["mic2"].text() == "Other mic" and card.notes["mic2"].text() == "-6 dB"
-    assert card.notes["music"].text() == "muted" and card.notes["x"].text() == "0 dB"  # (Dew's sweep 45) every row says its volume
+    assert card.names["mic2"].text() == "Other mic" and card.rows["mic2"].level.value() == -6.0
+    # (Dew's sweep 45) every row says its volume: (0.8) in its number box, muted in words
+    assert card.notes["music"].text() == "muted" and card.rows["music"].level.isHidden()
+    assert card.rows["x"].level.value() == 0.0 and not card.rows["x"].level.isHidden()
     assert card.parts["Game"]["count"] == 2 and card.parts["Game"]["ids"] == ["music", "x"]
     meter = card.meters["x"]
     QTest.mouseClick(meter, Qt.MouseButton.LeftButton, pos=QPoint(6, meter.height() // 2))
@@ -402,3 +404,19 @@ def test_a_wide_card_keeps_every_line_the_same_width(app):
     rows = -(-14 // 3)
     last = tiles.tiles[tiles.shown[2 * rows]]
     assert last.y() == 0 and len(tiles._columns) == 2
+
+
+def test_typing_a_level_in_a_rows_box_sets_its_volume():
+    """(0.8 flat, Petal pc-08) Live's Sound rows: the level is a number box with dB outside; typing sets it."""
+    from sprigcast.app.sound_card import Sound, SoundCard
+
+    seen = []
+    card = SoundCard(lambda sid, change: seen.append((sid, change)), lambda _sid: None)
+    card.resize(320, 400)
+    card.show()
+    card.set_editing(True)
+    card.show_sound([Sound("mic", "Mic", group="Voice", volume_db=-3.0)])
+    row = card.rows["mic"]
+    assert row.level.value() == -3.0 and row.level.unit.text() == "dB"
+    row.level.box.setValue(-7.5)
+    assert seen[-1] == ("mic", {"volume_db": -7.5}) and row.meter.db == -7.5

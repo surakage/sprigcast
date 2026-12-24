@@ -40,9 +40,13 @@ def test_build_shows_sound_strips_under_the_canvas(tmp_path, monkeypatch):
         assert list(strips) == ["desk", "mic"]  # A to Z
         strips["mic"].fader._set_from(strips["mic"].fader._y(-12.0))
         assert col.source("mic").settings["volume_db"] == pytest.approx(-12.0, abs=1.5)
+        assert strips["mic"].db.value() == pytest.approx(-12.0, abs=1.5)  # (0.8) its number box follows the fader
+        strips["mic"].db.box.setValue(-7.5)  # a level typed in the box
+        assert col.source("mic").settings["volume_db"] == -7.5 and strips["mic"].fader.db == -7.5
+        assert strips["mic"].db.unit.text() == "dB"
         strips["mic"].mute.click()
         assert col.source("mic").settings["muted"] is True
-        assert w.sound_strips.strips["mic"].db.text() == "Muted"
+        assert w.sound_strips.strips["mic"].db.muted
         strips["mic"].mute.toggle()  # how Windows accessibility (UIA Toggle) presses it: no click
         assert col.source("mic").settings["muted"] is False and not strips["mic"].mute.isChecked()
         strips["mic"].mute.toggle()
@@ -118,7 +122,7 @@ def test_a_sound_change_updates_in_place_and_refreshes_once(tmp_path, monkeypatc
         QTest.qWait(200)  # and no second one follows
         assert refreshes == [1]  # then once
         assert w.sound_strips.strips == strips and card.rows == rows  # the same widgets, updated in place
-        assert w.sound_strips.strips["mic"].db.text() == "Muted"
+        assert w.sound_strips.strips["mic"].db.muted
         assert card.notes["mic"].text() == "muted" and card.meters["mic"].muted
     finally:
         w.close()

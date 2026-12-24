@@ -107,10 +107,10 @@ class LastCard(QFrame):
     def __init__(self):
         super().__init__()
         self.setObjectName("lastRecording")
-        self.setStyleSheet(f"#lastRecording {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
-                           " border-radius: 12px; }")
+        # (0.8 flat, Petal pc-08 set 2) no card: the picture and its words lie on the menu, a line under them
+        self.setStyleSheet("#lastRecording { background: transparent; border: none; }")
         row = QHBoxLayout(self)
-        row.setContentsMargins(10, 10, 14, 10)
+        row.setContentsMargins(14, 8, 14, 8)
         row.setSpacing(12)
         self.picture = QLabel()
         self.picture.setFixedSize(*THUMB)
@@ -188,6 +188,8 @@ def fill(window, menu: V1Menu) -> dict:
     from sprigcast.app import notice
 
     menu.setToolTipsVisible(True)
+    if hasattr(menu, "set_flat"):
+        menu.set_flat()
     parts: dict = {}
     menu.heading(tr("Record"))
     recording = window.recording is not None
@@ -211,11 +213,12 @@ def fill(window, menu: V1Menu) -> dict:
     room = QFrame()  # the card sits inside the menu's own edge, as its rows do
     room.setStyleSheet("background: transparent;")
     pad = QVBoxLayout(room)
-    pad.setContentsMargins(8, 2, 8, 4)
+    pad.setContentsMargins(0, 0, 0, 0)
     pad.addWidget(card)
     holder = QWidgetAction(menu)
     holder.setDefaultWidget(room)
     menu.addAction(holder)
+    menu.addSeparator()
     parts["card"] = card
     play = menu.addAction(line_icon("play"), tt("Play"))
     trim = menu.addAction(line_icon("pack:clip"), tt("Trim and Export…"))

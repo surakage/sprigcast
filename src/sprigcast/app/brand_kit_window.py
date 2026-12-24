@@ -28,13 +28,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import theme
+from sprigcast.app import icons, theme
 from sprigcast.app.rail_window import RULE, RailWindow
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
 COLUMNS = 2  # colour chips across: room for each one's code and name
+COLOUR_ROW = 40  # (0.8 flat) a colour's flat row
+FORM_ROW = 46  # a Fonts or Pictures row: a 36 px box with air
+BRAND_WIDE = 1180  # (Petal set 4) narrower: "Colors From My Logo"
 SIDE_BY_SIDE = 1200  # Lights: its two columns only on a window this wide
 
 
@@ -75,6 +78,7 @@ class BrandKitWindow(RailWindow):
     TITLE = "Brand Kit"
     ICON = "palette"
     PAGES = (("brand", "My Brand", "palette"), RULE, ("seeds", "Seeds", "leaf"), ("lights", "Lights", "bulb"))
+    EDGE_PAGES = frozenset({"brand"})
     SIZE = (1240, 800)
 
     def __init__(self, window, page: str = "", parent: QWidget | None = None):
@@ -107,15 +111,20 @@ class BrandKitWindow(RailWindow):
     # My Brand -------------------------------------------------------------------------------------------------
 
     def page_brand(self) -> QWidget:
+        """(0.8 flat, Petal set 4) the middle column's tinted bars Your Brand, Fonts and Pictures over flat rows, the
+        colours a 2-wide flat grid (dot, name, code at the right on one line), and the Preview pane on the well
+        shade beside it, split by one line. The whole page fits at 1280x800 and 1024x768 with no scrolling."""
+        from sprigcast.app import card as card_parts
         from sprigcast.app.card_style import BrandKitCard
-        from sprigcast.app.settings_window import _page, _scrolled
 
         kit = self._kit_card = BrandKitCard(self)
         kit.hide()
         kit._timer.timeout.connect(self._show_users)
 
-        top, box = _card("Your Brand")
+        top, box = card_parts.flat_section("Your Brand", spacing=0, margins=(0, 0, 0, 0))
+        top.bar.setStyleSheet(top.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
         line = QHBoxLayout()
+        line.setContentsMargins(24, 10, 20, 10)
         line.setSpacing(10)
         line.addWidget(kit.name, 1)
         kit.from_logo.setStyleSheet(theme.button_style(15, "6px 14px") + "QPushButton { font-weight: 800; }"
@@ -123,107 +132,165 @@ class BrandKitWindow(RailWindow):
         line.addWidget(kit.from_logo)
         box.addLayout(line)
         grid = QGridLayout()
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(10)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(0)
+        grid.setVerticalSpacing(0)
         self._chips: list[QFrame] = []
         for i, (name, code) in enumerate(kit.colour_rows):
             chip = QFrame()
             chip.setObjectName("colourChip")
-            chip.setStyleSheet(f"#colourChip {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
-                               " border-radius: 14px; }")
+            chip.setFixedHeight(COLOUR_ROW)
             row = QHBoxLayout(chip)
-            row.setContentsMargins(10, 6, 10, 6)
             row.setSpacing(10)
-            pill = code.parentWidget()  # its swatch (click to pick) beside the name, the code under the name
+            pill = code.parentWidget()  # its swatch (click to pick), the name, the code at the right
             swatch = pill.layout().itemAt(0).widget()
             swatch.setCursor(Qt.CursorShape.PointingHandCursor)
             row.addWidget(swatch)
-            words = QVBoxLayout()
-            words.setSpacing(0)
             name.setFixedHeight(24)
             name.setStyleSheet(f"QLineEdit {{ background: transparent; border: none; color: {theme.TEXT_BRIGHT};"
                                " font-weight: 800; padding: 0; }")
-            code.setFixedHeight(20)
+            code.setFixedHeight(24)
+            code.setFixedWidth(code.fontMetrics().horizontalAdvance("#DDDDDDDD") + 6)
+            code.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self._short_code(code)
             code.setStyleSheet(f"QLineEdit {{ background: transparent; border: none; color: {theme.MUTED};"
                                " font-weight: 600; padding: 0; }")
-            words.addWidget(name)
-            words.addWidget(code)
-            row.addLayout(words, 1)
+            row.addWidget(name, 1)
+            row.addWidget(code)
             pill.hide()
             grid.addWidget(chip, i // COLUMNS, i % COLUMNS)
             self._chips.append(chip)
             code.textChanged.connect(lambda _t: self._show_chips())
-        self.add_colour = QPushButton("+  " + tt("Add a color"))
+        self.add_colour = QPushButton("  " + tt("Add a color"))
         self.add_colour.setObjectName("addColour")
+        self.add_colour.setIcon(icons.icon("plus", theme.LABEL, 16))
         self.add_colour.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add_colour.setStyleSheet(
-            f"QPushButton {{ background: transparent; color: {theme.LABEL}; border: 1px dashed {theme.SECTION_EDGE};"
-            " border-radius: 14px; padding: 10px; font-weight: 700; }"
-            f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; border-color: {theme.ACCENT}; }}")
+        self.add_colour.setFixedHeight(COLOUR_ROW)
         self.add_colour.clicked.connect(self._add_colour)
         self._colour_grid = grid
         for column in range(COLUMNS):
             grid.setColumnStretch(column, 1)
+        rule = QFrame()
+        rule.setFixedHeight(1)
+        rule.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        box.addWidget(rule)
         box.addLayout(grid)
-        box.addWidget(kit.note)
+        note = QHBoxLayout()
+        note.setContentsMargins(24, 0, 20, 0)
+        note.addWidget(kit.note)
+        box.addLayout(note)
 
-        fonts, fbox = _card("Fonts")
+        fonts, fbox = card_parts.flat_section("Fonts", spacing=0, margins=(0, 0, 0, 0))
+        fonts.bar.setStyleSheet(fonts.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))  # (the rows above draw it)
         for key, words in (("title_font", "Title"), ("body_font", "Body")):
             pick, chip = kit.fonts[key]
-            row = QHBoxLayout()
-            row.setSpacing(10)
-            label = QLabel(tt(words))
-            label.setObjectName("fieldLabel")
-            label.setFixedWidth(70)
-            row.addWidget(label)
+            row = self._form_row(fbox, words)
             row.addWidget(pick, 1)
             row.addWidget(chip, 1)
             chip.add.setStyleSheet(theme.button_style(15, "6px 14px") + "QPushButton { font-weight: 800; }"
                                    + theme.SAVE_COLORS)  # (Petal) adding a file is an Add job: green
             self._font_follows(pick, chip, row)
-            fbox.addLayout(row)
-        pictures, pbox = _card("Pictures")
+        pictures, pbox = card_parts.flat_section("Pictures", spacing=0, margins=(0, 0, 0, 0))
+        pictures.bar.setStyleSheet(pictures.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))  # (the rows above draw it)
         for key, words in (("logo", "Logo"), ("frame", "Frame"), ("background", "Backdrop")):
-            row = QHBoxLayout()
-            row.setSpacing(10)
-            label = QLabel(tt(words))
-            label.setObjectName("fieldLabel")
-            label.setFixedWidth(80)
-            row.addWidget(label)
+            row = self._form_row(pbox, words)
             chip = kit.pictures[key]
             keep = chip.clear.sizePolicy()
             keep.setRetainSizeWhenHidden(True)  # (Petal) every Choose lines up, with or without its ×
             chip.clear.setSizePolicy(keep)
+            self._plain_x(chip.clear)
             row.addWidget(chip, 1)
-            pbox.addLayout(row)
 
-        preview, vbox = _card("Preview")
-        kit.preview.setMinimumHeight(200)
-        vbox.addWidget(kit.preview, 1)
-        self.users = QLabel()
-        self.users.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        self.users.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
-        vbox.addWidget(self.users)
-
-        left = QVBoxLayout()
-        left.setSpacing(16)
+        middle = QWidget()
+        left = QVBoxLayout(middle)
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(0)
         left.addWidget(top)
         left.addWidget(fonts)
         left.addWidget(pictures)
         left.addStretch(1)
-        right = QVBoxLayout()
-        right.addWidget(preview)
-        right.addStretch(1)
+
+        preview, vbox = card_parts.flat_section("Preview", spacing=10, margins=(20, 16, 20, 16))
+        preview.bar.setStyleSheet(preview.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
+        preview.setObjectName("brandWell")  # (Petal) a Preview is one well shade, no box inside
+        preview.setStyleSheet(f"#brandWell {{ background: {theme.BG}; border: none; }}")
+        kit.preview.setStyleSheet("#styleShot { background: transparent; border: none; padding: 10px; }")
+        kit.preview.setMinimumHeight(200)
+        vbox.addStretch(1)
+        vbox.addWidget(kit.preview)
+        self.users = QLabel()
+        self.users.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        self.users.setWordWrap(True)
+        self.users.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+        vbox.addWidget(self.users)
+        vbox.addStretch(1)
+
         page = QWidget()
         columns = QHBoxLayout(page)
         columns.setContentsMargins(0, 0, 0, 0)
-        columns.setSpacing(16)
-        columns.addLayout(left, 3)
-        columns.addLayout(right, 2)
+        columns.setSpacing(0)
+        columns.addWidget(middle, 3)
+        split = QFrame()
+        split.setFixedWidth(1)
+        split.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        columns.addWidget(split)
+        columns.addWidget(preview, 2)
         self._show_chips()
         self._show_users()
-        return _scrolled(_page(page, stretch=False))
+        self._fit_brand()
+        return page
+
+    @staticmethod
+    def _form_row(box: QVBoxLayout, words: str) -> QHBoxLayout:
+        """A flat row under a bar: its name at the left edge, a hairline under it."""
+        frame = QFrame()
+        frame.setObjectName("brandRow")
+        frame.setFixedHeight(FORM_ROW)
+        frame.setStyleSheet(f"#brandRow {{ background: transparent; border: none;"
+                            f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        row = QHBoxLayout(frame)
+        row.setContentsMargins(24, 0, 20, 0)
+        row.setSpacing(10)
+        label = QLabel(tt(words))
+        label.setObjectName("fieldLabel")
+        label.setFixedWidth(80)
+        row.addWidget(label)
+        box.addWidget(frame)
+        return row
+
+    @staticmethod
+    def _plain_x(button: QPushButton) -> None:
+        """(Petal set 4) Clear is a plain ×, no disc: the red × is only for closing."""
+        from PySide6.QtCore import QSize
+
+        button.setIcon(theme.cross_icon(theme.MUTED, 10, 1.8))
+        button.setIconSize(QSize(10, 10))
+        button.setStyleSheet(f"QPushButton {{ background: transparent; border: none; border-radius: 13px; }}"
+                             f"QPushButton:hover {{ background: {theme.SELECT_BG}; }}")
+
+    def _cell_look(self, widget: QWidget, column: int, dashed: bool = False) -> None:
+        """A colour cell: a hairline under it, and one between the two columns."""
+        side = f" border-right: 1px solid {theme.PANE_LINE};" if column == 0 else ""
+        pad = (24, 16) if column == 0 else (16, 20)
+        name = widget.objectName()
+        if dashed:
+            widget.setStyleSheet(
+                f"QPushButton#{name} {{ background: transparent; color: {theme.LABEL}; border: none;"
+                f" border-bottom: 1px solid {theme.PANE_LINE};{side} border-radius: 0px; text-align: left;"
+                f" padding: 0px {pad[1]}px 0px {pad[0]}px; font-weight: 700; }}"
+                f"QPushButton#{name}:hover {{ color: {theme.TEXT_BRIGHT}; background: {theme.SELECT_BG}; }}")
+            return
+        widget.setStyleSheet(f"#{name} {{ background: transparent; border: none;"
+                             f" border-bottom: 1px solid {theme.PANE_LINE};{side} border-radius: 0px; }}")
+        widget.layout().setContentsMargins(pad[0], 0, pad[1], 0)
+
+    def _fit_brand(self) -> None:
+        """(Petal set 4) under 1180 px the violet button says less."""
+        kit = self._kit_card
+        if kit is None:
+            return
+        kit.from_logo.setText(tt("Pick Colors From My Logo") if self.width() >= BRAND_WIDE
+                              else tt("Colors From My Logo"))
 
     @staticmethod
     def _font_follows(pick, chip, row) -> None:
@@ -267,12 +334,14 @@ class BrandKitWindow(RailWindow):
             chip.setVisible(bool(used))
             if used:
                 grid.addWidget(chip, shown // COLUMNS, shown % COLUMNS)
+                self._cell_look(chip, shown % COLUMNS)
                 shown += 1
             elif free is None:
                 free = i
         self.add_colour.setVisible(free is not None)
         if free is not None:
             grid.addWidget(self.add_colour, shown // COLUMNS, shown % COLUMNS)
+            self._cell_look(self.add_colour, shown % COLUMNS, dashed=True)
 
     def _add_colour(self) -> None:
         from sprigcast.app.color_picker import hex_of, pick_color
@@ -415,6 +484,7 @@ class BrandKitWindow(RailWindow):
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt)
         super().resizeEvent(event)
         self._fit_lights()
+        self._fit_brand()
 
     # Closing -----------------------------------------------------------------------------------------------
 

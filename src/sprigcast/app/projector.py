@@ -163,11 +163,12 @@ class HoverBar(QFrame):
         super().__init__(projector)
         self.projector = projector
         self.setObjectName("projectorBar")
-        self.setStyleSheet(f"#projectorBar {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE};"
-                           " border-radius: 16px; }" + theme.button_style(radius=11, padding="4px 12px"))
+        # (0.8 flat, Petal set 4) one panel, one edge, its parts split by lines (it was four pills), the red round ×
+        self.setStyleSheet(f"#projectorBar {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
+                           " border-radius: 12px; }")
         row = QHBoxLayout(self)
-        row.setContentsMargins(6, 6, 6, 6)
-        row.setSpacing(6)
+        row.setContentsMargins(4, 4, 6, 4)
+        row.setSpacing(0)
         self.showing = self._button("", projector.showing_menu)
         self.size_pick = self._button("", projector.size_menu)
         self.top = QPushButton()
@@ -177,25 +178,44 @@ class HoverBar(QFrame):
         self.top.setToolTip(tt("Stays above other windows"))
         self.top.clicked.connect(lambda on: projector.set_on_top(on))
         self.screen_pick = self._button(tt("Full Screen"), projector.screens_menu)
-        self.top.setMinimumHeight(32)
-        # (Petal) on = the green toggle tile, off = the grey pill
-        self.top.setStyleSheet(theme.button_style(radius=11, padding="4px 12px") +
-                               f"QPushButton:checked {{ background: {theme.ON_GREEN}; color: {theme.ACCENT_TEXT};"
-                               f" border-color: {theme.ACCENT_DARK}; }}")
+        self.top.setMinimumHeight(30)
+        self.top.setStyleSheet(self._part_style() +  # on = green words and pin, off = plain ink
+                               f"QPushButton:checked {{ color: {theme.ACCENT}; }}")
         close = QPushButton()
         close.setToolTip(tt("Close  (Esc)"))
         close.setAccessibleName(tt("Close"))
         close.setCursor(Qt.CursorShape.PointingHandCursor)
         theme.make_cross(close, 30, red=True)
         close.clicked.connect(projector.close)
-        for widget in (self.showing, self.size_pick, self.top, self.screen_pick, close):
+        for i, widget in enumerate((self.showing, self.size_pick, self.top, self.screen_pick)):
+            if i:
+                row.addWidget(self._split())
             row.addWidget(widget)
+        row.addSpacing(6)
+        row.addWidget(close)
         self.hide()
+
+    @staticmethod
+    def _part_style() -> str:
+        """A part of the flat bar: no pill of its own, the row's hover shade when the mouse is on it."""
+        return (f"QPushButton {{ background: transparent; border: none; border-radius: 8px; padding: 4px 12px;"
+                f" color: {theme.TEXT_BRIGHT}; font-weight: 700; min-height: 22px; }}"
+                f"QPushButton:hover {{ background: {theme.SELECT_BG}; }}"
+                "QPushButton::menu-indicator { image: none; width: 0; }")
+
+    @staticmethod
+    def _split() -> QFrame:
+        line = QFrame()
+        line.setFixedSize(1, 20)
+        line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        return line
 
     def _button(self, words: str, fill) -> QPushButton:
         from sprigcast.app.between_blooms import PickButton
 
         button = PickButton(stretch=False)  # words, then the soft chevron, like every SprigCast drop-down
+        button.setStyleSheet(self._part_style())
+        button.setMinimumHeight(30)
         button.show_text(words)
         button.clicked.connect(lambda: self._drop(button, fill))
         return button
@@ -206,6 +226,7 @@ class HoverBar(QFrame):
 
     def _drop(self, button: QPushButton, fill) -> None:
         menu = V1Menu("", self)
+        menu.set_flat()
         fill(menu)
         self.projector.menu_open = True
         menu.exec(button.mapToGlobal(QPoint(0, button.height() + 4)))
@@ -219,7 +240,7 @@ class HoverBar(QFrame):
         self.size_pick.show_text(tt("Fit") if p.fit == FIT else tt("Original"))
         self.top.setText(tt("On Top"))
         self.top.setChecked(p.on_top)
-        self.top.setIcon(icons.icon("pack:pin", theme.ACCENT_TEXT if p.on_top else theme.TEXT, 16))
+        self.top.setIcon(icons.icon("pack:pin", theme.ACCENT if p.on_top else theme.TEXT, 16))
         self.screen_pick.show_text(tt("Full Screen") if p.isFullScreen() else tt("In a Window"), self._tile("monitor"))
         self.adjustSize()
         self.move(max(8, (p.width() - self.width()) // 2), 16)
@@ -542,6 +563,7 @@ class Projector(QWidget):
         from sprigcast.app import safe_zones
 
         menu = V1Menu("", self)
+        menu.set_flat()  # (0.8 flat, Petal set 4) one-edge panels with tinted title bars, sub-menus too
         menu.setToolTipsVisible(True)
         self.showing_menu(menu)
         menu.addSeparator()
