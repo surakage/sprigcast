@@ -262,38 +262,39 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
     return null;
   }
 
-  Widget _warn((IconData, String, String, String, VoidCallback) w) => Container(
-    key: const Key('goWarning'),
-    padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
-    decoration: BoxDecoration(
-      color: Color.alphaBlend(Canopy.warn.withValues(alpha: 0.16), Canopy.section),
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: Canopy.warn.withValues(alpha: 0.7), width: 1.5),
-    ),
-    child: Row(
-      children: [
-        KitTile(w.$1, Canopy.standBy, size: small(context) ? 30 : 36),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                w.$2,
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: Canopy.bright),
-              ),
-              Text(
-                w.$3,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: Canopy.text),
-              ),
-            ],
+  Widget _warn((IconData, String, String, String, VoidCallback) w) => Bleed(
+    child: Container(
+      key: const Key('goWarning'),
+      padding: EdgeInsets.symmetric(horizontal: small(context) ? 14 : 18, vertical: 8),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(Canopy.warn.withValues(alpha: 0.16), Canopy.section),
+        border: Border.symmetric(horizontal: BorderSide(color: Canopy.edge)),
+      ),
+      child: Row(
+        children: [
+          KitTile(w.$1, Canopy.standBy, size: small(context) ? 30 : 36),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  w.$2,
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: Canopy.bright),
+                ),
+                Text(
+                  w.$3,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: Canopy.text),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(width: 8),
-        SmallButton(key: const Key('goFix'), label: w.$4, job: Canopy.apply, onTap: w.$5),
-      ],
+          const SizedBox(width: 8),
+          SmallButton(key: const Key('goFix'), label: w.$4, job: Canopy.apply, onTap: w.$5),
+        ],
+      ),
     ),
   );
 
@@ -339,9 +340,9 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
                         height: size,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: Canopy.section,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: on ? Canopy.save.edge : Canopy.buttonEdge, width: on ? 2.5 : 1.5),
+                          color: Canopy.card,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: on ? Canopy.save.fill : Canopy.buttonEdge, width: on ? 2 : 1),
                         ),
                         child: Opacity(
                           opacity: has && !on ? 0.5 : 1,
@@ -447,6 +448,7 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
         title: t('Go Live'),
         head: SmallButton(
           key: const Key('goFrom'),
+          flat: true,
           label: pc ? t('My PC') : thisDevice(),
           icon: Icons.expand_more_rounded,
           iconAfter: true,
@@ -546,6 +548,7 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
       ? [
           SmallButton(
             key: const Key('goPlaces'),
+            flat: true,
             icon: Icons.sensors_rounded,
             iconColor: Canopy.add,
             label: t('Places'),
@@ -553,6 +556,7 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
           ),
           SmallButton(
             key: const Key('goRecord'),
+            flat: true,
             icon: record || m!.recording ? Icons.fiber_manual_record_rounded : Icons.radio_button_unchecked_rounded,
             iconColor: const Color(0xFFE5343E),
             label: record || m!.recording ? t('Record On') : t('Record Off'),
@@ -567,6 +571,7 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
       : [
           SmallButton(
             key: const Key('goPicture'),
+            flat: true,
             icon: Icons.high_quality_rounded,
             iconColor: Canopy.menu,
             label: pictureWords(goSetup.quality),
@@ -574,6 +579,7 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
           ),
           SmallButton(
             key: const Key('goCard'),
+            flat: true,
             icon: Icons.image_rounded,
             iconColor: Canopy.standBy,
             label: cardName(goSetup.standBy.style),
@@ -582,6 +588,7 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
           if (!GoSetup.camerasOnly(goSetup.source) && !GoSetup.iPhone)
             SmallButton(
               key: const Key('goPopups'),
+              flat: true,
               icon: HidePopups.on.value ? Icons.notifications_off_rounded : Icons.notifications_rounded,
               iconColor: Canopy.details,
               label: HidePopups.on.value ? t('Pop-ups Off') : t('Pop-ups On'),
@@ -629,7 +636,7 @@ Future<void> showSlowUpload(BuildContext context, GoSetup setup, {VoidCallback? 
             ListCard(
               children: [
                 Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: EdgeInsets.symmetric(horizontal: small(context) ? 14 : 18, vertical: 14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

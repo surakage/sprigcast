@@ -356,7 +356,7 @@ class _StyleTile extends StatelessWidget {
           decoration: BoxDecoration(
             color: on ? Canopy.pick : Canopy.button,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: 1.5),
+            border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
