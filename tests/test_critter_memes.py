@@ -4,6 +4,7 @@ is lightweight")."""
 
 import json
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -338,10 +339,14 @@ def test_the_free_templates_are_free_small_and_can_be_captioned(memes):
     notice = (m.TEMPLATES / "NOTICE.txt").read_text("utf-8")
     for t in rows:
         assert t["artist"] and t["name"], t["id"]
+        if t["licence"] == "SprigCast's own":
+            assert t["id"].startswith("critter-") and t["name"] in notice
+            continue
         assert t["licence"].startswith(("CC0", "Public domain")), t["id"]
         assert t["source"].startswith("https://commons.wikimedia.org/") and t["source"] in notice, t["id"]
-    assert {p.stem for p in m.TEMPLATES.glob("*.webp")} == {t["id"] for t in rows}  # none without its source
-    assert sum(p.stat().st_size for p in m.TEMPLATES.glob("*.webp")) < 1024 * 1024
+    assert {p.stem for p in m.TEMPLATES.glob("*.webp")} == (
+        {t["id"] for t in rows} | {Path(t["moves"]).stem for t in rows if t.get("moves")})  # none without its source
+    assert sum(p.stat().st_size for p in m.TEMPLATES.glob("*.webp")) < 1536 * 1024  # (the extension's zip has them too)
     listed = m.menu(m._SETTINGS)["templates"]
     assert ["t:scream", "The Scream"] in listed and not m.menu({**m._SETTINGS, "templates": False})["templates"]
     assert m.from_viewer("twitch:1", "Fern", "t:scream", "when chat", "is right").startswith("Sent!")
@@ -385,3 +390,41 @@ def test_a_gif_plays_lightly_and_goes_on_the_wall_as_a_gif(memes, tmp_path):
     assert m.thumbnails(m._SETTINGS)["my:Dance"].startswith("data:image/")
     m._SETTINGS.update(wall=False)
     leaf.stop()
+
+
+def test_our_critters_act_out_memes_and_some_of_them_move(memes):
+    """(user 2026-12-23 "critter versions but they have to look proper", "also gifs as well")"""
+    m, _vr, _wallet, _said = memes
+    ours = [t for t in m.templates() if t["id"].startswith("critter-")]
+    assert len(ours) == 6 and m.templates()[:6] == ours  # seen first
+    moving = [t for t in m.templates() if t.get("moves")]
+    assert {t["id"] for t in moving} >= {"critter-boat", "critter-yell", "critter-buttons"}
+    listed = {row[0]: row for row in m.menu(m._SETTINGS)["templates"]}
+    for t in moving:
+        still, film = m._file_of(f"t:{t['id']}", {}), m._file_of(f"t:{t['id']}", {}, moving=True)
+        arts, held = m.moves(film)
+        assert still != film and len(arts) >= 8 and 1 <= held * len(arts) <= m.MOVES_S, t["id"]
+        assert listed[f"t:{t['id']}"][2] == 1  # the extension's preview plays it
+    assert len(listed["t:scream"]) == 2 and m._file_of("t:scream", {}, moving=True) == m._file_of("t:scream", {})
+
+
+def test_open_makes_your_own_folder_and_says_what_is_in_it(memes, tmp_path, monkeypatch):
+    """(user 2026-12-23 "the folder option for streamers who want to add there own")"""
+    from PIL import Image
+    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtWidgets import QLineEdit
+
+    m, _vr, _wallet, _said = memes
+    opened = []
+    monkeypatch.setattr(m, "_pictures_dir", lambda: tmp_path)
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile()))
+    dialog = SimpleNamespace(fields={"folder": QLineEdit()}, _show_rows=lambda: None)
+    assert "Open Makes One" in m._folder_words({"folder": ""})
+    m._open_folder(dialog)
+    folder = dialog.fields["folder"].text()
+    assert Path(folder).is_dir() and Path(opened[0]) == Path(folder)
+    assert "Drop Pictures" in m._folder_words({"folder": folder})
+    Image.new("RGB", (40, 40)).save(Path(folder) / "My Cat.png")
+    assert m._folder_words({"folder": folder}).startswith("1 Picture Ready")
+    assert ["my:My Cat", "My Cat"] in m.pictures({**m._SETTINGS, "folder": folder})
+    assert "Isn't There" in m._folder_words({"folder": folder + "x"})

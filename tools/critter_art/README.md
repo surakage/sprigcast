@@ -52,3 +52,16 @@ flail, burst, look, run: 116 pictures, about 90 KB each), and the three Baskets 
 `basket.py` weaves a real basket (staves, and bands that go over one and under the next), so when it bursts each strand
 flies off on its own. Its mouth stays down and its feet at 0, as the critters' are. After new stills, pack the Twitch
 extension again (`integrations/twitch-extension/tools/pack.py`) and upload it.
+
+## Critter Memes: the critters' own meme templates
+
+`models/meme_scenes.py` stages our critters in a meme idea (looking back, no and yes, yelling at a calm sloth, two
+buttons, calm on a sinking boat, change my mind), with `meme_kit.py`'s actors and props. Then `meme_compose.py` paints
+the backdrops and saves them, and `tools/meme_templates.py` lists them with the free paintings. Needs `poses.json` (above):
+
+    SMP=10 python tools/critter_art/models/meme_scenes.py back /tmp/cuts/back.png                   # in Blender's Python
+    T=0.25 SIDE=480 SMP=6 python tools/critter_art/models/meme_scenes.py boat /tmp/cuts/boat-03.png  # frame 3 of 12
+    python tools/critter_art/models/meme_compose.py /tmp/cuts /tmp/scenes                            # needs Pillow
+    python tools/meme_templates.py /tmp/downloads /tmp/list.json /tmp/scenes
+
+They're our own idea of each joke, staged with our own critters: nothing is traced from the photo or drawing it's known from.

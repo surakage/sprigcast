@@ -125,7 +125,7 @@ _TEMPLATES: list = []
 
 def templates() -> list[dict[str, str]]:
     """The free meme templates that ship with SprigCast (user 2026-12-23 "commercial free meme templates ... just the
-    image"): CC0 or public domain, each with its source (templates.json beside them, and Third-party notices)."""
+    image"): our own critters, or CC0 or public domain, each with its source (templates.json beside them, and Third-party notices)."""
     if not _TEMPLATES:
         try:
             rows = json.loads((TEMPLATES / "templates.json").read_text("utf-8")).get("templates") or []
@@ -145,6 +145,38 @@ def custom_pictures(settings: dict[str, Any]) -> list[Path]:
     except OSError:
         return []
     return found[:CUSTOM_MOST]
+
+
+def your_folder() -> Path:
+    """Where Open makes a folder for your own pictures and GIFs, when none is picked yet."""
+    return _pictures_dir() / "SprigCast Meme Pictures"
+
+
+def _folder_words(values: dict[str, Any]) -> str:
+    folder = str(values.get("folder") or "").strip().strip('"')
+    if not folder:
+        return "Open Makes One in Your Pictures Folder"
+    if not Path(folder).is_dir():
+        return "That Folder Isn't There Now"
+    many = len(custom_pictures(values))
+    return f"{many} Picture{'' if many == 1 else 's'} Ready" if many else "Drop Pictures and GIFs in It, Named as Viewers See Them"
+
+
+def _open_folder(dialog) -> None:
+    """Open, beside Your Pictures: the folder in the computer's own file window (made and picked if there was none)."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+
+    edit = dialog.fields["folder"]
+    folder = Path(edit.text().strip().strip('"') or your_folder())
+    try:
+        if not edit.text().strip():
+            folder.mkdir(parents=True, exist_ok=True)
+            edit.setText(str(folder))
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+    except OSError:
+        log.info("critter memes: the pictures folder couldn't be made")
+    dialog._show_rows()
 
 
 def _custom_id(path: Path) -> str:
@@ -203,7 +235,8 @@ def menu(settings: dict[str, Any]) -> dict:
             "wait": int(_n(s, "wait_s", 60, 0, 3600)), "critters": bool(s.get("critters", True)),
             "cam": bool(s.get("webcam")), "snap_bits": snap_bits(s) if s.get("webcam") else 0, "moods": [list(m) for m in meme_moods.MOODS] if s.get("poses", True) else [],
             "pics": [[_custom_id(p), _custom_name(p)] for p in custom_pictures(s)],
-            "templates": [[f"t:{t['id']}", str(t.get("name") or t["id"])] for t in templates()]
+            "templates": [[f"t:{t['id']}", str(t.get("name") or t["id"]), *([1] if t.get("moves") else [])]  # 1 = moves
+                          for t in templates()]
             if s.get("templates", True) else []}
 
 
@@ -251,13 +284,13 @@ def _read(path: Path):
         return QImage()
 
 
-def _file_of(picture: str, settings: dict[str, Any]) -> Path | None:
-    """The file behind one of your pictures or a free template."""
+def _file_of(picture: str, settings: dict[str, Any], moving: bool = False) -> Path | None:
+    """The file behind one of your pictures or a free template (`moving`: a template's film clip, if it has one)."""
     if picture.startswith("my:"):
         return next((p for p in custom_pictures(settings) if p.stem[:30] == picture[3:]), None)
     if picture.startswith("t:"):
         row = next((t for t in templates() if t["id"] == picture[2:]), None)
-        return TEMPLATES / str(row["file"]) if row else None
+        return TEMPLATES / str(moving and row.get("moves") or row["file"]) if row else None
     return None
 
 
@@ -303,7 +336,7 @@ def moves(path: Path) -> tuple[list, float]:
 
 def _make_moves(meme: dict, settings: dict[str, Any]) -> None:
     """The showing meme's cards, one for each frame of its GIF (on the pictures lane); then the Meme Wall's GIF."""
-    path = _file_of(str(meme.get("id") or ""), settings)
+    path = _file_of(str(meme.get("id") or ""), settings, moving=True)
     arts, held = moves(path) if path is not None and settings.get("animate", True) else ([], 0.0)
     cards = []
     for art in arts:
@@ -849,14 +882,15 @@ def _spot(settings: dict[str, Any], w: float, h: float) -> tuple[float, float]:
 # The Meme Wall (user list item 9): every meme shown, kept as a picture -----------------------------------------------
 
 
-def wall_folder(settings: dict[str, Any]) -> Path:
-    folder = str(settings.get("wall_folder") or "").strip().strip('"')
-    if folder:
-        return Path(folder)
+def _pictures_dir() -> Path:
     from PySide6.QtCore import QStandardPaths
 
-    pictures_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation) or str(Path.home())
-    return Path(pictures_dir) / "SprigCast Memes"
+    return Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation) or Path.home())
+
+
+def wall_folder(settings: dict[str, Any]) -> Path:
+    folder = str(settings.get("wall_folder") or "").strip().strip('"')
+    return Path(folder) if folder else _pictures_dir() / "SprigCast Memes"
 
 
 def _save_gif(path: Path, cards: list, held: float) -> bool:
@@ -926,7 +960,7 @@ class CritterMemesSource(Source):
               "wait_s": (0, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
     choices = {"where": WHERE, "look": LOOKS, "snap_bits": SNAP_PRICES}
     labels = {"ask_first": "Ask Me First", "cost": "Each Meme Costs", "critters": "Village Critters",
-              "folder": "Your Pictures (a folder)", "show_s": "Each Shows For", "where": "Where", "size": "Size",
+              "folder": "Your Own Pictures and GIFs", "show_s": "Each Shows For", "where": "Where", "size": "Size",
               "blocked": "Blocked Words (commas between)", "say_chat": "Say Each Meme In Chat",
               "wait_s": "Each Viewer Waits", "poses": "Funny Poses And Faces", "webcam": "Viewers Can Snap My Webcam",
               "snap_bits": "Snap Price On Twitch",
@@ -941,6 +975,9 @@ class CritterMemesSource(Source):
              ("What They Caption", ("critters", "poses", "templates", "folder", "animate", "webcam", "snap_bits")),
              ("On Screen", ("look", "show_s", "where", "size", "sound", "sound_level", "wall", "wall_folder")))
     shows_when = {"sound_level": ("sound", (True,)), "wall_folder": ("wall", (True,)), "snap_bits": ("webcam", (True,))}
+    notes = {"folder": (("folder",), _folder_words)}
+    note_buttons = {"folder": ("Open", "Open the folder to add your own memes and GIFs", _open_folder,
+                               lambda values: not values.get("folder") or Path(str(values["folder"]).strip().strip('"')).is_dir())}
     sleeps = True
     own_sprig = (W, H)
     channel_order = painted.Frame.channel_order
