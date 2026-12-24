@@ -7,7 +7,7 @@ sys.path.insert(0, "/tmp/jk")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import seal as C
-from brick_film import keyed, roty, rotz, ez, cl, N, SIDE, ART, PX, W, H, eased, played, stand_beat, plus, STAND
+from brick_film import keyed, roty, rotz, ez, cl, N, SIDE, ART, PX, W, H, eased, played, stand_beat, plus, STAND, chan, mix, SLOTS, TURNED
 from stage import Stage
 
 tau, pi = math.tau, math.pi
@@ -207,6 +207,67 @@ def stage_move(m, a, i, P):
 
 
 STAGE = None
+OWN = bool(os.environ.get("OWN"))  # previews: Critter Catch's moves without the stage poses file
+
+
+def own_move(m, a, i):
+    """Critter Catch's moves as a seal pup makes them, drawn on the rig (not read off the flat cut-out poses). Each
+    starts from or ends on the lying rest pose (the standing loop's picture 0) and keeps the game's slots."""
+    n = SLOTS[a]
+    t = i / (n - 1)
+    R, X = move(m, "idle", 0.0)
+    p = dict(R)
+
+    def put(c, eyes="open"):
+        fl = {s: (c.get("fs", 0) + c.get("fa", 0) * s, c.get("fu", 0) + c.get("fd", 0) * s, .1 * c.get("fu", 0)) for s in (-1, 1)}
+        p.update(chest=plus(R["chest"], (c.get("cy", 0), c.get("cp", 0), c.get("cr", 0))), head=plus(R["head"], (c.get("hy", 0), c.get("hp", 0), c.get("hr", 0))),
+                 hips=(c.get("hs", 0), c.get("hk", 0)), tail=plus(R["tail"], (c.get("ts", 0), c.get("tl", 0))),
+                 fl={s: plus(R["fl"][s], fl[s]) for s in (-1, 1)}, hf={s: plus(R["hf"][s], (c.get("hf", 0), .5 * c.get("hf", 0))) for s in (-1, 1)},
+                 eyes=eyes, mouth="open" if c.get("mouth", 0) > .5 else "shut", look=(c.get("lx", 0), c.get("ly", 0)))
+        X.update(sx=c.get("sx", 1.0), sy=c.get("sy", 1.0), tilt=c.get("tilt", 0.0), turn=c.get("turn", 0.0))
+        return p, X
+
+    if a == "spawn":  # 0-9 in the air (the game lifts and grows it): flippers thrown wide; 10-16 it lands on its belly and settles
+        c = chan({"fu": [(0, 1.0), (.5, .9), (.64, .45), (.76, .12), (1, 0)], "fd": [(0, .1), (.3, -.1), (.6, .08), (1, 0)], "cp": [(0, .30), (.5, .22), (.66, -.06), (.82, .05), (1, 0)],
+                  "hp": [(0, .20), (.5, .12), (.68, -.14), (.84, .04), (1, 0)], "tl": [(0, .5), (.5, .6), (.68, -.1), (.84, .15), (1, 0)], "ts": [(0, .3), (.3, -.3), (.6, .2), (1, 0)],
+                  "hf": [(0, .5), (.55, .4), (.7, 0), (1, 0)], "hk": [(0, .25), (.55, .15), (.7, 0), (1, 0)],
+                  "sy": [(0, 1.04), (.55, 1.03), (.68, .90), (.82, 1.035), (.92, .99), (1, 1)], "sx": [(0, .975), (.55, .98), (.68, 1.07), (.82, .98), (.92, 1.005), (1, 1)],
+                  "mouth": [(0, 1), (.7, 1), (.8, 0), (1, 0)], "tilt": [(0, -3), (.6, 2), (.75, 0), (1, 0)]}, t)
+        return put(c, "happy" if t < .62 else "open")
+    if a == "call":  # it props itself up, throws its head back and barks
+        c = chan({"cp": [(0, 0), (.14, -.04), (.42, .42), (.70, .38), (1, 0)], "hp": [(0, 0), (.14, -.06), (.42, .34), (.56, .26), (.70, .34), (1, 0)], "fu": [(0, 0), (.42, .22), (.70, .18), (1, 0)],
+                  "tl": [(0, 0), (.5, .35), (.75, .3), (1, 0)], "hf": [(0, 0), (.45, .3), (.75, .25), (1, 0)], "sy": [(0, 1), (.14, .975), (.42, 1.04), (.7, 1.03), (1, 1)],
+                  "sx": [(0, 1), (.14, 1.015), (.42, .975), (.7, .98), (1, 1)], "mouth": [(0, 0), (.22, 0), (.3, 1), (.76, 1), (.84, 0), (1, 0)]}, t)
+        return put(c, "happy" if .3 <= t <= .8 else "open")
+    if a == "alarm":  # 0-3 it starts up onto its flippers; 4-7 it stares up at the Basket, trembling (a loop)
+        k = ez(cl(i / 3))
+        over = math.sin(pi * cl(i / 3)) * .5
+        sh = math.sin(tau * (i - 4) / 4) if i >= 4 else 0.0
+        return put(dict(cp=.46 * k + .08 * over, hp=.30 * k + .06 * over, hr=.03 * sh, fu=.25 * k + .10 * over, fd=.04 * sh, fa=.04 * sh, tl=.45 * k, ts=.25 * sh, hf=.35 * k + .1 * sh,
+                        sy=1 + .05 * over, sx=1 - .025 * over, tilt=-3.5 * k - 2 * over + .8 * sh, ly=.5 * k, mouth=1.0 * (k > .3)))
+    if a == "flail":  # pulled up in the light: it paddles its flippers and its tail whips (a loop)
+        f = tau * i / n
+        return put(dict(cp=.20 + .06 * math.sin(f), hp=.10, cr=.10 * math.sin(f), cy=.10 * math.cos(f), fu=.55, fd=.35 * math.sin(f), fa=.40 * math.cos(f), ts=.8 * math.sin(f + 1.2),
+                        tl=.35 + .2 * math.cos(f), hs=.25 * math.sin(f + .6), hf=.4 + .2 * math.sin(f + .6), tilt=5 * math.sin(f + .4), mouth=1), "hurt")
+    if a == "burst":  # out of the broken Basket: flippers flung wide, a belly landing, a good shake, and it settles
+        shake = math.sin(tau * 2 * (t - .46) / .36) * math.sin(pi * (t - .46) / .36) if .46 < t < .82 else 0.0
+        c = chan({"fu": [(0, .55), (.12, 1.05), (.26, .9), (.40, .2), (.55, .06), (1, 0)], "cp": [(0, .15), (.14, .34), (.40, -.08), (.52, .04), (1, 0)], "hp": [(0, .10), (.14, .22), (.40, -.14), (.52, 0), (1, 0)],
+                  "tl": [(0, .3), (.14, .7), (.4, -.1), (.55, .2), (1, 0)], "hf": [(0, .3), (.14, .5), (.4, 0), (1, 0)],
+                  "sy": [(0, .95), (.12, 1.07), (.28, 1.03), (.40, .91), (.52, 1.02), (.62, 1), (1, 1)], "sx": [(0, 1.03), (.12, .96), (.28, .98), (.40, 1.06), (.52, .99), (.62, 1), (1, 1)],
+                  "mouth": [(0, 1), (.3, 1), (.36, 0), (1, 0)]}, t)
+        c.update(hy=.30 * shake, hr=.22 * shake, cy=-.14 * shake, cr=.10 * shake, ts=.9 * shake, fd=.12 * shake, tilt=2.5 * shake)
+        return put(c, "happy" if t < .3 else ("shut" if abs(shake) > .25 else "open"))
+    # look: 0-7 a quick glance over each shoulder; 8-14 it turns to bolt, ending exactly in the run's first picture, mirrored (facing screen-left)
+    if i <= 7:
+        g = keyed([(0, 0), (.30, .42), (.62, -.36), (1, 0)], i / 7)
+        return put(dict(hy=g, hr=.10 * g, hp=.08 * abs(g), cy=.25 * g, cp=.10 * abs(g), lx=cl(g * 2.2, -1, 1), ts=-.3 * g))
+    w = ez((i - 7) / 7)
+    Pr, Xr = move(m, "run", 0)
+    p2, X2 = mix(dict(R, root=R.get("root", (0,) * 6), hips=R.get("hips", (0, 0))), Pr, w), mix(X, Xr, w)
+    p2["look"] = (-.6 * math.sin(pi * w) - .25 * w, 0)  # the eyes go first
+    X2["turn"] = TURNED * w
+    X2["sy"], X2["sx"] = X2["sy"] * (1 - .04 * math.sin(pi * w)), X2["sx"] * (1 + .03 * math.sin(pi * w))
+    return p2, X2
 
 
 def stand_move(m, i):
@@ -227,7 +288,7 @@ def stand_move(m, i):
 
 
 def shape(m, a, i):
-    p, X = stand_move(m, i) if a == "stand" else stage_move(m, a, i, eased(STAGE[a], i, a)) if STAGE else played(move, 10.0)(m, a, i)
+    p, X = stand_move(m, i) if a == "stand" else own_move(m, a, i) if (a in SLOTS and (STAGE or OWN)) else stage_move(m, a, i, eased(STAGE[a], i, a)) if STAGE else played(move, 10.0)(m, a, i)
     V, A = C.pose(m, p)
     yaw = (1.0 if a in SIDE else .40) + X["turn"]
     tilt = math.radians(X["tilt"])
