@@ -305,7 +305,7 @@ class NativeCanvases:
         drawn.ENGINE = True  # store plugins may hand over lists of pictures (core/drawn.py)
         drawn.MARQUEE = hasattr(self.engine, "source_marquee")  # ...and sliding ones (the News ticker)
         drawn.FACES = getattr(self.engine, "draws_faces", bool)()  # ...and things on faces (Critter Faces)
-        drawn.BEAUTY = drawn.FACES and getattr(self.engine, "touches_up_faces", bool)()
+        drawn.BEAUTY = drawn.WARP = drawn.FACES
 
     def _tell_card(self) -> None:
         """Browser pages are drawn on the engine's card (sources/browser.use_card), once it has a device."""
@@ -349,7 +349,7 @@ class NativeCanvases:
     def fail(self, why: str) -> None:
         if not self.failed:
             self.failed = True
-            drawn.ENGINE = drawn.FACES = drawn.BEAUTY = False
+            drawn.ENGINE = drawn.FACES = drawn.BEAUTY = drawn.WARP = False
             log.error("native engine: %s; the Python compositor draws the previews again", why)
             sprigcore.note_engine_failed(why)  # the window says the old engine is in use (app/main.py)
             self._unlink_all()
@@ -477,7 +477,7 @@ class NativeCanvases:
                 return
             faces.append({"kind": on.kind, "before": picture.shown[on.before], "picture": art_id, "camera": on.camera,
                           "scene": canvas_key(on.canvas), "opacity": on.opacity, "light": on.light, "skin": on.skin,
-                          "soft": on.soft, "tint": on.tint, "amount": on.amount, "points": on.points, "seen": on.seen})
+                          "soft": on.soft, "tint": on.tint, "amount": on.amount, "points": on.points, "seen": on.seen, "from_": on.came_from})
         spare = sorted((k for k in arts if k not in used), key=lambda k: arts[k][3], reverse=True)  # newest first
         kept, held = 0, 0
         for art_key in spare:
@@ -1218,7 +1218,7 @@ class NativeCanvases:
         self._hung_ticks = stats.get("ticks", 0)
 
     def close(self) -> None:
-        drawn.ENGINE = drawn.FACES = drawn.BEAUTY = False
+        drawn.ENGINE = drawn.FACES = drawn.BEAUTY = drawn.WARP = False
         self._unlink_all()
         try:
             self.engine.close()

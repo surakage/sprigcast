@@ -164,7 +164,7 @@ def draw_items(items):
 
 
 FACE_POINTS = 468
-FACE_PAINT, FACE_PARTS, FACE_HIDE, FACE_BEAUTY = 1, 2, 3, 4
+FACE_PAINT, FACE_PARTS, FACE_HIDE, FACE_BEAUTY, FACE_WARP = 1, 2, 3, 4, 5
 
 
 class FaceDraw(ctypes.Structure):
@@ -174,13 +174,14 @@ class FaceDraw(ctypes.Structure):
                 ("kind", ctypes.c_int), ("before", ctypes.c_int), ("opacity", ctypes.c_float),
                 ("light", ctypes.c_float), ("skin", ctypes.c_float), ("soft", ctypes.c_float),
                 ("tint", ctypes.c_float * 3), ("amount", ctypes.c_float),
-                ("points", ctypes.c_float * (FACE_POINTS * 3)), ("seen", ctypes.c_float * (FACE_POINTS * 2))]
+                ("points", ctypes.c_float * (FACE_POINTS * 3)), ("seen", ctypes.c_float * (FACE_POINTS * 2)),
+                ("from_", ctypes.c_float * (FACE_POINTS * 2))]
 
 
 def face_draws(faces):
     """[dict, ...] as the engine's faces: kind, before, camera (source id), scene (the live bloom's name, as
     :meth:`Engine.show` takes it), picture (source id, paint only), opacity, light, skin, soft, tint, amount, points
-    (468 x 3 floats) and seen (468 x 2 floats); hidden people only 4 points, their camera leaf's corners."""
+    (468 x 3 floats), seen and from_ (468 x 2 floats; from_: warp only); hidden people only 4 points, their camera leaf's corners."""
     import numpy as np
 
     array = (FaceDraw * max(1, len(faces)))()
@@ -191,7 +192,7 @@ def face_draws(faces):
         for name in ("opacity", "light", "skin", "soft", "amount"):
             setattr(out, name, float(face.get(name, 0.0)))
         out.tint[:] = [float(v) for v in face.get("tint", (0, 0, 0))]
-        for name in ("points", "seen"):
+        for name in ("points", "seen", "from_"):
             if face.get(name) is not None:
                 flat = np.ascontiguousarray(face[name], np.float32).reshape(-1)
                 ctypes.memmove(getattr(out, name), flat.ctypes.data, min(flat.nbytes, ctypes.sizeof(getattr(out, name))))
@@ -1347,13 +1348,10 @@ class Engine:
                                              key(scene) if scene else 0))
 
     def draws_faces(self) -> bool:
-        """Whether this engine draws on faces (an older library doesn't)."""
-        return hasattr(_need(), "sc_engine_source_draws_faces")
-
-    def touches_up_faces(self) -> bool:
-        """Whether this engine has FACE_BEAUTY."""
+        """Whether this engine draws on faces, FACE_WARP included (an older library doesn't, and reads FaceDraw
+        otherwise)."""
         kinds = getattr(_need(), "sc_face_draw_kinds", None)
-        return kinds is not None and kinds() >= FACE_BEAUTY
+        return kinds is not None and kinds() >= FACE_WARP
 
     def draws(self, source_id: str, width: int, height: int, items, faces=()) -> None:
         """As :meth:`Device.draws`, drawn from the next frame on (and again after a rebuild)."""
