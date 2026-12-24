@@ -53,7 +53,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.teams`](#walkersteams), [`walkers.test`](#walkerstest), [`walkers.tourney`](#walkerstourney)
   - **[Chat Word Counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
-  - **[Critter Bingo](#critter-bingo)**: [`bingo.call`](#bingocall), [`bingo.get`](#bingoget), [`bingo.start`](#bingostart), [`bingo.stop`](#bingostop)
+  - **[Critter Bingo](#critter-bingo)**: [`bingo.call`](#bingocall), [`bingo.get`](#bingoget), [`bingo.mark`](#bingomark), [`bingo.start`](#bingostart), [`bingo.stop`](#bingostop)
   - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.recap`](#crittercatchrecap), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
   - **[Critter Faces](#critter-faces)**: [`faces.off`](#facesoff), [`faces.wear`](#faceswear)
   - **[Critter Memes](#critter-memes)**: [`memes.show`](#memesshow), [`memes.skip`](#memesskip)
@@ -3055,6 +3055,18 @@ The game of Critter Bingo now. *(looks only)*
 
 ```json
 {"id": "1", "do": "bingo.get"}
+```
+
+#### `bingo.mark`
+
+Tick one of Your Squares off: it happened on stream.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `name` | yes | string | the square: its number on your list (1, 2 ...), its words, or a part of them |
+
+```json
+{"id": "1", "do": "bingo.mark", "name": "Name"}
 ```
 
 #### `bingo.start`
