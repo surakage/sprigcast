@@ -4290,6 +4290,44 @@
       "plugin": "events"
     },
     {
+      "name": "faces.off",
+      "group": "face",
+      "about": "Take a viewer's Critter Faces pick off now (your own filter comes back).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Faces"
+    },
+    {
+      "name": "faces.wear",
+      "group": "face",
+      "about": "Put on a Critter Faces filter for a while.",
+      "fields": [
+        {
+          "name": "face",
+          "required": true,
+          "about": "a face (sloth, bunny, bear, fox, cat, lion, skull, butterfly, love, sparkle, shades, glasses, hearts, stache, crown, flowers, horns, mask, beard, wigpink, wigcurly, astronaut, santa, reindeer, witch, mushroom, banana, apple, lemon, lime, pear, pomegranate, kiwi, onion, tomato, strawberry, carrot, broccoli, pineapple, bigeyes, tiny, grin, rainbow, sparks, blinks, pumpkin, snowman, potato, egg)",
+          "type": "string",
+          "accepts": "a Critter Faces filter (faces.wear)"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "how long (30)",
+          "type": "number"
+        },
+        {
+          "name": "name",
+          "required": false,
+          "about": "who picked it",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Faces"
+    },
+    {
       "name": "fancrown.get",
       "group": "fancrown",
       "about": "Who holds the Fan Crown, its price, and this month's leaderboard.",

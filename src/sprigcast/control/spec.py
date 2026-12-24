@@ -32,6 +32,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "hotkey": {"type": "string", "accepts": "hotkey action id"},
     "audio": {"type": "string", "values": ["stream", "vod"]},
     "queue": {"type": "string", "accepts": "queue name"},
+    "face": {"type": "string", "accepts": "a Critter Faces filter (faces.wear)"},
     "name": {"type": "string"},
     "answer": {"type": "string", "accepts": "what a viewer typed (Canopy Quiz)"},
     "column": {"type": "integer", "accepts": "1 = the first column"},
