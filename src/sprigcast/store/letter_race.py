@@ -1,19 +1,28 @@
 """Letter Race: a letter and a category on your stream, and chat races to answer (Twitch, YouTube and Kick).
 
-Add Letter Race (+ → Plugins → Letter Race): it gets a sprig of its own with the round card. Each round picks a
-letter and a category ("An animal", "Something in a kitchen"). Viewers type an answer that starts with that letter;
-each viewer's first answer counts, and their name pops in on the card (the answer stays hidden). When Answer Time ends the answers show for Review Time: moderators can throw one
-out with !nope <answer>. Then an answer only one viewer gave wins Unique Leaves, one that others gave too wins Shared
-Leaves (Chat Bot points). Restart On Its Own (on): the next round starts after the review; off, it waits for you.
-Your blocked chat words never count.
+Add Letter Race (+ → Plugins → Letter Race): it gets a sprig of its own with the round's board, a walnut tray with a
+felt bed and the letter on a gold medallion. Each round picks a category ("An animal", "Something in a kitchen") and
+a letter that category has right answers for. Viewers type an answer that starts with that letter; each viewer's
+first right answer counts, and their name pops in on the board (the answer stays hidden). When Answer Time ends the
+answers show for Review Time: moderators can throw one out with !nope <answer>. Then an answer only one viewer gave
+wins Unique Leaves, one that others gave too wins Shared Leaves (Chat Bot points). Restart On Its Own (on): the next
+round starts after the review; off, it waits for you. Your blocked chat words never count.
+
+Check Answers (on): only an answer that fits the category is placed. Each built-in category has its list of right
+answers (WordNet 3.0 and lists written for SprigCast, see letter_words.py), "bees" and "bee" are one answer, and an
+answer that doesn't fit ("banana" for an animal) isn't placed and doesn't use up the viewer's turn. A right answer the
+list misses: a moderator types !yes <answer> and it counts from then on. A category of your own is checked against
+the answers you write beside it (apart by commas); with none, every answer with the right letter counts.
 
 Boards: this month's (Leaves won, starts again on the 1st) and each viewer's best round. Controls (right-click,
 hotkeys, the Stream Deck's Run action, the phone's deck, apps): letterrace.get, letterrace.start (also
 before you go live, to try it), letterrace.next, letterrace.stop.
-Moderators: !letters start, !letters next, !letters stop, !nope <answer>.
+Moderators: !letters start, !letters next, !letters stop, !nope <answer>, !yes <answer>.
 
-Light: it reads the chat SprigCast already has once a second, only while the leaf is in your garden. The card draws
-30 pictures a second only for the moment something moves, 10 while the time runs down, none between rounds.
+Light: it reads the chat SprigCast already has once a second, only while the leaf is in your garden. The board draws
+30 pictures a second only for the moment something moves, 10 while the time runs down, none between rounds. Its
+pictures (the board, 26 medallions, two answer slips: under 500 KB) and the answer lists (222 KB) are read once, the
+first time they are needed.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -23,11 +32,12 @@ from __future__ import annotations
 import logging
 import random
 import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from sprigcast import community, stream_games as sg
+from sprigcast import community, letter_words as lw, stream_games as sg
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import register_action
 from sprigcast.core import painted
@@ -35,16 +45,18 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 70, "adds": "Source",
+PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 71, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A letter and a category: chat races to answer, and answers nobody else gave win more Leaves.",
-          "new": "New: the letter spins, names pop in as chat answers, and answers nobody else gave win the most."}
+          "new": "New: a walnut and felt board with gold letter medallions, and only answers that fit the category are placed."}
 
 KIND = "letter_race"
 CHAT_READERS.add(KIND)
 W, H = 1280, 720
 LETTERS = "ABCDEFGHIJKLMNOPRSTW"
+HARD_LETTERS = "QUVXYZ"
+ASSETS = Path(__file__).resolve().parent / "assets" / "letter_race"
 CATEGORIES = "\n".join((
     "An animal", "A food", "Something in a kitchen", "A city", "A country", "A fruit or vegetable", "A job",
     "Something you take on a trip", "A sport or game", "A color", "Something in a garden", "A drink",
@@ -56,8 +68,14 @@ MOST_SHOWN, MOST_NAMES = 16, 24
 SPIN_S, POP_S, ROW_S = 1.1, 0.35, 0.07  # the letter spinning, a name popping in, one answer after another
 
 
-def categories_of(text: str) -> list[str]:
-    return [c.strip()[:48] for c in str(text or "").splitlines() if c.strip()]
+def categories_of(text: str) -> list[tuple[str, str]]:
+    """[(category, its own right answers apart by commas or "")] from the Categories table ("A tree | oak, elm")."""
+    out = []
+    for line in str(text or "").splitlines():
+        name, _bar, own = line.partition("|")
+        if name.strip():
+            out.append((name.strip()[:48], own.strip()))
+    return out
 
 
 def fits(text: str, letter: str) -> str:
@@ -70,6 +88,12 @@ def fits(text: str, letter: str) -> str:
     return answer if answer[0] == letter.lower() else ""
 
 
+def shown_of(text: str) -> str:
+    """An answer as the board writes it: its letters and digits, a capital first ("bat!!" = "Bat")."""
+    words = " ".join("".join(c if c.isalnum() or c in "'-" else " " for c in str(text or "")).split())[:40]
+    return words[:1].upper() + words[1:]
+
+
 class Game:
     def __init__(self, rng: random.Random | None = None):
         self.rng = rng or random.Random()
@@ -77,6 +101,9 @@ class Game:
         self.letter = ""
         self.category = ""
         self.answers: dict[str, dict] = {}  # key -> {"name", "place", "answer", "shown"}
+        self.refused: dict[str, dict] = {}  # the same, for a viewer's newest answer that didn't fit (for !yes)
+        self.allowed: frozenset[str] | None = None  # the category's right answers (None: nothing to check against)
+        self.also: set[str] = set()  # answers a moderator has let in for this category
         self.thrown: set[str] = set()
         self.ends = 0.0
         self.next_at: float | None = None
@@ -87,15 +114,30 @@ class Game:
         self.before = 0  # how many had answered before those
         self._order: list[str] = []
 
-    def start(self, categories: list[str], now: float, settings: dict[str, Any]) -> bool:
-        if not categories:
-            return False
-        if not self._order:
-            self._order = categories[:]
-            self.rng.shuffle(self._order)
-        self.category = self._order.pop()
-        self.letter = self.rng.choice(LETTERS)
-        self.answers, self.thrown, self.scores, self.next_at = {}, set(), [], None
+    def start(self, categories: list[tuple[str, str]], now: float, settings: dict[str, Any],
+              also: dict[str, list[str]] | None = None) -> bool:
+        """A new round: the next category, and a letter it has right answers for (never the last round's letter
+        when another will do). `also`: {category as compared: answers moderators have let in}."""
+        among = LETTERS + (HARD_LETTERS if settings.get("hard_letters") else "")
+        check = bool(settings.get("check_answers", True))
+        for _try in range(max(1, len(categories))):
+            if not categories:
+                return False
+            if not self._order or any(c not in categories for c in self._order):
+                self._order = categories[:]
+                self.rng.shuffle(self._order)
+            category, own = self._order.pop()
+            allowed = lw.answers(category, own) if check else None
+            extra = set((also or {}).get(lw.key(category)) or ()) if allowed is not None else set()
+            letters = lw.letters(allowed | extra if allowed is not None else None, among)
+            if letters:
+                break
+        else:
+            return False  # no category has enough right answers for any letter
+        fresh = letters.replace(self.letter, "") if self.letter else letters
+        self.category, self.allowed, self.also = category, allowed, extra
+        self.letter = self.rng.choice(fresh or letters)
+        self.answers, self.refused, self.thrown, self.scores, self.next_at = {}, {}, set(), [], None
         self.started, self.changed_at, self.before = now, now, 0
         self.ends = now + max(10, int(settings.get("answer_s", 40) or 40))
         self.state = "answering"
@@ -105,18 +147,41 @@ class Game:
     def answer(self, key: str, name: str, place: str, text: str) -> bool:
         if self.state != "answering" or key in self.answers:
             return False
-        answer = fits(text, self.letter)
-        if not answer:
+        said = fits(text, self.letter)
+        if not said:
             return False
-        self.answers[key] = {"name": name, "place": place, "answer": answer, "shown": " ".join(text.split())[:40]}
+        row = {"name": name, "place": place, "answer": said, "shown": shown_of(text)}
+        answer = lw.right(said, self.allowed, self.also)
+        if not answer:  # it doesn't fit the category: not placed, and the viewer may try again
+            self.refused[key] = row
+            return False
+        self.refused.pop(key, None)
+        self.answers[key] = {**row, "answer": answer}
         self.version += 1
         return True
+
+    def let_in(self, text: str) -> str:
+        """A moderator's !yes <answer>: it counts for this category from now on, and whoever said it this round is
+        placed. Returns the answer as kept ("" when there is nothing to let in)."""
+        answer = sg.plain(text)
+        if self.state not in ("answering", "review") or self.allowed is None or not answer:
+            return ""
+        self.also.add(answer)
+        self.thrown.discard(answer)
+        for key, row in list(self.refused.items()):
+            counted = lw.right(row["answer"], self.allowed, self.also)
+            if counted and key not in self.answers:
+                self.answers[key] = {**row, "answer": counted}
+                del self.refused[key]
+        self.version += 1
+        return answer
 
     def throw_out(self, text: str) -> bool:
         answer = sg.plain(text)
         if self.state not in ("answering", "review") or not answer:
             return False
-        self.thrown.add(answer)
+        self.thrown.add(lw.right(answer, self.allowed, self.also) or answer)
+        self.also.discard(answer)
         self.version += 1
         return True
 
@@ -174,7 +239,7 @@ def _blocked():
 
 def _start(settings: dict[str, Any], now: float) -> None:
     sg.turn_month(BOARD, settings, "Letter Race", time.time())
-    if GAME.start(categories_of(settings.get("categories") or CATEGORIES), now, settings) \
+    if GAME.start(categories_of(settings.get("categories") or CATEGORIES), now, settings, BOARD.extra.get("also")) \
             and settings.get("say_rounds", True):
         sg.say(f"Letter Race: {GAME.category} starting with {GAME.letter}! One answer each, go!", settings)
 
@@ -206,6 +271,9 @@ def tick(settings: dict[str, Any], now: float) -> None:
             if low.startswith("!nope "):
                 GAME.throw_out(text[6:])
                 continue
+            if low.startswith("!yes "):
+                _let_in(text[5:])
+                continue
             if low in ("!letters start", "!letters next", "!letters stop"):
                 (stop if low == "!letters stop" else next_round)(settings, now)
                 before = 0
@@ -222,6 +290,16 @@ def tick(settings: dict[str, Any], now: float) -> None:
         _scored(settings)
     elif happened == "next":
         _start(settings, now)
+
+
+def _let_in(text: str) -> None:
+    answer = GAME.let_in(text)
+    if answer:  # kept with the boards, so it counts in later rounds and after a restart
+        kept = BOARD.extra.setdefault("also", {}).setdefault(lw.key(GAME.category), [])
+        if answer not in kept:
+            kept.append(answer)
+            del kept[:-200]
+            BOARD.save()
 
 
 def look_now(api) -> None:
@@ -307,61 +385,119 @@ def view(now: float) -> dict[str, Any]:
     return out
 
 
-def _letter(p, pen, v: dict[str, Any]) -> None:
-    """The gold letter with the time left as a ring round it; at the start of a round it spins, then lands."""
-    from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QPen, QRadialGradient
+# The board is 1280 x 720: a walnut rim about 40 wide, then felt. Everything written stays inside SAFE, clear of the
+# rim and its shadow (a category once ran over the wood: tests/test_stream_games.py paints the worst cases).
+SAFE = (62.0, 40.0, 1218.0, 672.0)
+COLUMN = (62.0, 392.0)  # the letter's column: the medallion, the time ring, the category under it
+GOLD, INK, INK_SOFT, CHIP = "#f2c45f", "#231b08", "#4a4233", "#efe8d6"
+_PICTURES: dict[str, Any] = {}
+_BARE = False  # tests: nothing but what is written and drawn over the board
 
-    letter, grow = v["letter"], 1.0
+
+def _picture(name: str):
+    """A picture of the board's (assets/letter_race/<name>.webp), read once. A null image when the file is missing."""
+    image = _PICTURES.get(name)
+    if image is None:
+        from PySide6.QtGui import QImage
+
+        image = QImage(str(ASSETS / f"{name}.webp"))
+        if image.isNull():
+            log.warning("letter race: picture %s.webp is missing, painting it plainly", name)
+        else:
+            image = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        _PICTURES[name] = image
+    return image
+
+
+def _words(pen, rect, words: str, size: float, color=None, align=None, weight=None, shadow: bool = True) -> None:
+    """One line inside rect: made smaller until it fits, ending in "…" at the smallest size, over a soft shadow so it
+    reads on the felt."""
+    from PySide6.QtGui import QColor
+
+    size = pen.fit(words, size, rect.width(), weight)
+    words = pen.short(words, size, rect.width(), weight)
+    if shadow:
+        pen.text(rect.translated(0, 2), words, size, QColor(0, 0, 0, 150), align, weight, fit=False)
+    pen.text(rect, words, size, color, align, weight, fit=False)
+
+
+def wrap(pen, words: str, size: float, room: float, most: int = 3, least: float = 18, weight=None):
+    """The category on up to `most` lines, its type made smaller until every line fits the column: (lines, size).
+    At the smallest size a line that still doesn't fit ends in "…"."""
+    while True:
+        lines = [""]
+        for word in words.split():
+            if lines[-1] and pen.width(f"{lines[-1]} {word}", size, weight) > room:
+                lines.append("")
+            lines[-1] = f"{lines[-1]} {word}".strip()
+        fits_ = len(lines) <= most and all(pen.width(line, size, weight) <= room for line in lines)
+        if fits_ or size <= least:
+            return [pen.short(line, size, room, weight) for line in lines[:most]], size
+        size -= 1
+
+
+def _medallion(p, pen, letter: str, cx: float, cy: float, side: float) -> None:
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QRadialGradient
+
+    image = _picture(f"letters/{letter}") if letter else None
+    if image is not None and not image.isNull():
+        p.drawImage(QRectF(cx - side / 2, cy - side / 2, side, side), image)
+        return
+    p.save()  # the picture is missing: a plain gold disc with the letter
+    p.setPen(Qt.PenStyle.NoPen)
+    shine = QRadialGradient(QPointF(cx - side * 0.12, cy - side * 0.18), side * 0.7)
+    shine.setColorAt(0.0, QColor("#ffe08a"))
+    shine.setColorAt(1.0, QColor("#c98a1e"))
+    p.setBrush(shine)
+    p.drawEllipse(QPointF(cx, cy), side * 0.38, side * 0.38)
+    pen.text(QRectF(cx - side * 0.38, cy - side * 0.4, side * 0.76, side * 0.76), letter, side * 0.5, QColor(INK),
+             Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+    p.restore()
+
+
+def _letter(p, pen, v: dict[str, Any]) -> None:
+    """The letter's medallion with the time left as a ring round it and the category under it; at the start of a round
+    the medallions flick past, quick then slower, and the round's own lands with a little bounce."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QPen
+
+    letter, grow, cx = v["letter"], 1.0, (COLUMN[0] + COLUMN[1]) / 2
     if "spin" in v:
         t = v["spin"]
-        if t < SPIN_S:  # quick at first, slower as it nears its letter
+        if t < SPIN_S:
             turn = int(22 * sg.ease_out(t / SPIN_S))
             letter = LETTERS[(LETTERS.find(letter) - 22 + turn) % len(LETTERS)] if turn < 22 else letter
         else:
             grow = 0.86 + 0.14 * sg.pop((t - SPIN_S) / POP_S)
-    ring = QRectF(52, 156, 296, 296)
+    _medallion(p, pen, letter, cx, 300, 300 * grow)
     if "bar" in v:
+        ring, bar = QRectF(cx - 146, 154, 292, 292), float(v["bar"])
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(QColor(255, 255, 255, 34), 12))
+        p.setPen(QPen(QColor(255, 255, 255, 30), 7))
         p.drawEllipse(ring)
-        bar = float(v["bar"])
-        p.setPen(QPen(pen.accent if bar > 0.25 else QColor("#ff6b6b"), 12, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        p.drawArc(ring, 90 * 16, int(360 * 16 * bar))
-    p.save()
-    p.translate(ring.center())
-    p.scale(grow, grow)
-    p.setPen(Qt.PenStyle.NoPen)
-    shine = QRadialGradient(QPointF(-40, -56), 210)
-    shine.setColorAt(0.0, QColor("#ffe08a"))
-    shine.setColorAt(0.6, pen.gold)
-    shine.setColorAt(1.0, QColor("#c98a1e"))
-    p.setBrush(shine)
-    p.drawEllipse(QPointF(0, 0), 130, 130)
-    pen.text(QRectF(-130, -134, 260, 260), letter, 176, QColor("#2b2108"), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
-    p.restore()
-    words, lines = v.get("category", "").split(), [""]
-    for word in words:  # on two lines when it's long
-        if lines[-1] and len(lines) < 2 and pen.width(f"{lines[-1]} {word}", 34, QFont.Weight.Black) > 320:
-            lines.append("")
-        lines[-1] = f"{lines[-1]} {word}".strip()
-    size = min(pen.fit(line, 34, 330, QFont.Weight.Black) for line in lines)
+        p.setPen(QPen(pen.accent if bar > 0.25 else QColor("#ff6b6b"), 7, Qt.PenStyle.SolidLine,
+                      Qt.PenCapStyle.RoundCap))
+        p.drawArc(ring, 90 * 16, -int(360 * 16 * bar))
+    room, black = COLUMN[1] - COLUMN[0] - 12, QFont.Weight.Black
+    lines, size = wrap(pen, v.get("category", ""), 32, room, weight=black)
     for i, line in enumerate(lines):
-        pen.text(QRectF(35, 478 + i * 42, 330, 44), line, size, pen.text_color, Qt.AlignmentFlag.AlignCenter,
-                 QFont.Weight.Black)
+        _words(pen, QRectF(cx - room / 2, 468 + i * size * 1.22, room, size * 1.3), line, size, pen.text_color,
+               Qt.AlignmentFlag.AlignCenter, black)
 
 
 def _names(p, pen, v: dict[str, Any], area) -> None:
-    """Who has answered so far, each name popping in (what they said stays hidden until time's up)."""
+    """Who has answered so far, each name popping in on a cream chip (what they said stays hidden until time's up)."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor
 
-    names, x, y = v.get("names") or [], 0.0, 96.0
+    names, x, y = v.get("names") or [], 0.0, 100.0
     fresh = len(names) - int(v.get("new", 0))
     for i, (name, place) in enumerate(names):
-        width = min(300.0, pen.width(name, 24) + 58)
+        name = pen.short(name, 24, 240)
+        width = pen.width(name, 24) + 58
         if x + width > area.width():
-            x, y = 0.0, y + 58
+            x, y = 0.0, y + 60
         if y + 50 > area.height():
             break
         grow = sg.pop((v["since"] - 0.08 * max(0, i - fresh)) / POP_S) if "since" in v and i >= fresh else 1.0
@@ -370,20 +506,66 @@ def _names(p, pen, v: dict[str, Any], area) -> None:
             p.translate(area.x() + x + width / 2, area.y() + y + 24)
             p.scale(grow, grow)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(255, 255, 255, 26))
+            p.setBrush(QColor(0, 0, 0, 70))
+            p.drawRoundedRect(QRectF(-width / 2, -21, width, 48), 24, 24)
+            p.setBrush(QColor(CHIP))
             p.drawRoundedRect(QRectF(-width / 2, -24, width, 48), 24, 24)
-            sg.place_dot(p, -width / 2 + 18, -7, place, 14)
-            pen.text(QRectF(-width / 2 + 40, -24, width - 54, 48), pen.short(name, 18, width - 54), 24)
+            sg.place_dot(p, -width / 2 + 16, -7, place, 14)
+            pen.text(QRectF(-width / 2 + 40, -24, width - 54, 48), name, 24, QColor("#27221a"), fit=False)
             p.restore()
         x += width + 12
 
 
-def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
+def _rows(p, pen, v: dict[str, Any], settings: dict[str, Any], scored: bool) -> None:
+    """The answers on their slips, sliding in one after another: brass when nobody else said it, paper when shared."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont
 
+    pays, black = settings.get("give_leaves", True), QFont.Weight.Black
+    for i, (shown, name, place, same) in enumerate((v.get("rows") or [])[:MOST_SHOWN]):
+        t = sg.ease_out((v["since"] - i * ROW_S) / POP_S) if "since" in v else 1.0
+        if t <= 0:
+            continue
+        column, row = divmod(i, MOST_SHOWN // 2)
+        x, y, unique = 424 + column * 396 + 40 * (1 - t), 140.0 + row * 58, same == 1
+        p.setOpacity(t * (1.0 if same else 0.45))
+        slip = _picture("slip-brass" if unique else "slip-paper")
+        if slip.isNull():
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#e2b757" if unique else CHIP))
+            p.drawRoundedRect(QRectF(x, y, 372, 48), 12, 12)
+        else:
+            p.drawImage(QRectF(x - 10, y - 8, 392, 64), slip)
+        sg.place_dot(p, x + 6, y + 17, place, 14)
+        leaves = int(settings.get("unique_leaves" if unique else "shared_leaves", 0) or 0)
+        badge = f"+{leaves}" if pays and scored and same and leaves else ""
+        right = x + 362 - (pen.width(badge, 22, black) + 12 if badge else 0)
+        who = pen.short(name if same else "thrown out", 19, 120)
+        room = right - pen.width(who, 19) - 12 - (x + 30)
+        pen.text(QRectF(x + 30, y, room, 48), pen.short(shown, 23, room, black), 23, QColor(INK), weight=black, fit=False)
+        pen.text(QRectF(right - 130, y, 130, 48), who, 19, QColor(INK_SOFT), Qt.AlignmentFlag.AlignRight, fit=False)
+        if badge:
+            pen.text(QRectF(x + 232, y, 130, 48), badge, 22, QColor("#3b2a05" if unique else "#2f6a1c"),
+                     Qt.AlignmentFlag.AlignRight, black, fit=False)
+        p.setOpacity(1.0)
+
+
+def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath
+
     image, p = painted.canvas(W, H, detail)
-    black, center = QFont.Weight.Black, Qt.AlignmentFlag.AlignCenter
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    pen = sg.Pen(p, settings)
+    black, center, right_side = QFont.Weight.Black, Qt.AlignmentFlag.AlignCenter, Qt.AlignmentFlag.AlignRight
+    if not _BARE:
+        board = _picture("board")
+        if board.isNull():  # the picture is missing: plain felt
+            felt = QPainterPath()
+            felt.addRoundedRect(QRectF(4, 4, W - 8, H - 8), 44, 44)
+            p.fillPath(felt, QColor("#1c2f27"))
+        else:
+            p.drawImage(QRectF(0, 0, W, H), board)
     state, count = v.get("state"), v.get("count", 0)
     right = {"answering": f"{v.get('left', '')} left", "review": f"Scores in {v.get('left', '')}",
              "done": f"Next round in {v.get('next', '')}"}.get(state, "")
@@ -391,62 +573,48 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
               "review": "Moderators: !nope <answer> throws one out"}.get(state, "")
     if "spin" in v and v["spin"] < SPIN_S:
         bottom = "Here comes the letter..."
-    pen = sg.frame(p, W, H, settings, str(settings.get("title") or "Letter Race"), right, bottom)
+    _words(pen, QRectF(80, 44, 620, 62), str(settings.get("title") or "Letter Race"), 46, QColor(GOLD), weight=black)
+    if right:
+        _words(pen, QRectF(720, 52, 480, 48), right, 28, pen.text_color, right_side)
     playing = state in ("answering", "review", "done", "waiting")
-    if v.get("letter") and playing:
+    area = QRectF(430, 124, 770, 500)
+    note = ""
+    if playing and v.get("letter"):
         _letter(p, pen, v)
-    area = QRectF(410, 124, 822, 500)
     if state == "answering":
         words = f"{count} answer{'' if count == 1 else 's'} so far" if count else "Be the first to answer"
-        pen.text(QRectF(area.x(), area.y(), area.width(), 48), words, 38, pen.accent, weight=black)
-        pen.text(QRectF(area.x(), area.y() + 46, area.width(), 34), "Answers show when time's up. One nobody else gives wins the most.",
-                 21, pen.dim)
+        _words(pen, QRectF(area.x(), area.y() + 8, area.width(), 48), words, 38, pen.accent, weight=black)
+        _words(pen, QRectF(area.x(), area.y() + 58, area.width(), 34),
+               "Answers show when time's up. One nobody else gives wins the most.", 21, pen.dim)
         _names(p, pen, v, area)
     elif playing:
         rows = v.get("rows") or []
         if not rows:
-            pen.text(QRectF(area.x(), area.y() + 180, area.width(), 60), "No answers this round", 34, pen.dim, center)
-        pays, scored = settings.get("give_leaves", True), state != "review"
-        for i, (shown, name, place, same) in enumerate(rows):
-            column, row = divmod(i, MOST_SHOWN // 2)
-            t = sg.ease_out((v["since"] - i * ROW_S) / POP_S) if "since" in v else 1.0
-            if t <= 0:
-                continue
-            x, y = area.x() + column * 416 + 40 * (1 - t), area.y() + row * 56
-            unique = same == 1
-            p.setOpacity(t)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(242, 184, 75, 64) if unique else QColor(255, 255, 255, 24 if same else 9))
-            p.drawRoundedRect(QRectF(x, y, 406, 48), 14, 14)
-            sg.place_dot(p, x + 14, y + 17, place, 14)
-            pen.text(QRectF(x + 38, y, 206, 48), shown, 23, pen.text_color if same else pen.dim, weight=black)
-            leaves = int(settings.get("unique_leaves" if unique else "shared_leaves", 0) or 0)
-            badge = f"+{leaves}" if pays and scored and same and leaves else ""
-            room = 146.0 - (52 if badge else 0)
-            pen.text(QRectF(x + 248, y, room, 48), pen.short(name if same else "thrown out", 17, room), 19,
-                     pen.dim, Qt.AlignmentFlag.AlignRight)
-            if badge:
-                pen.text(QRectF(x + 346, y, 50, 48), badge, 22, pen.gold if unique else pen.accent,
-                         Qt.AlignmentFlag.AlignRight, black)
-            p.setOpacity(1.0)
-        foot = [f"and {v['more']} more"] if v.get("more") else []
+            _words(pen, QRectF(area.x(), area.y() + 180, area.width(), 60), "No answers this round", 34, pen.dim, center)
+        _rows(p, pen, v, settings, state != "review")
+        foot = ["Gold: nobody else said it"] if any(r[3] == 1 for r in rows) else []
+        if v.get("more"):
+            foot.append(f"and {v['more']} more")
         if state == "waiting":
-            foot.append("Next round when you start it")
-        if rows and any(r[3] == 1 for r in rows):
-            foot.insert(0, "Gold: nobody else said it")
-        pen.text(QRectF(area.x(), 576, area.width(), 40), " · ".join(foot), 22, pen.dim)
+            bottom = "Next round when you start it"
+        note = " · ".join(foot)
     else:
-        sg.panel(p, pen, QRectF(340, 220, 600, 260),
-                 [("Game over" if state == "paused" else "Letter Race", 44, pen.gold),
-                  ("Start a round to play again" if state == "paused" else "Starts when you go live", 26,
-                   pen.text_color)])
+        _medallion(p, pen, v.get("letter") or "L", W / 2, 300, 300)
+        words = "Start a round to play again" if state == "paused" else "Starts when you go live"
+        if state == "paused":
+            _words(pen, QRectF(240, 462, 800, 56), "Game over", 40, QColor(GOLD), center, black)
+        _words(pen, QRectF(240, 520 if state == "paused" else 480, 800, 50), words, 30, pen.text_color, center, black)
+    if note:
+        _words(pen, QRectF(820, 612, 380, 44), note, 22, pen.dim, right_side)
+    if bottom:
+        _words(pen, QRectF(80, 612, 720 if note else 1120, 44), bottom, 24, pen.dim, weight=QFont.Weight.DemiBold)
     p.end()
     return image
 
 
 def sample_view() -> dict[str, Any]:
     rows = [("Beaver", "Budling", "kick", 1), ("Bat", "Hootlet", "youtube", 1), ("Bison", "Kettlekit", "twitch", 1),
-            ("Bear", "Moplet", "twitch", 2), ("Bear", "Fernbeetle", "twitch", 2), ("Bunny", "Ivy", "kick", 0)]
+            ("Bobcat", "Ivy", "kick", 1), ("Bear", "Moplet", "twitch", 2), ("Bear", "Fernbeetle", "twitch", 2)]
     return {"state": "done", "letter": "B", "category": "An animal", "count": 6, "rows": rows, "next": "0:07",
             "more": 0, "top": []}
 
@@ -455,6 +623,7 @@ def sample_view() -> dict[str, Any]:
 class LetterRaceSource(Source):
     label = "Letter Race"
     defaults = {"categories": CATEGORIES, "answer_s": 40, "review_s": 10, "auto_restart": True, "next_s": 8,
+                "check_answers": True, "hard_letters": False,
                 "only_live": True, "hide_idle": False, **sg.PLACE_DEFAULTS, "give_leaves": True, "unique_leaves": 20, "shared_leaves": 8,
                 "monthly_reset": True, "say_rounds": True, "say_winner": True, "title": "Letter Race",
                 **sg.LOOK_DEFAULTS}
@@ -462,25 +631,28 @@ class LetterRaceSource(Source):
               "unique_leaves": (0, 10_000, 1, ""), "shared_leaves": (0, 10_000, 1, "")}
     labels = {"categories": "Categories", "answer_s": "Answer Time", "review_s": "Review Time",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing",
+              "check_answers": "Check Answers", "hard_letters": "Hard Letters",
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "unique_leaves": "Unique Leaves",
               "shared_leaves": "Shared Leaves", "monthly_reset": "Reset Board Each Month",
               "say_rounds": "Say Each Round", "say_winner": "Say the Month's Winner", "title": "Title"}
-    tables = {"categories": (("Category", "text", "An animal"),)}
+    tables = {"categories": (("Category", "text", "A tree"), ("Right answers, with commas (yours only)", "text", "oak, elm, birch"))}
     shows_when = {"next_s": ("auto_restart", (True,)), "unique_leaves": ("give_leaves", (True,)),
                   "shared_leaves": ("give_leaves", (True,))}
-    cards = (("Game", ("categories", "answer_s", "review_s", "auto_restart", "next_s", "only_live")),
+    cards = (("Game", ("categories", "check_answers", "hard_letters", "answer_s", "review_s", "auto_restart", "next_s",
+                       "only_live")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "unique_leaves", "shared_leaves",
                        "say_rounds")),
-             ("Board", ("monthly_reset", "say_winner")),
-             ("Card", ("hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+             ("This Month", ("monthly_reset", "say_winner")),
+             ("Board", ("hide_idle", "title", "accent_color", "text_color", "font")))
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "only_live", "give_leaves", "unique_leaves",
                             "shared_leaves")),
-             ("The Rounds", ("categories", "answer_s", "review_s", "auto_restart", "next_s", "say_rounds",
+             ("The Rounds", ("categories", "check_answers", "hard_letters", "answer_s", "review_s", "auto_restart", "next_s", "say_rounds",
                              "monthly_reset", "say_winner")),
-             ("Pick a Look", ("hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+             ("Pick a Look", ("hide_idle", "title", "accent_color", "text_color", "font")))
     hints = {"give_leaves": "Chat Bot Points", "only_live": "Start It by Hand to Try It",
              "unique_leaves": "Nobody Else Said It", "shared_leaves": "Someone Else Said It Too",
-             "review_s": "Time to Throw Out Bad Answers"}
+             "review_s": "Time to Throw Out Bad Answers", "check_answers": "Only Answers That Fit Are Placed",
+             "hard_letters": "Q, U, V, X, Y and Z Too"}
     sleeps = True
     keeps_picture = True
     sharp = True

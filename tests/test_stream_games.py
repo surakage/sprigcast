@@ -6,6 +6,7 @@ import math
 import random
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from sprigcast import stream_games as sg
@@ -233,29 +234,148 @@ def test_a_round_card_paints_at_every_moment_and_can_hide(name, monkeypatch, qui
 
 # Letter Race ------------------------------------------------------------------------------------------------
 
-def test_letter_race_answers_and_scores(monkeypatch, quiet):
-    from sprigcast.store import letter_race as lr
-
-    assert lr.fits("Bear", "B") == "bear" and lr.fits("!bear", "B") == "" and lr.fits("cat", "B") == ""
-    feed = Feed()
+def _letter_round(lr, monkeypatch, feed, category="An animal", letter="B", **more):
+    """A Letter Race round on `category` that asks for `letter`."""
     _fresh(lr, monkeypatch, feed)
     game = lr.Game(random.Random(2))
     monkeypatch.setattr(lr, "GAME", game)
     monkeypatch.setattr(lr, "_blocked", lambda: None)
-    settings = {**lr.LetterRaceSource.defaults, "categories": "An animal", "answer_s": 20, "review_s": 5}
+    monkeypatch.setattr(lr.lw, "letters", lambda allowed, among, enough=lr.lw.ENOUGH: letter)
+    settings = {**lr.LetterRaceSource.defaults, "categories": category, "answer_s": 20, "review_s": 5, **more}
     lr.tick(settings, 0.0)
-    letter = game.letter
-    words = {"B": ("bear", "bat", "bison")}.get(letter, (f"{letter}aa", f"{letter}bb", f"{letter}cc"))
-    feed.say(_message(words[0]), _message(words[0], "kick", "Ivy", "2"), _message(words[1], "youtube", "Moss", "3"),
-             _message(words[2], user="Fern", uid="1"),  # a second answer from Fern doesn't count
-             _message(words[2], user="Rue", uid="4"),
-             _message(f"!nope {words[2]}", user="Mod", uid="9", badges=("moderator",)))
+    assert (game.state, game.letter, game.category) == ("answering", letter, category.partition("|")[0].strip())
+    return game, settings
+
+
+def test_letter_race_answers_and_scores(monkeypatch, quiet):
+    from sprigcast.store import letter_race as lr
+
+    assert lr.fits("Bear", "B") == "bear" and lr.fits("!bear", "B") == "" and lr.fits("cat", "B") == ""
+    assert lr.shown_of("bat!!") == "Bat" and lr.shown_of("  polar   bear ") == "Polar bear"
+    assert lr.categories_of("An animal\nA tree | oak, elm\n\n") == [("An animal", ""), ("A tree", "oak, elm")]
+    feed = Feed()
+    game, settings = _letter_round(lr, monkeypatch, feed)
+    feed.say(_message("bear"), _message("Bear", "kick", "Ivy", "2"), _message("bat", "youtube", "Moss", "3"),
+             _message("bison", user="Fern", uid="1"),  # a second answer from Fern doesn't count
+             _message("bison", user="Rue", uid="4"),
+             _message("!nope bison", user="Mod", uid="9", badges=("moderator",)))
     lr.tick(settings, 1.0)
     lr.tick(settings, 21.0)
     assert game.state == "review" and len(game.answers) == 4
     lr.tick(settings, 27.0)
     given = dict(quiet.given)
     assert given == {"twitch:1": 8, "kick:2": 8, "youtube:3": 20}  # shared, shared, unique; Rue's thrown out
+
+
+def test_letter_race_places_only_answers_that_fit_the_category(monkeypatch, quiet):
+    from sprigcast.store import letter_race as lr
+
+    feed = Feed()
+    game, settings = _letter_round(lr, monkeypatch, feed)
+    mod = dict(user="Mod", uid="9", badges=("moderator",))
+    feed.say(_message("banana"),  # a fruit: not placed, and Fern may try again
+             _message("table", "kick", "Ivy", "2"),  # the wrong letter
+             _message("bxqz", "youtube", "Moss", "3"),  # no word at all
+             _message("Bees!", user="Rue", uid="4"), _message("bee", "kick", "Sky", "5"),  # one answer, said two ways
+             _message("butterflies", "youtube", "Ash", "6"),
+             _message("blorptail", user="Kit", uid="7"))  # nobody's list has it, until a moderator says so
+    lr.tick(settings, 1.0)
+    assert set(game.answers) == {"twitch:4", "kick:5", "youtube:6"}
+    assert game.answers["twitch:4"]["answer"] == "bee" and game.answers["twitch:4"]["shown"] == "Bees"
+    assert game.answers["youtube:6"]["answer"] == "butterfly"
+    feed.say(_message("bear"), _message("!yes blorptail", **mod))
+    lr.tick(settings, 2.0)
+    assert {"twitch:1", "twitch:7"} <= set(game.answers)  # Fern's second try, and Kit's let in
+    assert lr.BOARD.extra["also"] == {"animal": ["blorptail"]}
+    lr.tick(settings, 21.0)
+    lr.tick(settings, 27.0)
+    assert dict(quiet.given) == {"twitch:4": 8, "kick:5": 8, "youtube:6": 20, "twitch:1": 20, "twitch:7": 20}
+    game.start([("An animal", "")], 30.0, settings, lr.BOARD.extra["also"])  # kept for the rounds after
+    assert game.answer("twitch:7", "Kit", "twitch", "Blorptail")
+
+    off, settings = _letter_round(lr, monkeypatch, Feed(), check_answers=False)  # Check Answers off: the letter decides
+    assert off.allowed is None and off.answer("twitch:1", "Fern", "twitch", "banana")
+    own, settings = _letter_round(lr, monkeypatch, Feed(), "A tree in my yard | birch, Beech", "B")  # the streamer's own
+    assert not own.answer("twitch:1", "Fern", "twitch", "bear") and own.answer("twitch:1", "Fern", "twitch", "beeches")
+    free, settings = _letter_round(lr, monkeypatch, Feed(), "Something I said on stream", "B")  # nothing to check against
+    assert free.allowed is None and free.answer("twitch:1", "Fern", "twitch", "banana")
+
+
+def test_letter_race_asks_only_letters_a_category_has_answers_for():
+    from sprigcast import letter_words as lw
+    from sprigcast.store import letter_race as lr
+
+    every = lr.categories_of(lr.CATEGORIES)
+    assert len(every) == 30
+    for category, _own in every:
+        allowed = lw.answers(category)
+        assert allowed and len(allowed) >= 100, category  # every built-in category has its list
+        letters = lw.letters(allowed, lr.LETTERS)
+        assert len(letters) >= 9, (category, letters)
+        for letter in letters:
+            assert sum(1 for w in allowed if w[0] == letter.lower()) >= lw.ENOUGH
+    assert "K" not in lw.letters(lw.answers("A color"), lr.LETTERS)  # no colour most people know starts with K
+    assert lw.right("sunny", lw.answers("A word that describes the weather")) == "sunny"
+    assert lw.right("bat", lw.answers("A word that describes the weather")) == ""
+    assert lw.right("Ice cream!", lw.answers("Something cold")) == "ice cream"
+    assert lw.right("foxes", lw.answers("An animal")) == "fox" and lw.right("the fox", lw.answers("An animal")) == "fox"
+    game, last = lr.Game(random.Random(5)), ""
+    for n in range(120):
+        assert game.start(every, float(n), {"check_answers": True})
+        assert game.letter != last  # never the same letter twice in a row
+        assert game.letter in lw.letters(game.allowed, lr.LETTERS)
+        last = game.letter
+    assert not lr.Game().start([("A thing", "oak")], 0.0, {})  # one right answer: no letter can be asked
+    hard = lr.Game(random.Random(1))
+    seen = set()
+    for n in range(400):
+        hard.start([("An animal", "")], float(n), {"hard_letters": True})
+        seen.add(hard.letter)
+    assert seen & set(lr.HARD_LETTERS) and not set("QUVXYZ") & {g for g in lr.LETTERS}
+
+
+def test_letter_race_writes_nothing_over_the_boards_rim():
+    """Every category, the widest names and the longest answers: all that is written stays on the felt."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import letter_race as lr
+
+    _app = QApplication.instance() or QApplication([])
+    for letter in lr.LETTERS + lr.HARD_LETTERS:
+        assert not lr._picture(f"letters/{letter}").isNull(), letter
+    assert not lr._picture("board").isNull() and not lr._picture("slip-paper").isNull() and not lr._picture("slip-brass").isNull()
+    settings = dict(lr.LetterRaceSource.defaults)
+    wide = [("W" * 25, "twitch")] * lr.MOST_NAMES
+    long_rows = [("Bioluminescent jellyfish in the deep sea", "a_very_long_viewer_name_here", "kick", 1 + i % 2)
+                 for i in range(lr.MOST_SHOWN)]
+    categories = [c for c, _own in lr.categories_of(lr.CATEGORIES)]
+    categories += ["Something you would never ever want to find", "W" * 48, "Supercalifragilisticexpialidocious things"]
+    views = []
+    for category in categories:
+        views.append({"state": "answering", "letter": "W", "category": category, "count": 24, "left": "10:00",
+                      "names": wide, "bar": 0.5})
+        views.append({"state": "done", "letter": "M", "category": category, "count": 30, "next": "10:00",
+                      "rows": long_rows, "more": 14})
+    views += [{"state": "review", "letter": "B", "category": categories[0], "count": 30, "left": "10:00",
+               "rows": long_rows, "more": 14},
+              {"state": "waiting", "letter": "B", "category": categories[0], "count": 0, "rows": [], "more": 0},
+              {"state": "stopped", "letter": ""}, {"state": "paused", "letter": "T"}]
+    long_title = {**settings, "title": "My Extremely Long Letter Race Title That Goes On And On And On"}
+    left, top, right, bottom = (int(v) for v in lr.SAFE)
+    lr._BARE = True
+    try:
+        for view in views:
+            for look in (settings, long_title):
+                image = lr.paint(view, look, 1.0).convertToFormat(QImage.Format.Format_ARGB32)
+                alpha = np.frombuffer(image.constBits(), np.uint8).reshape(lr.H, lr.W, 4)[..., 3]
+                assert alpha[top:bottom, left:right].any()
+                outside = alpha.copy()
+                outside[top:bottom, left:right] = 0
+                assert not outside.any(), (view["state"], view.get("category"))
+    finally:
+        lr._BARE = False
 
 
 # Pond Cast --------------------------------------------------------------------------------------------------

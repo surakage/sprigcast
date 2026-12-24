@@ -179,7 +179,9 @@ A hidden picture comes clear bit by bit, and the first viewer to type its name w
 
 ### Letter Race
 
-Each round spins up a letter and shows a category, such as "An animal". Viewers type an answer that starts with that letter, and each viewer's first answer counts. Their names pop in as they answer; the answers stay hidden until **Answer Time** ends. During **Review Time** moderators can throw an answer out with `!nope <answer>`. An answer only one viewer gave turns gold and wins **Unique Leaves**, and one others gave too wins **Shared Leaves**. Moderators type `!letters start`, `!letters next` and `!letters stop` (`letterrace.start`, `letterrace.next`, `letterrace.stop`).
+Each round shows a category, such as "An animal", and spins up a letter on a gold medallion. Viewers type an answer that starts with that letter, and each viewer's first right answer counts. Their names pop in as they answer; the answers stay hidden until **Answer Time** ends. During **Review Time** moderators can throw an answer out with `!nope <answer>`. An answer only one viewer gave sits on a gold slip and wins **Unique Leaves**, and one others gave too wins **Shared Leaves**. Moderators type `!letters start`, `!letters next` and `!letters stop` (`letterrace.start`, `letterrace.next`, `letterrace.stop`).
+
+**Check Answers** is on at first: only an answer that fits the category is placed. Every built-in category has its own list of right answers, so "banana" doesn't count as an animal, and "bees" and "bee" are the same answer. An answer that doesn't fit isn't placed and doesn't use up the viewer's turn. The game only asks a letter the category has right answers for, and never the same letter twice in a row. If a right answer is missing from the list, a moderator types `!yes <answer>` and it counts from then on. For a category of your own, write its right answers beside it, with commas; leave them out and every answer with the right letter counts. **Hard Letters** adds Q, U, V, X, Y and Z.
 
 All three wait for you to go live. To try one first, right-click its leaf and start a round. **Hide When Not Playing** takes the card away between games.
 

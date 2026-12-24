@@ -57,3 +57,9 @@ Our made-up fish are pictures of real fish with new colours, markings and shapes
 ## Pond Cast scenery and things
 
 The ponds and the odd catches, like the rubber duck and the treasure chest, are 3D scenes made for SprigCast. Many of their trees, plants, rocks and objects are free models from [Poly Haven](https://polyhaven.com).
+
+## Letter Race
+
+The board, the letter medallions and the answer slips are 3D scenes made for SprigCast. The board's walnut is Black Walnut Veneer 01 by Jenelle van Heerden, a free texture from [Poly Haven](https://polyhaven.com).
+
+The lists of right answers come from WordNet 3.0 by Princeton University, with more written for SprigCast.
