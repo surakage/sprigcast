@@ -573,6 +573,42 @@ def test_memes_follow_the_face_the_webcam_sees_else_sit_where_tapped():
     faces.forget()
 
 
+def test_acorn_toss_lets_go_of_its_pictures_and_sounds_when_nothing_is_thrown(monkeypatch, ledger):
+    """(user 2026-12-24 "make them lightweight, efficient and not bleed or store memory for long periods")"""
+    from sprigcast import acorn_pranks, acorn_specials, acorn_weather
+
+    acorns = _plugin("acorn_toss")
+    clock = [1000.0]
+    monkeypatch.setattr(acorns.time, "monotonic", lambda: clock[0])
+    acorns.THROWS.clear()
+    acorns.PLAYING.clear()
+    acorns._SETTINGS.update(acorns.AcornTossSource.defaults)
+    leaf = acorns.AcornTossSource("t", dict(acorns.AcornTossSource.defaults))
+    leaf.wake()
+    for kind in ("storm", "fireworks", "dark", "peck"):
+        acorns.special(kind, 0.5, 0.5, now=clock[0]).born = clock[0]
+    assert "thunder" in acorn_specials._SFX  # made as it was thrown, not later on the sound's own thread
+    thunder = acorn_specials.sfx("thunder")
+    assert thunder.shape[1] == 2 and thunder.base is not None and thunder.base.nbytes == thunder.shape[0] * 4  # kept once
+    for _ in range(40):
+        clock[0] += 0.25
+        leaf.video_frame()
+        leaf.read_block(480)
+    held = (acorn_weather._PAINTED, acorn_pranks._PAINTED, acorn_specials._PAINTED, acorn_specials._SFX)
+    assert all(held)
+    clock[0] += 30  # all over: still kept for a while (another is likely soon), and nothing is drawn
+    assert leaf.video_frame() is None and all(held)
+    clock[0] += acorns.REST_S
+    leaf.video_frame()
+    assert not any(held) and not acorns.PICTURES._made and not acorns._SFX and not leaf._playing
+    acorns.special("rain", 0.5, 0.5, now=clock[0])  # and it all comes back when the next one is thrown
+    clock[0] += 0.2
+    assert leaf.video_frame() is not None and acorn_weather._PAINTED and abs(leaf.read_block(480)).max() > 0
+    leaf.sleep()  # off screen (another bloom): let go at once
+    assert not any(held)
+    acorns.PLAYING.clear()
+
+
 @pytest.mark.parametrize("name", ["acorn_toss", "critter_memes", "critter_bingo", "next_stream"])
 def test_each_new_leaf_can_be_made_and_draws(name):
     """Every new leaf can be added to a scene (a missing size once stopped Acorn Toss and Critter Memes being made)."""

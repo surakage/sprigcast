@@ -344,6 +344,11 @@ DRAW = {"rain": rain, "storm": storm, "fireworks": fireworks, "blizzard": blizza
 
 # Painted pictures (once each) -------------------------------------------------------------------------------------
 
+def rest() -> None:
+    """Lets go of every picture painted here (painted again the next time one plays)."""
+    _PAINTED.clear()
+
+
 def _paint(key: str, w: int, h: int, how):
     if key not in _PAINTED:
         image, p = _base()._canvas(w, h)

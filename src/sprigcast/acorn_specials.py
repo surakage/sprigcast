@@ -604,8 +604,23 @@ def sfx(name: str) -> np.ndarray:
             made = acorn_weather.sfx(name, R)
         mono = made if made is not None else np.zeros(int(R * 0.1), np.float32)
     mono = loud(mono, acorn_weather.PEAKS.get(name, 0.7 if name in BEDS else 1.0))
-    _SFX[name] = np.stack([mono, mono], axis=1)
+    _SFX[name] = both_ears(mono)
     return _SFX[name]
+
+
+def both_ears(mono: np.ndarray) -> np.ndarray:
+    """A one-ear sound as the mixer takes it (two columns), kept once: both columns are the same memory."""
+    mono = np.ascontiguousarray(mono, np.float32)
+    return np.broadcast_to(mono[:, None], (len(mono), 2))
+
+
+def rest() -> None:
+    """Lets go of every picture painted and sound made here, in acorn_pranks and in acorn_weather (made again the next
+    time one plays)."""
+    _PAINTED.clear()
+    _SFX.clear()
+    acorn_pranks.rest()
+    acorn_weather.rest()
 
 
 def loud(mono: np.ndarray, peak: float = 1.0) -> np.ndarray:

@@ -71,7 +71,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 87, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 88, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
@@ -441,6 +441,9 @@ def special(kind: str, x: float, y: float, name: str = "", note: str = "", now: 
             now = min(sp.born + sp.seconds for sp in playing)
     size = acorn_pranks.MEME_SIZES.get(str(_SETTINGS.get("meme_size") or "medium"), 1.0)
     sp = acorn_specials.make(kind, x, y, now, name, note, size)
+    if _SETTINGS.get("sound", True):  # its sounds made here, before it plays: never on the sound's own thread
+        for _at, sound in acorn_specials.CUES.get(kind, ()):
+            acorn_specials.sfx(sound)
     if sticker and not _SETTINGS.get("follow_face", True):
         sp.track["off"] = True  # stays where the viewer tapped
     with _LOCK:
@@ -564,6 +567,8 @@ def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float |
     _LAST[key] = now
     for k in [k for k, at in _LAST.items() if now - at > max(gap, 60)]:
         del _LAST[k]
+    for k in [k for k, at in _FREE.items() if now - at > max(free_every, 60)]:  # their free throw is back: forgotten
+        del _FREE[k]
     _launch(settings, key, name, item, x, y, now, note)
     log.info("acorn toss: a viewer threw from the Twitch extension")
     if settings.get("say_chat", False):
@@ -917,6 +922,9 @@ class _Pictures:
             self._made.pop(next(iter(self._made)))
         return image
 
+    def forget(self) -> None:
+        self._made.clear()
+
 
 def _squashed(image):
     """Your own picture where it hit: a little flatter and wider, as if it smacked into the screen."""
@@ -1047,9 +1055,21 @@ def sfx(name: str) -> np.ndarray:
             wet = np.convolve(noise, np.ones(6, dtype=np.float32) / 6, mode="same") * np.exp(-t * (30 if name == "thud" else 14))
             mono = (low * 0.6 + wet * (0.25 if name == "thud" else 0.45)).astype(np.float32)
         mono = acorn_specials.loud(mono)
-    mono = mono.astype(np.float32)
-    _SFX[name] = np.stack([mono, mono], axis=1)
+    _SFX[name] = acorn_specials.both_ears(mono)
     return _SFX[name]
+
+
+REST_S = 120.0  # this long with nothing on screen, and every picture and sound made for the throws is let go
+
+
+def rest() -> None:
+    """Lets go of everything made for throws, splats, specials, scares, memes and shows (pictures and sounds): it's
+    made again, quickly, the next time one is thrown. The critters' films are critter_stage's, which lets go of its
+    own."""
+    PICTURES.forget()
+    _SFX.clear()
+    _BAR.clear()
+    acorn_specials.rest()
 
 
 def _wet(rate: int, rnd, seconds: float, low_hz: float, low: float, k: int, decay: float) -> np.ndarray:
@@ -1353,6 +1373,7 @@ class AcornTossSource(Source):
         self._empty_sent = False
         self._playing: list[list] = []
         self._quiet: np.ndarray | None = None
+        self._shown_at = 0.0  # when something was last on screen; 0: nothing since the last rest
         self.status = "waiting for a throw"
         _LEAVES[source_id] = self
         _SETTINGS.clear()
@@ -1374,6 +1395,8 @@ class AcornTossSource(Source):
 
     def sleep(self) -> None:
         self._playing = []
+        self._shown_at = 0.0
+        rest()
 
     def video_frame(self) -> np.ndarray | drawn.Drawn | None:
         now = time.monotonic()
@@ -1386,13 +1409,16 @@ class AcornTossSource(Source):
             scenes = [sp for sp in PLAYING if sp.born <= now]
         if not shown and not scenes and storm_bar(self.settings, now) is None and banner_picture(now) is None:
             self.status = "waiting for a throw"
+            if self._shown_at and now - self._shown_at > REST_S:
+                self._shown_at, self._playing = 0.0, []
+                rest()
             if self._empty_sent:
                 return None
             self._empty_sent = True
             return painted.clear_frame(W, H)
         if now - self._last < 1.0 / motion.fps(MOST_FPS) - 0.002:
             return None
-        self._last, self._empty_sent = now, False
+        self._last, self._empty_sent, self._shown_at = now, False, now
         self.status = f"{len(shown) + len(scenes)} on screen"
         size = size_px(self.settings)
         folder = custom_pictures(self.settings) if any(t.item.startswith("my:") for t in shown) else []
@@ -1441,13 +1467,13 @@ class AcornTossSource(Source):
                 age = now - t.born
                 if 0 <= age < 0.3 and "whoosh" not in t.heard:
                     t.heard.add("whoosh")
-                    self._playing.append([sfx("whoosh"), 0])
+                    self._playing.append([sfx("whoosh"), 0, 1.0])
                 if FLY_S <= age < FLY_S + 0.4 and "land" not in t.heard:
                     t.heard.add("land")
                     volume = _n(self.settings, f"vol_{t.item}", 100, 0, 200) / 100
-                    self._playing.append([sfx(LAND_SOUND.get(t.item, "splat")) * volume, 0])
+                    self._playing.append([sfx(LAND_SOUND.get(t.item, "splat")), 0, volume])
                     if t.item == "golden":
-                        self._playing.append([acorn_specials.sfx("sparkle"), 0])
+                        self._playing.append([acorn_specials.sfx("sparkle"), 0, 1.0])
             with _LOCK:
                 scenes = list(PLAYING)
             for sp in scenes:
@@ -1456,16 +1482,16 @@ class AcornTossSource(Source):
                 for at, name in acorn_specials.CUES.get(sp.kind, ()):
                     if at <= age < at + 0.5 and (at, name) not in sp.heard:
                         sp.heard.add((at, name))
-                        self._playing.append([acorn_specials.sfx(name) * volume, 0])
+                        self._playing.append([acorn_specials.sfx(name), 0, volume])
         if not self._playing:
             if self._quiet is None or len(self._quiet) != count:
                 self._quiet = np.zeros((count, 2), dtype=np.float32)
             return self._quiet
         block = np.zeros((count, 2), dtype=np.float32)
         for playing in self._playing:
-            sound, at = playing
+            sound, at, volume = playing  # the kept sound itself (never a louder or quieter copy of all of it)
             part = sound[at:at + count]
-            block[:len(part)] += part
+            block[:len(part)] += part if volume == 1.0 else part * volume
             playing[1] = at + count
         self._playing = [p for p in self._playing if p[1] < len(p[0])][-8:]
         level = _n(self.settings, "sound_level", 100, 0, 200) / 100
