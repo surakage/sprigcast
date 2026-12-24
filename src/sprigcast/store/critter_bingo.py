@@ -862,6 +862,14 @@ def paint_board(view: dict, settings: dict[str, Any], detail: float = 1.0):
         status = "Game over" if view.get("over") else (f"Call {len(called)} of {view.get('count', 0)}" if called
                                                         else "Starting…")
         text(W - 236, 14, 210, 40, status, 22, "#cfe3d6", align=Qt.AlignmentFlag.AlignRight)
+        # how far the game is: a thin bar under the title
+        count = max(1, int(view.get("count", 0) or 1))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 22))
+        p.drawRoundedRect(QRectF(26, 56, W - 52, 5), 2.5, 2.5)
+        if called:
+            p.setBrush(accent)
+            p.drawRoundedRect(QRectF(26, 56, max(5.0, (W - 52) * min(1.0, len(called) / count)), 5), 2.5, 2.5)
         # the critter just called, big, in a ring that pops in with it
         scale = _pop(float(view.get("pop", 1.0)))
         ring = QRectF(26, 66, 170, 170)
