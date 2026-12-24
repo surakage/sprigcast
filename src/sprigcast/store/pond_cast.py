@@ -505,9 +505,9 @@ def extension_boost(key: str, name: str, boost: str) -> tuple[bool, str]:
         return False, "Pond Cast doesn't have that."
     place = key.split(":", 1)[0] if ":" in key else "twitch"
     why = cast_for(place, name, key)
-    return why == "ok", {"ok": "Your line is going out!", "off": "Pond Cast isn't out right now. Your cast is saved.",
-                         "offline": "The stream isn't live. Your cast is saved.",
-                         "full": "The pond's line is full. Your cast is saved."}[why]
+    return why == "ok", {"ok": "Your line is going out!", "off": "Pond Cast isn't out right now.",
+                         "offline": "The stream isn't live.",
+                         "full": "The pond's line is full."}[why]
 
 
 def _heard(event: StreamEvent) -> None:
