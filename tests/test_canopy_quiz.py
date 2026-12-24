@@ -219,7 +219,7 @@ def test_find_tile_reads_numbers_names_and_values():
 
 def test_two_rounds_then_the_end_with_leaves_that_never_go_below_zero():
     game = cq.Game(random.Random(1))
-    game.start([_board(1, 3), _board(2, 3)], 0.0)
+    game.start([_board(1, 3), _board(2, 3)], 0.0, settings={"golden_acorns": False})
     now, events = 0.0, []
     for _ in range(4000):
         now += 1.0
@@ -477,3 +477,142 @@ def test_the_host_can_open_answers_before_the_reading_time_is_up(plugin):
     plugin.open_now(settings, 1.0)
     assert game.state == "open" and game.open_at == 1.0 and game.close_at - game.open_at == length
     assert "is open: answer in chat" in plugin.said[-1]
+
+
+
+# Step 4: Golden Acorn, Final Bloom and the tiebreaker -----------------------------------------------------------
+
+def _spare(n):
+    return cq.Clue(f"Spare {n}?", f"Spare{n}", "Spare", "hard")
+
+
+def test_a_golden_acorn_is_hidden_one_in_round_one_and_two_in_round_two():
+    game = cq.Game(random.Random(3))
+    game.start([_board(1), _board(2)], 0.0)
+    assert len(game.boards[0].acorns) == 1 and len(game.boards[1].acorns) == 2
+    assert all(r >= 1 for b in game.boards for _c, r in b.acorns)  # never on the top row
+    off = cq.Game(random.Random(3))
+    off.start([_board(1)], 0.0, settings={"golden_acorns": False})
+    assert not off.boards[0].acorns
+
+
+def test_the_picker_wagers_on_a_golden_acorn_and_plays_it_alone():
+    game = cq.Game(random.Random(3))
+    game.start([_board()], 0.0)
+    game.players["twitch:A"] = cq.Player("twitch:A", "A", "twitch", score=300)
+    game.picker = "twitch:A"
+    spot = next(iter(game.board.acorns))
+    assert game.open_tile(*spot, 0.0, SETTINGS) and game.state == "wager" and game.special == "acorn"
+    assert game.most_wager("twitch:A") == 500  # up to the board's top value with fewer points
+    assert game.wager("kick:B", 100, 1.0, SETTINGS) is None  # only the picker
+    assert game.wager("twitch:A", 9999, 1.0, SETTINGS) == 500 and game.state == "reading"
+    game.tick(game.open_at, SETTINGS)
+    assert game.answer("kick:B", "B", "kick", game.clue.answer, game.open_at, SETTINGS) is None
+    assert game.answer("twitch:A", "A", "twitch", game.clue.answer, game.open_at + 1, SETTINGS)
+    event = game.reveal(game.close_time("youtube", SETTINGS), SETTINGS)
+    assert game.players["twitch:A"].score == 800 and event["special"] == "acorn" and event["wager"] == 500
+
+
+def test_a_golden_acorn_with_no_wager_plays_for_the_tiles_value():
+    game = cq.Game(random.Random(3))
+    game.start([_board()], 0.0)
+    game.players["twitch:A"] = cq.Player("twitch:A", "A", "twitch", score=1000)
+    game.picker = "twitch:A"
+    spot = next(iter(game.board.acorns))
+    game.open_tile(*spot, 0.0, SETTINGS)
+    events = game.tick(game.wager_until, SETTINGS)
+    assert events == [{"kind": "wagers_in"}] and game.wagers["twitch:A"] == game.board.values[spot[1]]
+    game.tick(game.open_at, SETTINGS)
+    game.answer("twitch:A", "A", "twitch", "nope", game.open_at, SETTINGS)
+    game.reveal(game.close_time("youtube", SETTINGS), SETTINGS)
+    assert game.players["twitch:A"].score == 1000 - game.board.values[spot[1]]
+
+
+def _last_round_done(game):
+    for column in game.board.columns:
+        column.used = set(range(len(column.clues)))
+
+
+def test_final_bloom_lets_everyone_with_points_wager_then_answer_once():
+    game = cq.Game(random.Random(3))
+    game.start([_board()], 0.0, _spare(1), None, {"golden_acorns": False})
+    game.players = {"twitch:A": cq.Player("twitch:A", "A", "twitch", score=1000),
+                    "kick:B": cq.Player("kick:B", "B", "kick", score=400),
+                    "youtube:C": cq.Player("youtube:C", "C", "youtube", score=0)}
+    _last_round_done(game)
+    events = game.end_round(10.0, SETTINGS)
+    assert events[0]["kind"] == "final" and game.state == "wager" and game.finalists == ["twitch:A", "kick:B"]
+    assert game.wager("youtube:C", 100, 11.0, SETTINGS) is None  # no points, no Final Bloom
+    assert game.wager("twitch:A", 600, 11.0, SETTINGS) == 600 and game.state == "wager"
+    assert game.wager("kick:B", 9999, 12.0, SETTINGS) == 400 and game.state == "reading"  # all in: the clue shows
+    game.tick(game.open_at, SETTINGS)
+    game.answer("twitch:A", "A", "twitch", "wrong", game.open_at, SETTINGS)
+    game.answer("kick:B", "B", "kick", game.clue.answer, game.open_at + 1, SETTINGS)
+    game.reveal(game.close_time("youtube", SETTINGS), SETTINGS)
+    assert game.players["twitch:A"].score == 400 and game.players["kick:B"].score == 800
+    events = game.after_reveal(game.next_at, SETTINGS)
+    assert events[-1]["kind"] == "over" and events[-1]["results"][0]["name"] == "B"
+
+
+def test_a_finalist_who_says_nothing_loses_their_wager():
+    game = cq.Game(random.Random(3))
+    game.start([_board()], 0.0, _spare(1), None, {"golden_acorns": False})
+    game.players = {"twitch:A": cq.Player("twitch:A", "A", "twitch", score=500)}
+    _last_round_done(game)
+    game.end_round(0.0, SETTINGS)
+    game.wager("twitch:A", 500, 1.0, SETTINGS)
+    game.tick(game.open_at, SETTINGS)
+    game.reveal(game.close_time("youtube", SETTINGS), SETTINGS)
+    assert game.players["twitch:A"].score == 0
+
+
+def test_a_tie_at_the_top_goes_to_sudden_death():
+    game = cq.Game(random.Random(3))
+    game.start([_board()], 0.0, None, _spare(2), {"golden_acorns": False})
+    game.players = {"twitch:A": cq.Player("twitch:A", "A", "twitch", score=700),
+                    "kick:B": cq.Player("kick:B", "B", "kick", score=700),
+                    "youtube:C": cq.Player("youtube:C", "C", "youtube", score=100)}
+    _last_round_done(game)
+    events = game.end_round(0.0, SETTINGS)  # no Final Bloom clue: straight to the tie
+    assert events[0] == {"kind": "tie", "names": ["A", "B"]} and game.special == "tie"
+    game.tick(game.open_at, SETTINGS)
+    assert game.answer("youtube:C", "C", "youtube", game.clue.answer, game.open_at, SETTINGS) is None
+    game.answer("kick:B", "B", "kick", game.clue.answer, game.open_at + 1, SETTINGS)
+    event = game.tick(game.open_at + 2, SETTINGS)[0]  # the first right answer ends it at once
+    assert event["kind"] == "reveal" and event["special"] == "tie" and game.players["kick:B"].score == 700
+    over = game.after_reveal(game.next_at, SETTINGS)[-1]
+    assert [r["name"] for r in over["results"]][:2] == ["B", "A"]
+
+
+def test_chat_wagers_and_hears_about_the_specials(plugin):
+    settings = dict(plugin.CanopyQuizSource.defaults)
+    plugin.start_game(settings, 0.0)
+    game = plugin.GAME
+    assert game.final_clue is not None and game.tie_clue is not None  # dealt from categories off the boards
+    on_board = {clue.id for b in game.boards for c in b.columns for clue in c.clues}
+    assert game.final_clue.id not in on_board and game.tie_clue.id not in on_board
+    game.players["twitch:1"] = cq.Player("twitch:1", "Fern", "twitch", score=200)
+    game.picker = "twitch:1"
+    spot = next(iter(game.board.acorns))
+    plugin.open_clue(settings, 1.0, *spot)
+    assert "Golden Acorn! Fern, you play this one alone" in plugin.said[-1]
+    assert plugin.command("!quiz wager all", "Fern", "twitch:1", "twitch", False, settings, 2.0) == "wager"
+    assert game.wagers["twitch:1"] == game.board.values[-1] and plugin.said[-1].startswith("Fern wagers")
+    view = plugin.view(2.0)
+    assert view["clue"]["special"] == "Golden Acorn" and view["clue"]["value"] == game.board.values[-1]
+
+
+def test_the_specials_paint():
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import canopy_quiz as plugin
+
+    QApplication.instance() or QApplication([])
+    settings = dict(plugin.CanopyQuizSource.defaults)
+    base = plugin.sample_view()
+    for wager in ({"kind": "acorn", "category": "History", "secs": "12", "name": "Fern", "most": 1000, "count": 0,
+                   "of": 0},
+                  {"kind": "final", "category": "Geography", "secs": "25", "name": "", "most": 0, "count": 2,
+                   "of": 3}):
+        image = plugin.paint({**base, "state": "wager", "wager": wager}, settings, 0.5)
+        assert image is not None

@@ -345,6 +345,7 @@ Only needed if you want to change how frames or sound are processed. Read
 | `media.cpp`, `nv12_source.cpp` | Video, GIF and sound files. |
 | `capture_wgc.cpp`, `camera_reader.cpp` | Screen, window and game capture, and cameras (Windows). |
 | `mixer.cpp`, `capture.cpp`, `playback.cpp` | Sound: mixing, capture devices, headphones. |
+| `voice_shift.h` | The voice changer: pitch and formants. |
 | `nv12.cpp`, `writer.cpp` | Making encoder pictures, encoding, writing files and streams. |
 | `segmenter.cpp`; `person_finder.cpp`, `gl_person.cpp` | The person finder behind the Background filter (remove, blur or replace the room): on the graphics card on Windows, on the processor on Macs and Linux. |
 | `face_finder.cpp`; `face_draw.h`, `face_art.cpp` / `gl_face_draw.cpp` | Finding faces on a camera; drawing paint, live eyes and mouth, or the room over the person (Critter Faces). |
