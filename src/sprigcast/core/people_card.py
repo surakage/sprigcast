@@ -187,9 +187,19 @@ def paint_podium(width: int, words: cards.Words, people: list[Person], look: sty
     from sprigcast.core import painted
 
     image, p = painted.canvas(width, height, detail)
-    x, y, w, h, _card, ink, look = cards.body(p, width, height, look, detail)
+    from sprigcast.core import flat_card
+
     pad = 34.0
-    cards.head_bar(p, words, look, y + cards.HEAD_TOP)
+    if flat_card.wanted(look):
+        from dataclasses import replace as _replace
+
+        x, y, w, h = flat_card.frame(p, width, height, look, words.eyebrow, words.chip, words.chip_colour)
+        ink = style.qcolor(look.text)
+        words = _replace(words, eyebrow="", chip="")
+        y -= cards.HEAD_TOP - 26
+    else:
+        x, y, w, h, _card, ink, look = cards.body(p, width, height, look, detail)
+        cards.head_bar(p, words, look, y + cards.HEAD_TOP)
     row_top = _header(p, words, look, x + pad, y, w - 2 * pad, ink)
     count = max(1, min(5, len(people)))
     order = ORDER[count]
@@ -247,7 +257,8 @@ def paint_podium(width: int, words: cards.Words, people: list[Person], look: sty
 
 
 def paint_spotlight(width: int, words: cards.Words, person: Person, line: str, look: style.Style,
-                    detail: float = 1.0, height: int = cards.H, chip_colour: str = "", wrap: int = 3):
+                    detail: float = 1.0, height: int = cards.H, chip_colour: str = "", wrap: int = 3,
+                    quote: str = ""):
     """One viewer on the glass card: their picture at the left (crowned for Fan Crown), the top line, the big
     words and a line under them. The alert uses it too: picture, name, what they did, and the place's chip."""
     from PySide6.QtCore import QPointF, QRectF, Qt
@@ -255,6 +266,13 @@ def paint_spotlight(width: int, words: cards.Words, person: Person, line: str, l
 
     from sprigcast.core import painted
 
+    from sprigcast.core import flat_card
+
+    if flat_card.wanted(look):  # (user 2026-12-24) the flat card: a viewer's own message gets its own strip
+        spec = flat_card.from_words(words, look)
+        spec = flat_card.replace(spec, person=person, line=line, quote=quote, title_px=56 * look.scale,
+                                 tag_colour=chip_colour or spec.tag_colour, centre=False)
+        return flat_card.paint(width, height, spec, look, detail)
     image, p = painted.canvas(width, height, detail)
     x, y, w, h, _card, ink, look = cards.body(p, width, height, look, detail)
     flat = bool(look.head) and cards._eyebrow_shown(words, look)

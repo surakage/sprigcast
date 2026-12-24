@@ -96,23 +96,40 @@ def edge(p, season, x: float, y: float, w: float, h: float, look) -> None:
         _icicles(p, x, y + h, w, _radius(look, h))
 
 
-def _snow(p, x: float, y: float, w: float, r: float) -> None:
-    """Snow lying on the card: it follows the top edge and wraps down round both corners, deeper in the middle
+def edge_top(p, season, x: float, y: float, w: float, r: float, left_round: bool = True,
+             right_round: bool = True, radius: float | None = None, drips: bool = True) -> None:
+    """A season's top edge along one stretch of a card's outline (a tab's top, the pane's top between tabs)."""
+    if part(season, "top") == "snow" and w > 12:
+        full = r if radius is None else radius
+        _snow(p, x, y, w, full if left_round else 0.0, full if right_round else 0.0, drips)
+
+
+def edge_foot(p, season, x: float, foot: float, w: float, r: float) -> None:
+    if part(season, "foot") == "icicles":
+        _icicles(p, x, foot, w, r)
+
+
+def _snow(p, x: float, y: float, w: float, r: float, r_right: float | None = None, drips: bool = True) -> None:
+    """Snow lying on the card: it follows the top edge and wraps down round a round corner, deeper in the middle
     of each drift, with a drip here and there. Its foot is the card's own edge, so it reads as lying on it."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QPainterPath, QPainterPathStroker, QPen
 
+    rl, rr = r, (r if r_right is None else r_right)
     top = QPainterPath()
-    top.moveTo(QPointF(x, y + r * 0.9 + 6))
-    top.lineTo(QPointF(x, y + r))
-    if r > 0:
-        top.arcTo(QRectF(x, y, 2 * r, 2 * r), 180, -90)
-    top.lineTo(QPointF(x + w - r, y))
-    if r > 0:
-        top.arcTo(QRectF(x + w - 2 * r, y, 2 * r, 2 * r), 90, -90)
-    top.lineTo(QPointF(x + w, y + r * 0.9 + 6))
+    if rl > 0:
+        top.moveTo(QPointF(x, y + rl * 0.9 + 5))
+        top.lineTo(QPointF(x, y + rl))
+        top.arcTo(QRectF(x, y, 2 * rl, 2 * rl), 180, -90)
+    else:
+        top.moveTo(QPointF(x + 3, y))
+    top.lineTo(QPointF(x + w - max(rr, 3.0), y))
+    if rr > 0:
+        top.arcTo(QRectF(x + w - 2 * rr, y, 2 * rr, 2 * rr), 90, -90)
+        top.lineTo(QPointF(x + w, y + rr * 0.9 + 5))
+    r = max(rl, rr)
     stroker = QPainterPathStroker()
-    stroker.setWidth(7.0)
+    stroker.setWidth(7.0 if drips else 5.0)
     stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
     stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     snow = stroker.createStroke(top)
@@ -125,7 +142,7 @@ def _snow(p, x: float, y: float, w: float, r: float) -> None:
         snow = snow.united(mound)
         at += size * rnd.uniform(1.6, 2.6)
     at = x + r + rnd.uniform(10, 40)
-    while at < x + w - r - 10:  # a few drips over the edge
+    while drips and at < x + w - r - 10:  # a few drips over the edge
         drop = rnd.uniform(5.0, 10.0)
         drip = QPainterPath()
         drip.addRoundedRect(QRectF(at - 2.6, y, 5.2, drop), 2.6, 2.6)

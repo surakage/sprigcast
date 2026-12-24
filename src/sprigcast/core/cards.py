@@ -831,6 +831,10 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
 
     from sprigcast.core import painted
 
+    from sprigcast.core import flat_card
+
+    if flat_card.wanted(look):  # (user 2026-12-24) the flat looks: tabs on a pane, every word fitted before drawn
+        return flat_card.paint(width, H, flat_card.from_words(words, look), look, detail)
     image, p = painted.canvas(width, H, detail)
     x, y, w, h, card, ink, look = body(p, width, H, look, detail, text_colour, card_colour)
     accent = look.accent

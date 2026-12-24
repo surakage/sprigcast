@@ -658,11 +658,12 @@ def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.
 
         a = alert_card(event, settings, left, enter)
         line = a.line + (f" · {a.num} {a.unit}" if a.num else "")
-        if a.say:
+        flat = bool(look.head)  # (flat look) their own words get their own strip, the card's whole width
+        if a.say and not flat:
             line = f"{line} · “{a.say}”" if line else f"“{a.say}”"
         shown = cards.Words(cards.marked(a.name), eyebrow=a.flag or a.top, chip=a.place)
         return paint_spotlight(W, shown, Person(a.name, a.photo or a.art), line, look, detail, height=H,
-                               wrap=WRAP_LINES)  # (user 2026-12-10) every detail shown, never cut
+                               wrap=WRAP_LINES, quote=a.say if flat else "")  # (user 2026-12-10) never cut
     big, small = words(event, settings, mark=True)
     return paint_fitted(big, small, settings, detail, *tag_of(event))
 
