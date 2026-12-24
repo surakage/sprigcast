@@ -73,7 +73,7 @@ Wels Catfish|Silurus glanis|Big rivers and lakes of Europe|Fish, frogs and water
 Taimen|Hucho taimen|Cold rivers of Mongolia and Siberia|Fish, and now and then small mammals|The largest member of the salmon family
 Red Swamp Crayfish|Procambarus clarkii|Swamps and ditches, first of the southern United States|Plants, snails, insects and dead things|The crayfish of Louisiana cooking
 Signal Crayfish|Pacifastacus leniusculus|Streams and lakes, first of western North America|Plants, insects, snails and small fish|Named for the pale patch at the joint of each claw
-Ghost Shrimp|Palaemonetes paludosus|Weedy ponds and streams of the southeastern United States|Algae and tiny animals|So clear that its insides show
+Ghost Shrimp|Palaemon paludosus|Weedy ponds and streams of the southeastern United States|Algae and tiny animals|So clear that its insides show
 Freshwater Crab|Potamon fluviatile|Streams and lakes of southern Europe|Snails, insects, frogs and plants|Digs burrows in the bank and can walk over land
 Freshwater Mussel|Unionidae|River and lake beds worldwide|Tiny food filtered from the water|Its young ride for a while on the gills of fish
 Apple Snail|Pomacea|Warm ponds and marshes, first of South America|Water plants|Has both a gill and a lung, and lays pink eggs above the water
@@ -85,7 +85,7 @@ Red Snapper|Lutjanus campechanus|Reefs of the Gulf of Mexico and western Atlanti
 Blue Crab|Callinectes sapidus|Bays and estuaries of the western Atlantic|Clams, fish, plants and other crabs|Its back legs are paddles for swimming
 Shore Crab|Carcinus maenas|Rocky and muddy shores, first of Europe|Clams, snails and worms|Has spread to coasts all round the world
 Hermit Crab|Pagurus bernhardus|Shores and sea beds of the northeast Atlantic|Scraps, algae and tiny animals|Moves to a bigger empty shell as it grows
-Pink Shrimp|Farfantepenaeus duorarum|Sandy sea beds from the Carolinas to the Gulf of Mexico|Worms, algae and scraps|Buries itself in the sand by day
+Pink Shrimp|Penaeus duorarum|Sandy sea beds from the Carolinas to the Gulf of Mexico|Worms, algae and scraps|Buries itself in the sand by day
 American Lobster|Homarus americanus|Cold, rocky coasts of the northwest Atlantic|Crabs, clams, sea stars and fish|One claw crushes and the other cuts
 Spiny Lobster|Panulirus argus|Reefs of the Caribbean and Florida|Snails, clams and crabs|Has no big claws, and marches in single file
 Mantis Shrimp|Odontodactylus scyllarus|Coral reefs of the Indian and Pacific Oceans|Snails, crabs and clams|Its club strikes fast enough to break shells
