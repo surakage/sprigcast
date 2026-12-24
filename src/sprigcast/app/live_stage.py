@@ -41,19 +41,24 @@ from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.style_calls import remember as _remember
 from sprigcast.core.lang import tr, tt
 
-SIDE_WIDTH = 360  # Chat: the whole right side of Live
+SIDE_WIDTH = 380  # Chat: the whole right side of Live, top to bottom (0.8 flat layout)
+STAGE_PAD, BAR_HEIGHT = 14, 48  # (0.8) the room round the pictures, the slim row over them
 SHORT_STAGE = 620  # (Dew, build 22) under this, the bottom row gives Chat the height its lines ask for
 LOW_STAGE, LOW_SHARE = 760, 0.395  # under this height the bottom row keeps to its share, so the canvases get the rest
-BOTTOM_HEIGHT = 300  # the Blooms | Sound | Destinations row under the canvas
-GAP = 20
+BOTTOM_HEIGHT = 268  # the Blooms | Sound | Destinations row under the canvas
+# (0.8 flat layout, user OK 12-23 9:08 PM CT) panes touch the window's edges and each other: the 1 px between them
+# is the hairline, the stage's own background (theme.EDGE) showing through. No card edges, shadows or gradients.
+GAP = 1
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the gaps, Chat's column and each card's least
 # width give up room so the canvases keep theirs. NARROW_UNDER is the stage's width where that starts.
-NARROW_UNDER, NARROW_GAP, NARROW_SIDE = 1240, 12, 232  # (232: room for the bottom cards whole, real PC 2026-12-03)
+NARROW_UNDER, NARROW_GAP, NARROW_SIDE = 1240, 1, 264  # (232: room for the bottom cards whole, real PC 2026-12-03)
 NARROW_LEAST = {"blooms": 200, "blooms_wide": 240, "sound": 180}
 NARROW_MIN_WIDTH = 1000  # what the narrow layout needs across (a 1024-wide screen leaves 1008)
 # Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER, Clip, Screenshot and Virtual Cam show
 # their icons alone. SMALL_MIN_WIDTH is what that layout needs across.
-SMALL_UNDER, SMALL_MIN_WIDTH = 1000, 780
+SMALL_UNDER, SMALL_MIN_WIDTH, SMALL_SIDE = 1000, 780, 232
+MID_UNDER, MID_SIDE = 1600, 312
+BARE_PLACES_UNDER = 1100  # (0.8) Destinations shows logos and switches alone under this  # (0.8) a laptop screen: Chat a little narrower, so the bottom row keeps its columns
 
 
 
@@ -81,7 +86,7 @@ class _RowDrag(QObject):
     def _gap_at(self, x: int) -> int | None:
         cards = self._cards()
         for i in range(len(cards) - 1):
-            if cards[i].geometry().right() - 2 <= x <= cards[i + 1].geometry().left() + 2:
+            if cards[i].geometry().right() - 4 <= x <= cards[i + 1].geometry().left() + 4:  # (the hairline, and air to grab it)
                 return i
         return None
 
@@ -208,21 +213,25 @@ def pill(text: str, style: str = "") -> QPushButton:
 
 
 # The header's Record and Go live: shorter than the old card's big button, still round (radius = half).
-HEADER_PILL_HEIGHT = 40
+HEADER_PILL_HEIGHT = 36  # (0.8 flat layout) one height across the header
 # Their height is pinned in the style too: the app's QPushButton min-height otherwise won over setFixedHeight once
 # the theme was applied, and Record came out 20 px tall, too short for its round ends (CI, 2026-12-02).
 _PIN = f"min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT - 2}px;"  # inside the 1 px edge
 # (user 2026-12-04) Record is its icon alone on the plain grey round button, so the recording blink stands out;
 # while recording its dot blinks red. Pause sits beside it the same way: amber with two bars, green to resume.
-HEADER_RECORD_STYLE = theme.pearl_disc(HEADER_PILL_HEIGHT)
-RECORD_BLINK = "#e8203a"  # the red the recording dot blinks to, on the off-white button
-HEADER_RECORDING_STYLE = HEADER_RECORD_STYLE  # the same grey: the blinking red dot says "recording"
+# (0.8 flat layout, user OK 12-23 9:08 PM CT: "Record and Go Live were round icon bubbles, now buttons with words")
+# Record is a plain raised pill with its word; its ⌄ (the recording menu) sits beside it. The dot stays plain ink until
+# it records (user 2026-12-04: a red dot looked like it was recording), then blinks red.
+HEADER_RECORD_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 34px 0px 12px", extra=_PIN + " font-weight: 800;")  # (room for its ⌄ inside)
+RECORD_BLINK = "#e8203a"  # the red the recording dot blinks to
+HEADER_RECORDING_STYLE = HEADER_RECORD_STYLE  # the same pill: the blinking red dot and "Recording" say it
 # Pause (user 2026-12-03: "set a color for pause"): Defaults' amber, "hold on"; Resume is Save's green, "carry on"
 # (user 2026-12-04) Pause wears the same off-white bubble: dark bars normally, amber bars while paused
-HEADER_PAUSE_STYLE = HEADER_RESUME_STYLE = HEADER_RECORD_STYLE
+HEADER_PAUSE_STYLE = HEADER_RESUME_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px", extra=_PIN + (
+    f" min-width: {HEADER_PILL_HEIGHT - 2}px; max-width: {HEADER_PILL_HEIGHT - 2}px;"))
 PAUSED_INK = "#e0901c"
 # A place whose server won't connect, named beside Go live before it's pressed: amber, never pink (pink is Live).
-HEADER_WARN_STYLE = theme.button_style(20, "0 16px", extra=_PIN) + (
+HEADER_WARN_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0 16px", extra=_PIN) + (  # (a radius past half the height drew square corners)
     f"QPushButton {{ color: {theme.WARN}; border-color: {theme.WARN}; background: transparent; }}"
     f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; border-color: {theme.WARN}; }}")
 # (user 2026-12-04 "the same for go live just the icon and it blinks when its live ... so we can save space at the
@@ -230,8 +239,17 @@ HEADER_WARN_STYLE = theme.button_style(20, "0 16px", extra=_PIN) + (
 # (Go's colour); while live the bubble turns On Air pink and the waves blink white / deep pink (a click ends it).
 # (user 2026-12-04 "live should match the record color since it will be blinking as well") the same off-white
 # bubble as Record: dark waves while waiting, blinking On Air pink while live
-HEADER_GO_STYLE = HEADER_END_STYLE = theme.pearl_disc(HEADER_PILL_HEIGHT)
-LIVE_BLINK = "#e6337f"  # On Air pink
+# (0.8 flat layout, user OK 12-23) the one loud button: Go Live in Go's green with its word; live, it turns On Air pink
+# and says End Stream, its waves blinking white and pale pink.
+HEADER_GO_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 18px 0px 14px", extra=_PIN + " font-weight: 800;") + (
+    f"QPushButton {{ background: {theme.ACCENT}; color: {theme.ACCENT_TEXT}; border-color: #2fae6b; }}"
+    f"QPushButton:hover {{ background: {theme.ACCENT_HOVER}; border-color: #2fae6b; }}"
+    f"QPushButton:pressed {{ background: #3cc27c; }}")
+HEADER_END_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 18px 0px 14px", extra=_PIN + " font-weight: 800;") + (
+    f"QPushButton {{ background: {theme.LIVE}; color: #ffffff; border-color: {theme.LIVE_EDGE}; }}"
+    f"QPushButton:hover {{ background: {theme.LIVE_HOVER}; border-color: {theme.LIVE_EDGE}; }}")
+LIVE_BLINK = "#ffd6e4"  # the waves' second step on the pink button
+GO_INK = theme.ACCENT_TEXT
 
 VIEWS = (  # (key, label, icon, tooltip): which canvases Live's stage shows
     ("both", "Both", "dual", "Show both canvases"),
@@ -530,7 +548,7 @@ class GardenCheck(QPushButton):
         fill = theme.PANEL
         if theme.mode_in_use == "light":  # (Light: a shade darker, like the buttons beside it)
             fill = theme.pearl_fill(theme.BUTTON_FILL)  # (user 2026-12-04) the pearl bubble, like Light's buttons
-        self.setStyleSheet(f"#gardenCheck {{ background: {fill}; border: 2px solid {edge}; border-radius: 20px; }}"
+        self.setStyleSheet(f"#gardenCheck {{ background: {fill}; border: 2px solid {edge}; border-radius: {HEADER_PILL_HEIGHT // 2}px; }}"  # (half its height: more drew it square)
                            f"#gardenCheck:hover {{ background: {theme.BUTTON_HOVER}; }}")
 
     def set_on_air(self, on_air: bool) -> None:
@@ -711,14 +729,32 @@ SURE_STYLE = theme.button_style(9, "0px 10px", extra="min-height: 26px; max-heig
     f"QPushButton {{ background: {theme.BAD}; color: #ffffff; border-color: {theme.BAD}; }}")
 
 
+class FlatPane(QFrame):
+    """(0.8 flat layout, user 12-23 "Strengthen them") a pane: the pane fill, and its title (the layout's first row) on
+    a plain tinted bar with a line under it. Plain fills and lines only, painted once per resize or change."""
+
+    titled = True
+    bar = 44  # the title bar's height: the title row sits in its middle (the card's top margin)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        if not self.titled:
+            return
+        p = QPainter(self)
+        p.fillRect(0, 0, self.width(), self.bar, QColor(theme.PANE_TITLE))
+        p.fillRect(0, self.bar, self.width(), 1, QColor(theme.PANE_LINE))
+        p.end()
+
+
 def side_card() -> QFrame:
-    """A soft rounded card for a side-column section, padded so nothing touches its edges."""
-    card = QFrame()
+    """A flat pane for one of Live's sections (0.8): the pane colour, no edge and no corners; the hairline between
+    panes is the stage behind them. Padded so nothing touches its edges."""
+    card = FlatPane()
     card.setObjectName("sideCard")
-    card.setStyleSheet(f"#sideCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 22px; }}")
+    card.setStyleSheet(theme.flat_pane("sideCard"))
     layout = QVBoxLayout(card)
-    layout.setContentsMargins(18, 16, 18, 18)
-    layout.setSpacing(14)
+    layout.setContentsMargins(14, 9, 14, 12)  # (the title row in the middle of FlatPane.bar)
+    layout.setSpacing(14)  # (the title bar's line sits in this)
     return card
 
 
@@ -1134,7 +1170,9 @@ class LiveSide(QWidget):
         head.setSpacing(12)
         self.garden = GardenCheck()  # the status pill: the window places it in the middle of the top bar
         self.record = pill("", HEADER_RECORD_STYLE)
-        self.record.setFixedSize(HEADER_PILL_HEIGHT, HEADER_PILL_HEIGHT)
+        self.record.setFixedHeight(HEADER_PILL_HEIGHT)
+        self.record.setProperty("word", tt("Record"))
+        self.record.setText(" " + tt("Record"))
         self.record.setAccessibleName(tr("Record"))
         self._record_icon(on=False, lit=False)
         self.record.setToolTip(tr("Record the canvases ticked in Recording Settings, to your recordings folder"))
@@ -1153,17 +1191,23 @@ class LiveSide(QWidget):
             f"QPushButton#recordMore {{ background: transparent; border: none; border-radius: 11px; padding: 0px;"
             f" min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT - 2}px; }}"
             f"QPushButton#recordMore:hover {{ background: {theme.RAISED}; }}")
-        record_pair = QHBoxLayout()
-        record_pair.setContentsMargins(0, 0, 0, 0)
-        record_pair.setSpacing(2)
-        record_pair.addWidget(self.record)
-        record_pair.addWidget(self.record_more)
-        head.addLayout(record_pair)
+        # (user 12-24) the ⌄ sits inside Record's pill, so it reads as Record's own menu
+        self.record_more.setParent(self.record)
+        self.record_more.setFixedSize(26, HEADER_PILL_HEIGHT - 8)
+        self.record_more.setStyleSheet(
+            f"QPushButton#recordMore {{ background: transparent; border: none; border-left: 1px solid {theme.EDGE};"
+            f" border-radius: 0px; padding: 0px; min-height: 0px; }}"
+            f"QPushButton#recordMore:hover {{ background: {theme.RAISED_HOVER}; }}")
+        inside = QHBoxLayout(self.record)  # (no event filter: a layout keeps it at the pill's right edge)
+        inside.setContentsMargins(0, 0, 6, 0)
+        inside.addStretch(1)
+        inside.addWidget(self.record_more, 0, Qt.AlignmentFlag.AlignVCenter)
+        head.addWidget(self.record)
         # Shown only while recording: pause and carry on in the same file.
         self.on_pause: Callable[[], None] = lambda: None
         self.pause = pill("", HEADER_PAUSE_STYLE)
         self.pause.setFixedSize(HEADER_PILL_HEIGHT, HEADER_PILL_HEIGHT)
-        self.pause.setIcon(icons.icon("pack:pause", theme.PEARL_INK, 18))
+        self.pause.setIcon(icons.icon("pack:pause", theme.TEXT, 18))
         self.pause.setIconSize(QSize(18, 18))
         self.pause.setAccessibleName(tr("Pause"))
         self.pause.setToolTip(tr("Pause the recording. Resume carries on in the same file."))
@@ -1179,11 +1223,12 @@ class LiveSide(QWidget):
         head.addWidget(self.unreachable)
         self._unreachable_names: list[str] = []
         self.live = pill("", HEADER_GO_STYLE)
-        self.live.setFixedSize(HEADER_PILL_HEIGHT, HEADER_PILL_HEIGHT)
+        self.live.setFixedHeight(HEADER_PILL_HEIGHT)
         self.live.setAccessibleName(tt("Go live"))
+        self.live.setText(" " + tt("Go live"))
         self.live.setToolTip(tr("Go live on every place that's switched on"))
-        self.live.setIcon(icons.icon("broadcast", theme.PEARL_INK, 22))  # Version 1: the on-air waves
-        self.live.setIconSize(QSize(22, 22))
+        self.live.setIcon(icons.icon("broadcast", GO_INK, 18))  # Version 1: the on-air waves
+        self.live.setIconSize(QSize(18, 18))
         self.live.clicked.connect(on_live)
         head.addWidget(self.live)
         for w in (self.record, self.live):
@@ -1192,7 +1237,7 @@ class LiveSide(QWidget):
         # Under the canvases: which canvases to show, then Clip, Screenshot and Virtual Cam.
         self.stage_bar = QWidget()
         bar_box = QVBoxLayout(self.stage_bar)
-        bar_box.setContentsMargins(0, 0, 0, 0)
+        bar_box.setContentsMargins(0, 7, 0, 7)  # (0.8) centred in the slim row
         bar_box.setSpacing(6)
         bar = self.bar_row = QHBoxLayout()
         bar.setSpacing(12)
@@ -1205,6 +1250,10 @@ class LiveSide(QWidget):
             button.clicked.connect(lambda _=False, k=key: self._view_clicked(k))
             self.view_buttons[key] = button
         bar.addWidget(self.view_group)
+        self.view_slot = QHBoxLayout()  # (0.8) the transition chip sits beside the shapes (the window fills it)
+        self.view_slot.setContentsMargins(0, 0, 0, 0)
+        bar.addLayout(self.view_slot)
+        bar.addStretch(1)  # (0.8) the tools on the right of the slim row over the pictures
         self.tools_group = BarGroup(track=False)
         self.clip = tool_disc("clip", CLIP_HUE, "", "Clip", checkable=True)
         self.clip.clicked.connect(on_clip)
@@ -1389,12 +1438,22 @@ class LiveSide(QWidget):
             if not self.editing:
                 self._row_high(box)
 
+    def set_places_bare(self, bare: bool) -> None:
+        """(0.8, Petal's flat plan) under 1100 px wide, Destinations shows each place's logo and switch alone; the name
+        is in the row's tooltip."""
+        if bare == getattr(self, "places_bare", False):
+            return
+        self.places_bare = bare
+        for _tile, name, _note, _switch in getattr(self, "place_rows", {}).values():
+            name.setVisible(not bare)
+
     def _row_high(self, box: QPushButton) -> None:
-        """A destination's raised row with the card's edge, as the sounds beside it, at its height."""
-        high = 34 if self.low else 40
-        box.setStyleSheet(f"#placeRow {{ background: {theme.RAISED}; border: 1px solid {theme.CARD_EDGE};"
-                          f" border-radius: 12px; padding: 0; text-align: left; min-height: {high - 2}px;"
-                          f" max-height: {high - 2}px; }}#placeRow:hover {{ background: {theme.RAISED_HOVER}; }}")
+        """A destination's line at its height. (0.8 flat layout) a flat line on the pane, as the sounds beside it: a soft
+        fill only under the pointer."""
+        high = 32 if self.low else 36
+        box.setStyleSheet(f"#placeRow {{ background: transparent; border: none;"
+                          f" border-radius: 8px; padding: 0; text-align: left; min-height: {high}px;"
+                          f" max-height: {high}px; }}#placeRow:hover {{ background: {theme.RAISED}; }}")
         box.setFixedHeight(high)
 
     def set_last_stream(self, record) -> None:
@@ -1446,7 +1505,9 @@ class LiveSide(QWidget):
         self.live.setAccessibleName(tt("End stream") if live else tt("Go live"))
         self.live.setToolTip(tr("Live. Click to end the stream.") if live else tr("Go live on every place that's switched on"))
         self.live.setStyleSheet(HEADER_END_STYLE if live else HEADER_GO_STYLE)
-        self.live.setIcon(icons.icon("broadcast", LIVE_BLINK if live else theme.PEARL_INK, 22))
+        self._live_word = tt("End stream") if live else tt("Go live")
+        self.live.setText("" if getattr(self, "_header_bare", False) else " " + self._live_word)
+        self.live.setIcon(icons.icon("broadcast", "#ffffff" if live else GO_INK, 18))
         # while live the waves blink, the same cheap swap as Record's dot (two cached icons, one small repaint)
         blink = getattr(self, "_live_blink", None)
         if live:
@@ -1463,15 +1524,15 @@ class LiveSide(QWidget):
 
     def _live_blink_step(self) -> None:
         self._live_dim = not getattr(self, "_live_dim", False)
-        self.live.setIcon(icons.icon("broadcast", theme.PEARL_INK if self._live_dim else LIVE_BLINK, 22))
+        self.live.setIcon(icons.icon("broadcast", LIVE_BLINK if self._live_dim else "#ffffff", 18))
 
     def set_unreachable(self, names: list[str], why: str = "", text: str | None = None) -> None:
         """The places whose server wouldn't connect when last tried, named beside Go live (hidden while live:
         Destinations shows each place's health then). Go live still sends to the others."""
         self._unreachable_names = list(names)
         if names:
-            text = text or (tr("{name} won't connect", name=names[0]) if len(names) == 1 else
-                            tr("{count} places won't connect", count=len(names)))
+            text = tt(text) if text else (tt("{name} won't connect", name=names[0]) if len(names) == 1 else
+                                          tt("{count} places won't connect", count=len(names)))  # short status: Title Case
             self.unreachable.setText("  " + text)
             self.unreachable.setToolTip((tr(why) + "\n\n" if why else "") +
                                         tr("Go live still sends to the others. Click for the Stream doctor."))
@@ -1504,12 +1565,15 @@ class LiveSide(QWidget):
         if bare == getattr(self, "_header_bare", False):
             return
         self._header_bare = bare
+        # (0.8) a small window: Record and Go Live show their icons alone; their tooltips say what each does
+        self.record.setText("" if bare else " " + str(self.record.property("word")))
+        self.live.setText("" if bare else " " + getattr(self, "_live_word", tt("Go live")))
 
     def _record_icon(self, on: bool, lit: bool) -> None:
         """The icon pack's Record (Version 1): white on pink while recording, pink while paused."""
         # Petal's final record-icon mockups: the pack's plain Record icon, white on the pink button while recording.
         # Waiting: plain ink (a red dot "look like its actively recording": user 2026-12-04)
-        colour = RECORD_BLINK if lit else theme.PEARL_INK  # dark while waiting; red when recording
+        colour = RECORD_BLINK if lit else theme.TEXT  # plain ink while waiting; red when recording
         self.record.setIcon(icons.icon("record", colour, 20))
         self.record.setIconSize(QSize(20, 20))
         # (user 2026-12-04) while recording the dot blinks red / the button's plain ink once a second: two cached icons
@@ -1528,17 +1592,20 @@ class LiveSide(QWidget):
 
     def _record_blink_step(self) -> None:
         self._blink_red = not getattr(self, "_blink_red", False)
-        self.record.setIcon(icons.icon("record", RECORD_BLINK if self._blink_red else theme.PEARL_INK, 20))
+        self.record.setIcon(icons.icon("record", RECORD_BLINK if self._blink_red else theme.TEXT, 20))
 
     def set_recording(self, on: bool, paused: bool = False) -> None:
         """The button always says Record: pink means on (and plain again while paused). Pause shows beside it
         while recording."""
         lit = on and not paused
         self.record.setStyleSheet(HEADER_RECORDING_STYLE if lit else HEADER_RECORD_STYLE)
+        self.record.setProperty("word", tt("Paused") if paused else (tt("Recording") if on else tt("Record")))
+        if not getattr(self, "_header_bare", False):
+            self.record.setText(" " + str(self.record.property("word")))
         self._record_icon(on, lit)
         self.record.setToolTip((tr("Paused. Click to stop and save.") if paused else (tr("Recording. Click to stop.") if on else tr("Record the canvases ticked in Recording Settings, to your recordings folder"))))
         self.pause.setVisible(on)
-        self.pause.setIcon(icons.icon("pack:pause", PAUSED_INK if paused else theme.PEARL_INK, 18))
+        self.pause.setIcon(icons.icon("pack:pause", PAUSED_INK if paused else theme.TEXT, 18))
         self.pause.setAccessibleName(tr("Resume") if paused else tr("Pause"))
         self.pause.setToolTip(tr("Resume: carry on in the same file") if paused
                               else tr("Pause the recording. Resume carries on in the same file."))
@@ -1683,7 +1750,7 @@ class LiveSide(QWidget):
             # The row's height in the style sheet too: the app's QPushButton min-height would win at polish.
             box.setObjectName("placeRow")  # a raised row with the card's edge, as the sounds beside it
             box.setCursor(Qt.CursorShape.PointingHandCursor)
-            box.setToolTip(tr("Open this place's settings"))
+            box.setToolTip(place.name + "\n" + tr("Open this place's settings"))
             box.clicked.connect(lambda _=False, pid=place.id: self.on_destination(pid))
         else:
             box = _PlaceBox()
@@ -1692,10 +1759,10 @@ class LiveSide(QWidget):
             box.setStyleSheet(f"#placeEdit {{ background: {theme.RAISED}; border: 1px solid {theme.CARD_EDGE};"
                               " border-radius: 14px; }")
             box.setCursor(Qt.CursorShape.OpenHandCursor)
-            box.setToolTip(tr("Drag to reorder"))
+            box.setToolTip(place.name + "\n" + tr("Drag to reorder"))
         box.owner = self  # a press and a pull starts dragging it (_PlaceDrag)
         outer = QVBoxLayout(box)
-        outer.setContentsMargins(*((6, 8, 8, 8) if self.editing else (8, 0, 8, 0)))
+        outer.setContentsMargins(*((6, 8, 8, 8) if self.editing else (2, 0, 2, 0)))
         outer.setSpacing(10 if self.editing else 6)
         line = QHBoxLayout()
         line.setSpacing(5 if self.editing else 12)
@@ -1744,6 +1811,7 @@ class LiveSide(QWidget):
         else:
             self._row_high(box)
         self.place_rows[place.id] = (tile, name, note, switch)
+        name.setVisible(not getattr(self, "places_bare", False))  # (0.8: under 1100 the logo says it, in Edit too)
         box.setProperty("place_id", place.id)
         if self.editing:
             tools_row = QHBoxLayout()
@@ -1902,11 +1970,11 @@ class StageCard(QFrame):
     def __init__(self):
         super().__init__()
         self.setObjectName("stageCard")
-        self.setStyleSheet(f"#stageCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 28px; }}"
-                           "#stageCard QSplitter::handle { background: transparent; }")
+        # (0.8) the well the pictures sit in: the window's deepest colour, flat, so the pictures stand out
+        self.setStyleSheet(theme.flat_pane("stageCard", theme.BG) + "#stageCard QSplitter::handle { background: transparent; }")
         self.root = QVBoxLayout(self)
-        self.root.setContentsMargins(24, 24, 24, 18)
-        self.root.setSpacing(16)
+        self.root.setContentsMargins(STAGE_PAD, 0, STAGE_PAD, STAGE_PAD)
+        self.root.setSpacing(0)
         self.holder = QVBoxLayout()  # the main window puts its canvas splitter in here
         self.holder.setContentsMargins(0, 0, 0, 0)
         self.root.addLayout(self.holder, 1)
@@ -1927,13 +1995,16 @@ class StageCard(QFrame):
         self._lead_at: int | None = None
 
     def set_bar(self, bar: QWidget) -> None:
+        """(0.8) The slim row over the pictures: shapes and the transition on the left, the tools on the right."""
         self._bar = bar
-        self.bar_row.addWidget(bar)
-        self.bar_row.addStretch(1)
-        self.root.addLayout(self.bar_row)
+        self.bar_row.addWidget(bar, 1)
+        self.bar_row.setContentsMargins(0, 0, 0, 0)
+        bar.setMinimumHeight(BAR_HEIGHT)
+        self.root.insertLayout(0, self.bar_row)
 
     def center_bar(self) -> None:
-        """Under the horizontal canvas's middle; kept inside the card when the bar is wider than the room."""
+        """(0.8) The bar spans the stage's top now: nothing to centre."""
+        return
         bar, preview = self._bar, self.anchor()
         lead = None
         if bar is not None and preview is not None and preview.isVisible() and hasattr(preview, "canvas_rect"):
@@ -2076,24 +2147,31 @@ class LiveStage(QWidget):
     def __init__(self, side: LiveSide):
         super().__init__()
         self.setObjectName("liveStage")
-        self.setStyleSheet(f"#liveStage {{ background: {theme.CHROME}; }}")
+        # (0.8) the hairlines: the panes sit GAP (1 px) apart on this colour, flush with the window's edges
+        self.setStyleSheet(f"#liveStage {{ background: {theme.PANE_LINE}; }}")  # (Petal's separation rule: a line that reads)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        root = self.root_box = QVBoxLayout(self)
-        root.setContentsMargins(GAP, 8, GAP, GAP)  # one gap size around and between every card
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 1, 0, 0)  # (the 1 px: the hairline under the header)
+        outer.setSpacing(GAP)
+        root = self.root_box = QVBoxLayout()
+        root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(GAP)
+        outer.addLayout(root, 1)
         self.side = side
         self.narrow, self.small, self._blooms_wide = False, False, False
         self.on_narrow: Callable[[bool], None] = lambda _narrow: None  # the window shortens the Blooms chip
         # Chat beside the canvases, level with them, and Blooms | Sound | Destinations across the whole width under
         # both (user 2026-12-04: "bring back the chat the way it was inline with the canvas and then space the
         # three cards at the bottom"; it had run the full height on the right since 2026-12-02).
+        # (0.8 flat layout, user OK 12-23) Chat runs the whole height on the right again, and the bottom row is
+        # under the stage only.
         top = self.top_row = QHBoxLayout()
         top.setSpacing(GAP)
         self.card = StageCard()
         self.card.set_bar(side.stage_bar)
         top.addWidget(self.card, 1)
-        top.addWidget(side)  # Chat (and any other Live panels), as tall as the stage
         root.addLayout(top, 1)
+        outer.addWidget(side)  # Chat (and any other Live panels), top to bottom
         # Under the stage: Blooms | Sound | Destinations.
         self.bottom = QWidget()
         row = QHBoxLayout(self.bottom)
@@ -2101,7 +2179,10 @@ class LiveStage(QWidget):
         row.setSpacing(GAP)
         self.blooms_card, self.transitions_card = side_card(), side_card()
         # The transition pop-up (Version 1 mockups 18 and 19): the mockups' slider knob and tick box
-        self.transitions_card.setStyleSheet(self.transitions_card.styleSheet() + theme.v1_controls())
+        # (0.8) panes are flat, but this one opens as a pop-up: it keeps a pop-up's edge and corners, and no title bar
+        self.transitions_card.titled = False
+        self.transitions_card.setStyleSheet(f"#sideCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
+                                            " border-radius: 16px; }" + theme.v1_controls())
         # (user 2026-12-03: "bloom is way too long, give some to sound") Sound has the biggest share
         # (user 2026-12-04, on the Mac: Destinations "does not need that much space") its title row and places only
         self.shares = {self.blooms_card: 4, side.sound_card: 6, side.where_card: 3}
@@ -2262,15 +2343,23 @@ class LiveStage(QWidget):
         for card, content in ((self.side.sound_card, self.side.sound), (self.blooms_card, None),
                               (self.side.where_card, None)):
             margins = card.layout().contentsMargins()
+            scrolled = [sc for sc in card.findChildren(QScrollArea) if sc.widget() is not None and sc.isVisibleTo(card)
+                        and sc.parentWidget() is card]
             if content is not None:
                 inside = content.sizeHint().height()
+            elif card is self.blooms_card and scrolled and scrolled[0].widget().hasHeightForWidth():
+                # (0.8) Blooms is its scroll alone (title inside): its tiles' height at the width they have
+                inside = scrolled[0].widget().heightForWidth(scrolled[0].viewport().width())
             else:
                 # its list whole: the list scrolls, so the card's own hint counts the scroller, not the rows in it
                 # (with Sound's More line the row came out short and Blooms and Destinations scrolled; 2026-12-04)
                 inside = card.layout().sizeHint().height() - margins.top() - margins.bottom()
                 for scroll in card.findChildren(QScrollArea):
                     if scroll.widget() is not None and scroll.isVisibleTo(card):
-                        inside += max(0, scroll.widget().sizeHint().height() - scroll.sizeHint().height())
+                        # (0.8) at the width it has: Blooms' tiles sit two across, so its height follows the width
+                        widget = scroll.widget()
+                        tall = widget.heightForWidth(scroll.viewport().width()) if widget.hasHeightForWidth() else -1
+                        inside += max(0, (tall if tall > 0 else widget.sizeHint().height()) - scroll.sizeHint().height())
             need = max(need, inside + margins.top() + margins.bottom() + 4)  # (+ its 1 px border, twice, and air)
         if self.narrow:  # (a 1024 screen: Blooms' list asks for less than its four wrapped rows, so it keeps 37%)
             need = max(need, int(self.height() * 0.37))
@@ -2293,6 +2382,7 @@ class LiveStage(QWidget):
         """The least height of the canvases' card and of Chat (or whichever Live panel shows) beside it: the height
         they can't go under, and on a short stage (under SHORT_STAGE) what Chat asks for its lines whole too."""
         least = self.card.minimumSizeHint().height()
+        return least  # (0.8) Chat runs the whole height beside both now, so only the stage sits over the row
         slot = self.side.panel_slot
         for i in range(slot.count()):
             widget = slot.itemAt(i).widget()
@@ -2304,7 +2394,8 @@ class LiveStage(QWidget):
     def _set_least(self) -> None:
         """Each bottom card's least width, for the layout in use."""
         if self.narrow:
-            least = {self.blooms_card: NARROW_LEAST["blooms_wide" if self._blooms_wide else "blooms"],
+            # (0.8) a half-screen window: Blooms is one column of tiles that scrolls (Petal's flat plan)
+            least = {self.blooms_card: NARROW_LEAST["blooms_wide" if self._blooms_wide and not self.small else "blooms"],
                      # what its lines need whole (dot, name, a readable bar, the speaker) plus edges and a scroll
                      # bar: Mac's wider fonts pushed the speakers and the gear off the card at 180 (Mac, 2026-12-04)
                      self.side.sound_card: max(NARROW_LEAST["sound"], self.side.sound.minimumSizeHint().width()
@@ -2348,6 +2439,8 @@ class LiveStage(QWidget):
         self.small = small
         self.side.tools_group.set_bare(small)
         self.side.chat_group.set_bare(small)
+        self._fit_side(self._side_width())
+        self._set_least()
         # (The three cards have the whole width under the stage and Chat now: Destinations stays in the row, where it
         # used to go under Chat in a half-screen window.)
         self._measure_again()
@@ -2363,25 +2456,34 @@ class LiveStage(QWidget):
             return
         self.narrow = narrow
         gap, side = (NARROW_GAP, NARROW_SIDE) if narrow else (GAP, SIDE_WIDTH)
-        self.root_box.setContentsMargins(gap, 8, gap, gap)
         for box in (self.root_box, self.top_row, self.bottom_row, self.side.root_box):
             box.setSpacing(gap)
-        pad = 10 if narrow else 24
-        self.card.root.setContentsMargins(pad, 24 if not narrow else 14, pad, 18 if not narrow else 12)
+        pad = 10 if narrow else STAGE_PAD
+        self.card.root.setContentsMargins(pad, 0, pad, pad)
         self.side.bar_row.setSpacing(6 if narrow else 12)
         for group in (self.side.view_group, self.side.tools_group, self.side.chat_group):
             group.set_tight(narrow)
         # The three cards under the canvas a little tighter on a small screen, so four blooms, four sounds and
         # three places show whole without scroll bars (user's 1024 picture, 2026-12-04).
-        edge = 14 if narrow else 18
+        edge = 10 if narrow else 14
         for card in (self.blooms_card, self.side.sound_card, self.side.where_card):
-            card.layout().setContentsMargins(edge, 12 if narrow else 16, edge, 12 if narrow else 18)
-            card.layout().setSpacing(8 if narrow else 14)
+            card.layout().setContentsMargins(edge, 7 if narrow else 9, edge, 10 if narrow else 12)
+            card.layout().setSpacing(12 if narrow else 14)
+            card.bar = 40 if narrow else 44
         self.side.sound.set_tight(narrow)
         self.side.where_top.setSpacing(4 if narrow else -1)
         self.on_narrow(narrow)
-        self._fit_side(side)
+        self._fit_side(self._side_width())
         self._set_least()
+
+    def _side_width(self) -> int:
+        """Chat's column: SIDE_WIDTH, NARROW_SIDE on a small screen, SMALL_SIDE in a half-screen window (0.8: Chat
+        runs the whole height now, so the bottom row shares what's left of the width)."""
+        if self.small:
+            return SMALL_SIDE
+        if self.narrow:
+            return NARROW_SIDE
+        return MID_SIDE if 0 < self.width() < MID_UNDER else SIDE_WIDTH  # (Petal's flat plan: 312 under 1600)
 
     def _fit_side(self, side: int) -> None:
         """Chat's column at `side`. Destinations sits under the stage now and never goes under what its title and
@@ -2410,7 +2512,8 @@ class LiveStage(QWidget):
         super().resizeEvent(event)
         self.set_narrow(self.width() < NARROW_UNDER)
         self.set_small(self.width() < SMALL_UNDER)
-        self._fit_side(NARROW_SIDE if self.narrow else SIDE_WIDTH)  # tabs may have come or gone since
+        self.side.set_places_bare(0 < self.width() < BARE_PLACES_UNDER)
+        self._fit_side(self._side_width())  # tabs may have come or gone since
         if self.narrow:
             # Measured again once the row has settled: Destinations' least was taken while its Details button still
             # had its word, and kept (271 for 228) after it turned into an icon, so the card ran past its right

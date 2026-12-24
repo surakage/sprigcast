@@ -316,7 +316,7 @@ class SoundCard(QWidget):
         overview = QWidget()
         col = self._overview_col = QVBoxLayout(overview)
         col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(10)
+        col.setSpacing(16)  # (0.8: clear of the title bar's line)
         top = QHBoxLayout()
         top.setSpacing(10)
         top.addWidget(heading(tr("Sound")))
