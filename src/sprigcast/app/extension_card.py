@@ -400,7 +400,12 @@ class WaitingCard(BadgedGroup):
             if item.widget():
                 item.widget().deleteLater()
         waiting = viewer_requests.waiting()
-        for row in waiting[: self.MOST_SHOWN]:
+        for i, row in enumerate(waiting[: self.MOST_SHOWN]):
+            if i:  # (Petal) a 1 px line between rows
+                rule = QWidget()
+                rule.setFixedHeight(1)
+                rule.setStyleSheet(f"background: {theme.EDGE};")
+                self.rows.addWidget(rule)
             self.rows.addWidget(self._row(row))
         self.empty.setVisible(not waiting)
         self.all_no.setVisible(len(waiting) > 1)
@@ -417,11 +422,12 @@ class WaitingCard(BadgedGroup):
                 what += " · " + tr("paid snap")  # Bits or a saved snap: a no saves it for the viewer again
             if row.get("anon"):
                 what += " · " + tr("no name shown")  # the viewer left their name off; only you see it here
-            lay.addWidget(_meme_picture(row), 0, Qt.AlignmentFlag.AlignVCenter)
+            lay.addWidget(_slot(_meme_picture(row)), 0, Qt.AlignmentFlag.AlignVCenter)
         elif row.get("kind") == "drawing":
             what = str(row.get("what", ""))
-            lay.addWidget(_drawing_picture(row), 0, Qt.AlignmentFlag.AlignVCenter)
+            lay.addWidget(_slot(_drawing_picture(row)), 0, Qt.AlignmentFlag.AlignVCenter)
         else:
+            lay.addWidget(_slot(None), 0, Qt.AlignmentFlag.AlignVCenter)  # (Petal) every row's words start at one edge
             what = str(row.get("what", ""))
             if row.get("note"):
                 what += f" ({row['note']})"
@@ -454,6 +460,20 @@ class WaitingCard(BadgedGroup):
     def hideEvent(self, event) -> None:  # noqa: N802
         super().hideEvent(event)
         self._look.stop()
+
+
+SLOT = (160, 90)  # every waiting row's picture place (a drawing's size), so rows are one height and words line up
+
+
+def _slot(picture: QWidget | None) -> QWidget:
+    """A row's picture, centred in one even place; an empty place for a row with no picture."""
+    box = QWidget()
+    box.setFixedSize(*SLOT)
+    if picture is not None:
+        lay = QHBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(picture, 0, Qt.AlignmentFlag.AlignCenter)
+    return box
 
 
 def _meme_picture(row: dict) -> QLabel:
