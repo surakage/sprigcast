@@ -781,7 +781,7 @@ class StreamQuality(QWidget):
             form.takeRow(at)
             beside = QWidget()
             line = QHBoxLayout(beside)
-            line.setContentsMargins(0, 2, 0, 0)
+            line.setContentsMargins(2, 8, 2, 0)  # (Petal 407) the hint on the rows' left edge, the button clear
             line.setSpacing(14)
             line.addWidget(self.stream_form.trade, 1)
             line.addWidget(self.optimize, 0, Qt.AlignmentFlag.AlignVCenter)

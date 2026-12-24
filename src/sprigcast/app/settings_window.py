@@ -255,9 +255,11 @@ def window_style() -> str:
 #settingsPage {{ background: {t.BG}; border: none; }}
 #settingsSide {{ background: {t.PANE_FILL}; border: none; border-radius: 0px; }}
 #settingsNav {{ background: transparent; border: none; padding: 0px; outline: none; font-weight: 700; }}
-#settingsNav::item {{ color: {t.TEXT_BRIGHT}; padding: 9px 10px; margin: 3px 0px; border-radius: 12px; border: none; }}
+#settingsNav::item {{ color: {t.TEXT_BRIGHT}; padding: 9px 10px; margin: 3px 0px; border-radius: 12px;
+    border: 1px solid transparent; }}
 #settingsNav::item:hover {{ background: {t.RAISED}; }}
-#settingsNav::item:selected {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT}; }}
+#settingsNav::item:selected {{ background: {t.RAISED}; color: {t.TEXT_BRIGHT}; border: 1px solid {t.shade(t.RAISED, 0.18 if t.mode_in_use != "light" else -0.14)};
+    font-weight: 800; }}
 #settingsSearch {{ padding-left: 8px; }}
 #expertLabel {{ color: {t.TEXT}; }}
 #settingsWindow QGroupBox {{ background: transparent; border: none; border-top: 1px solid {t.PANE_LINE};
@@ -289,7 +291,7 @@ def window_style() -> str:
 #settingsWindow QTabBar::tab {{ background: transparent; color: {tab_ink}; font-weight: {tab_weight}; border: none; border-radius: 15px;
     padding: 7px 16px; margin: 3px 2px 3px 3px; min-height: 18px; }}
 #settingsWindow QTabBar::tab:hover {{ background: {t.PANEL}; color: {t.TEXT}; }}
-#settingsWindow QTabBar::tab:selected {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT}; font-weight: 600;
+#settingsWindow QTabBar::tab:selected {{ background: {t.pick_fill()}; color: {t.PICK_TEXT}; font-weight: 800;
     border: none; }}
 #settingsWindow QScrollArea {{ background: transparent; border: none; }}
 #settingsWindow QScrollArea > #qt_scrollarea_viewport, #settingsWindow QScrollArea > #qt_scrollarea_viewport > QWidget
@@ -538,7 +540,7 @@ class FpsPick(Segmented):
 
 TAB_GAP = 6  # under a page's short tabs
 SECTION_GAP = 14  # between a page's section cards
-FLAT_SECTION_GAP = 6  # (0.8 flat) under a section's last line, before the next title
+FLAT_SECTION_GAP = 10  # (0.8 flat) under a section's last line, before the next title
 SHORT_STYLE = ("#settingsWindow QGroupBox { margin-top: 23px; padding: 0px; }"  # (0.8 flat) fits 1024×768
                "#settingsWindow QGroupBox::title { top: 1px; left: 0px; }"
                "#settingsWindow QTabWidget::pane { top: 2px; }"
