@@ -10,7 +10,8 @@ Viewer Attack's special attacks). Plus the Golden Acorn, the prize of the Bits g
     Critter Stampede  a herd of critters runs across the bottom of the screen
     Chimeling Says    Chimeling flies in with the viewer's message in a bubble (read out by Text to Speech if it's on)
 
-and the scares and memes in acorn_pranks (Ghost Scare, Bat Swarm, ... Cool Shades, Air Horn, Sad Trombone).
+the scares and memes in acorn_pranks (Ghost Scare, Bat Swarm, ... Cool Shades, Air Horn, Sad Trombone), and the screen
+shows in acorn_weather (Rain Shower, Thunderstorm, Fireworks, Blizzard, ...).
 
 The critters are their Critter Catch stage films (critter_stage); everything else is painted once and kept. Every
 sound is made here from nothing (no recordings, nothing anyone owns). Nothing runs while no special is on.
@@ -26,7 +27,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import acorn_pranks
+from sprigcast import acorn_pranks, acorn_weather
 
 # id, name, star critter ("" none), seconds, Bits it starts at, what it does (the settings' tips)
 SPECIALS = (
@@ -39,8 +40,10 @@ SPECIALS = (
     ("chime", "Chimeling Says", "chimeling", 8.0, 100, "Chimeling brings the viewer's message"),
     *acorn_pranks.SCARES,
     *acorn_pranks.MEMES,
+    *acorn_weather.SHOWS,
 )
-GROUP = {s[0]: acorn_pranks.GROUP.get(s[0], "special") for s in SPECIALS}  # special, scare or meme
+GROUP = {s[0]: acorn_pranks.GROUP.get(s[0]) or acorn_weather.GROUP.get(s[0], "special")
+         for s in SPECIALS}  # special, scare, meme or show
 IDS = tuple(s[0] for s in SPECIALS)
 NAMES = {s[0]: s[1] for s in SPECIALS}
 SECONDS = {s[0]: s[3] for s in SPECIALS}
@@ -136,7 +139,7 @@ def draw(d, sp: Special, now: float, w: int, h: int) -> None:
     t = now - sp.born
     if t < 0:
         return
-    how = getattr(_Draw, sp.kind, None) or acorn_pranks.DRAW.get(sp.kind) or _Draw.owl
+    how = getattr(_Draw, sp.kind, None) or acorn_pranks.DRAW.get(sp.kind) or acorn_weather.DRAW.get(sp.kind) or _Draw.owl
     how(d, sp, t, w, h)
 
 
@@ -503,7 +506,8 @@ def _bubble(name: str, note: str):
 CUES = {"owl": ((0.5, "hoot"), (1.5, "hoot")), "bees": ((0.0, "buzz"),),
         "peck": ((0.8, "peck"), (1.22, "peck"), (1.64, "peck"), (2.06, "peck"), (2.48, "crack")),
         "stink": ((0.0, "pfft"),), "bark": ((0.18, "bark"), (0.95, "bark")), "stampede": ((0.0, "rumble"),),
-        "chime": ((0.6, "chime"),), "golden": ((0.0, "sparkle"),), **acorn_pranks.CUES}
+        "chime": ((0.6, "chime"),), "golden": ((0.0, "sparkle"),), **acorn_pranks.CUES,
+        **acorn_weather.CUES}
 _SFX: dict[str, np.ndarray] = {}
 BEDS = {"buzz", "rumble", "flaps", "hum", "whisper"}  # long sounds under the rest: a little under the top
 
@@ -596,8 +600,10 @@ def sfx(name: str) -> np.ndarray:
             mono[at:] += (np.sin(2 * np.pi * f * t) * np.exp(-t * 4.5) * 0.28).astype(np.float32)
     else:
         made = acorn_pranks.sfx(name, R)
+        if made is None:
+            made = acorn_weather.sfx(name, R)
         mono = made if made is not None else np.zeros(int(R * 0.1), np.float32)
-    mono = loud(mono, 0.7 if name in BEDS else 1.0)
+    mono = loud(mono, acorn_weather.PEAKS.get(name, 0.7 if name in BEDS else 1.0))
     _SFX[name] = np.stack([mono, mono], axis=1)
     return _SFX[name]
 

@@ -26,6 +26,8 @@ Each costs Chat Bot points (your "Leaves"), set per item; a viewer waits Each Vi
     Memes              Cool Shades, Clown Nose, Party Hat, Crown, Fancy Mustache, Googly Eyes stick on the
                        streamer's face (they follow the face the webcam sees, core.faces; with no webcam or no face found, they sit
                        where the viewer tapped; Meme Size), and Air Horn, Ba Dum Tss, Sad Trombone
+    Screen Shows       (user 2026-12-24) Rain Shower, Thunderstorm, Fireworks, Blizzard, Autumn Gust, Confetti Party,
+                       Meteor Shower, Bubble Bath, Fog Bank: weather and parties over the whole screen (acorn_weather)
     Paid With          Leaves only, Bits only, both, or Free, for each throwable, special, scare, meme and your own
     Set Them All       one Paid With, Leaves price and Bits price for a whole group (or everything) at once
     The Pouch          what a viewer bought and didn't throw yet (bundles, a Stamp Card's prize, a saved Bits Basket,
@@ -69,10 +71,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 85, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 86, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
-          "new": "New: every throwable, splat and meme prop is remodelled to look like the real thing; set any throwable, special, scare or meme to Free, Leaves, Bits or both, and set prices for a whole group at once in Prices for All; Banana, Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom and Popcorn, each with its own splat and sound; Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
+          "new": "New: Screen Shows that fill the whole screen (Rain Shower, Thunderstorm, Fireworks, Blizzard, Autumn Gust, Confetti Party, Meteor Shower, Bubble Bath, Fog Bank), each with its own sound; every throwable, splat and meme prop is remodelled to look like the real thing; set any throwable, special, scare or meme to Free, Leaves, Bits or both, and set prices for a whole group at once in Prices for All; Banana, Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom and Popcorn, each with its own splat and sound; Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
 
 KIND = "acorn_toss"
 W, H = 1920, 1080
@@ -286,7 +288,7 @@ def leaves_cost(settings: dict[str, Any], item: str) -> int:
 
 # (user 2026-12-23 "allow the streamer to modify the points, and the bits they want") Set Them All: one price for a group
 ALL_GROUPS = (("everything", "Everything"), ("throwables", "Throwables"), ("custom", "Your Own Pictures"),
-              ("special", "Specials"), ("scare", "Scares"), ("meme", "Memes"))
+              ("special", "Specials"), ("scare", "Scares"), ("meme", "Memes"), ("show", "Screen Shows"))
 
 
 def parts_of(group: str) -> list[str]:
@@ -297,7 +299,7 @@ def parts_of(group: str) -> list[str]:
     if group == "custom":
         return ["custom"]
     specials = [f"sp_{sid}" for sid in acorn_specials.IDS]
-    if group in ("special", "scare", "meme"):
+    if group in ("special", "scare", "meme", "show"):
         return [p for p in specials if acorn_specials.GROUP[p[3:]] == group]
     return [*throwables, "custom", *specials]
 
@@ -1231,10 +1233,10 @@ class AcornTossSource(Source):
               "mods": "Moderators Can Use !toss", "meme_size": "Meme Size (on the streamer's face)",
               "follow_face": "Memes Follow My Face (webcam)", "all_group": "Set Prices For",
               "all_pay": "Paid With", "all_cost": "Leaves Each", "all_bits": "Bits Each"}
-    _SPECIAL_KEYS, _SCARE_KEYS, _MEME_KEYS = (
+    _SPECIAL_KEYS, _SCARE_KEYS, _MEME_KEYS, _SHOW_KEYS = (
         tuple(k for sid in acorn_specials.IDS if acorn_specials.GROUP[sid] == group
               for k in (f"on_sp_{sid}", f"pay_sp_{sid}", f"bits_sp_{sid}", f"cost_sp_{sid}"))
-        for group in ("special", "scare", "meme"))
+        for group in ("special", "scare", "meme", "show"))
     _ALL = ("all_pay", "all_cost", "all_bits", "all_group")
     _PAYING = ("pay_points", *(k for i, _n, _c, _s in ITEMS for k in (f"pay_{i}", f"bits_{i}")), "pay_custom",
                "bits_custom", "say_bits")
@@ -1249,6 +1251,7 @@ class AcornTossSource(Source):
              ("Specials", (*_SPECIAL_KEYS, "blocked")),
              ("Scares", _SCARE_KEYS),
              ("Memes", (*_MEME_KEYS, "meme_size", "follow_face")),
+             ("Screen Shows", _SHOW_KEYS),
              ("Throwing", ("cooldown", "free_every", "on_screen", "size_pick", "stay", "say_chat")),
              ("Paying", _PAYING),
              ("Pouch, Stamps and Medals", _EXTRAS),

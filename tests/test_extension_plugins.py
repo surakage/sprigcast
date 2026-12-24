@@ -473,6 +473,45 @@ def test_a_bits_act_for_a_plugin_that_isnt_on_waits_in_the_pouch(ledger):
     assert list(rows) == ["7"] and rows["7"]["p"] == [["sp:bees", 1]] and rows["7"]["s"] == [0, 5, 0, 0]
 
 
+def test_screen_shows_fill_the_screen_stay_light_and_flash_softly(ledger):
+    """(user 2026-12-24 "also throw animations like rain, thunderstorm, fireworks that explode all over the screen in
+    different colors, blizzard, etc")"""
+    from sprigcast import acorn_specials, acorn_weather
+    from sprigcast.core import drawn
+
+    acorns = _plugin("acorn_toss")
+    rows = {r[0]: r for r in acorns.menu({})}
+    assert {"rain", "storm", "fireworks", "blizzard"} <= set(acorn_weather.GROUP)
+    assert acorns.parts_of("show") == [f"sp_{sid}" for sid in acorn_weather.GROUP]
+    assert acorns._thing("thunderstorm") == "sp_storm"
+    for sid in acorn_weather.GROUP:
+        assert rows[f"sp:{sid}"][4] == "show" and rows[f"sp:{sid}"][3] in (10, 25, 50, 100, 250, 500, 1000)
+        sp = acorn_specials.make(sid, 0.6, 0.5, 0.0, "Fern")
+        most, seen = 0, set()
+        for step in range(int(sp.seconds * 10)):
+            d = drawn.Drawn(1280, 720)
+            acorn_specials.draw(d, sp, step / 10, 1280, 720)
+            most = max(most, len(d.places))
+            seen |= {place.key for place in d.places}
+            for place in d.places:  # nothing lights the whole screen up brightly (easy on the eyes)
+                if place.key.startswith("fill:") and place.w >= 1280:
+                    r, g, b, a = (int(v) for v in place.key[5:].split(","))
+                    assert a * place.opacity <= 140, place.key
+                    assert sid != "storm" or min(r, g, b) < 200 or a <= acorn_weather.FLASH_MOST, place.key  # lightning
+        assert 8 <= most <= 260, (sid, most)  # a full screen from a couple of hundred pictures at the very most
+        assert len(seen) <= 40, sid  # and few different ones (each painted once and kept)
+        d = drawn.Drawn(1280, 720)
+        acorn_specials.draw(d, sp, sp.seconds * 0.5, 1280, 720)
+        boxes = [(place.transform[4] + place.x, abs(place.w)) for place in d.places if not place.key.startswith("fill:")]
+        assert min(x for x, _w in boxes) < 420 and max(x + wide for x, wide in boxes) > 860, sid  # all over the screen, not only at the spot
+        for _at, name in acorn_specials.CUES[sid]:
+            assert 0.2 < abs(acorn_specials.sfx(name)).max() <= 1.0, name
+            assert len(acorn_specials.sfx(name)) <= 4 * 48000 + 8  # the long sounds are short ones, started again
+        assert acorn_weather.icon(sid) is not None
+    assert all(b - a >= 1.0 for a, b in zip(acorn_weather.STRIKES, acorn_weather.STRIKES[1:], strict=False))
+    assert acorn_weather.FLASH_MOST <= 90
+
+
 def test_scares_and_memes_draw_play_loud_and_stickers_dont_wait(ledger):
     """(user 2026-12-23 "add more throwables and louder sounds", "to scare", "and meme the streamer")"""
     from sprigcast import acorn_pranks, acorn_specials
