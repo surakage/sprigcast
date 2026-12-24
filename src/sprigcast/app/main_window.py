@@ -1076,6 +1076,9 @@ class MainWindow(QMainWindow):
 
         self.tray = Tray(self)  # Settings → General → Startup; the icon only while that is on
         self.tray.sync()
+        from sprigcast.app import needs_you_alert
+
+        needs_you_alert.attach(self)  # Needs You: a card + chime when a viewer sends something for your yes or no
         self.camera = None  # SprigCast Camera (Settings → Video → Virtual camera), see _sync_camera
         self._camera_timer = QTimer(self, interval=1000)
         self._camera_timer.timeout.connect(self._poll_camera)

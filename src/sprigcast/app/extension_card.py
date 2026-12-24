@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy,
                                QVBoxLayout, QWidget)
 
@@ -352,6 +352,17 @@ class WaitingCard(BadgedGroup):
         self.take_down.clicked.connect(self._take_down)
         self.take_down.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         ends = QHBoxLayout()
+        from sprigcast.app import needs_you_alert  # Needs You: how SprigCast tells you something came in
+
+        for label, key, tip in (("Alert Card", needs_you_alert.CARD_KEY,
+                                 "A card at the top right of SprigCast says what came in (only you see it)"),
+                                ("Alert Chime", needs_you_alert.CHIME_KEY,
+                                 "A soft chime in your headphones (Listen through), never on the stream")):
+            box = QCheckBox(tr(label))
+            box.setToolTip(tr(tip))
+            box.setChecked(QSettings().value(key, True, type=bool))
+            box.toggled.connect(lambda on, key=key: QSettings().setValue(key, bool(on)))
+            ends.addWidget(box)
         ends.addStretch(1)
         ends.addWidget(self.take_down)
         ends.addWidget(self.all_no)
