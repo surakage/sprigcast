@@ -33,12 +33,11 @@ def _picture(path):
     return path
 
 
-def test_the_picked_kind_is_silver_and_the_sloth_follows_it(card):
+def test_the_picked_kind_is_ringed_and_says_what_it_is_for(card):
     assert card.kind == "idea" and card.tiles["idea"].isChecked()
     card.tiles["question"].click()
     assert card.kind == "question" and not card.tiles["idea"].isChecked()
-    assert "real person" in card.hello.text()
-    assert card.sloth.pixmap() is not None and not card.sloth.pixmap().isNull()
+    assert "real person" in card.tiles["question"].toolTip()  # (flat, Petal set 6) its line under the name, its tip
 
 
 def test_send_waits_for_a_note(card):
@@ -137,10 +136,11 @@ def test_my_reports_lists_opens_and_replies(app, reports):
     try:
         assert not card.tabs.isHidden()
         _settle(card, lambda: card.reports is not None)  # fetched once, as the card opened
-        assert card.reports_tab.text().endswith("1 New")
+        assert card.reports_tab.text().endswith("· 1")  # (Petal set 6) "My Reports · 1"
         card.reports_tab.click()
         assert card.reports_page.isVisibleTo(card) and not card.send_page.isVisibleTo(card)
-        assert not card.send_button.parentWidget().isVisibleTo(card)  # Send to SlothBloom is the other page's
+        assert not card.send_button.isVisibleTo(card)  # Send to SlothBloom is the other page's
+        assert card.close_button.isVisibleTo(card)  # Close stays in the foot
         assert card.rows.count() == 2
         card.open_report(card.reports[0])
         assert card.reports_tab.text() == "My Reports"  # read now
