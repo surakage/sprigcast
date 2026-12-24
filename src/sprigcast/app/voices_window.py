@@ -51,6 +51,7 @@ def _style() -> str:
         f"#voiceBar {{ background: {theme.PANE_TITLE}; border: none; border-bottom: 1px solid {line}; }}"
         f"#voiceGrid {{ background: {line}; }}"  # the cells sit 1 px apart on it: the hairlines
         f"#voiceCell, #voiceFill {{ background: {theme.PANE_FILL}; border: none; }}"
+        f"#voiceFoot {{ background: transparent; border: none; border-top: 1px solid {line}; }}"
         f"#voiceRow {{ background: transparent; border: none; border-bottom: 1px solid {line}; }}"
         f"#voiceName {{ color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800; background: transparent; }}"
         f"#voiceBig {{ color: {theme.TEXT_BRIGHT}; font-size: 19px; font-weight: 900; background: transparent; }}"
@@ -244,7 +245,7 @@ class VoicesWindow(RailWindow):
         for name in voices.GROUPS:
             self.group.addItem(tr(name), name)
         self.group.currentIndexChanged.connect(lambda _i: self._filter())
-        self.surprise = _button(tt("Surprise Me"), theme.TEST_COLORS, tr("Tries a voice picked at random."))
+        self.surprise = _button(tt("Surprise Me"), theme.INFO_COLORS, tr("Tries a voice picked at random."))
         self.surprise.clicked.connect(self._surprise)
         self.surprise.setVisible(self._try is not None)
         row.addWidget(self.search, 1)
@@ -415,10 +416,14 @@ class VoicesWindow(RailWindow):
                 try_it = _button(tt("Try"), theme.INFO_COLORS, self._try_tip())
                 try_it.clicked.connect(lambda _c=False, v=voice: self.try_out(v))
                 row.addWidget(try_it)
-            if voice.id != voices.CUSTOM:
-                gone = _button(tt("Remove"), theme.CANCEL_COLORS)
-                gone.clicked.connect(lambda _c=False, v=voice: self.remove(v.id))
-                row.addWidget(gone)
+            gone = _button(tt("Remove"), theme.CANCEL_COLORS)
+            gone.clicked.connect(lambda _c=False, v=voice: self.remove(v.id))
+            row.addWidget(gone)
+            if voice.id == voices.CUSTOM:  # (Petal) its place stays empty, so Turn On and Try keep their columns
+                keep = gone.sizePolicy()
+                keep.setRetainSizeWhenHidden(True)
+                gone.setSizePolicy(keep)
+                gone.hide()
             self.yours_rows[voice.id] = frame
             self.yours_box.addWidget(frame)
 
@@ -486,7 +491,10 @@ class VoicesWindow(RailWindow):
         self.effects = _label("", "voiceBlurb", wrap=True)
         line(tr("Effects"), self.effects)
 
-        foot = QHBoxLayout()
+        box.addStretch(1)
+        foot_bar = QFrame()  # (Petal) the page's foot row, under a line
+        foot_bar.setObjectName("voiceFoot")
+        foot = QHBoxLayout(foot_bar)
         foot.setContentsMargins(16, 12, 16, 12)
         foot.setSpacing(10)
         self.make_try = _button(tt("Try"), theme.INFO_COLORS, self._try_tip())
@@ -502,8 +510,7 @@ class VoicesWindow(RailWindow):
         for widget in (self.make_try, self.make_use, self.copy, self.paste):
             foot.addWidget(widget)
         foot.addWidget(self.make_note, 1)
-        box.addLayout(foot)
-        box.addStretch(1)
+        box.addWidget(foot_bar)
         self._show_mine()
         return page
 
