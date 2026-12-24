@@ -952,7 +952,7 @@ def test_films_nobody_draws_are_let_go_by_themselves(monkeypatch):
     end = time.monotonic() + 5
     while critter_stage.held() and time.monotonic() < end:
         time.sleep(0.05)
-    assert critter_stage.held() == 0
+    assert critter_stage.held() == 0, [(k, f.done, time.monotonic() - f.used) for k, f in critter_stage._FILMS.items()] + [critter_stage._WATCH, critter_stage.QUIET_S]
     time.sleep(0.5)
     assert not (critter_stage._WATCH and critter_stage._WATCH[0].is_alive())  # nothing kept, nothing ticking
 
@@ -965,18 +965,31 @@ def test_critters_turn_up_at_levels_by_how_grown_they_are(cc):
         rolls = [cc.roll_level(critter, rng) for _ in range(40)]
         assert low <= min(rolls) and max(rolls) <= high
     sprout, elder = cc.find("Moplet"), next(c for c in cc.village() if c.stage == "Elder")
-    assert cc.level_range(sprout) == (2, 14) and cc.level_range(elder) == (30, 45)
+    # ("each as different levels to evolve not set one specific level") Moplet grows at 16, Mosslow at 36
+    assert cc.level_range(sprout) == (2, 15) and cc.level_range(cc.find("Mosslow")) == (16, 35)
+    assert cc.level_range(elder) == (36, 48) and elder.name == "Grandbough"
+    assert cc.level_range(cc.find("Dandelet")) == (2, 11) and cc.level_range(cc.find("Puffpaw")) == (12, 32)
+    from sprigcast import critter_growth
+
+    by_num = {c.num: c for c in cc.village()}
+    for num, at in critter_growth.GROWS.items():  # a wild one is never past its own growing, nor under the last
+        grown = by_num[num + 1]
+        assert cc.level_range(by_num[num])[1] == at - 1 and cc.level_range(grown)[0] == at
+        assert (by_num[num].stage, grown.stage) in (("Sprout", "Bloomed"), ("Bloomed", "Elder"))
+    assert all(low <= high for low, high in map(cc.level_range, cc.village()))
     assert cc.level_range(next(c for c in cc.village() if c.rarity == "guardian")) == (50, 50)
     many = [cc.roll_level(elder, rng) for _ in range(2000)]
-    assert sum(v < 38 for v in many) > sum(v >= 38 for v in many) * 2  # high levels are the finds
+    assert sum(v < 43 for v in many) > sum(v >= 43 for v in many) * 2  # high levels are the finds
     s = {**cc._SETTINGS, "levels": True}
     cc.STATE.live = True
     visit = cc.spawn(s, 0.0, sprout, rng=random.Random(2))
-    assert 2 <= visit.level <= 14
+    assert 2 <= visit.level <= 15
     assert cc.card_now(s, 1.0)[3].endswith(f" · Lv {visit.level}")
     assert f"(Uncommon, Lv {visit.level})" in said(cc)[-1]
     assert cc.extension_view(1.0, 1000.0, s)["level"] == visit.level
-    assert "Lv" not in cc.card_now({**s, "levels": False}, 1.0)[3]
+    assert "levels" not in cc.CritterCatchSource.defaults  # (user 2026-12-24 "Levels should be set n can't change")
+    shown = [k for _title, keys in cc.CritterCatchSource.cards + cc.CritterCatchSource.steps for k in keys]
+    assert "levels" not in shown
 
 
 def test_a_higher_level_is_harder_and_a_better_basket_helps(cc):
@@ -995,7 +1008,7 @@ def test_a_higher_level_is_harder_and_a_better_basket_helps(cc):
     guardian = next(c for c in cc.village() if c.rarity == "guardian")
     assert cc.chance(guardian, "jar", False, s, 50) >= 1.0
     sprout = cc.find("Moplet")
-    assert cc.chance(sprout, "jar", False, s, 14) == cc.chance(sprout, "jar", False, s, 2) == 35.0  # every Sprout is easy
+    assert cc.chance(sprout, "jar", False, s, 15) == cc.chance(sprout, "jar", False, s, 2) == 35.0  # Moplet is always easy
 
 
 def test_a_catch_keeps_its_level_and_a_stronger_one_can_be_caught_again(cc):
