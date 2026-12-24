@@ -529,6 +529,7 @@ class VideoRequestsWindow(CardDialog):
         # (petal/pc-07 s18) what Play Now and Remove do: beside Done, not a line of its own under the list
         self.tip.setWordWrap(False)
         self.button_row.insertWidget(0, self.tip, 1)
+        self.foot_edge(EDGE)  # (Petal, set 3) the tip starts on the bar titles' edge
 
         self._timer = QTimer(self)
         self._timer.setInterval(POLL_MS)

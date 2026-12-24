@@ -552,6 +552,7 @@ class TrimWindow(CardDialog):
         self._go_style = self.export_button.styleSheet()
         foot = pop_look.text(tr("Saves beside the recording as an MP4."), pop_look.NOTE, wrap=False)
         self.button_row.insertWidget(0, foot)
+        self.foot_edge(EDGE)  # (Petal, set 3) the foot sentence starts on the stage's edge
         self._poll = QTimer(self, interval=POLL_MS)
         self._poll.timeout.connect(self._check_job)
         self.layout_editor.set_kind("full")
