@@ -87,7 +87,7 @@ def test_space_box_reads_and_saves_the_limits(tmp_path):
     while "Counting" in box.usage.text() and time.time() < deadline:
         QApplication.processEvents()
         time.sleep(0.02)
-    assert box.usage.text().startswith("2 KB in this folder")
+    assert box.usage.text().startswith("2 KB Here") and box.usage.toolTip().startswith("2 KB in this folder")
     box.keep_clips.setValue(20)
     box.apply_to(col)
     assert col.recording.keep_clips == 20 and col.recording.keep_screenshots == 50
