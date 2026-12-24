@@ -268,10 +268,13 @@ SC_API int sc_source_draws(sc_device *device, uint64_t id, int width, int height
  *  - SC_FACE_PARTS: the camera's own eyes with their brows, and lips, cut out with soft edges and drawn at the points.
  *  - SC_FACE_HIDE: the person on the camera's leaf (the Background filter's finder) covered with the room behind them:
  *    as it was last seen, or filled in softly from round them where it never was. points[0..3] are the leaf's corners.
- * A list with parts or a hidden person is drawn again with each new picture of its camera. What can't be drawn (the
+ *  - SC_FACE_BEAUTY: the camera's own face, touched up, over itself: `soft` smooths the skin (a beard, eyes, brows and
+ *    lips stay as they are), tint[0] clears the eyes, tint[1] lifts the shadow under them, tint[2] adds a little light
+ *    to the high points; each 0..1. sc_face_draw_kinds says whether a library has it.
+ * A list with parts, a touched-up face or a hidden person is drawn again with each new picture of its camera. What can't be drawn (the
  * camera's leaf isn't there, no person finder on this computer) is left out. */
 #define SC_FACE_POINTS 468
-enum { SC_FACE_PAINT = 1, SC_FACE_PARTS = 2, SC_FACE_HIDE = 3 };
+enum { SC_FACE_PAINT = 1, SC_FACE_PARTS = 2, SC_FACE_HIDE = 3, SC_FACE_BEAUTY = 4 };
 typedef struct sc_face_draw {
     uint64_t picture, camera, scene;
     int kind;              /* SC_FACE_PAINT ... */
@@ -285,6 +288,8 @@ typedef struct sc_face_draw {
     float points[SC_FACE_POINTS * 3];  /* x, y in the list's pixels, z (toward the camera is less) */
     float seen[SC_FACE_POINTS * 2];    /* the same points on the camera's leaf, 0..1 (sc_faces_mesh's x, y) */
 } sc_face_draw;
+/* The highest SC_FACE_ kind this library draws. */
+SC_API int sc_face_draw_kinds(void);
 /* sc_source_draws with up to 64 of those. */
 SC_API int sc_source_draws_faces(sc_device *device, uint64_t id, int width, int height, const sc_item *items, int count,
                                  const sc_face_draw *faces, int face_count);
