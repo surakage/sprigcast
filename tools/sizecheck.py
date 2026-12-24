@@ -57,6 +57,7 @@ WINDOWS = {
     "word-bloom-settings": "w._edit_source_settings(word_bloom_card(w, col))",
     "main-build-critter-catch": "w._set_mode('build'); plugin_card(w, col, 'critter_catch', 'Critter Catch')",
     "critter-catch-settings": "w._edit_source_settings(plugin_card(w, col, 'critter_catch', 'Critter Catch'))",
+    "acorn-toss-settings": "w._edit_source_settings(plugin_card(w, col, 'acorn_toss', 'Acorn Toss'))",
     "chat-walkers-settings": "w._edit_source_settings(plugin_card(w, col, 'chat_walkers', 'Chat Walkers'))",
     "chat-walkers-fights-on": ("c = plugin_card(w, col, 'chat_walkers', 'Chat Walkers'); c.settings.update(duels=True, "
                                "royale=True, viewer_royale=True, teams=True, tourney=True); w._edit_source_settings(c)"),

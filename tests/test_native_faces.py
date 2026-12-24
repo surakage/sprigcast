@@ -161,6 +161,10 @@ def test_on_canvas_places_through_the_corners():
     assert placed["size"] == pytest.approx(0.25)
     assert placed["local"]["nose"] == (0.5, 0.5)
     assert placed["roll"] == pytest.approx(0.0)
+    meshed = native_faces.on_canvas({**face, "eyes": face["eyes"], "mesh": [(0.5, 0.5, 0.1)]},
+                                    [(0.5, 0.0), (1.0, 0.0), (0.5, 0.5), (1.0, 0.5)])
+    assert meshed["mesh"][0] == pytest.approx((0.75, 0.25, 0.05))
+    assert meshed["local"]["mesh"] == [(0.5, 0.5, 0.1)]
 
 
 def test_off_switch(lib, astronaut):

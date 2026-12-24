@@ -66,19 +66,20 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 72, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "More chat moves (!cheer !run !guard !dodge !punch), Team Battles, Tournaments, viewers can start a "
-                 "Battle Royale, and !wins / !champions count every win."}
+          "new": "Lighter while walkers only walk, and nothing is said in chat off air. Also new: !cheer !run !guard "
+                 "!dodge !punch, Team Battles, Tournaments, viewer Battle Royales, !wins and !champions."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
 W, H = 1920, 1080
 TALL_W, TALL_H = 1080, 1920  # a vertical canvas's own twin (tall_twin), so walkers walk its whole bottom
 _LEADERS: weakref.WeakValueDictionary = weakref.WeakValueDictionary()  # source id -> its leaf (twins follow it)
-FPS = 30  # while somebody moves (a hill at rest draws only its breaths: REST_HZ)
+FPS = 30  # while somebody jumps, dances, runs or fights (a hill at rest draws only its breaths: REST_HZ)
+WALK_FPS = 20  # while they only walk (Maple, Intel Mac 0.7-3: 10 walkers cost 8-10 points of graphics at 30)
 SPRITE = 72  # walker picture height, canvas pixels (at Size 100%), its see-through border cut off
 FLOOR = 18  # gap under the walkers' feet
 GREETINGS = ("hi chat!", "hello!", "hey hey", "o/", "just got here")  # Simulate: what each one says walking in
@@ -623,8 +624,14 @@ def pick(w: Walker, wanted: str, settings: dict[str, Any]) -> str:
 
 
 def _say(settings: dict[str, Any], text: str) -> None:
-    if settings.get("chat_replies", True):
+    """A line in chat, only while viewers watch: off air (walkers.test, a test royale) nothing goes to the real chat
+    (Maple, 0.7-3: a test royale posted "Battle Royale! Type !join" off air)."""
+    if settings.get("chat_replies", True) and _chat_live():
         community.say(text)
+
+
+def _chat_live() -> bool:
+    return live_for_viewers() is not None
 
 
 # Pictures (made once, kept) ------------------------------------------------------------------------------------
@@ -966,7 +973,9 @@ class ChatWalkersSource(Source):
 
     def _lead(self, now: float, width: int, height: int, squeeze: float = 1.0):
         """Read chat, walk the crowd (laid out 1920 wide) and draw it on a width x height picture."""
-        if now - self.crowd.last < 1.0 / FPS - 0.002:
+        quick = walker_arena.ARENA.busy() or any(w.state not in STILL_STATES + ("walk",)
+                                                  for w in self.crowd.walkers.values())
+        if now - self.crowd.last < 1.0 / (FPS if quick else WALK_FPS) - 0.002:
             return None
         dt = min(0.25, now - self.crowd.last) if self.crowd.last else 0.0
         self.crowd.last = now
