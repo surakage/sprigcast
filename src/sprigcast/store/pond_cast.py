@@ -1193,7 +1193,7 @@ def angler_pose(phase: str, at: float, clock: float) -> tuple[str, float, float]
             return f"throw{min(5, int(u * 6))}", -9.0 + 17.0 * _ease_out(u), 0.05 * math.sin(u * math.pi)
         return f"stand{int(clock * 5) % 6}", 8.0 * math.exp(-(at - 0.72) * 7.0), 0.0
     if phase == "bite":  # it starts, then sets the hook
-        return "pull0", -12.0 * min(1.0, at / 0.18), 0.06 * math.exp(-at * 8.0)
+        return f"strike{min(1, int(at / 0.12))}", -12.0 * min(1.0, at / 0.18), 0.06 * math.exp(-at * 8.0)
     if phase == "fight":
         heave = tug(clock)
         return f"pull{int(clock * 9) % 8}", -7.0 - 9.0 * heave + 1.2 * math.sin(clock * 13.0), 0.05 * heave
@@ -1201,9 +1201,9 @@ def angler_pose(phase: str, at: float, clock: float) -> tuple[str, float, float]
         if at < 0.6:
             return "pull2", -16.0 * (1 - at / 0.6), 0.0
         hop = abs(math.sin((at - 0.6) * 7.0)) * math.exp(-(at - 0.6) * 0.9)  # a few happy hops
-        return f"back{(0, 1, 2, 1)[int(at * 8) % 4]}", 0.0, -0.07 * hop
+        return f"cheer{(0, 1, 2, 1)[int(at * 8) % 4]}", 0.0, -0.07 * hop
     if phase == "lost":
-        return "stand0", 5.0 * (1 - math.exp(-at * 3.0)), 0.07 * (1 - math.exp(-at * 3.0))
+        return f"droop{min(1, int(at / 0.4))}", 5.0 * (1 - math.exp(-at * 3.0)), 0.07 * (1 - math.exp(-at * 3.0))
     return f"stand{int(clock * 5) % 6}", 0.0, 0.0
 
 
@@ -1232,27 +1232,68 @@ def angler_of(key: str) -> str:
     return critter if critter and _HAS_SET[critter] else ANGLER_DEFAULT
 
 
+# A set without its own strike, cheer or droop pictures borrows these.
+POSE_STAND_INS = {"strike": "pull", "cheer": "back", "droop": "stand"}
+_SETS: dict[str, dict] = {}
+
+
+def fishing_set(critter: str) -> dict:
+    """How a critter's fishing pictures are laid out, from <critter>-fishing.json beside them: {"foot": [x, y] (its
+    feet in the picture), "tall": the picture's height, "grip": {pose: [x, y]} (where it holds the rod in each
+    picture: paws, mouth, tail or whatever suits its body), "aim": {pose: degrees}, "over": true, false or
+    {pose: bool} (is the rod drawn in front of it)}. A set without the file holds the rod in front of its body."""
+    found = _SETS.get(critter)
+    if found is None:
+        found = {}
+        try:
+            import json
+
+            found = json.loads((ANGLER / f"{critter}-fishing.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        if not isinstance(found, dict):
+            found = {}
+        _SETS[critter] = found
+    return found
+
+
 def _angler(p, camera, pose: str, detail: float, lean: float = 0.0, squash: float = 0.0,
-            draw: bool = True, critter: str = ANGLER_DEFAULT) -> tuple[float, float]:
-    """The angler on the dock, seen from behind, turned about its feet by `lean`. Returns where its hand holds the rod."""
+            draw: bool = True, critter: str = ANGLER_DEFAULT) -> tuple[float, float, bool]:
+    """The angler on the dock, seen from behind, turned about its feet by `lean`. Returns where it holds the rod, and
+    whether the rod goes in front of it."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QImage
 
-    x, y, k = camera.point(*ANGLER_AT)
-    tall = ANGLER_TALL / ANGLER_PX * k
     image = _ANGLERS.get((critter, pose))
     if image is None:
         image = QImage(str(ANGLER / f"{critter}-{pose}.webp"))
+        move = pose.rstrip("0123456789")
+        if image.isNull() and move in POSE_STAND_INS:
+            pose = POSE_STAND_INS[move] + pose[len(move):]
+            image = QImage(str(ANGLER / f"{critter}-{pose}.webp"))
         if len(_ANGLERS) > 60:  # a couple of critters' sets at most are kept
             _ANGLERS.clear()
         _ANGLERS[(critter, pose)] = image
+    layout = fishing_set(critter)
+    high = float(layout.get("tall") or ANGLER_TALL)
+    wide_px = float(image.width() or 286)
+    foot = layout.get("foot") or (ANGLER_FOOT[0] * wide_px, ANGLER_FOOT[1] * high)
+    x, y, k = camera.point(*ANGLER_AT)
+    tall = ANGLER_TALL / ANGLER_PX * k
+    dot = tall / high  # screen dots for each of the picture's
+    grip = (layout.get("grip") or {}).get(pose)
+    over = layout.get("over", False)
+    over = bool(over.get(pose, False)) if isinstance(over, dict) else bool(over)
     turn = math.radians(lean)
     up = 1.0 - squash
-    hx, hy = ANGLER_HAND[0] * k * (1 + squash * 0.6), -ANGLER_HAND[1] * k * up
-    hand = (x + hx * math.cos(turn) - hy * math.sin(turn), y + hx * math.sin(turn) + hy * math.cos(turn))
+    if grip:
+        hx, hy = (grip[0] - foot[0]) * dot * (1 + squash * 0.6), (grip[1] - foot[1]) * dot * up
+    else:
+        hx, hy = ANGLER_HAND[0] * k * (1 + squash * 0.6), -ANGLER_HAND[1] * k * up
+    hand = (x + hx * math.cos(turn) - hy * math.sin(turn), y + hx * math.sin(turn) + hy * math.cos(turn), over)
     if image.isNull() or not draw:
         return hand
-    wide = tall * image.width() / image.height()
+    wide = wide_px * dot
     p.save()
     p.setPen(Qt.PenStyle.NoPen)
     for size, dark in ((0.40, 50), (0.27, 70)):  # its shadow on the boards, darkest right under it
@@ -1261,7 +1302,7 @@ def _angler(p, camera, pose: str, detail: float, lean: float = 0.0, squash: floa
     p.translate(x, y)
     p.rotate(lean)
     p.scale(1 + squash * 0.6, up)
-    p.drawImage(QRectF(-wide * ANGLER_FOOT[0], -tall * ANGLER_FOOT[1], wide, tall), image)
+    p.drawImage(QRectF(-foot[0] * dot, -foot[1] * dot, wide, image.height() * dot), image)
     p.restore()
     return hand
 
@@ -2734,14 +2775,18 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
             p.restore()
             tip = (hand[0] + end[0] * grow, hand[1] + end[1] * grow, tip[2])
 
-        hand = (0.0, 0.0)
+        hand = (0.0, 0.0, False)
         def draw_angler() -> None:
             nonlocal hand
             pose, tilt, squash = angler_pose(phase, at, clock)
             who = str(v.get("angler") or ANGLER_DEFAULT)
             hand = _angler(p, camera, pose, detail, tilt, squash, False, who)
-            draw_rod()  # it holds the rod in front of it, so from behind the grip is hidden by its body
-            _angler(p, camera, pose, detail, tilt, squash, True, who)
+            if hand[2]:  # this critter's set says the rod shows in front of it here
+                _angler(p, camera, pose, detail, tilt, squash, True, who)
+                draw_rod()
+            else:  # held in front of its body: from behind, the body hides the grip
+                draw_rod()
+                _angler(p, camera, pose, detail, tilt, squash, True, who)
 
         if not near and phase != "fight":  # close at the lure the angler and rod are out of the picture
             draw_angler()  # (in a fight it is drawn after the water, which it stands in front of)
