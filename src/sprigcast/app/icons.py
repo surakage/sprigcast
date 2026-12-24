@@ -785,16 +785,25 @@ TILE_RADIUS = 0.31  # of the tile's side, as the mockups' 8 px on 26
 _tiles: dict = {}
 
 
-def tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = False, glow: bool = True) -> QPixmap:
-    """tile_pixmap, kept: the lists draw one per row on every paint."""
-    key = (name, kind, size, ratio, bold, glow)
+def tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = False, glow: bool = True,
+                ledge: bool = False) -> QPixmap:
+    """tile_pixmap, kept: the lists draw one per row on every paint. ledge: a tile you press (press_tile_icon)."""
+    key = (name, kind, size, ratio, bold, glow, ledge)
     if key not in _tiles:
-        _tiles[key] = _tile_pixmap(name, kind, size, ratio, bold, glow)
+        _tiles[key] = _tile_pixmap(name, kind, size, ratio, bold, glow, ledge)
     return _tiles[key]
 
 
+def _lifted(box: QRectF, radius: float, rim: float, band: float) -> QPainterPath:
+    """The tile's face above its ledge: the inner rounded shape raised by the ledge's height."""
+    face = QPainterPath()
+    face.addRoundedRect(QRectF(box.x() + rim / 2, box.y() + rim / 2, box.width() - rim, box.height() - rim - band),
+                        radius * 0.9, radius * 0.9)
+    return face
+
+
 def paint_bubble_tile(p: QPainter, r: QRectF, top: str, bottom: str, edge: str, ratio: float = 1.0,
-                      bold: bool = False, glow: bool = True) -> None:
+                      bold: bool = False, glow: bool = True, ledge: bool = False) -> None:
     """(user 2026-12-04 "the icons need a make over ... it does not feel clean and looks fuzzy") A leaf's tile in the
     raised bubble look of the app's buttons: its colour shaded top to bottom, a crisp darker rim one screen pixel
     wide on whole screen pixels (no soft half-pixel edge at 125% or 150%), a soft light glow over the top half and
@@ -815,6 +824,16 @@ def paint_bubble_tile(p: QPainter, r: QRectF, top: str, bottom: str, edge: str, 
         p.setPen(QPen(QColor(edge), rim))
         p.setBrush(lit)
         p.drawRoundedRect(box, radius, radius)
+        if ledge:  # (Petal 415, user OK) a tile you press stands on a hard dark ledge at its foot, inside its rim
+            band = 2 * hair  # two screen pixels
+            foot = QPainterPath()
+            foot.addRoundedRect(box, radius, radius)
+            cut = QPainterPath()
+            cut.addRect(QRectF(box.x(), box.bottom() - rim - band - radius, box.width(), rim + band + radius))
+            p.save()
+            p.setClipPath(foot.intersected(cut).subtracted(_lifted(box, radius, rim, band)))
+            p.fillRect(box, QColor(edge))
+            p.restore()
         p.setPen(QPen(QColor(255, 255, 255, 140), 1.5 * hair))  # the light line inside the top
         p.drawLine(QPointF(box.x() + radius * 0.85, box.y() + rim + hair),
                    QPointF(box.right() - radius * 0.85, box.y() + rim + hair))
@@ -842,7 +861,8 @@ def paint_bubble_tile(p: QPainter, r: QRectF, top: str, bottom: str, edge: str, 
     p.setBrush(Qt.BrushStyle.NoBrush)
 
 
-def _tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = False, glow: bool = True) -> QPixmap:
+def _tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = False, glow: bool = True,
+                 ledge: bool = False) -> QPixmap:
     """Icon style B (the Version 1 icon pack): the icon in white with dark lines on a rounded tile of its own colour
     (`kind`: an icon_pack.TILE name), shaded top to bottom with a lit top edge. The same in Dark and Light."""
     top, bottom, edge = icon_pack.TILE[kind]
@@ -853,7 +873,7 @@ def _tile_pixmap(name: str, kind: str, size: int, ratio: float, bold: bool = Fal
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     if bold:  # (user 2026-12-04 "give them the darker outline so they pop") the leaf tiles: a deeper, firmer edge
         edge = QColor(edge).darker(135).name()
-    paint_bubble_tile(p, QRectF(0, 0, size, size), top, bottom, edge, ratio, bold, glow)
+    paint_bubble_tile(p, QRectF(0, 0, size, size), top, bottom, edge, ratio, bold, glow, ledge)
     glyph = round(size * 0.62 * ratio) / ratio  # the glyph's box on whole screen pixels too, so its lines stay sharp
     at = round((size - glyph) / 2 * ratio) / ratio
     paint_pack(p, QRectF(at, at, glyph, glyph), icon_pack.APP_NAMES.get(name, name), "tile", edge=edge, bold=bold)
@@ -883,6 +903,18 @@ def tile_icon(name: str, kind: str | None = None, size: int = 20, bold: bool = T
         made = QIcon()
         for ratio in _screen_ratios():  # buttons: no glow, as every button (patch 86)
             made.addPixmap(tile_pixmap(name, kind, size, ratio, bold, glow=False))
+        _cache[key] = made
+    return _cache[key]
+
+
+def press_tile_icon(name: str, kind: str | None = None, size: int = 20, bold: bool = True) -> QIcon:
+    """tile_icon for a button: the same tile on its ledge, so a ledge always means "press me" (Petal 415)."""
+    kind = kind or icon_pack.KIND[icon_pack.APP_NAMES.get(name, name)]
+    key = ("press-tile", name, kind, size, bold)
+    if key not in _cache:
+        made = QIcon()
+        for ratio in _screen_ratios():
+            made.addPixmap(tile_pixmap(name, kind, size, ratio, bold, glow=False, ledge=True))
         _cache[key] = made
     return _cache[key]
 

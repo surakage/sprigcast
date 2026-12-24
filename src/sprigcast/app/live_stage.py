@@ -242,12 +242,12 @@ HEADER_WARN_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0 16px", extra=
 # (0.8 flat layout, user OK 12-23) the one loud button: Go Live in Go's green with its word; live, it turns On Air pink
 # and says End Stream, its waves blinking white and pale pink.
 HEADER_GO_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 18px 0px 14px", extra=_PIN + " font-weight: 800;") + (
-    f"QPushButton {{ background: {theme.ACCENT}; color: {theme.ACCENT_TEXT}; border-color: #2fae6b; }}"
-    f"QPushButton:hover {{ background: {theme.ACCENT_HOVER}; border-color: #2fae6b; }}"
+    f"QPushButton {{ background: {theme.lit_fill(theme.ACCENT)}; color: {theme.ACCENT_TEXT}; border-color: #2fae6b; }}"
+    f"QPushButton:hover {{ background: {theme.lit_fill(theme.ACCENT_HOVER)}; border-color: #2fae6b; }}"
     f"QPushButton:pressed {{ background: #3cc27c; }}")
 HEADER_END_STYLE = theme.button_style(HEADER_PILL_HEIGHT // 2, "0px 18px 0px 14px", extra=_PIN + " font-weight: 800;") + (
-    f"QPushButton {{ background: {theme.LIVE}; color: #ffffff; border-color: {theme.LIVE_EDGE}; }}"
-    f"QPushButton:hover {{ background: {theme.LIVE_HOVER}; border-color: {theme.LIVE_EDGE}; }}")
+    f"QPushButton {{ background: {theme.lit_fill(theme.LIVE)}; color: #ffffff; border-color: {theme.LIVE_EDGE}; }}"
+    f"QPushButton:hover {{ background: {theme.lit_fill(theme.LIVE_HOVER)}; border-color: {theme.LIVE_EDGE}; }}")
 LIVE_BLINK = "#ffd6e4"  # the waves' second step on the pink button
 GO_INK = theme.ACCENT_TEXT
 
@@ -388,7 +388,7 @@ class BarGroup(QFrame):
     def add(self, text: str, icon_name: str, tip: str, checkable: bool = False, tile: str = "") -> QPushButton:
         button = QPushButton(tt(text))
         if tile:  # icon style B: a white icon on its own colored tile (Clip, Screenshot, Virtual Cam)
-            button.setIcon(icons.tile_icon(icon_name, tile, TILE_SIZE))
+            button.setIcon(icons.press_tile_icon(icon_name, tile, TILE_SIZE))
             button.setIconSize(QSize(TILE_SIZE, TILE_SIZE))
         elif checkable and text:  # Both | Horizontal | Vertical: words alone (mockup); the icon only when bare
             shape = icons.icon(icon_name, theme.SEG_TEXT, 16)
@@ -1301,7 +1301,7 @@ class LiveSide(QWidget):
         # Version 1: an icon-only Add, last in the row (Details, Edit, +), its plus on a green tile.
         self.add_place = QPushButton()
         # The green tile alone, no button behind it (user 2026-12-02).
-        self.add_place.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], ADD_TILE))
+        self.add_place.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], ADD_TILE))
         self.add_place.setIconSize(QSize(ADD_TILE, ADD_TILE))
         self.add_place.setFixedSize(ADD_TILE + 4, ADD_TILE + 4)
         self.add_place.setStyleSheet(theme.bare_icon_style(ADD_TILE))
@@ -1343,7 +1343,7 @@ class LiveSide(QWidget):
         # (user 2026-12-04: "a proper icon for details") its own tile beside Edit and +, as they are: an info mark
         # on blue; the word is its tooltip and its name for screen readers.
         self.details = QPushButton()
-        self.details.setIcon(icons.tile_icon("info", theme.TOOL_TILES["details"], theme.EDIT_TILE))
+        self.details.setIcon(icons.press_tile_icon("info", theme.TOOL_TILES["details"], theme.EDIT_TILE))
         self.details.setIconSize(QSize(theme.EDIT_TILE, theme.EDIT_TILE))
         self.details.setFixedSize(theme.EDIT_TILE + 4, theme.EDIT_TILE + 4)
         self.details.setStyleSheet(theme.bare_icon_style(theme.EDIT_TILE))

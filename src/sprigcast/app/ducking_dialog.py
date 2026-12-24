@@ -125,7 +125,7 @@ def _plus(tip: str) -> QPushButton:
     button = QPushButton()
     button.setStyleSheet(theme.BARE_ICON_STYLE)
     button.setFixedSize(32, 32)
-    button.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 28))
+    button.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], 28))
     button.setIconSize(QSize(28, 28))
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setToolTip(tt(tip))

@@ -105,7 +105,7 @@ class PathBar(QWidget):
             if crumb.kind == "back":
                 button.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT))
             elif crumb.tile is not None and crumb.kind != "next":  # ("next" is words until there's no room for them)
-                button.setIcon(icons.tile_icon(*crumb.tile, size))
+                button.setIcon(icons.press_tile_icon(*crumb.tile, size))
             button.setIconSize(QSize(size, size))
             button.setAccessibleName(crumb.name)
             tip = crumb.tip if crumb.name in crumb.tip or not crumb.tip else f"{crumb.name}: {crumb.tip}"

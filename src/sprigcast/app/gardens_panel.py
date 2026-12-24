@@ -89,7 +89,7 @@ class GardenRow(QFrame):
         button.setToolTip(tt(tip))
         button.setAccessibleName(f"{tt(tip)} {self.entry.name}")
         if tile:  # (Petal) a yellow tile, like Rename everywhere else
-            button.setIcon(icons.tile_icon(icon, "yellow", 26))
+            button.setIcon(icons.press_tile_icon(icon, "yellow", 26))
             button.setIconSize(button.size() - button.size() / 8)
             button.setStyleSheet(theme.BARE_ICON_STYLE)
         else:  # ⋯, drawn as words: crisp at every scale

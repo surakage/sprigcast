@@ -526,7 +526,7 @@ def edit_icon(button, editing: bool = False) -> None:
         button.setText("")
         button.setFixedSize(EDIT_TILE + 4, EDIT_TILE + 4)
         button.setIconSize(QSize(EDIT_TILE, EDIT_TILE))
-    button.setIcon(icons.tile_icon("pencil", TOOL_TILES["edit"], EDIT_TILE))
+    button.setIcon(icons.press_tile_icon("pencil", TOOL_TILES["edit"], EDIT_TILE))
     ring = f"QPushButton {{ border: 2px solid {TEXT_BRIGHT}; border-radius: 10px; }}" if editing else ""
     if button.styleSheet() != bare_icon_style(EDIT_TILE) + ring:
         button.setStyleSheet(bare_icon_style(EDIT_TILE) + ring)
@@ -684,8 +684,8 @@ def bubble(c: str) -> str:
 
 
 def bubble_disc(c: str) -> str:
-    """The round coloured buttons (Search, Menu, Settings, Close ...): the same even colour and light inner shade."""
-    return pearl_fill(c)
+    """The round coloured buttons (Search, Menu, Settings, Close ...): raised, its light and ledge set in for a circle."""
+    return disc_fill(c)
 
 
 def bubble_rim(c: str) -> str:
@@ -717,11 +717,23 @@ def lit_fill(c: str, toward: str = "#000000", depth: float = 1.0) -> str:
     hard dark ledge along its foot (its shadow), inside the button's rim (outline). The ledge sits in the button's
     own box, so no button changes size and nothing around it moves; pressed and off states use a flat fill, so a
     pressed button loses its ledge and reads sunk. No effect, no blur: as cheap to draw as a flat fill."""
-    line = 0.16 if luminance(c) < 0.2 else 0.45  # (Petal) a softer light line on the dark plain button
+    return _lit(c, toward, depth, 0.07, 0.86)
+
+
+def disc_fill(c: str, toward: str = "#000000", depth: float = 1.0) -> str:
+    """lit_fill for a round button: its light line and ledge sit further in, where the circle is wide enough to
+    show them (Petal 415: on the header discs they were clipped away by the round edge)."""
+    return _lit(c, toward, depth, 0.16, 0.78, start=0.08)
+
+
+def _lit(c: str, toward: str, depth: float, line_end: float, ledge_at: float, start: float = 0.0) -> str:
+    line = 0.14 if luminance(c) < 0.2 else 0.45  # (Petal) white 45%; 14% on the dark plain button
+    lit = mix(c, '#ffffff', line)
     ledge = mix(c, toward, 0.34 * depth)
-    return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {mix(c, '#ffffff', line)},"
-            f" stop:0.05 {mix(c, '#ffffff', line)}, stop:0.06 {mix(c, '#ffffff', 0.16)},"
-            f" stop:0.86 {mix(c, toward, 0.06 * depth)}, stop:0.87 {ledge}, stop:1 {ledge})")
+    head = f"stop:0 {mix(c, '#ffffff', 0.16)}, stop:{start} {lit}," if start else f"stop:0 {lit},"
+    return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, {head}"
+            f" stop:{line_end} {lit}, stop:{line_end + 0.01:.2f} {mix(c, '#ffffff', 0.16)},"
+            f" stop:{ledge_at} {mix(c, toward, 0.06 * depth)}, stop:{ledge_at + 0.01:.2f} {ledge}, stop:1 {ledge})")
 
 
 def pearl_rim(c: str) -> str:
@@ -730,8 +742,8 @@ def pearl_rim(c: str) -> str:
 
 def pearl_disc(size: int, selector: str = "QPushButton") -> str:
     inner = size - 2
-    body = pearl_fill(PEARL)
-    hover = pearl_fill("#fbfaf6")
+    body = disc_fill(PEARL)
+    hover = disc_fill("#fbfaf6")
     return (
         f"{selector} {{ background: {body}; border: 1px solid #8f8c82; border-radius: {size // 2}px; padding: 0;"
         f" min-height: {inner}px; max-height: {inner}px; min-width: {inner}px; max-width: {inner}px; }}"
@@ -794,7 +806,7 @@ def disc_style(size: int = 38, selector: str = "QPushButton", extra: str = "", r
     inner = size - 2  # inside the 1 px rim
     bad = shade(BAD, -0.28)
     # (user 2026-12-04) Light's pale discs: the pearl bubble, darker toward the edge from the inside
-    fill = pearl_fill if _pale(DISC) else raised
+    fill = lambda c: disc_fill(c)  # noqa: E731 (user 2026-12-24) raised like every round button
     edge = pearl_rim(DISC) if _pale(DISC) else rim(DISC)
     return (
         f"{selector} {{ background: {fill(DISC)}; color: {DISC_ICON}; border: 1px solid {edge};"
