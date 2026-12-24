@@ -99,8 +99,133 @@ def test_tier_vote_round(monkeypatch, quiet):
     tv.tick(settings, 11.0)
     assert tv.GAME.placed["S"] == ["chips"] and {k for k, _ in quiet.given} == {"twitch:1", "kick:2"}
     tv.tick(settings, 22.0)
-    assert tv.GAME.state == "done" and tv.GAME.placed["C"] == ["popcorn"]  # no votes: the middle
-    assert tv.BOARD.rows["twitch:1"]["score"] == 1
+    assert tv.GAME.state == "done" and tv.GAME.skipped == ["popcorn"]  # no votes: left off the list
+    assert not any(tv.GAME.placed[t] for t in "ABCDF") and tv.BOARD.rows["twitch:1"]["score"] == 1
+
+
+def test_tier_vote_only_the_command_when_asked():
+    from sprigcast.store import tier_vote as tv
+
+    assert tv.vote_of("F", "command") == "" and tv.vote_of("!tier f", "command") == "F"
+
+
+def test_tier_vote_streamers_pick_stays_beside_chats(monkeypatch, quiet):
+    from sprigcast.store import tier_vote as tv
+
+    feed = Feed()
+    _fresh(tv, monkeypatch, feed)
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    monkeypatch.setattr(tv, "IDEAS", tv.Ideas())
+    settings = {**tv.TierVoteSource.defaults, "lists": "Snacks | chips, popcorn, fruit", "vote_s": 10,
+                "save_lists": False}
+    tv.tick(settings, 0.0)
+    feed.say(_message("F", user="Me", uid="9", badges=("broadcaster",)), _message("A"))
+    tv.tick(settings, 1.0)
+    assert tv.GAME.pick == "F" and tv.GAME.votes == {"twitch:1": "A"} and tv.view(1.0)["picked"]
+    tv.tick(settings, 11.0)
+    assert tv.GAME.placed["A"] == ["chips"] and tv.GAME.picks == {"chips": "F"}
+    tv.pick(settings, 12.0, {"tier": "b"})  # a hotkey; nobody in chat votes: the streamer's pick places it
+    tv.tick(settings, 22.0)
+    assert tv.GAME.placed["B"] == ["popcorn"] and tv.GAME.agreed() == (1, 2)
+    tv.tick(settings, 33.0)
+    assert tv.GAME.state == "done" and tv.GAME.skipped == ["fruit"]
+    assert any("matched chat on 1 of 2" in said for said in quiet.said)
+    feed.say(_message("S", user="Me", uid="9", badges=("broadcaster",)))  # with My Pick off the streamer is chat
+    tv.start_now({**settings, "my_pick": False}, 40.0)
+    tv.tick({**settings, "my_pick": False}, 41.0)
+    assert tv.GAME.votes == {"twitch:9": "S"} and not tv.GAME.pick
+
+
+def test_tier_vote_lists_by_name_and_shuffled(monkeypatch, quiet):
+    from sprigcast.store import tier_vote as tv
+
+    lists = tv.lists_of("One | a, b\nTwo | c, d\nThree | e, f")
+    game = tv.Game()
+    assert game.start(lists, 0.0, {}, "three") and game.topic == "Three"
+    assert game.start(lists, 0.0, {}, "2") and game.topic == "Two"
+    assert game.start(lists, 0.0, {}) and game.topic == "Three"  # in order from there
+    seen, rng = set(), random.Random(1)
+    for _ in range(12):
+        before = game.topic
+        game.start(lists, 0.0, {"order": "shuffle"}, rng=rng)
+        assert game.topic != before  # never the same list twice in a row
+        seen.add(game.topic)
+    assert len(seen) == 3
+
+
+def test_tier_vote_pictures_come_from_the_folder_by_name(tmp_path, monkeypatch):
+    from sprigcast.store import tier_vote as tv
+
+    (tmp_path / "Ice_Cream.png").write_bytes(b"")
+    (tmp_path / "notes.txt").write_bytes(b"")
+    found = tv.art_of(["ice cream", "notes", "mystery"], {"folder": str(tmp_path)})
+    assert found == {"ice cream": str(tmp_path / "Ice_Cream.png")}
+    assert tv.art_of(["ice cream"], {"folder": str(tmp_path), "pictures": False}) == {}
+    monkeypatch.setattr(tv, "ART", tmp_path / "ours")  # SprigCast's own pictures fill in; the folder's come first
+    (tmp_path / "ours").mkdir()
+    (tmp_path / "ours" / "ice-cream.webp").write_bytes(b"")
+    (tmp_path / "ours" / "popcorn.webp").write_bytes(b"")
+    found = tv.art_of(["ice cream", "popcorn"], {"folder": str(tmp_path)})
+    assert found == {"ice cream": str(tmp_path / "Ice_Cream.png"), "popcorn": str(tmp_path / "ours" / "popcorn.webp")}
+
+
+def test_tier_vote_ideas_wait_for_a_yes(monkeypatch, quiet):
+    from sprigcast.store import tier_vote as tv
+
+    feed = Feed()
+    _fresh(tv, monkeypatch, feed)
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    monkeypatch.setattr(tv, "IDEAS", tv.Ideas())
+    monkeypatch.setattr(sg, "live_now", lambda: True)
+    settings = {**tv.TierVoteSource.defaults, "lists": "Snacks | chips, popcorn", "vote_s": 10, "auto_restart": False,
+                "save_lists": False}
+    mod = ("moderator",)
+    tv.tick(settings, 0.0)
+    feed.say(_message("!suggest olives"))  # not asked yet: nothing kept
+    feed.say(_message("!tier ask Pizza toppings", user="Mod", uid="5", badges=mod))
+    tv.tick(settings, 1.0)
+    assert tv.IDEAS.open and tv.IDEAS.topic == "Pizza toppings" and not tv.IDEAS.waiting
+    feed.say(_message("!suggest pineapple"), _message("!suggest Pineapple!", "kick", "Ivy", "2"),
+             _message("!suggest ham", "kick", "Ivy", "2"), _message("!suggest something rude", "youtube", "Moss", "3"),
+             _message("!tier ok all"))  # not a moderator
+    tv.tick(settings, 2.0)
+    assert [w[0] for w in tv.IDEAS.waiting.values()] == ["pineapple", "ham", "something rude"]
+    assert tv.view(2.0)["ideas"] == {"topic": "Pizza toppings", "open": True, "waiting": 3, "in": []}  # no words shown
+    feed.say(_message("!tier no something rude", user="Mod", uid="5", badges=mod),
+             _message("!tier ok all", user="Mod", uid="5", badges=mod))
+    tv.tick(settings, 3.0)
+    assert tv.IDEAS.inside == ["pineapple", "ham"] and ("kick:2", 10) in quiet.given
+    tv.tick(settings, 11.0)
+    tv.tick(settings, 22.0)
+    assert tv.GAME.state == "waiting"
+    tv.next_item(settings, 23.0)  # chat's own list goes first
+    assert tv.GAME.topic == "Pizza toppings" and tv.GAME.items == ["pineapple", "ham"] and not tv.IDEAS.inside
+
+
+def test_tier_vote_saves_the_finished_list(monkeypatch, quiet, tmp_path):
+    pytest.importorskip("PySide6.QtWidgets")
+    import time as clock
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    feed = Feed()
+    _fresh(tv, monkeypatch, feed)
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    tv._STATE["folder"] = tmp_path / "Tier Lists"
+    settings = {**tv.TierVoteSource.defaults, "lists": "Snacks | chips, popcorn", "vote_s": 10}
+    tv.tick(settings, 0.0)
+    feed.say(_message("S"))
+    tv.tick(settings, 1.0)
+    tv.tick(settings, 11.0)
+    tv.tick(settings, 22.0)
+    for _ in range(100):
+        if list((tmp_path / "Tier Lists").glob("Tier Vote Snacks *.png")):
+            break
+        clock.sleep(0.05)
+    assert len(list((tmp_path / "Tier Lists").glob("Tier Vote Snacks *.png"))) == 1
 
 
 # Picture Peek -----------------------------------------------------------------------------------------------

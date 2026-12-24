@@ -171,7 +171,14 @@ For something that stays out of the way, set **Card Size** to **Small Strip** (P
 
 ### Tier Vote
 
-Chat ranks things together into tiers. Each list is a topic and up to 12 items. Each item comes up in turn, and chat votes by typing a tier letter (S, A, B, C, D or F) on its own, or `!tier S`. Bars show how the vote is going and how much time is left. When **Vote Time** ends the item flies to the tier most of chat picked, and everyone who picked it gets Leaves. The finished list stays up with who read the room best. Moderators type `!tier start`, `!tier next` and `!tier stop` (`tiervote.start`, `tiervote.next`, `tiervote.stop`).
+Chat ranks things together into tiers. Each list is a topic and up to 12 items. Each item comes up in turn, and chat votes by typing a tier letter (S, A, B, C, D or F) on its own, or `!tier S`. Bars show how the vote is going and how much time is left. When **Vote Time** ends the item flies to the tier most of chat picked, and everyone who picked it gets Leaves. An item nobody voted on is left off the list. The finished list stays up with who read the room best. Moderators type `!tier start` (or `!tier start snacks` for one list by name), `!tier next` and `!tier stop` (`tiervote.start`, `tiervote.next`, `tiervote.stop`).
+
+- **Pictures.** Choose a **Pictures Folder** and name each picture like its item: `popcorn.png` is popcorn's, `Ice Cream.jpg` is ice cream's (PNG, JPG or WebP). An item with no picture shows as its name. **Show Pictures** turns them all off.
+- **How Chat Votes.** *Only !tier S* stops a lone "F" or "S" in chat from counting as a vote.
+- **List Order.** *In Order* or *Shuffled*.
+- **My Pick Against Chat.** Your own tier for each item stays hidden and is not counted with chat. Give it with a hotkey or Stream Deck key for each tier (Tools → Hotkeys → Plugins, **My pick S** to **My pick F**), or type `!tier S` yourself. When the item lands it shows a tick where you agreed with chat, or your letter where you did not, and the end counts how often you matched. If nobody in chat votes, your pick places the item.
+- **Save Finished Lists.** Each finished list is saved as a picture in your recordings folder, under **Tier Lists**.
+- **Viewers Suggest Items.** `!tier ask Pizza toppings` (or **Ask chat for ideas** on the right-click menu) opens ideas for a list, and viewers type `!suggest` and their idea, one each. Nothing a viewer suggests shows on stream until you or a moderator lets it in: `!tier ok pineapple`, `!tier ok all`, `!tier no pineapple`. With two or more in, that list plays next, and each viewer whose idea got in is given Leaves.
 
 ### Picture Peek
 
