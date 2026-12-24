@@ -291,6 +291,8 @@ def _lay_words(x: float, y: float, w: float, h: float, spec: Spec, look: style.S
     if spec.title:
         tl, tf, tm, ts = fit(spec.title, tf, w, max(12.0, room - lh - gap), 2, 16, 1.12)
         th = block_height(tl, tm, ts)
+        if gap and not spec.line_on_top:  # the line under big words stays clear of their tails (g, y, @)
+            gap = min(max(gap, tm.descent() * 0.8), max(gap, h - lab_h - th - lh))
     at = y + max(0.0, (h - (lab_h + th + gap + lh)) / 2)
     label_w = em.horizontalAdvance(label)
     tag_at = x + (label_w + 26 if label else 12)
