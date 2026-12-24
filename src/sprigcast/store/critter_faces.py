@@ -1,6 +1,6 @@
 """Critter Faces: face filters of our own that follow your face on the webcam (user 2026-12-23: "is it possible to
-create a snapchat plugin that tracks your face and turn on filters like snapchat?"). Our own name; the art is ours, and
-the fruit are free CC0 scans of real ones (tools/critter_art/models/fruit_scan.py lists them).
+create a snapchat plugin that tracks your face and turn on filters like snapchat?"). Our own name; the art is ours, the fruit
+modelled after the real ones (tools/critter_art/models/fruit_model.py).
 
 Add Critter Faces (+ → Plugins → Critter Faces) to the blooms it should show on: it gets its own sprig filling the
 canvas, on top, and stays see-through. Pick a filter and it sits on your face, turning and tilting with your head:
@@ -9,7 +9,8 @@ canvas, on top, and stays see-through. Pick a filter and it sits on your face, t
     Face Paint   Sugar Skull, Butterfly, Heart Freckles, Sparkle Glow
     Wear         Sunset Shades, Round Specs, Heart Eyes, Grand Mustache, Royal Crown, Marigold Crown, Neon Horns, Leaf Mask
     Holidays     Santa Hat, Reindeer, Witch Hat, Toadstool Hat
-    Fruit        the fruit you become: Banana, Apple, Lemon, Lime, Pear, Pomegranate, Kiwi, Onion
+    Fruit        the fruit you become: Banana, Apple, Lemon, Lime, Pear, Pomegranate, Kiwi, Onion, Tomato, Strawberry,
+                 Carrot, Broccoli, Pineapple
 
 Filter Gallery (right-click the leaf > Open the Gallery, or its settings; user 2026-12-24: "set it up like a store or
 similar that show how it looks the name tapping enables and disables", "also a preview window"): every filter as a
@@ -28,8 +29,9 @@ How they're made (user 2026-12-23: "this need a deep dive rework and research on
   your face's own light and shadow, measured against your face's average, so it reads the same on every skin.
 - Ears grow from the top of your head and bounce a little; hats, specs and masks are worn at your eyes.
 - Fruit ("turn the streamer into the fruit", "a floating banana"): a plain colour, or your own room without you, covers
-  your camera, a scan of a real fruit floats where you were, whole and matte, and your own eyes, brows and mouth go on it, so
-  it talks and blinks as you do. It follows, tilts and turns with your head.
+  your camera, the fruit floats where you were, whole and matte, and your own eyes, brows and mouth go on it, so it
+  talks and blinks as you do. It follows, tilts, turns and nods with your head (user 2026-12-24: "model every fruit
+  for more freedom": each is a 3D model, pictured turned up to 60 degrees either way and nodding up and down).
 - Every filter reacts: talking, opening wide or blinking sets something off (a yawn of Zs, a carrot to munch, a roar,
   swirling leaves, petals and a butterfly, a glint, floating hearts, glowing spores, fireflies, a burst of sparkles).
 - Steady: a One Euro filter keeps the filter still while you hold still and quick when you move.
@@ -100,7 +102,8 @@ GALLERY = (
               ("horns", "Neon Horns"), ("mask", "Leaf Mask"))),
     ("Holidays", (("santa", "Santa Hat"), ("reindeer", "Reindeer"), ("witch", "Witch Hat"), ("mushroom", "Toadstool Hat"))),
     ("Fruit", (("banana", "Banana"), ("apple", "Apple"), ("lemon", "Lemon"), ("lime", "Lime"), ("pear", "Pear"),
-               ("pomegranate", "Pomegranate"), ("kiwi", "Kiwi"), ("onion", "Onion"))))
+               ("pomegranate", "Pomegranate"), ("kiwi", "Kiwi"), ("onion", "Onion"), ("tomato", "Tomato"),
+               ("strawberry", "Strawberry"), ("carrot", "Carrot"), ("broccoli", "Broccoli"), ("pineapple", "Pineapple"))))
 FILTERS = tuple(pair for _title, pairs in GALLERY for pair in pairs)
 BEAUTY = (("soft", "Soft Skin"), ("fresh", "Fresh"), ("glam", "Glam"))  # goes with any filter but the fruit
 TOUCH = {"soft": {"smooth": 1.0}, "fresh": {"smooth": 1.0, "eyes": 1.0, "under": 1.0, "glow": 1.0}}
@@ -133,7 +136,7 @@ def _n(settings: dict[str, Any], key: str, default: float, low: float, high: flo
         return default
 
 
-# The pictures (tools/critter_art/models/face_filters.py, fruit_scan.py, packed by face_pack.py) ----------------
+# The pictures (tools/critter_art/models/face_filters.py, fruit_model.py, packed by face_pack.py) ----------------
 
 class _Art:
     """faces.json and the pictures it names, read once (QImages, sent to the graphics card once by their keys)."""
@@ -638,21 +641,37 @@ def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview:
         k = min(k, 0.9 * (bottom - top) / bh)
         half, room = bh * k / 2, bottom - top
         at[1] = min(max(float(at[1]), top + half - room * 0.05), bottom - half + room * 0.1)
-    turns = sorted(int(a) for a in fruit["turns"])
-    yaw = max(turns[0], min(turns[-1], look.yaw))
-    near = max(a for a in turns if a <= yaw)
-    after = min((a for a in turns if a > yaw), default=near)
     was, degrees, pivot = d.opacity(), math.degrees(v["roll"]), (bw / 2, bh / 2)
-    for a, share in ((near, 1.0), (after, (yaw - near) / max(1, after - near))):
-        if share > 0.02:
-            file = fruit["turns"][str(a)]
-            d.opacity(was * share)
-            _image_at(d, f"cf:{file}", ARTWORK.image(file), at, pivot, k, degrees)
+
+    def row(files: dict, share: float) -> float:
+        """One row of pictures (all at one nod), the two nearest turns faded into each other. -> the turn shown."""
+        turns = sorted(int(a) for a in files)
+        yaw = max(turns[0], min(turns[-1], look.yaw))
+        near = max(a for a in turns if a <= yaw)
+        after = min((a for a in turns if a > yaw), default=near)
+        along = (yaw - near) / max(1, after - near)
+        # one fades into the next with no ghost of either: the next comes in over the first, then the first goes
+        for a, part in ((near, min(1.0, 2 - 2 * along)), (after, min(1.0, 2 * along) if after != near else 0.0)):
+            if part * share > 0.02:
+                file = files[str(a)]
+                d.opacity(was * part * share)
+                _image_at(d, f"cf:{file}", ARTWORK.image(file), at, pivot, k, degrees)
+        return yaw
+
+    # it nods as the head does (user 2026-12-24: "more freedom with movement"): the level row, and over it the row bent
+    # the same way, as far in as the head is bent
+    nods = sorted(int(n) for n in fruit.get("nods", {}))
+    bow = max(nods[0], min(nods[-1], look.bow - LEVEL)) if nods else 0.0
+    side = [n for n in nods if n * bow > 0]
+    bent = min(1.0, bow / side[0]) if side else 0.0
+    yaw = row(fruit["turns"], min(1.0, 2 - 2 * bent))
+    if bent > 0.01:
+        row(fruit["nods"][str(side[0])], min(1.0, 2 * bent))
     d.opacity(was)
-    # the face goes round the fruit with the turn, and sits on it the size the fruit has room for
+    # the face goes round the fruit with the turn and the nod, and sits on it the size the fruit has room for
     turn = math.radians(yaw)
     dx = (fruit["face"][0] + math.sin(turn) * fruit["body"] * 0.36 - pivot[0]) * k
-    dy = (fruit["face"][1] - pivot[1]) * k
+    dy = (fruit["face"][1] + math.sin(math.radians(bow)) * fruit["body"] * 0.36 - pivot[1]) * k
     spot = at + v["right"] * dx - v["up"] * dy
     s = fruit["fit"] * fruit["body"] * k / (v["gap"] / max(0.6, math.cos(turn)) * 1.75)
     if preview:

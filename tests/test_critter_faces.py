@@ -159,7 +159,7 @@ def test_you_become_the_fruit(cf, monkeypatch):
     d, look = drawn_with(cf, monkeypatch, "apple", meshed())
     hide, parts = d.faces
     assert (hide.kind, hide.before if hasattr(hide, "before") else 0) == (3, 0) and parts.kind == 2
-    (fruit,) = d.places
+    fruit = d.places[0]
     a, b, c, e, x, y = fruit.transform
     across = [(x + a * fruit.x, y + e * fruit.y), (x + a * (fruit.x + fruit.w), y + e * (fruit.y + fruit.h))]
     features = parts.points[list(cf.LEFT_EYE + cf.RIGHT_EYE + cf.LIPS), :2]
@@ -175,6 +175,21 @@ def test_the_fruit_turns_with_the_head(cf, monkeypatch, turn):
     assert any(f"{turn:+03d}" in p.key for p in d.places)
     moved = d.faces[1].points[list(cf.LIPS), 0].mean() - ahead.faces[1].points[list(cf.LIPS), 0].mean()
     assert moved * turn > 0  # the face goes round with it
+
+
+def test_the_fruit_nods_with_the_head(cf, monkeypatch):
+    """user 2026-12-24: "model every fruit for more freedom": a picture of it bent the way the head is comes in."""
+    for bow, row in ((cf.LEVEL + 24, "-25"), (cf.LEVEL - 24, "+25"), (cf.LEVEL, None)):
+        monkeypatch.setattr(drawn, "ENGINE", True)
+        monkeypatch.setattr(drawn, "FACES", True)
+        look = cf.Look()
+        look.follow(meshed(), 0.0, cf.W, cf.H)
+        look.bow = bow
+        d = drawn.Drawn(cf.W, cf.H)
+        cf.draw_filter(d, "tomato", look, 0.4, extras=False)
+        keys = [p.key for p in d.places]
+        assert any(k.endswith("+00+00.webp") for k in keys) or row
+        assert [k for k in keys if not k.endswith("+00.webp")] == ([f"cf:fruit-tomato+00{row}.webp"] if row else [])
 
 
 @pytest.mark.parametrize("mirrored", (False, True))

@@ -1,7 +1,7 @@
 """Packs Critter Faces' pictures for the plugin (src/sprigcast/store/critter_faces.py):
 
     ASSETS=1 python face_filters.py <rendered> sparkle
-    python fruit_scan.py <scan.gltf> <rendered>/fruit-<name> ...   (the CC0 scans it lists)
+    python fruit_model.py <name> <rendered> yaw:nod ...            (every fruit, modelled)
     python face_paint.py canonical_face_model.obj <assets>
     python face_pack.py <rendered> <src/sprigcast/store/assets/critter_faces>
     python face_worn.py <pictures> <assets>          (hats, glasses, horns, ears, the mane, and the animals' faces)
@@ -25,8 +25,10 @@ os.makedirs(OUT, exist_ok=True)
 HALF = 2
 PROPS = ["sparkle"]
 # name: (how far down the body the face sits, how much of its width the eyes and mouth take, height in faces)
-FRUIT = {"banana": (0.44, 0.70, 2.2), "apple": (0.56, 0.50, 1.75), "lemon": (0.50, 0.58, 2.0), "lime": (0.50, 0.58, 1.95),
-         "pear": (0.68, 0.58, 2.2), "pomegranate": (0.55, 0.52, 1.95), "kiwi": (0.50, 0.58, 1.95), "onion": (0.62, 0.52, 2.1)}
+FRUIT = {"banana": (0.48, 0.86, 2.2), "apple": (0.56, 0.50, 1.75), "lemon": (0.50, 0.58, 2.0), "lime": (0.50, 0.58, 1.95),
+         "pear": (0.66, 0.58, 2.2), "pomegranate": (0.56, 0.52, 1.95), "kiwi": (0.50, 0.58, 1.95), "onion": (0.60, 0.52, 2.1),
+         "tomato": (0.56, 0.50, 1.8), "strawberry": (0.50, 0.52, 2.0), "carrot": (0.50, 0.80, 2.3), "broccoli": (0.36, 0.42, 2.2),
+         "pineapple": (0.66, 0.62, 2.4)}
 PAINT = ["fox", "sloth", "bear", "bunny", "bunny@deep", "cat", "lion", "skull", "love", "butterfly", "glam", "glam@deep"]
 
 
@@ -57,14 +59,22 @@ for name in PROPS:
     row.update(eyes=[round(ex - bx, 1), round(ey - by, 1)], gap=round(info["gap"] / HALF, 1))
     out["props"][name] = row
 for name, (down, fit, tall) in FRUIT.items():
-    turns = {int(os.path.basename(p)[len(f"fruit-{name}"):-4]): Image.open(p).convert("RGBA")
-             for p in glob.glob(os.path.join(SRC, f"fruit-{name}[+-]*.png"))}
-    boxes = [im.getchannel("A").point(lambda v: 255 if v > 3 else 0).getbbox() for im in turns.values()]
-    box = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
-    row = {"turns": {}, "box": [box[2] - box[0], box[3] - box[1]], "fit": fit, "tall": tall}
-    for a in sorted(turns):
-        row["turns"][str(a)] = f"fruit-{name}{a:+03d}.webp"
-        turns[a].crop(box).save(os.path.join(OUT, row["turns"][str(a)]), "WEBP", quality=80, method=6)
+    # fruit_model.py's pictures: <name>+yaw+nod.png. "turns" are the level ones, "nods" the ones bent forward or back
+    shots = {}
+    for p in glob.glob(os.path.join(SRC, f"{name}[+-]??[+-]??.png")):
+        tail = os.path.basename(p)[len(name):-4]
+        shots[int(tail[:3]), int(tail[3:])] = Image.open(p).convert("RGBA")
+    if (0, 0) not in shots:
+        print("no pictures of", name)
+        continue
+    boxes = [im.getchannel("A").point(lambda v: 255 if v > 3 else 0).getbbox() for im in shots.values()]
+    box = (min(b[0] for b in boxes) - 2, min(b[1] for b in boxes) - 2, max(b[2] for b in boxes) + 2, max(b[3] for b in boxes) + 2)
+    row = {"turns": {}, "nods": {}, "box": [box[2] - box[0], box[3] - box[1]], "fit": fit, "tall": tall}
+    for (yaw, nod), im in sorted(shots.items()):
+        file = f"fruit-{name}{yaw:+03d}{nod:+03d}.webp"
+        im.crop(box).save(os.path.join(OUT, file), "WEBP", quality=80, method=6)
+        (row["nods"].setdefault(str(-nod), {}) if nod else row["turns"])[str(yaw)] = file  # "nods": degrees bent forward
+    turns = {0: shots[0, 0]}
     ahead = np.asarray(turns[0].crop(box))
     solid = ahead[..., 3] > 128
     rows = np.where(solid.any(1))[0]

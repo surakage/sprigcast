@@ -4290,7 +4290,7 @@
         {
           "name": "face",
           "required": true,
-          "about": "a face (sloth, bunny, bear, fox, cat, lion, skull, butterfly, love, sparkle, shades, glasses, hearts, stache, crown, flowers, horns, mask, santa, reindeer, witch, mushroom, banana, apple, lemon, lime, pear, pomegranate, kiwi, onion)",
+          "about": "a face (sloth, bunny, bear, fox, cat, lion, skull, butterfly, love, sparkle, shades, glasses, hearts, stache, crown, flowers, horns, mask, santa, reindeer, witch, mushroom, banana, apple, lemon, lime, pear, pomegranate, kiwi, onion, tomato, strawberry, carrot, broccoli, pineapple)",
           "type": "string",
           "accepts": "a Critter Faces filter (faces.wear)"
         },
