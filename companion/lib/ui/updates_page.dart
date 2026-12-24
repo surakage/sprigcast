@@ -9,6 +9,7 @@ import '../i18n.dart';
 import '../update_check.dart';
 import '../whats_new.dart';
 import 'kit.dart';
+import 'raised.dart';
 import 'theme.dart';
 
 class UpdatesPage extends StatefulWidget {
@@ -142,17 +143,12 @@ Future<void> showWhatsNew(BuildContext context) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
   backgroundColor: Colors.transparent,
-  builder: (context) => SafeArea(
-    top: false,
-    child: Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85, maxWidth: widest),
-      margin: EdgeInsets.fromLTRB(8, 0, 8, 8),
-      decoration: BoxDecoration(
-        color: Canopy.chrome,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
-      ),
-      // the notes scroll; Got It always stays in sight, even on the 4-inch iPhone SE
+  builder: (context) => Container(
+    constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85, maxWidth: widest),
+    decoration: ShapeDecoration(color: Canopy.panel, shape: sheetShape),
+    // the notes scroll; Got It always stays in sight, even on the 4-inch iPhone SE
+    child: SafeArea(
+      top: false,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -172,11 +168,19 @@ Future<void> showWhatsNew(BuildContext context) => showModalBottomSheet<void>(
                   Text(buildLabel, style: TextStyle(color: Canopy.muted, fontSize: 13.5)),
                   for (final note in whatsNew.take(3)) ...[
                     SizedBox(height: 12),
-                    Section(
-                      title: note.title,
+                    Container(
+                      padding: const EdgeInsets.only(top: 10),
+                      decoration: BoxDecoration(
+                        border: Border(top: BorderSide(color: Canopy.edge)),
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          Text(
+                            note.title,
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Canopy.bright),
+                          ),
+                          const SizedBox(height: 4),
                           for (final line in note.lines)
                             Padding(
                               padding: EdgeInsets.symmetric(vertical: 3),

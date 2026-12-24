@@ -161,23 +161,16 @@ class _PlacesPageState extends State<PlacesPage> {
       await pcPlaces.set(m!, p.id, on);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'), backgroundColor: Canopy.panel));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
       }
     }
   }
 
-  Widget _signIn(String place) => FilledButton(
+  Widget _signIn(String place) => SmallButton(
     key: Key('signIn-$place'),
-    style: FilledButton.styleFrom(
-      backgroundColor: Canopy.save.fill,
-      foregroundColor: Canopy.save.ink,
-      side: BorderSide(color: Canopy.save.edge, width: 1.5),
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      minimumSize: const Size(0, 36),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    ),
-    onPressed: () => showKeySheet(context, goSetup, place),
-    child: Text(t('Sign In'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+    label: t('Sign In'),
+    job: Canopy.save,
+    onTap: () => showKeySheet(context, goSetup, place),
   );
 
   Widget _switch(String place, bool on) => Semantics(

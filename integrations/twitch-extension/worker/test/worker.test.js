@@ -434,3 +434,36 @@ test("a meme act keeps its mood, letters only", async () => {
   const { acts } = await (await call(env, "/v1/picks", { token: `42.${key}` })).json();
   assert.deepEqual(acts.map((a) => [a.kind, a.id, a.mood, a.top]), [["meme", "c:moplet", "shockedb", "hi"]]);
 });
+
+test("a viewer picks one starter critter once, sees their own partner, and triggers a punishment for points", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const sprig = `42.${key}`;
+  const fern = await jwt({ role: "viewer", user_id: "7" });
+  await call(env, "/v1/snapshot", { method: "POST", token: sprig, body: { starters: [1, 4, 7], on: ["chat_walkers", "punishments"],
+    punish: { menu: [["Blackout", 500, "effect"]], pts: 1 } } });
+  const pick = (body) => call(env, "/v1/pick", { method: "POST", token: fern, body });
+  assert.equal((await pick({ num: 2, starter: true })).status, 409);  // not one of the three
+  assert.equal((await pick({ num: 4, starter: true, glimmer: true })).status, 409);
+  assert.equal((await pick({ num: 4, starter: true })).status, 200);
+  assert.deepEqual((await (await call(env, "/v1/picks", { token: sprig })).json()).picks,
+    [{ user: "7", name: "", num: 4, glimmer: false, starter: true }]);
+  const partner = { key: "cinderpup", num: 4, glimmer: false, level: 3, xp: [20, 90], next: "bellowhound", at: 16 };
+  await call(env, "/v1/points", { method: "POST", token: sprig, body: { viewers: {},
+    partners: { 7: { ...partner, more: "dropped" }, 8: { key: "<b>", num: 1, level: 1, xp: [0, 1] } } } });
+  const state = async (id) => (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id: id }) })).json();
+  assert.deepEqual((await state("7")).partner, partner);
+  assert.equal((await state("8")).partner, undefined);
+  assert.equal((await pick({ num: 1, starter: true })).status, 409);  // once only
+  // a punishment for points: the row and its cost go to SprigCast; Bits can't pay for a streamer's own line
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: fern, body: { kind: "punish", id: "x", cost: 500 } })).status, 409);
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: fern, body: { kind: "punish", id: 0, cost: 500 } })).status, 200);
+  const { acts } = await (await call(env, "/v1/picks", { token: sprig })).json();
+  assert.deepEqual(acts.map((a) => [a.kind, a.id, a.cost]), [["punish", 0, 500]]);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["chat_walkers"] } });
+  const hidden = await state("7");
+  assert.equal(hidden.partner, undefined);
+  assert.equal(hidden.snapshot.starters, undefined);
+});

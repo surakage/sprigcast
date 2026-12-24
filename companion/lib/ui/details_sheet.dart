@@ -11,6 +11,7 @@ import '../api/client.dart' show ApiError;
 import '../golive/setup.dart' show GoPick, PlaceLogo;
 import '../log.dart';
 import 'kit.dart' show widest;
+import 'raised.dart';
 import 'theme.dart';
 import '../i18n.dart';
 
@@ -289,7 +290,7 @@ class DetailsSheetState extends State<DetailsSheet> {
 
   InputDecoration _box({String? hint, Widget? suffix, String? counter}) => InputDecoration(
     filled: true,
-    fillColor: Canopy.chrome,
+    fillColor: Canopy.field,
     hintText: hint,
     hintStyle: TextStyle(color: Canopy.muted),
     suffixIcon: suffix,
@@ -298,7 +299,7 @@ class DetailsSheetState extends State<DetailsSheet> {
     contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
     enabledBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+      borderSide: BorderSide(color: Canopy.fieldEdge),
     ),
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
@@ -340,16 +341,13 @@ class DetailsSheetState extends State<DetailsSheet> {
     final d = loaded[platform];
     final why = problem[platform];
     final fix = widget.fix?.call(platform, () => _load(platform, again: true));
-    return SafeArea(
-      top: false,
-      child: Container(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92, maxWidth: widest),
-        margin: EdgeInsets.fromLTRB(8, 0, 8, 8 + MediaQuery.viewInsetsOf(context).bottom),
-        decoration: BoxDecoration(
-          color: Canopy.card,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: Canopy.sectionEdge, width: 1.5),
-        ),
+    // the panel reaches the screen's edge; only what's on it stays clear of an iPhone's home bar
+    return Container(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92, maxWidth: widest),
+      margin: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      decoration: ShapeDecoration(color: Canopy.panel, shape: sheetShape),
+      child: SafeArea(
+        top: false,
         child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(tight ? 12 : 16, 10, tight ? 12 : 16, tight ? 12 : 16),
           child: Column(
@@ -458,7 +456,7 @@ class DetailsSheetState extends State<DetailsSheet> {
           decoration: BoxDecoration(
             color: Canopy.pick,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Canopy.pickEdge, width: 1.5),
+            border: Border.all(color: Canopy.pickEdge),
           ),
           child: Row(
             children: [
@@ -526,7 +524,7 @@ class DetailsSheetState extends State<DetailsSheet> {
         decoration: BoxDecoration(
           color: Canopy.chrome,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+          border: Border.all(color: Canopy.sectionEdge),
         ),
         child: DropdownButtonHideUnderline(
           child: DropdownButton<String>(
@@ -572,7 +570,7 @@ class DetailsSheetState extends State<DetailsSheet> {
                 label: Text(t),
                 labelStyle: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
                 backgroundColor: Canopy.chrome,
-                side: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+                side: BorderSide(color: Canopy.sectionEdge),
                 deleteIconColor: Canopy.text,
                 onDeleted: () => setState(() {
                   d.tags = [...d.tags]..remove(t);

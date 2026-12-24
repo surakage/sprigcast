@@ -15,6 +15,8 @@ import '../api/model.dart';
 import '../deck/deck.dart';
 import 'deck_chat.dart';
 import 'form.dart';
+import 'kit.dart';
+import 'raised.dart';
 import 'theme.dart';
 import '../log.dart';
 import 'my_buttons.dart';
@@ -264,7 +266,7 @@ class _DeckTabState extends State<DeckTab> {
 
   void _say(String text) {
     if (!mounted) return; // the PC answered after this page closed
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
   // Pressing --------------------------------------------------------------------------------------------------
@@ -716,35 +718,30 @@ class _Key extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = model;
     final k = deckKey;
-    // look: fill, edge, ink, icon, icon color, second line, glow
-    Color fill = Canopy.button, edge = Canopy.buttonEdge, ink = Canopy.bright;
+    // every key is the same quiet raised button (Petal phone v3); its little tile carries the job's colour, and a
+    // ring says it's on: live, recording, muted, playing, lit
+    var job = Canopy.plain;
+    Color? ring;
     IconData? icon;
-    Color? iconColor;
+    Color tile = Canopy.quiet;
     String? under;
-    var glow = false;
     switch (k.kind) {
       case KeyKind.live:
-        fill = Canopy.pearl;
-        ink = Canopy.pearlText;
         icon = Icons.sensors_rounded;
-        iconColor = m.live ? Canopy.live : Canopy.pearlText;
+        tile = m.live ? Canopy.live : Canopy.add;
         if (m.live) {
-          edge = Canopy.live;
+          ring = Canopy.live;
           under = _clock(m.liveSince!);
         }
       case KeyKind.record:
-        fill = Canopy.pearl;
-        ink = Canopy.pearlText;
         icon = Icons.fiber_manual_record_rounded;
-        iconColor = m.recording ? const Color(0xFFE5343E) : Canopy.pearlText;
+        tile = const Color(0xFFE5343E);
         if (m.recording) {
-          edge = const Color(0xFFE5343E);
+          ring = const Color(0xFFE5343E);
           under = m.recordPaused ? t('Paused') : _clock(m.recordSince!);
         }
       case KeyKind.clip:
-        fill = Canopy.clip.fill;
-        edge = Canopy.clip.edge;
-        ink = Canopy.clip.ink;
+        tile = Canopy.clip.fill;
         icon = Icons.content_cut_rounded;
       case KeyKind.mark:
         icon = Icons.flag_outlined;
@@ -752,29 +749,27 @@ class _Key extends StatelessWidget {
         final b = m.blooms.where((b) => b.id == k.id).firstOrNull;
         final onAir = b != null && b.onAir.isNotEmpty;
         icon = Icons.crop_landscape_rounded;
+        tile = Canopy.add;
         if (onAir) {
-          fill = Canopy.pick;
-          edge = Canopy.live;
-          ink = Canopy.pickText;
-          iconColor = Canopy.pickText;
+          job = Job(Canopy.pick, Canopy.pickText, Canopy.pickEdge);
+          ring = Canopy.live;
           under = t('On Air');
-          glow = true;
         } else if (b == null && m.blooms.isNotEmpty) {
           under = t('Not Found');
         }
       case KeyKind.sound:
         final s = m.sound(k.id);
-        fill = Canopy.pearl;
-        ink = Canopy.pearlText;
         final muted = s?.muted ?? false;
         icon = muted ? Icons.mic_off_rounded : Icons.volume_up_rounded;
-        iconColor = muted ? Canopy.remove.fill : Canopy.add;
-        if (muted) edge = Canopy.remove.fill;
+        tile = muted ? Canopy.remove.fill : Canopy.add;
+        if (muted) ring = Canopy.remove.fill;
         under = s == null ? null : (muted ? t('Muted') : t('On'));
       case KeyKind.item:
         icon = Icons.visibility_outlined;
+        tile = Canopy.camera;
       case KeyKind.action:
         icon = Icons.bolt_rounded;
+        tile = Canopy.menu;
       case KeyKind.media:
         // one color per job: play/start green, pause Stand By amber, stop red; the key lights while it plays
         final f = m.mediaFile(k.id);
@@ -782,15 +777,15 @@ class _Key extends StatelessWidget {
         switch (k.op) {
           case 'restart':
             icon = Icons.replay_rounded;
-            iconColor = Canopy.save.fill;
+            tile = Canopy.add;
           case 'stop':
             icon = Icons.stop_rounded;
-            iconColor = Canopy.remove.fill;
+            tile = Canopy.remove.fill;
           default:
             icon = playing ? Icons.pause_rounded : Icons.play_arrow_rounded;
-            iconColor = playing ? Canopy.standBy : Canopy.save.fill;
+            tile = playing ? Canopy.standBy : Canopy.add;
         }
-        if (playing) edge = Canopy.save.edge;
+        if (playing) ring = Canopy.save.fill;
         under = f == null
             ? (m.media.isNotEmpty ? t('Not Found') : null)
             : switch (f.state) {
@@ -804,8 +799,8 @@ class _Key extends StatelessWidget {
         final l = m.light(k.id);
         icon = on ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded;
         final shown = lightShade(k.op == 'color' ? k.color : (l?.color ?? ''));
-        iconColor = shown ?? (on ? Canopy.standBy : null);
-        if (on) edge = Canopy.standBy;
+        tile = shown ?? (on ? Canopy.standBy : Canopy.quiet);
+        if (on) ring = Canopy.standBy;
         under = l == null && k.id != '*' ? (m.lights.isNotEmpty ? t('Not Found') : null) : (on ? t('On') : t('Off'));
     }
     return Semantics(
@@ -813,18 +808,13 @@ class _Key extends StatelessWidget {
       label: [k.title, ?under].join(', '),
       hint: t('Long press for settings'),
       excludeSemantics: true,
-      child: Material(
-        color: fill,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: edge, width: edge == Canopy.buttonEdge ? 1.5 : 3),
-        ),
-        shadowColor: Canopy.live,
-        elevation: glow ? 6 : 0,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          onLongPress: onLongPress,
+      child: Raised(
+        job: job,
+        radius: 18,
+        ring: ring,
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: SizedBox.expand(
           child: Padding(
             padding: const EdgeInsets.all(8),
             child: LayoutBuilder(
@@ -833,8 +823,8 @@ class _Key extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(icon, size: 30, color: iconColor ?? ink),
-                    const SizedBox(height: 4),
+                    KitTile(icon!, tile, size: 38),
+                    const SizedBox(height: 6),
                     ConstrainedBox(
                       // two lines at full size before anything shrinks; a long word stays whole
                       constraints: BoxConstraints(
@@ -845,13 +835,17 @@ class _Key extends StatelessWidget {
                         textAlign: TextAlign.center,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: ink, fontSize: 16, fontWeight: FontWeight.w800, height: 1.15),
+                        style: TextStyle(color: job.ink, fontSize: 16, fontWeight: FontWeight.w800, height: 1.15),
                       ),
                     ),
                     if (under != null)
                       Text(
                         under,
-                        style: TextStyle(color: ink.withValues(alpha: 0.75), fontSize: 13, fontWeight: FontWeight.w800),
+                        style: TextStyle(
+                          color: job.ink.withValues(alpha: 0.75),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                   ],
                 ),
@@ -996,10 +990,10 @@ class _AddPanelState extends State<_AddPanel> {
             hintStyle: TextStyle(color: Canopy.muted),
             prefixIcon: Icon(Icons.search_rounded, color: Canopy.muted, size: 20),
             filled: true,
-            fillColor: Canopy.chrome,
+            fillColor: Canopy.field,
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+              borderSide: BorderSide(color: Canopy.fieldEdge),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
@@ -1141,10 +1135,10 @@ class _KeyPanelState extends State<_KeyPanel> {
         Text(t('Does'), style: small),
         const SizedBox(height: 4),
         Material(
-          color: Canopy.chrome,
+          color: Canopy.card,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+            side: BorderSide(color: Canopy.sectionEdge),
           ),
           child: ListTile(
             dense: true,
@@ -1173,10 +1167,10 @@ class _KeyPanelState extends State<_KeyPanel> {
               isDense: true,
               counterText: '',
               filled: true,
-              fillColor: Canopy.chrome,
+              fillColor: Canopy.field,
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+                borderSide: BorderSide(color: Canopy.fieldEdge),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),

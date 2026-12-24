@@ -35,8 +35,9 @@
 // From the extension (Authorization: Bearer <the viewer's extension JWT>, checked with the extension secret):
 //   GET  /v1/state           the snapshot and the commands, plus the viewer's own journal, walker and Chat Bot
 //                            points ({"rank", "score", "points"}) and level when they shared their id
-//   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared)
-//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost", ...}: a viewer's act
+//   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared);
+//                            {"num", "starter": true}: pick their starter critter, one of the snapshot's "starters"
+//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish", ...}: a viewer's act
 //                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
 //   GET  /v1/told            the answer to the viewer's last act ({"text", "at"} or null)
 //   GET  /v1/pictures        the streamer's own throwables' small pictures ({"throws": {...}}), unless Acorn Toss is hidden
@@ -62,7 +63,7 @@ export const MAX_PICTURE = 12 * 1024;
 const PICTURE_URL = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
 export const BITS_SKU = /^(catch|throw|snap|boost)-\d{1,5}$/;
 // games that offer a named boost for Bits (a hint, a cast): SprigCast's extension_perks.BOOST_PARTS
-export const BOOST_PARTS = ["word_bloom", "letter_race", "picture_peek", "tier_vote", "pond_cast", "chat_walkers"];
+export const BOOST_PARTS = ["word_bloom", "letter_race", "picture_peek", "tier_vote", "pond_cast", "chat_walkers", "punishments"];
 export const ACORN_PER_CALL = 100;  // viewers' Acorn Toss parts in one /v1/points (each its own key)
 const SKU_OF = { catch: "catch-", throw: "throw-", stamp: "throw-", meme: "snap-", boost: "boost-" };  // which products pay for which act  // the products in the developer console (README)
 const TXS_KEPT = 2000;  // purchases already used, so one receipt never plays twice
@@ -183,6 +184,7 @@ export function without(text, hide) {
   if (hide.includes("acorn_toss")) delete shown.storm;
   if (hide.includes("critter_bingo")) delete shown.bingo;
   if (hide.includes("pond_cast")) delete shown.pond;
+  if (hide.includes("chat_walkers")) delete shown.starters;
   return JSON.stringify(shown);
 }
 
@@ -281,6 +283,25 @@ export class ChannelData {
 
   // Acorn Toss's part of each viewer (Pouch, medals, Stamp Card, Golden Acorns), one key each: {"p": [[item, n]],
   // "m": [[item, medal, throws]], "s": [in a row, goal, stamped today 0/1, a missed day to buy 0/1], "g": n}; null drops
+  // Each viewer's partner critter (Starter Critters): {"key", "num", "glimmer", "level", "xp": [have, need], "next",
+  // "at"}, one key each; null drops it
+  async mergePartners(viewers) {
+    const puts = {};
+    const drops = [];
+    const count = (n) => Number.isInteger(n) && n >= 0 && n <= 1e9;
+    const word = (w) => typeof w === "string" && /^[a-z0-9 '_-]{1,30}$/i.test(w);
+    for (const [id, row] of Object.entries(viewers || {}).slice(0, 200)) {
+      if (!/^\d{1,20}$/.test(id)) continue;
+      if (row === null) { drops.push(`partner:${id}`); continue; }
+      if (!row || typeof row !== "object" || !word(row.key) || !count(row.num) || !count(row.level)) continue;
+      if (!Array.isArray(row.xp) || row.xp.length !== 2 || !row.xp.every(count)) continue;
+      puts[`partner:${id}`] = { key: row.key, num: row.num, glimmer: row.glimmer === true, level: row.level, xp: row.xp,
+                                next: word(row.next) ? row.next : null, at: count(row.at) ? row.at : null };
+    }
+    if (drops.length) await this.storage.delete(drops);
+    if (Object.keys(puts).length) await this.storage.put(puts);
+  }
+
   // Pond Cast's part of each viewer, one key each: their fish Dex {"v": caught numbers as hex, "n", "of", "best": [number, cm]}
   async mergePond(viewers) {
     const puts = {};
@@ -364,6 +385,8 @@ export class ChannelData {
       if (acorn) out.acorn = acorn;
       const pond = hide.includes("pond_cast") ? null : await this.storage.get(`pond:${userId}`);
       if (pond) out.pond = pond;
+      const partner = hide.includes("chat_walkers") ? null : await this.storage.get(`partner:${userId}`);
+      if (partner) out.partner = partner;
       if (level && !hide.includes("levels")) {
         out.level = { rank: level[0], level: level[1], into: level[2], next: level[3], xp: level[4] };
       }
@@ -371,13 +394,22 @@ export class ChannelData {
     return out;
   }
 
-  async pick(userId, num, glimmer) {
+  // `starter`: their first critter, one of the channel's starters (the snapshot's "starters"), before they have a
+  // partner. SprigCast checks it again and answers with the viewer's partner (mergePartners).
+  async pick(userId, num, glimmer, starter = false) {
     const keepers = (await this.storage.get("keepers")) || {};
     const mine = keepers[userId];
     if (!Number.isInteger(num) || num < 1 || num > 151) return "no such critter";
-    if (!mine || !hasBit(glimmer ? mine.g : mine.v, num)) return "not caught yet";
+    if (starter) {
+      let offered = [];
+      try {
+        offered = JSON.parse((await this.storage.get("snapshot")) || "{}").starters || [];
+      } catch { /* no snapshot yet */ }
+      if (glimmer || !Array.isArray(offered) || !offered.includes(num)) return "that isn't a starter";
+      if (await this.storage.get(`partner:${userId}`)) return "you already picked your starter";
+    } else if (!mine || !hasBit(glimmer ? mine.g : mine.v, num)) return "not caught yet";
     const picks = (await this.storage.get("picks")) || [];
-    picks.push({ user: userId, name: mine.name, num, glimmer: Boolean(glimmer) });
+    picks.push({ user: userId, name: mine ? mine.name : "", num, glimmer: Boolean(glimmer), ...(starter ? { starter: true } : {}) });
     await this.storage.put("picks", picks.slice(-MAX_PICKS));
     const walkers = (await this.storage.get("walkers")) || {};
     walkers[userId] = { num, glimmer: Boolean(glimmer) };
@@ -432,7 +464,7 @@ export class ChannelData {
     const kind = String((body && body.kind) || "");
     const hide = await this.hidden();
     const part = kind === "boost" ? (BOOST_PARTS.includes(body.part) ? body.part : "")
-      : { catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
+      : { punish: "punishments", catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
           guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss" }[kind];
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
@@ -457,6 +489,11 @@ export class ChannelData {
         if (body.pouch === true) row.pouch = true;  // thrown from the Pouch
         if (body.note) row.note = short(body.note, 100);  // what Chimeling Says says
       }
+    } else if (kind === "punish") {  // a line off the Punish page for points (SprigCast checks the cost still fits)
+      if (bits) return "that one is for points";
+      row.id = Number(body.id);
+      row.cost = Number(body.cost);
+      if (!Number.isInteger(row.id) || row.id < 0 || row.id > 40 || !Number.isInteger(row.cost) || row.cost < 1) return "pick one first";
     } else if (kind === "boost") {  // a game's named boost: for Bits, or one SprigCast saved for them (it checks)
       row.part = part;
       row.id = short(body.id, 20).toLowerCase().replace(/[^a-z0-9_]/g, "");
@@ -603,6 +640,7 @@ export class Channel {
       await this.data.mergeLevels(body.levels);
       await this.data.mergeAcorn(body.acorn);
       await this.data.mergePond(body.pond);
+      await this.data.mergePartners(body.partners);
       return reply({ ok: true });
     }
     if (op === "picks") return reply({ picks: await this.data.takePicks(), acts: await this.data.takeActs() });
@@ -632,7 +670,7 @@ export class Channel {
     }
     if (op === "state") return reply(await this.data.state(body.user || ""));
     if (op === "pick") {
-      const why = await this.data.pick(body.user, body.num, body.glimmer);
+      const why = await this.data.pick(body.user, body.num, body.glimmer, body.starter === true);
       return why ? reply({ error: why }, 409) : reply({ ok: true });
     }
     return reply({ error: "not found" }, 404);
@@ -762,7 +800,8 @@ export default {
       if (path === "/v1/pictures") return ask(who.stub, "pictures", { pictures: body });
       if (path === "/v1/schedule") return ask(who.stub, "schedule", { schedule: body });
       if (path === "/v1/points") return ask(who.stub, "points", { viewers: body.viewers || {}, levels: body.levels || {},
-                                                                     acorn: body.acorn || {}, pond: body.pond || {} });
+                                                                     acorn: body.acorn || {}, pond: body.pond || {},
+                                                                     partners: body.partners || {} });
       return ask(who.stub, "journals", { keepers: body.keepers || {} });
     }
 
@@ -809,7 +848,8 @@ export default {
       if (path === "/v1/state") return ask(stub, "state", { user: claims.user_id || "" });
       if (!claims.user_id) return reply({ error: "share your Twitch id to pick a walker" }, 403);
       const body = await request.json().catch(() => ({}));
-      return ask(stub, "pick", { user: claims.user_id, num: Number(body.num), glimmer: Boolean(body.glimmer) });
+      return ask(stub, "pick", { user: claims.user_id, num: Number(body.num), glimmer: Boolean(body.glimmer),
+                                 starter: body.starter === true });
     }
     return reply({ error: "not found" }, 404);
   },

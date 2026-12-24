@@ -315,7 +315,7 @@ input[type="text"]:focus, input[type="search"]:focus, select:focus { outline: 2p
 .bits-button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; margin-top: 10px;
   padding: 9px 18px; border-radius: 999px; font-weight: 900; color: #fff; border: 1px solid #5c16c5;
   background: #8b4dff; }
-.bits-button .bits { background: rgba(0, 0, 0, 0.25); border-color: rgba(255, 255, 255, 0.35); }
+.bits-button .bits { background: none; border: 0; padding: 0; font-size: 14px; }  /* the price is plain words on the one pill */
 .channel-points { flex: none; padding: 1px 10px; border-radius: 999px; font-weight: 900; font-size: 12px; color: var(--points-text);
   border: 1px solid var(--points-deep); background: var(--field); }
 .channel-points::before { content: "◎ "; }
@@ -420,3 +420,15 @@ body.light.overlay #open:active { background: #36443d; box-shadow: none; }
 .fish-card > img, .fish-card > .no-picture { flex: none; width: 84px; height: 84px; object-fit: contain; }
 .fish-card .species { font-style: italic; margin: 6px 0 0; }
 .facts li { display: block; } .facts li small { display: block; font-size: 11px; font-weight: 800; }
+/* Starter Critters: three big cards to pick from */
+.grid.starters { grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0 2px; }
+.grid.starters .cell img { width: 72px; height: 72px; }
+.grid.starters .cell span, .grid.starters .cell button span { font-size: 12px; letter-spacing: 0; }
+/* (user 2026-12-24: a pill inside a button "looks tacky") a price you press IS the button: the same chip, raised,
+   never a chip sitting on a second button */
+.points-button { padding: 5px 13px 5px 11px; font-size: 14px; cursor: pointer; background: linear-gradient(#ffd97a, #f2b53a);
+  border-color: #a9741a; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 0 var(--foot); }
+.points-button:hover { background: linear-gradient(#ffe394, #f7c254); }
+.points-button:active { background: #f2b53a; box-shadow: none; }
+.bits-button.small { padding: 5px 13px 5px 11px; }
+.bits-button.small .bits { background: none; border: 0; padding: 0; font-size: 14px; }

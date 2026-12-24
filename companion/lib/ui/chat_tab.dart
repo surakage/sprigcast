@@ -14,6 +14,7 @@ import '../api/model.dart';
 import 'chat_look.dart';
 import 'event_look.dart';
 import 'bot_tab.dart' show botColor, modesOn, sendBotCommand;
+import 'raised.dart';
 import 'theme.dart';
 import '../log.dart';
 import '../i18n.dart';
@@ -738,15 +739,15 @@ class _ChatTabState extends State<ChatTab> {
                             hintText: t('Say something…'),
                             hintStyle: TextStyle(color: Canopy.muted),
                             filled: true,
-                            fillColor: Canopy.chrome,
+                            fillColor: Canopy.field,
                             contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+                              borderSide: BorderSide(color: Canopy.fieldEdge),
                             ),
                             disabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide(color: Canopy.edge, width: 1.5),
+                              borderSide: BorderSide(color: Canopy.fieldEdge),
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
@@ -756,20 +757,15 @@ class _ChatTabState extends State<ChatTab> {
                         ),
                       ),
                       SizedBox(width: 8),
-                      // Send is Chat's job colour (lime), not Go green
-                      Material(
-                        color: Canopy.chat.fill,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(color: Canopy.chat.edge, width: 1.5),
-                        ),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
+                      Opacity(
+                        opacity: connected ? 1 : 0.55,
+                        child: Raised(
+                          job: Canopy.save,
                           onTap: connected && !sending ? _send : null,
                           child: SizedBox(
                             width: 44,
                             height: 44,
-                            child: Icon(Icons.send_rounded, color: Canopy.chat.ink, size: 22),
+                            child: Icon(Icons.send_rounded, color: Canopy.save.ink, size: 22),
                           ),
                         ),
                       ),
@@ -834,7 +830,7 @@ class _Pill extends StatelessWidget {
       decoration: BoxDecoration(
         color: on ? Canopy.pick : Canopy.button,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: 1.5),
+        border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

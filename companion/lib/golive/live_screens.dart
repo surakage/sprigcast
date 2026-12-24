@@ -17,9 +17,9 @@ import '../ui/home.dart' show Shape;
 import '../ui/home_tab.dart' show PhoneHome;
 import '../ui/me_tab.dart';
 import 'go_sheet.dart';
-import '../ui/action_disc.dart' show raisedFill;
 import '../ui/panes.dart';
 import '../ui/tab_bar.dart';
+import '../ui/raised.dart';
 import '../ui/theme.dart';
 import '../ui/tour.dart';
 import '../log.dart';
@@ -181,9 +181,14 @@ class _GoLivePageState extends State<GoLivePage> {
             else if (at == 0)
               GoHeader(t('Go Live On Phone'), model: widget.model, menu: false)
             else
-              Padding(
-                padding: EdgeInsets.fromLTRB(slim ? 14 : 18, slim ? 4 : 10, 14, slim ? 2 : 6),
+              Container(
+                constraints: headHigh(context),
+                padding: EdgeInsets.fromLTRB(slim ? 14 : 18, slim ? 4 : 10, 14, slim ? 4 : 10),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: Canopy.edge)),
+                ),
                 child: Align(
+                  heightFactor: 1,
                   alignment: Alignment.centerLeft,
                   child: Text(
                     t('Me'),
@@ -832,7 +837,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
       );
     }
     return Container(
-      color: nightCanopy.bg, // the live screen stays dark in both looks, like a camera view
+      color: Canopy.lens, // the live screen stays dark in both looks, like a camera view
       alignment: Alignment.center,
       padding: room,
       // a small picture box upright: the note shrinks to fit, never spills
@@ -1482,11 +1487,13 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
           children: [
             Container(
               height: 54,
-              decoration: BoxDecoration(
-                color: Canopy.remove.fill.withValues(alpha: held ? 0.65 : 1),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Canopy.remove.edge, width: 1.5),
-              ),
+              decoration: held
+                  ? BoxDecoration(
+                      color: Canopy.remove.fill.withValues(alpha: 0.65),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Canopy.remove.edge),
+                    )
+                  : RaisedLook(Canopy.remove, radius: 16),
             ),
             Positioned.fill(
               child: Align(
@@ -1576,7 +1583,6 @@ class _LiveButtonState extends State<_LiveButton> {
   @override
   Widget build(BuildContext context) {
     final size = widget.small ? 40.0 : 52.0;
-    final fill = down ? Color.lerp(widget.fill, Colors.black, 0.25)! : widget.fill;
     return Padding(
       padding: EdgeInsets.only(bottom: widget.small ? 6 : 10),
       child: Semantics(
@@ -1601,15 +1607,16 @@ class _LiveButtonState extends State<_LiveButton> {
                     scale: down ? 0.86 : 1,
                     duration: const Duration(milliseconds: 90),
                     curve: Curves.easeOut,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 140),
+                    child: Container(
                       width: size,
                       height: size,
-                      decoration: BoxDecoration(
-                        gradient: raisedFill(fill),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Color.lerp(fill, Colors.black, 0.3)!, width: 1.5),
-                        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 4, offset: Offset(0, 2))],
+                      decoration: RaisedLook(
+                        widget.fill == Canopy.button
+                            ? Canopy.plain
+                            : widget.fill == Canopy.pearl
+                            ? Canopy.mute
+                            : Job.of(widget.fill),
+                        pressed: down,
                       ),
                       child: Icon(widget.icon, size: size * 0.5, color: widget.ink),
                     ),
@@ -1723,57 +1730,78 @@ class StreamEnded extends StatelessWidget {
       (t('{0} Mbps', [decimal(avg / 1000)]), t('Average Speed')),
       if (hottest > 0) ('${hottest.round()}°C', t('Hottest')),
     ];
+    final side = tight ? 10.0 : 16.0;
+    final line = Container(height: 1, color: Canopy.edge);
+    final high = 24 + MediaQuery.textScalerOf(context).scale(21 + 13) * 1.5;
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
             GoHeader(t('Stream Ended'), model: model, back: false),
             Expanded(
-              child: ListView(
-                padding: readablePadding(
-                  context,
-                  tight ? EdgeInsets.fromLTRB(10, 10, 10, 12) : EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: PaneSide(
+                side: side,
+                child: ListView(
+                  padding: readablePadding(
+                    context,
+                    tight ? EdgeInsets.fromLTRB(10, 10, 10, 12) : EdgeInsets.fromLTRB(16, 14, 16, 16),
+                  ),
+                  children: [
+                    if (why != null)
+                      Padding(
+                        padding: EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          why!,
+                          style: TextStyle(color: Canopy.warn, fontWeight: FontWeight.w700, fontSize: 15),
+                        ),
+                      ),
+                    if (places.isNotEmpty) ListCard(children: [for (final p in places.values) _place(p, side)]),
+                    SizedBox(height: tight ? 10 : 14),
+                    if (deadZoneLine(summary) case final line?)
+                      Padding(
+                        padding: EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          line,
+                          key: const Key('endedDeadZones'),
+                          style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w700, fontSize: 14.5),
+                        ),
+                      ),
+                    SizedBox(height: 4),
+                    // one flat grid, two across, split by thin lines
+                    Bleed(
+                      child: Column(
+                        children: [
+                          line,
+                          for (var i = 0; i < stats.length; i += 2) ...[
+                            SizedBox(
+                              height: high,
+                              child: Row(
+                                children: [
+                                  Expanded(child: _stat(stats[i].$1, stats[i].$2, side)),
+                                  Container(width: 1, color: Canopy.edge),
+                                  Expanded(
+                                    child: i + 1 < stats.length
+                                        ? _stat(stats[i + 1].$1, stats[i + 1].$2, side)
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            line,
+                          ],
+                        ],
+                      ),
+                    ),
+                    SizedBox(height: 18),
+                    CanopyButton.job(
+                      Canopy.save,
+                      key: const Key('endedDone'),
+                      label: t('Done'),
+                      big: true,
+                      onTap: () => Navigator.of(context).pop(),
+                    ),
+                  ],
                 ),
-                children: [
-                  if (why != null)
-                    Padding(
-                      padding: EdgeInsets.only(bottom: 10),
-                      child: Text(
-                        why!,
-                        style: TextStyle(color: Canopy.warn, fontWeight: FontWeight.w700, fontSize: 15),
-                      ),
-                    ),
-                  for (final p in places.values) ...[_place(p), SizedBox(height: 8)],
-                  if (deadZoneLine(summary) case final line?)
-                    Padding(
-                      padding: EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        line,
-                        key: const Key('endedDeadZones'),
-                        style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w700, fontSize: 14.5),
-                      ),
-                    ),
-                  SizedBox(height: 4),
-                  GridView(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 8,
-                      crossAxisSpacing: 8,
-                      mainAxisExtent: 24 + MediaQuery.textScalerOf(context).scale(21 + 13) * 1.5,
-                    ),
-                    children: [for (final (big, small) in stats) _stat(big, small)],
-                  ),
-                  SizedBox(height: 18),
-                  CanopyButton.job(
-                    Canopy.save,
-                    key: const Key('endedDone'),
-                    label: t('Done'),
-                    big: true,
-                    onTap: () => Navigator.of(context).pop(),
-                  ),
-                ],
               ),
             ),
           ],
@@ -1782,16 +1810,11 @@ class StreamEnded extends StatelessWidget {
     );
   }
 
-  Widget _place(PlaceNow p) {
+  Widget _place(PlaceNow p, double side) {
     final clean = p.state != 'failed';
     final id = goPlaces.where((g) => g.name == p.name).firstOrNull?.id;
-    return Container(
-      padding: EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Canopy.section,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
-      ),
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: side, vertical: 12),
       child: Row(
         children: [
           if (id != null) PlaceLogo(id, size: 34),
@@ -1822,13 +1845,8 @@ class StreamEnded extends StatelessWidget {
     );
   }
 
-  Widget _stat(String big, String small) => Container(
-    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-    decoration: BoxDecoration(
-      color: Canopy.section,
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: Canopy.sectionEdge, width: 1.5),
-    ),
+  Widget _stat(String big, String small, double side) => Padding(
+    padding: EdgeInsets.symmetric(horizontal: side, vertical: 10),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.center,

@@ -11,7 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/model.dart';
 import '../golive/own_chat.dart' show ownChat;
 import 'chat_tab.dart' show ChatTab;
-import 'kit.dart' show CanopyToggle;
+import 'kit.dart' show CanopyToggle, KitRow, ListCard;
 import 'theme.dart';
 import '../i18n.dart';
 import '../log.dart';
@@ -216,39 +216,18 @@ class _BubbleRowState extends State<BubbleRow> with WidgetsBindingObserver {
         return Semantics(
           toggled: f.wanted,
           label: t('Chat Bubble Over Games'),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => f.setWanted(!f.wanted),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(
-                children: [
-                  Icon(Icons.chat_bubble_rounded, color: Canopy.chat.fill, size: 24),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          t('Chat Bubble Over Games'),
-                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
-                        ),
-                        Text(
-                          note,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13.5,
-                            color: f.wanted && s.sharing && !s.oneApp ? Canopy.warn : Canopy.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  CanopyToggle(value: f.wanted),
-                ],
+          child: ListCard(
+            children: [
+              KitRow(
+                leading: Icon(Icons.chat_bubble_rounded, color: Canopy.chat.fill, size: 24),
+                title: t('Chat Bubble Over Games'),
+                sub: note,
+                subColor: f.wanted && s.sharing && !s.oneApp ? Canopy.warn : null,
+                keepSub: true,
+                trailing: CanopyToggle(value: f.wanted),
+                onTap: () => f.setWanted(!f.wanted),
               ),
-            ),
+            ],
           ),
         );
       },
