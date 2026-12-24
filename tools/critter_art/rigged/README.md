@@ -1,0 +1,15 @@
+# Rigged critters (rebuild started 2026-12-24)
+
+One critter is sculpted once, given bones, and posed by turning them; Blender (bpy) renders each picture with fur and
+studio light. Pilfurr the raccoon is the template.
+
+- `model.py`, `sculpt.py`, `base.py`: the sculpt and the skeleton. `stage.py`, `studio.py`: lights, fur, the render.
+- `raccoon.py`: Pilfurr. Copy it for another critter.
+- `film.py <out> [moves]`: Chat Walkers' 13 moves (194 pictures). With `POSES=stage_poses.json PX=220`: Critter Catch's.
+- `fish.py <out>` then `fish_flip.py <out> <critter>`: Pond Cast's angler set.
+- `heads.py <frames> <critter>` then `pack_rigged.py <frames> <critter>`: the film and `models.json` entry the app reads,
+  with the Glimmer colour pairs from `<critter>-glimmer.json`.
+- `ko_dust.py`: dust ending for preview clips only (the game makes its own). `record_game.py <out.mp4>`: the real
+  plugin drawing two Pilfurrs, plain and Glimmer, walking, running and duelling.
+
+Needs Python 3.13 with `bpy==5.3.1`, `scikit-image`, `scipy`, `numpy`, `pillow`; packing needs ffmpeg with SVT-AV1.

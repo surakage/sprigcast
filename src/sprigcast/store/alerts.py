@@ -57,7 +57,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 75, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 76, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
@@ -805,6 +805,25 @@ def _alert_tabs(p: str, k: str) -> tuple:
 TABS = (*((PLACE_NAMES[p], tuple((ALERT_NAMES[p][k], _alert_tabs(p, k)) for k in ks))
           for p, ks in PLACE_KINDS.items()),
         ("All Alerts", ("Sound", "Queue", "Looks", "Before and After", "Colors", "Text and Shape", "Style Rules")))
+# (0.8 flat, Petal pc-08 set 14, user "good") one list of alerts instead of four rows of tabs (app/alert_list.py):
+# each place's alerts with their on/off, the picked one's cards under four bars, the rest under All Alerts.
+LOOK_CARDS = (" Text", " Shadow", " Sub Message", " Style")  # Fonts and Colors: what Copy Look to All Alerts copies
+
+
+def _listed(p: str, k: str) -> tuple:
+    card = _card(p, k)
+    bars = [("Picture", (f"{card} Media",), False), ("Words", (card,), False),
+            ("Sound and Motion", (f"{card} Sound", f"{card} Motion"), False),
+            ("Fonts and Colors", tuple(card + part for part in LOOK_CARDS), True)]
+    if p == "twitch" and k == "cheer":
+        bars.append(("Exact Bits", tuple(f"Exact Bits {n}" for n in range(1, EXACT_SLOTS + 1)), True))
+    return ALERT_NAMES[p][k], place_key(p, k, "on"), f"{p}:{k}", tuple(bars)
+
+
+LISTED = (("", (("All Alerts", "", "", (("Volume and Queue", ("Sound", "Queue"), False), *(
+              (name, (name,), False) for name in ("Looks", "Before and After", "Colors", "Text and Shape",
+                                                  "Style Rules")))),)),
+          *((PLACE_NAMES[p], tuple(_listed(p, k) for k in ks)) for p, ks in PLACE_KINDS.items()))
 TAB_NAMES = {f"{_card(p, k)}{part}": name for p, k in _ALL
              for part, name in (("", "Alert"), (" Media", "Media"), (" Motion", "Motion"), (" Text", "Big Message"),
                                 (" Shadow", "Shadow"), (" Sub Message", "Sub Message"), (" Sound", "Sound"),
@@ -1024,6 +1043,7 @@ class AlertsSource(Source):
                   for n in range(1, EXACT_SLOTS + 1)}}
     cards = CARDS
     tabs = TABS
+    listed = LISTED
     tab_names = TAB_NAMES
     tab_samples = TAB_SAMPLES
     card_switches = CARD_SWITCHES
@@ -1077,6 +1097,20 @@ class AlertsSource(Source):
             log.info("alert picture not read (%s)", type(exc).__name__)
             return card
         return as_image(with_picture(painted.Frame()(card).copy(), picture, str(s.get("text_at") or "bottom")))
+
+    @classmethod
+    def copy_look(cls, settings: dict[str, Any], ref: str) -> dict[str, Any]:
+        """Every other alert's fonts and colours as the one named ("twitch:follow") has them: what's on its Big
+        Message, Shadow, Sub Message and Style cards."""
+        place, kind = ref.split(":")[:2]
+        mine = _card(place, kind)
+        s = {**cls.defaults, **settings}
+        keys = {title: keys for title, keys in CARDS}
+        own = place_key(place, kind, "")
+        parts = [k[len(own):] for part in LOOK_CARDS for k in keys.get(mine + part, ()) if k.startswith(own)]
+        parts.append("own_look")
+        return {place_key(p, k, part): s[place_key(place, kind, part)] for p, k in _ALL if (p, k) != (place, kind)
+                for part in parts if place_key(p, k, part) in cls.defaults}
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:

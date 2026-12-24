@@ -287,11 +287,16 @@ def test_volume_keeps_a_tenth_of_a_db_set_elsewhere_and_slides_in_halves():
 
     QApplication.instance() or QApplication([])
     volume = DbSlider(-7.3)
-    assert volume.value() == -7.3 and volume.text.text() == "-7.3 dB"  # untouched: saved as it was
+    assert volume.value() == -7.3 and volume.box.value() == -7.3  # untouched: saved as it was
+    assert volume.unit.text() == "dB" and volume.box.suffix() == ""  # (0.8 flat) the unit sits outside the box
+    heard = []
+    volume.valueChanged.connect(heard.append)
     volume.slider.setValue(-9)
-    assert volume.value() == -4.5 and volume.text.text() == "-4.5 dB"
+    assert volume.value() == -4.5 and volume.box.value() == -4.5 and heard == [-4.5]
+    volume.box.setValue(-11.2)  # typed: any tenth, the slider at the nearest half
+    assert volume.value() == -11.2 and volume.slider.value() == -22 and heard == [-4.5, -11.2]
     volume.setValue(40)
-    assert volume.value() == 12.0 and volume.text.text() == "+12.0 dB"
+    assert volume.value() == 12.0 and volume.box.value() == 12.0
 
 
 def test_ducking_picks_under_the_sounds_change_only_what_was_picked():

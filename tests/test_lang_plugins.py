@@ -87,32 +87,34 @@ def test_plugin_words_are_found_for_the_catalogs():
     assert "App Split" in found  # handed to a pop-up that translates its title
 
 
-@pytest.mark.parametrize("plugin", ["alerts"])  # Punishments has step tabs now (its own test below)
-def test_tabs_stay_the_same_in_spanish(app, plugin):
-    import importlib
+def _listed(dialog) -> list:
+    """The pop-up's list as it's laid out: each entry's bars, and how many cards stand under each."""
+    from sprigcast.app import alert_list
 
-    module = importlib.import_module(f"sprigcast.store.{plugin}")
-    english = _tabs(_dialog(module, plugin))
+    out = []
+    for key in dialog._list_rows:
+        alert_list.pick(dialog, key)
+        out.append((key, [len(frames) for _bar, _inner, frames, _fold in dialog._list_pages[key].sections]))
+    return out
+
+
+def test_the_alert_list_stays_the_same_in_spanish(app):
+    """(0.8 flat) Alerts is one list now, not tabs: every alert holds the same cards in another language, and All
+    Alerts still finds SprigCast's own Looks and Colors cards once their titles are translated."""
+    from sprigcast.store import alerts
+
+    english = _listed(_dialog(alerts, "alerts"))
     lang.use("es")
     try:
-        dialog = _dialog(module, plugin)
-        spanish = _tabs(dialog)
-        shown = [b.text() for b in dialog.tab_buttons]
+        dialog = _dialog(alerts, "alerts")
+        spanish = _listed(dialog)
+        shown = [row.words.text() for row in dialog._list_rows.values()]
     finally:
         lang.use(lang.ENGLISH)
-    assert len(spanish) == len(english)
-    # a plugin's own tabs keep their English names inside (tab_samples and Simulate go by them); SprigCast's own
-    # Style cards go by the words they show
-    lang.use("es")
-    own = {lang.tt(w): w for w in ("Style", "Looks", "Before and After", "Colors", "Text and Shape", "Style Rules")}
-    lang.use(lang.ENGLISH)
-    plain = lambda tabs: [(own.get(n, n), plain(k) if k else None) for n, k in tabs]  # noqa: E731
-    assert plain(spanish) == english
-    # ...and Alerts' All Alerts tab still holds SprigCast's own Looks/Colors cards once they're translated
-    if plugin == "alerts":
-        everything = dict(spanish)["All Alerts"]
-        assert everything and len(everything) == len(dict(english)["All Alerts"])
-        assert "Todas las alertas" in shown
+    assert spanish == english
+    everything = dict(english)["All Alerts"]
+    assert len(everything) >= 6 and all(everything)  # Volume and Queue, Looks, Before and After, Colors, ...
+    assert "Todas las alertas" in shown
 
 
 def test_tab_samples_follow_the_open_tab_in_spanish(app, spanish):

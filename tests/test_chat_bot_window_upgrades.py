@@ -185,15 +185,28 @@ def test_a_filter_is_picked_by_its_leaf_then_its_name(window, monkeypatch):
     assert also["kind"] == "filter" and also["target"] == "Cam / Prism" and also["back_s"] == 20
 
 
-def test_the_editor_is_four_tabs_and_keeps_every_field(window):
-    """(user 2026-12-20 "organize and make our own branded version") Reply / When / Who / Waits / Actions."""
-    from sprigcast.app.chat_bot_window import EDIT_TABS
+def test_the_editor_is_three_steps_and_more_and_keeps_every_field(window):
+    """(0.8 flat, Petal set 14) one page read top to bottom; who, waits, cost and where fold under More. Every field
+    of the five tabs it replaces (user 2026-12-20) is still here."""
+    from PySide6.QtCore import QSettings
 
-    assert [k for k, _w in EDIT_TABS] == ["reply", "when", "who", "waits", "does"]
-    assert window.edit_stack.count() == 5
+    from sprigcast.app.chat_bot_window import MORE_OPEN
+
     window.pick("lurk")
-    window.edit_tabs.group.button(2).click()
-    assert window.edit_stack.currentIndex() == 2 and window.only_users.isVisibleTo(window.edit_stack)
+    for name in ("name", "aliases", "says", "says_wait", "write_button", "send_as", "action", "play_sound",
+                 "action_wait", "action_for", "go_back", "who", "works_in", "only_users", "wait_all", "wait_one",
+                 "cost", "where", "group", "test_line", "test_who", "test_button", "delete_button", "apply_button"):
+        assert getattr(window, name).window() is window, name
+    assert window.more_words.text() == "Everyone  ·  Waits 30 sec  ·  Every Bloom"
+    assert window.more_box.isHidden() and not window.name.isHidden()
+    window.more_fold.click()
+    assert not window.more_box.isHidden() and QSettings().value(MORE_OPEN, False, type=bool)
+    window.wait_all.setValue(45)
+    assert "Waits 45 sec" in window.more_words.text()
+    # the editor's own switch turns the command, and its row in the list follows
+    assert window.edit_on.isChecked() and window.rows["lurk"].on.isChecked()
+    window.edit_on.setChecked(False)
+    assert _saved("lurk")["enabled"] is False and not window.rows["lurk"].on.isChecked()
 
 
 def test_only_these_viewers_saves_and_shows_again(window):
