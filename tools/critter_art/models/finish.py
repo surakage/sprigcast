@@ -12,6 +12,7 @@ highlights: the light makes the shine. Import this AFTER parts/forms, before bui
     soft(root, (0, 0, 0), (.4, .4, .4), "#a82a12", det=7)
 
 look(): rough (0 mirror .. 1 chalk), spec, sss (light going into it: food, skin, leaves), coat (a wet or lacquered layer),
+metal (1 for gold, chrome, foil),
 bump + grain (surface roughness you can see, and how fine), wet (glossy patches), glow (lit from inside).
 Give each shape enough geometry (det 6-7, MOST=7 in the environment) and shape it like the real object: look at a photo.
 """
@@ -41,6 +42,7 @@ def _mat(name, col=None, rough=.55, sss=0.0, coat=0.0, sheen=0.0, attr=False, bu
     b.inputs['Specular IOR Level'].default_value = k.get("spec", .3)
     b.inputs['Subsurface Weight'].default_value = k.get("sss", .15)
     b.inputs['Subsurface Radius'].default_value = (.10, .05, .03); b.inputs['Subsurface Scale'].default_value = .2
+    b.inputs['Metallic'].default_value = k.get("metal", 0)
     b.inputs['Coat Weight'].default_value = k.get("coat", 0); b.inputs['Coat Roughness'].default_value = .12
     tc = N('ShaderNodeTexCoord')
     if k.get("bump"):

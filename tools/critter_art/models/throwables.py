@@ -1267,7 +1267,7 @@ for name, make in ITEMS.items():
     scene(512, 1.9)
     make()
     shoot(f"{OUT}/{name}.png")
-    for n in range(0 if os.environ.get("ITEMS_ONLY") else 3):
+    for n in range(int(os.environ.get("SPLATS", "3"))):
         scene(768, 3.4, front=True)
         SPLATS[name](11 + n * 7)
         shoot(f"{OUT}/{name}-splat-{n}.png")
