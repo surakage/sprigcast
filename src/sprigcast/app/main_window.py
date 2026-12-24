@@ -3726,7 +3726,7 @@ class MainWindow(QMainWindow):
         self._reach_poll.timeout.connect(self._reach_done)
         self._apply_features()  # Settings → General → Startup: hide what's switched off
         QTimer.singleShot(4000, self, self._sync_phones)  # a garden with a Phone Camera: its page server starts
-        self.live_side.garden.clicked.connect(lambda: self._open_garden_check())
+        self.live_side.garden.clicked.connect(self._open_status_drop)  # (0.8, Petal set 6) the quick view first
         self.live_stage = LiveStage(self.live_side)
         self.live_stage.card.anchor = self._stage_anchor
         def narrow_live(narrow: bool) -> None:
@@ -14727,6 +14727,85 @@ class MainWindow(QMainWindow):
                                          + ("\n" + memory_tip(sample) if sample else ""))
         self.live_side.garden.set_numbers("  ·  ".join(parts), level, sample.get("cpu"))
         QTimer.singleShot(0, self, self._fit_header)
+
+    def _open_status_drop(self) -> None:
+        """The status pill: the drop-down under it (app/status_drop.py), with Open Garden Check for everything."""
+        from sprigcast.app.status_drop import StatusDrop
+
+        drop = getattr(self, "_status_drop", None)
+        if drop is not None and drop.isVisible():
+            drop.hide()
+            return
+        if drop is None:
+            drop = self._status_drop = StatusDrop(self._status_now, self._open_place, self._open_garden_check, self)
+        drop.open_under(self.live_side.garden)
+
+    def _status_now(self) -> dict:
+        """What the status drop-down shows this second, all from what the window already measures: the status word
+        and its why (health_word), the times, each switched-on place and this computer's four numbers."""
+        import shutil
+
+        from sprigcast.app import status_drop
+        from sprigcast.app.resources import memory_tip
+
+        judge = getattr(self, "_judge", None)
+        parts = getattr(self, "_side_parts", None) or {}
+        clock = []
+        for kind, word in (("live", "Live"), ("rec", "Recording")):
+            if kind in parts:
+                top = parts[kind][0]
+                clock.append(f"{tt(word)} {top // 3600}:{top // 60 % 60:02d}:{top % 60:02d}")
+        watch = getattr(self, "_place_watch", None) or status_drop.PlaceWatch()
+        self._place_watch = watch
+        sending = {}
+        if self.streaming is not None:
+            for _, st in self.streaming.streamers:
+                sending[getattr(st, "output_id", st.name)] = st
+        places = []
+        for target in self._reach_targets():
+            output = next((o for o in self.collection.outputs if o.id == target.output_id), None)
+            st = sending.get(target.output_id)
+            if st is None:
+                places.append(status_drop.place_line(target.name, getattr(output, "service", None), None,
+                                                      output_id=target.output_id))
+                continue
+            try:
+                stats = st.stats()
+            except Exception:  # noqa: BLE001 (a place that just ended)
+                continue
+            kbps = target_kbps = None
+            pilot = getattr(st, "autopilot", None)
+            if pilot is not None:
+                kbps, target_kbps = pilot.current_kbps, pilot.target_kbps
+            else:
+                try:
+                    kbps = st.measure_kbps()
+                except Exception:  # noqa: BLE001 (an output without its own measure)
+                    kbps = None
+            places.append(status_drop.place_line(
+                target.name, getattr(output, "service", None), stats, kbps, target_kbps,
+                watch.dropping(target.output_id, int(stats.get("dropped") or 0)), target.output_id))
+        sample = getattr(self, "last_resources", None) or {}
+        pc = {}
+        try:
+            import psutil
+
+            pc["CPU"] = (f"{psutil.cpu_percent():.0f}%", tr("The whole computer, every app"))
+        except Exception:  # noqa: BLE001 (no psutil)
+            pc["CPU"] = ("—", "")
+        gpu = sample.get("gpu")
+        pc["Graphics"] = (f"{gpu:.0f}%" if gpu is not None else "—", tr("The whole graphics card, every app"))
+        ram = sample.get("ram_mb")
+        pc["Memory"] = ((f"{ram / 1024:.1f} GB" if ram >= 1024 else f"{ram:.0f} MB") if ram else "—", memory_tip(sample))
+        try:
+            folder = self._recordings_folder()
+            folder = folder if folder.exists() else Path(folder.anchor or Path.home())
+            free = shutil.disk_usage(folder).free / 2**30
+            pc["Disk"] = (tr("{free} GB Free", free=format(free, ".0f" if free >= 10 else ".1f")), str(folder))
+        except (OSError, ValueError):
+            pc["Disk"] = ("—", "")
+        return {"word": getattr(judge, "word", "") or "Smooth", "cause": getattr(judge, "cause", "") or "",
+                "clock": " · ".join(clock), "places": places, "pc": pc}
 
     def _open_garden_check(self, tab: str = "now"):
         """How SprigCast and the streams are doing (tiles, stream health, quick checks), and the last streams."""

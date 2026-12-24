@@ -126,7 +126,14 @@ def test_live_shows_the_banner_and_the_garden_check_opens_the_last_stream(app, t
         pop = w._open_health()  # Stream health: the Garden check, on the last streams
         assert pop.garden.page.records[0].seconds == 600 and pop.garden.stack.currentWidget() is pop.garden.page
         pop.close()
-        side.garden.click()
+        side.garden.click()  # (0.8, Petal set 6) the pill opens the status drop-down first
+        drop = w._status_drop
+        assert drop.isVisible() and drop.numbers["Memory"].text() == "209 MB"
+        from PySide6.QtWidgets import QPushButton
+
+        go = next(b for b in drop.findChildren(QPushButton) if b.text() == "Open Garden Check")
+        go.click()  # ... and its Open Garden Check the whole picture
+        assert not drop.isVisible()
         pop = w.findChildren(type(pop))[-1]
         garden = pop.garden
         assert garden.stack.currentIndex() == 0  # now: tiles, stream health and checks

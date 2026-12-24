@@ -121,11 +121,13 @@ class _PlaceRow(QFrame):
         row.addWidget(self.logo)
         col = QVBoxLayout()
         col.setSpacing(1)
+        col.addStretch(1)
         self.name = QLabel()
         self.name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800;")
         self.sub = QLabel()
         col.addWidget(self.name)
         col.addWidget(self.sub)
+        col.addStretch(1)
         row.addLayout(col, 1)
         self.rate = QLabel()
         self.rate.setStyleSheet(f"color: {theme.MUTED}; font-size: 13px; font-weight: 700;")
@@ -148,6 +150,7 @@ class _PlaceRow(QFrame):
         self.rate.setText(line["rate"])
         colour = {"bad": theme.BAD, "watch": theme.WARN, "good": theme.ACCENT}.get(line["level"], theme.MUTED)
         self.dot.setStyleSheet(f"background: {colour}; border-radius: 4px;")
+        self.dot.setVisible(line["level"] != "off")  # not sending: no dot to read
 
 
 class StatusDrop(QFrame):
@@ -198,11 +201,8 @@ class StatusDrop(QFrame):
         self.none.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; background: transparent;"
                                 f" padding: 12px 20px 12px {EDGE}px;")
         col.addWidget(self.none)
-        pc_bar = _Bar("This Computer")
+        pc_bar = _Bar("This Computer")  # (Petal set 6) every system's word: never "This PC"
         pc_bar.setStyleSheet(pc_bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
-        from sprigcast.core.lang import machine_words
-
-        pc_bar.findChild(QLabel).setText(machine_words(tt("This PC"), title=True))
         col.addWidget(pc_bar)
         numbers = QHBoxLayout()
         numbers.setSpacing(0)

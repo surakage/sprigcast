@@ -6112,5 +6112,15 @@
  "We Fix It Fast": "Lo arreglamos rápido",
  "Make SprigCast Better": "Mejorar SprigCast",
  "We Write Back": "Te respondemos",
- "Drop pictures here, or click to pick": "Suelta imágenes aquí o haz clic para elegir"
+ "Drop pictures here, or click to pick": "Suelta imágenes aquí o haz clic para elegir",
+ "Dropping Frames": "Pierde fotogramas",
+ "Upload Is Short": "Subida insuficiente",
+ "{n} Live": "{n} en directo",
+ "{n} On": "{n} activados",
+ "No place is switched on.": "No hay ningún destino activado.",
+ "This Computer": "Este equipo",
+ "{name} Settings": "Ajustes de {name}",
+ "{free} GB Free": "{free} GB libres",
+ "The whole computer, every app": "Todo el equipo, todas las apps",
+ "The whole graphics card, every app": "Toda la tarjeta gráfica, todas las apps"
 }
