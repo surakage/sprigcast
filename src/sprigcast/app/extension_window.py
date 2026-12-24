@@ -54,6 +54,7 @@ PARTS = {
     "critter_memes": ("Viewers caption a critter picture", "Spend › Memes"),
     "doodle_patch": ("Viewers draw a picture; you say yes first", "Play › Draw"),
     "wheel_puzzle": ("Viewers tap a letter and send the answer, free", "Play › Wheel"),
+    "canopy_quiz": ("The board, scores and private Final Bloom answers", "Play › Quiz"),
     "next_stream": ("Countdown and week schedule, shown while you're offline", "Home"),
     "punishments": ("The list, the one counting down and what's owed", "Stream › Punish"),
     "break_guard": ("The next break, the end and the raid", "Stream › Now"),
@@ -68,7 +69,7 @@ ICONS = {"critter_catch": "target", "chat_walkers": "walkers", "fan_crown": "sta
          "break_guard": "hourglass", "Commands": "chat", "points": "star", "tier_vote": "bars", "picture_peek": "picture",
          "letter_race": "type", "pond_cast": "drop", "chat_games": "cup",
          "critter_bingo": "target", "critter_memes": "picture", "next_stream": "calendar",
-         "doodle_patch": "picture", "wheel_puzzle": "gamepad"}
+         "doodle_patch": "picture", "wheel_puzzle": "gamepad", "canopy_quiz": "info"}
 TAB_ORDER = ("Home", "Stream", "Play", "Spend", "You", "Boards")
 
 

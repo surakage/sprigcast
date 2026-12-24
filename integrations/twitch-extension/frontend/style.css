@@ -496,3 +496,26 @@ p.small + .grid { margin-top: 8px; }
 .wheel-top li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
 .wheel-top span { min-width: 0; overflow-wrap: anywhere; }
 .wheel-top b { flex: none; color: var(--points-text); }
+
+/* Canopy Quiz: the board as a small grid (played tiles go dark), team bars in each platform's colour */
+.quiz-clue { font-size: 16px; color: var(--bright); font-weight: 800; }
+.quiz-answer { color: var(--gold); }
+body.light .quiz-answer { color: var(--points-text); }
+.quiz-board li { gap: 8px; padding: 6px 0; }
+.quiz-cat { flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 800; line-height: 1.2; }
+.quiz-tiles { display: flex; gap: 3px; flex: none; }
+.quiz-tile { display: grid; place-items: center; width: 30px; height: 20px; border-radius: 6px; font-style: normal; font-size: 10px; font-weight: 900;
+  color: var(--gold); background: var(--raised); border: 1px solid var(--edge); }
+body.light .quiz-tile { color: var(--points-text); }
+.quiz-tile.taken { background: var(--field); border-color: var(--line); }
+.quiz-teams li { gap: 8px; }
+.quiz-teams .two { flex: 0 0 74px; }
+.quiz-bar { flex: 1 1 auto; height: 8px; border-radius: 999px; background: var(--field); border: 1px solid var(--line); overflow: hidden; }
+.quiz-bar i { display: block; height: 100%; }
+.quiz-bar.twitch i { background: #9146ff; } .quiz-bar.youtube i { background: #ff2d48; } .quiz-bar.kick i { background: #3ccf12; }
+.menu li.quiz-up { margin: 0 -12px; padding: 6px 14px 6px 10px; background: var(--marked); border-left: 4px solid var(--gold); }
+.quiz-send input { flex: 1 1 auto; min-width: 0; width: 0; margin: 0; }
+.quiz-send .pill { padding: 9px 16px; }
+.quiz-send button { flex: 0 0 auto; }
+.quiz-mine b { white-space: nowrap; }
+.quiz-teams li > b { flex: 0 0 62px; text-align: right; }

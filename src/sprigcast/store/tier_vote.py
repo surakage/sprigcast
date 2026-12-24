@@ -30,7 +30,8 @@ The finished list is saved as a picture (your recordings folder → Tier Lists) 
 
 Viewers Suggest Items: !tier ask <topic> (or Ask Chat for Ideas) opens ideas for a list; viewers type !suggest and
 their idea. Nothing shows on stream until you or a moderator lets it in: !tier ok <item>, !tier ok all, !tier no
-<item>. With two or more in, that list plays next.
+<item>. With two or more in, that list plays next. Each idea that comes in rings SprigCast's own alert (only you
+see and hear it) and counts in "waiting for you".
 
 Controls (right-click, Tools → Hotkeys → Plugins, the Stream Deck's Run action, the phone's deck, apps):
 tiervote.get, tiervote.start (the next list now, or {"list": "Snacks"} for one by name; also before you go live, to
@@ -63,7 +64,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, stream_games as sg
+from sprigcast import community, needs_you, stream_games as sg
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import register_action
 from sprigcast.core import painted
@@ -71,7 +72,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 73, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 74, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -620,6 +621,7 @@ def tick(settings: dict[str, Any], now: float) -> None:
         if IDEAS.open and ask_word and text.lower().startswith(ask_word + " "):
             if IDEAS.suggest(sg.key_of(message), message.user or "Someone", text[len(ask_word):]):
                 GAME.version += 1
+                needs_you.ping(KIND, message.user or "")  # SprigCast's own alert: an idea waits for a yes or no
             continue
         tier = vote_of(text, vote_how)
         if tier and settings.get("my_pick", True) and STREAMER & set(getattr(message, "badges", ()) or ()):
@@ -653,7 +655,12 @@ def look_now(api) -> None:
         if GAME.state != "stopped":
             GAME.stop()
         READER.reset()
+        if _STATE.pop("listed", False):
+            needs_you.remove_list(KIND)
         return
+    if not _STATE.get("listed"):  # the ideas that wait count toward SprigCast's "waiting for you"
+        needs_you.add_list(KIND, "Tier Vote ideas", lambda: len(IDEAS.waiting), None, "an idea")
+        _STATE["listed"] = True
     _STATE["folder"] = _folder(api)
     tick(settings, time.monotonic())
 
