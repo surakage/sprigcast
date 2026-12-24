@@ -31,6 +31,7 @@ NAME_AT = 13  # the name starts this far after its dot
 # least COLUMN_LEAST wide with a hairline between them, filled top to bottom then the next column.
 ROW_H, ROW_H_SMALL, ROW_GAP, COLUMN_LEAST, MOST_COLUMNS = 32, 26, 4, 180, 3
 LINE_NAME_W = 118  # the names' column, so the bars line up
+METER_LEAST = 48  # a line's level bar is never shorter (Petal: themes in the flat look, Large text + Roomy)
 
 
 class SoundTile(QPushButton):
@@ -96,7 +97,10 @@ class SoundTile(QPushButton):
 
     def _name_w(self) -> int:
         """The names' column: LINE_NAME_W, less on a narrow column, always leaving the bar 36 px."""
-        return max(56, min(LINE_NAME_W, self.width() - NAME_AT - 6 - 8 - 36 - SPEAKER - 14))  # (Petal: names stay 13 px, the bar gives way)
+        # (Petal, themes in the flat look) the column is as wide as the widest name shown, up to LINE_NAME_W: short
+        # names leave the bar more room; every line shares it, so the bars still line up
+        want = min(LINE_NAME_W, getattr(self, "names_need", None) or LINE_NAME_W)
+        return max(56, min(want, self.width() - NAME_AT - 6 - 8 - 36 - SPEAKER - 14))  # (Petal: names stay 13 px, the bar gives way)
 
     def _place_meter(self) -> None:
         thick = 6  # (0.8) a slim bar on a line
@@ -242,14 +246,26 @@ class SoundTiles(QWidget):
         font.setPixelSize(13)
         for sid in self.shown:
             self.tiles[sid].set_look(False, 13)
+        font.setPixelSize(13)
+        need = max((QFontMetrics(font).horizontalAdvance(self.tiles[sid].name) for sid in self.shown), default=0) + 2
+        for sid in self.shown:
+            self.tiles[sid].names_need = need
         w = self.width()
         self._columns = []
+        # (Petal, Large text + Roomy) a bar never under METER_LEAST: the room comes from the gap between columns,
+        # never from the names
+        gap = GAP
+        if across > 1:
+            column = (w + 2 * GAP + 1) / across - 2 * GAP - 1
+            bar = column - (6 + NAME_AT + min(LINE_NAME_W, need) + 8) - SPEAKER - 14
+            if bar < METER_LEAST:
+                gap = max(2, GAP - -(-(METER_LEAST - bar) * across // (2 * (across - 1))))
         for i, box in enumerate(boxes):
             col, row = divmod(i, rows)
-            left, right = (round(k * (w + 2 * GAP + 1) / across) for k in (col, col + 1))
-            box.setGeometry(left, row * (line + ROW_GAP), right - left - 2 * GAP - 1, line)
+            left, right = (round(k * (w + 2 * gap + 1) / across) for k in (col, col + 1))
+            box.setGeometry(left, row * (line + ROW_GAP), right - left - 2 * gap - 1, line)
             if row == 0 and col:
-                self._columns.append(left - GAP - 1)
+                self._columns.append(left - gap - 1)
             if box.isHidden():
                 box.show()
         # one long name takes every name down a point or two, so they all match (then "…", the tooltip has it)
