@@ -272,7 +272,7 @@ class PlaceDialog(CardDialog):
         row.addWidget(self.tabs)
         row.addStretch(1)
         groups.insertWidget(at, bar)
-        self._panes_box.setContentsMargins(24, 14, 20, 14)
+        self._panes_box.setContentsMargins(0, 0, 0, 0)
         # Flat columns: no cards, no stretch between their rows (both columns start level and keep no gaps)
         self._columns.setSpacing(0)
         for column in (self._left, self._right):
@@ -288,13 +288,16 @@ class PlaceDialog(CardDialog):
                 if item.spacerItem() is not None:
                     outer.takeAt(i)
             outer.setContentsMargins(0, 0, 0, 12)
-            outer.setSpacing(24)
+            outer.setSpacing(0)
             head = outer.itemAt(0).layout()
             if head is not None:
                 head.setContentsMargins(24, 12, 20, 0)
             for layout in card.findChildren(QFormLayout):
                 layout.setContentsMargins(24, 0, 20, 0)
                 layout.setVerticalSpacing(17)
+            first = outer.itemAt(1).layout() if outer.count() > 1 else None
+            if isinstance(first, QFormLayout):
+                first.setContentsMargins(24, 13 + 12, 20, 0)  # under the title bar (13 below the title) and its gap
             card.installEventFilter(self)
             card.setProperty("flatPlace", True)
         self.stream_page.installEventFilter(self)
@@ -326,6 +329,56 @@ class PlaceDialog(CardDialog):
         self.body.setContentsMargins(0, 0, 0, 0)
         self.body.setSpacing(0)
 
+    def _flatten_pane(self, pane) -> None:
+        """Details as flat as Stream: its section cards become columns with a tinted title bar over rows on
+        hairlines, split by one line; the signed-out line is a flat row."""
+        from sprigcast.app.card import SECTION_NAME
+
+        pane.layout().setSpacing(0)
+        outer = pane.form.layout()
+        outer.setSpacing(0)
+        side = outer.itemAt(0).layout() if outer.count() else None
+        if side is not None:
+            side.setSpacing(0)
+        for note in (pane.waiting_note, getattr(pane, "dual_note", None)):
+            if note is not None:
+                note.setContentsMargins(24, 8, 20, 8)
+        for frame in pane.findChildren(QWidget, SECTION_NAME):
+            frame.setStyleSheet(f"#{SECTION_NAME} {{ background: transparent; border: none; border-radius: 0px; }}")
+            box = frame.layout()
+            titled = box.count() and isinstance(box.itemAt(0).widget(), QLabel) and box.itemAt(0).widget().objectName() == "sectionTitle"
+            box.setContentsMargins(24, 12 if titled else 16, 20, 14 if titled else 16)
+            box.setSpacing(17)
+            if titled:
+                box.insertSpacing(1, 8)  # the title bar's bottom 13 px below the title, then the rows
+            frame.setProperty("flatSection", bool(titled))
+            frame.installEventFilter(self)
+
+    def _paint_section(self, frame: QWidget) -> None:
+        from PySide6.QtGui import QColor, QPainter
+
+        painter = QPainter(frame)
+        line = QColor(theme.PANE_LINE)
+        box = frame.layout()
+        title = box.itemAt(0).widget()
+        band = title.geometry().bottom() + 13
+        painter.fillRect(0, 0, frame.width(), band, QColor(theme.PANE_TITLE))
+        painter.fillRect(0, band, frame.width(), 1, line)
+        if frame.x() > 0:
+            painter.fillRect(0, 0, 1, frame.height(), line)
+        rows = []
+        for i in range(2, box.count()):
+            item = box.itemAt(i)
+            if item.spacerItem() is not None or item.geometry().height() <= 0:
+                continue
+            if item.widget() is not None and not item.widget().isVisible():
+                continue
+            g = item.geometry()
+            rows.append((g.top(), g.bottom()))
+        for (_, end), (start, _) in zip(rows, rows[1:]):
+            painter.fillRect(24, (end + start) // 2, frame.width() - 44, 1, line)
+        painter.end()
+
     def _paint_flat(self, widget: QWidget) -> None:
         """A flat column's tinted title bar and the hairlines between its rows; the line between the columns."""
         from PySide6.QtGui import QColor, QPainter
@@ -350,6 +403,9 @@ class PlaceDialog(CardDialog):
                 continue
             for r in range(layout.rowCount()):
                 top = bottom = None
+                field = layout.itemAt(r, QFormLayout.ItemRole.FieldRole) or layout.itemAt(r, QFormLayout.ItemRole.SpanningRole)
+                if field is None or (field.widget() is not None and not field.widget().isVisible()):
+                    continue  # (a hidden field's empty "" label is no row)
                 for role in (QFormLayout.ItemRole.LabelRole, QFormLayout.ItemRole.FieldRole, QFormLayout.ItemRole.SpanningRole):
                     item = layout.itemAt(r, role)
                     shown = item is not None and (item.widget() is None or item.widget().isVisible())
@@ -381,6 +437,9 @@ class PlaceDialog(CardDialog):
         if event.type() == QEvent.Type.Paint and (watched is getattr(self, "stream_page", None)
                                                    or watched.property("flatPlace")):
             self._paint_flat(watched)
+            return False
+        if event.type() == QEvent.Type.Paint and watched.property("flatSection"):
+            self._paint_section(watched)
             return False
         if event.type() == QEvent.Type.LayoutRequest and self.isVisible():
             self._refit.start()
@@ -504,6 +563,7 @@ class PlaceDialog(CardDialog):
             pane = self.panes[service] = Pane(service, self, place.key_ref, place.vertical_key_ref,
                                               parent=self.details_page, wide=True)
             self._panes_box.addWidget(pane)
+            self._flatten_pane(pane)
             pane.show()
         if not pane.reading and (not pane.loaded or pane.shown_account != sd.account(service)):
             pane.load()
