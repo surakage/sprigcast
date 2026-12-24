@@ -724,7 +724,7 @@ def _badges(places, styled: bool = True) -> QWidget:
 
 
 EDIT_EDGE = 16  # the command editor's one left and right edge
-EDIT_AROUND, EDIT_MOST = 400, 640  # the window around the editor's steps; the steps' height with More folded
+EDIT_AROUND = 400  # the window around the editor's steps: its title and tabs, the pane's head and foot, Done
 MORE_OPEN = "chat_bot/command_more_open"  # QSettings: the editor's More left unfolded
 
 
@@ -1455,11 +1455,22 @@ class ChatBotWindow(CardDialog):
         self.test_button.clicked.connect(self.test_chat)
         line.addWidget(self.test_button)
         box.addLayout(line)
+        # (Petal 417) the answer wears the app's own chat icon, not an emoji
+        from sprigcast.app import icons
+
+        answer = QHBoxLayout()
+        answer.setSpacing(8)
+        self.test_mark = QLabel()
+        self.test_mark.setPixmap(icons.tile_icon("chat", None, 20).pixmap(20, 20))
+        self.test_mark.setFixedSize(20, 20)
+        self.test_mark.hide()
+        answer.addWidget(self.test_mark, 0, Qt.AlignmentFlag.AlignTop)
         self.test_reply = QLabel()
         self.test_reply.setWordWrap(True)
         self.test_reply.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.test_reply.hide()
-        box.addWidget(self.test_reply)
+        answer.addWidget(self.test_reply, 1)
+        box.addLayout(answer)
         self.test_does = QLabel()
         self.test_does.setWordWrap(True)
         self.test_does.setStyleSheet(QUIET)
@@ -1635,12 +1646,13 @@ class ChatBotWindow(CardDialog):
         self.action.setToolTip(tr("Something it does besides the reply. Timeout and ban act on the name after the "
                                   "command, on every place that name chatted."))
         self.action.activated.connect(self._action_picked)
-        does.addLayout(_column("Also Does", self.action, fill=True), 1)
+        self.action.setAccessibleName(tr("Also Does"))
+        does.addWidget(self.action, 1)  # (Petal 417) no label: the bar above says "It Also Does"
         # (Fir 2026-12-20, sound commands) the quickest pick: a sound from your garden, one press
         self.play_sound = _tile_button("speaker", "orange", tr("Play a Sound: pick a sound or video from your garden "
                                                               "to play when the command is used"), tr("Play a Sound"))
         self.play_sound.clicked.connect(self._quick_sound)
-        does.addWidget(self.play_sound, 0, Qt.AlignmentFlag.AlignBottom)
+        does.addWidget(self.play_sound)
         box.addLayout(does)
         self.also: list[dict] = []  # the command's Also Does: the first is edited here, the rest are kept
         self.also_target = ""
@@ -1672,6 +1684,9 @@ class ChatBotWindow(CardDialog):
         back_note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         back_line.addWidget(back_note)
         back_line.addStretch(1)
+        keeps = self.go_back_box.sizePolicy()
+        keeps.setRetainSizeWhenHidden(True)  # its room is kept: the steps under it never jump
+        self.go_back_box.setSizePolicy(keeps)
         box.addWidget(self.go_back_box)
 
         # More: who can use it, how long it waits, what it costs, and where it counts. The row says the three that
@@ -1714,9 +1729,9 @@ class ChatBotWindow(CardDialog):
         who_line.addLayout(_column("Who Can Use It", self.who, fill=True), 1)
         who_line.addLayout(_column("Works In", self.works_in, fill=True), 1)
         box.addLayout(who_line)
-        self.only_users = _line("Empty: everyone Who allows")
+        self.only_users = _line("Leave empty for everyone Who Can Use It allows.")
         self.only_users.setToolTip(tr("Names split by commas or spaces. kick:name, twitch:name or youtube:name keeps a "
-                                      "name to one place. Up to 25 names. Empty: everyone Who allows."))
+                                      "name to one place. Up to 25 names. Leave empty for everyone Who Can Use It allows."))
         box.addLayout(_column("Only These Viewers", self.only_users, fill=True))
         waits = QHBoxLayout()
         waits.setSpacing(12)
@@ -1779,7 +1794,13 @@ class ChatBotWindow(CardDialog):
         # around the steps (title, tabs, the pane's head and foot, Done) is about EDIT_AROUND px.
         room = screen_room(self.parentWidget())
         high = round((room.height() if room is not None and not room.isEmpty() else 1080) * 0.92) - EDIT_AROUND
-        self.edit_scroll.setMinimumHeight(max(200, min(high, EDIT_MOST)))
+        whole = inner.sizeHint().height()
+        inner.resize(self.edit_w - 2, whole)
+        inner.layout().activate()  # laid out now, so More's row can be found before the window shows
+        steps = self.more_fold.geometry().bottom() + 1  # the three steps and More's row
+        # (Petal 417) all of it when the screen has the room; else the steps and More's row, so the view ends on
+        # More's own line and not a few pixels into Try It; else what fits (a short screen: the view scrolls).
+        self.edit_scroll.setMinimumHeight(max(200, whole if high >= whole else steps if high >= steps else high))
 
     def _show_more(self) -> None:
         from sprigcast.app import icons
@@ -3235,11 +3256,12 @@ class ChatBotWindow(CardDialog):
                 result = {"reply": "", "does": [], "why": tr("Couldn't test it: {why}", why=str(error))}
             reply = result.get("reply") or ""
             if reply:
-                self.test_reply.setText("🤖  " + reply)
+                self.test_reply.setText(reply)
                 self.test_reply.setStyleSheet(NAME_CSS)
             else:
                 self.test_reply.setText(tr(result.get("why") or "No answer."))
                 self.test_reply.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};")
+            self.test_mark.setVisible(bool(reply))
             self.test_reply.show()
             does = result.get("does") or []
             self.test_does.setText(tr("Also does: {what}", what=" · ".join(does)))
