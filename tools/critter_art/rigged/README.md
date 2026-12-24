@@ -11,6 +11,7 @@ studio light. Pilfurr the raccoon is the template.
   with the Glimmer colour pairs from `<critter>-glimmer.json`.
 - `brick.py`, `brick_film.py`, `brick_fish.py`, `brick_heads.py`: Brickling and Chimnipede, with a rig of their own (a row of
   bricks). `brick_heads.py <frames> <kind>` writes what the packer needs; pack with `POSES=<frames>/<kind>-poses.json`.
+- `seal.py`, `seal_film.py`, `seal_fish.py`, `seal_heads.py`: Frostlet and Glaciseal (belly scoot, flipper slap), packed the same way.
 - `ko_dust.py`: dust ending for preview clips only (the game makes its own). `record_game.py <out.mp4>`: the real
   plugin drawing two Pilfurrs, plain and Glimmer, walking, running and duelling.
 

@@ -1,0 +1,249 @@
+"""seal_film.py <kind> <out dir> [move[/i...],...]: the 13 Chat Walkers moves for Frostlet / Glaciseal in the app's frame.
+They move as seals do on land: the walk is a belly scoot (chest up and forward on the flippers, then the hind end
+hitches up behind), the run is a slide in low bounds, the attack is a flipper slap, cheering is clapping.
+POSES=<stage_poses.json> PX=220 gives Critter Catch's stage moves (timed by the game's list)."""
+import json, math, os, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import numpy as np
+import seal as C
+from brick_film import keyed, roty, rotz, ez, cl, N, SIDE, ART, PX, W, H
+from stage import Stage
+
+tau, pi = math.tau, math.pi
+NEAR = -1  # the side towards the viewer in side moves
+REST = {1: (0, 0, 0), -1: (0, 0, 0)}
+
+
+def move(m, a, i):
+    n = N[a]
+    u = i / n
+    X = dict(sx=1.0, sy=1.0, tilt=0.0, lift=0.0, along=0.0, turn=0.0)
+    p = {"fl": dict(REST), "hf": {1: (0, 0), -1: (0, 0)}, "eyes": "open", "mouth": "shut", "look": (.25, 0) if a in SIDE else (0, 0)}
+    if a == "idle":
+        br = math.sin(tau * u)
+        X["sy"], X["sx"] = 1 + .02 * br, 1 - .01 * br
+        p["chest"] = (0, .10 + .03 * br, 0)
+        p["head"] = (.10 * math.sin(tau * u), .06 + .02 * br, .06 * math.sin(tau * u + 1))
+        p["tail"] = (.25 * math.sin(tau * u), .10)
+        p["hf"] = {s: (.25 + .25 * max(0, math.sin(tau * 2 * u + s)), .15 * max(0, math.sin(tau * 2 * u + s))) for s in (-1, 1)}
+        p["fl"] = {s: (0, .10 * max(0, math.sin(tau * u * 2 + (0 if s > 0 else 2))), 0) for s in (-1, 1)}
+        p["eyes"] = "shut" if i in (12, 13) else "open"  # a blink: the lid shows as a soft dark line
+        p["look"] = (.3 * math.sin(tau * u), 0)
+    elif a == "walk":
+        # the belly scoot: flippers reach and plant, the chest heaves up and over them, then the hind end hitches up
+        ch = max(0.0, math.sin(tau * u))  # chest up
+        hp = max(0.0, math.sin(tau * (u - .30)))  # hips hunched
+        p["chest"] = (0, .10 + .34 * ch, 0)
+        p["head"] = (0, .05 - .12 * ch + .10 * hp, 0)
+        p["hips"] = (0, .30 * hp)
+        p["tail"] = (.10 * math.sin(tau * u), -.25 * hp + .15 * ch)
+        reach = math.cos(tau * u)  # + flippers ahead, - swept back
+        p["fl"] = {s: (.55 * reach, .25 * max(0.0, math.sin(tau * (u + .25))), .2 * max(0.0, -reach)) for s in (-1, 1)}
+        p["hf"] = {s: (.2 + .3 * hp, .2 * hp) for s in (-1, 1)}
+        X["sx"], X["sy"] = 1 + .05 * ch - .05 * hp, 1 - .03 * ch + .05 * hp
+        X["lift"] = 2 * hp
+    elif a == "run":
+        # the slide: thrown forward in low bounds, stretched flat in the air, flippers swept back, landing on its chest
+        ext = .5 + .5 * math.cos(tau * (u - .15))
+        fly = max(0.0, math.cos(tau * (u - .15))) ** 1.5
+        gath = 1 - ext
+        p["root"] = (0, 0, 0, 0, -.10 * fly + .12 * gath, 0)
+        p["chest"] = (0, .08 + .38 * gath - .06 * fly, 0)
+        p["head"] = (0, .14 * fly - .14 * gath + .05, 0)
+        p["hips"] = (0, .42 * gath - .10 * fly)
+        p["tail"] = (0, -.30 * gath + .30 * fly)
+        p["fl"] = {s: (.60 * gath - .75 * fly, .15 + .25 * fly, .25 * fly) for s in (-1, 1)}
+        p["hf"] = {s: (.15 + .45 * fly, .25 * fly) for s in (-1, 1)}
+        p["mouth"] = "open" if fly > .3 else "shut"
+        X["sx"], X["sy"] = 1 + .12 * ext - .05 * gath, 1 - .07 * ext + .06 * gath
+        X["lift"] = 15 * fly
+    elif a == "jump":
+        crouch = keyed([(0, 0.0), (.16, 1.0), (.25, 0.0), (.72, 0.0), (.82, .8), (1, 0.0)], u)
+        air = cl((u - .22) / .52)
+        hgt = math.sin(pi * air) ** .85 if 0 < air < 1 else 0.0
+        rise = math.cos(pi * air) if 0 < air < 1 else 0.0
+        X["sy"], X["sx"] = 1 - .18 * crouch + .12 * hgt, 1 + .13 * crouch - .07 * hgt
+        X["lift"] = 60 * hgt
+        p["root"] = (0, 0, 0, 0, -.30 * rise * hgt, 0)
+        p["chest"] = (0, .12 + .25 * hgt - .08 * crouch, 0)
+        p["head"] = (0, .10 * rise * hgt + .05, 0)
+        p["hips"] = (0, -.25 * hgt * rise + .15 * crouch)
+        p["tail"] = (0, .45 * hgt - .2 * crouch)
+        p["fl"] = {s: (-.2 * hgt, .85 * hgt + .1 * crouch, .2 * hgt) for s in (-1, 1)}
+        p["hf"] = {s: (.6 * hgt, .2 * hgt) for s in (-1, 1)}
+        p["mouth"] = "open" if hgt > .15 else "shut"
+        p["eyes"] = "happy" if hgt > .5 else "open"
+    elif a == "wave":
+        up = ez(cl(u / .22)) * (1 - ez(cl((u - .84) / .16)))
+        ph = (u - .25) / .55 * tau * 2
+        wv = math.sin(ph) if .25 < u < .80 else 0.0
+        wl = math.sin(ph - .7) if .28 < u < .84 else 0.0
+        p["chest"] = (-.10 * up, .12 + .36 * up, .10 * up)  # propped up on the far flipper, leaning a little away
+        p["head"] = (-.06 * up, .04, -.10 * up + .05 * wl * up)
+        # the near flipper comes up from the shoulder, flat side to the viewer, and waves from the shoulder with the paddle trailing
+        p["fl"] = {NEAR: (.10 * up, (1.25 + .30 * wv) * up, (-.25 + .35 * wl) * up), -NEAR: (.25 * up, -.10 * up, 0)}
+        p["tail"] = (.3 * wv * up, .25 * up)
+        p["hf"] = {s: (.3 + .3 * up, .2 * up) for s in (-1, 1)}
+        p["eyes"] = "happy" if .30 < u < .80 else "open"
+        p["mouth"] = "open" if .2 < u < .84 else "shut"
+        if i in (1, 15):
+            p["eyes"] = "shut"
+    elif a == "cheer":
+        # seals clap: chest right up, both flippers brought together in front and flung apart, bouncing on its belly
+        beat = tau * 4 * u
+        clap = .5 + .5 * math.cos(beat)  # 1 = together
+        hop = max(0.0, math.sin(tau * 2 * u))
+        p["chest"] = (0, .50 + .08 * hop, 0)
+        p["head"] = (0, -.05 + .08 * hop, .08 * math.sin(tau * 2 * u))
+        p["fl"] = {s: (.25 + .85 * clap, .55 - .15 * clap, .35 * clap) for s in (-1, 1)}
+        p["tail"] = (.3 * math.sin(beat / 2), .5 * hop)
+        p["hf"] = {s: (.3 + .5 * hop, .3 * hop) for s in (-1, 1)}
+        p["eyes"], p["mouth"] = "happy", "open"
+        X["lift"] = 8 * hop
+        X["sy"], X["sx"] = 1 + .05 * math.sin(tau * 2 * u), 1 - .03 * math.sin(tau * 2 * u)
+    elif a == "dance":
+        beat = math.sin(tau * 4 * u)
+        bob = abs(math.sin(tau * 2 * u))
+        X["sy"], X["sx"] = 1 - .07 * bob + .04, 1 + .05 * bob - .02
+        if i >= 16:
+            X["turn"] = min(1.0, (i - 16 + .5) / 15) * tau
+        p["root"] = (.04 * beat, 0, 0, .08 * beat, 0, .14 * beat)  # rocking from side to side on its belly
+        p["chest"] = (.10 * beat, .28 + .10 * bob, -.08 * beat)
+        p["head"] = (.10 * beat, .04 * bob, .18 * beat)
+        p["fl"] = {s: (.15, .55 * max(0.0, beat * s) + .1, .2 * max(0.0, beat * s)) for s in (-1, 1)}
+        p["hips"] = (-.20 * beat, .05)
+        p["tail"] = (-.35 * beat, .25 * bob)
+        p["hf"] = {s: (.3 + .4 * bob, .25 * bob) for s in (-1, 1)}
+        p["eyes"], p["mouth"] = "happy", "open"
+    elif a == "sleep":
+        k = (.45, .85, 1)[min(i, 2)]
+        br = math.sin(tau * (i - 2) / 10) if i >= 2 else 0.0
+        p["root"] = (0, 0, 0, 0, 0, .10 * k)
+        p["chest"] = (0, -.06 * k, 0)  # chin on the floor
+        p["head"] = (.20 * k, -.22 * k + .012 * br, -.22 * k)
+        p["hips"] = (.35 * k, 0)
+        p["tail"] = (.45 * k, 0)  # curled round to one side
+        p["fl"] = {s: (.25 * k, -.05, 0) for s in (-1, 1)}
+        p["hf"] = {s: (.05, 0) for s in (-1, 1)}
+        p["eyes"] = "shut" if i >= 2 else "half"
+        X["sy"], X["sx"] = 1 - .05 * k + .025 * br, 1 + .03 * k - .012 * br
+    elif a == "guard":
+        rock = math.sin(tau * u)
+        p["root"] = (0, .02 * rock, 0, 0, 0, 0)
+        p["chest"] = (0, .40 + .04 * rock, 0)
+        p["head"] = (0, -.18, 0)  # chin tucked, watching
+        p["fl"] = {s: (.45, .0, .0) for s in (-1, 1)}  # planted wide and ahead
+        p["tail"] = (0, .15)
+        p["hf"] = {s: (.5, .1) for s in (-1, 1)}
+        X["sy"], X["sx"] = .98 + .01 * rock, 1.02
+    elif a == "punch":
+        # the flipper slap: it rears and twists away with the near flipper drawn back and up, then throws its whole
+        # front round and down, the flipper sweeping across flat; the paddle trails, then snaps through
+        coil = keyed([(0, 0.0), (.20, .8), (.34, 1.0), (.50, 0.0), (1, 0.0)], u)
+        hit = keyed([(0, 0.0), (.34, 0.0), (.50, 1.0), (.64, .8), (.85, 0.0), (1, 0.0)], u)
+        lunge = keyed([(0, 0.0), (.30, -.4), (.36, -.45), (.52, 1.0), (.64, 1.0), (1, 0.0)], u)
+        p["root"] = (0, 0, 0, .18 * coil - .22 * hit, 0, -.08 * coil + .10 * hit)
+        p["chest"] = (.30 * coil - .40 * hit, .40 + .20 * coil - .22 * hit, 0)
+        p["head"] = (-.20 * coil + .15 * hit, -.12 + .10 * hit, 0)
+        p["fl"] = {NEAR: (-.70 * coil + 1.15 * hit, .25 + .95 * coil - .25 * hit, -.45 * coil + .55 * hit), -NEAR: (.40, 0, 0)}
+        p["hips"] = (-.15 * coil + .15 * hit, 0)
+        p["tail"] = (-.5 * coil + .6 * hit, .2 + .3 * hit)
+        p["hf"] = {s: (.4 + .4 * hit, .2 * hit) for s in (-1, 1)}
+        p["mouth"] = "open" if .2 < u < .8 else "shut"
+        X["along"] = 14 * max(lunge, 0) + 8 * min(lunge, 0)
+        X["sx"], X["sy"] = 1 + .07 * hit - .03 * coil, 1 - .05 * hit + .03 * coil
+    elif a == "hit":
+        k = keyed([(0, .6), (.2, 1.0), (.55, .7), (1, .25)], u)
+        p["root"] = (0, 0, 0, 0, -.12 * k, 0)
+        p["chest"] = (0, .30 + .30 * k, 0)
+        p["head"] = (0, .35 * k, -.10 * k)
+        p["fl"] = {s: (-.2 * k, .75 * k, .3 * k) for s in (-1, 1)}
+        p["hips"] = (0, .10 * k)
+        p["tail"] = (0, .3 * k)
+        p["hf"] = {s: (.6 * k, .3 * k) for s in (-1, 1)}
+        p["eyes"], p["mouth"] = "hurt", "open"
+        X["along"], X["tilt"] = -10 * k, -8 * k
+        X["sx"], X["sy"] = 1 - .08 * k, 1 + .07 * k
+    elif a == "dodge":
+        # it drops flat and slides back out of the way on its belly
+        k = keyed([(0, .35), (.3, 1.0), (.6, 1.0), (1, .3)], u)
+        p["chest"] = (0, -.05 * k, 0)
+        p["head"] = (0, .16 * k, .08 * k)
+        p["fl"] = {s: (.55 * k, .05, 0) for s in (-1, 1)}
+        p["tail"] = (0, .25 * k)
+        p["hf"] = {s: (.6 * k, .25 * k) for s in (-1, 1)}
+        p["mouth"] = "open" if i > 3 else "shut"
+        X["along"] = -9 * k
+        X["sy"], X["sx"] = 1 - .16 * k, 1 + .09 * k
+    elif a == "ko":
+        # knocked back and up, it rolls over onto its back and lies still, flippers loose (the game then turns it to dust)
+        t = min(i, 6) / 6
+        over = ez(cl(t / .7))
+        air = math.sin(pi * cl(t / .7)) if t < .7 else 0.0
+        p["root"] = (0, 0, 0, 0, -.20 * air, -2.35 * over)
+        p["chest"] = (0, .12 * air - .05 * over, 0)
+        p["head"] = (.15 * over, .25 * air - .10 * over, -.15 * over)
+        p["fl"] = {NEAR: (.15 * over, .55 * over, .25 * over), -NEAR: (-.10 * over, .35 * over, .2 * over)}
+        p["hips"] = (.10 * over, 0)
+        p["tail"] = (.15 * over, .15 * air)
+        p["hf"] = {s: (.5 * over, 0) for s in (-1, 1)}
+        p["eyes"] = "hurt" if i < 2 else "out"
+        p["mouth"] = "open"
+        X["along"], X["lift"], X["tilt"] = -12 * over, 12 * air, -6 * air
+    return p, X
+
+
+def stage_move(m, a, i, P):
+    if a in ("idle", "run"):
+        return move(m, a, i)
+    up = {s: ez(cl(((P.get(k) or (0, 0))[1] - .38) / .55)) for s, k in ((-1, "front"), (1, "back"))}
+    k = max(up.values())
+    tuck, sway, nod, turn = P.get("tuck", 0.0) or 0.0, P.get("sway", 0.0), P.get("nod", 0.0), P.get("turn", 0.0)
+    p = {"chest": (0, .12 + .40 * k, 0), "head": (.30 * turn, .04 - nod * .8, .05 * sway), "hips": (.10 * sway, .15 * abs(tuck)), "tail": (.3 * sway, .2 * k + .3 * abs(tuck)),
+         "fl": {s: (.15 * up[s] + .3 * tuck, (1.2 + .2 * sway * s) * up[s], .1 * up[s]) for s in (-1, 1)}, "hf": {s: (.3 + .3 * k, .2 * k) for s in (-1, 1)},
+         "eyes": P["eyes"], "look": (cl(turn, -1, 1) * .4, 0), "mouth": "open" if (P["eyes"] in ("happy", "hurt") or k > .5 or nod > .15) else "shut"}
+    return p, dict(sx=P["sx"], sy=P["sy"], tilt=P["tilt"], lift=P["lift"], along=P["along"], turn=0.0)
+
+
+STAGE = None
+
+
+def shape(m, a, i):
+    p, X = stage_move(m, a, i, STAGE[a][i]) if STAGE else move(m, a, i)
+    V, A = C.pose(m, p)
+    yaw = (1.0 if a in SIDE else .40) + X["turn"]
+    tilt = math.radians(X["tilt"])
+    M = roty(tilt) @ np.diag([X["sx"], X["sx"], X["sy"]]).astype(np.float32) @ rotz(yaw) * m.K["scale"]
+    mid = np.array([0, 0, .6], np.float32)
+    t = np.array([X["along"] * ART, 0, X["lift"] * ART], np.float32) + mid - roty(tilt) @ mid
+    V = (V - np.array([0, m.mid_y, 0], np.float32)) @ M.T + t
+    return V.astype(np.float32), np.einsum("ij,vjk->vik", M, A).astype(np.float32)
+
+
+def main():
+    global STAGE
+    kind, out, want = sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else ""
+    os.makedirs(out, exist_ok=True)
+    if os.environ.get("POSES"):
+        STAGE = json.load(open(os.environ["POSES"]))
+    jobs = []
+    for a in (want.split(",") if want else (STAGE or N)):
+        a, *pick = a.split("/")
+        jobs += [(a, int(i)) for i in pick] if pick else [(a, i) for i in range(len(STAGE[a]) if STAGE else N[a] if a != "ko" else 7)]
+    share, of = (int(v) for v in os.environ.get("PART", "0/1").split("/"))
+    jobs = [j for j in jobs[share::of] if not os.path.exists(f"{out}/{kind}-{j[0]}-{j[1]:02d}.png")]
+    if not jobs:
+        return
+    E = os.environ.get
+    m = C.build(kind, cache=os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{kind}.npz"))
+    st = Stage(m, res=(W, H), ss=int(E("SS", "1")), samples=int(E("S", "12")), fur=m.K["fur"], shadow=False)
+    st.camera((0, 0, 1.22), (0, -10, 2.35), W / PX)
+    t0 = time.time()
+    for a, i in jobs:
+        V, A = shape(m, a, i)
+        st.shot(V, A, f"{out}/{kind}-{a}-{i:02d}.png", bg=E("BG") or None)
+        print(a, i, round(time.time() - t0), flush=True)
+
+
+if __name__ == "__main__":
+    main()
