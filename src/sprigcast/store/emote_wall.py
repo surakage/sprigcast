@@ -48,9 +48,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "emote_wall", "name": "Emote Wall", "version": 70, "adds": "Source",
+PLUGIN = {"id": "emote_wall", "name": "Emote Wall", "version": 71, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat (7TV, BetterTTV, FrankerFaceZ too)",
+          "needs": ("The internet, to fetch the emote pictures",),
           "about": "Every emote your chat posts floats across your stream, drawn by SprigCast: light, no web page.",
           "new": "A simpler settings page in steps: where emotes come from, how many, then how they look."}
 

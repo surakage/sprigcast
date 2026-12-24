@@ -25,23 +25,23 @@
  ],
  "canopy_quiz": [
   70,
-  "76b3ad9dacfb9b1c2430ae5fb32328f329336f5611c46dd122e4ec6d43e7d921"
+  "4de3b1b4c8fc1d12de8f973dc77745c9c5dd0624fc71ea6df80894a86d84ef9b"
  ],
  "chat_walkers": [
   74,
   "975247164fed7e5428ff4ffe87a57fd349088cfadebff216ebb0f93e7a0ea8a1"
  ],
  "clip_player": [
-  71,
-  "40d1f67c4e564ae66a05073fb64363f5982b220da7f42d352e61062440a7c3bc"
+  72,
+  "86a0df15c6e46e5ac41a06ebb4f8a3cc0c0e4b31a0fe379821b31b04efe7a48a"
  ],
  "countdown": [
   70,
   "f897b6c59912d005ec1285d3241eb9c8917f495ca690c2b36af8c5b5d134a19a"
  ],
  "cover_art": [
-  70,
-  "2280e529dac656683788a4e25c264c30354f119e002ae00f310776116d5b8b35"
+  71,
+  "1041ca44a65bfa803d3d5d62fca534587e8c17bd5b7494ac120bbcf9c5c09803"
  ],
  "critter_bingo": [
   73,
@@ -60,12 +60,12 @@
   "fd75d5d3fd55ead330f7128832bf4f5ca80d0f9f285389ed7a7d14c4181cb41f"
  ],
  "emote_wall": [
-  70,
-  "86c9bdd016ecc3358f8b985150af54003ff02d449fab0276a484447cf3cbea25"
+  71,
+  "0bcd377c96886d417401b9852cd2b63ee73b55039e236a6578ae3973214f93e6"
  ],
  "ending_cards": [
-  70,
-  "fa8aac6a20f104acd86bc254078e41a6c5a0530b123646704c9dfd5c152de1f0"
+  71,
+  "e024371537fda311a04c6835ede42f5440b4bff64048a565055ddca9b77a34d1"
  ],
  "fan_crown": [
   71,
@@ -100,12 +100,12 @@
   "6976042b6fea2fd2476172dd0b8e490d501e3eeabab18efbac7a1ee990137c7c"
  ],
  "instant_replay": [
-  70,
-  "21501eb9176d47a8f94f948057d7e2ab5cbf9d33cc6e68007cc5d14b91e8120e"
+  71,
+  "4856f3869f00e2e0bc73fd3d5d09ce1e2f8a24978949be58a0fea7589ff4a219"
  ],
  "live_captions": [
-  72,
-  "dd5b83ecfc4b509b860497217c51118079cbeff5c62c23f4dbfd02acbcaebfc3"
+  73,
+  "8d64d455aa07aa2adbec05371fb57eafd52ee2a121d23a1bc6dd201e097c240c"
  ],
  "live_count": [
   71,
@@ -116,8 +116,8 @@
   "86db2c4f7e812baee00d466e8e8ea2d4a41c2b3f53f3784cf54261ad31c1e854"
  ],
  "move": [
-  70,
-  "9b9693011c0b3ab24e8b17cb975eb33ac94e59e65c1baa7b2d452b3ab3ee41c4"
+  71,
+  "df6cacc3db00f012d80cb7df3b0db17f67e1483e9cf70d58ad9b17550735b4e9"
  ],
  "name_tag": [
   70,
@@ -140,8 +140,8 @@
   "ed3228dc1a8f10174b6e6c79a208d1ca36d230a0d2ed3c94b4dd0d3582b814a1"
  ],
  "pngtuber": [
-  71,
-  "bcc39799a468b3e854ea72eeb6d2c2334615fa8a875bedfe3d5fefbcb6f23861"
+  72,
+  "7f008bbac659925596ef7a0cdda1e6b92c4c9c5332df6ff75a67553af29e2210"
  ],
  "points_games": [
   2,
@@ -180,8 +180,8 @@
   "2e12f867191a87430dcada307738120f149521051b251f02ca66c5f335164fe2"
  ],
  "text_to_speech": [
-  70,
-  "ef6bc7e916d2889aaf8f8bbda1a89a3957c1c65b429d64e72a10284ba77ac1b9"
+  71,
+  "f2fc6ed8d71a56cec0c25578087f6615155c188e008646afda0301a5436f74db"
  ],
  "ticker": [
   70,
@@ -192,8 +192,8 @@
   "bb345f7c76909075c4b687e8a713111a61cb9b1f4802be16c82908d4debfed77"
  ],
  "video_requests": [
-  72,
-  "2926fe0a278ea0d6b34dbcd70d90bc080c32d7241de9b9bc6fd8d31d2e833d2b"
+  73,
+  "3ab0792961c7b9c01cb648bbff9eecf1fbdf24e5795880b5905c7de0a2e34218"
  ],
  "word_bloom": [
   76,

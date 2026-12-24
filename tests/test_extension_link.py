@@ -569,3 +569,29 @@ def test_viewers_acts_go_to_their_plugin_and_answer_them_alone(monkeypatch):
     told = extension_acts.handle(acts, {"critter_catch": {}})
     assert told == {"11": "Thrown!", "12": "asked hug", "13": "Acorn Toss isn't on right now."}
     assert told_to == [("twitch:11", "Fern", 50)]
+
+
+def test_walker_wins_board_shows_this_month_by_name_only(monkeypatch):
+    """(user 2026-12-23, Rosemary's PR 2328) Chat Walkers' wins in the extension: this month, then all time."""
+    month = ext.community.month_of(ext.time.time())
+    files = {"chat_walkers": {"month": month, "rows": {
+        "twitch:7": {"name": "Fern", "month": 2, "all": 9, "duel": 9},
+        "kick:m": {"name": "Moss", "month": 2, "all": 12, "royale": 12},
+        "youtube:x": {"name": "Ash", "month": 0, "all": 30}}}}
+    board = ext.boards({"chat_walkers"}, files, {})["chat_walkers"]
+    assert board["rows"] == [["Moss", 2], ["Fern", 2]] and "resets" in board
+    assert "twitch:" not in json.dumps(board)
+    files["chat_walkers"]["month"] = "2000-01"  # last month's file, before anyone won this month
+    assert ext.boards({"chat_walkers"}, files, {})["chat_walkers"]["rows"] == []
+    assert "chat_walkers" not in ext.boards(set(), files, {})
+
+
+def test_walker_words_list_only_what_is_on():
+    words = [row[0] for row in ext.walker_commands({})]
+    assert {"jump", "cheer", "punch", "walker", "wins", "champions"} <= set(words)
+    assert "duel" not in words and "royale" not in words and "teams" not in words and "tourney" not in words
+    rows = {row[0]: row for row in ext.walker_commands({"duels": True, "royale": True, "viewer_royale": True,
+                                                        "viewer_royale_cost": 50, "command": "!critter"})}
+    assert rows["royale"][3] == 50 and "duel" in rows and "critter" in rows and "walker" not in rows
+    assert "royale" not in {r[0] for r in ext.walker_commands({"royale": False, "viewer_royale": True})}
+    assert "wins" not in {r[0] for r in ext.walker_commands({"chat_replies": False})}
