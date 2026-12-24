@@ -135,3 +135,9 @@ These photos were shared on iNaturalist under [Creative Commons Attribution 4.0]
 | Zinnia | [Ricard Busquets Reverte](https://www.inaturalist.org/photos/249715219) |
 
 The other animal and plant photos in Picture Peek were shared on iNaturalist with no rights reserved (CC0). The Famous People portraits come from the [Library of Congress](https://www.loc.gov/pictures/), each with no known restrictions on publication; SprigCast cropped and resized them. The picture frame, wall and tiles use CC0 wood and fabric textures from [Poly Haven](https://polyhaven.com).
+
+## Letter Race
+
+The board, the letter medallions and the answer slips are 3D scenes made for SprigCast. The board's walnut is Black Walnut Veneer 01 by Jenelle van Heerden, a free texture from [Poly Haven](https://polyhaven.com).
+
+The lists of right answers come from WordNet 3.0 by Princeton University, with more written for SprigCast.

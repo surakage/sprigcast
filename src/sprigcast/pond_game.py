@@ -273,29 +273,73 @@ def an(name: str) -> str:
     return f"{'an' if name[:1].upper() in 'AEIOU' else 'a'} {name}"
 
 
+# How a tournament is scored, after how real ones are (user 2026-12-24: "research how fishing competitions are and the
+# way they grade fishes by size, weight, lenght"):
+#   biggest  a big-fish derby: each angler's one longest fish
+#   limit    a five-fish limit, as in bass tournaments: the weight of each angler's five heaviest fish; a sixth fish
+#            only counts by replacing a lighter one ("culling")
+#   length   catch, photo, release, as in kayak tournaments: the length of each angler's five longest fish
+#   weight   catch, weigh, release: every fish over the scorable weight counts, added up
+#   slam     most different kinds (a "slam"); the same kind twice counts once
+#   total    every fish's length added up (the first way Pond Cast had)
+# Curios never score. Level scores go to whoever got there first, as at a real weigh-in. The heaviest single fish of
+# the contest is its Big Fish, with a prize of its own.
+SCORING = {"biggest": ("Big Fish", "longest fish", "cm"), "limit": ("Five-Fish Limit", "five heaviest fish", "kg"),
+           "length": ("Catch and Release", "five longest fish", "cm"), "weight": ("Every Fish Counts", "all weight added up", "kg"),
+           "slam": ("Slam", "most kinds of fish", "kinds"), "total": ("Total Length", "all lengths added up", "cm")}
+LIMIT = 5  # fish in a limit
+SCORABLE_KG = 0.1  # "Every Fish Counts": a fish lighter than this is let go unscored
+
+
+def points_text(points: float, score: str) -> str:
+    unit = SCORING.get(score, SCORING["biggest"])[2]
+    if unit == "kg":
+        return f"{points:.2f} kg" if points < 10 else f"{points:.1f} kg"
+    return f"{int(points)} {unit if points != 1 or unit != 'kinds' else 'kind'}"
+
+
 class Tournament:
-    """A timed contest: each viewer's biggest catch (cm) or all they catch added up; prizes for the top places."""
+    """A timed contest, scored one of the ways in SCORING; prizes for the top places and one for the Big Fish."""
 
     def __init__(self, until: float, score: str = "biggest", prizes: tuple[int, ...] = (300, 150, 75)):
-        self.until, self.score, self.prizes = until, score, tuple(prizes)
-        self.rows: dict[str, dict] = {}  # key -> {"name", "place", "points", "fish"}
+        self.until, self.score, self.prizes = until, score if score in SCORING else "biggest", tuple(prizes)
+        self.rows: dict[str, dict] = {}  # key -> {"name", "place", "points", "fish", "bag", "kinds", "at"}
+        self.big: dict | None = None  # the heaviest fish so far: {"key", "name", "fish", "kg", "cm"}
+        self.count = 0  # catches so far: who reached a score first
 
     def add(self, key: str, name: str, place: str, caught: dict) -> bool:
-        """True when this catch moved the viewer up."""
-        if caught["rarity"] == "junk":
+        """True when this catch moved the viewer's score up."""
+        if caught["rarity"] == "junk" or caught.get("curio"):
             return False
-        row = self.rows.setdefault(key, {"name": name, "place": place, "points": 0, "fish": ""})
+        self.count += 1
+        row = self.rows.setdefault(key, {"name": name, "place": place, "points": 0, "fish": "", "bag": [], "kinds": [],
+                                         "at": self.count})
+        kg, cm = float(caught.get("kg") or 0.0), int(caught["cm"])
+        if self.big is None or kg > self.big["kg"]:
+            self.big = {"key": key, "name": name, "place": place, "fish": caught["name"], "kg": kg, "cm": cm}
+        before = row["points"]
         if self.score == "total":
-            row["points"] += caught["cm"]
-            row["fish"] = caught["name"]
-            return True
-        if caught["cm"] > row["points"]:
-            row.update(points=caught["cm"], fish=caught["name"])
+            row["points"] += cm
+        elif self.score == "weight":
+            if kg >= SCORABLE_KG:
+                row["points"] = round(row["points"] + kg, 2)
+        elif self.score == "slam":
+            kind = kind_of(caught["id"]) or caught["id"]
+            if kind not in row["kinds"]:
+                row["kinds"].append(kind)
+            row["points"] = len(row["kinds"])
+        elif self.score in ("limit", "length"):
+            row["bag"] = sorted([*row["bag"], kg if self.score == "limit" else cm], reverse=True)[:LIMIT]
+            row["points"] = round(sum(row["bag"]), 2)
+        elif cm > row["points"]:
+            row["points"] = cm
+        if row["points"] > before:
+            row.update(fish=caught["name"], at=self.count)
             return True
         return False
 
     def standings(self) -> list[tuple[str, dict]]:
-        return sorted(self.rows.items(), key=lambda kv: -kv[1]["points"])
+        return sorted(self.rows.items(), key=lambda kv: (-kv[1]["points"], kv[1]["at"]))
 
     def left(self, now: float) -> float:
         return max(0.0, self.until - now)
@@ -502,6 +546,54 @@ TYPE_WORDS = {"fish": "fish", "fishes": "fish", "shark": "shark", "sharks": "sha
               "stingrays": "ray", "crustacean": "crustacean", "crustaceans": "crustacean", "crabs": "crustacean",
               "shellfish": "shellfish", "shells": "shellfish", "squid": "squid", "squids": "squid",
               "octopus": "squid", "octopuses": "squid"}
+
+
+# The Fish Dex: every kind of fish has a number, in the order of KINDS. The numbers are what viewers see ("No. 164")
+# and what the Twitch extension's Dex page is sent, so they must never move: a new fish goes at the END of its table
+# (pond_fish.TABLE for ours, REAL for real ones, which come after) -- tests/test_stream_games.py pins the order.
+DEX = {kind: n for n, kind in enumerate(KINDS, 1)}
+# How a catch is graded by its length against the usual for its kind, the way anglers' record programs name sizes.
+GRADES = ((1.25, "Trophy"), (1.1, "Memorable"), (0.95, "Quality"), (0.8, "Keeper"), (0.0, "Small"))
+
+
+def usual_cm(kind: str) -> float:
+    row = ROW_BY_ID[kind]
+    return sum(row["cm"]) / 2 if row.get("cm") else float(RARITY[row["rarity"]][3])
+
+
+def grade(kind: str, cm: float) -> str:
+    """"Small", "Keeper", "Quality", "Memorable" or "Trophy"."""
+    share = cm / (usual_cm(kind) or 1.0)
+    return next(word for least, word in GRADES if share >= least)
+
+
+def facts_of(kind: str) -> dict[str, str]:
+    """A real fish's {"species", "lives", "eats", "note"}; {} for one of our own."""
+    from sprigcast import pond_facts
+
+    return pond_facts.FACTS.get(ROW_BY_ID[kind]["name"], {}) if kind in ROW_BY_ID and ROW_BY_ID[kind].get("real") else {}
+
+
+def dex_list() -> list[list]:
+    """Every fish for the Dex page, in number order: [number, id, name, type, rarity, real (1) or ours (0)]."""
+    return [[n, kind, ROW_BY_ID[kind]["name"], type_of(kind), ROW_BY_ID[kind]["rarity"], 1 if ROW_BY_ID[kind].get("real") else 0]
+            for kind, n in DEX.items()]
+
+
+def dex_of(mine: dict) -> dict:
+    """One viewer's Dex, small enough to send to the Twitch extension with everything else (under 200 bytes):
+    {"v": which numbers they have caught, as hex (bit n-1 for No. n), "n": how many, "of": all of them,
+    "best": [number, cm] of their longest}. `mine` is their entries in the Log ({kind: {"cm", ...}})."""
+    bits, best = 0, None
+    for kind, entry in (mine or {}).items():
+        n = DEX.get(kind)
+        if not n:
+            continue
+        bits |= 1 << (n - 1)
+        cm = int(entry.get("cm", 0)) if isinstance(entry, dict) else int(entry)
+        if best is None or cm > best[1]:
+            best = [n, cm]
+    return {"v": f"{bits:x}", "n": bin(bits).count("1"), "of": FISH_COUNT, "best": best or []}
 
 
 def type_of(kind: str) -> str:

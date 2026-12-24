@@ -936,7 +936,8 @@ def test_films_nobody_draws_are_let_go_by_themselves(monkeypatch):
 
     from sprigcast import critter_stage
 
-    critter_stage.rest()
+    critter_stage.rest()  # (every film: an earlier test's pretend clock can leave one "used" in the future)
+    assert critter_stage.held() == 0
     for t in critter_stage._WATCH:
         t.cancel()
     critter_stage._WATCH.clear()
