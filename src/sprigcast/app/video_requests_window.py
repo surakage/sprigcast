@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import platform_logos, theme
-from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog, combo, screen_room, section
+from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog, combo, screen_room
 from sprigcast.app.leaf_pops import _number
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
@@ -47,7 +47,10 @@ WIDTH = 1000
 SETTINGS_W = 340
 THUMB_W, THUMB_H = 200, 113
 ROW_THUMB_W, ROW_THUMB_H = 96, 54
-ROW_H = 72
+ROW_H = 56  # (0.8 flat) a flat row over a hairline
+EDGE = 14  # the panes' left edge: bars, rows and boxes
+BAR_TALL = 36
+SET_ROW = 44  # a Settings or Reward row
 LIST_ROWS = 4  # Up Next shows this many rows before it scrolls
 POLL_MS = 500
 MIME = "application/x-sprigcast-video-request"
@@ -308,10 +311,11 @@ class QueueRow(QFrame):
         self._press: QPointF | None = None
         self.setObjectName("vrRow")
         self.setFixedHeight(ROW_H)
-        self.setStyleSheet(f"#vrRow {{ background: {theme.FIELD}; border: 1px solid {theme.EDGE};"
-                           " border-radius: 14px; }")
+        # (0.8 flat, Petal pc-08) a flat row split from the next by a hairline, edge to edge
+        self.setStyleSheet(f"#vrRow {{ background: transparent; border: none;"
+                           f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
         row = QHBoxLayout(self)
-        row.setContentsMargins(8, 8, 10, 8)
+        row.setContentsMargins(EDGE - 4, 0, EDGE, 1)
         row.setSpacing(10)
         self.grip = QLabel()
         from sprigcast.app import icons
@@ -321,7 +325,7 @@ class QueueRow(QFrame):
         self.grip.setCursor(Qt.CursorShape.OpenHandCursor)
         self.grip.setToolTip(tr("Drag to move it in line"))
         row.addWidget(self.grip)
-        self.thumb = Thumb(ROW_THUMB_W, ROW_THUMB_H, 10)
+        self.thumb = Thumb(ROW_THUMB_W - 32, ROW_THUMB_H - 18, 6)
         self.thumb.show_video(str(entry.get("video") or ""))
         row.addWidget(self.thumb)
         words = QVBoxLayout()
@@ -374,7 +378,7 @@ class QueueList(QWidget):
         self.setAcceptDrops(True)
         self.box = QVBoxLayout(self)
         self.box.setContentsMargins(0, 0, 0, 0)
-        self.box.setSpacing(8)
+        self.box.setSpacing(0)  # (flat) the rows' own hairlines split them
         self.drop_at: int | None = None
 
     def rows(self) -> list[QueueRow]:
@@ -429,21 +433,41 @@ class QueueList(QWidget):
         p.drawLine(QPointF(8, y), QPointF(self.width() - 8, y))
 
 
-def _card_head(title: str) -> tuple[QHBoxLayout, QLabel]:
-    from sprigcast.app.card import section_title
-
-    row = QHBoxLayout()
-    row.addWidget(section_title(title))
+def _card_head(title: str, top_line: bool = False) -> tuple[QFrame, QLabel]:
+    """(0.8 flat, Petal pc-08) a pane part's tinted title bar over a hairline: its title, a quiet note at the right."""
+    bar = QFrame()
+    bar.setObjectName("vrBar")
+    top = f" border-top: 1px solid {theme.PANE_LINE};" if top_line else ""
+    bar.setStyleSheet(f"#vrBar {{ background: {theme.PANE_TITLE}; border: none;{top}"
+                      f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+    bar.setFixedHeight(BAR_TALL + (1 if top_line else 0))
+    row = QHBoxLayout(bar)
+    row.setContentsMargins(EDGE, 0, EDGE, 0)
+    title_words = QLabel(tt(title))
+    title_words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;")
+    row.addWidget(title_words)
     row.addStretch(1)
     note = QLabel()
     note.setStyleSheet(_note_css())
     row.addWidget(note)
-    return row, note
+    return bar, note
+
+
+def _flat_row(box: QVBoxLayout) -> QHBoxLayout:
+    """A Settings or Reward row: flat, a hairline under it, its name at the pane's left edge."""
+    frame = QFrame()
+    frame.setObjectName("vrSet")
+    frame.setStyleSheet(f"#vrSet {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE}; }}")
+    frame.setFixedHeight(SET_ROW)
+    row = QHBoxLayout(frame)
+    row.setContentsMargins(EDGE, 0, EDGE, 1)
+    row.setSpacing(8)
+    box.addWidget(frame)
+    return row
 
 
 def _setting_row(box: QVBoxLayout, name: str, *widgets, unit: str = "", tip: str = "") -> None:
-    row = QHBoxLayout()
-    row.setSpacing(8)
+    row = _flat_row(box)
     label = QLabel(tt(name))
     label.setStyleSheet(_name_css())
     if tip:
@@ -453,10 +477,19 @@ def _setting_row(box: QVBoxLayout, name: str, *widgets, unit: str = "", tip: str
         row.addWidget(widget)
     if unit:
         words = QLabel(tt(unit))
-        words.setStyleSheet(f"color: {theme.LABEL}; font-size: 14px; font-weight: 800; background: transparent;")
+        words.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px; font-weight: 700; background: transparent;")
         words.setFixedWidth(62)
         row.addWidget(words)
-    box.addLayout(row)
+
+
+def _pane_part() -> tuple[QWidget, QVBoxLayout]:
+    """(0.8 flat) a part of a pane: no card, its rows edge to edge."""
+    frame = QWidget()
+    frame.setStyleSheet("background: transparent;")
+    box = QVBoxLayout(frame)
+    box.setContentsMargins(0, 0, 0, 0)
+    box.setSpacing(0)
+    return frame, box
 
 
 class VideoRequestsWindow(CardDialog):
@@ -464,9 +497,10 @@ class VideoRequestsWindow(CardDialog):
 
     def __init__(self, parent: QWidget | None = None, host=None, run: Callable | None = None, vr=None):
         super().__init__("Video Requests", parent, width=WIDTH)
-        self.add_close("pack:play", theme.ACCENT)
-        if getattr(self, "_cross", None) is not None:  # Done is the way out: one, not two
-            self._cross.hide()
+        # (0.8 flat, Petal pc-08) the head bar with the play tile; Done in the foot is the one way out
+        self.flat_shell(("play", "green"))
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
         self.vr = vr if vr is not None else plugin()
         self.host = host if host is not None else parent
         self.run = run or _Runner(self)
@@ -476,14 +510,18 @@ class VideoRequestsWindow(CardDialog):
         self.short = room is not None and room.height() < 860  # 1024x768, 1366x768: a smaller picture, 3 rows
 
         cols = QHBoxLayout()
-        cols.setSpacing(16)
+        cols.setSpacing(0)
         left = QVBoxLayout()
-        left.setSpacing(16)
+        left.setSpacing(0)
         left.addWidget(self._now_card())
         left.addWidget(self._next_card())
         left.addStretch(1)
         cols.addLayout(left, 1)
-        cols.addWidget(self._settings_card())  # as tall as the left column: both end on one line
+        split = QFrame()
+        split.setFixedWidth(1)
+        split.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        cols.addWidget(split)  # (flat) the two panes split by one line
+        cols.addWidget(self._settings_card())
         self.body.addLayout(cols)
 
         self.done_button = self.add_buttons("Done", cancel=None, close=True)
@@ -501,22 +539,23 @@ class VideoRequestsWindow(CardDialog):
     # Now Playing -----------------------------------------------------------------------------------------------
 
     def _now_card(self) -> QFrame:
-        frame, box = section("", 10)
+        frame, box = _pane_part()
         head, self.now_note = _card_head("Now Playing")
-        box.addLayout(head)
+        box.addWidget(head)
         row = QHBoxLayout()
-        row.setSpacing(16)
-        self.now_thumb = Thumb(*((160, 90) if self.short else (THUMB_W, THUMB_H)), 14)
+        row.setContentsMargins(EDGE, 10, EDGE, 10)
+        row.setSpacing(14)
+        self.now_thumb = Thumb(*((128, 72) if self.short else (THUMB_W - 40, THUMB_H - 23)), 8)
         row.addWidget(self.now_thumb, 0, Qt.AlignmentFlag.AlignVCenter)
         side = QVBoxLayout()
         side.setSpacing(4)
         self.now_title = QLabel()
         self.now_title.setWordWrap(True)
-        self.now_title.setStyleSheet(_name_css(19, 900))
+        self.now_title.setStyleSheet(_name_css(17, 900))
         side.addWidget(self.now_title)
         who, self.now_mark, self.now_who = _who("", "")
         side.addLayout(who)
-        side.addSpacing(6)
+        side.addSpacing(4)
         self.bar = Progress()
         side.addWidget(self.bar)
         times = QHBoxLayout()
@@ -528,31 +567,35 @@ class VideoRequestsWindow(CardDialog):
         times.addStretch(1)
         times.addWidget(self.length)
         side.addLayout(times)
-        controls = QHBoxLayout()
-        controls.setSpacing(8)
+        # (Petal pc-08) Pause and Skip at the right of the title, the state under them
+        controls = QVBoxLayout()
+        controls.setSpacing(4)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
         self.play = RoundButton("play", "pause", "Pause")
         self.play.clicked.connect(self.pause_or_play)
         self.skip = RoundButton("skip", "skip", "Skip")
         self.skip.clicked.connect(self.skip_one)
         self.state = QLabel()
         self.state.setStyleSheet(_note_css())
-        controls.addWidget(self.play)
-        controls.addWidget(self.skip)
-        controls.addSpacing(4)
+        self.state.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        buttons.addWidget(self.play)
+        buttons.addWidget(self.skip)
+        controls.addStretch(1)
+        controls.addLayout(buttons)
         controls.addWidget(self.state)
         controls.addStretch(1)
-        side.addSpacing(4)
-        side.addLayout(controls)
         row.addLayout(side, 1)
+        row.addLayout(controls)
         box.addLayout(row)
         return frame
 
     # Up Next ---------------------------------------------------------------------------------------------------
 
     def _next_card(self) -> QFrame:
-        frame, box = section("", 10)
-        head, self.count = _card_head("Up Next")
-        box.addLayout(head)
+        frame, box = _pane_part()
+        head, self.count = _card_head("Up Next", top_line=True)
+        box.addWidget(head)
         self.rows = QueueList(self)
         self.area = QScrollArea()
         self.area.setWidgetResizable(True)
@@ -562,14 +605,16 @@ class VideoRequestsWindow(CardDialog):
                                 " { background: transparent; }")
         self.area.setWidget(self.rows)
         self.list_rows = 3 if self.short else LIST_ROWS
-        self.area.setFixedHeight(self.list_rows * ROW_H + (self.list_rows - 1) * 8)
+        self.area.setFixedHeight(self.list_rows * ROW_H)
         box.addWidget(self.area)
         self.empty = QLabel()
+        self.empty.setContentsMargins(EDGE, 10, EDGE, 0)
         self.empty.setWordWrap(True)
         self.empty.setStyleSheet(_note_css())
         self.empty.hide()
         box.addWidget(self.empty)
         add = QHBoxLayout()
+        add.setContentsMargins(EDGE, 10, EDGE, 12)
         add.setSpacing(8)
         self.link = QLineEdit()
         self.link.setStyleSheet(FIELD_STYLE)
@@ -582,18 +627,19 @@ class VideoRequestsWindow(CardDialog):
         add.addWidget(self.link, 1)
         add.addWidget(self.add)
         box.addLayout(add)
-        self.tip = QLabel()
+        self.tip = QLabel()  # (it rides in the foot, beside Done)
         self.tip.setWordWrap(True)
         self.tip.setStyleSheet(_note_css())
-        box.addWidget(self.tip)
         self._link_changed()
         return frame
 
     # Settings --------------------------------------------------------------------------------------------------
 
     def _settings_card(self) -> QFrame:
-        frame, box = section("Settings", 12)
+        frame, box = _pane_part()
         frame.setFixedWidth(SETTINGS_W)
+        head, _note = _card_head("Settings")
+        box.addWidget(head)
         s = self.settings()
         self.only_live = Switch()
         self.only_live.setChecked(bool(s.get("only_live", True)))
@@ -615,12 +661,7 @@ class VideoRequestsWindow(CardDialog):
         self.who_skips.group.idClicked.connect(lambda i: self.change("mods_skip", WHO_SKIPS[i][0] == "mods"))
         _setting_row(box, "Who Can Skip", self.who_skips, tip="Mods can type !skip in chat")
 
-        line = QFrame()
-        line.setFixedHeight(1)
-        line.setStyleSheet(f"background: {theme.EDGE};")
-        box.addWidget(line)
-        reward = QLabel(tt("Reward"))
-        reward.setStyleSheet(_name_css(15, 900))
+        reward, _note = _card_head("Reward")  # (flat) its own tinted bar
         box.addWidget(reward)
         self.rewards: dict[str, Any] = {}
         for platform, name, key in REWARD_PLACES:
@@ -636,13 +677,16 @@ class VideoRequestsWindow(CardDialog):
         self.fill_rewards()
         note = QLabel(tr("Make rewards in Tools → Chat → Rewards, then pick one here. Too long, a repeat or not a YouTube"
                          " link: the viewer is told why in chat and gets their points back."))
+        note.setContentsMargins(EDGE, 10, EDGE, 12)
         note.setWordWrap(True)
         note.setStyleSheet(_note_css())
         box.addWidget(note)
         self.no_leaf = QLabel(tr("Add Video Requests first (+ beside Sprigs → Plugins) to change these."))
         self.no_leaf.setWordWrap(True)
+        self.no_leaf.setContentsMargins(EDGE, 8, EDGE, 0)
         self.no_leaf.setStyleSheet(f"color: {theme.WARN}; font-size: 13px; font-weight: 800; background: transparent;")
         box.addWidget(self.no_leaf)
+        box.addStretch(1)
         placed = bool(self.sources())
         self.no_leaf.setVisible(not placed)
         for widget in (self.only_live, self.longest, self.per_viewer, self.no_repeats, self.who_skips,
@@ -651,8 +695,7 @@ class VideoRequestsWindow(CardDialog):
         return frame
 
     def _place_row(self, box: QVBoxLayout, platform: str, name: str, widget: QWidget) -> None:
-        row = QHBoxLayout()
-        row.setSpacing(8)
+        row = _flat_row(box)
         mark = QLabel()
         mark.setPixmap(platform_logos.tile(platform, 24))
         mark.setStyleSheet("background: transparent;")
@@ -662,7 +705,6 @@ class VideoRequestsWindow(CardDialog):
         label.setFixedWidth(70)
         row.addWidget(label)
         row.addWidget(widget, 1)
-        box.addLayout(row)
 
     def fill_rewards(self) -> None:
         """Each place's drop-down: None, then the rewards made in Tools → Chat → Rewards (A-Z)."""
