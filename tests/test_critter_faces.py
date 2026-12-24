@@ -68,6 +68,7 @@ def test_filters_by_name(cf):
     assert cf.filter_named("sloth") == "sloth"
     assert cf.filter_named("Heart Eyes") == "hearts"
     assert cf.filter_named("!face apple please") == "apple"
+    assert cf.filter_named("Heart Freckles") == "love" and cf.filter_named("mustache") == "stache"
     assert cf.filter_named("spaceship") is None
     assert {cf.kind_of(n) for n in ("fox", "apple", "glasses")} == {"paint", "fruit", "props"}
 
@@ -124,7 +125,7 @@ def meshed(turn=0.0, **more):
     for ring, x, y in ((LEFT_EYE, -0.02, 0.42), (RIGHT_EYE, 0.02, 0.42), (LIPS, 0.0, 0.52)):
         for i in ring:
             mesh[i] = (0.5 + x * math.cos(a), y, 0.0)
-    return face(mesh=mesh, local={"mesh": mesh}, leaf=LEAF, source="cam", canvas="b", skin=0.5, **more)
+    return face(mesh=mesh, local={"mesh": mesh}, leaf=LEAF, source="cam", canvas="b", **{"skin": 0.5, **more})
 
 
 def drawn_with(cf, monkeypatch, name, one, able=True, background="room"):
@@ -240,3 +241,49 @@ def test_the_leaf_waits_for_a_face(cf):
     faces.publish([face()])
     out = src.video_frame()
     assert out is not None and src.status == "showing Round Specs"
+
+
+def test_a_beauty_look_goes_under_the_filter_and_never_on_the_fruit(cf, monkeypatch):
+    calls = []
+
+    class Canvas(drawn.Drawn):
+        def face_beauty(self, face, points, **how):
+            calls.append(("beauty", how))
+
+        def face_paint(self, key, image, face, points, opacity=1.0, light=0.4):
+            calls.append((key, round(opacity, 2)))
+
+        def face_parts(self, *_a, **_k):
+            calls.append("parts")
+
+    monkeypatch.setattr(drawn, "FACES", True)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(drawn, "BEAUTY", True, raising=False)
+    look = cf.Look()
+    look.follow(meshed(skin=0.3), 0.0, cf.W, cf.H)
+    cf.draw_filter(Canvas(cf.W, cf.H), "fox", look, 0.3, beauty="glam", amount=0.5)
+    assert [c[0] for c in calls] == ["beauty", "cf:paint-glam@deep.webp", "cf:paint-fox.webp"]  # deep skin's own shades
+    assert calls[0][1] == {"smooth": 0.5, "eyes": 0.5, "under": 0.5, "glow": 0.5} and calls[1][1] == 0.5
+    calls.clear()
+    cf.draw_filter(Canvas(cf.W, cf.H), "", look, 0.3, beauty="soft")  # with no filter on
+    assert calls == [("beauty", {"smooth": 0.7})]
+    calls.clear()
+    cf.draw_filter(Canvas(cf.W, cf.H), "apple", look, 0.3, beauty="glam")
+    assert calls == ["parts"]
+
+
+def test_an_engine_without_beauty_says_so(cf, monkeypatch):
+    monkeypatch.setattr(drawn, "BEAUTY", False, raising=False)
+    faces.publish([meshed()])
+    leaf = cf.CritterFacesSource("f", {"filter": "glasses", "beauty": "fresh"})
+    assert leaf.video_frame() is not None
+    assert "Round Specs and Fresh" in leaf.status and "newer SprigCast engine" in leaf.status
+    assert faces.DETAIL  # beauty follows the face mesh
+
+
+def test_every_filter_has_its_pictures(cf):
+    info = cf.ARTWORK.info()
+    for key, _name in cf.FILTERS:
+        kind = cf.kind_of(key)
+        assert key in info[{"paint": "paint", "fruit": "fruit", "props": "props"}[kind]], key
+    assert {"glam", "glam@deep"} <= set(info["paint"]) and "lion" in info["props"]

@@ -5,8 +5,22 @@ the fruit are free CC0 scans of real ones (tools/critter_art/models/fruit_scan.p
 Add Critter Faces (+ → Plugins → Critter Faces) to the blooms it should show on: it gets its own sprig filling the
 canvas, on top, and stays see-through. Pick a filter and it sits on your face, turning and tilting with your head:
 
-    Sloth Face, Bunny, Bear Cub, Fox, Marigold Crown, Round Specs, Heart Eyes, Toadstool Hat, Leaf Mask,
-    Sparkle Glow, and the fruit you become: Banana, Apple, Lemon, Lime, Pear, Pomegranate, Kiwi, Onion
+    Critters     Sloth Face, Bunny, Bear Cub, Fox, Kitty, Lion
+    Face Paint   Sugar Skull, Butterfly, Heart Freckles, Sparkle Glow
+    Wear         Sunset Shades, Round Specs, Heart Eyes, Grand Mustache, Royal Crown, Marigold Crown, Neon Horns, Leaf Mask
+    Holidays     Santa Hat, Reindeer, Witch Hat, Toadstool Hat
+    Fruit        the fruit you become: Banana, Apple, Lemon, Lime, Pear, Pomegranate, Kiwi, Onion
+
+Filter Gallery (right-click the leaf > Open the Gallery, or its settings; user 2026-12-24: "set it up like a store or
+similar that show how it looks the name tapping enables and disables", "also a preview window"): every filter as a
+picture with its name. A tap puts it on, right away; another tap takes it off. The Preview is your own camera as it's on
+air, or a cartoon stand-in while there's no camera to show (app/face_filters_window.py).
+
+Beauty (user 2026-12-24: "yes any") goes with any filter but the fruit: Soft Skin (smoother skin), Fresh (and clearer
+eyes, less shadow under them, a little glow) and Glam (and lipstick, blush and a winged liner), with a Strength. It never
+makes skin lighter: your skin keeps its own colour, and the makeup has its own shades for deep skin. The engine does it
+(core/drawn.py face_beauty, while drawn.BEAUTY) on the camera's picture before the camera leaf's own color filters, so a
+camera with a strong color look won't quite match the touched-up skin.
 
 How they're made (user 2026-12-23: "this need a deep dive rework and research on face filters"):
 - Face paint (Sloth Face, Bunny, Bear Cub, Fox) is painted on a face map and stretched by the engine over the 468
@@ -25,6 +39,7 @@ shows on light skin); lines on the skin (the Bunny's whiskers) are dark on light
 from the skin the camera sees; your own eyes and mouth always show, with an ink ring round the eyes.
 
     Filter               the one on now (None: off)
+    Beauty               None, Soft Skin, Fresh or Glam, with its Strength (70%)
     Behind the Fruit     Black, Green, Blue, or My Room (the room behind you, a soft guess where the camera never saw it)
     Chat Can Pick        viewers type !face <name> (or !face for the list) for Leaves (the Chat Bot's points)
     Each Pick Costs      Leaves a pick costs (200)
@@ -63,25 +78,36 @@ from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import drawn, painted
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENTS
+from sprigcast.plugin_hooks import register_item_menu
 
 log = logging.getLogger(__name__)
 
 PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 70, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "A webcam (SprigCast's face finder)",
-          "about": "Face filters of our own that follow your face: critters, hats, specs, sparkles and talking fruit.",
-          "new": "New: Critter Faces, with chat and channel point picks."}
+          "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
+          "new": "New: Critter Faces, with a gallery to pick from, beauty looks, and chat and channel point picks."}
 
 KIND = "critter_faces"
 W, H = 1920, 1080
-FILTERS = (("sloth", "Sloth Face"), ("bunny", "Bunny"), ("bear", "Bear Cub"), ("fox", "Fox"),
-           ("flowers", "Marigold Crown"), ("glasses", "Round Specs"), ("hearts", "Heart Eyes"),
-           ("mushroom", "Toadstool Hat"), ("mask", "Leaf Mask"), ("sparkle", "Sparkle Glow"),
-           ("banana", "Banana"), ("apple", "Apple"), ("lemon", "Lemon"), ("lime", "Lime"), ("pear", "Pear"),
-           ("pomegranate", "Pomegranate"), ("kiwi", "Kiwi"), ("onion", "Onion"))
+GALLERY = (
+    ("Critters", (("sloth", "Sloth Face"), ("bunny", "Bunny"), ("bear", "Bear Cub"), ("fox", "Fox"), ("cat", "Kitty"),
+                  ("lion", "Lion"))),
+    ("Face Paint", (("skull", "Sugar Skull"), ("butterfly", "Butterfly"), ("love", "Heart Freckles"),
+                    ("sparkle", "Sparkle Glow"))),
+    ("Wear", (("shades", "Sunset Shades"), ("glasses", "Round Specs"), ("hearts", "Heart Eyes"),
+              ("stache", "Grand Mustache"), ("crown", "Royal Crown"), ("flowers", "Marigold Crown"),
+              ("horns", "Neon Horns"), ("mask", "Leaf Mask"))),
+    ("Holidays", (("santa", "Santa Hat"), ("reindeer", "Reindeer"), ("witch", "Witch Hat"), ("mushroom", "Toadstool Hat"))),
+    ("Fruit", (("banana", "Banana"), ("apple", "Apple"), ("lemon", "Lemon"), ("lime", "Lime"), ("pear", "Pear"),
+               ("pomegranate", "Pomegranate"), ("kiwi", "Kiwi"), ("onion", "Onion"))))
+FILTERS = tuple(pair for _title, pairs in GALLERY for pair in pairs)
+BEAUTY = (("soft", "Soft Skin"), ("fresh", "Fresh"), ("glam", "Glam"))  # goes with any filter but the fruit
+TOUCH = {"soft": {"smooth": 1.0}, "fresh": {"smooth": 1.0, "eyes": 1.0, "under": 1.0, "glow": 1.0}}
+TOUCH["glam"] = TOUCH["fresh"]  # and its makeup, on the face map
 NAMES = dict(FILTERS)
-FRUIT = ("banana", "apple", "lemon", "lime", "pear", "pomegranate", "kiwi", "onion")
-DEEP = {"bunny"}          # filters with lines on the skin: a cream-lined copy for deep skin ("<name>@deep")
+FRUIT = tuple(key for key, _ in dict(GALLERY)["Fruit"])
+DEEP = {"bunny", "glam"}  # what sits on bare skin: a copy in colours that show on deep skin ("<name>@deep")
 DEEP_BELOW = 0.5          # the finder's "skin" (cheek lightness) below this takes the cream lines
 HOLD_S, FADE_S = 0.5, 0.4  # a lost face: the filter stays put, then fades
 MOST_FACES = 2
@@ -235,11 +261,15 @@ def sprite(name: str):
                 p.drawEllipse(QRectF(30 + dx, 26 + dy, 16, 26))
         elif kind == "wing":
             p.setPen(pen)
-            p.setBrush(QColor("#ffb11f"))
+            p.setBrush(QColor(colour or "#ffb11f"))
             p.drawEllipse(QRectF(8, 16, 38, 50))
             p.drawEllipse(QRectF(50, 16, 38, 50))
             p.setBrush(QColor(INK))
             p.drawRoundedRect(QRectF(44, 18, 8, 60), 4, 4)
+        elif kind == "snow":
+            p.setPen(QPen(QColor(120, 150, 190, 150), 5))
+            p.setBrush(QColor("#ffffff"))
+            p.drawEllipse(QRectF(8, 8, 80, 80))
         elif kind == "petal":
             p.setPen(QPen(QColor("#8a4a10"), 4))
             p.setBrush(QColor(colour))
@@ -389,11 +419,10 @@ def _match(looks: dict, faces: list[dict], w: int, h: int) -> list:
 # Paint and fruit are the engine's (drawn.FACES). Without it, paint filters show their ears only and fruit waits (the
 # leaf's status says so).
 
-PAINT = ("sloth", "bunny", "bear", "fox")
+PAINT = ("sloth", "bunny", "bear", "fox", "cat", "lion", "skull", "butterfly", "love")
 BACKGROUNDS = {"black": (0, 0, 0), "green": (0, 177, 64), "blue": (0, 71, 187)}  # (the usual screen green and blue)
-PROPS = ("flowers", "glasses", "hearts", "mushroom", "mask", "sparkle")
 EARS = {"bunny": (0.17, 0.17, 1.0, 5.0), "fox": (0.3, 0.15, 0.62, 3.0), "sloth": (0.36, 0.09, 0.38, 3.0),
-        "bear": (0.42, 0.12, 0.3, 3.0)}  # spread, lift (shares of the face's height), height, bounce (degrees)
+        "bear": (0.42, 0.12, 0.3, 3.0), "cat": (0.3, 0.1, 0.42, 3.0)}  # spread, lift (shares of the face's height), height, bounce (degrees)
 
 
 def kind_of(name: str) -> str:
@@ -405,9 +434,31 @@ def engine_can() -> bool:
     return drawn.wanted() and drawn.FACES
 
 
+def beauty_can() -> bool:
+    """Whether this computer's engine touches faces up."""
+    return engine_can() and bool(getattr(drawn, "BEAUTY", False))
+
+
+def _paint(d, name: str, look: Look, opacity: float = 1.0) -> None:
+    """A picture from the face map stretched over the face (the copy made for deep skin where there is one)."""
+    file = ARTWORK.info()["paint"].get(f"{name}@deep" if name in DEEP and look.v["skin"] < DEEP_BELOW else name)
+    if look.mesh is not None and file and engine_can():
+        d.face_paint(f"cf:{file}", ARTWORK.image(file), look.face, look.mesh, opacity)
+
+
+def touch_up(d, beauty: str, look: Look, amount: float) -> None:
+    """Soft Skin, Fresh or Glam at `amount` (0 to 1), under the filter."""
+    if beauty not in TOUCH or look.mesh is None or amount <= 0:
+        return
+    if beauty_can():
+        d.face_beauty(look.face, look.mesh, **{k: v * amount for k, v in TOUCH[beauty].items()})
+    if beauty == "glam":
+        _paint(d, "glam", look, amount)
+
+
 def draw_filter(d, name: str, look: Look, now: float, size: float = 1.0, extras: bool = True,
-                preview: bool = False) -> bool:
-    """The filter on one face into a Drawn. False when its pictures aren't there."""
+                preview: bool = False, beauty: str = "", amount: float = 0.7) -> bool:
+    """The filter ("" for none) on one face into a Drawn, over its beauty look. False when its pictures aren't there."""
     info = ARTWORK.info()
     if not info or not look.v:
         return False
@@ -418,16 +469,17 @@ def draw_filter(d, name: str, look: Look, now: float, size: float = 1.0, extras:
     kind = kind_of(name)
     d.save()
     d.opacity(fade)
+    if kind != "fruit":
+        touch_up(d, beauty, look, amount)
     if kind == "paint":
         _ears(d, name, look, t, size, extras)
-        paint = info["paint"].get(f"{name}@deep" if name in DEEP and v["skin"] < DEEP_BELOW else name)
-        if look.mesh is not None and paint and engine_can():
-            d.face_paint(f"cf:{paint}", ARTWORK.image(paint), look.face, look.mesh)
+        _paint(d, name, look)
+        _prop(d, name, look, size, info)  # (the Lion's mane, round its painted face)
     elif kind == "fruit":
         _fruit(d, name, look, t if extras else 0.0, size, info, preview)
     else:
         _prop(d, name, look, size, info)
-    if extras:
+    if extras and name:
         d.save()
         d.translate(float(v["mid"][0]), float(v["mid"][1]))
         d.rotate(math.degrees(v["roll"]))
@@ -587,7 +639,7 @@ def react(d, name: str, look: Look, t: float, now: float) -> None:
             _put(d, "z", 1.0 + u * 0.8, -0.2 - u * 1.2, 0.3 + 0.3 * u, -12, talk * (1 - u * 0.6))
     elif name == "bunny" and talk:
         _put(d, "carrot", 0.42, 1.25, 0.75, 8 * math.sin(t * 18), talk)
-    elif name == "bear" and op > 0.18:
+    elif name in ("bear", "lion") and op > 0.18:
         wide = min(1.0, (op - 0.18) / 0.12)
         for side in (-1, 1):
             for a in (-25, 0, 25):
@@ -611,16 +663,48 @@ def react(d, name: str, look: Look, t: float, now: float) -> None:
         d.scale(0.35 + 0.65 * flap, 1.0)
         _put(d, "wing", 0, 0, 0.5)
         d.restore()
-    elif name == "glasses":
+    elif name in ("glasses", "shades"):
         u = (t % 2.5) / 0.5
         if u < 1:
             for s in (-0.5, 0.5):
                 _put(d, "glint", s - 0.25 + 0.5 * u, 0, 0.5 * math.sin(math.pi * u) + 0.05, 30, 0.9)
-    elif name == "hearts" and talk:
+    elif name in ("hearts", "love") and talk:
         for i in range(5):
             u = (t * 0.7 + i / 5) % 1
             _put(d, "heart", (i - 2) * 0.35 + 0.2 * math.sin(u * 7 + i), 1.2 - u * 3, 0.25 + 0.3 * u, 0,
                  talk * (1 - u * 0.5))
+    elif name in ("santa", "reindeer"):  # snow
+        for i in range(14):
+            u = (t / 6 + i * 0.618) % 1
+            _put(d, "snow", -2.4 + (i * 0.37) % 4.8 + 0.2 * math.sin(u * 8 + i), -2.6 + u * 5.2, 0.1 + 0.05 * (i % 3), 0,
+                 min(1.0, (1 - u) * 4))
+    elif name == "horns":  # the tubes' light, breathing
+        for s in (-1, 1):
+            for y in (-1.45, -1.95, -2.4):
+                _put(d, "glow:#ff3d9a", s * 0.92, y, 1.3, 0, 0.32 + 0.12 * math.sin(t * 3.0))
+    elif name == "crown":
+        for i in range(5):  # a sparkle on one point after another
+            u = (t * 0.9 - i * 0.4) % 2.0
+            if u < 0.5:
+                _put(d, "star", (i - 2) * 0.5, -1.95 - 0.18 * (2 - abs(i - 2)), 0.42 * math.sin(math.pi * u / 0.5), u * 90)
+    elif name == "witch":  # a green brew bubbling up
+        for i in range(8):
+            u = (t / 3.5 + i / 8) % 1
+            _put(d, "glow:#9dff5a", -1.7 + i * 0.48 + 0.15 * math.sin(u * 9 + i), 1.6 - u * 3.4, 0.2 + 0.1 * (i % 3), 0,
+                 math.sin(math.pi * u))
+    elif name == "skull":
+        for i in range(8):
+            u = (t / 5 + i / 8) % 1
+            _put(d, f"petal:{('#ff9a2e', '#ffc43a')[i % 2]}", -2 + i * 0.55 + 0.25 * math.sin(u * 9 + i),
+                 -2.2 + u * 4.5, 0.2, math.degrees(u * 9 + i), min(1.0, (1 - u) * 3))
+    elif name == "butterfly":
+        for i in range(3):
+            q = t * 1.1 + i * math.tau / 3
+            d.save()
+            d.translate(math.cos(q) * 1.9, -0.5 - math.sin(q * 2 + i) * 0.7)
+            d.scale(0.3 + 0.7 * abs(math.sin(t * 12 + i)), 1.0)
+            _put(d, "wing:#8a5cf0", 0, 0, 0.42)
+            d.restore()
     elif name == "mushroom":
         for i in range(10):
             u = (t / 4 + i / 10) % 1
@@ -656,9 +740,12 @@ def filter_named(text: str) -> str | None:
     words = " ".join(str(text or "").lower().replace("!face", " ").split())
     if not words:
         return None
-    for key, label in FILTERS:
-        if words in (key, label.lower()) or words.split()[0] in (key, label.lower().split()[0]):
-            return key
+    first = words.split()[0]
+    for fits in (lambda key, name: words in (key, name), lambda key, name: first == key,
+                 lambda key, name: first == name.split()[0], lambda key, name: first in name.split()):  # "mustache"
+        for key, label in FILTERS:
+            if fits(key, label.lower()):
+                return key
     return None
 
 
@@ -679,6 +766,12 @@ def on_now(settings: dict[str, Any], now: float | None = None) -> str:
         PICK.clear()
     name = str(settings.get("filter") or "")
     return name if name in NAMES else ""
+
+
+def beauty_of(settings: dict[str, Any]) -> tuple[str, float]:
+    """The beauty look on ("" for none) and how strong, 0 to 1."""
+    beauty = str(settings.get("beauty") or "")
+    return (beauty if beauty in TOUCH else ""), _n(settings, "beauty_amount", 70, 0, 100) / 100
 
 
 def _say(text: str) -> None:
@@ -782,6 +875,23 @@ _TIMER = community.every(1000, _look)
 
 # The leaf --------------------------------------------------------------------------------------------------------
 
+# The part of the Preview's canvas (x, y, wide, high) a gallery picture shows: the face close up, or with room for what's
+# on the head.
+CLOSE, ROOMY, TALL, WHOLE = (650, 395, 620, 490), (515, 215, 890, 703), (440, 85, 1040, 822), (340, 70, 1240, 980)
+TILE = {**dict.fromkeys((*TOUCH, "skull", "butterfly", "love", "shades", "glasses", "hearts", "stache", "mask"), CLOSE),
+        **dict.fromkeys(("bunny", "santa", "witch", "reindeer", "mushroom", "horns", "crown", "lion"), TALL),
+        **dict.fromkeys(FRUIT, WHOLE)}
+SEEN = {"at": float("-inf")}  # when a Critter Faces leaf was last drawn: the gallery's Preview shows the camera then
+
+
+def tile(key: str, detail: float = 0.35):
+    """A gallery picture: the stand-in wearing one filter or beauty look (a QImage)."""
+    beauty = key if key in TOUCH else ""
+    image = CritterFacesSource.sample({"filter": "" if beauty else key, "beauty": beauty}, detail)
+    k = image.width() / W
+    return image.copy(*(round(v * k) for v in TILE.get(key, ROOMY)))
+
+
 def _stand_in(d, name: str) -> Look:
     """The Preview's cartoon person (no camera needed), wearing the filter's paint; the fruit takes their place."""
     info = ARTWORK.info()["stand_in"]
@@ -801,22 +911,34 @@ def _stand_in(d, name: str) -> Look:
     return look
 
 
+def _shine(d, beauty: str, look: Look) -> None:
+    """The stand-in is a drawing with nothing to smooth: sparkles say where a beauty look works (cheeks, then eyes too)."""
+    v = look.v
+    d.save()
+    d.translate(float(v["mid"][0]), float(v["mid"][1]))
+    d.scale(v["gap"], v["gap"])
+    for x, y, s in ((-0.78, 0.62, 0.3), (0.82, 0.5, 0.22)) + (((0.86, -0.2, 0.26), (-0.84, -0.16, 0.18)) if beauty != "soft" else ()):
+        _put(d, "star", x, y, s)
+    d.restore()
+
+
 @register(KIND)
 class CritterFacesSource(Source):
     label = "Critter Faces"
-    defaults = {"filter": "sloth", "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "pick_s": 30, "wait_s": 10,
+    defaults = {"filter": "sloth", "beauty": "", "beauty_amount": 70, "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "pick_s": 30, "wait_s": 10,
                 "size": 100, "extras": True, "say_chat": True}
     ranges = {"cost": (0, 10_000_000, 50, ""), "pick_s": (5, 600, 5, "s"), "wait_s": (0, 600, 1, "s"),
-              "size": (60, 160, 5, "%")}
-    choices = {"filter": (("", "None"),) + FILTERS,
+              "beauty_amount": (0, 100, 5, "%"), "size": (60, 160, 5, "%")}
+    choices = {"filter": (("", "None"),) + FILTERS, "beauty": (("", "None"),) + BEAUTY,
                "background": (("black", "Black"), ("green", "Green"), ("blue", "Blue"), ("room", "My Room"))}
-    labels = {"filter": "Filter", "background": "Behind the Fruit", "chat_pick": "Chat Can Pick (!face)", "cost": "Each Pick Costs",
+    labels = {"filter": "Filter", "beauty": "Beauty", "beauty_amount": "Beauty Strength", "background": "Behind the Fruit", "chat_pick": "Chat Can Pick (!face)", "cost": "Each Pick Costs",
               "reward_id": "Reward", "pick_s": "A Pick Lasts", "wait_s": "Wait Between Picks", "size": "Size",
               "extras": "Moving Extras", "say_chat": "Say Each Pick In Chat"}
-    cards = (("Filter", ("filter", "background", "size", "extras")), ("Viewers", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s",
+    cards = (("Filter", ("filter", "beauty", "beauty_amount", "background", "size", "extras")), ("Viewers", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s",
                                                                   "say_chat")))
-    steps = (("Your Filter", ("filter", "background", "size", "extras")),
+    steps = (("Your Filter", ("filter", "beauty", "beauty_amount", "background", "size", "extras")),
              ("Viewers Pick", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s", "say_chat")))
+    hints = {"beauty": "Works on your camera before its own Color filters, so a strong color look won't quite match."}
     step_platforms = {}
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # picked from Tools → Rewards
     sleeps = True
@@ -826,17 +948,21 @@ class CritterFacesSource(Source):
     @classmethod
     def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
         s = {**cls.defaults, **settings}
-        name = str(s.get("filter") or "sloth")
+        name = str(s.get("filter") or "")
+        beauty, amount = beauty_of(s)
         if simulation == "twitch:redeem":
             name = "apple"
         image, p = painted.canvas(W, H, detail)
         try:
             d = drawn.Drawn(W, H)
-            name = name if name in NAMES else "sloth"
+            name = name if name in NAMES else ""
             if name in FRUIT and (colour := BACKGROUNDS.get(str(s.get("background")))):
                 d.fill((*colour, 255), 0, 0, W, H)
-            draw_filter(d, name, _stand_in(d, name), 0.6, _n(s, "size", 100, 60, 160) / 100,
-                        bool(s.get("extras", True)), preview=True)
+            look = _stand_in(d, name or beauty)
+            if beauty and name not in FRUIT:
+                _shine(d, beauty, look)
+            draw_filter(d, name, look, 0.6, _n(s, "size", 100, 60, 160) / 100,
+                        bool(s.get("extras", True)), True, beauty, amount)
             from PySide6.QtCore import QRectF
 
             p.drawImage(QRectF(0, 0, W, H), d.paint())
@@ -871,26 +997,32 @@ class CritterFacesSource(Source):
         from sprigcast.core import faces
 
         now = time.monotonic()
-        name = on_now({**self.defaults, **self.settings}, now)
-        if not name:
+        settings = {**self.defaults, **self.settings}
+        name = on_now(settings, now)
+        beauty, amount = beauty_of(settings)
+        SEEN["at"] = now
+        if not name and not beauty:
             self.status = "no filter on"
             self._looks.clear()
             return self._empty()
         kind = kind_of(name)
-        # the finder looks at the camera only while a filter is on, with the face mesh for paint and fruit
-        faces.want(1.5, now, detail=kind != "props")
+        label = " and ".join(n for n in (NAMES.get(name), dict(BEAUTY).get(beauty)) if n)
+        # the finder looks at the camera only while a filter is on, with the face mesh for paint, fruit and beauty
+        faces.want(1.5, now, detail=kind != "props" or bool(beauty))
         for key, face in _match(self._looks, faces.latest(now=now), W, H):
             self._looks.setdefault(key, Look()).follow(face, now, W, H)
         for key in [k for k, look in self._looks.items() if now - look.seen > HOLD_S + FADE_S]:
             del self._looks[key]
         if not self._looks:
-            self.status = f"{NAMES[name]}: looking for your face"
+            self.status = f"{label}: looking for your face"
             return self._empty()
-        self.status = f"showing {NAMES[name]}"
+        self.status = f"showing {label}"
         if kind == "paint" and not engine_can():
             self.status += " (ears only: face paint needs a newer SprigCast engine)"
         elif kind == "fruit" and not engine_can():
             self.status = f"{NAMES[name]} needs a newer SprigCast engine"
+        elif beauty and not beauty_can():
+            self.status += f" ({dict(BEAUTY)[beauty]} needs a newer SprigCast engine)"
         self._empty_sent = False
         size = _n(self.settings, "size", 100, 60, 160) / 100
         extras = bool(self.settings.get("extras", True))
@@ -898,7 +1030,7 @@ class CritterFacesSource(Source):
         if kind == "fruit":
             behind_fruit(d, self._looks.values(), now, str(self.settings.get("background", "black")))
         for look in self._looks.values():
-            draw_filter(d, name, look, now, size, extras)
+            draw_filter(d, name, look, now, size, extras, False, beauty, amount)
         return d if drawn.wanted() else d.picture()
 
     def _empty(self):
@@ -927,7 +1059,37 @@ def _off(api, data):
 
 
 register_action("faces.wear", "Put on a Critter Faces filter for a while.",
-                {"face": "a face (sloth, bunny, bear, fox, flowers, glasses, hearts, mushroom, mask, sparkle, "
-                           "banana, apple, lemon, lime, pear, pomegranate, kiwi, onion)",
+                {"face": "a face (" + ", ".join(k for k, _ in FILTERS) + ")",
                  "seconds": "?how long (30)", "name": "?who picked it"}, _wear)
 register_action("faces.off", "Take a viewer's Critter Faces pick off now (your own filter comes back).", {}, _off)
+
+
+# The gallery -------------------------------------------------------------------------------------------------------
+
+def _open_gallery(window) -> None:
+    from sprigcast.app.face_filters_window import open_face_filters
+
+    open_face_filters(window)
+
+
+def _menu(api, source, add):
+    if source is not None and source.kind == KIND:
+        add("Open the Gallery…", lambda: _open_gallery(getattr(api.host, "w", None) or api.host))
+
+
+register_item_menu(_menu)
+
+
+def _from_settings(_values: dict[str, Any], _secrets: dict[str, str], dialog=None) -> None:
+    """The settings pop-up's Open the Gallery: it closes the pop-up (both change the same leaf) and opens over the window."""
+    from PySide6.QtCore import QTimer
+
+    window = dialog.parentWidget() if dialog is not None else None
+    while window is not None and not hasattr(window, "collection"):
+        window = window.parentWidget()
+    if window is not None:
+        dialog.reject()
+        QTimer.singleShot(0, window, lambda: _open_gallery(window))
+
+
+CritterFacesSource.card_buttons = {"Filter": (("Open the Gallery", _from_settings),)}

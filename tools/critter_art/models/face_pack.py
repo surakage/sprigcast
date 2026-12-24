@@ -1,6 +1,7 @@
 """Packs Critter Faces' pictures for the plugin (src/sprigcast/store/critter_faces.py):
 
-    ASSETS=1 python face_filters.py <rendered> sloth bunny fox flowers glasses hearts mushroom mask sparkle
+    ASSETS=1 python face_filters.py <rendered> sloth bunny fox flowers glasses hearts mushroom mask sparkle \
+        shades stache crown horns santa reindeer witch cat lion
     python fruit_scan.py <scan.gltf> <rendered>/fruit-<name> ...   (the CC0 scans it lists)
     python face_paint.py canonical_face_model.obj <assets>
     python face_pack.py <rendered> <src/sprigcast/store/assets/critter_faces>
@@ -8,7 +9,7 @@
 Every picture is halved (512 px), cut to what's drawn and saved as webp. faces.json says where each sits:
     ears   the ears that grow from the top of the head (bunny, fox, sloth, bear): "pivot" where each grows from, in the
            picture's own pixels, and which side
-    props  pictures worn at the eyes (glasses, hearts, the crown, the toadstool, the leaf mask, sparkles): where the
+    props  pictures worn at the eyes (glasses, hearts, the crown, the toadstool, the leaf mask, sparkles, sunglasses, hats...): where the
            stand-in's eyes were (their middle and gap), in the picture's own pixels
     fruit  the scanned fruit the streamer becomes, a picture for every few degrees of a turn ("turns"), all cut alike;
            "face": where the streamer's own eyes and mouth go, "body": how wide the fruit is there, "fit": how much of
@@ -21,12 +22,13 @@ from PIL import Image, ImageDraw
 SRC, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(OUT, exist_ok=True)
 HALF = 2
-EARS = {"bunny": "bunny", "fox": "fox", "sloth": "sloth"}
-PROPS = ["flowers", "glasses", "hearts", "mushroom", "mask", "sparkle"]
+EARS = {"bunny": "bunny", "fox": "fox", "sloth": "sloth", "cat": "cat"}
+PROPS = ["flowers", "glasses", "hearts", "mushroom", "mask", "sparkle", "shades", "stache", "crown", "horns",
+         "santa", "reindeer", "witch", "lion"]
 # name: (how far down the body the face sits, how much of its width the eyes and mouth take, height in faces)
 FRUIT = {"banana": (0.44, 0.70, 2.2), "apple": (0.56, 0.50, 1.75), "lemon": (0.50, 0.58, 2.0), "lime": (0.50, 0.58, 1.95),
          "pear": (0.68, 0.58, 2.2), "pomegranate": (0.55, 0.52, 1.95), "kiwi": (0.50, 0.58, 1.95), "onion": (0.62, 0.52, 2.1)}
-PAINT = ["fox", "sloth", "bear", "bunny", "bunny@deep"]
+PAINT = ["fox", "sloth", "bear", "bunny", "bunny@deep", "cat", "lion", "skull", "love", "butterfly", "glam", "glam@deep"]
 
 
 def save(im, name, root=None):

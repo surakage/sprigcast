@@ -4,7 +4,14 @@
   "sloth": "paint-sloth.webp",
   "bear": "paint-bear.webp",
   "bunny": "paint-bunny.webp",
-  "bunny@deep": "paint-bunny@deep.webp"
+  "bunny@deep": "paint-bunny@deep.webp",
+  "cat": "paint-cat.webp",
+  "lion": "paint-lion.webp",
+  "skull": "paint-skull.webp",
+  "love": "paint-love.webp",
+  "butterfly": "paint-butterfly.webp",
+  "glam": "paint-glam.webp",
+  "glam@deep": "paint-glam@deep.webp"
  },
  "ears": {
   "bunny": [
@@ -93,6 +100,36 @@
     "pivot": [
      60.9,
      314.6
+    ],
+    "side": 1
+   }
+  ],
+  "cat": [
+   {
+    "file": "ear-cat-0.webp",
+    "box": [
+     102,
+     75,
+     318,
+     366
+    ],
+    "pivot": [
+     190.0,
+     297.5
+    ],
+    "side": -1
+   },
+   {
+    "file": "ear-cat-1.webp",
+    "box": [
+     92,
+     77,
+     318,
+     365
+    ],
+    "pivot": [
+     128.0,
+     295.5
     ],
     "side": 1
    }
@@ -210,6 +247,118 @@
    "eyes": [
     163.0,
     158.4
+   ],
+   "gap": 74.5
+  },
+  "shades": {
+   "file": "prop-shades.webp",
+   "box": [
+    142,
+    187,
+    228,
+    76
+   ],
+   "eyes": [
+    114.0,
+    36.4
+   ],
+   "gap": 74.5
+  },
+  "stache": {
+   "file": "prop-stache.webp",
+   "box": [
+    176,
+    239,
+    160,
+    51
+   ],
+   "eyes": [
+    80.0,
+    -15.6
+   ],
+   "gap": 74.5
+  },
+  "crown": {
+   "file": "prop-crown.webp",
+   "box": [
+    154,
+    17,
+    203,
+    143
+   ],
+   "eyes": [
+    102.0,
+    206.4
+   ],
+   "gap": 74.5
+  },
+  "horns": {
+   "file": "prop-horns.webp",
+   "box": [
+    163,
+    27,
+    186,
+    117
+   ],
+   "eyes": [
+    93.0,
+    196.4
+   ],
+   "gap": 74.5
+  },
+  "santa": {
+   "file": "prop-santa.webp",
+   "box": [
+    122,
+    2,
+    295,
+    173
+   ],
+   "eyes": [
+    134.0,
+    221.4
+   ],
+   "gap": 74.5
+  },
+  "reindeer": {
+   "file": "prop-reindeer.webp",
+   "box": [
+    133,
+    17,
+    246,
+    257
+   ],
+   "eyes": [
+    123.0,
+    206.4
+   ],
+   "gap": 74.5
+  },
+  "witch": {
+   "file": "prop-witch.webp",
+   "box": [
+    98,
+    -2,
+    316,
+    160
+   ],
+   "eyes": [
+    158.0,
+    225.4
+   ],
+   "gap": 74.5
+  },
+  "lion": {
+   "file": "prop-lion.webp",
+   "box": [
+    49,
+    9,
+    408,
+    446
+   ],
+   "eyes": [
+    207.0,
+    214.4
    ],
    "gap": 74.5
   }
@@ -447,7 +596,13 @@
    "sloth": "stand-in-sloth.webp",
    "bunny": "stand-in-bunny.webp",
    "bear": "stand-in-bear.webp",
-   "fox": "stand-in-fox.webp"
+   "fox": "stand-in-fox.webp",
+   "cat": "stand-in-cat.webp",
+   "lion": "stand-in-lion.webp",
+   "skull": "stand-in-skull.webp",
+   "love": "stand-in-love.webp",
+   "butterfly": "stand-in-butterfly.webp",
+   "glam": "stand-in-glam.webp"
   },
   "eyes": [
    [

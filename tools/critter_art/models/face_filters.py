@@ -233,8 +233,123 @@ def sparkle(head):
         soft(head, (s * .37, -.53, -.18), (.13, .03, .08), "#ff8f9a", det=3, w=0)
         star((s * .42, -.6, -.1), .035, "#ffffff")
 
+# The kinds people put on most (user 2026-12-24: "go through [Streamfog] n Snapchat to see the best ones"), our own
+# versions: sunglasses, mustaches, crowns, neon horns, holiday hats, cats and lions.
+
+def shades(head):
+    """Sunset Shades: big round-cornered sunglasses, the lenses a sunset."""
+    g = bone("g", head, (0, -.74, .05))
+    def lens(k):
+        return [(math.copysign(abs(math.cos(t)) ** .62, math.cos(t)) * .215 * k * (1 - .1 * max(0, -math.sin(t))),
+                 math.copysign(abs(math.sin(t)) ** .7, math.sin(t)) * .18 * k) for t in [i / 48 * math.tau for i in range(48)]]
+    for s in (-1, 1):
+        outline_shape(g, (s * .25, 0, 0), lens(1.14), .05, "#2a2230", w=.012)
+        outline_shape(g, (s * .25, -.04, 0), lens(.95), .03, lambda p: mix("#ff8a3c", "#7a3cc8", step(-.14, .12, p.z)) if p.z > -.1 else mix("#ffd45a", "#ff8a3c", step(-.17, -.1, p.z)), w=0)
+        for dx, k in ((-.09, .03), (-.02, .014)):   # a sweep of light
+            limb(g, [(s * .25 + dx - .035, -.085, -.05), (s * .25 + dx + .035, -.085, .1)], [k, k], "#fff3dc", n=8, seg=8, w=0)
+    limb(g, [(-.06, 0, .07), (0, -.02, .085), (.06, 0, .07)], [.026] * 3, "#2a2230", n=12, seg=10)
+    for s in (-1, 1):
+        limb(head, [(s * .47, -.7, .12), (s * .62, -.42, .12), (s * .66, -.1, .1)], [.024] * 3, "#2a2230", n=12, seg=8)
+
+def stache(head):
+    """Grand Mustache: two thick curls under the nose, combed hair by hair."""
+    m = bone("m", head, (0, -.72, -.235))
+    hair = lambda p: mix("#7a4a2a", "#33190c", step(.07, -.09, p.z))
+    for s in (-1, 1):
+        pts = [(0, .01), (.13, .015), (.25, -.03), (.36, -.03), (.44, .03), (.45, .11), (.395, .135), (.36, .095)]
+        limb(m, [(s * x, 0, z) for x, z in pts], [.075, .08, .062, .042, .03, .022, .017, .014], hair, n=60, seg=20, w=.012)
+        for dz in (.03, .0, -.03):
+            line(m, [(s * .04, -.085, dz + .01), (s * .16, -.085, dz + .005), (s * .27, -.07, dz * .5 - .03)], .005, "#b07a4a")
+
+def crown(head):
+    """Royal Crown: gold points with pearls, a jewelled band."""
+    c = bone("c", head, (0, -.78, .74)); c.rotation_euler = (0, .06, 0)
+    point = lambda n, p: Vector((p.x * (1 - .96 * max(0, n.z) ** 1.1), p.y, p.z if n.z > 0 else p.z * .15))
+    for x, lean, tall in ((-.44, -.2, .46), (.44, .2, .46), (-.24, -.08, .5), (.24, .08, .5), (0, 0, .6)):
+        b = bone("p", c, (x, .02 - .04 * (x == 0), -.05)); b.rotation_euler = (0, lean, 0)
+        soft(b, (0, 0, 0), (.17, .08, tall), lambda p: mix("#ffe07a", "#c98a12", step(.42, -.1, p.z)), point, det=5, w=.013)
+        if tall: soft(b, (0, -.03, tall + .02), (.05, .05, .05), lambda p: mix("#ffffff", "#d7d0e8", step(.04, -.05, p.z)), det=4, w=.01)
+    soft(c, (0, -.07, -.09), (.56, .1, .11), lambda p: mix("#f6cf4a", "#a8700e", step(.05, -.08, p.z)), squarish(6), det=5)
+    for x, col in ((-.36, "#2fb87a"), (-.18, "#2f8fe0"), (0, "#e2335a"), (.18, "#2f8fe0"), (.36, "#2fb87a")):
+        soft(c, (x, -.18, -.07), (.055 if x else .075, .03, .05 if x else .065), col, squarish(3), det=4, w=.008)
+        soft(c, (x - .02, -.215, -.045), (.014, .005, .01), "#ffffff", det=2, w=0)
+
+def horns(head):
+    """Neon Horns: two curved horns like glass tubes of light (the plugin adds the glow)."""
+    for s in (-1, 1):
+        base = [(s * .3, -.3, .62), (s * .42, -.32, .82), (s * .5, -.32, 1.02), (s * .46, -.32, 1.2), (s * .36, -.32, 1.3)]
+        limb(head, base, [.1, .09, .07, .045, .012], "#ff3d9a", n=48, seg=20, w=0)
+        limb(head, [(x, y - .1, z) for x, y, z in base], [.05, .046, .034, .02, .005], "#ffe3f3", n=48, seg=16, w=0)
+
+def santa(head):
+    """Santa Hat: red velvet folded to one side, a fluffy brim and pom-pom."""
+    red = lambda p: mix("#e8343c", "#97141f", step(.75, -.05, p.x * .5 + p.z))
+    h = bone("h", head, (0, -.05, .6)); h.rotation_euler = (0, .05, 0)
+    soft(h, (0, 0, .02), (.71, .6, .5), red, lambda n, p: Vector((p.x, p.y, p.z if n.z > 0 else p.z * .1)), det=6)
+    limb(h, [(-.05, 0, .36), (.12, 0, .5), (.4, 0, .54), (.66, -.02, .4), (.8, -.04, .14)], [.42, .36, .26, .16, .08], red, n=60, seg=32, w=.016)
+    white = lambda p: mix("#ffffff", "#d9e0ea", step(.05, -.12, p.z))
+    rnd = random.Random(2)
+    for i in range(13):   # the brim, tufts side by side
+        x = -.72 + i / 12 * 1.44
+        soft(h, (x, -.68 - .02 * (i % 2), .0 - .05 * (1 - (x / .72) ** 2)), (.105, .1, .125 + rnd.uniform(-.01, .015)), white, det=4, w=.01)
+    for i in range(9):
+        a, b = rnd.uniform(0, math.tau), rnd.uniform(-1, 1)
+        soft(h, (.84 + .05 * math.cos(a), -.1 - .02 * i / 9, .06 + .05 * b), (.1, .09, .1), white, det=4, w=.01 if i < 4 else 0)
+
+def reindeer(head):
+    """Reindeer: branching antlers with a holly sprig, and a glowing red nose."""
+    horn = lambda p: mix("#a8784a", "#6a4424", step(1.3, .7, p.z))
+    for s in (-1, 1):
+        a = bone("ant", head, (0, 0, 0))
+        limb(a, [(s * .22, -.1, .72), (s * .32, -.12, .92), (s * .5, -.12, 1.08), (s * .56, -.12, 1.32)], [.055, .05, .042, .02], horn, n=32, seg=14)
+        limb(a, [(s * .35, -.13, .95), (s * .3, -.13, 1.1), (s * .3, -.13, 1.24)], [.04, .034, .016], horn, n=18, seg=12)
+        limb(a, [(s * .5, -.13, 1.08), (s * .64, -.13, 1.1), (s * .74, -.13, 1.2)], [.04, .034, .016], horn, n=18, seg=12)
+    for s in (-1, 1):
+        leaf(head, (s * .02, -.56, .74), (.2, s * 1.25, 0), (.075, .02, .24), lambda p: mix("#4fae5a", "#1f6a34", step(.2, 0, p.z)), w=.01, det=4)
+    for x, z in ((-.05, .75), (.05, .75), (0, .82)):
+        soft(head, (x, -.62, z), (.05, .05, .05), lambda p: mix("#ff5a4c", "#b3121a", step(.03, -.04, p.z)), det=4, w=.009)
+    soft(head, (0, -.74, -.12), (.105, .08, .1), lambda p: mix("#ff5348", "#b3121a", step(.05, -.09, p.z)), det=5, w=.012)
+    soft(head, (-.035, -.82, -.08), (.028, .01, .02), "#ffffff", det=3, w=0)
+
+def witch(head):
+    """Witch Hat: a tall bent hat with a buckle and a wide brim."""
+    dark = lambda p: mix("#5a3a86", "#2a1848", step(.9, -.05, p.z))
+    h = bone("h", head, (0, -.02, .62)); h.rotation_euler = (0, -.07, 0)
+    soft(h, (0, 0, .04), (.56, .5, .44), dark, lambda n, p: Vector((p.x * (1 - .35 * max(0, n.z)), p.y, p.z if n.z > 0 else p.z * .05)), det=6)
+    limb(h, [(0, 0, .3), (.03, 0, .54), (.14, 0, .76), (.32, 0, .84)], [.33, .22, .115, .025], dark, n=56, seg=32)
+    soft(h, (0, -.2, .0), (.98, .7, .07), lambda p: mix("#6a4898", "#2a1848", step(.05, -.06, p.z)), det=6)
+    soft(h, (0, -.12, .12), (.575, .55, .075), "#ff9a2e", squarish(6), det=5, w=.01)
+    b = bone("b", h, (0, -.72, .12))
+    outline_shape(b, (0, 0, 0), [(-.11, -.09), (.11, -.09), (.11, .09), (-.11, .09)], .04, "#ffd84a", w=.01)
+    outline_shape(b, (0, -.04, 0), [(-.06, -.045), (.06, -.045), (.06, .045), (-.06, .045)], .03, "#2a1848", w=0)
+
+def cat(head):
+    """Kitty: two pointed ears, pink inside (the face is face paint)."""
+    for s in (-1, 1):
+        e = bone("ear", head, (s * .4, .04, .62)); e.rotation_euler = (0, s * .3, 0)
+        tri = lambda n, p: Vector((p.x * (1 - .93 * max(0, n.z)), p.y, p.z))
+        soft(e, (0, .01, .18), (.21, .07, .25), lambda p: mix("#4a4452", "#25212c", step(.1, .4, p.z)), tri, det=5)
+        soft(e, (0, -.05, .14), (.125, .02, .16), lambda p: mix("#ffb3c4", "#e87a98", step(.0, .28, p.z)), tri, det=4, w=0)
+
+def lion(head):
+    """Lion: a mane of soft locks all round the face, with round ears in it (the face is face paint)."""
+    rnd = random.Random(7)
+    both = lambda n, p: Vector((p.x * (1 - .85 * abs(n.z) ** 1.6), p.y, p.z))   # a lock: pointed at both ends
+    for row, (n, out, long, wide, cols) in enumerate(((30, 1.05, .34, .15, ("#8a4218", "#6a2e10")), (30, .94, .3, .13, ("#b05a1c", "#8a4418")), (34, .84, .24, .1, ("#dd8a2c", "#bf681e")))):
+        for i in range(n):
+            a = (i + .5 * (row % 2)) / n * math.tau
+            b = bone("lock", head, (math.sin(a) * out * .9, -.2 - row * .2, math.cos(a) * out * 1.05 + .02))
+            b.rotation_euler = (0, a + .35 * (1 if math.sin(a) > 0 else -1) + rnd.uniform(-.12, .12), 0)   # they fall down and out
+            soft(b, (0, 0, 0), (wide, .05, long * rnd.uniform(.88, 1.1)), lambda p, c=cols: mix(c[0], c[1], step(.2, -.2, p.z)), both, det=4, w=.011)
+    for s in (-1, 1):
+        soft(head, (s * .56, -.74, .72), (.15, .06, .15), "#c8842e", det=5)
+        soft(head, (s * .56, -.8, .71), (.09, .03, .09), "#7a4418", det=4, w=0)
+
+
 FILTERS = dict(plain=lambda h: None, sloth=sloth, bunny=bunny, bear=bear, fox=fox, flowers=flowers, glasses=glasses2,
-               hearts=hearts, mushroom=mushroom, mask=mask, sparkle=sparkle)
+               hearts=hearts, mushroom=mushroom, mask=mask, sparkle=sparkle,
+               shades=shades, stache=stache, crown=crown, horns=horns, santa=santa, reindeer=reindeer, witch=witch, cat=cat,
+               lion=lion)
 TURN = {"turned": (.42, .2)}
 for name in (WANT or FILTERS):
     base = name.split(":")[0]; pose = name.split(":")[1] if ":" in name else ""
