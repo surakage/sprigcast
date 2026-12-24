@@ -39,17 +39,19 @@ TWITCH_EXTENSIONS = "https://dashboard.twitch.tv/extensions"
 TWITCH_PURPLE = "#9146ff"
 SIDE_BY_SIDE = 1100  # window width for the two columns side by side
 BOARD_ROWS = 4  # What Viewers See: the top of your real points board
-# kind: (what the extension shows for it, its tab). Only those in extension_link.KINDS are ever sent.
+# kind: (what the extension shows for it, where: its group, or "Group › Page"). Only those in extension_link.KINDS are
+# ever sent. (Heather PR 2347, 12-24) the extension's tabs are six groups: Home, Stream (Now, Punish, Commands, Quotes),
+# Play, Spend, You (Walker, Dex), Boards.
 PARTS = {
-    "critter_catch": ("Their Field Journal and this month's board", "Dex"),
-    "chat_walkers": ("Viewers pick the critter that walks for them", "Walker"),
+    "critter_catch": ("Their Field Journal and this month's board", "You › Dex"),
+    "chat_walkers": ("Viewers pick the critter that walks for them", "You › Walker"),
     "fan_crown": ("This month's board", "Boards"),
     "roll_call": ("This month's board", "Boards"),
     "first_five": ("This month's board", "Boards"),
     "word_bloom": ("This month's board", "Boards"),
     "acorn_toss": ("Throw things at your stream with Leaves or Bits", "Play"),
-    "punishments": ("The list, the one counting down and what's owed", "Punish"),
-    "break_guard": ("The next break, the end and the raid", "Stream"),
+    "punishments": ("The list, the one counting down and what's owed", "Stream › Punish"),
+    "break_guard": ("The next break, the end and the raid", "Stream › Now"),
     # Mallow's stream games (Heather 12-23): boards that list names only, on the Boards tab; {unit} = the points' name
     "tier_vote": ("Who matched the chat's picks most this month", "Boards"),
     "picture_peek": ("{unit} won guessing the hidden picture", "Boards"),
@@ -60,11 +62,23 @@ ICONS = {"critter_catch": "target", "chat_walkers": "walkers", "fan_crown": "sta
          "first_five": "flag", "word_bloom": "type", "acorn_toss": "target", "punishments": "skull",
          "break_guard": "hourglass", "Commands": "chat", "points": "star", "tier_vote": "bars", "picture_peek": "picture",
          "letter_race": "type", "pond_cast": "drop", "chat_games": "cup"}
-TAB_ORDER = ("Home", "Stream", "Play", "Punish", "Walker", "Commands", "Dex", "Boards")
+TAB_ORDER = ("Home", "Stream", "Play", "Spend", "You", "Boards")
+
+
+def group_of(where: str) -> str:
+    """The extension tab a row sits under: "You" for "You › Walker"."""
+    return where.split(" › ")[0]
+
+
+def where_words(where: str) -> str:
+    return " › ".join(tt(part) for part in where.split(" › "))
+
+
 # Hickory's cards (PR 2305), each on its own page once paired: (key, rail name, icon, class name in extension_card)
 EXTRA_PAGES = (("requests", "Viewer Requests", "note", "RequestsCard"),
                ("earnings", "Earnings", "star", "EarningsCard"),
-               ("waiting", "Waiting for You", "hourglass", "WaitingCard"))
+               ("waiting", "Waiting for You", "hourglass", "WaitingCard"),
+               ("perks", "Subscriber Perks", "cup", "PerksCard"))  # (Heather PR 2374, user 2026-12-24)
 
 
 def _card(title: str) -> tuple[QGroupBox, QVBoxLayout]:
@@ -149,12 +163,15 @@ def shown_parts(collection) -> list[tuple[str, str, str, str]]:
             # come from other offices), told only what is sure: the extension shows it
             what, tab = PARTS.get(kind, ("Shown in the extension while it's on", "Home"))
             out.append((tt(name), tr(what, unit=unit) if "{unit}" in what else tr(what), tab, ICONS.get(kind, "plug")))
+            if kind == "chat_walkers":  # (Heather PR 2347) its wins board, as extension_link sends it with the plugin
+                out.append((tt("Walker Wins"), tr("Duel, royale and cup wins this month"), "Boards", "walkers"))
     try:
         from sprigcast import chat_bot
 
         data = chat_bot.load()
         if data.get("enabled", True) and extension_link.bot_commands(data):
-            out.append((tt("Commands"), tr("Your Chat Bot commands viewers can use on Twitch"), "Commands", "chat"))
+            out.append((tt("Commands"), tr("Your Chat Bot commands viewers can use on Twitch"), "Stream › Commands",
+                        "chat"))
         points = data.get("points") or {}
         if data.get("enabled", True) and points.get("enabled") and "twitch" in (points.get("places") or ()):
             out.append((tt(unit), tr("Each viewer sees their own place and what they have to spend"), "Boards",
@@ -236,7 +253,7 @@ class ViewerPreview(QFrame):
     def fill(self, paired: bool, parts: list[tuple], board: list[tuple[str, int]]) -> None:
         self._clear(self.tabs)
         self._clear(self.rows)
-        tabs = ["Home"] + [t for t in TAB_ORDER[1:] if any(p[2] == t for p in parts)]
+        tabs = ["Home"] + [t for t in TAB_ORDER[1:] if any(group_of(p[2]) == t for p in parts)]
         picked = "Boards" if "Boards" in tabs and board else tabs[0]
         for tab in tabs:
             pill = QLabel(tt(tab))
@@ -415,13 +432,17 @@ class ExtensionWindow(RailWindow):
             if gone is not None:
                 gone.hide()  # (gone now, not when the loop next deletes: no ghost rows behind the new ones)
                 gone.deleteLater()
-        for name, what, _tab, icon in parts:
+        for name, what, where, icon in parts:
             row = _row_frame()
             line = QHBoxLayout(row)
             line.setContentsMargins(14, 8, 14, 8)
             line.setSpacing(12)
             line.addWidget(_tile(icon, None, 34))
             line.addLayout(_words(name, what), 1)
+            spot = QLabel(where_words(where))  # where viewers find it: "You › Walker"
+            spot.setToolTip(tr("Where viewers find it in the extension"))
+            spot.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+            line.addWidget(spot)
             on = QLabel("●  " + tt("On"))
             on.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 800; background: transparent;")  # (deeper in Light)
             line.addWidget(on)

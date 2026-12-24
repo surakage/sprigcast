@@ -75,7 +75,12 @@ def test_it_shows_only_what_is_really_sent(monkeypatch):
     from sprigcast.app.extension_window import shown_parts, top_points
 
     tabs = [p[2] for p in shown_parts(_main(("chat_walkers", "text", "chat_walkers", "break_guard")).collection)]
-    assert tabs == ["Walker", "Stream", "Commands", "Boards"]  # each plugin once; a text leaf has no tab
+    # each plugin once; a text leaf has no tab; (Heather PR 2347) six groups, Walker Wins beside the walkers
+    assert tabs == ["You › Walker", "Boards", "Stream › Now", "Stream › Commands", "Boards"]
+    from sprigcast.app import extension_window
+
+    assert [extension_window.group_of(t) for t in tabs] == ["You", "Boards", "Stream", "Stream", "Boards"]
+    assert "PerksCard" in [cls for *_rest, cls in extension_window.EXTRA_PAGES]
     assert top_points() == [("CozyFern", 12480)]
     _bot(monkeypatch)
     assert shown_parts(_main().collection) == [] and top_points() == []  # points off: no board, nothing made up
