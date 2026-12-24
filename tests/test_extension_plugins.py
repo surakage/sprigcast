@@ -288,6 +288,46 @@ def test_your_own_squares_are_ticked_by_hand_not_called(monkeypatch):
     assert bingo.from_viewer("twitch:7", "Fern", game["round"], now=201.0).startswith("BINGO!") and paid
 
 
+def test_viewers_add_squares_in_chat_a_mod_oks_them_and_they_join_the_next_game(monkeypatch, tmp_path):
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "account_file", lambda name: tmp_path / name)
+    bingo, _said, _paid = _bingo_game(monkeypatch, blocked="badword", say_chat=False)
+    bingo.VIEWER.update(waiting=[], ok=None)
+    assert bingo.GAME["deck"] == "critters" and not bingo.GAME["squares"]
+
+    def chat(line, who="Moss", mod=False):
+        bingo.CHAT["out"].clear()
+        bingo.CHAT["told"].clear()  # (a refusal is said at most every TELL_EVERY_S to each viewer)
+        did = bingo.chat_command(line, who, f"twitch:{who}", "twitch", mod, bingo._SETTINGS, 10.0)
+        return did, (bingo.CHAT["out"][-1][0] if bingo.CHAT["out"] else "")
+
+    assert "waiting for a mod" in chat("!bingo add   Cat walks   by the cam")[1]
+    assert "still waiting" in chat("!bingo add Another one")[1]  # one at a time each
+    assert "no links" in chat("!bingo add go to www.spam.com", "Pip")[1]
+    assert "can't go on" in chat("!bingo add a BadWord here", "Pip")[1]
+    assert "already" in chat("!bingo add cat walks by the cam", "Pip")[1]
+    assert chat("!bingo add Streamer sings along", "Pip")[0] == "add"
+    assert chat("!bingo ok", "Pip")[0] != "ok"  # not a mod
+    assert "1. Cat walks by the cam (Moss)" in chat("!bingo ideas", "Mod", mod=True)[1]
+    assert "OK" in chat("!bingo ok", "Mod", mod=True)[1]  # the oldest
+    assert "Taken off" in chat("!bingo no sings", "Mod", mod=True)[1]
+    assert bingo.VIEWER["waiting"] == [] and bingo.viewer_ok() == [["Cat walks by the cam", "Moss"]]
+    assert json.loads((tmp_path / bingo.VIEWERS_FILE).read_text())["ok"] == [["Cat walks by the cam", "Moss"]]
+    bingo.end(11.0, "test")
+    assert bingo.start(bingo._SETTINGS, now=12.0) == ""
+    game = bingo.GAME
+    assert game["deck"] == "mixed" and list(game["squares"].values()) == ["Cat walks by the cam"]
+    assert bingo.mark("cat walks", now=13.0) == ""  # ticked like your own
+    bingo.VIEWER["ok"] = None  # read back from the file next time
+    assert bingo.viewer_ok() == [["Cat walks by the cam", "Moss"]]
+    assert "Taken off" in chat("!bingo no cat walks", "Mod", mod=True)[1] and bingo.viewer_ok() == []
+    assert "are off" in bingo.suggest("Rain", "Moss", "twitch:Moss", {**bingo._SETTINGS, "viewer_squares": "off"})
+    assert "next game" in bingo.suggest("Rain starts", "Moss", "twitch:Moss", {**bingo._SETTINGS, "viewer_squares": "auto"})
+    assert bingo.viewer_ok() == [["Rain starts", "Moss"]]
+    bingo.VIEWER.update(waiting=[], ok=[])
+
+
 def test_the_biggest_bingo_still_fits_the_extension_next_to_everything_else(monkeypatch):
     """40 own squares of 28 letters, all ticked, on a 5 x 5 card, beside full boards, a long Punishments menu and the
     Acorn Storm: the snapshot stays under the helper's 4 KB (over it, every viewer's view stops) and keeps Bingo."""

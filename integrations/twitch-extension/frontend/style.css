@@ -196,23 +196,32 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--accent); outli
 .words li.found span { color: var(--accent); }
 .words .slots { color: var(--edge); letter-spacing: 0; }
 .words small { font-size: 10px; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bingo { list-style: none; margin: 0 auto; padding: 0; display: grid; gap: 3px; width: min(100%, 236px); }
+.bingo { list-style: none; margin: 0 auto; padding: 0; display: grid; gap: 4px; width: min(100%, 236px); }
 .bingo.s3 { grid-template-columns: repeat(3, 1fr); width: min(100%, 222px); }
 .bingo.s4 { grid-template-columns: repeat(4, 1fr); } .bingo.s5 { grid-template-columns: repeat(5, 1fr); }
 .bingo li { position: relative; aspect-ratio: 1; display: grid; place-items: center; padding: 2px; border-radius: 9px;
   background: var(--panel); border: 2px solid transparent; overflow: hidden; }
 .bingo li img { width: 74%; height: 74%; object-fit: contain; }
 .bingo li span { display: none; }
-.bingo.s3 li img { width: 62%; height: 62%; } .bingo.s3 li.marked::after { inset: 6% 18% 22%; } .bingo.s3 li span { display: block; font-size: 9px; font-weight: 800;
+.bingo.s3 li img { width: 62%; height: 62%; } .bingo.s3 li span { display: block; font-size: 9px; font-weight: 800;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .bingo li.goal { border-color: var(--edge); border-style: dashed; }
-.bingo li.marked { border-color: var(--gold); border-style: solid; background: linear-gradient(180deg, #4a3b12, var(--panel)); }
-.bingo li.marked::after { content: ""; position: absolute; inset: 12%; border-radius: 50%; border: 3px solid var(--gold); opacity: 0.85; }
+/* marked: one gold edge, a warm fill and a small tick in the corner (nothing drawn over the picture or the words) */
+.bingo li.marked { border-color: var(--gold); border-style: solid; background: #3d3112; }
+.bingo li.marked::after { content: "✓"; position: absolute; top: 2px; right: 3px; font-size: 9px; font-weight: 900;
+  line-height: 1; color: var(--gold); }
 .bingo li b { color: var(--gold); font-weight: 900; font-size: 11px; }
+/* a card with words on it uses the whole width: wider cells (not square) so the words have room */
+.bingo.wordy { width: 100%; }
+.bingo.wordy li { aspect-ratio: auto; height: 76px; padding: 3px 4px; } .bingo.wordy.s4 li { height: 62px; }
+.bingo.wordy.s5 li { height: 48px; padding: 2px 3px; }
+.bingo.wordy li img { width: 44px; height: 44px; } .bingo.wordy.s3 li img { width: 48px; height: 48px; }
+.bingo.wordy.s5 li img { width: 38px; height: 38px; }
 .bingo li.own em { font-style: normal; font-size: 10px; font-weight: 800; line-height: 1.15; text-align: center;
-  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow-wrap: break-word; hyphens: auto; }
-.bingo.s5 li.own em { font-size: 8.5px; -webkit-line-clamp: 3; }
-.bingo li.own.marked::after { inset: 4%; border-radius: 10px; }
+  letter-spacing: 0; max-height: calc(4 * 1.15em); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical; overflow-wrap: anywhere; width: 100%; }
+.bingo.s3 li.own em { font-size: 12px; }
+.bingo.s5 li.own em { font-size: 8.5px; -webkit-line-clamp: 3; max-height: calc(3 * 1.15em); }
 .bingo-head { flex-direction: row; align-items: center; gap: 10px; padding: 5px 12px; margin-bottom: 8px; }
 .bingo-head img { width: 40px; height: 40px; object-fit: contain; }
 .bingo-head b { display: block; font-size: 17px; line-height: 1.1; }

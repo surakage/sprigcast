@@ -28,6 +28,12 @@ scoreboard's right-click menu, a hotkey or Stream Deck button for each (bingo.ma
 (part of its words or its number on the list; "!bingo unmark ..." takes a tick back). A picture in Square Pictures
 named like a square ("rage quits.png") shows on the scoreboard; without one, its words do.
 
+Viewers' Squares: viewers type "!bingo add Cat walks by" in chat. With Ask First (the default) the idea waits for you
+or a mod: right-click the scoreboard (OK Viewer's Square / No to), or "!bingo ok" (the oldest, or its words or its
+number), "!bingo no ...", "!bingo ideas" in chat. One idea waits per viewer, no links, never a Blocked Word. OKed
+squares are kept (in the account's critter-bingo-squares.json) and go on the cards from the next game, ticked like
+yours; on a critters card they mix in. "!bingo no <words>" takes one off the list for good.
+
 Fair calls: a Bingo counts from the call that finished the card, not from when the press arrived, as long as it
 comes before the next call (and a few seconds more). Two viewers finished by the same call share the place and its
 prize, so a slow phone never loses to a fast one.
@@ -62,12 +68,12 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 72, "adds": "Source",
+PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, or chat on Twitch, YouTube and Kick",
           "about": "Free critter bingo cards in the Twitch extension and in chat: SprigCast calls critters, the first "
                    "Bingo wins points.",
-          "new": "New: your own squares (what might happen on stream), ticked by you or your mods."}
+          "new": "New: your own squares and viewers' squares (!bingo add), ticked by you or your mods."}
 
 KIND = "critter_bingo"
 CHAT_READERS.add(KIND)
@@ -102,6 +108,12 @@ GAME: dict[str, Any] = {"round": "", "pool": [], "called": [], "times": [], "win
 CHAT: dict[str, Any] = {"players": {}, "told": {}, "version": None, "seen": None, "same": [], "out": deque(maxlen=60)}
 CUES: list[tuple[int, str]] = []  # (number, sound name): moments for the sprig to play, newest last
 _SETTINGS: dict[str, Any] = {}
+# Viewers' squares: "!bingo add <words>" in chat. "waiting": [words, name, key] for a mod to OK (Ask First);
+# "ok": [words, name], kept in the account's file till removed, and on the cards from the next game on
+VIEWER_MODES = (("off", "Off"), ("ask", "Ask First: You or a Mod OKs Each"), ("auto", "Add Them Straight Away"))
+VIEWER: dict[str, Any] = {"waiting": [], "ok": None}
+WAITING_MOST = 20  # ideas waiting for an OK at once (one each viewer)
+VIEWERS_FILE = "critter-bingo-squares.json"
 _SEEN = [float("-inf")]  # when the scoreboard was last drawn
 
 
@@ -240,6 +252,115 @@ def squares_of(settings: dict[str, Any]) -> list[str]:
     return out[:SQUARES_MOST]
 
 
+def viewer_mode(settings: dict[str, Any]) -> str:
+    mode = str(settings.get("viewer_squares") or "off")
+    return mode if mode in dict(VIEWER_MODES) else "off"
+
+
+def viewer_ok() -> list[list[str]]:
+    """The viewers' squares that were OKed: [words, who], read from the account's file the first time."""
+    if VIEWER["ok"] is None:
+        data = community.load_json(community.account_file(VIEWERS_FILE)) or {}
+        VIEWER["ok"] = [[str(w)[:SQUARE_LONGEST], str(n)[:40]] for w, n in data.get("ok") or [] if str(w).strip()]
+    return VIEWER["ok"]
+
+
+def _save_viewers() -> None:
+    community.save_json(community.account_file(VIEWERS_FILE), {"ok": viewer_ok()})
+
+
+def clean_square(words: str, settings: dict[str, Any]) -> tuple[str, str]:
+    """(the square, "") or ("", why not): one line, no links, no blocked word, cut to SQUARE_LONGEST."""
+    import re
+
+    words = " ".join(str(words or "").split())
+    if re.search(r"https?://|www\.|\.(com|net|org|tv|gg)\b", words, re.IGNORECASE):
+        return "", "no links on the cards."
+    low = words.lower()
+    blocked = [w.strip().lower() for w in str(settings.get("blocked") or "").replace("\n", ",").split(",") if w.strip()]
+    if any(w in low for w in blocked):
+        return "", "that one can't go on the cards."
+    words = words[:SQUARE_LONGEST].strip()
+    if len(words) < 3:
+        return "", f"say what might happen, like: !{settings.get('command') or 'bingo'} add Cat walks by"
+    taken = {w.lower() for w in squares_of(settings)} | {w.lower() for w, _n in viewer_ok()} | {
+        w.lower() for w, _n, _k in VIEWER["waiting"]}
+    if words.lower() in taken:
+        return "", "that square is on the list already."
+    return words, ""
+
+
+def suggest(words: str, name: str, key: str, settings: dict[str, Any]) -> str:
+    """A viewer's idea for a square. What to tell them."""
+    mode = viewer_mode(settings)
+    if mode == "off":
+        return "viewers' squares are off right now."
+    with _LOCK:
+        if mode == "ask" and any(k == key for _w, _n, k in VIEWER["waiting"]):
+            return "your last idea is still waiting for a mod. One at a time!"
+        square, why = clean_square(words, settings)
+        if why:
+            return why
+        if mode == "auto":
+            if len(viewer_ok()) >= SQUARES_MOST:
+                return "the viewers' list is full for now."
+            viewer_ok().append([square, name[:40]])
+            _save_viewers()
+            return f'"{square}" goes on the cards from the next game. Thanks!'
+        if len(VIEWER["waiting"]) >= WAITING_MOST:
+            return "lots of ideas are waiting already. Try again in a bit!"
+        VIEWER["waiting"].append([square, name[:40], key])
+    return f'thanks! "{square}" is waiting for a mod to OK it.'
+
+
+def _find_idea(words: str, rows: list) -> tuple[int, str]:
+    """(index, "") of the idea named by its number in the list or its words, else (-1, why)."""
+    words = " ".join(str(words or "").split()).lower()
+    if not rows:
+        return -1, "no ideas are waiting."
+    if not words:
+        return 0, ""
+    if words.isdigit():
+        n = int(words) - 1
+        return (n, "") if 0 <= n < len(rows) else (-1, f"there's no idea {words}.")
+    found = [i for i, row in enumerate(rows) if words in row[0].lower()]
+    if len(found) == 1 or (found and rows[found[0]][0].lower() == words):
+        return found[0], ""
+    return -1, ("Which one? " + ", ".join(rows[i][0] for i in found[:4])) if found else f'No idea says "{words}".'
+
+
+def approve(words: str = "") -> str:
+    """OK a waiting idea (the oldest when no words): it's on the cards from the next game. "" or why not."""
+    with _LOCK:
+        i, why = _find_idea(words, VIEWER["waiting"])
+        if why:
+            return why
+        if len(viewer_ok()) >= SQUARES_MOST:
+            return "the viewers' list is full: take one off first (!bingo no <words>)."
+        square, name = VIEWER["waiting"].pop(i)[:2]
+        viewer_ok().append([square, name])
+        _save_viewers()
+    log.info("critter bingo: a viewer's square was OKed")
+    return ""
+
+
+def refuse(words: str = "") -> str:
+    """Say no to a waiting idea, or take an OKed one off the list. "" or why not."""
+    with _LOCK:
+        i, why = _find_idea(words, VIEWER["waiting"])
+        if not why:
+            VIEWER["waiting"].pop(i)
+            return ""
+        if not words:
+            return why
+        i, why = _find_idea(words, viewer_ok())
+        if why:
+            return why.replace("no ideas are waiting.", "there are no viewers' squares.")
+        viewer_ok().pop(i)
+        _save_viewers()
+    return ""
+
+
 def deck_of(settings: dict[str, Any]) -> str:
     deck = str(settings.get("deck") or "critters")
     return deck if deck in dict(DECKS) else "critters"
@@ -263,7 +384,13 @@ def start(settings: dict[str, Any] | None = None, now: float | None = None) -> s
         win = random.choice(tuple(WIN_WORDS)) if win == "mix" else "line"
     deck = deck_of(settings)
     round_id = f"{random.randrange(36**6):06x}"
-    own = {OWN + 1 + i: words for i, words in enumerate(squares_of(settings))} if deck != "critters" else {}
+    mine = squares_of(settings) if deck != "critters" else []
+    if viewer_mode(settings) != "off":  # the viewers' squares join yours (on a critters card they mix in)
+        have = {w.lower() for w in mine}
+        mine += [w for w, _n in viewer_ok() if w.lower() not in have][:max(0, SQUARES_MOST - len(mine))]
+        if deck == "critters" and mine:
+            deck = "mixed"
+    own = {OWN + 1 + i: words for i, words in enumerate(mine)}
     if deck == "own":
         pool = pick(list(own), len(own), f"{round_id}:pool")
         if len(pool) < max(cells, CHAT_SIZE * CHAT_SIZE if settings.get("chat_cards", True) else 0):
@@ -480,6 +607,21 @@ def chat_command(text: str, name: str, key: str, platform: str, mod: bool, setti
         if said:
             _tell(key, platform, f"@{name} {said}", now, always=True)
         return sub
+    if sub in ("add", "idea", "suggest"):
+        said = suggest(" ".join(parts[2:]), name, key, settings)
+        _tell(key, platform, f"@{name} {said}", now, always=said.startswith(("thanks", '"')))
+        return "add"
+    if mod and sub in ("ok", "yes", "no", "nope", "ideas"):
+        if sub == "ideas":
+            rows = VIEWER["waiting"]
+            said = ("Waiting: " + "; ".join(f"{i}. {w} ({n})" for i, (w, n, _k) in enumerate(rows[:6], 1))
+                    if rows else "No ideas are waiting.")
+        else:
+            words = " ".join(parts[2:])
+            said = (approve(words) if sub in ("ok", "yes") else refuse(words)) or (
+                "OK: on the cards from the next game." if sub in ("ok", "yes") else "Taken off.")
+        _tell(key, platform, f"@{name} {said}", now, always=True)
+        return sub
     if mod and sub in ("start", "stop", "end", "call"):
         if sub == "start":
             if not GAME["over"]:
@@ -650,7 +792,7 @@ def _pop(phase: float) -> float:
 
 def paint_board(view: dict, settings: dict[str, Any], detail: float = 1.0):
     from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QPen
+    from PySide6.QtGui import QColor, QFont, QFontMetrics, QPen
 
     image, p = painted.canvas(W, H, detail)
     try:
@@ -659,10 +801,15 @@ def paint_board(view: dict, settings: dict[str, Any], detail: float = 1.0):
         p.drawRoundedRect(QRectF(0, 0, W, H), 26, 26)
         accent = _color(settings.get("accent_color"), "#f5c842")
 
-        def text(x, y, w, h, words, size, color, weight=QFont.Weight.Bold, align=Qt.AlignmentFlag.AlignLeft):
+        def text(x, y, w, h, words, size, color, weight=QFont.Weight.Bold, align=Qt.AlignmentFlag.AlignLeft, fit=0):
             font = QFont("Nunito")
             font.setPixelSize(size)
             font.setWeight(weight)
+            if fit:  # one line: smaller until it fits (down to `fit` px), then cut with "…"
+                while size > fit and QFontMetrics(font).horizontalAdvance(words) > w:
+                    size -= 1
+                    font.setPixelSize(size)
+                words = QFontMetrics(font).elidedText(words, Qt.TextElideMode.ElideRight, int(w))
             p.setFont(font)
             p.setPen(QColor(color))
             p.drawText(QRectF(x, y, w, h), int(align | Qt.AlignmentFlag.AlignVCenter), words)
@@ -696,9 +843,9 @@ def paint_board(view: dict, settings: dict[str, Any], detail: float = 1.0):
                            int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap), name)
                 p.setPen(Qt.PenStyle.NoPen)
             big = 40 if len(name) <= 12 else 30 if len(name) <= 18 else 24
-            text(206, 92, W - 230, 50, name, big, "#ffffff", QFont.Weight.Black)
+            text(206, 92, W - 230, 50, name, big, "#ffffff", QFont.Weight.Black, fit=20)
             text(206, 140, W - 230, 30, "it happened: it's marked on your card" if called[-1] > OWN
-                 else "just called: it's marked on your card", 20, "#9fb8a8")
+                 else "just called: it's marked on your card", 20, "#9fb8a8", fit=15)
         else:
             text(206, 104, W - 230, 60, "Get your free card in the\nSprigCast extension or !bingo", 22, "#ffffff")
         # the calls before it
@@ -719,7 +866,7 @@ def paint_board(view: dict, settings: dict[str, Any], detail: float = 1.0):
         line = ("Bingo: " + ", ".join(winners[:4])) if winners else f"To win: {win}" + ("  ·  type !bingo" if settings.get("chat_cards", True) else "")
         p.setBrush(QColor(0, 0, 0, 70))
         p.drawRoundedRect(QRectF(18, H - 76, W - 36, 56), 18, 18)
-        text(36, H - 76, W - 72, 56, line, 22, accent if winners else "#cfe3d6")
+        text(36, H - 76, W - 72, 56, line, 22, accent if winners else "#cfe3d6", fit=16)
         if view.get("banner"):  # someone just got Bingo: a gold banner over the board
             grow = _pop(float(view.get("banner_pop", 1.0)))
             band = QRectF(W / 2 - 250 * grow, H / 2 - 62 * grow, 500 * grow, 124 * grow)
@@ -759,21 +906,24 @@ def board_view(now: float) -> dict[str, Any]:
 @register(KIND)
 class CritterBingoSource(Source):
     label = "Critter Bingo"
-    defaults = {"deck": "critters", "squares": "", "folder": "", "size": "4", "win": "line", "pool": 30, "call_s": 15, "prize": 500, "winners": 3, "again": False,
+    defaults = {"deck": "critters", "squares": "", "folder": "", "viewer_squares": "ask", "blocked": "", "size": "4", "win": "line", "pool": 30, "call_s": 15, "prize": 500, "winners": 3, "again": False,
                 "again_s": 60, "chat_cards": True, "command": "bingo", "say_chat": True, "sounds": True,
                 "sound_level": 80, "card_color": "#151c19e8", "accent_color": "#f5c842"}
     ranges = {"pool": (12, 80, 1, ""), "call_s": (5, 120, 1, "s"), "prize": (0, 10_000_000, 50, ""),
               "winners": (1, 20, 1, ""), "again_s": (15, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
-    choices = {"size": SIZES, "win": WINS, "deck": DECKS}
-    long_text = ("squares",)
-    hints = {"squares": "One a Line: What Might Happen on Stream", "folder": "Optional: a Picture Named Like a Square"}
+    choices = {"size": SIZES, "win": WINS, "deck": DECKS, "viewer_squares": VIEWER_MODES}
+    long_text = ("squares", "blocked")
+    hints = {"squares": "One a Line: What Might Happen on Stream", "folder": "Optional: a Picture Named Like a Square",
+             "viewer_squares": "Viewers Type !bingo add <what might happen>; Mods: !bingo ok, !bingo no, !bingo ideas",
+             "blocked": "Words Kept Off the Cards, Split by Commas"}
     labels = {"deck": "On the Cards", "squares": "Your Squares", "folder": "Square Pictures (a folder)",
+              "viewer_squares": "Viewers' Squares", "blocked": "Blocked Words",
               "size": "Card Size", "win": "Way to Win", "pool": "Critters a Game", "call_s": "Calls Every",
               "prize": "First Prize (points)", "winners": "Winners a Game", "again": "Play Again By Itself",
               "again_s": "Break Between Games", "chat_cards": "Cards in Chat (Twitch, YouTube, Kick)",
               "command": "Chat Command", "say_chat": "Say It In Chat", "sounds": "Sounds",
               "sound_level": "Sound Level", "card_color": "Card Color", "accent_color": "Accent Color"}
-    cards = (("The Cards", ("deck", "squares", "folder")), ("The Game", ("size", "win", "pool", "call_s")), ("Prizes", ("prize", "winners")),
+    cards = (("The Cards", ("deck", "squares", "folder")), ("Viewers' Squares", ("viewer_squares", "blocked")), ("The Game", ("size", "win", "pool", "call_s")), ("Prizes", ("prize", "winners")),
              ("Chat", ("chat_cards", "command", "say_chat")), ("Play Again", ("again", "again_s")),
              ("Sound", ("sounds", "sound_level")))
     steps = cards
@@ -966,6 +1116,9 @@ def _menu(api, source, add):
         for num, words in GAME["squares"].items():
             if num not in GAME["called"]:
                 add(f"Tick: {words}", lambda num=num: mark(str(num - OWN)))
+    for i, (words, name, _key) in enumerate(list(VIEWER["waiting"])[:8], 1):
+        add(f"OK Viewer's Square: {words} ({name})", lambda i=i: approve(str(i)))
+        add(f"No to: {words}", lambda i=i: refuse(str(i)))
 
 
 register_item_menu(_menu)

@@ -971,7 +971,8 @@ function drawBingo(view) {
   if (state.linked && userId) {
     const goal = bingoGoal(game.size, win);
     const cardCells = bingoCard(game, userId);
-    view.append(el("ul", { class: `bingo s${game.size}` }, cardCells.map((num, i) => {
+    const words = cardCells.some((num) => own[num]);
+    view.append(el("ul", { class: `bingo s${game.size}` + (words ? " wordy" : "") }, cardCells.map((num, i) => {
       const critter = state.village.find((c) => c.num === num);
       const marks = (num === 0 || called.has(num) ? "marked " : "") + (goal.has(i) ? "goal " : "") + (own[num] ? "own" : "");
       if (own[num]) return el("li", { class: marks.trim(), title: own[num] }, el("em", {}, own[num]));
