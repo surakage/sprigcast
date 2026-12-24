@@ -14,7 +14,7 @@ routes = [{ pattern = "signin.slothbloom.com", custom_domain = true }]
 [vars]
 YOUTUBE_CLIENT_ID = "497399863565-mmjhhrvqkdqvhvucg38orn04sa0cnobp.apps.googleusercontent.com"
 KICK_CLIENT_ID = "01M7JQPKVG11WQPN9YZDNZV8KW"
-TIKTOK_CLIENT_KEY = "sbawt54wjm8n6ozbud"  # sandbox; the production key once TikTok approves the app
+TIKTOK_CLIENT_KEY = "awy8zwh15qauwcaq"  # production ("SlothBloom" app, approved 2026-12-23); secret must match
 
 # SlothBloom membership (Ko-fi tiers -> Discord roles -> paid extras). Client ID of the "SprigCast" Discord app
 # (public); set its secrets with
