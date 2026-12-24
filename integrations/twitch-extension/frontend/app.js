@@ -1278,7 +1278,7 @@ function drawRequests(view) {
   const note = el("input", { type: "text", maxlength: "100", placeholder: "A note (optional)", "aria-label": "A note" });
   view.append(section("Request", el("ul", { class: "menu" }, (state.requests || []).map(([id, name, cost]) => el("li", {},
     el("span", {}, name),
-    el("button", { type: "button", class: "pill", onclick: () => act({ kind: "request", id, note: note.value.trim() },
+    el("button", { type: "button", class: cost ? "points points-button" : "pill", onclick: () => act({ kind: "request", id, note: note.value.trim() },
       "Sending your request…") }, cost ? `${cost.toLocaleString()}` : "Free")))), note,
     el("p", { class: "quiet small" }, `The streamer says yes or no. A no gives your ${pointsUnit()} back.`)));
 }
