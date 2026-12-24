@@ -536,13 +536,17 @@ def cauldron():
 
 def possessed():
     reset(2.7)
-    face = mat("#f0e6da", rough=.5, sss=.4); shadow = mat("#3a1450", rough=.6, glow=.3); eye = mat("#ffffff", glow=6)
-    ball((.18, .5, .18), (.98, .5, 1.0), shadow)
-    for sx in (-1, 1): cone((.18 + sx * .55, .5, 1.12), .2, .55, shadow, rot=rad(0, sx * 22, 0), sub=1)
-    for sx in (-1, 1): ball((.18 + sx * .36, .12, .45), (.12, .1, .06), mat("#ff4a3a", glow=5))
-    ball((-.12, -.1, -.15), (.78, .68, .8), face)
-    for sx in (-1, 1): ball((-.12 + sx * .28, -.7, -.05), (.17, .06, .17), mat("#3a1450", rough=.4)); ball((-.12 + sx * .28, -.76, -.05), (.1, .04, .1), eye)
-    ball((-.12, -.72, -.5), (.16, .05, .1), mat("#2a1420", rough=.4))
+    face = mat("#e9e2f2", rough=.5, sss=.4); shade = mat("#3a1450", rough=.7, bump=.6, grain=10); glowe = mat("#9dff5a", glow=7); dark = mat("#1a0a22", rough=.6)
+    lathe([(1.12, -1.0), (1.05, -.3), (.95, .3), (.7, .8), (.3, 1.05), (0, 1.1)], shade, at=(0, .5, 0))
+    for sx in (-1, 1):
+        cone((sx * .62, .5, 1.1), .2, .6, shade, rot=rad(0, sx * 24, 0), sub=1)
+        ball((sx * 1.0, -.05, -.45), (.2, .2, .26), shade)
+        for i in range(3): cone((sx * (.9 + i * .1), -.2, -.72), .045, .22, shade, rot=rad(180, sx * -12 * (i - 1), 0))
+    ball((0, -.15, -.12), (.72, .64, .78), face)
+    for sx in (-1, 1):
+        ball((sx * .27, -.72, .02), (.2, .08, .2), dark); ball((sx * .27, -.78, .02), (.14, .05, .14), glowe)
+        ball((sx * .3, -.66, .28), (.22, .06, .04), dark, rot=rad(0, sx * -22, 0))
+    ball((0, -.74, -.48), (.2, .06, .17), dark)
     render("possessed")
 
 def banshee():
@@ -736,14 +740,20 @@ def stadium():  # the announcer's microphone
     box((0, -.38, -.28), (.62, .08, .24), mat("#e2452f", rough=.3, coat=.5), bevel=.04); box((0, -.43, -.28), (.4, .02, .06), mat("#fff6d0", glow=3), bevel=.01)
     render("stadium")
 
-def underwater():
+def underwater():  # a fishbowl
     reset(2.7)
-    water = mat("#3b9fe0", rough=.05, trans=.7, coat=1, alpha=.8); b = mat("#d8f4ff", rough=.03, trans=.9, coat=1, spec=1, alpha=.7)
-    fish = mat("#ff9a3a", rough=.3, coat=.6)
-    for x, z, r in ((-.5, -.5, .42), (.4, -.1, .3), (-.2, .45, .24), (.5, .7, .17), (-.6, .95, .11)):
-        ball((x, 0, z), r, b); ball((x - r * .35, -r * .85, z + r * .35), (r * .18, r * .05, r * .12), WHITE())
-    ball((.45, -.2, -.72), (.3, .14, .18), fish); cone((.82, -.2, -.72), .17, .25, fish, rot=rad(0, -90, 0), verts=3)
-    ball((.3, -.33, -.68), .035, INK())
+    glass = mat("#d8f4ff", rough=.03, trans=.95, coat=1, spec=1, alpha=.35); water = mat("#3ba8e8", rough=.08, coat=.8, sss=.6)
+    fish = mat("#ff8a2a", rough=.3, coat=.6); sand = mat("#f0d9a0", rough=.9, bump=1, grain=90); weed = mat("#3fae5a", rough=.5, sss=.4)
+    ball((0, 0, -.05), .98, glass); torus((0, 0, .8), .52, .07, mat("#eaf8ff", rough=.05, coat=1))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, location=(0, 0, -.05)); o = bpy.context.object; o.scale = (.9, .9, .9); bpy.ops.object.transform_apply(scale=True); done(o, water, 0)
+    bpy.ops.mesh.primitive_cube_add(location=(0, 0, 1.4)); k = bpy.context.object; k.hide_render = True
+    b = o.modifiers.new("c", "BOOLEAN"); b.object = k; b.operation = "DIFFERENCE"
+    ball((.05, -.9, -.12), (.32, .1, .2), fish); cone((.46, -.9, -.12), .18, .26, fish, rot=rad(0, -90, 0), verts=3)
+    ball((-.1, -.99, -.06), .04, INK()); ball((.05, -.9, .1), (.12, .03, .08), fish)
+    ball((0, -.5, -.78), (.6, .4, .14), sand)
+    for x, h in ((-.5, .5), (-.36, .34)): ball((x, -.72, -.6 + h / 2), (.05, .03, h / 2), weed, rot=rad(0, -8, 0))
+    for x, z, r in ((-.42, .22, .07), (-.3, .42, .05), (-.4, .56, .035)): ball((x, -.86, z), r, mat("#ffffff", rough=.05, coat=1, glow=.6))
+    ball((-.45, -.86, .4), (.06, .02, .2), WHITE(), rot=rad(0, 25, 0))
     render("underwater")
 
 def walkie():
@@ -926,15 +936,19 @@ def popcorn():
         ball((math.cos(a) * r, math.sin(a) * r, z), (.17 + random.random() * .07, .16, .15), corn if i % 6 else mat("#ffe27a", rough=.6, sss=.5))
     render("popcorn")
 
-def heromask():
-    reset(2.6, front=True)
-    m = mat("#2a6ae0", rough=.25, coat=.7); gold = mat("#ffd23a", rough=.25, metal=.7)
+def heromask():  # a hero: cowl, white eyes, cape collar
+    reset(2.7)
+    skin = mat("#f0c8a4", rough=.5, sss=.5); cowl = mat("#2a6ae0", rough=.3, coat=.6); cape = mat("#e2452f", rough=.55, coat=.2); gold = mat("#ffd23a", rough=.25, metal=.7)
+    for sx in (-1, 1): cone((sx * .62, .35, -.55), .5, 1.0, cape, rot=rad(0, sx * 24, 0), sub=1)
+    ball((0, 0, -.05), (.74, .68, .84), skin)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, location=(0, 0, -.03)); o = bpy.context.object; o.scale = (.77, .71, .87); bpy.ops.object.transform_apply(scale=True); done(o, cowl, 0)
+    bpy.ops.mesh.primitive_cube_add(location=(0, -1.0, -1.08)); k = bpy.context.object; k.hide_render = True; k.scale = (1, 1, 1)
+    b = o.modifiers.new("c", "BOOLEAN"); b.object = k; b.operation = "DIFFERENCE"
     for sx in (-1, 1):
-        ball((sx * .48, 0, 0), (.62, .22, .42), m, rot=rad(0, sx * -12, 0))
-        cone((sx * 1.08, 0, .3), .18, .6, m, rot=rad(0, sx * 60, 0), sub=1)
-        ball((sx * .46, -.2, .0), (.3, .08, .15), WHITE(), rot=rad(0, sx * -14, 0))
-    ball((0, 0, .08), (.3, .2, .3), m)
-    star((0, -.24, .2), .15, gold, depth=.04)
+        ball((sx * .27, -.66, .1), (.19, .06, .1), WHITE(), rot=rad(0, sx * -16, 0))
+        cone((sx * .5, .05, .8), .14, .42, cowl, rot=rad(0, sx * 14, 0), sub=1)
+    ball((0, -.66, -.42), (.2, .04, .035), mat("#a0522d", rough=.5)); ball((.12, -.66, -.4), (.05, .03, .03), mat("#a0522d", rough=.5))
+    star((0, -.6, .5), .13, gold, depth=.04)
     render("heromask")
 
 def villain():
