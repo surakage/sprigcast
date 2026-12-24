@@ -1,6 +1,7 @@
 """The Twitch extension's new parts (user 2026-12-23: "1-6", and Critter Bingo): Viewer Requests, Acorn Toss, Critter
 Memes, Critter Bingo and Next Stream's week."""
 
+import json
 import sys
 import time
 from datetime import datetime
@@ -285,6 +286,33 @@ def test_your_own_squares_are_ticked_by_hand_not_called(monkeypatch):
     for n in card[:4]:
         assert bingo.mark(str(n - bingo.OWN), now=200.0) == ""
     assert bingo.from_viewer("twitch:7", "Fern", game["round"], now=201.0).startswith("BINGO!") and paid
+
+
+def test_the_biggest_bingo_still_fits_the_extension_next_to_everything_else(monkeypatch):
+    """40 own squares of 28 letters, all ticked, on a 5 x 5 card, beside full boards, a long Punishments menu and the
+    Acorn Storm: the snapshot stays under the helper's 4 KB (over it, every viewer's view stops) and keeps Bingo."""
+    from sprigcast import extension_link as ext
+
+    squares = "\n".join(f"{i:02d} " + "w" * (28 - 3) for i in range(40))
+    bingo, _said, _paid = _bingo_game(monkeypatch, deck="own", squares=squares, size=5, winners=10)
+    for n in range(1, 41):
+        assert bingo.mark(str(n), now=float(n)) == ""
+    view = bingo.extension_view(now=50.0, wall=1_000_000.0)
+    assert len(view["pool"]) == 40 and len(view["called"]) == 40 and view["size"] == 5
+    acorns = _plugin("acorn_toss")
+    storm = acorns.storm_view({"storm_goal": 5000, "storm_bits_goal": 1000}, now=0.0)
+    menu = [[f"Effect number {i:02d} with a long name", 500, "effect"] for i in range(20)]
+    owed = [{"name": "Pushups with a very long name here", "reps": 10, "viewer": "v" * 25} for _ in range(10)]
+    live = {"punish": ext.punish_view(menu, None, owed, {f"E{i}": 5 for i in range(10)}, 0.0, 0.0),
+            "storm": storm, "acorn": acorns.extension_view({"golden_goal": 500}, 0.0), "bingo": view}
+    big = [{"name": f"viewer{i:03d}" * 2, "points": 100 - i, "count": 100 - i, "month": 100 - i} for i in range(10)]
+    files = {k: {"month": "2026-12", "board": {str(i): r for i, r in enumerate(big)},
+                 "rows": {str(i): r for i, r in enumerate(big)}} for k in ("fan_crown", "roll_call", "first_five")}
+    on = {"punishments", "fan_crown", "roll_call", "first_five", "acorn_toss", "critter_bingo"}
+    text = ext.snapshot(on, files, {k: True for k in files}, live)
+    assert len(text.encode()) <= ext.MAX_SNAPSHOT
+    shown = json.loads(text)
+    assert shown["bingo"]["squares"] == view["squares"] and shown["storm"] and shown["acorn"]
 
 
 def test_mods_tick_squares_in_chat_and_mixed_games_call_only_critters(monkeypatch):
