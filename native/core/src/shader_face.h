@@ -1,9 +1,11 @@
 // The shaders for pictures drawn on a face (face_draw.h), for Direct3D 11 and OpenGL: the same sums, line for line.
 // Change one, change the other. Baked into bytecode when the engine is built (tools/shader_bake.cpp).
-//   k[0] list width, height, what is drawn (1 paint, 2 parts, 3 hide the person, 4 the room's own picture), opacity
+//   k[0] list width, height, what is drawn (1 paint, 2 parts, 3 hide the person, 4 the room's own picture,
+//        5 touch-ups), opacity
 //   k[1] light, the face's own brightness, tint amount, the paint is premultiplied    k[2] tint, camera premultiplied
 //   k[3] the camera's yuv numbers, planar    k[4] its plane's size, swizzle, the paint's swizzle
 //   k[5] camera u, v -> the person mask's: scale.xy, shift.zw    k[6] a mask pixel
+//   (touch-ups: k[5] the distance between the eyes as camera u, v, across and down; k[6] smooth, eyes, under, glow)
 #pragma once
 
 static const char FACE_HLSL[] = R"HLSL(
@@ -95,6 +97,42 @@ float4 ps_main(VOut i) : SV_Target {
         float shade = k[1].y > 0.0 ? pow(clamp(dot(c, LUMA) / k[1].y, 0.6, 1.3), 0.5) : 1.0;
         c = lerp(c, saturate(k[2].rgb * shade), k[1].z * (1.0 - i.edge.y));
         return float4(c, smoothstep(0.0, 1.0, i.edge.x) * k[0].w);
+    }
+    if (draws == 5) {  // the camera's own face, touched up (beauty_shape: i.uv skin, eyes; i.edge under, glow)
+        float skin = smoothstep(0.0, 1.0, i.uv.x), eyes = smoothstep(0.82, 1.0, i.uv.y);
+        float cheek = k[1].y > 0.0 ? k[1].y : 0.45;
+        float3 c = seen(i.cam);
+        float2 gx = k[5].xy, gy = k[5].zw;  // one distance between the eyes, across and down
+        float3 fine = (seen(i.cam + gx * 0.01) + seen(i.cam - gx * 0.01) + seen(i.cam + gy * 0.01) +
+                       seen(i.cam - gy * 0.01)) * 0.25;
+        float3 middle = lerp(c, fine, 0.7), sum = middle, wide = middle;
+        float most = 1.0;
+        [unroll] for (int n = 0; n < 28; n++) {  // evenly over a disc; unlike the middle counts less
+            float a = n * 2.39996323, r = sqrt((n + 0.5) / 28.0) * 0.15;
+            float3 one = seen(i.cam + (gx * cos(a) + gy * sin(a)) * r);
+            float3 unlike = (one - middle) * 10.0;
+            float share = exp(-r * r * 98.0 - dot(unlike, unlike) * 0.5);
+            sum += one * share;
+            most += share;
+            wide += one;
+        }
+        wide /= 29.0;
+        // Only where the camera is about as bright as the cheeks: a beard stays a beard.
+        skin *= saturate((dot(lerp(fine, wide, 0.5), LUMA) / cheek - 0.42) / 0.22);
+        float3 done = lerp(c, sum / most + (c - fine) * 0.95, 0.75 * k[6].x);  // (the finest grain goes back)
+        float grey = max(dot(wide, float3(0.3333, 0.3333, 0.3333)), 0.004);
+        float under = i.edge.x * k[6].z, glow = i.edge.y * k[6].w;
+        done += clamp(cheek - dot(wide, LUMA), 0.0, 0.133) * 0.6 * under * wide / grey;
+        done *= 1.0 + 0.14 * glow;
+        float3 clear_eyes = (c - dot(c, float3(0.3333, 0.3333, 0.3333)) * 0.12) * 1.34 + 0.02;
+        // (an eyelid that slipped inside the rim is as bright and as coloured as the skin round it: left as it is)
+        float colour = 1.0 - min(c.r, min(c.g, c.b)) / max(max(c.r, max(c.g, c.b)), 0.004);
+        float round_it = 1.0 - min(wide.r, min(wide.g, wide.b)) / max(max(wide.r, max(wide.g, wide.b)), 0.004);
+        eyes *= 1.0 - smoothstep(0.7, 0.95, colour / max(round_it, 0.004)) *
+                          smoothstep(0.45, 0.75, dot(c, LUMA) / max(dot(wide, LUMA), 0.004));
+        float on_skin = skin * saturate(k[6].x * 8.0 + (under + glow) * 4.0), on_eyes = eyes * k[6].y;
+        done = lerp(done, clear_eyes, on_eyes);
+        return float4(saturate(done), max(on_skin, on_eyes) * k[0].w);
     }
     float person = near_person(i.cam, draws == 4 ? 6.0 : 2.5);
     // (all or nothing: a faint share would round its colour away and keep its alpha, dark specks)
@@ -195,6 +233,43 @@ void main() {
         float shade = k[1].y > 0.0 ? pow(clamp(dot(c, LUMA) / k[1].y, 0.6, 1.3), 0.5) : 1.0;
         c = mix(c, clamp(k[2].rgb * shade, 0.0, 1.0), k[1].z * (1.0 - v_edge.y));
         color = vec4(c, smoothstep(0.0, 1.0, v_edge.x) * k[0].w);
+        return;
+    }
+    if (draws == 5) {  // the camera's own face, touched up (beauty_shape: v_uv skin, eyes; v_edge under, glow)
+        float skin = smoothstep(0.0, 1.0, v_uv.x), eyes = smoothstep(0.82, 1.0, v_uv.y);
+        float cheek = k[1].y > 0.0 ? k[1].y : 0.45;
+        vec3 c = seen(v_cam);
+        vec2 gx = k[5].xy, gy = k[5].zw;  // one distance between the eyes, across and down
+        vec3 fine = (seen(v_cam + gx * 0.01) + seen(v_cam - gx * 0.01) + seen(v_cam + gy * 0.01) +
+                       seen(v_cam - gy * 0.01)) * 0.25;
+        vec3 middle = mix(c, fine, 0.7), sum = middle, wide = middle;
+        float most = 1.0;
+        for (int n = 0; n < 28; n++) {  // evenly over a disc; unlike the middle counts less
+            float a = float(n) * 2.39996323, r = sqrt((float(n) + 0.5) / 28.0) * 0.15;
+            vec3 one = seen(v_cam + (gx * cos(a) + gy * sin(a)) * r);
+            vec3 unlike = (one - middle) * 10.0;
+            float share = exp(-r * r * 98.0 - dot(unlike, unlike) * 0.5);
+            sum += one * share;
+            most += share;
+            wide += one;
+        }
+        wide /= 29.0;
+        // Only where the camera is about as bright as the cheeks: a beard stays a beard.
+        skin *= clamp((dot(mix(fine, wide, 0.5), LUMA) / cheek - 0.42) / 0.22, 0.0, 1.0);
+        vec3 done = mix(c, sum / most + (c - fine) * 0.95, 0.75 * k[6].x);  // (the finest grain goes back)
+        float grey = max(dot(wide, vec3(0.3333)), 0.004);
+        float under = v_edge.x * k[6].z, glow = v_edge.y * k[6].w;
+        done += clamp(cheek - dot(wide, LUMA), 0.0, 0.133) * 0.6 * under * wide / grey;
+        done *= 1.0 + 0.14 * glow;
+        vec3 clear_eyes = (c - dot(c, vec3(0.3333)) * 0.12) * 1.34 + 0.02;
+        // (an eyelid that slipped inside the rim is as bright and as coloured as the skin round it: left as it is)
+        float colour = 1.0 - min(c.r, min(c.g, c.b)) / max(max(c.r, max(c.g, c.b)), 0.004);
+        float round_it = 1.0 - min(wide.r, min(wide.g, wide.b)) / max(max(wide.r, max(wide.g, wide.b)), 0.004);
+        eyes *= 1.0 - smoothstep(0.7, 0.95, colour / max(round_it, 0.004)) *
+                          smoothstep(0.45, 0.75, dot(c, LUMA) / max(dot(wide, LUMA), 0.004));
+        float on_skin = skin * clamp(k[6].x * 8.0 + (under + glow) * 4.0, 0.0, 1.0), on_eyes = eyes * k[6].y;
+        done = mix(done, clear_eyes, on_eyes);
+        color = vec4(clamp(done, 0.0, 1.0), max(on_skin, on_eyes) * k[0].w);
         return;
     }
     float person = near_person(v_cam, draws == 4 ? 6.0 : 2.5);

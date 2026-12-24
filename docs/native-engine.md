@@ -623,6 +623,9 @@ triangles for both compositors, `src/shader_face.h` has the shaders, written twi
 the other. A list with parts or a hidden person is drawn again with each new picture of its camera. The room is learned
 where nobody is, at 960 pixels a side at most, and guessed from round it where it was never seen; it goes 10 s after
 the last use. Finding the person is the Backdrop filter's own finder. The camera is read before its leaf's filters.
+`face_beauty` (while `drawn.BEAUTY`) draws the camera's own face over itself, touched up in one pass: an edge-keeping
+blur of the skin with the finest grain put back, clearer eyes, less shadow under them and a little light on the high
+points. How bright the cheeks are sets what counts as skin, so a beard stays and any skin keeps its own colour.
 `src/face_map.h` is made by `native/core/tools/make_face_map.py` from MediaPipe's canonical face model (Apache 2.0).
 Checked by `tests/test_native_face_draw.py`.
 

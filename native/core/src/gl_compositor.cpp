@@ -878,6 +878,9 @@ struct Renderer {
         } else if (f.kind == SC_FACE_PARTS) {
             sc::face::parts_shape(f, sc::face::to_camera(f, leaf->second), shape);
             textures[1] = camera.texture;
+        } else if (f.kind == SC_FACE_BEAUTY) {
+            sc::face::beauty_shape(f, sc::face::to_camera(f, leaf->second), shape, n);
+            textures[1] = camera.texture;
         } else if (f.kind == SC_FACE_HIDE) {
             PersonViews person;
             const bool found = find_person(f.camera, camera, false, 0, sc::face::ROOM_STEADY, person);

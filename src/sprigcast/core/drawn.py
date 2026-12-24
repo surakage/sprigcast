@@ -38,6 +38,7 @@ MARQUEE = False  # ...and slides a list's moving part itself (Engine.source_marq
 
 
 FACES = False  # ...and draws on faces: Drawn.face_paint, face_parts and hide_person do nothing without it
+BEAUTY = False  # ...and touches faces up: Drawn.face_beauty
 FACE_POINTS = 468
 
 
@@ -71,7 +72,7 @@ class Place:
 
 @dataclass
 class OnFace:
-    """Something drawn on a face, or for one (sprigcore.FACE_PAINT, FACE_PARTS or FACE_HIDE), before the list's
+    """Something drawn on a face, or for one (sprigcore.FACE_PAINT, FACE_PARTS, FACE_HIDE or FACE_BEAUTY), before the list's
     place number `before`."""
 
     kind: int
@@ -226,6 +227,15 @@ class Drawn:
         a share of the distance between the eyes. The camera as it comes, before its leaf's colour filters."""
         self._on_face(2, face, points, opacity, soft=float(soft), amount=float(amount),
                       tint=tuple(max(0.0, min(1.0, float(v) / 255.0)) for v in tint[:3]))
+
+    def face_beauty(self, face: dict, points, smooth: float = 0.0, eyes: float = 0.0, under: float = 0.0,
+                    glow: float = 0.0, opacity: float = 1.0) -> None:
+        """The camera's own face touched up, live, over itself, each 0 to 1: `smooth` the skin (a beard, eyes, brows
+        and lips stay; the finest grain does too), clearer `eyes`, less shadow `under` them, and a `glow` on the high
+        points. The skin keeps its own colour. The camera as it comes, before its leaf's colour filters."""
+        smooth, eyes, under, glow = (max(0.0, min(1.0, float(v))) for v in (smooth, eyes, under, glow))
+        if BEAUTY and (smooth or eyes or under or glow):
+            self._on_face(4, face, points, opacity, soft=smooth, tint=(eyes, under, glow))
 
     def hide_person(self, face: dict, opacity: float = 1.0) -> None:
         """Everyone on the face's camera leaf covered with the room behind them, on what's drawn below this source."""
