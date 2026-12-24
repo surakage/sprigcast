@@ -1,4 +1,153 @@
 {
- "_about": "What each store plugin adds on a real computer, measured (Hemlock's price-tag script, CPU from a real PC run). Each entry: {\"memory_mb\": added memory on air, \"cpu\": % of one core, \"measured\": where and when}. A plugin with no entry shows Not measured yet. Never fill this by hand or from a guess.",
- "plugins": {}
+ "about": "Memory each store plugin adds while on air (the larger of on air and kept after leaving air, rounded up to 5 MB), measured one plugin at a time against an empty bloom by .github/sanity/soak.py --price-tags (Hemlock, main 6bfa4fd8, 12-24). CPU comes later from a real PC.",
+ "plugins": {
+  "acorn_toss": {
+   "memory_mb": 30,
+   "measured": "in a test machine, 12-24"
+  },
+  "ad_break": {
+   "memory_mb": 15,
+   "measured": "in a test machine, 12-24"
+  },
+  "alerts": {
+   "memory_mb": 10,
+   "measured": "in a test machine, 12-24"
+  },
+  "audio_visualizer": {
+   "memory_mb": 25,
+   "measured": "in a test machine, 12-24"
+  },
+  "break_guard": {
+   "memory_mb": 15,
+   "measured": "in a test machine, 12-24"
+  },
+  "chat_walkers": {
+   "memory_mb": 110,
+   "measured": "in a test machine, 12-24"
+  },
+  "countdown": {
+   "memory_mb": 15,
+   "measured": "in a test machine, 12-24"
+  },
+  "cover_art": {
+   "memory_mb": 25,
+   "measured": "in a test machine, 12-24"
+  },
+  "critter_bingo": {
+   "memory_mb": 15,
+   "measured": "in a test machine, 12-24"
+  },
+  "critter_catch": {
+   "memory_mb": 80,
+   "measured": "in a test machine, 12-24"
+  },
+  "critter_memes": {
+   "memory_mb": 25,
+   "measured": "in a test machine, 12-24"
+  },
+  "death_count": {
+   "memory_mb": 15,
+   "measured": "in a test machine, 12-24"
+  },
+  "emote_wall": {
+   "memory_mb": 25,
+   "measured": "in a test machine, 12-24"
+  },
+  "ending_cards": {
+   "memory_mb": 20,
+   "measured": "in a test machine, 12-24"
+  },
+  "fan_crown": {
+   "memory_mb": 20,
+   "measured": "in a test machine, 12-24"
+  },
+  "first_five": {
+   "memory_mb": 40,
+   "measured": "in a test machine, 12-24"
+  },
+  "goal_tracker": {
+   "memory_mb": 10,
+   "measured": "in a test machine, 12-24"
+  },
+  "hydration": {
+   "memory_mb": 30,
+   "measured": "in a test machine, 12-24"
+  },
+  "instant_replay": {
+   "memory_mb": 30,
+   "measured": "in a test machine, 12-24"
+  },
+  "live_captions": {
+   "memory_mb": 10,
+   "measured": "in a test machine, 12-24"
+  },
+  "live_count": {
+   "memory_mb": 5,
+   "measured": "in a test machine, 12-24"
+  },
+  "local_time": {
+   "memory_mb": 15,
+   "measured": "in a test machine, 12-24"
+  },
+  "name_tag": {
+   "memory_mb": 15,
+   "measured": "in a test machine, 12-24"
+  },
+  "next_stream": {
+   "memory_mb": 20,
+   "measured": "in a test machine, 12-24"
+  },
+  "pinned": {
+   "memory_mb": 15,
+   "measured": "in a test machine, 12-24"
+  },
+  "playing_now": {
+   "memory_mb": 20,
+   "measured": "in a test machine, 12-24"
+  },
+  "pngtuber": {
+   "memory_mb": 45,
+   "measured": "in a test machine, 12-24"
+  },
+  "points_games": {
+   "memory_mb": 10,
+   "measured": "in a test machine, 12-24"
+  },
+  "punishments": {
+   "memory_mb": 15,
+   "measured": "in a test machine, 12-24"
+  },
+  "roll_call": {
+   "memory_mb": 45,
+   "measured": "in a test machine, 12-24"
+  },
+  "snap": {
+   "memory_mb": 20,
+   "measured": "in a test machine, 12-24"
+  },
+  "socials": {
+   "memory_mb": 15,
+   "measured": "in a test machine, 12-24"
+  },
+  "sponsors": {
+   "memory_mb": 5,
+   "measured": "in a test machine, 12-24"
+  },
+  "stream_timer": {
+   "memory_mb": 15,
+   "measured": "in a test machine, 12-24"
+  },
+  "ticker": {
+   "memory_mb": 10,
+   "measured": "in a test machine, 12-24"
+  },
+  "word_bloom": {
+   "memory_mb": 20,
+   "measured": "in a test machine, 12-24"
+  },
+  "word_count": {
+   "memory_mb": 15,
+   "measured": "in a test machine, 12-24"
+  }
+ }
 }
