@@ -102,7 +102,8 @@ class NeedsYouCard(QFrame):
         top.addWidget(self.mark, 0, Qt.AlignmentFlag.AlignTop)
         words = QVBoxLayout()
         words.setSpacing(2)
-        self.title = QLabel()  # the viewer's name: one line, cut with … when long (the whole name is its tooltip)
+        self.title = QLabel()  # the viewer's name, whole: a long one wraps, never cut (the user's rule, Petal)
+        self.title.setWordWrap(True)
         self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px;")
         self.action = QLabel()  # "sent a drawing"
         self.action.setWordWrap(True)
@@ -135,14 +136,14 @@ class NeedsYouCard(QFrame):
         """title: the viewer's name (or what came in, with no name); action: "sent a drawing"; under: the count."""
         self.setFixedWidth(width)
         room = width - 28 - TILE - 10  # the card's margins, the hourglass and its gap
-        self.title.setFixedWidth(room)
-        self.title.setText(self.title.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, room))
-        self.title.setToolTip(title if self.title.text() != title else "")
+        # a 25-letter name with no space breaks onto the next line instead of running off the card
+        self.title.setText(" ".join(w if len(w) <= 14 else "\u200b".join(w[i:i + 14] for i in range(0, len(w), 14))
+                                    for w in title.split(" ")))
         self.action.setText(action)
         self.action.setVisible(bool(action))
         self.under.setText(under)
         self.under.setVisible(bool(under))
-        for label in (self.action, self.under):
+        for label in (self.title, self.action, self.under):
             label.setFixedWidth(room)
             label.setFixedHeight(label.heightForWidth(room))  # a wrapped name gets every line it needs
         self.resize(width, self.layout().totalHeightForWidth(width))
@@ -167,6 +168,16 @@ class NeedsYouAlert:
         self.chip.setIconSize(QSize(18, 18))
         self.chip.clicked.connect(self.look)
         self.chip.hide()
+        self.many = 0
+        # no room on the header for even the icon and number: an amber count on the menu (≡) disc's corner, and
+        # "Waiting for You (3)" first in that menu (menu_entry)
+        self.badge = QLabel(window)
+        self.badge.setObjectName("needsYouBadge")
+        self.badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.badge.setStyleSheet("#needsYouBadge { background: #e09a2a; color: #2b1d00; border: 1px solid #7a4a0c;"
+                                 " border-radius: 9px; padding: 0px 4px; font-size: 11px; font-weight: 900; }")
+        self.badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)  # a press still opens the menu
+        self.badge.hide()
         self.slide = QPropertyAnimation(self.card, b"pos", self.card)
         self.slide.setDuration(220)
         self.slide.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -256,10 +267,12 @@ class NeedsYouAlert:
         left = spot.mapTo(self.window, QPoint(0, 0)).x()
         return max(240, min(CARD_W, self.window.width() - left - 2 * MARGIN + 4))
 
-    def chip_spot(self) -> QPoint:
+    def chip_spot(self) -> QPoint | None:
         """In the header, just right of the status pill ("Ready to go live"), when there's room before the next thing
         on the header; else under the header at the right."""
         bar = self.header()
+        if bar is None:
+            return self.corner(self.chip)  # (a window with no header: the tests' plain window)
         garden = getattr(getattr(self.window, "live_side", None), "garden", None)
         if bar is not None and garden is not None and garden.isVisible():
             from PySide6.QtWidgets import QAbstractButton
@@ -279,7 +292,7 @@ class NeedsYouAlert:
                     return QPoint(x, box.center().y() - self.chip.height() // 2 + 1)
         self.chip.setText(self.words)
         self.chip.adjustSize()
-        return self.corner(self.chip)
+        return None  # no room on the header: the count goes on the menu disc's corner instead (Bramble)
 
     def show_card(self) -> None:
         self.chip.hide()
@@ -305,17 +318,47 @@ class NeedsYouAlert:
                 self.card.move(self.corner(self.card))  # the window was resized
             return
         many = sum(r[2] for r in self.lists())
+        self.many = many
         if not many:
             self.chip.hide()
+            self.badge.hide()
             return
         self.words, self.short = tt("{n} Waiting", n=f"{many:,}"), f"{many:,}"
         self.chip.setText(self.words)
         self.chip.setToolTip(tr("{n} waiting for your yes or no. Press to look.").format(n=f"{many:,}"))
         self.chip.setAccessibleName(self.words)
         self.chip.adjustSize()
-        self.chip.move(self.chip_spot())
+        spot = self.chip_spot()
+        disc = getattr(self.window, "menu_button", None)
+        if spot is None and disc is not None and disc.isVisible():
+            self.chip.hide()
+            self.badge.setText(f"{many:,}" if many < 100 else "99+")
+            self.badge.adjustSize()
+            self.badge.setFixedSize(max(18, self.badge.sizeHint().width()), 18)
+            corner = disc.mapTo(self.window, QPoint(disc.width(), 0))
+            self.badge.move(corner.x() - self.badge.width() + 4, corner.y() - 4)
+            self.badge.setToolTip(tr("{n} waiting for your yes or no").format(n=f"{many:,}"))
+            self.badge.show()
+            self.badge.raise_()
+            return
+        self.badge.hide()
+        self.chip.move(spot if spot is not None else self.corner(self.chip))
         self.chip.show()
         self.chip.raise_()
+
+    def menu_entry(self, popup) -> None:
+        """The menu (≡) list's first entry while anything waits: "Waiting for You (3)", then a separator."""
+        many = sum(r[2] for r in self.lists())
+        if not many:
+            return
+        first = popup.actions()[0] if popup.actions() else None
+        entry = popup.addAction(icons.tile_icon("hourglass", "amber", size=24),
+                                tt("Waiting for You") + f" ({many:,})")
+        entry.triggered.connect(self.look)
+        if first is not None:
+            popup.removeAction(entry)
+            popup.insertAction(first, entry)
+            popup.insertSeparator(first)
 
     def look(self) -> None:
         """Open what's waiting: the shared list (Tools › Twitch Extension › Waiting for You) or the one list there is."""

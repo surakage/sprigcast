@@ -76,7 +76,7 @@ def test_the_card_comes_in_rings_once_for_a_burst_then_folds_into_the_count(wind
     alert.tick()
     assert alert.card.isVisible() and not alert.chip.isVisible()
     assert alert.card.action.text() == "sent a drawing and 2 more"
-    assert alert.card.title.text().endswith("…") and alert.card.title.toolTip().startswith("MossyMarshmallow")
+    assert alert.card.title.text().replace("\u200b", "").startswith("MossyMarshmallow")  # whole: wraps, never cut
     assert alert.card.under.text() == "3 waiting for your yes or no."
     assert len(rung) == 1  # three at once ring once
     alert.slide.setCurrentTime(alert.slide.duration())  # slid all the way in
@@ -116,3 +116,37 @@ def test_the_chime_is_soft_and_never_goes_into_the_mixer():
     assert sound.shape[1] == 2 and abs(sound).max() < 0.5
     source = inspect.getsource(needs_you_alert.play_to_me)
     assert "Monitor(" in source and "mixer" not in source.split('"""')[2]
+
+
+def test_a_full_header_puts_the_count_on_the_menu_disc_and_first_in_its_menu(window):
+    from PySide6.QtWidgets import QMenu, QToolBar, QToolButton, QWidget
+
+    from sprigcast.app import needs_you_alert
+
+    win, vr = window
+    bar = QToolBar("Mode")
+    bar.setObjectName("modeBar")
+    garden = QWidget()
+    garden.setFixedSize(200, 30)
+    full = QToolButton()
+    full.setText("Record")
+    full.setFixedSize(680, 30)  # no room after the status pill
+    win.menu_button = QToolButton()
+    win.menu_button.setFixedSize(38, 38)
+    for w in (garden, full, win.menu_button):
+        bar.addWidget(w)
+    win.addToolBar(bar)
+    win.live_side = type("Side", (), {"garden": garden})()
+    for _ in range(5):
+        _app().processEvents()
+    alert = needs_you_alert.NeedsYouAlert(win, chime=lambda d: None)
+    assert vr.ask("request", "twitch:1", "Fern", "Sing a song", 1)[0]
+    alert.tick()
+    alert.later()
+    assert not alert.chip.isVisible() and alert.badge.isVisible() and alert.badge.text() == "1"
+    disc = win.menu_button.mapTo(win, win.menu_button.rect().topRight())
+    assert abs(alert.badge.geometry().right() - disc.x()) <= 6  # on the disc's corner
+    menu = QMenu()
+    menu.addAction("File")
+    alert.menu_entry(menu)
+    assert menu.actions()[0].text() == "Waiting for You (1)" and menu.actions()[1].isSeparator()
