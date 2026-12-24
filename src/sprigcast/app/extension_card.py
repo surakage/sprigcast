@@ -381,7 +381,7 @@ class WaitingCard(BadgedGroup):
             line.addWidget(switch)
             self.box.addLayout(line)
         self.rows = QVBoxLayout()
-        self.rows.setSpacing(8)
+        self.rows.setSpacing(0)
         self.rows.setContentsMargins(0, 6, 0, 0)
         self.box.addLayout(self.rows)
         self.empty = _waiting_frame()
@@ -528,11 +528,11 @@ SLOT = (128, 72)  # every waiting row's picture place, so rows are one height an
 
 
 def _waiting_frame() -> QFrame:
-    """A waiting row: raised, with the section edge, as the Connect page's rows (extension_window._row_frame)."""
+    """A waiting row: flat on the page, a 1 px line under it (the flat look: no box in a box, Petal)."""
     frame = QFrame()
     frame.setObjectName("waitRow")
-    frame.setStyleSheet(f"#waitRow {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
-                        " border-radius: 14px; }")
+    frame.setStyleSheet(f"#waitRow {{ background: transparent; border: none; border-bottom: 1px solid {theme.EDGE_STRONG};"
+                        " border-radius: 0px; }")
     return frame
 
 
