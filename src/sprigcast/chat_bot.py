@@ -2663,12 +2663,12 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
             if said:
                 _send_now(said, (reply_place(message),), as_bot, f"command:{name}")
 
-        if not _act(command, message, args, as_bot, then=later):
+        if not _act(command, message, args, as_bot, then=later, paid=cost):
             workers.run(later, name="chat-bot")
         return fill(reply, message, args, command["count"], command["name"])
     answer = fill(reply, message, args, command["count"], command["name"])
     what = f"command:{command['name']}"
-    if not _act(command, message, args, as_bot,
+    if not _act(command, message, args, as_bot, paid=cost,
                 then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (reply_place(message),), as_bot, what)):
         say(answer, (reply_place(message),), as_bot=as_bot, what=what)
     return answer
@@ -2726,11 +2726,13 @@ def _seconds_words(seconds: int) -> str:
     return f"{seconds} s" if seconds < 60 or seconds % 60 else f"{seconds // 60} min"
 
 
-def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: float | None = None) -> bool:
+def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: float | None = None,
+         paid: int = 0) -> bool:
     """The command's Also Does (ALSO_KINDS), in order, on a helper thread. The reply (then) is said only once they
     worked, so "!ban x" never says "x is banned everywhere" when the ban was refused; a refusal is said instead (and
     the rest aren't done), and a line a runner gives back is said after the reply. False when there's nothing to do
-    (the caller says the reply)."""
+    (the caller says the reply). paid: the points this use cost, given back when the first thing it does is refused
+    (nothing happened for them); once one worked, the points stay spent."""
     items = _also_now(command, message, time.monotonic() if now is None else now)
     if not items:
         return False
@@ -2756,6 +2758,9 @@ def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: 
                 said = str(exc) if isinstance(exc, ValueError) or type(exc).__name__ == "ActionError" else ""
                 if said:
                     _send_now(said[:REPLY_MAX], (reply_place(message),), as_bot)
+                if paid and item is runners[0][0]:
+                    refund(viewer_key(message), paid, message.user)
+                    log.info("chat bot: !%s's points given back", command["name"])
                 return
             if extra:
                 extras.append(str(extra))
