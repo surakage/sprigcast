@@ -145,6 +145,7 @@ void take_pictures(sc_engine &e, std::unordered_map<uint64_t, Pic> &uploads,
         changed.insert(id);
         e.kept_draws.erase(id);
         if (pic.keep) {
+            if (!pic.packed.empty()) std::vector<uint8_t>().swap(pic.data);
             e.kept_sources[id] = std::move(pic);
         } else {
             e.kept_sources.erase(id);

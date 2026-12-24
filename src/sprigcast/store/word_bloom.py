@@ -8,6 +8,10 @@ blooms of 7 and 8 petals); one row is the golden word (triple); the last 20 seco
 level with a star, more found gives two, all of them three, and the stars skip levels ahead. After a find a viewer
 waits a few seconds, so one fast typist can't take the whole board.
 
+Daily Bloom (on): the first level of each day (UTC) is the day's Daily Bloom, the same letters on every stream that
+uses Word Bloom, so the global board's day board compares like with like. Passed or not, the game then goes on at
+the level it was on.
+
 Restart On Its Own (on): the next level starts after a short pause, and a level that runs out of time starts again
 with new letters. Off: the card waits for you (Next Level from its right-click, a hotkey, the Stream Deck or the
 phone's deck). Only While Live (on): it plays while you're live (any place), and waits otherwise.
@@ -51,12 +55,12 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 72, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 76, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "On a vertical canvas the card is tall: the flower above the words, nearly the canvas's width."}
+          "new": "Practice Round (right-click): try the game before going live; nothing is saved or said in chat. Viewers can play from the SprigCast Twitch extension too."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -78,6 +82,8 @@ THEMES = {"cherry": ("Cherry Blossom", "#f5c6d6", "#8fd16a", "#151c19e8", "#f2f7
           "meadow": ("Spring Meadow", "#fdfdf6", "#7fcf8a", "#12201ae8", "#f2f7f3")}
 MUSIC_PICKS = [("rotate", "Rotate All"), *((str(i), t[0]) for i, t in enumerate(word_bloom_sound.TRACKS))]
 MUSIC_FADE_S = 1.5  # the lofi loop fades in and out over about this long
+PRACTICE = "#d3dbd7"  # a practice round's tag: plain, so nobody takes it for a real round
+DAILY = "#ffb38a"  # the Daily Bloom's tag (not gold: the boss level; not blue: a hint)
 HINT = "#6ec5ff"  # a bought hint: its letters, and the edge of the word while it's one viewer's alone
 MISSED = "#c8a0d6"  # a word nobody found, shown when time runs out (not green: that is a find)
 REVEAL_S, REVEAL_FILL_S = 5.0, 1.6  # time's up: the missed words fill in over this long and show before the result
@@ -152,8 +158,13 @@ def _places(settings: dict[str, Any]) -> tuple[str, ...]:
     return on if live is None else tuple(p for p in on if p in live)
 
 
+def _practicing() -> bool:
+    """A practice round is on (practice()): nothing is saved, said in chat, given or taken."""
+    return bool(_STATE.get("practice"))
+
+
 def _say(text: str, settings: dict[str, Any], places: tuple[str, ...] | None = None) -> None:
-    if not text:
+    if not text or _practicing():
         return
     try:
         from sprigcast import chat_bot
@@ -173,6 +184,10 @@ def _hidden_words(level: word_bloom.Level) -> str:
 
 def _say_level(level: word_bloom.Level, settings: dict[str, Any]) -> None:
     if not settings.get("say_levels", True):
+        return
+    if level.daily:
+        _say(f"Word Bloom: today's Daily Bloom! Every stream has these same letters today: {_letters_line(level)} "
+             f"({len(level.rows)} words). Best round of the day goes on the global board.", settings)
         return
     words = str(settings.get("level_words") or LEVEL_WORDS)
     if words == OLD_LEVEL_WORDS:  # the words saved before blooms could hide two petals
@@ -198,7 +213,10 @@ def _start(now: float, settings: dict[str, Any], number: int | None = None, fres
                 BOOK.add_round(list(kept["scores"].values()), int(kept.get("number") or 1), time.time())
             except (AttributeError, KeyError, TypeError, ValueError):
                 log.debug("word bloom: the kept level's finds weren't counted", exc_info=True)
-        level = GAME.start(now, settings, number, blocked)
+        day = word_bloom.today() if settings.get("daily_bloom", True) and BOOK.daily != word_bloom.today() else ""
+        level = GAME.start(now, settings, number, blocked, daily=day)
+        if level is not None and level.daily:
+            BOOK.daily = level.daily  # once a day: the next level is a normal one
         if level is None:
             log.info("word bloom: no words to play with")
             return
@@ -235,6 +253,8 @@ def _log_end(result: dict, now: float) -> None:
 
 def _keep_level(now: float) -> None:
     """The level on now into the board's file (after each find, and as the game stops), so it carries on later."""
+    if _practicing():
+        return  # a practice round is never kept
     level = GAME.level
     BOOK.kept = level.kept(now) if level is not None and GAME.state == "playing" else None
     BOOK.save()
@@ -327,7 +347,7 @@ def _turn_month(settings: dict[str, Any]) -> None:
 
 
 def _reward(key: str, name: str, leaves: int, settings: dict[str, Any]) -> None:
-    if not settings.get("give_leaves", True):
+    if not settings.get("give_leaves", True) or _practicing():
         return
     try:
         from sprigcast import chat_bot
@@ -365,7 +385,7 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
                  f"{best['level'] if best else '-'}).{month}", settings, (platform,))
         return "best"
     if sub in ("hide", "show"):
-        if not settings.get("global_board", True):
+        if not settings.get("global_board", True) or _practicing():
             return sub
         if now - _STATE.get("hid", -60.0) < HIDE_EVERY_S:
             _say(f"@{name} try that again in a few seconds.", settings, (platform,))
@@ -379,6 +399,8 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
         _buy_hint(name, key, platform, settings, now)
         return "hint"
     if sub in ("duel", "accept", "decline"):
+        if _practicing():
+            return sub  # no word duels in a practice round (points would change hands)
         _duel_command(sub, parts[2:], name, key, platform, settings, now)
         return sub
     if boss and sub in ("next", "skip", "again", "restart", "start", "end", "stop", "pause", "resume"):
@@ -394,6 +416,8 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
 
 
 def _give_points(key: str, amount: int, name: str) -> None:
+    if _practicing():
+        return
     try:
         from sprigcast import chat_bot
 
@@ -522,6 +546,8 @@ def _duel_tick(settings: dict[str, Any] | None, now: float, stop: bool = False) 
 
 
 def _spend(key: str, cost: int) -> bool:
+    if _practicing():
+        return True  # a practice hint is free: no points change hands
     try:
         from sprigcast import chat_bot
 
@@ -644,6 +670,11 @@ def _playing_allowed(settings: dict[str, Any]) -> bool:
 
 def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the window thread: start or wait, chat's guesses, the clock, the next level."""
+    if _practicing():
+        if live_for_viewers() is None:
+            _practice_tick(settings, now)
+            return
+        stop_practice(settings, now)  # the stream went live: the real game takes over, the practice is dropped
     _duel_tick(settings, now)
     if _STATE["held"] or _STATE.get("ended"):  # paused, or ended by hand: nothing moves (commands still work)
         GAME.wait(now)
@@ -684,6 +715,7 @@ def _settings_of(api) -> dict[str, Any] | None:
 def look_now(api) -> None:
     settings = _settings_of(api)
     if settings is None:
+        _STATE["practice"] = False
         if GAME.state != "stopped":
             GAME.stop()
         _STATE["seen"] = None
@@ -694,6 +726,48 @@ def look_now(api) -> None:
 
 
 _TIMER = community.every(1000, look_now)
+
+
+def extension_guess(key: str, name: str, word: str, now: float | None = None) -> str:
+    """A guess typed in the SprigCast Twitch extension (extension_acts, the UI thread): played as if typed in
+    Twitch chat. What to tell the viewer."""
+    settings = _STATE.get("settings")
+    if not settings or GAME.state != "playing" or _STATE["held"] or GAME.level is None:
+        return "Word Bloom isn't being played right now."
+    if not settings.get("play_twitch", True):
+        return "Word Bloom isn't open to Twitch right now."
+    now = time.monotonic() if now is None else now
+    if _duel_takes(key, word):
+        return "You're in a word duel: your words count there."
+    guess = word_bloom.guess_of(word)
+    found = GAME.guess(guess, key, name, "twitch", now, settings)
+    if found:
+        line = _found(found, key, settings)
+        _keep_level(now)
+        _say_finds([line], settings)
+        return f"You found {found['word'].upper()}! +{found['leaves']}"
+    if GAME.queued.get(key):
+        return "Got it. It counts once your short wait after a find is over."
+    if guess in GAME.level.found:
+        return f"{guess.upper()} was found already."
+    _maybe_tip(key, now, settings)
+    return "Not one of the words. Keep trying!"
+
+
+def extension_view(now: float, wall: float) -> dict | None:
+    """The board for the extension's Word Bloom tab, while a level is played: the letters ("?" for a hidden petal),
+    each word's length and, once found, the word and who found it, and when time's up (Unix seconds)."""
+    level = GAME.level
+    if GAME.state != "playing" or level is None:
+        return None
+    rows = []
+    for w in level.rows:
+        got = level.found.get(w)
+        rows.append([len(w), w.upper() if got else "", str((got or {}).get("name", ""))[:20]])
+    out = {"level": level.number, "letters": "".join(level.shown_letters()).upper(), "rows": rows[:24]}
+    if level.ends is not None:
+        out["ends"] = int(wall + level.ends - now)
+    return out
 
 
 # The controls: right-click, hotkeys, the Stream Deck, the phone ------------------------------------------------
@@ -735,7 +809,11 @@ def start_game(settings: dict[str, Any], now: float) -> None:
 
 
 def end_game(settings: dict[str, Any], now: float) -> None:
-    """End: the game is over now (what was found counts) and nothing starts again until Start."""
+    """End: the game is over now (what was found counts) and nothing starts again until Start. In a practice round,
+    End just ends the practice."""
+    if _practicing():
+        stop_practice(settings, now)
+        return
     if GAME.state == "playing":
         _finish(GAME.end_level(now, settings, ended=True), settings, now)
     else:
@@ -765,6 +843,57 @@ def resume(settings: dict[str, Any], now: float) -> None:
         _start(now, settings, BOOK.level)
 
 
+PRACTICE_SHOW_S = 8.0  # a practice round's result shows this long, then the card is as it was
+
+
+def practice(settings: dict[str, Any], now: float) -> None:
+    """A practice round, to try Word Bloom before going live (Dew 2026-12-23): today's Daily Bloom letters (a normal
+    level with Daily Bloom off), ignoring Only While Live. Nothing is saved (boards, the kept level, today's Daily
+    Bloom stays unplayed), nothing goes to the global board, no Leaves are given or taken and nothing is said in chat.
+    Only while not live for viewers, and not over a level being played."""
+    if _practicing() or live_for_viewers() is not None or (GAME.state == "playing" and GAME.level is not None):
+        return
+    _STATE["practice"], _STATE["practice_until"], _STATE["held"] = True, None, False
+    day = word_bloom.today() if settings.get("daily_bloom", True) else ""
+    level = GAME.start(now, settings, BOOK.level, _blocked(), daily=day)
+    if level is None:
+        _STATE["practice"] = False
+        return
+    GAME.lines = []
+    GAME.note("level", f"Practice round: {len(level.rows)} words to find")
+    log.info("word bloom: a practice round starts (%d letters, %d words; nothing is saved)", len(level.letters),
+             len(level.rows))
+
+
+def _practice_tick(settings: dict[str, Any], now: float) -> None:
+    if _STATE["held"]:
+        GAME.wait(now)
+        read_chat(settings, now)
+        return
+    until = _STATE.get("practice_until")
+    if until is not None:
+        if now >= until:
+            stop_practice(settings, now)
+        return
+    read_chat(settings, now)
+    result = GAME.tick(now, settings)
+    if result is not None:
+        result["practice"] = True
+        GAME.state, GAME.next_at = "waiting", None  # no next level: the practice ends after its result
+        _STATE["practice_until"] = now + PRACTICE_SHOW_S
+        log.info("word bloom: the practice round ended (%d of %d found)", result["found"], result["rows"])
+
+
+def stop_practice(settings: dict[str, Any], now: float) -> None:
+    """The practice round ends: the card goes back to the game as it was (it starts again as it would have)."""
+    if not _practicing():
+        return
+    _STATE["practice"], _STATE["practice_until"] = False, None
+    GAME.stop()
+    GAME.number, GAME.result = BOOK.level, None
+    _STATE["seen"] = None  # the practice's chat isn't read again as guesses
+
+
 def shuffle(settings: dict[str, Any], now: float) -> None:
     if GAME.level is not None and GAME.state == "playing":
         GAME.level.shuffle(GAME.rng)
@@ -772,7 +901,7 @@ def shuffle(settings: dict[str, Any], now: float) -> None:
 
 
 def _need(api) -> dict[str, Any]:
-    settings = community.settings_of(api, KIND, WordBloomSource.defaults)
+    settings = _settings_of(api)
     if settings is None:
         raise ApiError("not_found", "Add Word Bloom first (+ → Plugins → Word Bloom).")
     return settings
@@ -793,7 +922,7 @@ def _state_word() -> str:
 def _answer() -> dict[str, Any]:
     level = GAME.level
     quiet = GAME.state == "playing" and GAME.idle and not _STATE["held"]
-    out: dict[str, Any] = {"state": _state_word(), "level": GAME.number,
+    out: dict[str, Any] = {"state": _state_word(), "level": GAME.number, "practice": _practicing(),
                            # chat is quiet and Pause the Clock While Chat Is Quiet is on: the level waits for a guess
                            # and won't end by itself (the 24/7 keeper can move on: Maple 2026-12-21)
                            "idlePaused": quiet,
@@ -806,10 +935,16 @@ def _answer() -> dict[str, Any]:
     return out
 
 
+_IN_PRACTICE = {"end_game", "pause", "resume", "shuffle", "practice"}  # the rest end the practice round first
+
+
 def _act(fn):
     def run(api, data):
         settings = _need(api)
-        fn(settings, time.monotonic())
+        now = time.monotonic()
+        if _practicing() and fn.__name__ not in _IN_PRACTICE:
+            stop_practice(settings, now)
+        fn(settings, now)
         return _answer()
     return run
 
@@ -830,6 +965,8 @@ ACTIONS = {
     "wordbloom.shuffle": ("Word Bloom: shuffle the petals.", shuffle, "Shuffle the petals"),
     "wordbloom.pause": ("Word Bloom: pause the game (the card waits).", pause, "Pause"),
     "wordbloom.resume": ("Word Bloom: carry on after a pause.", resume, "Carry on"),
+    "wordbloom.practice": ("Word Bloom: a practice round while not live (nothing is saved or said in chat).",
+                           practice, "Practice round"),
 }
 register_action("wordbloom.get", "Word Bloom: the level on now, this month's board and the best rounds.", {}, _get)
 # each written out, so the app can tell which plugin brings an action before it's added
@@ -841,6 +978,7 @@ register_action("wordbloom.startOver", ACTIONS["wordbloom.startOver"][0], {}, _a
 register_action("wordbloom.shuffle", ACTIONS["wordbloom.shuffle"][0], {}, _act(shuffle))
 register_action("wordbloom.pause", ACTIONS["wordbloom.pause"][0], {}, _act(pause))
 register_action("wordbloom.resume", ACTIONS["wordbloom.resume"][0], {}, _act(resume))
+register_action("wordbloom.practice", ACTIONS["wordbloom.practice"][0], {}, _act(practice))
 
 HOTKEYS = {f"wordbloom:{do.split('.', 1)[1]}": (f"Word Bloom: {label.lower()}", _act(fn))
            for do, (_about, fn, label) in ACTIONS.items()}
@@ -875,6 +1013,9 @@ def _menu(api, source, add):
         if do == "wordbloom.start" and GAME.state == "playing" and not _STATE["held"] \
                 or do == "wordbloom.end" and _STATE.get("ended"):
             continue
+        if do == "wordbloom.practice" and (_practicing() or live_for_viewers() is not None
+                                           or GAME.state == "playing"):
+            continue
         add(label, lambda fn=fn: _act(fn)(api, {}))
 
 
@@ -903,7 +1044,7 @@ def view(now: float) -> dict[str, Any]:
                    more_time=level.more_time,
                    fresh={w: int((now - row["at"]) / FRESH_STEP_S) for w, row in level.found.items()
                           if GAME.state == "playing" and 0 <= now - row.get("at", -99.0) < FRESH_S},
-                   boss=level.boss, bonus=len(level.bonus),
+                   boss=level.boss, daily=bool(level.daily), practice=_practicing(), bonus=len(level.bonus),
                    idle=GAME.idle and GAME.state == "playing", sway=int(now) % 2 if GAME.idle else 0,
                    tip=(_tip_example(level) if GAME.state == "playing" and 0 <= now - _STATE.get("tip_at", -999.0) < TIP_S
                         else None),
@@ -932,6 +1073,7 @@ def view(now: float) -> dict[str, Any]:
                          "rows": result["rows"], "root": result["root"].upper(), "next": GAME.number,
                          "wait": wait, "top": [(r["name"], r["leaves"], r.get("platform", "")) for r in result["top"][:3]],
                          "boss": bool(result.get("boss")), "doubled": bool(result.get("doubled")),
+                         "daily": bool(result.get("daily")), "practice": bool(result.get("practice")),
                          "over": bool(result.get("over")), "ended": bool(result.get("ended")),
                          "pass_bonus": int(result.get("pass_bonus") or 0),
                          "bonus": int(result.get("bonus") or 0),
@@ -1029,12 +1171,12 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0, shap
     text(QRectF(48, 30, 460, 70), title, size, accent, weight=QFont.Weight.Black)
     if v.get("level"):
         after = 48 + QFontMetricsF(font(size, QFont.Weight.Black)).horizontalAdvance(title) + 22
-        if v.get("boss"):  # a boss level wears a gold tag
-            tag = f"BOSS LEVEL {v['level']}"
+        if v.get("boss") or v.get("daily") or v.get("practice"):  # a boss level wears a gold tag; Daily, Practice own
+            tag = "PRACTICE" if v.get("practice") else "DAILY BLOOM" if v.get("daily") else f"BOSS LEVEL {v['level']}"
             wide = QFontMetricsF(font(24, QFont.Weight.Black)).horizontalAdvance(tag) + 32
             pill = QRectF(after, 50, wide, 40)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(gold)
+            p.setBrush(QColor(PRACTICE) if v.get("practice") else QColor(DAILY) if v.get("daily") else gold)
             p.drawRoundedRect(pill, 20, 20)
             text(pill, tag, 24, QColor("#2b2108"), Qt.AlignmentFlag.AlignCenter, weight=QFont.Weight.Black)
         else:
@@ -1404,7 +1546,9 @@ def _paint_result(p, v, text, fitted, accent, gold, text_color, shape: tuple[int
         p.restore()
     boss = bool(result.get("boss"))
     over = bool(result.get("over"))
-    head = ("Game ended" if result.get("ended") else "Game over") if over else \
+    head = "Practice over" if result.get("practice") else \
+        ("Game ended" if result.get("ended") else "Game over") if over else \
+        ("Daily Bloom done!" if stars else "Daily Bloom: time's up!") if result.get("daily") else \
         (f"Boss level {result['number']} beaten!" if boss else f"Level {result['number']} passed!") if stars \
         else "Time's up!"
     text(QRectF(panel.x(), panel.y() + 24, panel.width(), 70), head, fitted(head, 50, panel.width() - 60),
@@ -1454,6 +1598,10 @@ def _paint_result(p, v, text, fitted, accent, gold, text_color, shape: tuple[int
             y += 32
     after = (f"Level {result['next']} in {word_bloom.clock(result['wait'])}" if result.get("wait") is not None
              else f"Level {result['next']} starts when the streamer says")
+    if result.get("daily"):
+        after = f"Same letters on every stream today · {after}"
+    if result.get("practice"):
+        after = "Practice round: nothing was saved"
     if over:
         after = (f"New game in {word_bloom.clock(result['wait'])}" if result.get("wait") is not None
                  else "A new game starts when the streamer says")
@@ -1487,7 +1635,7 @@ class WordBloomSource(Source):
     defaults = {"command": "bloom", "level_s": word_bloom.LEVEL_S_DEFAULT, "find_wait_s": word_bloom.WAIT_DEFAULT,
                 "auto_restart": True, "next_s": word_bloom.NEXT_S_DEFAULT, "stars_skip": True, "only_live": True,
                 "first_letters": True, "golden_word": True, "rush": True, "streaks": True, "bonus_words": True,
-                "boss_levels": True, "sounds": True, "sound_level": 80, "music": False, "music_level": 50,
+                "boss_levels": True, "daily_bloom": True, "sounds": True, "sound_level": 80, "music": False, "music_level": 50,
                 "music_track": "rotate", "idle_pause": True, "idle_s": word_bloom.IDLE_S_DEFAULT,
                 "when_failed": "over", "pass_bonus": word_bloom.PASS_BONUS_DEFAULT,
                 "duels": True, "duel_s": word_bloom.DUEL_S_DEFAULT, "duel_most": word_bloom.DUEL_MOST_DEFAULT,
@@ -1510,7 +1658,7 @@ class WordBloomSource(Source):
               "only_live": "Only While Live", "first_letters": "Show First Letters Near the End",
               "golden_word": "Golden Word", "rush": "Double Leaves in the Last 20 Seconds",
               "streaks": "On a Roll", "bonus_words": "Bonus Words",
-              "boss_levels": "Boss Level Every 10th", "sounds": "Sounds", "sound_level": "Sound Level",
+              "boss_levels": "Boss Level Every 10th", "daily_bloom": "Daily Bloom", "sounds": "Sounds", "sound_level": "Sound Level",
               "music": "Lofi Music", "music_level": "Music Level", "music_track": "Track",
               "idle_pause": "Pause the Clock While Chat Is Quiet",
               "when_failed": "When a Level Isn't Passed",
@@ -1532,7 +1680,7 @@ class WordBloomSource(Source):
                   "next_s": ("auto_restart", (True,)), "level_words": ("say_levels", (True,)),
                   "done_words": ("say_levels", (True,)), "winner_words": ("say_winner", (True,))}
     cards = (
-        ("Game", ("level_s", "find_wait_s", "first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "buy_hints", "hint_cost", "hint_lock_s", "duels", "duel_s", "duel_most",
+        ("Game", ("level_s", "find_wait_s", "first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "daily_bloom", "buy_hints", "hint_cost", "hint_lock_s", "duels", "duel_s", "duel_most",
                   "idle_pause", "idle_s", "when_failed", "pass_bonus", "new_viewer_tip", "auto_restart", "next_s", "stars_skip", "only_live")),
         ("Chat", ("play_twitch", "play_youtube", "play_kick", "command", "give_leaves", "say_levels", "level_words",
                   "done_words", "say_finds", "say_milestones")),
@@ -1546,7 +1694,7 @@ class WordBloomSource(Source):
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command", "only_live", "give_leaves")),
              ("The Game", ("level_s", "find_wait_s", "when_failed", "pass_bonus", "auto_restart", "next_s",
                            "stars_skip", "idle_pause", "idle_s")),
-             ("Extras", ("first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "buy_hints",
+             ("Extras", ("first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "daily_bloom", "buy_hints",
                          "hint_cost", "hint_lock_s", "duels", "duel_s", "duel_most")),
              ("Chat and the Board", ("new_viewer_tip", "say_levels", "level_words", "done_words", "say_finds",
                                      "say_milestones", "global_board", "monthly_reset", "say_winner", "winner_words")),
@@ -1555,7 +1703,7 @@ class WordBloomSource(Source):
                               "font")))
     long_text = ("level_words", "done_words", "winner_words")
     hints = {"level_s": "0 Means No Clock", "command": "No ! Needed",
-             "golden_word": "Triple Leaves", "streaks": "Bonus for 3 Finds", "bonus_words": "1 Leaf", "duels": "Chat Starts One With !bloom Duel", "buy_hints": "Chat Asks With !bloom Hint", "pass_bonus": "Leaves for Each Word Found", "give_leaves": "Chat Bot Points"}  # (Petal) a label's brackets as its grey line
+             "golden_word": "Triple Leaves", "daily_bloom": "Same Letters on Every Stream, Once a Day", "streaks": "Bonus for 3 Finds", "bonus_words": "1 Leaf", "duels": "Chat Starts One With !bloom Duel", "buy_hints": "Chat Asks With !bloom Hint", "pass_bonus": "Leaves for Each Word Found", "give_leaves": "Chat Bot Points"}  # (Petal) a label's brackets as its grey line
     sleeps = True
     keeps_picture = True
     sharp = True

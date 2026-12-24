@@ -10,9 +10,20 @@ struct Gone : std::runtime_error {
 
 struct Pic {
     std::vector<uint8_t> data;
+    std::vector<uint32_t> packed;  // a still, packed (still_pack.h): what is kept in place of `data`
     sc_upload how{};
     bool keep = false;
+
+    size_t held() const { return data.capacity() + packed.capacity() * 4; }
 };
+
+// A kept still put on a new device.
+int still_back(sc_device *dev, uint64_t id, const Pic &pic) {
+    if (pic.packed.empty()) return sc_source_upload(dev, id, pic.data.data(), &pic.how);
+    std::vector<uint8_t> whole;
+    sc::still_unpack(pic.packed, whole);
+    return sc_source_upload(dev, id, whole.data(), &pic.how);
+}
 
 struct DrawList {  // sc_engine_source_draws: count < 0 drops it
     int width = 0, height = 0, count = -1;
