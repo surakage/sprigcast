@@ -107,6 +107,10 @@
   71,
   "4856f3869f00e2e0bc73fd3d5d09ce1e2f8a24978949be58a0fea7589ff4a219"
  ],
+ "letter_race": [
+  70,
+  "6178e0c60375444184e35fc7097a809d5154a5bc9260c8a1f898913f52b8ae76"
+ ],
  "live_captions": [
   73,
   "8d64d455aa07aa2adbec05371fb57eafd52ee2a121d23a1bc6dd201e097c240c"
@@ -135,6 +139,10 @@
   70,
   "107d2ae6b33b63803926a0d10b2a659a08c5368d7dac903ea8050ff98c055579"
  ],
+ "picture_peek": [
+  70,
+  "53dfe003818ca4bc7ba545cddba44bb54b1abce35b00533ae74cee0e5e67be75"
+ ],
  "pinned": [
   70,
   "a24d1f6198f451fe905b59c31f4afad0b5d99d71ae0aa8f3d2589776f75929bc"
@@ -150,6 +158,10 @@
  "points_games": [
   2,
   "b359bc8387310d17a33b8138ff3f506dd1c1f6710116284c595b4895be456e1e"
+ ],
+ "pond_cast": [
+  84,
+  "b8512cb97cdb1898720177755b37512fd54e52eddcba666ea022179c0c8439b9"
  ],
  "prism": [
   70,
@@ -190,6 +202,10 @@
  "ticker": [
   70,
   "2f159dfb531d2b5817ee602c701e2079902d8706a77a376c0a03cebc81b821d3"
+ ],
+ "tier_vote": [
+  70,
+  "969ebffbc5418d45fcfd815fe8260dbdb72fc5950919e5188ccbe093ca6eeab2"
  ],
  "tilt": [
   70,
