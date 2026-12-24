@@ -46,6 +46,10 @@ EXTRA = [
      "Word Bloom's words come from SCOWL 2020.12.07 (Copyright 2000-2018 by Kevin Atkinson and others). The "
      "full notice is NOTICE.txt beside the word list in the plugin store's assets/word_bloom folder. Source: "
      "http://wordlist.aspell.net/"),
+    ("Free meme templates (Critter Memes plugin)", "CC0 or public domain",
+     "Old paintings and photos from Wikimedia Commons, cut and made smaller. Each one's artist, licence and source is "
+     "in NOTICE.txt beside them, in the plugin store's assets/critter_memes/templates folder. "
+     "https://commons.wikimedia.org/"),
     ("adb (Android platform-tools)", "Apache 2.0 / Android SDK terms",
      "Not shipped with SprigCast: downloaded from Google on request, for Android Screen, into SprigCast's app "
      "data with Google's NOTICE.txt beside it. It runs as a separate program. Terms: "

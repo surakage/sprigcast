@@ -545,10 +545,11 @@ def _outlined_text(p, font, rows: list[str], centre_x: float, first_baseline: fl
         p.drawPath(path)
 
 
-def _fit_art(art, w: float, h: float):
+def _fit_art(art, w: float, h: float, fill: bool = False):
     from PySide6.QtCore import Qt
 
-    return art.scaled(int(w), int(h), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    keep = Qt.AspectRatioMode.KeepAspectRatioByExpanding if fill else Qt.AspectRatioMode.KeepAspectRatio
+    return art.scaled(int(w), int(h), keep, Qt.TransformationMode.SmoothTransformation)
 
 
 def _name_tag(p, name: str, w: float, y: float) -> None:
@@ -568,6 +569,11 @@ def _name_tag(p, name: str, w: float, y: float) -> None:
     p.drawText(QRectF(0, y, w, 44), Qt.AlignmentFlag.AlignCenter, label)
 
 
+def _is_photo(meme: dict) -> bool:
+    """A webcam still or a free template: a whole picture that fills its frame (a critter stands in it)."""
+    return meme.get("id") == CAM or str(meme.get("id") or "").startswith("t:")
+
+
 def _classic(p, meme: dict, art, w: int) -> None:
     """The classic: a dark card, the picture, big outlined white lines at the top and the bottom."""
     from PySide6.QtCore import QRectF
@@ -577,10 +583,10 @@ def _classic(p, meme: dict, art, w: int) -> None:
     p.setBrush(QColor("#151c19"))
     p.drawRoundedRect(QRectF(2, 2, w - 4, CARD - 4), 28, 28)
     if art is not None and not art.isNull():
-        webcam = meme.get("id") == CAM
-        fit = _fit_art(art, w - 8 if webcam else CARD * 0.9, CARD - 8 if webcam else CARD * 0.78)
+        photo_like = _is_photo(meme)
+        fit = _fit_art(art, w - 8 if photo_like else CARD * 0.9, CARD - 8 if photo_like else CARD * 0.78)
         p.save()
-        if webcam:  # a photo fills the card
+        if photo_like:  # a photo fills the card
             from PySide6.QtGui import QPainterPath
 
             clip = QPainterPath()
@@ -651,9 +657,9 @@ def _polaroid(p, meme: dict, art, w: int) -> None:
     p.setBrush(QColor("#2b3a33"))
     p.drawRect(photo)
     if art is not None and not art.isNull():
-        webcam = meme.get("id") == CAM
-        fit = _fit_art(art, photo.width() if webcam else photo.width() * 0.95,
-                       photo.height() if webcam else photo.height() * 0.98)
+        photo_like = _is_photo(meme)
+        fit = _fit_art(art, photo.width() if photo_like else photo.width() * 0.95,
+                       photo.height() if photo_like else photo.height() * 0.98, fill=photo_like)
         p.save()
         p.setClipRect(photo)
         p.drawImage(int(photo.center().x() - fit.width() / 2), int(photo.center().y() - fit.height() / 2), fit)

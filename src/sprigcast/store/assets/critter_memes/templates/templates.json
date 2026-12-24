@@ -1,2 +1,125 @@
-{"about": "Free meme templates (user 2026-12-23): pictures with no text, CC0 or public domain only. Each row: id, name, file (a .webp here), source (the page it came from), licence. Made by tools/meme_templates.py.",
- "templates": []}
+{
+ "about": "Free meme templates (user 2026-12-23): pictures with no text, CC0 or public domain only. Made by tools/meme_templates.py.",
+ "templates": [
+  {
+   "id": "poker",
+   "name": "Poker Dogs",
+   "file": "poker.webp",
+   "artist": "Cassius Marcellus Coolidge",
+   "source": "https://commons.wikimedia.org/wiki/File:A_Friend_in_Need_1903_C.M.Coolidge.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "scream",
+   "name": "The Scream",
+   "file": "scream.webp",
+   "artist": "Edvard Munch",
+   "source": "https://commons.wikimedia.org/wiki/File:Edvard_Munch,_1893,_The_Scream,_oil,_tempera_and_pastel_on_cardboard,_91_x_73_cm,_National_Gallery_of_Norway.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "desperate",
+   "name": "Panicking Man",
+   "file": "desperate.webp",
+   "artist": "Gustave Courbet",
+   "source": "https://commons.wikimedia.org/wiki/File:Gustave_Courbet_-_Le_D%C3%A9sesp%C3%A9r%C3%A9_(1843).jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "pointing",
+   "name": "Pointing Man",
+   "file": "pointing.webp",
+   "artist": "Joseph Ducreux",
+   "source": "https://commons.wikimedia.org/wiki/File:Ducreux1.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "monalisa",
+   "name": "Mona Lisa",
+   "file": "monalisa.webp",
+   "artist": "Leonardo da Vinci",
+   "source": "https://commons.wikimedia.org/wiki/File:Mona_Lisa,_by_Leonardo_da_Vinci,_from_C2RMF_retouched.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "gothic",
+   "name": "Unimpressed Couple",
+   "file": "gothic.webp",
+   "artist": "Grant Wood",
+   "source": "https://commons.wikimedia.org/wiki/File:Grant_Wood_-_American_Gothic_-_Google_Art_Project.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "smirk",
+   "name": "Smirking Cavalier",
+   "file": "smirk.webp",
+   "artist": "Frans Hals",
+   "source": "https://commons.wikimedia.org/wiki/File:Cavalier_soldier_Hals-1624x.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "sideeye",
+   "name": "Side Eye",
+   "file": "sideeye.webp",
+   "artist": "",
+   "source": "https://commons.wikimedia.org/wiki/File:Georges_de_La_Tour_-_Cheater_with_the_Ace_of_Diamonds_-_WGA12334.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "medusa",
+   "name": "Yelling Head",
+   "file": "medusa.webp",
+   "artist": "Caravaggio",
+   "source": "https://commons.wikimedia.org/wiki/File:Medusa_by_Caravaggio.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "ouch",
+   "name": "Ouch",
+   "file": "ouch.webp",
+   "artist": "Caravaggio",
+   "source": "https://commons.wikimedia.org/wiki/File:Michelangelo_Caravaggio_061.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "almost",
+   "name": "Almost Touching",
+   "file": "almost.webp",
+   "artist": "Michelangelo",
+   "source": "https://commons.wikimedia.org/wiki/File:Michelangelo_-_Creation_of_Adam_(cropped).jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "clubs",
+   "name": "Club Fight",
+   "file": "clubs.webp",
+   "artist": "",
+   "source": "https://commons.wikimedia.org/wiki/File:Francisco_de_Goya_y_Lucientes_-_Duelo_a_garrotazos.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "clifftop",
+   "name": "Man On A Cliff",
+   "file": "clifftop.webp",
+   "artist": "Caspar David Friedrich",
+   "source": "https://commons.wikimedia.org/wiki/File:Caspar_David_Friedrich_-_Wanderer_above_the_sea_of_fog.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "moonwalk",
+   "name": "Moon Walk",
+   "file": "moonwalk.webp",
+   "artist": "Neil A. Armstrong",
+   "source": "https://commons.wikimedia.org/wiki/File:Aldrin_Apollo_11.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "floating",
+   "name": "Lost In Space",
+   "file": "floating.webp",
+   "artist": "NASA",
+   "source": "https://commons.wikimedia.org/wiki/File:Bruce_McCandless_II_during_EVA_in_1984.jpg",
+   "licence": "Public domain"
+  }
+ ]
+}

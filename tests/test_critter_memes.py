@@ -85,7 +85,7 @@ def test_each_viewer_waits_between_memes_and_ignored_accounts_cant_send(memes, m
 
 def test_every_critter_can_be_captioned_and_the_list_sent_stays_small(memes):
     m, _vr, _wallet, _said = memes
-    ids = [row[0] for row in m.pictures(m._SETTINGS)]
+    ids = [row[0] for row in m.pictures({**m._SETTINGS, "templates": False})]
     assert len(ids) == 151 and all(i.startswith("c:") for i in ids)
     menu = m.menu(m._SETTINGS)
     assert menu["critters"] and menu["pics"] == [] and not menu["cam"]
@@ -328,3 +328,21 @@ def test_snap_the_streamer_takes_bits_and_a_no_saves_the_snap(memes, monkeypatch
     pouch["twitch:1"]["snap"] = 0
     assert m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=api, saved=True) == "You don't have a saved snap."
     assert len(vr.waiting()) == waiting
+
+
+def test_the_free_templates_are_free_small_and_can_be_captioned(memes):
+    """(user 2026-12-23 "commercial free meme templates as well just the image")"""
+    m, vr, _wallet, _said = memes
+    rows = m.templates()
+    assert len(rows) >= 15 and len({t["id"] for t in rows}) == len(rows)
+    notice = (m.TEMPLATES / "NOTICE.txt").read_text("utf-8")
+    for t in rows:
+        assert t["licence"].startswith(("CC0", "Public domain")), t["id"]
+        assert t["source"].startswith("https://commons.wikimedia.org/") and t["source"] in notice, t["id"]
+    assert {p.stem for p in m.TEMPLATES.glob("*.webp")} == {t["id"] for t in rows}  # none without its source
+    assert sum(p.stat().st_size for p in m.TEMPLATES.glob("*.webp")) < 1024 * 1024
+    listed = m.menu(m._SETTINGS)["templates"]
+    assert ["t:scream", "The Scream"] in listed and not m.menu({**m._SETTINGS, "templates": False})["templates"]
+    assert m.from_viewer("twitch:1", "Fern", "t:scream", "when chat", "is right").startswith("Sent!")
+    vr.approve(vr.waiting()[-1]["n"])
+    assert _settle(m, m.QUEUE[-1]) not in (None, False)

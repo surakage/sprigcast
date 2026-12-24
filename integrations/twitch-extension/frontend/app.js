@@ -987,8 +987,9 @@ function memePicks() {
   const memes = state.memes;
   if (!memes) return [];
   const out = memes.cam ? [["cam", "Snap the Streamer"]] : [];
+  out.push(...(memes.templates || []));  // free pictures that ship with it (before the 151 critters, to be seen)
   if (memes.critters) for (const c of state.village) out.push([`c:${c.name.toLowerCase()}`, c.name]);
-  return out.concat(memes.templates || [], memes.pics || []);  // templates: free (CC0) pictures that ship with it
+  return out.concat(memes.pics || []);
 }
 
 function memePicture(id) {
