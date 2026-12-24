@@ -250,18 +250,23 @@ def window_style() -> str:
              f" font-weight: 600; }}"
              f"#settingsWindow QLineEdit:disabled, #settingsWindow QComboBox:disabled {{ color: {t.LABEL}; }}")
     return f"""
-#settingsWindow {{ background: {t.BG}; border: none; }}
-#settingsSide {{ background: {t.SECTION}; border: 1px solid {t.SECTION_EDGE}; border-radius: 20px; }}
+#settingsWindow {{ background: {t.PANE_LINE}; border: none; }}
+#settingsBar {{ background: {t.PANE_FILL}; border: none; }}
+#settingsPage {{ background: {t.BG}; border: none; }}
+#settingsSide {{ background: {t.PANE_FILL}; border: none; border-radius: 0px; }}
 #settingsNav {{ background: transparent; border: none; padding: 0px; outline: none; font-weight: 700; }}
-#settingsNav::item {{ color: {t.TEXT_BRIGHT}; padding: 9px 10px; margin: 3px 0px; border-radius: 12px; border: none; }}
-#settingsNav::item:hover {{ background: {t.PANEL}; }}
-#settingsNav::item:selected {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT}; }}
+#settingsNav::item {{ color: {t.TEXT_BRIGHT}; padding: 9px 10px; margin: 3px 0px; border-radius: 12px;
+    border: 1px solid transparent; }}
+#settingsNav::item:hover {{ background: {t.RAISED}; }}
+#settingsNav::item:selected {{ background: {t.RAISED}; color: {t.TEXT_BRIGHT}; border: 1px solid {t.shade(t.RAISED, 0.18 if t.mode_in_use != "light" else -0.14)};
+    font-weight: 800; }}
 #settingsSearch {{ padding-left: 8px; }}
 #expertLabel {{ color: {t.TEXT}; }}
-#settingsWindow QGroupBox {{ background: {t.SECTION}; border: 1px solid {t.SECTION_EDGE}; border-radius: 20px;
-    margin-top: 0px; padding: 52px 18px 16px 18px; font-size: {SECTION_TITLE_PX}px; font-weight: 800; }}
-#settingsWindow QGroupBox::title {{ subcontrol-origin: padding; subcontrol-position: top left; left: 18px;
-    top: 16px; padding: 0px; color: {t.TEXT_BRIGHT}; font-size: {SECTION_TITLE_PX}px; font-weight: 800;
+#settingsWindow QGroupBox {{ background: transparent; border: none; border-top: 1px solid {t.PANE_LINE};
+    border-radius: 0px; margin-top: 27px; padding: 0px 0px 2px 0px; font-size: {SECTION_TITLE_PX}px;
+    font-weight: 800; }}
+#settingsWindow QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 0px;
+    top: 4px; padding: 0px; color: {t.TEXT_BRIGHT}; font-size: {SECTION_TITLE_PX}px; font-weight: 800;
     background: transparent; padding-left: 0px; }}
 #settingsWindow QGroupBox QLabel {{ color: {ink}; }}
 #settingsWindow QGroupBox QCheckBox, #settingsWindow QGroupBox QRadioButton {{ color: {ink}; }}
@@ -281,10 +286,12 @@ def window_style() -> str:
 #settingsWindow QDoubleSpinBox::up-button, #settingsWindow QDoubleSpinBox::down-button {{
     border: none; background: transparent; width: 18px; }}
 #settingsWindow QTabWidget::pane {{ border: none; background: transparent; top: 8px; }}
+#settingsWindow QLabel#placeCell {{ padding: 7px 0px; }}
+#settingsWindow QTabBar {{ background: {t.PANE_FILL}; border: 1px solid {t.PANE_LINE}; border-radius: 18px; }}
 #settingsWindow QTabBar::tab {{ background: transparent; color: {tab_ink}; font-weight: {tab_weight}; border: none; border-radius: 15px;
-    padding: 7px 18px; margin-right: 6px; min-height: 18px; }}
+    padding: 7px 16px; margin: 3px 2px 3px 3px; min-height: 18px; }}
 #settingsWindow QTabBar::tab:hover {{ background: {t.PANEL}; color: {t.TEXT}; }}
-#settingsWindow QTabBar::tab:selected {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT}; font-weight: 600;
+#settingsWindow QTabBar::tab:selected {{ background: {t.pick_fill()}; color: {t.PICK_TEXT}; font-weight: 800;
     border: none; }}
 #settingsWindow QScrollArea {{ background: transparent; border: none; }}
 #settingsWindow QScrollArea > #qt_scrollarea_viewport, #settingsWindow QScrollArea > #qt_scrollarea_viewport > QWidget
@@ -533,8 +540,11 @@ class FpsPick(Segmented):
 
 TAB_GAP = 6  # under a page's short tabs
 SECTION_GAP = 14  # between a page's section cards
-SHORT_STYLE = ("#settingsWindow QGroupBox { padding: 44px 16px 10px 16px; }"
-               "#settingsWindow QGroupBox::title { top: 12px; left: 16px; }")
+FLAT_SECTION_GAP = 16  # (0.8 flat) under a section's last line, before the next title
+SHORT_STYLE = ("#settingsWindow QGroupBox { margin-top: 23px; padding: 0px; }"  # (0.8 flat) fits 1024×768
+               "#settingsWindow QGroupBox::title { top: 1px; left: 0px; }"
+               "#settingsWindow QTabWidget::pane { top: 2px; }"
+               "#settingsWindow QLabel#placeCell { padding: 5px 0px; }")
 
 
 def fill_down(card: QGroupBox) -> None:
@@ -562,6 +572,18 @@ def _page(*widgets: QWidget, stretch: bool = True) -> QWidget:
     return page
 
 
+def _one_left_edge(card: QWidget) -> None:
+    """(0.8 flat, Petal 408) a section has no card edge any more, so what's in it (hints, fields, a section inside it)
+    starts where its rows' names do: the old card insets come off its layouts' sides."""
+    for box in [card, *card.findChildren(QGroupBox)]:
+        lay = box.layout()
+        if lay is None:
+            continue
+        m = lay.contentsMargins()
+        if m.left() > 2 or m.right() > 2:
+            lay.setContentsMargins(2, m.top(), 2, m.bottom())
+
+
 def _put_away(widget: QWidget) -> bool:
     """Hidden on purpose (Privacy where it isn't offered), not merely not shown yet."""
     return widget.isHidden() and widget.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide)
@@ -581,7 +603,7 @@ class CardColumns(QWidget):
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setHorizontalSpacing(SECTION_GAP + 2)
-        self.grid.setVerticalSpacing(SECTION_GAP + 2)
+        self.grid.setVerticalSpacing(FLAT_SECTION_GAP)  # (0.8 flat) a section's title line already sets it apart
         self.count = self.MOST
         for column in range(self.MOST):
             self.grid.setColumnStretch(column, 1)
@@ -596,6 +618,7 @@ class CardColumns(QWidget):
             box.setMinimumContentsLength(max(8, min(longest * 3 // 4, 22)) if in_row else 8)
         card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Maximum)  # (0.8) as tall as its rows
+        _one_left_edge(card)
         self.cards.insert(len(self.cards) if at is None else min(at, len(self.cards)), card)
         card.setProperty("wideCard", wide)
         card.installEventFilter(self)  # shown or hidden later (Expert rows, a Twitch-only card): laid out again
@@ -653,7 +676,8 @@ class CardColumns(QWidget):
             tall = [0] * count
             gap = self.grid.verticalSpacing()
             for card in run:
-                at = tall.index(min(tall))
+                pin = card.property("pinColumn")  # (0.8 flat) a page that says which column a section is in
+                at = min(int(pin), count - 1) if pin is not None else tall.index(min(tall))
                 columns[at].addWidget(card)
                 tall[at] += card.sizeHint().height() + gap
             for at, column in enumerate(columns):
@@ -717,7 +741,7 @@ class _Picks(Segmented):
 
 
 THEME_TILES_ACROSS = 6  # theme tiles a row: the Theme card is the page wide
-SECTION_TITLE_PX = 17  # card titles: bold, no leaf (V1 mockup 26)
+SECTION_TITLE_PX = 15  # (0.8 flat) a section's title over its rows: bold, no card
 SIDE_WIDTH = 236  # the side panel (V1 mockup 26)
 SIDE_COMPACT = 76  # folded to its icon tiles on a narrow window
 NAV_ICON = 28
@@ -885,7 +909,7 @@ class SettingsWindow(SimplePages, QDialog):
         self._expert_label, self._expert_row = expert_label, expert_row
         side.addLayout(expert_row)
 
-        self.page_title = heading(tr("Settings"), 24)
+        self.page_title = heading(tr("Settings"), 20)
         self.page_title.setMinimumWidth(0)
         top = QHBoxLayout()
         top.setSpacing(16)
@@ -924,16 +948,34 @@ class SettingsWindow(SimplePages, QDialog):
             foot.addWidget(button)
         self.save_button.setDefault(True)
         short = getattr(self, "_short", False)
+        # (0.8 flat, user 12-23 "Flat style everywhere"): a header bar and a footer bar, the page rail as a flat pane,
+        # the page on the well shade; one hairline between each (the window's own colour behind them)
         middle = QHBoxLayout()
-        middle.setSpacing(16)
+        middle.setContentsMargins(0, 0, 0, 0)
+        middle.setSpacing(1)
         middle.addWidget(side_panel)
-        middle.addWidget(self.stack, 1)
+        page = QWidget()
+        page.setObjectName("settingsPage")
+        page.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        page_box = QVBoxLayout(page)
+        page_box.setContentsMargins(*((16, 8, 12, 4) if short else (24, 14, 16, 6)))
+        page_box.addWidget(self.stack)
+        middle.addWidget(page, 1)
+        self._page_box = page_box
+        head_bar, foot_bar = QWidget(), QWidget()
+        for bar, box in ((head_bar, top), (foot_bar, foot)):
+            bar.setObjectName("settingsBar")
+            bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            bar.setLayout(box)
+        top.setContentsMargins(*((16, 8, 16, 8) if short else (24, 12, 20, 12)))
+        foot.setContentsMargins(*((16, 8, 16, 8) if short else (24, 10, 20, 10)))
+        self._head_bar, self._foot_bar = head_bar, foot_bar
         root = QVBoxLayout(self)
-        root.setContentsMargins(*((18, 12, 18, 12) if short else (24, 20, 24, 18)))
-        root.setSpacing(10 if short else 16)
-        root.addLayout(top)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(1)
+        root.addWidget(head_bar)
         root.addLayout(middle, 1)
-        root.addLayout(foot)
+        root.addWidget(foot_bar)
         self._side_panel, self._side_layout = side_panel, side
         self._compact: bool | None = None
         self._show_restart_note()
@@ -1588,6 +1630,11 @@ class SettingsWindow(SimplePages, QDialog):
             q.looks_changed = self.stream_page.show_outputs
             q.optimize.setEnabled(not (self.streaming or self.recording))
             q.optimize.clicked.connect(self._optimize)
+            if self._short:  # (0.8 flat) a short screen: each look's name and numbers on one line, snugger gaps
+                for tile in q.looks.values():
+                    tile.compact()
+                q.cards.grid.setVerticalSpacing(8)
+                q.cards._lay_out(q.cards.count, force=True)
             q.show_places(self.stream_page.outputs, self.collection.canvases)
             self._show_encoder_room()
             QTimer.singleShot(0, self, lambda: self._tab_changed(self.stack.currentIndex()))

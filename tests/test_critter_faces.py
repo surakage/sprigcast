@@ -1,0 +1,399 @@
+"""Critter Faces: face filters that follow the streamer's face (user 2026-12-23), and the faces they're handed."""
+
+import math
+import sys
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from sprigcast import plugin_store
+from sprigcast.core import drawn, faces, painted
+
+pytest.importorskip("PySide6.QtWidgets")
+
+
+@pytest.fixture
+def cf(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(painted, "DRAW_ASIDE", False)
+    plugin = next(p for p in plugin_store.catalog() if p.id == "critter_faces")
+    assert plugin_store.install(tmp_path / "plugins", plugin) is None
+    module = sys.modules["sprigcast_plugin_critter_faces"]
+    module._SETTINGS.clear()
+    module._SETTINGS.update(module.CritterFacesSource.defaults)
+    module.PICK.clear()
+    said = []
+    monkeypatch.setattr(module.community, "say", said.append)
+    module.said = said
+    faces.forget()
+    yield module
+    faces.forget()
+
+
+def face(x=0.5, y=0.42, gap=0.08, roll=0.0, **more):
+    """A face as the finder hands it over (0 to 1 of the canvas)."""
+    a = math.radians(roll)
+    dx, dy = math.cos(a) * gap / 2, math.sin(a) * gap / 2 * 16 / 9
+    up = (math.sin(a) * 9 / 16, -math.cos(a))
+    out = {"box": (x - gap, y - gap, 2 * gap, 3 * gap), "eyes": ((x - dx, y - dy), (x + dx, y + dy)),
+           "top": (x + up[0] * 0.15, y + up[1] * 0.15), "chin": (x - up[0] * 0.28, y - up[1] * 0.28),
+           "mouth": (x - up[0] * 0.15, y - up[1] * 0.15), "score": 0.9, "id": 1}
+    out.update(more)
+    return out
+
+
+def test_faces_keep_what_filters_follow_with():
+    mesh = [(0.5 + i / 10000, 0.4, 0.01) for i in range(468)]
+    faces.publish([face(roll=10, yaw=12.0, mouth_open=0.4, eye_open=(1.0, 0.2), skin=0.38, mesh=mesh)], now=1.0)
+    got = faces.latest(now=1.1)[0]
+    assert got["yaw"] == 12.0 and got["mouth_open"] == 0.4 and got["eye_open"] == (1.0, 0.2)
+    assert got["skin"] == 0.38 and len(got["mesh"]) == 468 and got["id"] == 1 and "top" in got
+    faces.publish([face(mesh=mesh[:10], yaw=500)], now=2.0)  # a short mesh and a yaw that can't be are left out
+    got = faces.latest(now=2.0)[0]
+    assert "mesh" not in got and "yaw" not in got
+
+
+def test_the_mesh_is_asked_for_only_while_a_filter_needs_it():
+    faces.want(1.5, now=10.0)
+    assert faces.wanted(now=10.5) and not faces.DETAIL and faces.RATE == faces.CALM
+    faces.want(1.5, now=10.0, detail=True)
+    assert faces.wanted(now=11.0) and faces.DETAIL and faces.RATE == faces.QUICK
+    assert not faces.wanted(now=12.0) and not faces.DETAIL
+
+
+def test_filters_by_name(cf):
+    assert cf.filter_named("sloth") == "sloth"
+    assert cf.filter_named("Heart Eyes") == "hearts"
+    assert cf.filter_named("!face apple please") == "apple"
+    assert cf.filter_named("Heart Freckles") == "love" and cf.filter_named("mustache") == "stache"
+    assert cf.filter_named("spaceship") is None
+    assert {cf.kind_of(n) for n in ("fox", "apple", "glasses")} == {"paint", "fruit", "props"}
+
+
+def test_the_one_euro_filter_stays_still_and_keeps_up():
+    from sprigcast.store.critter_faces import OneEuro
+
+    f = OneEuro()
+    rng = np.random.default_rng(1)
+    still = [f(np.array([100.0]) + rng.normal(0, 1.0, 1), i / 30)[0] for i in range(60)]
+    assert np.std(still[30:]) < 0.5  # the finder's jitter, calmed
+    moved = [f(np.array([100.0 + 20 * i]), 2 + i / 30)[0] for i in range(30)]
+    assert moved[-1] > 100 + 20 * 29 - 40  # a quick turn isn't left behind
+
+
+def test_ears_grow_from_the_top_of_the_head(cf):
+    look = cf.Look()
+    look.follow(face(roll=12), 0.0, cf.W, cf.H)
+    d = drawn.Drawn(cf.W, cf.H)
+    assert cf.draw_filter(d, "bunny", look, 0.3, extras=False)
+    top = look.v["top"]
+    ears = [p for p in d.places if "ear-bunny" in p.key]
+    assert len(ears) == 2
+    for place in ears:  # each ear's base is above the top of the face, along the face's own up
+        bx, by = place.transform[4], place.transform[5]
+        rise = (np.array([bx, by]) - top) @ look.v["up"]
+        assert 0 < rise < look.v["tall"] * 0.4
+    across = sorted((np.array([p.transform[4], p.transform[5]]) - top) @ look.v["right"] for p in ears)
+    assert across[0] < 0 < across[1] and abs(across[0] + across[1]) < 5  # either side of the middle, evenly
+
+
+def test_props_follow_the_eyes_and_tilt(cf):
+    look = cf.Look()
+    look.follow(face(roll=-15), 0.0, cf.W, cf.H)
+    d = drawn.Drawn(cf.W, cf.H)
+    cf.draw_filter(d, "glasses", look, 0.4, extras=False)
+    (prop,) = [p for p in d.places if "prop-glasses" in p.key]
+    a, b = prop.transform[0], prop.transform[1]
+    assert math.degrees(math.atan2(b, a)) == pytest.approx(-15, abs=2)
+
+
+LEAF = ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0))
+
+
+def meshed(turn=0.0, **more):
+    """A face with a rough mesh, turned `turn` degrees to the right of the picture."""
+    from sprigcast.store.critter_faces import CHIN, LEFT_EYE, LEFT_SIDE, LIPS, RIGHT_EYE, RIGHT_SIDE, TOP
+
+    a, r = math.radians(turn), 0.05
+    mesh = [(0.5, 0.45, 0.0)] * 468
+    mesh[TOP], mesh[CHIN] = (0.5, 0.3, 0.0), (0.5, 0.6, 0.0)
+    mesh[LEFT_SIDE] = (0.5 - r * math.cos(a), 0.45, -r * math.sin(a))
+    mesh[RIGHT_SIDE] = (0.5 + r * math.cos(a), 0.45, r * math.sin(a))
+    for ring, x, y in ((LEFT_EYE, -0.02, 0.42), (RIGHT_EYE, 0.02, 0.42), (LIPS, 0.0, 0.52)):
+        for i in ring:
+            mesh[i] = (0.5 + x * math.cos(a), y, 0.0)
+    return face(mesh=mesh, local={"mesh": mesh}, leaf=LEAF, source="cam", canvas="b", **{"skin": 0.5, **more})
+
+
+def drawn_with(cf, monkeypatch, name, one, able=True, background="room"):
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(drawn, "FACES", able)
+    look = cf.Look()
+    look.follow(one, 0.0, cf.W, cf.H)
+    d = drawn.Drawn(cf.W, cf.H)
+    if name in cf.FRUIT:
+        cf.behind_fruit(d, [look], 0.4, background)
+    cf.draw_filter(d, name, look, 0.4, extras=False)
+    return d, look
+
+
+def test_paint_and_fruit_wait_for_the_engine(cf, monkeypatch):
+    d, _ = drawn_with(cf, monkeypatch, "apple", meshed(), able=False)
+    assert not d.places and not d.faces  # nobody can be taken out: no fruit floating on the streamer
+    d, _ = drawn_with(cf, monkeypatch, "fox", meshed(), able=False)
+    assert d.places and not d.faces  # the ears, not the paint
+
+
+def test_paint_goes_on_the_face_under_the_ears_own_pictures(cf, monkeypatch):
+    d, look = drawn_with(cf, monkeypatch, "fox", meshed())
+    (paint,) = d.faces
+    assert paint.kind == 1 and paint.key == "cf:paint-fox.webp"
+    assert np.allclose(paint.points, look.mesh)
+
+
+def test_you_become_the_fruit(cf, monkeypatch):
+    """The person is covered first, then the fruit, then their own eyes and mouth inside it."""
+    d, look = drawn_with(cf, monkeypatch, "apple", meshed())
+    hide, parts = d.faces
+    assert (hide.kind, hide.before if hasattr(hide, "before") else 0) == (3, 0) and parts.kind == 2
+    fruit = d.places[0]
+    a, b, c, e, x, y = fruit.transform
+    across = [(x + a * fruit.x, y + e * fruit.y), (x + a * (fruit.x + fruit.w), y + e * (fruit.y + fruit.h))]
+    features = parts.points[list(cf.LEFT_EYE + cf.RIGHT_EYE + cf.LIPS), :2]
+    assert (features > across[0]).all() and (features < across[1]).all()
+    assert across[1][1] - across[0][1] < 0.91 * cf.H  # whole
+
+
+@pytest.mark.parametrize("turn", (-30, 30))
+def test_the_fruit_turns_with_the_head(cf, monkeypatch, turn):
+    ahead, _ = drawn_with(cf, monkeypatch, "lemon", meshed())
+    d, look = drawn_with(cf, monkeypatch, "lemon", meshed(turn))
+    assert look.yaw == pytest.approx(turn, abs=1)
+    assert any(f"{turn:+03d}" in p.key for p in d.places)
+    moved = d.faces[1].points[list(cf.LIPS), 0].mean() - ahead.faces[1].points[list(cf.LIPS), 0].mean()
+    assert moved * turn > 0  # the face goes round with it
+
+
+def test_the_fruit_nods_with_the_head(cf, monkeypatch):
+    """user 2026-12-24: "model every fruit for more freedom": a picture of it bent the way the head is comes in."""
+    for bow, row in ((cf.LEVEL + 24, "-25"), (cf.LEVEL - 24, "+25"), (cf.LEVEL, None)):
+        monkeypatch.setattr(drawn, "ENGINE", True)
+        monkeypatch.setattr(drawn, "FACES", True)
+        look = cf.Look()
+        look.follow(meshed(), 0.0, cf.W, cf.H)
+        look.bow = bow
+        d = drawn.Drawn(cf.W, cf.H)
+        cf.draw_filter(d, "tomato", look, 0.4, extras=False)
+        keys = [p.key for p in d.places]
+        assert any(k.endswith("+00+00.webp") for k in keys) or row
+        assert [k for k in keys if not k.endswith("+00.webp")] == ([f"cf:fruit-tomato+00{row}.webp"] if row else [])
+
+
+@pytest.mark.parametrize("mirrored", (False, True))
+def test_a_plain_colour_behind_the_fruit_covers_just_the_camera(cf, monkeypatch, mirrored):
+    leaf = ((0.25, 0.5), (0.75, 0.5), (0.25, 1.0), (0.75, 1.0))
+    one = meshed()
+    one["leaf"] = (leaf[1], leaf[0], leaf[3], leaf[2]) if mirrored else leaf
+    d, _ = drawn_with(cf, monkeypatch, "apple", one, background="green")
+    assert [on.kind for on in d.faces] == [2]  # nobody needs cutting out
+    p = d.places[0]
+    a, b, c, e, x, y = p.transform
+    ends = [(x + a * u + c * v, y + b * u + e * v) for u, v in ((p.x, p.y), (p.x + p.w, p.y + p.h))]
+    assert np.allclose(ends, [(0.25 * cf.W, 0.5 * cf.H), (0.75 * cf.W, cf.H)], atol=1)
+
+
+def test_ears_stay_whole_near_the_top(cf):
+    for y in (0.42, 0.38):
+        look = cf.Look()
+        look.follow(face(y=y), 0.0, cf.W, cf.H)
+        d = drawn.Drawn(cf.W, cf.H)
+        cf.draw_filter(d, "bunny", look, 0.3, extras=False)
+        ears = [p for p in d.places if "ear-bunny" in p.key]
+        assert len(ears) == 2 and all(p.transform[5] + p.transform[3] * p.y >= 0 for p in ears)
+
+
+def test_faces_keep_where_the_camera_is():
+    faces.publish([meshed()], now=1.0)
+    got = faces.latest(now=1.0)[0]
+    assert got["leaf"] == LEAF and len(got["local"]["mesh"]) == 468 and got["source"] == "cam"
+
+
+def test_skin_picks_the_whisker_colour(cf):
+    info = cf.ARTWORK.info()
+    assert "bunny@deep" in info["paint"] and "bunny" in info["paint"]
+
+
+def test_a_viewer_picks_a_filter_for_leaves(cf, monkeypatch):
+    from sprigcast import chat_bot, viewer_requests
+
+    charged = []
+    monkeypatch.setattr(viewer_requests, "charge", lambda key, cost: charged.append((key, cost)) or "")
+    monkeypatch.setattr(chat_bot, "viewer_key", lambda m: f"twitch:{m.user}")
+    msg = SimpleNamespace(text="!face bunny", user="Fern", badges=(), platform="twitch")
+    assert "Bunny" in cf.from_chat(msg, now=100.0)
+    assert charged == [("twitch:Fern", 200)]
+    assert cf.on_now(cf._SETTINGS, now=101.0) == "bunny"
+    assert cf.from_chat(SimpleNamespace(text="!face fox", user="Moss", badges=(), platform="twitch"), 103.0) == ""
+    assert cf.on_now(cf._SETTINGS, now=200.0) == "sloth"  # the pick ran out: the streamer's own is back
+    assert "Sloth Face" in cf.from_chat(SimpleNamespace(text="!face", user="Moss", badges=(), platform="twitch"), 300)
+
+
+def test_every_filter_has_a_preview(cf):
+    for key, _label in cf.FILTERS:
+        image = cf.CritterFacesSource.sample({"filter": key}, 0.25)
+        assert not image.isNull()
+
+
+def test_the_leaf_waits_for_a_face(cf):
+    from sprigcast.core.source import create_source
+
+    src = create_source(cf.KIND, "cf1", {"filter": "glasses"})
+    src.video_frame()
+    assert "looking for your face" in src.status
+    faces.publish([face()])
+    out = src.video_frame()
+    assert out is not None and src.status == "showing Round Specs"
+
+
+def test_a_beauty_look_goes_under_the_filter_and_never_on_the_fruit(cf, monkeypatch):
+    calls = []
+
+    class Canvas(drawn.Drawn):
+        def face_beauty(self, face, points, **how):
+            calls.append(("beauty", how))
+
+        def face_paint(self, key, image, face, points, opacity=1.0, light=0.4):
+            calls.append((key, round(opacity, 2)))
+
+        def face_parts(self, *_a, **_k):
+            calls.append("parts")
+
+    monkeypatch.setattr(drawn, "FACES", True)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(drawn, "BEAUTY", True, raising=False)
+    look = cf.Look()
+    look.follow(meshed(skin=0.3), 0.0, cf.W, cf.H)
+    cf.draw_filter(Canvas(cf.W, cf.H), "fox", look, 0.3, beauty="glam", amount=0.5)
+    assert [c[0] for c in calls] == ["beauty", "cf:paint-glam@deep.webp", "cf:paint-fox.webp"]  # deep skin's own shades
+    assert calls[0][1] == {"smooth": 0.5, "eyes": 0.5, "under": 0.5, "glow": 0.5} and calls[1][1] == 0.5
+    calls.clear()
+    cf.draw_filter(Canvas(cf.W, cf.H), "", look, 0.3, beauty="soft")  # with no filter on
+    assert calls == [("beauty", {"smooth": 0.7})]
+    calls.clear()
+    cf.draw_filter(Canvas(cf.W, cf.H), "apple", look, 0.3, beauty="glam")
+    assert calls == ["parts"]
+
+
+def test_an_engine_without_beauty_says_so(cf, monkeypatch):
+    monkeypatch.setattr(drawn, "BEAUTY", False, raising=False)
+    faces.publish([meshed()])
+    leaf = cf.CritterFacesSource("f", {"filter": "glasses", "beauty": "fresh"})
+    assert leaf.video_frame() is not None
+    assert "Round Specs and Fresh" in leaf.status and "newer SprigCast engine" in leaf.status
+    assert faces.DETAIL  # beauty follows the face mesh
+
+
+def test_every_filter_has_its_pictures(cf):
+    info = cf.ARTWORK.info()
+    for key, _name in cf.FILTERS:
+        kind = cf.kind_of(key)
+        if key in cf.REACTIONS + cf.SHAPES:  # nothing worn
+            continue
+        assert key in info[{"paint": "paint", "fruit": "fruit", "props": "props"}[kind]], key
+    assert {"glam", "glam@deep"} <= set(info["paint"]) and "lion" in info["props"]
+
+
+def test_pictures_no_longer_drawn_are_let_go(cf):
+    """user 2026-12-24: "to make this lighter": a filter that was tried doesn't stay in memory for the whole run."""
+    art = cf._Art()
+    file = art.info()["fruit"]["apple"]["turns"]["0"]
+    assert art.image(file) is not None and art.image("stand-in.webp") is not None
+    start = cf.time.monotonic()
+    assert art.tidy(start + 6) == 0 and len(art._images) == 2  # still in use a moment ago
+    art._used["stand-in.webp"] = start + 30
+    assert art.tidy(start + 40) == 1 and list(art._images) == ["stand-in.webp"]
+    assert art.image(file) is not None  # and it's read again when it's wanted
+
+
+def reaction(cf, monkeypatch, name, change):
+    look = cf.Look()
+    look.follow(meshed(), 0.0, cf.W, cf.H)
+    look.started = -1.0
+    change(look)
+    d = drawn.Drawn(cf.W, cf.H)
+    cf.draw_filter(d, name, look, 0.4)
+    return [p.key for p in d.places]
+
+
+def test_reactions_wait_for_the_face_to_do_something(cf, monkeypatch):
+    """user 2026-12-24: "the more filters": an open mouth pours a rainbow, a blink sends up hearts, raised brows spark."""
+    still = lambda look: look.v.update(open=0.0)  # noqa: E731
+    for name in cf.REACTIONS:
+        assert reaction(cf, monkeypatch, name, still) == [], name
+    assert reaction(cf, monkeypatch, "rainbow", lambda look: look.v.update(open=0.4))
+    assert reaction(cf, monkeypatch, "blinks", lambda look: setattr(look, "blink_at", 0.2))
+
+    def raised(look):
+        cf.brows_up(look)  # learns where they rest
+        look.mesh = look.mesh.copy()
+        for brow, eye in ((105, 159), (334, 386)):  # a quarter further from the eye
+            look.mesh[brow] = look.mesh[eye] + (look.mesh[brow] - look.mesh[eye]) * 1.25
+
+    assert reaction(cf, monkeypatch, "sparks", raised)
+
+
+def test_a_guest_wears_a_filter_of_their_own(cf, monkeypatch):
+    """The biggest face is the streamer's; a second one wears the guest's filter, if one is picked."""
+    from sprigcast.core.source import create_source
+
+    worn = []
+    monkeypatch.setattr(cf, "draw_filter", lambda d, name, look, *a, **k: worn.append((name, round(look.v["tall"]))))
+    for guest, wants in (("witch", ["crown", "witch"]), ("", ["crown", "crown"]), ("apple", ["crown", "crown"])):
+        worn.clear()
+        src = create_source(cf.KIND, f"cf-{guest}", {"filter": "crown", "guest": guest})
+        faces.publish([face(x=0.2, gap=0.04, id=2, top=(0.2, 0.34), chin=(0.2, 0.56), mouth=(0.2, 0.5)), face()])
+        src.video_frame()
+        assert [name for name, _gap in sorted(worn, key=lambda w: -w[1])] == wants
+
+
+def test_face_shapes_move_the_face_and_take_the_touch_up_with_them(cf, monkeypatch):
+    """The engine reshapes the camera's own face (drawn.WARP). With a beauty look on, both go in one call."""
+    calls = []
+
+    class Canvas(drawn.Drawn):
+        def face_warp(self, face, points, moved, opacity=1.0):
+            calls.append(("warp", float(abs(moved - points).max())))
+
+        def face_beauty(self, face, points, moved=None, **how):
+            calls.append(("beauty", moved is not None))
+
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(drawn, "FACES", True)
+    monkeypatch.setattr(drawn, "BEAUTY", True, raising=False)
+    look = cf.Look()
+    look.follow(meshed(), 0.0, cf.W, cf.H)
+    look.started = -1.0
+    monkeypatch.setattr(drawn, "WARP", False, raising=False)
+    cf.draw_filter(Canvas(cf.W, cf.H), "bigeyes", look, 0.4)
+    assert calls == []  # an engine that can't: the face is left alone
+    monkeypatch.setattr(drawn, "WARP", True, raising=False)
+    for name in cf.SHAPES:
+        calls.clear()
+        cf.draw_filter(Canvas(cf.W, cf.H), name, look, 0.4)
+        assert [c[0] for c in calls] == ["warp"] and (calls[0][1] > 3 or name == "bigeyes"), name
+    calls.clear()
+    cf.draw_filter(Canvas(cf.W, cf.H), "tiny", look, 0.4, beauty="soft")
+    assert calls == [("beauty", True)]
+    moved = cf.shaped("tiny", look.mesh, look.v["gap"])
+    assert np.ptp(moved[:, 0]) == pytest.approx(np.ptp(look.mesh[:, 0]) * 0.8, rel=0.01)  # never under 0.8
+    points = np.zeros((468, 3), np.float32)  # big eyes: what's near an eye moves out from its middle, the rest stays
+    points[:, 0] = 1000
+    points[list(cf.LEFT_EYE), :2] = [(100 + 10 * math.cos(i), 100 + 10 * math.sin(i)) for i in range(16)]
+    grown = cf.shaped("bigeyes", points, 60.0)
+    middle = points[list(cf.LEFT_EYE), :2].mean(0)
+    before = np.linalg.norm(points[list(cf.LEFT_EYE), :2] - middle, axis=1)
+    after = np.linalg.norm(grown[list(cf.LEFT_EYE), :2] - middle, axis=1)
+    assert (after > before * 1.3).all() and (grown[0] == points[0]).all()

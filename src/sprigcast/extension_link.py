@@ -57,7 +57,9 @@ SETUP_RETRY_S = 300.0  # after a round that didn't get through
 MAX_SNAPSHOT = 4096
 BOARD_ROWS = 10
 KINDS = ("critter_catch", "chat_walkers", "fan_crown", "roll_call", "first_five", "punishments", "break_guard",
-         "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo")
+         "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo",
+         "tier_vote", "picture_peek", "letter_race", "pond_cast")
+GAME_BOARDS = ("tier_vote", "picture_peek", "letter_race", "pond_cast")  # stream_games.Board files
 BOT = "chat_points"  # the Chat Bot's points board (not a leaf: on while the bot's points are on for Twitch)
 LEVELS = "levels"  # the Chat Bot's levels board (on while levels are on for Twitch)
 LEVEL_ROWS = 15
@@ -132,6 +134,12 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
         rows = sorted((data.get("rows") or {}).values(), key=lambda r: (-r.get("leaves", 0), r.get("first", 0)))
         board("word_bloom", _rows([(r.get("name", ""), r.get("leaves", 0)) for r in rows]),
               str(data.get("month") or ""))
+    for kind in GAME_BOARDS:
+        if kind in on:
+            from sprigcast.stream_games import extension_rows
+
+            data = files.get(kind, {})
+            board(kind, _rows(extension_rows(data)), str(data.get("month") or ""))
     return out
 
 
@@ -552,7 +560,8 @@ class Link:
             files = {kind: community.load_json(community.account_file(name)) for kind, name in
                      (("critter_catch", "critter-catch.json"), ("fan_crown", "fan_crown.json"),
                       ("roll_call", "roll_call.json"), ("first_five", "first_five.json"),
-                      ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"))}
+                      ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"),
+                      *((kind, f"{kind}.json") for kind in GAME_BOARDS))}
             text = snapshot(on, files, monthly, live)
             if text != self._last_snapshot:
                 self._last_snapshot = text
@@ -566,7 +575,7 @@ class Link:
             bot = (live or {}).get("bot")
             if bot is not None:
                 jobs += self._bot_jobs(bot)
-            if {"acorn_toss", "critter_catch"} & on:  # each viewer's Pouch, medals and Stamp Card that changed
+            if {"acorn_toss", "critter_catch", "critter_memes"} & on:  # Pouches (saved snaps too), medals, Stamp Cards
                 from sprigcast import acorn_extras
 
                 rows = acorn_extras.twitch_rows(acorn_extras.take_changed(ACORN_PER_ROUND),
@@ -581,7 +590,7 @@ class Link:
                     jobs.append(("/v1/extras", text.encode(), "POST"))
             pictures = (live or {}).get("pictures")
             if pictures is not None:
-                text = pictures_text(pictures)
+                text = pictures_text(pictures, (live or {}).get("meme_pictures"))
                 if text != self._last_pictures:
                     self._last_pictures = text
                     jobs.append(("/v1/pictures", text.encode(), "POST"))
@@ -736,16 +745,20 @@ def extras_text(extras: dict) -> str:
     return text
 
 
-def pictures_text(pictures: dict[str, str]) -> str:
-    """Acorn Toss's own throwables' small pictures as the JSON sent, the last left out past MAX_PICTURES."""
-    kept: dict[str, str] = {}
-    size = 20
-    for key, url in pictures.items():
-        if size + len(key) + len(url) + 8 > MAX_PICTURES:
-            break
-        kept[key] = url
-        size += len(key) + len(url) + 8
-    return json.dumps({"throws": kept}, separators=(",", ":"))
+def pictures_text(pictures: dict[str, str], memes: dict[str, str] | None = None) -> str:
+    """Acorn Toss's own throwables' small pictures (and Critter Memes' own, under "memes") as the JSON sent, the last
+    left out past MAX_PICTURES: both count toward the one limit, throwables first."""
+    out: dict[str, dict[str, str]] = {"throws": {}}
+    if memes:
+        out["memes"] = {}
+    size = 40
+    for into, given in (("throws", pictures), ("memes", memes or {})):
+        for key, url in given.items():
+            if size + len(key) + len(url) + 8 > MAX_PICTURES:
+                break
+            out[into][key] = url
+            size += len(key) + len(url) + 8
+    return json.dumps(out, separators=(",", ":"))
 
 
 LINK = Link()
@@ -955,6 +968,9 @@ def look(api) -> None:
         live["extras"] = extras_now(found)
         if "acorn_toss" in found and (a := _loaded("acorn_toss")) is not None:
             live["pictures"] = a.thumbnails(found["acorn_toss"])
+        if "critter_memes" in found and (m := _loaded("critter_memes")) is not None:
+            live.setdefault("pictures", {})
+            live["meme_pictures"] = m.thumbnails(found["critter_memes"])
     on = set(found)
     from sprigcast import viewer_requests
 

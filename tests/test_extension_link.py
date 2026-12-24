@@ -571,6 +571,18 @@ def test_viewers_acts_go_to_their_plugin_and_answer_them_alone(monkeypatch):
     assert told_to == [("twitch:11", "Fern", 50)]
 
 
+def test_the_stream_games_boards_go_to_viewers():
+    from sprigcast import extension_link as el
+
+    rows = {"twitch:1": {"name": "Fern", "score": 30, "first": 2}, "kick:2": {"name": "Ivy", "score": 90, "first": 1},
+            "twitch:3": {"name": "Oak", "score": 0, "first": 3}}
+    files = {kind: {"month": "2026-12", "rows": rows} for kind in el.GAME_BOARDS}
+    shown = el.boards({"pond_cast", "tier_vote"}, files, {"tier_vote": False})
+    assert set(shown) == {"pond_cast", "tier_vote"}
+    assert shown["pond_cast"] == {"rows": [["Ivy", 90], ["Fern", 30]], "resets": "Jan 1"}
+    assert "resets" not in shown["tier_vote"]
+
+
 def test_walker_wins_board_shows_this_month_by_name_only(monkeypatch):
     """(user 2026-12-23, Rosemary's PR 2328) Chat Walkers' wins in the extension: this month, then all time."""
     month = ext.community.month_of(ext.time.time())
