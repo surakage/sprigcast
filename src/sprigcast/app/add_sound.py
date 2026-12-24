@@ -228,6 +228,8 @@ class _Finder(QObject):
 class KindTile(QAbstractButton):
     """One kind of sound: its tile, its name and a small line under it, ringed green when picked."""
 
+    TALL, SHORT = 78, 54
+
     def __init__(self, name: str, small: str, tile: tuple[str, str]):
         super().__init__()
         self.small = tt(small)
@@ -268,7 +270,12 @@ class KindTile(QAbstractButton):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        self.setToolTip(self.small if self.tight() else "")
+        tight = self.tight()
+        self.setToolTip(self.small if tight else "")
+        for tile in self.parentWidget().findChildren(KindTile) if self.parentWidget() is not None else (self,):
+            tall = self.SHORT if tight else self.TALL  # (Petal 409) the row hugs one line once the small one goes
+            if tile.height() != tall:
+                tile.setFixedHeight(tall)
         for other in self.parentWidget().findChildren(KindTile) if self.parentWidget() is not None else ():
             if other is not self:
                 other.setToolTip(other.small if self.tight() else "")
@@ -344,7 +351,7 @@ class SoundRow(QFrame):
         ends.setContentsMargins(0, 0, 0, 0)
         ends.addStretch(1)
         self.add = QPushButton(tt("Add"))
-        self.add.setStyleSheet(PRIMARY_PILL + SMALL_SHAPE)
+        self.add.setStyleSheet(PRIMARY_PILL + SMALL_SHAPE + theme.SAVE_COLORS)  # (Petal 409) light green in both looks
         self.add.setAccessibleName(f"{tt('Add')} {name}")
         self.add.setAutoDefault(False)
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -380,7 +387,7 @@ class DropBox(QFrame):
         words = QLabel(tt("Drop a File Here"))
         words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 14px; background: transparent;")
         self.choose = QPushButton(tt("Choose a File…"))
-        self.choose.setStyleSheet(PRIMARY_PILL)
+        self.choose.setStyleSheet(PRIMARY_PILL + theme.SAVE_COLORS)
         self.choose.setIcon(icons.icon("folder", theme.ACCENT_TEXT, 18))
         self.choose.setAutoDefault(False)
         self.choose.setCursor(Qt.CursorShape.PointingHandCursor)

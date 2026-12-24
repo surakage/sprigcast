@@ -580,7 +580,9 @@ class CardDialog(QDialog):
 
         self._flat = True
         holder = self._card.layout()
-        holder.setContentsMargins(0, 0, 4, 0)
+        holder.setContentsMargins(1, 1, 1, 1)  # the hairlines run edge to edge, inside the card's 1 px edge
+        self.layout().setContentsMargins(4, 4, 4, 4)  # (Petal 409) no drawn shadow round a flat pop-up
+        self._scroll.chrome = 4 + 4 + 1 + 1 + 2
         holder.setSpacing(0)
         self._card.setStyleSheet(f"#popCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
                                  " border-radius: 18px; }" + theme.v1_controls())
@@ -607,7 +609,8 @@ class CardDialog(QDialog):
         self.body.setContentsMargins(24, 14, 20, 14)
 
     def paintEvent(self, event) -> None:  # noqa: N802
-        theme.paint_card_shadow(self, self._card)
+        if not self._flat:  # a flat pop-up has its 1 px edge only
+            theme.paint_card_shadow(self, self._card)
 
     def showEvent(self, event) -> None:  # noqa: N802
         fit_texts(self)  # each box as wide as its words in this PC's fonts, before the card is measured
