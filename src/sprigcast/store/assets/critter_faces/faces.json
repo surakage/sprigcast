@@ -432,13 +432,7 @@
     247.2,
     277.3
    ],
-   "gap": 119.2,
-   "deep": 0.5,
-   "top": [
-    244.1,
-    187.2
-   ],
-   "wide": 239.1
+   "gap": 119.2
   },
   "reindeer-nose": {
    "file": "prop-reindeer-nose.webp",

@@ -287,7 +287,7 @@ def sprite(name: str):
 # quick when you move (no wobble, no lag).
 
 TOP, CHIN, LEFT_SIDE, RIGHT_SIDE = 10, 152, 234, 454
-LEVEL, TALL_IN_GAPS = 9.0, 2.4  # a level head on the mesh: its forehead that many degrees nearer than its chin; a face, in eye gaps
+LEVEL, TALL_IN_GAPS, WIDE_IN_GAPS = 9.0, 2.4, 2.14  # a level head on the mesh: its forehead that many degrees nearer than its chin; a face, in eye gaps
 LEFT_EYE = (33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246)
 RIGHT_EYE = (263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466)
 LIPS = (61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185)
@@ -355,6 +355,19 @@ class Look:
             self.yaw = math.degrees(math.atan2(float(b[2] - a[2]), max(1.0, float(np.linalg.norm(b[:2] - a[:2])))))
             self.bow = max(-35.0, min(35.0, math.degrees(math.atan2(
                 float(m[CHIN][2] - m[TOP][2]), max(1.0, float(np.linalg.norm(chin - top))))) - LEVEL))
+            # the head's own axes: ear to ear, chin to crown, and out through the nose
+            across = (b - a) / max(1.0, float(np.linalg.norm(b - a)))
+            crown = m[TOP] - m[CHIN]
+            crown = crown - across * float(crown @ across)
+            crown = crown / max(1e-6, float(np.linalg.norm(crown)))
+            ahead = np.cross(across, crown)
+            level = math.atan2(float(across[1]), float(across[0]))
+            rise = np.array([math.sin(level), -math.cos(level)])
+            # the middle of the head, seen from the top of the forehead: sideways it's midway between the ears (a turned
+            # face takes the forehead with it, the head stays), and up or down as the head bows
+            flat = np.array([math.cos(level), math.sin(level)])
+            aside = flat * float(((a + b)[:2] / 2 - top) @ flat) / max(1.0, broad)
+            back = aside + rise * float((-ahead[:2] - rise * math.sin(math.radians(LEVEL))) @ rise) * 0.35
         else:
             self.mesh = None
             raw = [face["eyes"][0], face["eyes"][1], face.get("top"), face.get("chin"), face.get("mouth")]
@@ -369,6 +382,7 @@ class Look:
             yaw = math.radians(max(-60.0, min(60.0, float(face.get("yaw", 0.0)))))
             width = float(np.linalg.norm(top - chin)) * 0.82 * max(0.5, math.cos(yaw))
             broad = float(np.linalg.norm(top - chin)) * 0.82
+            level, back = None, np.array([-math.sin(yaw) * 0.3, 0.0])
         flat = self.points(np.concatenate([eyes.ravel(), top, chin, mouth, [width]]), now)
         eyes, top, chin, mouth, width = flat[:4].reshape(2, 2), flat[4:6], flat[6:8], flat[8:10], float(flat[10])
         up = top - chin
@@ -378,6 +392,11 @@ class Look:
         if right @ (eyes[1] - eyes[0]) < 0:
             right = -right
         roll = math.atan2(right[1], right[0])
+        if level is None:
+            level = roll
+        elif self.v:  # steadied like the rest
+            level = self.v["level"] + (level - self.v["level"]) * 0.5
+            back = self.v["back"] + (back - self.v["back"]) * 0.5
         if self.v:
             self.roll_speed = (roll - self.v["roll"]) / max(1e-3, now - self.seen)
         eo = face.get("eye_open") or (1.0, 1.0)
@@ -388,7 +407,7 @@ class Look:
                   "mid": eyes.mean(0), "gap": float(np.linalg.norm(eyes[1] - eyes[0])), "mouth": mouth,
                   "roll": roll, "turn": max(0.55, min(1.0, width / (tall * 0.82))),
                   "open": old_open + (float(face.get("mouth_open", 0.0)) - old_open) * 0.7,
-                  "skin": float(face.get("skin", 0.6)),
+                  "skin": float(face.get("skin", 0.6)), "level": level, "back": back,
                   "broad": broad if not self.v else self.v["broad"] + (broad - self.v["broad"]) * 0.3}
         self.seen = now
 
@@ -508,11 +527,19 @@ def _image_at(d, key: str, image, at, pivot, k: float, degrees: float, squash: f
     d.restore()
 
 
-def _round_head(look: Look, deep: float, gap: float) -> np.ndarray:
-    """How far something round the middle of the head, "deep" eye gaps behind the eyes, slides as the head moves: the
-    other way when the face turns, up when it bows."""
+def _on_head(look: Look, deep: float = 1.0) -> np.ndarray:
+    """Where the middle of the top of the head is: above the point midway between the ears, not above the forehead, which
+    goes with the face when it turns (user 2026-12-24: the hats "look offset"). deep: how much it rises as the head bows."""
     v = look.v
-    return (v["up"] * math.sin(math.radians(look.bow)) - v["right"] * math.sin(math.radians(look.yaw))) * deep * gap
+    right, up, _ = _head_axes(look)
+    return v["top"] + (right * float(v["back"] @ right) + up * float(v["back"] @ up) * deep) * v["broad"]
+
+
+def _head_axes(look: Look) -> tuple[np.ndarray, np.ndarray, float]:
+    """Right and up along the head as it's tilted (measured ear to ear: the line from chin to crown leans further
+    than the head does once it's turned or bowed), and that tilt in degrees."""
+    level = look.v["level"]
+    return np.array([math.cos(level), math.sin(level)]), np.array([math.sin(level), -math.cos(level)]), math.degrees(level)
 
 
 def _ears(d, name: str, look: Look, t: float, size: float, extras: bool) -> None:
@@ -520,11 +547,12 @@ def _ears(d, name: str, look: Look, t: float, size: float, extras: bool) -> None
     eyes: user 2026-12-23 "bunny ears is not aligned properly"). They bounce a little and lag when you turn."""
     v = look.v
     swing = EAR_BOUNCE.get(name, 3.0)
-    crown = v["top"] + _round_head(look, 0.6, v["tall"] / TALL_IN_GAPS)
+    crown = _on_head(look, 0.6)
+    right, up, tilt = _head_axes(look)
     ears = ARTWORK.info()["ears"].get(name, ())
 
     def root(ear):
-        return crown + (v["right"] * ear["side"] * ear["spread"] * size * v["turn"] + v["up"] * ear["lift"]) * v["tall"]
+        return crown + (right * ear["side"] * ear["spread"] * size * v["turn"] + up * ear["lift"]) * v["tall"]
 
     whole = 1.0  # ears stay whole: shorter when there's no room above the head (user 2026-12-23: "bunny ears is clipped")
     for ear in ears:
@@ -542,7 +570,7 @@ def _ears(d, name: str, look: Look, t: float, size: float, extras: bool) -> None
             angle = side * swing * math.sin(t * 9.0 + side) + math.degrees(look.ear_lag) * 0.6
             if name == "fox" and (t % 3.2) < 0.25:  # a quick flick
                 angle -= side * 14 * math.sin(math.pi * (t % 3.2) / 0.25)
-        _image_at(d, f"cf:{ear['file']}", image, root(ear), ear["pivot"], k, math.degrees(v["roll"]) + angle, v["turn"])
+        _image_at(d, f"cf:{ear['file']}", image, root(ear), ear["pivot"], k, tilt + angle, v["turn"])
 
 
 def _prop(d, name: str, look: Look, size: float, info: dict) -> None:
@@ -556,10 +584,9 @@ def _prop(d, name: str, look: Look, size: float, info: dict) -> None:
     v = look.v
     turn = math.cos(math.radians(max(-55.0, min(55.0, look.yaw)))) if look.mesh is not None else max(0.6, v["turn"])
     if "top" in prop:
-        gap = v["gap"] / turn
         k = v["broad"] / prop["wide"]
-        _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), v["top"] + _round_head(look, prop["deep"] * 0.6, gap),
-                  prop["top"], k * (1 + (size - 1) * 0.5), math.degrees(v["roll"]))
+        _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), _on_head(look, prop["deep"]),
+                  prop["top"], k * (1 + (size - 1) * 0.5), _head_axes(look)[2])
     else:
         _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), v["mid"], prop["eyes"],
                   v["gap"] / turn * size / prop["gap"], math.degrees(v["roll"]), turn)

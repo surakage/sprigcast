@@ -22,8 +22,8 @@ from scipy import ndimage
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 BLUE = ("crown", "glasses", "flowers", "mask", "reindeer", "mushroom", "lion")
-HATS = {"crown": .75, "santa": .75, "witch": .75, "flowers": .75, "mushroom": .75, "horns": .35, "reindeer": .6, "lion": .5}
-FLAT = ("shades", "glasses", "hearts", "stache", "mask")
+HATS = {"crown": .75, "santa": .75, "witch": .75, "flowers": .75, "mushroom": .75, "horns": .35, "reindeer": .6}
+FLAT = ("shades", "glasses", "hearts", "stache", "mask", "lion")  # worn on the face: put on at the eyes
 SHADED = ("crown", "santa", "witch", "flowers", "mushroom")  # hats that throw a soft shadow on the forehead
 EARS = {"bunny": 1.0, "fox": .85, "cat": .95, "bear": .9, "sloth": .7}  # how big, of the size they were made
 LEFT, RIGHT, TOP, CHIN = (33, 133, 159, 145), (263, 362, 386, 374), 10, 152
