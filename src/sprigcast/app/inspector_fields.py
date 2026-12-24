@@ -240,6 +240,25 @@ class Card(QFrame):
         super().mousePressEvent(event)
 
 
+def caps_title(words: str) -> QWidget:
+    """(0.8 flat, Petal pc-08) a section's name in caps with a hairline running from it to the pane's edge."""
+    row = QWidget()
+    row.setObjectName("capsTitle")
+    row.setStyleSheet("#capsTitle { background: transparent; }")
+    line = QHBoxLayout(row)
+    line.setContentsMargins(0, 4, 0, 0)
+    line.setSpacing(10)
+    label = QLabel(words.upper())
+    label.setStyleSheet(f"color: {theme.LABEL}; font-size: 11px; font-weight: 800; letter-spacing: 1px;"
+                        " background: transparent;")
+    line.addWidget(label)
+    rule = QFrame()
+    rule.setFixedHeight(1)
+    rule.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+    line.addWidget(rule, 1, Qt.AlignmentFlag.AlignVCenter)
+    return row
+
+
 class InspectorTabs(QWidget):
     """The inspector's tabs as one rounded segmented row (none when there is one page), then the open tab's
     groups. The open tab is remembered."""
@@ -284,9 +303,7 @@ class InspectorTabs(QWidget):
             box.setContentsMargins(0, 0, 0, 0)
             box.setSpacing(12)
             # (0.8, Petal pc-08) a tall window shows every page one under another, each under its name in caps
-            title = QLabel(tt(name).upper())
-            title.setStyleSheet(f"color: {theme.LABEL}; font-size: 11px; font-weight: 800; letter-spacing: 1px;"
-                                " background: transparent;")
+            title = caps_title(tt(name))
             title.hide()
             box.addWidget(title)
             self.titles[name] = title
@@ -310,9 +327,7 @@ class InspectorTabs(QWidget):
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(10)
         if title and not plain and tr(title) != tr(tab):  # (its tab's name is said over it already)
-            label = QLabel(tr(title))
-            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; font-size: 14px; background: transparent;")
-            box.addWidget(label)
+            box.addWidget(caps_title(tr(title)))  # (Petal 406) as Place, Crop and Look: caps and a hairline
         self.pages[tab].layout().addWidget(holder)
         return holder
 

@@ -855,6 +855,8 @@ class _StripRow(QHBoxLayout):
         fit = max(1, (room + ROW_GAP) // (least + ROW_GAP))
         columns = min(most, -(-len(shown) // fit))  # the fewest that need no scrolling
         lines = -(-len(shown) // columns)
+        if lines > fit:  # (0.8, Petal: no half line) more than fit: the ones in view fill it exactly, the rest scroll
+            return columns, max(least, (room - ROW_GAP * (fit - 1)) // fit)
         share = (room - ROW_GAP * (lines - 1)) // lines
         return columns, max(least, min(share, ROW_MOST))
 
@@ -1215,6 +1217,9 @@ class SoundStrips(QFrame):
         """Upright strips share one width: enough for the longest name shown, and more (up to STRIP_WIDE) when they
         all fit with room over; a few of them stand in the middle of the card."""
         self.row.room = self.scroller.viewport().height()
+        if self.row.grid and self.scroller.viewport().width() > 0:  # a wheel step is one whole line
+            _columns, high = self.row.cells(self.scroller.viewport().width())
+            self.scroller.verticalScrollBar().setSingleStep(max(1, high + ROW_GAP))
         if self.side or self.row.grid:
             self.row.invalidate()
             self.scroller.widget().updateGeometry()

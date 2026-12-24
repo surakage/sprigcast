@@ -831,7 +831,7 @@ def tag_badges(tag: str) -> list[tuple[str, str]]:
     return out
 
 
-FOLD_UNDER = 250  # (0.8, Petal pc-08 "a row's three small buttons fold into a More button") a narrower row folds them
+FOLD_UNDER = 220  # (0.8, Petal pc-08 "a row's three small buttons fold into a More button") a narrower row folds them
 
 
 def folded(top: QRectF) -> bool:
