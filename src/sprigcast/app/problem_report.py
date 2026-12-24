@@ -346,7 +346,8 @@ def _found_rows(crash) -> list[tuple[str, str]]:
     try:
         started = datetime.strptime(crash.started, "%Y-%m-%d %H:%M:%S")
         day = tr("Today") if started.date() == datetime.now().date() else f"{started:%d %b}"
-        rows.append((tr("Started"), f"{day}, {started:%H:%M}"))
+        hour = started.hour % 12 or 12  # (Petal 422) the 12-hour time the rest of the app shows
+        rows.append((tr("Started"), f"{day}, {hour}:{started:%M} {'AM' if started.hour < 12 else 'PM'}"))
     except (TypeError, ValueError):
         pass
     rows.append((tr("Likely Cause"), crash.summary()))
@@ -444,7 +445,6 @@ class ReportCard(CardDialog):
         row.addWidget(self.include)
         self.body.addWidget(line)
         self.send_button = self.add_buttons(tr("Send Report"), (tr("Not Now") if crash is not None else tr("Cancel")))
-        self.send_button.setStyleSheet(self.send_button.styleSheet() + theme.SAP_COLORS)  # (Petal set 7) teal
         self.foot_edge(20)
         self.note.setFocus()
 

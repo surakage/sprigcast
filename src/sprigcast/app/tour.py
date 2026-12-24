@@ -1565,7 +1565,7 @@ def ask(window) -> bool:
     chips.addStretch(1)
     dialog.body.addLayout(chips)
     take = dialog.add_buttons(tr("Take the Tour"), cancel="Skip for Now")
-    hint = QLabel(tr("Help → {item} starts it again.", item=tt("Take the tour with Pip")))
+    hint = QLabel(tr("Help › {item} starts it again.", item=tt("Take the tour with Pip")))
     hint.setStyleSheet(pop_look.NOTE)
     hint.setWordWrap(True)
     hint.setMinimumWidth(hint.fontMetrics().horizontalAdvance(hint.text()) // 2 + 24)  # (two lines at most)
