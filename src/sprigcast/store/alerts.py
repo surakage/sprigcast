@@ -57,12 +57,13 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 73, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 74, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
+          "new": "Each alert shows the viewer's own partner critter (the starter they picked), else their profile "
+                 "picture, else the first letter of their name."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -554,14 +555,34 @@ def tag_of(event: StreamEvent) -> tuple[str, str]:
     return ALERT_NAMES.get(place, {}).get(event.kind, ""), PLACE_NAMES.get(place, "")
 
 
+def partner_art(place: str, name: str) -> str:
+    """(user 2026-12-24 "if a critter is not chosen then continue ... without them") the viewer's own partner critter
+    (the starter they picked, partners.py), as its picture file; "" when they have none, and the card then shows no
+    critter at all (never a random one)."""
+    if not name:
+        return ""
+    try:
+        from sprigcast import partners, plugin_store
+
+        critter = partners.critter_by_name(place or "twitch", name)
+    except Exception:  # noqa: BLE001 (no partner data: no critter)
+        return ""
+    if not critter:
+        return ""
+    path = plugin_store.STORE_DIR / "assets" / "critters" / f"{critter}.webp"
+    return str(path) if path.is_file() else ""
+
+
 def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float = 1.0, eyebrow: str = "",
                  chip: str = ""):
     look = cards.look_of(settings)
     if family.alert_wanted(look):  # (173) the mockup's card: name on its own line, what they did under it, their message
         name, rest = family.split_name(big)
         accent = PLACE_COLOURS.get(chip, family.TWITCH)
+        place = next((k for k, v in PLACE_NAMES.items() if v == chip), "twitch")
+        art = partner_art(place, name)
         card = family.Card(600, 240, accent, eyebrow or "Alert", ((chip, ""),) if chip else (),
-                           ("art", family.critter_for(name or "alert")),
+                           ("art", art) if art else (),
                            family.marked(name) if name else big, small=rest,
                            foot=("quote", f"\u201c{small}\u201d") if small else ())
         return family.paint(card, look, H, detail)
@@ -644,7 +665,7 @@ def alert_card(event: StreamEvent, settings: dict[str, Any], left: float = 1.0, 
         flag = BIG[kind][1]
     burst = {"sub": "star", "resub": "star", "gift": "star", "cheer": "fly", "redeem": "fly"}.get(kind, "leaf")
     return family.Alert(accent, TOPS.get(place, {}).get(kind, "Alert"), PLACE_NAMES.get(place, ""),
-                        family.PLATFORM.get(place, family.TWITCH), family.critter_for(name), name, line, num, unit,
+                        family.PLATFORM.get(place, family.TWITCH), partner_art(place, name), name, line, num, unit,
                         sub_words(event, settings)[:SAY_MOST], left, enter, burst, flag, avatars.ready(event))
 
 
@@ -661,7 +682,9 @@ def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.
         if a.say:
             line = f"{line} · “{a.say}”" if line else f"“{a.say}”"
         shown = cards.Words(cards.marked(a.name), eyebrow=a.flag or a.top, chip=a.place)
-        return paint_spotlight(W, shown, Person(a.name, a.photo or a.art), line, look, detail, height=H,
+        # (user 2026-12-24 "users with no critters show profile picture, when they have neither then the letter of
+        # there username is fine") their partner critter, else their profile picture, else the letter disc
+        return paint_spotlight(W, shown, Person(a.name, a.art or a.photo or None), line, look, detail, height=H,
                                wrap=WRAP_LINES)  # (user 2026-12-10) every detail shown, never cut
     big, small = words(event, settings, mark=True)
     return paint_fitted(big, small, settings, detail, *tag_of(event))
