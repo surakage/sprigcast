@@ -7930,5 +7930,9 @@
  "“{reply}”  ({seconds} s)": "« {reply} »  ({seconds} s)",
  "‹ Lighter": "‹ Plus clair",
  "↑↓ Move  ·  Enter Run  ·  Esc Close": "↑↓ Déplacer  ·  Entrée Lancer  ·  Échap Fermer",
- "✓ Open Now": "✓ Ouvrir maintenant"
+ "✓ Open Now": "✓ Ouvrir maintenant",
+ "Brought In": "Importé",
+ "Of {n} Sources": "Sur {n} sources",
+ "Pick One": "Choisissez-en un",
+ "What Comes Over": "Ce qui est importé"
 }
