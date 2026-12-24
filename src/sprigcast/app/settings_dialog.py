@@ -508,8 +508,12 @@ class TimeBoxes(QWidget):
 class _TidyNumber(QDoubleSpinBox):
     """(Petal 2026-12-22) a decimal box shows only the decimals it needs: 3, 2.5, 0.25 (never 3.00)."""
 
+    tidy = True  # False: every value with the box's decimals (a slider's box: 1.0 beside 0.5, Petal 2026-12-24)
+
     def textFromValue(self, value: float) -> str:  # noqa: N802
         text = f"{value:.{self.decimals()}f}"
+        if not self.tidy:
+            return text
         return text.rstrip("0").rstrip(".") if "." in text else text
 
 
@@ -565,6 +569,7 @@ def _decimal_slider(default: float, value: Any, least: float, most: float, step:
     typed in its range. Dragging snaps to a step; typing between steps keeps what was typed."""
     step = float(step) or 0.1
     box = _TidyNumber()
+    box.tidy = False
     box.setDecimals(max(1, _step_decimals(step)))
     box.setRange(float(least), float(most))
     box.setSingleStep(step)
@@ -2672,8 +2677,9 @@ class SettingsDialog(CardDialog):
         solid = QLabel()
         solid.setObjectName("seeThrough")
         solid.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        solid.setStyleSheet(f"#seeThrough {{ background: {theme.FIELD}; color: {theme.LABEL}; border-radius: 9px;"
-                            " font-size: 11px; font-weight: 800; padding: 1px 6px; }")
+        # (Petal 2026-12-24) the quiet chip look in every theme: no fill, a hairline edge, the number in text colour
+        solid.setStyleSheet(f"#seeThrough {{ background: transparent; color: {theme.TEXT}; border: 1px solid"
+                            f" {theme.EDGE}; border-radius: 9px; font-size: 11px; font-weight: 800; padding: 0 6px; }}")
         solid.setToolTip(tr("How solid this color is (100% is not see-through). Click the dot to change it."))
         solid.setFixedSize(QFontMetrics(code_font).horizontalAdvance("100%") + 14, 20)
 
