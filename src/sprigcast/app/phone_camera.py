@@ -656,7 +656,9 @@ class PhoneDialog(CardDialog):
         on = srv.connected(self.code) or far
         self._fill_app(on)
         colour = theme.ACCENT if on else theme.MUTED
-        self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
+        from sprigcast.app import status_mark
+
+        status_mark.show(self.dot, "on" if on else "off", colour, 12)
         battery = srv.battery_words(self.code) if on else ""  # (phone.update from the companion app)
         words = tr("Waiting for your phone") if not on else tr("Sending from anywhere") if far \
             else tr("Connected, camera paused on the phone") if srv.paused(self.code) else tr("Connected and sending")
