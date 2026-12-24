@@ -415,7 +415,7 @@ class WindowHost:
 
     def set_clips(self, on: bool) -> str | None:
         if on and not self.w._clip_canvases():
-            return "Turn on a canvas first (Settings → Video)."
+            return "Turn on a canvas first (Settings › Canvas)."
         QTimer.singleShot(0, lambda: self.w._toggle_replay(on))
         return None
 
@@ -672,7 +672,7 @@ class WindowHost:
             from sprigcast.output import virtualcam
 
             if not (virtualcam.supported()[0] and virtualcam.installed()):  # never a setup prompt from an app
-                return "Set up SprigCast Camera first: Settings → Video → Virtual camera."
+                return "Set up SprigCast Camera first: Settings › Canvas › Virtual Camera."
         if (self.w.camera is not None) != on:
             self.w._toggle_camera()
         if (self.w.camera is not None) != on:

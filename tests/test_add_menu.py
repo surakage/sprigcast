@@ -362,13 +362,16 @@ def test_guest_link_has_its_own_place_in_tools(tmp_path, monkeypatch):
 
     col, w = _window(tmp_path, monkeypatch)
     try:
-        guests = next(a.menu() for a in w._tools_menu.actions() if a.menu() and a.text() == "Phone && Guests")
-        labels = [a.text() for a in guests.actions() if a.text()]
-        assert labels == ["Phone Companion…", "Guest Link…"]
+        # (0.7 batch 2) one Phone & Guests window: Your Phones, Add a Phone, Guest Link
+        from sprigcast.app import phone_guests
+        from sprigcast.app.menu_look import GROUP
+
+        entry = next(a for a in w._tools_menu.actions() if a.text() == "Phone && Guests" and not a.property(GROUP))
+        assert entry.menu() is None
         opened = []
-        monkeypatch.setattr(co_stream_card, "open_guest_link", lambda window: opened.append(window))
-        next(a for a in guests.actions() if a.text() == "Guest Link…").trigger()
-        assert opened == [w]
+        monkeypatch.setattr(phone_guests, "open_phone_guests", lambda window, page="": opened.append((window, page)))
+        entry.trigger()
+        assert opened == [(w, "")]
 
         room = {"room": "abcdefghijklmnop", "key": "k" * 32, "guest_url": "https://guest.slothbloom.com/g/abc",
                 "host_url": "https://guest.slothbloom.com/h#abc.key"}

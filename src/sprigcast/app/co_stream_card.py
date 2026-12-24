@@ -124,6 +124,7 @@ class GuestLinkCard(CardDialog):
         self.session = None
         self.reader: _Reader | None = None
         self.clock = clock
+        self.lent_to = None  # Phone & Guests' window while its Guest Link page shows this card's parts
         self.quiet = None  # guest.Quiet: this side's clock for a link nobody is on
         self.last_state = ""
 
@@ -193,7 +194,7 @@ class GuestLinkCard(CardDialog):
         self.ask_row.hide()
         yours.addWidget(self.ask_row)
         place = QHBoxLayout()
-        self.add_here = pop_look.button("Add to This Bloom", pop_look.PLAIN_PILL)
+        self.add_here = pop_look.button("Add to This Bloom", pop_look.GO_PILL)  # (Petal) an Add job: green
         self.add_here.setToolTip(tr("Put your guest's picture in the bloom open in Build too"))
         self.add_here.clicked.connect(self._add_here)
         place.addWidget(self.add_here)
@@ -332,7 +333,7 @@ class GuestLinkCard(CardDialog):
             return  # a newer link meanwhile
         from sprigcast.app.phone_camera import qr_picture
 
-        self.qr.setPixmap(qr_picture(text, QR_SIZE - 12, modules))
+        self.qr.setPixmap(qr_picture(text, self.qr.width() - 12, modules))  # (smaller on a short screen's Guest Link page)
 
     def _copy(self) -> None:
         if self.session is not None:
@@ -495,7 +496,10 @@ class GuestLinkCard(CardDialog):
             self.let_in.setEnabled(True)
             self.turn_away.setEnabled(True)
         self.ask_row.setVisible(asking)
-        if asking and not self.isVisible():  # someone is waiting at the door: bring the card up
+        if asking and self.lent_to is not None:  # on Phone & Guests' Guest Link page: that page comes up
+            self.lent_to.open_page("guest")
+            self.lent_to.raise_()
+        elif asking and not self.isVisible():  # someone is waiting at the door: bring the card up
             self.show()
             self.raise_()
         self._show_idle()
@@ -563,6 +567,19 @@ def open_guest_link(window) -> GuestLinkCard:
     """Tools → Phone & Guests → Guest Link: one card, left open beside the app (not modal). It shows the link in use (one Co-Stream
     made meanwhile too); opened again with none, it makes a new one straight away (user 2026-12-14 "easier way to
     get a link")."""
+    card = guest_card(window)
+    if card.lent_to is not None:  # on Phone & Guests' Guest Link page now
+        card.lent_to.open_page("guest")
+        card.lent_to.raise_()
+        return card
+    card.show()
+    card.raise_()
+    card.activateWindow()
+    return card
+
+
+def guest_card(window) -> GuestLinkCard:
+    """The one Guest Link card, showing the link in use, or a new link when none is."""
     card = getattr(window, "_guest_link_card", None)
     if card is None:
         card = window._guest_link_card = GuestLinkCard(window)
@@ -573,9 +590,6 @@ def open_guest_link(window) -> GuestLinkCard:
             card._show_session()
         elif now is None and card.session is None and not card.isVisible():
             card._start()
-    card.show()
-    card.raise_()
-    card.activateWindow()
     return card
 
 

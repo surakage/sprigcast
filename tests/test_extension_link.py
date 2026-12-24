@@ -179,6 +179,20 @@ def test_the_points_board_goes_in_the_snapshot_only_while_its_points_are_on():
     assert "ranks" not in text and "twitch:" not in text  # viewers' ids never go to every viewer
 
 
+def test_the_biggest_wins_board_goes_along_only_while_the_games_are_on():
+    """(user 2026-12-23) the points games' board in the extension: names and biggest wins, never ids."""
+    ranked = [{"key": "twitch:7", "name": "Fern", "score": 50}]
+    wins = [{"key": "twitch:7", "name": "Fern", "best": 900}, {"key": "kick:m", "name": "Moss", "best": 300}]
+    assert "games_board" not in ext.bot_view(_bot_data(), ranked, {}, "2026-12", wins=wins)  # games off
+    data = _bot_data()
+    data["games"] = {**data["games"], "enabled": True}
+    view = ext.bot_view(data, ranked, {}, "2026-12", wins=wins)
+    assert view["games_board"] == {"rows": [["Fern", 900], ["Moss", 300]], "unit": "Leaves", "resets": "Jan 1"}
+    shown = json.loads(ext.snapshot({ext.BOT, ext.GAMES}, {}, {}, {"bot": view}))
+    assert shown["on"] == ["chat_games", "chat_points"] and shown["boards"]["chat_games"]["rows"][0] == ["Fern", 900]
+    assert "twitch:" not in json.dumps(shown)
+
+
 def test_commands_and_points_are_sent_only_when_they_change(monkeypatch):
     monkeypatch.setattr(ext.community, "data_file", lambda name: name)
     monkeypatch.setattr(ext.community, "load_json", lambda path: {})
@@ -235,8 +249,8 @@ def test_the_connections_page_pairs_the_extension(monkeypatch):
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
-    from sprigcast.app.connections_page import ConnectionsPage
     from sprigcast.app.extension_card import ExtensionCard
+    from sprigcast.app.settings_apps import AppCards
 
     link = ext.Link()
     monkeypatch.setattr(ext, "LINK", link)
@@ -246,9 +260,9 @@ def test_the_connections_page_pairs_the_extension(monkeypatch):
     forgot = []
     monkeypatch.setattr(link, "forget", lambda: (forgot.append(1), setattr(link, "status", "not connected")))
     link.status = "not connected: get a code from the extension's setup page"
-    page = ConnectionsPage()
+    page = AppCards()  # (Settings 0.8) Connections › Apps, For Your Viewers
     card = page.extension_card
-    assert isinstance(card, ExtensionCard) and card.badge.text() == "Not connected"
+    assert isinstance(card, ExtensionCard) and card.badge.text() == "Not Connected"
     assert card.code_row.isVisibleTo(card) and not card.disconnect_button.isVisibleTo(card)
     assert not card.line.isVisibleTo(card)
     card.code.setText("k7m 2qx")
@@ -270,7 +284,8 @@ def test_tools_twitch_extension_opens_one_pairing_window(monkeypatch):
     from PySide6.QtWidgets import QApplication, QWidget
 
     QApplication.instance() or QApplication([])
-    from sprigcast.app.extension_card import ExtensionCard, open_twitch_extension
+    from sprigcast.app.extension_card import ExtensionCard
+    from sprigcast.app.extension_window import open_twitch_extension
 
     link = ext.Link()
     monkeypatch.setattr(ext, "LINK", link)
@@ -278,7 +293,10 @@ def test_tools_twitch_extension_opens_one_pairing_window(monkeypatch):
     link.status = "not connected: get a code from the extension's setup page"
     main = QWidget()
     window = open_twitch_extension(main)
-    assert isinstance(window.card, ExtensionCard) and window.card.badge.text() == "Not connected"
+    window._show("link")
+    for _ in range(5):
+        QApplication.processEvents()  # the page shows on the loop's next turn
+    assert isinstance(window.card, ExtensionCard) and window.card.badge.text() == "Not Connected"
     assert window.card.code_row.isVisibleTo(window)
     assert open_twitch_extension(main) is window  # opened again: the same window
     window.close()

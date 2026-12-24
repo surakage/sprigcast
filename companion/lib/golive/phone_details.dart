@@ -2,7 +2,8 @@
 // same three asks the linked PC answers for the Live tab's sheet (details.get / details.set / details.categories,
 // ui/details_sheet.dart), but with the phone's own kept sign-ins, so the one sheet serves both:
 // - Twitch: helix channels (title, category, tags), with channel:manage:broadcast from Sign In and Get My Key.
-// - Kick: public/v1/channels (stream_title, category_id, custom_tags), with channel:write.
+// - Kick: public/v1/channels (stream_title, category_id), with channel:write. Offline, Kick sends neither back, so the
+//   last ones are filled in (GoSetup.kickLast). No tags: Kick has none (as on the PC).
 // - YouTube: kept on the phone and sent when Go Live sets up the YouTube stream (KeySignIn.youtubeReady), since a
 //   phone stream may not have a YouTube stream waiting yet.
 // Limits as on the PC's card (output/stream_details.py): titles Twitch 140, YouTube 100, Kick 100; Twitch 10 tags of
@@ -33,7 +34,6 @@ class PhoneDetails {
   PhoneDetails(this.setup, {KeySignIn Function()? signIn}) : _signIn = signIn ?? KeySignIn.new;
   final GoSetup setup;
   final KeySignIn Function() _signIn;
-  final _tokens = <String, (String, DateTime)>{};
   String? _twitchId;
 
   /// A YouTube stream waits on the key (Studio's upcoming or Stream now one), as last read or made by Save.
@@ -48,7 +48,7 @@ class PhoneDetails {
     if (refresh == null || key == null) return;
     _youtubePulled = true;
     try {
-      final d = await _signIn().youtubeDetails(refresh: refresh, key: key);
+      final d = await _youtube(refresh, () => _signIn().youtubeDetails(refresh: refresh, key: key));
       if (d.isEmpty) return;
       _youtubeWaiting = d['waiting'] == true;
       setup.setYoutubeDetails(
@@ -113,13 +113,53 @@ class PhoneDetails {
   }
 
   Future<String> _token(String place) async {
-    final kept = _tokens[place];
+    final kept = setup.tokens[place];
     if (kept != null && DateTime.now().isBefore(kept.$2)) return kept.$1;
     final refresh = setup.signInFor(place);
     if (refresh == null) throw SignInProblem(t('Sign in to {0} under Places first.', [_name(place)]));
-    final token = await _signIn().access(place, refresh, rotated: (next) => setup.keepSignIn(place, next));
-    _tokens[place] = (token, DateTime.now().add(const Duration(minutes: 30)));
-    return token;
+    if (setup.asking[place] case final running?) return running;
+    final ask = _askToken(place, refresh);
+    setup.asking[place] = ask;
+    try {
+      return await ask;
+    } finally {
+      if (setup.asking[place] == ask) setup.asking.remove(place);
+    }
+  }
+
+  Future<String> _askToken(String place, String refresh) async {
+    var mine = refresh;
+    bool still() => setup.signInFor(place) == mine; // not signed in anew, or out, meanwhile
+    try {
+      final token = await _signIn().access(
+        place,
+        refresh,
+        rotated: (next) {
+          if (!still()) return;
+          mine = next;
+          setup.keepSignIn(place, next);
+        },
+      );
+      if (still()) {
+        setup.tokens[place] = (token, DateTime.now().add(const Duration(minutes: 30)));
+        setup.ranOut.remove(place);
+      }
+      _twitchId = null; // may be another account now
+      return token;
+    } on SignInRanOut {
+      if (still()) setup.setRanOut(place);
+      rethrow;
+    }
+  }
+
+  /// YouTube's own calls, which take the sign-in itself.
+  Future<T> _youtube<T>(String refresh, Future<T> Function() call) async {
+    try {
+      return await call();
+    } on SignInRanOut {
+      if (setup.youtubeSignIn == refresh) setup.setRanOut('youtube');
+      rethrow;
+    }
   }
 
   static String _name(String place) => switch (place) {
@@ -142,7 +182,7 @@ class PhoneDetails {
     final status = r['_status'] as int? ?? 200;
     if (method != 'GET') PhoneLog.add('details: ${_name(place)} answered $status to $method');
     if (status == 401 || status == 403) {
-      _tokens.remove(place);
+      setup.tokens.remove(place);
       throw SignInProblem(
         t('{0} needs one more permission to change these. Tap {1} under Places, Sign In again and allow it.', [
           _name(place),
@@ -169,8 +209,26 @@ class PhoneDetails {
     final r = await _call('kick', 'GET', '$_kick/channels');
     final c = (r['data'] as List?)?.whereType<Map>().firstOrNull;
     if (c == null) throw SignInProblem(t("Kick didn't return your channel."));
+    final slug = '${c['slug'] ?? ''}';
+    if (slug.isEmpty || '${c['stream_title'] ?? ''}'.isNotEmpty || _kickCategory(c) != null) return c;
+    // asked by name, Kick may say more (as on the PC)
+    try {
+      final r = await _call('kick', 'GET', '$_kick/channels?slug=${Uri.encodeQueryComponent(slug)}');
+      final named = (r['data'] as List?)?.whereType<Map>().firstOrNull;
+      if (named != null && ('${named['stream_title'] ?? ''}'.isNotEmpty || _kickCategory(named) != null)) return named;
+    } on SignInProblem catch (_) {} // the first answer will do
     return c;
   }
+
+  /// Kick's category, or null: it sends an id with no name while the channel is offline.
+  static Map<String, String>? _kickCategory(Map c) {
+    final cat = c['category'];
+    if (cat is! Map || '${cat['name'] ?? ''}'.isEmpty) return null;
+    return {'id': '${cat['id']}', 'name': '${cat['name']}'};
+  }
+
+  /// Names of the categories searched here: a save sends only the id, and offline Kick doesn't name it back.
+  final _kickNames = <String, String>{};
 
   Future<Map<String, dynamic>> _get(String place) async {
     switch (place) {
@@ -191,15 +249,20 @@ class PhoneDetails {
         };
       case 'kick':
         final c = await _kickChannel();
-        final cat = c['category'] is Map ? c['category'] as Map : const {};
-        final stream = c['stream'] is Map ? c['stream'] as Map : const {};
-        final named = '${cat['name'] ?? ''}'.isNotEmpty; // Kick sends an empty category while you're offline
+        final slug = '${c['slug'] ?? ''}';
+        final last = setup.kickLast?.channel == slug ? setup.kickLast : null; // another account's stay out
+        final said = '${c['stream_title'] ?? ''}', cat = _kickCategory(c);
+        final title = said.isNotEmpty ? said : last?.title ?? '';
+        final category = cat ?? (last == null || last.name.isEmpty ? null : {'id': last.id, 'name': last.name});
+        if (title.isNotEmpty || category != null) {
+          setup.keepKickLast(slug, title: title, id: category?['id'] ?? '', name: category?['name'] ?? '');
+        }
         return {
-          'title': '${c['stream_title'] ?? ''}',
-          'category': named ? {'id': '${cat['id']}', 'name': '${cat['name']}'} : null,
-          'tags': [for (final t in (stream['custom_tags'] as List? ?? c['custom_tags'] as List? ?? const [])) '$t'],
+          'title': title,
+          'category': category,
           'limits': {'title': 100},
-          'canTags': true,
+          'canTags': false,
+          if (said.isEmpty && title.isNotEmpty || cat == null && category != null) 'note': t('Last used on Kick'),
         };
       default:
         await _pullYoutube();
@@ -239,6 +302,8 @@ class PhoneDetails {
         );
       case 'kick':
         final cat = '${d['categoryId'] ?? ''}';
+        final slug = '${(await _kickChannel())['slug'] ?? ''}';
+        final last = setup.kickLast?.channel == slug ? setup.kickLast : null;
         await _call(
           'kick',
           'PATCH',
@@ -246,8 +311,14 @@ class PhoneDetails {
           json: {
             if (d['title'] != null) 'stream_title': '${d['title']}',
             if (cat.isNotEmpty && int.tryParse(cat) != null) 'category_id': int.parse(cat),
-            'custom_tags': ?tags(),
           },
+        );
+        final same = !d.containsKey('categoryId') || cat == last?.id;
+        setup.keepKickLast(
+          slug,
+          title: d['title'] != null ? '${d['title']}' : last?.title ?? '',
+          id: same ? last?.id ?? '' : cat,
+          name: same ? last?.name ?? '' : _kickNames[cat] ?? '',
         );
       default:
         setup.setYoutubeDetails(
@@ -264,17 +335,20 @@ class PhoneDetails {
         // on the key takes them, or Save makes one, like the PC's Stream Details Save
         final refresh = setup.youtubeSignIn, key = setup.keys['youtube'];
         if (refresh == null || key == null) return;
-        final did = await _signIn().youtubeReady(
-          refresh: refresh,
-          key: key,
-          title: setup.title,
-          privacy: setup.ytPrivacy,
-          description: setup.ytDescription,
-          tags: setup.ytTags,
-          category: setup.ytCategory,
-          madeForKids: setup.ytKids,
-          latency: setup.ytLatency,
-          dvr: setup.ytDvr,
+        final did = await _youtube(
+          refresh,
+          () => _signIn().youtubeReady(
+            refresh: refresh,
+            key: key,
+            title: setup.title,
+            privacy: setup.ytPrivacy,
+            description: setup.ytDescription,
+            tags: setup.ytTags,
+            category: setup.ytCategory,
+            madeForKids: setup.ytKids,
+            latency: setup.ytLatency,
+            dvr: setup.ytDvr,
+          ),
         );
         _youtubeWaiting = true;
         PhoneLog.add('details: youtube stream $did');
@@ -299,10 +373,14 @@ class PhoneDetails {
       }
       var found = r['data'];
       if (found is Map) found = found['categories'] ?? found['data'];
-      return [
+      final all = [
         for (final c in (found is List ? found : const []).whereType<Map>())
           if (c['id'] != null && c['name'] != null) {'id': '${c['id']}', 'name': '${c['name']}'},
       ].take(12).toList();
+      for (final c in all) {
+        _kickNames[c['id']!] = c['name']!;
+      }
+      return all;
     }
     return const [];
   }

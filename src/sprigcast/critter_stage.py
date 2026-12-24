@@ -19,11 +19,16 @@ from typing import Any
 
 import numpy as np
 
+from sprigcast.core import pacing
+
 log = logging.getLogger(__name__)
 
 FOLDER = Path(__file__).resolve().parent / "store" / "assets" / "critters" / "stage"
 UNIT = 110 * 0.0112  # pixels in a critter's film for one unit of its drawing (200 units square)
 MOST = 5  # films kept: a critter or two and the Baskets in use
+MOST_BYTES = 48 * 2**20  # ...and their pictures together (a big critter and the honey Basket are ~44 MB); past it the
+# longest unused goes first, but never one drawn in the last RECENT_S (it would be read again for every picture)
+RECENT_S = 3.0
 WAIT_S = 2.0  # the longest a picture is waited for; then the stage draws without it
 _INDEX: dict[str, Any] = {}
 _FILMS: OrderedDict[tuple[str, bool], "Film"] = OrderedDict()
@@ -53,6 +58,7 @@ class Film:
             n += count
         self.pictures: list[tuple[Any, float, float]] = []  # (QImage, its left and top from the feet)
         self.done = False
+        self.bytes = 0  # its pictures so far
         self.used = time.monotonic()
         self._more = threading.Condition()
         threading.Thread(target=self._load, name="critter-stage", daemon=True).start()
@@ -77,6 +83,7 @@ class Film:
         with self._more:
             self.done = True
             self._more.notify_all()
+        _trim()  # (its size is known only now)
 
     def _read(self) -> None:
         import av
@@ -92,7 +99,7 @@ class Film:
         wide, high = self.known["size"]
         foot_x, foot_y = self.known["foot"]
         with av.open(str(FOLDER / f"{self.name}.webm")) as film:
-            film.streams.video[0].thread_type = "AUTO"
+            critter_models.two_threads(film.streams.video[0])
             for frame in film.decode(video=0):
                 whole = frame.to_ndarray(format="bgr24")
                 alpha = whole[:, wide:, 1]
@@ -110,6 +117,7 @@ class Film:
                 image = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
                 with self._more:
                     self.pictures.append((image, x0 - foot_x, y0 - foot_y))
+                    self.bytes += image.sizeInBytes()
                     self._more.notify_all()
 
 
@@ -126,12 +134,54 @@ def film(name: str, glimmer: bool = False) -> Film | None:
             while len(_FILMS) > MOST:
                 _FILMS.popitem(last=False)
         _FILMS.move_to_end(key)
+        _trim_locked()
         return kept if not kept.done or kept.pictures else None
+
+
+def _trim() -> None:
+    with _LOCK:
+        _trim_locked()
+
+
+def _trim_locked() -> None:
+    """Past MOST_BYTES, lets go of the longest unused films not drawn in the last RECENT_S."""
+    now = time.monotonic()
+    held = sum(f.bytes for f in _FILMS.values())
+    for key in list(_FILMS):
+        if held <= MOST_BYTES:
+            break
+        f = _FILMS[key]
+        if now - f.used >= RECENT_S:
+            held -= f.bytes
+            del _FILMS[key]
+
+
+_SOON: list[threading.Timer] = []
+
+
+def rest_soon(after_s: float = RECENT_S) -> None:
+    """rest(2.0) a little later: a leaf going off air lets go of the films nobody draws, once the last pictures are
+    a couple of seconds old (a film another Critter Catch leaf still draws stays)."""
+    with _LOCK:
+        if _SOON and _SOON[0].is_alive():
+            return
+        timer = threading.Timer(after_s, rest, (2.0,))
+        timer.daemon = True
+        _SOON[:] = [timer]
+    timer.start()
 
 
 def rest(idle_s: float = 0.0) -> None:
     """Lets go of the films nobody has drawn from for idle_s seconds."""
     now = time.monotonic()
     with _LOCK:
-        for key in [k for k, f in _FILMS.items() if now - f.used >= idle_s]:
-            del _FILMS[key]
+        gone = [_FILMS.pop(k) for k in [k for k, f in _FILMS.items() if now - f.used >= idle_s]]
+    if sum(f.bytes for f in gone) >= 8 * 2**20:
+        gone.clear()
+        pacing.give_back_freed_later("critter films put away")
+
+
+def held() -> int:
+    """Bytes of pictures its films hold: Chat Walkers' strips make room for them (critter_rig.strip)."""
+    with _LOCK:
+        return sum(f.bytes for f in _FILMS.values())

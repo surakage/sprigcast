@@ -66,7 +66,7 @@ class ExtensionCard(BadgedGroup):
         self.code.setMaxLength(12)  # "K7M-2QX" and spaces are fine: the link keeps the letters
         self.code.returnPressed.connect(self._connect)
         row.addWidget(self.code, 1)
-        self.connect_button = _pill("Connect")
+        self.connect_button = _pill("Connect", theme.PILL_STYLE + theme.SAVE_COLORS)  # (Petal 12-23) a connect job: green
         self.connect_button.setToolTip(tr("Pair SprigCast with the extension on your channel"))
         self.connect_button.clicked.connect(self._connect)
         row.addWidget(self.connect_button)
@@ -93,7 +93,7 @@ class ExtensionCard(BadgedGroup):
 
     def refresh(self) -> None:
         paired, line = status_words()
-        self.set_badge("Connected" if paired else "Not connected")
+        self.set_badge("Connected" if paired else "Not Connected")
         self.about.setText(tr(
             "While you're live, viewers see your leaderboards, Chat Bot points and commands in the SprigCast"
             " extension on Twitch." if paired else

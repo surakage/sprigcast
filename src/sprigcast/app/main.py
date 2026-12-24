@@ -129,7 +129,7 @@ LEAN_RECORDING = "migrations/recording_no_b_frames"
 def lean_recording(collection: SceneCollection, remember: bool = True) -> bool:
     """Once: switch recordings from the old default of 2 B-frames to none (saves ~50 MB per canvas).
 
-    Only the old default is changed; a value you picked yourself in Settings → Stream → Quality is kept, and
+    Only the old default is changed; a value you picked yourself in Settings › Going Live › Destinations → Quality is kept, and
     so is anything you set after this ran. True if the collection changed.
     """
     from PySide6.QtCore import QSettings
@@ -152,7 +152,7 @@ def lean_stream(collection: SceneCollection, remember: bool = True) -> bool:
     """Once: switch streams from the old default of 2 B-frames to none.
 
     Without B-frames a stream runs on SprigCast's own NVENC encoder instead of FFmpeg's, about 150 MB
-    less while live (soak test, 2026-11-13). A value picked by hand in Settings → Stream → Quality is kept.
+    less while live (soak test, 2026-11-13). A value picked by hand in Settings › Going Live › Destinations → Quality is kept.
     """
     from PySide6.QtCore import QSettings
 

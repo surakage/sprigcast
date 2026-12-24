@@ -777,8 +777,8 @@ def _lighter_hint(collection) -> str:
     """What's left to try when a recording is as light as it goes. Not "30 fps" when the canvas is already there
     (Ubuntu build 36: the note said try 30 fps on a 30 fps canvas)."""
     if all(int(c.fps or 30) <= 30 for c in collection.canvases):
-        return "Try a smaller canvas in Settings → Video, or close other apps while recording"
-    return "Try a smaller canvas or 30 fps in Settings → Video"
+        return "Try a smaller canvas in Settings › Canvas, or close other apps while recording"
+    return "Try a smaller canvas or 30 fps in Settings › Canvas"
 
 
 MUSIC_KBPS = 320  # a recording's sound while any sound is in Music Mode (M1)
@@ -970,6 +970,7 @@ class MainWindow(QMainWindow):
         self.scene_tree = LibraryTree()  # every bloom and sprig, on Build's left (app/library.py)
         self.scene_tree.itemDoubleClicked.connect(self._library_double_click)  # (user 2026-12-03) rename in place
         self.library = Library(self.scene_tree)
+        self.library.tab_picked.connect(self._library_tab_picked)
         self.build_bar = BuildBar()
         self.build_stage = BuildStage(self.library, self.build_bar)
         self.build_stage.card_slot.addWidget(self.center)
@@ -1298,7 +1299,7 @@ class MainWindow(QMainWindow):
         self._chat_to_apps()
 
     def _chat_to_apps(self) -> None:
-        """Chat lines to apps that ask for them (the phone chat page, Tools → Phone & Guests → Phone Companion). Needs both the chat
+        """Chat lines to apps that ask for them (the phone chat page, Tools › Phone & Guests › Add a Phone). Needs both the chat
         panel's hub and the control server: the panel is built before the server, so this ran with no server and
         the phone page never got a line (user 2026-12-09: "the chat does not show on phone"). Called again once
         the server exists."""
@@ -2072,7 +2073,7 @@ class MainWindow(QMainWindow):
     SNAP_DISTANCES = (5, 10, 20, 40)
 
     def _snap_menu(self, menu: QMenu) -> QMenu:
-        """Build's right-click → Snapping (it used to be five rows in Settings → General)."""
+        """Build's right-click → Snapping (it used to be five rows in Settings › App)."""
         from sprigcast.app.preview import snap_settings
 
         now = snap_settings()
@@ -2093,6 +2094,8 @@ class MainWindow(QMainWindow):
         tick("To other sources", "editing/snap_sources", now["sources"])
         tick("To the center", "editing/snap_center", now["center"])
         tick("To thirds", "editing/snap_thirds", now["thirds"], "Lines a third of the way in: good spots for faces and text")
+        tick("Keep Away From Edges", "editing/snap_margin", now["margin"],
+             "Leaves also snap a little in from each edge, so nothing sits right on it")
         snap.addSeparator()
         reach = snap.addMenu(tt("Sensitivity"))
         for px in self.SNAP_DISTANCES:
@@ -2133,7 +2136,7 @@ class MainWindow(QMainWindow):
             fit.triggered.connect(preview.fit_view)
         menu.addSeparator()
         settings = menu.addAction(line_icon("gear"), tr("Canvas…"))
-        settings.setToolTip(tr("Size and frame rate (Settings → Video)"))
+        settings.setToolTip(tr("Size and frame rate (Settings › Canvas)"))
         if canvas is not None:
             settings.setProperty(NOTE, f"{canvas.width}×{canvas.height} · {canvas.fps} fps")
         # Settings opens once the menu has closed, not inside the menu's own loop (CRGPlays, 2026-11-27: the
@@ -2141,8 +2144,8 @@ class MainWindow(QMainWindow):
         settings.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: self._open_settings("Video")))
 
     def _preview_live_menu(self, menu: QMenu):
-        """Right-click a canvas on Live → Preview, on or off any time: the same switch as Settings → Video → This
-        PC → Preview (a tester on a slow PC asked to turn the preview off, 2026-11-27). Both canvases; Preview while
+        """Right-click a canvas on Live → Preview, on or off any time: the same switch as Settings › Performance ›
+        Preview While Live (a tester on a slow PC asked to turn the preview off, 2026-11-27). Both canvases; Preview while
         live (Smooth, Light, Off) is its own setting."""
         from sprigcast.app.settings_window import preview_on
 
@@ -3546,7 +3549,7 @@ class MainWindow(QMainWindow):
             self.build_bar.tools.addWidget(button)
 
     def _edit_destination(self, output_id: str | None) -> None:
-        """Open a destination's pop-up (V1). "new:<service>" (Live's + Add menu) adds one first; "new" opens Settings → Stream."""
+        """Open a destination's pop-up (V1). "new:<service>" (Live's + Add menu) adds one first; "new" opens Settings › Going Live › Destinations."""
         if output_id == "details":  # Live's Destinations card: title, category and the rest
             self.open_stream_details()
             return
@@ -3694,6 +3697,7 @@ class MainWindow(QMainWindow):
         self.live_side.on_pause = lambda: self.pause_recording(None)
         self.live_side.record.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.live_side.record.customContextMenuRequested.connect(self._record_menu)
+        self.live_side.record_more.clicked.connect(lambda: self._record_menu(None))  # (0.8) its ⌄ opens it too
         self.live_side.sound.on_settings = lambda: self.open_sound("sounds")
         self.live_side.sound.on_rename = self._rename_sound
         self.live_side.sound.on_menu = self._sound_strip_menu  # right-click, as on Build's strips
@@ -4722,7 +4726,7 @@ class MainWindow(QMainWindow):
         Build are the header tabs, the canvas choice is the Both/Horizontal/Vertical pills, Pop out is on the
         canvas right-click and each panel's ↗, Settings is the gear, the palette is the search button, the
         selected thing's actions are its right-click menu, switching gardens and paths is the header chip,
-        Stats is the line along the bottom, Optimize, Hotkeys and Check for updates are in Settings → General and the
+        Stats is the line along the bottom, Optimize, Hotkeys and Check for updates are in Settings › App and the
         Starter kit is on the + beside Blooms (their keys and the palette still reach them)."""
         from sprigcast.app.menu_look import V1Menu, line_icon
 
@@ -4736,15 +4740,9 @@ class MainWindow(QMainWindow):
         def entry(into: QMenu, icon: str, text: str):
             return into.addAction(line_icon(icon), text)
 
+        # (Settings 0.8, user OK 12-23: File and Record's right-click repeated each other) File keeps only the
+        # Settings File and Quit; everything about recordings lives in the Record button's menu (record_menu.py)
         file_menu = menu(tr("&File"))
-        file_menu.heading(tt("Recordings"))
-        entry(file_menu, "folder", tt("Open recordings folder")).triggered.connect(self._open_recordings_folder)
-        entry(file_menu, "fade", tt("Repot as MP4…")).triggered.connect(lambda: self._ask_repot())
-        entry(file_menu, "clip", tt("Trim and Export…")).triggered.connect(lambda: self._ask_trim())
-        # (creator list R2) one click: your screen and mic, with your own recording settings, garden untouched
-        self.screen_record_action = entry(file_menu, "monitor", tt("Record My Screen"))
-        self.screen_record_action.triggered.connect(lambda: self._record_my_screen_clicked())
-        file_menu.aboutToShow.connect(self._name_screen_record)
         # (user, 0.7-3: "import settings and export settings wording makes no sense since it does not actually open
         # a settings") they save your choices to a file and load them back: said so, the same words everywhere
         file_menu.heading(tt("Settings File"))
@@ -4883,13 +4881,14 @@ class MainWindow(QMainWindow):
         if tikfinity.SUPPORTED:  # TikFinity's desktop app is Windows only: Mac and Linux don't offer it
             chat.append((("plug", None), tt("TikFinity…"), self.open_tikfinity))
         several(("chat", None), tt("Chat"), tt("Bot · AI · Rewards"), chat)
+        # (0.8) Sprouts: When something happens (a reward, a !command, going live...), Do these steps
+        one(("sprig", "amber"), tt("Sprouts"), self.open_sprouts)
         # (user 2026-12-15) the extension's setup page on Twitch says "Tools → Twitch Extension": it stays right here
         one(("people", None), tt("Twitch Extension"), self.open_twitch_extension)
 
         tools.heading(words(tt("Phone & Guests")))
-        several(("phone", "teal"), tt("Phone & Guests"), tt("Phones · Guest Link"), [
-            (("phone", "teal"), tt("Phone Companion…"), self.open_phone_chat),
-            (("link", "teal"), tt("Guest Link…"), self.open_guest_link)])
+        # (0.7 batch 2) one Phone & Guests window: Your Phones, Add a Phone, Guest Link
+        one(("phone", "teal"), tt("Phone & Guests"), self.open_phone_guests)
 
         tools.heading(words(tt("Look & Sound")))
         several(("palette", None), tt("Brand Kit"), tt("Seeds · Lights"), [
@@ -4899,7 +4898,8 @@ class MainWindow(QMainWindow):
         # (0.7) one Sound window holds devices, App Split and the loudness meter (#2234): one entry, no list
         one(("mixer", None), tt("Sound"), self.open_sound)
         self._plugins_menu = several(("plug", None), tt("Plugins"), tt("Store · Yours"), [
-            (("plug", None), tt("Plugin store…"), self.open_plugin_store)])
+            (("plug", None), tt("Plugin store…"), self.open_plugin_store),
+            (("plugleaf", None), tt("Your Plugins…"), lambda: self.open_plugins("yours"))])
         self._plugin_tool_actions: list = []
         self._plugins_menu.aboutToShow.connect(self._fill_plugin_tools)
         tools.aboutToShow.connect(self._name_plugins_entry)
@@ -6539,6 +6539,48 @@ class MainWindow(QMainWindow):
             self._refresh_scenes()
             self._refresh_sources()
             self._show_part_editor()
+
+    def _library_tab_picked(self, key: str) -> None:
+        """(user 2026-12-23 "when on blooms it should show sprigs on that side and when i select sprigs it should
+        show leaves", "it does not update right away") Blooms | Sprigs picks what Build has open, at once: Blooms
+        goes back to a bloom (its sprigs on the right), Sprigs opens a sprig (its leaves on the right): the one
+        picked in the bloom, else the last one edited, else the bloom's first, else the first there is."""
+        if self.mode != "build":
+            return
+        scene = self._scene()
+        if key == "" and scene is not None and scene.kind == "part":
+            if self.in_place is not None:
+                self._exit_in_place()
+            else:
+                bloom = self._back_bloom()
+                if bloom is not None:
+                    self._pick_bloom(bloom.id)
+            return
+        if key != PART_ROOT or (scene is not None and scene.kind == "part"):
+            return
+        parts = [s for s in self.collection.scenes if s.kind == "part"]
+        if not parts:
+            return
+        by_id = {s.id: s for s in parts}
+        configs = {c.id: c for c in self.collection.sources}
+
+        def part_of(item) -> object:
+            config = configs.get(item.source) if item is not None else None
+            part = self.collection.part_of(config) if config is not None else None
+            return by_id.get(getattr(part, "id", "")) if part is not None else None
+
+        sprig = part_of(self._item())
+        if sprig is None:
+            sprig = by_id.get(getattr(self, "_last_sprig_id", None) or "")
+        if sprig is None and scene is not None:
+            sprig = next((p for p in map(part_of, scene.items) if p is not None), None)
+        sprig = sprig or parts[0]
+        if scene is not None and scene.kind == "show":
+            self.last_bloom_id = scene.id  # ← Back and Blooms come back here
+        self.selected_scene_id = sprig.id
+        self._refresh_scenes()
+        self._refresh_sources()
+        self._show_part_editor()
 
     def _pick_bloom(self, scene_id: str) -> None:
         """A bloom pill: edit that bloom. It never goes on air from here: Live picks what's on air."""
@@ -11812,7 +11854,7 @@ class MainWindow(QMainWindow):
             return True
         if box.clicked is settings_button:
             # straight to the tab with the Record row (Dew: it opened on Where and the user had to hunt)
-            QTimer.singleShot(0, self, lambda: self._open_settings("Recording/Quality"))
+            QTimer.singleShot(0, self, lambda: self._open_settings("Recording/What to Record"))
         return False
 
     def _start_recording(self, remote: bool = False, force: bool = False) -> dict:
@@ -11998,7 +12040,7 @@ class MainWindow(QMainWindow):
             settings = self.collection.recording
             canvases = self._clip_canvases()
             if not canvases:
-                msgbox.information(self, tr("SprigCast"), tr("Turn on a canvas first (Settings → Video)."))
+                msgbox.information(self, tr("SprigCast"), tr("Turn on a canvas first (Settings › Canvas)."))
                 return
             self._set_encoder_tracks()
             self._wake_up()
@@ -12908,7 +12950,7 @@ class MainWindow(QMainWindow):
         return {"started": True, "warnings": warnings}
 
     def _replay_with_stream(self) -> None:
-        """Settings → General → "Start Instant replay when I go live"."""
+        """Settings › App → "Start Instant replay when I go live"."""
         from sprigcast.app import features
         from sprigcast.app.settings_window import REPLAY_ON_LIVE
 
@@ -12916,7 +12958,7 @@ class MainWindow(QMainWindow):
             self._toggle_replay(True)
 
     def _record_with_stream(self) -> None:
-        """Settings → General → Going Live → "Record when I go live": the stream's own recording starts with it
+        """Settings › App → Going Live → "Record when I go live": the stream's own recording starts with it
         (from the stream's encoder when "Same as stream" is on too) and ends with it."""
         self._recording_for_stream = False
         if not self.collection.recording.record_when_live or self.recording is not None:
@@ -13554,28 +13596,32 @@ class MainWindow(QMainWindow):
         """Settings → Hotkeys."""
         self._open_settings("Hotkeys")
 
-    def open_plugin_store(self) -> None:
-        """Tools → Plugins → Plugin store."""
-        from sprigcast.app.plugin_store_page import PluginStoreWindow
+    def open_sprouts(self) -> None:
+        """Tools → Sprouts (0.8): When something happens, Do these steps (app/sprouts_window.py on sprigcast/sprouts.py)."""
+        from sprigcast.app.sprouts_window import open_sprouts
 
-        window = PluginStoreWindow(self.plugins_dir, self.plugin_report,
-                                   self._open_plugins_folder if self.plugins_dir is not None else None,
-                                   self.collection, on_air=self.streaming is not None or self.recording is not None,
-                                   parent=self, fill_after_show=True)
-        window.changed.connect(self._fill_more_menu)
-        # A removed plugin's sources stop now (and an added one's start), not at the next restart.
-        window.changed.connect(self._send_whole)
-        modal(window)
-        if window.wants_sign_in:  # (user 2026-12-06) a plugin needing a sign-in: Settings → Stream, to sign in
-            QTimer.singleShot(0, lambda: self._open_settings("Stream"))
-        self._plugin_updates()  # an Update pressed while on air waits until the stream and recording stop
+        open_sprouts(self)
+
+    def open_plugin_store(self, find: str = "") -> None:
+        """Tools › Plugins › Plugin Store: the Plugins window on its Store. find: shown searched for that plugin (a
+        Sprout step's Add Plugin)."""
+        self.open_plugins("store", find)
+
+    def open_plugins(self, page: str = "store", find: str = "") -> None:
+        """Tools › Plugins: the Store, Your Plugins and a page for each added plugin (app/plugins_window.py)."""
+        from sprigcast.app.plugins_window import PluginsWindow, after_closing
+
+        card = PluginsWindow(self, page)
+        card._find = find  # the Store searched for that plugin once it's made
+        modal(card)
+        after_closing(self, card)
 
     def open_brand_kit(self) -> None:
-        """Tools → Brand Kit: colours, fonts and pictures every card's Style can use by name (app/card_style.py)."""
-        from sprigcast.app.card_style import open_brand_kit
+        """Tools → Brand Kit: colours, fonts and pictures every card's Style can use by name, with Seeds and Lights
+        in the same window (app/brand_kit_window.py). Cards using brand-… names follow the kit when it closes."""
+        from sprigcast.app.brand_kit_window import open_brand_kit
 
-        open_brand_kit(self)
-        self._refresh_all()  # cards using brand-… names follow the kit
+        open_brand_kit(self, "brand")
 
     def open_rewards(self) -> None:
         """Tools → Chat → Rewards: your channel point rewards on Twitch and Kick (app/rewards_window.py)."""
@@ -13583,11 +13629,15 @@ class MainWindow(QMainWindow):
 
         open_rewards(self)
 
-    def open_phone_chat(self) -> None:
-        """Tools → Phone & Guests → Phone Companion: connect the Companion app or a phone's browser, see and remove phones (app/phone_chat_window.py)."""
-        from sprigcast.app.phone_chat_window import open_phone_chat
+    def open_phone_guests(self, page: str = "") -> None:
+        """Tools › Phone & Guests: Your Phones, Add a Phone and Guest Link in one window (app/phone_guests.py)."""
+        from sprigcast.app.phone_guests import open_phone_guests
 
-        open_phone_chat(self)
+        open_phone_guests(self, page)
+
+    def open_phone_chat(self) -> None:
+        """Pair a phone: Phone & Guests' Add a Phone page (the phone leaf's "Pair a Phone" opens it too)."""
+        self.open_phone_guests("add")
 
     def open_chat_bot(self, page: str = "commands") -> None:
         """Tools → Chat → Chat Bot: SprigCast's own small chat bot (app/chat_bot_window.py on sprigcast/chat_bot.py).
@@ -13623,8 +13673,8 @@ class MainWindow(QMainWindow):
         open_help(self, words)
 
     def open_twitch_extension(self):
-        """Tools → Twitch Extension: pair the SprigCast Twitch extension (app/extension_card.py)."""
-        from sprigcast.app.extension_card import open_twitch_extension
+        """Tools → Twitch Extension: pair the SprigCast Twitch extension and see what it shows (app/extension_window.py)."""
+        from sprigcast.app.extension_window import open_twitch_extension
 
         return open_twitch_extension(self)
 
@@ -13654,9 +13704,9 @@ class MainWindow(QMainWindow):
 
     def open_lights(self):
         """Tools → Brand Kit → Lights (0.7): Wi-Fi lights on/off, brightness and temperature."""
-        from sprigcast.app.lights_window import open_lights
+        from sprigcast.app.brand_kit_window import open_brand_kit
 
-        return open_lights(self)
+        return open_brand_kit(self, "lights")
 
     def open_loudness(self) -> None:
         """Tools → Sound → Loudness (P3): the stream's loudness against a Podcast or YouTube target."""
@@ -13667,9 +13717,9 @@ class MainWindow(QMainWindow):
         if self.seeds is None:
             self.statusBar().showMessage(tr("Seeds are off in safe mode."), 8000)
             return
-        from sprigcast.app.seeds_window import SeedsWindow
+        from sprigcast.app.brand_kit_window import open_brand_kit
 
-        modal(SeedsWindow(self.seeds, self.collection, self))
+        open_brand_kit(self, "seeds")
 
     def back_to_stable(self) -> None:
         """A test build's Settings > Updates > Go Back to Stable (user 2026-12-10): the updater offers the newest stable
@@ -13719,7 +13769,7 @@ class MainWindow(QMainWindow):
         self.engine.set_sound_out(self._camera_sound_device() if self.camera.watched else None)
 
     def _camera_sound_device(self) -> str | None:
-        """Settings → Video → Virtual camera → Sound to, unless SprigCast also captures that device (an echo)."""
+        """Settings › Canvas › Virtual Camera → Sound to, unless SprigCast also captures that device (an echo)."""
         from sprigcast.app.output_page import camera_sound
 
         device = camera_sound()
@@ -13772,7 +13822,7 @@ class MainWindow(QMainWindow):
         self.live_side.set_camera(self.camera is not None, getattr(self, "_camera_error", ""))
 
     def _toggle_camera(self) -> None:
-        """Live's Virtual camera button: the same switch as Settings → Video → Virtual camera."""
+        """Live's Virtual camera button: the same switch as Settings › Canvas › Virtual Camera."""
         from PySide6.QtCore import QSettings
 
         from sprigcast.app.output_page import CAMERA_ON
@@ -13938,7 +13988,7 @@ class MainWindow(QMainWindow):
         settings_keeper.keep_aside_soon(config_dir())  # the copy that brings settings back if they go missing
 
     def _apply_features(self) -> None:
-        """Settings → General → Startup: a feature that's off leaves Live's bar and stops (nothing kept loaded)."""
+        """Settings › App → Startup: a feature that's off leaves Live's bar and stops (nothing kept loaded)."""
         from sprigcast.app import features
 
         clips, camera = features.on("clips"), features.on("camera")
@@ -14141,7 +14191,7 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(750, self, lambda: wayland_screen.set_parent(handle))
 
     def reopen_projectors(self) -> list:
-        """Open the pop-outs that were open last time (Settings → General → Editing → Reopen them next
+        """Open the pop-outs that were open last time (Settings › App → Editing → Reopen them next
         time). One whose bloom, source, canvas or screen is gone is left out: nothing opens somewhere else."""
         from sprigcast.app import projector as pop_outs
 
@@ -14337,6 +14387,11 @@ class MainWindow(QMainWindow):
             # pages of the one Sound window (#2234), still found by their own names
             Command(tr("App Split"), tr("Sound"), lambda: self.open_sound("split")),
             Command(tr("Loudness Meter"), tr("Sound"), lambda: self.open_sound("loudness")),
+            # pages of the one Phone & Guests window (0.7 batch 2); "companion" still finds pairing
+            Command(tr("Your Phones"), tr("Phone & Guests"), lambda: self.open_phone_guests("phones")),
+            Command(tr("Add a Phone"), tr("Phone & Guests"), lambda: self.open_phone_guests("add"),
+                    also=tr("Phone Companion").lower()),
+            Command(tr("Guest Link"), tr("Phone & Guests"), lambda: self.open_phone_guests("guest")),
         ]
         choice = self.canvas_choice()
         for key, label in [("both", "both canvases"),
@@ -14346,14 +14401,17 @@ class MainWindow(QMainWindow):
         for canvas in self.collection.canvases:
             commands.append(Command(tr("{value} projector", value=canvas.id.capitalize()), tr("Canvas"),
                                     lambda cid=canvas.id: self.open_projector(cid, None)))
-        for tab, label in (("General", "General"), ("Appearance", "Appearance"),
-                           ("Stream/Destinations", "Places to stream"),
-                           ("Stream/Quality", "Stream quality"), ("Audio", "Audio devices"), ("Video", "Canvases"),
-                           ("Video/Virtual camera", "Virtual camera"), ("Recording", "Recording"),
-                           ("Recording/Clips", "Clips"), ("Hotkeys", "Hotkeys"),
-                           ("Connections", "Connections"), ("Plugins", "Plugin store")):
+        # (0.8) the pages as Settings names them now (Dew's recheck 12-23); Ctrl+, opens My Setup
+        for tab, label in (("My Setup", "My Setup"), ("Going Live/Destinations", "Destinations"),
+                           ("Going Live/Picture and Encoder", "Stream Picture and Encoder"),
+                           ("Going Live/Start and Stop", "Start and Stop"), ("Recording", "Recording"),
+                           ("Recording/Clips", "Clips"), ("Canvas", "Canvases"),
+                           ("Canvas/Virtual Camera", "Virtual Camera"), ("Sound", "Sound"), ("Look", "Look"),
+                           ("Building", "Building"), ("Performance", "Performance"), ("Hotkeys", "Hotkeys"),
+                           ("Connections", "Connections"), ("App", "App"), ("App/Your Data", "Your Data")):
             commands.append(Command(tr("Settings: {label}", label=label), tr("Settings"), lambda t=tab: self._open_settings(t),
-                                    "Ctrl+," if tab == "General" else ""))
+                                    "Ctrl+," if tab == "My Setup" else ""))
+        commands.append(Command(tr("Plugin Store"), tr("Plugins"), self.open_plugin_store))
         for part in self.collection.parts():
             if part.states:
                 commands.append(Command(tr("{name}: as built", name=part.name), tr("Sprig"),
@@ -14398,7 +14456,7 @@ class MainWindow(QMainWindow):
         return out
 
     def clear_all_data(self, parent=None) -> bool:
-        """Settings → General → Clear all my data: ask, forget every secret and setting, delete SprigCast's
+        """Settings › App → Clear all my data: ask, forget every secret and setting, delete SprigCast's
         folders once it has closed (app/clear_data.py), and close. True if it went ahead."""
         from sprigcast.app import clear_data
 
@@ -14846,7 +14904,7 @@ class MainWindow(QMainWindow):
         busy = watch.overloaded() if watch is not None else []
         done = make_lighter(self.collection, busy or ["stream", "recording"], watch.codecs if watch else None)
         if not done:
-            return "Already as light as it goes. Try a smaller size in Settings → Stream."
+            return "Already as light as it goes. Try a smaller size in Settings › Going Live › Destinations."
         self._changed()
         log.info("Garden check: made the %s encoder lighter: stream %s, recording %s", " and ".join(done),
                  self.collection.stream_encoder.preset, self.collection.recording.encoder.preset)

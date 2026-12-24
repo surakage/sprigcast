@@ -461,7 +461,7 @@ class Output(BaseModel):
 
 
 class EncoderSettings(BaseModel):
-    """How video is encoded (Settings → Stream → Quality), like OBS's NVENC options. x264 gets the closest match."""
+    """How video is encoded (Settings › Going Live › Destinations → Quality), like OBS's NVENC options. x264 gets the closest match."""
 
     encoder: str = "auto"  # an FFmpeg encoder name (h264_nvenc, hevc_amf, libx264...); auto = best on this PC
     x264_preset: str = "veryfast"  # x264 (CPU) only: ultrafast .. slow
@@ -1814,7 +1814,13 @@ class SceneCollection(BaseModel):
                 there = Scene(id="", name="", canvas=canvas_id)
             taken = self.overlay_boxes(there, canvas_id) if corner else []
             own, shape = tall_twin(canvas_id)
-            return self.readable_place(shape, corner, height_share, band_share, there, own, taken)
+            share = height_share
+            if own != source_id:  # a tall twin may start taller than its leader's corner card (Word Bloom's)
+                from sprigcast.core.source import source_class
+
+                config = next((c for c in self.sources if c.id == source_id), None)
+                share = getattr(source_class(config.kind), "tall_twin_height", None) or height_share
+            return self.readable_place(shape, corner, share, band_share, there, own, taken)
 
         self._mark_card_box(source_id, size)
         if canvases is not None:  # layouts only: nothing is placed (bloom ids "" are dropped below)

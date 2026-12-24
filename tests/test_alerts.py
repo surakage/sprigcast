@@ -144,7 +144,7 @@ def test_waiting_says_to_connect_twitch_again_when_follows_cant_come(al):
     try:
         events.TWITCH_MISSING[0] = "follows and subs"
         src.video_frame()
-        assert src.status == "Connect Twitch again once so follows and subs show (Settings → Stream)"
+        assert src.status == "Connect Twitch again once so follows and subs show (Settings › Going Live › Destinations)"
         events.TWITCH_MISSING[0] = ""
         src._hidden_key = None
         src.video_frame()

@@ -11,7 +11,7 @@
 window of the same app when the title changed, like a browser on a new tab; Exact title waits for that title.
 
 "Show SprigCast" (off by default) is for recording SprigCast itself: on a screen capture it lets SprigCast's windows
-through even with Settings → General → Privacy → Hide SprigCast from screen capture on; on a window capture it also
+through even with Settings › App › Your Data → Hide SprigCast from screen capture on; on a window capture it also
 lists SprigCast's own windows. Off, a screen capture of the screen SprigCast is on doesn't show itself in itself
 when that Privacy setting is on.
 

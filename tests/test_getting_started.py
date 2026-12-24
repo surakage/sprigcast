@@ -88,21 +88,45 @@ def test_dialog_needs_a_show_a_shape_and_live_or_record():
 
     QApplication.instance() or QApplication([])
     d = gs.GettingStartedDialog(twitch_account=lambda: "sloth")
-    assert not d.go.isEnabled() and not d.places_box.isEnabled()  # places wait, faded, for Go live
-    assert d.go.text().endswith("→") and d.go.accessibleName() == "Next"  # read aloud without the arrow
+    assert not d.go.isEnabled() and d.go.text() == "Next" and d.go.accessibleName() == "Next"
+    assert d.mode_pick.value() is None and d.shape_pick.value() is None  # nothing picked for you
     d.content["music"].click()
     d.shapes["both"].click()
     assert not d.go.isEnabled()
-    d.live.click()
-    assert d.go.isEnabled() and d.places_box.isEnabled()
+    d.modes["live"].click()
+    assert d.go.isEnabled()
     d.places["twitch"].click()
     d.places["kick"].click()
-    assert d.places["twitch"].note == "" and d.places["kick"].note == ""  # (user 2026-12-04) picked, no words
     a = d.answers()
     assert (a.content, a.live, a.record, a.shape, a.places) == ("music", True, False, "both", ["twitch", "kick"])
-    d.live.click()  # live off: places don't count
-    d.record.click()
-    assert d.answers().places == [] and d.go.isEnabled()
+    d.modes["record"].click()  # recording only: places don't count
+    a = d.answers()
+    assert (a.live, a.record, a.places) == (False, True, []) and d.go.isEnabled()
+    d.modes["both"].click()
+    a = d.answers()
+    assert (a.live, a.record, a.places) == (True, True, ["twitch", "kick"])
+
+
+def test_you_get_pictures_every_bloom_and_closes_the_last_row():
+    """You Get shows a picture per bloom (3 across), "Add More Later" closes a short last row, and the colour key
+    names only what's drawn (petal/pc-07 README §1)."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    d = gs.GettingStartedDialog(twitch_account=lambda: None)
+    d.content["podcasts"].click()
+    d.modes["record"].click()
+    d.shapes["horizontal"].click()
+    tiles = [d.bloom_tiles.itemAt(i).widget() for i in range(d.bloom_tiles.count())]
+    assert [t.shown for t in tiles] == ["Podcast", "Outro", "Add More Later"]
+    assert "Alerts" not in d.colour_key.text() and "Camera" in d.colour_key.text()
+    d.content["gaming"].click()
+    d.modes["live"].click()
+    tiles = [d.bloom_tiles.itemAt(i).widget() for i in range(d.bloom_tiles.count())]
+    assert len(tiles) == 6 and tiles[-1].shown == "Add More Later" and "Game" in d.colour_key.text()
+    assert d.you_get_title.text() == "You Get"
+    d.close()
 
 
 def test_window_sets_up_garden_path_and_starter(window, monkeypatch):
@@ -166,9 +190,10 @@ def test_gear_step_lists_devices_once_and_finds_the_capture_card():
     d = gs.GettingStartedDialog(list_gear=gear)
     d.content["gaming"].click()
     d.shapes["horizontal"].click()
-    d.record.click()
+    d.modes["record"].click()
     d.go.click()
-    assert d.pages.currentWidget() is d.gear_page and d.go.text().startswith("Get started") and d.skip.text() == "Back"
+    assert d.pages.currentWidget() is d.gear_page and d.go.text() == "Get Started" and d.skip.text() == "Back"
+    assert d.you_get_title.text() == "Your Setup" and d.step_chips["places"].state == "skipped"
     picks = d.gear()
     assert picks.camera is face and picks.capture is card and picks.mic == "default"
     assert not hasattr(d, "sound_pick")  # PC sound isn't asked: it's split by type for everyone
@@ -201,42 +226,70 @@ def test_connect_step_signs_in_only_when_asked():
                                 can_sign_in=lambda k: k == "youtube", sign_in=sign_in)
     d.content["gaming"].click()
     d.shapes["both"].click()
-    d.live.click()
+    d.modes["live"].click()
+    d.go.click()
+    assert d.pages.currentWidget() is d.connect_page and d.step_chips["places"].state == "now"
+    assert d.step_chips["show"].state == "done" and d.go.text() == "Skip"
     for key in ("twitch", "youtube", "tiktok"):
         d.places[key].click()
-    assert opened == []  # picking a place never opens a sign-in
-    d.go.click()
-    assert d.pages.currentWidget() is d.connect_page and d.step.text() == "2 of 3" and d.go.text().startswith("Skip")
-    # every picked place: TikTok has no sign-in, so it gets boxes for its key and its server (new each stream)
+    assert opened == []  # switching a place on never opens a sign-in
+    # every place switched on: TikTok has no sign-in, so it shows boxes for its key and its server (new each stream)
     assert list(d.connect_rows) == ["twitch", "youtube", "tiktok"]
-    assert d.connect_rows["tiktok"].connect_button.isHidden() and d.connect_rows["tiktok"].server_box is not None
-    d.connect_rows["youtube"].connect_button.click()
+    tiktok, youtube = d.connect_rows["tiktok"], d.connect_rows["youtube"]
+    assert tiktok.connect_button.isHidden() and tiktok.server_box is not None and not tiktok.fields.isHidden()
+    assert not youtube.connect_button.isHidden() and youtube.fields.isHidden() and not youtube.paste_button.isHidden()
+    assert d.place_rows["kick"].state.text() == "Off" and d.place_rows["kick"].connect_button.isHidden()
+    youtube.connect_button.click()
     d.connect_rows["twitch"].connect_button.click()
-    assert opened == ["youtube", "twitch"] and d.go.text().startswith("Next")
+    assert opened == ["youtube", "twitch"] and d.go.text() == "Next"
     assert d.twitch == ("Suraruisuh", "live_key") and d.fetched["youtube"].account == "Suraruisuh"
-    # connected: the red Connect gives way to a green chip with the account, as in Settings
-    assert d.connect_rows["twitch"].connect_button.isHidden() and not d.connect_rows["twitch"].chip.isHidden()
-    assert "Suraruisuh" in d.connect_rows["twitch"].chip.text()
+    # connected: the red Connect gives way to the green Connected chip, the account on the line under the name
+    twitch = d.connect_rows["twitch"]
+    assert twitch.connect_button.isHidden() and not twitch.chip.isHidden() and "Suraruisuh" in twitch.state.text()
     d.go.click()
-    assert d.pages.currentWidget() is d.gear_page and d.step.text() == "3 of 3"
+    assert d.pages.currentWidget() is d.gear_page and d.step_chips["gear"].state == "now"
     d.skip.click()
     assert d.pages.currentWidget() is d.connect_page
-    d.skip.click()
-    d.skip.click()
     for key in ("twitch", "youtube"):
         d.places[key].click()
-    d.go.click()  # only TikTok picked: still its key and server to paste
-    assert d.pages.currentWidget() is d.connect_page and list(d.connect_rows) == ["tiktok"]
-    assert d.go.text().startswith("Skip")
-    d.connect_rows["tiktok"].server_box.setText(" rtmp://push.tiktok.example/live ")
-    d.connect_rows["tiktok"].key_box.setText("tt-key")
-    assert d.go.text().startswith("Next") and d.connect_rows["tiktok"].state.text() == "Key added"
+    assert list(d.connect_rows) == ["tiktok"] and d.go.text() == "Skip"  # only TikTok: its key and server to paste
+    tiktok.server_box.setText(" rtmp://push.tiktok.example/live ")
+    tiktok.key_box.setText("tt-key")
+    assert d.go.text() == "Next" and tiktok.state.text() == "Key Added"
     assert d.pasted_keys() == {"tiktok": ("tt-key", "rtmp://push.tiktok.example/live")}
-    d.skip.click()
-    d.live.click()  # record only now: no connect step
-    d.record.click()
+    d.step_chips["show"].mousePressEvent(_left_press())  # a done step on the bar takes you back
+    assert d.pages.currentWidget() is d.questions_page
+    d.modes["record"].click()  # record only now: no Places step
     d.go.click()
-    assert d.pages.currentWidget() is d.gear_page and d.step.text() == "2 of 2"
+    assert d.pages.currentWidget() is d.gear_page and d.step_chips["places"].state == "skipped"
+    assert d.pasted_keys() == {}
+
+
+def _left_press():
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+
+    return QMouseEvent(QMouseEvent.Type.MouseButtonPress, QPointF(4, 4), QPointF(4, 4), Qt.MouseButton.LeftButton,
+                       Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+
+
+def test_show_all_places_lists_every_place():
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.output.stream import all_services
+
+    QApplication.instance() or QApplication([])
+    d = gs.GettingStartedDialog(twitch_account=lambda: None)
+    assert list(d.place_rows) == list(gs.PLACES)
+    d.show_all.click()
+    assert set(d.place_rows) == {k for k, _l in all_services()} and d.show_all.isHidden()
+    d.content["gaming"].click()
+    d.modes["live"].click()
+    d.shapes["horizontal"].click()
+    d.places["custom"].click()
+    assert d.answers().places == ["custom"] and d.connect_rows["custom"].server_box is not None
+    d.close()
 
 
 def test_a_capture_card_fills_the_gaming_bloom():
@@ -315,9 +368,9 @@ def test_optimize_comes_before_the_stream_key_settings(monkeypatch):
     assert order[2:] == ["optimize"]  # nothing waiting: Settings stays shut
 
 
-def test_get_started_scrolls_its_steps_on_a_screen_too_short_for_them(monkeypatch):
-    """With every row the card is 745 px tall, more than a 768-high screen has free where SprigCast doesn't draw
-    itself smaller: the steps scroll there, and Next stays on the card. A roomy screen shows them whole."""
+def test_get_started_fits_the_screen_and_scrolls_its_steps_there(monkeypatch):
+    """One size for every step: as big as it needs up to SIZE, never bigger than the screen; on a short screen
+    the steps scroll and Next stays on the card."""
     pytest.importorskip("PySide6.QtWidgets")
     from PySide6.QtCore import QRect
     from PySide6.QtWidgets import QApplication
@@ -328,15 +381,11 @@ def test_get_started_scrolls_its_steps_on_a_screen_too_short_for_them(monkeypatc
     _app = QApplication.instance() or QApplication([])
     monkeypatch.setattr(card, "screen_room", lambda _w: QRect(0, 0, 1920, 1400))  # a roomy screen first
     d = gs.GettingStartedDialog(twitch_account=lambda: None)
-    d.live.setChecked(True)
-    d._changed()
-    whole = d.pages.height()
-    assert d.pages_scroll.height() == whole
-    tall = d.sizeHint().height()
-    monkeypatch.setattr(card, "screen_room", lambda _w: QRect(0, 0, 1024, tall - 120))
-    d._changed()
-    assert d.pages_scroll.height() == whole - 120 and d.pages.height() == whole
-    assert d.sizeHint().height() <= tall - 120
+    assert d.width() == gs.GettingStartedDialog.SIZE[0] and d.height() <= gs.GettingStartedDialog.SIZE[1]
+    d.close()
+    monkeypatch.setattr(card, "screen_room", lambda _w: QRect(0, 0, 1024, 600))
+    d = gs.GettingStartedDialog(twitch_account=lambda: None)
+    assert d.width() <= 1024 and d.height() <= 600 and not d.go.isHidden()
     d.close()
 
 
@@ -403,7 +452,7 @@ def test_get_started_shows_the_tour_switch_only_on_a_first_start():
 
 
 def test_get_started_keeps_its_height_whatever_is_picked():
-    """The pop-up used to grow and shrink as Go live showed and hid the places."""
+    """The pop-up used to grow and shrink as Go live showed and hid the places: now every step is one size."""
     pytest.importorskip("PySide6.QtWidgets")
     from PySide6.QtWidgets import QApplication
 
@@ -411,10 +460,10 @@ def test_get_started_keeps_its_height_whatever_is_picked():
     d = gs.GettingStartedDialog(twitch_account=lambda: "sloth")
     d.show()
     app.processEvents()
-    tall = d.height()
-    assert not d.places_box.isHidden() and not d.places_box.isEnabled()
-    for step in (d.content["music"], d.shapes["both"], d.live, d.places["twitch"], d.live, d.record):
+    tall, wide = d.height(), d.width()
+    for step in (d.content["music"], d.shapes["both"], d.modes["live"], d.go, d.places["twitch"], d.go, d.skip,
+                 d.skip, d.modes["record"]):
         step.click()
         app.processEvents()
-        assert d.height() == tall
+        assert (d.height(), d.width()) == (tall, wide)
     d.close()

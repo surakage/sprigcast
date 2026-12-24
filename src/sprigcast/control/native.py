@@ -110,7 +110,7 @@ FEATURES = (
     "sound.type",          # sound.type {sound, type}; sounds.list type, soundTypes (Browser is Web Pages)
     "clips.length",        # clips.set seconds (5-600) and tracks; clips.status tracks, trackNames
     "automod.bans",        # automod.bans, automod.unban, automod.addDefaults
-    "chatbot.phone",       # chatbot.list, chatbot.run, chatbot.timers; event chatbot.changed (group "chat")
+    "chatbot.phone",       # chatbot.list, chatbot.run, chatbot.timers, chatbot.games; event chatbot.changed (group "chat")
     "chat.modes",          # chat.modes.get / chat.modes.set / chat.clear; event chat.modes.changed (group "chat")
     "audio.split",         # audioSplit.get/set/toggle/setChannel/addApp/removeApp
     "leaf.record",         # leafRecord.list, leafRecord.set, leafRecord.sendSound
@@ -2492,6 +2492,17 @@ class NativeApi:
         send_event(self, "chatbot.changed", {"timersPaused": paused}, group="chat")
         return {"paused": paused}
 
+    @action("chatbot.games", "Turn the Chat Bot's points games (!roulette, !slots, !coinflip, !duel, !pot, !bigwins) "
+            "on or off, or leave on out to read whether they're on.", on="?true to turn them on, false off")
+    def chatbot_games(self, data):
+        from sprigcast import chat_bot
+
+        on = _get(data, "on", bool, True, None)
+        out = chat_bot.set_games_on(on)
+        if on is not None:
+            send_event(self, "chatbot.changed", {"games": out["on"]}, group="chat")
+        return out
+
     @action("chatbot.unfollows", "Unfollows (Twitch only, private): who stopped following your Twitch channel and "
             "when, from a look at your follower list every 30 minutes while tracking is on. track turns tracking on "
             "or off, checkNow looks again within a second, forget clears one viewer's line (their id) or all.",
@@ -2851,7 +2862,7 @@ class NativeApi:
         if platform not in sd.SERVICES:
             raise _bad("platform must be one of twitch, youtube, kick.")
         if not sd.account(platform):
-            raise ApiError("not_allowed", f"Sign in to {sd.LABELS[platform]} in SprigCast (Settings → Stream) to "
+            raise ApiError("not_allowed", f"Sign in to {sd.LABELS[platform]} in SprigCast (Settings › Going Live › Destinations) to "
                            "change its stream details.", reason="not_signed_in")
         return platform
 
@@ -2904,7 +2915,7 @@ class NativeApi:
         return out
 
     @action("details.get", "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details "
-            "card shows them (read from the platform with SprigCast's sign-in, Settings → Stream).",
+            "card shows them (read from the platform with SprigCast's sign-in, Settings › Going Live › Destinations).",
             platform="twitch, youtube or kick")
     def details_get(self, data):
         from sprigcast.output import stream_details as sd

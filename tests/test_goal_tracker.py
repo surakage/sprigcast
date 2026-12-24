@@ -163,7 +163,7 @@ def test_a_goal_can_start_from_your_real_count(gt, monkeypatch):
     monkeypatch.setattr(gt, "_signed_in", lambda place: False)
     gt._store_reading(("subs", "twitch"), gt.read_real("subs", "twitch"))
     assert gt.goals(settings)[0]["count"] == 11  # nothing read this time: the last good reading stays
-    assert gt.read_real("subs", "twitch")["unread"] == ["Sign in to Twitch in Settings → Stream to read it"]
+    assert gt.read_real("subs", "twitch")["unread"] == ["Sign in to Twitch in Settings › Going Live › Destinations to read it"]
     assert not gt.goals({**settings, "goal_1": "bits"})[0]["real"]  # bits have no total to read
     gt.READINGS.clear()
 

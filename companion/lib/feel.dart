@@ -79,16 +79,19 @@ class KeepAwake {
   KeepAwake._();
   static final Set<String> _want = {};
   static bool _on = false;
-  static const live = 'live', phoneLive = 'phoneLive';
+  static const live = 'live', phoneLive = 'phoneLive', camera = 'slotfalse';
 
-  /// Live now, so the app may dim after a minute. Never while the phone's own screen is what viewers see.
+  /// Something runs that needs the phone: live, a share, or a friend's call.
+  static bool get busy => _want.isNotEmpty;
+
+  /// Live now, or the camera is shared (often for hours on a stand), so the app may dim after a minute. Never while the phone's own screen is what viewers see.
   static final dims = ValueNotifier(false);
   static bool _screen = false;
 
   static void want(String who, bool on, {bool screen = false}) {
     if (who == phoneLive || who == 'slottrue') _screen = on && (screen || who == 'slottrue');
     if (on ? _want.add(who) : _want.remove(who)) settle();
-    dims.value = !_screen && (_want.contains(live) || _want.contains(phoneLive));
+    dims.value = !_screen && (_want.contains(live) || _want.contains(phoneLive) || _want.contains(camera));
   }
 
   static void settle() {

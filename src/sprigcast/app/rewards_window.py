@@ -758,7 +758,7 @@ class RewardsWindow(CardDialog):
     def _kick_card(self) -> QFrame:
         frame, box = section(tt("Kick Rewards"), 10)
         words = QLabel(tr("Turn this on to see and make your Kick rewards here. Then sign in to Kick again once "
-                          "(Settings → Stream), so Kick lets SprigCast manage them."))
+                          "(Settings › Going Live › Destinations), so Kick lets SprigCast manage them."))
         words.setWordWrap(True)
         words.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
         box.addWidget(words)
@@ -769,7 +769,7 @@ class RewardsWindow(CardDialog):
     def _twitch_out_card(self) -> QFrame:
         """(user 2026-12-16) rewards belong to the Twitch account that made them: signed out, there are none to show."""
         frame, box = section(tt("Twitch Rewards"), 10)
-        words = QLabel(tr("Sign in to Twitch to see your rewards (Settings → Stream). Each Twitch account keeps its own "
+        words = QLabel(tr("Sign in to Twitch to see your rewards (Settings › Going Live › Destinations). Each Twitch account keeps its own "
                           "rewards: sign in with the account that made them and they come back just as you left them."))
         words.setWordWrap(True)
         words.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
@@ -1585,7 +1585,7 @@ class RewardsWindow(CardDialog):
         if not on:
             return
         QSettings().setValue(rewards.KICK_REWARDS, True)
-        self._say(tr("Kick rewards are on. Sign in to Kick again once (Settings → Stream) so Kick lets SprigCast "
+        self._say(tr("Kick rewards are on. Sign in to Kick again once (Settings › Going Live › Destinations) so Kick lets SprigCast "
                      "manage them, then press Refresh."))
         self.show_place("kick")
 

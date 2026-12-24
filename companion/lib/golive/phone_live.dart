@@ -1,6 +1,7 @@
 // Go Live On Phone: stream straight from the phone to up to 3 places with the streamer's own keys. No PC and no
 // relay: the phone's own encoder (Android: PhoneLive.kt) sends RTMP/RTMPS to each place.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show HttpClient, Platform;
 import 'dart:typed_data';
 
@@ -133,8 +134,32 @@ class GoSetup extends ChangeNotifier {
       if (signInFor(p.id) != null) p.id,
   ];
 
+  /// Places that turned their kept sign-in down ([SignInRanOut]): Places offers Sign In Again. The key still works.
+  final Set<String> ranOut = {};
+
+  void setRanOut(String place) {
+    if (ranOut.add(place)) notifyListeners();
+  }
+
+  /// Tokens made from the kept sign-ins, and the asks for them that are running. Kept here for every page together:
+  /// Twitch's and Kick's sign-ins work once and come back new, so two pages asking at once made one of them run out.
+  final Map<String, (String, DateTime)> tokens = {};
+  final Map<String, Future<String>> asking = {};
+
+  /// Sign In Again: the new sign-in and key, with the place's switch and own server left as they were.
+  void keepAgain(String place, Fetched got) {
+    final live = on.contains(place);
+    saveKey(place, got.key, got.server ?? servers[place]);
+    if (!live) setOn(place, false);
+    if (got.chat != null) setChatName(place, got.chat!);
+    keepSignIn(place, got.refresh);
+  }
+
   /// Keep (or with null forget) a place's sign-in.
   void keepSignIn(String place, String? refresh) {
+    ranOut.remove(place);
+    tokens.remove(place);
+    asking.remove(place);
     if (place == 'youtube') return keepYoutubeSignIn(refresh);
     if (refresh == null) {
       signIns.remove(place);
@@ -143,6 +168,27 @@ class GoSetup extends ChangeNotifier {
     }
     _keep('golive.signin.$place', refresh);
     notifyListeners();
+  }
+
+  /// Kick's title and category as last saved or read here, with the channel they belong to: Kick sends neither while
+  /// the channel is offline, so Stream Details opened blank each time (user 2026-12-23). The PC keeps its own the
+  /// same way (output/stream_details.py).
+  ({String channel, String title, String id, String name})? kickLast;
+
+  void keepKickLast(String channel, {required String title, String id = '', String name = ''}) {
+    final next = (channel: channel, title: title, id: id, name: name);
+    if (next == kickLast) return;
+    kickLast = next;
+    _keep('golive.kick.last', jsonEncode({'channel': channel, 'title': title, 'id': id, 'name': name}));
+  }
+
+  void _loadKickLast(String? kept) {
+    try {
+      if (jsonDecode(kept ?? '') case final Map m) {
+        String of(String key) => '${m[key] ?? ''}';
+        kickLast = (channel: of('channel'), title: of('title'), id: of('id'), name: of('name'));
+      }
+    } catch (_) {} // nothing kept yet
   }
 
   void setYoutubeDetails({
@@ -236,6 +282,7 @@ class GoSetup extends ChangeNotifier {
         final r = all['golive.signin.$p'];
         if (r != null && r.isNotEmpty && keys.containsKey(p)) signIns[p] = r;
       }
+      _loadKickLast(all['golive.kick.last']);
       ytDescription = all['golive.yt.description'];
       ytPrivacy = all['golive.yt.privacy'];
       ytCategory = all['golive.yt.category'] ?? '';
@@ -822,6 +869,7 @@ class PhoneLive extends ChangeNotifier {
       return did == 'made' ? t('YouTube Stream Set Up') : null;
     } catch (e) {
       PhoneLog.add('go live: youtube not set up: $e');
+      if (e is SignInRanOut && setup.youtubeSignIn == signIn) setup.setRanOut('youtube');
       return e is SignInProblem ? t('YouTube: {0}', [e]) : t('YouTube Didn\'t Answer: Check Studio If It Stays Off');
     }
   }

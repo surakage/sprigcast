@@ -8,7 +8,7 @@ Two lists drive the wizard (app/wizard.py), and both are open for more entries l
   can tick or untick. Add a rule with ``register_rule``.
 
 Nothing here changes the collection until a Change's ``apply`` runs. Canvas frame rates are the
-exception to "right away": like Settings → Video they change at the next start (``Plan.fps``).
+exception to "right away": like Settings › Canvas they change at the next start (``Plan.fps``).
 """
 
 from __future__ import annotations
@@ -1228,7 +1228,7 @@ def plan(p: PcProfile, c: SceneCollection, waiting_fps: dict[str, int] | None = 
     if p.wants_stream and not p.upload_kbps:
         notes.append("Upload not tested: stream bitrates use each site's usual value. Auto bitrate lowers it if needed.")
     if p.wants_stream and not _stream_outputs(c):
-        notes.append("No stream set up yet. Add one in Settings → Stream, then run this again.")
+        notes.append("No stream set up yet. Add one in Settings › Going Live › Destinations, then run this again.")
     held = p.extra.get(HELD) or []
     if held:
         notes.append("Kept as you set them (Optimize only lowers): " + "; ".join(held) + ". Raise them in Settings → "

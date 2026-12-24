@@ -24,7 +24,7 @@ BACKOFF = (2, 4, 8, 15, 30, 60)
 # The sign-in expired: the link isn't opened again until Twitch is connected again, looked at every
 # EXPIRED_LOOK_S without the network (twitch_auth.renew_refused). It reconnected about once a minute all night,
 # and 3,386 of the day's 8,390 log lines were "not followed (Twitch sign-in expired...)" (owner's PC, build 18).
-EXPIRED = "the Twitch sign-in expired: connect Twitch again in Settings → Stream"
+EXPIRED = "the Twitch sign-in expired: connect Twitch again in Settings › Going Live › Destinations"
 EXPIRED_LOOK_S = 30
 READ_FOLLOWERS = "moderator:read:followers"
 READ_SUBS = "channel:read:subscriptions"
