@@ -15,6 +15,7 @@ to each viewer alone.
     punish   Streamer Punishments: a line off the Punish page, for the Chat Bot's points
     drawing  Doodle Patch: a viewer's drawing (its picture fetched from the helper by extension_link), for the
              streamer's yes: Small Corner for points, Big Card or Spotlight for Bits (a no keeps a turn)
+    wheel    Lucky Leaf Wheel: a letter, an answer or a contestant's move, played as if typed in Twitch chat (free)
     answer   Canopy Quiz: a Final Bloom wager or answer, played as if typed in Twitch chat (nobody else sees it)
     boost    a game's named boost, for Bits (extension_perks): a hint, a cast. Never lost: one that can't be
              played now waits in the viewer's Pouch
@@ -30,11 +31,12 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 PART_OF = {"punish": "punishments", "catch": "critter_catch", "throw": "acorn_toss", "meme": "critter_memes", "guess": "word_bloom",
-           "bingo": "critter_bingo", "stamp": "acorn_toss", "drawing": "doodle_patch",
+           "bingo": "critter_bingo", "stamp": "acorn_toss", "drawing": "doodle_patch", "wheel": "wheel_puzzle",
            "answer": "canopy_quiz"}
 NOT_ON = {"punishments": "Streamer Punishments isn't on right now.", "critter_catch": "Critter Catch isn't on right now.", "acorn_toss": "Acorn Toss isn't on right now.",
           "critter_memes": "Critter Memes isn't on right now.", "word_bloom": "Word Bloom isn't on right now.",
           "critter_bingo": "Critter Bingo isn't on right now.", "doodle_patch": "Doodle Patch isn't on right now.",
+          "wheel_puzzle": "Lucky Leaf Wheel isn't on right now.",
           "canopy_quiz": "Canopy Quiz isn't on right now."}
 
 
@@ -129,6 +131,8 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
                                   saved=act.get("saved") is True)
     if kind == "guess":
         return module.extension_guess(key, name, str(act.get("word", "")))
+    if kind == "wheel":
+        return module.from_viewer(key, name, str(act.get("do", "")), str(act.get("value", "")), str(act.get("round", "")))
     if kind == "answer":
         wager = act.get("wager")
         return module.extension_answer(key, name, str(act.get("round", "")), str(act.get("text", "")),

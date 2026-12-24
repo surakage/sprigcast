@@ -47,7 +47,7 @@ SNAPSHOT_EVERY_S = 5.0
 PICKS_EVERY_S = 10.0
 ACTS_EVERY_S = 3.0  # while viewers can do something in the extension: a Catch shouldn't wait long
 ACTS_KINDS = ("critter_catch", "word_bloom", "acorn_toss", "critter_memes", "critter_bingo", "doodle_patch",
-              "canopy_quiz")
+              "wheel_puzzle", "canopy_quiz")
 REQUESTS = "requests"  # Viewer Requests (not a leaf: on while its list is)
 QUOTES_SENT = 40
 MAX_EXTRAS = 16 * 1024
@@ -59,7 +59,7 @@ MAX_SNAPSHOT = 4096
 BOARD_ROWS = 10
 KINDS = ("critter_catch", "chat_walkers", "fan_crown", "roll_call", "first_five", "punishments", "break_guard",
          "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo", "doodle_patch",
-         "tier_vote", "picture_peek", "letter_race", "pond_cast", "canopy_quiz")
+         "tier_vote", "picture_peek", "letter_race", "pond_cast", "wheel_puzzle", "canopy_quiz")
 GAME_BOARDS = ("tier_vote", "picture_peek", "letter_race", "pond_cast")  # stream_games.Board files
 BOT = "chat_points"  # the Chat Bot's points board (not a leaf: on while the bot's points are on for Twitch)
 LEVELS = "levels"  # the Chat Bot's levels board (on while levels are on for Twitch)
@@ -198,7 +198,7 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
     for key, kind in (("punish", "punishments"), ("stream", "break_guard"), ("catch", "critter_catch"),
                       ("bloom", "word_bloom"), ("storm", "acorn_toss"), ("bingo", "critter_bingo"),
                       ("acorn", "acorn_toss"), ("pond", "pond_cast"), ("starters", "chat_walkers"),
-                      ("draw", "doodle_patch"), ("quiz", "canopy_quiz")):
+                      ("draw", "doodle_patch"), ("wheel", "wheel_puzzle"), ("quiz", "canopy_quiz")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
     if live and live.get("subs") and BOT in on:  # the part of their points subscribers get back, by tier
@@ -919,6 +919,8 @@ def live_parts(found: dict[str, dict]) -> dict:
         out["bingo"] = b.extension_view(now_mono, now_wall)
     if "pond_cast" in found and (pc := _loaded("pond_cast")) is not None and hasattr(pc, "extension_boosts"):
         out["pond"] = {"boosts": pc.extension_boosts({**pc.PondCastSource.defaults, **found["pond_cast"]})}
+    if "wheel_puzzle" in found and (wh := _loaded("wheel_puzzle")) is not None:
+        out["wheel"] = wh.extension_view(now_mono, now_wall)
     if "doodle_patch" in found and (dp := _loaded("doodle_patch")) is not None:  # the Draw page's prices
         out["draw"] = dp.extension_view(found["doodle_patch"])
     if "canopy_quiz" in found and (cq := _loaded("canopy_quiz")) is not None:  # the Quiz page, and each viewer's place
@@ -963,7 +965,8 @@ STORE_NAMES = {"break_guard": "Break & End Guard", "punishments": "Streamer Puni
                "first_five": "First Five", "word_bloom": "Word Bloom", "next_stream": "Next Stream",
                "acorn_toss": "Acorn Toss", "critter_memes": "Critter Memes", "critter_bingo": "Critter Bingo",
                "tier_vote": "Tier Vote", "picture_peek": "Picture Peek", "letter_race": "Letter Race",
-               "pond_cast": "Pond Cast", "doodle_patch": "Doodle Patch", "canopy_quiz": "Canopy Quiz"}
+               "pond_cast": "Pond Cast", "doodle_patch": "Doodle Patch", "wheel_puzzle": "Lucky Leaf Wheel",
+               "canopy_quiz": "Canopy Quiz"}
 SPENDS = ("acorn_toss", "critter_memes", "doodle_patch", REQUESTS)  # viewers spend Chat Bot points on these
 REDEEMED = ("punishments", "fan_crown", "roll_call", "first_five")  # viewers use these with Twitch channel points only
 
