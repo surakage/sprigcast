@@ -70,9 +70,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 73, "adds": "Source",
+PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 74, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, or chat on Twitch, YouTube and Kick",
+          "needs": ("The SprigCast Twitch extension, for cards under the video (optional: cards also work in chat)",
+                    "Chat Bot points (Leaves), for prizes (optional)"),
           "about": "Free critter bingo cards in the Twitch extension and in chat: SprigCast calls critters, the first "
                    "Bingo wins points.",
           "new": "New: your own squares and viewers' squares (!bingo add), ticked by you or your mods."}
