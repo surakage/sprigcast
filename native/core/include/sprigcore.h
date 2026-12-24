@@ -200,7 +200,8 @@ typedef struct sc_effects {
     int shake_run;
 } sc_effects;
 
-/* The Background filter (segmenter.h): the room behind a person found by a small model on the graphics card. */
+/* The Background filter: the room behind a person found by a small model, on the graphics card on Windows
+   (segmenter.h), on the processor on Macs and Linux (person_finder.h). */
 enum { SC_BACKGROUND_REMOVE = 1, SC_BACKGROUND_BLUR = 2, SC_BACKGROUND_PICTURE = 3 };
 
 /* core/scene.py SceneItem, as drawn: a source (or a sprig's picture) placed on a canvas. */
@@ -237,12 +238,13 @@ typedef struct sc_snapshot {
 enum {
     SC_BACKGROUND_IDLE = 0,      /* no picture used it in the last 3 seconds */
     SC_BACKGROUND_RUNNING = 1,
-    SC_BACKGROUND_NO_CARD = 2,   /* the graphics card has no compute shaders (older than Direct3D 11) */
+    SC_BACKGROUND_NO_CARD = 2,   /* it can't run here: Windows, no compute shaders (older than Direct3D 11) */
     SC_BACKGROUND_TOO_SLOW = 3,  /* it took over 40 ms a mask: pictures are drawn as they are */
 };
 typedef struct sc_background_status {
     int state;               /* SC_BACKGROUND_IDLE ... */
-    float gpu_ms;            /* graphics card time a mask, smoothed; < 0 not measured yet */
+    float gpu_ms;            /* time a mask, smoothed: the graphics card's on Windows, the processor's on Macs and
+                                Linux; < 0 not measured yet */
     float masks_per_second;
 } sc_background_status;
 SC_API int sc_background_info(sc_background_status *out);
@@ -260,6 +262,37 @@ SC_API int sc_source_hold(sc_device *device, uint64_t id, uint64_t source, uint6
  * picture wherever it shows. The list is copied and drawn once, before the next canvas that needs it. A picture
  * uploaded for `id` replaces the list; count < 0 drops it. */
 SC_API int sc_source_draws(sc_device *device, uint64_t id, int width, int height, const sc_item *items, int count);
+/* Something drawn on a face, or for one, inside such a list (the Critter Faces plugin; core/drawn.py face_paint,
+ * face_parts and hide_person). The face is one of sc_faces_get's with detail, on `camera`'s leaf of live bloom `scene`:
+ *  - SC_FACE_PAINT: `picture` (a source, on the face map: face_map.h) stretched over the 468 points.
+ *  - SC_FACE_PARTS: the camera's own eyes with their brows, and lips, cut out with soft edges and drawn at the points.
+ *  - SC_FACE_HIDE: the person on the camera's leaf (the Background filter's finder) covered with the room behind them:
+ *    as it was last seen, or filled in softly from round them where it never was. points[0..3] are the leaf's corners.
+ *  - SC_FACE_BEAUTY: the camera's own face, touched up, over itself: `soft` smooths the skin (a beard, eyes, brows and
+ *    lips stay as they are), tint[0] clears the eyes, tint[1] lifts the shadow under them, tint[2] adds a little light
+ *    to the high points; each 0..1. sc_face_draw_kinds says whether a library has it.
+ * A list with parts, a touched-up face or a hidden person is drawn again with each new picture of its camera. What can't be drawn (the
+ * camera's leaf isn't there, no person finder on this computer) is left out. */
+#define SC_FACE_POINTS 468
+enum { SC_FACE_PAINT = 1, SC_FACE_PARTS = 2, SC_FACE_HIDE = 3, SC_FACE_BEAUTY = 4 };
+typedef struct sc_face_draw {
+    uint64_t picture, camera, scene;
+    int kind;              /* SC_FACE_PAINT ... */
+    int before;            /* drawn before the list's item with this index (the list's count: after them all) */
+    float opacity;
+    float light;           /* paint: how strongly it takes the face's light and shadow, 0..2 (0: flat) */
+    float skin;            /* the face's own brightness (sc_face.skin); 0: not known, no light taken */
+    float soft;            /* parts: how wide the soft edge is, a share of the distance between the eyes */
+    float tint[3];         /* parts: the colour the skin round them turns to... */
+    float amount;          /* ...and how much, 0..1 */
+    float points[SC_FACE_POINTS * 3];  /* x, y in the list's pixels, z (toward the camera is less) */
+    float seen[SC_FACE_POINTS * 2];    /* the same points on the camera's leaf, 0..1 (sc_faces_mesh's x, y) */
+} sc_face_draw;
+/* The highest SC_FACE_ kind this library draws. */
+SC_API int sc_face_draw_kinds(void);
+/* sc_source_draws with up to 64 of those. */
+SC_API int sc_source_draws_faces(sc_device *device, uint64_t id, int width, int height, const sc_item *items, int count,
+                                 const sc_face_draw *faces, int face_count);
 /* A colour look: n x n x n RGB floats, red fastest (core/looks.py). */
 SC_API int sc_look_set(sc_device *device, uint64_t id, const float *table, int n);
 /* A shape picture: RGBA. luma = 1 when it has no transparency (white keeps, black cuts). */
@@ -512,6 +545,9 @@ SC_API int sc_engine_source_visual(sc_engine *engine, uint64_t id, struct sc_vis
  * with the pictures it uses uploaded with SC_UPLOAD_KEEP). A picture uploaded for `id` replaces it. */
 SC_API int sc_engine_source_draws(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,
                                   int count);
+/* sc_source_draws_faces for the engine. Python looks it up by name (no interface bump). */
+SC_API int sc_engine_source_draws_faces(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,
+                                        int count, const sc_face_draw *faces, int face_count);
 /* As sc_engine_source_draws, with part of the list sliding left on its own (Ticker's words; native/core/src/marquee.h):
  * items[0 .. moving_from) stay still, items[moving_from ..) slide left at px_per_s from t0 (Python's
  * time.perf_counter() seconds) as a group repeating every `period` pixels (0: no repeat), each copy drawn where it
@@ -1268,6 +1304,62 @@ SC_API int sc_visual_draw(sc_visual *visual, const float *bands, int count, cons
  * (SC_VISUAL_WIDTH * 4 a row), 0 nothing new; SC_ERR_INTERNAL once its thread has faulted. */
 SC_API int sc_visual_frame(sc_visual *visual, uint64_t *seen, uint8_t *out);
 SC_API void sc_visual_close(sc_visual *visual);
+
+/* The face finder (face_finder.h): faces on a camera's picture for Acorn Toss's memes and the Face Filters plugin.
+ * Every place is 0 to 1 of the camera leaf's own picture as drawn (after its crop and flip, before it is turned or
+ * placed; x across, y down): sc_faces_where says where that picture sits.
+ * Python looks them up by name (no interface bump): older libraries lack them and Python then has no faces. */
+enum {
+    SC_FACE_EARS = 1,    /* ears[] were seen (else they are guessed from the eyes) */
+    SC_FACE_DETAIL = 2,  /* yaw, pitch, mouth_open, eye_open, top, chin and the mesh come from the face mesh */
+};
+typedef struct sc_face {
+    uint32_t id;         /* the same face keeps its number while it is followed */
+    int flags;           /* SC_FACE_EARS | SC_FACE_DETAIL */
+    float score;         /* 0 to 1 */
+    float box[4];        /* x, y, w, h */
+    float eyes[4];       /* the eye on the picture's left x, y, then the one on its right */
+    float nose[2], mouth[2], ears[4], top[2], chin[2];
+    float roll, yaw, pitch;  /* degrees: tilt (clockwise on the picture), turn (to the picture's right), nod (down) */
+    float size;          /* the face's width as a share of the picture's width */
+    float mouth_open, eye_open[2];  /* 0 to 1 */
+    float speed[2];      /* how fast the box's middle moves, picture widths/heights a second */
+    double time; /* when the picture looked at was drawn, on sc_faces_clock (sc_faces_look: the time given) */
+    float skin;          /* the cheeks' brightness 0 to 1, with detail (for colours that show on any skin) */
+} sc_face;
+typedef struct sc_faces_status {
+    int running;         /* 1 while the finder's thread is up */
+    float ms;            /* processor time a look, smoothed (0 before the first) */
+    float looks_per_second;
+} sc_faces_status;
+/* Keep looking at camera `source` for `seconds` more, at most `rate` looks a second (1 to 30), up to `most` faces
+ * (1 to 8); `detail` also runs the face mesh. Each call only adds to what others asked. */
+SC_API int sc_faces_want(uint64_t source, double seconds, int rate, int most, int detail);
+/* The blooms going out now (each canvas's): a wanted camera is only looked at where one of these draws it, never
+ * on an off-air bloom or the Build screen's. Replaces the last list; 0 of them stops every look. */
+SC_API int sc_faces_live(const uint64_t *scenes, int count);
+/* Looks at a picture now on the calling thread (checks, and pictures Python already has): rgba is width x height,
+ * `stride` bytes a row. Writes up to `max` faces, best first, and returns how many. */
+SC_API int sc_faces_look(uint64_t source, const uint8_t *rgba, int width, int height, int stride, double time,
+                         int detail, sc_face *out, int max);
+/* A camera on two live canvases (horizontal and vertical) is looked at on each: `scene` names the canvas's live
+ * bloom, or 0 for the newest look on any (sc_faces_look's own looks are on 0). */
+/* The faces seen on `source` in its look on `scene` (0 if none, or none for `max_age` seconds). *time: that look's. */
+SC_API int sc_faces_get(uint64_t source, uint64_t scene, double max_age, sc_face *out, int max, double *time);
+/* Where `source`'s look on `scene` was: the sprig (or that bloom) whose picture it was drawn into, and the leaf's four
+ * corners (top left, top right, bottom left, bottom right; x, y 0 to 1). Returns 2 when the corners are on the
+ * bloom's canvas (followed up through every sprig it sits in), 1 when they are only on the parent's picture (a
+ * sprig not placed yet), 0 when it had no look. */
+SC_API int sc_faces_where(uint64_t source, uint64_t scene, uint64_t *parent, float *corners);
+/* Up to `max` (source, scene) pairs that had a look in the last `max_age` seconds; `scenes` may be NULL. */
+SC_API int sc_faces_sources(double max_age, uint64_t *out, uint64_t *scenes, int max);
+/* Face `index` of `source`'s look on `scene` as 468 points x (x, y, z), with detail: returns the floats written. */
+SC_API int sc_faces_mesh(uint64_t source, uint64_t scene, int index, float *out, int max);
+SC_API int sc_faces_info(sc_faces_status *out);
+/* The finder's clock now, seconds (sc_face.time is on it): Python's clocks may run apart from it. */
+SC_API double sc_faces_clock(void);
+/* Stops looking and lets go of the models now (the off switch; sc_faces_want starts it again). */
+SC_API int sc_faces_stop(void);
 
 #ifdef __APPLE__
 /* How busy each graphics chip is, in the shape `ioreg -r -d 1 -w 0 -c IOAccelerator` prints ("+-o <name>" then

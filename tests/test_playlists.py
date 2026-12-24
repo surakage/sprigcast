@@ -82,12 +82,13 @@ def _window(settings):
     window.media_source = lambda _id: source
     window.changed = 0
 
-    def changed():
+    def changed(sources):  # the light way: only this leaf's settings, no Undo step
+        assert sources == [config]
         window.changed += 1
         source.settings = dict(config.settings)  # the engine hands the player its new file
         source.state = "stopped"
 
-    window._changed = changed
+    window._settings_changed = changed
     return window, config, source
 
 
@@ -387,3 +388,46 @@ def test_a_video_in_the_list_is_left_out_and_never_stops_it(caplog):
     lists = Playlists(window)
     lists.look()  # the leaf is on the video: on to the list's first sound file
     assert config.settings["path"] == FILES[0]
+
+
+def test_undo_leaves_the_track_that_plays_alone():
+    from sprigcast.app.playlists import keep_playing
+
+    def leaf(path, files=FILES, name="m1"):
+        return SourceConfig(id=name, kind="media", name=name, settings={"path": path, "playlist": files, "loop": False})
+
+    back = leaf(FILES[0])
+    assert keep_playing([leaf(FILES[1])], [back]) and back.settings["path"] == FILES[1]
+    assert not keep_playing([leaf(FILES[1])], [back])  # the same already
+    other = leaf("z.mp3", ["y.mp3", "z.mp3"])
+    assert not keep_playing([leaf(FILES[1])], [other])  # undo brings back a list without it: that list's own file
+    plain = SourceConfig(id="m1", kind="media", name="m1", settings={"path": "one.mp3"})
+    assert not keep_playing([leaf(FILES[1])], [plain]) and plain.settings["path"] == "one.mp3"
+
+
+def test_only_your_own_edits_are_undo_steps(tmp_path, monkeypatch):
+    """(Maple, 0.7 build 3) nobody at the Mac, and Undo steps came from track changes and cards that grew."""
+    from test_build_easy import _window as main_window
+
+    col, w = main_window(tmp_path, monkeypatch, "PlaylistUndoTest")
+    try:
+        col.sources.append(SourceConfig(id="m1", kind="media", name="Lofi", settings={
+            "path": FILES[0], "playlist": FILES}))
+        w._changed()
+        steps = len(w._undo)
+        w.playlists.play_file("m1", FILES[1])
+        assert len(w._undo) == steps
+        w._undo_at = 0.0
+        col.scenes[0].name = "Moved by itself"
+        w._changed(by_itself=True)
+        assert len(w._undo) == steps
+        w._copy_bloom("h1")
+        assert len(w._undo) == steps + 1
+        w.undo()
+        assert len(col.scenes_for("horizontal")) == 1 and col.scenes[0].name == "Moved by itself"
+        assert col.source("m1").settings["path"] == FILES[1]  # the music plays on
+    finally:
+        w.close()
+        from PySide6.QtCore import QSettings
+
+        QSettings().clear()

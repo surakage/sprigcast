@@ -66,7 +66,9 @@ const CALM = window.matchMedia && window.matchMedia("(prefers-reduced-motion: re
 function portrait(critter, glimmer, attrs = {}, always = false) {
   const still = art(critter, glimmer);
   const image = el("img", { src: still, ...attrs });
-  if (!CALM && always) comeAlive(image, true);
+  if (always) image.dataset.always = "1";  // moves while shown (not only under the pointer)
+  if (!CALM && always && (document.hidden || panelHidden)) image.classList.add("resting");
+  else if (!CALM && always) comeAlive(image, true);
   return image;
 }
 
@@ -76,6 +78,18 @@ function comeAlive(image, on) {
   image.classList.toggle("alive", on && !CALM);
   image.onerror = on ? () => comeAlive(image, false) : null;
 }
+
+// A hidden panel (tab in the background, panel closed) loads no moving pictures: those showing go still, and wake
+// again when it's back (user 2026-12-23 "make sure its light weight")
+function restAll(hidden) {
+  for (const image of document.querySelectorAll(hidden ? "img.alive" : "img.resting")) {
+    const always = image.dataset.always === "1";  // a hover cell just goes still and waits for the pointer
+    image.classList.toggle("resting", hidden && always);
+    comeAlive(image, !hidden && always);
+  }
+}
+let panelHidden = false;
+document.addEventListener("visibilitychange", () => restAll(document.hidden || panelHidden));
 
 function wakes(cell) {
   const image = cell.querySelector("img");
@@ -196,11 +210,21 @@ function drawDex(view) {
   view.append(section("Field Journal", grid));
 }
 
+// The Field Journal's star: the rarest critter the viewer has (a Glimmer first), moving while the panel shows
+function dexStar(caught, journal) {
+  const order = { guardian: 0, rare: 1, uncommon: 2, common: 3 };
+  const best = [...caught].sort((a, b) => (has(journal.g, b.num) - has(journal.g, a.num))
+    || (order[a.rarity] ?? 9) - (order[b.rarity] ?? 9) || a.num - b.num)[0];
+  return best ? portrait(best, has(journal.g, best.num), { alt: best.name, class: "star" }, true) : "";
+}
+
 function dexHero(journal) {
   const caught = state.village.filter((c) => has(journal.v, c.num));
   const share = state.village.length ? caught.length / state.village.length : 0;
   return el("div", { class: "card hero" },
-    el("b", { class: "big" }, `${caught.length}`, el("small", {}, ` of ${state.village.length} caught`)),
+    el("div", { class: "walking" }, dexStar(caught, journal),
+       el("div", {}, el("b", { class: "big" }, `${caught.length}`, el("small", {}, ` of ${state.village.length} caught`)),
+          journal.title ? el("small", { class: "title" }, journal.title) : "")),
     el("div", { class: "bar" }, el("i", { style: `width:${Math.round(share * 100)}%` })),
     el("div", { class: "chips" }, RARITIES.map((r) => {
       const all = state.village.filter((c) => c.rarity === r);
@@ -910,32 +934,61 @@ function bingoCard(game, userId) {
   return cells;
 }
 
+// The ways to win (store/critter_bingo.py WIN_WORDS, shapes): the words, and the squares outlined for a shape
+const BINGO_WINS = { line: "a full line across, down or corner to corner", corners: "all four corners",
+                     x: "an X: both corner-to-corner lines", full: "every square" };
+const BINGO_SHORT = { line: "Any line", corners: "Four corners", x: "An X", full: "Full card" };
+
+function bingoGoal(size, win) {
+  const corners = [0, size - 1, size * (size - 1), size * size - 1];
+  const x = [];
+  for (let i = 0; i < size; i++) x.push(i * size + i, i * size + size - 1 - i);
+  return new Set(win === "corners" ? corners : win === "x" ? x : []);
+}
+
+// " · next in 0:09", gone once it reaches 0 (a late call or an old snapshot never sits on 0:00)
+function bingoNext(at) {
+  const left = (at || 0) * 1000 - Date.now();
+  if (left <= 500) return "";
+  const part = el("span", {}, " · ", ticking("next in ", at));
+  setTimeout(() => part.remove(), left);
+  return part;
+}
+
+// Fits the 500 px panel with no scrolling: a one-line "just called" row, the card sized to the room left (names
+// only on 3 x 3), and BINGO! kept at the bottom of the view
 function drawBingo(view) {
   const game = state.snapshot.bingo;
   const called = new Set(game.called || []);
+  const win = BINGO_WINS[game.win] ? game.win : "line";
   const last = state.village.find((c) => c.num === (game.called || []).slice(-1)[0]);
-  view.append(el("div", { class: "card hero" + (game.over ? "" : " live") }, last
-    ? el("div", { class: "walking" }, portrait(last, false, { alt: "" }, true),
-         el("div", {}, el("small", { class: "quiet" }, game.over ? "Game over" : "Just called"),
-            el("b", { class: "big" }, last.name),
-            game.next ? el("small", { class: "quiet" }, ticking("Next call in ", game.next)) : ""))
-    : el("b", {}, game.over ? "Game over" : "Starting soon…")));
+  view.append(el("div", { class: "card bingo-head" + (game.over ? "" : " live") },
+    last ? portrait(last, false, { alt: "" }, true) : "",
+    el("div", {}, el("small", { class: "quiet" }, game.over ? "Game over" : last ? "Just called" : "Starting soon…"),
+       last ? el("b", {}, last.name) : "",
+       el("small", { class: "quiet" }, `Win: ${BINGO_SHORT[win]}`, bingoNext(game.next)))));
   const userId = window.Twitch.ext.viewer.id;
   if (state.linked && userId) {
+    const goal = bingoGoal(game.size, win);
     const cardCells = bingoCard(game, userId);
-    view.append(section("Your Card", el("ul", { class: `bingo s${game.size}` }, cardCells.map((num) => {
+    view.append(el("ul", { class: `bingo s${game.size}` }, cardCells.map((num, i) => {
       const critter = state.village.find((c) => c.num === num);
-      return el("li", { class: num === 0 || called.has(num) ? "marked" : "" }, critter
+      const marks = (num === 0 || called.has(num) ? "marked " : "") + (goal.has(i) ? "goal" : "");
+      return el("li", { class: marks.trim(), title: critter ? critter.name : "Free" }, critter
         ? [el("img", { src: art(critter), alt: critter.name, loading: "lazy" }), el("span", {}, critter.name)]
         : el("b", {}, "FREE"));
-    })), game.over ? "" : el("button", { type: "button", class: "primary wide",
-      onclick: () => act({ kind: "bingo", round: game.round }, "Checking your card…") }, "BINGO!")));
+    })));
+    if (!game.over) {
+      view.append(el("div", { class: "bingo-go" }, el("small", { class: "quiet" }, `To win: ${BINGO_WINS[win]}.`), el("button", { type: "button", class: "primary wide",
+        onclick: () => act({ kind: "bingo", round: game.round }, "Checking your card…") }, "BINGO!")));
+    }
+  } else {
+    view.append(el("p", { class: "quiet small bingo-win" }, `To win: ${BINGO_WINS[win]}. Cards are free.`));
   }
   if ((game.winners || []).length) {
     view.append(section("Winners", el("ol", { class: "board" }, game.winners.map((name, i) => el("li", {
       class: i < 3 ? `top${i + 1}` : "" }, el("i", { class: "rank" }, `${i + 1}`), el("span", {}, name))))));
   }
-  view.append(el("p", { class: "quiet small" }, "A full line across, down or corner to corner wins. Cards are free."));
 }
 
 // Spend: Requests and Critter Memes, for the streamer's OK
@@ -1089,6 +1142,12 @@ async function start() {
       const app = $("app");
       app.hidden = !app.hidden;
       open.setAttribute("aria-expanded", String(!app.hidden));
+    });
+  }
+  if (window.Twitch.ext.onVisibilityChanged) {  // Twitch hides the panel or overlay: same as a background tab
+    window.Twitch.ext.onVisibilityChanged((visible) => {
+      panelHidden = !visible;
+      restAll(document.hidden || panelHidden);
     });
   }
   window.Twitch.ext.onAuthorized((auth) => {

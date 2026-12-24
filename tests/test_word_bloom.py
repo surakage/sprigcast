@@ -179,11 +179,16 @@ def test_the_book_saves_and_loads(tmp_path):
 
 # The plugin: chat, Leaves, controls, the card ---------------------------------------------------------------
 
+REAL: dict = {}  # the store plugin's own _say and _reward, before the fixture stands in for them
+
+
 @pytest.fixture()
 def plugin(monkeypatch):
     from sprigcast.store import word_bloom as plugin
 
     said, given = [], []
+    REAL.setdefault("say", plugin._say)
+    REAL.setdefault("reward", plugin._reward)
     monkeypatch.setattr(plugin, "_say", lambda text, settings, places=None: said.append(text))
     monkeypatch.setattr(plugin, "_reward", lambda key, name, leaves, settings: given.append((key, leaves)))
     monkeypatch.setattr(plugin, "_blocked", lambda: set())
@@ -1168,3 +1173,57 @@ def test_word_bloom_plays_the_daily_bloom_first_each_day(monkeypatch):
     plugin.BOOK.daily = ""
     plugin._start(30.0, {**settings, "daily_bloom": False}, 6, fresh=True)
     assert not plugin.GAME.level.daily  # turned off
+
+
+def test_a_practice_round_saves_gives_and_sends_nothing(plugin, monkeypatch):
+    """Practice Round (Dew 2026-12-23): try the game before going live. Today's Daily Bloom letters, Only While Live
+    ignored; finds give no Leaves, nothing goes on the boards, the kept level or the global board, today's Daily
+    Bloom stays unplayed, and the card is back as it was after."""
+    from sprigcast import chat_bot
+
+    monkeypatch.setattr(plugin, "_say", REAL["say"])  # the plain ones, not the fixture's stand-ins
+    monkeypatch.setattr(plugin, "_reward", REAL["reward"])
+    sent, saved, chat = [], [], []
+    monkeypatch.setattr(chat_bot, "reward", lambda *a, **k: plugin.given.append(a))
+    monkeypatch.setattr(chat_bot, "say", lambda *a, **k: chat.append(a), raising=False)
+    monkeypatch.setattr(plugin, "_global_post", lambda path, body: sent.append(path))
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: None)
+    monkeypatch.setattr(plugin.BOOK, "save", lambda: saved.append(1))
+    plugin.BOOK.daily, plugin.BOOK.level = "", 9
+    settings = {**plugin.WordBloomSource.defaults, "level_s": 30, "idle_pause": False}
+    plugin.tick(settings, 0.0)
+    assert plugin.GAME.level is None  # Only While Live: nothing plays off air...
+    plugin.practice(settings, 1.0)  # ...except a practice round
+    level = plugin.GAME.level
+    assert plugin._practicing() and level.daily == "2026-12-24" and plugin._answer()["practice"]
+    assert plugin.view(1.5)["practice"]
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, []))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.tick(settings, 2.0)
+    feed.version, feed.snapshot = 2, lambda: (2, [_line(w, at=3.0 + i, user=f"V{i}", uid=str(i))
+                                                  for i, w in enumerate(level.rows[:3])])
+    plugin.tick(settings, 4.0)
+    assert len(level.found) == 3 and not plugin.given
+    assert plugin._spend("twitch:0", 50)  # a practice hint is free
+    plugin.tick(settings, 40.0)  # time's up: the result shows, the practice's own
+    assert plugin.view(40.5)["result"]["practice"] and plugin._practicing()
+    plugin.tick(settings, 40.0 + plugin.PRACTICE_SHOW_S + 1)
+    assert not plugin._practicing() and plugin.GAME.state == "stopped" and plugin.GAME.number == 9
+    assert not plugin.BOOK.rows and not plugin.BOOK.best and not plugin.BOOK.kept and plugin.BOOK.daily == ""
+    assert not sent and not saved and not plugin.given and not chat
+    # and a real stream afterwards still gets today's Daily Bloom first
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: 1.0)
+    plugin.tick(settings, 60.0)
+    assert plugin.GAME.level.daily == "2026-12-24" and plugin.BOOK.daily == "2026-12-24"
+
+
+def test_practice_waits_for_no_live_stream_and_going_live_drops_it(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.practice(settings, 0.0)  # live (the fixture): no practice
+    assert not plugin._practicing()
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: None)
+    plugin.practice(settings, 1.0)
+    assert plugin._practicing()
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: 2.0)
+    plugin.tick(settings, 2.0)  # the stream went live: the real game, a level of its own
+    assert not plugin._practicing() and plugin.GAME.level is not None and not plugin.view(2.0).get("practice")

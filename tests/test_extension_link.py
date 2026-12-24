@@ -29,7 +29,7 @@ def test_snapshot_shows_only_plugins_on_and_fits():
 def test_only_twitch_journals():
     keepers = {"twitch:123": {"name": "Ann", "v": "6", "g": "0"}, "youtube:UCx": {"name": "Bo", "v": "2"},
                "twitch:notanid": {"name": "C"}}
-    assert ext.twitch_journals(keepers) == {"123": {"name": "Ann", "v": "6", "g": "0"}}
+    assert ext.twitch_journals(keepers) == {"123": {"name": "Ann", "v": "6", "g": "0", "title": ""}}
 
 
 def test_jobs_send_only_what_changed(monkeypatch):
@@ -39,12 +39,12 @@ def test_jobs_send_only_what_changed(monkeypatch):
     link = ext.Link()
     first = link.jobs({"critter_catch", "chat_walkers"}, {}, True, True)
     assert [path for path, _body, _method in first] == ["/v1/snapshot", "/v1/journals", "/v1/picks"]
-    assert first[1][1] == {"keepers": {"1": {"name": "Ann", "v": "2", "g": ""}}}
+    assert first[1][1] == {"keepers": {"1": {"name": "Ann", "v": "2", "g": "", "title": ""}}}
     assert link.jobs({"critter_catch", "chat_walkers"}, {}, True, False) == []  # nothing changed
     files["critter-catch.json"]["keepers"]["twitch:2"] = {"name": "Bo", "v": "4", "g": ""}
     again = link.jobs({"critter_catch", "chat_walkers"}, {}, True, False)
     assert [path for path, _b, _m in again] == ["/v1/journals"]
-    assert again[0][1] == {"keepers": {"2": {"name": "Bo", "v": "4", "g": ""}}}
+    assert again[0][1] == {"keepers": {"2": {"name": "Bo", "v": "4", "g": "", "title": ""}}}
 
 
 def test_tick_waits_without_a_key(monkeypatch):

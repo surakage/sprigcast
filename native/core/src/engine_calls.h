@@ -64,6 +64,35 @@ SC_API int sc_engine_source_media_size(sc_engine *engine, uint64_t id, int width
     });
 }
 
+SC_API int sc_face_draw_kinds(void) { return SC_FACE_BEAUTY; }
+
+SC_API int sc_engine_source_draws(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,
+                                  int count) {
+    return sc_engine_source_draws_faces(engine, id, width, height, items, count, nullptr, 0);
+}
+
+SC_API int sc_engine_source_draws_faces(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,
+                                        int count, const sc_face_draw *faces, int face_count) {
+    return engine_call(engine, "sc_engine_source_draws", [&]() -> int {
+        if (!id) return fail(SC_ERR_ARGUMENT, "sc_engine_source_draws: no id");
+        if (count > 4096 || (count > 0 && !items) || width > 8192 || height > 8192)
+            return fail(SC_ERR_ARGUMENT, "sc_engine_source_draws: too big, or no items");
+        if (face_count < 0 || face_count > 64 || (face_count > 0 && !faces))
+            return fail(SC_ERR_ARGUMENT, "sc_engine_source_draws: too many faces, or none");
+        DrawList d;
+        d.width = width;
+        d.height = height;
+        d.count = width > 0 && height > 0 ? count : -1;
+        if (d.count > 0) d.items.assign(items, items + count);
+        if (d.count >= 0) d.faces.assign(faces, faces + face_count);
+        std::lock_guard<std::mutex> lock(engine->state);
+        engine->uploads.erase(id);  // the list is newer than a picture sent before it
+        engine->forgets.erase(id);
+        engine->draws[id] = std::move(d);
+        return SC_OK;
+    });
+}
+
 SC_API int sc_engine_source_marquee(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,
                                     const float *widths, int count, int moving_from, float px_per_s, float clip_x0,
                                     float clip_x1, float period, double t0) {
