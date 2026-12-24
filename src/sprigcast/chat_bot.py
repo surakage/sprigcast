@@ -157,15 +157,16 @@ ACTION_NAMES = {"": "Nothing Else", "shoutout": "Shout-Out", "clip": "Save a Cli
 ACTION_RUNNERS: dict[str, Callable] = {}
 # Also Does (user 2026-12-16): any number of things a command does, each with its own cooldown and level. Those in
 # TARGET_KINDS name what they act on (a sound or media leaf, a card leaf, a bloom), handed to the runner as target=.
-ALSO_KINDS = ("clip", "marker", "sound", "card", "bloom", "filter", "shoutout", "timeout", "ban")
-TARGET_KINDS = ("sound", "card", "bloom", "filter")  # filter: "<source> / <filter>" (chat_actions.FILTER_SPLIT)
+ALSO_KINDS = ("clip", "marker", "sound", "card", "bloom", "filter", "voice", "shoutout", "timeout", "ban")
+TARGET_KINDS = ("sound", "card", "bloom", "filter", "voice")  # filter: "<source> / <filter>" (chat_actions.FILTER_SPLIT)
+# voice: a voice's id or "surprise" (voice_actions.py), for back_s seconds
 # Go Back After (Maple 2026-12-19, 24/7 stream): a bloom comes back off air, a card hides again, after back_s seconds
-BACK_KINDS = ("card", "bloom", "filter")
+BACK_KINDS = ("card", "bloom", "filter", "voice")
 BACK_MAX_S = 3600
 ALSO_MAX = 5
 ALSO_WORDS = {"clip": "Saves a clip", "marker": "Adds a stream marker", "sound": "Plays {target}",
               "card": "Shows {target} on screen", "bloom": "Switches to the {target} bloom",
-              "filter": "Turns on {target}",
+              "filter": "Turns on {target}", "voice": "Changes your voice to {target}",
               "shoutout": "Gives a shout-out", "timeout": "Times them out everywhere", "ban": "Bans them everywhere"}
 STREAK_TEXT = "Welcome back {user}, {streak} streams in a row! 🔥"
 # Feels responsive to chat (user 2026-12-19, 24/7 stream "begin"): each off until you turn it on.

@@ -1422,3 +1422,62 @@ def _signature(filters) -> tuple:
 from sprigcast.core import vst as _vst  # noqa: E402 (VST plugins: a filter of their own, run by a helper)
 
 _vst.register()
+
+
+# Voices (core/voices.py): the voice changer -------------------------------------------------------------------------
+
+from sprigcast.core import voices as _voices  # noqa: E402
+
+
+class VoiceFilter(FFmpegAudioFilter):
+    """A voice from core/voices.py. The engine runs it as its own voice step (pitch and formant, the blocks, the
+    original mixed back in: audio/native_mixer.py); this Python copy runs the blocks and moves the pitch the old way.
+    A streamer's own voice rests while a viewer's (voice_timed) is on: "resting_until" in its settings."""
+
+    def voice(self):
+        now = time.time()
+        if float(self.settings.get("resting_until") or 0) > now:
+            return None
+        until = float(self.settings.get("until") or 0)
+        if until and until < now:  # a viewer's voice whose time is up (in case nothing took it off)
+            return None
+        return _voices.voice_for(self.settings)
+
+    def graph_spec(self):
+        voice = self.voice()
+        if voice is None:
+            return []
+        return [*_voices.fallback_pitch(voice.pitch), *voice.graph()]
+
+    def engine_step(self) -> tuple[tuple[float, float, float], str]:
+        """(pitch, formant, mix) and the blocks' graph text, as sprigcore's FILTER_VOICE takes them. No voice:
+        (0, 0, 0) and "", so the step stays in place and the next voice starts without a gap."""
+        voice = self.voice()
+        if voice is None:
+            return (0.0, 0.0, 0.0), ""
+        lines = []
+        for name, args in voice.graph():
+            lines.append(f"{name}\t{args}" if args else name)
+        return (voice.pitch, voice.formant, voice.mix), "\n".join(lines)
+
+
+def _voice_choices() -> tuple[tuple[str, str], ...]:
+    return (("", "None"), *((v.id, v.name) for v in sorted(_voices.BUILT_IN, key=lambda v: v.name.casefold())),
+            (_voices.CUSTOM, "My Own Voice"))
+
+
+def _voice_status(source_id: str) -> str:
+    return tr("About {ms} ms later with a pitch change. With Monitor on you hear it in your headphones too.",
+              ms=str(_voices.LATENCY_MS))
+
+
+_VOICE_FIELDS = [
+    Field("voice", "Voice", "", choices=_voice_choices()),
+    Field("recipe", "Recipe", "", hidden=True),  # My Own Voice's recipe (Make a Voice), as JSON
+    Field("resting_until", "Resting until", 0.0, 0.0, 1e12, hidden=True),
+]
+_KINDS["voice"] = FilterKind("voice", "Voice", "audio", list(_VOICE_FIELDS), VoiceFilter, status=_voice_status)
+# A voice a viewer or a Sprout puts on for a while (voice_actions.py): never offered, never saved for long.
+_KINDS["voice_timed"] = FilterKind("voice_timed", "Viewer Voice", "audio",
+                                   [*_VOICE_FIELDS, Field("until", "Until", 0.0, 0.0, 1e12, hidden=True)],
+                                   VoiceFilter, offered=False)
