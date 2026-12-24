@@ -19,6 +19,7 @@ const PARTS = [
   ["acorn_toss", "Acorn Toss", "The Play tab: viewers throw acorns and more at the video", "Play"],
   ["critter_bingo", "Critter Bingo", "The Play tab: free bingo cards, the first full line wins", "Play"],
   ["doodle_patch", "Doodle Patch", "The Play tab: viewers draw a picture, you say yes first", "Play"],
+  ["canopy_quiz", "Canopy Quiz", "The Play tab: the quiz board, scores, private Final Bloom answers, and its board", "Play"],
   ["requests", "Requests", "The Spend tab: viewers spend points on your list, you say yes or no", "Spend"],
   ["critter_memes", "Critter Memes", "The Spend tab: viewers caption critters, you say yes first", "Spend"],
   ["chat_walkers", "Chat Walkers", "You › Walker: viewers pick who walks for them", "You"],

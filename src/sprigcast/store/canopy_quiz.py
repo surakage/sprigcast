@@ -56,15 +56,15 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 74, "adds": "Source",
+PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 75, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The internet, to fetch questions from the Open Trivia Database (kept on your computer after)",
                     "Chat Bot points (Leaves), for paying out scores (optional)",),
           "about": "A quiz-board game show chat plays together: real trivia questions, you host, viewers answer in "
                    "chat and earn Leaves.",
-          "new": "New: two more ways to play. Contestants: a few viewers join and buzz in like on the show, and the "
-                 "rest of chat plays along. Platform Teams: Twitch vs YouTube vs Kick."}
+          "new": "New: a Quiz page in the SprigCast Twitch extension, with the board, the scores, each viewer's own "
+                 "place, private Final Bloom answers, and this month's board."}
 
 KIND = "canopy_quiz"
 CHAT_READERS.add(KIND)
@@ -85,6 +85,7 @@ TEAM_WORDS = ("Canopy Quiz Platform Teams: {teams}! Every right answer scores fo
               "clue's green bar shows, type your answer in chat. A wrong answer costs {cost}.")
 MODE_NAMES = {"everyone": "Everyone Plays", "contestants": "Contestants", "teams": "Platform Teams"}
 
+WINS_FILE = "canopy_quiz-wins.json"  # this month's board (the Twitch extension's Boards tab): points and wins by viewer
 STOCK = cq.Stock(community.data_file("canopy_quiz.json"), community.load_json, community.save_json)
 GAME = cq.Game()
 _STATE: dict[str, Any] = {"seen": None, "version": -1, "settings": {}, "loading": False, "fetching": False}
@@ -367,8 +368,131 @@ def _finish(results: list[dict], settings: dict[str, Any], teams: list[dict] | N
         top = f"{head} {('Then ' + rest + '.') if rest and win is not None else ''} {top}".replace("  ", " ")
     if along:
         top += " Best playing along: " + ", ".join(f"{a['name']} {a['score']:,}" for a in along) + "."
+    _month_board(results)
     log.info("canopy quiz: game over, %d players, %d Leaves paid", len(results), paid)
     _say(community.words(str(settings.get("over_words") or OVER_WORDS), top=top), settings)
+
+
+def _month_board(results: list[dict]) -> None:
+    """Each game's points (never below 0) and its winner go on this month's board."""
+    if not results:
+        return
+    path = community.account_file(WINS_FILE)
+    data = community.load_json(path)
+    month = community.month_of(time.time())
+    if data.get("month") != month:
+        data = {"month": month, "rows": {}}
+    rows = data.setdefault("rows", {})
+    for i, r in enumerate(results):
+        row = rows.setdefault(r["key"], {"name": r["name"], "points": 0, "wins": 0, "first": time.time()})
+        row["name"] = r["name"]
+        row["points"] = int(row.get("points", 0)) + max(0, int(r["score"]))
+        row["wins"] = int(row.get("wins", 0)) + (1 if i == 0 and r["score"] > 0 else 0)
+    if len(rows) > 2000:  # the smallest go first
+        for key in sorted(rows, key=lambda k: rows[k]["points"])[:len(rows) - 2000]:
+            del rows[key]
+    community.save_json(path, data)
+
+
+# The Twitch extension: the board and scores for everyone, each viewer's own place, private Final Bloom answers ---
+
+EXT_TEXT = 300  # a clue's words at most, in the snapshot (the whole snapshot is 4 KB)
+
+
+def extension_view(now_mono: float, now_wall: float) -> dict[str, Any] | None:
+    """What every viewer's Quiz page shows (no game: None). Clue text only once answers are open, after it has been
+    on stream a while, so the page never shows a clue before the video does; never a viewer's answer."""
+    if GAME.state == "stopped":
+        return None
+
+    def wall(at: float) -> int:
+        return int(round(now_wall + (at - now_mono)))
+
+    out: dict[str, Any] = {"id": GAME.game_id, "state": "paused" if GAME.held else GAME.state, "mode": GAME.mode,
+                           "r": GAME.round}
+    board = GAME.board
+    if board is not None and GAME.state not in ("joining", "over"):
+        out["cats"] = [c.name[:25] for c in board.columns]
+        out["vals"] = list(board.values)
+        out["taken"] = [sum(1 << r for r in c.used) for c in board.columns]
+    if GAME.state == "joining":
+        out["join"] = {"ends": wall(GAME.join_until), "n": len(GAME.joined), "seats": GAME.seats}
+    if GAME.state == "board" and GAME.picker in GAME.players:
+        out["picker"] = GAME.players[GAME.picker].name[:25]
+    if GAME.mode == "teams":
+        out["teams"] = [[t["place"], t["score"], t["players"]] for t in (GAME.team_results or GAME.team_scores())]
+    elif GAME.mode == "contestants" and GAME.contestants:
+        out["seats"] = [[GAME.players[k].name[:25], GAME.players[k].score, GAME.players[k].platform,
+                         "answering" if GAME.state == "answering" and k == GAME.answerer else ""]
+                        for k in GAME.contestants]
+    else:
+        out["top"] = [[p.name[:25], p.score] for p in (GAME.ranked()[:5])]
+    if GAME.clue is not None and GAME.state in ("open", "buzzed", "answering", "reveal"):
+        column = board.columns[GAME.tile[0]].name if board is not None and GAME.tile else GAME.clue.category
+        clue: dict[str, Any] = {"cat": column[:25], "val": GAME.value, "text": GAME.clue.text[:EXT_TEXT]}
+        if GAME.special:
+            clue["special"] = SPECIAL_NAMES[GAME.special]
+        if GAME.state == "open":
+            clue["ends"] = wall(GAME.close_at)
+        if GAME.state == "answering" and GAME.answerer in GAME.players:
+            clue["who"] = GAME.players[GAME.answerer].name[:25]
+        if GAME.state == "reveal":
+            clue["answer"] = GAME.clue.answer[:60]
+            clue["got"] = sum(1 for a in GAME.answers.values() if a.right)
+        out["clue"] = clue
+    if GAME.special == "final" and GAME.state in ("wager", "open"):
+        out["final"] = {"id": f"{GAME.game_id}f", "step": "wager" if GAME.state == "wager" else "answer",
+                        "cat": GAME.clue.category[:25] if GAME.clue else "",
+                        "ends": wall(GAME.wager_until if GAME.state == "wager" else GAME.close_at)}
+    if GAME.state == "over" and GAME.results is not None:
+        out["results"] = [[r["name"][:25], r["score"]] for r in GAME.results[:5]]
+    return out
+
+
+def extension_viewers() -> dict[str, list[int]]:
+    """{Twitch id: [place this game, score this game, place this month, points this month]} for Twitch viewers who
+    played this game or this month (no names: each viewer sees only their own)."""
+    out: dict[str, list[int]] = {}
+    if GAME.state != "stopped":
+        for i, p in enumerate(GAME.ranked(), 1):
+            place, _, uid = p.key.partition(":")
+            if place == "twitch" and uid.isdigit():
+                out[uid] = [i, p.score, 0, 0]
+    data = community.load_json(community.account_file(WINS_FILE))
+    if data.get("month") == community.month_of(time.time()):
+        rows = sorted((data.get("rows") or {}).items(), key=lambda kv: (-int(kv[1].get("points", 0)),
+                                                                         kv[1].get("first", 0)))
+        for i, (key, row) in enumerate(rows, 1):
+            place, _, uid = key.partition(":")
+            if place == "twitch" and uid.isdigit() and int(row.get("points", 0)) > 0:
+                out.setdefault(uid, [0, 0, 0, 0])[2:] = [i, int(row["points"])]
+    return out
+
+
+def extension_answer(key: str, name: str, round_id: str, text: str, wager: Any = None, every: bool = False) -> str:
+    """A Final Bloom wager or answer from the Twitch extension: played as if typed in Twitch chat, but nobody else
+    sees it. What to tell that viewer (their own answer may be echoed back to them only)."""
+    settings = _STATE.get("settings") or {}
+    now = time.monotonic()
+    if GAME.special != "final" or GAME.state not in ("wager", "open") or round_id != f"{GAME.game_id}f":
+        return "Final Bloom isn't open right now."
+    if key not in GAME.finalists:
+        return "Only players with points this game play Final Bloom."
+    if GAME.state == "wager":
+        if not every and not isinstance(wager, int):
+            return "Say how much to wager."
+        got = GAME.wager(key, GAME.most_wager(key) if every else int(wager), now, settings)
+        return f"Your wager is {got:,} points. The clue comes when every wager is in." if got is not None \
+            else "Wagers are closed."
+    text = cq.answer_of(text)
+    if not text:
+        return "Type your answer first."
+    if key in GAME.answers:
+        return "You've answered already: one answer each."
+    if key not in GAME.wagers:
+        return "Your wager didn't come in, so this one isn't yours to answer."
+    got = GAME.answer(key, name, "twitch", text, now, settings)
+    return f"Your answer is in: {got.text}. Nobody else sees it." if got is not None else "Answers are closed."
 
 
 def command(text: str, name: str, key: str, platform: str, boss: bool, settings: dict[str, Any],
