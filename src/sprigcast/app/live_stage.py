@@ -1198,7 +1198,10 @@ class LiveSide(QWidget):
             f"QPushButton#recordMore {{ background: transparent; border: none; border-left: 1px solid {theme.EDGE};"
             f" border-radius: 0px; padding: 0px; min-height: 0px; }}"
             f"QPushButton#recordMore:hover {{ background: {theme.RAISED_HOVER}; }}")
-        self.record.installEventFilter(self)
+        inside = QHBoxLayout(self.record)  # (no event filter: a layout keeps it at the pill's right edge)
+        inside.setContentsMargins(0, 0, 6, 0)
+        inside.addStretch(1)
+        inside.addWidget(self.record_more, 0, Qt.AlignmentFlag.AlignVCenter)
         head.addWidget(self.record)
         # Shown only while recording: pause and carry on in the same file.
         self.on_pause: Callable[[], None] = lambda: None
@@ -1555,12 +1558,6 @@ class LiveSide(QWidget):
             error = (f'{error} <a href="{PRIVACY_PAGE}" style="color: {theme.ACCENT};">Open settings</a>')
         self.camera_note.setText(error)
         self.camera_note.setVisible(bool(error) and not on)
-
-    def eventFilter(self, watched, event) -> bool:  # noqa: N802
-        if watched is self.record and event.type() == QEvent.Type.Resize:  # the ⌄ at the pill's right, inside it
-            more = self.record_more
-            more.move(watched.width() - more.width() - 6, (watched.height() - more.height()) // 2)
-        return super().eventFilter(watched, event)
 
     def set_header_bare(self, bare: bool) -> None:
         """The header's last saving in a half-screen window (Version 1): Record shows its dot alone (its tooltip
