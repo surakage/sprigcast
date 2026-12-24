@@ -1,0 +1,964 @@
+"""Lucky Leaf Wheel: spin the wheel, call letters and solve the hidden phrase, played by chat on Twitch, YouTube and Kick.
+
+Add Lucky Leaf Wheel (+ → Plugins → Lucky Leaf Wheel): it gets a sprig of its own with the wheel and the letter board.
+Start a game from the leaf's right-click, a hotkey, the Stream Deck or the phone's deck (or a moderator's !wheel
+start). A game is a few puzzles; each shows its category and blank tiles.
+
+Everyone Plays (the default): the wheel spins, then chat has a few seconds to type one letter. The letter most of
+chat typed is played, and everyone who typed it scores the wedge's value for each time it shows. Anyone can type
+!solve and the whole answer at any time: the first right one wins the Solve Bonus and the round (a wrong solve waits
+a little before trying again). The last puzzle is a Speed Round: one spin sets the value, and letters come fast.
+Contestants: up to three viewers who typed !join take turns with !spin, a letter, !buy and a vowel, and !solve.
+Toss-Up Race: no wheel; letters turn over one by one and the first right !solve wins.
+
+The wheel's wedges: values, Wilt (this round's points wilt away), Nap (no letter this spin), Free Pick and the Golden
+Acorn (Leaves for everyone who called a right letter). At the end game points turn into Leaves (Chat Bot points):
+1 Leaf for every 10 points, plus a bonus for the top 3. Nobody ever loses Leaves to the wheel.
+
+The puzzles are SprigCast's own pack of everyday phrases, places, foods, animals and things (store/assets/
+wheel_puzzle/puzzles.txt, with its source note). Add your own under Your Puzzles: one a line, "Category | ANSWER".
+
+Chat: !wheel (how to play), !wheel score, !solve <answer>; moderators: !wheel start, end, skip, pause, resume, spin.
+
+Apps, the Stream Deck's Run action and the phone's deck: {"do": "wheel.get"}, wheel.start, wheel.end, wheel.spin,
+wheel.call (play chat's letter now), wheel.skip, wheel.pause, wheel.resume. Hotkeys under Tools → Hotkeys → Plugins.
+
+Light: it reads the chat SprigCast already has once a second, only while the leaf is in your garden. The board is
+painted only when something on it changes; the wheel is drawn 30 times a second only for the seconds it turns.
+
+A SprigCast store plugin: add it from Tools → Plugin store.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from sprigcast import community
+from sprigcast import wheel_puzzle as wp
+from sprigcast.chat.feed import CHAT_READERS, FEED
+from sprigcast.control.native import ApiError, register_action
+from sprigcast.core import moments, painted
+from sprigcast.core.source import Source, register
+from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
+
+log = logging.getLogger(__name__)
+
+NAME = "Lucky Leaf Wheel"
+PLUGIN = {"id": "wheel_puzzle", "name": NAME, "version": 70, "adds": "Source",
+          "platforms": ("twitch", "youtube", "kick"),
+          "works_with": "Chat on Twitch, YouTube and Kick",
+          "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
+                   "viewers earn Leaves.",
+          "new": "New: the first version, played in chat on Twitch, YouTube and Kick."}
+
+KIND = "wheel_puzzle"
+CHAT_READERS.add(KIND)
+W, H = 1280, 720
+PLACES = ("twitch", "youtube", "kick")
+PLACE_COLORS = {"twitch": "#9146ff", "youtube": "#ff2d48", "kick": "#3ccf12"}
+MODS = {"moderator", "broadcaster", "owner"}
+ART = Path(__file__).parent / "assets" / "wheel_puzzle"
+START_WORDS = ("{name} is starting! When the wheel stops, type one letter in chat. Know the answer? Type "
+               "!solve and the whole thing.")
+JOIN_WORDS = "{name} is starting! Type !join in the next {seconds} seconds for a seat at the wheel."
+SOLVED_WORDS = "{who} solved it: {answer}! +{bonus} points."
+OVER_WORDS = "{name} is over! {top}"
+
+GAME = wp.Game()
+_STATE: dict[str, Any] = {"seen": None, "version": -1, "settings": {}, "pack": None, "pack_key": None, "played": []}
+
+
+def _art_folder() -> Path:
+    if ART.exists():
+        return ART
+    from sprigcast import (
+        plugin_store,  # installed in the plugins folder: the art stays with SprigCast
+    )
+
+    return plugin_store.STORE_DIR / "assets" / "wheel_puzzle"
+
+
+def _places(settings: dict[str, Any]) -> tuple[str, ...]:
+    on = tuple(p for p in PLACES if settings.get(f"play_{p}", True))
+    try:
+        from sprigcast import chat_extras
+
+        live = chat_extras.live_places()
+    except Exception:
+        live = None
+    return on if not live else tuple(p for p in on if p in live)
+
+
+def _say(text: str, settings: dict[str, Any], places: tuple[str, ...] | None = None) -> None:
+    if not text or not settings.get("say_in_chat", True):
+        return
+    try:
+        from sprigcast import chat_bot
+
+        chat_bot.say(text, places if places is not None else _places(settings), what="lucky leaf wheel")
+    except Exception:
+        log.debug("wheel: nothing said", exc_info=True)
+
+
+def _reward(key: str, name: str, leaves: int, settings: dict[str, Any]) -> int:
+    if not settings.get("give_leaves", True) or leaves <= 0:
+        return 0
+    try:
+        from sprigcast import chat_bot
+
+        return int(chat_bot.reward(key, leaves, name, NAME) or 0)
+    except Exception:
+        log.debug("wheel: no Leaves given", exc_info=True)
+        return 0
+
+
+def _command_word(settings: dict[str, Any]) -> str:
+    return str(settings.get("command") or "wheel").strip().lstrip("!").lower() or "wheel"
+
+
+def _title(settings: dict[str, Any]) -> str:
+    return str(settings.get("title") or NAME)
+
+
+# Puzzles --------------------------------------------------------------------------------------------------------
+
+def pack(settings: dict[str, Any]) -> list[wp.Puzzle]:
+    """The puzzles in play: the streamer's own (when given), with SprigCast's pack unless Only Mine is on. Read once
+    and kept until the settings for it change."""
+    own = str(settings.get("own_puzzles") or "")
+    key = (own, bool(settings.get("only_own")))
+    if _STATE["pack_key"] == key and _STATE["pack"] is not None:
+        return _STATE["pack"]
+    mine = wp.puzzles_from(own)
+    ours: list[wp.Puzzle] = []
+    if not (mine and settings.get("only_own")):
+        try:
+            ours = wp.puzzles_from((_art_folder() / "puzzles.txt").read_text(encoding="utf-8"))
+        except OSError:
+            log.warning("wheel: the puzzle pack is missing")
+    _STATE["pack"], _STATE["pack_key"] = mine + ours, key
+    return _STATE["pack"]
+
+
+# The game's moments ---------------------------------------------------------------------------------------------
+
+def start_game(settings: dict[str, Any], now: float) -> None:
+    """A new game (one already on is left alone; a paused one carries on)."""
+    if GAME.state not in ("stopped", "over"):
+        if GAME.held:
+            resume(settings, now)
+        return
+    rounds = int(community.number(settings, "rounds", 3, 1, wp.MOST_ROUNDS))
+    played = set(_STATE["played"][-200:])
+    puzzles = wp.pick_puzzles(pack(settings), rounds, GAME.rng, played)
+    if not puzzles:
+        log.warning("wheel: no puzzles to play")
+        return
+    _STATE["played"] = (_STATE["played"] + [p.answer for p in puzzles])[-400:]
+    _happened(GAME.start(puzzles, now, settings), settings)
+    log.info("wheel: a game starts (%s, %d puzzles)", GAME.mode, len(puzzles))
+
+
+def end_game(settings: dict[str, Any], now: float) -> None:
+    if GAME.state in ("stopped", "over"):
+        GAME.changed()
+        return
+    _happened(GAME.finish(now), settings)
+
+
+def spin(settings: dict[str, Any], now: float) -> None:
+    _happened(GAME.spin_by_host(now, settings), settings)
+
+
+def call(settings: dict[str, Any], now: float) -> None:
+    _happened(GAME.call_now(now, settings), settings)
+
+
+def skip(settings: dict[str, Any], now: float) -> None:
+    _happened(GAME.skip(now, settings), settings)
+
+
+def pause(settings: dict[str, Any], now: float) -> None:
+    GAME.pause(now)
+
+
+def resume(settings: dict[str, Any], now: float) -> None:
+    GAME.resume(now)
+
+
+def _happened(events: list[dict] | None, settings: dict[str, Any]) -> None:
+    """What the game did, for chat and the Leaves."""
+    for event in events or ():
+        kind = event["kind"]
+        if kind == "start":
+            if event["mode"] == "contestants":
+                _say(community.words(JOIN_WORDS, name=_title(settings),
+                                     seconds=int(community.number(settings, "join_s", wp.JOIN_S_DEFAULT, 5, 300))),
+                     settings)
+            else:
+                _say(community.words(str(settings.get("start_words") or START_WORDS), name=_title(settings)),
+                     settings)
+        elif kind == "seated":
+            _say("At the wheel: " + ", ".join(event["names"]) + ". Your turn comes with !spin, !buy <vowel> or "
+                 "!solve <answer>.", settings)
+        elif kind == "no_players":
+            _say("Nobody joined this time.", settings)
+        elif kind == "round" and settings.get("say_rounds", True):
+            what = {"tossup": "Toss-Up", "speed": "Speed Round"}.get(event["type"], f"Puzzle {event['round']}")
+            _say(f"{what}: the category is {event['category']}.", settings)
+        elif kind == "turn" and event.get("name"):
+            _say(f"@{event['name']} it's your turn: !spin, !buy <vowel> or !solve <answer>.", settings)
+        elif kind == "solved":
+            who = f"@{event['name']}"
+            _say(community.words(str(settings.get("solved_words") or SOLVED_WORDS), who=who, answer=event["answer"],
+                                 bonus=f"{event['bonus']:,}"), settings)
+        elif kind == "unsolved" and settings.get("say_rounds", True):
+            _say(f"Nobody solved it. It was: {event['answer']}.", settings)
+        elif kind == "over":
+            _finish(event["results"], settings)
+
+
+def _finish(results: list[dict], settings: dict[str, Any]) -> None:
+    rate = int(community.number(settings, "leaf_rate", wp.LEAF_RATE_DEFAULT, 1, 1000))
+    top = tuple(int(community.number(settings, f"top{i}_leaves", d, 0, 10000))
+                for i, d in enumerate(wp.TOP_LEAVES_DEFAULT, 1))
+    paid = 0
+    for row, leaves in wp.leaves_for(results, rate, top):
+        given = _reward(row["key"], row["name"], leaves, settings)
+        row["leaves"] = given
+        paid += given
+    log.info("wheel: game over, %d players, %d Leaves paid", len(results), paid)
+    best = ", ".join(f"{i}. {r['name']} {r['score']:,}" for i, r in enumerate(results[:3], 1))
+    _say(community.words(str(settings.get("over_words") or OVER_WORDS), name=_title(settings),
+                         top=(f"{best}. Leaves are paid out." if best else "Nobody scored this time.")), settings)
+
+
+def command(text: str, name: str, key: str, platform: str, boss: bool, settings: dict[str, Any],
+            now: float) -> str | None:
+    """A ! line from chat that is ours: what it did, or None (not ours)."""
+    word = _command_word(settings)
+    parts = text.strip().split()
+    first = parts[0].lower() if parts else ""
+    rest = " ".join(parts[1:])
+    here = (platform,)
+    if first == "!solve":
+        _happened(GAME.solve(key, name, platform, rest, now, settings), settings)
+        return "solve"
+    if first == "!join":
+        return "join" if GAME.join(key, name, platform, settings) else ""
+    if first in ("!spin", "!buy") and GAME.mode == "contestants":
+        _happened(GAME.move(key, first[1:], rest.strip()[:1], now, settings), settings)
+        return first[1:]
+    if first != f"!{word}":
+        return None
+    sub = parts[1].lower() if len(parts) > 1 else ""
+    controls = {"start": start_game, "end": end_game, "stop": end_game, "skip": skip, "pause": pause,
+                "resume": resume, "spin": spin, "call": call}
+    if boss and sub in controls:
+        controls[sub](settings, now)
+        return sub
+    if sub == "score":
+        player = GAME.players.get(key)
+        rank = next((i for i, p in enumerate(GAME.ranked(), 1) if p.key == key), None)
+        _say(f"@{name} " + (f"you have {player.total:,} points, #{rank} this game." if player
+                            else "you haven't scored yet this game."), settings, here)
+        return "score"
+    if not sub:
+        _say(f"@{name} {_title(settings)}: when the wheel stops, type one letter. Everyone who typed the letter "
+             "chat picks scores. Know the answer? Type !solve and the whole thing.", settings, here)
+        return "help"
+    return ""
+
+
+def read_chat(settings: dict[str, Any], now: float) -> None:
+    version = FEED.version
+    if version == _STATE["version"]:
+        return
+    _STATE["version"], lines = FEED.snapshot()
+    if _STATE["seen"] is None:  # what chat said before the wheel was added isn't a letter now
+        _STATE["seen"] = max((line.at for line in lines), default=0.0)
+        _STATE["seen_same"] = [line for line in lines if line.at == _STATE["seen"]]
+        return
+    seen, same = _STATE["seen"], _STATE.get("seen_same") or []
+    newest = seen
+    for line in lines:
+        if line.at < seen or (line.at == seen and any(line is old for old in same)):
+            continue
+        newest = max(newest, line.at)
+        message = line.message
+        if message.notice or getattr(message, "ignored", "") or message.platform not in PLACES \
+                or not settings.get(f"play_{message.platform}", True):
+            continue
+        key = f"{message.platform}:{message.user_id or str(message.user).lower()}"
+        name = message.user or "Someone"
+        if message.text.startswith("!"):
+            command(message.text, name, key, message.platform, bool(MODS & set(message.badges)), settings, now)
+            continue
+        letter = wp.letter_call(message.text)
+        if not letter:
+            continue
+        if GAME.mode == "contestants" and GAME.kind == "spin":
+            _happened(GAME.move(key, "letter", letter, now, settings), settings)
+        else:
+            GAME.vote(key, name, message.platform, letter, now)
+    _STATE["seen"], _STATE["seen_same"] = newest, [line for line in lines if line.at == newest]
+
+
+def tick(settings: dict[str, Any], now: float) -> None:
+    """Once a second on the window thread: chat's letters and solves, then the game's clock."""
+    read_chat(settings, now)
+    _happened(GAME.tick(now, settings), settings)
+
+
+def look_now(api) -> None:
+    settings = community.settings_of(api, KIND, WheelPuzzleSource.defaults)
+    if settings is None:
+        if GAME.state not in ("stopped", "over"):
+            GAME.stop()
+        _STATE["seen"] = None
+        return
+    _STATE["settings"] = settings
+    tick(settings, time.monotonic())
+
+
+_TIMER = community.every(1000, look_now)
+
+
+# The controls: right-click, hotkeys, the Stream Deck, the phone ------------------------------------------------
+
+def _need(api) -> dict[str, Any]:
+    settings = community.settings_of(api, KIND, WheelPuzzleSource.defaults)
+    if settings is None:
+        raise ApiError("not_found", f"Add {NAME} first (+ → Plugins → {NAME}).")
+    return settings
+
+
+def _answer() -> dict[str, Any]:
+    out: dict[str, Any] = {"state": "paused" if GAME.held else GAME.state, "mode": GAME.mode, "round": GAME.round,
+                           "rounds": len(GAME.puzzles),
+                           "scores": [{"name": p.name, "platform": p.platform, "score": p.total}
+                                      for p in GAME.ranked()[:10]]}
+    if GAME.puzzle is not None and GAME.state not in ("stopped", "over"):
+        out["category"] = GAME.puzzle.category
+        out["board"] = [row.replace("#", " ") for row in GAME.board()]
+        out["called"] = "".join(GAME.called)
+        if GAME.spin is not None:
+            out["wedge"] = wp.wedge_label(GAME.spin.wedge)
+    return out
+
+
+def _act(fn):
+    def run(api, data):
+        settings = _need(api)
+        fn(settings, time.monotonic())
+        return _answer()
+    return run
+
+
+def _get(api, data):
+    _need(api)
+    return _answer()
+
+
+ACTIONS = {
+    "wheel.start": (f"{NAME}: start a new game (a paused one carries on).", start_game, "Start Game"),
+    "wheel.end": (f"{NAME}: end the game now; Leaves are paid for the scores so far.", end_game, "End Game"),
+    "wheel.spin": (f"{NAME}: spin the wheel (when it waits for a spin).", spin, "Spin the Wheel"),
+    "wheel.call": (f"{NAME}: play chat's letter now, without waiting for the clock.", call, "Play Chat's Letter Now"),
+    "wheel.skip": (f"{NAME}: show this puzzle's answer and go to the next one.", skip, "Skip Puzzle"),
+    "wheel.pause": (f"{NAME}: pause the game (the clock stops).", pause, "Pause"),
+    "wheel.resume": (f"{NAME}: carry on after a pause.", resume, "Carry On"),
+}
+
+register_action("wheel.get", f"{NAME}: the game on now, its board, the letters called and the scores.", {}, _get)
+for _do, (_about, _fn, _label) in ACTIONS.items():
+    register_action(_do, _about, {}, _act(_fn))
+
+HOTKEYS = {f"wheel:{do.split('.', 1)[1]}": (f"{NAME}: {label.lower()}", _act(fn))
+           for do, (_about, fn, label) in ACTIONS.items()}
+
+
+def _hotkeys(collection):
+    if not any(s.kind == KIND for s in collection.sources):
+        return []
+    return [(hid, label) for hid, (label, _fn) in HOTKEYS.items()]
+
+
+def _run_hotkey(api, hid):
+    entry = HOTKEYS.get(hid)
+    if entry is None:
+        return None
+    try:
+        entry[1](api, {})
+    except ApiError as exc:
+        return exc.message
+    return None
+
+
+register_hotkeys(_hotkeys, _run_hotkey)
+
+
+def _menu(api, source, add):
+    if source is None or source.kind != KIND:
+        return
+    playing = GAME.state not in ("stopped", "over")
+    waits = GAME.state == "calling" and GAME.spin is None
+    shown = {"wheel.start": not playing or GAME.held, "wheel.end": playing, "wheel.spin": playing and waits,
+             "wheel.call": GAME.state == "calling" and GAME.spin is not None and GAME.mode != "contestants",
+             "wheel.skip": playing and GAME.state not in ("joining", "between"),
+             "wheel.pause": playing and not GAME.held, "wheel.resume": GAME.held}
+    for do, (_about, fn, label) in ACTIONS.items():
+        if shown.get(do):
+            add(label, lambda fn=fn: _act(fn)(api, {}))
+
+
+register_item_menu(_menu)
+
+
+# The picture ----------------------------------------------------------------------------------------------------
+
+SPIN_FPS = 30
+TURN_STEPS = 8  # a tile turns over in this many frames
+TILE_GAP_S = 0.16  # each tile of a letter turns this long after the last
+
+
+def _ease(share: float) -> float:
+    """Ease out: quick at first, settling softly (every timed move in SprigCast eases)."""
+    share = max(0.0, min(1.0, share))
+    return 1 - (1 - share) ** 3
+
+
+def wheel_spot(now: float) -> float:
+    """Where the wheel is now, in turns (the part of it under the pointer)."""
+    spin_ = GAME.spin
+    if GAME.state == "spinning" and spin_ is not None and not GAME.held:
+        share = (now - spin_.started) / wp.SPIN_S
+        return (GAME.wheel_at + spin_.turns * _ease(share)) % 1.0
+    return GAME.wheel_at
+
+
+def view(now: float) -> dict[str, Any]:
+    """What the card shows now, as plain values (painted on the pictures lane)."""
+    settings = _STATE["settings"] or {}
+    state = "paused" if GAME.held else GAME.state
+    out: dict[str, Any] = {"state": state, "mode": GAME.mode, "round": GAME.round, "rounds": len(GAME.puzzles),
+                           "kind": GAME.kind, "wedges": wp.wedges_of(settings.get("wedges") or wp.DEFAULT_WEDGES),
+                           "top": [(p.name, p.total, p.platform) for p in GAME.ranked()[:4]]}
+    spot = wheel_spot(now)
+    out["wheel"] = round(spot * 360 * 4) / (360 * 4) if GAME.state == "spinning" else round(spot, 4)
+    if GAME.puzzle is not None and GAME.state not in ("stopped", "over", "joining"):
+        out["category"] = GAME.puzzle.category
+        out["board"] = tuple(GAME.board())
+        out["called"] = "".join(GAME.called)
+        if GAME.state == "turning" and GAME.turning and GAME.turning[1]:
+            letter, _count, at = GAME.turning
+            out["turning"] = (letter, int((now - at) * SPIN_FPS))
+        if GAME.spin is not None and GAME.state != "spinning":
+            out["wedge"] = wp.wedge_label(GAME.spin.wedge)
+            out["wedge_kind"] = GAME.spin.kind
+        if GAME.kind == "speed" and GAME.state != "spinning":
+            out["wedge"] = f"{GAME.speed_value:,}"
+    if GAME.state == "calling" and not GAME.held:
+        mover = GAME.players.get(GAME.mover or "")
+        if now < GAME.opens_at:
+            out["ready"] = int(math.ceil(GAME.opens_at - now))
+        elif GAME.until != float("inf"):
+            span = max(1.0, GAME.until - GAME.opens_at)
+            out["left"] = round(max(0.0, min(1.0, (GAME.until - now) / span)), 2)
+            out["secs"] = int(math.ceil(max(0.0, GAME.until - now)))
+        if mover is not None and GAME.kind == "spin":
+            out["mover"] = mover.name
+            out["needs_spin"] = GAME.spin is None
+        else:
+            out["tally"] = tuple(GAME.tally()[:5])
+            out["needs_spin"] = GAME.spin is None
+    if GAME.state == "joining":
+        out["joined"] = len(GAME.joined)
+        out["secs"] = int(math.ceil(max(0.0, GAME.until - now)))
+    if GAME.state == "between":
+        solver = GAME.players.get(GAME.solver or "")
+        out["solver"] = (solver.name, solver.platform) if solver else None
+    if GAME.last_letter is not None and GAME.state == "turning":
+        out["last"] = GAME.last_letter
+    if GAME.state == "over" and GAME.results is not None:
+        out["results"] = tuple((r["name"], r["score"], r["platform"], int(r.get("leaves") or 0))
+                               for r in GAME.results[:5])
+    return out
+
+
+def _key(v: dict[str, Any]) -> tuple:
+    return tuple(sorted((k, repr(x)) for k, x in v.items()))
+
+
+_ART: dict[Any, Any] = {}
+WEDGE_COLORS = ("#2fae5a", "#f4c03c", "#ee4f82", "#2f9be6", "#9a62e0", "#ff8a2a")
+SPECIAL_COLORS = {"wilt": "#221915", "nap": "#f6efe0", "acorn": "#e8c25a", "free": "#3fd6c4"}
+WHEEL_PX = 760  # the wheel's art is this many pixels across
+ART_SPAN = 2.34  # the art shows this many wheel radii across (the camera's width when it was drawn)
+
+
+def _image(name: str):
+    from PySide6.QtGui import QImage
+
+    image = _ART.get(name)
+    if image is None:
+        image = QImage(str(_art_folder() / name))
+        if not image.isNull():
+            image = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        _ART[name] = image
+    return image
+
+
+def wheel_face(wedges: tuple, family: str):
+    """The wheel's turning part with this set of wedges: the lacquered disc tinted wedge by wedge, each wedge's
+    label, then the pegs and the hub. Made once for a set of wedges and kept."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath
+
+    key = ("face", wedges, family)
+    face = _ART.get(key)
+    if face is not None:
+        return face
+    base, top = _image("wedges.webp"), _image("top.webp")
+    size = WHEEL_PX
+    face = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+    face.fill(Qt.GlobalColor.transparent)
+    p = QPainter(face)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    c = size / 2
+    unit = size / ART_SPAN  # one wheel radius in pixels
+    if not base.isNull():
+        p.drawImage(QRectF(0, 0, size, size), base)
+    count = len(wedges)
+    plain = 0
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+    p.setPen(Qt.PenStyle.NoPen)
+    for i, wedge in enumerate(wedges):
+        if isinstance(wedge, str):
+            color = QColor(SPECIAL_COLORS.get(wedge, "#888888"))
+        else:
+            color = QColor("#c9a227" if wedge >= 2000 else WEDGE_COLORS[plain % len(WEDGE_COLORS)])
+            plain += 1
+        # the wedge's slice: Qt's angles run counter-clockwise from 3 o'clock, like the art's
+        path = QPainterPath()
+        outer = QRectF(c - unit * 0.96, c - unit * 0.96, unit * 1.92, unit * 1.92)
+        inner = QRectF(c - unit * 0.195, c - unit * 0.195, unit * 0.39, unit * 0.39)
+        start, sweep = 360.0 * i / count, 360.0 / count
+        path.arcMoveTo(outer, start)
+        path.arcTo(outer, start, sweep)
+        path.arcTo(inner, start + sweep, -sweep)
+        path.closeSubpath()
+        p.setClipPath(path)
+        p.fillRect(face.rect(), color)
+    p.setClipping(False)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    if not base.isNull():  # keep the disc's own edge: the tint must not spill past it
+        p.drawImage(QRectF(0, 0, size, size), base)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+    for i, wedge in enumerate(wedges):  # labels: letters stacked from the rim inward, tops to the rim
+        label = wp.wedge_label(wedge).replace(",", "")
+        label = {"GOLDEN ACORN": "ACORN", "FREE PICK": "FREE"}.get(label, label)
+        dark = wedge == "nap" or wedge == "acorn"
+        px = unit * (0.098 if len(label) <= 3 else 0.082 if len(label) == 4 else 0.07)
+        font = QFont(family or "Nunito")
+        font.setPixelSize(max(1, round(px)))
+        font.setWeight(QFont.Weight.Black)
+        p.setFont(font)
+        angle = -360.0 * (i + 0.5) / count  # this wedge's middle, clockwise from 3 o'clock on screen
+        r = unit * 0.775
+        for ch in label:
+            p.save()
+            p.translate(c + r * math.cos(math.radians(angle)), c + r * math.sin(math.radians(angle)))
+            p.rotate(angle + 90)
+            box = QRectF(-px, -px, px * 2, px * 2)
+            p.setPen(QColor(255, 255, 255, 90) if dark else QColor(0, 0, 0, 120))
+            p.drawText(box.translated(1.5, 2), int(Qt.AlignmentFlag.AlignCenter), ch)
+            p.setPen(QColor("#2a1f18") if dark else QColor("#fffaee"))
+            p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), ch)
+            p.restore()
+            r -= px * 0.86
+    if not top.isNull():
+        p.drawImage(QRectF(0, 0, size, size), top)
+    p.end()
+    for old in [k for k in _ART if isinstance(k, tuple) and k[0] == "face" and k != key]:
+        _ART.pop(old, None)  # one set of wedges at a time
+    _ART[key] = face
+    return face
+
+
+def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import (
+        QColor,
+        QFont,
+        QFontMetricsF,
+        QLinearGradient,
+        QPainterPath,
+        QPen,
+        QRadialGradient,
+    )
+
+    from sprigcast.core.style import qcolor
+
+    image, p = painted.canvas(W, H, detail)
+    text_color = qcolor(str(settings.get("text_color") or "#f4f1e8"))
+    accent = qcolor(str(settings.get("accent_color") or "#2fae5a"))
+    gold = qcolor(str(settings.get("value_color") or "#f4c03c"))
+    base = qcolor(str(settings.get("card_color") or "#10201af2"))
+    muted = QColor(text_color.red(), text_color.green(), text_color.blue(), 150)
+    family = str(settings.get("font") or "") or "Nunito"
+    state = v.get("state")
+
+    def alpha(color: QColor, a: int) -> QColor:
+        return QColor(color.red(), color.green(), color.blue(), a)
+
+    def font(size: float, weight=QFont.Weight.Bold) -> QFont:
+        f = QFont(family)
+        f.setPixelSize(max(1, round(size)))
+        f.setWeight(weight)
+        return f
+
+    def fitted(words: str, size: float, wide: float, weight=QFont.Weight.Bold) -> float:
+        while size > 10 and QFontMetricsF(font(size, weight)).horizontalAdvance(words) > wide:
+            size -= 1
+        return size
+
+    def text(rect: QRectF, words: str, size: float, color: QColor, align=Qt.AlignmentFlag.AlignLeft,
+             weight=QFont.Weight.Bold, fit: bool = True) -> None:
+        p.setFont(font(fitted(words, size, rect.width(), weight) if fit else size, weight))
+        p.setPen(color)
+        p.drawText(rect, int(align | Qt.AlignmentFlag.AlignVCenter), words)
+        p.setPen(Qt.PenStyle.NoPen)
+
+    # the card: a deep green stage with warm light where the wheel stands
+    card = QPainterPath()
+    card.addRoundedRect(QRectF(4, 4, W - 8, H - 8), 36, 36)
+    back = QLinearGradient(0, 0, 0, H)
+    back.setColorAt(0.0, base.lighter(135))
+    back.setColorAt(1.0, base)
+    p.fillPath(card, back)
+    p.save()
+    p.setClipPath(card)
+    glow = QRadialGradient(QPointF(268, 430), 520)
+    glow.setColorAt(0.0, alpha(gold, 46))
+    glow.setColorAt(1.0, alpha(gold, 0))
+    p.fillRect(QRectF(0, 0, W, H), glow)
+
+    # the wheel: its turning face, then the rim, bulbs and leaf pointer that stay still
+    wheel = QRectF(-12, 150, 560, 560)
+    shadow = QRadialGradient(wheel.center() + QPointF(10, 22), wheel.width() * 0.5)
+    shadow.setColorAt(0.80, QColor(0, 0, 0, 120))
+    shadow.setColorAt(1.0, QColor(0, 0, 0, 0))
+    p.fillRect(wheel.adjusted(-40, -40, 60, 60), shadow)
+    face = wheel_face(tuple(v.get("wedges") or wp.DEFAULT_WEDGES), family)
+    p.save()
+    p.translate(wheel.center())
+    p.rotate(360.0 * float(v.get("wheel") or 0.0) - 90.0)  # that part of the wheel comes under the pointer on top
+    p.drawImage(QRectF(-wheel.width() / 2, -wheel.height() / 2, wheel.width(), wheel.height()), face)
+    p.restore()
+    rim = _image("rim.webp")
+    if not rim.isNull():
+        p.drawImage(wheel, rim)
+    p.restore()
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(alpha(gold, 90), 3))
+    p.drawPath(card)
+    p.setPen(Qt.PenStyle.NoPen)
+
+    # the title, over the wheel
+    title = _title(settings)
+    text(QRectF(34, 22, 470, 54), title, 40, gold, weight=QFont.Weight.Black)
+    sub = ""
+    if v.get("rounds") and state not in ("stopped", "over", "joining"):
+        sub = {"tossup": "Toss-Up", "speed": "Speed Round"}.get(v.get("kind"), "Puzzle") + \
+              f" {v['round']} of {v['rounds']}"
+    if state == "paused":
+        sub = "Paused"
+    if sub:
+        text(QRectF(36, 76, 470, 34), sub, 24, muted)
+
+    # the board: 4 rows of 15 wooden tiles
+    area = QRectF(520, 26, 736, 262)
+    frame = QPainterPath()
+    frame.addRoundedRect(area, 22, 22)
+    wood = QLinearGradient(area.topLeft(), area.bottomLeft())
+    wood.setColorAt(0.0, QColor("#5a3820"))
+    wood.setColorAt(1.0, QColor("#3a2414"))
+    p.fillPath(frame, wood)
+    p.setPen(QPen(QColor("#d8aa55"), 3))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRoundedRect(area.adjusted(6, 6, -6, -6), 17, 17)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#1e140c"))
+    p.drawRoundedRect(area.adjusted(11, 11, -11, -11), 13, 13)
+    rows = v.get("board") or ("#" * wp.COLUMNS,) * wp.ROWS
+    empty, shown_tile = _image("tile-empty.webp"), _image("tile-face.webp")
+    gap = 3.0
+    tw = (area.width() - 40 - gap * (wp.COLUMNS - 1)) / wp.COLUMNS
+    th = (area.height() - 40 - gap * (wp.ROWS - 1)) / wp.ROWS
+    turning = v.get("turning")
+    order = 0
+    for r, row in enumerate(rows):
+        for c, ch in enumerate(row):
+            box = QRectF(area.x() + 20 + c * (tw + gap), area.y() + 20 + r * (th + gap), tw, th)
+            if ch == "#":
+                if not empty.isNull():
+                    p.drawImage(box, empty)
+                continue
+            squeeze, lit, show = 1.0, False, ch != "_"
+            if turning and ch == turning[0]:  # this letter's tiles turn over one after another
+                step = turning[1] - int(order * TILE_GAP_S * SPIN_FPS)
+                order += 1
+                if step < 0:
+                    show = False
+                elif step < TURN_STEPS:
+                    share = step / TURN_STEPS
+                    squeeze = abs(math.cos(math.pi * share))
+                    show = share >= 0.5
+                    lit = True
+                elif step < TURN_STEPS * 3:
+                    lit = True
+            if squeeze < 1.0:
+                box = QRectF(box.center().x() - tw * squeeze / 2, box.y(), max(1.0, tw * squeeze), th)
+            if not shown_tile.isNull():
+                p.drawImage(box, shown_tile)
+            else:
+                p.setBrush(QColor("#f7f1e3"))
+                p.drawRoundedRect(box, 5, 5)
+            if lit:
+                p.setBrush(alpha(gold, 90))
+                p.drawRoundedRect(box.adjusted(3, 3, -3, -3), 4, 4)
+            if show and ch != "_":
+                p.setFont(font(th * 0.62, QFont.Weight.Black))
+                p.setPen(QColor("#221c16"))
+                p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), ch)
+                p.setPen(Qt.PenStyle.NoPen)
+
+    right = QRectF(area.x(), area.bottom() + 12, area.width(), H - area.bottom() - 36)
+    if v.get("category"):
+        words = str(v["category"]).upper()
+        wide = QFontMetricsF(font(24, QFont.Weight.Black)).horizontalAdvance(words) + 64
+        pill = QRectF(right.center().x() - wide / 2, right.y(), wide, 40)
+        p.setBrush(accent)
+        p.drawRoundedRect(pill, 20, 20)
+        text(pill, words, 24, QColor("#fffaee"), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+        # the alphabet: called letters go dark, vowels are gold
+        called = set(v.get("called") or "")
+        x, y = right.x() + 14, right.y() + 54
+        step = (right.width() - 28) / 26
+        for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+            box = QRectF(x, y, step - 4, 32)
+            used = ch in called
+            p.setBrush(QColor(255, 255, 255, 22) if used else QColor("#f6d678") if ch in wp.VOWELS
+                       else QColor("#f7f1e3"))
+            p.drawRoundedRect(box, 6, 6)
+            text(box, ch, 19, alpha(text_color, 90) if used else QColor("#281e18"), Qt.AlignmentFlag.AlignCenter,
+                 QFont.Weight.Black, fit=False)
+            x += step
+
+    # the panel: what's happening, then the scores
+    panel = QRectF(right.x() + 14, right.y() + 102, right.width() - 28, right.bottom() - right.y() - 102)
+    p.setBrush(QColor(8, 16, 12, 200))
+    p.setPen(QPen(alpha(gold, 150), 2))
+    p.drawRoundedRect(panel, 18, 18)
+    p.setPen(Qt.PenStyle.NoPen)
+    inner = panel.adjusted(22, 12, -22, -12)
+    command = _command_word(settings)
+    head, line, hint = "", "", "!solve to answer"
+    if state == "stopped":
+        head, line, hint = "Ready to Spin", f"Start a game from the right-click menu, or a mod's !{command} start", ""
+    elif state == "joining":
+        head, line, hint = "Take a Seat", f"Type !join  ·  {v.get('joined', 0)} joined  ·  {v.get('secs', 0)} s", ""
+    elif state == "spinning":
+        head, line = "Spinning…", "Get your letter ready"
+    elif state == "tossup":
+        head, line = "Toss-Up", "Letters are turning: first right !solve wins"
+    elif state == "between":
+        solver = v.get("solver")
+        head = f"{solver[0]} solved it!" if solver else "Nobody solved it"
+        line, hint = "Next puzzle in a moment", ""
+    elif state == "over":
+        head, line, hint = "Game Over", "Thanks for playing! Leaves are paid out.", ""
+    elif state == "paused":
+        head, line = "Paused", "Back in a moment"
+    elif state == "turning":
+        last = v.get("last")
+        if last and last[0]:
+            head = f"{last[0]}  ×  {last[1]}" if last[1] else f"No {last[0]}"
+            line = "On the board!" if last[1] else "Not in this one"
+        else:
+            head = str(v.get("wedge") or "")
+            line = {"wilt": "This puzzle's points wilt away", "nap": "The wheel naps: no letter this spin"}.get(
+                str(v.get("wedge_kind") or ""), "")
+    elif state == "calling":
+        wedge = str(v.get("wedge") or "")
+        head = wedge
+        if v.get("mover"):
+            head = f"{v['mover']}'s turn" + (f"  ·  {wedge}" if wedge else "")
+            line = "!spin, !buy a vowel, or !solve" if v.get("needs_spin") else "Type a consonant"
+        elif v.get("needs_spin"):
+            head, line = "Waiting for a Spin", "The host spins the wheel"
+        elif v.get("ready") is not None:
+            line = f"Get ready… letters open in {v['ready']}"
+        else:
+            tally = v.get("tally") or ()
+            line = "Chat: type one letter now" + (
+                "  ·  " + "  ".join(f"{k} {n}" for k, n in tally) if tally else "")
+        if v.get("secs") is not None and v.get("ready") is None:
+            line += f"  ·  {v['secs']} s"
+    text(QRectF(inner.x(), inner.y(), inner.width() * 0.62, 40), head, 32, gold, weight=QFont.Weight.Black)
+    if hint:
+        text(QRectF(inner.x() + inner.width() * 0.62, inner.y(), inner.width() * 0.38, 40), hint, 19,
+             alpha(accent.lighter(150), 230), Qt.AlignmentFlag.AlignRight)
+    text(QRectF(inner.x(), inner.y() + 40, inner.width(), 32), line, 22, text_color)
+    if v.get("left") is not None:
+        bar = QRectF(inner.x(), inner.y() + 78, inner.width(), 9)
+        p.setBrush(QColor(255, 255, 255, 30))
+        p.drawRoundedRect(bar, 4.5, 4.5)
+        if v["left"] > 0:
+            p.setBrush(QColor("#ff7a6b") if v.get("secs", 99) <= 3 else accent)
+            p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(9.0, bar.width() * v["left"]), bar.height()), 4.5, 4.5)
+    rows_y = inner.y() + 98
+    results = v.get("results")
+    listed = [(n, s, pl, lv) for n, s, pl, lv in results] if results else [(n, s, pl, 0) for n, s, pl in v.get("top") or ()]
+    row_h = max(20.0, min(36.0, (inner.bottom() - rows_y) / max(1, min(4, len(listed) or 1))))
+    for i, (name, score, place, leaves) in enumerate(listed[:4]):
+        y = rows_y + i * row_h
+        p.setBrush(QColor(PLACE_COLORS.get(place, "#888888")))
+        p.drawEllipse(QPointF(inner.x() + 8, y + row_h / 2), 6, 6)
+        text(QRectF(inner.x() + 26, y, inner.width() * 0.6, row_h), name, row_h * 0.74, text_color)
+        worth = f"{score:,}" + (f"  ·  {leaves:,} Leaves" if leaves else "")
+        text(QRectF(inner.x() + inner.width() * 0.5, y, inner.width() * 0.5, row_h), worth, row_h * 0.74, gold,
+             Qt.AlignmentFlag.AlignRight)
+    p.end()
+    return image
+
+
+def _sample(state: str = "calling") -> dict[str, Any]:
+    game = wp.Game()
+    game.puzzle = wp.Puzzle("Phrase", "A BIRD IN THE HAND IS WORTH TWO IN THE BUSH")
+    game.shown = set("TRSNH")
+    out = {"state": state, "mode": "everyone", "round": 1, "rounds": 3, "kind": "spin", "wedges": wp.DEFAULT_WEDGES,
+           "wheel": 7.5 / 24, "category": "Phrase", "board": tuple(game.board()), "called": "TRSNHLD",
+           "top": [("Moplet", 2600, "twitch"), ("Fernbeetle", 1950, "youtube"), ("Budling", 1300, "kick")],
+           "wedge": "350", "wedge_kind": "value", "left": 0.62, "secs": 9, "tally": (("E", 14), ("A", 6), ("G", 2))}
+    if state == "solved":
+        game.shown = set(game.puzzle.needs)
+        out.update(state="between", board=tuple(game.board()), solver=("Moplet", "twitch"))
+        out.pop("left"), out.pop("secs")
+    return out
+
+
+@register(KIND)
+class WheelPuzzleSource(Source):
+    label = NAME
+    defaults = {"mode": "everyone", "rounds": 3, "command": "wheel", "speed_final": True, "auto_spin": True,
+                "call_s": wp.CALL_S_DEFAULT, "fair_start_s": wp.FAIR_START_S_DEFAULT,
+                "solve_bonus": wp.SOLVE_BONUS_DEFAULT, "solve_wait_s": wp.SOLVE_WAIT_S_DEFAULT,
+                "between_s": wp.BETWEEN_S_DEFAULT, "tossup_value": wp.TOSSUP_VALUE_DEFAULT,
+                "seats": 3, "seat_by": "draw", "join_s": wp.JOIN_S_DEFAULT, "turn_s": wp.TURN_LIMIT_S_DEFAULT,
+                "vowel_cost": wp.VOWEL_COST_DEFAULT,
+                "wedges": ", ".join(str(w) for w in wp.DEFAULT_WEDGES), "own_puzzles": "", "only_own": False,
+                "play_twitch": True, "play_youtube": True, "play_kick": True,
+                "give_leaves": True, "leaf_rate": wp.LEAF_RATE_DEFAULT, "top1_leaves": wp.TOP_LEAVES_DEFAULT[0],
+                "top2_leaves": wp.TOP_LEAVES_DEFAULT[1], "top3_leaves": wp.TOP_LEAVES_DEFAULT[2],
+                "acorn_leaves": wp.ACORN_LEAVES_DEFAULT,
+                "say_in_chat": True, "say_rounds": True, "start_words": START_WORDS, "solved_words": SOLVED_WORDS,
+                "over_words": OVER_WORDS,
+                "title": NAME, "text_color": "#f4f1e8", "card_color": "#10201af2", "accent_color": "#2fae5a",
+                "value_color": "#f4c03c", "font": ""}
+    choices = {"mode": [("everyone", "Everyone Plays"), ("contestants", "Contestants"), ("tossup", "Toss-Up Race")],
+               "seat_by": [("draw", "A Lucky Draw"), ("first", "First to Join")]}
+    ranges = {"rounds": (1, wp.MOST_ROUNDS, 1, ""), "call_s": (5, 120, 1, "s"), "fair_start_s": (0, 15, 1, "s"),
+              "solve_bonus": (0, 100000, 50, ""), "solve_wait_s": (0, 300, 5, "s"), "between_s": (3, 60, 1, "s"),
+              "tossup_value": (0, 100000, 50, ""), "seats": (1, 6, 1, ""), "join_s": (5, 300, 5, "s"),
+              "turn_s": (8, 120, 1, "s"), "vowel_cost": (0, 10000, 50, ""), "leaf_rate": (1, 1000, 1, " points"),
+              "top1_leaves": (0, 10000, 5, ""), "top2_leaves": (0, 10000, 5, ""), "top3_leaves": (0, 10000, 5, ""),
+              "acorn_leaves": (0, 10000, 5, "")}
+    labels = {"mode": "How It's Played", "rounds": "Puzzles a Game", "command": "Chat Command",
+              "speed_final": "Last Puzzle Is a Speed Round", "auto_spin": "The Wheel Spins on Its Own",
+              "call_s": "Time to Call a Letter", "fair_start_s": "Fair Start", "solve_bonus": "Solve Bonus",
+              "solve_wait_s": "Wait After a Wrong Solve", "between_s": "Show the Answer For",
+              "tossup_value": "Toss-Up Prize", "seats": "Seats", "seat_by": "Seats Go To", "join_s": "Time to Join",
+              "turn_s": "Time for Each Move", "vowel_cost": "A Vowel Costs", "wedges": "Wedges",
+              "own_puzzles": "Your Puzzles", "only_own": "Only Mine",
+              "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "give_leaves": "Give Leaves",
+              "leaf_rate": "Points for 1 Leaf", "top1_leaves": "Winner's Bonus", "top2_leaves": "Second Place Bonus",
+              "top3_leaves": "Third Place Bonus", "acorn_leaves": "Golden Acorn Leaves",
+              "say_in_chat": "Talk in Chat", "say_rounds": "Say Each Puzzle's Category",
+              "start_words": "Start Words", "solved_words": "Solved Words", "over_words": "End Words",
+              "title": "Title", "value_color": "Value Color"}
+    hints = {"command": "No ! Needed", "fair_start_s": "A Wait So Viewers Behind on the Stream Get a Fair Go",
+             "give_leaves": "Chat Bot Points, Never Taken Away",
+             "wedges": "24 in Order: Numbers, wilt, nap, free, acorn",
+             "own_puzzles": "One a Line: Category | ANSWER", "auto_spin": "Off: You or a Mod Spin Each Time"}
+    shows_when = {"seats": ("mode", ("contestants",)), "seat_by": ("mode", ("contestants",)),
+                  "join_s": ("mode", ("contestants",)), "turn_s": ("mode", ("contestants",)),
+                  "vowel_cost": ("mode", ("contestants",)), "call_s": ("mode", ("everyone",)),
+                  "auto_spin": ("mode", ("everyone",)), "speed_final": ("mode", ("everyone", "contestants")),
+                  "tossup_value": ("mode", ("tossup",)), "solve_bonus": ("mode", ("everyone", "contestants")),
+                  "leaf_rate": ("give_leaves", (True,)), "top1_leaves": ("give_leaves", (True,)),
+                  "top2_leaves": ("give_leaves", (True,)), "top3_leaves": ("give_leaves", (True,)),
+                  "acorn_leaves": ("give_leaves", (True,)), "say_rounds": ("say_in_chat", (True,)),
+                  "start_words": ("say_in_chat", (True,)), "solved_words": ("say_in_chat", (True,)),
+                  "over_words": ("say_in_chat", (True,))}
+    long_text = ("start_words", "solved_words", "over_words", "own_puzzles", "wedges")
+    step_tabs = {"Who Plays": "Players", "The Game": "Game", "Wheel & Puzzles": "Wheel", "Leaves": "Leaves",
+                 "Chat": "Chat", "Pick a Look": "Look"}
+    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command")),
+             ("The Game", ("mode", "rounds", "call_s", "fair_start_s", "auto_spin", "speed_final", "solve_bonus",
+                           "solve_wait_s", "between_s", "tossup_value", "seats", "seat_by", "join_s", "turn_s",
+                           "vowel_cost")),
+             ("Wheel & Puzzles", ("wedges", "own_puzzles", "only_own")),
+             ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves", "acorn_leaves")),
+             ("Chat", ("say_in_chat", "say_rounds", "start_words", "solved_words", "over_words")),
+             ("Pick a Look", ("title", "accent_color", "value_color", "text_color", "card_color", "font")))
+    cards = tuple((title, keys) for title, keys in steps)
+    sleeps = True
+    keeps_picture = True
+    sharp = True
+    own_sprig = (W, H)
+    own_sprig_corner = "top_left"
+    own_sprig_height = 0.5
+    channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        return paint(_sample(), {**cls.defaults, **settings}, detail)
+
+    def __init__(self, source_id: str, settings: dict[str, Any]):
+        super().__init__(source_id, settings)
+        self._frame = painted.Frame()
+        self._card = painted.Aside(self._frame)
+        self.status = "ok"
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return W, H
+
+    def update(self, settings: dict[str, Any]) -> None:
+        super().update(settings)
+        self._card.forget()
+
+    def sleep(self) -> None:
+        self._frame.release()
+
+    def video_frame(self) -> np.ndarray | None:
+        settings = {**self.defaults, **self.settings}
+        shown = view(time.monotonic())
+        key = (_key(shown), repr(sorted(settings.items())), self.detail)
+        return self._card.picture(key, paint, shown, settings, self.detail)
+
+
+# Right-click > Preview: this plugin's own moments ----------------------------------------------------------------
+
+moments.add(WheelPuzzleSource, (("letters", "Calling a Letter"), ("solved", "A Puzzle Solved")),
+            lambda settings, moment, _gone, detail, _size: paint(
+                _sample("solved" if moment == "solved" else "calling"), settings, detail))

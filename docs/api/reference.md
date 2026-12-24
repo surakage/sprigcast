@@ -83,6 +83,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[events](#events)**: [`events.test`](#eventstest)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
   - **[quick_looks](#quick_looks)**: [`look.blur`](#lookblur), [`look.flash`](#lookflash), [`look.shake`](#lookshake), [`look.stop`](#lookstop), [`look.tint`](#looktint)
+  - **[wheel_puzzle](#wheel_puzzle)**: [`wheel.call`](#wheelcall), [`wheel.end`](#wheelend), [`wheel.get`](#wheelget), [`wheel.pause`](#wheelpause), [`wheel.resume`](#wheelresume), [`wheel.skip`](#wheelskip), [`wheel.spin`](#wheelspin), [`wheel.start`](#wheelstart)
 - [Other names](#other-names)
 - [Events](#events)
   - [every app](#every-app-events)
@@ -4478,6 +4479,72 @@ Color something for a while.
 
 ```json
 {"id": "1", "do": "look.tint"}
+```
+
+### wheel_puzzle
+
+#### `wheel.call`
+
+Lucky Leaf Wheel: play chat's letter now, without waiting for the clock.
+
+```json
+{"id": "1", "do": "wheel.call"}
+```
+
+#### `wheel.end`
+
+Lucky Leaf Wheel: end the game now; Leaves are paid for the scores so far.
+
+```json
+{"id": "1", "do": "wheel.end"}
+```
+
+#### `wheel.get`
+
+Lucky Leaf Wheel: the game on now, its board, the letters called and the scores. *(looks only)*
+
+```json
+{"id": "1", "do": "wheel.get"}
+```
+
+#### `wheel.pause`
+
+Lucky Leaf Wheel: pause the game (the clock stops).
+
+```json
+{"id": "1", "do": "wheel.pause"}
+```
+
+#### `wheel.resume`
+
+Lucky Leaf Wheel: carry on after a pause.
+
+```json
+{"id": "1", "do": "wheel.resume"}
+```
+
+#### `wheel.skip`
+
+Lucky Leaf Wheel: show this puzzle's answer and go to the next one.
+
+```json
+{"id": "1", "do": "wheel.skip"}
+```
+
+#### `wheel.spin`
+
+Lucky Leaf Wheel: spin the wheel (when it waits for a spin).
+
+```json
+{"id": "1", "do": "wheel.spin"}
+```
+
+#### `wheel.start`
+
+Lucky Leaf Wheel: start a new game (a paused one carries on).
+
+```json
+{"id": "1", "do": "wheel.start"}
 ```
 
 ## Other names
