@@ -538,7 +538,7 @@ class SpaceBox(QGroupBox):
         box.setValue(max(0, value))
         from sprigcast.app.card import snug_number
 
-        snug_number(box, f"Keep the last 10000 {what}")  # its longest reading, no wider (user 2026-12-03)
+        snug_number(box, "Keep the last 10000 screenshots")  # the longest reading of either box: both one width
         return box
 
     def folder(self):
