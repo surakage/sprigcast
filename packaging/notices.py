@@ -50,6 +50,11 @@ EXTRA = [
      "Old paintings, prints and photos from Wikimedia Commons, cut and made smaller. Each one's artist, licence and "
      "source is in NOTICE.txt beside them, in the plugin store's assets/critter_memes/templates folder. "
      "https://commons.wikimedia.org/"),
+    ("Open Trivia Database questions (Canopy Quiz plugin)", "CC BY-SA 4.0",
+     "Not shipped with SprigCast: Canopy Quiz fetches its questions from the Open Trivia Database "
+     "(https://opentdb.com) while it runs and keeps them on your PC. The questions are by the database's "
+     "contributors, used under Creative Commons Attribution-ShareAlike 4.0 "
+     "(https://creativecommons.org/licenses/by-sa/4.0/), and credited on the quiz board."),
     ("adb (Android platform-tools)", "Apache 2.0 / Android SDK terms",
      "Not shipped with SprigCast: downloaded from Google on request, for Android Screen, into SprigCast's app "
      "data with Google's NOTICE.txt beside it. It runs as a separate program. Terms: "

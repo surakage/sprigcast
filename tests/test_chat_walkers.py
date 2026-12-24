@@ -95,12 +95,15 @@ class _Bank:
 
     def __init__(self, **points):
         self.points = dict(points)
+        self.earned = {}
 
     def points_of(self, key):
         return self.points.get(key, 0)
 
-    def add_points(self, key, amount, name=""):
+    def add_points(self, key, amount, name="", earned=True):
         self.points[key] = max(0, self.points.get(key, 0) + amount)
+        if amount > 0 and earned:
+            self.earned[key] = self.earned.get(key, 0) + amount
         return self.points[key]
 
 
@@ -190,6 +193,7 @@ def test_battle_royale_from_a_mod_last_walker_standing_takes_the_pot(cw, arena):
     assert len(state["out"]) == 3 and state["pot"] == 30 and state["round"] == 2
     assert bank.points[state["winner"]] == 100 + 30 + walker_arena.BONUS_DEFAULT and all(bank.points[k] == 90 for k in state["out"])
     assert "last walker standing" in cw.said[-1] and "80 Leaves" in cw.said[-1]
+    assert bank.earned[state["winner"]] == walker_arena.BONUS_DEFAULT  # the pot came from viewers: not earned
 
 
 def test_the_knocked_out_are_gone_until_its_over_and_the_winner_stays_put(cw, arena, monkeypatch):
