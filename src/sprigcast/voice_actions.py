@@ -213,6 +213,15 @@ def _list_action(api, data):
     return {"voices": [{"id": v.id, "name": v.name, "group": v.group} for v in voices.BUILT_IN]}
 
 
+def chat_runner(message, args, target: str = "", back_s: int = 0) -> None:
+    """A chat command's Also Does "voice" (chat_bot.ACTION_RUNNERS): target is a voice's id or name, or "surprise";
+    back_s how long it stays (the usual 30 s without it). Refused or busy: the words go to chat, and the command's
+    cost goes back (chat_bot._act)."""
+    from sprigcast.chat_actions import _api_run
+
+    _api_run("voice.set", {"voice": target, "seconds": float(min(SECONDS[1], max(SECONDS[0], back_s or SECONDS[2])))})
+
+
 def register_actions() -> None:
     """The Control API's voice.* (main_window calls it once at start-up, beside quick_looks')."""
     from sprigcast.control.native import register_action
@@ -224,3 +233,9 @@ def register_actions() -> None:
     register_action("voice.stop", "Back to the normal voice now, and none waiting.",
                     {"source": "?a sound's name or id (without it: every one)"}, _stop_action)
     register_action("voice.list", "The voices voice.set knows.", {}, _list_action)
+    try:
+        from sprigcast import chat_bot
+
+        chat_bot.ACTION_RUNNERS["voice"] = chat_runner  # a command that costs points can change the voice
+    except Exception:  # noqa: BLE001 (no chat bot in this run)
+        log.debug("voices: no chat bot to hand the voice action to")

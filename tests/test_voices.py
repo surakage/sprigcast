@@ -182,3 +182,18 @@ def test_what_it_refuses(api, clock):
         assert refused.value.code == code, data
     assert api.run("voice.set", {"voice": "Surprise", "seconds": 5})["id"] in voices.BY_ID
     assert len(api.run("voice.list", {})["voices"]) == 67
+
+
+def test_a_chat_command_can_change_the_voice(api, clock, monkeypatch):
+    from sprigcast import chat_actions, chat_bot, community
+
+    monkeypatch.setattr(community, "window_api", lambda: api)
+    assert "voice" in chat_bot.ALSO_KINDS and chat_bot.ACTION_RUNNERS["voice"] is voice_actions.chat_runner
+    voice_actions.chat_runner(None, [], target="robot", back_s=20)
+    assert _timed(api)[0].settings["voice"] == "robot" and voice_actions.playing()["seconds"] == 20
+    for _ in range(voice_actions.VOICES_WAITING):
+        voice_actions.chat_runner(None, [], target="surprise")
+    with pytest.raises(chat_actions.ActionError, match="waiting"):  # said in chat; the cost goes back
+        voice_actions.chat_runner(None, [], target="ghost")
+    with pytest.raises(chat_actions.ActionError):
+        voice_actions.chat_runner(None, [], target="nobody")
