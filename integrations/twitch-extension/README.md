@@ -124,6 +124,8 @@ Turn it on in the developer console (once):
    `catch-25` 25, `catch-50` 50, `catch-100` 100, `catch-250` 250, `catch-500` 500,
    `throw-10` 10, `throw-25` 25, `throw-50` 50, `throw-100` 100, `throw-250` 250, `throw-500` 500,
    `throw-1000` 1000. The throw products also pay for Acorn Toss's specials and a missed stamp on the Stamp Card.
+   `snap-25` 25, `snap-50` 50, `snap-100` 100, `snap-250` 250, `snap-500` 500 pay for Critter Memes' Snap the
+   Streamer (its Snap Price On Twitch setting picks one). A snap that isn't shown is saved for the viewer.
 
 Buying on your own channel while testing spends no Bits.
 

@@ -1227,3 +1227,29 @@ def test_practice_waits_for_no_live_stream_and_going_live_drops_it(plugin, monke
     monkeypatch.setattr(plugin, "live_for_viewers", lambda: 2.0)
     plugin.tick(settings, 2.0)  # the stream went live: the real game, a level of its own
     assert not plugin._practicing() and plugin.GAME.level is not None and not plugin.view(2.0).get("practice")
+
+
+def test_the_card_art_is_coloured_to_the_look_kept_and_never_breaks_a_paint(plugin):
+    """The petal, bud, leaf, middle and tiles are pictures (tools/word_bloom_art): a look multiplies the near-white
+    ones by its colour, each size is made once, and a missing picture draws nothing instead of failing."""
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    plugin._ART.clear()
+    for name in ("petal", "bud", "leaf", "core", "tile", "tile-gold"):
+        assert (plugin.ART / f"{name}.webp").is_file(), name
+    white, pink = plugin._art("petal"), plugin._art("petal", "#f5c6d6")
+    at = (white.width() * 2 // 3, white.height() // 2)
+    plain, tinted = white.pixelColor(*at), pink.pixelColor(*at)
+    assert plain.alpha() == 255 and plain.blue() > 200
+    assert tinted.red() > tinted.green() and tinted.red() > tinted.blue()  # pink now, still lit
+    assert plugin._art("petal", "#f5c6d6") is pink  # kept, not made again
+    assert plugin._art("no-such-picture").pixelColor(2, 2).alpha() == 0
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.paint(plugin.sample_view(), settings)
+    kept = len(plugin._ART)
+    plugin.paint(plugin.sample_view(), settings)
+    assert len(plugin._ART) == kept  # a second paint only copies pixels
+    for i in range(plugin._ART_MOST * 2):
+        plugin._art("tile", f"#{i:06x}")
+    assert len(plugin._ART) <= plugin._ART_MOST
