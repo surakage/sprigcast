@@ -1663,210 +1663,228 @@ class _PhoneHomeState extends State<PhoneHome> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([goSetup, netCheck, HidePopups.on]),
-    builder: (context, _) {
-      final tight = _tight(context);
-      final s = goSetup;
-      final q = goQuality(s.quality);
-      final need = needsMbps(q.kbps, s.picked.length);
-      final up = netCheck.mbps;
-      final st = status;
-      final (icon, name) = source(s.source);
-      final roomy = MediaQuery.sizeOf(context).height >= 780;
-      final side = MediaQuery.sizeOf(context).height >= upright;
-      const good = Color(0xFF1FC469);
-      final heatName = tabletScreen() ? t('Tablet Heat') : t('Phone Heat');
-      final cover = MediaQuery.sizeOf(context).height < 440;
-      final upload = netCheck.running
-          ? t('Testing…')
-          : up == null
-          ? t('Not Tested')
-          : '${decimal(up, up >= 10 ? 0 : 1)} Mbps';
-      final uploadColor = up == null ? Canopy.muted : (up >= need ? good : Canopy.warn);
-      final hasBattery = st != null && (st.saver || st.battery >= 0);
-      final hasHeat = st != null && st.heatC > 0;
-      final heatColor = hasHeat && st.heatC >= 40 ? Canopy.warn : good;
-      final low = st != null && (st.saver || (!st.charging && st.battery >= 0 && st.battery < 30));
-      return EvenPage(
-        rows: side ? roomyRows(context) : null,
-        head: _Head(
-          small: t('Ready To Go'),
-          big: thisDevice(),
+    builder: (context, _) => LayoutBuilder(
+      builder: (context, box) {
+        final tight = _tight(context);
+        final s = goSetup;
+        final q = goQuality(s.quality);
+        final need = needsMbps(q.kbps, s.picked.length);
+        final up = netCheck.mbps;
+        final st = status;
+        final (icon, name) = source(s.source);
+        final roomy = MediaQuery.sizeOf(context).height >= 780;
+        final side = MediaQuery.sizeOf(context).height >= upright;
+        const good = Color(0xFF1FC469);
+        final heatName = tabletScreen() ? t('Tablet Heat') : t('Phone Heat');
+        final upload = netCheck.running
+            ? t('Testing…')
+            : up == null
+            ? t('Not Tested')
+            : '${decimal(up, up >= 10 ? 0 : 1)} Mbps';
+        final uploadColor = up == null ? Canopy.muted : (up >= need ? good : Canopy.warn);
+        final hasBattery = st != null && (st.saver || st.battery >= 0);
+        final hasHeat = st != null && st.heatC > 0;
+        final heatColor = hasHeat && st.heatC >= 40 ? Canopy.warn : good;
+        final hides = !GoSetup.camerasOnly(s.source) && !GoSetup.iPhone;
+        // Every reading stays in sight over Go Live: with less room the picture shrinks, then the rows get lower, then
+        // the picture goes, and last the readings share one line (Hawthorn's iPhone 16 Pro picture, 2026-12-24).
+        final lines = 1 + (hasBattery ? 1 : 0) + (hasHeat ? 1 : 0) + (hides ? 1 : 0);
+        final bigger = MediaQuery.textScalerOf(context).scale(1) - 1;
+        final spare = box.maxHeight - (424 + 57 * lines + max(0, bigger) * 220);
+        final most = side ? MediaQuery.sizeOf(context).height * 0.31 : (roomy ? 156.0 : 116.0);
+        const least = 74.0, lowRow = 48.0;
+        final lower = (56 - lowRow) * lines;
+        final picture = side
+            ? most
+            : tight || spare + lower < least + 12
+            ? 0.0
+            : (spare - 12).clamp(least, most);
+        final rowHigh = side || tight ? null : 56 + min(0, spare - (picture > 0 ? picture + 12 : 0)) / lines;
+        final cover = MediaQuery.sizeOf(context).height < 440 || rowHigh != null && rowHigh < lowRow;
+        final low = st != null && (st.saver || (!st.charging && st.battery >= 0 && st.battery < 30));
+        return EvenPage(
+          rows: side ? roomyRows(context) : (cover ? null : rowHigh),
+          head: _Head(
+            small: t('Ready To Go'),
+            big: thisDevice(),
+            children: [
+              KeyedSubtree(
+                key: _tour('change'),
+                child: SmallButton(
+                  key: const Key('goFrom'),
+                  flat: true,
+                  label: t('Change'),
+                  icon: Icons.expand_more_rounded,
+                  iconAfter: true,
+                  onTap: () => showStreamFrom(context, widget.model),
+                ),
+              ),
+            ],
+          ),
+          bottom: KeyedSubtree(
+            key: _tour('go'),
+            child: Padding(
+              padding: EdgeInsets.only(top: cover ? 4 : 0),
+              child: BigButton(
+                key: const Key('homeGo'),
+                icon: Icons.sensors_rounded,
+                label: s.picked.isEmpty ? t('Pick A Place First') : t('Go Live'),
+                job: Canopy.save,
+                onTap: s.picked.isEmpty ? null : () => showGoLive(context, widget.model),
+              ),
+            ),
+          ),
           children: [
-            KeyedSubtree(
-              key: _tour('change'),
-              child: SmallButton(
-                key: const Key('goFrom'),
-                flat: true,
-                label: t('Change'),
-                icon: Icons.expand_more_rounded,
-                iconAfter: true,
-                onTap: () => showStreamFrom(context, widget.model),
-              ),
-            ),
-          ],
-        ),
-        bottom: KeyedSubtree(
-          key: _tour('go'),
-          child: Padding(
-            padding: EdgeInsets.only(top: cover ? 4 : 0),
-            child: BigButton(
-              key: const Key('homeGo'),
-              icon: Icons.sensors_rounded,
-              label: s.picked.isEmpty ? t('Pick A Place First') : t('Go Live'),
-              job: Canopy.save,
-              onTap: s.picked.isEmpty ? null : () => showGoLive(context, widget.model),
-            ),
-          ),
-        ),
-        children: [
-          // (a small phone goes straight to the pick, which says the same)
-          if (!tight)
-            Container(
-              height: side ? MediaQuery.sizeOf(context).height * 0.31 : (roomy ? 156 : 116),
-              decoration: BoxDecoration(
-                color: Canopy.card,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Canopy.sectionEdge),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Image.asset(
-                    'assets/pip/${s.picked.isEmpty ? 'idle' : 'live'}.png',
-                    height: side ? 240 : (roomy ? 134 : 98),
-                  ),
-                  const SizedBox(width: 16),
-                  Flexible(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(icon, color: Canopy.camera, size: 32),
-                        Text(
-                          name,
-                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.bright),
-                        ),
-                        Text(
-                          '${q.label} · ${q.fps} fps',
-                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Canopy.muted),
-                        ),
-                      ],
+            // (a small phone goes straight to the pick, which says the same)
+            if (picture > 0)
+              Container(
+                height: picture,
+                decoration: BoxDecoration(
+                  color: Canopy.card,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Canopy.sectionEdge),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Image.asset(
+                      'assets/pip/${s.picked.isEmpty ? 'idle' : 'live'}.png',
+                      height: side ? 240 : picture - (picture < 100 ? 12 : 20),
                     ),
-                  ),
+                    const SizedBox(width: 16),
+                    Flexible(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(icon, color: Canopy.camera, size: picture < 100 ? 22 : 32),
+                          Text(
+                            name,
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.bright),
+                          ),
+                          Text(
+                            '${q.label} · ${q.fps} fps',
+                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Canopy.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Group(
+              key: _tour('source'),
+              label: t('Show Viewers'),
+              child: Picks<String>(
+                key: const Key('homeSource'),
+                items: [
+                  ('camera', t('Camera')),
+                  ('screen', t('Screen')),
+                  if (GoSetup.bothAllowed) ('both', t('Both')),
+                  if (GoSetup.twoCameras) ('cameras', t('Two Cams')),
+                ],
+                value: s.source,
+                onPick: s.setSource,
+              ),
+            ),
+            Group(
+              key: _tour('places'),
+              label: t('Go Live On'),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  for (final (i, p) in [...goPlaces, ownPlace].indexed) ...[
+                    if (i > 0) const SizedBox(width: 9),
+                    Expanded(child: _place(p, tight)),
+                  ],
                 ],
               ),
             ),
-          Group(
-            key: _tour('source'),
-            label: t('Show Viewers'),
-            child: Picks<String>(
-              key: const Key('homeSource'),
-              items: [
-                ('camera', t('Camera')),
-                ('screen', t('Screen')),
-                if (GoSetup.bothAllowed) ('both', t('Both')),
-                if (GoSetup.twoCameras) ('cameras', t('Two Cams')),
-              ],
-              value: s.source,
-              onPick: s.setSource,
-            ),
-          ),
-          Group(
-            key: _tour('places'),
-            label: t('Go Live On'),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                for (final (i, p) in [...goPlaces, ownPlace].indexed) ...[
-                  if (i > 0) const SizedBox(width: 9),
-                  Expanded(child: _place(p, tight)),
-                ],
-              ],
-            ),
-          ),
-          Group(
-            key: _tour('check'),
-            label: t('Before You Go'),
-            child: ListCard(
-              children: [
-                // a Flip's cover screen: the readings on one line, so all of it fits over the button
-                if (cover)
-                  Semantics(
-                    button: true,
-                    child: InkWell(
-                      key: const Key('checkUpload'),
-                      onTap: () => showSlowUpload(context, s),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            children: [
-                              for (final (i, (icon, said, value, color)) in [
-                                (Icons.speed_rounded, t('Upload'), upload, _dot(uploadColor)),
-                                if (hasBattery)
-                                  (
-                                    Icons.battery_full_rounded,
-                                    t('Battery'),
-                                    st.saver ? saverName : '${st.battery}%',
-                                    _dot(low ? Canopy.warn : good),
+            Group(
+              key: _tour('check'),
+              label: t('Before You Go'),
+              child: ListCard(
+                children: [
+                  // a Flip's cover screen: the readings on one line, so all of it fits over the button
+                  if (cover)
+                    Semantics(
+                      button: true,
+                      child: InkWell(
+                        key: const Key('checkUpload'),
+                        onTap: () => showSlowUpload(context, s),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              children: [
+                                for (final (i, (icon, said, value, color)) in [
+                                  (Icons.speed_rounded, t('Upload'), upload, _dot(uploadColor)),
+                                  if (hasBattery)
+                                    (
+                                      Icons.battery_full_rounded,
+                                      t('Battery'),
+                                      st.saver ? saverName : '${st.battery}%',
+                                      _dot(low ? Canopy.warn : good),
+                                    ),
+                                  if (hasHeat)
+                                    (Icons.device_thermostat_rounded, heatName, st.heatWord, _dot(heatColor)),
+                                ].indexed) ...[
+                                  if (i > 0) const SizedBox(width: 16),
+                                  Icon(icon, size: 20, color: Canopy.text, semanticLabel: said),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    value,
+                                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.bright),
                                   ),
-                                if (hasHeat) (Icons.device_thermostat_rounded, heatName, st.heatWord, _dot(heatColor)),
-                              ].indexed) ...[
-                                if (i > 0) const SizedBox(width: 16),
-                                Icon(icon, size: 20, color: Canopy.text, semanticLabel: said),
-                                const SizedBox(width: 6),
-                                Text(
-                                  value,
-                                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.bright),
-                                ),
-                                const SizedBox(width: 6),
-                                color,
+                                  const SizedBox(width: 6),
+                                  color,
+                                ],
                               ],
-                            ],
+                            ),
                           ),
                         ),
                       ),
+                    )
+                  else
+                    KitRow(
+                      key: const Key('checkUpload'),
+                      leading: Icon(Icons.speed_rounded, color: Canopy.text),
+                      title: t('Upload'),
+                      value: upload,
+                      trailing: _dot(uploadColor),
+                      onTap: () => showSlowUpload(context, s),
                     ),
-                  )
-                else
-                  KitRow(
-                    key: const Key('checkUpload'),
-                    leading: Icon(Icons.speed_rounded, color: Canopy.text),
-                    title: t('Upload'),
-                    value: upload,
-                    trailing: _dot(uploadColor),
-                    onTap: () => showSlowUpload(context, s),
-                  ),
-                // battery and heat only with a real reading (never "Unknown")
-                if (hasBattery && !cover)
-                  KitRow(
-                    leading: Icon(Icons.battery_full_rounded, color: Canopy.text),
-                    title: t('Battery'),
-                    value: st.saver ? saverName : '${st.battery}%${st.charging ? ' · ${t('Charging')}' : ''}',
-                    trailing: _dot(low ? Canopy.warn : good),
-                  ),
-                if (hasHeat && !cover)
-                  KitRow(
-                    leading: Icon(Icons.device_thermostat_rounded, color: Canopy.text),
-                    title: heatName,
-                    value: st.heatWord,
-                    trailing: _dot(heatColor),
-                  ),
-                if (!GoSetup.camerasOnly(s.source) && !GoSetup.iPhone)
-                  SwitchRow(
-                    key: const Key('hidePopups'),
-                    leading: Icon(Icons.notifications_off_rounded, color: Canopy.text),
-                    title: t('Hide Pop-ups'),
-                    value: HidePopups.on.value,
-                    onChanged: HidePopups.set,
-                  ),
-              ],
+                  // battery and heat only with a real reading (never "Unknown")
+                  if (hasBattery && !cover)
+                    KitRow(
+                      leading: Icon(Icons.battery_full_rounded, color: Canopy.text),
+                      title: t('Battery'),
+                      value: st.saver ? saverName : '${st.battery}%${st.charging ? ' · ${t('Charging')}' : ''}',
+                      trailing: _dot(low ? Canopy.warn : good),
+                    ),
+                  if (hasHeat && !cover)
+                    KitRow(
+                      leading: Icon(Icons.device_thermostat_rounded, color: Canopy.text),
+                      title: heatName,
+                      value: st.heatWord,
+                      trailing: _dot(heatColor),
+                    ),
+                  if (hides)
+                    SwitchRow(
+                      key: const Key('hidePopups'),
+                      leading: Icon(Icons.notifications_off_rounded, color: Canopy.text),
+                      title: t('Hide Pop-ups'),
+                      value: HidePopups.on.value,
+                      onChanged: HidePopups.set,
+                    ),
+                ],
+              ),
             ),
-          ),
-        ],
-      );
-    },
+          ],
+        );
+      },
+    ),
   );
 
   Widget _place(GoPlace p, bool tight) {
