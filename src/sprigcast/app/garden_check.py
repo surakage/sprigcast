@@ -3,16 +3,20 @@
 The header's Garden check pill opens it. The main window hands it a snapshot (a plain dict, see
 `GardenSnapshot`) once a second while it's open; "Check again" asks for one at once.
 
-    ┌ (sloth) Garden check                                   × ┐
-    │         All good · Light as a leaf                       │
-    │ [CPU] [Memory] [GPU] [Disk free]                         │
-    │ [Frames dropped] [Render time] [Upload] [Recording]      │
-    │ Stream health                                            │
+    ┌ [♥] Garden Check                                      × ┐
+    │ (sloth) 2 Things to Fix · Everything Else Is Good        │
+    │ Needs a Look                                             │
+    │ [▣] Disk Almost Full · 4 GB Left      [Pick Another Drive]│
+    │ Stream Health                                            │
     │ ● Twitch   Horizontal · 4015 kbps · 0 dropped      Good  │
-    │ Things we checked                                        │
-    │ (✓ Mic heard) (✓ Camera on) (! Disk has room) …          │
-    │                          [Last streams] [Check again] [Done] │
+    │ All Good                                                 │
+    │ ✓ Mic Heard │ ✓ Camera On │ ✓ Disk Has Room │ …          │
+    │ Numbers  CPU 8% · Memory 410 MB · 0 Dropped            ⌄ │
+    │ [Last Streams] [Check Again]                      [Done] │
     └──────────────────────────────────────────────────────────┘
+
+(0.8 flat, Petal pc-08 set 14) Stream Doctor's findings and their one-click fixes are the "Needs a Look" rows, so the
+one window answers both "how is it going" and "what should I fix"; the eight numbers fold away under "Numbers".
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import shiboken6
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -129,16 +133,17 @@ def disk_low(free_gb: float | None, hours: float | None) -> bool:
 
 
 def _tile(label: str, parent: QWidget | None = None) -> tuple[QFrame, QLabel]:
-    """Styled by the page (ROW_STYLE): three style sheets of its own per tile were 24 for the eight.
+    """One number's cell under "Numbers": flat, split from its neighbours by the page's lines.
+    Styled by the page (ROW_STYLE): three style sheets of its own per tile were 24 for the eight.
     Made as children of where they end up, like everything on the page: a part made on its own and put in after
     gets the page's look handed to it on the spot, one wait for Python's lock each while live (22 of them were
     most of the 53-67 ms this pop-up stood still as it opened, PC 2026-11-19)."""
     tile = QFrame(parent)
     tile.setObjectName("gardenTile")
     box = QVBoxLayout(tile)
-    box.setContentsMargins(14, 10, 14, 12)
-    box.setSpacing(2)
-    tile.setMinimumHeight(62)  # never squashed to a bar when the pop-up is short
+    box.setContentsMargins(20, 8, 12, 10)
+    box.setSpacing(1)
+    tile.setMinimumHeight(56)  # never squashed to a bar when the pop-up is short
     small = QLabel(tt(label), tile)
     small.setObjectName("tileName")
     big = QLabel("–", tile)
@@ -150,19 +155,25 @@ def _tile(label: str, parent: QWidget | None = None) -> tuple[QFrame, QLabel]:
 
 
 def _section(text: str, parent: QWidget | None = None) -> QLabel:
+    """A group's tinted title bar, edge to edge between two hairlines."""
     label = QLabel(tt(text), parent)
     label.setObjectName("gardenSection")  # styled by the page (ROW_STYLE)
     return label
 
 
 def _card(title: str, parent: QWidget) -> tuple[QFrame, QVBoxLayout]:
-    """A titled section card, like Settings' sections: the title inside, the body under it."""
+    """A flat group: its title bar over its rows, which bring their own side room so their lines reach the edges."""
     card = QFrame(parent)
     card.setObjectName("gardenCard")  # styled by the page (ROW_STYLE)
-    box = QVBoxLayout(card)
-    box.setContentsMargins(16, 12, 16, 14)
-    box.setSpacing(8)
-    box.addWidget(_section(tr(title), card))
+    outer = QVBoxLayout(card)
+    outer.setContentsMargins(0, 0, 0, 0)
+    outer.setSpacing(0)
+    card.bar = _section(tr(title), card)
+    outer.addWidget(card.bar)
+    box = QVBoxLayout()
+    box.setContentsMargins(0, 0, 0, 0)
+    box.setSpacing(0)
+    outer.addLayout(box)
     return card, box
 
 
@@ -174,11 +185,22 @@ def _restyle(widget: QWidget, name: str, value: str) -> None:
     style.polish(widget)
 
 
-# (V1) Every check is the same quiet pill; the dot before its words says how it went.
-CHIP_OK = CHIP_QUIET = CHIP_WARN = (
-    f"color: {theme.TEXT}; background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
-    " border-radius: 14px; padding: 0 12px; font-weight: 600;")
-CHIP_DOTS = {"ok": theme.ACCENT, "warn": theme.WARN, "quiet": theme.LABEL}
+# Every check is one flat cell; the mark before its words says how it went.
+CHECK_MARKS = {"ok": ("✓", theme.ACCENT), "warn": ("!", theme.WARN), "quiet": ("•", theme.LABEL)}
+CHECK_COLUMNS = 4
+# The Stream Doctor area each check belongs to: its tile when the check fails.
+CHECK_AREAS = {"Mic heard": "Audio", "Desktop sound": "Audio", "Disk has room": "Disk", "Upload has room": "Upload",
+               "Encoder has room": "Encoder", "GPU encoder": "Encoder", "Camera on": "Sources"}
+# Failed checks the doctor says in full itself (the same reading: app/ready.py for mics, the free space for the
+# disk): its row stands for both. The others stay their own row, as the doctor's row may be about something else.
+SAME_AS_DOCTOR = ("Mic heard", "Disk has room")
+# The tile a "Needs a Look" row wears, by the doctor's area: (the pack's icon, its colour).
+AREA_TILES = {"Keys": ("lock", "amber"), "Upload": ("out", "blue"), "Encoder": ("gear", "slate"),
+              "GPU": ("monitor", "violet"), "Audio": ("mic", "green"), "Sources": ("vcam", "teal"),
+              "Disk": ("folder", "amber"), "PC": ("monitor", "slate"), "Places": ("dest", "blue")}
+NUMBERS_OPEN = "garden_check/numbers_open"  # QSettings: "Numbers" left unfolded
+FIX_BUTTON = (theme.button_style(14, "0px 14px") + theme.APPLY_COLORS
+              + "QPushButton { min-height: 26px; max-height: 26px; font-weight: 800; }")
 
 
 class GardenCheckPage(QWidget):
@@ -192,60 +214,77 @@ class GardenCheckPage(QWidget):
     def __init__(self, snapshot: Callable[[], GardenSnapshot], records: list, open_logs: Callable[[], None] | None = None,
                  parent: QWidget | None = None, make_lighter: Callable[[], str] | None = None, fill: bool = True,
                  copies: Callable[[], list[tuple[str, str, str]]] | None = None,
-                 share: Callable[[str], None] | None = None):
+                 share: Callable[[str], None] | None = None, gather: Callable[[], object] | None = None):
         """fill False: the numbers, rows and checks are filled when "now" is first shown (opened on the last
-        streams, filling them as well was 150 ms of the open on the PC while live, 2026-11-18)."""
+        streams, filling them as well was 150 ms of the open on the PC while live, 2026-11-18).
+        gather: what Stream Doctor looks at (a doctor.Checkup), read when the page opens and on Check Again."""
         super().__init__(parent)
+        from sprigcast.app import icons
         from sprigcast.app.empty import ArtPicture
 
         self.snapshot = snapshot
         self.make_lighter = make_lighter  # the one tap: returns what it did, in words
         # Copies that can share one source: [(copy id, copy name, original name)], and Share for one of them.
         self.copies, self.share = copies, share
-        self.setMinimumWidth(620)
-        self.setStyleSheet(ROW_STYLE)  # the stream health rows' look, once for all of them
+        self.gather = gather
+        self._findings: list = []  # Stream Doctor's, from the last look
+        self._busy = None  # who else has the CPU: looked up off this thread, then the doctor looks once more
+        self._busy_waiting = False
+        self._needs_key = None
+        self._head_key = None
+        self._checks_now: list[tuple[str, bool | None, str]] = []
+        self.setMinimumWidth(720)  # four checks to a row, each with room for its words
+        self.setStyleSheet(ROW_STYLE)  # every row's and cell's look, once for all of them
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(16)
-        head = QHBoxLayout()
-        head.setSpacing(14)
-        self.sloth = ArtPicture("happy", 64, height=64, parent=self)
-        self.sloth.hide()  # (V1 mockup: the title alone; the picture is kept for the level it shows elsewhere)
-        words = QVBoxLayout()
-        words.setSpacing(2)
-        title = QLabel(tt("Garden check"), self)
-        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 22px; font-weight: 900; background: transparent;")
-        self.mood = QLabel("", self)
-        self.mood.setObjectName("gardenMood")
-        self.mood.hide()  # (user 2026-12-08 "tighten that gap") empty, it still held a line under the title
-        words.addStretch(1)
-        words.addWidget(title)
-        words.addWidget(self.mood)
-        words.addStretch(1)
-        head.addLayout(words, 1)
-
-        # The same × as every other pop-up (transitions_panel.cross_button), made as the page's child (see _tile).
-        self.close_button = theme.make_cross(QPushButton(self), 30, red=True)
+        root.setSpacing(0)
+        bar = QFrame(self)
+        bar.setObjectName("gardenHead")
+        head = QHBoxLayout(bar)
+        head.setContentsMargins(20, 12, 14, 12)
+        head.setSpacing(12)
+        mark = QLabel(bar)
+        mark.setPixmap(icons.tile_icon("health", "green", 30).pixmap(30, 30))
+        mark.setFixedSize(30, 30)
+        head.addWidget(mark)
+        title = QLabel(tt("Garden check"), bar)
+        title.setObjectName("gardenTitle")
+        head.addWidget(title, 1)
+        # The same × as every other pop-up (transitions_panel.cross_button), made as its bar's child (see _tile).
+        self.close_button = theme.make_cross(QPushButton(bar), 30, red=True)
         self.close_button.setToolTip(tr("Close"))
         self.close_button.setAccessibleName(tr("Close"))
-        head.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
-        root.addLayout(head)
+        head.addWidget(self.close_button)
+        root.addWidget(bar)
 
         self.stack = QStackedWidget(self)
         root.addWidget(self.stack, 1)
         now = self._now = QWidget(self.stack)
         body = QVBoxLayout(now)
         body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(12)
-        grid = QGridLayout()
-        grid.setSpacing(10)
-        self.values: dict[str, QLabel] = {}
-        self._shown: dict[str, tuple[str, str]] = {}
-        for i, (key, label) in enumerate(self.TILES):
-            tile, value = _tile(label, now)
-            grid.addWidget(tile, i // 4, i % 4)
-            self.values[key] = value
-        body.addLayout(grid)
+        body.setSpacing(0)
+        # How it's going, in a few words, on the well shade: the sloth, the count and what the rest is like.
+        summary = QFrame(now)
+        summary.setObjectName("gardenSummary")
+        top = QHBoxLayout(summary)
+        top.setContentsMargins(20, 10, 20, 10)
+        top.setSpacing(14)
+        self.sloth = ArtPicture("happy", 44, height=44, parent=summary)
+        top.addWidget(self.sloth)
+        words = QVBoxLayout()
+        words.setSpacing(1)
+        self.headline = QLabel("", summary)
+        self.headline.setObjectName("gardenHeadline")
+        self.mood = QLabel("", summary)
+        self.mood.setObjectName("gardenMood")
+        words.addWidget(self.headline)
+        words.addWidget(self.mood)
+        top.addLayout(words, 1)
+        body.addWidget(summary)
+        # Stream Doctor's problems, each with its one-click fix when it has one, and the checks that failed.
+        self._needs, self._needs_box = _card("Needs a Look", now)
+        self._needs.hide()
+        body.addWidget(self._needs)
         health, health_box = _card(tt("Stream health"), now)
         self._health_card = health  # the rows are made as its children
         self.rows = QVBoxLayout()
@@ -253,17 +292,62 @@ class GardenCheckPage(QWidget):
         health_box.addLayout(self.rows)
         health_box.addWidget(self._overload_bar(health))
         body.addWidget(health)
-        checked, checked_box = _card(tt("Things we checked"), now)
+        checked, checked_box = _card("All Good", now)
         self._checked = checked
-        from sprigcast.app.live_panel import FlowLayout
-
-        self.checks = FlowLayout(spacing=8)  # wraps like words: a second row never lands on the first
+        self.checks = QGridLayout()  # four to a row, split by lines
+        self.checks.setContentsMargins(0, 0, 0, 0)
+        self.checks.setSpacing(0)
         checked_box.addLayout(self.checks)
         body.addWidget(checked)
+        self._tips, self._tips_box = _card("Good to Know", now)
+        self._tips.hide()
+        body.addWidget(self._tips)
         shared, self._copies_box = _card(tt("Copies that can share one page"), now)
         self._copies_card = shared
         shared.hide()
         body.addWidget(shared)
+        # The eight numbers fold away: the row says the three that matter, a click shows them all.
+        self.fold = QPushButton(now)
+        self.fold.setObjectName("gardenFold")
+        self.fold.setCheckable(True)
+        self.fold.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fold.setAccessibleName(tr("Numbers"))
+        self.fold.setToolTip(tr("Show or hide all the numbers"))
+        self.fold.setFixedHeight(40)
+        line = QHBoxLayout(self.fold)
+        line.setContentsMargins(20, 0, 16, 0)
+        line.setSpacing(12)
+        name = QLabel(tt("Numbers"), self.fold)
+        name.setObjectName("foldName")
+        self.numbers = QLabel("", self.fold)
+        self.numbers.setObjectName("foldNumbers")
+        self._chevron = QLabel(self.fold)
+        self._chevron.setFixedSize(16, 16)
+        for part in (name, self.numbers, self._chevron):
+            part.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        line.addWidget(name)
+        line.addWidget(self.numbers, 1)
+        line.addWidget(self._chevron)
+        body.addWidget(self.fold)
+        self._tiles = QFrame(now)
+        self._tiles.setObjectName("gardenTiles")
+        grid = QGridLayout(self._tiles)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(0)
+        self.values: dict[str, QLabel] = {}
+        self._shown: dict[str, tuple[str, str]] = {}
+        for i, (key, label) in enumerate(self.TILES):
+            tile, value = _tile(label, self._tiles)
+            tile.setProperty("last", i % 4 == 3)  # no line at the pop-up's own edge
+            tile.setProperty("ruled", i >= 4)
+            tile.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # four equal columns
+            grid.setColumnStretch(i % 4, 1)
+            grid.addWidget(tile, i // 4, i % 4)
+            self.values[key] = value
+        body.addWidget(self._tiles)
+        self.fold.setChecked(QSettings().value(NUMBERS_OPEN, False, type=bool))
+        self._show_fold()
+        self.fold.clicked.connect(self._fold_clicked)
         body.addStretch(1)
         # (Dew's clip scan, 2026-12-03) 832 px tall, it ran past a 768 or 800 px screen with Done out of reach: the
         # view scrolls once the screen is shorter than it
@@ -280,28 +364,191 @@ class GardenCheckPage(QWidget):
         # of the Garden check while live, 2026-11-18, for a view most opens never show).
         self._records, self._open_logs, self._health = records, open_logs, None
 
-        buttons = QHBoxLayout()
+        foot = QFrame(self)
+        foot.setObjectName("gardenFoot")
+        buttons = QHBoxLayout(foot)
+        buttons.setContentsMargins(20, 12, 20, 12)
         buttons.setSpacing(10)
-        self.history = QPushButton(tt("Last streams"), self)
+        self.history = QPushButton(tt("Last streams"), foot)
         self.history.setStyleSheet(pop_look.PLAIN_PILL)
         self.history.setCursor(Qt.CursorShape.PointingHandCursor)
         self.history.setToolTip(tr("Dropped frames, reconnects, peak memory and hitches from your last few streams"))
         self.history.clicked.connect(lambda: self.show_view("health" if self.stack.currentIndex() == 0 else "now"))
         buttons.addWidget(self.history)
-        self.again = QPushButton(tt("Check again"), self)
+        self.again = QPushButton(tt("Check again"), foot)
         self.again.setStyleSheet(pop_look.PLAIN_PILL)
         self.again.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.again.clicked.connect(self.refresh)
+        self.again.clicked.connect(self._check_again)
         buttons.addWidget(self.again)
         buttons.addStretch(1)
-        self.done = QPushButton(tt("Done"), self)
-        self.done.setStyleSheet(pop_look.GO_PILL)
+        self.done = QPushButton(tt("Done"), foot)
+        self.done.setStyleSheet(pop_look.CLOSE_PILL)  # (Petal set 14) slate: it closes, nothing is saved
         self.done.setCursor(Qt.CursorShape.PointingHandCursor)
         buttons.addWidget(self.done)
-        root.addLayout(buttons)
+        root.addWidget(foot)
         self._filled = False
         if fill:
             self.refresh()
+
+    def _show_fold(self) -> None:
+        from sprigcast.app import icons
+
+        opened = self.fold.isChecked()
+        self._tiles.setVisible(opened)
+        self._chevron.setPixmap(icons.pixmap("chevron-up" if opened else "chevron-down", theme.LABEL, 16))
+
+    def _fold_clicked(self) -> None:
+        QSettings().setValue(NUMBERS_OPEN, self.fold.isChecked())
+        self._show_fold()
+        self._fit()
+
+    def _check_again(self) -> None:
+        self.refresh()
+        self.look_over()
+
+    def look_over(self) -> None:
+        """Stream Doctor's look, now: once straight away, and once more when the worker knows who else has the CPU
+        (two looks a second apart, off this thread)."""
+        if self.gather is None:
+            return
+        from sprigcast.app import busy_pc
+        from sprigcast.core import workers
+
+        self._busy = workers.run(lambda: busy_pc.heavy_apps(limit=5, with_use=True), name="garden-busy")
+        self._busy_waiting = True
+        self._examine()
+
+    def _examine(self) -> None:
+        from sprigcast.app import doctor
+
+        try:
+            checkup = self.gather()
+            busy = self._busy
+            if checkup.busy_apps is None and busy is not None and busy.done() and busy.exception() is None:
+                checkup.busy_apps = busy.result()
+            self._findings = doctor.examine(checkup)
+        except Exception:  # noqa: BLE001 (a look that can't be taken now is taken on Check Again)
+            return
+        self._make_needs()
+
+    def _trouble(self) -> tuple[list, list, list[tuple[str, str]]]:
+        """(the doctor's problems, its tips, the failed checks no problem of the doctor's already covers)."""
+        problems = [f for f in self._findings if f.level in ("bad", "warning")]
+        tips = [f for f in self._findings if f.level == "info"]
+        areas = {f.area for f in problems}
+        failed = [(label, tip) for label, ok, tip in self._checks_now
+                  if ok is False and not (label in SAME_AS_DOCTOR and CHECK_AREAS[label] in areas)]
+        return problems, tips, failed
+
+    def _make_needs(self) -> None:
+        """The "Needs a Look" and "Good to Know" rows, made again only when what they say changes."""
+        problems, tips, failed = self._trouble()
+        key = (tuple((f.level, f.area, f.text) for f in problems + tips), tuple(failed))
+        if key == self._needs_key:
+            return
+        self._needs_key = key
+        for box in (self._needs_box, self._tips_box):
+            while box.count():
+                widget = box.takeAt(0).widget()
+                if widget is not None:
+                    widget.hide()
+                    widget.deleteLater()
+        for f in problems:
+            self._needs_box.addWidget(self._need_row(self._needs, f.area, f.level, tr(f.title), tr(f.fix), f.act,
+                                                     first=self._needs_box.count() == 0))
+        for label, tip in failed:
+            head, _, tail = tr(tip or label).partition(": ")
+            self._needs_box.addWidget(self._need_row(self._needs, CHECK_AREAS.get(label, ""), "warning", head, tail[:1].upper() + tail[1:],
+                                                     None, first=self._needs_box.count() == 0))
+        for f in tips:
+            self._tips_box.addWidget(self._need_row(self._tips, f.area, "info", tr(f.title), tr(f.fix), f.act,
+                                                    first=self._tips_box.count() == 0))
+        self._needs.setVisible(bool(problems or failed))
+        self._tips.setVisible(bool(tips))
+        self._show_headline()
+        self._fit()
+
+    @staticmethod
+    def _need_row(parent: QWidget, area: str, level: str, title: str, fix: str, act, first: bool) -> QFrame:
+        """One thing to look at: its area's tile, what's wrong over what to do, and its one-click fix if it has one."""
+        from sprigcast.app import icons
+        from sprigcast.core.lang import machine_words
+
+        row = QFrame(parent)
+        row.setObjectName("needRow")
+        row.setProperty("ruled", not first)
+        line = QHBoxLayout(row)
+        line.setContentsMargins(20, 8, 20, 8)
+        line.setSpacing(12)
+        mark = QLabel(row)
+        mark.setPixmap(icons.tile_icon(*AREA_TILES.get(area, ("health", "amber")), 30).pixmap(30, 30))
+        mark.setFixedSize(30, 30)
+        if area:
+            mark.setToolTip(machine_words(tr(area)) if area == "PC" else tr(area))
+        line.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
+        words = QVBoxLayout()
+        words.setSpacing(1)
+        name = QLabel(title, row)
+        name.setObjectName("needTitle")
+        name.setProperty("level", level)
+        name.setWordWrap(True)
+        name.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        words.addWidget(name)
+        if fix:
+            what = QLabel(fix, row)
+            what.setObjectName("needFix")
+            what.setWordWrap(True)
+            what.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            words.addWidget(what)
+        line.addLayout(words, 1)
+        if act is not None:
+            button_words, run = act
+            button = QPushButton(tt(button_words), row)
+            button.setStyleSheet(FIX_BUTTON)
+            button.setFixedHeight(28)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+
+            def fixed() -> None:
+                run()
+                button.setText(tr("Done"))
+                button.setEnabled(False)
+
+            button.clicked.connect(fixed)
+            line.addWidget(button)
+        return row
+
+    def _show_headline(self, s: GardenSnapshot | None = None) -> None:
+        """"2 Things to Fix" over "Everything Else Is Good": counted from the rows under "Needs a Look", so the
+        words and the list never disagree."""
+        if s is None:
+            s = getattr(self, "_last", None)
+            if s is None:
+                return
+        self._last = s
+        problems, _tips, failed = self._trouble()
+        fix = sum(1 for f in problems if f.level == "bad")
+        check = len(problems) - fix + len(failed) + (1 if s.overload and not self._lightened else 0)
+        # The rest: the places' own rows and the status word (a failed check or the encoder is counted above).
+        rest = [r[2] for r in s.rows] + (["bad"] if s.word == "Struggling" else ["warning"] if s.word == "Busy" else [])
+        rest_level = "bad" if "bad" in rest else "warning" if "warning" in rest else "good"
+        level = "bad" if fix or rest_level == "bad" else "warning" if check or rest_level == "warning" else "good"
+        key = (fix, check, rest_level, s.word_cause)
+        if key == self._head_key:
+            return
+        self._head_key = key
+        if fix or check:
+            many = tr("{n} Things to Fix", n=fix) if fix > 1 else tr("1 Thing to Fix") if fix else ""
+            more = tr("{n} Things to Check", n=check) if check > 1 else tr("1 Thing to Check") if check else ""
+            head = many + (tr(", {n} to Check", n=check) if fix and check else more if not fix else "")
+            sub = tr("Everything Else Is Good") if rest_level == "good" else tr(s.word_cause or MOODS[rest_level][0])
+        else:
+            head = tr({"good": "All Good", "warning": "A Few Bumps", "bad": "Something Needs a Look"}[rest_level])
+            sub = tr("Light as a Leaf") if rest_level == "good" else tr(s.word_cause or "Worth a Look")
+        self.headline.setText(head)
+        self.mood.setText(sub)
+        self.mood.setVisible(bool(sub))
+        _restyle(self.headline, "level", level)
+        self.sloth.set_art(MOODS[level][1])
 
     @property
     def page(self):
@@ -321,7 +568,6 @@ class GardenCheckPage(QWidget):
             self.refresh()
         self.history.setText((tt("Back to now") if view == "health" else tt("Last streams")))
         if view == "health":
-            self.mood.hide()  # how things go right now: not a past stream's line
             self._fit_health()
 
     def refresh(self, in_parts: bool = False) -> None:
@@ -332,18 +578,19 @@ class GardenCheckPage(QWidget):
             snap = self.snapshot()
         except Exception:  # a number that can't be read this second shows next second
             return
+        first = not self._filled
         self.show_snapshot(snap, in_parts=in_parts)
         self._filled = True
+        if first and self.gather is not None:
+            # Stream Doctor's look a tick after the rest (in parts: after the chips), never in the open itself.
+            QTimer.singleShot(0, self, lambda: QTimer.singleShot(0, self, lambda: QTimer.singleShot(0, self, self.look_over)))
+        elif self._busy_waiting and self._busy is not None and self._busy.done():
+            self._busy_waiting = False
+            self._examine()
 
     def show_snapshot(self, s: GardenSnapshot, in_parts: bool = False) -> None:
-        level = s.level()
-        line, picture = MOODS[level]
-        if getattr(self, "_level", None) != level:  # once a second: restyle only when the mood changes
-            self._level = level
-            self.mood.setText(tr(line))
-            self.mood.setVisible(level != "good")  # (V1: all well says nothing; a bump or trouble still says so)
-            _restyle(self.mood, "level", level)  # coloured by the page's style (ROW_STYLE)
-            self.sloth.set_art(picture)
+        self._checks_now = s.checks
+        self._show_headline(s)  # once a second: its words and colour change only when what they count does
 
         shown = self._shown  # what each tile says and its tone, kept here: no asking Qt each second
 
@@ -377,6 +624,12 @@ class GardenCheckPage(QWidget):
         put("upload", f"{s.upload_kbps / 1000:.1f} Mbps" if s.upload_kbps else "Not live",
             "muted" if s.upload_kbps is None else "bright")
         put("recording", s.recording or "Off", "live" if s.recording else "muted")
+        numbers = "  ·  ".join((f"CPU {s.cpu:.0f}%" if s.cpu is not None else "CPU –",
+                                f"Memory {s.ram_mb:.0f} MB" if s.ram_mb is not None else "Memory –",
+                                f"{s.dropped} Dropped"))
+        if shown.get("numbers") != numbers:
+            shown["numbers"] = numbers
+            self.numbers.setText(tr(numbers))
         self._show_overload(s.overload)
 
         # Rows and chips are made again only when what they say changes, not every second.
@@ -414,7 +667,7 @@ class GardenCheckPage(QWidget):
             self.rows.addWidget(row)  # shown with the rest when the layout next runs: once, not once per row
         if not s.rows:
             none = QLabel(tr("No places to stream yet."), self._health_card)
-            none.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent; padding: 6px 0;")
+            none.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent; padding: 10px 20px;")
             self.rows.addWidget(none)
 
     def _make_chips(self, s: GardenSnapshot) -> None:
@@ -425,24 +678,41 @@ class GardenCheckPage(QWidget):
             if widget is not None:
                 widget.setParent(None)
                 widget.deleteLater()
-        for label, ok, tip in s.checks:
-            state = "ok" if ok else "warn" if ok is False else "quiet"
+        # A check that failed is a row under "Needs a Look" (or the doctor's own row for it): never under "All Good".
+        passed = [(label, ok, tip) for label, ok, tip in s.checks if ok is not False]
+        for i, (label, ok, tip) in enumerate(passed):
+            state = "ok" if ok else "quiet"
+            mark, colour = CHECK_MARKS[state]
             chip = QLabel(self._checked)
             chip.setTextFormat(Qt.TextFormat.RichText)
-            chip.setText(f'<span style="color:{CHIP_DOTS[state]}">●</span>&nbsp;&nbsp;{html.escape(tr(label))}')
+            chip.setText(f'<span style="color:{colour}; font-weight:900">{mark}</span>&nbsp;&nbsp;{html.escape(tt(label))}')
             chip.setAccessibleName(tr(label))
             chip.setObjectName("checkChip")  # styled by the page (ROW_STYLE), not a style sheet of its own
             chip.setProperty("state", state)
+            chip.setProperty("last", i % CHECK_COLUMNS == CHECK_COLUMNS - 1)
+            chip.setProperty("ruled", i >= CHECK_COLUMNS)
             chip.setToolTip(tr(tip))
-            self.checks.addWidget(chip)
+            chip.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)  # four equal columns
+            self.checks.addWidget(chip, i // CHECK_COLUMNS, i % CHECK_COLUMNS)
+        for i in range(len(passed), -(-len(passed) // CHECK_COLUMNS) * CHECK_COLUMNS):
+            blank = QLabel(self._checked)  # the last row's empty cells: its lines run to the edge like the rest
+            blank.setObjectName("checkChip")
+            blank.setProperty("last", i % CHECK_COLUMNS == CHECK_COLUMNS - 1)
+            blank.setProperty("ruled", i >= CHECK_COLUMNS)
+            blank.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            self.checks.addWidget(blank, i // CHECK_COLUMNS, i % CHECK_COLUMNS)
+        for column in range(CHECK_COLUMNS):
+            self.checks.setColumnStretch(column, 1)
+        self._checked.setVisible(bool(passed))
+        self._make_needs()
         self._make_copies()
         self._fit()
 
     def _make_copies(self) -> None:
         """The copies card: each copy with Share, made when the page fills and after each Share."""
         box = self._copies_box
-        while box.count() > 1:  # the title stays
-            item = box.takeAt(1)
+        while box.count():
+            item = box.takeAt(0)
             widget = item.widget()
             if widget is not None:
                 widget.setParent(None)
@@ -455,14 +725,15 @@ class GardenCheckPage(QWidget):
         for copy_id, name, original in copies:
             row = QWidget(self._copies_card)
             line = QHBoxLayout(row)
-            line.setContentsMargins(0, 4, 0, 4)
+            line.setContentsMargins(20, 6, 20, 6)
             line.setSpacing(10)
             what = QLabel(name, row)
             what.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
             same = QLabel(tr("Same page as {original}", original=original), row)
             same.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
             button = QPushButton(tt("Share"), row)
-            button.setStyleSheet(theme.SMALL_PILL_STYLE)
+            button.setStyleSheet(FIX_BUTTON)
+            button.setFixedHeight(28)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setAccessibleName(tr("Share {name}", name=name))
             button.clicked.connect(lambda _=False, c=copy_id: self._share(c))
@@ -496,7 +767,7 @@ class GardenCheckPage(QWidget):
                 window.resize(window.width(), window.height() + short)
                 now.layout().activate()
             # Then exactly to the last card: Qt's estimate for the wrapped chips can run a little tall.
-            last = self._copies_card if self._copies_card.isVisibleTo(now) else self._checked
+            last = self._tiles if self._tiles.isVisibleTo(now) else self.fold
             slack = view.height() - last.geometry().bottom() - 1
             if slack > 0:
                 window.resize(window.width(), window.height() - slack)
@@ -546,16 +817,18 @@ class GardenCheckPage(QWidget):
         """Shown while the encoder can't keep up: says so, with one tap to make encoding lighter."""
         bar = self.overload_bar = QFrame(parent)
         bar.setObjectName("overloadBar")
-        bar.setStyleSheet(f"#overloadBar {{ background: {theme.RAISED}; border-radius: 14px; }}")
+        bar.setStyleSheet(f"#overloadBar {{ background: transparent; border: none;"
+                          f" border-top: 1px solid {theme.PANE_LINE}; }}")
         line = QHBoxLayout(bar)
-        line.setContentsMargins(14, 10, 10, 10)
+        line.setContentsMargins(20, 8, 20, 8)
         line.setSpacing(12)
         self.overload_text = QLabel("", bar)
         self.overload_text.setWordWrap(True)
         self.overload_text.setStyleSheet(f"color: {theme.WARN}; font-weight: 600; background: transparent;")
         line.addWidget(self.overload_text, 1)
         self.lighter = QPushButton(tt("Make it lighter"), bar)
-        self.lighter.setStyleSheet(theme.PILL_STYLE)
+        self.lighter.setStyleSheet(FIX_BUTTON)
+        self.lighter.setFixedHeight(28)
         self.lighter.setCursor(Qt.CursorShape.PointingHandCursor)
         self.lighter.setToolTip(tr("A faster encoder preset, with no look-ahead or B-frames"))
         self.lighter.clicked.connect(self._lighter_clicked)
@@ -580,6 +853,7 @@ class GardenCheckPage(QWidget):
         self.overload_text.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 600; background: transparent;")
         self.lighter.hide()
         self.overload_bar.show()
+        self._show_headline()
 
     @staticmethod
     def _row(name: str, detail: str, level: str, word: str, first: bool,
@@ -593,7 +867,7 @@ class GardenCheckPage(QWidget):
         row.setObjectName("healthRow")
         row.setProperty("ruled", not first)  # a line above every row but the first
         line = QHBoxLayout(row)
-        line.setContentsMargins(2, 8, 2, 8)
+        line.setContentsMargins(20, 8, 20, 8)
         line.setSpacing(12)
         dot = QLabel("●", row)
         dot.setObjectName("healthDot")
@@ -645,27 +919,46 @@ class GardenCheckPage(QWidget):
 
 # (V1: "Off" and "Not live" read as plainly as the numbers; nothing on a tile looks faded)
 TONES = {"bright": theme.TEXT_BRIGHT, "warn": theme.WARN, "muted": theme.TEXT_BRIGHT, "live": theme.LIVE_TEXT}
+LINE = theme.PANE_LINE
 ROW_STYLE = (
-    f"#gardenTile {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 14px; }}"
+    f"#gardenHead {{ background: transparent; border: none; border-bottom: 1px solid {LINE}; }}"
+    f"#gardenTitle {{ color: {theme.TEXT_BRIGHT}; font-size: 20px; font-weight: 900; background: transparent; }}"
+    f"#gardenFoot {{ background: transparent; border: none; border-top: 1px solid {LINE}; }}"
+    f"#gardenSummary {{ background: {theme.FIELD}; border: none; }}"
+    "#gardenHeadline { font-size: 18px; font-weight: 900; background: transparent; }"
+    f'#gardenHeadline[level="good"] {{ color: {theme.TEXT_BRIGHT}; }}'
+    f'#gardenHeadline[level="warning"] {{ color: {theme.WARN}; }}'
+    f'#gardenHeadline[level="bad"] {{ color: {theme.BAD}; }}'
+    f"#gardenMood {{ color: {theme.LABEL}; font-weight: 600; background: transparent; }}"
+    "#gardenCard { background: transparent; border: none; }"
+    f"#gardenSection {{ background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800;"
+    f" padding: 8px 20px; border: none; border-top: 1px solid {LINE}; border-bottom: 1px solid {LINE}; }}"
+    f"#gardenTiles {{ background: transparent; border: none; border-top: 1px solid {LINE}; }}"
+    f"#gardenTile {{ background: transparent; border: none; border-right: 1px solid {LINE}; }}"
+    f'#gardenTile[ruled="true"] {{ border-top: 1px solid {LINE}; }}'
+    f'#gardenTile[last="true"] {{ border-right: none; }}'
     f"#tileName {{ color: {theme.LABEL}; font-size: 13px; font-weight: 700; background: transparent; }}"
-    "#tileValue { font-size: 20px; font-weight: 800; background: transparent; }"
+    "#tileValue { font-size: 18px; font-weight: 800; background: transparent; }"
     + "".join(f'#tileValue[tone="{tone}"] {{ color: {colour}; }}' for tone, colour in TONES.items())
-    + f"#gardenCard {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 16px; }}"
-    + f"#gardenSection {{ color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800; background: transparent; }}"
-    "#gardenMood { font-weight: 600; background: transparent; }"
-    + "".join(f'#gardenMood[level="{lv}"] {{ color: {colour}; }}' for lv, colour in LEVEL_COLOURS.items())
-    +
-    "#healthRow { background: transparent; border: none; }"
-    f'#healthRow[ruled="true"] {{ border-top: 1px solid {theme.EDGE}; }}'
+    + f"#gardenFold {{ background: transparent; border: none; border-top: 1px solid {LINE}; border-radius: 0px; }}"
+    f"#gardenFold:hover {{ background: {theme.PANE_TITLE}; }}"
+    f"#foldName {{ color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent; }}"
+    f"#foldNumbers {{ color: {theme.LABEL}; font-weight: 600; background: transparent; }}"
+    "#healthRow, #needRow { background: transparent; border: none; }"
+    f'#healthRow[ruled="true"], #needRow[ruled="true"] {{ border-top: 1px solid {LINE}; }}'
     "#healthDot { background: transparent; font-size: 10px; }"
     f"#healthTitle {{ color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent; }}"
     f"#healthInfo {{ color: {theme.LABEL}; font-weight: 600; background: transparent; }}"
     "#healthState { font-weight: 800; background: transparent; }"
     + "".join(f'#healthDot[level="{lv}"], #healthState[level="{lv}"] {{ color: {colour}; }}'
               for lv, colour in LEVEL_COLOURS.items())
-    + "#checkChip { min-height: 28px; max-height: 28px; }"
-    + "".join(f'#checkChip[state="{state}"] {{ {style} }}'
-              for state, style in (("ok", CHIP_OK), ("warn", CHIP_WARN), ("quiet", CHIP_QUIET)))
+    + f"#needTitle {{ color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent; }}"
+    f'#needTitle[level="bad"] {{ color: {theme.BAD}; }}'
+    f"#needFix {{ color: {theme.LABEL}; font-weight: 600; background: transparent; }}"
+    f"#checkChip {{ color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent; border: none;"
+    f" border-right: 1px solid {LINE}; padding: 10px 12px 10px 20px; }}"
+    '#checkChip[last="true"] { border-right: none; }'
+    f'#checkChip[ruled="true"] {{ border-top: 1px solid {LINE}; }}'
 )
 
 
@@ -673,17 +966,19 @@ def garden_check_popup(snapshot: Callable[[], GardenSnapshot], records: list, pa
                        open_logs: Callable[[], None] | None = None, view: str = "now",
                        make_lighter: Callable[[], str] | None = None,
                        copies: Callable[[], list[tuple[str, str, str]]] | None = None,
-                       share: Callable[[str], None] | None = None):
-    """The pop-up, refreshed once a second while it's open. `view`: "now" or "health" (the last streams)."""
+                       share: Callable[[str], None] | None = None, gather: Callable[[], object] | None = None):
+    """The pop-up, refreshed once a second while it's open. `view`: "now" or "health" (the last streams).
+    gather: what Stream Doctor looks at (doctor.Checkup); its findings are the "Needs a Look" rows."""
     from sprigcast.app.transitions_panel import PopUp
 
-    pop = PopUp(tt("Garden check"), parent, bare=True)  # the page has its own title (with the sloth) and buttons
+    pop = PopUp(tt("Garden check"), parent, bare=True)  # the page has its own title bar and buttons
+    pop.flat()
     # Filled a tick after it's put in the pop-up: its rows made in the same go as the pop-up were 75-101 ms of the
     # open on the PC while live (2026-11-18), and the pop-up's style reached every row as it was put in.
     # Made as the stack's child from the start: made on its own and put in after, Qt went through every tile and
     # label again to hand them the pop-up's look (62 ms in add_tab on the PC while live, 2026-11-19).
     pop.garden = GardenCheckPage(snapshot, records, open_logs, make_lighter=make_lighter, fill=False,
-                                 parent=pop.stack, copies=copies, share=share)
+                                 parent=pop.stack, copies=copies, share=share, gather=gather)
     pop.add_tab("garden", tt("Garden check"), pop.garden)
     pop.show_tab("garden")
     pop.garden.done.clicked.connect(pop.accept)

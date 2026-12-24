@@ -14737,7 +14737,7 @@ class MainWindow(QMainWindow):
         theme.ui_burst()
         pop = garden_check_popup(self._garden_snapshot, self._health_records(), self, self._open_logs,
                                  "health" if tab == "health" else "now", make_lighter=self._make_encoding_lighter,
-                                 copies=self._shareable_copies, share=self._share_copy)
+                                 copies=self._shareable_copies, share=self._share_copy, gather=self._checkup)
         pop.open()
         return pop
 
@@ -15583,7 +15583,9 @@ class MainWindow(QMainWindow):
         return False
 
     def _open_doctor(self) -> None:
-        modal(doctor.DoctorDialog(self._checkup, self))
+        """(0.8, Petal set 14) Stream Doctor and Garden Check are one window: the doctor's findings and their
+        one-click fixes are its "Needs a Look" rows."""
+        self._open_garden_check()
 
     def _refresh_stats_panel(self) -> None:
         """All the Numbers (Ctrl+Shift+S): only while it is open (once a second, with the engine's numbers)."""
