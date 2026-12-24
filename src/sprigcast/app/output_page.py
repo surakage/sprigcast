@@ -507,7 +507,7 @@ class SpaceBox(QGroupBox):
         form = QFormLayout(self)
         form.setVerticalSpacing(12)
         self.usage = QLabel(tr("Counting…"))
-        self.usage.setWordWrap(True)
+        self.usage.setWordWrap(False)  # (Petal 408) one line
         form.addRow(tt("Recordings"), self.usage)
         rec = collection.recording
         self.keep_screenshots = self._keep_box(rec.keep_screenshots, "screenshots")
@@ -532,7 +532,7 @@ class SpaceBox(QGroupBox):
         box = QSpinBox()
         box.setRange(0, 10000)
         box.setSingleStep(10)
-        box.setSpecialValueText(tr("Keep all"))
+        box.setSpecialValueText(tt("Keep all"))  # (Petal 408) Title Case, as every short value
         box.setPrefix("Keep the last ")
         box.setSuffix(f" {what}")
         box.setValue(max(0, value))
@@ -580,9 +580,13 @@ class SpaceBox(QGroupBox):
             return
         self._poll.stop()
         used, free = self._result[0]
-        text = tr("{size} in this folder", size=storage.size_text(used))
+        # (0.8 flat, Petal 408) short, on one line; the tip says it in full
+        text = tt("{size} here", size=storage.size_text(used))
+        full = tr("{size} in this folder", size=storage.size_text(used))
         if free is not None:
-            text += tr("  ·  {size} free on the drive", size=storage.size_text(free))
+            text += " · " + tt("{size} free", size=storage.size_text(free))
+            full += tr("  ·  {size} free on the drive", size=storage.size_text(free))
+        self.usage.setToolTip(full)
         self.usage.setText(text)
 
     def apply_to(self, collection: SceneCollection) -> None:

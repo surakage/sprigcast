@@ -560,7 +560,7 @@ def test_hotkeys_page_cards_search_and_sound_keys(app):
     shown = [r.action for r in page.rows if not r.isHidden()]
     assert shown and all(a.startswith(SOUND_PREFIX + "mic-1") for a in shown)
     page.edits[f"{SOUND_PREFIX}mic-1:toggle"].setKeySequence(QKeySequence("Ctrl+M"))
-    assert page.count.text() == "1 key set"
+    assert page.count.text() == "1 Key Set"
     w.save_button.click()
     assert w.result() and col.hotkeys == {f"{SOUND_PREFIX}mic-1:toggle": "Ctrl+M"}
 

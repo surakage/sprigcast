@@ -540,7 +540,7 @@ class FpsPick(Segmented):
 
 TAB_GAP = 6  # under a page's short tabs
 SECTION_GAP = 14  # between a page's section cards
-FLAT_SECTION_GAP = 10  # (0.8 flat) under a section's last line, before the next title
+FLAT_SECTION_GAP = 16  # (0.8 flat) under a section's last line, before the next title
 SHORT_STYLE = ("#settingsWindow QGroupBox { margin-top: 23px; padding: 0px; }"  # (0.8 flat) fits 1024×768
                "#settingsWindow QGroupBox::title { top: 1px; left: 0px; }"
                "#settingsWindow QTabWidget::pane { top: 2px; }"
@@ -570,6 +570,18 @@ def _page(*widgets: QWidget, stretch: bool = True) -> QWidget:
     if stretch:
         layout.addStretch(1)
     return page
+
+
+def _one_left_edge(card: QWidget) -> None:
+    """(0.8 flat, Petal 408) a section has no card edge any more, so what's in it (hints, fields, a section inside it)
+    starts where its rows' names do: the old card insets come off its layouts' sides."""
+    for box in [card, *card.findChildren(QGroupBox)]:
+        lay = box.layout()
+        if lay is None:
+            continue
+        m = lay.contentsMargins()
+        if m.left() > 2 or m.right() > 2:
+            lay.setContentsMargins(2, m.top(), 2, m.bottom())
 
 
 def _put_away(widget: QWidget) -> bool:
@@ -606,6 +618,7 @@ class CardColumns(QWidget):
             box.setMinimumContentsLength(max(8, min(longest * 3 // 4, 22)) if in_row else 8)
         card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Maximum)  # (0.8) as tall as its rows
+        _one_left_edge(card)
         self.cards.insert(len(self.cards) if at is None else min(at, len(self.cards)), card)
         card.setProperty("wideCard", wide)
         card.installEventFilter(self)  # shown or hidden later (Expert rows, a Twitch-only card): laid out again
@@ -1617,9 +1630,11 @@ class SettingsWindow(SimplePages, QDialog):
             q.looks_changed = self.stream_page.show_outputs
             q.optimize.setEnabled(not (self.streaming or self.recording))
             q.optimize.clicked.connect(self._optimize)
-            if self._short:  # (0.8 flat) a short screen: each look's name and numbers on one line
+            if self._short:  # (0.8 flat) a short screen: each look's name and numbers on one line, snugger gaps
                 for tile in q.looks.values():
                     tile.compact()
+                q.cards.grid.setVerticalSpacing(8)
+                q.cards._lay_out(q.cards.count, force=True)
             q.show_places(self.stream_page.outputs, self.collection.canvases)
             self._show_encoder_room()
             QTimer.singleShot(0, self, lambda: self._tab_changed(self.stack.currentIndex()))

@@ -224,7 +224,7 @@ class HotkeysPage(QWidget):
         self._say_count(sum(1 for e in self.edits.values() if not e.keySequence().isEmpty()))
 
     def _say_count(self, n: int) -> None:
-        self.count.setText((tr("No keys set") if n == 0 else (tr("1 key set") if n == 1 else tr("{n} keys set", n=n))))
+        self.count.setText((tt("No keys set") if n == 0 else (tt("1 key set") if n == 1 else tt("{n} keys set", n=n))))
 
     def result_hotkeys(self) -> dict[str, str]:
         self.finish()

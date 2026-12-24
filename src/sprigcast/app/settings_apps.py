@@ -142,6 +142,12 @@ class AppCards(QWidget):
         under.setContentsMargins(0, 0, 0, 0)
         self.extension_card = ExtensionCard()  # moved here from Remote Control: it pairs, it controls nothing
         self.extension_card.setTitle(tt("Twitch Extension"))
+        # (0.8 flat, Petal 408) a row under For Your Viewers, not a second section title: its name left, its state
+        # quiet at the right, the hint and code below
+        self.extension_card.setObjectName("extensionRow")
+        self.extension_card.setStyleSheet(
+            "QGroupBox#extensionRow { border: none; margin-top: 30px; }"
+            f"QGroupBox#extensionRow::title {{ top: 8px; font-size: 13px; font-weight: 800; color: {theme.TEXT_BRIGHT}; }}")
         under.addWidget(self.extension_card)
         viewers.setProperty("pinColumn", 1)
         grid.add(viewers)
