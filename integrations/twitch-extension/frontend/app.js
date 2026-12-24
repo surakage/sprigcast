@@ -650,6 +650,8 @@ function drawHome(view, tabs) {
       el("span", { class: "quiet" }, "Tap to throw a Basket")));
   } else if (state.snapshot.bingo && !state.snapshot.bingo.over && has_.has("play")) {
     view.append(snippet("play", "Critter Bingo", el("span", { class: "quiet" }, "A game is on. Get your free card")));
+  } else if (state.snapshot.wheel && has_.has("play")) {
+    view.append(snippet("play", "Lucky Leaf Wheel", el("span", { class: "quiet" }, "A puzzle is up. Tap a letter or solve it")));
   }
   const st = state.snapshot.stream || {};
   const p = state.snapshot.punish || {};
@@ -781,6 +783,7 @@ function playParts() {
   if (on.has("word_bloom") && state.snapshot.bloom) parts.push(["bloom", "Words"]);
   if (on.has("critter_bingo") && state.snapshot.bingo) parts.push(["bingo", "Bingo"]);
   if (on.has("doodle_patch") && state.snapshot.draw) parts.push(["draw", "Draw"]);
+  if (on.has("wheel_puzzle") && state.snapshot.wheel) parts.push(["wheel", "Wheel"]);
   return parts;
 }
 
@@ -799,6 +802,78 @@ function drawPlay(view) {
   else if (state.play === "bloom") drawBloom(view);
   else if (state.play === "bingo") drawBingo(view);
   else if (state.play === "draw") drawDoodle(view);
+  else if (state.play === "wheel") drawWheel(view);
+}
+
+// Lucky Leaf Wheel (store/wheel_puzzle.py extension_view): the board, and a viewer's taps played as if typed in Twitch
+// chat. Everything here is free: no points and no Bits. An answer is only compared with the puzzle in SprigCast; it
+// is never shown to anyone. Turn ends come as times, so the page counts down by itself.
+const WHEEL_KINDS = { tossup: "Toss-Up", speed: "Speed Round", bonus: "Bonus Round" };
+
+function wheelNow(w) {
+  const turn = w.ends ? ticking("  ·  ", w.ends) : "";
+  if (w.state === "paused") return ["Paused", "Back in a moment"];
+  if (w.state === "joining") return ["Take a Seat", el("span", {}, `${w.joined || 0} in the draw`, turn)];
+  if (w.solving) return [`${w.solving} Is Solving`, el("span", {}, "Only their answer counts", turn)];
+  if (w.state === "spinning") return ["Spinning…", "Get your letter ready"];
+  if (w.state === "tossup") return ["Toss-Up", "Letters are turning: the first right answer wins"];
+  if (w.state === "turning") return [w.wedge || "", "The tiles are turning"];
+  if (w.state === "between") return [w.solver ? `${w.solver} Solved It!` : "Nobody Solved It", w.kind === "bonus" ? "That's the game" : "Next puzzle in a moment"];
+  if (w.state === "bonus_pick") return [`${w.bonus}'s Bonus Round`, el("span", {}, "They pick 3 consonants and a vowel", turn)];
+  if (w.state === "bonus_solve") return [`${w.bonus}'s Bonus Round`, el("span", {}, "They type the answer", turn)];
+  if (w.mover) return [`${w.mover}'s Turn`, el("span", {}, w.spun ? `${w.wedge}: they call a consonant` : "They spin, buy a vowel or solve", turn)];
+  if (!w.spun && w.kind !== "speed") return ["Waiting for a Spin", "The host spins the wheel"];
+  if (w.opens && w.opens > Date.now() / 1000) return [w.wedge || "", ticking("Letters open in ", w.opens)];
+  return [w.wedge || "", el("span", {}, "Tap one letter", turn)];
+}
+
+function drawWheel(view) {
+  const w = state.snapshot.wheel;
+  const send = (doing, value, waiting) => act({ kind: "wheel", do: doing, value: value || "", round: w.id || "" }, waiting);
+  const [head, line] = wheelNow(w);
+  const rows = (w.board || []).filter((row) => /[^#]/.test(row));
+  view.append(el("div", { class: "card wheel-head" },
+    el("small", { class: "quiet" }, w.state === "joining" ? "A New Game" : WHEEL_KINDS[w.kind] || `Puzzle ${w.round} of ${w.rounds}`),
+    w.cat ? el("b", { class: "wheel-cat" }, w.cat) : "",
+    rows.length ? el("div", { class: "wheel-board", role: "img", "aria-label": `The puzzle: ${rows.map((row) => row.replace(/#/g, " ").replace(/_/g, "blank ").trim()).join(", ")}` },
+      rows.map((row) => el("div", {}, [...row].map((ch) => el("i", { class: ch === "#" ? "none" : ch === "_" ? "blank" : "" }, ch === "#" || ch === "_" ? "" : ch))))) : "",
+    el("b", { class: "wheel-now" }, head), el("small", { class: "quiet" }, line)));
+  if (state.linked) {
+    const used = new Set(w.used || "");
+    const turns = w.mode === "contestants" && w.kind === "spin";
+    const letters = (list, doing, waiting) => el("div", { class: "wheel-keys" }, [...list].map((ch) => el("button", {
+      type: "button", disabled: used.has(ch) ? "" : null, "aria-label": used.has(ch) ? `${ch}, used` : ch,
+      onclick: () => send(doing, ch, waiting(ch)) }, ch)));
+    if (w.state === "joining") {
+      view.append(section("Take a Seat", el("p", { class: "quiet small" }, "Seats go by lucky draw. It's free."),
+        el("button", { type: "button", class: "primary wide", onclick: () => send("join", "", "Putting your name in…") }, "Join the Draw")));
+    } else if (w.state === "bonus_pick") {
+      const picks = el("input", { type: "text", maxlength: "12", autocomplete: "off", placeholder: "C D M A", "aria-label": "3 consonants and a vowel" });
+      const go = () => { if (picks.value.trim()) send("pick", picks.value, "Sending your letters…"); };
+      picks.addEventListener("keydown", (event) => { if (event.key === "Enter") go(); });
+      view.append(section("Bonus Round Letters", el("p", { class: "quiet small" }, "Only the Bonus Round player: 3 new consonants and 1 new vowel."),
+        el("div", { class: "row" }, picks, el("button", { type: "button", class: "primary", onclick: go }, "Send"))));
+    } else if (w.state === "calling" && turns) {
+      view.append(section("For the Contestant at the Wheel",
+        w.spun ? "" : el("button", { type: "button", class: "primary wide", onclick: () => send("spin", "", "Spinning…") }, "Spin the Wheel"),
+        w.spun ? letters("BCDFGHJKLMNPQRSTVWXYZ", "letter", (ch) => `Calling ${ch}…`) : "",
+        w.spun ? "" : el("small", { class: "quiet wheel-buy" }, `Buy a Vowel · ${Number(w.vowel || 0).toLocaleString()} Game Points`),
+        w.spun ? "" : letters("AEIOU", "buy", (ch) => `Buying ${ch}…`)));
+    } else if (w.state === "calling" && (w.spun || w.kind === "speed") && !w.solving) {
+      view.append(section("Tap One Letter", letters("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "letter", (ch) => `Sending ${ch}…`)));
+    }
+    if (["spinning", "calling", "turning", "tossup", "bonus_solve"].includes(w.state)) {
+      const input = el("input", { type: "text", maxlength: "60", autocomplete: "off", placeholder: "Type the whole answer", "aria-label": "Your answer" });
+      const solve = () => { if (input.value.trim()) send("solve", input.value, "Checking…"); };
+      input.addEventListener("keydown", (event) => { if (event.key === "Enter") solve(); });
+      view.append(section("Know It?", el("div", { class: "row" }, input,
+        el("button", { type: "button", class: "primary", onclick: solve }, "Solve"))));
+    }
+  }
+  if ((w.top || []).length) {
+    view.append(section("Top Scores", el("ol", { class: "wheel-top" }, w.top.map(([name, score]) => el("li", {},
+      el("span", {}, name), el("b", {}, Number(score).toLocaleString()))))));
+  }
 }
 
 // Doodle Patch (user 2026-12-24): viewers draw on a small pad and pick how it shows. Small Corner is for points;

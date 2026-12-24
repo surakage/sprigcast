@@ -38,7 +38,7 @@
 //                            points ({"rank", "score", "points"}) and level when they shared their id
 //   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared);
 //                            {"num", "starter": true}: pick their starter critter, one of the snapshot's "starters"
-//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish", ...}: a viewer's act
+//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish" | "wheel", ...}: a viewer's act
 //                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
 //                            "drawing" (Doodle Patch) also carries "picture", a data URL of the viewer's drawing (WebP
 //                            or PNG, at most MAX_DRAWING): kept under its own key, never in the act row, and taken
@@ -87,10 +87,12 @@ export const FORGET_AFTER_MS = 30 * 24 * 3600 * 1000;
 export const PARTS = ["break_guard", "punishments", "chat_walkers", "commands", "critter_catch", "fan_crown", "roll_call",
                       "first_five", "word_bloom", "chat_points", "levels", "next_stream", "catch_button",
                       "requests", "acorn_toss", "critter_memes", "quotes", "critter_bingo",
-                      "tier_vote", "picture_peek", "letter_race", "pond_cast", "doodle_patch"];
+                      "tier_vote", "picture_peek", "letter_race", "pond_cast", "doodle_patch",
+                      "wheel_puzzle"];
 // Lists viewers pick from (POST /v1/extras), each hidden with its switch
 const EXTRAS = { requests: "requests", throws: "acorn_toss", memes: "critter_memes", quotes: "quotes" };
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const WHEEL_DOES = ["letter", "solve", "join", "spin", "buy", "pick"];  // store/wheel_puzzle.py EXTENSION_DOES
 
 // JWT (HS256, what Twitch extensions use) ---------------------------------------------------------------------
 
@@ -195,6 +197,7 @@ export function without(text, hide) {
   if (hide.includes("critter_catch") || hide.includes("catch_button")) delete shown.catch;
   if (hide.includes("acorn_toss")) delete shown.storm;
   if (hide.includes("critter_bingo")) delete shown.bingo;
+  if (hide.includes("wheel_puzzle")) delete shown.wheel;
   if (hide.includes("pond_cast")) delete shown.pond;
   if (hide.includes("chat_walkers")) delete shown.starters;
   return JSON.stringify(shown);
@@ -477,7 +480,8 @@ export class ChannelData {
     const hide = await this.hidden();
     const part = kind === "boost" ? (BOOST_PARTS.includes(body.part) ? body.part : "")
       : { punish: "punishments", catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
-          guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss", drawing: "doodle_patch" }[kind];
+          guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss", drawing: "doodle_patch",
+          wheel: "wheel_puzzle" }[kind];
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
     const last = (await this.storage.get("actAt")) || {};
@@ -537,6 +541,26 @@ export class ChannelData {
     } else if (kind === "bingo") {
       row.round = short(body.round, 20);
       if (!row.round) return "no game of Critter Bingo is on";
+    } else if (kind === "wheel") {  // Lucky Leaf Wheel: free, played as if typed in chat (SprigCast checks the turn)
+      if (bits) return "that one is free";
+      row.round = short(body.round, 20);
+      row.do = WHEEL_DOES.includes(body.do) ? body.do : "";
+      if (!row.do) return "not something the wheel does";
+      if (!row.round && row.do !== "join") return "no puzzle is up right now";
+      const value = String(body.value || "");
+      if (row.do === "letter") {
+        if (!/^[A-Z]$/.test(value)) return "pick a letter";
+        row.value = value;
+      } else if (row.do === "buy") {
+        if (!/^[AEIOU]$/.test(value)) return "pick a vowel";
+        row.value = value;
+      } else if (row.do === "pick") {  // the Bonus Round: three consonants and a vowel
+        row.value = value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
+        if (row.value.length !== 4) return "pick 3 consonants and a vowel";
+      } else if (row.do === "solve") {  // only ever compared with the answer: never shown, said or kept
+        row.value = short(value, 60);
+        if (!row.value) return "type the whole answer";
+      }
     } else if (kind === "guess") {
       row.word = short(body.word, 20).toLowerCase().replace(/[^a-z]/g, "");
       if (!row.word) return "type a word";
