@@ -30,7 +30,7 @@ PICKS: dict[str, tuple[str, str, float, float, float]] = {
     "gothic": ("Unimpressed Couple", "Grant Wood", 0.5, 0.35, 1.0),
     "smirk": ("Smirking Cavalier", "Cavalier soldier", 0.45, 0.1, 0.85),
     "sideeye": ("Side Eye", "Georges de La Tour", 0.5, 0.35, 0.72),
-    "medusa": ("Yelling Head", "Medusa by", 0.5, 0.5, 0.72),
+    "medusa": ("Yelling Head", "Medusa by", 0.5, 0.5, 0.66),
     "ouch": ("Ouch", "Michelangelo Caravaggio", 0.5, 0.1, 1.0),
     "almost": ("Almost Touching", "Michelangelo - Creation", 0.42, 0.42, 0.72),
     "clubs": ("Club Fight", "Francisco de Goya", 0.35, 0.5, 1.0),

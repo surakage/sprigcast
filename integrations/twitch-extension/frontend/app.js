@@ -1010,7 +1010,7 @@ function drawMemes(view) {
                                value: state.memeBottom || "" });
   const moods = memes.moods || [];
   const moodName = (moods.find(([id]) => id === state.memeMood) || [, ""])[1];
-  const preview = el("div", { class: "meme" }, el("img", { src: memePicture(state.meme), alt: "" }),
+  const preview = el("div", { class: state.meme.startsWith("t:") ? "meme photo" : "meme" }, el("img", { src: memePicture(state.meme), alt: "" }),
     el("b", { class: "top" }, state.memeTop || ""), el("b", { class: "bottom" }, state.memeBottom || ""),
     state.meme.startsWith("c:") && moodName ? el("i", { class: "mood" }, moodName) : "");
   const keep = () => {
@@ -1022,7 +1022,7 @@ function drawMemes(view) {
   top.addEventListener("input", keep);
   bottom.addEventListener("input", keep);
   // a grid of small pictures, found by name; pictures load only as they scroll into view
-  const find = el("input", { type: "search", placeholder: "Find a critter", "aria-label": "Find a critter",
+  const find = el("input", { type: "search", placeholder: "Find a picture", "aria-label": "Find a picture",
                              value: state.memeFind || "" });
   const shown = () => picks.filter(([id, name]) => !state.memeFind || id === "cam"
     || name.toLowerCase().includes(state.memeFind.toLowerCase()));
