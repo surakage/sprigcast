@@ -148,11 +148,29 @@ def _n(settings: dict[str, Any], key: str, default: float, low: float, high: flo
 # The pictures (tools/critter_art/models/face_filters.py, fruit_model.py, packed by face_pack.py) ----------------
 
 class _Art:
-    """faces.json and the pictures it names, read once (QImages, sent to the graphics card once by their keys)."""
+    """faces.json and the pictures it names (QImages, sent to the graphics card once by their keys). A picture is read
+    the first time it's drawn and let go once nothing has drawn it for a while (user 2026-12-24: "to make this lighter":
+    one fruit is 19 pictures, about 8 MB read in, and every filter tried used to stay until SprigCast closed)."""
+
+    KEEP_S = 20.0
 
     def __init__(self):
         self._info: dict | None = None
         self._images: dict[str, Any] = {}
+        self._used: dict[str, float] = {}
+        self._tidied = 0.0
+
+    def tidy(self, now: float | None = None) -> int:
+        """Lets go of the pictures nothing has drawn for KEEP_S. -> how many. Cheap: looks once every few seconds."""
+        now = time.monotonic() if now is None else now
+        if now - self._tidied < 5.0:
+            return 0
+        self._tidied = now
+        old = [file for file, at in self._used.items() if now - at > self.KEEP_S]
+        for file in old:
+            self._images.pop(file, None)
+            del self._used[file]
+        return len(old)
 
     def info(self) -> dict:
         if self._info is None:
@@ -169,6 +187,7 @@ class _Art:
 
             image = QImage(str(_art_folder() / file))
             self._images[file] = None if image.isNull() else image
+        self._used[file] = time.monotonic()
         return self._images[file]
 
 
@@ -1105,6 +1124,7 @@ class CritterFacesSource(Source):
         elif beauty and not beauty_can():
             self.status += f" ({dict(BEAUTY)[beauty]} needs a newer SprigCast engine)"
         self._empty_sent = False
+        ARTWORK.tidy()
         size = _n(self.settings, "size", 100, 60, 160) / 100
         extras = bool(self.settings.get("extras", True))
         d = drawn.Drawn(W, H)

@@ -302,3 +302,15 @@ def test_every_filter_has_its_pictures(cf):
         kind = cf.kind_of(key)
         assert key in info[{"paint": "paint", "fruit": "fruit", "props": "props"}[kind]], key
     assert {"glam", "glam@deep"} <= set(info["paint"]) and "lion" in info["props"]
+
+
+def test_pictures_no_longer_drawn_are_let_go(cf):
+    """user 2026-12-24: "to make this lighter": a filter that was tried doesn't stay in memory for the whole run."""
+    art = cf._Art()
+    file = art.info()["fruit"]["apple"]["turns"]["0"]
+    assert art.image(file) is not None and art.image("stand-in.webp") is not None
+    start = cf.time.monotonic()
+    assert art.tidy(start + 6) == 0 and len(art._images) == 2  # still in use a moment ago
+    art._used["stand-in.webp"] = start + 30
+    assert art.tidy(start + 40) == 1 and list(art._images) == ["stand-in.webp"]
+    assert art.image(file) is not None  # and it's read again when it's wanted
