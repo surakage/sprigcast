@@ -391,10 +391,10 @@ class _GuestScreenState extends State<GuestScreen> {
     counterText: '',
     hintStyle: TextStyle(color: Canopy.muted),
     filled: true,
-    fillColor: Canopy.chrome,
+    fillColor: Canopy.field,
     enabledBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+      borderSide: BorderSide(color: Canopy.fieldEdge),
     ),
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),

@@ -13,6 +13,7 @@ import '../api/client.dart' show ApiError;
 import '../log.dart';
 import '../ui/kit.dart';
 import '../ui/scanner_error.dart';
+import '../ui/raised.dart' show sheetShape;
 import '../ui/theme.dart';
 import 'phone_live.dart';
 import 'read_aloud.dart';
@@ -35,9 +36,9 @@ class GoPick extends StatelessWidget {
     return Container(
       padding: EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: Canopy.chrome,
+        color: Canopy.card,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+        border: Border.all(color: Canopy.sectionEdge),
       ),
       child: Row(
         children: [
@@ -54,7 +55,7 @@ class GoPick extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: value == id ? Canopy.pick : Colors.transparent,
                       borderRadius: BorderRadius.circular(9),
-                      border: value == id ? Border.all(color: Canopy.pickEdge, width: 1.5) : null,
+                      border: value == id ? Border.all(color: Canopy.pickEdge) : null,
                     ),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
@@ -118,7 +119,7 @@ class KeysFromPcState extends State<KeysFromPc> {
     }
     if (!mounted) return;
     setState(() => waiting = false);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said), backgroundColor: Canopy.panel));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
   }
 
   @override
@@ -138,7 +139,7 @@ Future<void> showKeySheet(BuildContext context, GoSetup setup, String place) {
     context: context,
     isScrollControlled: true,
     backgroundColor: Canopy.panel,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+    shape: sheetShape,
     builder: (context) => KeySheet(setup: setup, place: place),
   );
 }
@@ -448,9 +449,9 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
               child: Container(
                 padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
-                  color: Canopy.chrome,
+                  color: Canopy.card,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+                  border: Border.all(color: Canopy.sectionEdge),
                 ),
                 child: Row(
                   children: [
@@ -585,14 +586,14 @@ class _ScanKeyState extends State<_ScanKey> {
 /// A Go Live text box (the key sheet's look).
 InputDecoration goBox({Widget? suffix, String? hint}) => InputDecoration(
   filled: true,
-  fillColor: Canopy.chrome,
+  fillColor: Canopy.field,
   hintText: hint,
   hintStyle: TextStyle(color: Canopy.muted),
   suffixIcon: suffix,
   contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
   enabledBorder: OutlineInputBorder(
     borderRadius: BorderRadius.circular(12),
-    borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+    borderSide: BorderSide(color: Canopy.fieldEdge),
   ),
   focusedBorder: OutlineInputBorder(
     borderRadius: BorderRadius.circular(12),

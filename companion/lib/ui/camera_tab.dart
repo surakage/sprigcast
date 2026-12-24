@@ -2,6 +2,7 @@
 // leaf once (picked from SprigCast's list when it offers one, else by its QR code and 6-digit code), then start.
 // Camera and Screen each keep their own leaf, so both can go at once to two leaves.
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
@@ -22,6 +23,7 @@ import 'guest_screen.dart';
 import 'home.dart' show Shape;
 import 'kit.dart';
 import 'action_disc.dart';
+import 'raised.dart';
 import 'theme.dart';
 import '../log.dart';
 import '../i18n.dart';
@@ -282,7 +284,7 @@ class _CameraTabState extends State<CameraTab> {
     clipBehavior: Clip.antiAlias,
     foregroundDecoration: BoxDecoration(
       borderRadius: BorderRadius.circular(22),
-      border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+      border: Border.all(color: Canopy.sectionEdge),
     ),
     decoration: BoxDecoration(color: const Color(0xFF16211C), borderRadius: BorderRadius.circular(22)),
     child: Stack(
@@ -311,7 +313,7 @@ class _CameraTabState extends State<CameraTab> {
         if (s.paused)
           Positioned.fill(
             child: ColoredBox(
-              color: Canopy.bg.withValues(alpha: 0.86),
+              color: Canopy.lens.withValues(alpha: 0.86),
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -448,7 +450,7 @@ class _CameraTabState extends State<CameraTab> {
     if (why == null || !mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(why), backgroundColor: Canopy.panel));
+      ..showSnackBar(SnackBar(content: Text(why)));
   }
 
   /// Mic, the big send button, and Flip (or Pop-ups for a screen).
@@ -461,8 +463,9 @@ class _CameraTabState extends State<CameraTab> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (!screen || !s.iPhone)
-          ActionDisc.pearl(
+          ActionDisc(
             key: const Key('shareMic'),
+            color: Canopy.button,
             icon: screen
                 ? (sound ? Icons.volume_up_rounded : Icons.volume_off_rounded)
                 : (sound ? Icons.mic_rounded : Icons.mic_off_rounded),
@@ -471,7 +474,7 @@ class _CameraTabState extends State<CameraTab> {
                 ? (sound ? t('Sound On') : (s.muted ? t('Sound Muted') : t('Sound Off')))
                 : (sound ? t('Mic On') : (s.muted ? t('Mic Muted') : t('Mic Off'))),
             ring: sound ? null : Canopy.remove.fill,
-            iconColor: sound ? Canopy.save.edge : Canopy.remove.fill,
+            iconColor: sound ? Canopy.accent : Canopy.bad,
             size: side,
             // before a share: picks the sound for it. While sharing: mutes and unmutes, like the sound meter
             onTap: sending ? () => _tapSound(s) : () => setState(() => s.mic = !s.mic),
@@ -503,10 +506,7 @@ class _CameraTabState extends State<CameraTab> {
                 border: Border.all(color: Canopy.pickRing, width: 4),
               ),
               child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: sending ? Canopy.remove.fill : Canopy.save.fill,
-                ),
+                decoration: RaisedLook(sending ? Canopy.remove : Canopy.save),
                 child: Icon(
                   sending
                       ? Icons.stop_rounded
@@ -525,7 +525,8 @@ class _CameraTabState extends State<CameraTab> {
             key: const Key('shareFlip'),
             icon: Icons.cameraswitch_rounded,
             label: t('Flip'), // (said "Back", which reads as go back; the picture says which camera it is)
-            color: Canopy.camera,
+            color: Canopy.button,
+            iconColor: Canopy.bright,
             size: side,
             onTap: s.flip,
           )
@@ -967,10 +968,10 @@ class _CameraTabState extends State<CameraTab> {
                       hintText: t('6-digit code'),
                       counterText: '',
                       filled: true,
-                      fillColor: Canopy.chrome,
+                      fillColor: Canopy.field,
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+                        borderSide: BorderSide(color: Canopy.fieldEdge),
                       ),
                     ),
                   ),
@@ -1057,7 +1058,7 @@ class _LeafRow extends StatelessWidget {
       color: Canopy.button,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: Canopy.buttonEdge, width: 1.5),
+        side: BorderSide(color: Canopy.buttonEdge),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -1169,40 +1170,41 @@ class _AwayRow extends StatelessWidget {
       final words = stateWords(a.state);
       return Padding(
         padding: const EdgeInsets.only(top: 10),
-        child: Section(
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
+        child: ListCard(
+          children: [
+            InkWell(
               key: const Key('awaySwitch'),
-              borderRadius: BorderRadius.circular(14),
               onTap: () => model.setAway(code, !a.on).catchError((_) {}),
-              child: Row(
-                children: [
-                  Icon(Icons.public_rounded, color: Canopy.camera, size: 26),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          t('Camera From Anywhere'),
-                          style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w800),
-                        ),
-                        if (words.isNotEmpty)
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: max(PaneSide.of(context), 14), vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(Icons.public_rounded, color: Canopy.camera, size: 26),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            words,
-                            key: const Key('awayState'),
-                            style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w600),
+                            t('Camera From Anywhere'),
+                            style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w800),
                           ),
-                      ],
+                          if (words.isNotEmpty)
+                            Text(
+                              words,
+                              key: const Key('awayState'),
+                              style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w600),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  CanopyToggle(value: a.on),
-                ],
+                    const SizedBox(width: 10),
+                    CanopyToggle(value: a.on),
+                  ],
+                ),
               ),
             ),
-          ),
+          ],
         ),
       );
     }

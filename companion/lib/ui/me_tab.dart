@@ -278,9 +278,9 @@ class _MyPcPageState extends State<MyPcPage> {
                   key: const Key('pcLink'),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                   decoration: BoxDecoration(
-                    color: Canopy.section,
+                    color: Canopy.card,
                     borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+                    border: Border.all(color: Canopy.sectionEdge),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,

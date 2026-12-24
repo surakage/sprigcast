@@ -1,12 +1,14 @@
 // The phone's shared pieces (Petal phone v2, user 2026-12-22): one job per screen, evenly spaced, nothing clipped and
-// no empty space. The layouts are Petal's; the colours, card edges and icons stay SprigCast's own.
+// no empty space. Flat panes split by thin lines, and raised buttons (Petal phone v3, user 2026-12-24).
 import 'dart:math';
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../feel.dart';
 import '../i18n.dart';
 import 'panes.dart';
+import 'raised.dart';
 import 'theme.dart';
 
 /// A 320 x 568 phone (or bigger text): smaller tiles, one-line rows, sub-lines left out.
@@ -62,10 +64,95 @@ class PlaceLogo extends StatelessWidget {
       : KitTile(Icons.link_rounded, Canopy.apply.edge, size: size);
 }
 
+/// How far a page's or a sheet's content stands in from its edges; [Bleed] goes back out over it.
+class PaneSide extends InheritedWidget {
+  const PaneSide({super.key, required this.side, required super.child});
+  final double side;
+
+  static double of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<PaneSide>()?.side ?? 0;
+
+  @override
+  bool updateShouldNotify(PaneSide old) => old.side != side;
+}
+
+/// Reaches from edge to edge of its page or sheet: rows, title bars, the line under a header.
+class Bleed extends StatelessWidget {
+  const Bleed({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => _Bleed(side: PaneSide.of(context), child: child);
+}
+
+class _Bleed extends SingleChildRenderObjectWidget {
+  const _Bleed({required this.side, required super.child});
+  final double side;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderBleed(side);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderBleed renderObject) => renderObject.side = side;
+}
+
+class _RenderBleed extends RenderShiftedBox {
+  _RenderBleed(this._side) : super(null);
+  double _side;
+  set side(double v) {
+    if (v == _side) return;
+    _side = v;
+    markNeedsLayout();
+  }
+
+  BoxConstraints _wider(BoxConstraints c) => c.hasBoundedWidth
+      ? BoxConstraints(
+          minWidth: c.maxWidth + _side * 2,
+          maxWidth: c.maxWidth + _side * 2,
+          minHeight: c.minHeight,
+          maxHeight: c.maxHeight,
+        )
+      : c;
+
+  @override
+  double computeMinIntrinsicHeight(double width) => child?.getMinIntrinsicHeight(width + _side * 2) ?? 0;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => child?.getMaxIntrinsicHeight(width + _side * 2) ?? 0;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final size = child?.getDryLayout(_wider(constraints)) ?? Size.zero;
+    return Size(constraints.hasBoundedWidth ? constraints.maxWidth : size.width, size.height);
+  }
+
+  @override
+  void performLayout() {
+    child!.layout(_wider(constraints), parentUsesSize: true);
+    size = Size(constraints.hasBoundedWidth ? constraints.maxWidth : child!.size.width, child!.size.height);
+    (child!.parentData! as BoxParentData).offset = Offset(constraints.hasBoundedWidth ? -_side : 0, 0);
+  }
+}
+
+/// How tall every page's header is at least, so the lines under two of them side by side meet (small phones: as low
+/// as their words).
+BoxConstraints headHigh(BuildContext context) => BoxConstraints(minHeight: small(context) ? 0 : 70);
+
 /// A page: its content spread evenly over the height; when it doesn't fit (bigger text) it scrolls instead.
 class EvenPage extends StatelessWidget {
-  const EvenPage({super.key, required this.children, this.padding, this.spread, this.bottom, this.rows, this.gap = 12});
+  const EvenPage({
+    super.key,
+    required this.children,
+    this.head,
+    this.padding,
+    this.spread,
+    this.bottom,
+    this.rows,
+    this.gap = 12,
+  });
   final List<Widget> children;
+
+  /// The page's own header: stays at the top, a line from edge to edge under it.
+  final Widget? head;
 
   /// The page's main button: always in thumb reach, whatever scrolls above it.
   final Widget? bottom;
@@ -86,58 +173,72 @@ class EvenPage extends StatelessWidget {
     final screen = MediaQuery.sizeOf(context);
     final side = screen.height >= upright && screen.width < 600;
     final pad = padding ?? EdgeInsets.fromLTRB(tight ? 14 : 18, tight ? 10 : 14, tight ? 14 : 18, 16);
-    final page = RowsAtLeast(
-      least: rows,
-      child: LayoutBuilder(
-        builder: (context, box) => SingleChildScrollView(
-          padding: bottom == null ? pad : pad.copyWith(bottom: tight ? 6 : 10),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: widest,
-                minHeight: box.maxHeight.isFinite
-                    ? (box.maxHeight - pad.top - (bottom == null ? pad.bottom : (tight ? 6 : 10))).clamp(
-                        0,
-                        double.infinity,
-                      )
-                    : 0,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisAlignment:
-                    spread ??
-                    (side
-                        ? MainAxisAlignment.start
-                        : tight
-                        ? MainAxisAlignment.spaceBetween
-                        : MainAxisAlignment.spaceEvenly),
-                children: [
-                  for (final (i, c) in children.indexed) ...[
-                    if (i > 0) SizedBox(height: side ? 24 : (tight ? 8 : gap)),
-                    c,
+    final page = PaneSide(
+      side: pad.left,
+      child: RowsAtLeast(
+        least: rows,
+        child: LayoutBuilder(
+          builder: (context, box) => SingleChildScrollView(
+            padding: bottom == null ? pad : pad.copyWith(bottom: tight ? 6 : 10),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: widest,
+                  minHeight: box.maxHeight.isFinite
+                      ? (box.maxHeight - pad.top - (bottom == null ? pad.bottom : (tight ? 6 : 10))).clamp(
+                          0,
+                          double.infinity,
+                        )
+                      : 0,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisAlignment:
+                      spread ??
+                      (side
+                          ? MainAxisAlignment.start
+                          : tight
+                          ? MainAxisAlignment.spaceBetween
+                          : MainAxisAlignment.spaceEvenly),
+                  children: [
+                    for (final (i, c) in children.indexed) ...[
+                      if (i > 0) SizedBox(height: side ? 24 : (tight ? 8 : gap)),
+                      c,
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
         ),
       ),
     );
-    if (bottom == null) return _Grown(child: page);
+    if (bottom == null && head == null) return _Grown(child: page);
     return _Grown(
       child: Column(
         children: [
+          if (head != null)
+            Container(
+              constraints: headHigh(context),
+              alignment: small(context) ? null : Alignment.center,
+              padding: EdgeInsets.fromLTRB(pad.left, tight ? 6 : 10, pad.right, tight ? 6 : 10),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: Canopy.edge)),
+              ),
+              child: head,
+            ),
           Expanded(child: page),
-          Padding(
-            padding: EdgeInsets.fromLTRB(pad.left, 0, pad.right, pad.bottom),
-            child: Center(
-              heightFactor: 1,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: widest),
-                child: bottom,
+          if (bottom != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(pad.left, 0, pad.right, pad.bottom),
+              child: Center(
+                heightFactor: 1,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: widest),
+                  child: bottom,
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -188,68 +289,119 @@ class _Grown extends StatelessWidget {
   );
 }
 
-/// The small words over a group of rows (left out on small phones: the rows say enough).
+/// The tinted bar over a group of rows, from edge to edge, with a thin line over and under it.
 class GroupLabel extends StatelessWidget {
   const GroupLabel(this.text, {super.key, this.trailing});
   final String text;
   final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            text,
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Canopy.muted),
-          ),
+  Widget build(BuildContext context) {
+    final tight = small(context);
+    final side = PaneSide.of(context);
+    return Bleed(
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: side == 0 ? 14 : side, vertical: tight ? 3 : 7),
+        decoration: BoxDecoration(
+          color: Canopy.band,
+          border: Border.symmetric(horizontal: BorderSide(color: Canopy.edge)),
         ),
-        ?trailing,
-      ],
-    ),
-  );
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                text.toUpperCase(),
+                semanticsLabel: text,
+                style: TextStyle(
+                  fontSize: tight ? 11 : 13,
+                  height: 1.25,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.6,
+                  color: Canopy.text,
+                ),
+              ),
+            ),
+            ?trailing,
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-/// A label with its card under it. On small phones only the card, unless [keep] says the words matter.
+/// Rows, picks or a box under their title bar. On small phones without the bar, unless [keep] says the words matter.
 class Group extends StatelessWidget {
-  const Group({super.key, this.label, this.keep = false, required this.child});
+  const Group({super.key, this.label, this.keep = false, this.rows, required this.child});
   final String? label;
   final bool keep;
+
+  /// [child] starts with rows, which begin right under the bar (known by itself for a plain [ListCard]).
+  final bool? rows;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    children: [if (label != null && (keep || !small(context))) GroupLabel(label!), child],
-  );
+  Widget build(BuildContext context) {
+    final tight = small(context);
+    if (label == null || !keep && tight) return child;
+    final rows = this.rows ?? (child is ListCard || child is RowsAtLeast);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GroupLabel(label!),
+        // rows start right under the bar, whose line is theirs too; anything else stands off it
+        if (!rows) SizedBox(height: tight ? 7 : 11),
+        _UnderBar(on: rows, child: child),
+      ],
+    );
+  }
 }
 
-/// Rows in one card with the app's card edge, a thin line between them.
+class _UnderBar extends InheritedWidget {
+  const _UnderBar({required this.on, required super.child});
+  final bool on;
+
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_UnderBar>()?.on ?? false;
+
+  @override
+  bool updateShouldNotify(_UnderBar old) => old.on != on;
+}
+
+/// Rows on the pane itself, from edge to edge: a thin line over, between and under them.
 class ListCard extends StatelessWidget {
   const ListCard({super.key, required this.children});
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Canopy.section,
-    clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(18),
-      side: BorderSide(color: Canopy.sectionEdge, width: 1.5),
-    ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (i, c) in children.indexed) ...[
-          if (i > 0) Container(height: 1, margin: const EdgeInsets.symmetric(horizontal: 14), color: Canopy.edge),
-          c,
-        ],
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final side = PaneSide.of(context);
+    final line = BorderSide(color: Canopy.edge);
+    return Bleed(
+      child: Material(
+        type: MaterialType.transparency,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(top: _UnderBar.of(context) ? BorderSide.none : line, bottom: line),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, c) in children.indexed) ...[
+                if (i > 0)
+                  Container(
+                    height: 1,
+                    margin: EdgeInsets.symmetric(horizontal: side == 0 ? 14 : side),
+                    color: Canopy.edge,
+                  ),
+                c,
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// One row: tile, title, a short line under it, a value and "›" (or [trailing]) at the end.
@@ -292,77 +444,85 @@ class KitRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final tight = small(context);
     final line = sub != null && (!tight || keepSub || big) ? sub : null;
+    final side = PaneSide.of(context);
+    // its page is open on the other side: a flat raised fill with a thin edge, a little in from the pane's edges
+    final inset = picked ? min(side, 8.0) : 0.0;
     return Semantics(
       button: onTap != null && toggled == null,
       toggled: toggled,
       child: Ink(
-        // a clear step from the card in light too, where the button's cream is almost the card's
-        color: !picked
-            ? null
-            : Canopy.dark
-            ? Canopy.button
-            : Color.alphaBlend(Canopy.pick.withValues(alpha: 0.24), Canopy.section),
-        child: InkWell(
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: big ? (tight ? 58 : 70) : (RowsAtLeast.of(context) ?? (tight ? 44 : 56)),
-            ),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: 14, vertical: tight ? 3 : 7),
-              child: Row(
-                children: [
-                  if (leading != null) ...[leading!, SizedBox(width: tight ? 12 : 14)],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          title,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: big ? 18 : (tight ? 15 : 16.5),
-                            height: 1.2,
-                            color: titleColor ?? Canopy.bright,
-                          ),
-                        ),
-                        if (line != null)
+        padding: EdgeInsets.symmetric(horizontal: inset),
+        child: Ink(
+          decoration: !picked
+              ? null
+              : BoxDecoration(
+                  color: Canopy.button,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Canopy.buttonEdge),
+                ),
+          child: InkWell(
+            borderRadius: picked ? BorderRadius.circular(10) : null,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: big ? (tight ? 58 : 70) : (RowsAtLeast.of(context) ?? (tight ? 42 : 56)),
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: (side == 0 ? 14 : side) - inset, vertical: tight ? 3 : 7),
+                child: Row(
+                  children: [
+                    if (leading != null) ...[leading!, SizedBox(width: tight ? 12 : 14)],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                           Text(
-                            line,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
+                            title,
                             style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
-                              height: 1.25,
-                              color: subColor ?? Canopy.muted,
+                              fontWeight: FontWeight.w800,
+                              fontSize: big ? 18 : (tight ? 15 : 16.5),
+                              height: 1.2,
+                              color: titleColor ?? Canopy.bright,
                             ),
                           ),
-                      ],
-                    ),
-                  ),
-                  if (value != null) ...[
-                    const SizedBox(width: 8),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * 0.4).clamp(90, 260)),
-                      child: Text(
-                        value!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Canopy.muted),
+                          if (line != null)
+                            Text(
+                              line,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                                height: 1.25,
+                                color: subColor ?? Canopy.muted,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
+                    if (value != null) ...[
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * 0.4).clamp(90, 260)),
+                        child: Text(
+                          value!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Canopy.muted),
+                        ),
+                      ),
+                    ],
+                    if (trailing != null) ...[
+                      const SizedBox(width: 8),
+                      trailing!,
+                    ] else if (onTap != null) ...[
+                      const SizedBox(width: 4),
+                      Icon(Icons.chevron_right_rounded, color: Canopy.muted, size: 24),
+                    ],
                   ],
-                  if (trailing != null) ...[
-                    const SizedBox(width: 8),
-                    trailing!,
-                  ] else if (onTap != null) ...[
-                    const SizedBox(width: 4),
-                    Icon(Icons.chevron_right_rounded, color: Canopy.muted, size: 24),
-                  ],
-                ],
+                ),
               ),
             ),
           ),
@@ -425,15 +585,8 @@ class BigButton extends StatelessWidget {
   final Job? job;
 
   @override
-  Widget build(BuildContext context) => _BigFace(
-    label: label,
-    icon: icon,
-    iconColor: iconColor,
-    job: job,
-    sub: sub,
-    off: onTap == null,
-    child: InkWell(borderRadius: BorderRadius.circular(999), onTap: onTap, child: const SizedBox.expand()),
-  );
+  Widget build(BuildContext context) =>
+      _BigFace(label: label, icon: icon, iconColor: iconColor, job: job, sub: sub, off: onTap == null, onTap: onTap);
 }
 
 class _BigFace extends StatelessWidget {
@@ -444,8 +597,8 @@ class _BigFace extends StatelessWidget {
     this.job,
     this.sub,
     this.off = false,
-    this.fill = 0,
-    this.child,
+    this.fill,
+    this.onTap,
   });
   final String label;
   final IconData? icon;
@@ -453,73 +606,66 @@ class _BigFace extends StatelessWidget {
   final Job? job;
   final String? sub;
   final bool off;
-  final double fill;
-  final Widget? child;
+
+  /// How far a held button has filled up; null: a button that is just pressed.
+  final double? fill;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final ink = job?.ink ?? Canopy.bright;
+    final job = this.job ?? Canopy.plain, ink = job.ink;
     final tight = small(context);
-    return Opacity(
-      opacity: off ? 0.5 : 1,
-      child: Container(
-        height: (tight ? 50 : 58) * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4),
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: job?.fill ?? Canopy.button,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: job?.edge ?? Canopy.buttonEdge, width: 1.5),
-        ),
-        child: Stack(
-          children: [
-            if (fill > 0)
-              FractionallySizedBox(
-                widthFactor: fill.clamp(0, 1),
-                heightFactor: 1,
-                child: ColoredBox(color: (job?.edge ?? Canopy.pickEdge).withValues(alpha: 0.75)),
-              ),
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (icon != null) ...[
-                            Icon(icon, size: 22, color: iconColor ?? ink),
-                            const SizedBox(width: 8),
-                          ],
-                          Text(
-                            label,
-                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 18.5, color: ink),
-                          ),
-                        ],
-                      ),
-                      if (sub != null)
+    final held = fill ?? 0;
+    final face = SizedBox(
+      height: (tight ? 50 : 58) * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4),
+      child: Stack(
+        children: [
+          if (held > 0)
+            FractionallySizedBox(
+              widthFactor: held.clamp(0, 1),
+              heightFactor: 1,
+              child: ColoredBox(color: job.edge.withValues(alpha: 0.6)),
+            ),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (icon != null) ...[Icon(icon, size: 22, color: iconColor ?? ink), const SizedBox(width: 8)],
                         Text(
-                          sub!,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
-                            color: ink.withValues(alpha: 0.8),
-                          ),
+                          label,
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 18.5, color: ink),
                         ),
-                    ],
-                  ),
+                      ],
+                    ),
+                    if (sub != null)
+                      Text(
+                        sub!,
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: ink.withValues(alpha: 0.8)),
+                      ),
+                  ],
                 ),
               ),
             ),
-            if (child != null)
-              Positioned.fill(
-                child: Material(color: Colors.transparent, child: child),
-              ),
-          ],
-        ),
+          ),
+        ],
       ),
+    );
+    return Opacity(
+      opacity: off ? 0.5 : 1,
+      child: fill == null
+          ? Raised(job: job, onTap: onTap, child: face)
+          : Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: RaisedLook(job, pressed: held > 0),
+              child: face,
+            ),
     );
   }
 }
@@ -604,48 +750,52 @@ class SmallButton extends StatelessWidget {
     this.iconColor,
     this.iconAfter = false,
     this.job,
+    this.flat = false,
+    this.picked = false,
     required this.onTap,
   });
   final String label;
   final IconData? icon;
   final Color? iconColor;
   final bool iconAfter;
+
+  /// A picker, a chip or a status: flat, because it only shows or opens a choice. [picked]: the choice made.
+  final bool flat, picked;
   final Job? job;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final ink = job?.ink ?? Canopy.bright;
+    final ink = picked ? Canopy.pickText : job?.ink ?? Canopy.bright;
     final mark = icon == null ? null : Icon(icon, size: 19, color: iconColor ?? ink);
-    return Opacity(
-      opacity: onTap == null ? 0.55 : 1,
-      child: Material(
-        color: job?.fill ?? Canopy.button,
-        shape: StadiumBorder(side: BorderSide(color: job?.edge ?? Canopy.buttonEdge, width: 1.5)),
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 40, minWidth: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (mark != null && !iconAfter) ...[mark, const SizedBox(width: 6)],
-                  Text(
-                    label,
-                    maxLines: 1,
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: ink),
-                  ),
-                  if (mark != null && iconAfter) ...[const SizedBox(width: 5), mark],
-                ],
-              ),
+    final face = Container(
+      constraints: const BoxConstraints(minHeight: 40, minWidth: 48),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (mark != null && !iconAfter) ...[mark, const SizedBox(width: 6)],
+            Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: ink),
             ),
-          ),
+            if (mark != null && iconAfter) ...[const SizedBox(width: 5), mark],
+          ],
         ),
       ),
+    );
+    return Opacity(
+      opacity: onTap == null ? 0.55 : 1,
+      child: flat
+          ? Material(
+              color: picked ? Canopy.pick : Canopy.button,
+              shape: StadiumBorder(side: BorderSide(color: picked ? Canopy.pickEdge : Canopy.buttonEdge)),
+              child: InkWell(customBorder: const StadiumBorder(), onTap: onTap, child: face),
+            )
+          : Raised(job: job ?? Canopy.plain, onTap: onTap, child: face),
     );
   }
 }
@@ -690,8 +840,12 @@ class KitPage extends StatelessWidget {
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(6, tight ? 2 : 8, 12, 0),
+            Container(
+              constraints: headHigh(context),
+              padding: EdgeInsets.fromLTRB(6, tight ? 0 : 6, 12, tight ? 0 : 4),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: Canopy.edge)),
+              ),
               child: Row(
                 children: [
                   // beside Me on an open fold the page is just there: nothing to go back to
@@ -745,6 +899,7 @@ Future<T?> showKitSheet<T>(BuildContext context, WidgetBuilder builder) => showM
   context: context,
   isScrollControlled: true,
   backgroundColor: Colors.transparent,
+  shape: const RoundedRectangleBorder(), // (the sheet draws its own top)
   builder: (context) => Padding(
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
     child: builder(context),
@@ -779,79 +934,78 @@ class KitSheet extends StatelessWidget {
     // the panel reaches the screen's edge; only what's on it stays clear of an iPhone's home bar
     return Container(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92, maxWidth: widest),
-      decoration: BoxDecoration(
-        color: Canopy.panel,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-        border: Border(top: BorderSide(color: Canopy.sectionEdge, width: 1.5)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 5,
-                margin: const EdgeInsets.only(top: 10, bottom: 4),
-                decoration: BoxDecoration(color: Canopy.buttonEdge, borderRadius: BorderRadius.circular(3)),
+      decoration: ShapeDecoration(color: Canopy.panel, shape: sheetShape),
+      child: PaneSide(
+        side: side,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 5,
+                  margin: const EdgeInsets.only(top: 10, bottom: 4),
+                  decoration: BoxDecoration(color: Canopy.buttonEdge, borderRadius: BorderRadius.circular(3)),
+                ),
               ),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(side, 2, 6, 2),
-              child: Row(
-                children: [
-                  if (leading != null) ...[leading!, const SizedBox(width: 12)],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        OneLine(
-                          title,
-                          least: 0.5,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: tight ? 19 : 22,
-                            color: Canopy.bright,
+              Padding(
+                padding: EdgeInsets.fromLTRB(side, 2, 6, 2),
+                child: Row(
+                  children: [
+                    if (leading != null) ...[leading!, const SizedBox(width: 12)],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          OneLine(
+                            title,
+                            least: 0.5,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: tight ? 19 : 22,
+                              color: Canopy.bright,
+                            ),
                           ),
-                        ),
-                        if (sub != null)
-                          Text(
-                            sub!,
-                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Canopy.muted),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (head != null)
-                    Padding(padding: const EdgeInsets.only(left: 10, right: 12, top: 4, bottom: 4), child: head)
-                  else
-                    TextButton(
-                      key: const Key('sheetClose'),
-                      onPressed: onClose ?? () => Navigator.maybePop(context),
-                      child: Text(
-                        closeLabel ?? t('Cancel'),
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.muted),
+                          if (sub != null)
+                            Text(
+                              sub!,
+                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Canopy.muted),
+                            ),
+                        ],
                       ),
                     ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(side, 6, side, bottom == null ? (tight ? 12 : 18) : 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final (i, c) in children.indexed) ...[if (i > 0) SizedBox(height: tight ? 9 : 13), c],
+                    if (head != null)
+                      Padding(padding: const EdgeInsets.only(left: 10, right: 12, top: 4, bottom: 4), child: head)
+                    else
+                      TextButton(
+                        key: const Key('sheetClose'),
+                        onPressed: onClose ?? () => Navigator.maybePop(context),
+                        child: Text(
+                          closeLabel ?? t('Cancel'),
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.muted),
+                        ),
+                      ),
                   ],
                 ),
               ),
-            ),
-            if (bottom != null) Padding(padding: EdgeInsets.fromLTRB(side, 8, side, tight ? 12 : 18), child: bottom),
-          ],
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(side, 6, side, bottom == null ? (tight ? 12 : 18) : 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final (i, c) in children.indexed) ...[if (i > 0) SizedBox(height: tight ? 9 : 13), c],
+                    ],
+                  ),
+                ),
+              ),
+              if (bottom != null) Padding(padding: EdgeInsets.fromLTRB(side, 8, side, tight ? 12 : 18), child: bottom),
+            ],
+          ),
         ),
       ),
     );
@@ -870,8 +1024,8 @@ class Picks<T> extends StatelessWidget {
     padding: const EdgeInsets.all(3),
     decoration: BoxDecoration(
       color: Canopy.button,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: Canopy.buttonEdge, width: 1.5),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: Canopy.buttonEdge),
     ),
     child: Row(
       children: [
@@ -894,7 +1048,7 @@ class Picks<T> extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   decoration: BoxDecoration(
                     color: v == value ? Canopy.pick : Colors.transparent,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(9),
                   ),
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -930,9 +1084,9 @@ class CanopyToggle extends StatelessWidget {
       height: 32,
       padding: EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: value ? Canopy.save.fill : Canopy.button,
+        color: value ? Canopy.save.fill : Canopy.field,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: value ? Canopy.save.edge : Canopy.buttonEdge, width: 1.5),
+        border: Border.all(color: value ? Canopy.save.fill : Canopy.fieldEdge, width: 1.5),
       ),
       child: AnimatedAlign(
         duration: const Duration(milliseconds: 180),
@@ -941,7 +1095,7 @@ class CanopyToggle extends StatelessWidget {
         child: Container(
           width: 23,
           height: 23,
-          decoration: BoxDecoration(color: value ? Canopy.save.ink : Canopy.bright, shape: BoxShape.circle),
+          decoration: BoxDecoration(color: value ? Canopy.save.ink : Canopy.muted, shape: BoxShape.circle),
         ),
       ),
     );
@@ -986,13 +1140,13 @@ class PickCard extends StatelessWidget {
     button: true,
     selected: picked,
     child: Material(
-      color: Canopy.section,
+      color: Canopy.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: picked ? Canopy.pickRing : Canopy.sectionEdge, width: picked ? 3 : 1.5),
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: picked ? Canopy.pickRing : Canopy.sectionEdge, width: picked ? 2.5 : 1),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: 14, vertical: small(context) ? 9 : 14),
@@ -1018,7 +1172,6 @@ class PickCard extends StatelessWidget {
                             decoration: BoxDecoration(
                               color: Canopy.save.fill,
                               borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: Canopy.save.edge, width: 1.5),
                             ),
                             child: Text(
                               badge!,
@@ -1058,12 +1211,12 @@ class PickCard extends StatelessWidget {
 /// A text box in the app's look; [bad] gives it the red edge.
 InputDecoration kitBox({Widget? suffix, Widget? prefix, String? hint, String? counter, bool bad = false}) {
   OutlineInputBorder edge(Color c, double w) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(16),
+    borderRadius: BorderRadius.circular(10),
     borderSide: BorderSide(color: c, width: w),
   );
   return InputDecoration(
     filled: true,
-    fillColor: Canopy.chrome,
+    fillColor: Canopy.field,
     hintText: hint,
     hintStyle: TextStyle(color: Canopy.muted),
     prefixIcon: prefix,
@@ -1071,7 +1224,7 @@ InputDecoration kitBox({Widget? suffix, Widget? prefix, String? hint, String? co
     counterText: counter,
     counterStyle: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-    enabledBorder: edge(bad ? Canopy.bad : Canopy.sectionEdge, bad ? 2 : 1.5),
+    enabledBorder: edge(bad ? Canopy.bad : Canopy.fieldEdge, bad ? 2 : 1),
     focusedBorder: edge(bad ? Canopy.bad : Canopy.accent, 2),
   );
 }

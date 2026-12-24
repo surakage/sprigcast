@@ -391,7 +391,7 @@ class _TagsSheetState extends State<_TagsSheet> {
                 label: Text(tag),
                 labelStyle: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
                 backgroundColor: Canopy.button,
-                side: BorderSide(color: Canopy.buttonEdge, width: 1.5),
+                side: BorderSide(color: Canopy.buttonEdge),
                 deleteIconColor: Canopy.text,
                 onDeleted: () => setState(() => tags.remove(tag)),
               ),

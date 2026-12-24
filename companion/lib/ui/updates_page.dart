@@ -9,6 +9,7 @@ import '../i18n.dart';
 import '../update_check.dart';
 import '../whats_new.dart';
 import 'kit.dart';
+import 'raised.dart';
 import 'theme.dart';
 
 class UpdatesPage extends StatefulWidget {
@@ -142,17 +143,12 @@ Future<void> showWhatsNew(BuildContext context) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
   backgroundColor: Colors.transparent,
-  builder: (context) => SafeArea(
-    top: false,
-    child: Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85, maxWidth: widest),
-      margin: EdgeInsets.fromLTRB(8, 0, 8, 8),
-      decoration: BoxDecoration(
-        color: Canopy.chrome,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
-      ),
-      // the notes scroll; Got It always stays in sight, even on the 4-inch iPhone SE
+  builder: (context) => Container(
+    constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85, maxWidth: widest),
+    decoration: ShapeDecoration(color: Canopy.panel, shape: sheetShape),
+    // the notes scroll; Got It always stays in sight, even on the 4-inch iPhone SE
+    child: SafeArea(
+      top: false,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../i18n.dart';
+import 'raised.dart';
 
 /// One of the main app's two looks: Night Canopy (Dark) or its Light twin, Morning Canopy. Values come from
 /// theme.palette("slothbloom") and theme.palette("morning") in src/sprigcast/app/theme.py.
@@ -31,61 +32,94 @@ class CanopyColors {
     required this.buttonEdge,
     required this.warn,
     required this.bad,
+    required this.band,
+    required this.field,
+    required this.fieldEdge,
+    required this.plain,
   });
   final bool dark;
   final Color bg, chrome, panel, card, section, sectionEdge, edge, text, bright, muted, accent, accentText;
   final Color selectSoft, pick, pickEdge, pickText, button, buttonEdge, warn, bad;
+
+  /// The tinted bar over a group of rows, and the boxes you type in.
+  final Color band, field, fieldEdge;
+
+  /// The quiet raised button.
+  final Job plain;
 }
 
+// Flat panes (user 2026-12-24, Petal phone v3 = the PC's pc-08): bg, chrome, panel and section are one pane colour,
+// split by 1 px lines (edge); card and button are the flat raised fill of picks, chips and tiles.
 const nightCanopy = CanopyColors(
   dark: true,
-  bg: Color(0xFF0A0E0C),
-  chrome: Color(0xFF0B0F0D),
-  panel: Color(0xFF1A241F),
-  card: Color(0xFF1D2722),
-  section: Color(0xFF202C26),
-  sectionEdge: Color(0xFF465850),
-  edge: Color(0xFF2A3630),
-  text: Color(0xFFE6EDE8),
-  bright: Color(0xFFF2F7F3),
+  bg: Color(0xFF1A2520),
+  chrome: Color(0xFF1A2520),
+  panel: Color(0xFF1A2520),
+  card: Color(0xFF2A3830),
+  section: Color(0xFF1A2520),
+  sectionEdge: Color(0xFF55695E),
+  edge: Color(0xFF43554B),
+  text: Color(0xFFE9F0EB),
+  bright: Color(0xFFF4F8F5),
   muted: Color(0xFFB9C5BE), // one step brighter (iPhone check 2026-12-09: notes didn't pop)
-  accent: Color(0xFF4FD88F),
+  accent: Color(0xFF5FDD97),
   accentText: Color(0xFF07130D),
   selectSoft: Color(0xFF3B3B3C),
   // "Where you are" (picked tab, Both | Horizontal | Vertical, the bloom on air): the main app's silver, dark words.
   pick: Color(0xFFE3EBE6),
   pickEdge: Color(0xFF9AA39E),
   pickText: Color(0xFF14201A),
-  button: Color(0xFF2E3C35),
-  buttonEdge: Color(0xFF566860),
+  button: Color(0xFF2A3830),
+  buttonEdge: Color(0xFF55695E),
   warn: Color(0xFFE6C55A),
   bad: Color(0xFFF2665E),
+  band: Color(0xFF222F29),
+  field: Color(0xFF0B0F0D),
+  fieldEdge: Color(0xFF3A4841),
+  plain: Job(
+    Color(0xFF2A3830),
+    Color(0xFFF4F8F5),
+    Color(0xFF5C7166),
+    top: Color(0xFF34443B),
+    low: Color(0xFF27342D),
+    light: 0.14,
+  ),
 );
 
 const morningCanopy = CanopyColors(
   dark: false,
-  bg: Color(0xFFD9CBAB),
-  chrome: Color(0xFFE3D8C0),
-  panel: Color(0xFFEDE6D7),
-  card: Color(0xFFF0EBDE),
-  section: Color(0xFFF3EFE5),
-  sectionEdge: Color(0xFFC9B687),
-  edge: Color(0xFFDCD0B2),
-  text: Color(0xFF102817),
-  bright: Color(0xFF0B210F),
+  bg: Color(0xFFF6F2E8),
+  chrome: Color(0xFFF6F2E8),
+  panel: Color(0xFFF6F2E8),
+  card: Color(0xFFE6DCC4),
+  section: Color(0xFFF6F2E8),
+  sectionEdge: Color(0xFFB3A070),
+  edge: Color(0xFFB3A070),
+  text: Color(0xFF14251B),
+  bright: Color(0xFF0D1A12),
   muted: Color(0xFF38413C),
-  accent: Color(0xFF207548),
+  accent: Color(0xFF1B7447),
   accentText: Color(0xFFFFFFFC),
   selectSoft: Color(0xFFD8D6D3),
   // Light's "where you are": charcoal with off-white words, like the main app.
-  pick: Color(0xFF3C4A44),
+  pick: Color(0xFF36443D),
   pickEdge: Color(0xFF26302B),
   pickText: Color(0xFFFFFFFB),
-  // Light rows and buttons: the main app's soft off-white with a thin warm edge (never sage).
-  button: Color(0xFFF8F5EE),
-  buttonEdge: Color(0xFFC4B48E),
-  warn: Color(0xFF7B6419),
+  button: Color(0xFFE6DCC4),
+  buttonEdge: Color(0xFFB3A070),
+  warn: Color(0xFF705A14),
   bad: Color(0xFFA21D16),
+  band: Color(0xFFEBE3D0),
+  field: Color(0xFFFBF9F3),
+  fieldEdge: Color(0xFFB9A878),
+  plain: Job(
+    Color(0xFFE6DCC4),
+    Color(0xFF14251B),
+    Color(0xFFA8956A),
+    top: Color(0xFFF3ECD9),
+    low: Color(0xFFDFD3B6),
+    light: 0.7,
+  ),
 );
 
 /// The look in use. [use] switches it; the app then rebuilds every screen once.
@@ -112,6 +146,10 @@ class Canopy {
   static Color get pickText => c.pickText;
   static Color get button => c.button;
   static Color get buttonEdge => c.buttonEdge;
+  static Color get band => c.band;
+  static Color get field => c.field;
+  static Color get fieldEdge => c.fieldEdge;
+  static Job get plain => c.plain;
   static Color get warn => c.warn;
   static Color get bad => c.bad;
   static String get logo => c.dark ? 'assets/brand/logo.png' : 'assets/brand/logo-light.png';
@@ -119,11 +157,41 @@ class Canopy {
   // The same in both looks: pink for Live and Recording, the off-white pearl buttons, platform colours.
   // One colour, one job (the main app's colour sheet, user 2026-12-04): a streamer knows what a button does from
   // its colour alone. Same in Dark and Light, like the main app. Pink stays for on air only.
-  static const save = Job(Color(0xFF5FDD97), Color(0xFF0C2B1A), Color(0xFF2A9A5C)); // Go and keep: Start, Pair, Done
-  static const remove = Job(Color(0xFFD6424A), Color(0xFFFFFFFF), Color(0xFF9C2229)); // Stop, Forget, take away
-  static const apply = Job(Color(0xFF73BDEA), Color(0xFF0B2236), Color(0xFF3A80B5)); // Use or check it now
+  static const save = Job(
+    Color(0xFF5FDD97),
+    Color(0xFF07130D),
+    Color(0xFF23915A),
+    top: Color(0xFF6FE6A6),
+    low: Color(0xFF3FC77C),
+  ); // Go and keep: Start, Pair, Done
+  static const remove = Job(
+    Color(0xFFD6424A),
+    Color(0xFFFFFFFF),
+    Color(0xFFA32720),
+    top: Color(0xFFEE6157),
+    low: Color(0xFFD43A31),
+  ); // Stop, Forget, take away
+  static const apply = Job(
+    Color(0xFF73BDEA),
+    Color(0xFF0B1C2B),
+    Color(0xFF3A7FB8),
+    top: Color(0xFF8CC8F4),
+    low: Color(0xFF58A6E2),
+  ); // Use or check it now
   static const clip = Job(Color(0xFFC2369B), Color(0xFFFFFFFF), Color(0xFF5E0F48)); // Clip: magenta
   static const chat = Job(Color(0xFF8CBF26), Color(0xFF16230A), Color(0xFF3D5A08)); // Chat: lime (icon_pack lime)
+  /// The mutes: an off-white button with a green or red picture on it.
+  static const mute = Job(
+    Color(0xFFF4F3EE),
+    Color(0xFF14201A),
+    Color(0xFFA9A698),
+    top: Color(0xFFFFFFFF),
+    low: Color(0xFFE4E2D8),
+    light: 0.9,
+  );
+
+  /// Behind a camera's or a screen's picture: near black in both looks.
+  static const lens = Color(0xFF0A0E0C);
   static const edit = Color(0xFFD6B10C); // the Edit pencil: yellow
   static const add = Color(0xFF2FAE6B); // Add: green
   static const menu = Color(0xFF8A55D6); // menus and More: violet
@@ -131,10 +199,11 @@ class Canopy {
   static const details = Color(0xFF3F7FD9); // Details and Help (info): blue
   static const standBy = Color(0xFFD99A1E); // Stand By / pause: amber
   static const logs = Color(0xFF5560E8); // Send Logs: indigo
+  static const quiet = Color(0xFF7E90A1); // nothing on: Mark, a light that's off
   static const privacy = Color(0xFF22365C); // Privacy Lock: deep navy (white ink)
 
   /// The ring round a picked round button: silver on Dark, charcoal on Light (the main app's picks).
-  static Color get pickRing => dark ? const Color(0xFFE3EBE6) : const Color(0xFF3C4A44);
+  static Color get pickRing => c.pick;
 
   // stream event cards in chat (Petal companion-ui-3): follow teal, sub Twitch purple, raid Settings orange,
   // cheer Search indigo, tip gold; the second colour is the icon tile's edge
@@ -180,14 +249,18 @@ class Canopy {
         bodySmall: type.bodySmall?.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: panel,
-        contentTextStyle: TextStyle(color: text),
+        backgroundColor: card,
+        contentTextStyle: TextStyle(color: text, fontFamily: 'Nunito', fontWeight: FontWeight.w700, fontSize: 15),
+        elevation: 0,
+        shape: Border(top: BorderSide(color: sectionEdge)),
       ),
+      bottomSheetTheme: BottomSheetThemeData(backgroundColor: panel, elevation: 0, shape: sheetShape),
       dialogTheme: DialogThemeData(
         backgroundColor: panel,
+        elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(20)),
-          side: BorderSide(color: sectionEdge, width: 1.5),
+          borderRadius: BorderRadius.all(Radius.circular(18)),
+          side: BorderSide(color: sectionEdge),
         ),
       ),
     );
@@ -251,8 +324,8 @@ class Section extends StatelessWidget {
       padding: tight ? EdgeInsets.fromLTRB(12, 10, 12, 12) : EdgeInsets.fromLTRB(16, 14, 16, 16),
       decoration: BoxDecoration(
         color: Canopy.section,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Canopy.sectionEdge),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -287,42 +360,51 @@ class Section extends StatelessWidget {
   }
 }
 
-/// A rounded button with a visible edge. [fill] and [ink] colour it by its job.
-/// A job colour: fill, words, edge.
+/// A job colour: fill, words, edge; and for a raised button its two stops and how light its top line is.
 class Job {
-  const Job(this.fill, this.ink, this.edge);
+  const Job(this.fill, this.ink, this.edge, {this._top, this._low, this.light = 0.45});
+
+  /// One of the app's colours as a button: white words, a darker edge.
+  Job.of(Color c, {Color ink = Colors.white}) : this(c, ink, Color.lerp(c, Colors.black, 0.32)!);
   final Color fill, ink, edge;
+  final Color? _top, _low;
+  final double light;
+
+  Color get top => _top ?? Color.lerp(fill, Colors.white, 0.14)!;
+  Color get low => _low ?? Color.lerp(fill, Colors.black, 0.12)!;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Job &&
+      other.fill == fill &&
+      other.ink == ink &&
+      other.edge == edge &&
+      other.top == top &&
+      other.low == low;
+
+  @override
+  int get hashCode => Object.hash(fill, ink, edge, top, low);
 }
 
+/// A raised button with round corners, in its job's colour or the quiet one.
 class CanopyButton extends StatelessWidget {
-  const CanopyButton({
+  const CanopyButton({super.key, required this.label, this.sub, required this.onTap, this.big = false, this.icon})
+    : job = null;
+
+  /// A button in its job's colour.
+  const CanopyButton.job(
+    Job this.job, {
     super.key,
     required this.label,
     this.sub,
     required this.onTap,
-    this.fill,
-    this.ink,
-    this.edge,
     this.big = false,
     this.icon,
   });
-
-  /// A button in its job's colour.
-  CanopyButton.job(
-    Job job, {
-    super.key,
-    required this.label,
-    this.sub,
-    required this.onTap,
-    this.big = false,
-    this.icon,
-  }) : fill = job.fill,
-       ink = job.ink,
-       edge = job.edge;
+  final Job? job;
   final String label;
   final String? sub;
   final VoidCallback? onTap;
-  final Color? fill, ink, edge;
   final bool big;
 
   /// A small icon before the label (Petal: Clip scissors, Mark flag).
@@ -331,18 +413,15 @@ class CanopyButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final off = onTap == null;
-    final fill = this.fill ?? Canopy.button, ink = this.ink ?? Canopy.bright, edge = this.edge ?? Canopy.buttonEdge;
+    final job = this.job ?? Canopy.plain, ink = job.ink;
     return Opacity(
       opacity: off ? 0.55 : 1,
-      child: Material(
-        color: fill,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: edge, width: 1.5),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
+      child: Raised(
+        job: job,
+        radius: 16,
+        onTap: onTap,
+        child: Center(
+          heightFactor: 1,
           child: Padding(
             padding: EdgeInsets.symmetric(vertical: big ? (snug(context) ? 13 : 18) : 11, horizontal: 10),
             // Big buttons keep one line and shrink a little to fit; long names (leaves) wrap up to two lines.
@@ -422,16 +501,14 @@ class ToolTile extends StatelessWidget {
       message: tip,
       child: Opacity(
         opacity: onTap == null && dim ? 0.55 : 1,
-        child: Material(
-          color: color,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(9),
-            side: BorderSide(color: Color.lerp(color, Colors.black, 0.35)!, width: 1.5),
-          ),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(9),
-            onTap: onTap,
-            child: SizedBox(width: 34, height: 34, child: Icon(icon, size: 19, color: Colors.white)),
+        child: Raised(
+          job: color == Canopy.button ? Canopy.plain : Job.of(color),
+          radius: 9,
+          onTap: onTap,
+          child: SizedBox(
+            width: 34,
+            height: 34,
+            child: Icon(icon, size: 19, color: color == Canopy.button ? Canopy.bright : Colors.white),
           ),
         ),
       ),
@@ -451,11 +528,7 @@ class HeaderDisc extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: fill,
-        shape: BoxShape.circle,
-        border: Border.all(color: Color.lerp(fill, Colors.black, 0.3)!, width: 1.5),
-      ),
+      decoration: RaisedLook(fill == Canopy.button ? Canopy.plain : Job.of(fill)),
       child: Icon(icon, size: size * 0.5, color: iconColor),
     );
   }
@@ -559,7 +632,7 @@ class Chip2 extends StatelessWidget {
           decoration: BoxDecoration(
             color: on ? Canopy.pick : Canopy.button,
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: 1.5),
+            border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge),
           ),
           child: FittedBox(
             fit: BoxFit.scaleDown,
@@ -667,8 +740,8 @@ class SoundMeter extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
       decoration: BoxDecoration(
         color: Canopy.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Canopy.edge, width: 1.5),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Canopy.sectionEdge),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -698,7 +771,7 @@ class SoundMeter extends StatelessWidget {
             value: t('{0} percent', [(fill * 100).round()]),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(3),
-              child: SizedBox(height: 5, child: CustomPaint(painter: _MeterPainter(fill, Canopy.bg))),
+              child: SizedBox(height: 5, child: CustomPaint(painter: _MeterPainter(fill, Canopy.field))),
             ),
           ),
         ],
