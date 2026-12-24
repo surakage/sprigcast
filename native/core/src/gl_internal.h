@@ -181,10 +181,15 @@ struct Compositor {
 
 }  // namespace sc::gl
 
+namespace sc::gl {
+struct FaceSnaps;
+}
+
 struct sc_device {
     std::unique_ptr<sc::gl::Context> context;
     std::atomic<bool> faulted{false};
     sc::gl::Compositor comp;
+    std::shared_ptr<sc::gl::FaceSnaps> face_snaps;  // the face finder's small copies (gl_face_snap.h), while wanted
     int prepare_compositor();
     int prepare_outputs();  // the transition and NV12 programs (gl_transition.cpp)
     int warm_up();          // every program made and drawn once (gl_transition.cpp), so no frame waits on it

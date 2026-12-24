@@ -204,7 +204,11 @@ class _PlacesPageState extends State<PlacesPage> {
           leading: PlaceLogo(p.id, size: logo),
           title: p.name,
           sub: _who(p.id),
-          subColor: goSetup.signInFor(p.id) != null ? Canopy.accent : null,
+          subColor: goSetup.ranOut.contains(p.id)
+              ? Canopy.warn
+              : goSetup.signInFor(p.id) != null
+              ? Canopy.accent
+              : null,
           keepSub: true,
           trailing: _switch(p.id, goSetup.on.contains(p.id)),
           onTap: () => showPlaceSheet(context, goSetup, p.id, titles),
@@ -237,6 +241,7 @@ class _PlacesPageState extends State<PlacesPage> {
   static String _who(String place) {
     final who = goSetup.chatNames[place] ?? '';
     if (goSetup.signInFor(place) == null) return t('Stream key only');
+    if (goSetup.ranOut.contains(place)) return t('Sign-In Ran Out');
     return who.isEmpty || who.startsWith('channel/') ? t('Signed in') : who;
   }
 

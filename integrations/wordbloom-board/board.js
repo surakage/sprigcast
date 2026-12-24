@@ -25,6 +25,63 @@ export function wordSet(text) {
   return all;
 }
 
+// The Daily Bloom (src/sprigcast/word_bloom.py daily_root): the same 7-letter word on every stream on a day (UTC),
+// picked from the familiar words exactly as SprigCast picks it, so the board can check a round claimed as the day's.
+export const DAILY_SIZE = 7;
+// word_bloom.py NEVER: words SprigCast never uses (a Python test checks this list matches)
+export const NEVER = new Set(`abortion anuses behead beheaded beheads bondage booty buggers chink chinked chinking chinks cripple crippled cripples crotch crotches enema enemas feces fetishes fondle fondled fondles fondling gassed gayer gayest genital genitals genocide groin groins groped harlot harlots heroins homicide hornier horniest junkie junkies lesbian lesbians lynch lynched lynches lynching massacre midget midgets molested molests nuder nudest opium oriental pussies pussiest queered queerer queerest queering raping rapists retarded slaved slavery sodomy sperms spunk strangle suicidal suicides testes testicle urinate urinated urinates virgin virgins vomited vomiting vomits`.split(" "));
+
+/** The familiar words of the Daily Bloom's size that can be a bloom word, sorted as SprigCast sorts them. */
+export function dailyRoots(text) {
+  return readList(text).roots;
+}
+
+/** The word list in one pass (a cold start has 10 ms of CPU on the free plan): {all, roots} (wordSet, dailyRoots). */
+export function readList(text) {
+  const all = new Set();
+  const roots = new Set();
+  let familiar = true;
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    if (line === "#") {
+      familiar = false;
+      continue;
+    }
+    all.add(line);
+    if (familiar && line.length === DAILY_SIZE && !NEVER.has(line) && new Set(line).size >= DAILY_SIZE - 1) roots.add(line);
+  }
+  return { all, roots: [...roots].sort() };
+}
+
+/** The day's bloom word: a sha256 of "wordbloom-daily:<day>", its first 4 bytes as a number, into the roots. */
+export async function dailyRoot(day, roots) {
+  if (!roots.length) return null;
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`wordbloom-daily:${day}`)));
+  const pick = ((hash[0] << 24) >>> 0) + (hash[1] << 16) + (hash[2] << 8) + hash[3];
+  return roots[pick % roots.length];
+}
+
+export const DAILY_KEPT_DAYS = 30; // GET /wordbloom/daily answers for today and this many days back
+
+/** A day a board can be asked for: today (UTC) or up to DAILY_KEPT_DAYS back, nothing ahead or made up. */
+export function dayAskable(day, now = Date.now()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  for (let back = 0; back <= DAILY_KEPT_DAYS; back++) if (dayOf(now, back) === day) return true;
+  return false;
+}
+
+/** A day as "YYYY-MM-DD" in UTC, `back` days ago. */
+export function dayOf(ms, back = 0) {
+  return new Date(ms - back * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Can a round say it's this Daily Bloom: today's or yesterday's (a round that ran past midnight), the day's letters. */
+export async function dailyOk(day, letters, roots, now = Date.now()) {
+  if (day !== dayOf(now) && day !== dayOf(now, 1)) return false;
+  const root = await dailyRoot(day, roots);
+  return Boolean(root) && [...root].sort().join("") === [...letters].sort().join("");
+}
+
 export function lettersFor(level) {
   return level <= 5 ? 5 : level <= 15 ? 6 : level <= 40 ? 7 : 8;
 }
@@ -55,7 +112,7 @@ export function cleanName(value) {
  * A round as SprigCast sends it → { channel, players: [{key, name, place, score}] }, or { error } when the
  * round can't count. Viewers whose words don't check out are dropped (score 0), not the whole round.
  */
-export function checkRound(body, words) {
+export function checkRound(body, words, { daily = false } = {}) {
   if (!body || typeof body !== "object") return { error: "not a round" };
   const channel = String(body.channel ?? "");
   if (!CHANNEL.test(channel)) return { error: "channel must look like twitch:<login>" };
@@ -65,7 +122,10 @@ export function checkRound(body, words) {
   }
   const level = Number(body.level);
   if (!Number.isSafeInteger(level) || level < 1 || level > 100_000) return { error: "level must be a whole number from 1" };
-  if (lettersFor(level) !== letters.length) return { error: "that level doesn't have that many letters" };
+  // the Daily Bloom always has DAILY_SIZE letters, whatever level the game was on (dailyOk checks them)
+  if (daily ? letters.length !== DAILY_SIZE : lettersFor(level) !== letters.length) {
+    return { error: "that level doesn't have that many letters" };
+  }
   if (!Array.isArray(body.players) || body.players.length > MAX_PLAYERS) return { error: "players must be a list" };
   const have = counts(letters);
   const seen = new Set();

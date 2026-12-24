@@ -18,7 +18,9 @@ single highest score in one level, never summed and never reset), kept per Twitc
 
 from __future__ import annotations
 
+import datetime
 import gzip
+import hashlib
 import random
 import threading
 from collections import Counter
@@ -169,6 +171,42 @@ def deal(size: int, deck: dict | None, rng: random.Random, blocked: set[str] = f
     return order[at]
 
 
+DAILY_SIZE = 7  # the Daily Bloom's petals: the same on every stream that day
+
+
+def today() -> str:
+    """The Daily Bloom's day: the date in UTC, so every stream in the world shares it."""
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+
+
+def daily_root(day: str) -> str | None:
+    """The day's bloom word, the same in every SprigCast and on the global board (integrations/wordbloom-board
+    board.js dailyRoot picks it the same way): a familiar word of DAILY_SIZE letters by a hash of the day."""
+    roots = roots_of(DAILY_SIZE)
+    if not roots:
+        return None
+    pick = int.from_bytes(hashlib.sha256(f"wordbloom-daily:{day}".encode()).digest()[:4], "big")
+    return roots[pick % len(roots)]
+
+
+def make_daily(number: int, day: str, blocked: set[str] = frozenset()) -> "Level | None":
+    """The Daily Bloom: the day's word, its petals in the day's order, the same rows everywhere (None when the
+    streamer has blocked a word of it: they play a normal level instead)."""
+    root = daily_root(day)
+    easy, every = words()
+    if not root or root in blocked:
+        return None
+    rows = rows_of(root, every, blocked, easy)
+    rng = random.Random(f"wordbloom-daily:{day}")
+    letters = list(root)
+    while "".join(letters) == root:
+        rng.shuffle(letters)
+    level = Level(number, root, letters, rows, rng.sample(range(len(letters)), 2 if len(letters) >= TWO_BUDS_FROM else 1))
+    level.daily = day
+    level.blocked = frozenset(blocked)
+    return level
+
+
 def make_level(number: int, rng: random.Random | None = None, blocked: set[str] = frozenset(),
                tries: int = 60, deck: dict | None = None, boss: bool = False) -> "Level | None":
     """A new level: a familiar word of the level's size (its letters shuffled) with enough words inside it. A boss
@@ -213,6 +251,7 @@ class Level:
         self.hiddens = [i for i in self.hiddens if 0 <= i < len(letters)]
         self.golden = ""  # the row that gives triple ("" for none)
         self.boss = False
+        self.daily = ""  # the Daily Bloom's day ("" for a normal level)
         self.blocked: frozenset[str] = frozenset()
         self.bonus: dict[str, str] = {}  # bonus words found (real words with no row) -> who
         self.more_time = 0  # times the clock ran out short of the goal and started again on this same board
@@ -225,7 +264,7 @@ class Level:
         """The level as plain values (the board's file): it comes back as it was after the stream, or SprigCast,
         stops and starts."""
         return {"number": self.number, "root": self.root, "letters": list(self.letters), "rows": list(self.rows),
-                "hiddens": list(self.hiddens), "golden": self.golden, "boss": self.boss,
+                "hiddens": list(self.hiddens), "golden": self.golden, "boss": self.boss, "daily": self.daily,
                 "found": {w: {**row, "at": -99.0} for w, row in self.found.items()}, "bonus": dict(self.bonus),
                 "scores": {k: dict(row) for k, row in self.scores.items()}, "more_time": self.more_time,
                 "played": max(0.0, now - self.started),
@@ -241,6 +280,7 @@ class Level:
             level = cls(int(data["number"]), root, letters, rows, [int(i) for i in data.get("hiddens") or []])
             level.golden = str(data.get("golden") or "") if data.get("golden") in rows else ""
             level.boss, level.blocked = bool(data.get("boss")), frozenset(blocked)
+            level.daily = str(data.get("daily") or "")
             level.found = {w: dict(row) for w, row in (data.get("found") or {}).items() if w in rows}
             level.bonus = {str(w): str(n) for w, n in (data.get("bonus") or {}).items()}
             level.scores = {str(k): dict(row) for k, row in (data.get("scores") or {}).items()}
@@ -468,11 +508,14 @@ class Game:
         self.changed()
 
     def start(self, now: float, settings: dict[str, Any], number: int | None = None,
-              blocked: set[str] = frozenset()) -> Level | None:
+              blocked: set[str] = frozenset(), daily: str = "") -> Level | None:
+        """A new level; with `daily` (a day), that day's Daily Bloom instead, if it can be played (make_daily)."""
         if number is not None:
             self.number = max(1, int(number))
-        boss = bool(settings.get("boss_levels", True)) and is_boss(self.number)
-        level = make_level(self.number, self.rng, blocked, deck=self.deck, boss=boss)
+        level = make_daily(self.number, daily, blocked) if daily else None
+        boss = level is None and bool(settings.get("boss_levels", True)) and is_boss(self.number)
+        if level is None:
+            level = make_level(self.number, self.rng, blocked, deck=self.deck, boss=boss)
         if level is None:
             return None
         level.started = now
@@ -486,7 +529,8 @@ class Game:
         self.queued = {}
         self.active_at, self.idle, self._ticked = now, False, now
         self.lines = []
-        self.note("level", f"{'Boss level' if boss else 'Level'} {level.number}: {len(level.rows)} words to find")
+        self.note("level", f"Daily Bloom: {len(level.rows)} words to find" if level.daily else
+                  f"{'Boss level' if boss else 'Level'} {level.number}: {len(level.rows)} words to find")
         self.cue("boss" if boss else "level")
         return level
 
@@ -622,7 +666,9 @@ class Game:
         level comes again with new letters ("again"). `ended`: the streamer ended the game (its finds count)."""
         level = self.level
         stars = level.stars() if level else 0
-        over = ended or (stars == 0 and str(settings.get("when_failed") or "over") != "again")
+        daily = level.daily if level else ""
+        # the Daily Bloom is a round of its own: passed or not, the game goes on at the level it was on
+        over = ended or (not daily and stars == 0 and str(settings.get("when_failed") or "over") != "again")
         bonus = max(0, int(settings.get("pass_bonus", PASS_BONUS_DEFAULT) or 0)) if level and stars > 0 else 0
         if bonus:  # the goal reached before the time ran out: more for everyone, by how many words they found
             for row in level.scores.values():
@@ -641,9 +687,12 @@ class Game:
                        "top": top, "root": level.root if level else "",
                        "letters": "".join(level.letters) if level else "", "scores": list(level.scores.values()) if level else [],
                        "boss": bool(level and level.boss), "doubled": doubled,
-                       "bonus": len(level.bonus) if level else 0, "over": over, "ended": ended, "pass_bonus": bonus}
+                       "bonus": len(level.bonus) if level else 0, "over": over, "ended": ended, "pass_bonus": bonus,
+                       "daily": daily}
         if over:
             self.number = 1  # a new game starts from the beginning
+        elif daily:
+            pass  # the level after the Daily Bloom is the one that was due
         elif stars > 0:
             self.number = after(self.number, stars if settings.get("stars_skip", True) else 1)
         if settings.get("auto_restart", True) and not ended:
@@ -676,7 +725,7 @@ class Game:
             if len(level.found) == len(level.rows):
                 return self.end_level(now, settings)
             if level.ends is not None and now >= level.ends:
-                if level.stars() == 0 and str(settings.get("when_failed") or "over") == "stay":
+                if level.stars() == 0 and not level.daily and str(settings.get("when_failed") or "over") == "stay":
                     # More Time: the same board and its finds stay and the clock starts again, until it's passed
                     again = max(30.0, level.ends - level.started)
                     level.started, level.ends = now, now + again
@@ -713,7 +762,10 @@ def global_round(result: dict, channel: str) -> dict | None:
             players.append({"key": row["key"], "name": str(row.get("name") or "Someone")[:40], "words": words})
     if not channel or not result.get("letters") or len(players) < GLOBAL_MIN_PLAYERS:
         return None
-    return {"channel": channel, "level": int(result["number"]), "letters": result["letters"], "players": players}
+    out = {"channel": channel, "level": int(result["number"]), "letters": result["letters"], "players": players}
+    if result.get("daily"):
+        out["daily"] = result["daily"]  # the board checks the letters are that day's and keeps a board for the day
+    return out
 
 
 def seconds_left(level: Level | None, now: float) -> int | None:
@@ -741,12 +793,13 @@ class Book:
         self.level = int(data.get("level") or 1)  # where the game was (it carries on from here next time)
         self.deck: dict = dict(data.get("deck") or {})  # {"<letters>": [seed, next]}: no bloom word repeats early
         self.kept: dict | None = data.get("kept") or None  # the level on when the game last stopped (Level.kept)
+        self.daily = str(data.get("daily") or "")  # the last day a Daily Bloom was played here
 
     def save(self) -> None:
         if self._save is not None and self.path is not None:
             self._save(self.path, {"month": self.month, "rows": self.rows, "best": self.best,
                                    "winners": self.winners[-24:], "level": self.level,
-                                   "deck": self.deck,
+                                   "deck": self.deck, **({"daily": self.daily} if self.daily else {}),
                                    **({"kept": self.kept} if self.kept else {})})
 
     def turn_month(self, month: str, monthly: bool = True) -> dict | None:

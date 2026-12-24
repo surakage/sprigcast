@@ -106,6 +106,13 @@ print(command[0])
 """
 
 
+def drew_with(text: str) -> bool:
+    """Whether the log names the graphics it drew with: the native engine's device and its frames started, or Python's
+    drawing. (Beside a working engine Python's graphics stay closed, so their line isn't there: PR 2318.)"""
+    native = re.search(r"engine: device: \S.*(?: on \S|, feature level \d)", text) and "engine: engine: started" in text
+    return bool(native or re.search(r"graphics: .*, OpenGL \S", text))
+
+
 def problems(text: str) -> list[str]:
     """The lines in a run's log that fail the check (an error, or a warning about import or media trouble)."""
     found = []
@@ -226,7 +233,7 @@ def main() -> int:
     failed = [] if alive else ["SprigCast didn't stay open"]
     if not text:
         failed.append(f"nothing was written to {day_log}")
-    elif "graphics: " not in text:
+    elif not drew_with(text):
         failed.append("the log doesn't say which graphics it drew with: the renderer didn't start")
     elif sys.platform != "win32" and "engine parts: libsprigcore" not in text and "native engine: loaded" not in text:
         # macOS and Linux: the engine's player, mixer and writers (libsprigcore) must be in the download and load,

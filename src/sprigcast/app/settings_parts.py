@@ -34,6 +34,7 @@ def style() -> str:
     return f"""
 #settingsWindow QTabWidget::tab-bar {{ left: 0px; alignment: left; }}
 #settingsWindow QFrame#setRow {{ background: {t.RAISED}; border: 1px solid {t.SECTION_EDGE}; border-radius: 12px; }}
+#settingsWindow QFrame#setSubRow {{ background: transparent; border: none; }}
 #settingsWindow QLabel#setRowName {{ color: {t.TEXT_BRIGHT}; font-weight: 800; background: transparent; }}
 #settingsWindow QLabel#setRowName:disabled {{ color: {t.LABEL}; }}
 #settingsWindow QPushButton#choiceTile, #settingsWindow QFrame#placeCard {{ background: {t.RAISED};
