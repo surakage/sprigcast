@@ -41,7 +41,7 @@ Northern Pike|Esox lucius|Weedy lakes and rivers round the north of the world|Fi
 Walleye|Sander vitreus|Lakes and rivers of northern North America|Fish, mostly yellow perch|Its eyes shine and see well in dim water
 Chain Pickerel|Esox niger|Weedy ponds and streams of eastern North America|Fish, frogs and crayfish|Named for the chain pattern on its sides
 Lake Whitefish|Coregonus clupeaformis|Cold, deep lakes of northern North America|Snails, insect larvae and small clams|Long the main catch of the Great Lakes fishery
-Koi|Cyprinus rubrofuscus|Garden ponds, first bred in Japan|Plants, insects and pond food|Bred for colour from Amur carp in the 1800s
+Koi|Cyprinus rubrofuscus|Garden ponds, first bred in Japan|Plants, insects and pond food|Bred for color from Amur carp in the 1800s
 White Bass|Morone chrysops|Lakes and big rivers of central North America|Small fish, mostly shad|Schools chase bait fish to the surface
 Freshwater Drum|Aplodinotus grunniens|Rivers and lakes of North America|Snails, mussels and crayfish|Males drum with their swim bladder
 Grass Carp|Ctenopharyngodon idella|Rivers and ponds, first of eastern Asia|Water plants|Can eat more than its own weight in plants in a day
@@ -106,8 +106,8 @@ Blacktip Shark|Carcharhinus limbatus|Warm coasts worldwide|Schooling fish|Spins 
 Scalloped Hammerhead|Sphyrna lewini|Warm coasts and seamounts worldwide|Fish, squid and rays|Gathers by day in schools of hundreds
 Great White Shark|Carcharodon carcharias|Cool coasts of every ocean|Seals, sea lions and fish|Keeps its body warmer than the water round it
 Whale Shark|Rhincodon typus|Warm open oceans worldwide|Plankton and small fish|The largest fish alive, and gentle
-Longfin Squid|Doryteuthis pealeii|Coastal waters of the northwest Atlantic|Small fish and shrimp|Changes colour in an instant
-Cuttlefish|Sepia officinalis|Coasts of the eastern Atlantic and Mediterranean|Crabs, shrimp and fish|Can match the colour and pattern of what is behind it
+Longfin Squid|Doryteuthis pealeii|Coastal waters of the northwest Atlantic|Small fish and shrimp|Changes color in an instant
+Cuttlefish|Sepia officinalis|Coasts of the eastern Atlantic and Mediterranean|Crabs, shrimp and fish|Can match the color and pattern of what is behind it
 Common Octopus|Octopus vulgaris|Rocky coasts of warm and mild seas|Crabs, clams and snails|Has three hearts and blue blood
 Blue-ringed Octopus|Hapalochlaena lunulata|Tide pools and reefs of the western Pacific|Small crabs and shrimp|Its rings flash blue as a warning: its bite is venomous
 Giant Pacific Octopus|Enteroctopus dofleini|Cold coasts of the North Pacific|Crabs, clams and fish|The largest octopus

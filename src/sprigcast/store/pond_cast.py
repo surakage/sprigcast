@@ -276,14 +276,19 @@ def _open_book(key: str, name: str, now: float, settings: dict[str, Any], only: 
 
 def _entry_line(name: str, kind: str, e: dict | None) -> str:
     fish = ROW_BY_ID[kind]["name"]
-    if e is None:
-        return f"@{name} you haven't caught {pg.an(fish)} yet."
+    number = f"No. {pg.DEX.get(kind, 0)} "
+    facts = pg.facts_of(kind)
+    note = f" {facts['note']}." if facts else ""
+    if e is None:  # not in their Dex yet: where to look for it
+        return f"@{name} {number}{fish}: not caught yet. {_when_line(kind)}{note}"[:400]
     where = " · ".join(w for w in (pg.SPOTS.get(e.get("spot", ""), {}).get("name", ""), _day(e.get("at", 0))) if w)
     helped = f" Reeled in with {', '.join(e['helped'])}." if e.get("helped") else ""
     board = _log().biggest(kind, "cm", 1000)
     place = next((i for i, r in enumerate(board, 1) if r["key"] == _log().who(name)), 0)
-    return (f"@{name} {fish} ({ROW_BY_ID[kind]['rarity']}): biggest {_size(e)}" + (f", {where}" if where else "")
-            + f". Caught {e['n']}." + (f" #{place} of {len(board)} by size." if place else "") + helped)
+    stars = "★" * int(e.get("stars", 1))
+    return (f"@{name} {number}{fish} ({ROW_BY_ID[kind]['rarity']}): biggest {_size(e)}, {pg.grade(kind, e['cm'])} {stars}"
+            + (f", {where}" if where else "")
+            + f". Caught {e['n']}." + (f" #{place} of {len(board)} by size." if place else "") + helped + note)[:400]
 
 
 def _size_board(what: str, now: float, settings: dict[str, Any]) -> str:
@@ -394,12 +399,12 @@ def _cast_cost(settings: dict[str, Any]) -> int:
 
 
 def _chat_may_cast(place: str, settings: dict[str, Any]) -> bool:
-    """Twitch casts by its channel point reward once one is picked (unless Twitch Chat Casts Too); YouTube has no
+    """Twitch casts by its channel point reward once one is picked and by chat as well while Chat Casts Too is on (it is, unless switched off); YouTube has no
     channel points, so it casts by chat (paid in Leaves); Kick casts by its reward too when one is picked."""
     if place == "twitch" and settings.get("twitch_reward_id"):
-        return bool(settings.get("twitch_chat_too", False))
+        return bool(settings.get("twitch_chat_too", True))
     if place == "kick" and settings.get("kick_reward_id"):
-        return bool(settings.get("twitch_chat_too", False))
+        return bool(settings.get("twitch_chat_too", True))
     return True
 
 
@@ -886,7 +891,9 @@ def _book_answer(data: dict[str, Any]) -> dict[str, Any]:
         return [{k: r[k] for k in ("name", "fish", "cm", "kg")} for r in log_.biggest(pick, by, 10)]
 
     return {"viewer": log_.names.get(key, ""), "found": _book().found(key), "of": pg.FISH_COUNT,
-            "fish": [{"id": k, "name": ROW_BY_ID[k]["name"], "rarity": ROW_BY_ID[k]["rarity"], "type": pg.type_of(k), **e}
+            "dex": pg.dex_of(log_.fish.get(key) or {}),
+            "fish": [{"id": k, "number": pg.DEX.get(k, 0), "name": ROW_BY_ID[k]["name"], "rarity": ROW_BY_ID[k]["rarity"],
+                      "type": pg.type_of(k), "grade": pg.grade(k, e.get("cm", 0)), **pg.facts_of(k), **e}
                      for k, e in log_.pages(key)],
             "longest": board("cm"), "heaviest": board("kg"),
             "helpers": [dict(r) for r in log_.top_helpers(10)]}
@@ -2901,7 +2908,7 @@ def sample_view() -> dict[str, Any]:
 @register(KIND)
 class PondCastSource(Source):
     label = "Pond Cast"
-    defaults = {"command": "cast", "cast_cost": 25, "twitch_chat_too": False, "bits_per_cast": 100, "bits_many": True,
+    defaults = {"command": "cast", "cast_cost": 25, "twitch_chat_too": True, "cast_views": True, "bits_per_cast": 100, "bits_many": True,
                 "sub_casts": 1, "gift_casts": 1, "cast_delay_s": 0, "card_size": "full", "hide_idle": False,
                 "weather": "auto", "frenzy_every_min": 20, "rare_boost": 100, "own_folder": "",
                 "cast_wait_s": 60, "only_live": True, **sg.PLACE_DEFAULTS, "give_leaves": True,
@@ -2949,9 +2956,9 @@ class PondCastSource(Source):
               "cast_cost": "Chat Cast Costs", "twitch_chat_too": "Chat Casts Too", "twitch_reward_id": "Twitch Reward",
               "kick_reward_id": "Kick Reward", "bits_per_cast": "Bits for a Cast", "bits_many": "More Bits, More Casts",
               "sub_casts": "Casts for a Sub", "gift_casts": "Casts for Each Gifted Sub", "cast_delay_s": "Cast Delay",
-              "card_size": "Card Size", "hide_idle": "Hide When Nobody Fishes", "weather": "Weather", "frenzy_every_min": "Feeding Frenzy Every",
+              "card_size": "Card Size", "cast_views": "Follow the Cast", "hide_idle": "Hide When Nobody Fishes", "weather": "Weather", "frenzy_every_min": "Feeding Frenzy Every",
               "rare_boost": "Rare Boost", "own_folder": "Your Own Catches (Picture Folder)"}
-    shows_when = {"hide_idle": ("card_size", ("full",)), "spot_minutes": ("spot", ("rotate",)), "say_spot": ("spot", ("rotate",)),
+    shows_when = {"hide_idle": ("card_size", ("full",)), "cast_views": ("card_size", ("full",)), "spot_minutes": ("spot", ("rotate",)), "say_spot": ("spot", ("rotate",)),
                   "day_from": ("daytime", ("auto",)), "night_from": ("daytime", ("auto",)),
                   "snaps": ("fights", (True,)), "reel_command": ("fights", (True,)),
                   "fight_reels": ("fights", (True,)), "fight_time": ("fights", (True,)),
@@ -2964,7 +2971,7 @@ class PondCastSource(Source):
              "cast_cost": "Leaves; YouTube and Kick", "twitch_chat_too": "!cast as Well as Rewards",
              "bits_per_cast": "0 Means Off", "cast_delay_s": "After the Alert", "frenzy_every_min": "0 Means Never",
              "rare_boost": "Rare, Epic, Legendary", "own_folder": "\"Name (rare).png\"",
-             "card_size": "Small Shows Only While Someone Fishes", "hide_idle": "Shows Again With the Next Cast", "weather": "Wind, Rain, Fog, Storms, Snow: Some Fish Bite Only in Theirs"}
+             "card_size": "Small Shows Only While Someone Fishes", "cast_views": "Behind the Angler, Then Close at the Lure", "hide_idle": "Shows Again With the Next Cast", "weather": "Wind, Rain, Fog, Storms, Snow: Some Fish Bite Only in Theirs"}
     reward_picks = {"twitch_reward_id": ("twitch", lambda: REWARDS.get("twitch")),
                     "kick_reward_id": ("kick", lambda: REWARDS.get("kick"))}
     cards = (("Game", ("command", "cast_wait_s", "only_live", "spot", "spot_minutes", "say_spot", "season",
@@ -2977,7 +2984,7 @@ class PondCastSource(Source):
                               "auto_tournament_min")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "say_catches")),
              ("Board", ("monthly_reset", "say_winner")),
-             ("Card", ("card_size", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+             ("Card", ("card_size", "cast_views", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     step_tabs = {"Who Plays": "Players", "How to Cast": "Casting", "The Pond": "Pond", "Fights": "Fights", "Tournaments": "Tournaments",
                  "Pick a Look": "Look"}
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "only_live", "give_leaves")),
@@ -2989,7 +2996,7 @@ class PondCastSource(Source):
              ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
              ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish", "tournament_wait_s",
                               "auto_tournament_min")),
-             ("Pick a Look", ("card_size", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+             ("Pick a Look", ("card_size", "cast_views", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     sleeps = True
     keeps_picture = True
     sharp = True

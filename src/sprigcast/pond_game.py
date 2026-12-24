@@ -548,6 +548,54 @@ TYPE_WORDS = {"fish": "fish", "fishes": "fish", "shark": "shark", "sharks": "sha
               "octopus": "squid", "octopuses": "squid"}
 
 
+# The Fish Dex: every kind of fish has a number, in the order of KINDS. The numbers are what viewers see ("No. 164")
+# and what the Twitch extension's Dex page is sent, so they must never move: a new fish goes at the END of its table
+# (pond_fish.TABLE for ours, REAL for real ones, which come after) -- tests/test_stream_games.py pins the order.
+DEX = {kind: n for n, kind in enumerate(KINDS, 1)}
+# How a catch is graded by its length against the usual for its kind, the way anglers' record programs name sizes.
+GRADES = ((1.25, "Trophy"), (1.1, "Memorable"), (0.95, "Quality"), (0.8, "Keeper"), (0.0, "Small"))
+
+
+def usual_cm(kind: str) -> float:
+    row = ROW_BY_ID[kind]
+    return sum(row["cm"]) / 2 if row.get("cm") else float(RARITY[row["rarity"]][3])
+
+
+def grade(kind: str, cm: float) -> str:
+    """"Small", "Keeper", "Quality", "Memorable" or "Trophy"."""
+    share = cm / (usual_cm(kind) or 1.0)
+    return next(word for least, word in GRADES if share >= least)
+
+
+def facts_of(kind: str) -> dict[str, str]:
+    """A real fish's {"species", "lives", "eats", "note"}; {} for one of our own."""
+    from sprigcast import pond_facts
+
+    return pond_facts.FACTS.get(ROW_BY_ID[kind]["name"], {}) if kind in ROW_BY_ID and ROW_BY_ID[kind].get("real") else {}
+
+
+def dex_list() -> list[list]:
+    """Every fish for the Dex page, in number order: [number, id, name, type, rarity, real (1) or ours (0)]."""
+    return [[n, kind, ROW_BY_ID[kind]["name"], type_of(kind), ROW_BY_ID[kind]["rarity"], 1 if ROW_BY_ID[kind].get("real") else 0]
+            for kind, n in DEX.items()]
+
+
+def dex_of(mine: dict) -> dict:
+    """One viewer's Dex, small enough to send to the Twitch extension with everything else (under 200 bytes):
+    {"v": which numbers they have caught, as hex (bit n-1 for No. n), "n": how many, "of": all of them,
+    "best": [number, cm] of their longest}. `mine` is their entries in the Log ({kind: {"cm", ...}})."""
+    bits, best = 0, None
+    for kind, entry in (mine or {}).items():
+        n = DEX.get(kind)
+        if not n:
+            continue
+        bits |= 1 << (n - 1)
+        cm = int(entry.get("cm", 0)) if isinstance(entry, dict) else int(entry)
+        if best is None or cm > best[1]:
+            best = [n, cm]
+    return {"v": f"{bits:x}", "n": bin(bits).count("1"), "of": FISH_COUNT, "best": best or []}
+
+
 def type_of(kind: str) -> str:
     """"fish", "shark", "ray", "crustacean", "shellfish" or "squid"."""
     return (ROW_BY_ID.get(kind) or {}).get("group") or "fish"

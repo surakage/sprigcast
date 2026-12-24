@@ -698,7 +698,8 @@ def test_channel_points_bits_and_subs_cast_and_chat_casts_cost_leaves(monkeypatc
     monkeypatch.setitem(pc.REWARDS, "twitch", Reward())
     wallet = {"youtube:9": 30}
     monkeypatch.setattr(pc.sg, "spend", lambda key, n: wallet.get(key, 0) >= n and not wallet.update({key: wallet[key] - n}))
-    settings = {**pc.PondCastSource.defaults, "twitch_reward_id": "r1", "cast_delay_s": 3}
+    settings = {**pc.PondCastSource.defaults, "twitch_reward_id": "r1", "cast_delay_s": 3,
+                "twitch_chat_too": False}  # (on by default: chat casts beside the reward)
     assert pc.heard(StreamEvent("redeem", "twitch", "Fern", "1", reward_id="r1", ref="x"), settings, 0.0) == "cast"
     assert settled == [("x", True)] and not pc.POND.line  # waits Cast Delay for the alert first
     assert pc.heard(StreamEvent("redeem", "twitch", "Fern", "1", reward_id="other"), settings, 0.0) is None
@@ -978,3 +979,32 @@ def test_tournaments_are_scored_the_ways_real_ones_are(monkeypatch, quiet):
     quiet.given.clear()
     pc.end_tournament(settings)
     assert quiet.given == [("twitch:1", 100), ("kick:2", 40)]  # Fern's two outweigh Ivy's one; Ivy has the Big Fish
+
+
+def test_the_fish_dex_keeps_its_numbers_and_fits_in_a_small_message():
+    import json
+    import zlib
+
+    from sprigcast import pond_facts
+    from sprigcast import pond_game as pg
+
+    # A fish's Dex number is shown to viewers and sent to the Twitch extension, so it must never move: add new fish
+    # at the END of their table (ours in pond_fish.TABLE, real ones in REAL), then pin the first 263 again here.
+    assert zlib.crc32(" ".join(pg.KINDS[:263]).encode()) == 4148814495, "the first 263 Dex numbers moved"
+    assert pg.DEX["moss-minnow"] == 1 and pg.DEX["bluegill"] == 163 and pg.DEX["giant-squid"] == 263
+    assert [row[0] for row in pg.dex_list()] == list(range(1, pg.FISH_COUNT + 1))
+
+    everything = pg.dex_of({kind: {"cm": 30 + n} for n, kind in enumerate(pg.KINDS)})
+    assert everything["n"] == everything["of"] == pg.FISH_COUNT and len(json.dumps(everything)) < 200
+    some = pg.dex_of({"bluegill": {"cm": 21}, "moss-minnow": {"cm": 9}, "old-boot": {"cm": 30}, "gone-fish": {"cm": 99}})
+    assert some["n"] == 2 and some["best"] == [163, 21]  # curios and fish that no longer exist don't count
+    assert int(some["v"], 16) == 1 | 1 << 162
+    assert pg.dex_of({}) == {"v": "0", "n": 0, "of": pg.FISH_COUNT, "best": []}
+
+    usual = pg.usual_cm("bluegill")
+    assert [pg.grade("bluegill", usual * share) for share in (0.5, 0.85, 1.0, 1.15, 1.4)] == \
+        ["Small", "Keeper", "Quality", "Memorable", "Trophy"]
+    real = {pg.ROW_BY_ID[k]["name"] for k in pg.KINDS if pg.ROW_BY_ID[k].get("real")}
+    assert real == set(pond_facts.FACTS), "every real fish has its facts, and nothing else does"
+    assert all(len(f["note"]) <= 90 and f["species"] and f["lives"] and f["eats"] for f in pond_facts.FACTS.values())
+    assert pg.facts_of("bluegill")["species"] == "Lepomis macrochirus" and pg.facts_of("moss-minnow") == {}
