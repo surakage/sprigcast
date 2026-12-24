@@ -124,3 +124,12 @@ def test_a_game_can_ask_for_the_partner_picture_name(tmp_path, monkeypatch):
     p.give("twitch:1", "Fern", 83, True, 20)
     p.switch("twitch:1", "Fern", 83, True)
     assert partners.critter_id("twitch:1") == "pilfurr-glimmer"
+
+
+def test_a_game_with_only_a_name_finds_the_partner_or_none(tmp_path, monkeypatch):
+    p = fresh(tmp_path)
+    monkeypatch.setattr(partners, "PARTNERS", p)
+    assert partners.critter_by_name("twitch", "Fern") is None
+    p.choose_starter("twitch:1", "Fern", 7)
+    assert partners.critter_by_name("twitch", "@fern") == "puddlepip"
+    assert partners.critter_by_name("kick", "Fern") is None  # another place is another viewer

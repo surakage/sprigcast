@@ -358,6 +358,22 @@ def critter_id(key: str) -> str | None:
     return f"{row[1].lower()}-glimmer" if glimmer else row[1].lower()
 
 
+_BY_NAME: dict = {"version": -1, "names": {}}  # "place:lower name" -> key, made again only when the record changed
+
+
+def critter_by_name(place: str, name: str) -> str | None:
+    """critter_id() for a game that only has the viewer's place and name (an alert, a card): None when they have no
+    partner. The rule for every game (user 2026-12-24): a viewer with no partner still plays everything, and the
+    game shows no critter for them (never a random one)."""
+    if _BY_NAME["version"] != PARTNERS.version:
+        with PARTNERS.lock:
+            _BY_NAME["names"] = {f"{k.split(':', 1)[0]}:{str(r.get('name') or '').lower()}": k
+                                 for k, r in PARTNERS.viewers.items() if r.get("now")}
+            _BY_NAME["version"] = PARTNERS.version
+    key = _BY_NAME["names"].get(f"{place}:{str(name or '').strip().lstrip('@').lower()}")
+    return critter_id(key) if key else None
+
+
 # Chat words -------------------------------------------------------------------------------------------------------
 
 def _choices(settings: dict[str, Any] | None) -> str:
