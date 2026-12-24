@@ -432,6 +432,32 @@ body.light.overlay #open:active { background: #36443d; box-shadow: none; }
 .points-button:active { background: #f2b53a; box-shadow: none; }
 .bits-button.small { padding: 5px 13px 5px 11px; }
 .bits-button.small .bits { background: none; border: 0; padding: 0; font-size: 14px; }
+/* Doodle Patch (Play › Draw): a white pad, colour dots and brush sizes as flat picks with the pearl ring, the tools as
+   raised buttons, and the prices as the buttons themselves */
+.doodle { display: flex; flex-direction: column; gap: 8px; }
+.doodle .pickers { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.swatches { display: flex; gap: 5px; }
+.swatches button { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.45); }
+.swatches button.on { outline: 2px solid var(--pearl); outline-offset: 2px; }
+.sizes { display: flex; gap: 4px; }
+.sizes button { width: 28px; height: 28px; padding: 0; border-radius: 8px; display: flex; align-items: center;
+  justify-content: center; background: var(--raised); border: 1px solid var(--edge); }
+.sizes button.on { background: var(--pearl); border-color: var(--pearl-edge); }
+.sizes i { display: block; border-radius: 50%; background: var(--text); }
+.sizes button.on i { background: var(--pearl-text); }
+canvas.pad { display: block; width: 100%; aspect-ratio: 16 / 9; background: #fff; border: 1px solid var(--line);
+  border-radius: 8px; touch-action: none; cursor: crosshair; }
+.toolrow { display: flex; gap: 5px; }
+.toolrow .pill.tool { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 5px 4px; border-radius: 999px; border: 1px solid; font-size: 12px; font-weight: 800; }
+.toolrow .pill.tool.on { background: var(--pearl); color: var(--pearl-text); border-color: var(--pearl-edge); box-shadow: none; }
+.counter { font-size: 11px; color: var(--quiet); font-weight: 700; }
+.menu.prices li span small { display: block; font-size: 11px; }
+.primary.small { padding: 5px 14px; border-radius: 999px; border: 1px solid; font-weight: 900; }
+.menu.prices .bits-button.small { width: auto; flex: none; margin: 0; }
+/* five Play pages (Catch, Throw, Words, Bingo, Draw) fit one row at 318 px without sliding */
+.subtabs.many { gap: 2px; padding: 6px 4px; }
+.subtabs.many button { padding: 6px 8px; }
 /* Full look check (user 2026-12-24): a score's unit never splits in two ("golden / acorn coins"): it sits beside the
    number, or goes under it whole; a paragraph above a grid keeps a gap; who a punishment is from sits at the right */
 .board li b { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; column-gap: 5px;

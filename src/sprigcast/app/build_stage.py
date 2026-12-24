@@ -573,7 +573,7 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "ending_cards": ("power", "violet"), "word_bloom": ("bloom", "rose"), "points_games": ("gamepad", "amber"),
     "acorn_toss": ("target", "orange"), "critter_memes": ("chat", "magenta"), "critter_bingo": ("star", "teal"),
     "tier_vote": ("layers", "amber"), "picture_peek": ("eye", "violet"), "letter_race": ("type", "orange"),
-    "pond_cast": ("drop", "teal"),
+    "pond_cast": ("drop", "teal"), "doodle_patch": ("picture", "rose"),
     "critter_faces": ("avatar", "lime"),
     "canopy_quiz": ("info", "yellow"),
     "wheel_puzzle": ("gamepad", "amber"),

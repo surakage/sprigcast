@@ -203,6 +203,9 @@ def ask(kind: str, key: str, name: str, what: str, cost: int, place: str = "twit
         data["waiting"].append(row)
     save()
     log.info("viewer requests: a %s waits for the streamer's OK", kind)
+    from sprigcast import needs_you
+
+    needs_you.ping(kind, "" if more.get("anon") else name)  # SprigCast's alert: only the streamer sees it
     return True, "Sent! The streamer will say yes or no." if kind == "request" else "Sent! It shows once the streamer says yes."
 
 

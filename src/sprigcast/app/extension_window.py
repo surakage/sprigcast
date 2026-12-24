@@ -52,6 +52,7 @@ PARTS = {
     "acorn_toss": ("Throw things at your stream with Leaves or Bits", "Play › Throw"),
     "critter_bingo": ("Free bingo cards that mark themselves", "Play › Bingo"),
     "critter_memes": ("Viewers caption a critter picture", "Spend › Memes"),
+    "doodle_patch": ("Viewers draw a picture; you say yes first", "Play › Draw"),
     "next_stream": ("Countdown and week schedule, shown while you're offline", "Home"),
     "punishments": ("The list, the one counting down and what's owed", "Stream › Punish"),
     "break_guard": ("The next break, the end and the raid", "Stream › Now"),
@@ -65,7 +66,8 @@ ICONS = {"critter_catch": "target", "chat_walkers": "walkers", "fan_crown": "sta
          "first_five": "flag", "word_bloom": "type", "acorn_toss": "target", "punishments": "skull",
          "break_guard": "hourglass", "Commands": "chat", "points": "star", "tier_vote": "bars", "picture_peek": "picture",
          "letter_race": "type", "pond_cast": "drop", "chat_games": "cup",
-         "critter_bingo": "target", "critter_memes": "picture", "next_stream": "calendar"}
+         "critter_bingo": "target", "critter_memes": "picture", "next_stream": "calendar",
+         "doodle_patch": "picture"}
 TAB_ORDER = ("Home", "Stream", "Play", "Spend", "You", "Boards")
 
 

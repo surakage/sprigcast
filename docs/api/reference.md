@@ -59,6 +59,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Critter Faces](#critter-faces)**: [`faces.off`](#facesoff), [`faces.wear`](#faceswear)
   - **[Critter Memes](#critter-memes)**: [`memes.show`](#memesshow), [`memes.skip`](#memesskip)
   - **[Death Count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
+  - **[Doodle Patch](#doodle-patch)**: [`doodles.take_down`](#doodlestake_down)
   - **[Emote Wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
   - **[First Five](#first-five)**: [`firstfive.get`](#firstfiveget), [`firstfive.reset`](#firstfivereset), [`firstfive.resetMonth`](#firstfiveresetmonth)
@@ -3398,6 +3399,16 @@ Pop the gravestone up with the count as it is.
 
 ```json
 {"id": "1", "do": "deaths.show"}
+```
+
+### Doodle Patch
+
+#### `doodles.take_down`
+
+Take the viewer's drawing on screen off now (Doodle Patch).
+
+```json
+{"id": "1", "do": "doodles.take_down"}
 ```
 
 ### Emote Wall

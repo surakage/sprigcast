@@ -23,6 +23,7 @@
 //                            Chat Bot points that changed ([0, 0, 0]: gone), at most 64 KB; and "levels": {"<twitch
 //                            user id>": [place, level, XP into it, XP it takes, XP in all]}, the same way; and
 //                            "pond": {"<twitch user id>": {"v", "n", "of", "best"}}, each viewer's fish Dex
+//   GET  /v1/drawing?id=     a viewer's drawing (Doodle Patch) for the streamer's yes: {"picture"}; deleted as it's taken
 //   GET  /v1/picks           walker picks waiting since the last call: [{"user", "name", "num", "glimmer"}], and
 //                            "acts": what viewers did in the extension since ([{"user", "kind", ...}], see act())
 //   POST /v1/told            body {"told": {"<twitch user id>": "what happened"}}: the answer to a viewer's act,
@@ -39,12 +40,15 @@
 //                            {"num", "starter": true}: pick their starter critter, one of the snapshot's "starters"
 //   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish", ...}: a viewer's act
 //                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
+//                            "drawing" (Doodle Patch) also carries "picture", a data URL of the viewer's drawing (WebP
+//                            or PNG, at most MAX_DRAWING): kept under its own key, never in the act row, and taken
+//                            by SprigCast with GET /v1/drawing (or let go after DRAWING_KEEP_MS)
 //   GET  /v1/told            the answer to the viewer's last act ({"text", "at"} or null)
 //   GET  /v1/pictures        the streamer's own throwables' small pictures ({"throws": {...}}), unless Acorn Toss is hidden
 //
 // Kept per channel (one Durable Object each): the snapshot, what the streamer hides, what's on in their SprigCast, viewers' Twitch ids + names + caught critters,
 // waiting acts (what kind, the Twitch id, what was picked or typed) and the answer to each viewer's last one (5 min), the lists viewers pick from, Next Stream's times,
-// waiting picks, the Chat Bot's commands, viewers' Twitch ids + their points and levels (numbers only), the SprigCast key. A channel
+// viewers' drawings until SprigCast takes them (DRAWING_KEEP_MS at most), waiting picks, the Chat Bot's commands, viewers' Twitch ids + their points and levels (numbers only), the SprigCast key. A channel
 // that sends nothing for 30 days is deleted. Nothing else, no IP addresses.
 // Secrets: EXT_SECRET (the extension's base64 secret), EXT_CLIENT_ID, EXT_OWNER_ID (the developer's Twitch id).
 
@@ -61,11 +65,19 @@ export const MAX_ACTS = 300;
 export const MAX_PICTURES = 120 * 1024;
 export const MAX_PICTURE = 12 * 1024;
 const PICTURE_URL = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
-export const BITS_SKU = /^(catch|throw|snap|boost)-\d{1,5}$/;
+export const BITS_SKU = /^(catch|throw|snap|boost|draw)-\d{1,5}$/;
+// Doodle Patch: one viewer drawing, as a data URL (the extension's 480 x 270 pad), kept apart from the acts until
+// SprigCast takes it; at most DRAWINGS_KEPT wait at once, each at most DRAWING_KEEP_MS
+export const MAX_DRAWING = 32 * 1024;
+const MAX_ACT_READ = 1024 * 1024;  // the most of an act body the helper reads at all
+export const DRAWINGS_KEPT = 40;
+export const DRAWING_KEEP_MS = 10 * 60 * 1000;
+const DRAWING_URL = /^data:image\/(webp|png);base64,[A-Za-z0-9+/]+={0,2}$/;
+export const DRAWING_STYLES = ["corner", "card", "spotlight"];  // Small Corner (points), Big Card, Spotlight (Bits)
 // games that offer a named boost for Bits (a hint, a cast): SprigCast's extension_perks.BOOST_PARTS
 export const BOOST_PARTS = ["word_bloom", "letter_race", "picture_peek", "tier_vote", "pond_cast", "chat_walkers", "punishments"];
 export const ACORN_PER_CALL = 100;  // viewers' Acorn Toss parts in one /v1/points (each its own key)
-const SKU_OF = { catch: "catch-", throw: "throw-", stamp: "throw-", meme: "snap-", boost: "boost-" };  // which products pay for which act  // the products in the developer console (README)
+const SKU_OF = { catch: "catch-", throw: "throw-", stamp: "throw-", meme: "snap-", boost: "boost-", drawing: "draw-" };  // which products pay for which act  // the products in the developer console (README)
 const TXS_KEPT = 2000;  // purchases already used, so one receipt never plays twice
 export const ACT_GAP_MS = 2000;  // one act per viewer every 2 s at most
 export const TOLD_KEEP_MS = 5 * 60 * 1000;
@@ -75,7 +87,7 @@ export const FORGET_AFTER_MS = 30 * 24 * 3600 * 1000;
 export const PARTS = ["break_guard", "punishments", "chat_walkers", "commands", "critter_catch", "fan_crown", "roll_call",
                       "first_five", "word_bloom", "chat_points", "levels", "next_stream", "catch_button",
                       "requests", "acorn_toss", "critter_memes", "quotes", "critter_bingo",
-                      "tier_vote", "picture_peek", "letter_race", "pond_cast"];
+                      "tier_vote", "picture_peek", "letter_race", "pond_cast", "doodle_patch"];
 // Lists viewers pick from (POST /v1/extras), each hidden with its switch
 const EXTRAS = { requests: "requests", throws: "acorn_toss", memes: "critter_memes", quotes: "quotes" };
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -379,7 +391,7 @@ export class ChannelData {
       let acorn = hide.includes("acorn_toss") && hide.includes("critter_memes") ? null
         : await this.storage.get(`acorn:${userId}`);
       if (acorn && hide.includes("acorn_toss")) {  // Acorn Toss hidden: only the saved snaps (Critter Memes) show
-        const snaps = (acorn.p || []).filter(([item]) => item === "snap" || item.startsWith("boost:"));
+        const snaps = (acorn.p || []).filter(([item]) => item === "snap" || item.startsWith("boost:") || item.startsWith("draw:"));
         acorn = snaps.length ? { p: snaps } : null;
       }
       if (acorn) out.acorn = acorn;
@@ -465,7 +477,7 @@ export class ChannelData {
     const hide = await this.hidden();
     const part = kind === "boost" ? (BOOST_PARTS.includes(body.part) ? body.part : "")
       : { punish: "punishments", catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
-          guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss" }[kind];
+          guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss", drawing: "doodle_patch" }[kind];
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
     const last = (await this.storage.get("actAt")) || {};
@@ -510,6 +522,18 @@ export class ChannelData {
       if (body.saved === true) row.saved = true;  // a saved snap from Snap the Streamer (SprigCast checks it)
       if (bits && row.id !== "cam") return "Bits only pay for Snap the Streamer";
       if (!row.id || !(row.top || row.bottom)) return "pick a picture and write a caption";
+    } else if (kind === "drawing") {  // Doodle Patch: Small Corner for points, Big Card and Spotlight for Bits
+      row.style = DRAWING_STYLES.includes(body.style) ? body.style : "";
+      // Bits already used never stop here: the row goes on (a Big Card when the style is wrong, no picture when
+      // the picture is bad) and SprigCast saves the turn in the viewer's Pouch
+      if (bits && (!row.style || row.style === "corner")) row.style = "card";
+      if (!row.style) return "pick how your drawing shows";
+      if (body.saved === true && !bits) row.saved = true;  // a turn saved from a Big Card or Spotlight (SprigCast checks it)
+      if (row.style !== "corner" && !bits && !row.saved) return "that one is for Bits";
+      const url = body.picture;
+      const good = typeof url === "string" && url.length <= MAX_DRAWING && DRAWING_URL.test(url);
+      if (!good && !bits) return "that drawing is too big or isn't a picture";
+      row.id = good ? await this.keepDrawing(url, now) : "";
     } else if (kind === "bingo") {
       row.round = short(body.round, 20);
       if (!row.round) return "no game of Critter Bingo is on";
@@ -529,6 +553,46 @@ export class ChannelData {
     for (const [id, at] of Object.entries(last)) if (now - at > 60000) delete last[id];
     await this.storage.put("actAt", last);
     return "";
+  }
+
+  // A viewer's drawing waits under its own key (a Durable Object value holds at most 128 KB: never in the act row);
+  // the oldest go past DRAWINGS_KEPT, and any older than DRAWING_KEEP_MS
+  async keepDrawing(url, now = Date.now()) {
+    const id = b64urlBytes(crypto.getRandomValues(new Uint8Array(12)));
+    const all = (await this.storage.get("drawings")) || [];
+    const kept = all.filter(([, at]) => now - at < DRAWING_KEEP_MS);
+    const old = all.filter(([, at]) => now - at >= DRAWING_KEEP_MS);
+    kept.push([id, now]);
+    while (kept.length > DRAWINGS_KEPT) old.push(kept.shift());
+    await this.storage.put({ [`drawing:${id}`]: url, drawings: kept });
+    if (old.length) await this.storage.delete(old.map(([k]) => `drawing:${k}`));
+    // wake up by the time this one is due to go, even if no other drawing comes (alarm() sweeps)
+    const due = now + DRAWING_KEEP_MS;
+    const alarm = await this.storage.getAlarm();
+    if (alarm === null || alarm === undefined || alarm > due) await this.storage.setAlarm(due);
+    return id;
+  }
+
+  // Drawings older than DRAWING_KEEP_MS go; the time the next one is due, or 0 when none wait
+  async sweepDrawings(now = Date.now()) {
+    const all = (await this.storage.get("drawings")) || [];
+    const kept = all.filter(([, at]) => now - at < DRAWING_KEEP_MS);
+    const old = all.filter(([, at]) => now - at >= DRAWING_KEEP_MS);
+    if (old.length) {
+      await this.storage.delete(old.map(([k]) => `drawing:${k}`));
+      await this.storage.put("drawings", kept);
+    }
+    return kept.length ? Math.min(...kept.map(([, at]) => at)) + DRAWING_KEEP_MS : 0;
+  }
+
+  // SprigCast takes a drawing once: it's deleted here as it goes
+  async takeDrawing(id) {
+    if (!/^[A-Za-z0-9_-]{8,32}$/.test(String(id || ""))) return null;
+    const url = await this.storage.get(`drawing:${id}`);
+    if (url === undefined) return null;
+    await this.storage.delete(`drawing:${id}`);
+    await this.storage.put("drawings", ((await this.storage.get("drawings")) || []).filter(([k]) => k !== id));
+    return url;
   }
 
   async takeActs() {
@@ -596,7 +660,7 @@ export class Channel {
     if (op === "set-key") {
       await this.data.setKey(body.key, now);
       await this.data.touch(now);
-      await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      await this.forgetLater(now);
       return reply({ ok: true });
     }
     if (op === "pairing") return reply(await this.data.pairing());
@@ -608,7 +672,7 @@ export class Channel {
     if (op === "snapshot") {
       await this.data.setSnapshot(body.text);
       await this.data.touch(now);
-      await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      await this.forgetLater(now);
       if (now - this.lastSent >= 1000) {
         this.lastSent = now;
         await broadcast(this.env, body.channel, await this.data.shown()).catch(() => false);
@@ -618,7 +682,7 @@ export class Channel {
     if (op === "setup") {
       await this.data.setSetup(body.parts);
       await this.data.touch(now);
-      await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      await this.forgetLater(now);
       return reply({ ok: true });
     }
     if (op === "settings") {
@@ -649,6 +713,10 @@ export class Channel {
       return reply({ ok: true });
     }
     if (op === "get-pictures") return reply(await this.data.pictures());
+    if (op === "drawing") {
+      const picture = await this.data.takeDrawing(body.id);
+      return picture ? reply({ picture }) : reply({ error: "that drawing is gone" }, 404);
+    }
     if (op === "extras") {
       await this.data.setExtras(body.extras);
       return reply({ ok: true });
@@ -656,7 +724,7 @@ export class Channel {
     if (op === "schedule") {
       await this.data.setSchedule(body.schedule);
       await this.data.touch(now);
-      await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      await this.forgetLater(now);
       return reply({ ok: true });
     }
     if (op === "told") {
@@ -676,10 +744,20 @@ export class Channel {
     return reply({ error: "not found" }, 404);
   }
 
+  // The 30 day forget moves on, but a sooner alarm (a drawing due to go) stays
+  async forgetLater(now) {
+    const alarm = await this.state.storage.getAlarm();
+    const forget = now + FORGET_AFTER_MS;
+    await this.state.storage.setAlarm(alarm && alarm > now && alarm < forget ? alarm : forget);
+  }
+
   async alarm() {
+    const now = Date.now();
     const seen = (await this.state.storage.get("seen")) || 0;
-    if (Date.now() - seen >= FORGET_AFTER_MS) await this.state.storage.deleteAll();
-    else await this.state.storage.setAlarm(seen + FORGET_AFTER_MS);
+    if (now - seen >= FORGET_AFTER_MS) return this.state.storage.deleteAll();
+    const next = await this.data.sweepDrawings(now);  // a drawing nobody took goes after DRAWING_KEEP_MS
+    const forget = seen + FORGET_AFTER_MS;
+    await this.state.storage.setAlarm(next ? Math.min(next, forget) : forget);
   }
 }
 
@@ -776,6 +854,11 @@ export default {
       if (!claims) return reply({ error: "not signed by Twitch" }, 401);
       return ask(channelStub(env, claims.channel_id), "get-pictures");
     }
+    if (path === "/v1/drawing" && request.method === "GET") {  // SprigCast takes a viewer's drawing (Doodle Patch)
+      const who = await fromSprigCast(request, env);
+      if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
+      return ask(who.stub, "drawing", { id: new URL(request.url).searchParams.get("id") || "" });
+    }
     if (fromApp.includes(path)) {
       const who = await fromSprigCast(request, env);
       if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
@@ -825,13 +908,18 @@ export default {
       const stub = channelStub(env, claims.channel_id);
       if (path === "/v1/told") return ask(stub, "told", { user: claims.user_id });
       const text = await request.text();
-      if (text.length > 4096) return reply({ error: "too big" }, 413);
+      // never read past MAX_ACT_READ (the extension never sends that); a drawing too big for MAX_DRAWING goes
+      // on to act(), so Bits already used for it end as a saved turn and are never lost here
+      if (text.length > MAX_ACT_READ) return reply({ error: "too big" }, 413);
       let act = {};
       try {
         act = JSON.parse(text) || {};
       } catch {
         return reply({ error: "not JSON" }, 400);
       }
+      if (text.length > 4096 && act.kind !== "drawing") return reply({ error: "too big" }, 413);  // only a drawing is big
+      if (text.length > MAX_DRAWING + 4096 && !act.receipt) return reply({ error: "too big" }, 413);
+      if (typeof act.picture === "string" && act.picture.length > MAX_DRAWING) act.picture = "";  // act() says why
       const receipt = act.receipt;
       delete act.receipt;
       delete act.bits;  // only a checked receipt says Bits were used

@@ -1078,6 +1078,9 @@ class MainWindow(QMainWindow):
 
         self.tray = Tray(self)  # Settings → General → Startup; the icon only while that is on
         self.tray.sync()
+        from sprigcast.app import needs_you_alert
+
+        needs_you_alert.attach(self)  # Needs You: a card + chime when a viewer sends something for your yes or no
         self.camera = None  # SprigCast Camera (Settings → Video → Virtual camera), see _sync_camera
         self._camera_timer = QTimer(self, interval=1000)
         self._camera_timer.timeout.connect(self._poll_camera)
@@ -4934,6 +4937,7 @@ class MainWindow(QMainWindow):
 
         popup = top_list(self)
         theme.rounded_menus(popup)
+        alert = getattr(self, "needs_you", None)
         for action in self.menuBar().actions():
             menu = action.menu()
             if menu is None:
@@ -4943,6 +4947,8 @@ class MainWindow(QMainWindow):
             entry.setText(name)
             icon, colour = self.MENU_ICONS.get(name, ("shapes", "slate"))
             entry.setIcon(icons.press_tile_icon(icon, colour, 24))
+        if alert is not None:
+            alert.menu_entry(popup)  # "Waiting for You (3)" first, while viewers' things wait for your yes
         return popup
 
     def _open_menus(self) -> None:
