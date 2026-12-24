@@ -26,7 +26,7 @@ const state = { token: "", linked: false, snapshot: {}, journal: null, walker: n
                 note: "", commands: [], points: null, level: null, loadedAt: 0, schedule: null, requests: [], throws: [],
                 memes: null, quotes: [], play: "", spend: "", item: "", meme: "", bitsOn: false, products: {},
                 productsAsked: false, pending: null, pay: "", saved: false, acorn: null, many: 1, fromPouch: "",
-                pictures: {}, picturesAsked: "",
+                pictures: {}, picturesAsked: "", opened: {},
                 message: "" };
 
 const $ = (id) => document.getElementById(id);
@@ -113,6 +113,26 @@ function tabsOn() {
   if (BOARDS.some(([id]) => on.has(id))) tabs.push(["boards", "Boards"]);
   if ((state.quotes || []).length) tabs.push(["quotes", "Quotes"]);
   return tabs;
+}
+
+// The top row holds a few groups, not one tab per feature, so everything fits the panel without sliding and a
+// new game lands inside a group that's already there. A group with one page on shows as that page.
+const TAB_GROUPS = [
+  ["home", "Home", ["home"]],
+  ["live", "Stream", ["stream", "punish", "commands", "quotes"]],
+  ["play", "Play", ["play"]],
+  ["spend", "Spend", ["spend"]],
+  ["mine", "You", ["walker", "dex"]],
+  ["boards", "Boards", ["boards"]],
+];
+const PAGE_NAMES = { stream: "Now" };
+
+function groupsOn(tabs) {
+  const names = new Map(tabs);
+  return TAB_GROUPS.map(([id, label, pages]) => {
+    const on = pages.filter((page) => names.has(page));
+    return [id, on.length === 1 ? names.get(on[0]) : label, on];
+  }).filter(([, , on]) => on.length);
 }
 
 async function ask(path, options = {}) {
@@ -1070,13 +1090,23 @@ function draw() {
   const slid = nav.scrollLeft;
   if (state.tab !== nav.dataset.tab) delete nav.dataset.fitted;  // a new pick: slide it into view once
   nav.dataset.tab = state.tab;
-  nav.replaceChildren(...tabs.map(([id, label]) => el("button", {
-    type: "button", role: "tab", "aria-selected": id === state.tab ? "true" : "false",
-    onclick: () => openTab(id),
+  const groups = groupsOn(tabs);
+  const [group, , pages] = groups.find(([, , on]) => on.includes(state.tab)) || ["", "", []];
+  state.opened[group] = state.tab;  // coming back to a group opens the page last looked at
+  nav.replaceChildren(...groups.map(([id, label, on]) => el("button", {
+    type: "button", role: "tab", "aria-selected": id === group ? "true" : "false",
+    onclick: () => openTab(on.includes(state.opened[id]) ? state.opened[id] : on[0]),
   }, label)));
   nav.scrollLeft = slid;
   const view = $("view");
   view.replaceChildren();
+  if (pages.length > 1) {
+    const names = new Map(tabs);
+    view.append(el("nav", { class: "subtabs", role: "tablist" }, pages.map((id) => el("button", {
+      type: "button", role: "tab", "aria-selected": id === state.tab ? "true" : "false",
+      onclick: () => openTab(id),
+    }, PAGE_NAMES[id] || names.get(id)))));
+  }
   if (state.note) view.append(el("p", { class: "note" }, state.note));
   if (tabs.length === 1) {
     if (state.schedule && state.schedule.next) view.append(nextStreamCard());
@@ -1143,6 +1173,10 @@ async function start() {
       app.hidden = !app.hidden;
       open.setAttribute("aria-expanded", String(!app.hidden));
     });
+  }
+  // Twitch's own theme: the page follows it (flat look, Dark and Light)
+  if (window.Twitch.ext.onContext) {
+    window.Twitch.ext.onContext((context) => document.body.classList.toggle("light", context.theme === "light"));
   }
   if (window.Twitch.ext.onVisibilityChanged) {  // Twitch hides the panel or overlay: same as a background tab
     window.Twitch.ext.onVisibilityChanged((visible) => {
