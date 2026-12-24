@@ -661,8 +661,9 @@ PICK_TEXT = "#14201a" if mode_in_use != "light" else "#fffffb"  # (a hair off wh
 
 
 def pick_fill() -> str:
-    """The picked side of a pick-one switch (Live | Build, Both | Horizontal | Vertical): silver, shaded in."""
-    return pearl_fill(PICK_FILL) if mode_in_use != "light" else raised(PICK_FILL, 0.12, -0.06)
+    """The picked side of a pick-one switch (Live | Build, Both | Horizontal | Vertical): silver in Dark, charcoal in
+    Light, one flat fill (Petal 415, user OK: picks stay flat, a ledge always means "press me")."""
+    return PICK_FILL
 
 
 def pick_checked(selector: str) -> str:
