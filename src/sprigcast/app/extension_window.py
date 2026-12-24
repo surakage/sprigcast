@@ -372,6 +372,8 @@ class ExtensionWindow(RailWindow):
         self.foot_note = QLabel(tr("You can keep this open while you read the code on Twitch."))
         self.foot_note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
         self.foot.insertWidget(0, self.foot_note)  # (Petal set 5) only while it isn't connected
+        m = self.foot.contentsMargins()
+        self.foot.setContentsMargins(24, m.top(), m.right(), m.bottom())  # (Petal 420) on the bar titles' edge
         self.card = extension_card.ExtensionCard(self)  # the link's pairing logic and boxes, lent to the Connect page
         self.card.hide()
         self._paired: bool | None = None

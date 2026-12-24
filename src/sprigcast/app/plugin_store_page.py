@@ -610,7 +610,7 @@ class PluginStorePage(QWidget):
         top.setSpacing(12)
         self.search = QLineEdit()
         self.search.setObjectName("storeSearch")
-        self.search.setPlaceholderText(tr("Search plugins"))
+        self.search.setPlaceholderText(tt("Search Plugins"))
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("search", theme.LABEL, 16), QLineEdit.ActionPosition.LeadingPosition)
         self.search.setMinimumWidth(200)
@@ -809,11 +809,26 @@ class PluginStorePage(QWidget):
             words = tt("Chat") if narrow else tt("Chat && Community")
             if chat.text() != words:
                 chat.setText(words)
+                self._even_picks(narrow)
         room = self.width() - self.EDGES - 3 * self.grid.horizontalSpacing()
         columns = 4 if room >= 4 * self.CARD_LEAST else 3
         if columns != self.columns:
             self.columns = columns
             self._apply_filter()
+
+    def _even_picks(self, even: bool) -> None:
+        """(Petal 420) narrow: every pick as wide as the widest, its words centred, so the gaps are even; wide: each
+        as wide as its words (six even ones there would be far too wide)."""
+        from sprigcast.app.segmented import room_for_bold
+
+        buttons = list(self.shelves.buttons.values())
+        for button in buttons:
+            room_for_bold(button)
+        if even:
+            widest = max(b.minimumWidth() for b in buttons)
+            for button in buttons:
+                button.setMinimumWidth(widest)
+        self.shelves.adjustSize()
 
     def show_details(self, plugin) -> None:
         """One plugin's page, over the shelf (Back returns to it where it was)."""

@@ -707,7 +707,7 @@ class OptimizeWizard(CardWindow):
                                                                         ""))
             return frame, box, cards.flat_bar_row(frame)
 
-        self.best_card, best, top = part(machine_words("Best For This PC", title=True), (24, 12, 20, 14), 10, True)
+        self.best_card, best, top = part(machine_words("Best for This PC", title=True), (24, 12, 20, 14), 10, True)
         top.addStretch(1)
         self.grow_label = _label("", KICKER_STYLE)
         self.grow_label.setWordWrap(False)
@@ -1016,11 +1016,11 @@ class OptimizeWizard(CardWindow):
     def _show_upload_source(self, typed: bool = False) -> None:
         source = self.profile.extra.get("upload_source")
         if typed:
-            text = "Typed in"
+            text = "Typed in."
         elif source:
-            text = f"Measured with {'a hidden Twitch test stream' if source == 'Twitch' else 'a speed test'}"
+            text = f"Measured with {'a hidden Twitch test stream' if source == 'Twitch' else 'a speed test'}."
         else:
-            text = "Not measured: type it in, or test again" if not self.profile.upload_kbps else ""
+            text = "Not measured: type it in, or test again." if not self.profile.upload_kbps else ""
         self.upload_label.setText(tr(text))
 
     def test_upload_again(self) -> None:
@@ -1128,7 +1128,7 @@ class OptimizeWizard(CardWindow):
         self.upload_row.setVisible(p.wants_stream)
         usable = optimize.usable_upload(p)
         proven = (usable or 0) > (p.upload_kbps or 0)
-        self.upload_gauge.set(upload, (f"of {usable / 1000:.1f} Mbps" + (" (your streams)" if proven else ""))
+        self.upload_gauge.set(upload, (f"Of {usable / 1000:.1f} Mbps" + (" (your streams)" if proven else ""))
                               if upload is not None else "Type your speed below")
         _clear(self.chips)
         from sprigcast.output.stream import SERVICES

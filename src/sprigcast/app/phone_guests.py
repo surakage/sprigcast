@@ -194,7 +194,9 @@ class PhoneGuestsWindow(RailWindow):
         else:  # the phone's browser page: chat only
             note = QLabel(tr("Chat only. For its camera or screen, use the Companion app."))
             note.setWordWrap(True)
-            note.setStyleSheet(theme.MUTED_STYLE + f"; background: transparent; padding-left: {TILE + 14}px;")
+            note.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
+            note.setIndent(0)
+            note.setContentsMargins(TILE + 14, 0, 0, 0)  # (Petal 420) on the name's edge
             box.addWidget(note)
         return card
 
@@ -231,11 +233,15 @@ class PhoneGuestsWindow(RailWindow):
         row = SetRow("Camera From Anywhere", switch, words)
         row.setStyleSheet("#setRow { background: transparent; border: none; }")  # (inside the phone's row: no line)
         row.setMinimumHeight(0)
+        m = row.layout().contentsMargins()
+        row.layout().setContentsMargins(0, m.top(), 0, m.bottom())  # (Petal 420) on the name's edge
+        row.label.setIndent(0)
         col.addWidget(row)
         note = QLabel(words)
         note.setObjectName("awayNote")
         note.setWordWrap(True)
-        note.setStyleSheet(theme.MUTED_STYLE + "; background: transparent; padding-left: 2px;")
+        note.setStyleSheet(theme.MUTED_STYLE + "; background: transparent; padding-left: 0px;")
+        note.setIndent(0)
         col.addWidget(note)
         return holder
 
