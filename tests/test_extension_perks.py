@@ -166,9 +166,9 @@ def test_the_packed_extension_has_every_fish_in_number_order_with_a_small_pictur
     import json
     from pathlib import Path
 
-    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtWidgets import QApplication
 
-    QGuiApplication.instance() or QGuiApplication([])
+    QApplication.instance() or QApplication([])
     from sprigcast import pond_game
 
     path = Path(__file__).resolve().parents[1] / "integrations" / "twitch-extension" / "tools" / "pack.py"
