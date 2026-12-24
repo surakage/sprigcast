@@ -11,8 +11,8 @@ How it works:
 * A viewer picks one of three starters (!starter <name>, or the Twitch extension): their first partner, level 5.
 * Every critter a viewer owns keeps its own level. The partner earns the XP the viewer earns in chat (chat_bot's
   add_xp calls feed()), on the chat levels curve (chat_levels.need).
-* A Sprout grows into its family's Bloomed form at Lv 15 (GROW_BLOOMED), a Bloomed into its Elder at Lv 30 (GROW_ELDER),
-  (30). The families are already in village.json: a Sprout, then the Bloomed (and Elder) numbered right after it.
+* A Sprout grows into its family's Bloomed form at Lv 15 (GROW_BLOOMED), a Bloomed into its Elder at Lv 30 (GROW_ELDER).
+  The families are already in village.json: a Sprout, then the Bloomed (and Elder) numbered right after it.
   A last form, a critter that never grows and a Guardian only level up. A Glimmer grows into a Glimmer.
 * Critter Catch hands over each catch at its level (caught()); !walker <name> switches to any owned critter.
 
