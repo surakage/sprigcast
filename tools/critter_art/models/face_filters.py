@@ -277,8 +277,23 @@ for name in (WANT or FILTERS):
             for i, e in enumerate(sorted(ears, key=lambda e: e.matrix_world.translation.x)):
                 for o in parts:
                     o.hide_render = o not in mine[e]
+                # whole and close up: the ear's own frame, tip and all, with nothing of the head cut out of it
+                spots = [o.matrix_world @ Vector(c) for o in mine[e] if o.type == "MESH" for c in o.bound_box]
+                x, z = ((min(v[k] for v in spots) + max(v[k] for v in spots)) / 2 for k in (0, 2))
+                wide, cam = s.camera.data.ortho_scale, s.camera
+                was = cam.matrix_world.copy()
+                size = 1.15 * max(max(v[k] for v in spots) - min(v[k] for v in spots) for k in (0, 2))
+                cam.location, cam.rotation_euler, cam.data.ortho_scale = (x, -10, z), (math.pi / 2, 0, 0), size
+                held = [o for o in bpy.context.scene.objects if o.is_holdout]
+                for o in held:
+                    o.hide_render = True
                 shoot(os.path.join(OUT, f"{stem}-ear{i}.png"))
-                info["ears"].append({"pivot": at(e.matrix_world.translation), "side": -1 if i == 0 else 1})
+                for o in held:
+                    o.hide_render = False
+                cam.matrix_world, cam.data.ortho_scale = was, wide
+                g = e.matrix_world.translation
+                info["ears"].append({"pivot": [px / 2 + (g.x - x) * px / size, px / 2 - (g.z - z) * px / size],
+                                     "side": -1 if i == 0 else 1})
             for o in parts:
                 o.hide_render = any(o in m for m in mine.values())
         json.dump(info, open(os.path.join(OUT, stem + ".json"), "w"))

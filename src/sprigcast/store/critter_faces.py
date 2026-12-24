@@ -13,8 +13,8 @@ How they're made (user 2026-12-23: "this need a deep dive rework and research on
   points the face finder tracks, so it sits on your own eyes, nose and mouth and bends when you talk or smile. It takes
   your face's own light and shadow, measured against your face's average, so it reads the same on every skin.
 - Ears grow from the top of your head and bounce a little; hats, specs and masks are worn at your eyes.
-- Fruit ("turn the streamer into the fruit", "a floating banana"): you're taken out of your camera (the room behind you
-  shows), a scan of a real fruit floats where you were, whole and matte, and your own eyes, brows and mouth go on it, so
+- Fruit ("turn the streamer into the fruit", "a floating banana"): a plain colour, or your own room without you, covers
+  your camera, a scan of a real fruit floats where you were, whole and matte, and your own eyes, brows and mouth go on it, so
   it talks and blinks as you do. It follows, tilts and turns with your head.
 - Every filter reacts: talking, opening wide or blinking sets something off (a yawn of Zs, a carrot to munch, a roar,
   swirling leaves, petals and a butterfly, a glint, floating hearts, glowing spores, fireflies, a burst of sparkles).
@@ -25,6 +25,7 @@ shows on light skin); lines on the skin (the Bunny's whiskers) are dark on light
 from the skin the camera sees; your own eyes and mouth always show, with an ink ring round the eyes.
 
     Filter               the one on now (None: off)
+    Behind the Fruit     Black, Green, Blue, or My Room (the room behind you, a soft guess where the camera never saw it)
     Chat Can Pick        viewers type !face <name> (or !face for the list) for Leaves (the Chat Bot's points)
     Each Pick Costs      Leaves a pick costs (200)
     Reward               a channel point reward from Tools → Rewards (one that asks for text): the viewer types a
@@ -383,14 +384,15 @@ def _match(looks: dict, faces: list[dict], w: int, h: int) -> list:
 #   paint  face paint on the face map, stretched over the mesh by the engine (it lines up with your own eyes, nose
 #          and mouth and bends when you talk), with ears growing from the top of the head
 #   props  pictures worn at the eyes: specs, hearts, the crown, the toadstool, the leaf mask, sparkles
-#   fruit  you become the fruit: the engine covers you with the room behind you, the fruit floats where you were, and
+#   fruit  you become the fruit: a plain colour or the room behind you covers the camera, the fruit floats where you were, and
 #          your own eyes, brows and mouth go on it (live, with soft edges, the skin round them in the fruit's colour)
 # Paint and fruit are the engine's (drawn.FACES). Without it, paint filters show their ears only and fruit waits (the
 # leaf's status says so).
 
 PAINT = ("sloth", "bunny", "bear", "fox")
+BACKGROUNDS = {"black": (0, 0, 0), "green": (0, 177, 64), "blue": (0, 71, 187)}  # (the usual screen green and blue)
 PROPS = ("flowers", "glasses", "hearts", "mushroom", "mask", "sparkle")
-EARS = {"bunny": (0.17, 0.14, 0.95, 5.0), "fox": (0.3, 0.11, 0.5, 3.0), "sloth": (0.36, 0.06, 0.32, 3.0),
+EARS = {"bunny": (0.17, 0.17, 1.0, 5.0), "fox": (0.3, 0.15, 0.62, 3.0), "sloth": (0.36, 0.09, 0.38, 3.0),
         "bear": (0.42, 0.12, 0.3, 3.0)}  # spread, lift (shares of the face's height), height, bounce (degrees)
 
 
@@ -454,13 +456,19 @@ def _ears(d, name: str, look: Look, t: float, size: float, extras: bool) -> None
     v = look.v
     spread, lift, tall, swing = EARS.get(name, (0.3, 0.1, 0.4, 3.0))
     crown = v["top"] + v["up"] * v["tall"] * lift
+    ears = ARTWORK.info()["ears"].get(name, ())
+    whole = 1.0  # ears stay whole: shorter when there's no room above the head (user 2026-12-23: "bunny ears is clipped")
+    for ear in ears:
+        root = crown + v["right"] * ear["side"] * spread * v["tall"] * size * v["turn"]
+        reach = tall * v["tall"] * size * ear["pivot"][1] / max(1, ear["box"][3]) * 1.04
+        whole = min(whole, max(0.35, (float(root[1]) - 4) / max(1.0, reach)))
     look.ear_lag += (max(-0.35, min(0.35, -look.roll_speed * 0.12)) - look.ear_lag) * 0.25
-    for ear in ARTWORK.info()["ears"].get(name, ()):
+    for ear in ears:
         image = ARTWORK.image(ear["file"])
         if image is None:
             continue
         side = ear["side"]
-        k = tall * v["tall"] * size / max(1, ear["box"][3])
+        k = tall * v["tall"] * size * whole / max(1, ear["box"][3])
         angle = 0.0
         if extras:
             angle = side * swing * math.sin(t * 9.0 + side) + math.degrees(look.ear_lag) * 0.6
@@ -480,6 +488,34 @@ def _prop(d, name: str, look: Look, size: float, info: dict) -> None:
               math.degrees(v["roll"]), v["turn"])
 
 
+def behind_fruit(d, looks, now: float, background: str = "black") -> None:
+    """What's behind the fruit, over the camera's own picture and drawn before any fruit: a plain colour (user
+    2026-12-23: "layer a background maybe black or an option for green, blue"), which needs nobody cut out, or the
+    streamer's own room with them taken out of it."""
+    if not engine_can():
+        return
+    cameras: dict[str, tuple[float, dict]] = {}
+    for look in looks:
+        if look.mesh is not None and look.face.get("leaf"):
+            source, fade = str(look.face.get("source")), look.fade(now)
+            if fade > cameras.get(source, (0.0, {}))[0]:
+                cameras[source] = (fade, look.face)
+    for fade, face in cameras.values():
+        colour = BACKGROUNDS.get(background)
+        if colour is None:
+            d.hide_person(face, fade)
+            continue
+        a, b, c, _ = (np.array((x * d.width, y * d.height)) for x, y in face["leaf"])
+        if (b - a)[0] * (c - a)[1] - (b - a)[1] * (c - a)[0] < 0:  # a mirrored camera: its corners the other way round
+            a, b, c = b, a, c + b - a
+        d.save()
+        d.opacity(fade)
+        d.translate(float(a[0]), float(a[1]))
+        d.rotate(math.degrees(math.atan2(*(b - a)[::-1])))
+        d.fill((*colour, 255), 0, 0, float(np.linalg.norm(b - a)), float(np.linalg.norm(c - a)))
+        d.restore()
+
+
 def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview: bool = False) -> None:
     """The fruit floats where the streamer was, turned as their head is (a picture for every few degrees, one fading
     into the next), with their own eyes, brows and mouth on it. The Preview has no camera: a stand-in's go on it."""
@@ -496,8 +532,6 @@ def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview:
         k = min(k, 0.9 * (bottom - top) / bh)
         half, room = bh * k / 2, bottom - top
         at[1] = min(max(float(at[1]), top + half - room * 0.05), bottom - half + room * 0.1)
-    if not preview and not any(on.kind == 3 and on.camera == face.get("source") for on in d.faces):
-        d.hide_person(face)
     turns = sorted(int(a) for a in fruit["turns"])
     yaw = max(turns[0], min(turns[-1], look.yaw))
     near = max(a for a in turns if a <= yaw)
@@ -770,17 +804,18 @@ def _stand_in(d, name: str) -> Look:
 @register(KIND)
 class CritterFacesSource(Source):
     label = "Critter Faces"
-    defaults = {"filter": "sloth", "chat_pick": True, "cost": 200, "reward_id": "", "pick_s": 30, "wait_s": 10,
+    defaults = {"filter": "sloth", "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "pick_s": 30, "wait_s": 10,
                 "size": 100, "extras": True, "say_chat": True}
     ranges = {"cost": (0, 10_000_000, 50, ""), "pick_s": (5, 600, 5, "s"), "wait_s": (0, 600, 1, "s"),
               "size": (60, 160, 5, "%")}
-    choices = {"filter": (("", "None"),) + FILTERS}
-    labels = {"filter": "Filter", "chat_pick": "Chat Can Pick (!face)", "cost": "Each Pick Costs",
+    choices = {"filter": (("", "None"),) + FILTERS,
+               "background": (("black", "Black"), ("green", "Green"), ("blue", "Blue"), ("room", "My Room"))}
+    labels = {"filter": "Filter", "background": "Behind the Fruit", "chat_pick": "Chat Can Pick (!face)", "cost": "Each Pick Costs",
               "reward_id": "Reward", "pick_s": "A Pick Lasts", "wait_s": "Wait Between Picks", "size": "Size",
               "extras": "Moving Extras", "say_chat": "Say Each Pick In Chat"}
-    cards = (("Filter", ("filter", "size", "extras")), ("Viewers", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s",
+    cards = (("Filter", ("filter", "background", "size", "extras")), ("Viewers", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s",
                                                                   "say_chat")))
-    steps = (("Your Filter", ("filter", "size", "extras")),
+    steps = (("Your Filter", ("filter", "background", "size", "extras")),
              ("Viewers Pick", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s", "say_chat")))
     step_platforms = {}
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # picked from Tools → Rewards
@@ -798,6 +833,8 @@ class CritterFacesSource(Source):
         try:
             d = drawn.Drawn(W, H)
             name = name if name in NAMES else "sloth"
+            if name in FRUIT and (colour := BACKGROUNDS.get(str(s.get("background")))):
+                d.fill((*colour, 255), 0, 0, W, H)
             draw_filter(d, name, _stand_in(d, name), 0.6, _n(s, "size", 100, 60, 160) / 100,
                         bool(s.get("extras", True)), preview=True)
             from PySide6.QtCore import QRectF
@@ -858,6 +895,8 @@ class CritterFacesSource(Source):
         size = _n(self.settings, "size", 100, 60, 160) / 100
         extras = bool(self.settings.get("extras", True))
         d = drawn.Drawn(W, H)
+        if kind == "fruit":
+            behind_fruit(d, self._looks.values(), now, str(self.settings.get("background", "black")))
         for look in self._looks.values():
             draw_filter(d, name, look, now, size, extras)
         return d if drawn.wanted() else d.picture()

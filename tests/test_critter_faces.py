@@ -127,12 +127,14 @@ def meshed(turn=0.0, **more):
     return face(mesh=mesh, local={"mesh": mesh}, leaf=LEAF, source="cam", canvas="b", skin=0.5, **more)
 
 
-def drawn_with(cf, monkeypatch, name, one, able=True):
+def drawn_with(cf, monkeypatch, name, one, able=True, background="room"):
     monkeypatch.setattr(drawn, "ENGINE", True)
     monkeypatch.setattr(drawn, "FACES", able)
     look = cf.Look()
     look.follow(one, 0.0, cf.W, cf.H)
     d = drawn.Drawn(cf.W, cf.H)
+    if name in cf.FRUIT:
+        cf.behind_fruit(d, [look], 0.4, background)
     cf.draw_filter(d, name, look, 0.4, extras=False)
     return d, look
 
@@ -172,6 +174,29 @@ def test_the_fruit_turns_with_the_head(cf, monkeypatch, turn):
     assert any(f"{turn:+03d}" in p.key for p in d.places)
     moved = d.faces[1].points[list(cf.LIPS), 0].mean() - ahead.faces[1].points[list(cf.LIPS), 0].mean()
     assert moved * turn > 0  # the face goes round with it
+
+
+@pytest.mark.parametrize("mirrored", (False, True))
+def test_a_plain_colour_behind_the_fruit_covers_just_the_camera(cf, monkeypatch, mirrored):
+    leaf = ((0.25, 0.5), (0.75, 0.5), (0.25, 1.0), (0.75, 1.0))
+    one = meshed()
+    one["leaf"] = (leaf[1], leaf[0], leaf[3], leaf[2]) if mirrored else leaf
+    d, _ = drawn_with(cf, monkeypatch, "apple", one, background="green")
+    assert [on.kind for on in d.faces] == [2]  # nobody needs cutting out
+    p = d.places[0]
+    a, b, c, e, x, y = p.transform
+    ends = [(x + a * u + c * v, y + b * u + e * v) for u, v in ((p.x, p.y), (p.x + p.w, p.y + p.h))]
+    assert np.allclose(ends, [(0.25 * cf.W, 0.5 * cf.H), (0.75 * cf.W, cf.H)], atol=1)
+
+
+def test_ears_stay_whole_near_the_top(cf):
+    for y in (0.42, 0.38):
+        look = cf.Look()
+        look.follow(face(y=y), 0.0, cf.W, cf.H)
+        d = drawn.Drawn(cf.W, cf.H)
+        cf.draw_filter(d, "bunny", look, 0.3, extras=False)
+        ears = [p for p in d.places if "ear-bunny" in p.key]
+        assert len(ears) == 2 and all(p.transform[5] + p.transform[3] * p.y >= 0 for p in ears)
 
 
 def test_faces_keep_where_the_camera_is():

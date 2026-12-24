@@ -29,10 +29,16 @@ FRUIT = {"banana": (0.44, 0.70, 2.2), "apple": (0.56, 0.50, 1.75), "lemon": (0.5
 PAINT = ["fox", "sloth", "bear", "bunny", "bunny@deep"]
 
 
-def save(im, name):
-    """Halved and cut to what's drawn: {"file", "box": x, y, w, h in the halved picture before the cut}."""
+def save(im, name, root=None):
+    """Halved and cut to what's drawn: {"file", "box": x, y, w, h in the halved picture before the cut}, with a clear
+    edge all round (stretched, a picture drawn to its edge smears). root: an ear's, how far up it fades into the hair."""
     im = im.resize((im.width // HALF, im.height // HALF), Image.LANCZOS)
     box = im.getchannel("A").point(lambda v: 255 if v > 3 else 0).getbbox() or (0, 0, 1, 1)
+    if root:
+        a = np.asarray(im.getchannel("A"), np.float32)
+        up = (box[3] - np.arange(im.height)) / ((box[3] - box[1]) * root)
+        im.putalpha(Image.fromarray((a * np.clip(up, 0, 1)[:, None]).astype(np.uint8)))
+    box = (box[0] - 2, box[1] - 2, box[2] + 2, box[3] + 2)
     im.crop(box).save(os.path.join(OUT, name + ".webp"), "WEBP", quality=88, method=6)
     return {"file": name + ".webp", "box": [box[0], box[1], box[2] - box[0], box[3] - box[1]]}
 
@@ -55,7 +61,7 @@ for name, stem in EARS.items():
     info = json.load(open(os.path.join(SRC, stem + ".json")))
     rows = []
     for i, ear in enumerate(info.get("ears", [])):
-        row = save(Image.open(os.path.join(SRC, f"{stem}-ear{i}.png")).convert("RGBA"), f"ear-{name}-{i}")
+        row = save(Image.open(os.path.join(SRC, f"{stem}-ear{i}.png")).convert("RGBA"), f"ear-{name}-{i}", root=0.14)
         bx, by = row["box"][:2]
         px, py = half(ear["pivot"])
         row.update(pivot=[round(px - bx, 1), round(py - by, 1)], side=ear["side"])
