@@ -128,7 +128,7 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
 # answered "!wave" with "Did you mean !wake?" on the 24/7 stream (user 2026-12-20).
 PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done"),
                                             "chat_walkers": ("jump", "wave", "dance", "sleep", "cheer", "run", "guard",
-                                                             "dodge", "punch", "wins", "champions"),
+                                                             "dodge", "punch", "wins", "champions", "starter", "critter"),
                                             "video_requests": ("skip",), "tier_vote": ("tier",),
                                             "picture_peek": ("peek",), "letter_race": ("letters", "nope"),
                                             "pond_cast": ("pond", "reel", "fishhelp", "dex", "fishdex",
@@ -1676,15 +1676,27 @@ def level_of(key: str, data: dict | None = None) -> int:
     return chat_levels.level_of(xp_of(key), setting) if setting["enabled"] else 0
 
 
+def _feed_partner(key: str, amount: int, platform: str) -> None:
+    """(user 2026-12-24) The viewer's partner critter levels with the XP they earn, and says once when it grows.
+    Quick: a dict change, the file written later on a timer; never raises into the chat bot."""
+    try:
+        from sprigcast import partners
+
+        partners.feed(key, amount, lambda words: _say_own("partners", words, platform, viewer=key))
+    except Exception:  # noqa: BLE001
+        log.info("chat bot: partner critter XP not given", exc_info=True)
+
+
 def add_xp(key: str, amount: int, name: str = "", why: str = "chat", data: dict | None = None) -> int:
     """Give XP (levels on, their place counted, not a bot or you). Says a level-up in their chat, and (Twitch) makes
     them a VIP at vip_level once. The level now (0 for none given)."""
     data = load() if data is None else data
     setting = data["levels"]
     platform = key.split(":", 1)[0]
-    if amount <= 0 or not setting["enabled"] or platform not in setting["places"] or not _owned(key):
+    if amount <= 0 or not _owned(key) or _not_a_viewer(key) or _TRYING.on:
         return 0
-    if _not_a_viewer(key) or _TRYING.on:
+    _feed_partner(key, amount, platform)  # their partner critter earns it too, Levels on or off (partners.py)
+    if not setting["enabled"] or platform not in setting["places"]:
         return 0
     with _LEDGER_LOCK:
         row = _ledger()["viewers"].setdefault(key, {"name": name or key.split(":", 1)[-1], "points": 0, "earned": 0,
