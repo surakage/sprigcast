@@ -347,7 +347,7 @@ class WaitingCard(BadgedGroup):
         self.all_no.setToolTip(tr("Say no to everything waiting: their points go back"))
         self.all_no.clicked.connect(lambda: (viewer_requests.decline_all(), self.refresh()))
         self.all_no.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        self.take_down = _pill("Take Drawing Down")
+        self.take_down = _pill("Take Drawing Down", theme.SMALL_PILL_STYLE)  # a raised pill, as tall as No to All
         self.take_down.setToolTip(tr("The viewer's drawing on stream goes now (Doodle Patch)"))
         self.take_down.clicked.connect(self._take_down)
         self.take_down.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
@@ -358,11 +358,19 @@ class WaitingCard(BadgedGroup):
                                  "A card at the top right of SprigCast says what came in (only you see it)"),
                                 ("Alert Chime", needs_you_alert.CHIME_KEY,
                                  "A soft chime in your headphones (Listen through), never on the stream")):
-            box = QCheckBox(tr(label))
-            box.setToolTip(tr(tip))
-            box.setChecked(QSettings().value(key, True, type=bool))
-            box.toggled.connect(lambda on, key=key: QSettings().setValue(key, bool(on)))
-            ends.addWidget(box)
+            from sprigcast.app.live_stage import Switch
+
+            words = QLabel(tt(label))
+            words.setToolTip(tr(tip))
+            words.setStyleSheet(f"color: {theme.TEXT}")
+            switch = Switch()
+            switch.setAccessibleName(tt(label))
+            switch.setToolTip(tr(tip))
+            switch.setChecked(QSettings().value(key, True, type=bool))
+            switch.toggled.connect(lambda on, key=key: QSettings().setValue(key, bool(on)))
+            ends.addWidget(words)
+            ends.addWidget(switch)
+            ends.addSpacing(10)
         ends.addStretch(1)
         ends.addWidget(self.take_down)
         ends.addWidget(self.all_no)

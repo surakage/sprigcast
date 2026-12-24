@@ -76,12 +76,12 @@ def test_the_card_comes_in_rings_once_for_a_burst_then_folds_into_the_count(wind
     alert.tick()
     assert alert.card.isVisible() and not alert.chip.isVisible()
     assert alert.card.title.text().replace("\u200b", "").endswith("sent a drawing and 2 more")
-    assert alert.card.under.text() == "3 waiting for your yes or no"
+    assert alert.card.under.text() == "3 waiting for your yes or no."
     assert len(rung) == 1  # three at once ring once
     alert.slide.setCurrentTime(alert.slide.duration())  # slid all the way in
     assert alert.card.geometry().right() <= win.width()
     alert.later()
-    assert not alert.card.isVisible() and alert.chip.isVisible() and "3 waiting" in alert.chip.text()
+    assert not alert.card.isVisible() and alert.chip.isVisible() and "3 Waiting" in alert.chip.text()
     assert alert.chip.geometry().right() <= win.width() - needs_you_alert.MARGIN + 1
     alert.chip.click()
     assert opened == ["waiting"]

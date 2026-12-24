@@ -20,11 +20,11 @@ import threading
 import time
 
 import numpy as np
-from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QSettings, Qt, QTimer
+from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QSettings, QSize, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast import needs_you
-from sprigcast.app import theme
+from sprigcast.app import icons, theme
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -34,7 +34,8 @@ CHIME_KEY = "alerts/needs_you_chime"
 CARD_S = 8  # the card stays this long, then folds into the chip
 QUIET_S = 4  # one chime at most this often (ten memes at once ring once)
 MARGIN = 14
-CARD_W = 330
+CARD_W = 300  # at most: never wider than the right-hand panel under it (Petal), so canvas tools stay clear
+TILE = 28
 
 
 def card_on() -> bool:
@@ -80,6 +81,17 @@ def play_to_me(device: str | None) -> None:
     threading.Thread(target=run, name="sprigcast-needs-you-chime", daemon=True).start()
 
 
+def go_pill() -> str:
+    """Look Now: the raised green pill, the same height and round ends as Later (SMALL_PILL_STYLE), lit the shared
+    way (theme.lit_fill + raise_up: a light line inside the top, a deeper lower rim, no blur)."""
+    rim = theme.shade(theme.ACCENT, -0.25)
+    return theme.raise_up(
+        f"QPushButton {{ background: {theme.lit_fill(theme.ACCENT)}; color: {theme.ACCENT_TEXT}; border: 1px solid {rim};"
+        f" border-radius: 13px; padding: 6px 13px; font-weight: 800; }}"
+        f"QPushButton:hover {{ background: {theme.lit_fill(theme.ACCENT_HOVER)}; }}"
+        f"QPushButton:pressed {{ background: {theme.ACCENT}; }}")
+
+
 class NeedsYouCard(QFrame):
     """The card that slides in: an hourglass, what came in, what else waits, Look Now and Later."""
 
@@ -95,8 +107,9 @@ class NeedsYouCard(QFrame):
         box.setSpacing(8)
         top = QHBoxLayout()
         top.setSpacing(10)
-        self.mark = QLabel("⏳")
-        self.mark.setStyleSheet("font-size: 20px;")
+        self.mark = QLabel()  # the app's hourglass on an amber tile: amber is the waiting colour (Petal)
+        self.mark.setPixmap(icons.tile_icon("hourglass", "amber", size=TILE).pixmap(QSize(TILE, TILE)))
+        self.mark.setFixedSize(TILE, TILE)
         top.addWidget(self.mark, 0, Qt.AlignmentFlag.AlignTop)
         words = QVBoxLayout()
         words.setSpacing(2)
@@ -116,7 +129,7 @@ class NeedsYouCard(QFrame):
         self.later.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.later.clicked.connect(later)
         self.look = QPushButton(tt("Look Now"))
-        self.look.setStyleSheet(theme.PRIMARY_STYLE)
+        self.look.setStyleSheet(go_pill())
         self.look.clicked.connect(look)
         for b in (self.later, self.look):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -124,17 +137,18 @@ class NeedsYouCard(QFrame):
         box.addLayout(buttons)
         self.hide()
 
-    def fill(self, title: str, under: str) -> None:
+    def fill(self, title: str, under: str, width: int = CARD_W) -> None:
+        self.setFixedWidth(width)
         # a 25-letter name with no space breaks onto the next line instead of running off the card
         self.title.setText(" ".join(w if len(w) <= 14 else "\u200b".join(w[i:i + 14] for i in range(0, len(w), 14))
                                     for w in title.split(" ")))
         self.under.setText(under)
         self.under.setVisible(bool(under))
-        room = CARD_W - 28 - self.mark.sizeHint().width() - 10  # the card's margins, the hourglass and its gap
+        room = width - 28 - TILE - 10  # the card's margins, the hourglass and its gap
         for label in (self.title, self.under):
             label.setFixedWidth(room)
             label.setFixedHeight(label.heightForWidth(room))  # a wrapped name gets every line it needs
-        self.resize(CARD_W, self.layout().totalHeightForWidth(CARD_W))
+        self.resize(width, self.layout().totalHeightForWidth(width))
 
 
 class NeedsYouAlert:
@@ -150,8 +164,9 @@ class NeedsYouAlert:
         self.chip = QPushButton(window)
         self.chip.setObjectName("needsYouChip")
         self.chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chip.setStyleSheet(theme.SMALL_PILL_STYLE + f"#needsYouChip {{ background: {theme.SELECT_BG};"
-                                f" color: {theme.SELECT_TEXT}; border-color: {theme.SELECT_EDGE}; font-weight: 800; }}")
+        self.chip.setStyleSheet(theme.SMALL_PILL_STYLE)  # something you press: the plain raised pill (Petal)
+        self.chip.setIcon(icons.tile_icon("hourglass", "amber", size=18))
+        self.chip.setIconSize(QSize(18, 18))
         self.chip.clicked.connect(self.look)
         self.chip.hide()
         self.slide = QPropertyAnimation(self.card, b"pos", self.card)
@@ -183,9 +198,9 @@ class NeedsYouAlert:
             title += " " + tr("and {n} more").format(n=len(pings) - 1)
         rows = self.lists()
         many = sum(r[2] for r in rows)
-        under = tr("{n} waiting for your yes or no").format(n=many) if many > 1 else tr("It waits for your yes or no")
+        under = tr("{n} waiting for your yes or no.").format(n=many) if many > 1 else tr("It waits for your yes or no.")
         if card_on():
-            self.card.fill(title, under)
+            self.card.fill(title, under, self.card_width())
             self.show_card()
         now = time.monotonic()
         if chime_on() and now - self.rung >= QUIET_S:
@@ -212,15 +227,52 @@ class NeedsYouAlert:
 
     # ---- the card and the chip
 
-    def corner(self, widget: QWidget) -> QPoint:
-        """Just under the header (Live | Build, search), at the right: never over the header's own buttons."""
+    def header(self):
         from PySide6.QtWidgets import QToolBar
 
-        top = 0
-        for bar in self.window.findChildren(QToolBar):
-            if bar.isVisible() and bar.objectName() == "modeBar":
-                top = max(top, bar.geometry().bottom() + 1)
+        return next((b for b in self.window.findChildren(QToolBar) if b.objectName() == "modeBar" and b.isVisible()),
+                    None)
+
+    def corner(self, widget: QWidget) -> QPoint:
+        """Just under the header (Live | Build, search), at the right: never over the header's own buttons."""
+        bar = self.header()
+        top = bar.geometry().bottom() + 1 if bar is not None else 0
         return QPoint(self.window.width() - widget.width() - MARGIN, top + 10)
+
+    def card_width(self) -> int:
+        """CARD_W, or the right-hand panel's width when it's narrower, so the card never covers the canvas's tools."""
+        bar = self.header()
+        y = (bar.geometry().bottom() if bar is not None else 0) + 40
+        spot = self.window.childAt(self.window.width() - 30, y)
+        while spot is not None and spot.parentWidget() is not None and spot.parentWidget() is not self.window:
+            parent = spot.parentWidget()
+            if parent.width() > self.window.width() * 0.6:
+                break
+            spot = parent
+        if spot is None or spot is self.card:
+            return CARD_W
+        left = spot.mapTo(self.window, QPoint(0, 0)).x()
+        return max(240, min(CARD_W, self.window.width() - left - 2 * MARGIN + 4))
+
+    def chip_spot(self) -> QPoint:
+        """In the header, just right of the status pill ("Ready to go live"), when there's room before the next thing
+        on the header; else under the header at the right."""
+        bar = self.header()
+        garden = getattr(getattr(self.window, "live_side", None), "garden", None)
+        if bar is not None and garden is not None and garden.isVisible():
+            from PySide6.QtWidgets import QAbstractButton
+
+            box = garden.geometry().translated(garden.parentWidget().mapTo(self.window, QPoint(0, 0)))
+            x = box.right() + 12
+            # the next thing you can see on the header: a button or words (the spacers between them don't count)
+            things = [w for w in bar.findChildren(QAbstractButton) + bar.findChildren(QLabel)
+                      if w.isVisible() and w is not garden and not garden.isAncestorOf(w)
+                      and (not isinstance(w, QLabel) or w.text() or w.pixmap() is not None and not w.pixmap().isNull())]
+            lefts = [w.mapTo(self.window, QPoint(0, 0)).x() for w in things]
+            nxt = min((left for left in lefts if left > box.right()), default=self.window.width())
+            if x + self.chip.width() + 12 <= nxt:
+                return QPoint(x, box.center().y() - self.chip.height() // 2 + 1)
+        return self.corner(self.chip)
 
     def show_card(self) -> None:
         self.chip.hide()
@@ -249,10 +301,10 @@ class NeedsYouAlert:
         if not many:
             self.chip.hide()
             return
-        self.chip.setText(f"⏳ {tr('{n} waiting').format(n=many)}")
+        self.chip.setText(tt("{n} Waiting", n=f"{many:,}"))
         self.chip.setToolTip(tr("Viewers sent things that wait for your yes or no. Press to look."))
         self.chip.adjustSize()
-        self.chip.move(self.corner(self.chip))
+        self.chip.move(self.chip_spot())
         self.chip.show()
         self.chip.raise_()
 
