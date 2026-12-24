@@ -23,6 +23,10 @@ Chat: !wheel (how to play), !wheel score, !solve <answer>; moderators: !wheel st
 Apps, the Stream Deck's Run action and the phone's deck: {"do": "wheel.get"}, wheel.start, wheel.end, wheel.spin,
 wheel.call (play chat's letter now), wheel.skip, wheel.pause, wheel.resume. Hotkeys under Tools → Hotkeys → Plugins.
 
+Sounds (the Sound tab): the wheel ticks as each peg passes the leaf, a bell for a letter on the board, a soft thud
+for one that isn't, Wilt, Nap, a solved puzzle and the end. All are made by SprigCast itself, so they are safe for
+streams and saved videos, and each has its own volume.
+
 Light: it reads the chat SprigCast already has once a second, only while the leaf is in your garden. The board is
 painted only when something on it changes; the wheel is drawn 30 times a second only for the seconds it turns.
 
@@ -41,6 +45,7 @@ import numpy as np
 
 from sprigcast import community
 from sprigcast import wheel_puzzle as wp
+from sprigcast import wheel_puzzle_sound as wps
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import moments, painted
@@ -50,12 +55,12 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 log = logging.getLogger(__name__)
 
 NAME = "Lucky Leaf Wheel"
-PLUGIN = {"id": "wheel_puzzle", "name": NAME, "version": 70, "adds": "Source",
+PLUGIN = {"id": "wheel_puzzle", "name": NAME, "version": 71, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
                    "viewers earn Leaves.",
-          "new": "New: the first version, played in chat on Twitch, YouTube and Kick."}
+          "new": "New: sounds for the wheel, the letters and a solved puzzle, each with its own volume."}
 
 KIND = "wheel_puzzle"
 CHAT_READERS.add(KIND)
@@ -870,6 +875,7 @@ class WheelPuzzleSource(Source):
                 "give_leaves": True, "leaf_rate": wp.LEAF_RATE_DEFAULT, "top1_leaves": wp.TOP_LEAVES_DEFAULT[0],
                 "top2_leaves": wp.TOP_LEAVES_DEFAULT[1], "top3_leaves": wp.TOP_LEAVES_DEFAULT[2],
                 "acorn_leaves": wp.ACORN_LEAVES_DEFAULT,
+                "sounds": True, "sound_level": 80, **{f"sound_{n}": 100 for n in wps.NAMES},
                 "say_in_chat": True, "say_rounds": True, "start_words": START_WORDS, "solved_words": SOLVED_WORDS,
                 "over_words": OVER_WORDS,
                 "title": NAME, "text_color": "#f4f1e8", "card_color": "#10201af2", "accent_color": "#2fae5a",
@@ -881,7 +887,8 @@ class WheelPuzzleSource(Source):
               "tossup_value": (0, 100000, 50, ""), "seats": (1, 6, 1, ""), "join_s": (5, 300, 5, "s"),
               "turn_s": (8, 120, 1, "s"), "vowel_cost": (0, 10000, 50, ""), "leaf_rate": (1, 1000, 1, " points"),
               "top1_leaves": (0, 10000, 5, ""), "top2_leaves": (0, 10000, 5, ""), "top3_leaves": (0, 10000, 5, ""),
-              "acorn_leaves": (0, 10000, 5, "")}
+              "acorn_leaves": (0, 10000, 5, ""), "sound_level": (0, 200, 5, "%"),
+              **{f"sound_{n}": (0, 200, 5, "%") for n in wps.NAMES}}
     labels = {"mode": "How It's Played", "rounds": "Puzzles a Game", "command": "Chat Command",
               "speed_final": "Last Puzzle Is a Speed Round", "auto_spin": "The Wheel Spins on Its Own",
               "call_s": "Time to Call a Letter", "fair_start_s": "Fair Start", "solve_bonus": "Solve Bonus",
@@ -894,7 +901,8 @@ class WheelPuzzleSource(Source):
               "top3_leaves": "Third Place Bonus", "acorn_leaves": "Golden Acorn Leaves",
               "say_in_chat": "Talk in Chat", "say_rounds": "Say Each Puzzle's Category",
               "start_words": "Start Words", "solved_words": "Solved Words", "over_words": "End Words",
-              "title": "Title", "value_color": "Value Color"}
+              "title": "Title", "value_color": "Value Color",
+              "sounds": "Sounds", "sound_level": "Sound Level", **{f"sound_{n}": wps.LABELS[n] for n in wps.NAMES}}
     hints = {"command": "No ! Needed", "fair_start_s": "A Wait So Viewers Behind on the Stream Get a Fair Go",
              "give_leaves": "Chat Bot Points, Never Taken Away",
              "wedges": "24 in Order: Numbers, wilt, nap, free, acorn",
@@ -908,10 +916,11 @@ class WheelPuzzleSource(Source):
                   "top2_leaves": ("give_leaves", (True,)), "top3_leaves": ("give_leaves", (True,)),
                   "acorn_leaves": ("give_leaves", (True,)), "say_rounds": ("say_in_chat", (True,)),
                   "start_words": ("say_in_chat", (True,)), "solved_words": ("say_in_chat", (True,)),
-                  "over_words": ("say_in_chat", (True,))}
+                  "over_words": ("say_in_chat", (True,)),
+                  "sound_level": ("sounds", (True,)), **{f"sound_{n}": ("sounds", (True,)) for n in wps.NAMES}}
     long_text = ("start_words", "solved_words", "over_words", "own_puzzles", "wedges")
     step_tabs = {"Who Plays": "Players", "The Game": "Game", "Wheel & Puzzles": "Wheel", "Leaves": "Leaves",
-                 "Chat": "Chat", "Pick a Look": "Look"}
+                 "Chat": "Chat", "Sound": "Sound", "Pick a Look": "Look"}
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command")),
              ("The Game", ("mode", "rounds", "call_s", "fair_start_s", "auto_spin", "speed_final", "solve_bonus",
                            "solve_wait_s", "between_s", "tossup_value", "seats", "seat_by", "join_s", "turn_s",
@@ -919,6 +928,7 @@ class WheelPuzzleSource(Source):
              ("Wheel & Puzzles", ("wedges", "own_puzzles", "only_own")),
              ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves", "acorn_leaves")),
              ("Chat", ("say_in_chat", "say_rounds", "start_words", "solved_words", "over_words")),
+             ("Sound", ("sounds", "sound_level", *(f"sound_{n}" for n in wps.NAMES))),
              ("Pick a Look", ("title", "accent_color", "value_color", "text_color", "card_color", "font")))
     cards = tuple((title, keys) for title, keys in steps)
     sleeps = True
@@ -938,6 +948,53 @@ class WheelPuzzleSource(Source):
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self.status = "ok"
+        self._heard = GAME.cues[-1][0] if GAME.cues else 0  # a moment from before this leaf came isn't played
+        self._playing: list[list] = []  # [sound, at] playing now; at < 0: it starts that many samples from now
+        self._quiet: np.ndarray | None = None
+        wps.warm()
+
+    def read_block(self, count: int) -> np.ndarray:
+        """Its sounds, mixed (mixer thread): each new moment of the game once (GAME.cues), each at its own volume. A
+        spin is played peg by peg, at the moments the wheel's pegs pass the pointer, so it slows with the picture.
+        Nothing is made here: a sound not ready yet is skipped (wps.warm makes them on its own thread)."""
+        settings = {**self.defaults, **self.settings}
+        cues = GAME.cues
+        if cues and cues[-1][0] != self._heard:
+            if settings.get("sounds", True):
+                level = community.number(settings, "sound_level", 80, 0, 200) / 100
+                for seq, name in cues:
+                    if seq <= self._heard:
+                        continue
+                    spin_ = GAME.spin
+                    if name == "spin" and spin_ is not None:
+                        peg = wps.sfx("peg")
+                        gain = level * community.number(settings, "sound_peg", 100, 0, 200) / 100
+                        if peg is not None and gain > 0:
+                            peg = peg * gain
+                            late = time.monotonic() - spin_.started  # how long ago the wheel set off
+                            for at in wps.peg_times(GAME.wheel_at, spin_.turns, wp.SPIN_S, wp.WEDGE_COUNT):
+                                if at >= late:
+                                    self._playing.append([peg, -int((at - late) * wps.RATE)])
+                        continue
+                    sound = wps.sfx(wps.CUES.get(name, ""))
+                    gain = level * community.number(settings, f"sound_{wps.CUES.get(name, '')}", 100, 0, 200) / 100
+                    if sound is not None and gain > 0:
+                        self._playing.append([sound * gain, 0])
+            self._heard = cues[-1][0]
+        if not self._playing:
+            if self._quiet is None or len(self._quiet) != count:
+                self._quiet = np.zeros((count, 2), dtype=np.float32)
+            return self._quiet
+        block = np.zeros((count, 2), dtype=np.float32)
+        for playing in self._playing:
+            sound, at = playing
+            if at + count > 0:
+                start = max(0, -at)  # where in this block it begins
+                part = sound[max(0, at):max(0, at) + count - start]
+                block[start:start + len(part)] += part
+            playing[1] = at + count
+        self._playing = [p for p in self._playing if p[1] < len(p[0])][-200:]
+        return block
 
     @property
     def size(self) -> tuple[int, int]:

@@ -334,3 +334,55 @@ def test_the_card_paints_in_every_state(plugin):
         image = mod.paint(mod._sample(state), s, 0.5)
         assert not image.isNull() and image.pixelColor(120, 200).alpha() > 0  # the wheel's art is there
     assert (mod._art_folder() / "wedges.webp").exists()
+
+
+# Sounds ----------------------------------------------------------------------------------------------------------
+
+def test_pegs_tick_when_they_pass_the_pointer_and_slow_down():
+    from sprigcast import wheel_puzzle_sound as wps
+
+    times = wps.peg_times(0.01, 3.5, wp.SPIN_S, 24)
+    assert len(times) == 84 and times == sorted(times) and 0 < times[0] < 0.05 and times[-1] <= wp.SPIN_S
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    assert gaps[-1] > gaps[0] * 5  # quick at first, slow at the end
+    for at in times[::10]:  # each tick is where the picture has a peg under the pointer
+        spot = 0.01 + 3.5 * (1 - (1 - at / wp.SPIN_S) ** 3)
+        assert abs(spot * 24 - round(spot * 24)) < 1e-3
+    assert wps.peg_times(0.5, 0.0, wp.SPIN_S, 24) == []
+
+
+def test_every_sound_is_made_quiet_enough_and_has_a_volume(plugin):
+    import numpy as np
+
+    from sprigcast import wheel_puzzle_sound as wps
+
+    mod, _said, _paid = plugin
+    for name in wps.NAMES:
+        sound = wps.make(name)
+        assert sound.dtype == np.float32 and sound.shape[1] == 2 and 0.05 < float(np.abs(sound).max()) <= 0.61, name
+        assert f"sound_{name}" in mod.WheelPuzzleSource.defaults and name in wps.LABELS
+    assert set(wps.CUES.values()) | {"peg"} == set(wps.NAMES)
+
+
+def test_the_leaf_plays_each_moment_once_and_a_spin_peg_by_peg(plugin, monkeypatch):
+    import numpy as np
+
+    from sprigcast import wheel_puzzle_sound as wps
+
+    mod, _said, _paid = plugin
+    wps.warm()
+    wps.wait()
+    source = mod.WheelPuzzleSource("w1", {})
+    assert not source.read_block(480).any()
+    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "own_puzzles": "Thing | ALARM CLOCK", "only_own": True}
+    monkeypatch.setattr(mod.time, "monotonic", lambda: 0.0)
+    mod.start_game(s, 0.0)  # cues: start, spin
+    heard = np.concatenate([source.read_block(4800) for _ in range(50)])  # 5 seconds
+    assert heard[:4800].any() and np.abs(heard).max() <= 2.0
+    last_peg = wps.peg_times(mod.GAME.wheel_at, mod.GAME.spin.turns, wp.SPIN_S, 24)[-1]
+    at = int(last_peg * wps.RATE)
+    assert heard[at:at + 480].any()  # the last peg ticks right where the wheel has it
+    assert not source.read_block(4800).any()  # nothing plays twice
+    source.settings = {"sounds": False}
+    mod.GAME.cue("ding")
+    assert not source.read_block(4800).any()
