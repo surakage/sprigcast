@@ -14,6 +14,13 @@ Modes (setting "mode"):
 - "contestants": three viewers who typed !join take turns: !spin, a letter, !buy <vowel>, !solve. Their round points
   only count once they solve (the round's winner banks them).
 - "tossup": Toss-Up Race: no wheel. A letter turns every few seconds; the first right !solve wins.
+
+Bonus Round (after the last puzzle, when it's on and somebody scored): the game's top scorer plays one more puzzle
+alone. R S T L N E are turned over for free; they type three more consonants and a vowel in one message, then have a
+few seconds to type the answer (as many tries as fit). A win pays Bonus Leaves. Nothing is lost on a miss.
+
+Platform Teams (when it's on): Twitch, YouTube and Kick are teams. A team's score is the average of its scoring
+players' points, so a small chat can beat a big one; every scoring player on the winning team gets Team Leaves.
 And on top: Toss-Ups (a toss-up before each round) and Speed Final (the last round is a Speed Round: one spin sets a
 value for every consonant, vowels are free, letters are called quickly).
 
@@ -63,6 +70,11 @@ LEAF_RATE_DEFAULT = 10  # game points for 1 Leaf
 TOP_LEAVES_DEFAULT = (50, 25, 10)
 ACORN_LEAVES_DEFAULT = 25
 MOST_ROUNDS = 8
+BONUS_PICK_S_DEFAULT = 25  # Bonus Round: time to type three consonants and a vowel
+BONUS_SOLVE_S_DEFAULT = 15  # Bonus Round: time to type the answer
+BONUS_LEAVES_DEFAULT = 100
+TEAM_LEAVES_DEFAULT = 10
+BONUS_STATES = ("bonus_pick", "bonus_solve")
 
 
 # Words ----------------------------------------------------------------------------------------------------------
@@ -256,6 +268,10 @@ class Game:
         self.last_letter: tuple[str, int] | None = None
         self.mode = "everyone"
         self.speed_value = 0
+        self.bonus_puzzle: Puzzle | None = None
+        self.bonus_player: str | None = None  # who plays the Bonus Round (set once it starts)
+        self.bonus_won = False
+        self.bonus_picks: tuple[str, ...] = ()
 
     def changed(self) -> None:
         self.version += 1
@@ -295,6 +311,8 @@ class Game:
         if self.mode not in ("everyone", "contestants", "tossup"):
             self.mode = "everyone"
         self.puzzles = list(puzzles[:rounds])
+        if settings.get("bonus_round", True) and len(puzzles) > rounds:
+            self.bonus_puzzle = puzzles[rounds]
         self.held = False
         self.cue("start")
         events = [{"kind": "start", "mode": self.mode, "rounds": len(self.puzzles)}]
@@ -315,7 +333,7 @@ class Game:
 
     def _next_round(self, now: float, settings: dict[str, Any], tossup_first: bool | None = None) -> list[dict]:
         if self.round >= len(self.puzzles):
-            return self.finish(now)
+            return self._start_bonus(now, settings) if self._bonus_due() else self.finish(now)
         self.round += 1
         self.puzzle = self.puzzles[self.round - 1]
         self.shown, self.called, self.votes, self.wrong_until, self.locked = set(), [], {}, {}, set()
@@ -339,14 +357,101 @@ class Game:
         self.changed()
         return events
 
+    # the Bonus Round
+
+    def _bonus_due(self) -> bool:
+        ranked = self.ranked()
+        return self.bonus_puzzle is not None and self.bonus_player is None and bool(ranked) and ranked[0].total > 0
+
+    def _start_bonus(self, now: float, settings: dict[str, Any]) -> list[dict]:
+        assert self.bonus_puzzle is not None
+        for p in self.players.values():  # the last puzzle's points count before the top scorer is named
+            if self.mode != "contestants":
+                p.score += p.round
+            p.round = 0
+        player = self.ranked()[0]
+        self.bonus_player, self.puzzle, self.kind = player.key, self.bonus_puzzle, "bonus"
+        self.shown, self.called = set(COMMON) & set(self.puzzle.needs), list(COMMON)
+        self.votes, self.spin, self.turning, self.solver, self.last_letter, self.claim = {}, None, None, None, None, None
+        self.state = "bonus_pick"
+        self.until = now + _num(settings, "fair_start_s", FAIR_START_S_DEFAULT, 0, 15) + _num(
+            settings, "bonus_pick_s", BONUS_PICK_S_DEFAULT, 10, 120)
+        self.cue("start")
+        self.changed()
+        return [{"kind": "bonus", "name": player.name, "platform": player.platform,
+                 "category": self.puzzle.category}]
+
+    def bonus_letters(self, key: str, text: str, now: float, settings: dict[str, Any]) -> list[dict]:
+        """The bonus player's three consonants and a vowel, in one line ("C D M A", "cdma", "c, d, m, a")."""
+        if self.state != "bonus_pick" or key != self.bonus_player or self.held or self.puzzle is None:
+            return []
+        if not all(ch.isalpha() or ch in " ,.-/&+" for ch in text) or len(text) > 30:
+            return []  # ordinary chat, not a pick
+        picked = [ch for ch in plain(text) if ch.isalpha()]
+        if len(picked) != 4:
+            return []
+        fresh = [ch for ch in dict.fromkeys(picked) if ch not in self.called]
+        if len(fresh) != 4 or sum(ch in VOWELS for ch in fresh) != 1:
+            return [{"kind": "bonus_bad", "name": self.players[key].name}]
+        return self._bonus_solve(now, settings, tuple(fresh))
+
+    def _bonus_solve(self, now: float, settings: dict[str, Any], picks: tuple[str, ...]) -> list[dict]:
+        assert self.puzzle is not None and self.bonus_player is not None
+        self.bonus_picks = picks
+        self.called += list(picks)
+        self.shown |= set(picks) & set(self.puzzle.needs)
+        name = self.players[self.bonus_player].name
+        if not self.letters_left():  # every letter is out: that is a win
+            return self._bonus_over(now, settings, True)
+        secs = _num(settings, "bonus_solve_s", BONUS_SOLVE_S_DEFAULT, 5, 60)
+        self.state, self.until = "bonus_solve", now + secs
+        self.cue("ding" if set(picks) & set(self.puzzle.needs) else "buzz")
+        self.changed()
+        return [{"kind": "bonus_letters", "name": name, "letters": picks, "secs": int(secs)}]
+
+    def bonus_guess(self, key: str, text: str, now: float, settings: dict[str, Any]) -> list[dict]:
+        """The bonus player's try at the answer: a right one wins; a wrong one costs nothing but time."""
+        if self.state != "bonus_solve" or key != self.bonus_player or self.held or self.puzzle is None:
+            return []
+        return self._bonus_over(now, settings, True) if is_solve(text, self.puzzle.answer) else []
+
+    def _bonus_over(self, now: float, settings: dict[str, Any], won: bool) -> list[dict]:
+        assert self.puzzle is not None and self.bonus_player is not None
+        player = self.players[self.bonus_player]
+        self.bonus_won = won
+        self.shown = set(self.puzzle.needs)
+        self.solver = player.key if won else None
+        if won:
+            player.solves += 1
+        self.state = "between"
+        self.until = now + _num(settings, "between_s", BETWEEN_S_DEFAULT, 3, 60)
+        self.cue("solve" if won else "buzz")
+        self.changed()
+        return [{"kind": "bonus_won" if won else "bonus_lost", "name": player.name, "platform": player.platform,
+                 "answer": self.puzzle.answer}]
+
+    # Platform Teams
+
+    def teams(self) -> list[tuple[str, int, int]]:
+        """Each platform with a scoring player: (platform, the average of its scoring players' points, how many),
+        best first. An average, so a small chat can beat a big one."""
+        totals: dict[str, list[int]] = {}
+        for p in self.players.values():
+            if p.total > 0:
+                totals.setdefault(p.platform, []).append(p.total)
+        rows = [(platform, round(sum(scores) / len(scores)), len(scores)) for platform, scores in totals.items()]
+        return sorted(rows, key=lambda row: (-row[1], row[0]))
+
     def finish(self, now: float) -> list[dict]:
         for p in self.players.values():  # Everyone Plays: an unsolved round's points still bank
             if self.mode != "contestants":
                 p.score += p.round
             p.round = 0
         self.state = "over"
+        self.claim = None
         self.results = [{"key": p.key, "name": p.name, "platform": p.platform, "score": p.score, "acorns": p.acorns,
-                         "solves": p.solves} for p in self.ranked() if p.score > 0 or p.acorns or p.solves]
+                         "solves": p.solves, "bonus": self.bonus_won and p.key == self.bonus_player}
+                        for p in self.ranked() if p.score > 0 or p.acorns or p.solves]
         self.cue("over")
         self.changed()
         return [{"kind": "over", "results": self.results}]
@@ -722,6 +827,10 @@ class Game:
             return self._tossup_step(now, settings)
         if self.state == "between":
             return self._next_round(now, settings)
+        if self.state == "bonus_pick":  # no letters came: on to the answer with the free six
+            return self._bonus_solve(now, settings, ())
+        if self.state == "bonus_solve":
+            return self._bonus_over(now, settings, False)
         return []
 
     def _after_turn(self, now: float, settings: dict[str, Any]) -> list[dict]:
@@ -788,6 +897,8 @@ class Game:
         """Drop this puzzle (points from it still count in Everyone Plays) and go to the next."""
         if self.puzzle is None or self.state in ("stopped", "over", "joining", "between"):
             return []
+        if self.state in BONUS_STATES:
+            return self._bonus_over(now, settings, False)
         return self._unsolved(now, settings)
 
     def spin_by_host(self, now: float, settings: dict[str, Any]) -> list[dict]:
@@ -829,15 +940,21 @@ class Game:
         return out
 
 
-def leaves_for(results: list[dict], rate: int, top: tuple[int, ...]) -> list[tuple[dict, int]]:
+def leaves_for(results: list[dict], rate: int, top: tuple[int, ...], bonus: int = 0, team: str = "",
+               team_leaves: int = 0) -> list[tuple[dict, int]]:
     """Each player's Leaves: 1 for every `rate` game points, a bonus for the top places (only with points), plus
-    Golden Acorn Leaves. Never below 0."""
+    Golden Acorn Leaves, Bonus Leaves for a won Bonus Round, and Team Leaves for scoring players of the winning
+    platform. Never below 0."""
     out = []
     for i, row in enumerate(results):
         leaves = max(0, int(row.get("score", 0)) // max(1, rate))
         if i < len(top) and row.get("score", 0) > 0:
             leaves += top[i]
         leaves += int(row.get("acorns") or 0)
+        if row.get("bonus"):
+            leaves += max(0, bonus)
+        if team and row.get("platform") == team and row.get("score", 0) > 0:
+            leaves += max(0, team_leaves)
         if leaves > 0:
             out.append((row, leaves))
     return out

@@ -281,7 +281,7 @@ def plugin(monkeypatch):
     monkeypatch.setattr(mod, "_say", lambda text, settings, places=None: said.append(text))
     monkeypatch.setattr(mod, "_reward", lambda key, name, leaves, settings: paid.append((key, leaves)) or leaves)
     mod.GAME.__init__(random.Random(5))
-    mod._STATE.update(seen=None, version=-1, pack=None, pack_key=None, played=[])
+    mod._STATE.update(seen=None, version=-1, pack=None, pack_key=None, played=[], settings={})
     yield mod, said, paid
     mod.GAME.__init__()
 
@@ -506,3 +506,86 @@ def test_solve_lock_in_chat_only_the_solvers_next_line_counts(plugin):
     mod.command("!solve", "Ann", "twitch:ann", "twitch", False, {**s, "solve_lock": False}, now)
     assert mod.GAME.claim is None  # switched off: a bare !solve does nothing
     mod.paint({**mod._sample(), "claim": ("Ann", 9)}, s)
+
+
+# Bonus Round and Platform Teams -----------------------------------------------------------------------------------
+
+def _to_bonus(settings=None):
+    """A one-puzzle game solved by Ann, run on to the Bonus Round (the bonus answer: GARDEN PATH)."""
+    game = wp.Game(random.Random(3))
+    s = {"rounds": 1, "speed_final": False, "fair_start_s": 0, **(settings or {})}
+    game.start([wp.Puzzle("Phrase", "BETTER LATE THAN NEVER"), wp.Puzzle("Place", "GARDEN PATH")], 0.0, s)
+    game.solve("t:ann", "Ann", "twitch", "better late than never", 1.0, s)
+    at = game.until
+    return game, s, at, game.tick(at, s)
+
+
+def test_the_top_scorer_gets_a_bonus_round_with_six_free_letters():
+    game, s, now, events = _to_bonus()
+    assert events == [{"kind": "bonus", "name": "Ann", "platform": "twitch", "category": "Place"}]
+    assert game.state == "bonus_pick" and game.kind == "bonus" and game.shown == set("RENT")
+    assert game.bonus_letters("t:bob", "G D P A", now + 1, s) == []  # only the bonus player
+    assert game.bonus_letters("t:ann", "lol this is hard", now + 1, s) == []  # chatter isn't a pick
+    assert game.bonus_letters("t:ann", "G D P R", now + 1, s) == [{"kind": "bonus_bad", "name": "Ann"}]  # R is out
+    assert game.bonus_letters("t:ann", "G D A E", now + 1, s) == [{"kind": "bonus_bad", "name": "Ann"}]  # 2 vowels
+    got = game.bonus_letters("t:ann", "g, d, p, a", now + 2, s)
+    assert got == [{"kind": "bonus_letters", "name": "Ann", "letters": ("G", "D", "P", "A"), "secs": 15}]
+    assert game.state == "bonus_solve" and "".join(game.board()).count("_") == 1  # only the H is hidden
+    assert game.bonus_guess("t:ann", "garden bath", now + 3, s) == []  # a wrong try costs nothing
+    assert game.bonus_guess("t:bob", "garden path", now + 3, s) == []
+    won = game.bonus_guess("t:ann", "Garden Path", now + 4, s)
+    assert won[0]["kind"] == "bonus_won" and game.state == "between"
+    over = game.tick(game.until, s)
+    assert over[0]["kind"] == "over" and over[0]["results"][0]["bonus"] is True
+    assert wp.leaves_for(over[0]["results"], 10, (50, 25, 10), bonus=100) == [(over[0]["results"][0], 250)]
+
+
+def test_a_slow_bonus_player_solves_with_the_free_letters_or_runs_out_of_time():
+    game, s, now, _events = _to_bonus()
+    assert game.tick(now + 24, s) == []
+    assert game.tick(now + 25, s) == [{"kind": "bonus_letters", "name": "Ann", "letters": (), "secs": 15}]
+    lost = game.tick(now + 40, s)
+    assert lost == [{"kind": "bonus_lost", "name": "Ann", "platform": "twitch", "answer": "GARDEN PATH"}]
+    over = game.tick(game.until, s)
+    assert over[0]["kind"] == "over" and over[0]["results"][0]["bonus"] is False
+
+
+def test_no_bonus_round_when_it_is_off_or_nobody_scored():
+    game, s, _now, events = _to_bonus({"bonus_round": False})
+    assert events[0]["kind"] == "over" and game.state == "over"
+    game = wp.Game(random.Random(3))
+    s = {"rounds": 1, "speed_final": False}
+    game.start([wp.Puzzle("Phrase", "BETTER LATE THAN NEVER"), wp.Puzzle("Place", "GARDEN PATH")], 0.0, s)
+    game.skip(1.0, s)
+    assert game.tick(game.until, s)[0]["kind"] == "over"
+
+
+def test_platform_teams_score_by_average_and_winners_get_team_leaves():
+    game = wp.Game()
+    for key, platform, score in (("t:a", "twitch", 900), ("t:b", "twitch", 100), ("t:c", "twitch", 0),
+                                 ("y:a", "youtube", 800), ("k:a", "kick", 300)):
+        game.player(key, key, platform).score = score
+    assert game.teams() == [("youtube", 800, 1), ("twitch", 500, 2), ("kick", 300, 1)]
+    results = [{"key": "t:a", "platform": "twitch", "score": 900}, {"key": "y:a", "platform": "youtube", "score": 800}]
+    assert [n for _row, n in wp.leaves_for(results, 10, (), team="youtube", team_leaves=10)] == [90, 90]
+
+
+def test_the_bonus_round_and_teams_in_chat_and_on_the_card(plugin):
+    mod, said, paid = plugin
+    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "speed_final": False, "fair_start_s": 0, "teams": True}
+    game, _s, now, _events = _to_bonus()
+    game.player("youtube:bob", "Bob", "youtube").score = 400
+    mod.GAME.__dict__.update(game.__dict__)
+    mod._STATE["settings"] = s
+    view = mod.view(now + 1)
+    assert view["bonus"] == "Ann" and view["teams"] == (("twitch", 1000, 1), ("youtube", 400, 1))
+    mod.paint(view, s)
+    mod._happened(mod.GAME.bonus_letters("t:ann", "GDPA", now + 2, s), s)
+    assert any("Ann picked G D P A" in line for line in said)
+    mod.paint(mod.view(now + 3), s)
+    mod.command("!solve garden path", "Ann", "t:ann", "twitch", False, s, now + 4)
+    assert any("wins the Bonus Round: GARDEN PATH" in line for line in said)
+    mod.paint(mod.view(now + 5), s)
+    mod.tick(s, mod.GAME.until)
+    assert mod.GAME.state == "over" and ("t:ann", 100 + 50 + 100 + 10) in paid and ("youtube:bob", 40 + 25) in paid
+    assert any("Team Twitch wins!" in line for line in said)
