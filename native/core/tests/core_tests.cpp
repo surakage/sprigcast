@@ -996,7 +996,8 @@ int main() {
     // A stuck frame: the watchdog says so, and the engine goes on afterwards.
     CHECK(sc_engine_debug_fault(eng, 4) == SC_OK);
     CHECK(wait_until(eng, [](const sc_engine_stats &s) { return s.hung == 1; }, 3000, st));
-    CHECK(wait_until(eng, [](const sc_engine_stats &s) { return s.hung == 0; }, 5000, st));
+    // (the frames missed are counted just after the stuck one ends, so wait for both)
+    CHECK(wait_until(eng, [](const sc_engine_stats &s) { return s.hung == 0 && s.late > 0; }, 5000, st));
     print_stats("after a stuck frame", st);
     CHECK(st.late > 0 && st.faulted == 0);
     engine_draws_it("after a stuck frame");

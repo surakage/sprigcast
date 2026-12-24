@@ -28,6 +28,7 @@ int still_back(sc_device *dev, uint64_t id, const Pic &pic) {
 struct DrawList {  // sc_engine_source_draws: count < 0 drops it
     int width = 0, height = 0, count = -1;
     std::vector<sc_item> items;
+    std::vector<sc_face_draw> faces;  // sc_engine_source_draws_faces
     bool moving = false;      // sc_engine_source_marquee: the frame thread slides part of it (marquee.h)
     sc::Marquee marquee;
     double shift_drawn = std::nan("");  // how far it had slid when last drawn (not a number before that)
@@ -35,7 +36,9 @@ struct DrawList {  // sc_engine_source_draws: count < 0 drops it
 
 // A list as it is drawn at `clock` (Python's perf_counter() seconds): a marquee's moving part slid there.
 int draw_list_now(sc_device *dev, uint64_t id, DrawList &d, double clock) {
-    if (!d.moving || d.count < 0) return sc_source_draws(dev, id, d.width, d.height, d.items.data(), d.count);
+    if (!d.moving || d.count < 0)
+        return sc_source_draws_faces(dev, id, d.width, d.height, d.items.data(), d.count, d.faces.data(),
+                                     static_cast<int>(d.faces.size()));
     const double shift = sc::marquee_shift(d.marquee, clock);
     std::vector<sc_item> drawn;
     sc::marquee_items(d.items, d.marquee, shift, drawn);

@@ -449,7 +449,9 @@ class GardenControl:
         menu.addAction(line_icon("folder"), tt("Show file")).triggered.connect(lambda: self.w._show_garden_file())
 
     def fill_imports(self, imports: QMenu, kind: str = "garden") -> None:
-        """From a file…, then the scene collections OBS and Streamlabs keep on this PC, by app."""
+        """The Import window (0.7), From a file…, then the scene collections OBS and Streamlabs keep on this PC."""
+        imports.addAction(tt("Import Window…")).triggered.connect(lambda: self.open_import_window())
+        imports.addSeparator()
         imports.addAction(tt("From a file…")).triggered.connect(lambda: self._import(kind))
         for app, files in self._other_apps().items():
             names = convert.streamlabs_names(files[0].parent) if app == "streamlabs" else {}
@@ -462,6 +464,12 @@ class GardenControl:
                 label = names.get(file.stem, file.stem.replace("_", " "))
                 sub.addAction(label.replace("&", "&&")).triggered.connect(
                     lambda _=False, f=file: self._report(self.import_garden(f)))
+
+    def open_import_window(self) -> None:
+        """Gardens › Import › Import Window…: From, Pick One, What Comes Over, then what came in (app/import_window)."""
+        from sprigcast.app.import_window import ImportWindow
+
+        modal(ImportWindow(self.w))
 
     def choose_import(self) -> None:
         """Settings › App → Backup: the same choices, at the pointer (Settings has closed by now, so the
@@ -492,7 +500,13 @@ class GardenControl:
     def _other_apps(self) -> dict[str, list[Path]]:
         """OBS and Streamlabs scene collections on this PC (Windows keeps them under %APPDATA%)."""
         appdata = os.environ.get("APPDATA")
-        return convert.scene_collection_files(Path(appdata)) if appdata else {}
+        if not appdata:  # (0.7) OBS keeps them in ~/Library/Application Support on a Mac, ~/.config on Linux
+            import sys
+
+            home = Path.home()
+            appdata = str(home / "Library" / "Application Support") if sys.platform == "darwin" else \
+                os.environ.get("XDG_CONFIG_HOME") or str(home / ".config")
+        return convert.scene_collection_files(Path(appdata))
 
     def _fill_earlier(self, menu: QMenu) -> None:
         menu.clear()
@@ -743,6 +757,7 @@ class GardenControl:
             return f"{path.name} couldn't be turned into a {COLLECTION}."
         self._changed()
         self.last_notes = notes
+        self.last_entry = entry  # the Import window says what came in and opens it
         if self.w.streaming is not None and msgbox.question(
                 self.w, tr("SprigCast"), tr("Added {name}. You're live: switch to it now?", name=entry.name)) \
                 != QMessageBox.StandardButton.Yes:

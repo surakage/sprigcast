@@ -1,0 +1,398 @@
+"""Canopy Quiz: answer checking, the questions stock, the game's rules, chat, Leaves and the board."""
+
+from __future__ import annotations
+
+import random
+import urllib.parse
+from types import SimpleNamespace
+
+import pytest
+
+from sprigcast import canopy_quiz as cq
+
+SETTINGS = {"answer_s": 20, "fair_start_s": 3, "youtube_extra_s": 3, "reveal_s": 8, "pick_s": 12, "auto_pick": True,
+            "wrong_cost": "half", "speed_bonus": True}
+
+
+# Answers ---------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("guess,answer", [
+    ("what is Mars", "Mars"), ("who is the beatles", "The Beatles"), ("MARS!", "Mars"), ("mercury", "Mercury (planet)"),
+    ("burma", "Myanmar / Burma"), ("leonardo da vinci", "Leonardo da Vinci"), ("leonardo davinci", "Leonardo da Vinci"),
+    ("leonrado da vinci", "Leonardo da Vinci"), ("seven", "7"), ("pokemon", "Pokémon"), ("salt and pepper", "Salt & Pepper"),
+    ("wolves", "Wolf"), ("its jupiter", "Jupiter"), ("au", "Au"), ("rommel", "Erwin Rommel"),
+    ("usa", "The United States of America"), ("ww2", "World War II")])
+def test_right_answers_count_through_small_slips(guess, answer):
+    assert cq.is_right(guess, cq.answers_of(answer)), (guess, answer)
+
+
+@pytest.mark.parametrize("guess,answer", [("mars", "Venus"), ("ag", "Au"), ("8", "7"), ("1945", "1944"),
+                                          ("cat", "Car"), ("", "Mars"), ("the", "The Who")])
+def test_wrong_answers_stay_wrong(guess, answer):
+    assert not cq.is_right(guess, cq.answers_of(answer))
+
+
+def test_talk_and_commands_are_not_answers():
+    for line in ("!quiz score", "@Moss hi", "x" * 70, "this is a very long line with far too many words in it", "?!"):
+        assert cq.answer_of(line) == "", line
+    assert cq.answer_of(" Mars ") == "Mars"
+
+
+# The questions ---------------------------------------------------------------------------------------------------
+
+def _item(q, a, difficulty="easy", kind="multiple", category="Science & Nature"):
+    enc = lambda s: urllib.parse.quote(s, safe="")
+    return {"type": kind, "difficulty": difficulty, "category": enc(category), "question": enc(q),
+            "correct_answer": enc(a), "incorrect_answers": [enc("x")] * 3}
+
+
+def test_only_questions_that_suit_a_typed_answer_are_kept():
+    assert cq.clue_from_opentdb(_item("What is the capital of France?", "Paris")).answer == "Paris"
+    assert cq.clue_from_opentdb(_item("Which of the following is a fish?", "Cod")) is None
+    assert cq.clue_from_opentdb(_item("Which of these is NOT a planet?", "Moon")) is None
+    assert cq.clue_from_opentdb(_item("Mars is red.", "True", kind="boolean")) is None
+    assert cq.clue_from_opentdb(_item("Name it.", "A very long answer that nobody would ever type in a chat")) is None
+
+
+def _fake_site(per_call=30):
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        if "api_token" in url:
+            return {"response_code": 0, "token": "tok"}
+        cat = int(urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["category"][0])
+        levels = ("easy", "medium", "hard")
+        return {"response_code": 0, "results": [_item(f"Question {cat}-{i}?", f"Answer {i}", levels[i % 3])
+                                                for i in range(per_call)]}
+    return get, calls
+
+
+def test_the_stock_fills_one_call_at_a_time_five_seconds_apart(tmp_path):
+    saved = {}
+    get, calls = _fake_site()
+    stock = cq.Stock(tmp_path / "q.json", lambda p: saved.get(p, {}), lambda p, d: saved.__setitem__(p, d), get)
+    assert stock.step(now=1000.0) and calls[-1].endswith("command=request")
+    assert not stock.step(now=1002.0)  # too soon: the site asks for 5 s between calls
+    assert stock.step(now=1006.0) and "category=" in calls[-1] and "token=tok" in calls[-1]
+    t = 1006.0
+    for _ in range(30):
+        t += 6.0
+        stock.step(now=t)
+    assert stock.ready_count() >= 12
+    again = cq.Stock(tmp_path / "q.json", lambda p: saved.get(p, {}), lambda p, d: None, get)  # kept on disk
+    assert again.ready_count() == stock.ready_count() and again.token == "tok"
+
+
+def test_a_board_runs_easy_to_hard_and_never_repeats_a_played_clue(tmp_path):
+    get, _ = _fake_site()
+    stock = cq.Stock(None, get=get)
+    t = 0.0
+    for _ in range(14):
+        t += 6.0
+        stock.step(now=t)
+    board, cats = stock.deal(6, random.Random(1))
+    assert board is not None and len(board.columns) == 6 and len(set(cats)) == 6
+    order = {"easy": 0, "medium": 1, "hard": 2}
+    for column in board.columns:
+        levels = [order[c.difficulty] for c in column.clues]
+        assert levels == sorted(levels) and len(column.clues) == cq.ROWS
+    clue = board.columns[0].clues[0]
+    stock.mark_played(clue)
+    assert all(c.id != clue.id for rows in stock.clues.values() for c in rows) and clue.id in stock.played
+    two, _ = stock.deal(6, random.Random(2), round_no=2, skip=set(cats))
+    assert two is None or not set(c.name for c in two.columns) & set(c.name for c in board.columns)
+
+
+def test_an_empty_token_gets_a_new_one_and_offline_is_told():
+    def gone(url):
+        if "api_token" in url:
+            return {"response_code": 0, "token": "t2"}
+        return {"response_code": 4, "results": []}
+    stock = cq.Stock(None, get=gone)
+    stock.token, stock.token_at = "old", 0.0
+    stock.step(cats=[9], now=100.0)
+    assert stock.token == ""  # every question seen with that token: a new one next call
+
+    def offline(url):
+        raise OSError("no network")
+    stock = cq.Stock(None, get=offline)
+    stock.step(now=100.0)
+    assert stock.error == "offline"
+
+
+# The game --------------------------------------------------------------------------------------------------------
+
+def _board(round_no=1, columns=3):
+    cols = [cq.Column(f"Cat {c}", [cq.Clue(f"Clue {c}{r}?", f"Answer{c}{r}", f"Cat {c}") for r in range(5)])
+            for c in range(columns)]
+    return cq.Board(round_no, cols)
+
+
+def _open(game, now=0.0, tile=(0, 0)):
+    assert game.open_tile(*tile, now, SETTINGS)
+    game.tick(game.open_at, SETTINGS)
+    assert game.state == "open"
+    return game.open_at
+
+
+def test_everyone_scores_and_the_first_three_on_each_platform_get_a_bonus():
+    game = cq.Game(random.Random(1))
+    game.start([_board()], 0.0)
+    at = _open(game)
+    answer = game.clue.answer
+    for i, (place, name) in enumerate([("twitch", "A"), ("twitch", "B"), ("youtube", "C"), ("twitch", "D"),
+                                       ("twitch", "E"), ("kick", "F")]):
+        assert game.answer(f"{place}:{name}", name, place, answer, at + i, SETTINGS)
+    game.answer("kick:G", "G", "kick", "nope", at + 7, SETTINGS)
+    game.tick(game.close_time("youtube", SETTINGS), SETTINGS)
+    scores = {p.name: p.score for p in game.players.values()}
+    assert scores == {"A": 120, "B": 110, "C": 120, "D": 105, "E": 100, "F": 120, "G": -50}
+    assert game.state == "reveal" and game.picker == "twitch:A"
+
+
+def test_only_the_first_answer_counts_and_none_before_the_green_bar():
+    game = cq.Game(random.Random(1))
+    game.start([_board()], 0.0)
+    assert game.open_tile(0, 0, 0.0, SETTINGS)
+    assert game.answer("twitch:A", "A", "twitch", game.clue.answer, 1.0, SETTINGS) is None  # still reading
+    game.tick(game.open_at, SETTINGS)
+    at = game.open_at
+    assert game.answer("twitch:A", "A", "twitch", "wrong", at, SETTINGS)
+    assert game.answer("twitch:A", "A", "twitch", game.clue.answer, at + 1, SETTINGS) is None
+    late = game.close_at + 1
+    assert game.answer("twitch:B", "B", "twitch", game.clue.answer, late, SETTINGS) is None  # Twitch is closed
+    assert game.answer("youtube:C", "C", "youtube", game.clue.answer, late, SETTINGS)  # YouTube's chat is later
+
+
+@pytest.mark.parametrize("cost,points", [("half", -50), ("full", -100), ("none", 0)])
+def test_a_wrong_answer_costs_what_the_streamer_picked(cost, points):
+    settings = {**SETTINGS, "wrong_cost": cost}
+    game = cq.Game(random.Random(1))
+    game.start([_board()], 0.0)
+    game.open_tile(0, 0, 0.0, settings)
+    game.tick(game.open_at, settings)
+    game.answer("kick:A", "A", "kick", "nope", game.open_at, settings)
+    game.reveal(game.close_at, settings)
+    assert game.players["kick:A"].score == points
+
+
+def test_the_host_can_count_an_answer_right_after_all():
+    game = cq.Game(random.Random(1))
+    game.start([_board()], 0.0)
+    at = _open(game)
+    game.answer("twitch:A", "A", "twitch", "Answer 00 the first", at, SETTINGS)
+    game.answer("kick:B", "B", "kick", "answer 00 the first", at + 1, SETTINGS)
+    game.reveal(game.close_time("youtube", SETTINGS), SETTINGS)
+    assert game.players["twitch:A"].score == -50
+    assert game.rule("Answer 00 the first", True, SETTINGS) == 2
+    assert game.players["twitch:A"].score == 120 and game.players["kick:B"].score == 120
+    game.after_reveal(game.next_at, SETTINGS)  # back on the board: the last clue can still be ruled on
+    assert game.rule("answer 00 the first", False, SETTINGS) == 2 and game.players["kick:B"].score == -50
+
+
+def test_the_picker_names_a_tile_and_sprigcast_picks_when_they_dont():
+    game = cq.Game(random.Random(1))
+    game.start([_board()], 0.0)
+    at = _open(game)
+    game.answer("twitch:A", "A", "twitch", game.clue.answer, at, SETTINGS)
+    game.reveal(at + 30, SETTINGS)
+    game.after_reveal(game.next_at, SETTINGS)
+    assert game.state == "board" and game.picker == "twitch:A"
+    assert not game.pick("kick:B", ["cat", "2", "300"], game.next_at, SETTINGS)  # only the picker picks
+    assert game.pick("twitch:A", ["cat", "2", "300"], game.next_at, SETTINGS)
+    assert game.tile == (2, 2)
+    game.skip(game.next_at, SETTINGS)
+    assert game.state == "board"
+    game.tick(game.pick_until, SETTINGS)
+    assert game.state == "reading"  # nobody picked in time: SprigCast did
+
+
+def test_find_tile_reads_numbers_names_and_values():
+    board = _board(columns=3)
+    board.columns[1].name = "Science & Nature"
+    assert cq.find_tile(board, ["science", "300"]) == (1, 2)
+    assert cq.find_tile(board, ["2"]) == (1, 0)
+    assert cq.find_tile(board, ["3", "500"]) == (2, 4)
+    assert cq.find_tile(board, ["3", "600"]) is None and cq.find_tile(board, ["zebra"]) is None
+
+
+def test_two_rounds_then_the_end_with_leaves_that_never_go_below_zero():
+    game = cq.Game(random.Random(1))
+    game.start([_board(1, 3), _board(2, 3)], 0.0)
+    now, events = 0.0, []
+    for _ in range(4000):
+        now += 1.0
+        if game.state == "open" and game.clue and "kick:Z" not in game.answers:
+            game.answer("twitch:A", "A", "twitch", game.clue.answer, now, SETTINGS)
+            game.answer("kick:Z", "Z", "kick", "nope", now, SETTINGS)
+        events += game.tick(now, SETTINGS)
+        if game.state == "over":
+            break
+    kinds = [e["kind"] for e in events]
+    assert "between" in kinds and "round" in kinds and kinds[-1] == "over"
+    results = events[-1]["results"]
+    assert results[0]["name"] == "A" and results[0]["score"] == 15 * 1.2 * (300 + 600)
+    paid = dict((r["name"], n) for r, n in cq.leaves_for(results))
+    assert paid["A"] == results[0]["score"] // 10 + 50 and "Z" not in paid
+
+
+def test_pause_stops_the_clock():
+    game = cq.Game(random.Random(1))
+    game.start([_board()], 0.0)
+    game.open_tile(0, 0, 0.0, SETTINGS)
+    opens = game.open_at
+    game.pause(1.0)
+    assert game.tick(opens + 100, SETTINGS) == [] and game.state == "reading"
+    game.resume(31.0)
+    assert game.open_at == opens + 30
+
+
+# The plugin: chat, Leaves, the board -----------------------------------------------------------------------------
+
+@pytest.fixture()
+def plugin(monkeypatch):
+    from sprigcast.store import canopy_quiz as plugin
+
+    said, given = [], []
+    get, _ = _fake_site()
+    stock = cq.Stock(None, get=get)
+    t = 0.0
+    for _ in range(30):
+        t += 6.0
+        stock.step(now=t)
+    monkeypatch.setattr(plugin, "_say", lambda text, settings, places=None: said.append(text))
+    monkeypatch.setattr(plugin, "_reward", lambda key, name, leaves, settings: given.append((key, leaves)) or leaves)
+    monkeypatch.setattr(plugin, "STOCK", stock)
+    monkeypatch.setattr(plugin, "_top_up", lambda now: None)
+    monkeypatch.setattr(plugin, "GAME", cq.Game(random.Random(4)))
+    monkeypatch.setattr(plugin, "_STATE", {"seen": None, "version": -1, "settings": {}, "loading": False,
+                                           "fetching": False})
+    plugin.said, plugin.given = said, given
+    return plugin
+
+
+def _line(text, platform="twitch", user="Fern", uid="1", at=10.0, badges=()):
+    return SimpleNamespace(at=at, message=SimpleNamespace(text=text, platform=platform, user=user, user_id=uid,
+                                                          notice=False, ignored="", badges=badges))
+
+
+def test_a_moderator_starts_a_game_and_chat_plays_it_on_every_platform(plugin, monkeypatch):
+    settings = dict(plugin.CanopyQuizSource.defaults)
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, [_line("hi", at=1.0)]))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.tick(settings, 1.0)  # the first look only marks where chat is
+    feed.version, feed.snapshot = 2, lambda: (2, [_line("!quiz start", at=2.0, badges=("moderator",))])
+    plugin.tick(settings, 2.0)
+    game = plugin.GAME
+    assert game.state == "board" and "Canopy Quiz is starting" in plugin.said[-1]
+    plugin.tick(settings, 6.0)  # nobody to pick yet: SprigCast does
+    assert game.state == "reading" and game.clue.id in plugin.STOCK.played
+    plugin.tick(settings, game.open_at)
+    assert game.state == "open" and "is open: answer in chat" in plugin.said[-1]
+    answer, at = game.clue.answer, game.open_at
+    lines = [_line(answer, at=at + 1), _line(answer.lower(), "youtube", "Ivy", "2", at=at + 2),
+             _line("no idea", "kick", "Moss", "3", at=at + 3)]
+    feed.version, feed.snapshot = 3, lambda: (3, lines)
+    plugin.tick(settings, at + 4)
+    assert set(game.answers) == {"twitch:1", "youtube:2", "kick:3"}
+    plugin.tick(settings, game.close_time("youtube", settings))
+    assert game.state == "reveal" and plugin.said[-1] == f"Time! It was {answer}. 2 got it. First: Fern, Ivy."
+    plugin.end_game(settings, game.next_at)
+    assert game.state == "over" and dict(plugin.given) == {"twitch:1": 12 + 50, "youtube:2": 12 + 30}
+    assert "Canopy Quiz is over! 1. Fern 120" in plugin.said[-1]
+
+
+def test_too_few_questions_waits_until_they_are_in(plugin):
+    plugin.STOCK.clues.clear()
+    settings = dict(plugin.CanopyQuizSource.defaults)
+    plugin.start_game(settings, 0.0)
+    assert plugin._STATE["loading"] and plugin.view(0.0)["state"] == "loading"
+    assert "0 of 12" in plugin.view(0.0)["loading"]
+
+
+def test_the_board_paints_each_moment():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.store import canopy_quiz as plugin
+
+    settings = dict(plugin.CanopyQuizSource.defaults)
+    for view in (plugin.sample_view(), plugin.sample_clue(), plugin.sample_reveal(), {"state": "stopped", "top": []}):
+        assert plugin.paint(view, settings, 0.5).width() == plugin.W // 2
+
+
+# Step 2: the look and the sounds ---------------------------------------------------------------------------------
+
+def test_each_moment_cues_its_own_sound_once():
+    game = cq.Game(random.Random(1))
+    game.start([_board()], 0.0)
+    game.open_tile(0, 0, 0.0, SETTINGS)
+    game.tick(game.open_at, SETTINGS)
+    for t in range(1, 6):
+        game.tick(game.close_at - 5 + t - 0.5, SETTINGS)
+    game.tick(game.close_time("youtube", SETTINGS), SETTINGS)
+    names = [n for _seq, n in game.cues]
+    assert names[:2] == ["pick", "open"] and names.count("tick") == 5 and names[-1] == "nobody"
+    assert [s for s, _n in game.cues] == sorted(s for s, _n in game.cues)
+
+
+def test_the_sounds_are_made_here_and_are_short():
+    from sprigcast import canopy_quiz_sound as cqs
+
+    for name in cqs.NAMES:
+        sound = cqs.make(name)
+        assert sound.dtype.name == "float32" and sound.shape[1] == 2 and 0 < len(sound) <= 2.1 * 48_000
+        assert 0.05 < float(abs(sound).max()) <= 0.61
+
+
+def test_the_leaf_plays_each_new_moment_at_its_own_volume(monkeypatch):
+    from sprigcast import canopy_quiz_sound as cqs
+    from sprigcast.store import canopy_quiz as plugin
+
+    game = cq.Game(random.Random(1))
+    monkeypatch.setattr(plugin, "GAME", game)
+    monkeypatch.setattr(cqs, "sfx", lambda name: cqs.make(name))
+    leaf = plugin.CanopyQuizSource("q", {"sound_open": 0, "sound_level": 100})
+    assert not leaf.read_block(480).any()  # nothing yet
+    game.cue("pick")
+    assert abs(leaf.read_block(480)).max() > 0
+    leaf._playing = []
+    game.cue("open")  # turned down to 0: not played
+    assert not leaf.read_block(480).any()
+
+
+def test_a_clue_grows_out_of_its_tile_then_the_answer_pops_and_names_slide_in(monkeypatch):
+    from sprigcast.store import canopy_quiz as plugin
+
+    game = cq.Game(random.Random(1))
+    monkeypatch.setattr(plugin, "GAME", game)
+    monkeypatch.setitem(plugin._STATE, "loading", False)
+    game.start([_board()], 0.0)
+    game.open_tile(1, 2, 10.0, SETTINGS)
+    assert plugin.view(10.0)["clue"]["grow"] == 0 and plugin.view(10.0)["clue"]["tile"] == (1, 2)
+    assert "grow" not in plugin.view(10.0 + plugin.GROW_S + 0.01)["clue"]  # grown: the clue shows
+    game.tick(game.open_at, SETTINGS)
+    for i, name in enumerate("ABC"):
+        game.answer(f"twitch:{name}", name, "twitch", game.clue.answer, game.open_at + i, SETTINGS)
+    game.reveal(50.0, SETTINGS)
+    clue = plugin.view(50.0)["clue"]
+    assert clue["pop"] == 0 and clue["shown"] == 1
+    assert "pop" not in plugin.view(51.0)["clue"] and "shown" not in plugin.view(51.5)["clue"]
+    assert {name: gain for name, _s, _p, gain in plugin.view(51.0)["top"]} == {"A": 360, "B": 330, "C": 315}
+    assert all(gain == 0 for *_x, gain in plugin.view(50.0 + plugin.GAIN_S + 1)["top"])
+
+
+def test_a_line_typed_just_after_the_green_bar_counts(plugin, monkeypatch):
+    settings = dict(plugin.CanopyQuizSource.defaults)
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, []))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.tick(settings, 1.0)
+    plugin.start_game(settings, 1.0)
+    plugin.open_clue(settings, 2.0)
+    game = plugin.GAME
+    at = game.open_at + 0.4  # the bar showed, and the next look at chat comes before the game's clock moves
+    feed.version, feed.snapshot = 2, lambda: (2, [_line(game.clue.answer, at=at)])
+    plugin.tick(settings, at + 0.5)
+    assert "twitch:1" in game.answers and game.answers["twitch:1"].right
