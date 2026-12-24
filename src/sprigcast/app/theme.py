@@ -1233,6 +1233,8 @@ CLEAR_SCROLL = ("QScrollArea { background: transparent; } QScrollArea > #qt_scro
                 " QScrollArea > #qt_scrollarea_viewport > QWidget { background: transparent; }" + SCROLL_BARS)
 
 
+# (Petal, High contrast) an empty meter or slider track wears a 1 px edge that reads, as the switch track does
+TRACK_EDGE = f" border: 1px solid {FIELD_EDGE};" if colors_in_use == "contrast" else ""
 # (Petal, High contrast) a picked row wears a clear 2 px edge in the text colour
 PICKED_EDGE = ("\nQListWidget::item:selected, QTreeWidget::item:selected, QComboBox QAbstractItemView::item:selected"
                f" {{ border: 2px solid {SELECT_EDGE}; }}") if colors_in_use == "contrast" else ""
@@ -1315,7 +1317,7 @@ QMenu::right-arrow {{ width: 8px; height: 8px; margin-right: 6px; }}
 QMenu::item:selected {{ background: {SELECT_BG}; color: {SELECT_TEXT}; }}
 QMenu::item:disabled {{ color: {MUTED}; }}
 QMenu::separator {{ height: 1px; background: {EDGE}; margin: 4px 8px; }}
-QSlider::groove:horizontal {{ height: 6px; background: {EDGE if mode_in_use == 'light' else FIELD}; border-radius: 3px; }}
+QSlider::groove:horizontal {{ height: 6px; background: {EDGE if mode_in_use == 'light' else FIELD}; border-radius: 3px;{TRACK_EDGE} }}
 QSlider::handle:horizontal {{
     background: {TEXT_BRIGHT}; border: 2px solid {ACCENT}; width: 10px; margin: -6px 0; border-radius: 7px;
 }}

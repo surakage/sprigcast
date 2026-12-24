@@ -680,7 +680,8 @@ class ThinMeter(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         light = theme.mode_in_use == "light"  # (Light: a deeper track, or an idle bar can't be seen on the white card)
-        p.setPen(QPen(QColor(theme.EDGE_STRONG if light else theme.EDGE), 1))
+        edge = theme.FIELD_EDGE if theme.colors_in_use == "contrast" else theme.EDGE_STRONG if light else theme.EDGE
+        p.setPen(QPen(QColor(edge), 1))  # (High contrast: the same edge as the switch track, Petal)
         p.setBrush(QColor(theme.EDGE if light else theme.CHROME))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         p.setPen(Qt.PenStyle.NoPen)
@@ -1227,7 +1228,10 @@ class LiveSide(QWidget):
         head.addWidget(self.pause)
         self.on_unreachable: Callable[[], None] = lambda: None  # opens the Stream doctor
         self.unreachable = pill("", HEADER_WARN_STYLE)
-        self.unreachable.setIcon(_dot_icon(theme.WARN))
+        from sprigcast.app import status_mark
+
+        self.unreachable.setIcon(QIcon(status_mark.mark_pixmap("bang", theme.WARN, 12)) if status_mark.marks_on()
+                                 else _dot_icon(theme.WARN))  # (Color-Blind friendly: the "!" mark, Petal)
         self.unreachable.setFixedHeight(HEADER_PILL_HEIGHT)
         self.unreachable.clicked.connect(lambda: self.on_unreachable())
         self.unreachable.hide()
