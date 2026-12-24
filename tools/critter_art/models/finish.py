@@ -5,7 +5,7 @@ highlights: the light makes the shine. Import this AFTER parts/forms, before bui
 
     from kit import *
     from parts import soft, limb
-    from finish import look, scene
+    from finish import look, base, scene
 
     scene(512, 1.9)                     # camera a little above; front=True for flat-on
     look(rough=.3, spec=.5, sss=.3, coat=.25, bump=.5, grain=38)   # how the NEXT shape is finished
@@ -24,6 +24,7 @@ from kit import reset, lin, mesh, spline, bone
 import parts as _parts
 _parts.inked = lambda o, w=.016: o
 LOOK = {}
+BASE = {}
 
 
 def look(**k):
@@ -31,8 +32,13 @@ def look(**k):
     LOOK.clear(); LOOK.update(k)
 
 
+def base(**k):
+    """The finish of every shape that isn't given its own with look(), until the next scene()."""
+    BASE.clear(); BASE.update(k)
+
+
 def _mat(name, col=None, rough=.55, sss=0.0, coat=0.0, sheen=0.0, attr=False, bump=0, bscale=30, emit=0):
-    k = dict(LOOK); LOOK.clear()
+    k = dict(LOOK) or dict(BASE); LOOK.clear()
     m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; N, L = nt.nodes.new, nt.links.new
     b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
     if col: b.inputs['Base Color'].default_value = (*lin(col), 1)
@@ -163,6 +169,7 @@ def blade(par, at, rot, long, wide, c, edge=None, cup=.15, curl=.0, fold=.08, th
 
 
 def scene(px, scale, front=False):
+    BASE.clear()
     s = reset(px, int(os.environ.get("SAMPLES", "128")))
     s.cycles.use_denoising = True
     s.cycles.max_bounces = 6

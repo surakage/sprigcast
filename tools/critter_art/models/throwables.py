@@ -7,7 +7,8 @@ import math, os, random, sys
 from kit import *
 from parts import soft, limb, outline_shape, inked
 from forms import leaf, ring
-from finish import look, scene, turned, blade, sweep
+from finish import look, base, scene, turned, blade, sweep
+import parts as _parts
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/thr/out"
 WANT = sys.argv[2:]
@@ -377,20 +378,42 @@ def blob(rnd, radius, spikes, spiky=.35, n=96):
     return pts, arms
 
 
+WET = dict(rough=.10, spec=.6, sss=.35, coat=.6)
+DUST = dict(rough=.95, spec=.05, sss=.2, bump=.6, grain=120)
+CREAM = dict(rough=.5, spec=.3, sss=.8)
+SNOW = dict(rough=.85, spec=.5, sss=1.0, bump=.9, grain=140)
+
+
 def goo(par, pts, thick, c, at=(0, 0, 0), w=.018):
-    return outline_shape(par, at, pts, thick, c, w=w)
+    """A splash seen from the front: liquid lying on the glass, a fat bead round its edge, thinner and rippled inside."""
+    n, rings = len(pts), 26
+    paint = _parts._paint(c)
+    vs, fs = [Vector((0, -thick * 1.6, 0)) + Vector(at)], []
+    for k in range(1, rings + 1):
+        rho = (k / rings) ** .75
+        bead = math.exp(-((rho - .90) / .09) ** 2)
+        for i, (x, z) in enumerate(pts):
+            h = thick * (1.6 + 1.5 * bead + .35 * noise.noise(Vector((x * rho * 4, z * rho * 4, thick * 50)))) * max(0.0, 1 - rho ** 10) ** .5
+            vs.append(Vector((x * rho, -h, z * rho)) + Vector(at))
+    for i in range(n):
+        fs.append([0, 1 + (i + 1) % n, 1 + i])
+    for k in range(rings - 1):
+        for i in range(n):
+            a, b = 1 + k * n + i, 1 + k * n + (i + 1) % n
+            fs.append([a, b, b + n, a + n])
+    return mesh("goo", par, vs, fs, _parts.mat("goo", attr=True), tint=lambda p, nn: paint(p))
 
 
 def drops(par, rnd, radius, arms, c, many=9):
     for at, long, _w in arms:  # a drop at the end of each arm
         d = radius * (1.25 + long * 1.1)
         r = radius * rnd.uniform(.08, .14)
-        soft(par, (math.cos(at) * d, -.02, math.sin(at) * d), (r, r * .5, r), c, det=4, w=.012)
+        soft(par, (math.cos(at) * d, -.02, math.sin(at) * d), (r, r * .5, r), c, det=5)
     for _ in range(many):
         a = rnd.uniform(0, math.tau)
         d = radius * rnd.uniform(1.3, 2.0)
         r = radius * rnd.uniform(.03, .08)
-        soft(par, (math.cos(a) * d, -.02, math.sin(a) * d), (r, r * .5, r), c, det=3, w=.010)
+        soft(par, (math.cos(a) * d, -.02, math.sin(a) * d), (r * rnd.uniform(.8, 1.3), r * .5, r), c, det=4)
 
 
 def drips(par, rnd, radius, c, many=3):
@@ -398,33 +421,31 @@ def drips(par, rnd, radius, c, many=3):
         x = rnd.uniform(-.6, .6) * radius
         long = radius * rnd.uniform(.5, 1.1)
         top = -math.sqrt(max(0, radius * radius - x * x)) * .8
-        limb(par, [(x, -.02, top), (x, -.02, top - long * .6), (x, -.02, top - long)],
-             [radius * .09, radius * .07, radius * .06], c, n=12, w=.012, flat=.45)
-        soft(par, (x, -.02, top - long), (radius * .11, radius * .05, radius * .12), c, det=4, w=.012)
+        limb(par, [(x, -.02, top), (x, -.03, top - long * .6), (x, -.03, top - long)],
+             [radius * .09, radius * .06, radius * .055], c, n=24, seg=20, flat=.5)
+        soft(par, (x, -.03, top - long), (radius * .095, radius * .06, radius * .12), c,
+             lambda n, p: Vector((p.x * (1 - .45 * max(0, n.z)), p.y, p.z)), det=5)
 
 
 def shine(par, rnd, radius, c="#ffffff"):
-    for x, z, s in ((-.35, .30, .13), (-.18, .42, .06), (.30, -.15, .05)):
-        soft(par, (x * radius, -.25, z * radius), (s * radius * 1.3, .01, s * radius * .8), c, det=3, w=0)
+    """Nothing now: the lights make the shine."""
 
 
-def splat_goo(seed, a, b, dark, radius=.9, spikes=6, many=9, ndrips=3, spiky=.35):
+def splat_goo(seed, a, b, dark, radius=.9, spikes=6, many=9, ndrips=3, spiky=.35, fin=None):
     rnd = random.Random(seed)
     r = root()
+    base(**(fin or WET))
     pts, arms = blob(rnd, radius, spikes, spiky)
-    goo(r, pts, .04, lambda p: mix(a, dark, step(.0, -radius, p.z) * .35))
-    inner, _ = blob(rnd, radius * .55, 3, .2)
-    goo(r, [(x + radius * .05, z + radius * .08) for x, z in inner], .03, b, at=(0, -.05, 0), w=0)
+    goo(r, pts, .04, lambda p: mix(mix(a, b, step(radius * .75, radius * .1, math.hypot(p.x, p.z)) * .6), dark, step(.0, -radius, p.z) * .35))
     drops(r, rnd, radius, arms, a, many)
     if ndrips:
         drips(r, rnd, radius, a, ndrips)
-    shine(r, rnd, radius)
     return r, rnd
 
 
 def splat_acorn(seed):
     """Bonk: a dusty star where it hit, the shell cracked in two, the cap knocked off."""
-    r, rnd = splat_goo(seed, "#c9a06a", "#e2c48e", "#9a7448", radius=.55, spikes=8, many=12, ndrips=0, spiky=.55)
+    r, rnd = splat_goo(seed, "#c9a06a", "#e2c48e", "#9a7448", radius=.55, spikes=8, many=12, ndrips=0, spiky=.55, fin=DUST)
     for side, rot in ((-1, .7), (1, -.6)):  # the two halves of the shell
         h = bone("half", r, (side * .42, -.20, -.40 + rnd.uniform(-.05, .05)))
         h.rotation_euler = (0, rot + rnd.uniform(-.3, .3), 0)
@@ -452,7 +473,7 @@ def splat_berry(seed):
 
 def splat_pinecone(seed):
     """Thud: a brown dust burst and scales knocked loose, the cone itself on top."""
-    r, rnd = splat_goo(seed, "#8a6b48", "#a88763", "#5e4630", radius=.55, spikes=9, many=10, ndrips=0, spiky=.5)
+    r, rnd = splat_goo(seed, "#8a6b48", "#a88763", "#5e4630", radius=.55, spikes=9, many=10, ndrips=0, spiky=.5, fin=DUST)
     for _ in range(9):
         a, d = rnd.uniform(0, math.tau), rnd.uniform(.55, 1.15)
         s = bone("sc", r, (math.cos(a) * d, -.20, math.sin(a) * d))
@@ -467,16 +488,23 @@ def splat_leaves(seed):
     """Leaves everywhere: no goo, a soft scatter."""
     rnd = random.Random(seed)
     r = root()
-    cols = (("#e8862f", "#f3b54a"), ("#c9452c", "#e8743d"), ("#e3b23c", "#f3d468"), ("#a8532a", "#d8823d"))
-    for i in range(14):
+    cols = (("#c9601c", "#e8922c", "#f4c060"), ("#a8321a", "#cf5626", "#f0a050"), ("#c99a1e", "#e8c23c", "#fbe38a"),
+            ("#7a4a22", "#a36a30", "#d6a565"), ("#b8481c", "#e07830", "#f6c070"))
+    for i in range(13):
         a, d = rnd.uniform(0, math.tau), rnd.uniform(.1, 1.0)
-        lo, hi = cols[i % len(cols)]
-        o = leaf(r, (math.cos(a) * d * 1.1, -.1 - .02 * i, math.sin(a) * d * .9), (rnd.uniform(-.25, .25), rnd.uniform(0, math.tau), 0),
-                 (.17, .03, .46), lambda p, lo=lo, hi=hi: mix(lo, hi, step(.0, .4, p.z)), tip=.85, cup=.05)
-        limb(o, [(0, -.035, .02), (0, -.035, .40)], [.012, .006], "#8a4a22", n=6, w=0)  # its vein
+        lo, hi, vein = cols[i % len(cols)]
+        long = rnd.uniform(.60, .80)
+        oak = i % 3 != 1
+        head = rnd.uniform(0, math.tau)
+        at = (math.cos(a) * d * 1.1 - math.sin(head) * long / 2, -.1 - .02 * i, math.sin(a) * d * .9 - math.cos(head) * long / 2)
+        look(rough=.62, spec=.25, sss=.4, bump=.25, grain=50)
+        blade(r, at, (rnd.uniform(-.25, .25), head, 0), long, (lambda t: .26 * math.sin(math.pi * min(1, t * 1.03)) ** .6 * (1 - .2 * t)) if oak else .22,
+              _leafpaint(lo, hi, vein, long, spots=.5, seed=i * 1.7 + seed), edge=_oak if oak else _teeth,
+              cup=rnd.uniform(.2, .7), curl=rnd.uniform(-.06, .15), fold=.05, twist=rnd.uniform(-.2, .2), nu=56, nv=20)
     for _ in range(10):
         a, d = rnd.uniform(0, math.tau), rnd.uniform(.9, 1.3)
-        soft(r, (math.cos(a) * d, -.05, math.sin(a) * d * .8), (.03, .01, .03), "#c79a6a", det=3, w=0)
+        look(**DUST)
+        soft(r, (math.cos(a) * d, -.05, math.sin(a) * d * .8), (.03, .01, .03), "#c79a6a", det=3)
 
 
 def splat_mud(seed):
@@ -506,6 +534,7 @@ def splat_egg(seed):
     """The white spreads out, the yolk sits fat in the middle, bits of shell all round."""
     rnd = random.Random(seed)
     r = root()
+    base(**WET)
     pts, arms = blob(rnd, .95, 6, .3)
     goo(r, pts, .03, lambda p: mix("#fbfbf4", "#e7e7d8", step(.0, -.9, p.z) * .5))
     drops(r, rnd, .95, arms, "#f3f3e8", 8)
@@ -524,7 +553,7 @@ def splat_egg(seed):
 
 def splat_snowball(seed):
     """Poof: a powdery white burst, packed clumps and sparkles, no drips."""
-    r, rnd = splat_goo(seed, "#f4f9ff", "#ffffff", "#bcd2ea", radius=.75, spikes=10, many=16, ndrips=0, spiky=.6)
+    r, rnd = splat_goo(seed, "#f4f9ff", "#ffffff", "#bcd2ea", radius=.75, spikes=10, many=16, ndrips=0, spiky=.6, fin=SNOW)
     for _ in range(9):
         a, d = rnd.uniform(0, math.tau), rnd.uniform(.25, 1.1)
         soft(r, (math.cos(a) * d, -.14, math.sin(a) * d), (.13, .07, .10),
@@ -536,7 +565,7 @@ def splat_snowball(seed):
 
 def splat_pie(seed):
     """Right in the face: thick cream everywhere, the tin sliding off, crumbs of crust."""
-    r, rnd = splat_goo(seed, "#fffaf0", "#ffffff", "#e3d4b6", radius=1.0, spikes=6, many=10, ndrips=4, spiky=.3)
+    r, rnd = splat_goo(seed, "#fffaf0", "#ffffff", "#e3d4b6", radius=1.0, spikes=6, many=10, ndrips=4, spiky=.3, fin=CREAM)
     tin = bone("tin", r, (rnd.choice((-.55, .55)), -.35, -.62))
     tin.rotation_euler = (1.45, rnd.uniform(-.5, .5), 0)  # nearly side on: sliding down
     ring(tin, (0, 0, 0), .34, .34, .05, "#c98a48", n=64)
@@ -1120,7 +1149,7 @@ def star(par, at, s, c="#ffe25a"):
 
 
 def splat_donut(seed):
-    r, rnd = splat_goo(seed, "#ff9fcc", "#ffc8e2", "#e86aa8", radius=.75, spikes=6, many=9, ndrips=3, spiky=.35)
+    r, rnd = splat_goo(seed, "#ff9fcc", "#ffc8e2", "#e86aa8", radius=.75, spikes=6, many=9, ndrips=3, spiky=.35, fin=CREAM)
     for _ in range(30):
         a, d = rnd.uniform(0, math.tau), rnd.uniform(0, 1.1)
         s = bone("spr", r, (math.cos(a) * d, -.12, math.sin(a) * d))
@@ -1150,6 +1179,7 @@ def splat_glitter(seed):
     """A burst of sparkle: stars and glitter of every colour."""
     rnd = random.Random(seed)
     r = root()
+    base(**WET)
     pts, arms = blob(rnd, .7, 12, .8)
     goo(r, pts, .015, lambda p: mix("#ffb3ec", "#c88aff", step(.0, -.7, p.z) * .6), w=0)
     for _ in range(140):
@@ -1188,6 +1218,7 @@ def splat_paint(seed):
     """Every colour at once, layered."""
     rnd = random.Random(seed)
     r = root()
+    base(**WET)
     for i, c in enumerate(PAINTS):
         o = bone("p", r, (rnd.uniform(-.35, .35), -.02 - i * .035, rnd.uniform(-.3, .3)))
         rad = rnd.uniform(.42, .6)
@@ -1200,7 +1231,7 @@ def splat_paint(seed):
 
 
 def splat_cupcake(seed):
-    r, rnd = splat_goo(seed, "#ffb0d6", "#ffd2e8", "#e86aa8", radius=.8, spikes=6, many=9, ndrips=3, spiky=.3)
+    r, rnd = splat_goo(seed, "#ffb0d6", "#ffd2e8", "#e86aa8", radius=.8, spikes=6, many=9, ndrips=3, spiky=.3, fin=CREAM)
     paper = bone("paper", r, (rnd.choice((-.55, .55)), -.3, -.55))
     paper.rotation_euler = (0, rnd.uniform(-.7, .7), 0)
     outline_shape(paper, (0, 0, 0), [(-.30, .16), (.30, .16), (.22, -.16), (-.22, -.16)], .04,
@@ -1230,7 +1261,7 @@ def splat_honey(seed):
 
 def splat_mushroom(seed):
     """Puff of spores, the cap broken in two."""
-    r, rnd = splat_goo(seed, "#e8d8ff", "#f6f0ff", "#b8a0e8", radius=.65, spikes=10, many=16, ndrips=0, spiky=.7)
+    r, rnd = splat_goo(seed, "#e8d8ff", "#f6f0ff", "#b8a0e8", radius=.65, spikes=10, many=16, ndrips=0, spiky=.7, fin=DUST)
     for i, side in enumerate((-1, 1)):
         o = bone("cap", r, (side * .28, -.25, -.05 + i * .1))
         o.rotation_euler = (0, side * .6, 0)
