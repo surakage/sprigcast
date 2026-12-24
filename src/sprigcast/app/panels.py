@@ -91,10 +91,11 @@ class PanelCard(QFrame):
         super().__init__()
         self.manager, self.mode = manager, mode
         self.setObjectName("panelCard")
-        self.setStyleSheet(f"#panelCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 22px; }}")
+        # (0.8 flat layout, user OK 12-23) a flat pane: its tabs on the tinted title bar with a line under it (paintEvent)
+        self.setStyleSheet(theme.flat_pane("panelCard"))
         root = self.root_box = QVBoxLayout(self)
-        root.setContentsMargins(14, 12, 14, 14)
-        root.setSpacing(10)
+        root.setContentsMargins(12, 8, 12, 12)
+        root.setSpacing(16)
         top = self.top_row = QHBoxLayout()
         top.setSpacing(6)
         self.tight = False
@@ -144,13 +145,26 @@ class PanelCard(QFrame):
         self.current: str | None = None
         self.hide()
 
+    def paintEvent(self, event) -> None:  # noqa: N802
+        """(0.8) the tinted bar behind the tabs, with the line under it; plain fills only."""
+        super().paintEvent(event)
+        under = self.top_row.geometry().bottom() + 8
+        if under <= 8:
+            return
+        from PySide6.QtGui import QColor, QPainter
+
+        p = QPainter(self)
+        p.fillRect(0, 0, self.width(), under, QColor(theme.PANE_TITLE))
+        p.fillRect(0, under, self.width(), 1, QColor(theme.PANE_LINE))
+        p.end()
+
     def set_tight(self, tight: bool) -> None:
         """A narrow column (Live on a 1024 wide screen): less edge and tab padding, so every tab name stays whole."""
         if tight == self.tight:
             return
         self.tight = tight
-        edge = 10 if tight else 14
-        self.root_box.setContentsMargins(edge, 12, edge, 14 if not tight else 10)
+        edge = 8 if tight else 12
+        self.root_box.setContentsMargins(edge, 8, edge, 12 if not tight else 8)
         self.top_row.setSpacing(4 if tight else 6)
         self.add.setStyleSheet(TAB_STYLE + f"QPushButton {{ padding: 5px {6 if tight else 10}px; font-size: 15px; }}")
         for button in self.buttons.values():

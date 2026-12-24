@@ -3740,7 +3740,9 @@ class MainWindow(QMainWindow):
         self.live_tiles.setStyleSheet(theme.CLEAR_SCROLL)
         self.live_tiles.setWidget(self.live_panel)
         self.live_stage.tiles_slot.addWidget(self.live_tiles, 1)
-        # Version 1: the transition is the chip in Blooms' title; its settings open from the chip's menu.
+        # Version 1: the transition is a chip; its settings open from the chip's pop-up. (0.8 flat layout) The chip sits
+        # beside the shapes in the slim row over the pictures, not in Blooms' title.
+        self.live_side.view_slot.addWidget(self.live_panel.transition_chip, 0, Qt.AlignmentFlag.AlignVCenter)
         self._build_live_transitions()
         self._hold_blooms_width()
         self.modes.addWidget(self.live_stage)  # page 1
@@ -4136,7 +4138,8 @@ class MainWindow(QMainWindow):
         bar = QToolBar("Mode")
         bar.setObjectName("modeBar")
         bar.setMovable(False)
-        bar.setStyleSheet(f"QToolBar#modeBar {{ background: {theme.CHROME}; border: none; padding: 10px 18px; spacing: 18px; }}")
+        # (0.8 flat layout) the header is a pane too: the pane colour, flush with the window; the hairline under it is Live's
+        bar.setStyleSheet(f"QToolBar#modeBar {{ background: {theme.PANEL}; border: none; padding: 8px 14px; spacing: 12px; }}")
         brand = QWidget()
         brand_row = QHBoxLayout(brand)
         brand_row.setContentsMargins(0, 0, 0, 0)
@@ -12624,17 +12627,17 @@ class MainWindow(QMainWindow):
         try:
             for level in range(11):
                 self._header_level = level
-                self.live_side.set_header_bare(level >= 10)  # a half-screen window: Record as its dot
+                self.live_side.set_header_bare(level >= 7)  # (0.8) a small window: Record and Go Live as their icons
                 small = getattr(self, "_small_state", (False, False))[0]
                 self.live_side.garden.set_compact(max(min(level, 6) - 1, 1 if small else -1))
                 # Then tighter gaps, then the logo without its name.
                 # (a toolbar's spacing is also the room above and below its items: on a short window, 18 kept the
                 # header 16 px taller than Live's, and Build ran off a 1024x768 screen: U1 size check, 2026-12-09)
-                spacing = 10 if level >= 4 or self.height() < SHORT_WINDOW else 18
-                if getattr(self, "_bar_spacing", 18) != spacing:
+                spacing = 8 if level >= 4 or self.height() < SHORT_WINDOW else 12
+                if getattr(self, "_bar_spacing", 12) != spacing:
                     self._bar_spacing = spacing
-                    bar.setStyleSheet(f"QToolBar#modeBar {{ background: {theme.CHROME}; border: none;"
-                                      f" padding: 10px {spacing}px; spacing: {spacing}px; }}")
+                    bar.setStyleSheet(f"QToolBar#modeBar {{ background: {theme.PANEL}; border: none;"
+                                      f" padding: 8px {spacing + 2}px; spacing: {spacing}px; }}")
                     bar.ensurePolished()
                 self.brand_name.setVisible(level < 5)
                 self._round_buttons(32 if level >= 6 else 38)

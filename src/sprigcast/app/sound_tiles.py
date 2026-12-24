@@ -1,5 +1,6 @@
-"""Live's Sound card, the everyday view: a tile per sound, its type's color round it while it makes noise, its level
-under its name. A click mutes it, a right-click opens its menu (user's 0.7 Live layout: Live shows, Edit changes)."""
+"""Live's Sound card, the everyday view: a flat line per sound (0.8 flat layout, user OK 12-23): its type's dot, its
+name, its level and a speaker, in columns split by hairlines. A click mutes it, a right-click opens its menu (user's 0.7
+Live layout: Live shows, Edit changes)."""
 
 from __future__ import annotations
 
@@ -27,6 +28,10 @@ GAP = 8
 PAD = 10
 SPEAKER = 16
 NAME_AT = 13  # the name starts this far after its dot
+# (0.8 flat layout) lines, not boxes: a line ROW_H tall (ROW_H_SMALL on a small screen), ROW_GAP between, columns at
+# least COLUMN_LEAST wide with a hairline between them, filled top to bottom then the next column.
+ROW_H, ROW_H_SMALL, ROW_GAP, COLUMN_LEAST, MOST_COLUMNS = 32, 26, 4, 250, 3
+LINE_NAME_W = 118  # the names' column, so the bars line up
 
 
 class SoundTile(QPushButton):
@@ -90,39 +95,43 @@ class SoundTile(QPushButton):
         super().resizeEvent(event)
         self._place_meter()
 
+    def _name_w(self) -> int:
+        return min(LINE_NAME_W, max(60, self.width() // 2 - 30))
+
     def _place_meter(self) -> None:
-        thick = 13 if self.strip else 10
+        thick = 6  # (0.8) a slim bar on a line
         self.meter.setFixedHeight(thick)
-        self.meter.setGeometry(PAD, self._rows()[2] + (SPEAKER - thick) // 2,
-                               max(10, self.width() - 2 * PAD - SPEAKER - 7), thick)
+        left = 6 + NAME_AT + self._name_w() + 8
+        self.meter.setGeometry(left, (self.height() - thick) // 2, max(10, self.width() - left - SPEAKER - 14), thick)
+
+    def _behind(self) -> QColor:
+        return QColor(theme.RAISED if self.underMouse() else theme.PANEL)
 
     def paintEvent(self, event) -> None:  # noqa: N802
         p = QPainter(self)
         if self.meter.geometry().contains(event.rect()):  # only the bar moved: just what's behind it
-            p.fillRect(event.rect(), QColor(theme.RAISED_HOVER if self.underMouse() else theme.RAISED))
+            p.fillRect(event.rect(), self._behind())
             p.end()
             return
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        lit = self.lit and not self.muted
-        edge = theme.LIVE if self.muted else self.colour if lit else theme.CARD_EDGE
-        wide = 2.0 if lit or self.hasFocus() else 1.0
-        if self.hasFocus() and not lit and not self.muted:
-            edge = theme.TEXT_BRIGHT
-        p.setPen(QPen(QColor(edge), wide))
-        p.setBrush(QColor(theme.RAISED_HOVER if self.underMouse() else theme.RAISED))
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(wide / 2, wide / 2, -wide / 2, -wide / 2), 12, 12)
-        top, line, under = self._rows()
+        # (0.8 flat layout) a line on the pane: a soft fill only under the pointer; a ring only for focus
+        if self.underMouse() or self.hasFocus():
+            p.setPen(QPen(QColor(theme.TEXT_BRIGHT), 1.0) if self.hasFocus() else Qt.PenStyle.NoPen)
+            p.setBrush(self._behind())
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
+        mid = self.height() / 2
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(self.colour))
-        p.drawEllipse(QRectF(PAD, top + line / 2 - 4.5, 9, 9))
+        p.drawEllipse(QRectF(6, mid - 4, 8, 8))
         speaker = icons.pixmap("volume-off" if self.muted else "volume-on",
                                theme.MUTE_OFF_INK if self.muted else theme.MUTE_ON_INK, SPEAKER, self.devicePixelRatioF())
-        p.drawPixmap(self.width() - PAD - SPEAKER, under, speaker)
+        p.drawPixmap(self.width() - 6 - SPEAKER, round(mid - SPEAKER / 2), speaker)
+        lit = self.lit and not self.muted
         font = QFont(self.font())
         font.setPixelSize(self.px)
-        font.setWeight(QFont.Weight.Bold)
-        p.setPen(QColor(theme.TEXT_BRIGHT if lit else theme.LABEL))
-        draw_name(p, QRectF(PAD + NAME_AT, top, self.width() - 2 * PAD - NAME_AT, line).toRect(), self.name, font, 0.84)
+        font.setWeight(QFont.Weight.Bold if lit else QFont.Weight.DemiBold)
+        p.setPen(QColor(theme.TEXT_BRIGHT if lit else theme.MUTED))
+        draw_name(p, QRectF(6 + NAME_AT, 0, self._name_w(), self.height()).toRect(), self.name, font, 0.84)
         p.end()
 
 
@@ -142,8 +151,8 @@ class SoundTiles(QWidget):
         self._lit: frozenset[str] = frozenset()
         self.keep: frozenset[str] = frozenset()
         self.more = QPushButton(self)
-        self.more.setStyleSheet(f"QPushButton {{ background: {theme.RAISED}; border: 1px solid {theme.CARD_EDGE};"
-                                f" border-radius: 12px; color: {theme.TEXT}; font-weight: 700; padding: 0;"
+        self.more.setStyleSheet(f"QPushButton {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE_STRONG};"
+                                f" border-radius: 9px; color: {theme.TEXT}; font-weight: 700; padding: 0;"
                                 f" min-height: 0; min-width: 0; }} QPushButton:hover {{ background: {theme.RAISED_HOVER}; color: {theme.TEXT_BRIGHT};"
                                 f" border-color: {theme.BUTTON_EDGE_HOVER}; }}")
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -166,19 +175,21 @@ class SoundTiles(QWidget):
         for sid, tile in self.tiles.items():
             tile.set_lit(sid in lit)
 
+    def row_h(self) -> int:
+        return ROW_H_SMALL if self.width() < 2 * COLUMN_LEAST else ROW_H
+
+    def rows(self) -> int:
+        """(0.8) as many lines as the pane's height holds (at least ROWS)."""
+        return max(ROWS, (self.height() + ROW_GAP) // (self.row_h() + ROW_GAP))
+
     def across(self) -> int:
-        """Up to MOST_ACROSS columns; a wide card adds columns instead of stretching tiles past about 250 px, so
-        more sounds show in fewer rows."""
-        w = self.width()
-        wide = (w + GAP) // (WIDE_W + GAP)
-        if wide > MOST_ACROSS:
-            return max(1, min(wide, len(self.order)))
-        fits = max(1, min(MOST_ACROSS, (w + GAP) // (TILE_W + GAP)))
-        return min(fits, max(1, -(-len(self.order) // ROWS)))
+        """(0.8) columns of lines, each at least COLUMN_LEAST wide, never more than the sounds fill."""
+        fits = max(1, min(MOST_COLUMNS, (self.width() + 2 * GAP + 1) // (COLUMN_LEAST + 2 * GAP + 1)))
+        return max(1, min(fits, len(self.order)))  # (a few sounds spread across, never one long bar)
 
     def _place(self) -> None:
         across = self.across()
-        slots = across * ROWS
+        slots = across * self.rows()
         ids = [s.id for s in self.order]
         if len(ids) <= slots:
             shown = ids
@@ -216,33 +227,39 @@ class SoundTiles(QWidget):
         self._lay_out(across)
 
     def _lay_out(self, across: int) -> None:
+        """(0.8 flat layout) lines top to bottom, then the next column; a hairline between columns (paintEvent)."""
         boxes: list[QWidget] = [self.tiles[sid] for sid in self.shown]
         if not self.more.isHidden():
             boxes.append(self.more)
         rows = max(1, -(-len(boxes) // across))
-        w, h = self.width(), min(self.height(), rows * TILE_H_MOST + (rows - 1) * GAP)
-        start = (self.height() - h) // 2  # a few sounds sit together in the middle
-        narrowest = (w + GAP) // across - GAP
-        strip = narrowest >= STRIP_W and (h + GAP) // rows - GAP >= 60
-        px = 15 if strip else 13
+        line = self.row_h()
         font = QFont(self.font())
         font.setWeight(QFont.Weight.Bold)
-        while px > 12:  # one long name takes every name down a point or two, so they all match
-            font.setPixelSize(px)
-            metrics = QFontMetrics(font)
-            if all(metrics.horizontalAdvance(self.tiles[sid].name) <= narrowest - 2 * PAD - NAME_AT for sid in self.shown):
-                break
-            px -= 1
+        font.setPixelSize(13)
         for sid in self.shown:
-            self.tiles[sid].set_look(strip, px)
+            self.tiles[sid].set_look(False, 13)
+        w = self.width()
+        self._columns = []
         for i, box in enumerate(boxes):
-            row, col = divmod(i, across)
-            # every tile is the same width; a short last row starts at the left (Petal 2240)
-            left, right = (round(k * (w + GAP) / across) for k in (col, col + 1))
-            top, foot = (round(k * (h + GAP) / rows) for k in (row, row + 1))
-            box.setGeometry(left, start + top, right - left - GAP, foot - top - GAP)
+            col, row = divmod(i, rows)
+            left, right = (round(k * (w + 2 * GAP + 1) / across) for k in (col, col + 1))
+            box.setGeometry(left, row * (line + ROW_GAP), right - left - 2 * GAP - 1, line)
+            if row == 0 and col:
+                self._columns.append(left - GAP - 1)
             if box.isHidden():
                 box.show()
+        self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        """The hairlines between the columns of lines."""
+        if not getattr(self, "_columns", None):
+            return
+        p = QPainter(self)
+        h = min(self.height(), max(1, -(-(len(self.shown) + (0 if self.more.isHidden() else 1)) // max(1, self.across())))
+                * (self.row_h() + ROW_GAP))
+        for x in self._columns:
+            p.fillRect(x, 0, 1, h, QColor(theme.PANE_LINE))
+        p.end()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -250,7 +267,7 @@ class SoundTiles(QWidget):
 
     def sizeHint(self) -> QSize:  # noqa: N802
         rows = min(ROWS, max(1, len(self.order)))
-        return QSize(2 * TILE_W + GAP, rows * TILE_H + (rows - 1) * GAP)
+        return QSize(2 * TILE_W + GAP, rows * ROW_H + (rows - 1) * ROW_GAP)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return QSize(TILE_W, self.sizeHint().height())

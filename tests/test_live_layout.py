@@ -190,7 +190,7 @@ def test_switching_a_canvas_off_centres_the_other_and_gives_it_the_stage(app, tm
 
     w = _window(tmp_path, monkeypatch)
     try:
-        w.resize(1600, 900)
+        w.resize(1920, 1000)  # (0.8: Chat runs the whole height, so the stage needs a wider window for spare room)
         w.show()
         w._set_mode("live")
         QTest.qWait(50)
@@ -456,8 +456,8 @@ def test_a_half_screen_window_fits_with_nothing_cut_off(app, tmp_path, monkeypat
         stage, side = w.live_stage, w.live_side
         assert stage.small and side.clip.text() == "" and not side.clip.icon().isNull()
         assert not stage.transitions_card.isVisible()
-        card = stage.blooms_card
-        for part in (w.live_panel.transition_chip, w.live_panel.edit_button):
+        # (0.8) the chip sits in the slim row over the pictures; Edit stays in Blooms' title
+        for part, card in ((w.live_panel.transition_chip, stage.card), (w.live_panel.edit_button, stage.blooms_card)):
             right = part.mapTo(card, part.rect().topRight()).x()
             assert part.isVisible() and right < card.width(), (part.text(), right, card.width())
         assert w.build_stage.rail_panel.width() == build_stage.SMALL_LEFT
