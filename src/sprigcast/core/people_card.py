@@ -241,8 +241,7 @@ def paint_podium(width: int, words: cards.Words, people: list[Person], look: sty
 
 
 def paint_spotlight(width: int, words: cards.Words, person: Person, line: str, look: style.Style,
-                    detail: float = 1.0, height: int = cards.H, chip_colour: str = "", wrap: int = 3,
-                    show_picture: bool = True):
+                    detail: float = 1.0, height: int = cards.H, chip_colour: str = "", wrap: int = 3):
     """One viewer on the glass card: their picture at the left (crowned for Fan Crown), the top line, the big
     words and a line under them. The alert uses it too: picture, name, what they did, and the place's chip."""
     from PySide6.QtCore import QPointF, QRectF, Qt
@@ -255,13 +254,10 @@ def paint_spotlight(width: int, words: cards.Words, person: Person, line: str, l
     crown_room = 34.0 if person.crown else 0.0
     side = min(h - 64 - crown_room, 140.0)
     rect = QRectF(x + 32, y + (h - side + crown_room) / 2, side, side)
-    if show_picture:
-        _picture(p, person.picture, rect, look, look.accent, 5.0, person.name, detail)
-        if person.crown:
-            _crown(p, rect.center().x(), rect.top() - 4, side * 0.4, "#f2c94c")
-        left = rect.right() + 28
-    else:  # (an alert for a viewer with no picture and no partner critter) no empty disc: the words start at the edge
-        left = x + 32
+    _picture(p, person.picture, rect, look, look.accent, 5.0, person.name, detail)
+    if person.crown:
+        _crown(p, rect.center().x(), rect.top() - 4, side * 0.4, "#f2c94c")
+    left = rect.right() + 28
     room = x + w - 30 - left
     shown = words if not chip_colour else words
     top = _header(p, shown, look, left, y - 4, room, ink)

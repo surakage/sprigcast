@@ -63,7 +63,7 @@ PLUGIN = {"id": "alerts", "name": "Alerts", "version": 74, "adds": "Source",
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
           "new": "Each alert shows the viewer's own partner critter (the starter they picked), else their profile "
-                 "picture; with neither, the card lays out without a gap."}
+                 "picture, else the first letter of their name."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -682,11 +682,10 @@ def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.
         if a.say:
             line = f"{line} · “{a.say}”" if line else f"“{a.say}”"
         shown = cards.Words(cards.marked(a.name), eyebrow=a.flag or a.top, chip=a.place)
-        # (user 2026-12-24 "if they do not have a critter just show there profile picture") their partner critter,
-        # else their profile picture, else none: the words move left
-        picture = a.art or a.photo
-        return paint_spotlight(W, shown, Person(a.name, picture), line, look, detail, height=H,
-                               wrap=WRAP_LINES, show_picture=bool(picture))  # (user 2026-12-10) every detail shown, never cut
+        # (user 2026-12-24 "users with no critters show profile picture, when they have neither then the letter of
+        # there username is fine") their partner critter, else their profile picture, else the letter disc
+        return paint_spotlight(W, shown, Person(a.name, a.art or a.photo or None), line, look, detail, height=H,
+                               wrap=WRAP_LINES)  # (user 2026-12-10) every detail shown, never cut
     big, small = words(event, settings, mark=True)
     return paint_fitted(big, small, settings, detail, *tag_of(event))
 
