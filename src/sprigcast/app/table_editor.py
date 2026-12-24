@@ -112,7 +112,9 @@ class _Row(QWidget):
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(8)
         self.boxes: list[QWidget] = []
-        up_top = (len(columns) + 1) // 2  # (Thyme) half on each line: six parts, three and three, fit a step
+        # (Thyme) half on each line: six parts, three and three, fit a step; never more than three on top (12-24: seven
+        # parts put four up there and cut the name to "Freeze Fr" at 1024 px)
+        up_top = min(3, (len(columns) + 1) // 2)
         for i, (title, kind, extra) in enumerate(columns):
             value = parts[i] if i < len(parts) else ""
             if kind == "number":
@@ -188,7 +190,9 @@ class _Row(QWidget):
                 name.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
                 cell.addWidget(name)
                 cell.addWidget(box)
-                (top if i < up_top else bottom).addLayout(cell, 1 if i < up_top or kind != "number" else 0)
+                # (12-24, 1024 px) a typed name takes twice a list's share, so "Freeze Frame" reads whole
+                stretch = 0 if kind == "number" else 1 if kind in ("choice", "leaf", "reward") else 2
+                (top if i < up_top else bottom).addLayout(cell, stretch)
                 if kind == "number":
                     box.setFixedWidth(NUMBER_WIDTH + 12)
                 continue
