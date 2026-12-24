@@ -84,7 +84,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 77, "adds":
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Smoother, finer 3D Baskets: real woven wicker, a rope rim, a braided handle and a closed bud that opens into a flower."}
+          "new": "New 3D Baskets with real lighting: fine woven cane, a rope rim, a braided handle, glossy honey and a bud that opens into a flower."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
