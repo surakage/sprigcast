@@ -11,6 +11,7 @@ studio light. Pilfurr the raccoon is the template.
   with the Glimmer colour pairs from `<critter>-glimmer.json`.
 - `brick.py`, `brick_film.py`, `brick_fish.py`, `brick_heads.py`: Brickling and Chimnipede, with a rig of their own (a row of
   bricks). `brick_heads.py <frames> <kind>` writes what the packer needs; pack with `POSES=<frames>/<kind>-poses.json`.
+- `seal.py`, `seal_film.py`, `seal_fish.py`, `seal_heads.py`: Frostlet and Glaciseal (belly scoot, flipper slap), packed the same way.
 - `frog.py`, `tadpole.py`, `gstage.py`, `frogfilm.py`, `tadfilm.py`, `frogfish.py`: Glowpole (a tadpole: body, tail, leg buds),
   Lumipad and Lanterntoad (one frog rig: hands and hind legs reach targets, a throat lantern that swells and glows, a
   tongue). `frogfilm.py <kind> <out>` / `tadfilm.py <out>`: the 13 moves; with `STAGE=1 PX=220`: Critter Catch's, laid
