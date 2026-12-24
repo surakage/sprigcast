@@ -1341,7 +1341,7 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
     from PySide6.QtCore import Qt, QTimer
     from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-    from sprigcast.app import card, pop_look, theme
+    from sprigcast.app import build_stage, card, pop_look, theme
 
     class _Host(card.CardDialog):
         def __init__(self) -> None:
@@ -1349,7 +1349,7 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
             self.setModal(False)
             self.api = api
             # (0.8 flat, Petal pc-08) head bar with the tile, flat sections edge to edge, rows as hairline lines
-            self.flat_shell(("info", "yellow"))
+            self.flat_shell(build_stage.kind_tile(KIND) or ("info", "yellow"))  # the plugin's own tile
             self.body.setContentsMargins(0, 0, 0, 0)
             self.body.setSpacing(0)
             shut = QPushButton()
@@ -1562,8 +1562,10 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
                                      f"color: {theme.ACCENT if row['right'] else theme.MUTED}; font-weight: 700;"
                                      " background: transparent;", wrap=False)
                 box.addWidget(mark)
-                right = pop_look.button("Right", pop_look.GO_PILL + card.SMALL_SHAPE)
-                wrong = pop_look.button("Wrong", pop_look.REMOVE_PILL + card.SMALL_SHAPE)
+                right = pop_look.button("Right", pop_look.GO_PILL + card.BAR_BUTTON)
+                wrong = pop_look.button("Wrong", pop_look.REMOVE_PILL + card.BAR_BUTTON)
+                right.setFixedHeight(28)  # (Petal) row buttons are 28 px, air above and below in the row
+                wrong.setFixedHeight(28)
                 right.setEnabled(not row["right"])
                 wrong.setEnabled(row["right"])
                 right.clicked.connect(lambda _=False, a=row["answer"]: self._rule(a, True))
