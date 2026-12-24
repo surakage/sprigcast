@@ -28,6 +28,7 @@ import 'form.dart' show tabletScreen, thisDevice;
 import 'kit.dart';
 import 'me_tab.dart' show linkWords, showStreamFrom;
 import 'my_buttons.dart';
+import 'raised.dart';
 import 'theme.dart';
 import 'tour.dart';
 
@@ -62,9 +63,6 @@ class _Head extends StatelessWidget {
   Widget build(BuildContext context) {
     final tight = _tight(context);
     return Row(
-      crossAxisAlignment: MediaQuery.sizeOf(context).height >= upright
-          ? CrossAxisAlignment.start
-          : CrossAxisAlignment.center,
       children: [
         Expanded(
           child: Column(
@@ -76,25 +74,16 @@ class _Head extends StatelessWidget {
                 least: 0.75,
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 12.5 : 14, color: Canopy.muted),
               ),
-              if (MediaQuery.sizeOf(context).height >= upright)
-                // an upright tablet: long names get a second line before they're cut
-                Text(
-                  big,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 24, height: 1.15, color: Canopy.bright),
-                )
-              else
-                OneLine(
-                  big,
-                  least: 0.7,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: tight ? 20 : 26,
-                    height: 1.15,
-                    color: Canopy.bright,
-                  ),
+              OneLine(
+                big,
+                least: 0.7,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: tight ? 20 : 26,
+                  height: 1.15,
+                  color: Canopy.bright,
                 ),
+              ),
             ],
           ),
         ),
@@ -197,7 +186,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
 
   void _say(String text) {
     if (!mounted) return; // the PC answered after this page closed
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<void> _run(String action, [Map<String, dynamic> data = const {}]) async {
@@ -253,7 +242,11 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           final gap = SizedBox(height: tight ? 6 : (air ? 20 : 10));
           final cover = box.maxHeight < 400;
           final fits = box.maxHeight >= least || cover && box.maxHeight >= least - 150;
-          final view = _Preview(
+          // edge to edge under the header; a tablet's keeps its margin and round corners
+          final bleeds = !widget.tablet;
+          final most = (bleeds ? box.maxWidth : wide) * 9 / 16;
+          final preview = _Preview(
+            flat: bleeds,
             picture: connected ? picture : null,
             shape: _shape,
             other: m.shapes.length > 1,
@@ -270,8 +263,14 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
                   }
                 : null,
           );
-          final all = [
-            _Head(
+          final view = bleeds ? Bleed(child: preview) : preview;
+          final head = Container(
+            constraints: headHigh(context),
+            padding: EdgeInsets.fromLTRB(side, tight ? 6 : 10, side, tight ? 6 : 10),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: Canopy.edge)),
+            ),
+            child: _Head(
               small: !connected
                   ? linkWords(m).$1
                   : m.live
@@ -280,37 +279,47 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               big: bloom?.name ?? t('My PC'),
               children: [if (m.live || m.recording) _air(), if (connected) _places()],
             ),
-            gap,
+          );
+          final all = [
             // a Flip's cover screen: no picture, so the blooms, mutes and buttons are all in sight
             if (cover)
               const SizedBox.shrink()
             else if (fits)
               Flexible(
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: wide * 9 / 16),
+                  constraints: BoxConstraints(maxHeight: most),
                   child: view,
                 ),
               )
             else
-              AspectRatio(aspectRatio: 16 / 9, child: view),
+              SizedBox(height: most, child: view),
             gap,
             _blooms(connected, tight, rows, across, add, grown),
             if (air) ...[gap, _onAirCard(56 + min(spare * 0.35 / lines, 34))],
-            if (peek) ...[gap, _peek()],
+            if (peek) ...[gap, _peek(side)],
             gap,
             _mutes(connected, tight, 62 + min(spare * 0.15, 22)),
             gap,
             _buttons(connected, tight),
           ];
           final inside = Padding(
-            padding: EdgeInsets.fromLTRB(side, tight ? 6 : 10, side, tight ? 8 : 14),
+            padding: EdgeInsets.fromLTRB(side, bleeds && !cover ? 0 : (tight ? 6 : 14), side, tight ? 8 : 14),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: all,
             ),
           );
-          return fits ? inside : SingleChildScrollView(child: inside);
+          return PaneSide(
+            side: side,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                head,
+                Expanded(child: fits ? inside : SingleChildScrollView(child: inside)),
+              ],
+            ),
+          );
         },
       );
     },
@@ -347,6 +356,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
       label: words,
       child: SmallButton(
         key: const Key('homePlaces'),
+        flat: true,
         icon: Icons.circle,
         iconColor: bad ? Canopy.warn : (n == 0 ? Canopy.muted : const Color(0xFF1FC469)),
         label: short ? '$n' : words,
@@ -400,9 +410,9 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
-              color: Canopy.section,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+              color: Canopy.card,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Canopy.sectionEdge),
             ),
             child: Text(
               connected
@@ -578,7 +588,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
   );
 
   /// The two newest lines viewers wrote (user 2026-12-22: never yours, a bot's or an ignored one's).
-  Widget _peek() {
+  Widget _peek(double side) {
     final lines = m.chat.reversed.where((l) => l.fromViewer).take(2).toList().reversed.toList();
     return GestureDetector(
       key: const Key('chatPeek'),
@@ -587,48 +597,48 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
       onVerticalDragEnd: (d) {
         if ((d.primaryVelocity ?? 0) < -200) widget.onChat?.call();
       },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-        decoration: BoxDecoration(
-          color: Canopy.section,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Canopy.sectionEdge, width: 1.5),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < 2; i++) ...[
-              if (i > 0) const SizedBox(height: 6),
-              i < lines.length
-                  ? Row(
-                      children: [
-                        PlatformMark(platform: lines[i].platform, size: 20),
-                        const SizedBox(width: 9),
-                        Expanded(
-                          child: Text.rich(
-                            TextSpan(
-                              children: [
-                                TextSpan(
-                                  text: '${lines[i].user}  ',
-                                  style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.accent),
-                                ),
-                                TextSpan(text: lines[i].text),
-                              ],
+      child: Bleed(
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: side, vertical: 9),
+          decoration: BoxDecoration(
+            border: Border.symmetric(horizontal: BorderSide(color: Canopy.edge)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < 2; i++) ...[
+                if (i > 0) const SizedBox(height: 6),
+                i < lines.length
+                    ? Row(
+                        children: [
+                          PlatformMark(platform: lines[i].platform, size: 20),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: '${lines[i].user}  ',
+                                    style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.accent),
+                                  ),
+                                  TextSpan(text: lines[i].text),
+                                ],
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: Canopy.bright),
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: Canopy.bright),
                           ),
-                        ),
-                      ],
-                    )
-                  : Text(
-                      lines.isEmpty && i == 0 ? t('Chat from your viewers shows here.') : '',
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: Canopy.muted),
-                    ),
+                        ],
+                      )
+                    : Text(
+                        lines.isEmpty && i == 0 ? t('Chat from your viewers shows here.') : '',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: Canopy.muted),
+                      ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -816,7 +826,11 @@ class _Preview extends StatelessWidget {
     this.watching,
     this.note,
     this.onTap,
+    this.flat = false,
   });
+
+  /// Edge to edge: square corners and one line under it.
+  final bool flat;
   final Uint8List? picture;
   final String shape;
   final bool other;
@@ -850,8 +864,8 @@ class _Preview extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: const Color(0xFF0A1410),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+          borderRadius: flat ? null : BorderRadius.circular(16),
+          border: flat ? Border(bottom: BorderSide(color: Canopy.edge)) : Border.all(color: Canopy.sectionEdge),
         ),
         child: Stack(
           fit: StackFit.expand,
@@ -1011,10 +1025,10 @@ class BloomTile extends StatelessWidget {
                 width: double.infinity,
                 clipBehavior: Clip.antiAlias,
                 foregroundDecoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(15),
-                  border: Border.all(color: on ? Canopy.pickRing : Canopy.buttonEdge, width: on ? 3 : 1.5),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: on ? Canopy.pickRing : Canopy.buttonEdge, width: on ? 3 : 1),
                 ),
-                decoration: BoxDecoration(color: Canopy.button, borderRadius: BorderRadius.circular(15)),
+                decoration: BoxDecoration(color: Canopy.button, borderRadius: BorderRadius.circular(12)),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -1068,7 +1082,7 @@ class BloomTile extends StatelessWidget {
 }
 
 /// A round pearl mute like the PC's: green when heard, red when muted.
-class MuteDisc extends StatelessWidget {
+class MuteDisc extends StatefulWidget {
   const MuteDisc({
     super.key,
     required this.sound,
@@ -1089,51 +1103,65 @@ class MuteDisc extends StatelessWidget {
       : (s.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded);
 
   @override
+  State<MuteDisc> createState() => _MuteDiscState();
+}
+
+class _MuteDiscState extends State<MuteDisc> {
+  bool down = false;
+
+  void _down(bool on) {
+    if (widget.onTap != null && on != down) setState(() => down = on);
+  }
+
+  @override
   Widget build(BuildContext context) => Semantics(
     button: true,
-    toggled: sound.muted,
-    label: sound.muted ? t('Unmute {0}', [sound.name]) : t('Mute {0}', [sound.name]),
+    toggled: widget.sound.muted,
+    label: widget.sound.muted ? t('Unmute {0}', [widget.sound.name]) : t('Mute {0}', [widget.sound.name]),
     hint: t('Hold to change its volume'),
     excludeSemantics: true,
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      onLongPress: onHold == null
+      onTap: widget.onTap,
+      onTapDown: (_) => _down(true),
+      onTapUp: (_) => _down(false),
+      onTapCancel: () => _down(false),
+      onLongPress: widget.onHold == null
           ? null
           : () {
               Buzz.mediumImpact();
-              onHold!();
+              widget.onHold!();
             },
       child: Opacity(
-        opacity: onTap == null ? 0.55 : 1,
+        opacity: widget.onTap == null ? 0.55 : 1,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
-                color: Canopy.pearl,
-                shape: BoxShape.circle,
-                border: Border.all(color: sound.muted ? silent : Canopy.buttonEdge, width: sound.muted ? 2.5 : 1.5),
+              width: widget.size,
+              height: widget.size,
+              decoration: RaisedLook(Canopy.mute, pressed: down),
+              child: Icon(
+                MuteDisc.icon(widget.sound),
+                size: widget.size * 0.48,
+                color: widget.sound.muted ? MuteDisc.silent : MuteDisc.heard,
               ),
-              child: Icon(icon(sound), size: size * 0.48, color: sound.muted ? silent : heard),
             ),
             const SizedBox(height: 5),
             Text(
-              sound.name,
+              widget.sound.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, height: 1.2, color: Canopy.bright),
             ),
-            if (words)
+            if (widget.words)
               Text(
-                sound.muted ? t('Muted') : t('On'),
+                widget.sound.muted ? t('Muted') : t('On'),
                 style: TextStyle(
                   fontWeight: FontWeight.w800,
                   fontSize: 13,
                   height: 1.25,
-                  color: sound.muted ? Canopy.bad : Canopy.accent,
+                  color: widget.sound.muted ? Canopy.bad : Canopy.accent,
                 ),
               ),
           ],
@@ -1264,11 +1292,7 @@ class _VolumeSheetState extends State<VolumeSheet> {
         leading: Container(
           width: 44,
           height: 44,
-          decoration: BoxDecoration(
-            color: Canopy.pearl,
-            shape: BoxShape.circle,
-            border: Border.all(color: Canopy.buttonEdge, width: 1.5),
-          ),
+          decoration: const RaisedLook(Canopy.mute),
           child: Icon(MuteDisc.icon(s), color: s.muted ? MuteDisc.silent : MuteDisc.heard),
         ),
         title: s.name,
@@ -1278,7 +1302,7 @@ class _VolumeSheetState extends State<VolumeSheet> {
           key: const Key('volumeMute'),
           icon: s.muted ? Icons.volume_up_rounded : Icons.volume_off_rounded,
           label: s.muted ? t('Unmute {0}', [s.name]) : t('Mute {0}', [s.name]),
-          job: s.muted ? Canopy.save : Canopy.remove,
+          job: s.muted ? Canopy.save : null,
           onTap: () {
             Buzz.lightImpact();
             m.client.ask('sound.toggle', {'sound': id}).catchError((Object _) => <String, dynamic>{});
@@ -1309,7 +1333,8 @@ class _VolumeSheetState extends State<VolumeSheet> {
                   child: SmallButton(
                     key: Key('volume-$p'),
                     label: '$p%',
-                    job: s.percent == p ? Job(Canopy.pick, Canopy.pickText, Canopy.pickEdge) : null,
+                    flat: true,
+                    picked: s.percent == p,
                     onTap: () {
                       Buzz.selectionClick();
                       _set(p.toDouble(), last: true);
@@ -1397,9 +1422,9 @@ class _Slider extends StatelessWidget {
           child: Container(
             height: h,
             decoration: BoxDecoration(
-              color: Canopy.chrome,
+              color: Canopy.field,
               borderRadius: BorderRadius.circular(h / 2),
-              border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+              border: Border.all(color: Canopy.fieldEdge),
             ),
             child: Stack(
               children: [
@@ -1422,8 +1447,8 @@ class _Slider extends StatelessWidget {
                   left: (w - h) * shown / 100,
                   top: 0,
                   child: Container(
-                    width: h - 3,
-                    height: h - 3,
+                    width: h - 2,
+                    height: h - 2,
                     margin: EdgeInsets.zero,
                     decoration: BoxDecoration(
                       color: Canopy.pearl,
@@ -1475,7 +1500,7 @@ class _Steps extends CustomPainter {
 Future<void> showOnAir(BuildContext context, CompanionModel m) {
   void say(String text) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
   return showKitSheet<void>(
@@ -1663,6 +1688,23 @@ class _PhoneHomeState extends State<PhoneHome> with WidgetsBindingObserver {
       final low = st != null && (st.saver || (!st.charging && st.battery >= 0 && st.battery < 30));
       return EvenPage(
         rows: side ? roomyRows(context) : null,
+        head: _Head(
+          small: t('Ready To Go'),
+          big: thisDevice(),
+          children: [
+            KeyedSubtree(
+              key: _tour('change'),
+              child: SmallButton(
+                key: const Key('goFrom'),
+                flat: true,
+                label: t('Change'),
+                icon: Icons.expand_more_rounded,
+                iconAfter: true,
+                onTap: () => showStreamFrom(context, widget.model),
+              ),
+            ),
+          ],
+        ),
         bottom: KeyedSubtree(
           key: _tour('go'),
           child: Padding(
@@ -1677,30 +1719,14 @@ class _PhoneHomeState extends State<PhoneHome> with WidgetsBindingObserver {
           ),
         ),
         children: [
-          _Head(
-            small: t('Ready To Go'),
-            big: thisDevice(),
-            children: [
-              KeyedSubtree(
-                key: _tour('change'),
-                child: SmallButton(
-                  key: const Key('goFrom'),
-                  label: t('Change'),
-                  icon: Icons.expand_more_rounded,
-                  iconAfter: true,
-                  onTap: () => showStreamFrom(context, widget.model),
-                ),
-              ),
-            ],
-          ),
           // (a small phone goes straight to the pick, which says the same)
           if (!tight)
             Container(
               height: side ? MediaQuery.sizeOf(context).height * 0.31 : (roomy ? 156 : 116),
               decoration: BoxDecoration(
-                color: Canopy.section,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+                color: Canopy.card,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Canopy.sectionEdge),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -1861,9 +1887,9 @@ class _PhoneHomeState extends State<PhoneHome> with WidgetsBindingObserver {
         child: Container(
           height: tight ? 52 : 62,
           decoration: BoxDecoration(
-            color: Canopy.section,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: on ? Canopy.save.edge : Canopy.buttonEdge, width: on ? 2.5 : 1.5),
+            color: Canopy.card,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: on ? Canopy.save.fill : Canopy.buttonEdge, width: on ? 2 : 1),
           ),
           child: Stack(
             alignment: Alignment.center,

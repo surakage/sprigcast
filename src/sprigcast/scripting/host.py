@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -75,7 +76,6 @@ class Entry:
 class ScriptHost(QObject):
     changed = Signal()  # the list, a state or a script's settings changed
     noted = Signal(object)  # (time.time(), title, text): one more line for the window
-    _got = Signal(object, object)  # (helper process, message or None when its pipe closed), from the pipe thread
 
     def __init__(self, folder: Path, control, parent: QObject | None = None, command: list[str] | None = None,
                  settings: QSettings | None = None):
@@ -89,7 +89,7 @@ class ScriptHost(QObject):
         self._send_lock = threading.Lock()
         self._stops: deque[float] = deque(maxlen=RESTARTS_ALLOWED + 1)
         self._shut = False
-        self._got.connect(self._on_message)
+        _pipe()  # made on the window's thread, before any pipe thread can need it
         self.refresh()
 
     # What's there, and what's on -------------------------------------------------------------------
@@ -203,7 +203,8 @@ class ScriptHost(QObject):
             self.proc = None
             return
         log.info("scripts: helper started (pid %s) for %d script(s)", self.proc.pid, len(wanted))
-        threading.Thread(target=self._read, args=(self.proc,), name="sprigcast-scripts-pipe", daemon=True).start()
+        threading.Thread(target=_read, args=(weakref.ref(self), self.proc, _pipe()), name="sprigcast-scripts-pipe",
+                         daemon=True).start()
         self.control.listen(self._event)
         for entry in wanted:
             self._load(entry)
@@ -240,22 +241,6 @@ class ScriptHost(QObject):
                 proc.stdin.flush()
         except (OSError, ValueError):
             pass  # it stopped: the pipe reader tells
-
-    def _read(self, proc: subprocess.Popen) -> None:
-        try:
-            for raw in iter(proc.stdout.readline, b""):
-                try:
-                    message = json.loads(raw)
-                except ValueError:
-                    continue
-                if isinstance(message, dict):
-                    self._got.emit(proc, message)
-        except (OSError, ValueError):
-            pass
-        try:
-            self._got.emit(proc, None)
-        except RuntimeError:
-            pass  # SprigCast is closing
 
     def _event(self, name: str, data: dict[str, Any]) -> None:
         if self._running():
@@ -339,6 +324,52 @@ class ScriptHost(QObject):
             log.info("scripts: the helper stopped; starting it again")
             QTimer.singleShot(RESTART_MS, self._match)
         self.changed.emit()
+
+
+class _Pipe(QObject):
+    """Carries the helper's lines from its pipe thread to the window's thread. It lives as long as SprigCast, so a
+    pipe thread never holds a ScriptHost: a host let go while its old helper's pipe was still open was freed on that
+    thread when the thread ended, while the window's thread delivered a line to it (a crash in CI:
+    test_scripting_host, PyObject_GetAttr in a queued call)."""
+
+    got = Signal(object, object, object)  # (weak ref to the host, helper process, message or None: pipe closed)
+
+    def __init__(self):
+        super().__init__()
+        self.got.connect(_deliver)
+
+
+_PIPES: list[_Pipe] = []
+
+
+def _pipe() -> _Pipe:
+    if not _PIPES:
+        _PIPES.append(_Pipe())
+    return _PIPES[0]
+
+
+def _deliver(host_ref, proc, message) -> None:
+    host = host_ref()
+    if host is not None:
+        host._on_message(proc, message)
+
+
+def _read(host_ref, proc: subprocess.Popen, pipe: _Pipe) -> None:
+    """The pipe thread: each line the helper writes, handed to the window's thread. Holds only a weak ref."""
+    try:
+        for raw in iter(proc.stdout.readline, b""):
+            try:
+                message = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(message, dict):  # (never host_ref() here: a ref made on this thread could be the last)
+                pipe.got.emit(host_ref, proc, message)
+    except (OSError, ValueError):
+        pass
+    try:
+        pipe.got.emit(host_ref, proc, None)
+    except RuntimeError:
+        pass  # SprigCast is closing
 
 
 def _see_out(proc: subprocess.Popen) -> None:
