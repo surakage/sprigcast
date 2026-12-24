@@ -38,7 +38,7 @@ from sprigcast.core import workers
 from sprigcast.core import motion
 from sprigcast.core.source import Source, register
 
-PLUGIN = {"id": "audio_visualizer", "name": "Audio Visualizer", "version": 70, "adds": "Source",
+PLUGIN = {"id": "audio_visualizer", "name": "Audio Visualizer", "version": 71, "adds": "Source",
           "works_with": "Any mic or sound in SprigCast",
           "about": "Bars, a wave, a circle or a line that move with your mic, music or the whole stream.",
           "new": "Four ready-made looks to pick in one click, and right-click > Preview to see it move."}
@@ -429,7 +429,8 @@ class AudioVisualizerSource(Source):
         "Night Wave": {"style": "wave", "color": "#4cc9f0", "peak_color": "#b388ff", "mirror": False},
         "Sunset Line": {"style": "line", "color": "#ff8c42", "peak_color": "#ffd23f", "bars": 64, "mirror": True},
     }
-    ranges = {"bars": (8, 128, 4, "")}
+    ranges = {"bars": (8, 128, 4, ""), "sensitivity": (0.1, 10.0, 0.1, "×"),  # (user 2026-12-24) decimal sliders
+              "smoothing": (0.0, 0.95, 0.05, "")}
     labels = {"color": "Bar Color", "peak_color": "Peak Color"}  # (Petal) side by side on one Colors card
     # (user 2026-12-22, Petal's 3-step plugin pages) Bramble's page frame reads these
     steps = (("Put It On Screen", ()), ("What It Shows", ("sound", "sensitivity", "smoothing")),

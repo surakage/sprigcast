@@ -48,7 +48,13 @@ def test_the_preview_paints():
 
     QApplication.instance() or QApplication([])
     image = ec.EndingCardsSource.sample({})
-    assert image.width() == ec.W and image.height() == ec.H
+    # (user 2026-12-24) the Preview is the card itself with a dimmed border, not the whole canvas
+    assert 0 < image.width() < ec.W and 0 < image.height() < ec.H
+    assert image.width() > image.height()
+    corner = image.pixelColor(2, 2)
+    assert corner.alpha() == 150  # the dimmed stream round the card
+    plain = ec.EndingCardsSource.sample({"dim": False})
+    assert plain.width() < image.width() and plain.pixelColor(0, plain.height() // 2).alpha() > 0
 
 
 def test_braces_the_raid_words_dont_know_stay_as_typed():

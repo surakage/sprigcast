@@ -53,7 +53,7 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 72, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 73, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "needs": ("The internet, to fetch your clips",),
@@ -335,7 +335,8 @@ class ClipPlayerSource(MediaSource):
                 "title_style": "strip", "title_seconds": 6,
                 "monitor": True}  # Stream + me: you hear your clips too (user 2026-12-07: "does not play sounds")
     choices = {"cover_at": CORNERS, "cover_place": COVER_PLACES, "title_style": TITLE_STYLES}
-    ranges = {"border_width": (0, 30, 1, " px"), "cover_size": (20, 80, 1, "%"), "title_seconds": (2, 60, 1, "s")}
+    ranges = {"border_width": (0, 30, 1, " px"), "cover_size": (20, 80, 1, "%"), "title_seconds": (2, 60, 1, "s"),
+              "speed": (0.25, 2.0, 0.25, "×")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Clips", ("path", "count", "shortest", "longest", "gap", "speed", "raid_clips")),
