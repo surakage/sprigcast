@@ -73,6 +73,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .big small { font-size: 14px; font-weight: 700; color: var(--quiet); }
 .clock .big { font-variant-numeric: tabular-nums; }
 .hero .big { font-size: 26px; }
+.hero .title { color: var(--accent); font-weight: 800; font-size: 12px; letter-spacing: 0.3px; }
 .bar { height: 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--section-edge); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(180deg, #7ff0b0, var(--accent)); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }

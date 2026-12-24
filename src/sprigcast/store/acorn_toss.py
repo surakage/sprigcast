@@ -26,7 +26,8 @@ Each costs Chat Bot points (your "Leaves"), set per item; a viewer waits Each Vi
     Memes              Cool Shades, Clown Nose, Party Hat, Crown, Fancy Mustache, Googly Eyes stick on the
                        streamer's face (they follow the face the webcam sees, core.faces; with no webcam or no face found, they sit
                        where the viewer tapped; Meme Size), and Air Horn, Ba Dum Tss, Sad Trombone
-    Paid With          Leaves only, Bits only, or both, for each throwable and special
+    Paid With          Leaves only, Bits only, both, or Free, for each throwable, special, scare, meme and your own
+    Set Them All       one Paid With, Leaves price and Bits price for a whole group (or everything) at once
     The Pouch          what a viewer bought and didn't throw yet (bundles, a Stamp Card's prize, a saved Bits Basket,
                        Bits that couldn't play): kept on this PC between streams (acorn_extras); nothing runs out
     Bundles            10 or 25 of one thing for Leaves, 10% and 20% off (you set both)
@@ -34,7 +35,8 @@ Each costs Chat Bot points (your "Leaves"), set per item; a viewer waits Each Vi
     Stamp Card         a stamp a stream day; Stamps In a Row fill it and win a special; Bits buy a missed day
     Golden Acorn       a Bits goal: whoever's Bits reach it throws the Golden Acorn
     Acorn Storm        a Leaves goal and a Bits goal: either one starts it
-    Moderators         !toss on|off <thing>, !toss price <thing> <n>, !toss bits <thing> <n>, !toss storm, !toss clear
+    Moderators         !toss on|off <thing>, !toss price <thing|all> <n>, !toss bits <thing|all> <n>,
+                       !toss free <thing|all>, !toss storm, !toss clear
 
 Light on purpose: nothing is drawn while nothing is on screen, each picture is made once, and with the new engine
 the throws are a list the engine draws.
@@ -67,10 +69,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 78, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 84, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
-          "new": "New: Banana, Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom and Popcorn, each with its own splat and sound; Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
+          "new": "New: set any throwable, special, scare or meme to Free, Leaves, Bits or both, and set prices for a whole group at once in Prices for All; Banana, Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom and Popcorn, each with its own splat and sound; Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
 
 KIND = "acorn_toss"
 W, H = 1920, 1080
@@ -82,7 +84,9 @@ BITS_DEFAULT = {"acorn": 10, "berry": 10, "pinecone": 25, "leaves": 25, "mud": 5
                 "snowball": 10, "pie": 50, "balloon": 25, "slime": 50,
                 "banana": 10, "duck": 25, "donut": 25, "pillow": 10, "glitter": 50, "spaghetti": 25, "fish": 25, "paint": 50, "cupcake": 25, "honey": 50, "mushroom": 25, "popcorn": 10}
 # (user 2026-12-23 "acorn toss points for some bits for others") how each throwable is paid for in the Twitch extension
-PAY_WAYS = (("both", "Leaves or Bits"), ("leaves", "Leaves Only"), ("bits", "Bits Only"))
+PAY_WAYS = (("both", "Leaves or Bits"), ("leaves", "Leaves Only"), ("bits", "Bits Only"),
+            # (user 2026-12-23 "allow the streamer to modify the points, and the bits ... they can set for free")
+            ("free", "Free"))
 PAY_DEFAULT = {"acorn": "leaves", "berry": "leaves", "leaves": "leaves", "pinecone": "both", "mud": "bits",
                "tomato": "both", "egg": "both", "snowball": "leaves", "pie": "bits", "balloon": "both", "slime": "bits",
                "banana": "both", "duck": "both", "donut": "both", "pillow": "leaves", "glitter": "bits", "spaghetti": "both", "fish": "both", "paint": "bits", "cupcake": "both", "honey": "bits", "mushroom": "both", "popcorn": "leaves",
@@ -92,7 +96,8 @@ SPECIALS = acorn_specials.SPECIALS  # (user 2026-12-23 "premium ones like sounds
 SP = tuple(f"sp:{sid}" for sid, *_rest in SPECIALS)  # their ids as things to throw
 SP_COST = 1000  # Leaves, if a streamer sells one for Leaves too
 STAMP_PRIZES = (("random", "A Random Special"), *((f"sp:{sid}", name) for sid, name, *_r in SPECIALS))
-MOD_HELP = "!toss on|off <thing>, !toss price <thing> <Leaves>, !toss bits <thing> <Bits>, !toss storm, !toss clear"
+MOD_HELP = ("!toss on|off <thing>, !toss price <thing|all> <Leaves>, !toss bits <thing|all> <Bits>, "
+            "!toss free <thing|all>, !toss storm, !toss clear")
 SPECIALS_AT_ONCE = 2
 ITEMS = (("acorn", "Acorn", 50, "#8a5a2b"), ("berry", "Berry", 50, "#c0304a"), ("pinecone", "Pinecone", 100, "#6d4a2a"),
          ("leaves", "Leaf Pile", 100, "#d9822b"), ("mud", "Mud Ball", 200, "#5e4128"),
@@ -194,18 +199,58 @@ def custom_pictures(settings: dict[str, Any]) -> list[Path]:
     return found[:CUSTOM_MOST]
 
 
-def menu(settings: dict[str, Any]) -> list[list]:
+def menu(settings: dict[str, Any], now: float | None = None) -> list[list]:
     """What viewers can throw: [id, name, cost in points (-1: not for points), Bits (0: none)] (the extension's Throw tab)."""
     s = {**AcornTossSource.defaults, **settings}
-    out = [[i, n, int(_n(s, f"cost_{i}", c, 0, 10_000_000)) if _leaves_ok(s, i) else -1, bits_of(s, i), ""]
-           for i, n, c, _ in ITEMS if s.get(f"on_{i}", True)]
-    cost = int(_n(s, "custom_cost", 100, 0, 10_000_000)) if _leaves_ok(s, "custom") else -1
+    out = [[i, n, leaves_cost(s, i), bits_of(s, i), ""] for i, n, _c, _ in ITEMS if s.get(f"on_{i}", True)]
+    cost = leaves_cost(s, "custom")
     out += [[f"my:{p.stem[:30]}", p.stem.replace("_", " ").replace("-", " ").title()[:30], cost, bits_of(s, "custom"), ""]
             for p in custom_pictures(s)]
-    out += [[f"sp:{sid}", name, int(_n(s, f"cost_sp_{sid}", SP_COST, 0, 10_000_000)) if _leaves_ok(s, f"sp_{sid}") else -1,
-             bits_of(s, f"sp_{sid}"), "note" if sid == "chime" else acorn_specials.GROUP[sid]]
+    out += [[f"sp:{sid}", name, leaves_cost(s, f"sp_{sid}"), bits_of(s, f"sp_{sid}"), "note" if sid == "chime" else acorn_specials.GROUP[sid]]
             for sid, name, *_rest in SPECIALS if s.get(f"on_sp_{sid}", True)]
+    now = time.monotonic() if now is None else now
+    for row in out:
+        _seen_price(_part(row[0]), row[3], now)
     return [row for row in out if row[2] >= 0 or row[3] > 0]  # one that can't be paid for at all isn't shown
+
+
+# (Heather/Primrose 2026-12-23) a Bits receipt pays only for what costs that much: a throw-10 product can't buy a
+# 500 Bits special. A price that changed in the last two minutes still takes the old one (the viewer's extension
+# may not have the new list yet); a purchase too small for the thing asked for goes in the Pouch as what it can buy.
+PRICE_GRACE_S = 120.0
+_PRICES: dict[str, list] = {}  # part -> [Bits price now, the price before, monotonic time it changed]
+
+
+def _part(item: str) -> str:
+    """The settings part of something to throw: "acorn", "sp_owl", "custom" for the streamer's own."""
+    if item.startswith("sp:"):
+        return f"sp_{item[3:]}"
+    return "custom" if item.startswith("my:") else item
+
+
+def _seen_price(part: str, price: int, now: float) -> None:
+    known = _PRICES.get(part)
+    if known is None:
+        _PRICES[part] = [price, price, -1e9]
+    elif known[0] != price:
+        _PRICES[part] = [price, known[0], now]
+
+
+def bits_needed(settings: dict[str, Any], item: str, now: float) -> int:
+    """The fewest Bits a purchase of `item` may be for now (its Bits price, or the old one for two minutes after a
+    change). Something not sold for Bits needs its usual Bits price."""
+    part = _part(item)
+    price = bits_of(settings, part) or int(BITS_DEFAULT.get(part, 25))
+    _seen_price(part, price, now)
+    current, before, changed = _PRICES[part]
+    return min(current, before) if now - changed < PRICE_GRACE_S else current
+
+
+def _credit(settings: dict[str, Any], bits: int) -> str:
+    """The best throwable `bits` pays for at today's prices (an Acorn when nothing is that cheap)."""
+    rows = [(bits_of(settings, i) or int(BITS_DEFAULT.get(i, 25)), i) for i, _n, _c, _s in ITEMS]
+    fits = [row for row in rows if row[0] <= bits]
+    return max(fits)[1] if fits else "acorn"
 
 
 def pay_way(settings: dict[str, Any], item: str) -> str:
@@ -214,12 +259,66 @@ def pay_way(settings: dict[str, Any], item: str) -> str:
 
 
 def _leaves_ok(settings: dict[str, Any], item: str) -> bool:
-    return bool(settings.get("pay_points", True)) and pay_way(settings, item) != "bits"
+    return bool(settings.get("pay_points", True)) and pay_way(settings, item) in ("both", "leaves")
+
+
+def cost_key(item: str) -> str:
+    """The setting that holds `item`'s price in Leaves ("acorn", "custom" for the streamer's own, "sp_owl")."""
+    return "custom_cost" if item == "custom" else f"cost_{item}"
+
+
+def _usual_cost(item: str) -> int:
+    if item == "custom":
+        return 100
+    if item.startswith("sp_"):
+        return SP_COST
+    return next((c for i, _n, c, _s in ITEMS if i == item), 100)
+
+
+def leaves_cost(settings: dict[str, Any], item: str) -> int:
+    """Leaves a throw of `item` costs: 0 when the streamer made it Free, -1 when it isn't for Leaves."""
+    if pay_way(settings, item) == "free":
+        return 0
+    if not _leaves_ok(settings, item):
+        return -1
+    return int(_n(settings, cost_key(item), _usual_cost(item), 0, 10_000_000))
+
+
+# (user 2026-12-23 "allow the streamer to modify the points, and the bits they want") Set Them All: one price for a group
+ALL_GROUPS = (("everything", "Everything"), ("throwables", "Throwables"), ("custom", "Your Own Pictures"),
+              ("special", "Specials"), ("scare", "Scares"), ("meme", "Memes"))
+
+
+def parts_of(group: str) -> list[str]:
+    """The setting parts ("acorn", "custom", "sp_owl") in a Set Them All group."""
+    throwables = [i for i, _n, _c, _s in ITEMS]
+    if group == "throwables":
+        return throwables
+    if group == "custom":
+        return ["custom"]
+    specials = [f"sp_{sid}" for sid in acorn_specials.IDS]
+    if group in ("special", "scare", "meme"):
+        return [p for p in specials if acorn_specials.GROUP[p[3:]] == group]
+    return [*throwables, "custom", *specials]
+
+
+def set_all(group: str, way: str, leaves: int, bits: int) -> dict[str, Any]:
+    """The settings that give every part of `group` the same Paid With, Leaves price and Bits price (a price only
+    where that way of paying uses it)."""
+    way = way if way in dict(PAY_WAYS) else "leaves"
+    out: dict[str, Any] = {}
+    for part in parts_of(group):
+        out[f"pay_{part}"] = way
+        if way in ("both", "leaves"):
+            out[cost_key(part)] = max(0, min(10_000_000, int(leaves)))
+        if way in ("both", "bits") and bits in BITS_TIERS and bits:
+            out[f"bits_{part}"] = str(bits)
+    return out
 
 
 def bits_of(settings: dict[str, Any], item: str) -> int:
     """Bits a throw of `item` costs in the Twitch extension (0: not for Bits)."""
-    if pay_way(settings, item) == "leaves":
+    if pay_way(settings, item) in ("leaves", "free"):
         return 0
     try:
         bits = int(settings.get(f"bits_{item}", BITS_DEFAULT.get(item, 25)))
@@ -396,12 +495,18 @@ def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float |
     settings = {**AcornTossSource.defaults, **_SETTINGS}
     on_screen = bool(_SETTINGS)
     now = time.monotonic() if now is None else now
-    choice = next((row for row in menu(settings) if row[0] == item), None)
+    choice = next((row for row in menu(settings, now) if row[0] == item), None)
     label = choice[1] if choice else label_of(item)
     if bits > 0:
         acorn_extras.earned(item, bits=bits)
         _storm_add(settings, now, bits=bits)
         _golden_add(settings, key, name, bits, now)
+        if _known(item) and bits < bits_needed(settings, item, now):  # too small for what was asked: kept, as credit
+            got = _credit(settings, bits)
+            acorn_extras.pouch_add(key, got, 1, name)
+            log.info("acorn toss: a Bits purchase below the item's price went in the viewer's Pouch")
+            return (f"{label} is {bits_needed(settings, item, now)} Bits now, so your {bits} Bits put "
+                    f"{_a(NAMES[got])} in your Pouch instead.")
         if not on_screen or choice is None:
             if not _known(item):
                 item, label = "acorn", "Acorn"
@@ -440,7 +545,7 @@ def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float |
     if now - _LAST.get(key, -1e9) < gap:
         return f"Your arm needs a rest: throw again in {max(1, int(gap - (now - _LAST[key]) + 0.999))} s."
     free_every = _n(settings, "free_every", 0, 0, 86400)
-    free = storm_on(now) or (choice[2] >= 0 and not item.startswith("sp:") and free_every > 0
+    free = storm_on(now) or (choice[2] > 0 and not item.startswith("sp:") and free_every > 0
                              and now - _FREE.get(key, -1e9) >= free_every)
     if not free:
         why = viewer_requests.charge(key, choice[2])
@@ -457,7 +562,7 @@ def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float |
     log.info("acorn toss: a viewer threw from the Twitch extension")
     if settings.get("say_chat", False):
         _say(f"{name} threw {_a(label)}!")
-    return f"Your free {label} is on its way!" if free else f"Your {label} is on its way!"
+    return f"Your free {label} is on its way!" if free or choice[2] == 0 else f"Your {label} is on its way!"
 
 
 def from_stamp(key: str, name: str, bits: int = 0, now: float | None = None) -> str:
@@ -466,6 +571,12 @@ def from_stamp(key: str, name: str, bits: int = 0, now: float | None = None) -> 
     settings = {**AcornTossSource.defaults, **_SETTINGS}
     now = time.monotonic() if now is None else now
     goal = int(_n(settings, "stamp_goal", 5, 2, 30))
+    if 0 < bits < bits_needed(settings, "stamp", now):  # too small for a missed stamp: kept, as credit
+        acorn_extras.earned("stamp", bits=bits)
+        got = _credit(settings, bits)
+        acorn_extras.pouch_add(key, got, 1, name)
+        return (f"A missed stamp is {bits_needed(settings, 'stamp', now)} Bits now, so your {bits} Bits put "
+                f"{_a(NAMES[got])} in your Pouch instead.")
     if bits > 0:
         acorn_extras.earned("stamp", bits=bits)
         _storm_add(settings, now, bits=bits)
@@ -1082,11 +1193,11 @@ class AcornTossSource(Source):
                 "stamps": True, "stamp_goal": 5, "bits_stamp": "50", "stamp_prize": "random", "say_stamps": True,
                 "medals": True, "say_medals": True, "show_medals": True,
                 "storm_bits_goal": 0, "golden_goal": 0, "say_golden": True, "mods": True, "meme_size": "medium",
-                "follow_face": True}
+                "follow_face": True, "all_group": "everything", "all_pay": "leaves", "all_cost": 100, "all_bits": "25"}
     _PAYS = (*(i for i, _n, _c, _s in ITEMS), "custom", *(f"sp_{sid}" for sid in acorn_specials.IDS))
     choices = {"size_pick": SIZES, **{f"pay_{i}": PAY_WAYS for i in _PAYS},
                **{f"bits_{i}": BITS_CHOICES for i in _PAYS}, "bits_stamp": BITS_CHOICES, "stamp_prize": STAMP_PRIZES,
-               "meme_size": SIZES}
+               "meme_size": SIZES, "all_group": ALL_GROUPS, "all_pay": PAY_WAYS, "all_bits": BITS_CHOICES}
     ranges = {**{f"cost_{i}": (0, 10_000_000, 10, "") for i, _n, _c, _s in ITEMS}, "custom_cost": (0, 10_000_000, 10, ""),
               **{f"vol_{i}": (0, 200, 5, "%") for i, _n, _c, _s in ITEMS},
               **{f"cost_sp_{sid}": (0, 10_000_000, 50, "") for sid in acorn_specials.IDS},
@@ -1095,15 +1206,16 @@ class AcornTossSource(Source):
               "storm_goal": (0, 10_000_000, 100, ""), "storm_s": (10, 600, 5, "s"),
               "stay": (1, 30, 1, "s"), "sound_level": (0, 200, 5, "%"),
               "bundle_10": (0, 90, 5, "%"), "bundle_25": (0, 90, 5, "%"), "stamp_goal": (2, 30, 1, ""),
-              "storm_bits_goal": (0, 1_000_000, 100, ""), "golden_goal": (0, 1_000_000, 100, "")}
-    labels = {**{f"on_{i}": n for i, n, _c, _s in ITEMS}, **{f"cost_{i}": f"{n} Costs" for i, n, _c, _s in ITEMS},
-              "folder": "Your Pictures (a folder)", "custom_cost": "Each of Yours Costs", "cooldown": "Each Viewer Waits",
+              "storm_bits_goal": (0, 1_000_000, 100, ""), "golden_goal": (0, 1_000_000, 100, ""),
+              "all_cost": (0, 10_000_000, 10, "")}
+    labels = {**{f"on_{i}": n for i, n, _c, _s in ITEMS}, **{f"cost_{i}": f"{n} for Leaves" for i, n, _c, _s in ITEMS},
+              "folder": "Your Pictures (a folder)", "custom_cost": "Each of Yours for Leaves", "cooldown": "Each Viewer Waits",
               **{f"vol_{i}": f"{n} Volume" for i, n, _c, _s in ITEMS},
               "on_screen": "Most On Screen", "size_pick": "Size", "stay": "Splats Stay", "sound": "Sounds",
-              "say_chat": "Say Each Throw In Chat", "free_every": "Free Throw Every (0: off)",
-              "storm_goal": "Acorn Storm Goal (0: off)", "storm_s": "Storm Lasts", "say_storm": "Say the Storm In Chat",
+              "say_chat": "Say Each Throw in Chat", "free_every": "Free Throw Every (0: off)",
+              "storm_goal": "Acorn Storm Goal (0: off)", "storm_s": "Storm Lasts", "say_storm": "Say the Storm in Chat",
               **{f"bits_{i}": f"{n} for Bits" for i, n, _c, _s in ITEMS}, "bits_custom": "Each of Yours for Bits",
-              "say_bits": "Thank Bits Throws In Chat", "pay_points": "Viewers Can Pay With Chat Bot Points",
+              "say_bits": "Thank Bits Throws in Chat", "pay_points": "Viewers Can Pay With Chat Bot Points",
               **{f"pay_{i}": f"{n} Is Paid With" for i, n, _c, _s in ITEMS}, "pay_custom": "Yours Are Paid With",
               **{f"on_sp_{sid}": name for sid, name, *_r in SPECIALS},
               **{f"pay_sp_{sid}": f"{name} Is Paid With" for sid, name, *_r in SPECIALS},
@@ -1113,15 +1225,17 @@ class AcornTossSource(Source):
               "blocked": "Words Chimeling Never Says (commas)", "bundles": "Bundles (into the Pouch)",
               "bundle_10": "10 of One: Off", "bundle_25": "25 of One: Off", "stamps": "Stamp Card",
               "stamp_goal": "Stamps In a Row", "bits_stamp": "A Missed Stamp for Bits", "stamp_prize": "A Full Card Wins",
-              "say_stamps": "Say Full Cards In Chat", "medals": "Medals", "say_medals": "Say New Medals In Chat",
+              "say_stamps": "Say Full Cards in Chat", "medals": "Medals", "say_medals": "Say New Medals in Chat",
               "show_medals": "Show Platinum Medals On Stream", "storm_bits_goal": "Acorn Storm Bits Goal (0: off)",
-              "golden_goal": "Golden Acorn Bits Goal (0: off)", "say_golden": "Say the Golden Acorn In Chat",
+              "golden_goal": "Golden Acorn Bits Goal (0: off)", "say_golden": "Say the Golden Acorn in Chat",
               "mods": "Moderators Can Use !toss", "meme_size": "Meme Size (on the streamer's face)",
-              "follow_face": "Memes Follow My Face (webcam)"}
+              "follow_face": "Memes Follow My Face (webcam)", "all_group": "Set Prices For",
+              "all_pay": "Paid With", "all_cost": "Leaves Each", "all_bits": "Bits Each"}
     _SPECIAL_KEYS, _SCARE_KEYS, _MEME_KEYS = (
         tuple(k for sid in acorn_specials.IDS if acorn_specials.GROUP[sid] == group
               for k in (f"on_sp_{sid}", f"pay_sp_{sid}", f"bits_sp_{sid}", f"cost_sp_{sid}"))
         for group in ("special", "scare", "meme"))
+    _ALL = ("all_pay", "all_cost", "all_bits", "all_group")
     _PAYING = ("pay_points", *(k for i, _n, _c, _s in ITEMS for k in (f"pay_{i}", f"bits_{i}")), "pay_custom",
                "bits_custom", "say_bits")
     _EXTRAS = ("bundles", "bundle_10", "bundle_25", "stamps", "stamp_goal", "bits_stamp", "stamp_prize", "say_stamps",
@@ -1131,6 +1245,7 @@ class AcornTossSource(Source):
                *(f"vol_sp_{sid}" for sid in acorn_specials.IDS))
     cards = (("Throwables", tuple(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"cost_{i}"))),
              ("Your Own", ("folder", "custom_cost")),
+             ("Set Them All", _ALL),
              ("Specials", (*_SPECIAL_KEYS, "blocked")),
              ("Scares", _SCARE_KEYS),
              ("Memes", (*_MEME_KEYS, "meme_size", "follow_face")),
@@ -1141,21 +1256,45 @@ class AcornTossSource(Source):
              ("Moderators", ("mods",)),
              ("Sound", _SOUNDS))
     shows_when = {**{f"bits_{i}": (f"pay_{i}", ("both", "bits")) for i in _PAYS},
+                  "all_cost": ("all_pay", ("both", "leaves")), "all_bits": ("all_pay", ("both", "bits")),
                   **{f"cost_sp_{sid}": (f"pay_sp_{sid}", ("both", "leaves")) for sid in acorn_specials.IDS},
-                  **{f"cost_{i}": (f"on_{i}", (True,)) for i, _n, _c, _s in ITEMS}, "sound_level": ("sound", (True,)),
+                  **{f"cost_{i}": (f"pay_{i}", ("both", "leaves")) for i, _n, _c, _s in ITEMS},
+                  "custom_cost": ("pay_custom", ("both", "leaves")), "pay_custom": ("folder", None),
+                  **{f"pay_{i}": (f"on_{i}", (True,)) for i, _n, _c, _s in ITEMS},
+                  **{f"pay_sp_{sid}": (f"on_sp_{sid}", (True,)) for sid in acorn_specials.IDS},
+                  "sound_level": ("sound", (True,)),
                   **{f"vol_{i}": ("sound", (True,)) for i, _n, _c, _s in ITEMS},
                   **{f"vol_sp_{sid}": ("sound", (True,)) for sid in acorn_specials.IDS},
                   **{k: ("bundles", (True,)) for k in ("bundle_10", "bundle_25")},
                   **{k: ("stamps", (True,)) for k in ("stamp_goal", "bits_stamp", "stamp_prize", "say_stamps")},
                   **{k: ("medals", (True,)) for k in ("say_medals", "show_medals")}}
-    steps = (("What Viewers Throw", tuple(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"cost_{i}"))
-              + ("folder", "custom_cost")),
-             ("Specials", (*_SPECIAL_KEYS, "blocked")),
-             ("Scares and Memes", (*_SCARE_KEYS, *_MEME_KEYS, "meme_size", "follow_face")),
-             ("Paying", _PAYING),
-             ("Pouch, Stamps and Medals", _EXTRAS),
-             ("Free Throws and Goals", ("cooldown", "free_every", *_GOALS)),
-             ("How It Looks", ("on_screen", "size_pick", "stay", "say_chat", *_SOUNDS, "mods")))
+    # (user 2026-12-23 "follow the new lighter design") five steps, each its own tab; every throwable's switch,
+    # Paid With and prices sit together, its price boxes only for the way it's paid, greyed while it's off
+    steps = (("What Viewers Throw", (*(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"pay_{i}", f"cost_{i}", f"bits_{i}")),
+                                     "folder", "pay_custom", "custom_cost", "bits_custom")),
+             ("Specials and Pranks", (*(k for sid in acorn_specials.IDS for k in (f"on_sp_{sid}", f"pay_sp_{sid}",
+                                                                                         f"cost_sp_{sid}", f"bits_sp_{sid}")),
+                                             "blocked", "meme_size", "follow_face")),
+             ("Prices for All", (*_ALL, "pay_points", "say_bits")),
+             ("Goals and Extras", ("cooldown", "free_every", *_GOALS, *_EXTRAS)),
+             ("Pick a Look", ("on_screen", "size_pick", "stay", "say_chat", *_SOUNDS, "mods")))
+    greys_when = {**{f"{k}_{i}": ((f"on_{i}",), lambda v, i=i: not v.get(f"on_{i}", True))
+                     for i, _n, _c, _s in ITEMS for k in ("cost", "bits")},
+                  **{f"{k}_sp_{sid}": ((f"on_sp_{sid}",), lambda v, sid=sid: not v.get(f"on_sp_{sid}", True))
+                     for sid in acorn_specials.IDS for k in ("cost", "bits")},
+                  **{k: (("folder",), lambda v: not str(v.get("folder") or "").strip()) for k in ("custom_cost", "bits_custom")}}
+    # (Petal 2026-12-23) one raised row per thing: its name and switch, then how it's paid and its prices
+    row_groups = {**{f"on_{i}": (f"pay_{i}", f"cost_{i}", f"bits_{i}") for i, _n, _c, _s in ITEMS},
+                  **{f"on_sp_{sid}": (f"pay_sp_{sid}", f"cost_sp_{sid}", f"bits_sp_{sid}") for sid in acorn_specials.IDS},
+                  "folder": ("pay_custom", "custom_cost", "bits_custom")}
+    row_labels = {**{f"{k}_{p}": w for p in (*(i for i, _n, _c, _s in ITEMS), "custom", *(f"sp_{sid}" for sid in acorn_specials.IDS))
+                     for k, w in (("pay", "Paid With"), ("bits", "Bits Each"))},
+                  **{f"cost_{p}": "Leaves Each" for p in (*(i for i, _n, _c, _s in ITEMS), *(f"sp_{sid}" for sid in acorn_specials.IDS))},
+                  "custom_cost": "Leaves Each"}
+    step_tabs = {"What Viewers Throw": "Throw", "Specials and Pranks": "Specials", "Prices for All": "Prices",
+                 "Goals and Extras": "Extras", "Pick a Look": "Look"}
+    hints = {"folder": "PNG, WebP, JPG or GIF, Up to 12", "free_every": "Each Viewer Gets One Free Throw This Often",
+             "mods": "!toss Free, Price and Bits, for One Thing or All"}
     sleeps = True
     own_sprig = (W, H)
     channel_order = painted.Frame.channel_order
@@ -1367,17 +1506,34 @@ def mod_command(text: str, settings: dict[str, Any], now: float) -> tuple[dict[s
         if not part or part == "custom":
             return {}, f"Acorn Toss: I don't know {' '.join(words[2:])!r}."
         return {f"on_{part}": what == "on"}, f"Acorn Toss: {label_of(_item(part))} is {what}."
+    if what == "free" and len(words) >= 3:
+        named = " ".join(words[2:])
+        parts = parts_of("everything") if named.lower() == "all" else [p for p in (_thing(named),) if p]
+        if not parts:
+            return {}, f"Acorn Toss: I don't know {named!r}."
+        said = "Everything" if len(parts) > 1 else label_of(_item(parts[0]))
+        return {f"pay_{p}": "free" for p in parts}, f"Acorn Toss: {said} is free now."
     if what in ("price", "bits") and len(words) >= 4 and words[-1].isdigit():
-        part, amount = _thing(" ".join(words[2:-1])), int(words[-1])
-        if not part:
-            return {}, f"Acorn Toss: I don't know {' '.join(words[2:-1])!r}."
+        named, amount = " ".join(words[2:-1]), int(words[-1])
+        parts = parts_of("everything") if named.lower() == "all" else [p for p in (_thing(named),) if p]
+        if not parts:
+            return {}, f"Acorn Toss: I don't know {named!r}."
+        said = "Everything" if len(parts) > 1 else label_of(_item(parts[0]))
+        changes: dict[str, Any] = {}
         if what == "bits":
             if amount not in BITS_TIERS:
                 return {}, f"Acorn Toss: Bits can be {', '.join(str(b) for b in BITS_TIERS)}."
-            return {f"bits_{part}": str(amount)}, f"Acorn Toss: {label_of(_item(part))} is {amount} Bits now."
-        key = "custom_cost" if part == "custom" else f"cost_{part}"
+            for p in parts:
+                changes[f"bits_{p}"] = str(amount)
+                if pay_way(settings, p) in ("free", "leaves") and amount:  # a Bits price means it sells for Bits
+                    changes[f"pay_{p}"] = "bits" if pay_way(settings, p) == "free" else "both"
+            return changes, f"Acorn Toss: {said} {'is' if len(parts) == 1 else 'are'} {amount} Bits now."
         amount = min(amount, 10_000_000)
-        return {key: amount}, f"Acorn Toss: {label_of(_item(part))} costs {amount:,} now."
+        for p in parts:
+            changes[cost_key(p)] = amount
+            if pay_way(settings, p) in ("free", "bits"):  # a Leaves price means it sells for Leaves
+                changes[f"pay_{p}"] = "leaves" if pay_way(settings, p) == "free" else "both"
+        return changes, f"Acorn Toss: {said} {'costs' if len(parts) == 1 else 'cost'} {amount:,} now."
     return {}, f"Acorn Toss: {MOD_HELP}"
 
 
@@ -1430,6 +1586,55 @@ def _timer():
 
 
 _TIMER = _timer()
+
+
+def _set_them_all(values: dict[str, Any], _secrets: dict[str, str], dialog=None) -> None:
+    """The settings pop-up's Set Them All: fills every price box of the group picked, to be kept with Apply."""
+    v = {**AcornTossSource.defaults, **values}
+    try:
+        bits = int(v.get("all_bits") or 0)
+    except (TypeError, ValueError):
+        bits = 0
+    changes = set_all(str(v.get("all_group") or "everything"), str(v.get("all_pay") or "leaves"),
+                      int(_n(v, "all_cost", 100, 0, 10_000_000)), bits)
+    if dialog is None or not _all_ready(v):
+        return
+    for key, value in changes.items():
+        try:
+            dialog._set(key, value)
+        except KeyError:
+            continue
+
+
+def all_note(values: dict[str, Any]) -> str:
+    """The line under Set Prices For: what Set Them All will do, in words short enough for one line."""
+    v = {**AcornTossSource.defaults, **values}
+    group = str(v.get("all_group") or "everything")
+    way = str(v.get("all_pay") or "leaves")
+    n = len(parts_of(group))
+    try:
+        bits = int(v.get("all_bits") or 0)
+    except (TypeError, ValueError):
+        bits = 0
+    if way == "bits" and not bits:
+        return "Pick a Bits price first."
+    leaves = f"{int(_n(v, 'all_cost', 100, 0, 10_000_000)):,} Leaves"
+    bits_said = f"{bits} Bits" if bits else "their own Bits"
+    price = {"free": "Free", "leaves": leaves, "bits": bits_said, "both": f"{leaves} or {bits_said}"}.get(way, leaves)
+    what = f"all {n}" if n > 1 else dict(ALL_GROUPS).get(group, "it")
+    return f"Sets {what} to {price}, then Save."
+
+
+def _all_ready(values: dict[str, Any]) -> bool:
+    v = {**AcornTossSource.defaults, **values}
+    return not (str(v.get("all_pay")) == "bits" and str(v.get("all_bits") or "0") == "0")
+
+
+AcornTossSource.card_buttons = {"Set Them All": (("Set Them All", _set_them_all),)}  # (the tabbed pop-up)
+AcornTossSource.notes = {"all_group": (("all_group", "all_pay", "all_cost", "all_bits"), all_note)}
+AcornTossSource.note_buttons = {"all_group": ("Set Them All", "Fill in every price box of the group picked",
+                                              lambda dialog: _set_them_all(dialog.values(), {}, dialog),
+                                              _all_ready)}
 
 
 # Apps ------------------------------------------------------------------------------------------------------------
