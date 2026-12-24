@@ -161,6 +161,8 @@ PAGE_STYLE = (
     f"#storeBig {{ color: {theme.TEXT_BRIGHT}; font-size: 24px; font-weight: 800; }}"
     f"#storeSection {{ color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800; }}"
     f"#storeBody {{ color: {theme.TEXT}; font-size: {pop_look.BODY_PX}px; font-weight: 600; }}"
+    f"#storeNeedLabel {{ color: {theme.TEXT_BRIGHT}; font-size: {pop_look.BODY_PX}px; font-weight: 800; }}"
+    f"#storeLine {{ background: {theme.EDGE}; border: none; }}"
     + card.FIELD_STYLE.replace("QLineEdit", "QLineEdit#storeSearch")
     + theme.button_style(15, "6px 16px", selector="QPushButton#storeBack",
                          extra=f"font-size: {pop_look.BODY_PX}px; font-weight: 800;")
@@ -421,6 +423,21 @@ class StoreDetails(QFrame):
         self.works.setWordWrap(True)
         box.addWidget(self.works)
         col.addWidget(does)
+        # (user 2026-12-24 "for each plugin list system requirements in the plugin store"; spot and rows agreed with
+        # Petal and Bramble) between What It Does and What's New: a fixed label column (Systems, Sign-In, Needs,
+        # Download) and the plain words, split by hairlines. Only what the plugin's header says (plugin_store.
+        # requirements), never a guess; no weight until it's measured on a real PC.
+        needs_card, rbox = _card(None)
+        title = QLabel(tt("System Requirements"))
+        title.setObjectName("storeSection")
+        rbox.addWidget(title)
+        self.needs = QGridLayout()
+        self.needs.setHorizontalSpacing(24)
+        self.needs.setVerticalSpacing(10)
+        self.needs.setColumnMinimumWidth(0, 96)
+        self.needs.setColumnStretch(1, 1)
+        rbox.addLayout(self.needs)
+        col.addWidget(needs_card)
         self.new_card, nbox = _card(None)
         self.new_title = QLabel()
         self.new_title.setObjectName("storeSection")
@@ -464,6 +481,7 @@ class StoreDetails(QFrame):
         works = plugin.works_with.strip()
         self.works.setText(tr("Works with: {what}", what=tr(works)) if works else "")
         self.works.setVisible(bool(works))
+        self._fill_needs(getattr(plugin, "requirements", ()) or ())
         self.version.setText(tr("Version {n}", n=plugin.version))
         self.new_title.setText(tt("What's New"))
         self.new.setText(tr(plugin.new))
@@ -474,6 +492,37 @@ class StoreDetails(QFrame):
             self.page._add_row(plugin)
             row = self.page.rows[plugin.id]
         self.sync(row)
+
+    def _fill_needs(self, rows) -> None:
+        while self.needs.count():
+            item = self.needs.takeAt(0)
+            if item.widget() is not None:
+                item.widget().hide()
+                item.widget().deleteLater()
+        if len(rows) == 1:  # nothing beyond the systems: one plain sentence, full width
+            systems = rows[0][1]
+            line = QLabel(tr("Runs on {systems}. Nothing else needed.", systems=tr(systems)))
+            line.setObjectName("storeBody")
+            line.setWordWrap(True)
+            self.needs.addWidget(line, 0, 0, 1, 2)
+            return
+        at = 0
+        for n, (label, words) in enumerate(rows):
+            if n:
+                rule = QFrame()
+                rule.setObjectName("storeLine")
+                rule.setFixedHeight(1)
+                self.needs.addWidget(rule, at, 0, 1, 2)
+                at += 1
+            name = QLabel(tt(label))
+            name.setObjectName("storeNeedLabel")
+            name.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            self.needs.addWidget(name, at, 0, Qt.AlignmentFlag.AlignTop)
+            value = QLabel("\n".join(tr(w) for w in str(words).split("\n")))  # a long Needs list grows, never cut
+            value.setObjectName("storeBody")
+            value.setWordWrap(True)
+            self.needs.addWidget(value, at, 1)
+            at += 1
 
     def sync(self, row: StoreRow) -> None:
         """The card's state, here too: its pill's words and colour, Update, the Added badge and its note."""

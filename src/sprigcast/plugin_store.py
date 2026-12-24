@@ -41,6 +41,9 @@ class StorePlugin:
     new: str = ""  # what changed in this version, said when it updates
     works_with: str = ""  # what it works with or needs ("Twitch clips", "Any Leaf or sprig"), shown on its card
     platforms: tuple[str, ...] = ()  # it needs a sign-in on one of these ("twitch", "youtube", "kick"); () none
+    # (user 2026-12-24 "for each plugin list system requirements in the plugin store") rows of (label, words) for
+    # its page's System Requirements: Systems always, then Sign-In, Needs and Download when it has them
+    requirements: tuple[tuple[str, str], ...] = ()
 
 
 # Store plugins brought up to date at this start (refresh_installed), for the "updated" note once the window is up.
@@ -124,7 +127,8 @@ def catalog(store_dir: Path = STORE_DIR) -> list[StorePlugin]:
         out.append(StorePlugin(id=str(head["id"]), name=str(head.get("name", head["id"])),
                                version=int(head.get("version", 1)), about=str(head.get("about", "")),
                                adds=str(head.get("adds", "")), file=path, new=str(head.get("new", "")),
-                               works_with=works_with(head), platforms=platforms_of(head)))
+                               works_with=works_with(head), platforms=platforms_of(head),
+                               requirements=requirements(head)))
     return sorted(out, key=lambda p: p.name.lower())
 
 
@@ -181,6 +185,35 @@ def kind_needs_sign_in(kind: str) -> str:
     cls = source_class(kind)
     head = getattr(sys.modules.get(getattr(cls, "__module__", "") or ""), "PLUGIN", None)
     return needs_sign_in(platforms_of(head)) if isinstance(head, dict) else ""
+
+
+SYSTEM_NAMES = {"win32": "Windows", "darwin": "Mac", "linux": "Linux"}
+
+
+def _listed(names: list[str], last: str = "and") -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" {last} " + names[-1]
+
+
+def requirements(head: dict) -> tuple[tuple[str, str], ...]:
+    """What a plugin needs, for its Store page: only facts from its header, never a guess. PLUGIN "needs" (short
+    lines: "A microphone", "The internet, to fetch your clips") and "download" (what it fetches the first time, with
+    its real size) add to what "systems" and "platforms" already say. No weight word until the per-plugin cost is
+    measured on a real PC (Hemlock + Dew, 2026-12-24)."""
+    systems = [SYSTEM_NAMES.get(str(s), str(s)) for s in (head.get("systems") or ())]
+    rows = [("Systems", _listed(systems) + " only" if systems else "Windows, Mac and Linux")]
+    platforms = [PLATFORM_NAMES[p] for p in platforms_of(head)]
+    if platforms:
+        rows.append(("Sign-In", platforms[0] if len(platforms) == 1 else _listed(platforms, "or") + " (any one)"))
+    needs = head.get("needs") or ()
+    if isinstance(needs, str):
+        needs = (needs,)
+    needs = [str(n).strip() for n in needs if str(n).strip()]
+    if needs:
+        rows.append(("Needs", "\n".join(needs)))
+    download = str(head.get("download", "") or "").strip()
+    if download:
+        rows.append(("Download", download))
+    return tuple(rows)
 
 
 def works_with(head: dict) -> str:
