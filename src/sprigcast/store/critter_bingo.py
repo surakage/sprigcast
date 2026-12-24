@@ -1,0 +1,798 @@
+"""Critter Bingo: free bingo cards of Village Critters. SprigCast calls a critter every few seconds on its own
+scoreboard, every card marks itself, and the first to call Bingo with a winning card wins Chat Bot points (your
+"Leaves").
+
+Add Critter Bingo (+ → Plugins → Critter Bingo) to the bloom you play in: it gets its own sprig with the scoreboard
+(the critter just called, the ones before it, who has won). Start a game by right-clicking it (Start Game), with a
+hotkey, a mod's "!bingo start" in chat, the Stream Deck or Control API (bingo.start), or let Play Again start the
+next one by itself.
+
+Viewers play two ways:
+    Twitch extension  the Bingo tab under the video: a card made from the game and their Twitch id, so nobody can
+                      swap theirs and SprigCast can check a Bingo without keeping any cards
+    Chat (Twitch, YouTube, Kick)  "!bingo" deals a 3 x 3 card in chat, "!bingo" again with a winning card calls
+                      Bingo, "!bingo card" shows it again with the called critters ticked
+
+    Card Size        3 x 3, 4 x 4 or 5 x 5 (the middle is free) for the extension's cards
+    Way to Win       any line, four corners, an X, the full card, or a different one each game
+    Critters a Game  how many critters can be called in a game (30): fewer, Bingo comes sooner
+    Calls Every      seconds between calls (15)
+    First Prize      points for the first Bingo (500); the next places get half the one before
+    Winners          how many Bingos end the game (3)
+    Play Again       start the next game by itself, after a short break (off)
+
+Fair calls: a Bingo counts from the call that finished the card, not from when the press arrived, as long as it
+comes before the next call (and a few seconds more). Two viewers finished by the same call share the place and its
+prize, so a slow phone never loses to a fast one.
+
+Light: the scoreboard redraws only when something changes (a call, a Bingo, a short pop after each), calls only
+happen while the scoreboard is on screen, the three sounds are made once, and chat is read only when it changed.
+
+Cards cost nothing and need no Bits. Prizes need the Chat Bot's points on; without them, Bingo still plays for fun.
+
+A SprigCast store plugin: add it from Tools → Plugin store.
+"""
+
+from __future__ import annotations
+
+import functools
+import logging
+import random
+import threading
+import time
+from collections import deque
+from typing import Any
+
+import numpy as np
+
+from sprigcast import community
+from sprigcast.chat.feed import CHAT_READERS, FEED
+from sprigcast.control.native import ApiError, register_action
+from sprigcast.core import painted
+from sprigcast.core.source import Source, register
+from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
+
+log = logging.getLogger(__name__)
+
+PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 71, "adds": "Source",
+          "platforms": ("twitch", "youtube", "kick"),
+          "works_with": "The SprigCast Twitch extension, or chat on Twitch, YouTube and Kick",
+          "about": "Free critter bingo cards in the Twitch extension and in chat: SprigCast calls critters, the first "
+                   "Bingo wins points.",
+          "new": "New: chat cards on YouTube and Kick, four ways to win, fair calls, and sounds."}
+
+KIND = "critter_bingo"
+CHAT_READERS.add(KIND)
+W, H = 560, 330
+SIZES = (("3", "3 x 3"), ("4", "4 x 4"), ("5", "5 x 5 (middle free)"))
+WINS = (("line", "Any Line"), ("corners", "Four Corners"), ("x", "An X"), ("full", "Full Card"),
+        ("mix", "A Different One Each Game"))
+WIN_WORDS = {"line": "a full line (across, down or corner to corner)", "corners": "all four corners",
+             "x": "an X (both corner-to-corner lines)", "full": "every square"}
+PLACES = ("twitch", "youtube", "kick")
+MODS = {"moderator", "broadcaster", "owner"}
+SHOWN_BEFORE = 6  # the calls before the last one, on the scoreboard
+SLEEP_AFTER_S = 15.0  # the scoreboard not drawn this long (not in the bloom on screen): no calls, no new games
+LATE_S = 4.0  # a Bingo still counts from its call this long after the next call was due (the extension asks every 3 s)
+TIE_S = 6.0  # after the last winner, claims finished by the same call can still come in this long
+POP_S, POP_STEP_S = 0.6, 0.15  # the critter just called pops in this long, redrawn at these steps
+WON_S = 5.0  # the gold BINGO! banner stays up this long
+CHAT_SIZE = 3  # chat cards are 3 x 3: nine names fit in one chat line everywhere (YouTube: 200 characters)
+CHAT_MOST = 500  # chat players a game
+TELL_EVERY_S = 15.0  # one card line a viewer this often ("!bingo card", "not yet")
+LINES_A_TICK = 2  # card lines sent each second, the rest wait their turn (a crowd typing !bingo at the start)
+
+_LOCK = threading.Lock()
+GAME: dict[str, Any] = {"round": "", "pool": [], "called": [], "times": [], "winners": [], "next": 0.0, "over": True,
+                        "ended": 0.0, "size": 4, "win": "line", "next_wall": 0, "closing": 0.0, "last_done": 0,
+                        "called_at": float("-inf"), "won_at": float("-inf")}
+CHAT: dict[str, Any] = {"players": {}, "told": {}, "version": None, "seen": None, "same": [], "out": deque(maxlen=60)}
+CUES: list[tuple[int, str]] = []  # (number, sound name): moments for the sprig to play, newest last
+_SETTINGS: dict[str, Any] = {}
+_SEEN = [float("-inf")]  # when the scoreboard was last drawn
+
+
+def _n(settings: dict[str, Any], key: str, default: float, low: float, high: float) -> float:
+    try:
+        return min(high, max(low, float(settings.get(key, default))))
+    except (TypeError, ValueError):
+        return default
+
+
+def _cue(name: str) -> None:
+    CUES.append(((CUES[-1][0] + 1) if CUES else 1, name))
+    del CUES[:-8]
+
+
+# Cards: the same numbers here and in the extension (frontend/app.js bingoCard) --------------------------------
+
+
+def fnv(text: str) -> int:
+    """FNV-1a, 32 bits, of the text's UTF-8."""
+    h = 0x811C9DC5
+    for byte in text.encode("utf-8"):
+        h = ((h ^ byte) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+
+def mulberry(seed: int):
+    """mulberry32: a tiny random number maker JavaScript can match bit for bit. Numbers in 0..1."""
+    state = [seed & 0xFFFFFFFF]
+
+    def imul(a: int, b: int) -> int:
+        return (a * b) & 0xFFFFFFFF
+
+    def next_number() -> float:
+        state[0] = (state[0] + 0x6D2B79F5) & 0xFFFFFFFF
+        a = state[0]
+        t = imul(a ^ (a >> 15), 1 | a)
+        t = ((t + imul(t ^ (t >> 7), 61 | t)) & 0xFFFFFFFF) ^ t
+        return ((t ^ (t >> 14)) & 0xFFFFFFFF) / 4294967296
+
+    return next_number
+
+
+def pick(items: list, count: int, seed_text: str) -> list:
+    """`count` of `items`, in a shuffled order made from seed_text (a partial Fisher-Yates)."""
+    rand = mulberry(fnv(seed_text))
+    out = list(items)
+    count = min(count, len(out))
+    for i in range(count):
+        j = i + int(rand() * (len(out) - i))
+        out[i], out[j] = out[j], out[i]
+    return out[:count]
+
+
+def village_nums() -> list[int]:
+    return [num for num, _name, _art in community.village()]
+
+
+def pool_of(round_id: str, count: int) -> list[int]:
+    """The critters a game can call (village numbers)."""
+    return pick(village_nums(), count, f"{round_id}:pool")
+
+
+def card_of(round_id: str, uid: str, pool: list[int], size: int) -> list[int]:
+    """A viewer's extension card, row by row (0: the free middle of a 5 x 5)."""
+    cells = size * size - (1 if size == 5 else 0)
+    chosen = pick(pool, cells, f"{round_id}:{uid}")
+    if size == 5:
+        chosen.insert(12, 0)
+    return chosen
+
+
+def chat_card_of(round_id: str, key: str, pool: list[int]) -> list[int]:
+    """A chat player's 3 x 3 card ("twitch:123", "youtube:UC..."): its own seed, so it's never the extension card."""
+    return pick(pool, CHAT_SIZE * CHAT_SIZE, f"{round_id}:chat:{key}")
+
+
+def shapes(size: int, win: str = "line") -> list[list[int]]:
+    """The groups of squares that win (any one of them, every square in it marked)."""
+    if win == "corners":
+        return [[0, size - 1, size * (size - 1), size * size - 1]]
+    if win == "x":
+        return [sorted({i * size + i for i in range(size)} | {i * size + size - 1 - i for i in range(size)})]
+    if win == "full":
+        return [list(range(size * size))]
+    lines = [[r * size + c for c in range(size)] for r in range(size)]
+    lines += [[r * size + c for r in range(size)] for c in range(size)]
+    return lines + [[i * size + i for i in range(size)], [i * size + size - 1 - i for i in range(size)]]
+
+
+def has_bingo(card: list[int], called: set[int], size: int, win: str = "line") -> bool:
+    marked = [n == 0 or n in called for n in card]
+    return any(all(marked[i] for i in group) for group in shapes(size, win))
+
+
+def done_at(card: list[int], called: list[int], size: int, win: str = "line") -> int:
+    """The call (1 = the first) that finished the card, or 0 when it isn't finished yet."""
+    when = {num: i + 1 for i, num in enumerate(called)}
+    best = 0
+    for group in shapes(size, win):
+        steps = [0 if card[i] == 0 else when.get(card[i], -1) for i in group]
+        if -1 not in steps:
+            finished = max(steps) or 1
+            best = finished if not best else min(best, finished)
+    return best
+
+
+# The game -------------------------------------------------------------------------------------------------------
+
+
+def prize_for(settings: dict[str, Any], place: int) -> int:
+    """Points for the `place`th Bingo (1 = first): half the one before."""
+    return int(_n(settings, "prize", 500, 0, 10_000_000)) >> max(0, place - 1)
+
+
+def _say(text: str, places: tuple[str, ...] = ("twitch", "kick")) -> None:
+    """A bot line (a helper thread). The game's own lines go to Twitch and Kick: YouTube's bot lines cost its daily
+    quota, so YouTube only gets the answers its own players asked for."""
+    if not text:
+        return
+    try:
+        from sprigcast import chat_bot
+
+        chat_bot.say(text, places, what="critter bingo")
+    except Exception:
+        log.debug("critter bingo: nothing said", exc_info=True)
+
+
+def start(settings: dict[str, Any] | None = None, now: float | None = None) -> str:
+    settings = {**CritterBingoSource.defaults, **(settings or _SETTINGS)}
+    now = time.monotonic() if now is None else now
+    size = int(_n(settings, "size", 4, 3, 5))
+    cells = size * size - (1 if size == 5 else 0)
+    count = int(_n(settings, "pool", 30, 12, 80))
+    win = str(settings.get("win") or "line")
+    if win not in WIN_WORDS:
+        win = random.choice(tuple(WIN_WORDS)) if win == "mix" else "line"
+    round_id = f"{random.randrange(36**6):06x}"
+    pool = pool_of(round_id, max(count, cells))
+    if len(pool) < cells:
+        return "Critter Bingo needs the Village Critters (Critter Catch's art)."
+    with _LOCK:
+        GAME.update(round=round_id, pool=pool, called=[], times=[], winners=[], over=False, ended=0.0, size=size,
+                    win=win, next=now + 6.0, next_wall=int(time.time() + 6), closing=0.0, last_done=0,
+                    called_at=float("-inf"), won_at=float("-inf"))
+        CHAT["players"].clear()
+        CHAT["told"].clear()
+    _cue("start")
+    log.info("critter bingo: a game started (%s)", win)
+    if settings.get("say_chat", True):
+        how = " or type !bingo in chat" if settings.get("chat_cards", True) else ""
+        _say(f"Critter Bingo is starting! To win: {WIN_WORDS[win]}. Open the SprigCast extension under the video "
+             f"for your free card{how}.")
+    return ""
+
+
+def call(settings: dict[str, Any], now: float) -> int | None:
+    """The next critter called (its number), or None when every one is out."""
+    with _LOCK:
+        left = [n for n in GAME["pool"] if n not in GAME["called"]]
+        if GAME["over"] or GAME["closing"] or not left:
+            return None
+        num = random.choice(left)
+        GAME["called"].append(num)
+        GAME["times"].append(now)
+        GAME["called_at"] = now
+        gap = _n(settings, "call_s", 15, 5, 120)
+        GAME["next"] = now + gap
+        GAME["next_wall"] = int(time.time() + gap)
+    _cue("call")
+    return num
+
+
+def end(now: float, why: str = "") -> None:
+    with _LOCK:
+        if GAME["over"]:
+            return
+        GAME.update(over=True, ended=now, next_wall=0, closing=0.0)
+    log.info("critter bingo: a game ended%s", f" ({why})" if why else "")
+
+
+def tick(_api=None, now: float | None = None) -> None:
+    """Every second on the UI thread: chat's !bingo, the next call when it's time, the end of a game that has its
+    winners, Play Again's next game, and the card lines waiting to go out."""
+    settings = dict(_SETTINGS)
+    now = time.monotonic() if now is None else now
+    if not settings or now - _SEEN[0] > SLEEP_AFTER_S:
+        return
+    read_chat(settings, now)
+    if GAME["closing"] and now >= GAME["closing"]:
+        end(now, "enough winners")
+    elif not GAME["over"] and not GAME["closing"] and now >= GAME["next"]:
+        if call(settings, now) is None:
+            end(now, "every critter called")
+    elif GAME["over"] and settings.get("again", False) and GAME["round"] \
+            and now - GAME["ended"] >= _n(settings, "again_s", 60, 15, 3600):
+        start(settings, now)
+    for _ in range(LINES_A_TICK):
+        if not CHAT["out"]:
+            break
+        text, places = CHAT["out"].popleft()
+        _say(text, places)
+
+
+_TIMER = community.every(1000, tick)
+
+
+def claim(key: str, name: str, card: list[int], size: int, now: float, settings: dict[str, Any]) -> tuple[str, int]:
+    """A Bingo called with this card: (what to tell the viewer, the points given). Counts from the call that finished
+    the card when it comes in time (fair to slow phones); ties share a place."""
+    with _LOCK:
+        if GAME["over"]:
+            return "This game is over. Watch for the next one!", 0
+        if any(w[0] == key for w in GAME["winners"]):
+            return "You already got Bingo this game!", 0
+        win = GAME["win"]
+        done = done_at(card, GAME["called"], size, win)
+        if not done:
+            return f"Not yet: you need {WIN_WORDS[win]}.", 0
+        times = GAME["times"]
+        finished = times[done - 1] if done - 1 < len(times) else now
+        if now - finished > _n(settings, "call_s", 15, 5, 120) + LATE_S:
+            done = len(GAME["called"])  # late: it counts from the call on now
+        if GAME["closing"] and done > GAME["last_done"]:
+            return "So close! The game already has its winners.", 0
+        place = 1 + len({w[2] for w in GAME["winners"] if w[2] < done})
+        GAME["winners"].append((key, str(name)[:40], done, place))
+        GAME["won_at"] = now
+        if len(GAME["winners"]) >= int(_n(settings, "winners", 3, 1, 20)) and not GAME["closing"]:
+            GAME["closing"] = now + TIE_S  # no more calls; a tie from the same call can still come in
+            GAME["last_done"] = done
+    prize = prize_for(settings, place)
+    given = 0
+    if prize:
+        from sprigcast import chat_bot
+
+        given = chat_bot.reward(key, prize, name, "Critter Bingo")
+    _cue("bingo")
+    if settings.get("say_chat", True):
+        won = f" and wins {given:,} points" if given else ""
+        _say(f"BINGO! {name} got {WIN_WORDS[GAME['win']].split(' (')[0]}{won}!")
+    log.info("critter bingo: a viewer got Bingo (place %d)", place)
+    places = {1: "first", 2: "second", 3: "third"}
+    return f"BINGO! You're {places.get(place, f'number {place}')}" + (f" and won {given:,} points!" if given
+                                                                       else "!"), given
+
+
+def from_viewer(key: str, name: str, round_id: str, now: float | None = None) -> str:
+    """Bingo pressed in the Twitch extension (extension_acts, the UI thread): the card is checked. What to tell
+    the viewer."""
+    settings = {**CritterBingoSource.defaults, **_SETTINGS}
+    if not _SETTINGS:
+        return "Critter Bingo isn't on screen right now."
+    now = time.monotonic() if now is None else now
+    uid = key.partition(":")[2]
+    with _LOCK:
+        if round_id != GAME["round"]:
+            return "That card is from another game. Your new card is up now."
+        card = card_of(GAME["round"], uid, GAME["pool"], GAME["size"])
+        size = GAME["size"]
+    return claim(key, name, card, size, now, settings)[0]
+
+
+# Chat: !bingo on Twitch, YouTube and Kick ----------------------------------------------------------------------
+
+
+def _names(card: list[int], called: set[int]) -> str:
+    named = {num: name for num, name, _art in community.village()}
+    cells = [("✓" if num in called else "") + named.get(num, "?") for num in card]
+    return " | ".join(" ".join(cells[r * CHAT_SIZE:(r + 1) * CHAT_SIZE]) for r in range(CHAT_SIZE))
+
+
+def _tell(key: str, platform: str, text: str, now: float, always: bool = False) -> None:
+    if not always and now - CHAT["told"].get(key, float("-inf")) < TELL_EVERY_S:
+        return  # said to them a moment ago: quiet, so a crowd can't flood chat
+    CHAT["told"][key] = now
+    CHAT["out"].append((text, (platform,)))
+
+
+def chat_command(text: str, name: str, key: str, platform: str, mod: bool, settings: dict[str, Any],
+                 now: float) -> str:
+    """One "!bingo ..." line. What it did (for tests)."""
+    parts = text[1:].split()
+    sub = parts[1].lower() if len(parts) > 1 else ""
+    if mod and sub in ("start", "stop", "end", "call"):
+        if sub == "start":
+            if not GAME["over"]:
+                return "busy"
+            why = start(settings, now)
+            if why:
+                _tell(key, platform, f"@{name} {why}", now, always=True)
+            return "start"
+        if sub == "call":
+            call(settings, now)
+            return "call"
+        end(now, "stopped by a mod")
+        return "stop"
+    if not settings.get("chat_cards", True):
+        return ""
+    if GAME["over"] or not GAME["round"]:
+        _tell(key, platform, f"@{name} no Critter Bingo game is on right now.", now)
+        return "none"
+    with _LOCK:
+        joined = key in CHAT["players"]
+        if not joined:
+            if len(CHAT["players"]) >= CHAT_MOST or len(CHAT["out"]) >= CHAT["out"].maxlen:
+                return "full"  # not dealt in: a !bingo a moment later still gets them a card
+            CHAT["players"][key] = name
+        card = chat_card_of(GAME["round"], key, GAME["pool"])
+        called = set(GAME["called"])
+    if not joined:
+        _tell(key, platform, f"@{name} your Bingo card: {_names(card, called)}", now, always=True)
+        return "card"
+    if sub != "card" and done_at(card, GAME["called"], CHAT_SIZE, GAME["win"]):
+        told, _given = claim(key, name, card, CHAT_SIZE, now, settings)
+        if not told.startswith("BINGO!"):
+            _tell(key, platform, f"@{name} {told}", now, always=True)
+        elif platform == "youtube" or not settings.get("say_chat", True):
+            _tell(key, platform, f"@{name} {told}", now, always=True)  # YouTube doesn't hear the game's own lines
+        return "claim"
+    _tell(key, platform, f"@{name} your card: {_names(card, called)}", now)
+    return "shown"
+
+
+def read_chat(settings: dict[str, Any], now: float) -> None:
+    """New chat lines since the last look: the !bingo ones. Nothing is read while chat hasn't changed."""
+    version = FEED.version
+    if version == CHAT["version"]:
+        return
+    CHAT["version"], lines = FEED.snapshot()
+    if CHAT["seen"] is None:  # what chat said before the plugin came isn't for it
+        CHAT["seen"] = max((line.at for line in lines), default=0.0)
+        CHAT["same"] = [line for line in lines if line.at == CHAT["seen"]]
+        return
+    word = "!" + (str(settings.get("command") or "bingo").strip().lstrip("!").lower() or "bingo")
+    seen, same, newest = CHAT["seen"], CHAT["same"], CHAT["seen"]
+    for line in lines:
+        if line.at < seen or (line.at == seen and any(line is old for old in same)):
+            continue
+        newest = max(newest, line.at)
+        message = line.message
+        said = str(message.text or "").strip()
+        if not said.lower().startswith(word) or (len(said) > len(word) and not said[len(word)].isspace()):
+            continue
+        if message.notice or getattr(message, "ignored", "") or message.platform not in PLACES:
+            continue
+        key = f"{message.platform}:{message.user_id or str(message.user).lower()}"
+        chat_command(said, message.user or "Someone", key, message.platform,
+                     bool(MODS & set(message.badges or ())), settings, now)
+    CHAT["seen"], CHAT["same"] = newest, [line for line in lines if line.at == newest]
+
+
+def extension_view(now: float, wall: float) -> dict | None:
+    """For the extension's Bingo tab: the game (its id makes each card), what's called, who won, the way to win."""
+    with _LOCK:
+        if not GAME["round"]:
+            return None
+        return {"round": GAME["round"], "count": len(GAME["pool"]), "size": GAME["size"], "win": GAME["win"],
+                "called": list(GAME["called"]), "winners": [w[1] for w in GAME["winners"]][:10],
+                "over": GAME["over"], "next": 0 if GAME["over"] or GAME["closing"] else GAME["next_wall"]}
+
+
+# Sounds: three short ones, made once from tones (no sound files) --------------------------------------------------
+
+RATE = 48_000
+_SOUNDS: dict[str, np.ndarray] = {}
+
+
+def _tone(buf: np.ndarray, freq: float, at: float, dur: float, vol: float) -> None:
+    n = min(int(dur * RATE), len(buf) - int(at * RATE))
+    t = np.arange(n, dtype=np.float32) / RATE
+    wave = np.sin(2 * np.pi * freq * t) + 0.25 * np.sin(4 * np.pi * freq * t) * np.exp(-t * 10)
+    env = np.minimum(1.0, t / 0.005) * np.exp(-t / (dur * 0.3)) * np.minimum(1.0, (dur - t) / 0.02)
+    buf[int(at * RATE):int(at * RATE) + n] += (wave * env * vol).astype(np.float32)
+
+
+def sounds() -> dict[str, np.ndarray]:
+    """{"call", "bingo", "start"}: mono float32 at the mix rate (about 0.4 MB in all), made the first time."""
+    if not _SOUNDS:
+        made = {"call": (0.35, ((659.25, 0.0, 0.2, 0.2), (987.77, 0.08, 0.35, 0.18))),  # a bright two-note pop
+                "bingo": (1.2, tuple((f, i * 0.09, 0.9, 0.17) for i, f in enumerate((523.25, 659.25, 783.99, 1046.5,
+                                                                                    1318.5)))),  # a chord rolling up
+                "start": (0.6, ((392.0, 0.0, 0.3, 0.16), (523.25, 0.14, 0.55, 0.16)))}
+        for name, (seconds, notes) in made.items():
+            buf = np.zeros(int(seconds * RATE), np.float32)
+            for note in notes:
+                _tone(buf, *note)
+            buf *= 0.6 / (float(np.max(np.abs(buf))) or 1.0)
+            _SOUNDS[name] = buf
+    return _SOUNDS
+
+
+# The scoreboard -------------------------------------------------------------------------------------------------
+
+
+@functools.lru_cache(maxsize=SHOWN_BEFORE + 2)  # the critters on the board now: read from disk once, not per redraw
+def _art(num: int):
+    from PySide6.QtGui import QImage
+
+    critter = next((c for c in community.village() if c[0] == num), None)
+    path = community.sample_art(critter[2]) if critter else ""
+    return (QImage(path), critter[1]) if path else (None, critter[1] if critter else "")
+
+
+def _color(text: str, default: str):
+    """"#rrggbb" or "#rrggbbaa" (SprigCast's colour boxes keep the see-through last; Qt reads it first)."""
+    from PySide6.QtGui import QColor
+
+    text = str(text or default).strip()
+    if len(text) == 9 and text.startswith("#"):
+        color = QColor(text[:7])
+        color.setAlpha(int(text[7:], 16))
+        return color
+    color = QColor(text)
+    return color if color.isValid() else _color(default, default)
+
+
+def _pop(phase: float) -> float:
+    """How big the critter just called is, 0..1 through its pop: in small, a little past full, then settled."""
+    if phase >= 1.0:
+        return 1.0
+    return 0.7 + 0.37 * phase if phase < 0.7 else 1.0 + 0.06 * (1.0 - phase) / 0.3
+
+
+def paint_board(view: dict, settings: dict[str, Any], detail: float = 1.0):
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QPen
+
+    image, p = painted.canvas(W, H, detail)
+    try:
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(_color(settings.get("card_color"), "#151c19e8"))
+        p.drawRoundedRect(QRectF(0, 0, W, H), 26, 26)
+        accent = _color(settings.get("accent_color"), "#f5c842")
+
+        def text(x, y, w, h, words, size, color, weight=QFont.Weight.Bold, align=Qt.AlignmentFlag.AlignLeft):
+            font = QFont("Nunito")
+            font.setPixelSize(size)
+            font.setWeight(weight)
+            p.setFont(font)
+            p.setPen(QColor(color))
+            p.drawText(QRectF(x, y, w, h), int(align | Qt.AlignmentFlag.AlignVCenter), words)
+
+        text(26, 14, 300, 40, "CRITTER BINGO", 30, accent, QFont.Weight.Black)
+        called = view.get("called") or []
+        status = "Game over" if view.get("over") else (f"Call {len(called)} of {view.get('count', 0)}" if called
+                                                        else "Starting…")
+        text(W - 236, 14, 210, 40, status, 22, "#cfe3d6", align=Qt.AlignmentFlag.AlignRight)
+        # the critter just called, big, in a ring that pops in with it
+        scale = _pop(float(view.get("pop", 1.0)))
+        ring = QRectF(26, 66, 170, 170)
+        p.setBrush(QColor(255, 255, 255, 18))
+        if scale != 1.0:
+            p.setPen(QPen(accent, 4))
+        p.drawEllipse(ring.adjusted(*(85 * (1 - scale),) * 2, *(-85 * (1 - scale),) * 2))
+        p.setPen(Qt.PenStyle.NoPen)
+        if called:
+            art, name = _art(called[-1])
+            if art is not None and not art.isNull():
+                side = 142 * scale
+                p.drawImage(QRectF(111 - side / 2, 151 - side / 2, side, side), art)
+            text(206, 92, W - 230, 50, name, 40, "#ffffff", QFont.Weight.Black)
+            text(206, 140, W - 230, 30, "just called: it's marked on your card", 20, "#9fb8a8")
+        else:
+            text(206, 104, W - 230, 60, "Get your free card in the\nSprigCast extension or !bingo", 22, "#ffffff")
+        # the calls before it
+        before = list(reversed(called[:-1]))[:SHOWN_BEFORE]
+        for i, num in enumerate(before):
+            x = 206 + i * 56
+            p.setBrush(QColor(255, 255, 255, 22))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawEllipse(QRectF(x, 182, 50, 50))
+            art, _ = _art(num)
+            if art is not None and not art.isNull():
+                p.drawImage(QRectF(x + 4, 186, 42, 42), art)
+        winners = view.get("winners") or []
+        win = WIN_WORDS.get(view.get("win", "line"), WIN_WORDS["line"]).split(" (")[0]
+        line = ("Bingo: " + ", ".join(winners[:4])) if winners else f"To win: {win}" + ("  ·  type !bingo" if settings.get("chat_cards", True) else "")
+        p.setBrush(QColor(0, 0, 0, 70))
+        p.drawRoundedRect(QRectF(18, H - 76, W - 36, 56), 18, 18)
+        text(36, H - 76, W - 72, 56, line, 22, accent if winners else "#cfe3d6")
+        if view.get("banner"):  # someone just got Bingo: a gold banner over the board
+            grow = _pop(float(view.get("banner_pop", 1.0)))
+            band = QRectF(W / 2 - 250 * grow, H / 2 - 62 * grow, 500 * grow, 124 * grow)
+            p.setBrush(accent)
+            p.setPen(QPen(QColor("#ffffff"), 4))
+            p.drawRoundedRect(band, 28, 28)
+            text(band.x(), band.y() + 8 * grow, band.width(), 64 * grow, "BINGO!", int(56 * grow), "#1c160a",
+                 QFont.Weight.Black, Qt.AlignmentFlag.AlignHCenter)
+            text(band.x(), band.y() + 66 * grow, band.width(), 44 * grow, view["banner"][:28], int(28 * grow),
+                 "#1c160a", QFont.Weight.Black, Qt.AlignmentFlag.AlignHCenter)
+    finally:
+        p.end()
+    return image
+
+
+SAMPLE_VIEW = {"round": "sample", "count": 30, "size": 4, "called": [1, 7, 13, 22, 28, 40, 4], "winners": ["Fern"],
+               "over": False, "win": "line"}
+
+
+def board_view(now: float) -> dict[str, Any]:
+    """What the scoreboard shows now. The pop and banner move in POP_STEP_S steps, so a call costs a handful of
+    redraws and nothing is redrawn while the board is still."""
+    with _LOCK:
+        view = {"round": GAME["round"], "count": len(GAME["pool"]), "called": list(GAME["called"]),
+                "winners": [w[1] for w in GAME["winners"]], "over": GAME["over"], "win": GAME["win"]}
+        since_call, since_win = now - GAME["called_at"], now - GAME["won_at"]
+    if since_call < POP_S:
+        view["pop"] = round(int(since_call / POP_STEP_S) * POP_STEP_S / POP_S, 3)
+    if since_win < WON_S and view["winners"]:
+        view["banner"] = view["winners"][-1]
+        if since_win < POP_S:
+            view["banner_pop"] = round(int(since_win / POP_STEP_S) * POP_STEP_S / POP_S, 3)
+    return view
+
+
+@register(KIND)
+class CritterBingoSource(Source):
+    label = "Critter Bingo"
+    defaults = {"size": "4", "win": "line", "pool": 30, "call_s": 15, "prize": 500, "winners": 3, "again": False,
+                "again_s": 60, "chat_cards": True, "command": "bingo", "say_chat": True, "sounds": True,
+                "sound_level": 80, "card_color": "#151c19e8", "accent_color": "#f5c842"}
+    ranges = {"pool": (12, 80, 1, ""), "call_s": (5, 120, 1, "s"), "prize": (0, 10_000_000, 50, ""),
+              "winners": (1, 20, 1, ""), "again_s": (15, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
+    choices = {"size": SIZES, "win": WINS}
+    labels = {"size": "Card Size", "win": "Way to Win", "pool": "Critters a Game", "call_s": "Calls Every",
+              "prize": "First Prize (points)", "winners": "Winners a Game", "again": "Play Again By Itself",
+              "again_s": "Break Between Games", "chat_cards": "Cards in Chat (Twitch, YouTube, Kick)",
+              "command": "Chat Command", "say_chat": "Say It In Chat", "sounds": "Sounds",
+              "sound_level": "Sound Level", "card_color": "Card Color", "accent_color": "Accent Color"}
+    cards = (("The Game", ("size", "win", "pool", "call_s")), ("Prizes", ("prize", "winners")),
+             ("Chat", ("chat_cards", "command", "say_chat")), ("Play Again", ("again", "again_s")),
+             ("Sound", ("sounds", "sound_level")))
+    steps = cards
+    sleeps = True
+    keeps_picture = True
+    sharp = True
+    own_sprig = (W, H)
+    own_sprig_corner = "top_right"
+    own_sprig_height = 0.3
+    channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        return paint_board(SAMPLE_VIEW, {**cls.defaults, **settings}, detail)
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [("twitch:bingo", "A Game With a Winner", "twitch")]
+
+    def simulate(self, simulation: str) -> bool:
+        if simulation != "twitch:bingo":
+            return False
+        start(self.settings)
+        with _LOCK:
+            GAME["called"] = list(GAME["pool"][:8])
+            GAME["times"] = [time.monotonic()] * 8
+            GAME["called_at"] = GAME["won_at"] = time.monotonic()
+            GAME["winners"] = [("test:1", "Fern", 8, 1)]
+        _cue("bingo")
+        return True
+
+    def __init__(self, source_id: str, settings: dict[str, Any]):
+        super().__init__(source_id, settings)
+        self._frame = painted.Frame()
+        self._card = painted.Aside(self._frame)
+        self.status = "no game yet"
+        self._heard = CUES[-1][0] if CUES else 0  # a moment from before this leaf came isn't played
+        self._playing: list[list] = []  # [sound, at] playing now (mixer thread)
+        self._quiet: np.ndarray | None = None
+        self._remember()
+
+    def _remember(self) -> None:
+        _SETTINGS.clear()
+        _SETTINGS.update({**self.defaults, **self.settings})
+        if _SETTINGS.get("sounds", True):
+            sounds()  # tiny: made here once, never on the mixer thread
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return W, H
+
+    def update(self, settings: dict[str, Any]) -> None:
+        super().update(settings)
+        self._remember()
+        self._card.forget()
+
+    def wake(self) -> None:
+        self._remember()
+
+    def sleep(self) -> None:
+        self._frame.release()
+
+    def read_block(self, count: int) -> np.ndarray:
+        """Its sounds (mixer thread): each new moment once. Silence is one block kept and handed back."""
+        if CUES and CUES[-1][0] != self._heard:
+            made = _SOUNDS if self.settings.get("sounds", True) else {}
+            level = _n(self.settings, "sound_level", 80, 0, 200) / 100
+            for seq, name in CUES:
+                if seq > self._heard and name in made:
+                    self._playing.append([made[name] * level, 0])
+            self._heard = CUES[-1][0]
+        if not self._playing:
+            if self._quiet is None or len(self._quiet) != count:
+                self._quiet = np.zeros((count, 2), dtype=np.float32)
+            return self._quiet
+        block = np.zeros((count, 2), dtype=np.float32)
+        for playing in self._playing:
+            sound, at = playing
+            part = sound[at:at + count]
+            block[:len(part)] += part[:, None]  # mono into both sides
+            playing[1] = at + count
+        self._playing = [p for p in self._playing if p[1] < len(p[0])][-4:]
+        return block
+
+    def video_frame(self) -> np.ndarray | None:
+        now = time.monotonic()
+        _SEEN[0] = now
+        view = board_view(now)
+        self.status = "no game yet" if not view["round"] else "game over" if view["over"] else "playing"
+        key = (view["round"], len(view["called"]), tuple(view["winners"]), view["over"], view["win"],
+               view.get("pop"), view.get("banner"), view.get("banner_pop"), self.settings.get("card_color"),
+               self.settings.get("accent_color"), self.detail)
+        return self._card.picture(key, paint_board, view, dict(self.settings), self.detail)
+
+
+def _need(api) -> None:
+    if not any(s.kind == KIND for s in api.col.sources):
+        raise ApiError("not_found", "Add Critter Bingo first (+ → Plugins → Critter Bingo).")
+
+
+def _start(api, data):
+    _need(api)
+    why = start()
+    if why:
+        raise ApiError("not_ready", why)
+    return {"round": GAME["round"]}
+
+
+def _call(api, data):
+    _need(api)
+    num = call({**CritterBingoSource.defaults, **_SETTINGS}, time.monotonic())
+    return {"called": num}
+
+
+def _stop(api, data):
+    _need(api)
+    end(time.monotonic(), "stopped")
+    return {}
+
+
+def _get(api, data):
+    return extension_view(time.monotonic(), time.time()) or {"round": None}
+
+
+ACTIONS = {"bingo.start": ("Start a game of Critter Bingo.", _start, "Start Game"),
+           "bingo.call": ("Call the next critter now.", _call, "Call the Next Critter"),
+           "bingo.stop": ("End the game of Critter Bingo.", _stop, "End Game")}
+# each written out, so the app can tell which plugin brings an action before it's added
+register_action("bingo.start", ACTIONS["bingo.start"][0], {}, _start)
+register_action("bingo.call", ACTIONS["bingo.call"][0], {}, _call)
+register_action("bingo.stop", ACTIONS["bingo.stop"][0], {}, _stop)
+register_action("bingo.get", "The game of Critter Bingo now.", {}, _get)
+
+HOTKEYS = {f"bingo:{do.split('.', 1)[1]}": (f"Critter Bingo: {label.lower()}", fn)
+           for do, (_about, fn, label) in ACTIONS.items()}
+
+
+def _hotkeys(collection):
+    if not any(s.kind == KIND for s in collection.sources):
+        return []
+    return [(hid, label) for hid, (label, _fn) in HOTKEYS.items()]
+
+
+def _run_hotkey(api, hid):
+    entry = HOTKEYS.get(hid)
+    if entry is None:
+        return None
+    try:
+        entry[1](api, {})
+    except ApiError as exc:
+        return exc.message
+    return None
+
+
+register_hotkeys(_hotkeys, _run_hotkey)
+
+
+def _menu(api, source, add):
+    """Right-click on the scoreboard: Start Game while none is on, else Call the Next Critter and End Game."""
+    if source is None or source.kind != KIND:
+        return
+    playing = not GAME["over"]
+    for do, (_about, fn, label) in ACTIONS.items():
+        if (do == "bingo.start") == playing:
+            continue
+
+        def run(fn=fn):
+            try:
+                fn(api, {})
+            except ApiError as exc:
+                log.info("critter bingo: %s", exc.message)
+
+        add(label, run)
+
+
+register_item_menu(_menu)

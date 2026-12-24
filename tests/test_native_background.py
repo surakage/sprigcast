@@ -146,9 +146,11 @@ def draw(device, fx: VideoEffects, picture: np.ndarray, size=(W, H), backdrop: n
     with sprigcore.Canvas(device, size[0], size[1]) as canvas:
         canvas.render("b")
         ends = time.monotonic() + (settle if GL and fx.bg_mode else 0)
-        while time.monotonic() < ends:
+        drawn = 1
+        while time.monotonic() < ends or (GL and fx.bg_mode and drawn < 6):  # (a Mac runner draws one in seconds)
             time.sleep(1 / 60)
             canvas.render("b")
+            drawn += 1
         got = np.frombuffer(canvas.read_bgra(), np.uint8).reshape(size[1], size[0], 4)[..., [2, 1, 0, 3]]
     device.forget("cam")
     return got.astype(np.float32) / 255

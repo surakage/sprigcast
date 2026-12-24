@@ -11,7 +11,8 @@ Each face carries what core/faces.py promises (box, eyes, nose, mouth, score; 0 
 (0 to 1), "id" (the same face keeps it), "speed" (canvas shares a second), "time" (when the frame was drawn, on
 time.monotonic()), "source" (the camera), "canvas" (the canvas it shows on), and "local": the same points in the
 camera leaf's own picture (after its crop and flip, before it's turned or placed), for filters that belong to the
-camera. With detail asked for, "mesh" is the 468 face mesh points in that leaf's own picture.
+camera. With detail asked for, "mesh" is the 468 face mesh points (x, y, z) on the canvas, and under "local" in
+the leaf's own picture. "skin" is the cheeks' brightness, 0 to 1.
 
 A camera shown on two live canvases (horizontal and vertical) is looked at on each, and each canvas gets its own
 faces: faces.publish(faces, canvas=<canvas id>) once a canvas when faces.py takes `canvas`, otherwise the first live
@@ -160,6 +161,8 @@ def on_canvas(face: dict, corners) -> dict:
                size=face["size"] * across,
                speed=(face["speed"][0] * across, face["speed"][1] * across), local=face,
                leaf=tuple((float(cx), float(cy)) for cx, cy in corners))
+    if face.get("mesh"):  # the mesh too (Marigold paints on it); z scales like x
+        out["mesh"] = [(*to((p[0], p[1])), p[2] * across) for p in face["mesh"]]
     return out
 
 
@@ -253,7 +256,7 @@ class FaceFeed:
         live = (ctypes.c_uint64 * max(1, len(self._canvases)))(*self._canvases)
         lib.sc_faces_live(live, len(self._canvases))
         rate = int(getattr(faces, "RATE", RATE))
-        most = int(getattr(faces, "MOST", MOST))
+        most = MOST  # not faces.MOST: that is how many it keeps (8), and each face asked for costs a look
         detail = 1 if getattr(faces, "DETAIL", False) else 0
         self._cameras = {}
         for source in collection.sources:

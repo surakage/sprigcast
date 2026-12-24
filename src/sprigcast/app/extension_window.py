@@ -47,13 +47,14 @@ PARTS = {
     "roll_call": ("This month's board", "Boards"),
     "first_five": ("This month's board", "Boards"),
     "word_bloom": ("This month's board", "Boards"),
+    "acorn_toss": ("Throw things at your stream with Leaves or Bits", "Play"),
     "punishments": ("The list, the one counting down and what's owed", "Punish"),
     "break_guard": ("The next break, the end and the raid", "Stream"),
 }
 ICONS = {"critter_catch": "target", "chat_walkers": "walkers", "fan_crown": "star", "roll_call": "people",
-         "first_five": "flag", "word_bloom": "type", "punishments": "skull", "break_guard": "hourglass",
+         "first_five": "flag", "word_bloom": "type", "acorn_toss": "target", "punishments": "skull", "break_guard": "hourglass",
          "Commands": "chat", "points": "star"}
-TAB_ORDER = ("Home", "Stream", "Punish", "Walker", "Commands", "Dex", "Boards")
+TAB_ORDER = ("Home", "Stream", "Play", "Punish", "Walker", "Commands", "Dex", "Boards")
 # Hickory's cards (PR 2305), each on its own page once paired: (key, rail name, icon, class name in extension_card)
 EXTRA_PAGES = (("requests", "Viewer Requests", "note", "RequestsCard"),
                ("earnings", "Earnings", "star", "EarningsCard"),

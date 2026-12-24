@@ -44,6 +44,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **viewers**: [`viewers.counts`](#viewerscounts)
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
 - [Store plugin actions](#store-plugin-actions)
+  - **[Acorn Toss](#acorn-toss)**: [`acorns.clear`](#acornsclear), [`acorns.throw`](#acornsthrow)
   - **[Ad Break Countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget), [`adbreak.snooze`](#adbreaksnooze)
   - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
   - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
@@ -52,7 +53,9 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.teams`](#walkersteams), [`walkers.test`](#walkerstest), [`walkers.tourney`](#walkerstourney)
   - **[Chat Word Counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
-  - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
+  - **[Critter Bingo](#critter-bingo)**: [`bingo.call`](#bingocall), [`bingo.get`](#bingoget), [`bingo.start`](#bingostart), [`bingo.stop`](#bingostop)
+  - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.recap`](#crittercatchrecap), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
+  - **[Critter Memes](#critter-memes)**: [`memes.show`](#memesshow), [`memes.skip`](#memesskip)
   - **[Death Count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
   - **[Emote Wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
@@ -75,7 +78,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Streamer Punishments](#streamer-punishments)**: [`punish.add`](#punishadd), [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
-  - **[Word Bloom](#word-bloom)**: [`wordbloom.end`](#wordbloomend), [`wordbloom.get`](#wordbloomget), [`wordbloom.next`](#wordbloomnext), [`wordbloom.pause`](#wordbloompause), [`wordbloom.restart`](#wordbloomrestart), [`wordbloom.resume`](#wordbloomresume), [`wordbloom.shuffle`](#wordbloomshuffle), [`wordbloom.start`](#wordbloomstart), [`wordbloom.startOver`](#wordbloomstartover)
+  - **[Word Bloom](#word-bloom)**: [`wordbloom.end`](#wordbloomend), [`wordbloom.get`](#wordbloomget), [`wordbloom.next`](#wordbloomnext), [`wordbloom.pause`](#wordbloompause), [`wordbloom.practice`](#wordbloompractice), [`wordbloom.restart`](#wordbloomrestart), [`wordbloom.resume`](#wordbloomresume), [`wordbloom.shuffle`](#wordbloomshuffle), [`wordbloom.start`](#wordbloomstart), [`wordbloom.startOver`](#wordbloomstartover)
   - **[community](#community)**: [`ignore.add`](#ignoreadd), [`ignore.get`](#ignoreget), [`ignore.remove`](#ignoreremove), [`ignore.set`](#ignoreset), [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
   - **[events](#events)**: [`events.test`](#eventstest)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
@@ -2646,6 +2649,30 @@ While live on YouTube: how many watch, in all and on each YouTube stream (read f
 
 These come with a store plugin. While it isn't added, the action answers `plugin_missing` naming the plugin to add. `plugins.list` says which are added.
 
+### Acorn Toss
+
+#### `acorns.clear`
+
+Wipe every splat off the stream.
+
+```json
+{"id": "1", "do": "acorns.clear"}
+```
+
+#### `acorns.throw`
+
+Throw something at the stream with Acorn Toss.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `item` | no | string | acorn, berry, pinecone, leaves, mud (default acorn) (name or id) |
+| `x` | no | number, 0.0 to 1.0 | 0 to 1 across |
+| `y` | no | number, 0.0 to 1.0 | 0 to 1 down |
+
+```json
+{"id": "1", "do": "acorns.throw"}
+```
+
 ### Ad Break Countdown
 
 #### `adbreak.get`
@@ -3011,6 +3038,40 @@ Start the countdown, or pause it if it's going.
 {"id": "1", "do": "countdown.toggle"}
 ```
 
+### Critter Bingo
+
+#### `bingo.call`
+
+Call the next critter now.
+
+```json
+{"id": "1", "do": "bingo.call"}
+```
+
+#### `bingo.get`
+
+The game of Critter Bingo now. *(looks only)*
+
+```json
+{"id": "1", "do": "bingo.get"}
+```
+
+#### `bingo.start`
+
+Start a game of Critter Bingo.
+
+```json
+{"id": "1", "do": "bingo.start"}
+```
+
+#### `bingo.stop`
+
+End the game of Critter Bingo.
+
+```json
+{"id": "1", "do": "bingo.stop"}
+```
+
 ### Critter Catch
 
 #### `crittercatch.end`
@@ -3035,6 +3096,14 @@ No more visits until resumed.
 
 ```json
 {"id": "1", "do": "crittercatch.pause"}
+```
+
+#### `crittercatch.recap`
+
+Show this stream's Stream Recap card on the stage for 20 seconds.
+
+```json
+{"id": "1", "do": "crittercatch.recap"}
 ```
 
 #### `crittercatch.resetMonth`
@@ -3063,6 +3132,31 @@ Send a critter now (a random one, or the one named).
 
 ```json
 {"id": "1", "do": "crittercatch.spawn"}
+```
+
+### Critter Memes
+
+#### `memes.show`
+
+Show a meme with Critter Memes.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `picture` | no | string | c:<critter> or my:<your picture> |
+| `top` | no | string | top line |
+| `bottom` | no | string | bottom line |
+| `name` | no | string | who made it |
+
+```json
+{"id": "1", "do": "memes.show"}
+```
+
+#### `memes.skip`
+
+Take the meme on screen off now.
+
+```json
+{"id": "1", "do": "memes.skip"}
 ```
 
 ### Death Count
@@ -4147,6 +4241,14 @@ Word Bloom: pause the game (the card waits).
 
 ```json
 {"id": "1", "do": "wordbloom.pause"}
+```
+
+#### `wordbloom.practice`
+
+Word Bloom: a practice round while not live (nothing is saved or said in chat).
+
+```json
+{"id": "1", "do": "wordbloom.practice"}
 ```
 
 #### `wordbloom.restart`

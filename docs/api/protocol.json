@@ -1924,6 +1924,48 @@
   ],
   "actions": [
     {
+      "name": "acorns.clear",
+      "group": "acorn",
+      "about": "Wipe every splat off the stream.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Acorn Toss"
+    },
+    {
+      "name": "acorns.throw",
+      "group": "acorn",
+      "about": "Throw something at the stream with Acorn Toss.",
+      "fields": [
+        {
+          "name": "item",
+          "required": false,
+          "about": "acorn, berry, pinecone, leaves, mud (default acorn)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "x",
+          "required": false,
+          "about": "0 to 1 across",
+          "type": "number",
+          "min": 0.0,
+          "max": 1.0
+        },
+        {
+          "name": "y",
+          "required": false,
+          "about": "0 to 1 down",
+          "type": "number",
+          "min": 0.0,
+          "max": 1.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Acorn Toss"
+    },
+    {
       "name": "adbreak.get",
       "group": "adbreak",
       "about": "When the next Twitch ad break comes, how long one playing has left (seconds) and the snoozes left.",
@@ -2422,6 +2464,42 @@
       ],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "bingo.call",
+      "group": "bingo",
+      "about": "Call the next critter now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Bingo"
+    },
+    {
+      "name": "bingo.get",
+      "group": "bingo",
+      "about": "The game of Critter Bingo now.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Critter Bingo"
+    },
+    {
+      "name": "bingo.start",
+      "group": "bingo",
+      "about": "Start a game of Critter Bingo.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Bingo"
+    },
+    {
+      "name": "bingo.stop",
+      "group": "bingo",
+      "about": "End the game of Critter Bingo.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Bingo"
     },
     {
       "name": "bloom.current",
@@ -3730,6 +3808,15 @@
       "name": "crittercatch.pause",
       "group": "crittercatch",
       "about": "No more visits until resumed.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.recap",
+      "group": "crittercatch",
+      "about": "Show this stream's Stream Recap card on the stage for 20 seconds.",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
@@ -6845,6 +6932,50 @@
       "oneStep": false
     },
     {
+      "name": "memes.show",
+      "group": "meme",
+      "about": "Show a meme with Critter Memes.",
+      "fields": [
+        {
+          "name": "picture",
+          "required": false,
+          "about": "c:<critter> or my:<your picture>",
+          "type": "string",
+          "accepts": "c:<critter> or my:<your picture>"
+        },
+        {
+          "name": "top",
+          "required": false,
+          "about": "top line",
+          "type": "string"
+        },
+        {
+          "name": "bottom",
+          "required": false,
+          "about": "bottom line",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "required": false,
+          "about": "who made it",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Memes"
+    },
+    {
+      "name": "memes.skip",
+      "group": "meme",
+      "about": "Take the meme on screen off now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Memes"
+    },
+    {
       "name": "move.camera",
       "group": "move",
       "about": "Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).",
@@ -9718,6 +9849,15 @@
       "name": "wordbloom.pause",
       "group": "wordbloom",
       "about": "Word Bloom: pause the game (the card waits).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.practice",
+      "group": "wordbloom",
+      "about": "Word Bloom: a practice round while not live (nothing is saved or said in chat).",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,

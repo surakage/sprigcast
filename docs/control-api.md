@@ -668,6 +668,7 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `wordbloom.shuffle` | Word Bloom | Shuffle the petals. | |
 | `wordbloom.pause` | Word Bloom | Pause the game (the card waits). | |
 | `wordbloom.resume` | Word Bloom | Carry on after a pause. | |
+| `wordbloom.practice` | Word Bloom | A practice round while not live (nothing is saved or said in chat). | |
 | `emotes.burst` | Emote wall | Send a shower of one emote across the Emote wall. | `emote` (an https picture link), `count` (optional, default 40) |
 | `emotes.clear` | Emote wall | Take every emote off the Emote wall. | |
 | `firstfive.resetMonth` | First Five | Start this month's First Five scores again (no winner is said). | |
