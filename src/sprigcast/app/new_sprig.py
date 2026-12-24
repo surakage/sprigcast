@@ -22,7 +22,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy
 
 from sprigcast.app import icons, theme
-from sprigcast.app.card import FIELD_STYLE, SMALL_SHAPE, CardDialog, flat_bar_row, screen_room
+from sprigcast.app.card import BAR_BUTTON, FIELD_STYLE, CardDialog, flat_bar_row, screen_room
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.new_bloom import Found, Pick, _camera_of, _item, _shaded, find_devices, picks_for
 from sprigcast.core.lang import tr, tt
@@ -320,7 +320,7 @@ class NewSprigSheet(CardDialog):
         head.addWidget(quiet)
         head.addStretch(1)
         self.all = QPushButton(tt("All Blooms"))
-        self.all.setStyleSheet(theme.button_style(14, "3px 14px") + SMALL_SHAPE)
+        self.all.setStyleSheet(theme.button_style(14, "0px 14px") + BAR_BUTTON)
         self.all.setFixedHeight(28)  # (Petal 412) air above and below it in the 40 px bar
         self.all.setAutoDefault(False)
         self.all.setCursor(Qt.CursorShape.PointingHandCursor)

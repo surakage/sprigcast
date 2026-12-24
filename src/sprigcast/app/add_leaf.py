@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
-from sprigcast.app.card import (FIELD_STYLE, PRIMARY_PILL, SMALL_SHAPE, CardDialog, flat_bar_row, flat_section, keep_on_screen,
+from sprigcast.app.card import (BAR_BUTTON, FIELD_STYLE, PRIMARY_PILL, CardDialog, flat_bar_row, flat_section, keep_on_screen,
                                 screen_room)
 from sprigcast.app.segmented import Segmented
 from sprigcast.core.lang import tr, tt
@@ -164,13 +164,20 @@ class LeafTile(QAbstractButton):
         p.end()
 
 
+# (0.8 flat, Petal 413) a chip is a thin-edged pill on the pane, not a raised button: the same in Dark and Light
+CHIP_STYLE = (f"QPushButton {{ background: transparent; color: {theme.TEXT_BRIGHT}; border: 1px solid {theme.EDGE_STRONG};"
+              " border-radius: 17px; padding: 0px 14px 0px 8px; font-size: 14px; font-weight: 800; min-height: 32px;"
+              f" max-height: 32px; }} QPushButton:hover {{ background: {theme.RAISED}; border-color: {theme.ACCENT}; }}"
+              f"QPushButton:focus {{ border-color: {theme.ACCENT}; }}")
+
+
 def chip_button(chip: Chip) -> QPushButton:
-    """A chip: its icon and name, raised like the app's other pills."""
+    """A chip: its icon and name, a thin-edged pill."""
     button = QPushButton(chip.name.replace("&", "&&"))
     button.setIcon(icons.tile_icon("sprig", "green", 22) if chip.icon == "sprig" else QIcon(_kind_pixmap(chip.icon, 22)))
     button.setIconSize(QSize(22, 22))
-    button.setStyleSheet(theme.button_style(14, "6px 14px 6px 8px") + "QPushButton { font-size: 15px; font-weight: 800; }")
-    button.setFixedHeight(38)
+    button.setStyleSheet(CHIP_STYLE)
+    button.setFixedHeight(34)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setAutoDefault(False)
     button.setToolTip(tr("Shares {name}: the same leaf, change one and both change", name=chip.name)
@@ -186,7 +193,7 @@ class ChipLine(QWidget):
         super().__init__()
         self.setObjectName("leafChips")
         self.setStyleSheet("#leafChips { background: transparent; }")
-        self.setFixedHeight(38)
+        self.setFixedHeight(34)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.take = take
         row = QHBoxLayout(self)
@@ -199,8 +206,8 @@ class ChipLine(QWidget):
             row.addWidget(button)
             self.buttons.append((button, chip))
         self.more = QPushButton()
-        self.more.setStyleSheet(theme.button_style(14, "6px 14px") + "QPushButton { font-size: 15px; font-weight: 800; }")
-        self.more.setFixedHeight(38)
+        self.more.setStyleSheet(CHIP_STYLE.replace("padding: 0px 14px 0px 8px", "padding: 0px 14px"))
+        self.more.setFixedHeight(34)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.setAutoDefault(False)
         self.more.clicked.connect(self._more_menu)
@@ -295,7 +302,7 @@ class AddLeafSheet(CardDialog):
         top.addWidget(self.find, 1)
 
         co = QPushButton(tt("Co-Stream Bloom…"))
-        co.setStyleSheet(theme.button_style(14, "3px 14px") + SMALL_SHAPE)
+        co.setStyleSheet(theme.button_style(14, "0px 14px") + BAR_BUTTON)
         co.setFixedHeight(28)
         co.setIcon(icons.tile_icon("people", None, 18))
         co.setToolTip(tr("One bloom with both screens on top and both cameras below"))
@@ -309,7 +316,7 @@ class AddLeafSheet(CardDialog):
         lower = self.lower = QHBoxLayout()
         lower.setSpacing(0)
         more = QPushButton(tt("Get More"))
-        more.setStyleSheet(PRIMARY_PILL + SMALL_SHAPE + theme.SAVE_COLORS)  # (Petal) Get More green, the pop-ups' green
+        more.setStyleSheet(PRIMARY_PILL + BAR_BUTTON + theme.SAVE_COLORS)  # (Petal) Get More green, the pop-ups' green
         more.setIcon(icons.icon("plus", theme.ACCENT_TEXT, 16))  # (the same + as before, in the green's dark ink)
         more.setFixedHeight(28)
         more.setToolTip(tr("Every plugin: one picked gets a sprig of its own in Plugins"))
@@ -360,7 +367,7 @@ class AddLeafSheet(CardDialog):
     # Parts
 
     def _tile_card(self, title: str, kinds: list[Kind], extra: QWidget | None = None):
-        card, col = flat_section(title, spacing=10, margins=(16, 12, 16, 12))
+        card, col = flat_section(title, spacing=10, margins=(20, 12, 20, 12))  # (Petal 413) the bar words' edges
         card.box = col  # (Phone Sends goes under the tiles, inside the margins)
         if extra is not None:
             head = flat_bar_row(card)
@@ -379,7 +386,7 @@ class AddLeafSheet(CardDialog):
         return card
 
     def _chip_card(self, title: str, small: str, chips: list[Chip], none: str, extra: QWidget | None = None):
-        card, col = flat_section(title, spacing=10, margins=(16, 10, 16, 10))
+        card, col = flat_section(title, spacing=10, margins=(20, 10, 20, 10))
         head = flat_bar_row(card)
         if small:
             note = QLabel(tt(small))

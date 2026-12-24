@@ -47,6 +47,10 @@ CANCEL_PILL = theme.button_style(20, "9px 30px") + theme.CANCEL_COLORS + PILL_SH
 PRIMARY_PILL = theme.PRIMARY_STYLE + PILL_SHAPE + \
     f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.BUTTON_OFF_EDGE}; }}"
 SAVE_PILL = PRIMARY_PILL + theme.SAVE_COLORS  # every big Save: light green, faded (not grey) when nothing changed
+# (0.8 flat) a small button riding in a flat title bar: 28 px in the 40 px bar (Petal 412/413). Its own min-height, as
+# SMALL_SHAPE's 18 px plus padding made 32 px whatever setFixedHeight said.
+BAR_BUTTON = ("QPushButton { border-radius: 14px; padding: 0px 14px; font-size: 13px; font-weight: 800;"
+              " min-height: 26px; max-height: 26px; }")
 SMALL_SHAPE = ("QPushButton { border-radius: 16px; padding: 6px 18px; font-size: 14px; font-weight: 800;"
                " min-height: 18px; }")
 
