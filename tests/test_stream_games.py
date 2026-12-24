@@ -1008,3 +1008,46 @@ def test_the_fish_dex_keeps_its_numbers_and_fits_in_a_small_message():
     assert real == set(pond_facts.FACTS), "every real fish has its facts, and nothing else does"
     assert all(len(f["note"]) <= 90 and f["species"] and f["lives"] and f["eats"] for f in pond_facts.FACTS.values())
     assert pg.facts_of("bluegill")["species"] == "Lepomis macrochirus" and pg.facts_of("moss-minnow") == {}
+
+
+def test_a_cast_from_outside_chat_says_why_not_and_a_quiet_pond_stays_alive(quiet):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import pond_cast as pc
+
+    _app = QApplication.instance() or QApplication([])
+    settings = dict(pc.PondCastSource.defaults)
+    assert settings["twitch_chat_too"] and settings["cast_views"] and settings["idle_life"]
+    assert pc.cast_for("twitch", "Fern", "twitch:1", {**settings, "play_twitch": False}, 0.0) == "off"
+    live = pc.sg.live_now
+    try:
+        pc.sg.live_now = lambda: False
+        assert pc.cast_for("twitch", "Fern", "twitch:1", settings, 0.0) == "offline"
+        pc.sg.live_now = lambda: True
+        assert pc.cast_for("twitch", "Fern", "twitch:1", settings, 0.0) == "ok"
+        assert pc._STATE["later"][-1][1:] == ("twitch:1", "Fern", "twitch")
+        pc._STATE["later"] = [(0.0, "k", "n", "twitch")] * pc.pg.MOST_WAITING
+        assert pc.cast_for("twitch", "Ivy", "twitch:2", settings, 0.0) == "full"  # nothing taken: the caller keeps it
+    finally:
+        pc.sg.live_now = live
+        pc._STATE["later"] = []
+
+    # Quiet, the pond's sign turns every few seconds and a fish jumps now and then; in between nothing is redrawn.
+    pc.POND.now, pc.POND.paused = None, False
+    assert "jump" in pc.view(pc.JUMP_EVERY_S * 3 + 0.5) and "jump" not in pc.view(pc.JUMP_EVERY_S * 3 + 5.0)
+    assert pc.view(100.0)["idle"] == pc.view(101.0)["idle"] != pc.view(100.0 + pc.IDLE_LINE_S)["idle"]
+    base = {k: v for k, v in pc.sample_view().items() if k not in ("caught", "new", "name", "phase", "at")}
+    still = pc.paint({**base, "phase": "idle", "idle": 0}, settings, 0.5)
+    for turn, jump in ((1, None), (2, None), (0, (3, 0.5)), (0, (3, 1.4))):
+        shown = {**base, "phase": "idle", "idle": turn, **({"jump": jump} if jump else {})}
+        assert pc.paint(shown, settings, 0.5) != still
+    # every view of a cast paints, with the angler's poses all there
+    for phase, at, more in (("cast", 0.2, {}), ("cast", 0.5, {}), ("wait", 1.0, {"bite_in": 0.7}), ("bite", 0.2, {}),
+                            ("fight", 1.0, {"fight": (2.0, 7, 9, 2, "epic")}), ("lost", 0.5, {"lost": ("snapped", "Koi", "rare")})):
+        shown = {**base, "name": "Moplet", "spot": "garden", "season": "summer", "time": "day", "phase": phase, "at": at, **more}
+        assert pc.paint(shown, settings, 0.5) != pc.paint(shown, {**settings, "cast_views": False}, 0.5) or phase == "lost"
+    for pose in [f"stand{i}" for i in range(6)] + [f"back{i}" for i in range(3)] + [f"throw{i}" for i in range(6)] + \
+            [f"pull{i}" for i in range(8)]:
+        assert (pc.ANGLER / f"moplet-{pose}.webp").is_file(), pose
+    assert all((pc.LURES / f"{look}.webp").is_file() for look in pc.ROD_LURES.values())
+    assert {pc.view_of(p) for p in ("cast", "wait", "bite", "fight", "leap", "lost", "idle")} == {"behind", "close", "fight", ""}

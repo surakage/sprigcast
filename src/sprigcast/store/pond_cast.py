@@ -399,8 +399,9 @@ def _cast_cost(settings: dict[str, Any]) -> int:
 
 
 def _chat_may_cast(place: str, settings: dict[str, Any]) -> bool:
-    """Twitch casts by its channel point reward once one is picked and by chat as well while Chat Casts Too is on (it is, unless switched off); YouTube has no
-    channel points, so it casts by chat (paid in Leaves); Kick casts by its reward too when one is picked."""
+    """Twitch casts by its channel point reward once one is picked, and by chat as well while Chat Casts Too is on
+    (it is, unless switched off); YouTube has no channel points, so it casts by chat (paid in Leaves); Kick casts
+    by its reward too when one is picked."""
     if place == "twitch" and settings.get("twitch_reward_id"):
         return bool(settings.get("twitch_chat_too", True))
     if place == "kick" and settings.get("kick_reward_id"):
@@ -468,6 +469,20 @@ def heard(event: StreamEvent, settings: dict[str, Any] | None = None, now: float
         each = int(settings.get("gift_casts", 1) or 0)
         return "cast" if paid_cast(key, name, place, now, settings, "gifts", each * max(1, event.amount)) else None
     return None
+
+
+def cast_for(place: str, name: str, key: str, settings: dict[str, Any] | None = None, now: float | None = None) -> str:
+    """One cast for a viewer from outside chat (the Twitch extension's Cast button, after its Bits or for free):
+    "ok", or why not in a few words -- "off" (Pond Cast isn't out, or this place is switched off), "offline" (the
+    stream isn't live) or "full" (the pond's line is full). Nothing is taken on anything but "ok", so the caller can
+    keep the viewer's Bits cast saved for later. The catch is the same as any other cast: no better odds."""
+    settings = settings if settings is not None else (dict(_SETTINGS) or None)
+    if settings is None or (place in ("twitch", "youtube", "kick") and not settings.get(f"play_{place}", True)):
+        return "off"
+    if settings.get("only_live", True) and not sg.live_now():
+        return "offline"
+    now = time.monotonic() if now is None else now
+    return "ok" if paid_cast(key, name or "Someone", place, now, settings, "extension") else "full"
 
 
 def _heard(event: StreamEvent) -> None:
@@ -932,6 +947,7 @@ register_action("pondcast.tournament", ACTIONS["pondcast.tournament"][0], {}, _a
 FPS = 30  # new pictures a second while something moves on the pond (Light plug-in motion: fewer); none when quiet
 FADE_S = 0.4  # a catch card fades out over its last moments
 ROW_S, ROWS_SMALL = 2.0, 8  # the small card: seconds on each fish of a book or board, and the most it shows
+IDLE_LINE_S, JUMP_EVERY_S, JUMP_S = 8.0, 24.0, 1.5  # a quiet pond: its sign's lines, and a fish that jumps
 HIDE_AFTER_S = 8.0  # Hide When Nobody Fishes: the card goes this long after the last cast
 
 
@@ -986,6 +1002,10 @@ def view(now: float, small: bool = False) -> dict[str, Any]:
     elif sheet is not None and "open" in sheet:
         _STATE["sheet"] = None  # a bite shut it
     if cast is None:
+        if not POND.paused:  # a quiet pond stays alive, cheaply: its sign changes
+            out["idle"] = int(now // IDLE_LINE_S)  # every few seconds, and now and then a fish jumps (drawn only then)
+            if now % JUMP_EVERY_S < JUMP_S:
+                out["jump"] = (int(now // JUMP_EVERY_S), _step(now % JUMP_EVERY_S))
         return out
     out.update(name=cast["name"], place=cast["place"], rod=cast.get("rod", "twig"), bait=cast.get("bait", ""))
     start = cast.get("start", now)
@@ -2885,6 +2905,44 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
         how = "use channel points or type " + word if settings.get("twitch_reward_id") or \
             settings.get("kick_reward_id") else "type " + word
         banner = [(f"The pond is quiet. To fish, {how}", 26, pen.text_color, QFont.Weight.Bold)]
+        biting = [f for f in pg.pool(v["spot"], v["season"], v["time"], v.get("weather", "")) if not ROW_BY_ID[f]["curio"]]
+        turn = int(v.get("idle", 0))
+        if biting and turn % 3:  # what is biting right now, or who leads the month: a reason to cast
+            rng = random.Random(turn * 7919)
+            if turn % 3 == 1 or not v.get("top"):
+                names = [ROW_BY_ID[f]["name"] for f in rng.sample(biting, min(3, len(biting)))]
+                line = "Biting now: " + ", ".join(names)
+            else:
+                line = f"{v['top'][0][0]} leads the month with {v['top'][0][1]:,} Leaves"
+            banner = [(line, 26, pen.text_color, QFont.Weight.Bold), (f"To fish, {how}", 20, pen.dim, QFont.Weight.DemiBold)]
+        if v.get("jump") and biting and not ice:  # a fish leaps clear of the water and drops back in
+            index, t = v["jump"]
+            rng = random.Random(index * 104729 + 7)
+            small_ones = [f for f in biting if pg.type_of(pg.kind_of(f) or f) == "fish"  # fish jump; crabs don't
+                          and ROW_BY_ID[f].get("cm", (20, 40))[1] <= 150] or biting
+            fish = rng.choice(small_ones)
+            jx, jz, way = rng.uniform(-13.0, 15.0), rng.uniform(-5.0, 7.0), rng.choice((-1, 1))
+            u = t / JUMP_S * 1.25  # in the air for the first four fifths, then only its rings
+            if u < 1.0:
+                x = jx + way * 3.2 * u
+                sx, sy, k = camera.point(x, 5.0 * math.sin(u * math.pi), jz)
+                picture = _fish_image({"id": fish}, int(96 * detail))
+                if picture is not None:
+                    wide = 3.6 * k
+                    tall = wide * picture.height() / picture.width()
+                    p.save()
+                    p.translate(sx, sy)
+                    if way > 0:  # the pictures face left
+                        p.scale(-1, 1)
+                    p.rotate(-62 * math.cos(u * math.pi))
+                    p.drawImage(QRectF(-wide / 2, -tall / 2, wide, tall), picture)
+                    p.restore()
+                _drops(p, camera, index, jx, jz, t, 9, 0.7)
+            _ring(p, camera, jx, jz, 1.0 + t * 7.0, int(190 * max(0.0, 1 - t / JUMP_S)), 2.0)
+            if u > 0.95:
+                down = t - 0.95 * JUMP_S / 1.25
+                _ring(p, camera, jx + way * 3.2, jz, 1.0 + down * 9.0, int(210 * max(0.0, 1 - down / 0.4)), 2.2)
+                _drops(p, camera, index + 1, jx + way * 3.2, jz, down, 10, 0.8)
     _weather(p, box, v, camera)
     if v.get("sheet"):
         banner = []
@@ -2908,7 +2966,8 @@ def sample_view() -> dict[str, Any]:
 @register(KIND)
 class PondCastSource(Source):
     label = "Pond Cast"
-    defaults = {"command": "cast", "cast_cost": 25, "twitch_chat_too": True, "cast_views": True, "bits_per_cast": 100, "bits_many": True,
+    defaults = {"command": "cast", "cast_cost": 25, "twitch_chat_too": True, "cast_views": True, "idle_life": True,
+                "bits_per_cast": 100, "bits_many": True,
                 "sub_casts": 1, "gift_casts": 1, "cast_delay_s": 0, "card_size": "full", "hide_idle": False,
                 "weather": "auto", "frenzy_every_min": 20, "rare_boost": 100, "own_folder": "",
                 "cast_wait_s": 60, "only_live": True, **sg.PLACE_DEFAULTS, "give_leaves": True,
@@ -2956,9 +3015,9 @@ class PondCastSource(Source):
               "cast_cost": "Chat Cast Costs", "twitch_chat_too": "Chat Casts Too", "twitch_reward_id": "Twitch Reward",
               "kick_reward_id": "Kick Reward", "bits_per_cast": "Bits for a Cast", "bits_many": "More Bits, More Casts",
               "sub_casts": "Casts for a Sub", "gift_casts": "Casts for Each Gifted Sub", "cast_delay_s": "Cast Delay",
-              "card_size": "Card Size", "cast_views": "Follow the Cast", "hide_idle": "Hide When Nobody Fishes", "weather": "Weather", "frenzy_every_min": "Feeding Frenzy Every",
+              "card_size": "Card Size", "cast_views": "Follow the Cast", "idle_life": "A Lively Pond While It Waits", "hide_idle": "Hide When Nobody Fishes", "weather": "Weather", "frenzy_every_min": "Feeding Frenzy Every",
               "rare_boost": "Rare Boost", "own_folder": "Your Own Catches (Picture Folder)"}
-    shows_when = {"hide_idle": ("card_size", ("full",)), "cast_views": ("card_size", ("full",)), "spot_minutes": ("spot", ("rotate",)), "say_spot": ("spot", ("rotate",)),
+    shows_when = {"hide_idle": ("card_size", ("full",)), "cast_views": ("card_size", ("full",)), "idle_life": ("card_size", ("full",)), "spot_minutes": ("spot", ("rotate",)), "say_spot": ("spot", ("rotate",)),
                   "day_from": ("daytime", ("auto",)), "night_from": ("daytime", ("auto",)),
                   "snaps": ("fights", (True,)), "reel_command": ("fights", (True,)),
                   "fight_reels": ("fights", (True,)), "fight_time": ("fights", (True,)),
@@ -2971,7 +3030,7 @@ class PondCastSource(Source):
              "cast_cost": "Leaves; YouTube and Kick", "twitch_chat_too": "!cast as Well as Rewards",
              "bits_per_cast": "0 Means Off", "cast_delay_s": "After the Alert", "frenzy_every_min": "0 Means Never",
              "rare_boost": "Rare, Epic, Legendary", "own_folder": "\"Name (rare).png\"",
-             "card_size": "Small Shows Only While Someone Fishes", "cast_views": "Behind the Angler, Then Close at the Lure", "hide_idle": "Shows Again With the Next Cast", "weather": "Wind, Rain, Fog, Storms, Snow: Some Fish Bite Only in Theirs"}
+             "card_size": "Small Shows Only While Someone Fishes", "cast_views": "Behind the Angler, Then Close at the Lure", "idle_life": "Fish Jump; the Sign Says What Bites", "hide_idle": "Shows Again With the Next Cast", "weather": "Wind, Rain, Fog, Storms, Snow: Some Fish Bite Only in Theirs"}
     reward_picks = {"twitch_reward_id": ("twitch", lambda: REWARDS.get("twitch")),
                     "kick_reward_id": ("kick", lambda: REWARDS.get("kick"))}
     cards = (("Game", ("command", "cast_wait_s", "only_live", "spot", "spot_minutes", "say_spot", "season",
@@ -2984,7 +3043,7 @@ class PondCastSource(Source):
                               "auto_tournament_min")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "say_catches")),
              ("Board", ("monthly_reset", "say_winner")),
-             ("Card", ("card_size", "cast_views", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+             ("Card", ("card_size", "cast_views", "idle_life", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     step_tabs = {"Who Plays": "Players", "How to Cast": "Casting", "The Pond": "Pond", "Fights": "Fights", "Tournaments": "Tournaments",
                  "Pick a Look": "Look"}
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "only_live", "give_leaves")),
@@ -2996,7 +3055,7 @@ class PondCastSource(Source):
              ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
              ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish", "tournament_wait_s",
                               "auto_tournament_min")),
-             ("Pick a Look", ("card_size", "cast_views", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+             ("Pick a Look", ("card_size", "cast_views", "idle_life", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -3032,6 +3091,9 @@ class PondCastSource(Source):
         now = time.monotonic()
         small = _small(settings)
         shown = view(now, small)
+        if small or not settings.get("idle_life", True) or settings.get("hide_idle"):
+            shown.pop("idle", None)  # nothing moves on a quiet pond unless A Lively Pond is on
+            shown.pop("jump", None)
         if shown["phase"] != "idle" or shown.get("line") or shown.get("sheet"):
             _STATE["busy_at"] = now
         elif small or settings.get("hide_idle"):
