@@ -154,17 +154,17 @@ class VolumeMeter(ThinMeter):
         super().__init__()
         self.db = db
         self.changed = changed
-        self.setFixedHeight(14)
+        self.setFixedHeight(18)  # the knob whole, as Build's
         self.setCursor(Qt.CursorShape.SizeHorCursor)
         self.setToolTip(tr("Drag to set the volume (double-click: 0 dB)"))
 
     def _x(self) -> float:
-        span = self.width() - 12
-        return 6 + span * (self.db - self.LOW) / (self.HIGH - self.LOW)
+        span = self.width() - 18
+        return 9 + span * (self.db - self.LOW) / (self.HIGH - self.LOW)
 
     def _set_from(self, x: float) -> None:
-        span = max(1, self.width() - 12)
-        db = round(self.LOW + (x - 6) / span * (self.HIGH - self.LOW))
+        span = max(1, self.width() - 18)
+        db = round(self.LOW + (x - 9) / span * (self.HIGH - self.LOW))
         db = max(self.LOW, min(self.HIGH, 0 if abs(db) <= 1 else db))  # 0 dB is easy to land on
         if db != self.db:
             self.db = db
@@ -192,21 +192,23 @@ class VolumeMeter(ThinMeter):
         event.accept()
 
     def paintEvent(self, event) -> None:  # noqa: N802
+        """(Petal 12-24) drawn as Build's fader lying down (sound_strips.Fader): a sunken well with its edge, the
+        level filling it green, yellow when loud, pink near clipping, and the white knob with its green ring."""
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        cy = self.height() / 2
+        bar = QRectF(0, cy - 4, self.width(), 8)
+        p.setPen(QPen(QColor(theme.BUTTON_EDGE), 1))
+        p.setBrush(QColor(theme.FIELD))
+        p.drawRoundedRect(bar.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
         p.setPen(Qt.PenStyle.NoPen)
-        bar = QRectF(0, self.height() / 2 - 2, self.width(), 4)
-        p.setBrush(QColor(theme.TRACK))
-        p.drawRoundedRect(bar, 2, 2)
         if self.level > 0 and not self.muted:
-            colour = self.colour or theme.ACCENT
-            if self.level >= theme.CLIP_LEVEL:
-                colour = theme.LIVE
+            colour = theme.ACCENT if self.level < theme.LOUD_LEVEL else theme.WARN if self.level < theme.CLIP_LEVEL else theme.LIVE
             p.setBrush(QColor(colour))
-            p.drawRoundedRect(QRectF(0, bar.top(), max(4.0, bar.width() * self.level), 4), 2, 2)
-        p.setBrush(QColor(theme.TEXT_BRIGHT if not self.muted else theme.MUTED))
-        p.setPen(QPen(QColor(self.colour or theme.ACCENT), 2))
-        p.drawEllipse(QPointF(self._x(), self.height() / 2), 5, 5)
+            p.drawRoundedRect(QRectF(0, bar.top(), max(8.0, bar.width() * self.level), 8), 4, 4)
+        p.setPen(QPen(QColor(theme.ACCENT if not self.muted else theme.MUTED), 2))
+        p.setBrush(QColor(theme.TEXT_BRIGHT if not self.muted else theme.RAISED_HOVER))
+        p.drawEllipse(QPointF(self._x(), cy), 7, 7)
         p.end()
 
 
