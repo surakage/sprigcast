@@ -397,15 +397,35 @@ class Library(QFrame):
 
     tab_picked = Signal(str)  # Blooms ("") or Sprigs (PART_ROOT) clicked by the user: Build opens one of that kind
 
+    def rows_need(self) -> int:
+        """(0.8) the height that shows every row of the tab you're on without scrolling: the search, the tabs and
+        each shown row, so the list under it in the same column can take the rest."""
+        tree = self.tree
+        rows = 0
+        # (known trap: no QTreeWidgetItemIterator) walk the shown rows with topLevelItem()/child()
+        todo = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+        while todo:
+            item = todo.pop()
+            if item is None or item.isHidden():
+                continue
+            rect = tree.visualItemRect(item)
+            rows += rect.height() if rect.height() > 0 else tree.sizeHintForRow(0) or 34
+            if item.isExpanded():
+                todo.extend(item.child(i) for i in range(item.childCount()))
+        lay = self.layout()
+        m = lay.contentsMargins()
+        above = sum(lay.itemAt(k).sizeHint().height() + lay.spacing() for k in range(lay.count())
+                    if lay.itemAt(k).widget() is not tree and not (lay.itemAt(k).widget() and lay.itemAt(k).widget().isHidden()))
+        return m.top() + m.bottom() + above + rows + 2 * tree.frameWidth() + 6
+
     def __init__(self, tree: LibraryTree):
         super().__init__()
         self.tree = tree
         self.tab = ""  # "" Blooms, PART_ROOT Sprigs (a heading's ROLE_FOLDER)
         self.setObjectName("libraryCard")
-        self.setStyleSheet(f"#libraryCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE};"
-                           f" border-radius: 22px; }}")
+        self.setStyleSheet(theme.flat_pane("libraryCard"))  # (0.8) a flat pane: no edge or corners
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 14, 12, 12)
+        layout.setContentsMargins(10, 10, 10, 8)
         layout.setSpacing(10)
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Search"))  # (Lichen, 1280: "Find a bloom or s…" was cut)
