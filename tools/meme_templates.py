@@ -17,8 +17,10 @@ from PIL import Image, ImageCms, ImageOps
 
 OUT = Path(__file__).resolve().parents[1] / "src" / "sprigcast" / "store" / "assets" / "critter_memes" / "templates"
 SIDE = 480
+ARTISTS = {"sideeye": "Georges de La Tour", "clubs": "Francisco de Goya"}  # (Commons' own field is empty for these)
 FREE = re.compile(r"(CC0|Public domain|PD\b)", re.IGNORECASE)
 
+# No photos of real, identifiable people (NASA's astronauts too): captioning them could suggest they endorse it.
 # id: (name, how the Commons title starts, x and y of the cut's middle 0-1, how much of the short side it keeps)
 PICKS: dict[str, tuple[str, str, float, float, float]] = {
     "poker": ("Poker Dogs", "A Friend in Need", 0.5, 0.5, 0.94),
@@ -35,8 +37,6 @@ PICKS: dict[str, tuple[str, str, float, float, float]] = {
     "almost": ("Almost Touching", "Michelangelo - Creation", 0.42, 0.42, 0.72),
     "clubs": ("Club Fight", "Francisco de Goya", 0.35, 0.5, 1.0),
     "clifftop": ("Man On A Cliff", "Caspar David", 0.5, 0.6, 1.0),
-    "moonwalk": ("Moon Walk", "Aldrin", 0.5, 0.4, 0.9),
-    "floating": ("Lost In Space", "Bruce McCandless", 0.55, 0.3, 0.7),
 }
 
 
@@ -67,14 +67,14 @@ def main(folder: Path, listed: Path) -> None:
         if not FREE.match(row["lic"]):
             raise SystemExit(f"{ident}: {row['lic']} isn't free to ship")
         square(path, x, y, keep).save(OUT / f"{ident}.webp", quality=74, method=6)
-        rows.append({"id": ident, "name": name, "file": f"{ident}.webp", "artist": row["artist"],
+        rows.append({"id": ident, "name": name, "file": f"{ident}.webp", "artist": ARTISTS.get(ident) or row["artist"],
                      "source": row["page"], "licence": row["lic"]})
     about = ("Free meme templates (user 2026-12-23): pictures with no text, CC0 or public domain only. "
              "Made by tools/meme_templates.py.")
     (OUT / "templates.json").write_text(json.dumps({"about": about, "templates": rows}, indent=1, ensure_ascii=False)
                                         + "\n", "utf-8")
     lines = ["Critter Memes' free meme templates: CC0 or public domain pictures from Wikimedia Commons, cut and made",
-             "smaller. Nobody in them, and no museum or agency, endorses SprigCast.", ""]
+             "smaller. No person shown in them, and no museum or agency, endorses SprigCast.", ""]
     lines += [f"{r['name']}: {r['artist'] or 'unknown'}. {r['licence']}. {r['source']}" for r in rows]
     (OUT / "NOTICE.txt").write_text("\n".join(lines) + "\n", "utf-8")
     print(len(rows), "templates,", sum(p.stat().st_size for p in OUT.glob("*.webp")) // 1024, "KB")

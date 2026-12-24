@@ -334,9 +334,10 @@ def test_the_free_templates_are_free_small_and_can_be_captioned(memes):
     """(user 2026-12-23 "commercial free meme templates as well just the image")"""
     m, vr, _wallet, _said = memes
     rows = m.templates()
-    assert len(rows) >= 15 and len({t["id"] for t in rows}) == len(rows)
+    assert len(rows) >= 13 and len({t["id"] for t in rows}) == len(rows)
     notice = (m.TEMPLATES / "NOTICE.txt").read_text("utf-8")
     for t in rows:
+        assert t["artist"] and t["name"], t["id"]
         assert t["licence"].startswith(("CC0", "Public domain")), t["id"]
         assert t["source"].startswith("https://commons.wikimedia.org/") and t["source"] in notice, t["id"]
     assert {p.stem for p in m.TEMPLATES.glob("*.webp")} == {t["id"] for t in rows}  # none without its source
