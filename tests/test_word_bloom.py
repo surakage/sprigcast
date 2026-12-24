@@ -179,15 +179,22 @@ def test_the_book_saves_and_loads(tmp_path):
 
 # The plugin: chat, Leaves, controls, the card ---------------------------------------------------------------
 
+REAL: dict = {}  # the store plugin's own _say and _reward, before the fixture stands in for them
+
+
 @pytest.fixture()
 def plugin(monkeypatch):
     from sprigcast.store import word_bloom as plugin
 
     said, given = [], []
+    REAL.setdefault("say", plugin._say)
+    REAL.setdefault("reward", plugin._reward)
     monkeypatch.setattr(plugin, "_say", lambda text, settings, places=None: said.append(text))
     monkeypatch.setattr(plugin, "_reward", lambda key, name, leaves, settings: given.append((key, leaves)))
     monkeypatch.setattr(plugin, "_blocked", lambda: set())
     monkeypatch.setattr(plugin, "BOOK", wb.Book())
+    monkeypatch.setattr(wb, "today", lambda: "2026-12-24")
+    plugin.BOOK.daily = "2026-12-24"  # today's Daily Bloom was played: these tests play normal levels
     monkeypatch.setattr(plugin, "GAME", wb.Game(random.Random(4)))
     monkeypatch.setattr(plugin, "_STATE", {"held": False, "seen": None, "version": -1, "mixed": 0.0, "settings": {}})
     monkeypatch.setattr(plugin, "live_for_viewers", lambda: 1.0)
@@ -1075,3 +1082,148 @@ def test_wordbloom_get_says_when_the_clock_waits_for_a_quiet_chat(plugin):
     assert plugin._answer()["idlePaused"] is False and plugin._answer()["state"] == "playing"
     plugin.GAME.tick(40.0, settings)
     assert plugin.GAME.idle and plugin._answer()["idlePaused"] is True
+
+
+def test_a_vertical_canvas_gets_a_tall_card_that_only_shows():
+    """On a vertical canvas the card is a twin of its own, the flower above the words, about the canvas's width;
+    it reads no chat, plays no sound and wears its leader's look."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SourceConfig
+    from sprigcast.store import word_bloom as plugin
+
+    cls = plugin.WordBloomSource
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080), Canvas(id="vertical", width=1080, height=1920)],
+        sources=[SourceConfig(id="wb", kind=plugin.KIND, name="Word Bloom", settings={"theme": "night"})],
+        scenes=[Scene(id="h1", name="Main", canvas="horizontal"),
+                Scene(id="v1", name="Main (vertical)", canvas="vertical", linked_to="h1")],
+        active_scenes={"horizontal": "h1", "vertical": "v1"})
+    part = col.own_sprig(col.scene("h1"), "wb", cls.own_sprig, "Word Bloom", cls.own_sprig_corner, cls.own_sprig_height)
+    twins = [s for s in col.sources if s.kind == plugin.KIND and s.settings.get("follows") == "wb"]
+    assert len(twins) == 1
+    tall = next(s for s in col.shapes(part) if col.canvas(s.canvas).height > col.canvas(s.canvas).width)
+    item = tall.items[0]
+    assert item.source == twins[0].id
+    shown_w, shown_h = plugin.TALL_W * item.scale, plugin.TALL_H * item.scale
+    assert 900 <= shown_w <= 1040 and shown_h < 1920 * (1 - 0.12 - 0.225)  # clear of TikTok's bars
+
+    class Api:
+        pass
+
+    Api.col = col
+    assert plugin._settings_of(Api)["theme"] == "night"  # the leader plays, never the twin
+    twin = cls(twins[0].id, dict(twins[0].settings))
+    assert twin.size == (plugin.TALL_W, plugin.TALL_H) and cls.tall_twin == (plugin.TALL_W, plugin.TALL_H)
+    assert not twin.read_block(64).any()
+    plugin._STATE["settings"] = {"theme": "night"}
+    assert twin._look()["theme"] == "night"
+    image = plugin.paint(plugin.sample_view(), {**cls.defaults, "theme": "night"}, 1.0, twin.size)
+    assert (image.width(), image.height()) == (plugin.TALL_W, plugin.TALL_H)
+
+
+def test_the_daily_bloom_is_the_same_everywhere_and_once_a_day():
+    """The Daily Bloom (user 2026-12-23): the same letters on every stream on a day, picked the way the global
+    board picks them (board.js dailyRoot, its test has these days); played once a day; the level after it is the
+    one that was due, passed or not."""
+    from pathlib import Path
+
+    from sprigcast import word_bloom as wb
+
+    assert wb.daily_root("2026-12-23") == "renames" and wb.daily_root("2026-12-24") == "network"
+    one, two = wb.make_daily(3, "2026-12-24"), wb.make_daily(40, "2026-12-24")
+    assert one.letters == two.letters and one.rows == two.rows and one.hiddens == two.hiddens
+    assert sorted(one.letters) == sorted("network") and one.daily == "2026-12-24"
+    assert wb.make_daily(3, "2026-12-24", blocked={"network"}) is None  # a blocked word: a normal level instead
+    board = (Path(wb.__file__).parents[2] / "integrations" / "wordbloom-board" / "board.js").read_text()
+    never = board.split("export const NEVER = new Set(`", 1)[1].split("`", 1)[0].split()
+    assert set(never) == set(wb.NEVER)  # the board leaves out the same words, so both pick from the same list
+
+    game = wb.Game(random.Random(5))
+    settings = {"level_s": 60, "when_failed": "over"}
+    level = game.start(100.0, settings, 4, daily="2026-12-24")
+    assert level.daily and len(level.letters) == wb.DAILY_SIZE and "Daily Bloom" in game.lines[-1][1]
+    result = game.end_level(170.0, settings)  # nothing found: not passed
+    assert result["daily"] == "2026-12-24" and not result["over"] and game.number == 4
+    kept = wb.Level.from_kept(level.kept(120.0), 130.0)
+    assert kept.daily == "2026-12-24"
+    out = wb.global_round({**result, "scores": [
+        {"key": f"twitch:{i}", "name": f"v{i}", "leaves": 5, "found": ["net"], "first": i} for i in range(3)]},
+        "twitch:me")
+    assert out["daily"] == "2026-12-24"
+
+
+def test_word_bloom_plays_the_daily_bloom_first_each_day(monkeypatch):
+    from sprigcast import word_bloom as wb
+    from sprigcast.store import word_bloom as plugin
+
+    monkeypatch.setattr(plugin, "BOOK", wb.Book())
+    monkeypatch.setattr(plugin, "GAME", wb.Game(random.Random(2)))
+    monkeypatch.setattr(plugin, "_say", lambda *a, **k: None)
+    monkeypatch.setattr(wb, "today", lambda: "2026-12-24")
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin._start(10.0, settings, 6)
+    assert plugin.GAME.level.daily == "2026-12-24" and plugin.BOOK.daily == "2026-12-24"
+    plugin._start(20.0, settings, 6, fresh=True)
+    assert not plugin.GAME.level.daily  # once a day
+    plugin.BOOK.daily = ""
+    plugin._start(30.0, {**settings, "daily_bloom": False}, 6, fresh=True)
+    assert not plugin.GAME.level.daily  # turned off
+
+
+def test_a_practice_round_saves_gives_and_sends_nothing(plugin, monkeypatch):
+    """Practice Round (Dew 2026-12-23): try the game before going live. Today's Daily Bloom letters, Only While Live
+    ignored; finds give no Leaves, nothing goes on the boards, the kept level or the global board, today's Daily
+    Bloom stays unplayed, and the card is back as it was after."""
+    from sprigcast import chat_bot
+
+    monkeypatch.setattr(plugin, "_say", REAL["say"])  # the plain ones, not the fixture's stand-ins
+    monkeypatch.setattr(plugin, "_reward", REAL["reward"])
+    sent, saved, chat = [], [], []
+    monkeypatch.setattr(chat_bot, "reward", lambda *a, **k: plugin.given.append(a))
+    monkeypatch.setattr(chat_bot, "say", lambda *a, **k: chat.append(a), raising=False)
+    monkeypatch.setattr(plugin, "_global_post", lambda path, body: sent.append(path))
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: None)
+    monkeypatch.setattr(plugin.BOOK, "save", lambda: saved.append(1))
+    plugin.BOOK.daily, plugin.BOOK.level = "", 9
+    settings = {**plugin.WordBloomSource.defaults, "level_s": 30, "idle_pause": False}
+    plugin.tick(settings, 0.0)
+    assert plugin.GAME.level is None  # Only While Live: nothing plays off air...
+    plugin.practice(settings, 1.0)  # ...except a practice round
+    level = plugin.GAME.level
+    assert plugin._practicing() and level.daily == "2026-12-24" and plugin._answer()["practice"]
+    assert plugin.view(1.5)["practice"]
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, []))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.tick(settings, 2.0)
+    feed.version, feed.snapshot = 2, lambda: (2, [_line(w, at=3.0 + i, user=f"V{i}", uid=str(i))
+                                                  for i, w in enumerate(level.rows[:3])])
+    plugin.tick(settings, 4.0)
+    assert len(level.found) == 3 and not plugin.given
+    assert plugin._spend("twitch:0", 50)  # a practice hint is free
+    plugin.tick(settings, 40.0)  # time's up: the result shows, the practice's own
+    assert plugin.view(40.5)["result"]["practice"] and plugin._practicing()
+    plugin.tick(settings, 40.0 + plugin.PRACTICE_SHOW_S + 1)
+    assert not plugin._practicing() and plugin.GAME.state == "stopped" and plugin.GAME.number == 9
+    assert not plugin.BOOK.rows and not plugin.BOOK.best and not plugin.BOOK.kept and plugin.BOOK.daily == ""
+    assert not sent and not saved and not plugin.given and not chat
+    # and a real stream afterwards still gets today's Daily Bloom first
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: 1.0)
+    plugin.tick(settings, 60.0)
+    assert plugin.GAME.level.daily == "2026-12-24" and plugin.BOOK.daily == "2026-12-24"
+
+
+def test_practice_waits_for_no_live_stream_and_going_live_drops_it(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.practice(settings, 0.0)  # live (the fixture): no practice
+    assert not plugin._practicing()
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: None)
+    plugin.practice(settings, 1.0)
+    assert plugin._practicing()
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: 2.0)
+    plugin.tick(settings, 2.0)  # the stream went live: the real game, a level of its own
+    assert not plugin._practicing() and plugin.GAME.level is not None and not plugin.view(2.0).get("practice")

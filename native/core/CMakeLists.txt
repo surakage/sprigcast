@@ -17,6 +17,21 @@ if(MSVC)
   endif()
 endif()
 
+# The face finder's two models (models/README.md), built into the engine like the Background filter's.
+set(FACE_HEADER ${CMAKE_BINARY_DIR}/generated/face_models.h)
+set(FACE_TEXT "// Made from models/face-detect.scface and face-mesh.scface when the engine is configured. Don't edit.\n#pragma once\n")
+foreach(FACE_PART DETECT MESH)
+  string(TOLOWER ${FACE_PART} FACE_LOWER)
+  set(FACE_FILE ${CMAKE_CURRENT_SOURCE_DIR}/models/face-${FACE_LOWER}.scface)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${FACE_FILE})
+  file(READ ${FACE_FILE} FACE_HEX HEX)
+  string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," FACE_BYTES "${FACE_HEX}")
+  string(REGEX REPLACE "((0x..,){32})" "\\1\n" FACE_BYTES "${FACE_BYTES}")
+  string(APPEND FACE_TEXT "static const unsigned char FACE_${FACE_PART}_MODEL[] = {\n${FACE_BYTES}\n};\n")
+endforeach()
+file(WRITE ${FACE_HEADER}.tmp "${FACE_TEXT}")
+configure_file(${FACE_HEADER}.tmp ${FACE_HEADER} COPYONLY)
+
 if(NOT WIN32)
   # macOS and Linux: the engine's parts that need no Direct3D (docs/native-engine.md "Mac and Linux"): the media
   # player, sound mixer, sound filters, writers (recordings, streams, clips) and their senders. Python still draws.
@@ -24,8 +39,9 @@ if(NOT WIN32)
   # Step 2: the compositor in OpenGL (gl.cpp, gl_compositor.cpp), the system's OpenGL loaded at run time.
   add_library(sprigcore SHARED src/base.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/mixer.cpp
               src/capture.cpp src/playback.cpp src/visual.cpp src/gl.cpp src/gl_compositor.cpp src/gl_transition.cpp src/gl_engine.cpp src/move.cpp src/speed_test.cpp src/power.cpp src/memory_cap.cpp
-              src/camera_reader_v4l2.cpp src/asio_host.cpp)
+              src/camera_reader_v4l2.cpp src/asio_host.cpp src/face_finder.cpp src/gl_face_snap.cpp)
   target_include_directories(sprigcore PUBLIC include)
+  target_include_directories(sprigcore PRIVATE ${CMAKE_BINARY_DIR}/generated)
   target_include_directories(sprigcore SYSTEM PRIVATE ../third_party/ffmpeg/include ../third_party/khronos)
   target_compile_options(sprigcore PRIVATE -Wall -Wextra -Werror)
   find_package(Threads REQUIRED)
@@ -48,7 +64,7 @@ endif()
 add_library(sprigcore SHARED src/base.cpp src/sprigcore.cpp src/compositor.cpp src/engine.cpp src/speed_test.cpp src/power.cpp src/memory_cap.cpp src/transition.cpp
             src/nv12.cpp src/nv12_source.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/page_texture.cpp
             src/mixer.cpp src/capture.cpp src/playback.cpp src/visual.cpp src/capture_wgc.cpp src/move.cpp
-            src/capture_feed.cpp src/segmenter.cpp src/camera_reader.cpp src/asio_host.cpp)
+            src/capture_feed.cpp src/segmenter.cpp src/camera_reader.cpp src/asio_host.cpp src/face_finder.cpp src/face_snap.cpp)
 target_include_directories(sprigcore PUBLIC include)
 
 # ASIO (an audio interface's own low-delay driver): Steinberg's official ASIO SDK headers, used under its GPLv3

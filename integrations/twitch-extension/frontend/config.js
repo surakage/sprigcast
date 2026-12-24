@@ -20,6 +20,13 @@ const PARTS = [
   ["word_bloom", "Word Bloom", "Leaderboard"],
   ["chat_points", "Chat Points", "Leaderboard, and each viewer's own points"],
   ["levels", "Levels", "Leaderboard, titles, and each viewer's own XP"],
+  ["next_stream", "Next Stream", "When you're on next, in each viewer's own time (offline too)"],
+  ["catch_button", "Catch Button", "The Play tab: viewers throw a Basket at the critter out"],
+  ["acorn_toss", "Acorn Toss", "The Play tab: viewers throw acorns and more at the video"],
+  ["critter_bingo", "Critter Bingo", "The Play tab: free bingo cards, the first full line wins"],
+  ["requests", "Requests", "The Spend tab: viewers spend points on your list, you say yes or no"],
+  ["critter_memes", "Critter Memes", "The Spend tab: viewers caption critters, you say yes first"],
+  ["quotes", "Quotes", "The Quotes tab: your Chat Bot's latest quotes"],
 ];
 
 let token = "";

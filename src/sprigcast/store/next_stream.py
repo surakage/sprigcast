@@ -4,7 +4,8 @@ Add Next Stream (+ → Plugins → Next Stream): it gets a sprig of its own with
 bloom. When: a day and a time, "Friday 7 PM", "Fri 19:30" or just "8:30 PM" (the next time it's that). The card
 shows it ("Friday 7 PM") under Label ("Next stream"), with how soon it is (Show how soon: "today", "tomorrow",
 "in 3 days", "in 2 hours"). Once that time has passed it moves on to the same day next week, so a weekly stream
-needs setting once.
+needs setting once. Other Days: the rest of your week ("Monday 7 PM, Wednesday 8:30 PM"): the card shows whichever
+is soonest, and the SprigCast Twitch extension shows them all, in each viewer's own time, live or not.
 
 It's SprigCast's clock card with a calendar, drawn only when the words on it change.
 
@@ -25,10 +26,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "next_stream", "name": "Next Stream", "version": 70, "adds": "Source",
+PLUGIN = {"id": "next_stream", "name": "Next Stream", "version": 71, "adds": "Source",
           "works_with": "Works on its own",
           "about": "When you're on next (\"Friday 7 PM\", in 2 days), for your Starting and Ending blooms.",
-          "new": "A simpler settings page in steps, then Pick a Look."}
+          "new": "Other Days for the rest of your week, shown in the SprigCast Twitch extension in each viewer's own time."}
 
 KIND = "next_stream"
 H = cards.H
@@ -60,6 +61,23 @@ def parse(text: str, now: datetime) -> datetime | None:
     return target
 
 
+def all_times(settings: dict[str, Any], now: datetime) -> list[datetime]:
+    """When and each of Other Days, soonest first (the ones that make sense)."""
+    texts = [settings.get("when", "")] + [t for t in str(settings.get("week", "") or "").replace(";", ",").split(",")]
+    found = {parse(t, now) for t in texts if str(t).strip()}
+    return sorted(t for t in found if t is not None)
+
+
+def schedule(settings: dict[str, Any], now: datetime | None = None) -> dict | None:
+    """For the Twitch extension: {"next", "slots" (Unix seconds, soonest first), "label"}, or None for no times."""
+    now = now or datetime.now()
+    times = all_times(settings, now)
+    if not times:
+        return None
+    stamps = [int(t.timestamp()) for t in times][:14]
+    return {"next": stamps[0], "slots": stamps, "label": str(settings.get("label", "") or "")[:40]}
+
+
 def when_text(target: datetime) -> str:
     hour = target.strftime("%I").lstrip("0")
     minutes = f":{target.minute:02d}" if target.minute else ""
@@ -77,9 +95,10 @@ def soon_text(target: datetime, now: datetime) -> str:
 
 
 def words(settings: dict[str, Any], now: datetime) -> tuple[str, str] | None:
-    target = parse(settings.get("when", ""), now)
-    if target is None:
+    times = all_times(settings, now)
+    if not times:
         return None
+    target = times[0]
     label = str(settings.get("label", "") or "").strip()
     small = label
     if settings.get("show_soon", True):
@@ -96,13 +115,14 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 @register(KIND)
 class NextStreamSource(Source):
     label = "Next Stream"
-    defaults = {"when": "Friday 7 PM", "label": "Next stream", "show_soon": True,
+    defaults = {"when": "Friday 7 PM", "week": "", "label": "Next stream", "show_soon": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
     # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
-    steps = (("What It Says", ("when", "label", "show_soon")),)
+    steps = (("What It Says", ("when", "week", "label", "show_soon")),)
+    labels = {"week": "Other Days (commas between)"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
-    cards = (("Next Stream", ("when", "label")),)
+    cards = (("Next Stream", ("when", "week", "label")),)
     sleeps = True
     keeps_picture = True
     sharp = True
