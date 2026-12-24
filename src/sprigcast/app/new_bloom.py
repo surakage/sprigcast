@@ -382,6 +382,13 @@ class PartRow(QFrame):
             f" text-align: left; min-width: 0px; }} QPushButton:enabled:hover {{ color: {theme.TEXT_BRIGHT}; }}"
             f"QPushButton:focus {{ color: {theme.TEXT_BRIGHT}; text-decoration: underline; }}")
         self.detail.clicked.connect(self._choose)
+        self._chevron = QLabel(self.detail)  # (Petal 411) the same chevron as every drop-down, not a solid ▾
+        self._chevron.setPixmap(icons.pixmap("chevron-down", theme.LABEL, 14))
+        self._chevron.setFixedSize(14, 14)
+        self._chevron.setStyleSheet("background: transparent;")
+        self._chevron.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._chevron.hide()
+        self._choosing = False
         row.addWidget(self.detail, 1)
         self.switch = Switch()
         self.switch.setAccessibleName(self.name)
@@ -439,13 +446,16 @@ class PartRow(QFrame):
             self.switch.click()
 
     def _fit(self) -> None:
-        words = self._detail + ("  ▾" if self._choosing else "")
+        """The device's name, cut short when it must, then (when it opens a list) the drop-downs' own chevron."""
+        words = self._detail
         metrics = self.detail.fontMetrics()
-        if metrics.horizontalAdvance(words) > self.detail.width() > 20:
-            tail = "  ▾" if self._choosing else ""
-            words = metrics.elidedText(self._detail, Qt.TextElideMode.ElideRight,
-                                       self.detail.width() - metrics.horizontalAdvance(tail)) + tail
+        tail = 22 if self._choosing else 0
+        if metrics.horizontalAdvance(words) + tail > self.detail.width() > 20:
+            words = metrics.elidedText(self._detail, Qt.TextElideMode.ElideRight, self.detail.width() - tail)
         self.detail.setText(words.replace("&", "&&"))
+        chevron = self._chevron
+        chevron.setVisible(self._choosing)
+        chevron.move(metrics.horizontalAdvance(words) + 6, (self.detail.height() - chevron.height()) // 2)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -553,6 +563,8 @@ class NewBloomSheet(CardDialog):
         folders = self.collection.folders_for(here)
         self._folder = next((f.name for f in folders if f.id == picked), None)
         button = KindPick()
+        button.setStyleSheet(button.styleSheet() + f"QPushButton {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+                             " border-radius: 10px; }" f"QPushButton:hover {{ border-color: {theme.ACCENT}; }}")  # (Petal 411) a pick: the field look
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setAccessibleName(tt("Folder"))
         menu = V1Menu("", button)
@@ -716,7 +728,7 @@ def plugin_line(kind: str, plugins_dir) -> tuple[str, str, bool]:
     plugin = next((p for p in plugin_store.catalog() if p.id == kind), None)
     here = source_class(kind) is not None
     if not here and (plugin is None or plugins_dir is None):
-        return tr("Not On This Computer"), "", False
+        return tr("Not on This Computer"), "", False
     needs = plugin_store.needs_sign_in(plugin.platforms) if plugin is not None else ""
     if needs:
         return tt("Sign In First"), tr(needs), False
