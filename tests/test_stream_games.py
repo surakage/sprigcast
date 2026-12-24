@@ -820,3 +820,19 @@ def test_each_card_paints_and_is_wired(name):
     from sprigcast import chat_bot, extension_link
 
     assert name in chat_bot.PLUGIN_NAMES and name in extension_link.KINDS
+
+
+def test_every_pond_look_has_its_picture_and_a_missing_one_falls_back():
+    pytest.importorskip("PySide6.QtGui")
+    from PySide6.QtGui import QGuiApplication
+
+    from sprigcast import pond_game
+    from sprigcast.store import pond_cast as pc
+
+    _app = QGuiApplication.instance() or QGuiApplication([])
+    for spot in pond_game.SPOTS:
+        for season in ("spring", "summer", "fall", "winter"):
+            for time in ("day", "night"):
+                assert (pc.PONDS / f"{spot}-{season}-{time}.webp").is_file(), (spot, season, time)
+    assert pc._real_pond(1.0, "garden", "summer", "day") is not None
+    assert pc._real_pond(1.0, "nowhere", "summer", "day") is None

@@ -204,17 +204,19 @@ def curve(points, n: int) -> np.ndarray:
     return 0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u ** 2 + (3 * b - a - 3 * c + d) * u ** 3)
 
 
-def lathe(profile, material, around=160, along=220, shape=None, sharp=False) -> bpy.types.Object:
-    """Turn a profile [(radius, height)] round the z axis; shape(angle, share, r, z) may bend the wall."""
+def lathe(profile, material, around=160, along=220, shape=None, sharp=False, seam=False) -> bpy.types.Object:
+    """Turn a profile [(radius, height)] round the z axis; shape(angle, share, r, z) may bend the wall.
+
+    seam: end where it began with a second row of points, so a picture wraps all the way round without a squeezed strip."""
     line = np.asarray(profile, "f8") if sharp else curve(profile, along)
-    angles = np.linspace(0, TAU, around, endpoint=False)
+    angles = np.linspace(0, TAU, around + 1 if seam else around, endpoint=seam)
     verts, uvs = [], []
     for k, (r, z) in enumerate(line):
         for a in angles:
             rr, zz = shape(a, k / (len(line) - 1), r, z) if shape else (r, z)
             verts.append((rr * math.cos(a), rr * math.sin(a), zz))
             uvs.append((a / TAU, k / (len(line) - 1)))
-    faces = grid(len(line), around, True)
+    faces = grid(len(line), len(angles), not seam)
     o = mesh("turned", verts, faces, material, uvs)
     return o
 
@@ -384,10 +386,41 @@ def rubber_duck():
 
 
 def sun_hat():
-    hat = haven("fishermans_hat", smooth=1)[0]
-    hat.rotation_mode = "XYZ"
-    hat.rotation_euler = (math.radians(12), 0, math.radians(25))
-    shoot("sun-hat", (0, -1, 0.55), -6)
+    """A woven straw hat: a round crown, a wide wavy brim, a red ribbon with a bow."""
+    k, w, h = 2048, 2048, 1024  # the braid: rows of little slanted stitches round the hat
+    yy, xx = np.mgrid[:h, :w].astype("f")
+    rows, per = 64, 150
+    v = yy / h * rows
+    u = xx / w * per + np.floor(v) * 0.5
+    fu, fv = u % 1 - 0.5, v % 1 - 0.5
+    lean = fu + np.where(np.floor(v) % 2 == 0, 1, -1) * fv * 0.8
+    high = np.clip(1 - (lean * 2.1) ** 2, 0, 1) * np.clip(1 - (fv * 2.0) ** 4, 0, 1)
+    tone = (np.sin(np.floor(u) * 12.9898 + np.floor(v) * 78.233) * 43758.5453) % 1
+    straw = np.array([226, 186, 110], "f") * (0.74 + 0.26 * high[..., None]) * (0.90 + 0.16 * tone[..., None])
+    weave = drawn("straw", Image.fromarray(np.clip(straw, 0, 255).astype("u1"), "RGB"))
+    lumps = drawn("straw_h", Image.fromarray((high * 255).astype("u1"), "L"))
+    hay = stuff("#ffffff", 0.78, picture=weave, bumps=lumps, deep=1.0, far=0.012, sheen=0.25)
+
+    def wavy(a, s, r, z):
+        out = max(0.0, (r - 0.62) / 0.9)
+        return r * (1 + 0.012 * math.sin(a * 5 + 1)), z + out * (0.10 * math.sin(a * 3 + 0.6) + 0.05 * math.sin(a * 7)) - 0.10 * out * out
+
+    top = lathe([(0.0001, 0.60), (0.20, 0.595), (0.42, 0.55), (0.555, 0.42), (0.60, 0.20), (0.615, 0.03), (0.66, -0.02), (0.80, -0.04),
+                 (1.10, -0.05), (1.40, -0.045), (1.50, -0.04), (1.515, -0.055), (1.50, -0.075), (1.10, -0.085), (0.70, -0.075), (0.60, -0.06)],
+                hay, 260, 320, wavy, seam=True)
+    silk = stuff("#c8323c", 0.42, sheen=0.8, grain=220, deep=0.12)
+    band = lathe([(0.612, 0.035), (0.628, 0.04), (0.632, 0.12), (0.622, 0.215), (0.606, 0.22)], silk, 200, 40)
+    knot = ball((0.0, -0.64, 0.125), (0.075, 0.05, 0.085), silk)
+    loops = [pipe([(0, -0.64, 0.13), (side * 0.16, -0.67, 0.21), (side * 0.30, -0.63, 0.16), (side * 0.17, -0.635, 0.07), (0, -0.64, 0.12)],
+                  [0.03, 0.075, 0.085, 0.075, 0.03], silk, 24, 120, 0.3) for side in (-1, 1)]
+    tails = [pipe([(0, -0.645, 0.10), (side * 0.07, -0.66, -0.02), (side * 0.16, -0.72, -0.045), (side * 0.30, -0.80, -0.04)],
+                  [0.04, 0.06, 0.07, 0.075], silk, 24, 100, 0.25) for side in (-1, 1)]
+    hat = bpy.data.objects.new("hat", None)
+    bpy.context.scene.collection.objects.link(hat)
+    for o in (top, band, knot, *loops, *tails):
+        o.parent = hat
+    hat.rotation_euler = (math.radians(-8), math.radians(7), math.radians(-28))
+    shoot("sun-hat", (0, -1, 0.62), -4)
 
 
 def chipped_teacup():
@@ -666,18 +699,19 @@ def golden_acorn():
     deep = [stuff("#c9821c", 0.30, 1.0), stuff("#b87416", 0.34, 1.0)]
     nut = lathe([(0.0001, -1.04), (0.022, -1.03), (0.03, -0.97), (0.07, -0.90), (0.24, -0.78), (0.45, -0.48), (0.55, -0.08), (0.55, 0.22), (0.4, 0.36)], gold, 180,
                 shape=lambda a, s, r, z: (r * (1 + 0.006 * math.cos(a * 22)), z))
-    count = 330
-
-    def place(i, s):
-        a = i * 2.399963
-        up = math.pi / 2 * (1 - s ** 0.56 * 1.0) * 1.02
-        r = 0.64 * math.cos(up)
-        z = 0.17 + 0.40 * math.sin(up)
-        return (r * math.cos(a), r * math.sin(a), z), Euler((up * 0.9 - math.radians(62), 0, a - math.pi / 2)), (0.12, 0.13, 0.13)
-
-    cap = scales(count, place, lambda m: scale_shape(m, 0.52, 1.0, 0.16, 0.1), deep)
+    w, h = 2048, 1024  # the cup: rows of small overlapping scales, each a little bump with a darker lower edge
+    yy, xx = np.mgrid[:h, :w].astype("f")
+    v = yy / h * 15
+    u = xx / w * 46 + np.floor(v) * 0.5
+    fu, fv = u % 1 - 0.5, v % 1
+    high = np.clip(1 - (fu * 2) ** 2 - (1 - fv) ** 2.2, 0, 1) ** 0.6
+    bumps = drawn("cup_h", Image.fromarray((high * 255).astype("u1"), "L"))
+    tint = np.array([214, 142, 34], "f") * (0.55 + 0.45 * high[..., None])
+    cup = stuff("#ffffff", 0.36, 1.0, picture=drawn("cup", Image.fromarray(tint.astype("u1"), "RGB")), bumps=bumps, deep=1.0, far=0.05)
+    cap = [lathe([(0.52, 0.13), (0.60, 0.11), (0.655, 0.16), (0.66, 0.26), (0.60, 0.40), (0.46, 0.52), (0.26, 0.60), (0.09, 0.63), (0.0001, 0.635)],
+                 cup, 220, 200, lambda a, s, r, z: (r * (1 + 0.012 * math.sin(a * 4 + 1)), z + 0.012 * math.sin(a * 3)), seam=True)]
     under = lathe([(0.0001, 0.56), (0.3, 0.52), (0.55, 0.36), (0.645, 0.18), (0.60, 0.12), (0.5, 0.16)], deep[1], 128)
-    stem = pipe([(0, 0, 0.55), (0.02, 0, 0.70), (0.10, 0, 0.84), (0.20, 0, 0.90)], [0.075, 0.058, 0.055, 0.075], deep[0])
+    stem = pipe([(0, 0, 0.60), (0.02, 0, 0.74), (0.09, 0, 0.87), (0.17, 0, 0.93)], [0.085, 0.06, 0.055, 0.075], deep[0])
     top = bpy.data.objects.new("acorn", None)
     bpy.context.scene.collection.objects.link(top)
     for o in (nut, *cap, under, stem):
