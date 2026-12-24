@@ -510,6 +510,52 @@ void main() {
     });
   }
 
+  // Hawthorn's iPhone 16 Pro picture, 2026-12-24: the last reading was cut in half behind Go Live
+  for (final (size, top, bottom) in const [
+    (Size(320, 568), 20.0, 0.0),
+    (Size(360, 640), 24.0, 0.0),
+    (Size(375, 667), 20.0, 0.0),
+    (Size(360, 740), 24.0, 24.0),
+    (Size(360, 780), 24.0, 24.0),
+    (Size(360, 800), 24.0, 48.0),
+    (Size(375, 812), 50.0, 34.0),
+    (Size(390, 844), 47.0, 34.0),
+    (Size(393, 852), 59.0, 34.0),
+    (Size(402, 874), 62.0, 34.0),
+    (Size(412, 915), 32.0, 48.0),
+    (Size(440, 956), 62.0, 34.0),
+  ]) {
+    testWidgets('This Phone: every reading is in sight over Go Live, ${size.width.round()} x ${size.height.round()}', (
+      tester,
+    ) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('sprigcast/phoneLive'),
+        (call) async => call.method == 'status' ? {'battery': 86, 'charging': true, 'heat': 34.0} : null,
+      );
+      await phoneSetup(phone: true);
+      addTearDown(() => goSetup.mode = 'pc');
+      final model = await openHome(tester, gardenPc(live: false), size: size);
+      tester.view.padding = FakeViewPadding(top: top * 2, bottom: bottom * 2);
+      tester.view.viewPadding = tester.view.padding;
+      addTearDown(() => appLang.value = 'en');
+      for (final lang in ['en', 'es', 'fr']) {
+        appLang.value = lang;
+        await settle(tester);
+        if (shots != null) await shot(tester, '$shots/readings-${size.width.round()}x${size.height.round()}-$lang.png');
+        final page = tester.state<ScrollableState>(
+          find.ancestor(of: find.byKey(const Key('homeSource')), matching: find.byType(Scrollable)).first,
+        );
+        expect(find.byIcon(Icons.device_thermostat_rounded), findsOneWidget);
+        for (final source in ['screen', 'camera']) {
+          goSetup.setSource(source); // the screen brings the Hide Pop-ups row
+          await settle(tester);
+          expect(page.position.maxScrollExtent, 0, reason: '$lang, $source');
+        }
+      }
+      await closeHome(tester, model);
+    });
+  }
+
   for (final size in const [Size(412, 892), Size(320, 568), Size(1280, 800)]) {
     testWidgets('Pip\'s tour: a hello and every stop, ${size.width.round()} wide', (tester) async {
       await phoneSetup();
