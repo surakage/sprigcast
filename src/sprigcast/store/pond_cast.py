@@ -59,8 +59,8 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 log = logging.getLogger(__name__)
 
 PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 85, "adds": "Source",
-          "platforms": ("twitch", "youtube", "kick"),
-          "works_with": "Chat on Twitch, YouTube and Kick",
+          "platforms": ("twitch", "youtube", "kick", "tiktok"),
+          "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
           "new": "New: ponds with real trees, flowers and water, lifelike catches from the rubber duck to the treasure chest, better rods, and a small strip for a corner of your stream."}
@@ -442,7 +442,7 @@ def heard(event: StreamEvent, settings: dict[str, Any] | None = None, now: float
         return None
     now = time.monotonic() if now is None else now
     place = event.platform
-    if place in ("twitch", "youtube", "kick") and not settings.get(f"play_{place}", True):
+    if place in sg.PLACES and not settings.get(f"play_{place}", True):
         return None
     if settings.get("only_live", True) and not sg.live_now() and not event.test:
         return None
@@ -477,7 +477,7 @@ def cast_for(place: str, name: str, key: str, settings: dict[str, Any] | None = 
     stream isn't live) or "full" (the pond's line is full). Nothing is taken on anything but "ok", so the caller can
     keep the viewer's Bits cast saved for later. The catch is the same as any other cast: no better odds."""
     settings = settings if settings is not None else (dict(_SETTINGS) or None)
-    if settings is None or (place in ("twitch", "youtube", "kick") and not settings.get(f"play_{place}", True)):
+    if settings is None or (place in sg.PLACES and not settings.get(f"play_{place}", True)):
         return "off"
     if settings.get("only_live", True) and not sg.live_now():
         return "offline"
@@ -3075,7 +3075,7 @@ class PondCastSource(Source):
                 "bits_per_cast": 100, "bits_many": True,
                 "sub_casts": 1, "gift_casts": 1, "cast_delay_s": 0, "card_size": "full", "hide_idle": False,
                 "weather": "auto", "frenzy_every_min": 20, "rare_boost": 100, "own_folder": "",
-                "cast_wait_s": 60, "only_live": True, **sg.PLACE_DEFAULTS, "give_leaves": True,
+                "cast_wait_s": 60, "only_live": True, **sg.PLACE_DEFAULTS, "play_tiktok": True, "give_leaves": True,
                 "spot": "rotate", "spot_minutes": 30, "say_spot": True, "price_scale": 100, "page_bonus": 250,
                 "season": "auto", "daytime": "auto", "day_from": 6, "night_from": 19,
                 "fights": True, "snaps": True, "reel_command": "reel", "fight_reels": 100, "fight_time": 100,
@@ -3128,6 +3128,7 @@ class PondCastSource(Source):
                   "fight_reels": ("fights", (True,)), "fight_time": ("fights", (True,)),
                   "help_leaves": ("fights", (True,)), "help_share": ("fights", (True,))}
     hints = {"command": "No ! Needed", "give_leaves": "Chat Bot Points", "price_scale": "Rods and Bait",
+             "play_tiktok": "Through TikFinity",
              "page_bonus": "Leaves for a Full Spot", "auto_tournament_min": "0 Means Only by Hand",
              "tournament_prizes": "Leaves for 1st, 2nd, 3rd", "fights": "Chat Types !reel to Help",
              "help_leaves": "At Least This Much Each",
@@ -3146,12 +3147,12 @@ class PondCastSource(Source):
              ("Shop and Book", ("price_scale", "page_bonus", "show_book")),
              ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish", "tournament_wait_s",
                               "auto_tournament_min")),
-             ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "say_catches")),
+             ("Chat", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "give_leaves", "say_catches")),
              ("Board", ("monthly_reset", "say_winner")),
              ("Card", ("card_size", "cast_views", "idle_life", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     step_tabs = {"Who Plays": "Players", "How to Cast": "Casting", "The Pond": "Pond", "Fights": "Fights", "Tournaments": "Tournaments",
                  "Pick a Look": "Look"}
-    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "only_live", "give_leaves")),
+    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "only_live", "give_leaves")),
              ("How to Cast", ("twitch_reward_id", "kick_reward_id", "command", "cast_cost", "twitch_chat_too",
                               "bits_per_cast", "bits_many", "sub_casts", "gift_casts", "cast_delay_s", "cast_wait_s")),
              ("The Pond", ("spot", "spot_minutes", "say_spot", "season", "daytime", "day_from", "night_from",
