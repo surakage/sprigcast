@@ -1776,25 +1776,6 @@ SC_API int sc_engine_source_media(sc_engine *engine, uint64_t id, sc_media *medi
     });
 }
 
-SC_API int sc_engine_source_draws(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,
-                                  int count) {
-    return engine_call(engine, "sc_engine_source_draws", [&]() -> int {
-        if (!id) return fail(SC_ERR_ARGUMENT, "sc_engine_source_draws: no id");
-        if (count > 4096 || (count > 0 && !items) || width > 8192 || height > 8192)
-            return fail(SC_ERR_ARGUMENT, "sc_engine_source_draws: too big, or no items");
-        DrawList d;
-        d.width = width;
-        d.height = height;
-        d.count = width > 0 && height > 0 ? count : -1;
-        if (d.count > 0) d.items.assign(items, items + count);
-        std::lock_guard<std::mutex> lock(engine->state);
-        engine->uploads.erase(id);
-        engine->forgets.erase(id);
-        engine->draws[id] = std::move(d);
-        return SC_OK;
-    });
-}
-
 SC_API int sc_engine_source_visual(sc_engine *engine, uint64_t id, sc_visual *visual) {
     return engine_call(engine, "sc_engine_source_visual", [&]() -> int {
         if (!id) return fail(SC_ERR_ARGUMENT, "sc_engine_source_visual: no id");
