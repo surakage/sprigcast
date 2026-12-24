@@ -15,7 +15,7 @@ import threading
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QFrame,
@@ -64,7 +64,6 @@ BOX_ROW_H = 34  # a number box's row (the Titles list)
 WALK_NAME_W, WALK_PLACE_W = 150, 128  # a walk-on row: "suraruisuh" whole, "Any Place" with its logo room
 LEVEL_TABS = (("shared", "Shared"), ("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))
 # (user 2026-12-20) a command's editor tabs: what it says, who can use it, its waits and cost, what else it does
-EDIT_TABS = (("reply", "Reply"), ("when", "When"), ("who", "Who"), ("waits", "Waits"), ("does", "Actions"))
 # (user 2026-12-16) commands and timed messages can answer in TikTok chat too, through TikFinity: its logo is offered
 # always, and only takes a click while Tools → TikFinity sends TikTok chat (tiktok_ready). Points stay PLACES.
 def _say_places():
@@ -724,6 +723,51 @@ def _badges(places, styled: bool = True) -> QWidget:
     return holder
 
 
+EDIT_EDGE = 16  # the command editor's one left and right edge
+EDIT_AROUND, EDIT_MOST = 400, 640  # the window around the editor's steps; the steps' height with More folded
+MORE_OPEN = "chat_bot/command_more_open"  # QSettings: the editor's More left unfolded
+
+
+def editor_style() -> str:
+    """The flat command editor's look, once for the pane (0.8, Petal pc-08 set 14)."""
+    line = theme.PANE_LINE
+    return (f"#cmdPane {{ background: {theme.PANE_FILL}; border: 1px solid {line}; border-radius: 14px; }}"
+            "#cmdHead, #cmdBody, #cmdMore, #testCard { background: transparent; border: none; }"
+            f"#stepBar {{ background: {theme.PANE_TITLE}; border: none; border-top: 1px solid {line};"
+            f" border-bottom: 1px solid {line}; }}"
+            f"#stepName {{ color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent; }}"
+            f"#stepNumber {{ color: {theme.ACCENT}; border: 2px solid {theme.ACCENT}; border-radius: 11px;"
+            " font-size: 12px; font-weight: 900; background: transparent; }"
+            f"#cmdFold {{ background: transparent; border: none; border-top: 1px solid {line}; border-radius: 0px; }}"
+            f"#cmdFold:hover {{ background: {theme.PANE_TITLE}; }}"
+            f"#foldWords {{ color: {theme.LABEL}; font-weight: 600; background: transparent; }}"
+            f"#cmdFoot {{ background: transparent; border: none; border-top: 1px solid {line}; }}")
+
+
+def _step(body: QVBoxLayout, number: str, title: str) -> QVBoxLayout:
+    """One numbered step of the command editor: its tinted bar, edge to edge, over the layout returned."""
+    bar = QFrame()
+    bar.setObjectName("stepBar")
+    bar.setFixedHeight(40)
+    line = QHBoxLayout(bar)
+    line.setContentsMargins(EDIT_EDGE, 0, EDIT_EDGE, 0)
+    line.setSpacing(10)
+    mark = QLabel(number)
+    mark.setObjectName("stepNumber")
+    mark.setFixedSize(22, 22)
+    mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    line.addWidget(mark)
+    name = QLabel(tt(title))
+    name.setObjectName("stepName")
+    line.addWidget(name, 1)
+    body.addWidget(bar)
+    box = QVBoxLayout()
+    box.setContentsMargins(EDIT_EDGE, 10, EDIT_EDGE, 12)
+    box.setSpacing(8)
+    body.addLayout(box)
+    return box
+
+
 def rows_style() -> str:
     """One sheet on the command list for every row (Dew, build 15: Chat Bot froze 1.0-1.2 s opening, most of it six
     style sheets per command row, set as each row was made and again as the first one was picked)."""
@@ -850,36 +894,6 @@ def _list_head(*columns, gap: int | None = None, edge: int = 10) -> QHBoxLayout:
             row.addStretch(1)
             row.addWidget(label)
     return row
-
-
-class _EvenStack(QStackedWidget):
-    """A stack as tall as its tallest page needs at its width (wrapped words counted), the same for every page,
-    so switching tabs never moves what's under it (the command editor's tabs)."""
-
-    def _need(self, width: int) -> int:
-        need = 0
-        for i in range(self.count()):
-            page = self.widget(i)
-            if page.hasHeightForWidth() and width > 0:
-                need = max(need, page.heightForWidth(width))
-            else:
-                need = max(need, page.sizeHint().height())
-        return need
-
-    def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(super().sizeHint().width(), self._need(self.width()))
-
-    def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(super().minimumSizeHint().width(), self._need(self.width()))
-
-    def hasHeightForWidth(self) -> bool:  # noqa: N802
-        return False
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        need = self._need(self.width())
-        if need != self.minimumHeight():
-            self.setMinimumHeight(need)
 
 
 class _SnugStack(QStackedWidget):
@@ -1395,46 +1409,48 @@ class ChatBotWindow(CardDialog):
                       tr("Turned off 1 unused command."))
 
     def _test_card(self) -> QFrame:
-        """Test Chat (user 2026-12-16, mockup 3): a line as a viewer would type it, on one place, as one level; the
-        bot's answer and what else it would do. Nothing is sent, and it reads your saved commands."""
+        """Try It (user 2026-12-16, mockup 3; flat in 0.8): a line as a viewer would type it, on one place, as one
+        level; the bot's answer and what else it would do. Nothing is sent, and it reads your saved commands."""
         card = QFrame()
         card.setObjectName("testCard")
-        card.setStyleSheet(f"#testCard {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
-                           " border-radius: 14px; }")
-        box = QVBoxLayout(card)
-        box.setContentsMargins(12, 8, 12, 10)
-        box.setSpacing(6)
-        top = QHBoxLayout()
+        outer = QVBoxLayout(card)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        bar = QFrame()
+        bar.setObjectName("stepBar")
+        top = QHBoxLayout(bar)
+        top.setContentsMargins(EDIT_EDGE, 0, EDIT_EDGE, 0)
         top.setSpacing(8)
-        head = QLabel(tr("Test Chat").upper())
-        head.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 11px; font-weight: 900; letter-spacing: 1px;"
-                           " background: transparent;")
+        bar.setFixedHeight(40)
+        head = QLabel(tt("Try It"))
+        head.setObjectName("stepName")
         top.addWidget(head)
-        quiet = QLabel(tr("nothing is sent"))
+        quiet = QLabel(tr("Nothing is sent."))
         quiet.setStyleSheet(QUIET)
         top.addWidget(quiet)
         top.addStretch(1)
         self.test_places = PlaceChips(size=20)
         for place, chip in self.test_places.chips.items():  # one place at a time
             chip.clicked.connect(lambda _on=False, p=place: self.test_places.set_places([p]))
-        self.test_who = combo(9)
-        for value, words in WHO:
-            self.test_who.addItem(tr(words), value)
-        self.test_who.setToolTip(tr("Test as a viewer of this level"))
-        top.addWidget(self.test_who)
-        box.addLayout(top)
-        # (user 2026-12-17 "move these into their own line") the place tiles on a line of their own
-        tiles = QHBoxLayout()
-        tiles.addWidget(self.test_places)
-        tiles.addStretch(1)
-        box.addLayout(tiles)
+        top.addWidget(self.test_places)
+        outer.addWidget(bar)
+        box = QVBoxLayout()
+        box.setContentsMargins(EDIT_EDGE, 10, EDIT_EDGE, 10)
+        box.setSpacing(6)
+        outer.addLayout(box)
         line = QHBoxLayout()
         line.setSpacing(8)
         self.test_line = _line("!discord")
         self.test_line.setAccessibleName(tr("Test chat line"))
         self.test_line.returnPressed.connect(self.test_chat)
         line.addWidget(self.test_line, 1)
-        self.test_button = _pill("Test", theme.TEST_COLORS, "What the bot would answer to this line, from your saved "
+        self.test_who = combo(9)
+        for value, words in WHO:
+            self.test_who.addItem(tr(words), value)
+        self.test_who.setToolTip(tr("Test as a viewer of this level"))
+        line.addWidget(self.test_who)
+        # (Petal set 14) Test is sky blue, the apply and test colour
+        self.test_button = _pill("Test", theme.APPLY_COLORS, "What the bot would answer to this line, from your saved "
                                  "commands (Apply first to try a change). Nothing goes to chat.", small=True)
         self.test_button.clicked.connect(self.test_chat)
         line.addWidget(self.test_button)
@@ -1493,13 +1509,43 @@ class ChatBotWindow(CardDialog):
         self.no_commands.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
         box.addWidget(self.no_commands)
 
-        frame, box = section("", 8)
-        frame.setFixedWidth(self.edit_w)
-        row.addWidget(frame)
+        # (0.8 flat, Petal pc-08 set 14) the editor is one flat pane, read top to bottom as three steps: what a viewer
+        # types, what it says, what else it does. The rest (who, waits, cost, where) folds under More; Try It and the
+        # buttons stay in view at the foot. Every field of the five tabs it replaces is here.
+        pane = QFrame()
+        pane.setObjectName("cmdPane")
+        pane.setFixedWidth(self.edit_w)
+        pane.setStyleSheet(editor_style())
+        row.addWidget(pane)
+        shell = QVBoxLayout(pane)
+        shell.setContentsMargins(1, 1, 1, 1)
+        shell.setSpacing(0)
+        head = QFrame()
+        head.setObjectName("cmdHead")
+        top = QHBoxLayout(head)
+        top.setContentsMargins(EDIT_EDGE, 10, EDIT_EDGE, 10)
+        top.setSpacing(10)
         self.edit_title = QLabel()
         self.edit_title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 900;"
                                       " background: transparent;")
-        box.addWidget(self.edit_title)
+        top.addWidget(self.edit_title, 1)
+        self.edit_on = Switch()
+        self.edit_on.setToolTip(tr("On: viewers can use it"))
+        self.edit_on.setAccessibleName(tr("On"))
+        self.edit_on.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.edit_on.toggled.connect(self._turn_picked)
+        top.addWidget(self.edit_on)
+        shell.addWidget(head)
+        inner = QWidget()
+        inner.setObjectName("cmdBody")
+        body = QVBoxLayout(inner)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        self.edit_scroll = _scroller(inner)
+        shell.addWidget(self.edit_scroll, 1)
+
+        # 1. When a viewer types: the command, its other names, and plain phrases that answer too
+        box = _step(body, "1", "When a Viewer Types")
         pair = QHBoxLayout()
         pair.setSpacing(12)
         self.name = _line("discord")
@@ -1509,32 +1555,28 @@ class ChatBotWindow(CardDialog):
         self.group = _group_box(())
         pair.addLayout(_column("Command", self.name, fill=True), 1)
         pair.addLayout(_column("Also", self.aliases, fill=True), 1)
-        pair.addLayout(_column("Group", self.group, fill=True), 1)
         box.addLayout(pair)
-        # (user 2026-12-13 "have these as a pop up that shows each platform with its character limit") the words
-        # live in the Replies pop-up, one box per place; here, each place's count under its limit
-        # (user 2026-12-20 "organize and make our own branded version", from Streamer.bot's command editor) the
-        # command's settings on five tabs under its name: what it says, when it answers, who can use it, how long
-        # it waits, and what else it does. Test Chat stays under them, on every tab.
-        self.edit_tabs = Choice(EDIT_TABS, "reply", pill=True)  # the editor's width, shared evenly
-        self.edit_tabs.setStyleSheet(self.edit_tabs.styleSheet() + theme.pick_checked("#segmented QPushButton"))
-        box.addWidget(self.edit_tabs)
-        # one height for every tab (its tallest), so the window never jumps as you switch
-        self.edit_stack = _EvenStack()
-        self.edit_stack.setStyleSheet("QStackedWidget { background: transparent; }")
-        self.edit_stack.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        box.addWidget(self.edit_stack)
-        pages: dict[str, QVBoxLayout] = {}
-        for key, _words in EDIT_TABS:
-            tab = QWidget()
-            tab.setStyleSheet("background: transparent;")
-            lay = QVBoxLayout(tab)
-            lay.setContentsMargins(0, 4, 0, 0)
-            lay.setSpacing(8)
-            pages[key] = lay
-            self.edit_stack.addWidget(tab)
-        self.edit_tabs.group.idClicked.connect(self.edit_stack.setCurrentIndex)
-        outer_box, box = box, pages["reply"]
+        # (24/7 stream, Fir's Says) the command also answers plain chat lines holding one of these phrases
+        says = QHBoxLayout()
+        says.setSpacing(12)
+        self.says = _line("what game is this, which game")
+        self.says.setToolTip(tr("Phrases split by commas (up to {count}). A chat line holding one gets this "
+                                "command's reply, without the !command.").format(count=_bot().SAYS_MAX))
+        self.says.textEdited.connect(lambda _text: self._says_changed())
+        says.addLayout(_column("Also Answers When Chat Says", self.says, fill=True), 1)
+        self.says_wait = _number(_bot().SAYS_COOLDOWN_S, 0, 3600)
+        self.says_wait.setToolTip(tr("Seconds before a phrase can answer again"))
+        self.says_wait_col = QWidget()
+        self.says_wait_col.setStyleSheet("background: transparent;")
+        wait_col = _column("Phrases Wait", self.says_wait, unit="sec")
+        wait_col.setContentsMargins(0, 0, 0, 0)
+        self.says_wait_col.setLayout(wait_col)
+        says.addWidget(self.says_wait_col)
+        box.addLayout(says)
+
+        # 2. It says: (user 2026-12-13 "have these as a pop up that shows each platform with its character limit")
+        # the words live in the Replies pop-up, one box per place; here, each place's count under its limit
+        box = _step(body, "2", "It Says")
         self.shared, self.own = "", {}
         # (user 2026-12-17 "these need to be fixed": TikTok's count cut at the right edge) each place's logo with
         # its count as one piece, on their own line: pieces that don't fit wrap to the next line, never cut
@@ -1547,8 +1589,7 @@ class ChatBotWindow(CardDialog):
                                   "limit, with fill-ins and what viewers will see", small=True)
         self.write_button.clicked.connect(self._write_replies)
         # (user 2026-12-17 "move these into their own line") the button on its line, the counts on the next
-        # (user 2026-12-20 "make sure nothing is clipped") Answer As beside the button, its name in front, so the
-        # editor's Delete and Apply stay in view on a 768-high screen
+        # (user 2026-12-20 "make sure nothing is clipped") Answer As beside the button, its name in front
         button_line = QHBoxLayout()
         button_line.setSpacing(8)
         button_line.addWidget(self.write_button)
@@ -1574,72 +1615,20 @@ class ChatBotWindow(CardDialog):
             fills.addWidget(piece)
             self.place_counts[place] = count
         box.addWidget(self.fills_box)
-        self.who = combo(7)
-        for value, words in WHO:
-            self.who.addItem(tr(words), value)
-        self.where = combo(7)
-        for value, words in WHERE:
-            self.where.addItem(tr(words), value)
-        self.where.setToolTip(tr("Where the command counts: the first word, any word, or the whole line"))
         self.send_as = combo(3)
         for value, words in SEND_AS:
             self.send_as.addItem(tr(words), value)
         self.send_as.setToolTip(tr("Who answers: the bot account, or your own"))
         button_line.addWidget(self.send_as)
-        # When it answers: where the !command sits in the line, and plain phrases that answer too
-        box = pages["when"]
-        where = QHBoxLayout()  # Where in Line and Works In share a line
-        where.setSpacing(12)
-        where.addLayout(_column("Where in Line", self.where, fill=True), 1)
-        box.addLayout(where)
-        # (24/7 stream, Fir's Says) the command also answers plain chat lines holding one of these phrases
-        says = QHBoxLayout()
-        says.setSpacing(12)
-        self.says = _line("what game is this, which game")
-        self.says.setToolTip(tr("Phrases split by commas (up to {count}). A chat line holding one gets this "
-                                "command's reply, without the !command.").format(count=_bot().SAYS_MAX))
-        self.says.textEdited.connect(lambda _text: self._says_changed())
-        says.addLayout(_column("Also Answers When Chat Says", self.says, fill=True), 1)
-        self.says_wait = _number(_bot().SAYS_COOLDOWN_S, 0, 3600)
-        self.says_wait.setToolTip(tr("Seconds before a phrase can answer again"))
-        self.says_wait_col = QWidget()
-        self.says_wait_col.setStyleSheet("background: transparent;")
-        wait_col = _column("Phrases Wait", self.says_wait, unit="sec")
-        wait_col.setContentsMargins(0, 0, 0, 0)
-        self.says_wait_col.setLayout(wait_col)
-        says.addWidget(self.says_wait_col)
-        box.addLayout(says)
-        # Who can use it: everyone, subscribers, VIPs or moderators, or only the viewers named
-        box = pages["who"]
-        who_line = QHBoxLayout()
-        who_line.setSpacing(12)
-        who_line.addLayout(_column("Who Can Use It", self.who, fill=True), 1)
-        who_line.addStretch(1)
-        box.addLayout(who_line)
-        self.only_users = _line("Empty: everyone Who allows")
-        self.only_users.setToolTip(tr("Names split by commas or spaces. kick:name, twitch:name or youtube:name keeps a "
-                                      "name to one place. Up to 25 names. Empty: everyone Who allows."))
-        box.addLayout(_column("Only These Viewers", self.only_users, fill=True))
-        box = pages["waits"]
-        four = QHBoxLayout()
-        four.setSpacing(12)
-        self.wait_all = _number(30, 0, 3600)
-        self.wait_all.setToolTip(tr("Seconds before anyone can use it again"))
-        four.addLayout(_column("Everyone Waits", self.wait_all, unit="sec"))
-        self.wait_one = _number(5, 0, 3600)
-        self.wait_one.setToolTip(tr("Seconds before the same viewer can use it again"))
-        four.addLayout(_column("Viewer Waits", self.wait_one, unit="sec"))
-        four.addStretch(1)
-        box.addLayout(four)
-        box = pages["does"]
+
+        # 3. It also does: (user 2026-12-13) the platform's shout-out, a clip, a marker, one timeout or ban on every
+        # place; (user 2026-12-16, mockup 3b) a sound, a card or a bloom: "…" asks which one
+        box = _step(body, "3", "It Also Does")
         does = QHBoxLayout()
         does.setSpacing(12)
-        # (user 2026-12-13) what it does besides its reply: the platform's shout-out, a clip, a marker, one
-        # timeout or ban on every place
         self.action = combo(8)
         for value in _bot().ACTIONS:
             self.action.addItem(tr(_bot().ACTION_NAMES[value]), value)
-        # (user 2026-12-16, Chat Bot upgrades mockup 3b) a sound, a card or a bloom: "…" asks which one
         self.action.insertSeparator(self.action.count())
         for value, words in TARGET_PICKS:
             self.action.addItem(tr(words), value)
@@ -1657,10 +1646,6 @@ class ChatBotWindow(CardDialog):
         self.also_target = ""
         five = QHBoxLayout()
         five.setSpacing(12)
-        self.works_in = combo(12)  # (Lichen, Ubuntu builds 21/22) "Every Bloom" whole, its last "m" too
-        self.works_in.setToolTip(tr("The command answers only while this bloom is on air"))
-        # (on When, beside Where in Line: it answers only while this bloom is on air)
-        where.addLayout(_column("Works In", self.works_in, fill=True), 1)
         self.action_wait = _number(0, 0, 3600)
         self.action_wait.setToolTip(tr("Seconds before Also Does can happen again (the reply still answers)"))
         five.addLayout(_column("Action Waits", self.action_wait, unit="sec"))
@@ -1668,14 +1653,13 @@ class ChatBotWindow(CardDialog):
         for value, words in WHO:
             self.action_for.addItem(tr(words), value)
         self.action_for.setToolTip(tr("Who sets off Also Does. Others still get the reply."))
-        five.addLayout(_column("Action For", self.action_for, fill=True), 3)
-        five.addStretch(1)
+        five.addLayout(_column("Action For", self.action_for, fill=True), 1)
+        box.addLayout(five)
         # (Fir 2026-12-19, for the 24/7 stream's !tour) a bloom or card Also Does can go back after a while: the
         # earlier bloom comes back, the card hides again. 0 = it stays. Shown only for those two.
         self.go_back = _number(0, 0, _bot().BACK_MAX_S)
         self.go_back.setToolTip(tr("Seconds before the earlier bloom comes back, or the card hides again. 0 keeps "
                                    "it."))
-        # A line of its own under Works In (row five has no room left on a snug window): name, box, a short note
         self.go_back_box = QWidget()
         self.go_back_box.setStyleSheet("background: transparent;")
         back_line = QHBoxLayout(self.go_back_box)
@@ -1688,42 +1672,141 @@ class ChatBotWindow(CardDialog):
         back_note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         back_line.addWidget(back_note)
         back_line.addStretch(1)
-        box.addLayout(five)
         box.addWidget(self.go_back_box)
-        for lay in pages.values():
-            lay.addStretch(1)  # a shorter tab's fields sit at the top
-        box = outer_box
-        box.addWidget(self._test_card())
-        self.cost_row = QWidget()
-        self.cost_row.setStyleSheet("background: transparent;")
-        cost = QHBoxLayout(self.cost_row)
-        cost.setContentsMargins(0, 0, 0, 0)
-        cost.setSpacing(8)
-        cost.addWidget(field_label("Costs"))
+
+        # More: who can use it, how long it waits, what it costs, and where it counts. The row says the three that
+        # matter while it is folded.
+        self.more_fold = QPushButton()
+        self.more_fold.setObjectName("cmdFold")
+        self.more_fold.setCheckable(True)
+        self.more_fold.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.more_fold.setAccessibleName(tr("More"))
+        self.more_fold.setToolTip(tr("Who can use it, how long it waits, what it costs and where it works"))
+        self.more_fold.setFixedHeight(40)
+        fold = QHBoxLayout(self.more_fold)
+        fold.setContentsMargins(EDIT_EDGE, 0, EDIT_EDGE, 0)
+        fold.setSpacing(10)
+        more_name = QLabel(tt("More"))
+        more_name.setObjectName("stepName")
+        self.more_words = QLabel()
+        self.more_words.setObjectName("foldWords")
+        self.more_chevron = QLabel()
+        self.more_chevron.setFixedSize(16, 16)
+        for part in (more_name, self.more_words, self.more_chevron):
+            part.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        fold.addWidget(more_name)
+        fold.addWidget(self.more_words, 1)
+        fold.addWidget(self.more_chevron)
+        body.addWidget(self.more_fold)
+        self.more_box = QFrame()
+        self.more_box.setObjectName("cmdMore")
+        box = QVBoxLayout(self.more_box)
+        box.setContentsMargins(EDIT_EDGE, 10, EDIT_EDGE, 12)
+        box.setSpacing(8)
+        body.addWidget(self.more_box)
+        self.who = combo(7)
+        for value, words in WHO:
+            self.who.addItem(tr(words), value)
+        self.works_in = combo(12)  # (Lichen, Ubuntu builds 21/22) "Every Bloom" whole, its last "m" too
+        self.works_in.setToolTip(tr("The command answers only while this bloom is on air"))
+        who_line = QHBoxLayout()
+        who_line.setSpacing(12)
+        who_line.addLayout(_column("Who Can Use It", self.who, fill=True), 1)
+        who_line.addLayout(_column("Works In", self.works_in, fill=True), 1)
+        box.addLayout(who_line)
+        self.only_users = _line("Empty: everyone Who allows")
+        self.only_users.setToolTip(tr("Names split by commas or spaces. kick:name, twitch:name or youtube:name keeps a "
+                                      "name to one place. Up to 25 names. Empty: everyone Who allows."))
+        box.addLayout(_column("Only These Viewers", self.only_users, fill=True))
+        waits = QHBoxLayout()
+        waits.setSpacing(12)
+        self.wait_all = _number(30, 0, 3600)
+        self.wait_all.setToolTip(tr("Seconds before anyone can use it again"))
+        waits.addLayout(_column("Everyone Waits", self.wait_all, unit="sec"))
+        self.wait_one = _number(5, 0, 3600)
+        self.wait_one.setToolTip(tr("Seconds before the same viewer can use it again"))
+        waits.addLayout(_column("Viewer Waits", self.wait_one, unit="sec"))
         self.cost = _number(0, 0, 100000)
         self.cost.setToolTip(tr("Points a viewer spends to use it (0: free)"))
-        cost.addWidget(self.cost)
         self.cost_unit = _unit("points")
-        cost.addWidget(self.cost_unit)
-        cost.addStretch(1)
-        pages["waits"].addWidget(self.cost_row)
+        self.cost_row = QWidget()
+        self.cost_row.setStyleSheet("background: transparent;")
+        cost = _column("Costs", self.cost)
+        cost.setContentsMargins(0, 0, 0, 0)
+        cost.itemAt(1).layout().insertWidget(1, self.cost_unit)
+        self.cost_row.setLayout(cost)
+        waits.addWidget(self.cost_row)
+        waits.addStretch(1)
+        box.addLayout(waits)
+        self.where = combo(7)
+        for value, words in WHERE:
+            self.where.addItem(tr(words), value)
+        self.where.setToolTip(tr("Where the command counts: the first word, any word, or the whole line"))
+        where = QHBoxLayout()
+        where.setSpacing(12)
+        where.addLayout(_column("Where in Line", self.where, fill=True), 1)
+        where.addLayout(_column("Group", self.group, fill=True), 1)
+        box.addLayout(where)
+        self.more_fold.setChecked(QSettings().value(MORE_OPEN, False, type=bool))
+        self._show_more()
+        self.more_fold.clicked.connect(self._more_clicked)
+        for signal in (self.who.currentIndexChanged, self.works_in.currentIndexChanged, self.wait_all.valueChanged):
+            signal.connect(lambda *_a: self._more_summary())
+        # Try It: the last thing on the page, as drawn; what went wrong and the buttons stay in view under it
+        body.addWidget(self._test_card())
+        body.addStretch(1)
+
         self.problem = QLabel()
         self.problem.setWordWrap(True)
-        self.problem.setStyleSheet(NOTE_CSS + f"color: {theme.WARN};")
+        self.problem.setStyleSheet(NOTE_CSS + f"color: {theme.WARN}; padding: 6px {EDIT_EDGE}px;")
         self.problem.hide()
-        box.addWidget(self.problem)
-        box.addStretch(1)
-        buttons = QHBoxLayout()
+        shell.addWidget(self.problem)
+        foot = QFrame()
+        foot.setObjectName("cmdFoot")
+        buttons = QHBoxLayout(foot)
+        buttons.setContentsMargins(EDIT_EDGE, 8, EDIT_EDGE, 8)
         buttons.setSpacing(8)
-        self.delete_button = _remove_pill("Delete")
+        self.delete_button = _remove_pill("Delete", small=True)
         self.delete_button.clicked.connect(self._delete_command)
         buttons.addWidget(self.delete_button)
         buttons.addStretch(1)
-        self.apply_button = _pill("Apply", theme.APPLY_COLORS, "Keep this command. The window stays open.")
+        self.apply_button = _pill("Apply", theme.APPLY_COLORS, "Keep this command. The window stays open.", small=True)
         self.apply_button.clicked.connect(self._apply_command)
         buttons.addWidget(self.apply_button)
-        box.addLayout(buttons)
-        self.editor = frame
+        shell.addWidget(foot)
+        self.editor = pane
+        # As much of the steps in view as the screen has room for (the rest scrolls inside the pane): the window
+        # around the steps (title, tabs, the pane's head and foot, Done) is about EDIT_AROUND px.
+        room = screen_room(self.parentWidget())
+        high = round((room.height() if room is not None and not room.isEmpty() else 1080) * 0.92) - EDIT_AROUND
+        self.edit_scroll.setMinimumHeight(max(200, min(high, EDIT_MOST)))
+
+    def _show_more(self) -> None:
+        from sprigcast.app import icons
+
+        opened = self.more_fold.isChecked()
+        self.more_box.setVisible(opened)
+        self.more_chevron.setPixmap(icons.pixmap("chevron-up" if opened else "chevron-down", theme.LABEL, 16))
+
+    def _more_clicked(self) -> None:
+        QSettings().setValue(MORE_OPEN, self.more_fold.isChecked())
+        self._show_more()
+
+    def _more_summary(self) -> None:
+        """What More holds, in a few words: "Everyone · Waits 30 sec · Every Bloom"."""
+        self.more_words.setText("  ·  ".join((self.who.currentText(), tr("Waits {n} sec", n=self.wait_all.value()),
+                                             self.works_in.currentText())))
+
+    def _turn_picked(self, on: bool) -> None:
+        """The editor's own switch: the same as the row's in the list, which follows it."""
+        if self._filling or not self.picked:
+            return
+        self.turn_command(self.picked, on)
+        row = getattr(self, "rows", {}).get(self.picked)
+        if row is not None and row.on.isChecked() != on:
+            row.on.blockSignals(True)
+            row.on.setChecked(on)
+            row.on.blockSignals(False)
 
     def _timed_page(self) -> QWidget:
         page = QWidget()
@@ -2965,8 +3048,11 @@ class ChatBotWindow(CardDialog):
             self.cost.setValue(command["cost"])
             self.says.setText(", ".join(command.get("says") or []))
             self.says_wait.setValue(command.get("says_cooldown_s", _bot().SAYS_COOLDOWN_S))
+            self.edit_on.setChecked(bool(command.get("enabled", True)))
+            self.edit_on.setVisible(bool(name))
         finally:
             self._filling = was
+        self._more_summary()
         self.delete_button.setVisible(bool(name))
         self.problem.hide()
         self._says_changed()
