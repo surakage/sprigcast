@@ -95,11 +95,23 @@ The notes and your settings stay in SprigCast's own folder on this computer. Cha
 Open **Tools → Chat → AI**. The steps are listed there and tick off by themselves as you do them.
 
 1. **Install a free AI runner.** The easiest is **Ollama**: press **Get Ollama**, install it, and leave it running (it sits in the tray or menu bar). LM Studio and llama.cpp's server work too.
-2. **Download a small model.** Press **Download**. Ollama fetches the model shown under **Model**, which starts as `llama3.2:1b` (about 1.3 GB, one time). To pick another one, type its name there first: `qwen2.5:0.5b` (about 0.4 GB, fastest, simplest answers) or `gemma3:1b` (about 0.8 GB). If you stop the download, it goes on from there next time. In other runners, download a model in the runner itself.
+2. **Download a small model.** Press **Download**. Ollama fetches the model shown under **Model**, which starts as `llama3.2:3b` (about 2 GB, one time). To pick another one, type its name there first. If you stop the download, it goes on from there next time. In other runners, download a model in the runner itself. See **Which model** below.
 3. **Check the address** only if you use something else. It starts as `http://127.0.0.1:11434`, which is Ollama on this computer. For LM Studio use `http://127.0.0.1:1234`. For a runner on another computer at home, use that computer's address, such as `http://192.168.1.20:11434`.
 4. **Press Test.** The bot asks the model to say hi and shows the answer and how long it took. If something is missing, it says what.
-5. **Give it a personality** in the Persona box if you like. `{bot}` is the bot's name and `{channel}` is yours. Keep it short, and ask for one sentence.
+5. **Give it a personality** in the Persona box if you like. `{bot}` is the bot's name and `{channel}` is yours. Say who the bot is and what it's like (cheeky, calm, a pirate). You don't need to say how long its answers are or how chat talks: SprigCast adds that itself.
 6. Turn **AI Replies** on. Replies, summaries and memory all need it. The line under the switch shows the name to use in chat, or what's missing.
+
+## Which model
+
+The model decides how lively and how sensible the answers are, more than anything else.
+
+- `llama3.2:3b` (about 2 GB) is the one to start with. It follows the chat around a message, so its answers fit what's going on.
+- `gemma3:4b` (about 3.3 GB) is livelier still and a little slower. Good with a graphics card that has room to spare while you play.
+- `llama3.2:1b` (about 1.3 GB) is for a computer with no graphics card to run it. It's quick, but it only sees the message it answers, and it gets mixed up more often.
+
+If you set this up before and your answers feel flat or confused, look at **Model**: if it says `llama3.2:1b`, type `llama3.2:3b` there and press **Download**.
+
+Each answer is given the last few chat messages and what the bot last said to that viewer, so "why though?" makes sense to it. Nothing of that is saved.
 
 ## Use your own AI account
 
@@ -150,4 +162,4 @@ SprigCast's own work is tiny: one short request per answer, on a helper thread, 
 
 - Small models make mistakes, so don't let the bot answer questions where a wrong answer matters, like money, medical questions or your schedule. Commands with **Says** phrases give exact answers to common questions.
 - With the free model, everything stays on your computer. Chat goes to your own runner and nowhere else. With your own AI account, it goes to that service only. With SlothBloom AI, it goes to Anthropic through SlothBloom.
-- Platforms may ask that AI replies are labelled. The starting persona says it's a chat bot, and it's good to tell your viewers your bot uses AI.
+- Platforms may ask that AI replies are labelled. The starting persona says it's an AI chat bot, the bot says so when someone asks, and it's good to tell your viewers your bot uses AI.

@@ -1129,7 +1129,8 @@ class AIWindow(CardDialog):
         share = "" if self._share is None else f" {round(self._share * 100)}%"
         words = (tr("Ollama is open") if done[0] else tr("Install and open Ollama"),
                  tr("Downloading{share}", share=share or "…") if busy else tr("Model ready") if there
-                 else tr("Download the model (1.3 GB)") if name == _ai().DEFAULT_MODEL else tr("Download the model"))
+                 else tr("Download the model ({size} GB)", size=_ai().MODEL_GB[name]) if name in _ai().MODEL_GB
+                 else tr("Download the model"))
         for n, (mark, label) in enumerate(zip(self.step_marks, self.step_words)):
             label.setText(words[n])
             mark.setText("✓" if done[n] else str(n + 1))

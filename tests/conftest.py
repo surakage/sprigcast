@@ -204,6 +204,7 @@ def _chat_bot_fresh(monkeypatch):
     chat_ai._MEM.clear()
     chat_ai._MEM_READ[0] = False
     chat_ai.RECENT.clear()
+    chat_ai._TALK.clear()
     chat_ai._UNLEARNED[0] = 0
     chat_ai._LEARN_FROM[0] = chat_ai._AUTO_FROM[0] = None
     chat_ai._LEARN_NOT_BEFORE[0] = -1e9
