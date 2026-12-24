@@ -92,6 +92,8 @@ log = logging.getLogger(__name__)
 PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 70, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "A webcam (SprigCast's face finder)",
+          "needs": ("A webcam", "SprigCast's new engine",
+                    "Channel points or the Chat Bot's Leaves for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
           "new": "New: Critter Faces, with a gallery to pick from, beauty looks, and chat and channel point picks."}
 
