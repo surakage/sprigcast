@@ -647,7 +647,9 @@ def mix(a: str, b: str, share: float) -> str:
 # on a dim monitor too, Petal's separation rule), and the tinted bar a section's title sits on.
 PANE_FILL = PANEL
 PANE_LINE = mix(EDGE_STRONG, CARD_EDGE, 0.55)
-PANE_TITLE = mix(PANEL, RAISED, 0.6)
+# (Petal README, Thyme 12-24) the bar is one step off the pane: lighter in Dark (#222f29 on #1a2520), darker in Light
+# (#ebe3d0 on #f6f2e8), where RAISED is lighter than the pane
+PANE_TITLE = mix(PANEL, RAISED, 0.6) if luminance(PANEL) < 0.5 else mix(PANEL, PANE_LINE, 0.18)
 
 
 # The header's round buttons each in a soft colour of their own (user 2026-12-04: "its specific colors so that they
