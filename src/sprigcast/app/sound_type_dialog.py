@@ -297,7 +297,7 @@ class SoundTypeDialog(CardDialog):
         top.addWidget(title)
         top.addStretch(1)
         self.add_button = add_tile = QPushButton()  # the green Add tile in the card's title
-        add_tile.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        add_tile.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], 26))
         add_tile.setIconSize(QSize(26, 26))
         add_tile.setFixedSize(30, 30)
         add_tile.setStyleSheet(theme.BARE_ICON_STYLE)

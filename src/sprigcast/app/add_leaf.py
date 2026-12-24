@@ -174,7 +174,7 @@ CHIP_STYLE = (f"QPushButton {{ background: transparent; color: {theme.TEXT_BRIGH
 def chip_button(chip: Chip) -> QPushButton:
     """A chip: its icon and name, a thin-edged pill."""
     button = QPushButton(chip.name.replace("&", "&&"))
-    button.setIcon(icons.tile_icon("sprig", "green", 22) if chip.icon == "sprig" else QIcon(_kind_pixmap(chip.icon, 22)))
+    button.setIcon(icons.press_tile_icon("sprig", "green", 22) if chip.icon == "sprig" else QIcon(_kind_pixmap(chip.icon, 22)))
     button.setIconSize(QSize(22, 22))
     button.setStyleSheet(CHIP_STYLE)
     button.setFixedHeight(34)
@@ -304,7 +304,7 @@ class AddLeafSheet(CardDialog):
         co = QPushButton(tt("Co-Stream Bloom…"))
         co.setStyleSheet(theme.button_style(14, "0px 14px") + BAR_BUTTON)
         co.setFixedHeight(28)
-        co.setIcon(icons.tile_icon("people", None, 18))
+        co.setIcon(icons.press_tile_icon("people", None, 18))
         co.setToolTip(tr("One bloom with both screens on top and both cameras below"))
         co.setAutoDefault(False)
         co.setCursor(Qt.CursorShape.PointingHandCursor)

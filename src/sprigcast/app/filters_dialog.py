@@ -1580,7 +1580,7 @@ class FiltersDialog(CardWindow):
         self.list.customContextMenuRequested.connect(self._list_menu)
         self._picker: AddPicker | None = None  # made on first use: one less pop-up to build as the window opens
         self.add_button = add = QPushButton()  # (mockup 15) the green Add tile after the title
-        add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        add.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], 26))
         add.setIconSize(QSize(26, 26))
         add.setFixedSize(30, 30)
         add.setStyleSheet(theme.BARE_ICON_STYLE)

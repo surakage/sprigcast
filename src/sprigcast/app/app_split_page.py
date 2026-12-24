@@ -148,7 +148,7 @@ class Strip(QFrame):
         # (user 2026-12-15) one switch for the whole of App Split, at the top of the page: no switch per strip
         add = QPushButton()
         add.setObjectName("stripAdd")
-        add.setIcon(icons.tile_icon("add", "green", 24))
+        add.setIcon(icons.press_tile_icon("add", "green", 24))
         add.setIconSize(QSize(24, 24))
         add.setStyleSheet(theme.bare_icon_style(28))
         add.setCursor(Qt.CursorShape.PointingHandCursor)

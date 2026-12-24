@@ -452,7 +452,7 @@ class ConnectionsPage(QWidget):
         box.setSpacing(12)
         self.pair_button = QPushButton()
         self.pair_button.setObjectName("pairAdd")
-        self.pair_button.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], ADD_TILE))
+        self.pair_button.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], ADD_TILE))
         self.pair_button.setIconSize(QSize(ADD_TILE, ADD_TILE))
         self.pair_button.setFixedSize(ADD_TILE + 4, ADD_TILE + 4)
         self.pair_button.setStyleSheet("QPushButton#pairAdd { background: transparent; border: none; padding: 0; }")
