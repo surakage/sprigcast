@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 
 from PySide6.QtCore import QSettings, QSize, Qt
+from PySide6.QtGui import QGuiApplication, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -37,7 +39,7 @@ ADDED = "voices/added"  # QSettings: the ids of the voices in Your Voices, as JS
 MINE = "voices/mine"  # QSettings: Make a Voice's recipe, as JSON
 TRY_S = 8.0
 PICK = "sleepy_sloth"  # Slothbloom Pick
-TILE = 38
+TILE = 44
 CELL_MIN = 250  # a cell is never narrower: fewer columns instead
 OWN = "voice"  # the filter kind
 
@@ -85,16 +87,40 @@ def _button(text: str, colours: str, tip: str = "") -> QPushButton:
     return button
 
 
+PICTURES = Path(__file__).with_name("art") / "voices"  # each voice's icon in the prop finish (tools/voice_icons)
+_pictures: dict[tuple, QPixmap] = {}
+
+
+def picture(icon: str, size: int, ratio: float) -> QPixmap | None:
+    """A voice's picture at this size for this screen (read once, then kept), or None: it has none."""
+    key = (icon, size, ratio)
+    if key not in _pictures:
+        image = QImage(str(PICTURES / f"{icon}.png"))
+        if image.isNull():
+            return None
+        side = round(size * ratio)
+        made = QPixmap.fromImage(image.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio,
+                                              Qt.TransformationMode.SmoothTransformation))
+        made.setDevicePixelRatio(ratio)
+        _pictures[key] = made
+    return _pictures[key]
+
+
 def tile(voice: voices.Voice, size: int = TILE) -> QLabel:
-    """A voice's icon on its coloured tile."""
+    """A voice's icon: its picture (user 2026-12-24: the props' finish, real light and materials, no outline), or
+    for a voice without one the pack's icon on its coloured tile."""
     from sprigcast.app import icon_pack
 
-    voice_icons.add()
-    kind = voice.color if voice.color in icon_pack.TILE and voice.color != "off" else "teal"
     label = QLabel()
     label.setFixedSize(size, size)
     label.setStyleSheet("background: transparent;")
-    label.setPixmap(icons.tile_icon(voice_icons.name_of(voice.icon), kind, size=size).pixmap(QSize(size, size)))
+    screen = QGuiApplication.primaryScreen()
+    made = picture(voice.icon, size, float(screen.devicePixelRatio()) if screen is not None else 1.0)
+    if made is None:
+        voice_icons.add()
+        kind = voice.color if voice.color in icon_pack.TILE and voice.color != "off" else "teal"
+        made = icons.tile_icon(voice_icons.name_of(voice.icon), kind, size=size).pixmap(QSize(size, size))
+    label.setPixmap(made)
     return label
 
 

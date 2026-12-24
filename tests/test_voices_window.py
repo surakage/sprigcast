@@ -51,6 +51,15 @@ def test_every_voice_has_an_icon_and_a_tile_colour():
         assert icon_pack.svg(voice_icons.PREFIX + name, "tile").startswith(b"<svg")
 
 
+def test_every_voice_has_its_picture(app):
+    from sprigcast.app import voices_window as vw
+
+    for voice in voices.BUILT_IN:
+        made = vw.picture(voice.icon, 44, 2.0)
+        assert made is not None and made.width() == 88, voice.id
+    assert vw.picture("nothing-by-this-name", 44, 1.0) is None  # (a voice without one gets the pack's tile)
+
+
 def test_the_store_lists_every_voice_and_narrows(window):
     assert len(window.cells) == 67 and window.count.text() == "67 Voices"
     window.search.setText("ghost")
