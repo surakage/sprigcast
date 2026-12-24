@@ -44,7 +44,7 @@ def requests(monkeypatch, tmp_path):
     monkeypatch.setattr(community, "account_file", lambda name: tmp_path / name)
     monkeypatch.setattr(community, "say", said.append)
 
-    def charge(key, cost):
+    def charge(key, cost, place="twitch"):
         if wallet.get(key, 0) < cost:
             return "Not enough points."
         wallet[key] = wallet.get(key, 0) - cost
@@ -115,6 +115,8 @@ def test_a_meme_waits_for_the_streamers_yes(requests):
     memes._SETTINGS.clear()
     memes._SETTINGS.update(memes.CritterMemesSource.defaults)
     memes.QUEUE.clear()
+    memes._LAST.clear()
+    memes._ON.add("memes-1")
     told = memes.from_viewer("twitch:1", "Fern", "c:moplet", "When the stream", "starts on time")
     assert told == "Sent! It shows once the streamer says yes." and wallet["twitch:1"] == 700 and not memes.QUEUE
     vr.approve(vr.waiting()[0]["n"])

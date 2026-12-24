@@ -6976,6 +6976,36 @@
           "required": false,
           "about": "who made it",
           "type": "string"
+        },
+        {
+          "name": "mood",
+          "required": false,
+          "about": "random, shocked, angry, crying, dizzy, hyped, love, sleepy, confused, dancing or nervous",
+          "type": "string",
+          "values": [
+            "random",
+            "shocked",
+            "angry",
+            "crying",
+            "dizzy",
+            "hyped",
+            "love",
+            "sleepy",
+            "confused",
+            "dancing",
+            "nervous"
+          ]
+        },
+        {
+          "name": "look",
+          "required": false,
+          "about": "classic, bubble or polaroid",
+          "type": "string",
+          "values": [
+            "classic",
+            "bubble",
+            "polaroid"
+          ]
         }
       ],
       "looksOnly": false,

@@ -26,7 +26,8 @@ const state = { token: "", linked: false, snapshot: {}, journal: null, walker: n
                 note: "", commands: [], points: null, level: null, loadedAt: 0, schedule: null, requests: [], throws: [],
                 memes: null, quotes: [], play: "", spend: "", item: "", meme: "", bitsOn: false, products: {},
                 productsAsked: false, pending: null, pay: "", saved: false, acorn: null, many: 1, fromPouch: "",
-                pictures: {}, picturesAsked: "", opened: {},
+                pictures: {}, picturesAsked: "", opened: {}, memePictures: {}, memeMood: "random", memeFind: "",
+                memeCredit: true,
                 message: "" };
 
 const $ = (id) => document.getElementById(id);
@@ -156,7 +157,7 @@ async function load(keepNote = false) {
     state.schedule = body.schedule || null;
     state.requests = Array.isArray(body.requests) ? body.requests : [];
     state.throws = Array.isArray(body.throws) ? body.throws : [];
-    state.memes = body.memes && Array.isArray(body.memes.pics) ? body.memes : null;
+    state.memes = body.memes && Array.isArray(body.memes.pics) ? body.memes : null;  // pics: the streamer's own; critters: all of ours
     state.quotes = Array.isArray(body.quotes) ? body.quotes : [];
     state.acorn = body.acorn || null;
     state.saved = pouchOf("basket") > 0;
@@ -172,15 +173,21 @@ async function load(keepNote = false) {
 // (user 2026-12-23 "why is there nothing for tomato") small pictures of the streamer's own throwables, asked for
 // once, and again only when one shows up that isn't here yet
 async function loadPictures() {
+  // (Critter Memes) the streamer's own meme pictures come in the same answer, under "memes"
   const wanted = state.throws.map(([id]) => id).filter((id) => id.startsWith("my:"));
-  const missing = wanted.filter((id) => !(id in state.pictures)).sort().join("|");
+  const memesWanted = ((state.memes && state.memes.pics) || []).map(([id]) => id).filter((id) => id.startsWith("my:"));
+  const missing = [...wanted.filter((id) => !(id in state.pictures)).map((id) => `t${id}`),
+                   ...memesWanted.filter((id) => !(id in state.memePictures)).map((id) => `m${id}`)].sort().join("|");
   if (!missing || missing === state.picturesAsked) return;
   state.picturesAsked = missing;
   try {
     const body = await ask("/v1/pictures");
     for (const id of wanted) state.pictures[id] = "";
-    for (const [id, url] of Object.entries((body && body.throws) || {})) {
-      if (/^data:image\/(webp|png|jpeg);base64,/.test(url)) state.pictures[id] = url;
+    for (const id of memesWanted) state.memePictures[id] = "";
+    for (const [key, into] of [["throws", state.pictures], ["memes", state.memePictures]]) {
+      for (const [id, url] of Object.entries((body && body[key]) || {})) {
+        if (/^data:image\/(webp|png|jpeg);base64,/.test(url)) into[id] = url;
+      }
     }
     draw();
   } catch {
@@ -672,7 +679,7 @@ function drawCatch(view) {
 }
 
 // Bits (user 2026-12-23): only where Twitch says this channel takes Bits in extensions, for the products set up in the
-// developer console (catch-<n>, throw-<n>). Twitch shows its own box to confirm; its receipt goes to the helper,
+// developer console (catch-<n>, throw-<n>, snap-<n>). Twitch shows its own box to confirm; its receipt goes to the helper,
 // which checks it before SprigCast plays the act.
 function bitsFor(sku) {
   return state.bitsOn ? state.products[sku] || 0 : 0;
@@ -836,7 +843,7 @@ function aimWords(tag) {
 }
 
 function drawPouch(view) {
-  const rows = ((state.acorn || {}).p || []).filter(([id]) => id !== "basket");
+  const rows = ((state.acorn || {}).p || []).filter(([id]) => !["basket", "snap", "snap_bits"].includes(id));
   if (!rows.length) return;
   view.append(section("Your Pouch", el("ul", { class: "menu" }, rows.map(([id, n]) => el("li", {},
     el("button", { type: "button", class: "link", onclick: () => { state.item = id; state.pay = "pouch"; draw(); } },
@@ -1066,7 +1073,7 @@ function spendParts() {
   const on = new Set(state.snapshot.on || []);
   const parts = [];
   if ((state.requests || []).length) parts.push(["requests", "Requests"]);
-  if (on.has("critter_memes") && state.memes && (state.memes.pics || []).length) parts.push(["memes", "Memes"]);
+  if (on.has("critter_memes") && memePicks().length) parts.push(["memes", "Memes"]);
   return parts;
 }
 
@@ -1095,20 +1102,50 @@ function drawRequests(view) {
     el("p", { class: "quiet small" }, `The streamer says yes or no. A no gives your ${pointsUnit()} back.`)));
 }
 
+// Critter Memes (user 2026-12-23): every critter (their art is in this zip), the streamer's own pictures, and their
+// webcam when they let viewers snap it, as a grid of small pictures; a mood picks the critter's pose and funny face
+const CAMERA_ICON = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
+  '<rect x="6" y="18" width="52" height="36" rx="8" fill="#8fd46b" stroke="#0b100d" stroke-width="3"/>' +
+  '<rect x="22" y="10" width="20" height="12" rx="4" fill="#8fd46b" stroke="#0b100d" stroke-width="3"/>' +
+  '<circle cx="32" cy="36" r="11" fill="#151c19" stroke="#0b100d" stroke-width="3"/>' +
+  '<circle cx="36" cy="32" r="3" fill="#fff"/></svg>');
+
+function memePicks() {
+  const memes = state.memes;
+  if (!memes) return [];
+  const out = memes.cam ? [["cam", "Snap the Streamer"]] : [];
+  out.push(...(memes.templates || []));  // free pictures that ship with it (before the 151 critters, to be seen)
+  if (memes.critters) for (const c of state.village) out.push([`c:${c.name.toLowerCase()}`, c.name]);
+  return out.concat(memes.pics || []);
+}
+
 function memePicture(id) {
+  if (id === "cam") return CAMERA_ICON;
+  if (id.startsWith("my:")) return state.memePictures[id] || "throws/custom.png";
+  if (id.startsWith("t:")) return `templates/${id.slice(2).replace(/[^a-z0-9_-]/gi, "")}.webp`;
   const critter = id.startsWith("c:") && state.village.find((c) => c.name.toLowerCase() === id.slice(2));
   return critter ? art(critter) : "throws/custom.png";
 }
 
 function drawMemes(view) {
   const memes = state.memes;
-  if (!memes.pics.some(([id]) => id === state.meme)) state.meme = memes.pics[0][0];
+  const picks = memePicks();
+  if (!picks.some(([id]) => id === state.meme)) state.meme = picks[0][0];
   const top = el("input", { type: "text", maxlength: "60", placeholder: "Top line", "aria-label": "Top line",
                             value: state.memeTop || "" });
   const bottom = el("input", { type: "text", maxlength: "60", placeholder: "Bottom line", "aria-label": "Bottom line",
                                value: state.memeBottom || "" });
-  const preview = el("div", { class: "meme" }, el("img", { src: memePicture(state.meme), alt: "" }),
-    el("b", { class: "top" }, state.memeTop || ""), el("b", { class: "bottom" }, state.memeBottom || ""));
+  const moods = memes.moods || [];
+  const moodName = (moods.find(([id]) => id === state.memeMood) || [, ""])[1];
+  const preview = el("div", { class: state.meme.startsWith("t:") ? "meme photo" : "meme" }, el("img", { src: memePicture(state.meme), alt: "" }),
+    el("b", { class: "top" }, state.memeTop || ""), el("b", { class: "bottom" }, state.memeBottom || ""),
+    state.meme.startsWith("c:") && moodName ? el("i", { class: "mood" }, moodName) : "");
+  if (!CALM && (picks.find(([id]) => id === state.meme) || [])[2]) {  // a film clip: moves here once picked, never in the grid
+    const film = preview.querySelector("img");
+    film.dataset.always = "1";
+    if (document.hidden || panelHidden) film.classList.add("resting");
+    else comeAlive(film, true);
+  }
   const keep = () => {
     state.memeTop = top.value;
     state.memeBottom = bottom.value;
@@ -1117,13 +1154,59 @@ function drawMemes(view) {
   };
   top.addEventListener("input", keep);
   bottom.addEventListener("input", keep);
-  const picker = el("select", { "aria-label": "Picture", onchange: (event) => { state.meme = event.target.value; draw(); } },
-    memes.pics.map(([id, name]) => el("option", { value: id, selected: id === state.meme }, name)));
-  view.append(section("Make a Meme", preview, picker, top, bottom,
-    el("button", { type: "button", class: "primary wide", onclick: () => act({ kind: "meme", id: state.meme,
-      top: top.value.trim(), bottom: bottom.value.trim() }, "Sending your meme…") },
-      memes.cost ? `Send · ${memes.cost.toLocaleString()} ${pointsUnit()}` : "Send"),
-    el("p", { class: "quiet small" }, memes.ask ? "It shows on stream once the streamer says yes." : "It shows on stream in turn.")));
+  // a grid of small pictures, found by name; pictures load only as they scroll into view
+  const find = el("input", { type: "search", placeholder: "Find a picture", "aria-label": "Find a picture",
+                             value: state.memeFind || "" });
+  const shown = () => picks.filter(([id, name]) => !state.memeFind || id === "cam"
+    || name.toLowerCase().includes(state.memeFind.toLowerCase()));
+  const grid = el("ul", { class: "pics", role: "listbox", "aria-label": "Picture" });
+  const fill = () => {
+    grid.replaceChildren(...shown().map(([id, name]) => el("li", {},
+      el("button", { type: "button", class: id === state.meme ? "on" : "", title: name, "aria-label": name,
+                     "aria-selected": id === state.meme ? "true" : "false",
+                     onclick: () => { state.meme = id; draw(); } },
+        el("img", { src: memePicture(id), alt: "", loading: "lazy" })))));
+  };
+  find.addEventListener("input", () => { state.memeFind = find.value; fill(); });
+  fill();
+  const parts = [preview, find, grid];
+  if (state.meme.startsWith("c:") && moods.length) {
+    parts.push(el("div", { class: "chips", role: "radiogroup", "aria-label": "Mood" }, moods.map(([id, name]) =>
+      el("button", { type: "button", class: `pill${id === state.memeMood ? " on" : ""}`, "aria-pressed": id === state.memeMood ? "true" : "false",
+                     onclick: () => { state.memeMood = id; draw(); } }, name))));
+  }
+  const cam = state.meme === "cam";
+  const snapSku = `snap-${memes.snap_bits || 0}`;
+  const snapBits = cam && memes.snap_bits ? bitsFor(snapSku) : 0;  // Snap the Streamer takes Bits on Twitch
+  const savedSnaps = cam ? pouchOf("snap") : 0;  // a snap the streamer said no to (or that couldn't show) is kept
+  let note = cam ? "A picture of the streamer's webcam is taken as you send it. The streamer sees it first."
+    : memes.ask ? "It shows on stream once the streamer says yes." : "It shows on stream in turn.";
+  if (snapBits || savedSnaps) note += " If it isn't shown, your snap is saved for next time.";
+  const body = () => ({ kind: "meme", id: state.meme, mood: state.meme.startsWith("c:") ? state.memeMood : "",
+                        top: top.value.trim(), bottom: bottom.value.trim(), credit: state.memeCredit });
+  let send;
+  if (savedSnaps) {
+    send = el("button", { type: "button", class: "primary wide", onclick: () => act({ ...body(), saved: true },
+      "Sending your meme…") }, `Send · Use a saved snap (${savedSnaps})`);
+  } else if (snapBits) {
+    send = el("button", { type: "button", class: "primary wide", onclick: () => buy(snapSku, body()) },
+      `Send · ${snapBits.toLocaleString()} Bits`);
+  } else if (cam && memes.snap_bits) {  // the streamer set a Bits price, but Bits aren't on for this channel here
+    send = el("button", { type: "button", class: "primary wide", disabled: true }, "Snap the Streamer needs Bits");
+  } else {
+    send = el("button", { type: "button", class: "primary wide", onclick: () => act(body(), "Sending your meme…") },
+      memes.cost ? `Send · ${memes.cost.toLocaleString()} ${pointsUnit()}` : "Send");
+  }
+  const credit = el("input", { type: "checkbox", class: "switch", role: "switch", checked: state.memeCredit,
+                              "aria-checked": state.memeCredit ? "true" : "false" });
+  credit.addEventListener("change", () => {
+    state.memeCredit = credit.checked;
+    credit.setAttribute("aria-checked", credit.checked ? "true" : "false");
+  });
+  parts.push(top, bottom,
+    el("label", { class: "check" }, credit, "Show my name on the meme"), send,
+    el("p", { class: "quiet small" }, note + (memes.wait && !snapBits ? ` You can send one every ${memes.wait} s.` : "")));
+  view.append(section("Make a Meme", el("div", { class: "meme-form" }, ...parts)));
 }
 
 // Quotes: the Chat Bot's latest

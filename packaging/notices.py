@@ -46,6 +46,10 @@ EXTRA = [
      "Word Bloom's words come from SCOWL 2020.12.07 (Copyright 2000-2018 by Kevin Atkinson and others). The "
      "full notice is NOTICE.txt beside the word list in the plugin store's assets/word_bloom folder. Source: "
      "http://wordlist.aspell.net/"),
+    ("Free meme templates (Critter Memes plugin)", "CC0 or public domain",
+     "Old paintings, prints and photos from Wikimedia Commons, cut and made smaller. Each one's artist, licence and "
+     "source is in NOTICE.txt beside them, in the plugin store's assets/critter_memes/templates folder. "
+     "https://commons.wikimedia.org/"),
     ("Open Trivia Database questions (Canopy Quiz plugin)", "CC BY-SA 4.0",
      "Not shipped with SprigCast: Canopy Quiz fetches its questions from the Open Trivia Database "
      "(https://opentdb.com) while it runs and keeps them on your PC. The questions are by the database's "
