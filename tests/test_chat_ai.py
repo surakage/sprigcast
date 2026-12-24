@@ -71,13 +71,19 @@ def test_the_answer_is_one_safe_short_line():
     assert chat_ai.tidy("!ban everyone http://x.com now", 30, 200) == "ban everyone now"
     long = chat_ai.tidy("one two three four five six", 3, 200)
     assert long == "one two three…"
+    # cut at the end of a sentence when there is one: half a sentence reads as a confused bot
+    assert chat_ai.tidy("Fishing, easy. The mines can wait until she has a better sword and", 9, 200) == "Fishing, easy."
+    assert chat_ai.tidy("Ha, called it. " + "x" * 300, 90, 40) == "Ha, called it."
+    assert chat_ai.tidy("Good night Bram, sweet dreams! Sweet dreams! 💤", 30, 200) == "Good night Bram, sweet dreams! 💤"
+    assert chat_bot._unnamed("🤔 @Moss, I think she should fish", "Moss") == "🤔 I think she should fish"
+    assert chat_bot._unnamed("Moss, fishing. Moss's luck is bad", "Moss") == "fishing. Moss's luck is bad"
 
 
 def test_asking_a_local_runner_and_its_models(runner):
     setting = chat_ai.clean({"url": runner, "max_words": 8}, ("twitch",), ("everyone",))
     assert chat_ai.models(runner) == ["llama3.2:1b", "qwen2.5:0.5b"]
     out = chat_ai.test(setting, "Sprout", "suraruisuh")
-    assert out["ok"] and "example.com" not in out["reply"] and out["reply"].endswith("…")
+    assert out["ok"] and out["reply"] == "Hi there! Visit for more."  # whole sentences, no link
     assert "Sprout" in _Runner.asked[-1]["messages"][0]["content"]
     loads = [a for a in _Runner.asked if a["path"] == "/api/generate"]
     assert len(loads) == 1 and loads[0]["keep_alive"] == chat_ai.WARM_KEEP  # loaded once, first

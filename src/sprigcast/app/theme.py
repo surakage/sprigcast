@@ -642,6 +642,16 @@ def mix(a: str, b: str, share: float) -> str:
     return "#%02x%02x%02x" % tuple(round((x + (y - x) * share) * 255) for x, y in zip(ra, rb))
 
 
+# (0.8 flat layout, user 12-23 9:19 PM CT "Strengthen them") the shared values of the flat look, one each so a later
+# answer is a token change: the pane fill on the BG well, the line between areas and rows (about CARD_EDGE: it must read
+# on a dim monitor too, Petal's separation rule), and the tinted bar a section's title sits on.
+PANE_FILL = PANEL
+PANE_LINE = mix(EDGE_STRONG, CARD_EDGE, 0.55)
+# (Petal README, Thyme 12-24) the bar is one step off the pane: lighter in Dark (#222f29 on #1a2520), darker in Light
+# (#ebe3d0 on #f6f2e8), where RAISED is lighter than the pane
+PANE_TITLE = mix(PANEL, RAISED, 0.6) if luminance(PANEL) < 0.5 else mix(PANEL, PANE_LINE, 0.18)
+
+
 # The header's round buttons each in a soft colour of their own (user 2026-12-04: "its specific colors so that they
 # can be seen but nothing over the top"): a hint of it in the disc and its edge, the icon in it.
 # One colour, one job (user 2026-12-04, colour sheet): Find = indigo, Menus = violet, Settings = orange.
@@ -853,6 +863,12 @@ _FILL_HOVER = tint("#e6ede9", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else _
 _FILL_PRESSED = tint("#cbd6d0", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else _own(BUTTON_PRESSED, 8)
 _RIM = tint("#6f867a", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else rim(BUTTON)
 BUTTON_FILL, BUTTON_RIM = _FILL, _RIM  # for pills that draw themselves (the header's status pill)
+
+
+def flat_pane(name: str, fill: str | None = None) -> str:
+    """(0.8 flat layout, user OK 12-23) A pane of the main window: one flat fill (PANEL unless given), no edge, no
+    corners, no gradient. Panes sit 1 px apart on PANE_LINE, which is the line between them (it must read)."""
+    return f"#{name} {{ background: {fill or PANE_FILL}; border: none; border-radius: 0px; }}"
 
 
 def button_style(radius: int = 13, padding: str = "6px 14px", selector: str = "QPushButton", extra: str = "") -> str:

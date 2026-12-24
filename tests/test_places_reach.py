@@ -69,7 +69,7 @@ def test_a_place_that_wont_connect_is_named_beside_go_live(app, tmp_path, monkey
         _wait(app, w)
         side = w.live_side
         assert set(w._unreachable) == {"kk"}  # a switched-off place isn't tried
-        assert side.unreachable.isVisibleTo(side.header_box) and "won't connect" in side.unreachable.text()
+        assert side.unreachable.isVisibleTo(side.header_box) and "won't connect" in side.unreachable.text().lower()
         assert "down.example refused the connection" in side.unreachable.toolTip()
         _tile, _name, note, _switch = side.place_rows["kk"]
         assert "Won't connect" in note.full_text()
