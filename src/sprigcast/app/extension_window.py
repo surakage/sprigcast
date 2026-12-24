@@ -285,7 +285,7 @@ class ExtensionWindow(RailWindow):
         super().__init__(page, parent if parent is not None else window)
         from sprigcast.app import platform_logos
 
-        mark = self.top.itemAt(1).widget()  # the Twitch logo beside the title, as every platform shows it
+        mark = self.top.itemAt(0).widget()  # the Twitch logo before the title, as every platform shows it
         mark.setPixmap(platform_logos.tile("twitch", 26))
         self.state_chip = QLabel()
         self.top.insertWidget(2, self.state_chip)
