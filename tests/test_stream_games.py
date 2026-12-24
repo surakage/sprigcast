@@ -847,7 +847,7 @@ def test_a_hooked_fish_comes_in_as_chat_reels_and_stays_at_the_hole_under_ice():
         return sum(x for x, _z in places) / 400, sum(z for _x, z in places) / 400, max(x for x, _z in places) - min(x for x, _z in places)
 
     far, near = middle(0.0), middle(1.0)
-    gap = lambda at: math.hypot(at[0] - pc.LAND[0], at[1] - pc.LAND[1])  # noqa: E731
+    gap = lambda at: math.hypot(at[0] - pc.LAND[0], at[1] - pc.LAND[1])
     assert gap(near) < gap(far) / 3 and near[2] < far[2]  # closer to the dock, and tired: shorter runs
     hole = middle(0.5, ice=True)
     assert abs(hole[0] - pc.BOBBER[0]) < 0.2 and hole[2] <= 1.0
