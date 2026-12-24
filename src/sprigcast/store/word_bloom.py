@@ -55,12 +55,15 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 77, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 78, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
+          "needs": ("The Chat Bot with Points on, for Leaves and hints (optional)",
+                    "The SprigCast Twitch extension, for viewers to play from the panel (optional)",
+                    "The internet, for the Global Board (optional)"),
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "A new look: a real flower, wooden letter tiles and real light on the card. Practice Round (right-click) lets you try the game before going live."}
+          "new": "Viewers can show one letter for everyone with Bits in the SprigCast Twitch extension (Show One Letter for Bits). The card has a new look with a real flower and wooden letter tiles."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -768,7 +771,36 @@ def extension_view(now: float, wall: float) -> dict | None:
     out = {"level": level.number, "letters": "".join(level.shown_letters()).upper(), "rows": rows[:24]}
     if level.ends is not None:
         out["ends"] = int(wall + level.ends - now)
+    if (_STATE.get("settings") or {}).get("bits_hint", True) and not _practicing():
+        out["boosts"] = [list(b) for b in BOOSTS]
     return out
+
+
+BOOSTS = (("hint", "Show One Letter", 50),)  # what the extension offers for Bits here: (id, label, Bits)
+
+
+def extension_boost(key: str, name: str, boost: str, now: float | None = None) -> tuple[bool, str]:
+    """A viewer used Bits in the Twitch extension for `boost`: (played, words for the viewer). "hint" shows one more
+    letter of a word still to find, for everyone: nobody holds the word and no Leaves change hands. When it can't
+    be played (no level on, nothing left to show) the extension keeps it for them to use later with no more Bits."""
+    settings = _STATE.get("settings")
+    if boost != "hint" or not (settings or {}).get("bits_hint", True):
+        return False, "Word Bloom doesn't have that."
+    level = GAME.level
+    if not settings or GAME.state != "playing" or _STATE["held"] or level is None or _practicing():
+        return False, "No level is being played right now."
+    now = time.monotonic() if now is None else now
+    hint = level.open_letter(now, GAME.rng)
+    if hint is None:
+        return False, "There's no letter left to show right now."
+    GAME.active_at = now
+    GAME.cue("bud")
+    GAME.note("hint", f"{name} showed a letter")
+    _keep_level(now)
+    log.info("word bloom: a letter was shown for Bits (%d showing in that word)", len(hint["shown"]))
+    _say(f"{name} showed a letter for everyone: look for the {len(hint['word'])}-letter word with a letter in it.",
+         settings, ("twitch",))
+    return True, f"A letter is showing in a {len(hint['word'])}-letter word, for everyone."
 
 
 # The controls: right-click, hotkeys, the Stream Deck, the phone ------------------------------------------------
@@ -1773,7 +1805,7 @@ class WordBloomSource(Source):
                 "music_track": "rotate", "idle_pause": True, "idle_s": word_bloom.IDLE_S_DEFAULT,
                 "when_failed": "over", "pass_bonus": word_bloom.PASS_BONUS_DEFAULT,
                 "duels": True, "duel_s": word_bloom.DUEL_S_DEFAULT, "duel_most": word_bloom.DUEL_MOST_DEFAULT,
-                "buy_hints": True, "hint_cost": word_bloom.HINT_COST_DEFAULT,
+                "buy_hints": True, "bits_hint": True, "hint_cost": word_bloom.HINT_COST_DEFAULT,
                 "hint_lock_s": word_bloom.HINT_LOCK_S_DEFAULT,
                 "new_viewer_tip": True, "say_milestones": True, "theme": "own",
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
@@ -1797,7 +1829,7 @@ class WordBloomSource(Source):
               "idle_pause": "Pause the Clock While Chat Is Quiet",
               "when_failed": "When a Level Isn't Passed",
               "duels": "Word Duels in Chat", "duel_s": "Duel Time", "duel_most": "Most Points to Put Up",
-              "buy_hints": "Hints for Points", "hint_cost": "Hint Cost",
+              "buy_hints": "Hints for Points", "bits_hint": "Show One Letter for Bits", "hint_cost": "Hint Cost",
               "hint_lock_s": "Word Is Theirs For",
               "pass_bonus": "Pass Bonus", "idle_s": "Quiet For",
               "new_viewer_tip": "Show New Viewers How to Play", "say_milestones": "Say Milestones", "theme": "Look", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
@@ -1814,7 +1846,7 @@ class WordBloomSource(Source):
                   "next_s": ("auto_restart", (True,)), "level_words": ("say_levels", (True,)),
                   "done_words": ("say_levels", (True,)), "winner_words": ("say_winner", (True,))}
     cards = (
-        ("Game", ("level_s", "find_wait_s", "first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "daily_bloom", "buy_hints", "hint_cost", "hint_lock_s", "duels", "duel_s", "duel_most",
+        ("Game", ("level_s", "find_wait_s", "first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "daily_bloom", "buy_hints", "hint_cost", "hint_lock_s", "bits_hint", "duels", "duel_s", "duel_most",
                   "idle_pause", "idle_s", "when_failed", "pass_bonus", "new_viewer_tip", "auto_restart", "next_s", "stars_skip", "only_live")),
         ("Chat", ("play_twitch", "play_youtube", "play_kick", "command", "give_leaves", "say_levels", "level_words",
                   "done_words", "say_finds", "say_milestones")),
@@ -1829,7 +1861,7 @@ class WordBloomSource(Source):
              ("The Game", ("level_s", "find_wait_s", "when_failed", "pass_bonus", "auto_restart", "next_s",
                            "stars_skip", "idle_pause", "idle_s")),
              ("Extras", ("first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "daily_bloom", "buy_hints",
-                         "hint_cost", "hint_lock_s", "duels", "duel_s", "duel_most")),
+                         "hint_cost", "hint_lock_s", "bits_hint", "duels", "duel_s", "duel_most")),
              ("Chat and the Board", ("new_viewer_tip", "say_levels", "level_words", "done_words", "say_finds",
                                      "say_milestones", "global_board", "monthly_reset", "say_winner", "winner_words")),
              ("Sound", ("sounds", "sound_level", "music", "music_track", "music_level")),
@@ -1837,7 +1869,7 @@ class WordBloomSource(Source):
                               "font")))
     long_text = ("level_words", "done_words", "winner_words")
     hints = {"level_s": "0 Means No Clock", "command": "No ! Needed",
-             "golden_word": "Triple Leaves", "daily_bloom": "Same Letters on Every Stream, Once a Day", "streaks": "Bonus for 3 Finds", "bonus_words": "1 Leaf", "duels": "Chat Starts One With !bloom Duel", "buy_hints": "Chat Asks With !bloom Hint", "pass_bonus": "Leaves for Each Word Found", "give_leaves": "Chat Bot Points"}  # (Petal) a label's brackets as its grey line
+             "golden_word": "Triple Leaves", "daily_bloom": "Same Letters on Every Stream, Once a Day", "streaks": "Bonus for 3 Finds", "bonus_words": "1 Leaf", "duels": "Chat Starts One With !bloom Duel", "buy_hints": "Chat Asks With !bloom Hint", "bits_hint": "50 Bits in the Twitch Extension, for Everyone", "pass_bonus": "Leaves for Each Word Found", "give_leaves": "Chat Bot Points"}  # (Petal) a label's brackets as its grey line
     sleeps = True
     keeps_picture = True
     sharp = True

@@ -1253,3 +1253,34 @@ def test_the_card_art_is_coloured_to_the_look_kept_and_never_breaks_a_paint(plug
     for i in range(plugin._ART_MOST * 2):
         plugin._art("tile", f"#{i:06x}")
     assert len(plugin._ART) <= plugin._ART_MOST
+
+
+def test_a_letter_for_bits_shows_for_everyone_and_is_kept_when_it_cannot_play(plugin):
+    """The Twitch extension's boost: one more letter of a word still to find, nobody holds the word, no Leaves
+    move. Not played (so the extension keeps it) with no level on, in practice, switched off, or nothing to show."""
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin._STATE["settings"] = settings
+    assert plugin.extension_boost("twitch:1", "Fern", "hint", 1.0)[0] is False  # no level yet
+    plugin._start(0.0, settings, 6, fresh=True)
+    level = plugin.GAME.level
+    assert plugin.extension_view(1.0, 1000.0)["boosts"] == [["hint", "Show One Letter", 50]]
+    played, words = plugin.extension_boost("twitch:1", "Fern", "hint", 2.0)
+    (word, hint), = level.hints.items()
+    assert played and "for everyone" in words and word != level.root and len(hint["shown"]) == 1
+    assert level.hint_of(word, 2.0) is None and level.hint_for("twitch:1", 2.0) == ""  # nobody holds it
+    row = next(r for r in plugin.view(3.0)["rows"] if r[0] == word)
+    assert row[8] == (tuple(hint["shown"]), "")
+    assert plugin.GAME.guess(word, "kick:9", "Ivy", "kick", 4.0, settings)  # anyone may answer it
+    assert plugin.extension_boost("twitch:1", "Fern", "other", 5.0)[0] is False
+    for _ in range(200):  # until every word shows all but one letter
+        if not plugin.extension_boost("twitch:1", "Fern", "hint", 6.0)[0]:
+            break
+    assert all(len(h["shown"]) <= len(w) - 1 for w, h in level.hints.items()) and level.root not in level.hints
+    assert "no letter left" in plugin.extension_boost("twitch:1", "Fern", "hint", 7.0)[1]
+    plugin._STATE["settings"] = {**settings, "bits_hint": False}
+    assert "boosts" not in plugin.extension_view(8.0, 1000.0)
+    assert plugin.extension_boost("twitch:1", "Fern", "hint", 8.0)[0] is False
+    plugin._STATE["settings"] = settings
+    plugin._STATE["practice"] = True
+    assert plugin.extension_boost("twitch:1", "Fern", "hint", 9.0)[0] is False
+    plugin._STATE["practice"] = False
