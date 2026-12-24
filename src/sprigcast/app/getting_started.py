@@ -370,8 +370,9 @@ def _field_style() -> str:
 
 
 def _row_style(name: str) -> str:
-    """A row inside a card: the raised fill and its own edge (brand rule: never a flat, borderless row)."""
-    return f"#{name} {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 14px; }}"
+    """(0.8 flat, Petal set 4) a flat row over a hairline, edge to edge in its pane."""
+    return (f"#{name} {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE};"
+            " border-radius: 0px; }")
 
 
 def _plain(label: QLabel, colour: str, weight: int = 400) -> QLabel:
@@ -400,8 +401,8 @@ class PlaceRow(QFrame):
         self.setObjectName("placeRow")
         self.setStyleSheet(_row_style("placeRow"))
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(14, 10, 14, 10)
-        outer.setSpacing(10)
+        outer.setContentsMargins(20, 8, 20, 8)
+        outer.setSpacing(8)
         row = QHBoxLayout()
         row.setSpacing(12)
         logo = QLabel()
@@ -629,24 +630,57 @@ class BloomTile(QWidget):
                    p.fontMetrics().elidedText(self.shown, Qt.TextElideMode.ElideRight, self.width()))
 
 
-def _section(title: str, icon_name: str = "", hue: str = "") -> tuple[QFrame, QVBoxLayout]:
-    """A step's own card (card.section) with its title; `icon_name` puts a small badge before it."""
+BAR_TALL = 40  # (0.8 flat) a pane's tinted title bar
+
+
+def _section(title: str, icon_name: str = "", hue: str = "", margins=(20, 12, 20, 14),
+             spacing: int = 12, top_line: bool = False) -> tuple[QFrame, QVBoxLayout]:
+    """(0.8 flat, Petal set 4) a pane's part: a tinted title bar over a hairline, then its contents, no card.
+    frame.head is the bar's row (a button can ride at its right); `icon_name` puts a small badge before the title."""
     from sprigcast.app import card as cards
 
-    frame, box = cards.section("", spacing=12)
-    box.setContentsMargins(18, 14, 18, 16)
-    head = QHBoxLayout()
+    frame = QFrame()
+    frame.setObjectName("guidePart")
+    frame.setStyleSheet("#guidePart { background: transparent; border: none; }")
+    outer = QVBoxLayout(frame)
+    outer.setContentsMargins(0, 0, 0, 0)
+    outer.setSpacing(0)
+    bar = QFrame()
+    bar.setObjectName("guideBar")
+    bar.setFixedHeight(BAR_TALL + (1 if top_line else 0))
+    over = f" border-top: 1px solid {theme.PANE_LINE};" if top_line else ""  # (a bar under another part)
+    bar.setStyleSheet(f"#guideBar {{ background: {theme.PANE_TITLE}; border: none;{over}"
+                      f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+    head = QHBoxLayout(bar)
+    head.setContentsMargins(20, 0, 20, 0)
     head.setSpacing(8)
     if icon_name:
         mark = QLabel()
-        mark.setPixmap(badge_icon(icon_name, hue or theme.ACCENT, 26).pixmap(QSize(26, 26)))
+        mark.setPixmap(badge_icon(icon_name, hue or theme.ACCENT, 22).pixmap(QSize(22, 22)))
         mark.setStyleSheet("background: transparent;")
         head.addWidget(mark)
-    head.addWidget(cards.section_title(title))
+    words = cards.section_title(title)
+    words.setStyleSheet(words.styleSheet() + f" font-size: {theme.SECTION_TITLE_PX - 1}px; background: transparent;")
+    head.addWidget(words)
     head.addStretch(1)
-    box.addLayout(head)
-    box.setAlignment(head, Qt.AlignmentFlag.AlignTop)
+    outer.addWidget(bar)
+    box = QVBoxLayout()
+    box.setContentsMargins(*margins)
+    box.setSpacing(spacing)
+    outer.addLayout(box)
+    frame.head = head
+    frame.bar = bar
     return frame, box
+
+
+def _hairline(vertical: bool = False) -> QFrame:
+    line = QFrame()
+    if vertical:
+        line.setFixedWidth(1)
+    else:
+        line.setFixedHeight(1)
+    line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+    return line
 
 
 class StepChip(QFrame):
@@ -702,7 +736,7 @@ class GettingStartedDialog(QDialog):
     SIDE_BY_SIDE = 1100  # narrower: Go Live or Record above Shape, so neither squeezes
 
     def paintEvent(self, event) -> None:  # noqa: N802
-        theme.paint_card_shadow(self, self._card)
+        """(0.8 flat, Petal 409) no drawn shadow round a flat pop-up: its 1 px edge only."""
 
     def __init__(self, parent: QWidget | None = None,
                  twitch_account: Callable[[], str | None] | None = None,
@@ -723,30 +757,37 @@ class GettingStartedDialog(QDialog):
         self.fetched: dict[str, object] = {}  # YouTube / Kick: service -> Fetched (account, key, server)
         self._drag = None
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 14, 20, 26)  # room for the shadow
+        outer.setContentsMargins(4, 4, 4, 4)  # (0.8 flat) no drawn shadow, just the card's 1 px edge
         card = QFrame()
         card.setObjectName("guideCard")
         card.setStyleSheet(f"#guideCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
-                           " border-radius: 24px; }")
-        self._card = card  # its shadow: drawn once per size, under it (paintEvent, theme.paint_card_shadow)
+                           " border-radius: 18px; }")
+        self._card = card
         outer.addWidget(card)
         root = QVBoxLayout(card)
-        root.setContentsMargins(28, 22, 28, 22)
-        root.setSpacing(16)
+        root.setContentsMargins(1, 1, 1, 1)  # the hairlines run edge to edge, inside the card's edge
+        root.setSpacing(0)
 
-        top = QHBoxLayout()
+        # (0.8 flat, Petal set 4) the head bar: the tile, the title, the steps at the right, a hairline under it
+        head_bar = QWidget()
+        head_bar.setObjectName("guideHead")
+        head_bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        head_bar.setStyleSheet(f"#guideHead {{ background: transparent; border: none;"
+                               f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        top = QHBoxLayout(head_bar)
+        top.setContentsMargins(20, 12, 20, 12)
         top.setSpacing(10)
-        self.title = QLabel(tt("Get started"))
-        font = self.title.font()
-        font.setPixelSize(24)
-        font.setWeight(font.Weight.ExtraBold)  # the V1 titles' weight
-        self.title.setFont(font)
-        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
-        top.addWidget(self.title)
         mark = QLabel()
         mark.setPixmap(icons.tile_icon("bloom", size=30).pixmap(QSize(30, 30)))
         mark.setStyleSheet("background: transparent;")
         top.addWidget(mark)
+        self.title = QLabel(tt("Get started"))
+        font = self.title.font()
+        font.setPixelSize(22)
+        font.setWeight(font.Weight.ExtraBold)  # the V1 titles' weight
+        self.title.setFont(font)
+        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
+        top.addWidget(self.title)
         top.addStretch(1)
         self.step_chips: dict[str, StepChip] = {}
         for i, (key, name) in enumerate(STEPS):
@@ -757,10 +798,10 @@ class GettingStartedDialog(QDialog):
                 top.addWidget(joint, 0, Qt.AlignmentFlag.AlignVCenter)
             self.step_chips[key] = StepChip(i + 1, name, lambda k=key: self._go_to(self._page_of(k)))
             top.addWidget(self.step_chips[key])
-        root.addLayout(top)
+        root.addWidget(head_bar)
 
         body = QHBoxLayout()
-        body.setSpacing(16)
+        body.setSpacing(0)
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
         self.questions_page = self._questions_page()
@@ -771,6 +812,7 @@ class GettingStartedDialog(QDialog):
         self.gear_page.setStyleSheet("background: transparent;")
         self.pages.addWidget(self.gear_page)
         body.addWidget(self.pages, 1)
+        body.addWidget(_hairline(vertical=True))  # (0.8 flat) two panes split by one line
         side = QVBoxLayout()  # (Petal 12-23) You Get hugs what's in it
         side.addWidget(self._you_get())
         side.addStretch(1)
@@ -789,7 +831,13 @@ class GettingStartedDialog(QDialog):
         self.pages_scroll.setWidget(holder)
         root.addWidget(self.pages_scroll, 1)
 
-        buttons = QHBoxLayout()
+        foot_bar = QWidget()  # (0.8 flat) the foot bar over its hairline
+        foot_bar.setObjectName("guideFoot")
+        foot_bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        foot_bar.setStyleSheet(f"#guideFoot {{ background: transparent; border: none;"
+                               f" border-top: 1px solid {theme.PANE_LINE}; }}")
+        buttons = QHBoxLayout(foot_bar)
+        buttons.setContentsMargins(20, 12, 20, 12)
         buttons.setSpacing(12)
         # A first start asked about Pip's tour in a pop-up of its own, the fourth in a row (user 2026-11-28:
         # "Fold them"): it is a switch here instead, and the tour starts once the set-up is done.
@@ -819,7 +867,7 @@ class GettingStartedDialog(QDialog):
         self.go.setDefault(True)
         self.go.clicked.connect(self._next)
         buttons.addWidget(self.go)
-        root.addLayout(buttons)
+        root.addWidget(foot_bar)
         self._size_to_screen()
         self._changed()
 
@@ -833,6 +881,7 @@ class GettingStartedDialog(QDialog):
             w, h = min(w, room.width() - 8), min(h, room.height() - 8)
         if w < self.SIDE_BY_SIDE:
             self._pair.setDirection(QBoxLayout.Direction.TopToBottom)
+            self._pair_line.hide()  # (one above the other: the bars split them)
         self.resize(w, h)
         # no taller than its tallest step needs at that width, so no card holds an empty patch
         self.layout().activate()
@@ -852,7 +901,7 @@ class GettingStartedDialog(QDialog):
         page.setStyleSheet("background: transparent;")
         root = QVBoxLayout(page)
         root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(16)
+        root.setSpacing(0)
 
         make, box = _section("What do you make?")
         self.content: dict[str, Choice] = {}
@@ -873,14 +922,16 @@ class GettingStartedDialog(QDialog):
 
         # side by side, one above the other where the window is narrow (their picks never squeeze)
         self._pair = pair = QBoxLayout(QBoxLayout.Direction.LeftToRight)
-        pair.setSpacing(16)
-        how, box = _section("Go live or record")
+        pair.setSpacing(0)
+        how, box = _section("Go live or record", top_line=True)
         self.mode_pick = Segmented(list(MODES))
         self.modes = self.mode_pick.buttons
         self.mode_pick.picked.connect(lambda _v: self._changed())
         box.addWidget(self.mode_pick)
         pair.addWidget(how, 1)
-        shape, box = _section("Shape")
+        self._pair_line = _hairline(vertical=True)
+        pair.addWidget(self._pair_line)
+        shape, box = _section("Shape", top_line=True)
         self.shape_pick = Segmented([(k, label) for k, label, _i in SHAPES])
         self.shapes = self.shape_pick.buttons
         self.shape_pick.picked.connect(lambda _v: self._changed())
@@ -899,23 +950,25 @@ class GettingStartedDialog(QDialog):
         page.setStyleSheet("background: transparent;")
         root = QVBoxLayout(page)
         root.setContentsMargins(0, 0, 0, 0)
-        self.places_box, box = _section("Where do you go live?")
+        self.places_box, box = _section("Where do you go live?", margins=(0, 0, 0, 12))
         self._place_list = QVBoxLayout()
-        self._place_list.setSpacing(10)
+        self._place_list.setSpacing(0)
         box.addLayout(self._place_list)
         self.place_rows: dict[str, PlaceRow] = {}
         self.places: dict[str, object] = {}  # place -> its switch
         for key in PLACES:
             self._add_place(key)
-        self.show_all = QPushButton("+  " + tt("Show all places"))
+        self.show_all = QPushButton("  " + tt("Show all places"))
+        self.show_all.setIcon(icons.icon("plus", theme.LABEL, 14))
         self.show_all.setCursor(Qt.CursorShape.PointingHandCursor)
         self.show_all.setToolTip(tr("Every place SprigCast can go live on"))
-        self.show_all.setStyleSheet(
-            f"QPushButton {{ background: transparent; color: {theme.LABEL}; border: 1px dashed {theme.SECTION_EDGE};"
-            " border-radius: 14px; padding: 12px; font-weight: 700; }"
-            f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; border-color: {theme.ACCENT}; }}")
+        self.show_all.setStyleSheet(  # (Petal set 4) a quiet line, not a box
+            f"QPushButton {{ background: transparent; color: {theme.LABEL}; border: none; border-radius: 13px;"
+            " padding: 6px 14px; font-weight: 700; }"
+            f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; background: {theme.SELECT_BG}; }}")
         self.show_all.clicked.connect(self._show_all_places)
-        box.addWidget(self.show_all)
+        box.addSpacing(12)
+        box.addWidget(self.show_all, 0, Qt.AlignmentFlag.AlignHCenter)
         box.addStretch(1)
         root.addWidget(self.places_box, 1)
         return page
@@ -952,15 +1005,17 @@ class GettingStartedDialog(QDialog):
         style = combo_style()
         page = QVBoxLayout(self.gear_page)
         page.setContentsMargins(0, 0, 0, 0)
-        frame, box = _section("Equipment")
+        frame, box = _section("Equipment", margins=(0, 0, 0, 12))
         self.look_again = QPushButton(tt("Look again"))
         self.look_again.setIcon(QIcon(icons.pixmap("reload", "#0b2236", 16)))
         self.look_again.setCursor(Qt.CursorShape.PointingHandCursor)
         self.look_again.setToolTip(tr("Plugged something in? List the devices again."))
+        from sprigcast.app.card import BAR_BUTTON
+
         self.look_again.setStyleSheet("QPushButton { border-radius: 15px; padding: 5px 16px; font-weight: 800; }"
-                                      + theme.APPLY_COLORS)
+                                      + theme.APPLY_COLORS + BAR_BUTTON)  # (0.8 flat) it rides in the bar
         self.look_again.clicked.connect(self._look_again)
-        box.itemAt(0).layout().addWidget(self.look_again)
+        frame.head.addWidget(self.look_again)
         self._device_rows: dict[str, tuple[QFrame, QComboBox, QLabel, QLabel]] = {}
 
         def device(key: str, icon_name: str, text: str) -> QComboBox:
@@ -968,7 +1023,7 @@ class GettingStartedDialog(QDialog):
             row.setObjectName("gearRow")
             row.setStyleSheet(_row_style("gearRow"))
             line = QHBoxLayout(row)
-            line.setContentsMargins(14, 10, 14, 10)  # (Petal 12-23) as tall as a Places row
+            line.setContentsMargins(20, 8, 20, 8)  # (Petal 12-23) as tall as a Places row
             line.setSpacing(12)
             mark = QLabel()
             mark.setPixmap(icons.tile_icon(icon_name, size=36).pixmap(QSize(36, 36)))
@@ -1006,6 +1061,7 @@ class GettingStartedDialog(QDialog):
                       theme.MUTED)
         note.setWordWrap(True)
         note.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        note.setContentsMargins(20, 0, 20, 0)
         box.addWidget(note)
         page.addWidget(frame)
         page.addStretch(1)  # (Petal 12-23) the card hugs its rows
@@ -1064,7 +1120,7 @@ class GettingStartedDialog(QDialog):
     def _you_get(self) -> QFrame:
         frame, box = _section("You get")
         frame.setMinimumWidth(330)  # (room for 3 pictures) what's in it never moves the step's edge
-        self.you_get_title = box.itemAt(0).layout().itemAt(0).widget()
+        self.you_get_title = frame.head.itemAt(0).widget()
         self.bloom_tiles = QGridLayout()
         self.bloom_tiles.setHorizontalSpacing(12)
         self.bloom_tiles.setVerticalSpacing(10)
@@ -1077,7 +1133,7 @@ class GettingStartedDialog(QDialog):
         box.addWidget(self.colour_key)
         rule = QFrame()
         rule.setFixedHeight(1)
-        rule.setStyleSheet(f"background: {theme.SECTION_EDGE}; border: none;")
+        rule.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
         box.addWidget(rule)
         self.setup_lines = QVBoxLayout()
         self.setup_lines.setSpacing(10)

@@ -29,6 +29,7 @@ class PluginsWindow(RailWindow):
     ICON = "plug"
     SIZE = (1240, 820)
     BASE = (("store", "Store", "plug"), ("yours", "Your Plugins", "plugleaf"))
+    EDGE_PAGES = frozenset({"store", "yours"})
 
     def __init__(self, window, page: str = "store", parent: QWidget | None = None, known=None):
         """window: the main window (its plugins folder, garden, previews). known: (the store's plugins, their
@@ -108,7 +109,7 @@ class PluginsWindow(RailWindow):
 
                 row = QListWidgetItem()
                 row.setFlags(Qt.ItemFlag.NoItemFlags)
-                row.setSizeHint(QSize(0, 25))
+                row.setSizeHint(QSize(0, 27))  # (as RailWindow: 25 left the line 0 px tall, Petal set 4)
                 self.rail.insertItem(at, row)
                 self.rail.setItemWidget(row, _Rule())
             elif entry[0] not in have:
@@ -162,7 +163,11 @@ class PluginsWindow(RailWindow):
         mine = self.store.mine.parentWidget()  # (Your Plugins › Made by You has them: not twice)
         if mine is not None and mine is not self.store.browse:
             mine.hide()
-        holder.layout().addWidget(_scrolled(self.store))
+        from sprigcast.app.rail_window import edge_page
+
+        scroll, page = edge_page()  # (0.8 flat, Petal set 5) the store's bars and grid run to the pane's edges
+        page.layout().addWidget(self.store)
+        holder.layout().addWidget(scroll)
         self._sw.line_up_labels(self.store)
         if getattr(self, "_find", ""):
             self.store.search.setText(self._find)
@@ -182,13 +187,27 @@ class PluginsWindow(RailWindow):
         self.accept()
 
     def page_yours(self) -> QWidget:
-        from sprigcast.app.settings_window import _page, _scrolled
+        from PySide6.QtWidgets import QScrollArea
 
-        self._yours = _page(stretch=False)
+        # (0.8 flat, Petal set 4) tinted bars and flat rows to the pane's edges, as one scrolling page
+        self._yours = QWidget()
+        self._yours.setObjectName("flatYours")
+        self._yours.setStyleSheet("#flatYours { background: transparent; }")
+        box = QVBoxLayout(self._yours)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(0)
         self._fill_yours()
-        return _scrolled(self._yours)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("QScrollArea { background: transparent; } QScrollArea > QWidget > QWidget"
+                             " { background: transparent; }")
+        scroll.setWidget(self._yours)
+        return scroll
 
     def _fill_yours(self) -> None:
+        from sprigcast.app import card as card_parts
         from sprigcast.app.empty import EmptyState
 
         box = self._yours.layout()
@@ -197,20 +216,29 @@ class PluginsWindow(RailWindow):
             if item.widget() is not None:
                 item.widget().deleteLater()
         added = sorted(self.added(), key=lambda p: p.name.lower())
-        card = QGroupBox(tt("From the Store"))
-        rows = QVBoxLayout(card)
-        rows.setSpacing(8)
+        section, rows = card_parts.flat_section("From the Store", spacing=0, margins=(0, 0, 0, 0))
+        section.bar.setStyleSheet(section.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
+        if added:
+            line = card_parts.flat_bar_row(section)
+            line.addStretch(1)
+            count = QLabel(tr("{n} Installed", n=len(added)))
+            count.setStyleSheet(f"color: {theme.MUTED}; font-weight: 700; background: transparent; border: none;"
+                                f" padding: 0px;")
+            line.addWidget(count)
         if not added:
-            rows.addWidget(EmptyState("No plugins added yet. The Store has alerts, chat games, timers and more.",
-                                      tt("Open the Store"), lambda: self.open_page("store"), green=True))
-        for plugin in added:
-            rows.addWidget(self._yours_row(plugin))
-        box.addWidget(card)
+            empty = QWidget()
+            pad = QVBoxLayout(empty)
+            pad.setContentsMargins(24, 12, 20, 12)
+            pad.addWidget(EmptyState("No plugins added yet. The Store has alerts, chat games, timers and more.",
+                                     tt("Open the Store"), lambda: self.open_page("store"), green=True))
+            rows.addWidget(empty)
+        for i, plugin in enumerate(added):
+            rows.addWidget(self._yours_row(plugin, last=i == len(added) - 1))
+        box.addWidget(section)
         box.addWidget(self._own_card())
-        box.addStretch(1)  # (Petal) cards hug what's in them
-        self._sw.line_up_labels(self._yours)
+        box.addStretch(1)
 
-    def _yours_row(self, plugin) -> QWidget:
+    def _yours_row(self, plugin, last: bool = False) -> QWidget:
         from sprigcast.app.plugin_store_page import tile_of
 
         name, kind = tile_of(plugin)
@@ -228,23 +256,26 @@ class PluginsWindow(RailWindow):
         from PySide6.QtWidgets import QFrame
 
         row = QFrame()
-        row.setObjectName("setRow")  # Settings' raised line
+        row.setObjectName("flatPluginRow")  # (0.8 flat) a flat row over a hairline, edge to edge
+        under = "" if last else f" border-bottom: 1px solid {theme.PANE_LINE};"  # (the next bar draws the last line)
+        row.setStyleSheet(f"#flatPluginRow {{ background: transparent; border: none;{under} }}")
         h = QHBoxLayout(row)
-        h.setContentsMargins(12, 8, 12, 8)
+        h.setContentsMargins(24, 7, 20, 7)  # (flat_section's bar words sit 24 px in)
         h.setSpacing(12)
         tile = QLabel()
         tile.setPixmap(icons.tile_icon(name, kind, 28).pixmap(QSize(28, 28)))
-        tile.setStyleSheet("background: transparent;")
-        label.setStyleSheet("background: transparent;")
+        tile.setStyleSheet("background: transparent; border: none;")
+        label.setStyleSheet("background: transparent; border: none;")
         h.addWidget(tile)
         h.addWidget(label, 1)
         h.addWidget(open_it)
         return row
 
-    def _own_card(self) -> QGroupBox:
+    def _own_card(self) -> QWidget:
         """Plugins you made yourself (.py files in the plugins folder), as the Store said before."""
-        card = QGroupBox(tt("Made by You"))
-        box = QVBoxLayout(card)
+        from sprigcast.app import card as card_parts
+
+        section, box = card_parts.flat_section("Made by You", spacing=6, margins=(24, 12, 20, 14))
         report = getattr(self.window_, "plugin_report", None)
         store = {f"{p.id}.py" for p in (self._known[0] if self._known is not None else [])}
         lines = []
@@ -256,8 +287,7 @@ class PluginsWindow(RailWindow):
         text = QLabel("<br>".join(lines) if lines else tr("None yet."))
         text.setTextFormat(Qt.TextFormat.RichText)
         text.setWordWrap(True)
-        if not lines:
-            text.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
+        text.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
         box.addWidget(text)
         hint = QLabel(tr("Made your own? Put its .py file in the plugins folder and restart SprigCast. Plugins can do "
                          "anything SprigCast can, so only add ones you trust."))
@@ -266,16 +296,16 @@ class PluginsWindow(RailWindow):
         box.addWidget(hint)
         folder = getattr(self.window_, "_open_plugins_folder", None)
         if folder is not None and getattr(self.window_, "plugins_dir", None) is not None:
+            # (Petal set 3/4) Open Plugins Folder rides on the "Made by You" bar
             button = QPushButton(tt("Open Plugins Folder"))
-            button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.CANCEL_COLORS)
+            button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.CANCEL_COLORS + card_parts.BAR_BUTTON)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setAutoDefault(False)
             button.clicked.connect(folder)
-            line = QHBoxLayout()
-            line.addWidget(button)
+            line = card_parts.flat_bar_row(section)
             line.addStretch(1)
-            box.addLayout(line)
-        return card
+            line.addWidget(button)
+        return section
 
     def _plugin_page(self, plugin_id: str) -> QWidget:
         from sprigcast.app.settings_window import _page, _scrolled

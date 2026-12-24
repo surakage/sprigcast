@@ -51,6 +51,25 @@ def room_for_bold(button: QPushButton) -> None:
     button.setMinimumWidth(need)
 
 
+def same_width(buttons) -> None:
+    """(user 2026-12-24 "make sure they stay flush") the sides of a pick all as wide as the widest, lit or not, so
+    the picked one fills its share of the pill exactly and no side has more room at its end than another."""
+    buttons = list(buttons)
+    if len(buttons) < 2:
+        return
+    widest = max(getattr(button, "_own_least", button.minimumWidth()) for button in buttons)  # (room_for_bold's)
+    for button in buttons:
+        button._own_least = getattr(button, "_own_least", button.minimumWidth())
+    for button in buttons:
+        font = QFont(button.font())
+        font.setWeight(QFont.Weight.Bold)  # the lit one's weight, so the words never outgrow it once picked
+        text = button.text().replace("&&", "&")
+        bold = QFontMetrics(font).horizontalAdvance(text) - button.fontMetrics().horizontalAdvance(text)
+        widest = max(widest, button.sizeHint().width() + max(0, bold))
+    for button in buttons:
+        button.setMinimumWidth(widest)
+
+
 class Segmented(QFrame):
     """Quick picks: choices is [(value, label), ...]. picked(value) when the person clicks one."""
 
@@ -79,6 +98,8 @@ class Segmented(QFrame):
             self.group.addButton(button)
             row.addWidget(button)
             self.buttons[data] = button
+        if len(self.buttons) == 2:  # (user 2026-12-24 "make sure they stay flush") two sides, one width
+            same_width(self.buttons.values())
         self.setSizePolicy(self.sizePolicy().Policy.Fixed, self.sizePolicy().Policy.Fixed)
         self.set_value(value)
 
