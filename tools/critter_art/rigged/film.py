@@ -112,8 +112,38 @@ def gallop(m, i, n):
 TAIL_RUN = [float(v) for v in os.environ.get("TAIL", "1.4,0.8").split(",")]
 
 
+STAGE = ("spawn", "call", "alarm", "flail", "burst", "look")  # Critter Catch's own moves
+ROUND = ("alarm", "flail")  # (these two go round and round)
+
+
+def _near(run, i, action, reach=2):
+    """The pictures either side of this one, with how much each counts: a rigged body is eased through the app's
+    poses, which were drawn for a flat cut-out and jump from one to the next."""
+    n = len(run)
+    if action not in ROUND and i == n - 1:  # it ends exactly on its last pose, so the next move starts clean
+        return [(run[i], 1)]
+    out = []
+    for d in range(-reach, reach + 1):
+        j = (i + d) % n if action in ROUND and i + d >= 0 else min(n - 1, max(0, i + d))
+        out.append((run[j], reach + 1 - abs(d)))
+    return out
+
+
+def _lift(P, s, lead):
+    want = P["front"] if s == lead else P["back"]
+    if want is None:
+        return 0.0, 0.0
+    k = min(1.0, max(0.0, (want[1] - .38) / .55))
+    return k * k * (3 - 2 * k), (abs(want[0]) - .44) / .10
+
+
 def frame(m, action, i, run):
     P = run[i]
+    if action in STAGE:  # eased, and squashed half as hard: fur and bones can't flatten the way a drawing can
+        near = _near(run, i, action, 1)
+        tot = sum(w for _p, w in near)
+        P = {**P, **{k: sum(p[k] * w for p, w in near) / tot for k in ("sx", "sy", "up", "lean", "tilt", "lift", "sway")}}
+        P["sx"], P["sy"] = 1 + (P["sx"] - 1) * .55, 1 + (P["sy"] - 1) * .55
     if action == "sleep":
         P = {**P, "tilt": 0, "lean": 0}
     side = action in SIDE
@@ -159,6 +189,14 @@ def frame(m, action, i, run):
                 hands[s] = (s * (.22 + .10 * k), -.12 + .10 * k, -.20 - .14 * k)
                 opens[s] = .5
                 paws[s] = (None, (-s * .5, .85, 0))
+            elif action in STAGE:  # the arms ease up and down through the pictures either side
+                near = _near(run, i, action)
+                tot = sum(w for _p, w in near)
+                k = sum(_lift(p, s, lead)[0] * w for p, w in near) / tot
+                swing = sum(_lift(p, s, lead)[1] * w for p, w in near) / tot
+                hands[s], poles[s] = raised(m, s, k, swing)
+                opens[s] = .45 + .55 * k
+                rolls[s] = -s * math.pi * k
             elif want is None:
                 sw = math.sin(step * tau + (math.pi if s > 0 else 0)) * stride if step is not None else 0.0
                 hands[s] = (s * .22, -.07 - .19 * sw, -.37 + .06 * abs(sw))
