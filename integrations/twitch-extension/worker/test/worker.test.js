@@ -577,3 +577,29 @@ test("a lone drawing nobody takes is gone after ten minutes, with no other drawi
   assert.deepEqual(await storage.get("drawings"), []);
   assert.ok(storage.alarm > start + 29 * 24 * 3600 * 1000);  // back to the 30 day forget
 });
+
+test("Lucky Leaf Wheel acts are free and checked for shape", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const app = `42.${key}`;
+  const act = (id, body) => jwt({ role: "viewer", user_id: id }).then((token) => call(env, "/v1/act", { method: "POST", token, body }));
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: await jwt({ role: "viewer" }), body: { kind: "wheel", do: "letter", value: "T", round: "ab1" } })).status, 403);
+  assert.equal((await act("1", { kind: "wheel", do: "letter", value: "T" })).status, 409);  // no puzzle named
+  assert.equal((await act("2", { kind: "wheel", do: "letter", value: "t", round: "ab1" })).status, 409);
+  assert.equal((await act("3", { kind: "wheel", do: "hack", value: "T", round: "ab1" })).status, 409);
+  assert.equal((await act("4", { kind: "wheel", do: "buy", value: "T", round: "ab1" })).status, 409);
+  assert.equal((await act("5", { kind: "wheel", do: "solve", value: "  ", round: "ab1" })).status, 409);
+  assert.equal((await act("6", { kind: "wheel", do: "pick", value: "C D M", round: "ab1" })).status, 409);
+  assert.equal((await act("7", { kind: "wheel", do: "letter", value: "T", round: "ab1" })).status, 200);
+  assert.equal((await act("8", { kind: "wheel", do: "solve", value: "  a stitch\u0007 in time " + "x".repeat(90), round: "ab1" })).status, 200);
+  assert.equal((await act("9", { kind: "wheel", do: "pick", value: "c, d, m, a", round: "ab1" })).status, 200);
+  assert.equal((await act("10", { kind: "wheel", do: "join" })).status, 200);
+  const { acts } = await (await call(env, "/v1/picks", { token: app })).json();
+  assert.deepEqual(acts.map((a) => [a.user, a.kind, a.do, a.value, a.round]), [
+    ["7", "wheel", "letter", "T", "ab1"], ["8", "wheel", "solve", ("a stitch  in time " + "x".repeat(90)).slice(0, 60), "ab1"],
+    ["9", "wheel", "pick", "CDMA", "ab1"], ["10", "wheel", "join", undefined, ""]]);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["wheel_puzzle"] } });
+  assert.equal((await act("11", { kind: "wheel", do: "letter", value: "T", round: "ab1" })).status, 409);
+});

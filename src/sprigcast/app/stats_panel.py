@@ -373,7 +373,9 @@ class StatsPanel(QWidget):
         # Header
         level = {"Busy": "watch", "Struggling": "bad"}.get(word, "good")
         colour = {"watch": _watch(), "bad": theme.BAD}.get(level, _good())
-        self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
+        from sprigcast.app import status_mark
+
+        status_mark.show(self.dot, level, colour, 12)
         self.status.setText(" · ".join(x for x in (tt(word), clock) if x) or tt(word))
         lines.append(" · ".join(x for x in (word, clock) if x))
         # This PC

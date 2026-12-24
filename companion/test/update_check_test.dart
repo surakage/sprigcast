@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
@@ -187,6 +188,25 @@ void main() {
     await tester.tap(find.byKey(const Key('updateLater')));
     await tester.pumpAndSettle();
     expect(await asked, isNull);
+  });
+
+  testWidgets('a copy Play did not install is told so, not that Play is out of reach', (tester) async {
+    final ctx = await app(tester);
+    final src = UpdateSources(
+      android: () async => throw PlatformException(
+        code: 'TASK_FAILURE',
+        message: '-10: Install Error(-10): The app is not owned by any user on this device.',
+      ),
+    );
+    final said = await checkForUpdateNow(ctx, platform: TargetPlatform.android, storeName: 'play', sources: src);
+    expect(said, contains("Isn't From Google Play"));
+    final broken = UpdateSources(
+      android: () async => throw PlatformException(code: 'TASK_FAILURE', message: '-6: x'),
+    );
+    expect(
+      await checkForUpdateNow(ctx, platform: TargetPlatform.android, storeName: 'play', sources: broken),
+      contains("Couldn't Reach"),
+    );
   });
 
   testWidgets('a failed update says why and stays open; Later closes', (tester) async {

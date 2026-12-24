@@ -114,17 +114,22 @@ Future<UpdateOffer?> Function()? _lookFor(TargetPlatform? platform, String store
       : null;
 }
 
-/// Looks once: ok false when the store couldn't be reached.
-Future<({bool ok, UpdateOffer? offer})> _look(Future<UpdateOffer?> Function() look) async {
+/// Play's answer for a copy it didn't install (Install Error(-10): "The app is not owned by any user on this device").
+bool _notFromPlay(Object e) =>
+    e is PlatformException && RegExp(r'\(-10\)|not owned').hasMatch('${e.message} ${e.details}');
+
+/// Looks once: ok false when the store couldn't be reached, stranger when the store didn't install this copy.
+Future<({bool ok, bool stranger, UpdateOffer? offer})> _look(Future<UpdateOffer?> Function() look) async {
   UpdateOffer? offer;
   try {
     offer = await look();
   } catch (e) {
-    PhoneLog.add('update check: could not look: $e');
-    return (ok: false, offer: null);
+    final stranger = _notFromPlay(e);
+    PhoneLog.add(stranger ? 'update check: this copy is not from Google Play' : 'update check: could not look: $e');
+    return (ok: false, stranger: stranger, offer: null);
   }
   PhoneLog.add('update check: ${offer == null ? 'up to date' : 'found ${offer.version}'}');
-  return (ok: true, offer: offer);
+  return (ok: true, stranger: false, offer: offer);
 }
 
 /// Menu > Updates: looks right away and answers in words, or shows the pop-up (then answers null).
@@ -143,6 +148,7 @@ Future<String?> checkForUpdateNow(
         : t("This Is A Test Copy, So Google Play Can't Update It.");
   }
   final found = await _look(look);
+  if (found.stranger) return t("This Copy Isn't From Google Play. Install It From There To Get Updates.");
   if (!found.ok) {
     return p == TargetPlatform.iOS
         ? t("Couldn't Reach The App Store. Try Again Later.")

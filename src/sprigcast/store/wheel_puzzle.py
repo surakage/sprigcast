@@ -60,12 +60,12 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 log = logging.getLogger(__name__)
 
 NAME = "Lucky Leaf Wheel"
-PLUGIN = {"id": "wheel_puzzle", "name": NAME, "version": 73, "adds": "Source",
+PLUGIN = {"id": "wheel_puzzle", "name": NAME, "version": 74, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
                    "viewers earn Leaves.",
-          "new": "New: a Bonus Round for the top scorer, and Platform Teams: Twitch, YouTube and Kick as rivals."}
+          "new": "New: Twitch viewers can play from the SprigCast extension: tap a letter, send an answer."}
 
 KIND = "wheel_puzzle"
 CHAT_READERS.add(KIND)
@@ -403,6 +403,166 @@ def look_now(api) -> None:
 
 
 _TIMER = community.every(1000, look_now)
+
+
+# The Twitch extension: the board, and a viewer's taps played as if typed in Twitch chat ---------------------------
+
+EXTENSION_DOES = ("letter", "solve", "join", "spin", "buy", "pick")
+
+
+def _wall_at(name: str, at: float, now: float, wall: float) -> int:
+    """A game time as Unix seconds, worked out once for each new time: the two clocks drift a little, and a time
+    that flipped by a second now and then would send the whole snapshot to every viewer again (Heather, PR 2422)."""
+    kept = _STATE.setdefault("walls", {})
+    if kept.get(name, (None, 0))[0] != at:
+        kept[name] = (at, round(wall + at - now))
+    return kept[name][1]
+
+
+def extension_view(now: float, wall: float) -> dict | None:
+    """The puzzle for the extension's Wheel page, while a game is on (extension_link, the UI thread). Nothing in it
+    changes from second to second: a turn's end is sent as a time (Unix seconds) and the page counts down. Names
+    only, never a viewer's id, and never anything a viewer typed."""
+    settings = _STATE.get("settings")
+    if not settings or GAME.state in ("stopped", "over") or not settings.get("play_twitch", True):
+        return None
+    game = GAME
+    out: dict[str, Any] = {"id": game.puzzle_id, "state": "paused" if game.held else game.state, "mode": game.mode,
+                           "kind": game.kind, "round": game.round, "rounds": len(game.puzzles),
+                           "top": [[p.name[:20], p.total] for p in game.ranked()[:3]]}
+    if game.state == "joining":
+        out["joined"] = len(game.joined)
+    if game.puzzle is not None and game.state != "joining":
+        out["cat"] = game.puzzle.category[:24]
+        out["board"] = game.board()
+        out["used"] = "".join(game.called)
+        if game.spin is not None and game.state != "spinning":
+            out["wedge"] = wp.wedge_label(game.spin.wedge)
+        if game.kind == "speed" and game.state != "spinning":
+            out["wedge"] = f"{game.speed_value:,}"
+    ticking = game.state in ("joining", "calling", *wp.BONUS_STATES) and game.until != float("inf")
+    if ticking and not game.held and game.claim is None:
+        out["ends"] = _wall_at("ends", game.until, now, wall)
+        if game.state == "calling" and game.opens_at > now:
+            out["opens"] = _wall_at("opens", game.opens_at, now, wall)
+    if game.state == "calling":
+        mover = game.players.get(game.mover or "") if game.kind == "spin" else None
+        if mover is not None:
+            out["mover"] = mover.name[:20]
+        out["spun"] = game.spin is not None
+        if game.mode == "contestants":
+            out["vowel"] = int(community.number(settings, "vowel_cost", wp.VOWEL_COST_DEFAULT, 0, 100000))
+    if game.claim is not None and not game.held:
+        out["solving"] = game.claim[1][:20]
+        out["ends"] = _wall_at("solving", game.claim[3], now, wall)
+    if game.kind == "bonus":
+        player = game.players.get(game.bonus_player or "")
+        out["bonus"] = player.name[:20] if player else ""
+    if game.state == "between":
+        solver = game.players.get(game.solver or "")
+        out["solver"] = solver.name[:20] if solver else ""
+    if settings.get("solve_lock", True):
+        out["lock"] = True
+    return out
+
+
+def _told(events: list[dict] | None, name: str, settings: dict[str, Any]) -> str:
+    """What one viewer's act did, in words for them alone ("" when the game took nothing from it)."""
+    for event in events or ():
+        kind = event["kind"]
+        if kind in ("solved", "bonus_won") and event.get("name") == name:
+            return f"You solved it: {event['answer']}!"
+        if kind == "wrong_solve" and event.get("name") == name:
+            wait = int(community.number(settings, "solve_wait_s", wp.SOLVE_WAIT_S_DEFAULT, 0, 300))
+            return "Not it." + (f" You can try again in {wait} seconds." if wait and GAME.mode != "contestants" else "")
+        if kind == "claim":
+            return f"The puzzle is yours for {event['secs']} seconds: send the whole answer."
+        if kind == "bad_letter":
+            return f"{event['letter']} can't be called now."
+        if kind == "bonus_bad":
+            return "Pick 3 new consonants and 1 new vowel."
+        if kind == "bonus_letters":
+            return f"Your letters are in. {event['secs']} seconds: send the answer!"
+    return ""
+
+
+def from_viewer(key: str, name: str, do: str, value: str, puzzle: str, now: float | None = None) -> str:
+    """A tap or an answer from the SprigCast Twitch extension (extension_acts, the UI thread), played exactly as if
+    typed in Twitch chat. What to tell that viewer. An answer is only compared with the puzzle: it is never shown,
+    said in chat or written to the log."""
+    settings = _STATE.get("settings")
+    if not settings or GAME.state in ("stopped", "over"):
+        return f"{NAME} isn't being played right now."
+    if not settings.get("play_twitch", True):
+        return f"{NAME} isn't open to Twitch right now."
+    if do not in EXTENSION_DOES:
+        return ""
+    if puzzle != GAME.puzzle_id and do != "join":
+        return "That puzzle is over. The new one is up now."
+    if GAME.held:
+        return "The game is paused."
+    now = time.monotonic() if now is None else now
+    game, state = GAME, GAME.state
+    mine = game.mode == "contestants" and game.kind == "spin"  # turns: only the contestant at the wheel plays
+    if do == "join":
+        if state != "joining":
+            return "Seats are only taken at the start of a game."
+        return "You're in the draw for a seat!" if game.join(key, name, "twitch", settings) else "You're already in."
+    if do == "pick":
+        if state != "bonus_pick" or key != game.bonus_player:
+            return "Only the Bonus Round player picks letters."
+        events = game.bonus_letters(key, value, now, settings)
+        _happened(events, settings)
+        return _told(events, name, settings) or "Pick 3 new consonants and 1 new vowel."
+    if do == "solve":
+        if state in wp.BONUS_STATES:
+            if key != game.bonus_player:
+                return "Only the Bonus Round player answers this one."
+            if state != "bonus_solve":
+                return "Pick your letters first."
+            events = game.bonus_guess(key, value, now, settings)
+            _happened(events, settings)
+            return _told(events, name, settings) or "Not it. Keep trying!"
+        if game.claim is not None and game.claim[0] != key:
+            return f"{game.claim[1]} is solving right now."
+        if mine and key != game.mover:
+            return "Only the contestant at the wheel can solve."
+        if key in game.locked:
+            return "You've had your try at this one."
+        wait = game.wrong_until.get(key, 0) - now
+        if wait > 0:
+            return f"You can try again in {int(math.ceil(wait))} seconds."
+        if not value.strip():
+            events = game.claim_solve(key, name, "twitch", now, settings) if settings.get("solve_lock", True) else []
+        else:
+            events = game.solve(key, name, "twitch", value, now, settings)
+        _happened(events, settings)
+        return _told(events, name, settings) or "The puzzle can't be solved right now."
+    if do in ("spin", "buy") or (do == "letter" and mine):
+        if not mine:
+            return "The wheel spins by itself in this game."
+        if key != game.mover:
+            mover = game.players.get(game.mover or "")
+            return f"It's {mover.name}'s turn." if mover else "It isn't your turn."
+        events = game.move(key, do, value[:1], now, settings)
+        _happened(events, settings)
+        if events is None:
+            return "Spin first." if do != "spin" and game.spin is None and do == "letter" else "Not right now."
+        return _told(events, name, settings) or {"spin": "The wheel is spinning!", "buy": f"You bought {value[:1].upper()}.",
+                                                 "letter": f"You called {value[:1].upper()}."}[do]
+    # a letter in Everyone Plays or the Speed Round: one each call, the first counts
+    letter = value[:1].upper()
+    if game.claim is not None:
+        return f"{game.claim[1]} is solving right now."
+    if state != "calling" or game.spin is None and game.kind != "speed":
+        return "Letters open when the wheel stops."
+    if now < game.opens_at:
+        return "Letters open in a moment."
+    if key in game.votes:
+        return f"Your letter this turn is {game.votes[key][0]}."
+    if not game.vote(key, name, "twitch", letter, now):
+        return f"{letter} can't be called now."
+    return f"Your letter is in: {letter}."
 
 
 # The controls: right-click, hotkeys, the Stream Deck, the phone ------------------------------------------------
