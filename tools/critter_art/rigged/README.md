@@ -11,6 +11,11 @@ studio light. Pilfurr the raccoon is the template.
   with the Glimmer colour pairs from `<critter>-glimmer.json`.
 - `brick.py`, `brick_film.py`, `brick_fish.py`, `brick_heads.py`: Brickling and Chimnipede, with a rig of their own (a row of
   bricks). `brick_heads.py <frames> <kind>` writes what the packer needs; pack with `POSES=<frames>/<kind>-poses.json`.
+- `frog.py`, `tadpole.py`, `gstage.py`, `frogfilm.py`, `tadfilm.py`, `frogfish.py`: Glowpole (a tadpole: body, tail, leg buds),
+  Lumipad and Lanterntoad (one frog rig: hands and hind legs reach targets, a throat lantern that swells and glows, a
+  tongue). `frogfilm.py <kind> <out>` / `tadfilm.py <out>`: the 13 moves; with `STAGE=1 PX=220`: Critter Catch's, laid
+  out as the game plays them. To pack: copy the ko-06 picture over ko-07..13, `frog_clean.py <frames> <kind>`,
+  `frog_heads.py <frames> <kind> [stage <tall>]`, `frog_shiny.py` (the family's Glimmer pairs), `frog_pack.py <frames> <kind>`.
 - `ko_dust.py`: dust ending for preview clips only (the game makes its own). `record_game.py <out.mp4>`: the real
   plugin drawing two Pilfurrs, plain and Glimmer, walking, running and duelling.
 
