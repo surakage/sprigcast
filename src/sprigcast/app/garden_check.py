@@ -158,6 +158,7 @@ def _section(text: str, parent: QWidget | None = None) -> QLabel:
     """A group's tinted title bar, edge to edge between two hairlines."""
     label = QLabel(tt(text), parent)
     label.setObjectName("gardenSection")  # styled by the page (ROW_STYLE)
+    label.setIndent(0)  # (Petal 417) a label with an edge indents its words 4 px by itself: one left edge
     return label
 
 
@@ -188,6 +189,7 @@ def _restyle(widget: QWidget, name: str, value: str) -> None:
 # Every check is one flat cell; the mark before its words says how it went.
 CHECK_MARKS = {"ok": ("✓", theme.ACCENT), "warn": ("!", theme.WARN), "quiet": ("•", theme.LABEL)}
 CHECK_COLUMNS = 4
+NAME_COLUMN = 132  # Stream Health: the places' names ("Instagram Live" and the like fit)
 # The Stream Doctor area each check belongs to: its tile when the check fails.
 CHECK_AREAS = {"Mic heard": "Audio", "Desktop sound": "Audio", "Disk has room": "Disk", "Upload has room": "Upload",
                "Encoder has room": "Encoder", "GPU encoder": "Encoder", "Camera on": "Sources"}
@@ -249,12 +251,7 @@ class GardenCheckPage(QWidget):
         head.addWidget(mark)
         title = QLabel(tt("Garden check"), bar)
         title.setObjectName("gardenTitle")
-        head.addWidget(title, 1)
-        # The same × as every other pop-up (transitions_panel.cross_button), made as its bar's child (see _tile).
-        self.close_button = theme.make_cross(QPushButton(bar), 30, red=True)
-        self.close_button.setToolTip(tr("Close"))
-        self.close_button.setAccessibleName(tr("Close"))
-        head.addWidget(self.close_button)
+        head.addWidget(title, 1)  # (Petal 417) no red × here: Done in the foot closes it, as every flat pop-up
         root.addWidget(bar)
 
         self.stack = QStackedWidget(self)
@@ -688,6 +685,7 @@ class GardenCheckPage(QWidget):
             chip.setText(f'<span style="color:{colour}; font-weight:900">{mark}</span>&nbsp;&nbsp;{html.escape(tt(label))}')
             chip.setAccessibleName(tr(label))
             chip.setObjectName("checkChip")  # styled by the page (ROW_STYLE), not a style sheet of its own
+            chip.setIndent(0)
             chip.setProperty("state", state)
             chip.setProperty("last", i % CHECK_COLUMNS == CHECK_COLUMNS - 1)
             chip.setProperty("ruled", i >= CHECK_COLUMNS)
@@ -871,6 +869,8 @@ class GardenCheckPage(QWidget):
         line.setSpacing(12)
         dot = QLabel("●", row)
         dot.setObjectName("healthDot")
+        dot.setFixedWidth(18)  # a dot takes a logo's room, so every name starts at one place
+        dot.setAlignment(Qt.AlignmentFlag.AlignCenter)
         dot.setProperty("level", level)
         from sprigcast.app import platform_logos
 
@@ -878,22 +878,38 @@ class GardenCheckPage(QWidget):
         if platform_logos.has_logo(service):  # (V1) a place wears its official logo; its state is the word at the end
             dot.setText("")
             dot.setPixmap(platform_logos.tile(service, 18))
-        title = Elided(name, row)
-        title.setObjectName("healthTitle")
-        # (V1) as wide as its words, so its canvas follows right after; a long name ends in "…"
-        title.setFixedWidth(min(170, max(60, title.fontMetrics().horizontalAdvance(name) + 14)))
-        # Fixed, not Elided's usual Ignored: a layout gives an Ignored label no room at all, which drew the
-        # name over its detail.
-        title.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
-        info = Elided(detail, row)  # one line: a long one (reconnects, auto-pilot) ends in "…", the whole of it on hover
-        info.setObjectName("healthInfo")
-        info.setMinimumWidth(0)
         state = QLabel(tr(word), row)
         state.setObjectName("healthState")
         state.setProperty("level", level)
         line.addWidget(dot)
-        line.addWidget(title)
-        line.addWidget(info, 1)
+        probe = QLabel(name, row)
+        probe.setObjectName("healthTitle")
+        if probe.fontMetrics().horizontalAdvance(name) + 14 <= NAME_COLUMN:
+            # (Petal 417) every name in one column, so the details line up under each other
+            probe.deleteLater()
+            title = Elided(name, row)
+            title.setObjectName("healthTitle")
+            title.setFixedWidth(NAME_COLUMN)
+            # Fixed, not Elided's usual Ignored: a layout gives an Ignored label no room at all, which drew the
+            # name over its detail.
+            title.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+            info = Elided(detail, row)  # one line: a long one ends in "…", the whole of it on hover
+            info.setObjectName("healthInfo")
+            info.setMinimumWidth(0)
+            line.addWidget(title)
+            line.addWidget(info, 1)
+        else:
+            # (Petal 417) a name is never cut: a long one takes the row's width, its details whole on a line under it
+            title = probe
+            title.setWordWrap(True)
+            info = QLabel(detail, row)
+            info.setObjectName("healthInfo")
+            info.setWordWrap(True)
+            words = QVBoxLayout()
+            words.setSpacing(1)
+            words.addWidget(title)
+            words.addWidget(info)
+            line.addLayout(words, 1)
         line.addWidget(state)
         row.parts = (dot, title, info, state)
         return row
@@ -924,7 +940,7 @@ ROW_STYLE = (
     f"#gardenHead {{ background: transparent; border: none; border-bottom: 1px solid {LINE}; }}"
     f"#gardenTitle {{ color: {theme.TEXT_BRIGHT}; font-size: 20px; font-weight: 900; background: transparent; }}"
     f"#gardenFoot {{ background: transparent; border: none; border-top: 1px solid {LINE}; }}"
-    f"#gardenSummary {{ background: {theme.FIELD}; border: none; }}"
+    f"#gardenSummary {{ background: {theme.BG}; border: none; }}"  # the well shade: a readout, not a field
     "#gardenHeadline { font-size: 18px; font-weight: 900; background: transparent; }"
     f'#gardenHeadline[level="good"] {{ color: {theme.TEXT_BRIGHT}; }}'
     f'#gardenHeadline[level="warning"] {{ color: {theme.WARN}; }}'
@@ -982,7 +998,6 @@ def garden_check_popup(snapshot: Callable[[], GardenSnapshot], records: list, pa
     pop.add_tab("garden", tt("Garden check"), pop.garden)
     pop.show_tab("garden")
     pop.garden.done.clicked.connect(pop.accept)
-    pop.garden.close_button.clicked.connect(pop.accept)
     pop.garden.show_view(view, fill=False)
     if view != "health":
         QTimer.singleShot(0, pop.garden, lambda: None if pop.garden._filled else pop.garden.refresh(in_parts=True))
