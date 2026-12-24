@@ -216,6 +216,39 @@ test("each viewer sees only their own level", async () => {
   assert.equal((await seen("7")).level, undefined);
 });
 
+test("Canopy Quiz: each viewer sees only their own place, and Final Bloom answers are checked and private", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const app = `42.${key}`;
+  const send = (quiz) => call(env, "/v1/points", { method: "POST", token: app, body: { viewers: {}, quiz } });
+  const seen = async (user_id) => (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id }) })).json();
+  await send({ 7: [3, -150, 12, 900], 8: [1, 2], 9: [1, 1.5, 0, 0] });
+  assert.deepEqual((await seen("7")).quiz, { rank: 3, score: -150, monthRank: 12, month: 900 });
+  assert.equal((await seen("8")).quiz, undefined);
+  assert.equal((await seen("9")).quiz, undefined);
+  const act = async (user_id, body) => call(env, "/v1/act", { method: "POST", body,
+                                                               token: await jwt({ role: "viewer", user_id }) });
+  assert.equal((await act("7", { kind: "answer", text: "Mars" })).status, 409);  // no round named
+  assert.equal((await act("7", { kind: "answer", round: "ab12f", text: "  wh\u0000at is Mars".padEnd(90, "s") })).status, 200);
+  assert.equal((await act("8", { kind: "answer", round: "ab12f", wager: 300 })).status, 200);
+  assert.equal((await act("9", { kind: "answer", round: "ab12f", wager: -5 })).status, 409);  // not a wager, no text
+  const { acts } = await (await call(env, "/v1/picks", { token: app })).json();
+  assert.deepEqual(acts.map(({ at, ...row }) => row), [
+    { user: "7", kind: "answer", round: "ab12f", text: "wh at is Mars".padEnd(60, "s") },
+    { user: "8", kind: "answer", round: "ab12f", wager: 300 }]);
+  await call(env, "/v1/snapshot", { method: "POST", token: app, body: { on: ["canopy_quiz"], quiz: { id: "ab12" } } });
+  assert.equal(JSON.stringify(await seen("9")).includes("Mars"), false);  // nobody else ever sees an answer
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["canopy_quiz"] } });
+  assert.equal((await seen("7")).quiz, undefined);
+  assert.equal((await seen("7")).snapshot.quiz, undefined);
+  assert.equal((await act("9", { kind: "answer", round: "ab12f", text: "Mars" })).status, 409);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: [] } });
+  await send({ 7: [0, 0, 0, 0] });
+  assert.equal((await seen("7")).quiz, undefined);
+});
+
 test("the setup page hears what's on in SprigCast, and viewers don't", async () => {
   const env = makeEnv();
   const owner = await jwt({ role: "broadcaster" });
