@@ -1,6 +1,6 @@
-"""Settings → My Setup: your setup as a plant in a pot, a leaf for each part of it. A leaf is green once that part
-really is ready (read from what's set up now, never from a wizard having been finished); one that isn't is a dashed
-outline with Set Up, which opens the page that does it."""
+"""Settings → My Setup: a flat row for each part of your setup (0.8 flat; it was a plant in a pot). A row says Ready
+once that part really is ready (read from what's set up now, never from a wizard having been finished); one that
+isn't has a green Set Up, which opens the page that does it."""
 
 from __future__ import annotations
 
@@ -8,17 +8,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, theme
 from sprigcast.core.lang import tr, tt
 
-GREEN, STEM = "#5fdd97", "#2a9a5c"  # the plant keeps its own greens in every theme, as the pot its clay
-POT, POT_EDGE = "#b0683c", "#7a4a0c"
-WIDE, HIGH = 900, 560  # the plant's own drawing size
-CARD_W, CARD_H = 300, 72
 
 
 @dataclass
@@ -133,75 +129,72 @@ def connections_state(server) -> tuple[bool, str]:
 
 
 class PartCard(QFrame):
-    """One part of the setup: its tile, its name and what it is now, a tick or Set Up. A click opens its page."""
+    """One part of the setup as a flat row (0.8 flat, user OK 12-24): its tile, its name and what it is now, a quiet
+    Ready chip or a green Set Up. A click opens its page."""
 
     opened = Signal(str)
 
     def __init__(self, part: Part, parent: QWidget | None = None):
         super().__init__(parent)
         self.part = part
-        left = part.leaf[2] < 0
         self.setObjectName("setupPart")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         row = QHBoxLayout(self)
-        row.setContentsMargins(16, 10, 16, 10)
+        row.setContentsMargins(2, 8, 2, 8)
         row.setSpacing(12)
         self.tile = QLabel()
-        self.tile.setPixmap(icons.tile_icon(part.icon, size=38).pixmap(QSize(38, 38)))
-        self.tile.setFixedSize(38, 38)
+        self.tile.setPixmap(icons.tile_icon(part.icon, size=28).pixmap(QSize(28, 28)))
+        self.tile.setFixedSize(28, 28)
         words = QVBoxLayout()
         words.setSpacing(0)
         self.name, self.detail = QLabel(tt(part.name)), QLabel()
-        self.name.setObjectName("tileName")
+        self.name.setObjectName("setRowName")
         self.detail.setObjectName("tileNote")
-        side = Qt.AlignmentFlag.AlignRight if left else Qt.AlignmentFlag.AlignLeft
         for label in (self.name, self.detail):
-            label.setAlignment(side | Qt.AlignmentFlag.AlignVCenter)
+            label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             words.addWidget(label)
-        self.tick = QLabel()
-        self.tick.setPixmap(_tick())
-        self.tick.setFixedSize(24, 24)
+        self.tick = QLabel("● " + tr("Ready"))  # quiet: a status, not a button
+        self.tick.setObjectName("setupReady")
         self.tick.setAccessibleName(tr("Ready"))
+        self.tick.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.button = QPushButton(tt("Set Up"))
         self.button.setAutoDefault(False)
         self.button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.SAVE_COLORS)
         self.button.clicked.connect(lambda: self.opened.emit(part.opens))
-        end = QHBoxLayout()
-        end.addWidget(self.tick)
-        end.addWidget(self.button)
-        if left:
-            row.addLayout(end)
-            row.addLayout(words, 1)
-            row.addWidget(self.tile)
-        else:
-            row.addWidget(self.tile)
-            row.addLayout(words, 1)
-            row.addLayout(end)
+        row.addWidget(self.tile, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addLayout(words, 1)
+        row.addWidget(self.tick, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(self.button, 0, Qt.AlignmentFlag.AlignVCenter)
         self.show_state()
 
     def show_state(self) -> None:
-        ready, left = self.part.ready, self.part.leaf[2] < 0
+        ready = self.part.ready
         self.full = self.part.detail
         self.tick.setVisible(ready)
         self.button.setVisible(not ready)
-        corners = "border-top-right-radius: 8px" if left else "border-top-left-radius: 8px"
-        self.setStyleSheet(f"QFrame#setupPart {{ background: {theme.PANEL}; border: 2px solid"
-                           f" {GREEN if ready else theme.SECTION_EDGE}; border-radius: 28px; {corners}; }}"
-                           f"QFrame#setupPart:focus {{ border-color: {theme.TEXT_BRIGHT}; }}")
+        self.setStyleSheet(
+            f"QFrame#setupPart {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE};"
+            " border-radius: 0px; }"
+            f"QFrame#setupPart:hover {{ background: {theme.RAISED}; }}"
+            f"QFrame#setupPart:focus {{ border-bottom: 1px solid {theme.TEXT_BRIGHT}; }}"
+            f"QLabel#tileNote {{ color: {theme.LABEL}; font-size: 12px; background: transparent; }}"
+            f"QLabel#setupReady {{ color: {theme.ACCENT}; background: transparent; font-size: 12px;"
+            " font-weight: 800; padding: 0px 4px; }")
         self.setAccessibleName(f"{self.name.text()}: {tr('Ready') if ready else tr('Not set up')}, {self.part.detail}")
         self.setToolTip(self.part.detail)
         self._fit()
 
     def _fit(self) -> None:
-        # (Lichen, 0.7-3 at 1085 wide) the name was cut ("Where You Strea") by Set Up: the name keeps its words
-        # whole, and when there's no room Set Up becomes its icon with the words in its tip (small screens: icons)
+        # (Lichen, 0.7-3 at 1085 wide) the name keeps its words whole, and when there's no room Set Up becomes its
+        # icon with the words in its tip (small screens: icons)
         words = self.name.fontMetrics().horizontalAdvance(self.name.text()) + 4
         self.name.setMinimumWidth(words)
         full = self.button.fontMetrics().horizontalAdvance(tt("Set Up")) + 40
-        tight = self.width() < 32 + 38 + 24 + words + full + 40
+        tight = self.width() < 4 + 28 + 24 + words + full + 30
         if tight != (self.button.text() == ""):
             self.button.setText("" if tight else tt("Set Up"))
             self.button.setIcon(icons.icon("gear", theme.TEXT_BRIGHT, 16) if tight else QIcon())
@@ -228,45 +221,63 @@ class PartCard(QFrame):
         super().keyPressEvent(event)
 
 
-def _tick():
-    """A dark tick on a green dot."""
-    from PySide6.QtGui import QGuiApplication, QPixmap
-
-    screen = QGuiApplication.primaryScreen()
-    ratio = max(2.0, screen.devicePixelRatio() if screen is not None else 1.0)
-    pix = QPixmap(round(24 * ratio), round(24 * ratio))
-    pix.setDevicePixelRatio(ratio)
-    pix.fill(Qt.GlobalColor.transparent)
-    p = QPainter(pix)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(GREEN))
-    p.drawEllipse(QRectF(1, 1, 22, 22))
-    p.setPen(QPen(QColor("#0b130f"), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-    p.drawPolyline([QPointF(7.4, 12.4), QPointF(10.7, 15.6), QPointF(16.6, 8.8)])
-    p.end()
-    return pix
+# (0.8 flat, Petal set13, user OK 12-24) left column, then right: what you send, then what shapes it
+COLUMNS = (("stream", "picture", "recording"), ("sound", "look", "connections"))
+TWO_FROM = 700  # the page's width that takes two columns of rows
 
 
 class SetupPage(QWidget):
-    """The plant and its six cards. It fits the room it has: a short or narrow window draws all of it smaller."""
+    """"5 of 6 Ready" over six flat rows in two columns (one on a narrow page), each row hugging its words."""
 
     opened = Signal(str)
 
     def __init__(self, collection, folder: Path, server=None, parent: QWidget | None = None):
         super().__init__(parent)
+        from PySide6.QtWidgets import QGridLayout
+
         self.collection, self.folder, self.server = collection, folder, server
         self.parts = parts()
-        self.count = QLabel(self)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 6, 0, 0)
+        box.setSpacing(0)
+        self.count = QLabel()
         self.count.setObjectName("setupCount")
-        self.count.setStyleSheet(f"QLabel#setupCount {{ background: {theme.pick_fill()}; color: {theme.PICK_TEXT};"
-                                 " border-radius: 13px; padding: 6px 18px; font-weight: 800; }")
+        self.count.setStyleSheet(f"QLabel#setupCount {{ color: {theme.TEXT_BRIGHT}; background: transparent;"
+                                 f" font-size: 15px; font-weight: 800; padding: 4px 0px 8px 0px;"
+                                 f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        box.addWidget(self.count)
+        self.grid = QGridLayout()
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(32)
+        self.grid.setVerticalSpacing(0)
+        box.addLayout(self.grid)
+        box.addStretch(1)
         self.cards: dict[str, PartCard] = {}
         for part in self.parts:
             card = self.cards[part.key] = PartCard(part, self)
             card.opened.connect(self.opened)
-        self.setMinimumSize(640, 430)
+        self.columns = 0
+        self._lay(2)
         self.refresh()
+
+    def _lay(self, columns: int) -> None:
+        if columns == self.columns:
+            return
+        self.columns = columns
+        while self.grid.count():
+            self.grid.takeAt(0)
+        order = [key for col in COLUMNS for key in col]
+        for at, key in enumerate(order):
+            if columns == 2:
+                self.grid.addWidget(self.cards[key], at % 3, at // 3)
+            else:
+                self.grid.addWidget(self.cards[key], at, 0)
+        for col in range(2):
+            self.grid.setColumnStretch(col, 1 if col < columns else 0)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._lay(2 if event.size().width() >= TWO_FROM else 1)
 
     # What's ready -----------------------------------------------------------------
 
@@ -307,63 +318,3 @@ class SetupPage(QWidget):
 
     def _say(self) -> None:
         self.count.setText(tr("{ready} of {all} Ready", ready=sum(p.ready for p in self.parts), all=len(self.parts)))
-        self.count.adjustSize()
-        self.update()
-
-    # Drawing ----------------------------------------------------------------------
-
-    def _scale(self) -> tuple[float, float, float]:
-        top = self.count.height() + 6
-        k = min((self.height() - top) / HIGH, self.width() / (2 * (92 + CARD_W) + 12), 1.12)
-        return k, self.width() / 2 - WIDE / 2 * k, top + max(0.0, (self.height() - top - HIGH * k) / 2)
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self._place()
-
-    def _place(self) -> None:
-        self.count.move(0, 0)
-        k, x0, y0 = self._scale()
-        middle = x0 + WIDE / 2 * k
-        away = 90 * k
-        width = round(min(CARD_W * max(1.0, k), self.width() / 2 - away - 4))
-        for part in self.parts:
-            x = middle + away if part.leaf[2] > 0 else middle - away - width
-            center = y0 + (part.card_y + CARD_H / 2) * k
-            self.cards[part.key].setGeometry(round(x), round(center - CARD_H / 2), width, CARD_H)
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        k, x0, y0 = self._scale()
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.translate(x0, y0)
-        p.scale(k, k)
-        stem = QPainterPath(QPointF(450, 500))
-        stem.cubicTo(446, 420, 458, 330, 450, 250)
-        stem.cubicTo(442, 170, 446, 110, 450, 50)
-        p.setPen(QPen(QColor(STEM), 10, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(stem)
-        for part in self.parts:
-            x, y, way = part.leaf
-            leaf = QPainterPath(QPointF(x, y))
-            leaf.quadTo(x + way * 28, y - 36, x + way * 74, y - 30)
-            leaf.quadTo(x + way * 64, y + 10, x, y)
-            leaf.closeSubpath()
-            pen = QPen(QColor(STEM if part.ready else theme.MUTED), 3)
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            if not part.ready:
-                pen.setDashPattern([2, 2])
-            p.setPen(pen)
-            p.setBrush(QColor(GREEN) if part.ready else Qt.BrushStyle.NoBrush)
-            p.drawPath(leaf)
-        pot = QPainterPath(QPointF(395, 492))
-        for x, y in ((505, 492), (491, 550), (409, 550)):
-            pot.lineTo(x, y)
-        pot.closeSubpath()
-        pen = QPen(QColor(POT_EDGE), 3)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        p.setPen(pen)
-        p.setBrush(QColor(POT))
-        p.drawPath(pot)
-        p.end()
