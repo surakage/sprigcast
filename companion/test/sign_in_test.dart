@@ -14,6 +14,7 @@ import 'package:sprigcast_companion/golive/phone_details.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/golive/sign_in.dart';
+import 'package:sprigcast_companion/golive/sign_in_again.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
 import 'fit_test.dart' show loadFonts;
@@ -261,6 +262,182 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
     run.cancel();
     await expectLater(done, throwsA(isA<SignInProblem>()));
+  });
+
+  // iPhone, user 2026-12-23: "says waiting for kick", "i cant press the button anymore"
+  test('Cancel ends the wait at once even when the page never says it opened', () async {
+    final never = Completer<void>();
+    final run = KeySignIn(open: (_) => never.future);
+    final done = expectLater(
+      run.loopbackForTest((r, c, s) => Uri.parse('https://example.invalid/auth')),
+      throwsA(isA<SignInProblem>()),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    run.cancel();
+    await done.timeout(const Duration(seconds: 2));
+  });
+
+  testWidgets('back in the app: a closed page ends the wait, one still up does not', (tester) async {
+    await tester.runAsync(() async {
+      bool? up = true;
+      final run = KeySignIn(open: (_) async {}, pageOpen: () async => up);
+      var ended = false;
+      final done = run
+          .loopbackForTest((r, c, s) => Uri.parse('https://example.invalid/auth'))
+          .then<void>((_) {}, onError: (_) => ended = true);
+      Future<void> back() async {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+      }
+
+      await back();
+      expect(ended, isFalse);
+      up = null; // can't be told: keep waiting
+      await back();
+      expect(ended, isFalse);
+      up = false;
+      await back();
+      expect(ended, isTrue);
+      await done;
+    });
+  });
+
+  test('a page that cannot open ends the wait', () async {
+    final run = KeySignIn(open: (_) async => throw SignInProblem('no browser'));
+    await expectLater(
+      run.loopbackForTest((r, c, s) => Uri.parse('https://example.invalid/auth')),
+      throwsA(isA<SignInProblem>()),
+    );
+  });
+
+  testWidgets('while it waits, the button starts a new try, and the old one cannot end it', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final s = GoSetup();
+    await tester.runAsync(s.load);
+    final tries = <Completer<Fetched>>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Canopy.theme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: KeySheet(
+              setup: s,
+              place: 'kick',
+              signIn: () => FakeSignIn((_) => (tries..add(Completer<Fetched>())).last.future),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('signInKey')));
+    await tester.pump();
+    expect(find.text('Waiting for Kick…'), findsOneWidget);
+    await tester.tap(find.text('Try Again'));
+    await tester.pump();
+    expect(tries, hasLength(2));
+    tries[0].completeError(SignInProblem('Sign-in stopped.'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Waiting for Kick…'), findsOneWidget);
+    expect(find.text('Sign-in stopped.'), findsNothing);
+    tries[1].complete((key: 'sk_us-west-2_AbC123xyz', server: null, account: 'cozysloth', refresh: null, chat: null));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Signed In As cozysloth. Key Saved.'), findsOneWidget);
+    expect(find.text('Sign In and Get My Key'), findsOneWidget);
+  });
+
+  // User 2026-12-23: "need a refresh to sign in back if timed out right now i have to sign out and sign back in"
+  group('a sign-in that ran out', () {
+    Future<GoSetup> signedIn(WidgetTester? tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final s = GoSetup();
+      tester == null ? await s.load() : await tester.runAsync(s.load);
+      s.saveKey('kick', 'sk_us-west-2_AbC123xyz', null);
+      s.keepSignIn('kick', 'old');
+      return s;
+    }
+
+    Map<String, dynamic> kick(String url) => url.contains('/categories')
+        ? {'data': <Object>[]}
+        : {
+            'data': [
+              {'slug': 'cozysloth', 'stream_title': 'Cozy'},
+            ],
+          };
+
+    test('only the place saying no counts, not a busy helper', () async {
+      final s = await signedIn(null);
+      var answer = <String, dynamic>{'_status': 502, 'error': 'bad_reply'};
+      final d = PhoneDetails(
+        s,
+        signIn: () => FakeYoutube((m, url, json) => url.contains('token') ? answer : kick(url)),
+      );
+      await expectLater(d.ask('details.get', {'platform': 'kick'}), throwsA(isA<SignInProblem>()));
+      expect(s.ranOut, isEmpty);
+      answer = {'_status': 429, 'error': 'slow_down'};
+      await expectLater(d.ask('details.get', {'platform': 'kick'}), throwsA(isA<SignInProblem>()));
+      expect(s.ranOut, isEmpty);
+      answer = {'_status': 400, 'error': 'invalid_grant'};
+      await expectLater(d.ask('details.get', {'platform': 'kick'}), throwsA(isA<SignInRanOut>()));
+      expect(s.ranOut, {'kick'});
+      expect(s.signInFor('kick'), 'old', reason: 'kept: signing in again replaces it');
+      answer = {'_status': 200, 'access_token': 'at', 'refresh_token': 'new'};
+      await d.ask('details.get', {'platform': 'kick'});
+      expect(s.ranOut, isEmpty);
+      expect(s.signInFor('kick'), 'new');
+    });
+
+    test('pages asking together use the sign-in once', () async {
+      final s = await signedIn(null);
+      var swaps = 0;
+      PhoneDetails page() => PhoneDetails(
+        s,
+        signIn: () => FakeYoutube((m, url, json) {
+          if (!url.contains('token')) return kick(url);
+          return {'_status': 200, 'access_token': 'at', 'refresh_token': 'new${++swaps}'};
+        }),
+      );
+      await Future.wait([
+        for (var i = 0; i < 3; i++) page().ask('details.get', {'platform': 'kick'}),
+      ]);
+      expect(swaps, 1);
+      expect(s.signInFor('kick'), 'new1');
+    });
+
+    testWidgets('Sign In Again keeps the switch as it was', (tester) async {
+      final s = await signedIn(tester);
+      s
+        ..setOn('kick', false)
+        ..setRanOut('kick');
+      var done = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: Canopy.theme(),
+          home: Scaffold(
+            body: SignInAgain(
+              setup: s,
+              place: 'kick',
+              done: () => done++,
+              signIn: () => FakeSignIn(
+                (_) async =>
+                    (key: 'sk_us-west-2_AbC123xyz', server: null, account: 'c', refresh: 'fresh', chat: 'cozysloth'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Sign In Again'));
+      await tester.pump();
+      await tester.pump();
+      expect(done, 1);
+      expect(s.ranOut, isEmpty);
+      expect(s.signInFor('kick'), 'fresh');
+      expect(s.on, isNot(contains('kick')));
+      expect(s.keys['kick'], 'sk_us-west-2_AbC123xyz');
+    });
   });
 
   group("Kick's fixed port", () {

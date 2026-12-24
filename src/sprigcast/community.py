@@ -1044,6 +1044,21 @@ def settings_of(api, kind: str, defaults: dict[str, Any]) -> dict[str, Any] | No
 SAMPLE_NAMES = ("Moplet", "Fernbeetle", "Budling", "Kettlekit", "Hootlet")  # Village Critters stand in for viewers
 
 
+def village() -> list[tuple[int, str, str]]:
+    """The Village Critters as (number, name, picture name), read from their art (never by importing Critter Catch:
+    that would run a second copy of the plugin beside the loaded one)."""
+    if not _VILLAGE:
+        try:
+            rows = json.loads((Path(__file__).parent / "store" / "assets" / "critters" / "village.json").read_text("utf-8"))
+            _VILLAGE.extend((int(r[0]), str(r[1]), str(r[1]).lower()) for r in rows)
+        except (OSError, ValueError, IndexError):
+            return []
+    return _VILLAGE
+
+
+_VILLAGE: list[tuple[int, str, str]] = []
+
+
 def sample_art(name: str = "moplet") -> str:
     """A Village Critter's picture (store/assets/critters), the stand-in art of a plugin's Preview sample (a cover,
     an emote); "" when it isn't there."""

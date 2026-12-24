@@ -29,7 +29,7 @@ def test_snapshot_shows_only_plugins_on_and_fits():
 def test_only_twitch_journals():
     keepers = {"twitch:123": {"name": "Ann", "v": "6", "g": "0"}, "youtube:UCx": {"name": "Bo", "v": "2"},
                "twitch:notanid": {"name": "C"}}
-    assert ext.twitch_journals(keepers) == {"123": {"name": "Ann", "v": "6", "g": "0"}}
+    assert ext.twitch_journals(keepers) == {"123": {"name": "Ann", "v": "6", "g": "0", "title": ""}}
 
 
 def test_jobs_send_only_what_changed(monkeypatch):
@@ -39,12 +39,12 @@ def test_jobs_send_only_what_changed(monkeypatch):
     link = ext.Link()
     first = link.jobs({"critter_catch", "chat_walkers"}, {}, True, True)
     assert [path for path, _body, _method in first] == ["/v1/snapshot", "/v1/journals", "/v1/picks"]
-    assert first[1][1] == {"keepers": {"1": {"name": "Ann", "v": "2", "g": ""}}}
+    assert first[1][1] == {"keepers": {"1": {"name": "Ann", "v": "2", "g": "", "title": ""}}}
     assert link.jobs({"critter_catch", "chat_walkers"}, {}, True, False) == []  # nothing changed
     files["critter-catch.json"]["keepers"]["twitch:2"] = {"name": "Bo", "v": "4", "g": ""}
     again = link.jobs({"critter_catch", "chat_walkers"}, {}, True, False)
     assert [path for path, _b, _m in again] == ["/v1/journals"]
-    assert again[0][1] == {"keepers": {"2": {"name": "Bo", "v": "4", "g": ""}}}
+    assert again[0][1] == {"keepers": {"2": {"name": "Bo", "v": "4", "g": "", "title": ""}}}
 
 
 def test_tick_waits_without_a_key(monkeypatch):
@@ -179,6 +179,20 @@ def test_the_points_board_goes_in_the_snapshot_only_while_its_points_are_on():
     assert "ranks" not in text and "twitch:" not in text  # viewers' ids never go to every viewer
 
 
+def test_the_biggest_wins_board_goes_along_only_while_the_games_are_on():
+    """(user 2026-12-23) the points games' board in the extension: names and biggest wins, never ids."""
+    ranked = [{"key": "twitch:7", "name": "Fern", "score": 50}]
+    wins = [{"key": "twitch:7", "name": "Fern", "best": 900}, {"key": "kick:m", "name": "Moss", "best": 300}]
+    assert "games_board" not in ext.bot_view(_bot_data(), ranked, {}, "2026-12", wins=wins)  # games off
+    data = _bot_data()
+    data["games"] = {**data["games"], "enabled": True}
+    view = ext.bot_view(data, ranked, {}, "2026-12", wins=wins)
+    assert view["games_board"] == {"rows": [["Fern", 900], ["Moss", 300]], "unit": "Leaves", "resets": "Jan 1"}
+    shown = json.loads(ext.snapshot({ext.BOT, ext.GAMES}, {}, {}, {"bot": view}))
+    assert shown["on"] == ["chat_games", "chat_points"] and shown["boards"]["chat_games"]["rows"][0] == ["Fern", 900]
+    assert "twitch:" not in json.dumps(shown)
+
+
 def test_commands_and_points_are_sent_only_when_they_change(monkeypatch):
     monkeypatch.setattr(ext.community, "data_file", lambda name: name)
     monkeypatch.setattr(ext.community, "load_json", lambda path: {})
@@ -270,7 +284,8 @@ def test_tools_twitch_extension_opens_one_pairing_window(monkeypatch):
     from PySide6.QtWidgets import QApplication, QWidget
 
     QApplication.instance() or QApplication([])
-    from sprigcast.app.extension_card import ExtensionCard, open_twitch_extension
+    from sprigcast.app.extension_card import ExtensionCard
+    from sprigcast.app.extension_window import open_twitch_extension
 
     link = ext.Link()
     monkeypatch.setattr(ext, "LINK", link)
@@ -278,6 +293,9 @@ def test_tools_twitch_extension_opens_one_pairing_window(monkeypatch):
     link.status = "not connected: get a code from the extension's setup page"
     main = QWidget()
     window = open_twitch_extension(main)
+    window._show("link")
+    for _ in range(5):
+        QApplication.processEvents()  # the page shows on the loop's next turn
     assert isinstance(window.card, ExtensionCard) and window.card.badge.text() == "Not Connected"
     assert window.card.code_row.isVisibleTo(window)
     assert open_twitch_extension(main) is window  # opened again: the same window
@@ -319,3 +337,219 @@ def test_an_older_helper_without_the_points_part_still_gets_the_rest(monkeypatch
     link._busy.acquire()
     link._round("key", set(), {}, True, False)
     assert sent == ["/v1/snapshot"]  # not asked again this run
+
+
+def test_disconnect_tells_the_helper_so_the_setup_page_stops_saying_connected(monkeypatch):
+    """User 2026-12-23: the extension's Configure page on Twitch says whether SprigCast is connected."""
+    from sprigcast.app import settings_dialog
+    from sprigcast.core import workers
+
+    saved, sent = [], []
+    monkeypatch.setattr(settings_dialog, "save_secret", lambda name, value: saved.append((name, value)))
+    monkeypatch.setattr(workers, "run", lambda job, *a, **k: job())
+    monkeypatch.setattr(ext, "_post", lambda path, auth, body=None, method="POST", timeout=10.0: sent.append((path, auth)))
+    link = ext.Link()
+    link._auth = "42.key"
+    link.forget()
+    assert sent == [("/v1/unpair", "42.key")] and saved == [(ext.SECRET, "")]
+    assert link.auth() == "" and link.status.startswith("not connected")
+    link.forget()  # nothing paired: nothing to tell
+    assert len(sent) == 1
+
+    def down(*_a, **_k):
+        raise OSError("off line")
+
+    monkeypatch.setattr(ext, "_post", down)
+    link._auth = "42.key"
+    link.forget()
+    assert link.auth() == ""  # forgotten here all the same
+
+
+def test_levels_board_titles_and_each_twitch_viewers_xp(monkeypatch):
+    """User 2026-12-23: the extension shows XP, levels and titles."""
+    from sprigcast import chat_bot, chat_levels
+
+    monkeypatch.setattr(ext.community, "data_file", lambda name: name)
+    monkeypatch.setattr(ext.community, "load_json", lambda path: {})
+    data = _bot_data()
+    everyone = [{"key": "kick:m", "name": "Moss", "xp": 5000}, {"key": "twitch:7", "name": "Fern", "xp": 260},
+                {"key": "twitch:ivy", "name": "Ivy", "xp": 5}]
+    assert "levels" not in ext.bot_view(data, [], {}, "2026-12", everyone)  # levels off: nothing of them
+    data["levels"]["enabled"] = True
+    data = chat_bot.clean(data)
+    view = ext.bot_view(data, [], {}, "2026-12", everyone)
+    level = chat_levels.level_of(5000, data["levels"])
+    assert view["levels"]["rows"] == [["Moss", level], ["Fern", 2], ["Ivy", 0]]
+    assert view["levels"]["titles"][0] == [5, "Seedling"]
+    assert view["xp"] == {"7": [2, 2, 10, 200, 260]}  # 100 + 150 for two levels, 10 of 200 into the third
+    assert ["level", "Your level, XP and title", "", 0] in view["commands"]
+    text = ext.snapshot({ext.LEVELS}, {}, {}, {"bot": view})
+    assert json.loads(text)["on"] == ["levels"] and "twitch:" not in text and "260" not in text
+    link = ext.Link()
+    sent = link.jobs({ext.LEVELS}, {}, True, False, {"bot": view})
+    assert sent[-1][1] == {"viewers": {}, "levels": {"7": [2, 2, 10, 200, 260]}}
+    assert link.jobs({ext.LEVELS}, {}, True, False, {"bot": view}) == []
+    view = {**view, "xp": {}}
+    assert link.jobs({ext.LEVELS}, {}, True, False, {"bot": view})[-1][1]["levels"] == {"7": [0] * 5}
+    data["levels"]["places"] = ["kick"]
+    assert "levels" not in ext.bot_view(data, [], {}, "2026-12", everyone)
+    # the biggest round fits what the helper takes
+    points = {str(10**9 + i): [5000, 10**6, 10**6] for i in range(ext.RANKS_PER_ROUND)}
+    xp = {str(10**9 + i): [5000, 1000, 50000, 50000, 10**8] for i in range(ext.LEVELS_PER_ROUND)}
+    assert len(json.dumps({"viewers": points, "levels": xp})) < 64 * 1024
+
+
+def test_a_full_house_of_boards_still_fits(monkeypatch):
+    from sprigcast import chat_bot
+
+    data = _bot_data()
+    data["levels"] = {"enabled": True, "titles": [{"level": i + 1, "title": "T" * 24} for i in range(20)]}
+    data = chat_bot.clean(data)
+    rows = [{"key": f"twitch:{i}", "name": "N" * 25, "score": 10**6 - i, "xp": 10**6 - i} for i in range(40)]
+    view = ext.bot_view(data, rows, {}, "2026-12", rows)
+    text = ext.snapshot({ext.BOT, ext.LEVELS, "fan_crown"}, {}, {}, {"bot": view})
+    assert len(text) <= ext.MAX_SNAPSHOT and len(json.loads(text)["boards"]["levels"]["rows"]) >= 10
+
+
+def test_the_configure_page_hears_whats_off_in_sprigcast_and_how_to_turn_it_on():
+    """User 2026-12-23: "let them know its disabled until they install the plugin or turn on chatbot points or level"."""
+    bot = _bot_data()
+    found = {"fan_crown": {}, "critter_catch": {"jar_rewards": False}, "break_guard": {}, "punishments": {"effects": " "}}
+    setup = ext.setup_of(found, {"fan_crown", "roll_call"}, bot, 3, True)
+    assert set(setup) == {*ext.STORE_NAMES, "commands", ext.BOT, ext.LEVELS, "catch_button", ext.REQUESTS, "quotes"}
+    assert setup["fan_crown"] == [True, ""] and setup["commands"] == [True, ""] and setup[ext.BOT] == [True, ""]
+    assert setup["roll_call"] == [False, "Installed, but not in use yet. Add it to a bloom."]
+    assert setup["first_five"][1] == "Not installed. Add First Five in Tools → Plugins → Plugin store."
+    assert setup["punishments"][0] is False and "effect or exercise" in setup["punishments"][1]
+    assert setup["critter_catch"] == [True, "Baskets for channel points are off in its settings."]
+    assert setup["break_guard"][0] and "Raid suggestions" in setup["break_guard"][1]
+    assert setup[ext.LEVELS] == [False, "Levels are off. Turn them on in Tools → Chat → Chat Bot → Levels."]
+    assert ext.setup_of(found, set(), bot, 0, False)["fan_crown"] == \
+        [False, "Sign in to Twitch in SprigCast, so viewers can redeem it."]
+    assert not ext.setup_of(found, set(), bot, 0, True)["commands"][0]
+    assert "for Twitch" in ext.setup_of(found, set(), _bot_data(places=["kick"]), 1, True)[ext.BOT][1]
+    bot["enabled"] = False
+    off = ext.setup_of(found, set(), bot, 0, True)
+    assert all(not off[p][0] and "Chat Bot is off" in off[p][1] for p in ("commands", ext.BOT, ext.LEVELS))
+    assert all(len(words) <= 160 for _on, words in [*setup.values(), *off.values()])  # the helper keeps this much
+    page = (__import__("pathlib").Path(__file__).parents[1]
+            / "integrations/twitch-extension/frontend/config.js").read_text(encoding="utf-8")
+    assert all(f'["{part}", ' in page for part in setup)
+
+
+def test_whats_on_goes_off_air_too_but_only_when_it_changes(monkeypatch):
+    import io
+    import types
+    import urllib.error
+
+    from sprigcast import plugin_hooks
+    from sprigcast.core import workers
+
+    sent = []
+    monkeypatch.setattr(workers, "run", lambda job, *a, **k: job())
+    monkeypatch.setattr(ext, "_post", lambda path, auth, body=None, method="POST", timeout=10.0: sent.append((path, body)) or {})
+    monkeypatch.setattr(plugin_hooks, "live_for_viewers", lambda: None)
+    clock = [100.0]
+    monkeypatch.setattr(ext.time, "monotonic", lambda: clock[0])
+    link = ext.Link()
+    link._auth = "42.key"
+    monkeypatch.setattr(ext, "LINK", link)
+    api = types.SimpleNamespace(col=types.SimpleNamespace(sources=[]))
+    ext.look(api)
+    assert [path for path, _b in sent] == ["/v1/setup", "/v1/schedule"] and sent[0][1]["parts"]["fan_crown"][0] is False
+    assert sent[1][1] == {"next": 0, "slots": [], "label": ""}  # no Next Stream: none (once)
+    sent.pop()
+    for _ in range(4):
+        clock[0] += 5
+        ext.look(api)
+    assert len(sent) == 1  # the same: not sent again
+    api.col.sources.append(types.SimpleNamespace(kind="word_bloom", settings={}))
+    clock[0] += 10
+    ext.look(api)
+    assert len(sent) == 2 and sent[1][1]["parts"]["word_bloom"] == [True, ""]
+
+    def old(path, *_a, **_k):
+        sent.append((path, None))
+        raise urllib.error.HTTPError(path, 404, "Not Found", {}, io.BytesIO(b"{}"))
+
+    monkeypatch.setattr(ext, "_post", old)
+    api.col.sources.clear()
+    for _ in range(3):
+        clock[0] += 10
+        ext.look(api)
+    assert [p for p, _b in sent[2:]] == ["/v1/setup"] and link.status == "connected"  # an older helper: asked once, and nothing is said about it
+
+
+def test_whats_on_waits_before_it_tries_a_helper_it_couldnt_reach_again(monkeypatch):
+    from sprigcast.core import workers
+
+    tried = []
+    monkeypatch.setattr(workers, "run", lambda job, *a, **k: job())
+    monkeypatch.setattr(ext, "_post", lambda *a, **k: tried.append(1) or (_ for _ in ()).throw(OSError("off line")))
+    clock = [100.0]
+    monkeypatch.setattr(ext.time, "monotonic", lambda: clock[0])
+    link = ext.Link()
+    link._auth = "42.key"
+    link.send_setup({"levels": [True, ""]}, clock[0])
+    clock[0] += ext.SETUP_RETRY_S - 1
+    assert tried == [1] and not link.setup_due(clock[0])
+    clock[0] += 1
+    assert link.setup_due(clock[0])
+    link.send_setup({"levels": [True, ""]}, clock[0])
+    assert tried == [1, 1]
+
+
+def test_the_new_parts_say_how_to_turn_them_on():
+    """User 2026-12-23 ("1-6"): Catch button, Requests, Quotes, Next Stream, Acorn Toss and Critter Memes each have a
+    switch, greyed with the step that turns it on."""
+    bot = _bot_data()
+    found = {"critter_catch": {"extension_button": False}, "next_stream": {"when": " "}, "acorn_toss": {}}
+    setup = ext.setup_of(found, set(), bot, 0, True)
+    assert setup["catch_button"][0] is False and "Catch Button" in setup["catch_button"][1]
+    assert setup["next_stream"][0] is False and "When" in setup["next_stream"][1]
+    assert setup[ext.REQUESTS][0] is False and setup["quotes"][0] is False
+    assert setup["critter_memes"][1].startswith("Not installed")
+    on = ext.setup_of({"critter_catch": {}, "acorn_toss": {}}, set(), bot, 0, True, requests=2, quotes=5)
+    assert on["catch_button"] == [True, ""] and on[ext.REQUESTS] == [True, ""] and on["quotes"] == [True, ""]
+    no_points = ext.setup_of({"acorn_toss": {}}, set(), _bot_data(places=["kick"]), 0, True, requests=1)
+    assert "Free for now" in no_points["acorn_toss"][1] and "Free for now" in no_points[ext.REQUESTS][1]
+
+
+def test_next_stream_times_go_once_each_time_they_change(monkeypatch):
+    from sprigcast.core import workers
+
+    sent = []
+    monkeypatch.setattr(workers, "run", lambda job, *a, **k: job())
+    monkeypatch.setattr(ext, "_post", lambda path, auth, body=None, method="POST", timeout=10.0: sent.append((path, body)) or {})
+    link = ext.Link()
+    link._auth = "42.key"
+    times = {"next": 1900000000, "slots": [1900000000, 1900200000], "label": "Next stream"}
+    link.send_schedule(times, 0.0)
+    link.send_schedule(dict(times), 20.0)
+    assert sent == [("/v1/schedule", times)]
+    link.send_schedule(None, 40.0)
+    assert sent[-1] == ("/v1/schedule", {"next": 0, "slots": [], "label": ""})
+
+
+def test_the_lists_viewers_pick_from_fit_the_helper():
+    big = {"requests": [["a", "A", 1]], "quotes": [[n, "q" * 300, "", ""] for n in range(80)],
+           "memes": {"cost": 1, "ask": True, "pics": [[f"c:{n}", "x" * 30] for n in range(40)]}}
+    text = ext.extras_text(big)
+    assert len(text) <= ext.MAX_EXTRAS and '"requests"' in text
+
+
+def test_viewers_acts_go_to_their_plugin_and_answer_them_alone(monkeypatch):
+    import types
+
+    from sprigcast import extension_acts, viewer_requests
+
+    told_to = []
+    catch = types.SimpleNamespace(CritterCatchSource=types.SimpleNamespace(defaults={"extension_button": True}),
+                                  extension_throw=lambda s, key, name, bits=0: told_to.append((key, name, bits)) or "Thrown!")
+    monkeypatch.setattr(extension_acts, "_loaded", lambda kind: catch if kind == "critter_catch" else None)
+    monkeypatch.setattr(viewer_requests, "request", lambda key, name, item, note: f"asked {item}")
+    acts = [{"user": "11", "name": "Fern", "kind": "catch", "bits": 50}, {"user": "12", "name": "Moss", "kind": "request", "id": "hug"},
+            {"user": "13", "kind": "throw", "id": "acorn"}, {"user": "x", "kind": "catch"}]
+    told = extension_acts.handle(acts, {"critter_catch": {}})
+    assert told == {"11": "Thrown!", "12": "asked hug", "13": "Acorn Toss isn't on right now."}
+    assert told_to == [("twitch:11", "Fern", 50)]

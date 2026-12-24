@@ -10,10 +10,22 @@
 <script src="https://extension-files.twitch.tv/helper/v1/twitch-ext.min.js"></script>
 <main>
   <h1>Connect SprigCast</h1>
-  <p>Get a code here, then type it into SprigCast: Tools → Twitch Extension. The code works for ten
+  <div id="connected" class="card live" role="status" hidden>
+    <b class="big"><span class="tick" aria-hidden="true">✓</span> Connected</b>
+    <span>SprigCast is connected to your channel. You're all set.</span>
+    <span id="heard" class="quiet"></span>
+  </div>
+  <section id="settings" class="section" hidden>
+    <h2>What Viewers See</h2>
+    <p class="quiet">Each one shows while it's on here and in SprigCast.</p>
+    <ul id="parts" class="menu"></ul>
+    <p id="saved" class="quiet small" aria-live="polite"></p>
+  </section>
+  <p id="how">Get a code here, then type it into SprigCast: Tools → Twitch Extension. The code works for ten
     minutes.</p>
-  <button id="pair" type="button" class="primary">Get a Code</button>
-  <p id="code" class="code" aria-live="polite"></p>
+  <button id="pair" type="button" class="primary" disabled>Get a Code</button>
+  <p id="code" class="code" aria-live="polite" hidden></p>
+  <p id="line" class="quiet" aria-live="polite">Checking the connection…</p>
   <p class="quiet">SprigCast sends what viewers see only while you're live. Your Twitch sign-in never leaves your PC.</p>
 </main>
 <script src="config.js"></script>
