@@ -163,7 +163,13 @@ class Switch(QCheckBox):
             track.setAlpha(110)
             knob_color.setAlpha(170)
         p.setBrush(track)
-        p.drawRoundedRect(QRectF(0, 0, self.W, self.H), self.H / 2, self.H / 2)
+        if theme.colors_in_use == "contrast":  # (Petal, High contrast) the track gets an edge that reads (4.5:1)
+            edge = QColor(theme.FIELD_EDGE if not on else theme.reach(theme.ACCENT, theme.PANE_FILL, 4.5))
+            p.setPen(QPen(edge, 1))
+            p.drawRoundedRect(QRectF(0.5, 0.5, self.W - 1, self.H - 1), (self.H - 1) / 2, (self.H - 1) / 2)
+            p.setPen(Qt.PenStyle.NoPen)
+        else:
+            p.drawRoundedRect(QRectF(0, 0, self.W, self.H), self.H / 2, self.H / 2)
         size = self.H - 6
         p.setBrush(knob_color)
         p.drawEllipse(QRectF(self.W - 3 - size if on else 3, 3, size, size))
@@ -569,9 +575,10 @@ class GardenCheck(QPushButton):
 
     def _paint_dot(self) -> None:
         colour = theme.LIVE if self.on_air else {"warning": theme.WARN, "bad": theme.BAD}.get(self.level, theme.ACCENT)
-        style = f"background: {colour}; border-radius: 5px;"
-        if self.dot.styleSheet() != style:  # set_numbers runs every 2 s: a restyle only when the colour changes
-            self.dot.setStyleSheet(style)
+        from sprigcast.app import status_mark
+
+        # set_numbers runs every 2 s: show() restyles only when the colour changes
+        status_mark.show(self.dot, "live" if self.on_air else self.level, colour, 10)
 
     def _show_parts(self) -> None:
         """Offline and well: this PC's settings. Live, or anything to watch: the numbers and the bars."""

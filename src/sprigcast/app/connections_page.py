@@ -643,7 +643,9 @@ class ConnectionsPage(QWidget):
         self.address.setText(tr("ws://127.0.0.1:{value}{NATIVE_PATH}", value=self.port.value(), NATIVE_PATH=NATIVE_PATH))
         server = self.server
         on = self.enabled.isChecked() and server is not None and server.listening
-        self.dot.setStyleSheet(f"background: {theme.ACCENT if on else theme.MUTED}; border-radius: 4px;")
+        from sprigcast.app import status_mark
+
+        status_mark.show(self.dot, "on" if on else "off", theme.ACCENT if on else theme.MUTED, 8)
         if not self.enabled.isChecked():
             text = "Off"
         elif server is None or not server.listening:

@@ -100,7 +100,7 @@ class FocusRing(QObject):
             self.ring.setObjectName("a11yRing")
             self.ring.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             self.ring.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            self.ring.setStyleSheet(f"#a11yRing {{ background: transparent; border: {RING}px solid {theme.ACCENT};"
+            self.ring.setStyleSheet(f"#a11yRing {{ background: transparent; border: {RING}px solid {ring_colour()};"
                                     " border-radius: 8px; }")
         self.ring.setParent(new)
         self._place()
@@ -141,6 +141,13 @@ class FocusRing(QObject):
 
 
 _ring: FocusRing | None = None
+
+
+def ring_colour() -> str:
+    """The keyboard ring's colour: the accent, or in High contrast white (Dark) or black (Light) (Petal)."""
+    if theme.colors_in_use == "contrast":
+        return "#ffffff" if theme.mode_in_use != "light" else "#000000"
+    return theme.ACCENT
 
 
 def show_keyboard_focus(app: QApplication) -> FocusRing | None:
