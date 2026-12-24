@@ -58,18 +58,18 @@ def test_faces_keep_what_filters_follow_with():
 
 def test_the_mesh_is_asked_for_only_while_a_filter_needs_it():
     faces.want(1.5, now=10.0)
-    assert faces.wanted(now=10.5) and not faces.DETAIL
+    assert faces.wanted(now=10.5) and not faces.DETAIL and faces.RATE == faces.CALM
     faces.want(1.5, now=10.0, detail=True)
-    assert faces.wanted(now=11.0) and faces.DETAIL
+    assert faces.wanted(now=11.0) and faces.DETAIL and faces.RATE == faces.QUICK
     assert not faces.wanted(now=12.0) and not faces.DETAIL
 
 
 def test_filters_by_name(cf):
     assert cf.filter_named("sloth") == "sloth"
     assert cf.filter_named("Heart Eyes") == "hearts"
-    assert cf.filter_named("!face tomato please") == "tomato"
+    assert cf.filter_named("!face apple please") == "apple"
     assert cf.filter_named("spaceship") is None
-    assert {cf.kind_of(n) for n in ("fox", "tomato", "glasses")} == {"paint", "fruit", "props"}
+    assert {cf.kind_of(n) for n in ("fox", "apple", "glasses")} == {"paint", "fruit", "props"}
 
 
 def test_the_one_euro_filter_stays_still_and_keeps_up():
@@ -109,16 +109,75 @@ def test_props_follow_the_eyes_and_tilt(cf):
     assert math.degrees(math.atan2(b, a)) == pytest.approx(-15, abs=2)
 
 
-def test_paint_and_fruit_wait_for_the_engine(cf, monkeypatch):
+LEAF = ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0))
+
+
+def meshed(turn=0.0, **more):
+    """A face with a rough mesh, turned `turn` degrees to the right of the picture."""
+    from sprigcast.store.critter_faces import CHIN, LEFT_EYE, LEFT_SIDE, LIPS, RIGHT_EYE, RIGHT_SIDE, TOP
+
+    a, r = math.radians(turn), 0.05
+    mesh = [(0.5, 0.45, 0.0)] * 468
+    mesh[TOP], mesh[CHIN] = (0.5, 0.3, 0.0), (0.5, 0.6, 0.0)
+    mesh[LEFT_SIDE] = (0.5 - r * math.cos(a), 0.45, -r * math.sin(a))
+    mesh[RIGHT_SIDE] = (0.5 + r * math.cos(a), 0.45, r * math.sin(a))
+    for ring, x, y in ((LEFT_EYE, -0.02, 0.42), (RIGHT_EYE, 0.02, 0.42), (LIPS, 0.0, 0.52)):
+        for i in ring:
+            mesh[i] = (0.5 + x * math.cos(a), y, 0.0)
+    return face(mesh=mesh, local={"mesh": mesh}, leaf=LEAF, source="cam", canvas="b", skin=0.5, **more)
+
+
+def drawn_with(cf, monkeypatch, name, one, able=True):
     monkeypatch.setattr(drawn, "ENGINE", True)
-    mesh = [(0.5, 0.42, 0.0)] * 468
+    monkeypatch.setattr(drawn, "FACES", able)
     look = cf.Look()
-    look.follow(face(mesh=mesh), 0.0, cf.W, cf.H)
+    look.follow(one, 0.0, cf.W, cf.H)
     d = drawn.Drawn(cf.W, cf.H)
-    cf.draw_filter(d, "tomato", look, 0.4, extras=False)
-    assert not d.places  # no engine person cut-out: no fruit floating on the streamer
-    cf.draw_filter(d, "fox", look, 0.4, extras=False)
-    assert d.places and all("paint" not in p.key for p in d.places)  # the ears, not the paint
+    cf.draw_filter(d, name, look, 0.4, extras=False)
+    return d, look
+
+
+def test_paint_and_fruit_wait_for_the_engine(cf, monkeypatch):
+    d, _ = drawn_with(cf, monkeypatch, "apple", meshed(), able=False)
+    assert not d.places and not d.faces  # nobody can be taken out: no fruit floating on the streamer
+    d, _ = drawn_with(cf, monkeypatch, "fox", meshed(), able=False)
+    assert d.places and not d.faces  # the ears, not the paint
+
+
+def test_paint_goes_on_the_face_under_the_ears_own_pictures(cf, monkeypatch):
+    d, look = drawn_with(cf, monkeypatch, "fox", meshed())
+    (paint,) = d.faces
+    assert paint.kind == 1 and paint.key == "cf:paint-fox.webp"
+    assert np.allclose(paint.points, look.mesh)
+
+
+def test_you_become_the_fruit(cf, monkeypatch):
+    """The person is covered first, then the fruit, then their own eyes and mouth inside it."""
+    d, look = drawn_with(cf, monkeypatch, "apple", meshed())
+    hide, parts = d.faces
+    assert (hide.kind, hide.before if hasattr(hide, "before") else 0) == (3, 0) and parts.kind == 2
+    (fruit,) = d.places
+    a, b, c, e, x, y = fruit.transform
+    across = [(x + a * fruit.x, y + e * fruit.y), (x + a * (fruit.x + fruit.w), y + e * (fruit.y + fruit.h))]
+    features = parts.points[list(cf.LEFT_EYE + cf.RIGHT_EYE + cf.LIPS), :2]
+    assert (features > across[0]).all() and (features < across[1]).all()
+    assert across[1][1] - across[0][1] < 0.91 * cf.H  # whole
+
+
+@pytest.mark.parametrize("turn", (-30, 30))
+def test_the_fruit_turns_with_the_head(cf, monkeypatch, turn):
+    ahead, _ = drawn_with(cf, monkeypatch, "lemon", meshed())
+    d, look = drawn_with(cf, monkeypatch, "lemon", meshed(turn))
+    assert look.yaw == pytest.approx(turn, abs=1)
+    assert any(f"{turn:+03d}" in p.key for p in d.places)
+    moved = d.faces[1].points[list(cf.LIPS), 0].mean() - ahead.faces[1].points[list(cf.LIPS), 0].mean()
+    assert moved * turn > 0  # the face goes round with it
+
+
+def test_faces_keep_where_the_camera_is():
+    faces.publish([meshed()], now=1.0)
+    got = faces.latest(now=1.0)[0]
+    assert got["leaf"] == LEAF and len(got["local"]["mesh"]) == 468 and got["source"] == "cam"
 
 
 def test_skin_picks_the_whisker_colour(cf):

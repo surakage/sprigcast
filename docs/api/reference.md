@@ -3143,7 +3143,7 @@ Put on a Critter Faces filter for a while.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `face` | yes | string | a face (sloth, bunny, bear, fox, flowers, glasses, hearts, mushroom, mask, sparkle, tomato, banana, carrot, strawberry, broccoli, pineapple) (a Critter Faces filter (faces.wear)) |
+| `face` | yes | string | a face (sloth, bunny, bear, fox, flowers, glasses, hearts, mushroom, mask, sparkle, banana, apple, lemon, lime, pear, pomegranate, kiwi, onion) (a Critter Faces filter (faces.wear)) |
 | `seconds` | no | number | how long (30) |
 | `name` | no | string | who picked it |
 

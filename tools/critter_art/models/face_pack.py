@@ -1,7 +1,7 @@
 """Packs Critter Faces' pictures for the plugin (src/sprigcast/store/critter_faces.py):
 
     ASSETS=1 python face_filters.py <rendered> sloth bunny fox flowers glasses hearts mushroom mask sparkle
-    ASSETS=1 BARE=1 REAL=1 python face_fruit.py <rendered> 0 tomato banana strawberry pineapple carrot broccoli
+    python fruit_scan.py <scan.gltf> <rendered>/fruit-<name> ...   (the CC0 scans it lists)
     python face_paint.py canonical_face_model.obj <assets>
     python face_pack.py <rendered> <src/sprigcast/store/assets/critter_faces>
 
@@ -10,10 +10,12 @@ Every picture is halved (512 px), cut to what's drawn and saved as webp. faces.j
            picture's own pixels, and which side
     props  pictures worn at the eyes (glasses, hearts, the crown, the toadstool, the leaf mask, sparkles): where the
            stand-in's eyes were (their middle and gap), in the picture's own pixels
-    fruit  the real-looking fruit and vegetables the streamer becomes (no eyes or mouth: theirs go on it), with the
-           colour their skin takes round their own eyes and mouth
+    fruit  the scanned fruit the streamer becomes, a picture for every few degrees of a turn ("turns"), all cut alike;
+           "face": where the streamer's own eyes and mouth go, "body": how wide the fruit is there, "fit": how much of
+           that they take, "tall": the fruit's height in faces, "skin": the colour their skin takes round them
     paint  the face paint on the face map (face_paint.py)"""
-import json, os, sys
+import glob, json, os, sys
+import numpy as np
 from PIL import Image, ImageDraw
 
 SRC, OUT = sys.argv[1], sys.argv[2]
@@ -21,8 +23,9 @@ os.makedirs(OUT, exist_ok=True)
 HALF = 2
 EARS = {"bunny": "bunny", "fox": "fox", "sloth": "sloth"}
 PROPS = ["flowers", "glasses", "hearts", "mushroom", "mask", "sparkle"]
-FRUIT = {"tomato": "#e2483a", "banana": "#f6d65c", "strawberry": "#e23646", "pineapple": "#ecb23c",
-         "carrot": "#f08028", "broccoli": "#60a046"}
+# name: (how far down the body the face sits, how much of its width the eyes and mouth take, height in faces)
+FRUIT = {"banana": (0.44, 0.70, 2.2), "apple": (0.56, 0.50, 1.75), "lemon": (0.50, 0.58, 2.0), "lime": (0.50, 0.58, 1.95),
+         "pear": (0.68, 0.58, 2.2), "pomegranate": (0.55, 0.52, 1.95), "kiwi": (0.50, 0.58, 1.95), "onion": (0.62, 0.52, 2.1)}
 PAINT = ["fox", "sloth", "bear", "bunny", "bunny@deep"]
 
 
@@ -69,9 +72,25 @@ for name in PROPS:
     ex, ey = half(info["eyes"])
     row.update(eyes=[round(ex - bx, 1), round(ey - by, 1)], gap=round(info["gap"] / HALF, 1))
     out["props"][name] = row
-for name, colour in FRUIT.items():
-    row = save(Image.open(os.path.join(SRC, name + ".png")).convert("RGBA"), f"fruit-{name}")
-    row["skin"] = colour
+for name, (down, fit, tall) in FRUIT.items():
+    turns = {int(os.path.basename(p)[len(f"fruit-{name}"):-4]): Image.open(p).convert("RGBA")
+             for p in glob.glob(os.path.join(SRC, f"fruit-{name}[+-]*.png"))}
+    boxes = [im.getchannel("A").point(lambda v: 255 if v > 3 else 0).getbbox() for im in turns.values()]
+    box = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+    row = {"turns": {}, "box": [box[2] - box[0], box[3] - box[1]], "fit": fit, "tall": tall}
+    for a in sorted(turns):
+        row["turns"][str(a)] = f"fruit-{name}{a:+03d}.webp"
+        turns[a].crop(box).save(os.path.join(OUT, row["turns"][str(a)]), "WEBP", quality=80, method=6)
+    ahead = np.asarray(turns[0].crop(box))
+    solid = ahead[..., 3] > 128
+    rows = np.where(solid.any(1))[0]
+    y = int(rows[0] + (rows[-1] - rows[0]) * down)
+    across = np.where(solid[y])[0]
+    x, body = float(across[0] + across[-1]) / 2, float(across[-1] - across[0])
+    near = ahead[int(y - body * .25):int(y + body * .25), int(x - body * .3):int(x + body * .3), :3].reshape(-1, 3)
+    row.update(face=[round(x, 1), y], body=round(body, 1), skin="#%02x%02x%02x" % tuple(int(v) for v in np.median(near, 0)))
     out["fruit"][name] = row
+if os.path.exists(os.path.join(SRC, "stand.json")):  # the Preview's cartoon person, already painted
+    out["stand_in"] = json.load(open(os.path.join(SRC, "stand.json")))
 json.dump(out, open(os.path.join(OUT, "faces.json"), "w"), indent=1)
 print(sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT)) // 1024, "KB in", OUT)

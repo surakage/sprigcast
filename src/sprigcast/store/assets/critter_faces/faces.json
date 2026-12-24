@@ -215,65 +215,273 @@
   }
  },
  "fruit": {
-  "tomato": {
-   "file": "fruit-tomato.webp",
-   "box": [
-    102,
-    125,
-    308,
-    271
-   ],
-   "skin": "#e2483a"
-  },
   "banana": {
-   "file": "fruit-banana.webp",
+   "turns": {
+    "-40": "fruit-banana-40.webp",
+    "-35": "fruit-banana-35.webp",
+    "-30": "fruit-banana-30.webp",
+    "-25": "fruit-banana-25.webp",
+    "-20": "fruit-banana-20.webp",
+    "-15": "fruit-banana-15.webp",
+    "-10": "fruit-banana-10.webp",
+    "-5": "fruit-banana-05.webp",
+    "0": "fruit-banana+00.webp",
+    "5": "fruit-banana+05.webp",
+    "10": "fruit-banana+10.webp",
+    "15": "fruit-banana+15.webp",
+    "20": "fruit-banana+20.webp",
+    "25": "fruit-banana+25.webp",
+    "30": "fruit-banana+30.webp",
+    "35": "fruit-banana+35.webp",
+    "40": "fruit-banana+40.webp"
+   },
    "box": [
-    119,
-    0,
-    244,
-    469
+    555,
+    951
    ],
-   "skin": "#f6d65c"
+   "fit": 0.7,
+   "tall": 2.2,
+   "face": [
+    108.5,
+    417
+   ],
+   "body": 201.0,
+   "skin": "#deca69"
   },
-  "strawberry": {
-   "file": "fruit-strawberry.webp",
+  "apple": {
+   "turns": {
+    "-40": "fruit-apple-40.webp",
+    "-30": "fruit-apple-30.webp",
+    "-20": "fruit-apple-20.webp",
+    "-10": "fruit-apple-10.webp",
+    "0": "fruit-apple+00.webp",
+    "10": "fruit-apple+10.webp",
+    "20": "fruit-apple+20.webp",
+    "30": "fruit-apple+30.webp",
+    "40": "fruit-apple+40.webp"
+   },
    "box": [
-    142,
-    89,
-    226,
-    363
+    606,
+    521
    ],
-   "skin": "#e23646"
+   "fit": 0.5,
+   "tall": 1.75,
+   "face": [
+    297.5,
+    290
+   ],
+   "body": 591.0,
+   "skin": "#8f2826"
   },
-  "pineapple": {
-   "file": "fruit-pineapple.webp",
+  "lemon": {
+   "turns": {
+    "-40": "fruit-lemon-40.webp",
+    "-30": "fruit-lemon-30.webp",
+    "-20": "fruit-lemon-20.webp",
+    "-10": "fruit-lemon-10.webp",
+    "0": "fruit-lemon+00.webp",
+    "10": "fruit-lemon+10.webp",
+    "20": "fruit-lemon+20.webp",
+    "30": "fruit-lemon+30.webp",
+    "40": "fruit-lemon+40.webp"
+   },
    "box": [
-    126,
-    24,
-    261,
-    445
+    440,
+    594
    ],
-   "skin": "#ecb23c"
+   "fit": 0.58,
+   "tall": 2.0,
+   "face": [
+    215.0,
+    296
+   ],
+   "body": 424.0,
+   "skin": "#c39c2c"
   },
-  "carrot": {
-   "file": "fruit-carrot.webp",
+  "lime": {
+   "turns": {
+    "-40": "fruit-lime-40.webp",
+    "-30": "fruit-lime-30.webp",
+    "-20": "fruit-lime-20.webp",
+    "-10": "fruit-lime-10.webp",
+    "0": "fruit-lime+00.webp",
+    "10": "fruit-lime+10.webp",
+    "20": "fruit-lime+20.webp",
+    "30": "fruit-lime+30.webp",
+    "40": "fruit-lime+40.webp"
+   },
    "box": [
-    167,
-    36,
-    179,
-    476
+    500,
+    594
    ],
-   "skin": "#f08028"
+   "fit": 0.58,
+   "tall": 1.95,
+   "face": [
+    240.0,
+    296
+   ],
+   "body": 470.0,
+   "skin": "#7a8e47"
   },
-  "broccoli": {
-   "file": "fruit-broccoli.webp",
+  "pear": {
+   "turns": {
+    "-40": "fruit-pear-40.webp",
+    "-35": "fruit-pear-35.webp",
+    "-30": "fruit-pear-30.webp",
+    "-25": "fruit-pear-25.webp",
+    "-20": "fruit-pear-20.webp",
+    "-15": "fruit-pear-15.webp",
+    "-10": "fruit-pear-10.webp",
+    "-5": "fruit-pear-05.webp",
+    "0": "fruit-pear+00.webp",
+    "5": "fruit-pear+05.webp",
+    "10": "fruit-pear+10.webp",
+    "15": "fruit-pear+15.webp",
+    "20": "fruit-pear+20.webp",
+    "25": "fruit-pear+25.webp",
+    "30": "fruit-pear+30.webp",
+    "35": "fruit-pear+35.webp",
+    "40": "fruit-pear+40.webp"
+   },
    "box": [
-    64,
-    55,
-    387,
-    457
+    497,
+    596
    ],
-   "skin": "#60a046"
+   "fit": 0.58,
+   "tall": 2.2,
+   "face": [
+    194.5,
+    403
+   ],
+   "body": 385.0,
+   "skin": "#9f9846"
+  },
+  "pomegranate": {
+   "turns": {
+    "-40": "fruit-pomegranate-40.webp",
+    "-30": "fruit-pomegranate-30.webp",
+    "-20": "fruit-pomegranate-20.webp",
+    "-10": "fruit-pomegranate-10.webp",
+    "0": "fruit-pomegranate+00.webp",
+    "10": "fruit-pomegranate+10.webp",
+    "20": "fruit-pomegranate+20.webp",
+    "30": "fruit-pomegranate+30.webp",
+    "40": "fruit-pomegranate+40.webp"
+   },
+   "box": [
+    619,
+    594
+   ],
+   "fit": 0.52,
+   "tall": 1.95,
+   "face": [
+    305.5,
+    326
+   ],
+   "body": 585.0,
+   "skin": "#a7443b"
+  },
+  "kiwi": {
+   "turns": {
+    "-40": "fruit-kiwi-40.webp",
+    "-30": "fruit-kiwi-30.webp",
+    "-20": "fruit-kiwi-20.webp",
+    "-10": "fruit-kiwi-10.webp",
+    "0": "fruit-kiwi+00.webp",
+    "10": "fruit-kiwi+10.webp",
+    "20": "fruit-kiwi+20.webp",
+    "30": "fruit-kiwi+30.webp",
+    "40": "fruit-kiwi+40.webp"
+   },
+   "box": [
+    468,
+    594
+   ],
+   "fit": 0.58,
+   "tall": 1.95,
+   "face": [
+    228.0,
+    296
+   ],
+   "body": 452.0,
+   "skin": "#9c7043"
+  },
+  "onion": {
+   "turns": {
+    "-40": "fruit-onion-40.webp",
+    "-35": "fruit-onion-35.webp",
+    "-30": "fruit-onion-30.webp",
+    "-25": "fruit-onion-25.webp",
+    "-20": "fruit-onion-20.webp",
+    "-15": "fruit-onion-15.webp",
+    "-10": "fruit-onion-10.webp",
+    "-5": "fruit-onion-05.webp",
+    "0": "fruit-onion+00.webp",
+    "5": "fruit-onion+05.webp",
+    "10": "fruit-onion+10.webp",
+    "15": "fruit-onion+15.webp",
+    "20": "fruit-onion+20.webp",
+    "25": "fruit-onion+25.webp",
+    "30": "fruit-onion+30.webp",
+    "35": "fruit-onion+35.webp",
+    "40": "fruit-onion+40.webp"
+   },
+   "box": [
+    463,
+    530
+   ],
+   "fit": 0.52,
+   "tall": 2.1,
+   "face": [
+    226.5,
+    328
+   ],
+   "body": 431.0,
+   "skin": "#954929"
+  }
+ },
+ "stand_in": {
+  "size": 720,
+  "file": "stand-in.webp",
+  "wearing": {
+   "sloth": "stand-in-sloth.webp",
+   "bunny": "stand-in-bunny.webp",
+   "bear": "stand-in-bear.webp",
+   "fox": "stand-in-fox.webp"
+  },
+  "eyes": [
+   [
+    302.4,
+    312.5
+   ],
+   [
+    414.7,
+    312.5
+   ]
+  ],
+  "top": [
+   360.0,
+   175.7
+  ],
+  "chin": [
+   360.0,
+   493.9
+  ],
+  "mouth": [
+   360,
+   413
+  ],
+  "parts": {
+   "file": "stand-in-parts.webp",
+   "eyes": [
+    103.54999999999995,
+    77.5
+   ],
+   "mouth": [
+    105,
+    178
+   ],
+   "gap": 112.3
   }
  }
 }

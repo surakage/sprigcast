@@ -4281,7 +4281,7 @@
         {
           "name": "face",
           "required": true,
-          "about": "a face (sloth, bunny, bear, fox, flowers, glasses, hearts, mushroom, mask, sparkle, tomato, banana, carrot, strawberry, broccoli, pineapple)",
+          "about": "a face (sloth, bunny, bear, fox, flowers, glasses, hearts, mushroom, mask, sparkle, banana, apple, lemon, lime, pear, pomegranate, kiwi, onion)",
           "type": "string",
           "accepts": "a Critter Faces filter (faces.wear)"
         },

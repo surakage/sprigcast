@@ -1,19 +1,21 @@
 """Critter Faces: face filters of our own that follow your face on the webcam (user 2026-12-23: "is it possible to
-create a snapchat plugin that tracks your face and turn on filters like snapchat?"). Our own name and our own art.
+create a snapchat plugin that tracks your face and turn on filters like snapchat?"). Our own name; the art is ours, and
+the fruit are free CC0 scans of real ones (tools/critter_art/models/fruit_scan.py lists them).
 
 Add Critter Faces (+ → Plugins → Critter Faces) to the blooms it should show on: it gets its own sprig filling the
 canvas, on top, and stays see-through. Pick a filter and it sits on your face, turning and tilting with your head:
 
     Sloth Face, Bunny, Bear Cub, Fox, Marigold Crown, Round Specs, Heart Eyes, Toadstool Hat, Leaf Mask,
-    Sparkle Glow, and the whole-face fruit and vegetables: Tomato, Banana, Carrot, Strawberry, Broccoli, Pineapple
+    Sparkle Glow, and the fruit you become: Banana, Apple, Lemon, Lime, Pear, Pomegranate, Kiwi, Onion
 
 How they're made (user 2026-12-23: "this need a deep dive rework and research on face filters"):
 - Face paint (Sloth Face, Bunny, Bear Cub, Fox) is painted on a face map and stretched by the engine over the 468
   points the face finder tracks, so it sits on your own eyes, nose and mouth and bends when you talk or smile. It takes
   your face's own light and shadow, measured against your face's average, so it reads the same on every skin.
 - Ears grow from the top of your head and bounce a little; hats, specs and masks are worn at your eyes.
-- Fruit and vegetables ("turn the streamer into the fruit"): you're keyed out of your camera, a real-looking fruit
-  stands where you were, and your own eyes, brows and mouth go on it, so it talks and blinks as you do.
+- Fruit ("turn the streamer into the fruit", "a floating banana"): you're taken out of your camera (the room behind you
+  shows), a scan of a real fruit floats where you were, whole and matte, and your own eyes, brows and mouth go on it, so
+  it talks and blinks as you do. It follows, tilts and turns with your head.
 - Every filter reacts: talking, opening wide or blinking sets something off (a yawn of Zs, a carrot to munch, a roar,
   swirling leaves, petals and a butterfly, a glint, floating hearts, glowing spores, fireflies, a burst of sparkles).
 - Steady: a One Euro filter keeps the filter still while you hold still and quick when you move.
@@ -34,8 +36,9 @@ from the skin the camera sees; your own eyes and mouth always show, with an ink 
 
 Faces come from SprigCast's own face finder (render/native_faces.py), which looks at the camera only while a filter
 is on (with the face mesh only for paint and fruit). With no webcam, or nobody in view, the filter waits, and fades
-out half a second after a face is lost. The face paint and the fruit need the engine's face mesh drawing and person
-cut-out (Oak's engine work): on a build without them, paint filters show their ears and fruit waits, as the leaf says.
+out half a second after a face is lost. The face paint and the fruit are drawn by the engine (core/drawn.py face_paint,
+face_parts and hide_person, while drawn.FACES): without it, paint filters show their ears and fruit waits, as the leaf
+says.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -73,10 +76,10 @@ W, H = 1920, 1080
 FILTERS = (("sloth", "Sloth Face"), ("bunny", "Bunny"), ("bear", "Bear Cub"), ("fox", "Fox"),
            ("flowers", "Marigold Crown"), ("glasses", "Round Specs"), ("hearts", "Heart Eyes"),
            ("mushroom", "Toadstool Hat"), ("mask", "Leaf Mask"), ("sparkle", "Sparkle Glow"),
-           ("tomato", "Tomato"), ("banana", "Banana"), ("carrot", "Carrot"), ("strawberry", "Strawberry"),
-           ("broccoli", "Broccoli"), ("pineapple", "Pineapple"))
+           ("banana", "Banana"), ("apple", "Apple"), ("lemon", "Lemon"), ("lime", "Lime"), ("pear", "Pear"),
+           ("pomegranate", "Pomegranate"), ("kiwi", "Kiwi"), ("onion", "Onion"))
 NAMES = dict(FILTERS)
-FRUIT = ("tomato", "banana", "carrot", "strawberry", "broccoli", "pineapple")
+FRUIT = ("banana", "apple", "lemon", "lime", "pear", "pomegranate", "kiwi", "onion")
 DEEP = {"bunny"}          # filters with lines on the skin: a cream-lined copy for deep skin ("<name>@deep")
 DEEP_BELOW = 0.5          # the finder's "skin" (cheek lightness) below this takes the cream lines
 HOLD_S, FADE_S = 0.5, 0.4  # a lost face: the filter stays put, then fades
@@ -103,7 +106,7 @@ def _n(settings: dict[str, Any], key: str, default: float, low: float, high: flo
         return default
 
 
-# The pictures (tools/critter_art/models/face_filters.py, face_fruit.py, packed by face_pack.py) ----------------
+# The pictures (tools/critter_art/models/face_filters.py, fruit_scan.py, packed by face_pack.py) ----------------
 
 class _Art:
     """faces.json and the pictures it names, read once (QImages, sent to the graphics card once by their keys)."""
@@ -120,15 +123,6 @@ class _Art:
                 log.info("critter faces: its pictures aren't there")
                 self._info = {}
         return self._info
-
-    def mesh(self) -> dict:
-        """The face map: each mesh point's spot on it ("uv") and the triangles joining them (face_paint.py)."""
-        if "mesh" not in self._images:
-            try:
-                self._images["mesh"] = json.loads((_art_folder() / "mesh.json").read_text("utf-8"))
-            except (OSError, ValueError):
-                self._images["mesh"] = {}
-        return self._images["mesh"]
 
     def image(self, file: str):
         if file not in self._images:
@@ -307,13 +301,14 @@ class Look:
         self.blink_at = float("-inf")
         self.roll_speed = 0.0
         self.ear_lag = 0.0
-        self.source = None
+        self.face: dict = {}
+        self.yaw = 0.0  # degrees, to the right of the picture
 
     def follow(self, face: dict, now: float, w: int, h: int) -> None:
         fresh = not self.v or now - self.seen > HOLD_S + FADE_S
         if fresh:
             self.points, self.mesh_f, self.started = OneEuro(), OneEuro(), now
-        self.source = face.get("source")
+        self.face = face
         mesh = face.get("mesh")
         if mesh and len(mesh) == 468:
             m = self.mesh_f(np.array([(p[0] * w, p[1] * h, p[2] * w) for p in mesh], np.float32), now)
@@ -322,6 +317,8 @@ class Look:
             top, chin = m[TOP, :2], m[CHIN, :2]
             width = float(np.linalg.norm(m[RIGHT_SIDE, :2] - m[LEFT_SIDE, :2]))
             mouth = m[list(LIPS), :2].mean(0)
+            a, b = sorted((m[LEFT_SIDE], m[RIGHT_SIDE]), key=lambda p: p[0])  # the far side of a turned head is deeper
+            self.yaw = math.degrees(math.atan2(float(b[2] - a[2]), max(1.0, float(np.linalg.norm(b[:2] - a[:2])))))
         else:
             self.mesh = None
             raw = [face["eyes"][0], face["eyes"][1], face.get("top"), face.get("chin"), face.get("mouth")]
@@ -386,14 +383,14 @@ def _match(looks: dict, faces: list[dict], w: int, h: int) -> list:
 #   paint  face paint on the face map, stretched over the mesh by the engine (it lines up with your own eyes, nose
 #          and mouth and bends when you talk), with ears growing from the top of the head
 #   props  pictures worn at the eyes: specs, hearts, the crown, the toadstool, the leaf mask, sparkles
-#   fruit  you become the fruit: the engine keys you out of the camera, the fruit stands where you were, and your own
-#          eyes, brows and mouth go on it (cut from the camera with soft edges, the skin round them in the fruit's colour)
-# The engine's face mesh drawing and person cut-out come with Oak's engine work: until a build has them, paint
-# filters show their ears only, and fruit filters wait (the leaf's status says so).
+#   fruit  you become the fruit: the engine covers you with the room behind you, the fruit floats where you were, and
+#          your own eyes, brows and mouth go on it (live, with soft edges, the skin round them in the fruit's colour)
+# Paint and fruit are the engine's (drawn.FACES). Without it, paint filters show their ears only and fruit waits (the
+# leaf's status says so).
 
 PAINT = ("sloth", "bunny", "bear", "fox")
 PROPS = ("flowers", "glasses", "hearts", "mushroom", "mask", "sparkle")
-EARS = {"bunny": (0.17, 0.2, 0.95, 5.0), "fox": (0.3, 0.14, 0.5, 3.0), "sloth": (0.36, 0.06, 0.32, 3.0),
+EARS = {"bunny": (0.17, 0.14, 0.95, 5.0), "fox": (0.3, 0.11, 0.5, 3.0), "sloth": (0.36, 0.06, 0.32, 3.0),
         "bear": (0.42, 0.12, 0.3, 3.0)}  # spread, lift (shares of the face's height), height, bounce (degrees)
 
 
@@ -401,9 +398,9 @@ def kind_of(name: str) -> str:
     return "paint" if name in PAINT else "fruit" if name in FRUIT else "props"
 
 
-def engine_can(what: str) -> bool:
-    """Whether this build's engine draws the face mesh ("mesh") or cuts the streamer out for fruit ("fruit")."""
-    return drawn.wanted() and hasattr(drawn.Drawn, {"mesh": "face_mesh", "fruit": "camera_parts"}[what])
+def engine_can() -> bool:
+    """Whether this computer's engine draws on faces (paint, the streamer's own eyes and mouth, the room over them)."""
+    return drawn.wanted() and drawn.FACES
 
 
 def draw_filter(d, name: str, look: Look, now: float, size: float = 1.0, extras: bool = True,
@@ -422,10 +419,10 @@ def draw_filter(d, name: str, look: Look, now: float, size: float = 1.0, extras:
     if kind == "paint":
         _ears(d, name, look, t, size, extras)
         paint = info["paint"].get(f"{name}@deep" if name in DEEP and v["skin"] < DEEP_BELOW else name)
-        if look.mesh is not None and paint and engine_can("mesh"):
-            d.face_mesh(f"cf:{paint}", ARTWORK.image(paint), look.mesh, ARTWORK.mesh(), shade=True)
+        if look.mesh is not None and paint and engine_can():
+            d.face_paint(f"cf:{paint}", ARTWORK.image(paint), look.face, look.mesh)
     elif kind == "fruit":
-        _fruit(d, name, look, size, info, preview)
+        _fruit(d, name, look, t if extras else 0.0, size, info, preview)
     else:
         _prop(d, name, look, size, info)
     if extras:
@@ -483,23 +480,50 @@ def _prop(d, name: str, look: Look, size: float, info: dict) -> None:
               math.degrees(v["roll"]), v["turn"])
 
 
-def _fruit(d, name: str, look: Look, size: float, info: dict, preview: bool = False) -> None:
-    """The fruit stands where the streamer was; their own eyes, brows and mouth go on it (the engine's job). The
-    Preview has no camera: the fruit alone."""
+def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview: bool = False) -> None:
+    """The fruit floats where the streamer was, turned as their head is (a picture for every few degrees, one fading
+    into the next), with their own eyes, brows and mouth on it. The Preview has no camera: a stand-in's go on it."""
     fruit = info["fruit"].get(name)
-    if not fruit or (not preview and (look.mesh is None or not engine_can("fruit"))):
+    if not fruit or (not preview and (look.mesh is None or not engine_can())):
         return
-    v = look.v
-    bw, bh = fruit["box"][2], fruit["box"][3]
-    k = max(2.1 * v["tall"] / bh, 1.75 * v["tall"] / bw) * size
-    centre = (v["mid"] + v["mouth"]) / 2 - v["up"] * v["tall"] * (0.4 if name == "broccoli" else 0.2)
-    if not preview:
-        d.camera_parts(look.source, hide_person=True)  # (Oak) the streamer keyed out of their camera
-    _image_at(d, f"cf:{fruit['file']}", ARTWORK.image(fruit["file"]), centre, (bw / 2, bh / 2), k,
-              math.degrees(v["roll"]) * 0.6, min(1.0, 0.6 + 0.4 * v["turn"]))
-    if not preview:
-        d.camera_parts(look.source, mesh=look.mesh, parts=("eyes", "brows", "lips"), feather=v["gap"] * 0.07,
-                   tint=fruit["skin"])
+    v, face = look.v, look.face
+    bw, bh = fruit["box"]
+    k = fruit["tall"] * v["tall"] * size / bh
+    middle = (v["mid"] + v["mouth"]) / 2
+    at = middle + v["up"] * v["tall"] * (0.17 + 0.03 * math.sin(t * 2.4))
+    if leaf := face.get("leaf"):  # whole, on the camera's own picture
+        top, bottom = (f(y for _, y in leaf) * d.height for f in (min, max))
+        k = min(k, 0.9 * (bottom - top) / bh)
+        half, room = bh * k / 2, bottom - top
+        at[1] = min(max(float(at[1]), top + half - room * 0.05), bottom - half + room * 0.1)
+    if not preview and not any(on.kind == 3 and on.camera == face.get("source") for on in d.faces):
+        d.hide_person(face)
+    turns = sorted(int(a) for a in fruit["turns"])
+    yaw = max(turns[0], min(turns[-1], look.yaw))
+    near = max(a for a in turns if a <= yaw)
+    after = min((a for a in turns if a > yaw), default=near)
+    was, degrees, pivot = d.opacity(), math.degrees(v["roll"]), (bw / 2, bh / 2)
+    for a, share in ((near, 1.0), (after, (yaw - near) / max(1, after - near))):
+        if share > 0.02:
+            file = fruit["turns"][str(a)]
+            d.opacity(was * share)
+            _image_at(d, f"cf:{file}", ARTWORK.image(file), at, pivot, k, degrees)
+    d.opacity(was)
+    # the face goes round the fruit with the turn, and sits on it the size the fruit has room for
+    turn = math.radians(yaw)
+    dx = (fruit["face"][0] + math.sin(turn) * fruit["body"] * 0.36 - pivot[0]) * k
+    dy = (fruit["face"][1] - pivot[1]) * k
+    spot = at + v["right"] * dx - v["up"] * dy
+    s = fruit["fit"] * fruit["body"] * k / (v["gap"] / max(0.6, math.cos(turn)) * 1.75)
+    if preview:
+        parts = info["stand_in"]["parts"]
+        (ex, ey), (mx, my) = parts["eyes"], parts["mouth"]
+        _image_at(d, "cf:parts", ARTWORK.image(parts["file"]), spot, ((ex + mx) / 2, (ey + my) / 2),
+                  s * v["gap"] / parts["gap"], degrees)
+        return
+    points = look.mesh * s
+    points[:, :2] += spot - middle * s
+    d.face_parts(face, points, tint=tuple(int(fruit["skin"][i:i + 2], 16) for i in (1, 3, 5)))
 
 
 def _put(d, key: str, x: float, y: float, s: float, turn: float = 0.0, opacity: float = 1.0) -> None:
@@ -589,7 +613,7 @@ _LOCK = threading.Lock()
 PICK: dict[str, Any] = {}  # a viewer's pick on now: {"name", "by", "until"}
 _SETTINGS: dict[str, Any] = {}
 _CHAT = {"version": -1, "seen": None, "last": float("-inf")}
-REWARD = community.OwnReward("Critter Face", 300, "Type a filter: sloth, bunny, bear, fox, tomato... (or anything for a surprise)",
+REWARD = community.OwnReward("Critter Face", 300, "Type a filter: sloth, bunny, bear, fox, banana... (or anything for a surprise)",
                              ask_text=True)
 
 
@@ -724,14 +748,23 @@ _TIMER = community.every(1000, _look)
 
 # The leaf --------------------------------------------------------------------------------------------------------
 
-class _Sample:
-    """A made-up face in the middle of the Preview (no camera needed)."""
+def _stand_in(d, name: str) -> Look:
+    """The Preview's cartoon person (no camera needed), wearing the filter's paint; the fruit takes their place."""
+    info = ARTWORK.info()["stand_in"]
+    px, k = info["size"], 800 / info["size"]
+    left, top = (W - px * k) / 2, H - px * k
 
-    def __init__(self, t: float = 0.0):
-        self.look = Look()
-        self.look.follow({"eyes": ((0.462, 0.42), (0.538, 0.42)), "top": (0.5, 0.25), "chin": (0.5, 0.68),
-                          "mouth": (0.5, 0.585), "mouth_open": 0.2, "skin": 0.6}, t, W, H)
-        self.look.started = t - 1.0
+    def spot(p):
+        return ((left + p[0] * k) / W, (top + p[1] * k) / H)
+
+    if kind_of(name) != "fruit":
+        file = info["wearing"].get(name) or info["file"]
+        d.image(f"cf:{file}", ARTWORK.image(file), left, top, px * k, px * k)
+    look = Look()
+    look.follow({"eyes": tuple(spot(p) for p in info["eyes"]), "top": spot(info["top"]), "chin": spot(info["chin"]),
+                 "mouth": spot(info["mouth"]), "mouth_open": 0.2, "skin": 0.6}, 0.0, W, H)
+    look.started = -1.0
+    return look
 
 
 @register(KIND)
@@ -760,12 +793,12 @@ class CritterFacesSource(Source):
         s = {**cls.defaults, **settings}
         name = str(s.get("filter") or "sloth")
         if simulation == "twitch:redeem":
-            name = "tomato"
+            name = "apple"
         image, p = painted.canvas(W, H, detail)
         try:
             d = drawn.Drawn(W, H)
-            fake = _Sample(0.0).look
-            draw_filter(d, name if name in NAMES else "sloth", fake, 0.6, _n(s, "size", 100, 60, 160) / 100,
+            name = name if name in NAMES else "sloth"
+            draw_filter(d, name, _stand_in(d, name), 0.6, _n(s, "size", 100, 60, 160) / 100,
                         bool(s.get("extras", True)), preview=True)
             from PySide6.QtCore import QRectF
 
@@ -776,11 +809,11 @@ class CritterFacesSource(Source):
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
-        return [("twitch:redeem", "A Viewer Picks Tomato", "twitch"), ("chat:face", "!face bunny In Chat", "")]
+        return [("twitch:redeem", "A Viewer Picks Apple", "twitch"), ("chat:face", "!face bunny In Chat", "")]
 
     def simulate(self, simulation: str) -> bool:
         if simulation == "twitch:redeem":
-            wear("tomato", "Moplet", 10)
+            wear("apple", "Moplet", 10)
             return True
         if simulation == "chat:face":
             wear("bunny", "Fern", 10)
@@ -817,9 +850,9 @@ class CritterFacesSource(Source):
             self.status = f"{NAMES[name]}: looking for your face"
             return self._empty()
         self.status = f"showing {NAMES[name]}"
-        if kind == "paint" and not engine_can("mesh"):
+        if kind == "paint" and not engine_can():
             self.status += " (ears only: face paint needs a newer SprigCast engine)"
-        elif kind == "fruit" and not engine_can("fruit"):
+        elif kind == "fruit" and not engine_can():
             self.status = f"{NAMES[name]} needs a newer SprigCast engine"
         self._empty_sent = False
         size = _n(self.settings, "size", 100, 60, 160) / 100
@@ -856,6 +889,6 @@ def _off(api, data):
 
 register_action("faces.wear", "Put on a Critter Faces filter for a while.",
                 {"face": "a face (sloth, bunny, bear, fox, flowers, glasses, hearts, mushroom, mask, sparkle, "
-                           "tomato, banana, carrot, strawberry, broccoli, pineapple)",
+                           "banana, apple, lemon, lime, pear, pomegranate, kiwi, onion)",
                  "seconds": "?how long (30)", "name": "?who picked it"}, _wear)
 register_action("faces.off", "Take a viewer's Critter Faces pick off now (your own filter comes back).", {}, _off)
