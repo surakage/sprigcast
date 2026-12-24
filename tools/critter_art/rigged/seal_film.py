@@ -3,10 +3,11 @@ They move as seals do on land: the walk is a belly scoot (chest up and forward o
 hitches up behind), the run is a slide in low bounds, the attack is a flipper slap, cheering is clapping.
 POSES=<stage_poses.json> PX=220 gives Critter Catch's stage moves (timed by the game's list)."""
 import json, math, os, sys, time
+sys.path.insert(0, "/tmp/jk")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import seal as C
-from brick_film import keyed, roty, rotz, ez, cl, N, SIDE, ART, PX, W, H
+from brick_film import keyed, roty, rotz, ez, cl, N, SIDE, ART, PX, W, H, eased, played, stand_beat, plus, STAND
 from stage import Stage
 
 tau, pi = math.tau, math.pi
@@ -27,7 +28,7 @@ def move(m, a, i):
         p["tail"] = (.25 * math.sin(tau * u), .10)
         p["hf"] = {s: (.25 + .25 * max(0, math.sin(tau * 2 * u + s)), .15 * max(0, math.sin(tau * 2 * u + s))) for s in (-1, 1)}
         p["fl"] = {s: (0, .10 * max(0, math.sin(tau * u * 2 + (0 if s > 0 else 2))), 0) for s in (-1, 1)}
-        p["eyes"] = "shut" if i in (12, 13) else "open"  # a blink: the lid shows as a soft dark line
+        p["eyes"] = "shut" if 11.5 <= i < 13.5 else "open"  # a blink: the lid shows as a soft dark line
         p["look"] = (.3 * math.sin(tau * u), 0)
     elif a == "walk":
         # the belly scoot: flippers reach and plant, the chest heaves up and over them, then the hind end hitches up
@@ -195,7 +196,7 @@ def move(m, a, i):
 
 def stage_move(m, a, i, P):
     if a in ("idle", "run"):
-        return move(m, a, i)
+        return played(move, 10.0)(m, a, i)
     up = {s: ez(cl(((P.get(k) or (0, 0))[1] - .38) / .55)) for s, k in ((-1, "front"), (1, "back"))}
     k = max(up.values())
     tuck, sway, nod, turn = P.get("tuck", 0.0) or 0.0, P.get("sway", 0.0), P.get("nod", 0.0), P.get("turn", 0.0)
@@ -208,8 +209,25 @@ def stage_move(m, a, i, P):
 STAGE = None
 
 
+def stand_move(m, i):
+    """A seal pup lying and waiting: it breathes, lifts its head to look each way, its hind flippers fan and its
+    tail sways, and it pats the ground once with a front flipper."""
+    B = stand_beat(i)
+    p, X = move(m, "idle", 0.0)
+    u, w = B["u"], B["wake"]
+    p["chest"] = plus(p["chest"], (.35 * B["body"], .03 * B["br"] + .05 * abs(B["yaw"]), 0))
+    p["head"] = plus(p["head"], (.8 * B["yaw"], .02 * B["late"] + .05 * abs(B["yaw"]), .12 * B["yaw"] + .02 * B["shift"]))
+    p["tail"] = plus(p["tail"], (.30 * math.sin(tau * 2 * u) * (.5 + .5 * w), 0))
+    p["hf"] = {s: plus(p["hf"][s], (.22 * w * math.sin(tau * 3 * u + s), .12 * w * max(0.0, math.sin(tau * 3 * u + s)))) for s in (-1, 1)}
+    p["fl"] = {s: plus(p["fl"][s], (0, .20 * B["flick"] if s == NEAR else 0.0, 0)) for s in (-1, 1)}
+    p["eyes"] = "shut" if B["blink"] else "open"
+    p["look"] = (B["look"], 0)
+    X["sy"], X["sx"] = 1 + .012 * B["br"], 1 - .006 * B["br"]
+    return p, X
+
+
 def shape(m, a, i):
-    p, X = stage_move(m, a, i, STAGE[a][i]) if STAGE else move(m, a, i)
+    p, X = stand_move(m, i) if a == "stand" else stage_move(m, a, i, eased(STAGE[a], i, a)) if STAGE else played(move, 10.0)(m, a, i)
     V, A = C.pose(m, p)
     yaw = (1.0 if a in SIDE else .40) + X["turn"]
     tilt = math.radians(X["tilt"])
@@ -229,13 +247,13 @@ def main():
     jobs = []
     for a in (want.split(",") if want else (STAGE or N)):
         a, *pick = a.split("/")
-        jobs += [(a, int(i)) for i in pick] if pick else [(a, i) for i in range(len(STAGE[a]) if STAGE else N[a] if a != "ko" else 7)]
+        jobs += [(a, int(i)) for i in pick] if pick else [(a, i) for i in range(72 if a == "stand" else len(STAGE[a]) if STAGE else N[a] if a != "ko" else 7)]
     share, of = (int(v) for v in os.environ.get("PART", "0/1").split("/"))
     jobs = [j for j in jobs[share::of] if not os.path.exists(f"{out}/{kind}-{j[0]}-{j[1]:02d}.png")]
     if not jobs:
         return
     E = os.environ.get
-    m = C.build(kind, cache=os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{kind}.npz"))
+    m = C.build(kind, cache=f"/tmp/jk/{kind}.npz")
     st = Stage(m, res=(W, H), ss=int(E("SS", "1")), samples=int(E("S", "12")), fur=m.K["fur"], shadow=False)
     st.camera((0, 0, 1.22), (0, -10, 2.35), W / PX)
     t0 = time.time()
