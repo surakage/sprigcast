@@ -22,7 +22,9 @@
 //   POST /v1/points          body {"viewers": {"<twitch user id>": [rank this month, earned this month, to spend]}}:
 //                            Chat Bot points that changed ([0, 0, 0]: gone), at most 64 KB; and "levels": {"<twitch
 //                            user id>": [place, level, XP into it, XP it takes, XP in all]}, the same way; and
-//                            "pond": {"<twitch user id>": {"v", "n", "of", "best"}}, each viewer's fish Dex
+//                            "pond": {"<twitch user id>": {"v", "n", "of", "best"}}, each viewer's fish Dex; and
+//                            "quiz": {"<twitch user id>": [place this game, score this game (can be below 0), place
+//                            this month, points this month]}, Canopy Quiz ([0, 0, 0, 0]: gone)
 //   GET  /v1/drawing?id=     a viewer's drawing (Doodle Patch) for the streamer's yes: {"picture"}; deleted as it's taken
 //   GET  /v1/picks           walker picks waiting since the last call: [{"user", "name", "num", "glimmer"}], and
 //                            "acts": what viewers did in the extension since ([{"user", "kind", ...}], see act())
@@ -38,7 +40,7 @@
 //                            points ({"rank", "score", "points"}) and level when they shared their id
 //   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared);
 //                            {"num", "starter": true}: pick their starter critter, one of the snapshot's "starters"
-//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish", ...}: a viewer's act
+//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish" | "wheel" | "answer", ...}: a viewer's act
 //                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
 //                            "drawing" (Doodle Patch) also carries "picture", a data URL of the viewer's drawing (WebP
 //                            or PNG, at most MAX_DRAWING): kept under its own key, never in the act row, and taken
@@ -48,7 +50,7 @@
 //
 // Kept per channel (one Durable Object each): the snapshot, what the streamer hides, what's on in their SprigCast, viewers' Twitch ids + names + caught critters,
 // waiting acts (what kind, the Twitch id, what was picked or typed) and the answer to each viewer's last one (5 min), the lists viewers pick from, Next Stream's times,
-// viewers' drawings until SprigCast takes them (DRAWING_KEEP_MS at most), waiting picks, the Chat Bot's commands, viewers' Twitch ids + their points and levels (numbers only), the SprigCast key. A channel
+// viewers' drawings until SprigCast takes them (DRAWING_KEEP_MS at most), waiting picks, the Chat Bot's commands, viewers' Twitch ids + their points, levels and Canopy Quiz places (numbers only), the SprigCast key. A channel
 // that sends nothing for 30 days is deleted. Nothing else, no IP addresses.
 // Secrets: EXT_SECRET (the extension's base64 secret), EXT_CLIENT_ID, EXT_OWNER_ID (the developer's Twitch id).
 
@@ -87,10 +89,12 @@ export const FORGET_AFTER_MS = 30 * 24 * 3600 * 1000;
 export const PARTS = ["break_guard", "punishments", "chat_walkers", "commands", "critter_catch", "fan_crown", "roll_call",
                       "first_five", "word_bloom", "chat_points", "levels", "next_stream", "catch_button",
                       "requests", "acorn_toss", "critter_memes", "quotes", "critter_bingo",
-                      "tier_vote", "picture_peek", "letter_race", "pond_cast", "doodle_patch"];
+                      "tier_vote", "picture_peek", "letter_race", "pond_cast", "doodle_patch", "canopy_quiz",
+                      "wheel_puzzle"];
 // Lists viewers pick from (POST /v1/extras), each hidden with its switch
 const EXTRAS = { requests: "requests", throws: "acorn_toss", memes: "critter_memes", quotes: "quotes" };
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const WHEEL_DOES = ["letter", "solve", "join", "spin", "buy", "pick"];  // store/wheel_puzzle.py EXTENSION_DOES
 
 // JWT (HS256, what Twitch extensions use) ---------------------------------------------------------------------
 
@@ -195,7 +199,9 @@ export function without(text, hide) {
   if (hide.includes("critter_catch") || hide.includes("catch_button")) delete shown.catch;
   if (hide.includes("acorn_toss")) delete shown.storm;
   if (hide.includes("critter_bingo")) delete shown.bingo;
+  if (hide.includes("wheel_puzzle")) delete shown.wheel;
   if (hide.includes("pond_cast")) delete shown.pond;
+  if (hide.includes("canopy_quiz")) delete shown.quiz;
   if (hide.includes("chat_walkers")) delete shown.starters;
   return JSON.stringify(shown);
 }
@@ -350,6 +356,22 @@ export class ChannelData {
     if (Object.keys(puts).length) await this.storage.put(puts);
   }
 
+  // Canopy Quiz: [place this game, score this game, place this month, points this month] by Twitch id; the game's
+  // score may be below 0; all zeros drops one
+  async mergeQuiz(viewers) {
+    if (!viewers || !Object.keys(viewers).length) return;
+    const all = (await this.storage.get("quiz")) || {};
+    const whole = (n) => Number.isInteger(n) && Math.abs(n) <= 1e12;
+    for (const [id, row] of Object.entries(viewers)) {
+      if (!/^\d{1,20}$/.test(id) || !Array.isArray(row) || row.length !== 4 || !row.every(whole)) continue;
+      if (row.every((n) => n === 0)) delete all[id];
+      else all[id] = row;
+    }
+    const ids = Object.keys(all);
+    for (const id of ids.slice(0, Math.max(0, ids.length - MAX_RANKED))) delete all[id];
+    await this.storage.put("quiz", all);
+  }
+
   async mergeLevels(viewers) {
     await this.mergeNumbers("levels", 5, viewers);
   }
@@ -399,6 +421,8 @@ export class ChannelData {
       if (pond) out.pond = pond;
       const partner = hide.includes("chat_walkers") ? null : await this.storage.get(`partner:${userId}`);
       if (partner) out.partner = partner;
+      const quiz = hide.includes("canopy_quiz") ? null : ((await this.storage.get("quiz")) || {})[userId];
+      if (quiz) out.quiz = { rank: quiz[0], score: quiz[1], monthRank: quiz[2], month: quiz[3] };
       if (level && !hide.includes("levels")) {
         out.level = { rank: level[0], level: level[1], into: level[2], next: level[3], xp: level[4] };
       }
@@ -477,7 +501,8 @@ export class ChannelData {
     const hide = await this.hidden();
     const part = kind === "boost" ? (BOOST_PARTS.includes(body.part) ? body.part : "")
       : { punish: "punishments", catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
-          guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss", drawing: "doodle_patch" }[kind];
+          guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss", drawing: "doodle_patch",
+          wheel: "wheel_puzzle", answer: "canopy_quiz" }[kind];
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
     const last = (await this.storage.get("actAt")) || {};
@@ -537,6 +562,36 @@ export class ChannelData {
     } else if (kind === "bingo") {
       row.round = short(body.round, 20);
       if (!row.round) return "no game of Critter Bingo is on";
+    } else if (kind === "wheel") {  // Lucky Leaf Wheel: free, played as if typed in chat (SprigCast checks the turn)
+      if (bits) return "that one is free";
+      row.round = short(body.round, 20);
+      row.do = WHEEL_DOES.includes(body.do) ? body.do : "";
+      if (!row.do) return "not something the wheel does";
+      if (!row.round && row.do !== "join") return "no puzzle is up right now";
+      const value = String(body.value || "");
+      if (row.do === "letter") {
+        if (!/^[A-Z]$/.test(value)) return "pick a letter";
+        row.value = value;
+      } else if (row.do === "buy") {
+        if (!/^[AEIOU]$/.test(value)) return "pick a vowel";
+        row.value = value;
+      } else if (row.do === "pick") {  // the Bonus Round: three consonants and a vowel
+        row.value = value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
+        if (row.value.length !== 4) return "pick 3 consonants and a vowel";
+      } else if (row.do === "solve") {  // only ever compared with the answer: never shown, said or kept
+        row.value = short(value, 60);
+        if (!row.value) return "type the whole answer";
+      }
+    } else if (kind === "answer") {  // Canopy Quiz's Final Bloom: a wager (game points only) or an answer, never shown to others
+      if (bits) return "that one isn't for Bits";
+      row.round = short(body.round, 20);
+      if (!row.round) return "Final Bloom isn't open right now";
+      if (body.all === true) row.all = true;
+      else if (Number.isInteger(body.wager) && body.wager >= 0 && body.wager <= 1e9) row.wager = body.wager;
+      else {
+        row.text = short(body.text, 60);
+        if (!row.text) return "type your answer";
+      }
     } else if (kind === "guess") {
       row.word = short(body.word, 20).toLowerCase().replace(/[^a-z]/g, "");
       if (!row.word) return "type a word";
@@ -705,6 +760,7 @@ export class Channel {
       await this.data.mergeAcorn(body.acorn);
       await this.data.mergePond(body.pond);
       await this.data.mergePartners(body.partners);
+      await this.data.mergeQuiz(body.quiz);
       return reply({ ok: true });
     }
     if (op === "picks") return reply({ picks: await this.data.takePicks(), acts: await this.data.takeActs() });
@@ -884,7 +940,7 @@ export default {
       if (path === "/v1/schedule") return ask(who.stub, "schedule", { schedule: body });
       if (path === "/v1/points") return ask(who.stub, "points", { viewers: body.viewers || {}, levels: body.levels || {},
                                                                      acorn: body.acorn || {}, pond: body.pond || {},
-                                                                     partners: body.partners || {} });
+                                                                     partners: body.partners || {}, quiz: body.quiz || {} });
       return ask(who.stub, "journals", { keepers: body.keepers || {} });
     }
 

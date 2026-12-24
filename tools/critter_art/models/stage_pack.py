@@ -20,7 +20,8 @@ from sprigcast import critter_models, critter_rig  # noqa: E402
 
 ASSETS = HERE.parents[2] / "src" / "sprigcast" / "store" / "assets" / "critters"
 OUT = ASSETS / "stage"
-MOVES = ("idle", "spawn", "call", "alarm", "flail", "burst", "look", "run")  # in the order they're wanted
+MOVES = ("idle", "spawn", "call", "alarm", "flail", "burst", "look", "run", "stand")  # in the order they're wanted
+OWN = ("stand",)  # only a rigged critter has these: its own long standing loop (critter_catch._stand)
 BASKET = ("fall", "open", "hover", "shut", "land", "rock1", "rock2", "rock3", "caught", "sit", "struggle", "burst")
 UNIT, BASKET_UNIT = 110, 84  # pixels for one unit of the models
 QUALITY = 52  # about 90 KB a critter
@@ -31,6 +32,8 @@ def pictures(folder: Path, name: str, moves: tuple, share: float) -> tuple[np.nd
     out, actions = [], []
     for move in moves:
         files = sorted(folder.glob(f"{name}-{move}-*.png"))
+        if not files and move in OWN:
+            continue
         if not files:
             raise SystemExit(f"{name}: no {move}")
         actions.append([move, len(files)])

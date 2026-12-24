@@ -120,7 +120,7 @@ STEPS: dict[str, tuple[str, str, dict[str, tuple]]] = {
                                    **_for(10, 0, LONGEST_S)}),
     "bloom": ("Switch Bloom", "stream", {"bloom": ("text", "", 120), **_for(0, 0, LONGEST_S)}),
     "clip": ("Clip", "stream", {}),
-    "say": ("Say In Chat", "stream", {"words": ("text", "", 400), "places": ("places", [], PLACES)}),
+    "say": ("Say in Chat", "stream", {"words": ("text", "", 400), "places": ("places", [], PLACES)}),
     "chat_mode": ("Chat Mode", "stream", {"mode": ("pick", "shield", ("shield", "slow", "followers", "emote", "subs")),
                                           "turn_on": ("flag", True), "amount": ("num", 0, 0, 129_600)}),
     "live": ("Go Live / End", "stream", {"go": ("pick", "live", ("live", "end"))}),

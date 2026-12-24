@@ -1133,6 +1133,8 @@ const fr = <String, String>{
   'This Camera Runs At 30 fps': 'Cette caméra tourne à 30 fps',
   'This Copy Is Updated By TestFlight Or Xcode, Not The App Store.':
       'Cette copie se met à jour via TestFlight ou Xcode, pas l\'App Store.',
+  'This Copy Isn\'t From Google Play. Install It From There To Get Updates.':
+      'Cette copie ne vient pas de Google Play. Installez-la depuis Google Play pour recevoir les mises à jour.',
   'This Is A Test Copy, So Google Play Can\'t Update It.':
       'C\'est une copie de test, Google Play ne peut donc pas la mettre à jour.',
   'This PC\'s camera link changed since you connected. Connect the leaf again.':

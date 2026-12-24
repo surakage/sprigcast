@@ -216,6 +216,39 @@ test("each viewer sees only their own level", async () => {
   assert.equal((await seen("7")).level, undefined);
 });
 
+test("Canopy Quiz: each viewer sees only their own place, and Final Bloom answers are checked and private", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const app = `42.${key}`;
+  const send = (quiz) => call(env, "/v1/points", { method: "POST", token: app, body: { viewers: {}, quiz } });
+  const seen = async (user_id) => (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id }) })).json();
+  await send({ 7: [3, -150, 12, 900], 8: [1, 2], 9: [1, 1.5, 0, 0] });
+  assert.deepEqual((await seen("7")).quiz, { rank: 3, score: -150, monthRank: 12, month: 900 });
+  assert.equal((await seen("8")).quiz, undefined);
+  assert.equal((await seen("9")).quiz, undefined);
+  const act = async (user_id, body) => call(env, "/v1/act", { method: "POST", body,
+                                                               token: await jwt({ role: "viewer", user_id }) });
+  assert.equal((await act("7", { kind: "answer", text: "Mars" })).status, 409);  // no round named
+  assert.equal((await act("7", { kind: "answer", round: "ab12f", text: "  wh\u0000at is Mars".padEnd(90, "s") })).status, 200);
+  assert.equal((await act("8", { kind: "answer", round: "ab12f", wager: 300 })).status, 200);
+  assert.equal((await act("9", { kind: "answer", round: "ab12f", wager: -5 })).status, 409);  // not a wager, no text
+  const { acts } = await (await call(env, "/v1/picks", { token: app })).json();
+  assert.deepEqual(acts.map(({ at, ...row }) => row), [
+    { user: "7", kind: "answer", round: "ab12f", text: "wh at is Mars".padEnd(60, "s") },
+    { user: "8", kind: "answer", round: "ab12f", wager: 300 }]);
+  await call(env, "/v1/snapshot", { method: "POST", token: app, body: { on: ["canopy_quiz"], quiz: { id: "ab12" } } });
+  assert.equal(JSON.stringify(await seen("9")).includes("Mars"), false);  // nobody else ever sees an answer
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["canopy_quiz"] } });
+  assert.equal((await seen("7")).quiz, undefined);
+  assert.equal((await seen("7")).snapshot.quiz, undefined);
+  assert.equal((await act("9", { kind: "answer", round: "ab12f", text: "Mars" })).status, 409);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: [] } });
+  await send({ 7: [0, 0, 0, 0] });
+  assert.equal((await seen("7")).quiz, undefined);
+});
+
 test("the setup page hears what's on in SprigCast, and viewers don't", async () => {
   const env = makeEnv();
   const owner = await jwt({ role: "broadcaster" });
@@ -543,4 +576,30 @@ test("a lone drawing nobody takes is gone after ten minutes, with no other drawi
   assert.equal(await storage.get(`drawing:${id}`), undefined);
   assert.deepEqual(await storage.get("drawings"), []);
   assert.ok(storage.alarm > start + 29 * 24 * 3600 * 1000);  // back to the 30 day forget
+});
+
+test("Lucky Leaf Wheel acts are free and checked for shape", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const app = `42.${key}`;
+  const act = (id, body) => jwt({ role: "viewer", user_id: id }).then((token) => call(env, "/v1/act", { method: "POST", token, body }));
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: await jwt({ role: "viewer" }), body: { kind: "wheel", do: "letter", value: "T", round: "ab1" } })).status, 403);
+  assert.equal((await act("1", { kind: "wheel", do: "letter", value: "T" })).status, 409);  // no puzzle named
+  assert.equal((await act("2", { kind: "wheel", do: "letter", value: "t", round: "ab1" })).status, 409);
+  assert.equal((await act("3", { kind: "wheel", do: "hack", value: "T", round: "ab1" })).status, 409);
+  assert.equal((await act("4", { kind: "wheel", do: "buy", value: "T", round: "ab1" })).status, 409);
+  assert.equal((await act("5", { kind: "wheel", do: "solve", value: "  ", round: "ab1" })).status, 409);
+  assert.equal((await act("6", { kind: "wheel", do: "pick", value: "C D M", round: "ab1" })).status, 409);
+  assert.equal((await act("7", { kind: "wheel", do: "letter", value: "T", round: "ab1" })).status, 200);
+  assert.equal((await act("8", { kind: "wheel", do: "solve", value: "  a stitch\u0007 in time " + "x".repeat(90), round: "ab1" })).status, 200);
+  assert.equal((await act("9", { kind: "wheel", do: "pick", value: "c, d, m, a", round: "ab1" })).status, 200);
+  assert.equal((await act("10", { kind: "wheel", do: "join" })).status, 200);
+  const { acts } = await (await call(env, "/v1/picks", { token: app })).json();
+  assert.deepEqual(acts.map((a) => [a.user, a.kind, a.do, a.value, a.round]), [
+    ["7", "wheel", "letter", "T", "ab1"], ["8", "wheel", "solve", ("a stitch  in time " + "x".repeat(90)).slice(0, 60), "ab1"],
+    ["9", "wheel", "pick", "CDMA", "ab1"], ["10", "wheel", "join", undefined, ""]]);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["wheel_puzzle"] } });
+  assert.equal((await act("11", { kind: "wheel", do: "letter", value: "T", round: "ab1" })).status, 409);
 });

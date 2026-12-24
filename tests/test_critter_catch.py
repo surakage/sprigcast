@@ -477,6 +477,48 @@ def test_waiting_it_mostly_breathes_and_once_a_round_looks_about_and_blinks(cc):
     assert film.count("idle") == 26
 
 
+def test_a_critter_with_a_standing_film_of_its_own_plays_it_as_one_loop_from_where_its_last_move_ended(cc, monkeypatch):
+    # (user 2026-12-24, of eight breathing pictures shown over 2.2 s: "the idle animation, looks robotic")
+    assert cc._stand("moplet", 5.0) is None  # the 26 idle pictures only
+    known = {"actions": [["idle", 26], ["run", 16], ["stand", 72]]}
+    monkeypatch.setattr(cc.critter_stage, "info", lambda name: known)
+    monkeypatch.setattr(cc.STATE, "still", 10.0)
+    assert [cc._stand("pilfurr", 10.0 + i / cc.IDLE_FPS + 0.001) for i in (0, 1, 2, 71, 72)] == [0, 1, 2, 71, 0]
+    assert cc._stand("pilfurr", 3.0) == 0  # (a clock behind the move's end)
+    assert cc._pose(("pilfurr",), (), now=10.51).act == ("stand", 6)
+    monkeypatch.setattr(cc.motion, "_light", [True])  # Light plug-in motion: every other picture
+    assert [cc._stand("pilfurr", 10.0 + i / cc.IDLE_FPS + 0.001) for i in range(5)] == [0, 0, 2, 2, 4]
+
+
+def test_a_rebuilt_critter_that_bolts_from_standing_turns_first(cc):
+    # (user 2026-12-24: "update the running, escape and other animation for critter catch")
+    pose = cc._Pose()
+    cc._scurry(pose, 0.0, True)
+    assert pose.act == ("look", 8) and pose.critter[0] == 0
+    cc._scurry(pose, cc.TURN_S - 0.001, True)
+    assert pose.act == ("look", 14)
+    cc._scurry(pose, cc.TURN_S, True)
+    assert pose.act == ("run", 0)
+    cc._scurry(pose, 0.0)
+    assert pose.act == ("run", 0)  # a flat one's look doesn't end turned: it just runs
+
+
+def test_only_critter_catch_reads_a_films_standing_loop(cc):
+    """(Violet 2026-12-24) Acorn Toss holds five films at once and draws no "stand": it mustn't pay for it."""
+    import time
+
+    stage = cc.critter_stage
+    if not any(move == "stand" for move, _n in stage.info("pilfurr")["actions"]):
+        return
+    plain, whole = stage.film("pilfurr"), stage.film("pilfurr", stand=True)
+    assert plain is not whole and "stand" not in plain.first and whole.count("stand") == 72
+    until = time.monotonic() + 20
+    while not (plain.done and whole.done) and time.monotonic() < until:
+        time.sleep(0.05)
+    assert len(plain.pictures) == 116 and len(whole.pictures) == 188 and plain.bytes < whole.bytes * 0.7
+    stage.rest()
+
+
 def test_every_moment_of_every_move_has_its_picture(cc):
     """Each move, start to end: the film has the picture asked for, and nothing leaves the stage's right edge."""
     card = ("moplet", False, "A wild Moplet", "Uncommon · Moss", "uncommon", 0.5, True)
@@ -656,6 +698,7 @@ def test_every_critter_and_basket_has_its_stage_film():
     assert set(files) == set(index)
     moves = {name: dict(known["actions"]) for name, known in index.items()}
     for name, had in moves.items():
+        had = {move: count for move, count in had.items() if move != "stand"}  # (a rebuilt critter's own, critter_catch._stand)
         assert had == moves["basket-jar" if name in baskets else "moplet"], name
         assert files[name] < (300 if name in baskets else 240) * 1024, f"{name}'s film is too big"
     assert sum(files.values()) < 20e6

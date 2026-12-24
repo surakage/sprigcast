@@ -261,6 +261,11 @@ def test_tier_vote_ideas_wait_for_a_yes(monkeypatch, quiet):
     settings = {**tv.TierVoteSource.defaults, "lists": "Snacks | chips, popcorn", "vote_s": 10, "auto_restart": False,
                 "save_lists": False}
     mod = ("moderator",)
+    from sprigcast import needs_you
+
+    start = needs_you.VERSION[0]
+    monkeypatch.setitem(needs_you.WORDS, "tier_vote", "an idea")
+    pings = []
     tv.tick(settings, 0.0)
     feed.say(_message("!suggest olives"))  # not asked yet: nothing kept
     feed.say(_message("!tier ask Pizza toppings", user="Mod", uid="5", badges=mod))
@@ -270,7 +275,10 @@ def test_tier_vote_ideas_wait_for_a_yes(monkeypatch, quiet):
              _message("!suggest ham", "kick", "Ivy", "2"), _message("!suggest something rude", "youtube", "Moss", "3"),
              _message("!tier ok all"))  # not a moderator
     tv.tick(settings, 2.0)
+    pings = needs_you.since(start)
     assert [w[0] for w in tv.IDEAS.waiting.values()] == ["pineapple", "ham", "something rude"]
+    assert [(p[1], p[2], p[3]) for p in pings] == [("tier_vote", "Fern", "an idea"), ("tier_vote", "Ivy", "an idea"),
+                                                   ("tier_vote", "Moss", "an idea")]  # the same idea twice rings once
     assert tv.view(2.0)["ideas"] == {"topic": "Pizza toppings", "open": True, "waiting": 3, "in": []}  # no words shown
     feed.say(_message("!tier no something rude", user="Mod", uid="5", badges=mod),
              _message("!tier ok all", user="Mod", uid="5", badges=mod))
@@ -1506,13 +1514,17 @@ def test_a_cast_from_outside_chat_says_why_not_and_a_quiet_pond_stays_alive(quie
         assert (pc.ANGLER / f"moplet-{pose}.webp").is_file(), pose
     # the default angler has its own full fishing set, with a grip point for every picture (user 2026-12-24: each
     # critter gets its own fishing animation and grip, "so it does not look like its floating")
-    layout = pc.fishing_set(pc.ANGLER_DEFAULT)
     poses = [f"{move}{i}" for move, n in (("stand", 6), ("back", 3), ("throw", 6), ("strike", 2), ("pull", 8), ("cheer", 3),
                                           ("droop", 2)) for i in range(n)]
-    for pose in poses:
-        assert (pc.ANGLER / f"{pc.ANGLER_DEFAULT}-{pose}.webp").is_file(), pose
-        assert len(layout["grip"][pose]) == 2 and pose in layout["over"], pose
-    assert layout["foot"][0] < min(layout["grip"][pose][0] for pose in poses)  # the rod is in the paw on the pond's side
+    critters = sorted(path.name[:-len("-fishing.json")] for path in pc.ANGLER.glob("*-fishing.json"))
+    assert pc.ANGLER_DEFAULT in critters and {"brickling", "chimnipede"} <= set(critters)
+    for critter in critters:  # every critter with a fishing set has the whole of it
+        layout = pc.fishing_set(critter)
+        for pose in poses:
+            assert (pc.ANGLER / f"{critter}-{pose}.webp").is_file(), (critter, pose)
+            assert len(layout["grip"][pose]) == 2 and pose in layout["over"], (critter, pose)
+        # the rod is held on the pond's side of the body, whatever holds it
+        assert layout["foot"][0] < min(layout["grip"][pose][0] for pose in poses), critter
     assert all((pc.LURES / f"{look}.webp").is_file() for look in pc.ROD_LURES.values())
     # a viewer with no critter chosen fishes without one: the rod stands in a holder, in every view
     assert pc.angler_of("twitch:nobody-has-this-key") == ""

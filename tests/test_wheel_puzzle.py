@@ -281,7 +281,7 @@ def plugin(monkeypatch):
     monkeypatch.setattr(mod, "_say", lambda text, settings, places=None: said.append(text))
     monkeypatch.setattr(mod, "_reward", lambda key, name, leaves, settings: paid.append((key, leaves)) or leaves)
     mod.GAME.__init__(random.Random(5))
-    mod._STATE.update(seen=None, version=-1, pack=None, pack_key=None, played=[], settings={})
+    mod._STATE.update(seen=None, version=-1, pack=None, pack_key=None, played=[], settings={}, walls={})
     yield mod, said, paid
     mod.GAME.__init__()
 
@@ -589,3 +589,115 @@ def test_the_bonus_round_and_teams_in_chat_and_on_the_card(plugin):
     mod.tick(s, mod.GAME.until)
     assert mod.GAME.state == "over" and ("t:ann", 100 + 50 + 100 + 10) in paid and ("youtube:bob", 40 + 25) in paid
     assert any("Team Twitch wins!" in line for line in said)
+
+
+# The Twitch extension ---------------------------------------------------------------------------------------------
+
+def _ext(plugin, game, settings=None):
+    mod, said, _paid = plugin
+    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "speed_final": False, "fair_start_s": 0, **(settings or {})}
+    mod.GAME.__dict__.update(game.__dict__)
+    mod._STATE["settings"] = s
+    return mod, s, said
+
+
+def test_the_extension_sees_the_board_with_times_not_seconds_and_no_answer(plugin):
+    game, _s, now = _calling()
+    mod, s, _said = _ext(plugin, game)
+    assert mod.extension_view(now, 1_900_000_000.0) == mod.extension_view(now, 1_900_000_000.0)
+    view = mod.extension_view(now, 1_900_000_000.0)
+    assert view["id"] == mod.GAME.puzzle_id and view["state"] == "calling" and view["cat"] == "Phrase"
+    assert view["board"] == mod.GAME.board() and view["spun"] is True and view["lock"] is True
+    assert view["ends"] == round(1_900_000_000.0 + mod.GAME.until - now)
+    later = mod.extension_view(now + 3, 1_900_000_003.0)
+    assert later == view  # nothing ticks: the page counts down by itself
+    assert mod.extension_view(now + 4, 1_900_000_004.6) == view  # nor when the two clocks drift apart a little
+    text = str(view)
+    assert "BETTER" not in text and "twitch:" not in text and len(text) < 1000
+    mod._STATE["settings"] = {**s, "play_twitch": False}
+    assert mod.extension_view(now, 0.0) is None
+    mod.GAME.stop()
+    mod._STATE["settings"] = s
+    assert mod.extension_view(now, 0.0) is None
+
+
+def test_a_letter_tapped_in_the_extension_counts_like_one_typed_in_chat(plugin):
+    game, _s, now = _calling()
+    mod, s, _said = _ext(plugin, game)
+    pid = mod.GAME.puzzle_id
+    assert mod.from_viewer("twitch:7", "Fern", "letter", "T", "old1", now) == "That puzzle is over. The new one is up now."
+    assert mod.from_viewer("twitch:7", "Fern", "letter", "T", pid, now) == "Your letter is in: T."
+    assert mod.GAME.votes["twitch:7"][0] == "T" and mod.GAME.players["twitch:7"].platform == "twitch"
+    assert mod.from_viewer("twitch:7", "Fern", "letter", "N", pid, now + 1) == "Your letter this turn is T."
+    assert mod.from_viewer("twitch:8", "Moss", "spin", "", pid, now + 1) == "The wheel spins by itself in this game."
+    assert mod.from_viewer("twitch:8", "Moss", "hack", "", pid, now + 1) == ""
+    assert mod.from_viewer("twitch:8", "Moss", "join", "", "", now + 1) == "Seats are only taken at the start of a game."
+    mod.GAME.pause(now + 2)
+    assert mod.from_viewer("twitch:8", "Moss", "letter", "N", pid, now + 2) == "The game is paused."
+
+
+def test_an_answer_from_the_extension_solves_or_waits_and_is_never_said(plugin):
+    game, _s, now = _calling()
+    mod, s, said = _ext(plugin, game)
+    pid = mod.GAME.puzzle_id
+    assert mod.from_viewer("twitch:7", "Fern", "solve", "better late than ever", pid, now).startswith("Not it. You can try")
+    assert not any("ever" in line.lower() for line in said)  # a wrong answer is told to nobody
+    assert mod.from_viewer("twitch:7", "Fern", "solve", "better late than never", pid, now + 1) == \
+        "You can try again in 19 seconds."
+    mod.GAME.claim_solve("youtube:1", "Ann", "youtube", now + 2, s)
+    assert mod.from_viewer("twitch:8", "Moss", "solve", "better late than never", pid, now + 3) == "Ann is solving right now."
+    assert mod.from_viewer("twitch:8", "Moss", "letter", "T", pid, now + 3) == "Ann is solving right now."
+    assert mod.extension_view(now + 3, 100.0)["solving"] == "Ann"
+    mod.GAME.answer("youtube:1", "nope", now + 4, s)
+    assert mod.from_viewer("twitch:8", "Moss", "solve", "Better Late Than Never", pid, now + 5) == \
+        "You solved it: BETTER LATE THAN NEVER!"
+    assert mod.GAME.state == "between" and any("Moss solved it" in line for line in said)
+    assert mod.extension_view(now + 5, 100.0)["solver"] == "Moss"
+
+
+def test_contestants_and_the_bonus_round_play_from_the_extension(plugin):
+    mod, said, _paid = plugin
+    s = {**mod.WheelPuzzleSource.defaults, "mode": "contestants", "rounds": 1, "seats": 2, "join_s": 30, "fair_start_s": 0}
+    mod._STATE["settings"] = s
+    mod.GAME.start([wp.Puzzle("Phrase", "BETTER LATE THAN NEVER"), wp.Puzzle("Place", "GARDEN PATH")], 0.0, s)
+    assert mod.extension_view(1.0, 101.0)["state"] == "joining" and mod.extension_view(1.0, 101.0)["ends"] == 130
+    assert mod.from_viewer("twitch:7", "Fern", "join", "", "", 1.0) == "You're in the draw for a seat!"
+    assert mod.from_viewer("twitch:7", "Fern", "join", "", "", 2.0) == "You're already in."
+    mod.GAME.join("youtube:1", "Ann", "youtube", s)
+    mod.tick(s, 30.0)
+    pid, mover = mod.GAME.puzzle_id, mod.GAME.mover
+    other = "youtube:1" if mover == "twitch:7" else "twitch:7"
+    view = mod.extension_view(31.0, 131.0)
+    assert view["mover"] in ("Fern", "Ann") and view["spun"] is False and view["vowel"] == 250
+    if mover != "twitch:7":
+        assert mod.from_viewer("twitch:7", "Fern", "spin", "", pid, 31.0) == "It's Ann's turn."
+        mod.GAME._pass_turn(31.0, s)
+    assert mod.GAME.mover == "twitch:7"
+    assert mod.from_viewer("twitch:7", "Fern", "spin", "", pid, 32.0) == "The wheel is spinning!"
+    assert mod.GAME.state == "spinning"
+    assert mod.from_viewer("twitch:7", "Fern", "solve", "better late than never", pid, 33.0).startswith("You solved it")
+    mod.tick(s, mod.GAME.until)
+    assert mod.GAME.state == "bonus_pick" and mod.GAME.bonus_player == "twitch:7"
+    pid = mod.GAME.puzzle_id
+    assert mod.from_viewer("twitch:9", "Pip", "pick", "GDPA", pid, 50.0) == "Only the Bonus Round player picks letters."
+    assert mod.from_viewer("twitch:7", "Fern", "pick", "GDPR", pid, 50.0) == "Pick 3 new consonants and 1 new vowel."
+    assert mod.from_viewer("twitch:7", "Fern", "pick", "GDPA", pid, 51.0).startswith("Your letters are in.")
+    assert mod.from_viewer("twitch:7", "Fern", "solve", "garden bath", pid, 52.0) == "Not it. Keep trying!"
+    assert mod.from_viewer("twitch:7", "Fern", "solve", "garden path", pid, 53.0) == "You solved it: GARDEN PATH!"
+    assert other and mod.extension_view(54.0, 154.0)["bonus"] == "Fern"
+
+
+def test_the_extension_hands_wheel_acts_to_the_plugin(plugin, monkeypatch):
+    from sprigcast import extension_acts, extension_link
+
+    game, _s, _now = _calling()
+    mod, _settings, _said = _ext(plugin, game)
+    seen = []
+    monkeypatch.setattr(extension_acts, "_loaded", lambda kind: mod)
+    monkeypatch.setattr(mod, "from_viewer", lambda *args: seen.append(args) or "ok")
+    act = {"user": "7", "name": "Fern", "kind": "wheel", "do": "letter", "value": "T", "round": "ab1"}
+    assert extension_acts._one(act, {"wheel_puzzle": {}}) == "ok"
+    assert seen == [("twitch:7", "Fern", "letter", "T", "ab1")]
+    assert extension_acts._one(act, {}) == "Lucky Leaf Wheel isn't on right now."
+    assert "wheel_puzzle" in extension_link.KINDS and "wheel_puzzle" in extension_link.ACTS_KINDS
+    assert extension_link.STORE_NAMES["wheel_puzzle"] == "Lucky Leaf Wheel"

@@ -821,3 +821,71 @@ def test_the_new_ways_to_play_paint():
                "clue": {**clue, "left": None, "answering": {"name": "Fernbeetle", "platform": "twitch", "secs": "7",
                                                              "left": 0.7}}}):
         assert plugin.paint(v, settings, 0.5) is not None
+
+
+# The Twitch extension page -------------------------------------------------------------------------------------
+
+def _final_game(plugin):
+    game = plugin.GAME
+    game.start([_board()], 0.0, _spare(1), None, {"golden_acorns": False})
+    game.players = {"twitch:11": cq.Player("twitch:11", "Fern", "twitch", score=1000),
+                    "twitch:22": cq.Player("twitch:22", "Pip", "twitch", score=300),
+                    "kick:3": cq.Player("kick:3", "Moss", "kick", score=0)}
+    _last_round_done(game)
+    game.end_round(10.0, SETTINGS)
+    return game
+
+
+def test_the_extension_sees_the_board_but_no_clue_before_answers_open_and_never_anyones_answer(plugin):
+    assert plugin.extension_view(0.0, 1000.0) is None  # no game, no page
+    game = plugin.GAME
+    game.start([_board()], 0.0, _spare(1), None, {"golden_acorns": False})
+    view = plugin.extension_view(0.0, 1000.0)
+    assert view["cats"] == ["Cat 0", "Cat 1", "Cat 2"] and view["taken"] == [0, 0, 0] and "clue" not in view
+    assert game.open_tile(0, 1, 0.0, SETTINGS) and game.state == "reading"
+    assert "clue" not in plugin.extension_view(0.0, 1000.0)  # on stream first: the page waits
+    game.tick(game.open_at, SETTINGS)
+    game.answer("twitch:11", "Fern", "twitch", "a secret guess", game.open_at, SETTINGS)
+    view = plugin.extension_view(game.open_at, 1000.0)
+    assert view["clue"]["text"] == "Clue 01?" and view["clue"]["ends"] == round(1000 + game.close_at - game.open_at)
+    assert "secret" not in str(view) and "answer" not in view["clue"]
+    game.reveal(game.close_time("youtube", SETTINGS), SETTINGS)
+    view = plugin.extension_view(game.next_at, 1000.0)
+    assert view["clue"]["answer"] == "Answer01" and view["taken"][0] == 2 and "secret" not in str(view)
+
+
+def test_each_twitch_viewer_gets_only_their_own_place_this_game_and_this_month(plugin, monkeypatch, tmp_path):
+    monkeypatch.setattr(plugin.community, "account_file", lambda name: tmp_path / name)
+    plugin._month_board([{"key": "twitch:22", "name": "Pip", "score": 900}, {"key": "twitch:11", "name": "Fern",
+                         "score": -200}, {"key": "kick:3", "name": "Moss", "score": 50}])
+    rows = plugin.community.load_json(tmp_path / plugin.WINS_FILE)["rows"]
+    assert rows["twitch:22"] == {**rows["twitch:22"], "points": 900, "wins": 1} and rows["twitch:11"]["points"] == 0
+    game = plugin.GAME
+    game.start([_board()], 0.0, _spare(1), None, {})
+    game.players = {"twitch:11": cq.Player("twitch:11", "Fern", "twitch", score=500),
+                    "youtube:9": cq.Player("youtube:9", "Yew", "youtube", score=700)}
+    places = plugin.extension_viewers()
+    assert places == {"11": [2, 500, 0, 0], "22": [0, 0, 1, 900]}  # Twitch ids only; Fern's 0 points aren't a place
+
+
+def test_final_bloom_from_the_extension_takes_one_wager_and_one_answer_for_the_open_round(plugin):
+    game = _final_game(plugin)
+    view = plugin.extension_view(10.0, 1000.0)
+    round_id = view["final"]["id"]
+    assert view["final"]["step"] == "wager" and round_id == game.game_id + "f"
+    assert plugin.extension_answer("twitch:11", "Fern", "old-round", "", wager=5) == "Final Bloom isn't open right now."
+    assert "Only players with points" in plugin.extension_answer("kick:3", "Moss", round_id, "", wager=5)
+    assert plugin.extension_answer("twitch:11", "Fern", round_id, "", wager=600).startswith("Your wager is 600")
+    assert plugin.extension_answer("twitch:22", "Pip", round_id, "", every=True).startswith("Your wager is 300")
+    game.tick(game.open_at, SETTINGS)
+    assert game.state == "open" and plugin.extension_view(game.open_at, 1000.0)["final"]["step"] == "answer"
+    told = plugin.extension_answer("twitch:11", "Fern", round_id, "  " + game.clue.answer + " ")
+    assert told == f"Your answer is in: {game.clue.answer}. Nobody else sees it."
+    assert plugin.extension_answer("twitch:11", "Fern", round_id, "again").startswith("You've answered already")
+    assert game.clue.answer not in str(plugin.extension_view(game.open_at + 1, 1000.0))  # never on anyone's page
+
+
+def test_the_extension_answer_act_reaches_the_quiz():
+    from sprigcast import extension_acts
+
+    assert extension_acts.PART_OF["answer"] == "canopy_quiz"

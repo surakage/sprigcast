@@ -1,6 +1,6 @@
 "use strict";
-// The SprigCast extension: Play (the Catch button, Acorn Toss, Word Bloom, Critter Bingo), Spend (Requests, Critter
-// Memes), Critter Dex, Walker, Commands, Leaderboards and Quotes tabs, and Next Stream on Home (offline too), in the panel and behind the video
+// The SprigCast extension: Play (the Catch button, Acorn Toss, Word Bloom, Critter Bingo, Canopy Quiz), Spend (Requests, Critter
+// Memes), Critter Dex, Walker, Commands, Leaderboards and Quotes tabs, and Next Stream on Home (offline too), in the panel, the component, the Twitch app (mobile.html) and behind the video
 // button. Data comes from SprigCast through the SprigCast extension helper (worker/worker.js): once when it opens,
 // then as Twitch's extension messages while the streamer is live. A tab shows only while its plugin is on in
 // SprigCast (Commands: while the streamer's Chat Bot has commands viewers can use; the Chat Bot's points board:
@@ -16,6 +16,7 @@ const BOARDS = [
   ["roll_call", "Roll Call", "check-ins"],
   ["first_five", "First Five", "points"],
   ["word_bloom", "Word Bloom", "letters"],
+  ["canopy_quiz", "Canopy Quiz", "points"],
   ["picture_peek", "Picture Peek", "points"],
   ["letter_race", "Letter Race", "points"],
   ["pond_cast", "Pond Cast", "points"],
@@ -161,6 +162,7 @@ async function load(keepNote = false) {
     state.commands = Array.isArray(body.commands) ? body.commands : [];
     state.points = body.points || null;
     state.level = body.level || null;
+    state.quiz = body.quiz || null;  // Canopy Quiz: the viewer's own place this game and this month
     state.schedule = body.schedule || null;
     state.requests = Array.isArray(body.requests) ? body.requests : [];
     state.throws = Array.isArray(body.throws) ? body.throws : [];
@@ -650,6 +652,8 @@ function drawHome(view, tabs) {
       el("span", { class: "quiet" }, "Tap to throw a Basket")));
   } else if (state.snapshot.bingo && !state.snapshot.bingo.over && has_.has("play")) {
     view.append(snippet("play", "Critter Bingo", el("span", { class: "quiet" }, "A game is on. Get your free card")));
+  } else if (state.snapshot.wheel && has_.has("play")) {
+    view.append(snippet("play", "Lucky Leaf Wheel", el("span", { class: "quiet" }, "A puzzle is up. Tap a letter or solve it")));
   }
   const st = state.snapshot.stream || {};
   const p = state.snapshot.punish || {};
@@ -781,6 +785,8 @@ function playParts() {
   if (on.has("word_bloom") && state.snapshot.bloom) parts.push(["bloom", "Words"]);
   if (on.has("critter_bingo") && state.snapshot.bingo) parts.push(["bingo", "Bingo"]);
   if (on.has("doodle_patch") && state.snapshot.draw) parts.push(["draw", "Draw"]);
+  if (on.has("wheel_puzzle") && state.snapshot.wheel) parts.push(["wheel", "Wheel"]);
+  if (on.has("canopy_quiz") && state.snapshot.quiz) parts.push(["quiz", "Quiz"]);
   return parts;
 }
 
@@ -799,6 +805,187 @@ function drawPlay(view) {
   else if (state.play === "bloom") drawBloom(view);
   else if (state.play === "bingo") drawBingo(view);
   else if (state.play === "draw") drawDoodle(view);
+  else if (state.play === "wheel") drawWheel(view);
+  else if (state.play === "quiz") drawQuiz(view);
+}
+
+// Lucky Leaf Wheel (store/wheel_puzzle.py extension_view): the board, and a viewer's taps played as if typed in Twitch
+// chat. Everything here is free: no points and no Bits. An answer is only compared with the puzzle in SprigCast; it
+// is never shown to anyone. Turn ends come as times, so the page counts down by itself.
+const WHEEL_KINDS = { tossup: "Toss-Up", speed: "Speed Round", bonus: "Bonus Round" };
+
+function wheelNow(w) {
+  const turn = w.ends ? ticking("  ·  ", w.ends) : "";
+  if (w.state === "paused") return ["Paused", "Back in a moment"];
+  if (w.state === "joining") return ["Take a Seat", el("span", {}, `${w.joined || 0} in the draw`, turn)];
+  if (w.solving) return [`${w.solving} Is Solving`, el("span", {}, "Only their answer counts", turn)];
+  if (w.state === "spinning") return ["Spinning…", "Get your letter ready"];
+  if (w.state === "tossup") return ["Toss-Up", "Letters are turning: the first right answer wins"];
+  if (w.state === "turning") return [w.wedge || "", "The tiles are turning"];
+  if (w.state === "between") return [w.solver ? `${w.solver} Solved It!` : "Nobody Solved It", w.kind === "bonus" ? "That's the game" : "Next puzzle in a moment"];
+  if (w.state === "bonus_pick") return [`${w.bonus}'s Bonus Round`, el("span", {}, "They pick 3 consonants and a vowel", turn)];
+  if (w.state === "bonus_solve") return [`${w.bonus}'s Bonus Round`, el("span", {}, "They type the answer", turn)];
+  if (w.mover) return [`${w.mover}'s Turn`, el("span", {}, w.spun ? `${w.wedge}: they call a consonant` : "They spin, buy a vowel or solve", turn)];
+  if (!w.spun && w.kind !== "speed") return ["Waiting for a Spin", "The host spins the wheel"];
+  if (w.opens && w.opens > Date.now() / 1000) return [w.wedge || "", ticking("Letters open in ", w.opens)];
+  return [w.wedge || "", el("span", {}, "Tap one letter", turn)];
+}
+
+function drawWheel(view) {
+  const w = state.snapshot.wheel;
+  const send = (doing, value, waiting) => act({ kind: "wheel", do: doing, value: value || "", round: w.id || "" }, waiting);
+  const [head, line] = wheelNow(w);
+  const rows = (w.board || []).filter((row) => /[^#]/.test(row));
+  view.append(el("div", { class: "card wheel-head" },
+    el("small", { class: "quiet" }, w.state === "joining" ? "A New Game" : WHEEL_KINDS[w.kind] || `Puzzle ${w.round} of ${w.rounds}`),
+    w.cat ? el("b", { class: "wheel-cat" }, w.cat) : "",
+    rows.length ? el("div", { class: "wheel-board", role: "img", "aria-label": `The puzzle: ${rows.map((row) => row.replace(/#/g, " ").replace(/_/g, "blank ").trim()).join(", ")}` },
+      rows.map((row) => el("div", {}, [...row].map((ch) => el("i", { class: ch === "#" ? "none" : ch === "_" ? "blank" : "" }, ch === "#" || ch === "_" ? "" : ch))))) : "",
+    el("b", { class: "wheel-now" }, head), el("small", { class: "quiet" }, line)));
+  if (state.linked) {
+    const used = new Set(w.used || "");
+    const turns = w.mode === "contestants" && w.kind === "spin";
+    const letters = (list, doing, waiting) => el("div", { class: "wheel-keys" }, [...list].map((ch) => el("button", {
+      type: "button", disabled: used.has(ch) ? "" : null, "aria-label": used.has(ch) ? `${ch}, used` : ch,
+      onclick: () => send(doing, ch, waiting(ch)) }, ch)));
+    if (w.state === "joining") {
+      view.append(section("Take a Seat", el("p", { class: "quiet small" }, "Seats go by lucky draw. It's free."),
+        el("button", { type: "button", class: "primary wide", onclick: () => send("join", "", "Putting your name in…") }, "Join the Draw")));
+    } else if (w.state === "bonus_pick") {
+      const picks = el("input", { type: "text", maxlength: "12", autocomplete: "off", placeholder: "C D M A", "aria-label": "3 consonants and a vowel" });
+      const go = () => { if (picks.value.trim()) send("pick", picks.value, "Sending your letters…"); };
+      picks.addEventListener("keydown", (event) => { if (event.key === "Enter") go(); });
+      view.append(section("Bonus Round Letters", el("p", { class: "quiet small" }, "Only the Bonus Round player: 3 new consonants and 1 new vowel."),
+        el("div", { class: "row" }, picks, el("button", { type: "button", class: "primary", onclick: go }, "Send"))));
+    } else if (w.state === "calling" && turns) {
+      view.append(section("For the Contestant at the Wheel",
+        w.spun ? "" : el("button", { type: "button", class: "primary wide", onclick: () => send("spin", "", "Spinning…") }, "Spin the Wheel"),
+        w.spun ? letters("BCDFGHJKLMNPQRSTVWXYZ", "letter", (ch) => `Calling ${ch}…`) : "",
+        w.spun ? "" : el("small", { class: "quiet wheel-buy" }, `Buy a Vowel · ${Number(w.vowel || 0).toLocaleString()} Game Points`),
+        w.spun ? "" : letters("AEIOU", "buy", (ch) => `Buying ${ch}…`)));
+    } else if (w.state === "calling" && (w.spun || w.kind === "speed") && !w.solving) {
+      view.append(section("Tap One Letter", letters("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "letter", (ch) => `Sending ${ch}…`)));
+    }
+    if (["spinning", "calling", "turning", "tossup", "bonus_solve"].includes(w.state)) {
+      const input = el("input", { type: "text", maxlength: "60", autocomplete: "off", placeholder: "Type the whole answer", "aria-label": "Your answer" });
+      const solve = () => { if (input.value.trim()) send("solve", input.value, "Checking…"); };
+      input.addEventListener("keydown", (event) => { if (event.key === "Enter") solve(); });
+      view.append(section("Know It?", el("div", { class: "row" }, input,
+        el("button", { type: "button", class: "primary", onclick: solve }, "Solve"))));
+    }
+  }
+  if ((w.top || []).length) {
+    view.append(section("Top Scores", el("ol", { class: "wheel-top" }, w.top.map(([name, score]) => el("li", {},
+      el("span", {}, name), el("b", {}, Number(score).toLocaleString()))))));
+  }
+}
+
+
+// Canopy Quiz: the board and the scores for everyone; the viewer's own place (from /v1/state); and a private Final
+// Bloom box, which plays the wager or answer as if typed in Twitch chat. Clue words come only once answers are open
+// on stream (the page never shows a clue before the video does). Wagers are game points only, never Bits or the
+// streamer's points; nobody ever sees another viewer's answer here.
+const QUIZ_MODES = { everyone: "Everyone Plays", contestants: "Contestants", teams: "Platform Teams" };
+const QUIZ_PLACES = { twitch: "Twitch", youtube: "YouTube", kick: "Kick" };
+
+function quizLine(q) {
+  const clue = q.clue || {};
+  if (q.state === "paused") return "Paused for a moment.";
+  if (q.state === "joining") {
+    return el("span", {}, `Contestants wanted: type !join in chat. ${q.join.n} joined · `, ticking("picked in ", q.join.ends));
+  }
+  if (q.state === "board") return q.picker ? `${q.picker} picks the next clue.` : "The next clue is coming up.";
+  if (q.state === "reading") return "A clue is on stream now. Answers open in a moment.";
+  if (q.state === "buzzed") return "Someone buzzed in!";
+  if (q.state === "answering") return `${clue.who || "A contestant"} buzzed in and is answering.`;
+  if (q.state === "wager") return q.final ? "Final Bloom: everyone with points wagers." : "Golden Acorn: the picker is wagering.";
+  if (q.state === "between") return "Round two is next. The values double!";
+  if (q.state === "over") return "The game is over.";
+  if (q.state === "reveal") return "";
+  return "";
+}
+
+function drawQuiz(view) {
+  const q = state.snapshot.quiz;
+  const clue = q.clue;
+  view.append(el("div", { class: "card hero quiz-head" + (clue && !clue.answer ? " live" : "") },
+    el("small", { class: "title" }, `${QUIZ_MODES[q.mode] || "Canopy Quiz"}${q.r ? ` · Round ${q.r}` : ""}`),
+    clue ? el("small", { class: "quiet" }, [clue.special, clue.cat, clue.special ? "" : `${Number(clue.val).toLocaleString()}`]
+      .filter(Boolean).join(" · ")) : "",
+    clue && clue.text ? el("b", { class: "quiz-clue" }, clue.text) : "",
+    clue && clue.answer ? el("b", { class: "big quiz-answer" }, clue.answer) : "",
+    clue && clue.answer ? el("small", { class: "quiet" }, clue.got ? `${clue.got} got it` : "Nobody got it") : "",
+    clue && clue.ends && !clue.answer ? el("small", { class: "quiet" },
+      q.final ? "Answer in chat, or privately below · " : q.mode === "contestants" && !clue.special
+        ? "Contestants buzz with !buzz in chat. Everyone else, answer in chat to play along · "
+        : "Answer in chat · ", ticking("", clue.ends)) : "",
+    !clue || clue.answer || !clue.ends ? el("span", { class: "quiet" }, quizLine(q)) : ""));
+  if (q.final) drawFinalBloom(view, q.final);
+  if (q.cats && q.cats.length) {
+    // one row per category: its name, then a small tile per value (played tiles go dark), so long names never break
+    view.append(section("Board", el("ul", { class: "menu quiz-board" }, q.cats.map((name, col) => el("li", {},
+      el("span", { class: "quiz-cat" }, name),
+      el("span", { class: "quiz-tiles" }, q.vals.map((value, row) => {
+        const taken = ((q.taken || [])[col] >> row) & 1;
+        return el("i", { class: taken ? "quiz-tile taken" : "quiz-tile", title: taken ? "Played" : `${value}` },
+          taken ? "" : `${value}`);
+      })))))));
+  }
+  if (q.teams) {
+    const best = Math.max(1, ...q.teams.map(([, score]) => Math.abs(score)));
+    view.append(section("Teams", el("ul", { class: "menu quiz-teams" }, q.teams.map(([place, score, players]) => el("li", {},
+      el("span", { class: "two" }, QUIZ_PLACES[place] || place, el("small", { class: "quiet" }, `${players} playing`)),
+      el("i", { class: `quiz-bar ${place}` }, el("i", { style: `width: ${Math.max(0, Math.round(100 * score / best))}%` })),
+      el("b", {}, `${Number(score).toLocaleString()}`))))));
+  } else if (q.seats) {
+    view.append(section("Contestants", el("ul", { class: "menu" }, q.seats.map(([name, score, place, status]) => el("li", {
+      class: status === "answering" ? "quiz-up" : "" },
+      el("span", { class: "two" }, soft(name), el("small", { class: "quiet" }, status === "answering" ? "Answering" : QUIZ_PLACES[place] || "")),
+      el("b", {}, `${Number(score).toLocaleString()}`))))));
+  } else if (q.top || q.results) {
+    const rows = q.results || q.top;
+    view.append(section(q.results ? "Final Scores" : "Scores", rows.length
+      ? el("ol", { class: "board" }, rows.map(([name, score], i) => el("li", { class: i < 3 ? `top${i + 1}` : "" },
+        el("i", { class: "rank" }, `${i + 1}`), el("span", {}, soft(name)),
+        el("b", {}, `${Number(score).toLocaleString()}`, el("small", {}, " points")))))
+      : el("p", { class: "quiet" }, "Answer a clue in chat to get on the board.")));
+  }
+  const mine = state.quiz;
+  if (mine && (mine.rank || mine.monthRank)) {
+    view.append(section("You", el("ul", { class: "menu quiz-mine" },
+      mine.rank ? el("li", {}, el("span", {}, "This game"), el("b", {}, `#${mine.rank} · ${Number(mine.score).toLocaleString()} points`)) : "",
+      mine.monthRank ? el("li", {}, el("span", {}, "This month"), el("b", {}, `#${mine.monthRank} · ${Number(mine.month).toLocaleString()} points`)) : "")));
+  }
+  view.append(el("p", { class: "quiet small" }, "Questions: Open Trivia Database (opentdb.com), CC BY-SA 4.0"));
+}
+
+// Final Bloom, privately: a wager in game points (never Bits), then one answer. Only the viewer sees what they sent.
+function drawFinalBloom(view, final) {
+  if (final.step === "wager") {
+    const input = el("input", { type: "text", maxlength: "10", inputmode: "numeric", autocomplete: "off", placeholder: "Points",
+                                "aria-label": "Your wager in game points" });
+    const send = () => {
+      const wager = Number(input.value.replace(/[^0-9]/g, "") || NaN);
+      if (Number.isInteger(wager) && wager >= 0) act({ kind: "answer", round: final.id, wager }, "Sending your wager…");
+    };
+    input.addEventListener("keydown", (event) => { if (event.key === "Enter") send(); });
+    view.append(section("Final Bloom", el("p", { class: "quiet small" }, `Category: ${final.cat}. Wager some or all of this game's points · `,
+      ticking("", final.ends)),
+      el("div", { class: "row quiz-send" }, input,
+        el("button", { type: "button", class: "primary", onclick: send }, "Wager"),
+        el("button", { type: "button", class: "pill", onclick: () => act({ kind: "answer", round: final.id, all: true }, "Sending your wager…") }, "All")),
+      el("p", { class: "quiet small" }, "Game points only. Only players with points this game can wager.")));
+    return;
+  }
+  const input = el("input", { type: "text", maxlength: "60", autocomplete: "off", placeholder: "Your answer",
+                              "aria-label": "Your Final Bloom answer" });
+  const send = () => {
+    const text = input.value.trim();
+    if (text) act({ kind: "answer", round: final.id, text }, "Sending your answer…");
+  };
+  input.addEventListener("keydown", (event) => { if (event.key === "Enter") send(); });
+  view.append(section("Final Bloom", el("p", { class: "quiet small" }, "Answer here, privately. One answer each, and nobody else sees yours."),
+    el("div", { class: "row quiz-send" }, input, el("button", { type: "button", class: "primary", onclick: send }, "Send"))));
 }
 
 // Doodle Patch (user 2026-12-24): viewers draw on a small pad and pick how it shows. Small Corner is for points;

@@ -88,14 +88,15 @@ def test_the_icon_follows_the_setting_and_hides_the_window_only_when_asked(clean
     t.sync()
     t.sync()  # again: still one icon
     assert len(made) == 1 and t.active()
-    assert [a.text() for a in made[0].menu.actions() if a.text()] == ["Open SprigCast", "Go live", "Start recording",
-                                                                     "Record My Screen", "Quit"]
+    assert [a.text() for a in made[0].menu.actions() if a.text()] == ["Offline", "Open SprigCast", "Go Live",
+                                                                     "Start Recording", "Record My Screen",
+                                                                     "Quit SprigCast"]
     assert made[0].tip == "SprigCast"
     t.show_state(True, True)
     assert made[0].tip == "SprigCast · Live and Recording"
-    assert (t.live_action.text(), t.record_action.text()) == ("End stream", "Stop recording")
+    assert (t.live_action.text(), t.record_action.text()) == ("End Stream", "Stop Recording")
     t.show_state(False, True)
-    assert made[0].tip == "SprigCast · Recording" and t.live_action.text() == "Go live"
+    assert made[0].tip == "SprigCast · Recording" and t.live_action.text() == "Go Live"
     window.pressed.clear()
     t.record_action.trigger()
     t.live_action.trigger()
