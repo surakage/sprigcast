@@ -68,11 +68,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 74, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 75, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "All 151 critters move like Chat Walkers', with new 3D Baskets: leaps, wobbles, break-outs and all, and it lets go of the films it isn't showing."}
+          "new": "On Twitch the extension shows your channel point Baskets and a Bits Basket button; a Bits Basket with no critter out is kept, even after a restart."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -517,6 +517,67 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
     if settings.get("say_misses", False):
         said_after(start, "missed", community.words(MISSED, **words))
     return "missed"
+
+
+EXTENSION_SAYS = {"caught": "You caught it! It's in your Field Journal.", "missed": "It broke out of your Basket! Try again.",
+                  "fled": "It broke out and ran off!", "none": "No critter is out right now.",
+                  "too late": "Too late, it wandered off.", "in a basket": "It's in a Basket right now. Wait a moment.",
+                  "already": "You caught this one already.", "have it": "It's already in your Field Journal.",
+                  "cooldown": "Your arm needs a rest. Try again in a few seconds."}
+
+
+EXTENSION_BITS = (25, 50, 100, 250, 500)  # the extension's catch-<n> products in the developer console
+SAVED_ITEM = "basket"  # Bits Baskets that couldn't be thrown yet wait in the viewer's Pouch (acorn_extras), kept
+NO_THROW = ("none", "too late", "in a basket", "already")
+
+
+def extension_throw(settings: dict[str, Any], key: str, name: str, now: float | None = None, bits: int = 0) -> str:
+    """The Catch button in the SprigCast Twitch extension (user 2026-12-23): on Twitch a catch costs something, as
+    the channel point Baskets do, so the button throws for Bits (Twitch's receipt checked by the helper). Bits can't
+    be given back, so a Basket that can't be thrown now (no critter out) is saved and thrown the next time they press
+    it. What to tell the viewer."""
+    if not settings.get("extension_button", True):
+        return "The Catch button is off for this stream."
+    from sprigcast import acorn_extras
+
+    now = time.monotonic() if now is None else now
+    if bits <= 0 and not acorn_extras.pouch(key).get(SAVED_ITEM):
+        return "Throw a Basket with Bits here, or redeem one with channel points under the chat."
+    jar = str(settings.get("extension_jar") or "honey")
+    jar = jar if jar in JARS else "jar"
+    result = throw({**settings, "catch_again": True}, key, name, jar, now, paid=True)
+    if result in NO_THROW:
+        if bits > 0:
+            acorn_extras.pouch_add(key, SAVED_ITEM, 1, name)
+            log.info("critter catch: a Bits Basket was saved for the next critter")
+            return "No critter to throw at right now, so your Basket is saved. Press Catch when the next one is out."
+        return EXTENSION_SAYS.get(result, "Something went wrong. Try again.")
+    if bits <= 0:
+        acorn_extras.pouch_take(key, SAVED_ITEM)
+    elif settings.get("say_bits", True):
+        _say(settings, f"{name} threw a {JARS[jar][0]} for {bits} Bits!", "twitch")
+    return EXTENSION_SAYS.get(result, "Something went wrong. Try again.")
+
+
+def extension_view(now: float, wall: float, settings: dict[str, Any] | None = None) -> dict | None:
+    """For the extension's Catch tab: the critter out now and when it leaves (Unix seconds), what the Catch button
+    costs in Bits and throws, and the channel point Baskets (title, cost) when they're on. None: no critter out."""
+    visit = STATE.visit
+    if visit is None or visit.status != "wild" or now >= visit.ends:
+        return None
+    settings = settings or {}
+    out = {"name": visit.critter.name, "art": visit.critter.art, "glimmer": bool(visit.glimmer),
+           "until": int(wall + visit.ends - now)}
+    try:
+        bits = int(settings.get("extension_bits", 50))
+    except (TypeError, ValueError):
+        bits = 50
+    jar = str(settings.get("extension_jar") or "honey")
+    out["bits"] = bits if bits in EXTENSION_BITS else 50
+    out["jar"] = JARS.get(jar, JARS["jar"])[0]
+    if settings.get("jar_rewards", True) and REWARDS:
+        out["rewards"] = [[r.title, r.live_cost or r.cost] for r in REWARDS.values() if getattr(r, "id", "")][:3]
+    return out
 
 
 def heard(event: StreamEvent, now: float | None = None) -> str | None:
@@ -1785,7 +1846,7 @@ def _editing_picture(cls, settings: dict[str, Any], detail: float):
 @register(KIND)
 class CritterCatchSource(Source):
     label = "Critter Catch"
-    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "chat_points": 25, "jar_rewards": True,
+    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "chat_points": 25, "jar_rewards": True, "extension_button": True, "extension_bits": "50", "extension_jar": "honey",
                 "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "jar_title": "Throw a Basket",
                 "honey_title": "Throw a Honey Basket", "moon_title": "Throw a Moon Basket", "wait_min": 6, "wait_max": 12,
                 "first_catch_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
@@ -1795,7 +1856,8 @@ class CritterCatchSource(Source):
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": "",
                 "spawn_sound": True, "sound_level": 80, "look": "critter", "on_screen": on_screen.STAY}
     # (user 2026-12-13) Chat Message Only: no stage and no sounds, the game goes on in chat
-    choices = {"look": LOOKS, "on_screen": [(on_screen.STAY, "On Stage"), (on_screen.CHAT, "Chat Message Only")]}
+    choices = {"extension_bits": tuple((str(b), f"{b} Bits") for b in EXTENSION_BITS),
+               "extension_jar": tuple((j, row[0]) for j, row in JARS.items()), "look": LOOKS, "on_screen": [(on_screen.STAY, "On Stage"), (on_screen.CHAT, "Chat Message Only")]}
     ranges = {"chat_cooldown": (0, 3600, 5, "s"), "jar_cost": (1, 1_000_000, 100, ""),
               "honey_cost": (1, 1_000_000, 100, ""), "moon_cost": (1, 1_000_000, 100, ""),
               "wait_min": (1, 240, 1, "min"), "wait_max": (1, 240, 1, "min"), "catch_cap": (1, 100, 1, "%"),
@@ -1806,8 +1868,8 @@ class CritterCatchSource(Source):
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("On Screen", ("on_screen", "look")),
-        ("Catching", ("command", "chat_throws", "twitch_typed", "chat_cooldown", "first_catch_only", "catch_again",
-                      "chat_points")),
+        ("Catching", ("command", "chat_throws", "twitch_typed", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
+                      "first_catch_only", "catch_again", "chat_points")),
         # (user 2026-12-08: plugins never make their own rewards) each basket is a reward picked from Tools > Rewards;
         # their old name and cost boxes sat in the last tab (Sound) as leftovers (Dew's sweep 48)
         ("Channel Point Baskets", ("jar_reward_id", "honey_reward_id", "moon_reward_id", "kick_jars",
@@ -1822,7 +1884,8 @@ class CritterCatchSource(Source):
     # (user 2026-12-22 "simplify ... easy to setup", Petal's step pages) the everyday settings as steps; the odds,
     # shares and caps (fine as they are for most streams) wait under More
     steps = (("Put It On Screen", ("on_screen", "look")),
-             ("How Viewers Catch", ("command", "chat_throws", "twitch_typed", "chat_cooldown", "first_catch_only",
+             ("How Viewers Catch", ("command", "chat_throws", "twitch_typed", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
+                                    "first_catch_only",
                                     "catch_again", "chat_points")),
              ("Channel Point Baskets", ("jar_rewards", "jar_reward_id", "honey_reward_id", "moon_reward_id",
                                         "kick_jars", "kick_jar_reward_id", "kick_honey_reward_id",
@@ -1832,7 +1895,9 @@ class CritterCatchSource(Source):
     reward_picks = {**{f"{jar}_reward_id": ("twitch", lambda jar=jar: REWARDS.get(jar)) for jar in JARS},
                     **{f"kick_{jar}_reward_id": ("kick", lambda jar=jar: KICK_REWARDS.get(jar)) for jar in JARS}}
     form_hides = ("jar_cost", "honey_cost", "moon_cost", "jar_title", "honey_title", "moon_title")
-    labels = {"chat_points": "Chat Bot Points", "chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too", "kick_jars": "Kick Baskets",
+    labels = {"chat_points": "Chat Bot Points", "chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too",
+              "extension_button": "Catch Button In the Twitch Extension",
+              "extension_bits": "Catch Button Costs", "extension_jar": "Catch Button Throws", "kick_jars": "Kick Baskets",
               "jar_reward_id": "Basket", "honey_reward_id": "Honey Basket", "moon_reward_id": "Moon Basket",
               "kick_jar_reward_id": "Kick Basket", "kick_honey_reward_id": "Kick Honey Basket",
               "kick_moon_reward_id": "Kick Moon Basket",

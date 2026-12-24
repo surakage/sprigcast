@@ -416,7 +416,7 @@ def test_the_configure_page_hears_whats_off_in_sprigcast_and_how_to_turn_it_on()
     bot = _bot_data()
     found = {"fan_crown": {}, "critter_catch": {"jar_rewards": False}, "break_guard": {}, "punishments": {"effects": " "}}
     setup = ext.setup_of(found, {"fan_crown", "roll_call"}, bot, 3, True)
-    assert set(setup) == {*ext.STORE_NAMES, "commands", ext.BOT, ext.LEVELS}  # one for each switch on the page
+    assert set(setup) == {*ext.STORE_NAMES, "commands", ext.BOT, ext.LEVELS, "catch_button", ext.REQUESTS, "quotes"}
     assert setup["fan_crown"] == [True, ""] and setup["commands"] == [True, ""] and setup[ext.BOT] == [True, ""]
     assert setup["roll_call"] == [False, "Installed, but not in use yet. Add it to a bloom."]
     assert setup["first_five"][1] == "Not installed. Add First Five in Tools → Plugins → Plugin store."
@@ -456,7 +456,9 @@ def test_whats_on_goes_off_air_too_but_only_when_it_changes(monkeypatch):
     monkeypatch.setattr(ext, "LINK", link)
     api = types.SimpleNamespace(col=types.SimpleNamespace(sources=[]))
     ext.look(api)
-    assert [path for path, _b in sent] == ["/v1/setup"] and sent[0][1]["parts"]["fan_crown"][0] is False
+    assert [path for path, _b in sent] == ["/v1/setup", "/v1/schedule"] and sent[0][1]["parts"]["fan_crown"][0] is False
+    assert sent[1][1] == {"next": 0, "slots": [], "label": ""}  # no Next Stream: none (once)
+    sent.pop()
     for _ in range(4):
         clock[0] += 5
         ext.look(api)
@@ -475,7 +477,7 @@ def test_whats_on_goes_off_air_too_but_only_when_it_changes(monkeypatch):
     for _ in range(3):
         clock[0] += 10
         ext.look(api)
-    assert len(sent) == 3 and link.status == "connected"  # an older helper: asked once, and nothing is said about it
+    assert [p for p, _b in sent[2:]] == ["/v1/setup"] and link.status == "connected"  # an older helper: asked once, and nothing is said about it
 
 
 def test_whats_on_waits_before_it_tries_a_helper_it_couldnt_reach_again(monkeypatch):
@@ -495,3 +497,59 @@ def test_whats_on_waits_before_it_tries_a_helper_it_couldnt_reach_again(monkeypa
     assert link.setup_due(clock[0])
     link.send_setup({"levels": [True, ""]}, clock[0])
     assert tried == [1, 1]
+
+
+def test_the_new_parts_say_how_to_turn_them_on():
+    """User 2026-12-23 ("1-6"): Catch button, Requests, Quotes, Next Stream, Acorn Toss and Critter Memes each have a
+    switch, greyed with the step that turns it on."""
+    bot = _bot_data()
+    found = {"critter_catch": {"extension_button": False}, "next_stream": {"when": " "}, "acorn_toss": {}}
+    setup = ext.setup_of(found, set(), bot, 0, True)
+    assert setup["catch_button"][0] is False and "Catch Button" in setup["catch_button"][1]
+    assert setup["next_stream"][0] is False and "When" in setup["next_stream"][1]
+    assert setup[ext.REQUESTS][0] is False and setup["quotes"][0] is False
+    assert setup["critter_memes"][1].startswith("Not installed")
+    on = ext.setup_of({"critter_catch": {}, "acorn_toss": {}}, set(), bot, 0, True, requests=2, quotes=5)
+    assert on["catch_button"] == [True, ""] and on[ext.REQUESTS] == [True, ""] and on["quotes"] == [True, ""]
+    no_points = ext.setup_of({"acorn_toss": {}}, set(), _bot_data(places=["kick"]), 0, True, requests=1)
+    assert "Free for now" in no_points["acorn_toss"][1] and "Free for now" in no_points[ext.REQUESTS][1]
+
+
+def test_next_stream_times_go_once_each_time_they_change(monkeypatch):
+    from sprigcast.core import workers
+
+    sent = []
+    monkeypatch.setattr(workers, "run", lambda job, *a, **k: job())
+    monkeypatch.setattr(ext, "_post", lambda path, auth, body=None, method="POST", timeout=10.0: sent.append((path, body)) or {})
+    link = ext.Link()
+    link._auth = "42.key"
+    times = {"next": 1900000000, "slots": [1900000000, 1900200000], "label": "Next stream"}
+    link.send_schedule(times, 0.0)
+    link.send_schedule(dict(times), 20.0)
+    assert sent == [("/v1/schedule", times)]
+    link.send_schedule(None, 40.0)
+    assert sent[-1] == ("/v1/schedule", {"next": 0, "slots": [], "label": ""})
+
+
+def test_the_lists_viewers_pick_from_fit_the_helper():
+    big = {"requests": [["a", "A", 1]], "quotes": [[n, "q" * 300, "", ""] for n in range(80)],
+           "memes": {"cost": 1, "ask": True, "pics": [[f"c:{n}", "x" * 30] for n in range(40)]}}
+    text = ext.extras_text(big)
+    assert len(text) <= ext.MAX_EXTRAS and '"requests"' in text
+
+
+def test_viewers_acts_go_to_their_plugin_and_answer_them_alone(monkeypatch):
+    import types
+
+    from sprigcast import extension_acts, viewer_requests
+
+    told_to = []
+    catch = types.SimpleNamespace(CritterCatchSource=types.SimpleNamespace(defaults={"extension_button": True}),
+                                  extension_throw=lambda s, key, name, bits=0: told_to.append((key, name, bits)) or "Thrown!")
+    monkeypatch.setattr(extension_acts, "_loaded", lambda kind: catch if kind == "critter_catch" else None)
+    monkeypatch.setattr(viewer_requests, "request", lambda key, name, item, note: f"asked {item}")
+    acts = [{"user": "11", "name": "Fern", "kind": "catch", "bits": 50}, {"user": "12", "name": "Moss", "kind": "request", "id": "hug"},
+            {"user": "13", "kind": "throw", "id": "acorn"}, {"user": "x", "kind": "catch"}]
+    told = extension_acts.handle(acts, {"critter_catch": {}})
+    assert told == {"11": "Thrown!", "12": "asked hug", "13": "Acorn Toss isn't on right now."}
+    assert told_to == [("twitch:11", "Fern", 50)]
