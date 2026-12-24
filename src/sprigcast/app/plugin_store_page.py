@@ -139,6 +139,30 @@ def _card(title: str | None = None) -> tuple[QFrame, QVBoxLayout]:
 # the PC's open while live (2026-11-18).
 # (V1 pass, user 2026-12-03) section cards with their edge, rows that stand off them, names bold, notes in the
 # label colour (never the faded grey), a lit tag, and the app's raised pills: Add and Update green, Remove red.
+# The flat look's shared values (Bramble's PR 2356 adds them to theme; the same mixes until it lands)
+_PANE_FILL = getattr(theme, "PANE_FILL", theme.PANEL)
+_PANE_LINE = getattr(theme, "PANE_LINE", theme.mix(theme.EDGE_STRONG, theme.CARD_EDGE, 0.55))
+_PANE_TITLE = getattr(theme, "PANE_TITLE", theme.mix(theme.PANEL, theme.RAISED, 0.6))
+
+
+def _flat_part(pane: QVBoxLayout, title: str | None = None) -> QVBoxLayout:
+    """One part of a flat pane: its tinted title bar (if any), then its rows with even room round them."""
+    if title:
+        bar = QLabel(tt(title))
+        bar.setObjectName("storeBar")
+        pane.addWidget(bar)
+        part = QFrame()
+        part.setObjectName("storeFlatBody")
+    else:
+        part = QFrame()
+        part.setObjectName("storeFlatPart")
+    box = QVBoxLayout(part)
+    box.setContentsMargins(16, 12, 16, 14)
+    box.setSpacing(6)
+    pane.addWidget(part)
+    return box
+
+
 PAGE_STYLE = (
     SECTION_STYLE.replace("sectionCard", "storeCard")
     + f"#storeRow {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 16px; }}"
@@ -162,7 +186,13 @@ PAGE_STYLE = (
     f"#storeSection {{ color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800; }}"
     f"#storeBody {{ color: {theme.TEXT}; font-size: {pop_look.BODY_PX}px; font-weight: 600; }}"
     f"#storeNeedLabel {{ color: {theme.TEXT_BRIGHT}; font-size: {pop_look.BODY_PX}px; font-weight: 800; }}"
-    f"#storeLine {{ background: {theme.EDGE}; border: none; }}"
+    # (0.8 flat look, user 12-24 "make sure this follows the new design"; Petal set15-b "a Store plugin's page") the
+    # plugin's page is one flat pane: a tinted title bar per section with a line under it, flat rows split by lines
+    f"#storeFlat {{ background: {_PANE_FILL}; border: 1px solid {_PANE_LINE}; border-radius: 0px; }}"
+    f"#storeFlatPart {{ background: transparent; border: none; border-top: 1px solid {_PANE_LINE}; }}"
+    f"#storeBar {{ background: {_PANE_TITLE}; color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800;"
+    f" border: none; border-top: 1px solid {_PANE_LINE}; border-bottom: 1px solid {_PANE_LINE}; padding: 9px 12px; }}"
+    f"#storeLine {{ background: {_PANE_LINE}; border: none; }}"
     + card.FIELD_STYLE.replace("QLineEdit", "QLineEdit#storeSearch")
     + theme.button_style(15, "6px 16px", selector="QPushButton#storeBack",
                          extra=f"font-size: {pop_look.BODY_PX}px; font-weight: 800;")
@@ -367,7 +397,14 @@ class StoreDetails(QFrame):
         col.addLayout(line)
         # (Petal pc-07 store item) its tile, name and "Shelf · Works With <logos>", the pills on the right; then What
         # It Does and What's New. Only what the plugin itself says (no made-up lists or pictures).
-        head, self.head = _card(None)
+        flat = QFrame()
+        flat.setObjectName("storeFlat")
+        pane = QVBoxLayout(flat)
+        pane.setContentsMargins(0, 0, 0, 0)
+        pane.setSpacing(0)
+        self.head = QVBoxLayout()
+        self.head.setContentsMargins(16, 14, 16, 14)
+        pane.addLayout(self.head)
         self.top = QHBoxLayout()
         self.top.setSpacing(20)
         self.head.addLayout(self.top)
@@ -408,12 +445,8 @@ class StoreDetails(QFrame):
         pills.addWidget(self.update_button)
         pills.addWidget(self.button)
         self.top.addLayout(pills)
-        col.addWidget(head)
 
-        does, box = _card(None)
-        title = QLabel(tt("What It Does"))
-        title.setObjectName("storeSection")
-        box.addWidget(title)
+        box = _flat_part(pane, "What It Does")
         self.about = QLabel()
         self.about.setObjectName("storeBody")
         self.about.setWordWrap(True)
@@ -422,26 +455,22 @@ class StoreDetails(QFrame):
         self.works.setObjectName("storeHint")
         self.works.setWordWrap(True)
         box.addWidget(self.works)
-        col.addWidget(does)
         # (user 2026-12-24 "for each plugin list system requirements in the plugin store"; spot and rows agreed with
         # Petal and Bramble) between What It Does and What's New: a fixed label column (Systems, Sign-In, Needs,
         # Download) and the plain words, split by hairlines. Only what the plugin's header says (plugin_store.
         # requirements), never a guess; no weight until it's measured on a real PC.
-        needs_card, rbox = _card(None)
-        title = QLabel(tt("System Requirements"))
-        title.setObjectName("storeSection")
-        rbox.addWidget(title)
+        rbox = _flat_part(pane, "System Requirements")
         self.needs = QGridLayout()
         self.needs.setHorizontalSpacing(24)
         self.needs.setVerticalSpacing(10)
-        self.needs.setColumnMinimumWidth(0, 96)
+        self.needs.setColumnMinimumWidth(0, 120)
         self.needs.setColumnStretch(1, 1)
         rbox.addLayout(self.needs)
-        col.addWidget(needs_card)
-        self.new_card, nbox = _card(None)
         self.new_title = QLabel()
-        self.new_title.setObjectName("storeSection")
-        nbox.addWidget(self.new_title)
+        self.new_title.setObjectName("storeBar")
+        pane.addWidget(self.new_title)
+        nbox = _flat_part(pane)
+        nbox.parentWidget().setObjectName("storeFlatBody")
         self.new = QLabel()
         self.new.setObjectName("storeBody")
         self.new.setWordWrap(True)
@@ -449,7 +478,7 @@ class StoreDetails(QFrame):
         self.version = QLabel()
         self.version.setObjectName("storeHint")
         nbox.addWidget(self.version)
-        col.addWidget(self.new_card)
+        col.addWidget(flat)
         col.addStretch(1)
 
     def fill(self, plugin) -> None:
@@ -499,13 +528,6 @@ class StoreDetails(QFrame):
             if item.widget() is not None:
                 item.widget().hide()
                 item.widget().deleteLater()
-        if len(rows) == 1:  # nothing beyond the systems: one plain sentence, full width
-            systems = rows[0][1]
-            line = QLabel(tr("Runs on {systems}. Nothing else needed.", systems=tr(systems)))
-            line.setObjectName("storeBody")
-            line.setWordWrap(True)
-            self.needs.addWidget(line, 0, 0, 1, 2)
-            return
         at = 0
         for n, (label, words) in enumerate(rows):
             if n:

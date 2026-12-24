@@ -200,7 +200,10 @@ def requirements(head: dict) -> tuple[tuple[str, str], ...]:
     its real size) add to what "systems" and "platforms" already say. No weight word until the per-plugin cost is
     measured on a real PC (Hemlock + Dew, 2026-12-24)."""
     systems = [SYSTEM_NAMES.get(str(s), str(s)) for s in (head.get("systems") or ())]
-    rows = [("Systems", _listed(systems) + " only" if systems else "Windows, Mac and Linux")]
+    # (README, Info.plist: Windows 10 1809 or newer, macOS 14 or newer)
+    names = {"Windows": "Windows 10 or 11", "Mac": "macOS 14 or newer"}
+    systems = [names.get(s, s) for s in systems]
+    rows = [("Systems", _listed(systems) + " only" if systems else "Windows 10 or 11, macOS 14 or newer, and Linux")]
     platforms = [PLATFORM_NAMES[p] for p in platforms_of(head)]
     if platforms:
         rows.append(("Sign-In", platforms[0] if len(platforms) == 1 else _listed(platforms, "or") + " (any one)"))
@@ -208,12 +211,55 @@ def requirements(head: dict) -> tuple[tuple[str, str], ...]:
     if isinstance(needs, str):
         needs = (needs,)
     needs = [str(n).strip() for n in needs if str(n).strip()]
-    if needs:
-        rows.append(("Needs", "\n".join(needs)))
+    rows.append(("Needs", "\n".join(needs) if needs else "Nothing extra"))
     download = str(head.get("download", "") or "").strip()
     if download:
         rows.append(("Download", download))
+    rows.extend(cost_rows(str(head.get("id", ""))))
     return tuple(rows)
+
+
+# (user 2026-12-24 "also add the cpu memory ... minimum requirement for it to run smoothly") SprigCast's own minimum
+# (README "What it needs": the 4 GB, 2-core laptop testers stream on) and what each plugin adds, from real
+# measurements only (store/assets/costs.json, written by Hemlock's script from a real-PC run). Weight words are
+# Hemlock's: Light under 25 MB and 3% of one core, Medium under 75 MB and 10%, Heavy above.
+APP_MINIMUM = "4 GB of memory for one 720p30 canvas, 8 GB for both"
+NOT_MEASURED = "Not measured yet"
+_costs: dict | None = None
+
+
+def _cost_table() -> dict:
+    global _costs
+    if _costs is None:
+        import json
+
+        try:
+            data = json.loads((Path(__file__).with_name("store") / "assets" / "costs.json").read_text("utf-8"))
+            _costs = data.get("plugins", {}) if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            _costs = {}
+    return _costs
+
+
+def weight(memory_mb: float, cpu: float) -> str:
+    worse = max(0 if memory_mb < 25 else 1 if memory_mb < 75 else 2, 0 if cpu < 3 else 1 if cpu < 10 else 2)
+    return ("Light", "Medium", "Heavy")[worse]
+
+
+def cost_rows(plugin_id: str) -> list[tuple[str, str]]:
+    """The Your Computer row (SprigCast's own minimum) and the Plugin Uses row (this plugin's measured memory and processor, or
+    Not measured yet)."""
+    rows = [("Your Computer", "SprigCast's own minimum: " + APP_MINIMUM)]
+    cost = _cost_table().get(plugin_id)
+    try:
+        memory, cpu = float(cost["memory_mb"]), float(cost["cpu"])
+    except (TypeError, KeyError, ValueError):
+        rows.append(("Plugin Uses", NOT_MEASURED))
+        return rows
+    words = f"{weight(memory, cpu)}: about {max(0, round(memory))} MB of memory and {max(0.0, round(cpu, 1)):g}% of one core"
+    where = str(cost.get("measured", "") or "").strip()
+    rows.append(("Plugin Uses", words + (f" (measured {where})" if where else "")))
+    return rows
 
 
 def works_with(head: dict) -> str:
