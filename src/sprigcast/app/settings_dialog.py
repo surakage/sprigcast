@@ -2175,7 +2175,9 @@ class SettingsDialog(CardDialog):
                     part.setVisible(not linked)
         if dot is not None:
             colour = theme.ACCENT if linked else theme.LABEL
-            dot.setStyleSheet(f"background: {colour}; border-radius: 5px;")
+            from sprigcast.app import status_mark
+
+            status_mark.show(dot, "on" if linked else "off", colour, 10)
             text = tt("Connected") if linked and not words else words[:1].upper() + words[1:]
             label.setText(text)
             label.setStyleSheet(f"color: {theme.ACCENT if linked else theme.TEXT}; font-weight: 800;"

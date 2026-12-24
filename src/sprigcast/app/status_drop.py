@@ -17,7 +17,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from sprigcast.app import theme
+from sprigcast.app import status_mark, theme
 from sprigcast.core.lang import tr, tt
 
 WIDTH = 460  # (Petal set 6) the panel's width
@@ -149,7 +149,7 @@ class _PlaceRow(QFrame):
         self.sub.setText(line["sub"])
         self.rate.setText(line["rate"])
         colour = {"bad": theme.BAD, "watch": theme.WARN, "good": theme.ACCENT}.get(line["level"], theme.MUTED)
-        self.dot.setStyleSheet(f"background: {colour}; border-radius: 4px;")
+        status_mark.show(self.dot, line["level"], colour, 9)  # (Color-Blind friendly: a check, ! or x)
         self.dot.setVisible(line["level"] != "off")  # not sending: no dot to read
 
 
@@ -262,7 +262,7 @@ class StatusDrop(QFrame):
         level = now.get("level") or {"Busy": "warning", "Struggling": "bad"}.get(word, "good")
         colour = theme.LIVE if now.get("on_air") else \
             {"warning": theme.WARN, "bad": theme.BAD}.get(level, theme.ACCENT)  # the pill's own dot, as it draws it
-        self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
+        status_mark.show(self.dot, "live" if now.get("on_air") else level, colour, 12)
         self.word.setText(tt(word) if word in ("Smooth", "Busy", "Struggling") else word)
         self.clock.setText(now.get("clock") or "")
         cause = now.get("cause") or ""
