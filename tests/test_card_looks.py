@@ -87,12 +87,15 @@ def test_bad_lines_are_named_and_never_break_a_card(app, text):
     assert look.problems or text.startswith("corners: pixel")  # a too-big step is held to 24 instead
 
 
-def test_cards_have_no_icon_but_socials_keep_their_logo(app):
-    """User 2026-12-04: "remove the icons they are unnecessary and takes up space", "dont switch remove"."""
+def test_the_medal_holds_the_cards_mark_or_its_logo(app):
+    """User 2026-12-04 took the icons off the old card ("takes up space"); on the medallion card (user 2026-12-24
+    "i prefer this design") the medal is the card's left end whatever is in it, so a mark or a logo costs no room."""
+    look = cards.look_of({})
     words = cards.Words("4:37", "Starting soon", badge="sprig")
-    plain = cards.card_width([words])
-    assert cards.card_width([words], cards.look_of({"custom_look": "show: badge"})) == plain
-    assert cards.card_width([cards.Words("4:37", "x", art="logo.svg")]) > cards.card_width([cards.Words("4:37", "x")])
+    plain = cards.card_width([words], look)
+    assert cards.card_width([cards.Words("4:37", "Starting soon")], look) == plain
+    assert cards.card_width([cards.Words("4:37", "Starting soon", art="logo.svg")], look) == plain
+    assert not cards.paint(plain, words, look=look).isNull()
 
 
 @pytest.mark.parametrize("name", list(style.LOOKS))

@@ -279,7 +279,7 @@ def card_width(widest: list[Words], look: style.Style | None = None) -> int:
     from sprigcast.core import medal_card
 
     if medal_card.wanted(look):  # the medal and its ring take the left; the words are fitted to what is left
-        left, right = medal_card.side_room(H, look)
+        left, right = medal_card.side_room(H)
         return int(max(LEAST_W, min(MOST_W, round(left + need * 0.86 + right))))
     return int(max(LEAST_W, min(MOST_W, round(_words_left(look, art) + need + _words_right(look, art)))))
 
@@ -655,7 +655,12 @@ def body(p, width: float, height: float, look: style.Style | None, detail: float
     if look.rivets and (card.alpha() or look.card_image):
         _rivets(p, x, y, w, h, look)
     if look.season and card.alpha():
-        _season_touches(p, shape, x, y, w, h, look)
+        from sprigcast.core import medal_card
+
+        # (user 2026-12-24 "remove the snow on the top and just make the card itself ... represent the seasons") a
+        # list card (Goal Tracker) shows its season in its colours and line; the old toppers stay on a hand-made frame
+        if not medal_card.wanted(look):
+            _season_touches(p, shape, x, y, w, h, look)
     return x, y, w, h, card, ink, look
 
 

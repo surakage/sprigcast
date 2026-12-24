@@ -57,13 +57,13 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 74, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 75, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "Each alert shows the viewer's own partner critter (the starter they picked), else their profile "
-                 "picture, else the first letter of their name."}
+          "new": "The new alert card: the viewer's picture pops in as a medallion, the card grows out of it, and their "
+                 "own message slides down under it. Each season and holiday has its own ring and background."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -1346,7 +1346,8 @@ class AlertsSource(Source):
         big, small = words(showing.event, settings, mark=True)
         tag = tag_of(showing.event)
         gone = max(0.0, time.monotonic() - showing.since)
-        enter = min(ENTER_STEPS, int(gone / ENTER_S * ENTER_STEPS)) / ENTER_STEPS  # (a few steps, not every frame)
+        # (a few steps, not every frame; the first is already a step in: an alert's first picture is never empty)
+        enter = min(ENTER_STEPS, int(gone / ENTER_S * ENTER_STEPS) + 1) / ENTER_STEPS
         left = 1 - min(LINE_STEPS, int(gone / lasts * LINE_STEPS)) / LINE_STEPS
         photo = avatars.ready(showing.event)  # (arrives a moment after the alert at the latest: drawn again then)
         key = (big, small, cards.look_of(settings).key, self.detail, tag, enter, left, photo is not None)

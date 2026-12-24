@@ -12,6 +12,7 @@ paint(..., pop, grow, drop) are the entrance's three steps, each 0..1 (store/ale
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -30,9 +31,9 @@ REACH = {
     "spring": (1.22, 1.17, 1.13, 1.21), "summer": (1.40, 1.33, 1.40, 1.33),
     "thanksgiving": (1.20, 1.20, 1.23, 1.19), "valentines": (1.16, 1.18, 1.21, 1.30),
     "veterans": (1.15, 1.15, 1.15, 1.34), "village-post": (1.14, 1.14, 1.13, 1.14),
-    "winter": (1.28, 1.32, 1.33, 1.32), "glass": (1.14, 1.14, 1.14, 1.14), "pixel": (1.31, 1.31, 1.31, 1.31),
+    "winter": (1.28, 1.32, 1.33, 1.32), "glass": (1.14, 1.14, 1.14, 1.14), "pixel": (1.295, 1.295, 1.295, 1.295),
     "": (1.12, 1.12, 1.12, 1.12)}
-CROWN_REACH = 1.62  # a crowned picture: the crown stands this far above the picture's middle
+CROWN_REACH = 1.57  # a crowned picture: the crown stands this far above the picture's middle
 
 
 @dataclass(frozen=True)
@@ -53,8 +54,9 @@ class Spec:
 
 
 def wanted(look: style.Style | None) -> bool:
-    """Every look with a card; "Just Numbers" (no card) and a card that is someone's own picture stay as they were."""
-    if look is None or look.card_image:
+    """Every look with a card. "Just Numbers" (no card) stays as it was, and so does a card whose frame someone
+    wrote out themselves (their own picture, a stepped or cut frame, an inner line, rivets): that frame is theirs."""
+    if look is None or look.card_image or look.corners in ("pixel", "cut") or look.inner_width or look.rivets:
         return False
     return bool(look.gradient) or style.qcolor(look.card).alpha() > 0
 
@@ -104,10 +106,11 @@ def shape(width: float, height: float, look: style.Style, kind: str, message: bo
                  4.0 if square(look) else min(26.0, bar_h * 0.22), cx + r + 14.0)
 
 
-def side_room(height: float, look: style.Style) -> tuple[float, float]:
-    """(left, right): the room the medal and the bar's end take beside the words (cards.card_width)."""
-    s = shape(10_000.0, height, look, kind_of(look), False)
-    return s.words, 10_000.0 - s.right + 28.0
+def side_room(height: float) -> tuple[float, float]:
+    """(left, right): the room the medal and the bar's end take beside the words (cards.card_width). The same in
+    every look, so a card's box stays one width when the season changes: a middling ring's reach."""
+    r = (height - 2 * EDGE) / 2.6
+    return EDGE + r * 2.6 + 14.0, EDGE + 28.0
 
 
 # Words that are never cut --------------------------------------------------------------------------------
@@ -391,6 +394,69 @@ def _bar_path(s: Shape, kind: str, end: float, open_foot: bool):
     return path
 
 
+def _ground(p, s: Shape, look: style.Style, kind: str, k: dict, bar, hangs: bool, foot: float, bubble_h: float,
+            slide: float, clear: float, width: float, height: float) -> None:
+    """The card under its words: the bar and a message's bubble as one shape, the look's scene, the line round it."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QPainterPath, QPen
+
+    from sprigcast.core import medal_art
+
+    outline = QPainterPath(bar)
+    if hangs:
+        bubble = QPainterPath()
+        c = min(20.0, s.corner)
+        bubble.addRoundedRect(QRectF(s.bubble, foot - 30 + slide, s.right - s.bubble, bubble_h + 30), c, c)
+        outline = outline.united(bubble).simplified()
+    p.setPen(Qt.PenStyle.NoPen)
+    if kind == "pixel":  # a hard shadow, one step down and right
+        p.setBrush(_q("#000000", 0.45))
+        p.drawPath(outline.translated(6, 6))
+    pane = QColor(k["pane"])
+    if kind == "pixel":
+        pane.setAlpha(245)
+    p.setBrush(pane)
+    p.drawPath(outline)
+    whole = QPainterPath()
+    whole.addRoundedRect(QRectF(s.cx, s.top, s.right - s.cx, s.bar_h), s.corner, s.corner)
+    medal_art.scene2(p, look, kind, bar.intersected(whole), s.cx, s.top, s.right - s.cx, s.bar_h, clear)
+    if hangs:
+        p.save()
+        p.setClipPath(outline)
+        p.fillRect(QRectF(0, foot, width, height), _q("#000000", 0.20))
+        p.fillRect(QRectF(s.bubble, foot, 5, height), k["accent"])
+        p.restore()
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    if kind == "pixel":
+        p.setPen(QPen(k["line"], 4.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin))
+    else:
+        p.setPen(QPen(k["line"], 2.0))
+    p.drawPath(outline)
+
+
+_KEPT: dict[tuple, Any] = {}  # a card's ground and its medal's ring at one size, drawn once (a few, newest kept)
+KEEP = 12
+
+
+_KEEPING = threading.Lock()  # (cards are painted on more than one thread)
+
+
+def _keep(key: tuple, image) -> None:
+    with _KEEPING:
+        while len(_KEPT) >= KEEP:
+            _KEPT.pop(next(iter(_KEPT)), None)
+        _KEPT[key] = image
+
+
+def _ring(p, cx: float, cy: float, r: float, kind: str, look: style.Style) -> None:
+    from sprigcast.core import medal_art
+
+    if medal_art.has_ring(kind):
+        medal_art.ring(p, kind, cx, cy, r)
+    else:
+        medal_art.line_ring(p, cx, cy, r, look.accent, medal_art.pane_colour(look))
+
+
 def _medal(p, s: Shape, spec: Spec, look: style.Style, kind: str, detail: float, pop: float) -> None:
     """The picture and its ring, popped in from nothing."""
     from pathlib import Path
@@ -422,10 +488,20 @@ def _medal(p, s: Shape, spec: Spec, look: style.Style, kind: str, detail: float,
             p.scale(s.r / (cards.BADGE / 2), s.r / (cards.BADGE / 2))
             cards._badge(p, 0.0, 0.0, spec.badge or "sprig", look.accent, spec.openness, disc=False)
             p.restore()
-    if medal_art.has_ring(kind):
-        medal_art.ring(p, kind, s.cx, s.cy, s.r)
+    if pop == 1.0:  # the ring at this size: scaled from its picture once
+        from sprigcast.core import painted
+
+        side = 2 * s.r * 1.6
+        key = ("ring", kind, look.accent if not medal_art.has_ring(kind) else "", look.card, round(s.r, 2), detail)
+        kept = _KEPT.get(key)
+        if kept is None:
+            kept, g = painted.canvas(round(side) + 1, round(side) + 1, detail)
+            _ring(g, side / 2, side / 2, s.r, kind, look)
+            g.end()
+            _keep(key, kept)
+        p.drawImage(QRectF(s.cx - side / 2, s.cy - side / 2, kept.width() / detail, kept.height() / detail), kept)
     else:
-        medal_art.line_ring(p, s.cx, s.cy, s.r, look.accent, medal_art.pane_colour(look))
+        _ring(p, s.cx, s.cy, s.r, kind, look)
     if spec.person is not None and spec.person.crown:
         people_card._crown(p, s.cx, s.cy - s.r - 2, s.r * 0.78, "#f2c94c")
     p.restore()
@@ -435,10 +511,9 @@ def paint(width: int, height: int, spec: Spec, look: style.Style, detail: float 
           grow: float = 1.0, drop: float = 1.0):
     """The card as a picture, width x height box units. pop, grow, drop (0..1): the medal pops in, the bar grows
     out of it, a message slides down from under the bar."""
-    from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QPainterPath, QPen
+    from PySide6.QtCore import QRectF
 
-    from sprigcast.core import medal_art, painted
+    from sprigcast.core import painted
 
     image, p = painted.canvas(width, height, detail)
     kind = kind_of(look)
@@ -450,46 +525,31 @@ def paint(width: int, height: int, spec: Spec, look: style.Style, detail: float 
     if grow > 0.01:
         hangs = said and drop > 0.0
         bar = _bar_path(s, kind, end, hangs)
-        outline = QPainterPath(bar)
         foot = s.top + s.bar_h
         bubble_h = height - EDGE - (6.0 if kind == "pixel" else 0.0) - foot
         slide = -(1 - drop) * bubble_h
-        if hangs:
-            bubble = QPainterPath()
-            c = min(20.0, s.corner)
-            bubble.addRoundedRect(QRectF(s.bubble, foot - 30 + slide, s.right - s.bubble, bubble_h + 30), c, c)
-            outline = outline.united(bubble).simplified()
-        p.setPen(Qt.PenStyle.NoPen)
-        if kind == "pixel":  # a hard shadow, one step down and right
-            p.setBrush(_q("#000000", 0.45))
-            p.drawPath(outline.translated(6, 6))
-        pane = QColor(k["pane"])
-        if kind == "pixel":
-            pane.setAlpha(245)
-        p.setBrush(pane)
-        p.drawPath(outline)
         # the words are measured first: the scene keeps to the room they leave
-        words_foot = foot
-        if spec.meter is not None:
-            words_foot -= 30
-        room = s.right - 28 - s.words
-        laid = _lay_words(s.words, s.top + 14, room, words_foot - s.top - 28, spec, look)
-        whole = QPainterPath()
-        whole.addRoundedRect(QRectF(s.cx, s.top, s.right - s.cx, s.bar_h), s.corner, s.corner)
-        medal_art.scene2(p, look, kind, bar.intersected(whole), s.cx, s.top, s.right - s.cx, s.bar_h,
-                         laid.right + 18.0)
-        if hangs:
+        words_foot = foot - (30 if spec.meter is not None else 0)
+        laid = _lay_words(s.words, s.top + 14, s.right - 28 - s.words, words_foot - s.top - 28, spec, look)
+        clear = round((laid.right + 18.0) / 12) * 12.0  # (in steps: a clock's digits don't redraw the scene)
+
+        def ground(g) -> None:
+            _ground(g, s, look, kind, k, bar, hangs, foot, bubble_h, slide, clear, width, height)
+
+        if grow >= 1.0 and drop >= 1.0:  # the card at rest: its ground is drawn once and kept (the words change)
+            key = ("ground", look.key, kind, width, height, detail, said, s, clear)
+            kept = _KEPT.get(key)
+            if kept is None:
+                kept, g = painted.canvas(width, height, detail)
+                ground(g)
+                g.end()
+                _keep(key, kept)
             p.save()
-            p.setClipPath(outline)
-            p.fillRect(QRectF(0, foot, width, height), _q("#000000", 0.20))
-            p.fillRect(QRectF(s.bubble, foot, 5, height), k["accent"])
+            p.resetTransform()
+            p.drawImage(0, 0, kept)
             p.restore()
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        if kind == "pixel":
-            p.setPen(QPen(k["line"], 4.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.SquareCap, Qt.PenJoinStyle.MiterJoin))
         else:
-            p.setPen(QPen(k["line"], 2.0))
-        p.drawPath(outline)
+            ground(p)
         p.save()
         p.setClipPath(bar)
         p.setOpacity(_ease((grow - 0.55) / 0.45))
