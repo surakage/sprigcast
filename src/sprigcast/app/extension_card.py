@@ -380,9 +380,19 @@ class WaitingCard(BadgedGroup):
             switch.toggled.connect(lambda on, key=key: QSettings().setValue(key, bool(on)))
             line.addWidget(switch)
             self.box.addLayout(line)
+        # the list's own line, just above it: how many wait, and No to All (and Take Drawing Down while one is up),
+        # never on the title's line, where a button sat over its hairline (user 2026-12-24)
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 8, 14, 2)  # No to All lines up with the rows' No buttons
+        head.setSpacing(8)
+        self.count = QLabel()
+        self.count.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800;")
+        head.addWidget(self.count, 1)
+        self.head = head
+        self.box.addLayout(head)
         self.rows = QVBoxLayout()
         self.rows.setSpacing(0)
-        self.rows.setContentsMargins(0, 6, 0, 0)
+        self.rows.setContentsMargins(0, 0, 0, 0)
         self.box.addLayout(self.rows)
         self.empty = _waiting_frame()
         empty_line = QHBoxLayout(self.empty)
@@ -402,19 +412,11 @@ class WaitingCard(BadgedGroup):
         self.take_down.setToolTip(tr("The viewer's drawing on stream goes now (Doodle Patch)"))
         self.take_down.clicked.connect(self._take_down)
         self.take_down.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        # (Petal) always in view, however long the list: at the right of the title line, beside "4 Waiting"
         self.all_no.setStyleSheet(theme.REMOVE_PILL + card.BAR_BUTTON)
         self.take_down.setStyleSheet(theme.SMALL_PILL_STYLE + card.BAR_BUTTON)
-        ends = QWidget()
-        ends.setStyleSheet("background: transparent;")
-        ends_line = QHBoxLayout(ends)
-        ends_line.setContentsMargins(0, 0, 0, 0)
-        ends_line.setSpacing(8)
-        ends_line.addWidget(self.take_down)
-        ends_line.addWidget(self.all_no)
-        self.ends = ends
+        self.head.addWidget(self.take_down)
+        self.head.addWidget(self.all_no)
         self.take_down.hide()
-        self.set_corner(ends)
         self._seen = -1
         self._look = QTimer(self, interval=1000)  # what's waiting changes on the UI thread: shown within a second
         self._look.timeout.connect(self._looked)
@@ -427,11 +429,6 @@ class WaitingCard(BadgedGroup):
         showing = bool(doodles is not None and doodles.showing())
         if showing != self.take_down.isVisible():
             self.take_down.setVisible(showing)
-            self._fit_ends()
-
-    def _fit_ends(self) -> None:
-        self.ends.adjustSize()
-        self.set_corner(self.ends)
 
     def _take_down(self) -> None:
         doodles = extension_link._loaded("doodle_patch")
@@ -450,7 +447,8 @@ class WaitingCard(BadgedGroup):
             self.rows.addWidget(self._row(row))
         self.empty.setVisible(not waiting)
         self.all_no.setVisible(len(waiting) > 1)
-        self._fit_ends()
+        self.count.setText(tr("{n} waiting for your yes or no").format(n=f"{len(waiting):,}") if waiting else "")
+        self.count.setVisible(bool(waiting))
         self.set_badge(tt("{n} Waiting", n=f"{len(waiting):,}") if waiting else "None")
 
     def _row(self, row: dict) -> QWidget:
