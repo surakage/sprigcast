@@ -71,8 +71,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 86, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 87, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
+          "needs": ("The SprigCast Twitch extension, for viewers to throw",
+                    "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
+                    "Bits turned on for the extension, for throws paid with Bits (optional)",
+                    "A webcam, for memes that follow your face (optional)"),
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
           "new": "New: Screen Shows that fill the whole screen (Rain Shower, Thunderstorm, Fireworks, Blizzard, Autumn Gust, Confetti Party, Meteor Shower, Bubble Bath, Fog Bank), each with its own sound; every throwable, splat and meme prop is remodelled to look like the real thing; set any throwable, special, scare or meme to Free, Leaves, Bits or both, and set prices for a whole group at once in Prices for All; Banana, Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom and Popcorn, each with its own splat and sound; Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
 
