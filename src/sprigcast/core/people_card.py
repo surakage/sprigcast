@@ -82,6 +82,10 @@ def _picture(p, picture, rect, look: style.Style, ring: str, ring_w: float, name
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(path)
     p.restore()
+    if look.season and not dim:
+        from sprigcast.core import season_art, seasons
+
+        season_art.ring(p, seasons.resolve(look.season), rect, is_square(look))
 
 
 _READ: dict[tuple[str, int], Any] = {}

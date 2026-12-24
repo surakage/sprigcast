@@ -31,7 +31,7 @@ EDGE = 4  # room around the card for its rim's soft edge
 BADGE = 96  # the round badge's size
 BADGE_LEFT = 28  # card edge to badge
 GAP = 28  # badge to words
-RIGHT = 50  # words to the card's right edge
+RIGHT = 38  # words to the card's right edge (50 until the flat look, user 2026-12-24: "does not have to look that long")
 WORDS_LEFT = EDGE + BADGE_LEFT + BADGE + GAP
 MOST_W = 1400  # a very long label or Done text is cut to fit this
 LEAST_W = 240
@@ -607,6 +607,13 @@ def body(p, width: float, height: float, look: style.Style | None, detail: float
     if look.shadow_spec:
         sx, sy, blur, _ = look.shadow_spec
         spill = max(spill, abs(sx) + blur, abs(sy) + blur)
+    season = None
+    if look.season:  # a season built into the card's edge needs a little room round it (core/season_art.py)
+        from sprigcast.core import season_art, seasons
+
+        season = seasons.resolve(look.season)
+        if season_art.built_in(season):
+            spill = max(spill, season_art.ROOM)
     m = EDGE + min(16.0, spill)
     x, y, w, h = m, m, width - 2 * m, height - 2 * m
     if look.opacity < 1.0:
@@ -622,6 +629,8 @@ def body(p, width: float, height: float, look: style.Style | None, detail: float
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(0, 0, 0, int(a * card.alphaF())))
             p.drawPath(shape.translated(0, dy))
+    if season is not None and card.alpha():
+        season_art.under(p, season, shape, x, y, w, h, look)
     if card.alpha() or look.card_image:
         p.setPen(Qt.PenStyle.NoPen)
         if look.gradient:  # "card: gradient #a #b [angle]"
@@ -680,10 +689,23 @@ def head_bar(p, words: "Words", look: style.Style, eye_top: float) -> bool:
 
         season = seasons.resolve(look.season)
     if season is not None:
-        seasons.hang(p, season, x + b, line_y + 1, w - 2 * b)
+        from sprigcast.core import season_art
+
+        season_art.pattern(p, season, x, y, w, line_y - y)
+        if season_art.part(season, "hang") or not season_art.built_in(season):
+            seasons.hang(p, season, x + b, line_y + 1, w - 2 * b)
+    else:  # the everyday bar: a tab in the top line's colour at its left end, a light line along its top
+        tab = style.qcolor(look.eyebrow or look.accent)
+        p.fillRect(QRectF(x, y, b + 6.0, line_y - y), tab)
+        light = style.qcolor("#ffffff")
+        light.setAlphaF(0.07)
+        p.fillRect(QRectF(x, y + b, w, 1.5), light)
     p.restore()
     if season is not None:
-        _season_cap(p, card_path(x, y, w, h, look), x, y, w, h, look, season)
+        if season_art.built_in(season):
+            season_art.edge(p, season, x, y, w, h, look)
+        else:
+            _season_cap(p, card_path(x, y, w, h, look), x, y, w, h, look, season)
     return True
 
 
@@ -696,6 +718,16 @@ def _season_touches(p, shape, x: float, y: float, w: float, h: float, look: styl
 
     season = seasons.resolve(look.season)
     if season is None:
+        return
+    from sprigcast.core import season_art
+
+    if season_art.built_in(season):  # the season is the card's own edge, not pieces laid on it
+        if season_art.part(season, "hang"):
+            p.save()
+            p.setClipPath(shape)
+            seasons.hang(p, season, x + look.border_width, y + look.border_width, w - 2 * look.border_width)
+            p.restore()
+        season_art.edge(p, season, x, y, w, h, look)
         return
     from PySide6.QtCore import QRectF
     from PySide6.QtGui import QPainterPath
@@ -1230,6 +1262,10 @@ def _vine(p, rect, share: float, ink, accent: str = ACCENT, look: style.Style | 
         return
     grown = QRectF(rect.x(), rect.y(), max(rect.height(), rect.width() * share), rect.height())
     p.drawRoundedRect(grown, r, r)
+    if look.season:
+        from sprigcast.core import season_art, seasons
+
+        season_art.bar(p, seasons.resolve(look.season), grown, r, accent)
     if look.bar == "vine" and "leaf" not in look.hidden:
         tip = QPointF(grown.right() - r * 0.4, grown.center().y())
         p.drawPath(_leaf(tip, QPointF(tip.x() + r * 2.6, tip.y() - r * 2.6), 0.42))
