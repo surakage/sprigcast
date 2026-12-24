@@ -89,7 +89,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 80, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 81, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -97,7 +97,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 80, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
+          "new": "A rebuilt critter stands, breathes and looks about smoothly while it waits. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
                  "Each catch can walk with its viewer as their partner at the level it was caught."}
 
 KIND = "critter_catch"
@@ -948,7 +948,8 @@ def tick(settings: dict[str, Any], now: float) -> None:
             spawn(settings, now)
     visit = STATE.visit
     if (visit is not None and visit.status == "wild" and STATE.next_call is not None and now >= STATE.next_call
-            and not STATE.moves and _standing(now) < 8):  # (never halfway through a look about) it calls out now and then while it waits
+            and not STATE.moves and _standing(now) < 8 and (_stand(visit.critter.art, now) or 0) < STAND_STILL):
+        # (never halfway through a look about) it calls out now and then while it waits
         STATE.next_call = now + random.uniform(*CALL_EVERY)
         _queue("call", now=now)
         try:
@@ -1266,6 +1267,18 @@ def _standing(now: float) -> int:
     return int((now % BREATH_S) / BREATH_S * 8)
 
 
+STAND_STILL = 8  # a standing film's first pictures: it faces ahead, so a call can start from them with no jump
+
+
+def _stand(art: str, now: float) -> int | None:
+    """The picture of a critter's own standing film, when it has one ("stand" in stage.json): one long loop drawn
+    for it alone, breathing, shifting, looking about and blinking, shown IDLE_FPS times a second (user 2026-12-24,
+    of eight breathing pictures over 2.2 s: "the idle animation, looks robotic"). It starts over when a move ends, so
+    it carries on from the pose the move left it in. None: it has the 26 idle pictures only (_standing)."""
+    count = next((n for move, n in (critter_stage.info(art) or {}).get("actions", ()) if move == "stand"), 0)
+    return int(max(0.0, now - STATE.still) * IDLE_FPS) % count if count else None
+
+
 def _film_at(t: float, length: float, first: int, last: int) -> int:
     """The picture, first to last, for t seconds into a stretch that long."""
     return first + min(last - first, int(max(0.0, t) / length * (last - first + 1)))
@@ -1291,6 +1304,9 @@ def _pose(card: tuple, move: tuple, look: str = "critter", now: float = 0.0) -> 
     pose.plate = 1.0 if here and look == "card" else 0.0
     pose.shadow = 1.0 if here else 0.0
     pose.act = ("idle", _standing(now))
+    stand = _stand(card[0], now) if card else None
+    if stand is not None:
+        pose.act = ("stand", stand)
     if not move:
         return pose
     kind, at, jar, result, keeper = move[:5]
@@ -2274,7 +2290,7 @@ class CritterCatchSource(Source):
             move = (move[0], step[1] / rate, *move[2:])
         # waiting: a new picture when its film has one for this moment, on one clock for every leaf
         now = time.monotonic()
-        key = (card, self.detail, step, None if move else _standing(now))
+        key = (card, self.detail, step, None if move else (_standing(now), _stand(card[0], now)))
         if not move:
             critter_stage.rest(20.0)  # the Baskets just thrown
         return self._card.picture(key, paint, card, dict(self.settings), self.detail, move, now)

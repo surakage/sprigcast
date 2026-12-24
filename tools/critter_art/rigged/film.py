@@ -112,6 +112,43 @@ def gallop(m, i, n):
 TAIL_RUN = [float(v) for v in os.environ.get("TAIL", "1.4,0.8").split(",")]
 
 
+def _keyed(keys, u):
+    """The value at u (0..1) on a line of (when, value) keys, eased from each to the next."""
+    for (u0, v0), (u1, v1) in zip(keys[:-1], keys[1:]):
+        if u <= u1:
+            w = (u - u0) / (u1 - u0)
+            w = w * w * w * (w * (6 * w - 15) + 10)
+            return v0 + (v1 - v0) * w
+    return keys[-1][1]
+
+
+STAND = int(os.environ.get("STAND", "0"))  # Critter Catch: this many pictures of standing, as one loop (12 a second)
+
+
+def stand(m, i, n):
+    """Standing and waiting, alive: one seamless loop. It breathes (chest and shoulders, not a squash of the whole
+    picture), shifts its weight, its tail swishes, an ear flicks, and it looks to one side and the other: the eyes
+    go first, the head follows, the chest a little after, and it blinks as it turns, as animals do. Everything is a
+    smooth curve that ends where it began, and picture 0 is the plain standing pose the other moves end on."""
+    u = i / n
+    br = math.sin(tau * 2 * u)  # two breaths
+    late = math.sin(tau * 2 * u - .7)
+    turn = [(0, 0), (.13, 0), (.27, .30), (.42, .36), (.58, -.24), (.72, -.30), (.88, 0), (1, 0)]
+    yaw = _keyed(turn, u)
+    eye = _keyed([(max(0.0, w - .035), v) for w, v in turn], u)  # the eyes lead
+    body = _keyed([(min(1.0, w + .03), v) for w, v in turn], u)
+    shift = math.sin(tau * u)
+    blink = max((0, .7, 1, .45)[max(0, min(3, i - round(.19 * n) + 1))] if i < round(.19 * n) + 3 else 0,
+                (0, .7, 1, .45)[max(0, min(3, i - round(.50 * n) + 1))] if i < round(.50 * n) + 3 else 0)
+    flick = math.exp(-((u - .80) * n / 1.6) ** 2)
+    sway = -.2 * math.cos(tau * u) + .32 * math.sin(tau * 2 * u) * (.6 + .4 * math.sin(tau * u))
+    hands = {s: (s * (.22 + .004 * br), -.07 + .012 * late - .02 * body * s, -.37 + .012 * br) for s in (-1, 1)}
+    p = {"hips": (0, 0, .006 * br, .10 * body, 0), "chest": (.015 * shift, -.022 * br, .16 * body), "head": (yaw, .025 * late - .05 * abs(yaw), .10 * yaw + .015 * shift),
+         "hand": hands, "open": {-1: .45, 1: .45}, "leg": {-1: 0.0, 1: 0.0}, "tail": (.9 * sway, .12 + .10 * abs(sway) + .04 * br),
+         "ear": {1: .05 * sway + .22 * flick, -1: -.05 * sway}, "look": (max(-1, min(1, (eye - yaw) * 6 + eye * 1.1)), 0), "blink": blink, "eyes": "open", "mouth": "shut"}
+    return p, {"sx": 1 - .004 * br, "sy": 1 + .007 * br, "lean": .7 * shift, "tilt": 0, "up": 0, "lift": 0, "along": 0}
+
+
 STAGE = ("spawn", "call", "alarm", "flail", "burst", "look")  # Critter Catch's own moves
 ROUND = ("alarm", "flail")  # (these two go round and round)
 
@@ -156,6 +193,9 @@ def frame(m, action, i, run):
         p["blink"] = 0
         p["eyes"] = "happy" if i >= 5 else "open"
         p["mouth"] = "open" if i >= 3 else "shut"
+    elif action == "idle" and STAND:
+        p, over = stand(m, i, n)
+        P = {**P, **over}
     elif action == "punch":
         p, lunge, coil = slash(m, i, n)
         P = {**P, "up": 0, "lean": 0, "tilt": 0, "sx": 1 + .07 * lunge - .03 * coil, "sy": 1 - .05 * lunge + .03 * coil, "lift": 0, "along": (14 * lunge - 5 * coil)}
@@ -241,6 +281,8 @@ def main():
     out, want = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else ""
     data = json.load(open(os.environ.get("POSES") or f"{HERE}/poses2.json"))  # POSES=stage_poses.json with PX=220: Critter Catch's moves
     os.makedirs(out, exist_ok=True)
+    if STAND and "idle" in data:
+        data["idle"] = [data["idle"][0]] * STAND
     jobs = []
     for a in (want.split(",") if want else data):
         a, *pick = a.split("/")
