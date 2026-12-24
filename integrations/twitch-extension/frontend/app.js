@@ -15,6 +15,8 @@ const BOARDS = [
   ["roll_call", "Roll Call", "check-ins"],
   ["first_five", "First Five", "points"],
   ["word_bloom", "Word Bloom", "letters"],
+  ["chat_walkers", "Walker Wins", "wins"],  // Chat Walkers: duels, royales, team battles and cups won this month
+  ["chat_games", "Biggest Wins", "points"],  // the points games' biggest win this month, in the streamer's points
   ["chat_points", "Chat Points", "points"],  // the Chat Bot's: its title and unit are the streamer's own name for them
   ["levels", "Levels", "level"],  // the Chat Bot's: [name, level], and the titles with the level that gives each
 ];
@@ -257,6 +259,7 @@ function boardsOn() {
   const boards = state.snapshot.boards || {};
   return BOARDS.filter(([id]) => on.has(id)).map(([id, title, unit]) => {
     const named = id === "chat_points" && (boards[id] || {}).unit;
+    if (id === "chat_games" && (boards[id] || {}).unit) return [id, title, boards[id].unit.toLowerCase()];
     return named ? [id, named, named.toLowerCase()] : [id, title, unit];
   });
 }
