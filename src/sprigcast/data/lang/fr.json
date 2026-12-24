@@ -1460,7 +1460,7 @@
  "Not linked": "Non lié",
  "Not live": "Pas en direct",
  "Not live.": "Pas en direct.",
- "Not measured: type it in, or test again": "Non mesuré : saisissez-le, ou testez à nouveau",
+ "Not measured: type it in, or test again.": "Non mesuré : saisissez-le, ou testez à nouveau.",
  "Not now": "Pas maintenant",
  "Not on the old engine": "Pas sur l'ancien moteur",
  "Not ready to go live:\n\n": "Pas prêt pour le direct :\n\n",
@@ -2481,7 +2481,7 @@
  "Type a command, scene or setting…": "Tapez une commande, une scène ou un réglage…",
  "Type it in the app · {value}:{value2}": "Saisissez-le dans l'appli · {value}:{value2}",
  "Type your speed below": "Saisissez votre vitesse ci-dessous",
- "Typed in": "Saisi",
+ "Typed in.": "Saisi.",
  "Ultra Low Latency": "Latence ultra-faible",
  "Uncrop": "Annuler le rognage",
  "Undo": "Annuler",
@@ -5224,7 +5224,7 @@
  "Run your stream, chat, camera and screen from your phone, on the same Wi-Fi as this PC.": "Pilotez votre stream, chat, caméra et écran depuis votre téléphone, sur le même Wi-Fi que ce PC.",
  "Save clips to": "Enregistrer les clips dans",
  "Saves a copy on this {computer}. It can run with or without a stream. When it's saved, a note has {reveal} to jump straight to the file. Settings → Recording can save just the sound, and each mic as its own WAV.": "Enregistre une copie sur ce {computer}, avec ou sans stream. Une fois enregistrée, une note propose {reveal} pour aller droit au fichier. Réglages → Enregistrement peut garder seulement le son, et chaque micro en WAV séparé.",
- "Search plugins": "Chercher des plugins",
+ "Search Plugins": "Chercher des plugins",
  "See More": "Voir plus",
  "See everything about {name}": "Tout voir sur {name}",
  "See-through background": "Fond transparent",
@@ -6088,5 +6088,6 @@
  "No destinations go live yet.": "Aucune destination ne passe encore en direct.",
  "Add Destination": "Ajouter une Destination",
  "Colors From My Logo": "Couleurs de mon logo",
- "{n} Installed": "{n} installés"
+ "{n} Installed": "{n} installés",
+ "{n} Paired": "{n} associés"
 }

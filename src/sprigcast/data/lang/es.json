@@ -1464,7 +1464,7 @@
  "Not linked": "Sin vincular",
  "Not live": "Sin directo",
  "Not live.": "Sin directo.",
- "Not measured: type it in, or test again": "Sin medir: escríbelo o prueba otra vez",
+ "Not measured: type it in, or test again.": "Sin medir: escríbelo o prueba otra vez.",
  "Not now": "Ahora no",
  "Not on the old engine": "No en el motor antiguo",
  "Not ready to go live:\n\n": "No está listo para salir en directo:\n\n",
@@ -2496,7 +2496,7 @@
  "Type a command, scene or setting…": "Escribe un comando, escena o ajuste…",
  "Type it in the app · {value}:{value2}": "Escríbelo en la app · {value}:{value2}",
  "Type your speed below": "Escribe tu velocidad abajo",
- "Typed in": "Escrito",
+ "Typed in.": "Escrito.",
  "Ultra Low Latency": "Latencia ultrabaja",
  "Uncrop": "Quitar recorte",
  "Undo": "Deshacer",
@@ -5238,7 +5238,7 @@
  "Run your stream, chat, camera and screen from your phone, on the same Wi-Fi as this PC.": "Controla tu directo, chat, cámara y pantalla desde tu teléfono, en el mismo Wi-Fi que este PC.",
  "Save clips to": "Guardar clips en",
  "Saves a copy on this {computer}. It can run with or without a stream. When it's saved, a note has {reveal} to jump straight to the file. Settings → Recording can save just the sound, and each mic as its own WAV.": "Guarda una copia en este {computer}. Funciona con o sin directo. Al guardarse, un aviso tiene {reveal} para ir directo al archivo. Ajustes → Grabación puede guardar solo el sonido, y cada micro en su propio WAV.",
- "Search plugins": "Buscar plugins",
+ "Search Plugins": "Buscar plugins",
  "See More": "Ver más",
  "See everything about {name}": "Ver todo sobre {name}",
  "See-through background": "Fondo transparente",
@@ -6102,5 +6102,6 @@
  "No destinations go live yet.": "Aún no sale en vivo ningún destino.",
  "Add Destination": "Añadir Destino",
  "Colors From My Logo": "Colores de mi logo",
- "{n} Installed": "{n} instalados"
+ "{n} Installed": "{n} instalados",
+ "{n} Paired": "{n} vinculados"
 }
