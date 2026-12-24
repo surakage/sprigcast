@@ -827,6 +827,7 @@ const GROUPS = [
   ["special", "Specials", "The Village Critters take over the stream, with sound."],
   ["scare", "Scares", "Give the streamer a fright, with a loud sound."],
   ["meme", "Memes", "Stick something on the streamer, or play a meme sound."],
+  ["show", "Screen Shows", "Weather and parties over the whole stream, with sound."],
 ];
 
 function aimWords(tag) {

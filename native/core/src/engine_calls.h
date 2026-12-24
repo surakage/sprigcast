@@ -64,7 +64,7 @@ SC_API int sc_engine_source_media_size(sc_engine *engine, uint64_t id, int width
     });
 }
 
-SC_API int sc_face_draw_kinds(void) { return SC_FACE_BEAUTY; }
+SC_API int sc_face_draw_kinds(void) { return SC_FACE_WARP; }
 
 SC_API int sc_engine_source_draws(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,
                                   int count) {

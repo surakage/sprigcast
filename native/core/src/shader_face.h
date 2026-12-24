@@ -5,6 +5,7 @@
 //   k[1] light, the face's own brightness, tint amount, the paint is premultiplied    k[2] tint, camera premultiplied
 //   k[3] the camera's yuv numbers, planar    k[4] its plane's size, swizzle, the paint's swizzle
 //   k[5] camera u, v -> the person mask's: scale.xy, shift.zw    k[6] a mask pixel
+//   (touch-ups: k[1].zw to k[2].xy the part of the camera its leaf shows, k[4].w the face is reshaped)
 //   (touch-ups: k[5] the distance between the eyes as camera u, v, across and down; k[6] smooth, eyes, under, glow)
 #pragma once
 
@@ -102,6 +103,8 @@ float4 ps_main(VOut i) : SV_Target {
         float skin = smoothstep(0.0, 1.0, i.uv.x), eyes = smoothstep(0.82, 1.0, i.uv.y);
         float cheek = k[1].y > 0.0 ? k[1].y : 0.45;
         float3 c = seen(i.cam);
+        float inside = (any(i.cam < k[1].zw) || any(i.cam > k[2].xy)) ? 0.0 : k[0].w;  // (its leaf's own part)
+        if (k[4].w > 0.5 && !any(k[6] > 0.0)) return float4(c, inside);  // reshaped only
         float2 gx = k[5].xy, gy = k[5].zw;  // one distance between the eyes, across and down
         float3 fine = (seen(i.cam + gx * 0.01) + seen(i.cam - gx * 0.01) + seen(i.cam + gy * 0.01) +
                        seen(i.cam - gy * 0.01)) * 0.25;
@@ -131,8 +134,12 @@ float4 ps_main(VOut i) : SV_Target {
         eyes *= 1.0 - smoothstep(0.7, 0.95, colour / max(round_it, 0.004)) *
                           smoothstep(0.45, 0.75, dot(c, LUMA) / max(dot(wide, LUMA), 0.004));
         float on_skin = skin * saturate(k[6].x * 8.0 + (under + glow) * 4.0), on_eyes = eyes * k[6].y;
-        done = lerp(done, clear_eyes, on_eyes);
-        return float4(saturate(done), max(on_skin, on_eyes) * k[0].w);
+        float shown = max(on_skin, on_eyes);
+        if (k[4].w > 0.5) {  // reshaped: the whole face is drawn
+            done = lerp(c, done, on_skin);
+            shown = 1.0;
+        }
+        return float4(saturate(lerp(done, clear_eyes, on_eyes)), shown * inside);
     }
     float person = near_person(i.cam, draws == 4 ? 6.0 : 2.5);
     // (all or nothing: a faint share would round its colour away and keep its alpha, dark specks)
@@ -239,6 +246,11 @@ void main() {
         float skin = smoothstep(0.0, 1.0, v_uv.x), eyes = smoothstep(0.82, 1.0, v_uv.y);
         float cheek = k[1].y > 0.0 ? k[1].y : 0.45;
         vec3 c = seen(v_cam);
+        float inside = (any(lessThan(v_cam, k[1].zw)) || any(greaterThan(v_cam, k[2].xy))) ? 0.0 : k[0].w;
+        if (k[4].w > 0.5 && !any(greaterThan(k[6], vec4(0.0)))) {  // reshaped only
+            color = vec4(c, inside);
+            return;
+        }
         vec2 gx = k[5].xy, gy = k[5].zw;  // one distance between the eyes, across and down
         vec3 fine = (seen(v_cam + gx * 0.01) + seen(v_cam - gx * 0.01) + seen(v_cam + gy * 0.01) +
                        seen(v_cam - gy * 0.01)) * 0.25;
@@ -268,8 +280,12 @@ void main() {
         eyes *= 1.0 - smoothstep(0.7, 0.95, colour / max(round_it, 0.004)) *
                           smoothstep(0.45, 0.75, dot(c, LUMA) / max(dot(wide, LUMA), 0.004));
         float on_skin = skin * clamp(k[6].x * 8.0 + (under + glow) * 4.0, 0.0, 1.0), on_eyes = eyes * k[6].y;
-        done = mix(done, clear_eyes, on_eyes);
-        color = vec4(clamp(done, 0.0, 1.0), max(on_skin, on_eyes) * k[0].w);
+        float shown = max(on_skin, on_eyes);
+        if (k[4].w > 0.5) {  // reshaped: the whole face is drawn
+            done = mix(c, done, on_skin);
+            shown = 1.0;
+        }
+        color = vec4(clamp(mix(done, clear_eyes, on_eyes), 0.0, 1.0), shown * inside);
         return;
     }
     float person = near_person(v_cam, draws == 4 ? 6.0 : 2.5);

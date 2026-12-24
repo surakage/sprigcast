@@ -39,6 +39,7 @@ MARQUEE = False  # ...and slides a list's moving part itself (Engine.source_marq
 
 FACES = False  # ...and draws on faces: Drawn.face_paint, face_parts and hide_person do nothing without it
 BEAUTY = False  # ...and touches faces up: Drawn.face_beauty
+WARP = False  # ...and reshapes them: Drawn.face_warp, face_beauty's `moved`
 FACE_POINTS = 468
 
 
@@ -72,8 +73,8 @@ class Place:
 
 @dataclass
 class OnFace:
-    """Something drawn on a face, or for one (sprigcore.FACE_PAINT, FACE_PARTS, FACE_HIDE or FACE_BEAUTY), before the list's
-    place number `before`."""
+    """Something drawn on a face, or for one (sprigcore.FACE_PAINT, FACE_PARTS, FACE_HIDE, FACE_BEAUTY or
+    FACE_WARP), before the list's place number `before`."""
 
     kind: int
     before: int
@@ -89,6 +90,7 @@ class OnFace:
     soft: float = 0.0
     tint: tuple[float, float, float] = (0.0, 0.0, 0.0)
     amount: float = 0.0
+    came_from: np.ndarray | None = None  # a warp: where each point was before it was moved, x, y
 
 
 _SOLID: dict[tuple, object] = {}
@@ -229,13 +231,22 @@ class Drawn:
                       tint=tuple(max(0.0, min(1.0, float(v) / 255.0)) for v in tint[:3]))
 
     def face_beauty(self, face: dict, points, smooth: float = 0.0, eyes: float = 0.0, under: float = 0.0,
-                    glow: float = 0.0, opacity: float = 1.0) -> None:
+                    glow: float = 0.0, opacity: float = 1.0, moved=None) -> None:
         """The camera's own face touched up, live, over itself, each 0 to 1: `smooth` the skin (a beard, eyes, brows
         and lips stay; the finest grain does too), clearer `eyes`, less shadow `under` them, and a `glow` on the high
-        points. The skin keeps its own colour. The camera as it comes, before its leaf's colour filters."""
+        points. The skin keeps its own colour. The camera as it comes, before its leaf's colour filters.
+        `moved` (while WARP): the face reshaped too, as face_warp does, in the same go."""
         smooth, eyes, under, glow = (max(0.0, min(1.0, float(v))) for v in (smooth, eyes, under, glow))
-        if BEAUTY and (smooth or eyes or under or glow):
+        if moved is not None and WARP:
+            self._on_face(5, face, moved, opacity, came_from=points, soft=smooth, tint=(eyes, under, glow))
+        elif BEAUTY and (smooth or eyes or under or glow):
             self._on_face(4, face, points, opacity, soft=smooth, tint=(eyes, under, glow))
+
+    def face_warp(self, face: dict, points, moved, opacity: float = 1.0) -> None:
+        """The camera's own face reshaped, live: each of the 468 `points` drawn at its place in `moved` (bigger eyes,
+        a tiny face). The picture round the face, about half its size out, stretches to join up. Give face_paint the
+        moved points and it follows."""
+        self.face_beauty(face, points, opacity=opacity, moved=moved)
 
     def hide_person(self, face: dict, opacity: float = 1.0) -> None:
         """Everyone on the face's camera leaf covered with the room behind them, on what's drawn below this source."""
@@ -260,6 +271,12 @@ class Drawn:
             a, b, c, d, e, f = self._transform
             x, y = spots[:, 0].copy(), spots[:, 1].copy()
             spots[:, 0], spots[:, 1] = a * x + c * y + e, b * x + d * y + f
+            if kind == 5:
+                was = np.array(more["came_from"], np.float32)
+                if was.shape != (FACE_POINTS, 3) or not np.isfinite(was).all():
+                    return
+                x, y = was[:, 0], was[:, 1]
+                more["came_from"] = np.column_stack([a * x + c * y + e, b * x + d * y + f])
         if not np.isfinite(spots).all():
             return
         self.faces.append(OnFace(kind, len(self.places), str(camera), str(canvas), spots, seen,
