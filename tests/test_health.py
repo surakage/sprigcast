@@ -129,6 +129,7 @@ def test_live_shows_the_banner_and_the_garden_check_opens_the_last_stream(app, t
         side.garden.click()  # (0.8, Petal set 6) the pill opens the status drop-down first
         drop = w._status_drop
         assert drop.isVisible() and drop.numbers["Memory"].text() == "209 MB"
+        assert drop.word.text() == w.mode_clock.text()  # offline: the pill's own words, never a second state
         from PySide6.QtWidgets import QPushButton
 
         go = next(b for b in drop.findChildren(QPushButton) if b.text() == "Open Garden Check")

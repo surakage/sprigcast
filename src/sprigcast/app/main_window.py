@@ -14804,7 +14804,14 @@ class MainWindow(QMainWindow):
             pc["Disk"] = (tr("{free} GB Free", free=format(free, ".0f" if free >= 10 else ".1f")), str(folder))
         except (OSError, ValueError):
             pc["Disk"] = ("—", "")
-        return {"word": getattr(judge, "word", "") or "Smooth", "cause": getattr(judge, "cause", "") or "",
+        # (Petal 421) the head says what the pill says at that moment: its dot is the pill's colour; offline its
+        # word is the pill's own words ("Ready to go live"), on air the status word the pill is coloured by
+        word = getattr(self, "_render_word", "") or getattr(judge, "word", "") or "Smooth"
+        if not clock:
+            offline = (getattr(self, "_offline_clock", "") or "").split("  ·  ")[0]
+            word = tr(offline) if offline else word
+        return {"word": word, "cause": getattr(judge, "cause", "") or "", "level": self.live_side.garden.level,
+                "on_air": self.live_side.garden.on_air,
                 "clock": " · ".join(clock), "places": places, "pc": pc}
 
     def _open_garden_check(self, tab: str = "now"):

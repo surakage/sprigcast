@@ -259,9 +259,11 @@ class StatusDrop(QFrame):
             logging.getLogger(__name__).debug("status drop: couldn't read", exc_info=True)
             return
         word = now.get("word") or "Smooth"
-        colour = {"Busy": theme.WARN, "Struggling": theme.BAD}.get(word, theme.ACCENT)
+        level = now.get("level") or {"Busy": "warning", "Struggling": "bad"}.get(word, "good")
+        colour = theme.LIVE if now.get("on_air") else \
+            {"warning": theme.WARN, "bad": theme.BAD}.get(level, theme.ACCENT)  # the pill's own dot, as it draws it
         self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
-        self.word.setText(tt(word))
+        self.word.setText(tt(word) if word in ("Smooth", "Busy", "Struggling") else word)
         self.clock.setText(now.get("clock") or "")
         cause = now.get("cause") or ""
         self.cause.setText(cause[:1].upper() + cause[1:] if cause else "")
