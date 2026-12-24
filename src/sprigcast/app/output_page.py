@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QPushButton,
     QComboBox,
+    QFrame,
     QFormLayout,
     QGroupBox,
     QLabel,
@@ -191,8 +192,9 @@ class EncoderForm(QGroupBox):
         encoder_row.addWidget(self.encoder)
         self.chip = QLabel()
         self.chip.setObjectName("encoderChip")
-        self.chip.setStyleSheet(f"QLabel#encoderChip {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT};"
-                                " border: none; border-radius: 11px; padding: 4px 12px; font-weight: 600; }")
+        # (0.8 flat, Petal pc-08) status chips are quiet: words only, no pill
+        self.chip.setStyleSheet(f"QLabel#encoderChip {{ background: transparent; color: {theme.MUTED};"
+                                " border: none; padding: 4px 0px; font-weight: 600; }")
         # (Dew's sweep 13) a small chip, as tall as its words: in a tall row it stretched into a big grey block
         self.chip.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         encoder_row.addWidget(self.chip, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -505,7 +507,7 @@ class SpaceBox(QGroupBox):
         form = QFormLayout(self)
         form.setVerticalSpacing(12)
         self.usage = QLabel(tr("Counting…"))
-        self.usage.setWordWrap(True)
+        self.usage.setWordWrap(False)  # (Petal 408) one line
         form.addRow(tt("Recordings"), self.usage)
         rec = collection.recording
         self.keep_screenshots = self._keep_box(rec.keep_screenshots, "screenshots")
@@ -530,13 +532,13 @@ class SpaceBox(QGroupBox):
         box = QSpinBox()
         box.setRange(0, 10000)
         box.setSingleStep(10)
-        box.setSpecialValueText(tr("Keep all"))
+        box.setSpecialValueText(tt("Keep all"))  # (Petal 408) Title Case, as every short value
         box.setPrefix("Keep the last ")
         box.setSuffix(f" {what}")
         box.setValue(max(0, value))
         from sprigcast.app.card import snug_number
 
-        snug_number(box, f"Keep the last 10000 {what}")  # its longest reading, no wider (user 2026-12-03)
+        snug_number(box, "Keep the last 10000 screenshots")  # the longest reading of either box: both one width
         return box
 
     def folder(self):
@@ -578,9 +580,13 @@ class SpaceBox(QGroupBox):
             return
         self._poll.stop()
         used, free = self._result[0]
-        text = tr("{size} in this folder", size=storage.size_text(used))
+        # (0.8 flat, Petal 408) short, on one line; the tip says it in full
+        text = tt("{size} here", size=storage.size_text(used))
+        full = tr("{size} in this folder", size=storage.size_text(used))
         if free is not None:
-            text += tr("  ·  {size} free on the drive", size=storage.size_text(free))
+            text += " · " + tt("{size} free", size=storage.size_text(free))
+            full += tr("  ·  {size} free on the drive", size=storage.size_text(free))
+        self.usage.setToolTip(full)
         self.usage.setText(text)
 
     def apply_to(self, collection: SceneCollection) -> None:
@@ -744,6 +750,7 @@ class StreamQuality(QWidget):
         if streaming:
             box.addWidget(_hint(tr("You're live. End the stream to change these.")))
         self.cards = CardColumns()
+        self.cards.MIN_COLUMN = 590  # (0.8 flat, Petal) two columns only from a 1500 px window
         box.addWidget(self.cards)
         box.addStretch(1)
         self.experts = Experts()
@@ -757,7 +764,8 @@ class StreamQuality(QWidget):
             tile = self.looks[key] = ChoiceTile(tt(name), f"{side}p · {fps} fps · {kbps:,} kbps")
             tile.clicked.connect(lambda _=False, key=key: self._look_picked(key))
         looks.addWidget(tile_row(list(self.looks.values())))
-        self.cards.add(self.looks_box, wide=True)
+        self.looks_box.setProperty("pinColumn", 0)  # (0.8 flat) two columns from 1500 px: picture | where it goes
+        self.cards.add(self.looks_box)
 
         # The encoder, one for every place
         self.stream_form = EncoderForm(tt("Encoder"), collection.stream_encoder, encoder_name, streaming=True)
@@ -766,11 +774,25 @@ class StreamQuality(QWidget):
         self.stream_form._update_rows()
         self.stream_form.fine.setEnabled(not streaming)
         self.optimize = QPushButton(tt("Optimize again"))
-        self.optimize.setStyleSheet(theme.SMALL_PILL_STYLE)
+        # (0.8 flat, Petal pc-08) sky blue: it runs a test, as every Apply-like job; beside the trade-off it answers
+        self.optimize.setStyleSheet(theme.SMALL_PILL_STYLE + theme.APPLY_COLORS)
         self.optimize.setCursor(Qt.CursorShape.PointingHandCursor)
         self.optimize.setAutoDefault(False)
         self.optimize.setToolTip(tr("Check this PC and pick stream and recording settings that fit it"))
-        self.stream_form._form.addRow(_left(self.optimize))
+        form = self.stream_form._form
+        at, _role = form.getWidgetPosition(self.stream_form.trade)
+        if at >= 0:
+            form.takeRow(at)
+            beside = QWidget()
+            line = QHBoxLayout(beside)
+            line.setContentsMargins(2, 8, 2, 0)  # (Petal 407) the hint on the rows' left edge, the button clear
+            line.setSpacing(14)
+            line.addWidget(self.stream_form.trade, 1)
+            line.addWidget(self.optimize, 0, Qt.AlignmentFlag.AlignVCenter)
+            form.insertRow(at, beside)
+        else:
+            form.addRow(_left(self.optimize))
+        self.stream_form.setProperty("pinColumn", 0)
         self.cards.add(self.stream_form)
 
         # What each destination gets, read from the place list (its unsaved choices too: show_places)
@@ -780,45 +802,52 @@ class StreamQuality(QWidget):
         places.setSpacing(10)
         self.places_grid_holder = QWidget()
         self.places_grid_holder.setObjectName("placesTable")
-        self.places_grid_holder.setStyleSheet(
-            f"QWidget#placesTable {{ background: {theme.FIELD}; border: 1px solid {theme.SECTION_EDGE};"
-            " border-radius: 12px; }")
+        # (0.8 flat) a table on the page: its rows split by hairlines, no box round it
+        self.places_grid_holder.setStyleSheet("QWidget#placesTable { background: transparent; border: none; }")
         self.places_grid = QGridLayout(self.places_grid_holder)
-        self.places_grid.setContentsMargins(16, 12, 16, 12)
+        self.places_grid.setContentsMargins(2, 0, 2, 0)
         self.places_grid.setHorizontalSpacing(18)
-        self.places_grid.setVerticalSpacing(12)
+        self.places_grid.setVerticalSpacing(0)
         places.addWidget(self.places_grid_holder)
         self.no_places = _hint(tr("No destinations go live yet."))
         places.addWidget(self.no_places)
-        upload = QHBoxLayout()
-        upload.addWidget(QLabel(tr("Upload used")))
-        upload.addStretch(1)
-        self.upload = QLabel()
-        upload.addWidget(self.upload)
-        places.addLayout(upload)
-        self.change_places = QPushButton(tt("Change in Destinations"))
-        self.change_places.setStyleSheet(theme.LINK_STYLE)
+        self.upload = QLabel()  # (0.8 flat) the table's last line, in show_places
+        self.upload_name = QLabel(tt("Upload used"))
+        # (0.8 flat, Petal pc-08) on the section's title line, at its right
+        self.change_places = QPushButton(tt("Change in Destinations"), self.places_box)
+        self.change_places.setStyleSheet(theme.button_style(11, "2px 11px"))  # LINK_STYLE, snug
+        self.change_places.setFixedHeight(22)  # on the title's line, above its hairline
         self.change_places.setCursor(Qt.CursorShape.PointingHandCursor)
         self.change_places.setAutoDefault(False)
         self.go_to_places = lambda: None  # set by Settings: switches to the Places tab
         self.change_places.clicked.connect(lambda: self.go_to_places())
-        places.addWidget(self.change_places, 0, Qt.AlignmentFlag.AlignLeft)
-        self.cards.add(self.places_box, wide=True)
+        self.places_box.installEventFilter(self)
+        self.places_box.setProperty("pinColumn", 1)
+        self.cards.add(self.places_box)
 
         # Sound: quick picks for the audio bitrate (the full list is under Fine tuning)
         sound = QGroupBox(tt("Sound"))
         sform = QFormLayout(sound)
-        self.audio_quick = Segmented([(k, f"{k} kbps" if k == AUDIO_PICKS[-1] else str(k)) for k in AUDIO_PICKS],
+        self.audio_quick = Segmented([(k, str(k)) for k in AUDIO_PICKS],  # (0.8 flat) the unit sits outside
                                      collection.stream_encoder.audio_kbps)
         self.audio_quick.picked.connect(self._audio_picked)
         self.audio_quick.setEnabled(not streaming)
         self.stream_form.audio.currentIndexChanged.connect(
             lambda _i: self.audio_quick.set_value(self.stream_form.audio.currentData()))
-        sform.addRow(tt("Audio bitrate"), self.audio_quick)
+        picks = QWidget()
+        picks_line = QHBoxLayout(picks)
+        picks_line.setContentsMargins(0, 0, 0, 0)
+        picks_line.setSpacing(10)
+        picks_line.addWidget(self.audio_quick)
+        unit = QLabel(tr("kbps"))
+        unit.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+        picks_line.addWidget(unit)
+        sform.addRow(tt("Audio bitrate"), picks)
 
         from sprigcast.app.settings_parts import rows_of
 
         rows_of(sform)
+        sound.setProperty("pinColumn", 1)
         self.cards.add(sound)  # (Settings 0.8) Delay is on Going Live › Start and Stop now: delay_card()
         self.cards.add(self.stream_form.fine, wide=True)
         self._expert = False
@@ -829,6 +858,16 @@ class StreamQuality(QWidget):
         self._expert = on
         self.stream_form.set_expert(on)
         self.experts.show(on)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        from PySide6.QtCore import QEvent
+
+        if watched is self.places_box and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            button = self.change_places  # on the title's line, at the right
+            button.adjustSize()
+            button.move(self.places_box.width() - button.width(), 0)
+            button.raise_()
+        return super().eventFilter(watched, event)
 
     def _audio_picked(self, kbps: int) -> None:
         combo = self.stream_form.audio
@@ -874,27 +913,47 @@ class StreamQuality(QWidget):
         grid = self.places_grid
         while grid.count():
             item = grid.takeAt(0)
-            if item.widget() is not None:
+            if item.widget() is not None and item.widget() not in (self.upload, self.upload_name):
                 item.widget().deleteLater()
         rows = place_rows(outputs, canvases)
         self.places_grid_holder.setVisible(bool(rows))
         self.no_places.setVisible(not rows)
-        for col, title in enumerate(("Destination", "Picture", "Frame rate", "Bitrate", "Auto-pilot")):
+        columns = 5
+
+        def rule(at: int) -> None:  # (0.8 flat) the hairline under a row
+            line = QFrame()
+            line.setFixedHeight(1)
+            line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+            grid.addWidget(line, at, 0, 1, columns)
+
+        for col, title in enumerate(("Destination", "Picture", "Rate", "Bitrate", "Auto-pilot")):
             head = QLabel(tr(title).upper())
             head.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px; font-weight: 600; letter-spacing: 1px;"
-                               " background: transparent; border: none;")
+                               " background: transparent; border: none; padding: 2px 0px 6px 0px;")
             grid.addWidget(head, 0, col)
+        rule(1)
         for r, (name, picture, fps, kbps, pilot) in enumerate(rows, start=1):
             cells = [name, picture, fps, kbps, "By Twitch" if pilot is None else "On" if pilot else "Off"]
             for col, text in enumerate(cells):
                 label = QLabel(tr(text))
+                label.setObjectName("placeCell")
                 style = "background: transparent; border: none;"
                 if col == 0:
                     style += f" color: {theme.TEXT_BRIGHT}; font-weight: 600;"
                 elif col == 4:
                     style += f" color: {theme.ACCENT if pilot else theme.MUTED};"
+                    if pilot:  # (0.8 flat) a status dot before On
+                        label.setText("● " + label.text())
+                        style += " font-weight: 700;"
                 label.setStyleSheet(style)
-                grid.addWidget(label, r, col)
+                grid.addWidget(label, 2 * r, col)
+            rule(2 * r + 1)
+        last = 2 * len(rows) + 2
+        self.upload_name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;"
+                                       " border: none; padding: 9px 0px;")
+        grid.addWidget(self.upload_name, last, 0, 1, 2)
+        grid.addWidget(self.upload, last, 2, 1, columns - 2, Qt.AlignmentFlag.AlignRight)
+        rule(last + 1)
         grid.setColumnStretch(1, 1)
         audio = self.stream_form.audio.currentData() or 0
         used = sum(o.bitrate_kbps + audio for o in outputs
@@ -904,7 +963,8 @@ class StreamQuality(QWidget):
         if about:
             text += f" of about {about / 1000:.0f} Mbps"
         self.upload.setText(tr(text))
-        self.upload.setStyleSheet(f"color: {theme.WARN};" if about and used > about * 0.75 else "")
+        self.upload.setStyleSheet("background: transparent; border: none; font-weight: 800;"
+                                  + (f" color: {theme.WARN};" if about and used > about * 0.75 else ""))
 
     def apply_to(self, collection: SceneCollection) -> None:
         if not self.streaming:
@@ -1767,6 +1827,7 @@ class CameraTab(QWidget):
         from sprigcast.app.settings_window import CardColumns
 
         self.cards = CardColumns()
+        self.cards.MIN_COLUMN = 590  # (0.8 flat, Petal) two columns only from a 1500 px window
         self.cards.add(group)
         self.cards.add(setup_card)
         box.addWidget(self.cards)

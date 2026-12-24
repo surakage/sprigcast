@@ -490,9 +490,9 @@ def test_hotkeys_count_before_the_rows_are_made(qapp):
     collection = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)])
     collection.hotkeys = {TOGGLE_STREAM: "Ctrl+Alt+S", "nothing_like_this": "Ctrl+Alt+Q"}
     page = HotkeysPage(collection, cards_later=True)
-    assert page.count.text() == "1 key set"  # said at once; only actions on the page count
+    assert page.count.text() == "1 Key Set"  # said at once; only actions on the page count
     page.finish()
-    assert page.count.text() == "1 key set"
+    assert page.count.text() == "1 Key Set"
 
 
 def test_item_views_dont_repaint_when_a_pop_up_takes_the_focus(qapp):
