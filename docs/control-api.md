@@ -676,6 +676,27 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `wordbloom.pause` | Word Bloom | Pause the game (the card waits). | |
 | `wordbloom.resume` | Word Bloom | Carry on after a pause. | |
 | `wordbloom.practice` | Word Bloom | A practice round while not live (nothing is saved or said in chat). | |
+| `pondcast.get` | Pond Cast | `{"paused", "waiting", "spot", "season", "time", "weather", "frenzy", "casting", "caught", "lost", "fight", "tournament", "month"}`. `weather`: `clear`, `rain`, `fog`, `storm` or `snow`; `frenzy`: true during a feeding frenzy. `season`: `winter`, `spring`, `summer` or `fall`; `time`: `day` or `night`. `fight` (null when none): `{"reels", "need", "helpers", "secondsLeft"}`. `lost`: `snapped` or `away` after a lost fish. `tournament` (null when none): `{"secondsLeft", "score", "top"}`. | |
+| `pondcast.book` | Pond Cast | `{"viewer", "what"}` (both optional). A viewer's Fishing Book (`fish`: each with `cm`, `kg`, `stars`, `n`, `at`, `spot`, `helped`) and the boards `longest`, `heaviest` and `helpers`; `what` keeps the boards to one type or one fish. | |
+| `pondcast.skip` | Pond Cast | End the cast on the pond now. | |
+| `pondcast.clear` | Pond Cast | Empty the line of waiting casts. | |
+| `pondcast.pause` | Pond Cast | Pause the pond. | |
+| `pondcast.resume` | Pond Cast | Carry on after a pause. | |
+| `pondcast.move` | Pond Cast | Move to the next fishing spot. | |
+| `pondcast.tournament` | Pond Cast | Start a tournament, or end the one on now. | |
+| `tiervote.get` | Tier Vote | `{"state", "topic", "tiers", "month"}`, and `item`, `votes`, `secondsLeft` while chat votes. | |
+| `tiervote.start` | Tier Vote | The next list now. | |
+| `tiervote.next` | Tier Vote | Place this item now. | |
+| `tiervote.stop` | Tier Vote | Stop (the card waits). | |
+| `picturepeek.get` | Picture Peek | `{"state", "month"}`, and `secondsLeft` while chat guesses, or `name` and `winner` once it shows. | |
+| `picturepeek.start` | Picture Peek | Start a round now, also before you go live. | |
+| `picturepeek.next` | Picture Peek | The next picture now. | |
+| `picturepeek.reveal` | Picture Peek | Show the answer now. | |
+| `picturepeek.stop` | Picture Peek | Stop (the card waits). | |
+| `letterrace.get` | Letter Race | `{"state", "letter", "category", "answers", "month", "mode", "round", "winners"}` (`mode`: `classic`, `fastest`, `many` or `longest`; `winners`: this game's best three as `{"name", "leaves"}`), and `secondsLeft` while answering or in review. | |
+| `letterrace.start` | Letter Race | Start a round now, also before you go live. | |
+| `letterrace.next` | Letter Race | Score this round now and start the next. | |
+| `letterrace.stop` | Letter Race | Stop (the card waits). | |
 | `emotes.burst` | Emote wall | Send a shower of one emote across the Emote wall. | `emote` (an https picture link), `count` (optional, default 40) |
 | `emotes.clear` | Emote wall | Take every emote off the Emote wall. | |
 | `firstfive.resetMonth` | First Five | Start this month's First Five scores again (no winner is said). | |

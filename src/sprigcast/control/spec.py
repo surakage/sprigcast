@@ -32,6 +32,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "hotkey": {"type": "string", "accepts": "hotkey action id"},
     "audio": {"type": "string", "values": ["stream", "vod"]},
     "queue": {"type": "string", "accepts": "queue name"},
+    "face": {"type": "string", "accepts": "a Critter Faces filter (faces.wear)"},
     "name": {"type": "string"},
     "answer": {"type": "string", "accepts": "what a viewer typed (Canopy Quiz)"},
     "column": {"type": "integer", "accepts": "1 = the first column"},
@@ -179,6 +180,7 @@ def _snake(name: str) -> str:
 # Where one action uses a field name differently from the rest.
 ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("sprouts.stop", "waiting"): {"type": "boolean"},
+    ("pondcast.book", "what"): {"type": "string", "accepts": "a type of fish or a fish's name"},
     ("chatbot.quotes", "search"): {"type": "string", "accepts": "words, or #n for one quote"},
     ("chatbot.quotes", "offset"): {"type": "integer", "minimum": 0},
     ("chatbot.quotes", "limit"): {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},

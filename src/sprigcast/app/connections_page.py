@@ -452,7 +452,7 @@ class ConnectionsPage(QWidget):
         box.setSpacing(12)
         self.pair_button = QPushButton()
         self.pair_button.setObjectName("pairAdd")
-        self.pair_button.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], ADD_TILE))
+        self.pair_button.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], ADD_TILE))
         self.pair_button.setIconSize(QSize(ADD_TILE, ADD_TILE))
         self.pair_button.setFixedSize(ADD_TILE + 4, ADD_TILE + 4)
         self.pair_button.setStyleSheet("QPushButton#pairAdd { background: transparent; border: none; padding: 0; }")
@@ -551,7 +551,7 @@ class ConnectionsPage(QWidget):
         self.pair_button.setEnabled(pairing is not None)
         devices = sorted(pairing.devices, key=lambda d: d.name.lower()) if pairing else []
         if not devices:
-            none = QLabel(tr("None yet"))
+            none = QLabel(tt("None yet"))
             none.setStyleSheet(f"color: {theme.TEXT}")
             self.device_rows.addWidget(none)
         sessions = getattr(self.server, "sessions", None) or []
@@ -600,7 +600,7 @@ class ConnectionsPage(QWidget):
         self._apps_shown = apps
         _empty(self.connected_rows)
         if not apps:
-            none = QLabel(tr("No apps yet"))
+            none = QLabel(tt("No apps yet"))
             none.setStyleSheet(f"color: {theme.TEXT}")
             self.connected_rows.addWidget(none)
         for at, (name, note) in enumerate(apps):

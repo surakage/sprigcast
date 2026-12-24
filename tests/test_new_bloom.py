@@ -191,7 +191,7 @@ def test_the_folder_sits_on_the_name_line_and_the_bloom_goes_in_it(qapp, tmp_pat
     sheet.folder.menu().actions()[0].trigger()
     assert sheet.choice().folder == "Main Blooms" and "Horizontal and Vertical" in sheet.sum.text()
     sheet.canvas.buttons[H].click()
-    assert sheet.sum.text().startswith("Shows Horizontal Only")
+    assert sheet.sum.text().startswith("Shows Horizontal only.")
     menu = sheet.folder.menu()
     assert [a.text() for a in menu.actions() if a.text()] == ["Main Blooms", "Other", "No Folder", "New Folder…"]
     from sprigcast.app.menu_look import TICKED

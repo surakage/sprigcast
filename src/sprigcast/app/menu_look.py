@@ -226,7 +226,7 @@ class V1Menu(QMenu):
             if tiles and plain_icon and not action.property(GROUP):
                 found = ("trash", "red") if action.property(DANGER) else job_tile(action.text())
                 if found is not None:  # drawn once and kept (icons.tile_icon caches each one)
-                    action.setIcon(icons.tile_icon(found[0], found[1], 16))
+                    action.setIcon(icons.press_tile_icon(found[0], found[1], 16))
             caps = caps_of(action)
             if caps:
                 action.setShortcutVisibleInContextMenu(False)
@@ -492,7 +492,7 @@ def click_list(parent: QWidget | None) -> V1Menu:
 def danger(action: QAction) -> QAction:
     """Draw this row in red (Remove), with the trash on a red tile (user 2026-12-23 menus with job tiles)."""
     action.setProperty(DANGER, True)
-    action.setIcon(icons.tile_icon("trash", "red", 16))
+    action.setIcon(icons.press_tile_icon("trash", "red", 16))
     return action
 
 

@@ -4290,6 +4290,44 @@
       "plugin": "events"
     },
     {
+      "name": "faces.off",
+      "group": "face",
+      "about": "Take a viewer's Critter Faces pick off now (your own filter comes back).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Faces"
+    },
+    {
+      "name": "faces.wear",
+      "group": "face",
+      "about": "Put on a Critter Faces filter for a while.",
+      "fields": [
+        {
+          "name": "face",
+          "required": true,
+          "about": "a face (sloth, bunny, bear, fox, cat, lion, skull, butterfly, love, sparkle, shades, glasses, hearts, stache, crown, flowers, horns, mask, beard, wigpink, wigcurly, astronaut, santa, reindeer, witch, mushroom, banana, apple, lemon, lime, pear, pomegranate, kiwi, onion, tomato, strawberry, carrot, broccoli, pineapple, bigeyes, tiny, grin, rainbow, sparks, blinks, pumpkin, snowman, potato, egg)",
+          "type": "string",
+          "accepts": "a Critter Faces filter (faces.wear)"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "how long (30)",
+          "type": "number"
+        },
+        {
+          "name": "name",
+          "required": false,
+          "about": "who picked it",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Faces"
+    },
+    {
       "name": "fancrown.get",
       "group": "fancrown",
       "about": "Who holds the Fan Crown, its price, and this month's leaderboard.",
@@ -6286,6 +6324,42 @@
       "oneStep": false
     },
     {
+      "name": "letterrace.get",
+      "group": "letterrace",
+      "about": "Letter Race: the round on now and this month's board.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Letter Race"
+    },
+    {
+      "name": "letterrace.next",
+      "group": "letterrace",
+      "about": "Letter Race: score this round now and start the next.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Letter Race"
+    },
+    {
+      "name": "letterrace.start",
+      "group": "letterrace",
+      "about": "Letter Race: start a round now, also before you go live.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Letter Race"
+    },
+    {
+      "name": "letterrace.stop",
+      "group": "letterrace",
+      "about": "Letter Race: stop (the card waits).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Letter Race"
+    },
+    {
       "name": "livecount.get",
       "group": "livecount",
       "about": "The Live count: the total, each platform's number, and whether you're live.",
@@ -7514,6 +7588,51 @@
       "oneStep": false
     },
     {
+      "name": "picturepeek.get",
+      "group": "picturepeek",
+      "about": "Picture Peek: the round on now and this month's board.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Picture Peek"
+    },
+    {
+      "name": "picturepeek.next",
+      "group": "picturepeek",
+      "about": "Picture Peek: the next picture now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Picture Peek"
+    },
+    {
+      "name": "picturepeek.reveal",
+      "group": "picturepeek",
+      "about": "Picture Peek: show the answer now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Picture Peek"
+    },
+    {
+      "name": "picturepeek.start",
+      "group": "picturepeek",
+      "about": "Picture Peek: start a round now, also before you go live.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Picture Peek"
+    },
+    {
+      "name": "picturepeek.stop",
+      "group": "picturepeek",
+      "about": "Picture Peek: stop (the card waits).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Picture Peek"
+    },
+    {
       "name": "pin.clear",
       "group": "pin",
       "about": "Take the pinned message down.",
@@ -7831,6 +7950,92 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "PNGtuber"
+    },
+    {
+      "name": "pondcast.book",
+      "group": "pondcast",
+      "about": "Pond Cast: a viewer's Fishing Book, and the size boards.",
+      "fields": [
+        {
+          "name": "viewer",
+          "required": false,
+          "about": "the viewer's name (left out: only the boards).",
+          "type": "string"
+        },
+        {
+          "name": "what",
+          "required": false,
+          "about": "a type (shark, ray, crustacean, shellfish, squid, fish) or a fish's name, for the boards.",
+          "type": "string",
+          "accepts": "a type of fish or a fish's name"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pond Cast"
+    },
+    {
+      "name": "pondcast.clear",
+      "group": "pondcast",
+      "about": "Pond Cast: empty the line of waiting casts.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pond Cast"
+    },
+    {
+      "name": "pondcast.get",
+      "group": "pondcast",
+      "about": "Pond Cast: who's casting, the line, the spot, the tournament and this month's board.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Pond Cast"
+    },
+    {
+      "name": "pondcast.move",
+      "group": "pondcast",
+      "about": "Pond Cast: move to the next fishing spot.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pond Cast"
+    },
+    {
+      "name": "pondcast.pause",
+      "group": "pondcast",
+      "about": "Pond Cast: pause the pond.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pond Cast"
+    },
+    {
+      "name": "pondcast.resume",
+      "group": "pondcast",
+      "about": "Pond Cast: carry on after a pause.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pond Cast"
+    },
+    {
+      "name": "pondcast.skip",
+      "group": "pondcast",
+      "about": "Pond Cast: end the cast on the pond now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pond Cast"
+    },
+    {
+      "name": "pondcast.tournament",
+      "group": "pondcast",
+      "about": "Pond Cast: start a tournament, or end the one on now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pond Cast"
     },
     {
       "name": "punish.add",
@@ -9459,6 +9664,42 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "News Ticker"
+    },
+    {
+      "name": "tiervote.get",
+      "group": "tiervote",
+      "about": "Tier Vote: the list, the item being voted on and the votes so far.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.next",
+      "group": "tiervote",
+      "about": "Tier Vote: place this item now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.start",
+      "group": "tiervote",
+      "about": "Tier Vote: the next list now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.stop",
+      "group": "tiervote",
+      "about": "Tier Vote: stop (the card waits).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
     },
     {
       "name": "timer.add",

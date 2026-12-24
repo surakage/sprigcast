@@ -9,12 +9,16 @@ from sprigcast.app import theme
 from sprigcast.core.lang import tr
 
 
+TITLE_BAND = 26  # a flat section's title line (Settings' QGroupBox margin-top, less its hairline)
+
+
 class BadgedGroup(QGroupBox):
     def __init__(self, title: str, badge: str, colour: str | None = None, parent: QWidget | None = None):
         super().__init__(tr(title), parent)
         self.badge = QLabel(self)
-        self.badge.setStyleSheet(f"background: {theme.SELECT_BG}; color: {colour or theme.INFO}; border-radius: 8px;"
-                                 f" padding: 2px 9px; font-size: 11px; font-weight: 600;")
+        # (0.8 flat) a quiet status: words only, on the title's line above its hairline
+        self.badge.setStyleSheet(f"background: transparent; color: {colour or theme.INFO}; border: none;"
+                                 f" padding: 2px 0px; font-size: 12px; font-weight: 700;")
         self.corner: QWidget | None = None
         self.set_badge(badge)
 
@@ -33,14 +37,13 @@ class BadgedGroup(QGroupBox):
         self._place()
 
     def _place(self) -> None:
-        right = self.width() - 16
+        right = self.width()
+        band = TITLE_BAND  # (0.8 flat) the title's line above the section's hairline
         corner = getattr(self, "corner", None)
         if corner is not None:
-            corner.move(right - corner.width(), 15 + max(0, (self.badge.height() - corner.height()) // 2))
+            corner.move(right - corner.width(), max(0, (band - corner.height()) // 2))
             right -= corner.width() + 10
-            self.badge.move(right - self.badge.width(), 15 + max(0, (corner.height() - self.badge.height()) // 2))
-            return
-        self.badge.move(right - self.badge.width(), 12)
+        self.badge.move(right - self.badge.width(), max(0, (band - self.badge.height()) // 2))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)

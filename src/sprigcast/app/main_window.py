@@ -1676,7 +1676,7 @@ class MainWindow(QMainWindow):
             "#insideList::item, #insideList::item:hover, #insideList::item:selected { background: transparent; }")
         add = self.add_button = QPushButton()  # (the tour points at it)
         # (V1 mockup 10) the green Add tile, like the one beside Blooms | Sprigs
-        add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        add.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], 26))
         add.setIconSize(QSize(26, 26))
         add.setFixedSize(30, 30)
         add.setAccessibleName(tr("Add"))
@@ -1988,7 +1988,7 @@ class MainWindow(QMainWindow):
             sub.setToolTipsVisible(True)
             sub.menuAction().setToolTip(BLANK_TIPS.get(label, ""))
             if kind is None:
-                sub.setIcon(icons.tile_icon("copy", "slate", 24))
+                sub.setIcon(icons.press_tile_icon("copy", "slate", 24))
                 sub.aboutToShow.connect(lambda s=sub: (s.clear(), mirrors(s)))
             else:
                 sub.setIcon(kind_icon(ADD_ICON_KINDS.get(kind, kind), 24))
@@ -3504,7 +3504,7 @@ class MainWindow(QMainWindow):
             chip.setStyleSheet(chip_style)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
         # Filters (looks, shapes, keys...) leads Look, on its own tile (V1 mockup 12).
-        self.prop_filters.setIcon(icons.tile_icon("filters", "green", 22))
+        self.prop_filters.setIcon(icons.press_tile_icon("filters", "green", 22))
         self.prop_filters.setIconSize(QSize(22, 22))
         for chip in (self.prop_filters, self.prop_fit, self.prop_uncrop):
             chips.addWidget(chip)
@@ -4857,7 +4857,7 @@ class MainWindow(QMainWindow):
                 # (Dew) a submenu is kept as itself: its entry is asked for now, not held from when Tools was made
                 action = entry.menuAction() if isinstance(entry, QMenu) and shiboken6.isValid(entry) else entry
                 if shiboken6.isValid(action):
-                    action.setIcon(icons.tile_icon(icon, colour, 24))
+                    action.setIcon(icons.press_tile_icon(icon, colour, 24))
                 else:
                     log.info("Tools: an entry was gone before its tile was drawn (tile %s)", icon)
             tiles.clear()
@@ -4937,7 +4937,7 @@ class MainWindow(QMainWindow):
             entry = popup.addMenu(menu)
             entry.setText(name)
             icon, colour = self.MENU_ICONS.get(name, ("shapes", "slate"))
-            entry.setIcon(icons.tile_icon(icon, colour, 24))
+            entry.setIcon(icons.press_tile_icon(icon, colour, 24))
         return popup
 
     def _open_menus(self) -> None:
@@ -7410,7 +7410,7 @@ class MainWindow(QMainWindow):
             from sprigcast.app.build_stage import kind_tile
 
             pack, shade = kind_tile(config.kind) or (None, "slate")
-            self.prop_extra.setIcon(icons.tile_icon(pack or "gear", shade, 22))
+            self.prop_extra.setIcon(icons.press_tile_icon(pack or "gear", shade, 22))
             self.prop_extra.setIconSize(QSize(22, 22))
             self._show_also(item)
             self.prop_status.setText(self._status_text(item.source))

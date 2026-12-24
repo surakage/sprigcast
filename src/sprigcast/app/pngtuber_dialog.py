@@ -464,7 +464,7 @@ def _add_tile(tip: str) -> QPushButton:
     from sprigcast.app import icons
 
     add = QPushButton()
-    add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+    add.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], 26))
     add.setIconSize(QSize(26, 26))
     add.setFixedSize(30, 30)
     add.setStyleSheet(theme.BARE_ICON_STYLE)

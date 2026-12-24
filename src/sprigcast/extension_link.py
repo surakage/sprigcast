@@ -57,7 +57,9 @@ SETUP_RETRY_S = 300.0  # after a round that didn't get through
 MAX_SNAPSHOT = 4096
 BOARD_ROWS = 10
 KINDS = ("critter_catch", "chat_walkers", "fan_crown", "roll_call", "first_five", "punishments", "break_guard",
-         "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo")
+         "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo",
+         "tier_vote", "picture_peek", "letter_race", "pond_cast")
+GAME_BOARDS = ("tier_vote", "picture_peek", "letter_race", "pond_cast")  # stream_games.Board files
 BOT = "chat_points"  # the Chat Bot's points board (not a leaf: on while the bot's points are on for Twitch)
 LEVELS = "levels"  # the Chat Bot's levels board (on while levels are on for Twitch)
 LEVEL_ROWS = 15
@@ -132,6 +134,12 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
         rows = sorted((data.get("rows") or {}).values(), key=lambda r: (-r.get("leaves", 0), r.get("first", 0)))
         board("word_bloom", _rows([(r.get("name", ""), r.get("leaves", 0)) for r in rows]),
               str(data.get("month") or ""))
+    for kind in GAME_BOARDS:
+        if kind in on:
+            from sprigcast.stream_games import extension_rows
+
+            data = files.get(kind, {})
+            board(kind, _rows(extension_rows(data)), str(data.get("month") or ""))
     return out
 
 
@@ -184,6 +192,8 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
                       ("acorn", "acorn_toss")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
+    if live and live.get("subs") and BOT in on:  # the part of their points subscribers get back, by tier
+        shown["subs"] = live["subs"]
     text = json.dumps(shown, separators=(",", ":"))
     punish = shown.get("punish") or {}
     while len(text) > MAX_SNAPSHOT and any(punish.get(k) for k in ("menu", "owed", "month")):
@@ -552,7 +562,8 @@ class Link:
             files = {kind: community.load_json(community.account_file(name)) for kind, name in
                      (("critter_catch", "critter-catch.json"), ("fan_crown", "fan_crown.json"),
                       ("roll_call", "roll_call.json"), ("first_five", "first_five.json"),
-                      ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"))}
+                      ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"),
+                      *((kind, f"{kind}.json") for kind in GAME_BOARDS))}
             text = snapshot(on, files, monthly, live)
             if text != self._last_snapshot:
                 self._last_snapshot = text
@@ -654,8 +665,12 @@ class Link:
                     acts = [a for a in answer.get("acts") or [] if isinstance(a, dict) and str(a.get("user", "")).isdigit()]
                     if acts:
                         names = self.names_of({str(a["user"]) for a in acts})
+                        from sprigcast import extension_perks
+
+                        tiers = extension_perks.tiers({str(a["user"]) for a in acts})  # asked of Twitch here
                         for a in acts:
                             a["name"] = names.get(str(a["user"])) or "A viewer"
+                            a["tier"] = tiers.get(str(a["user"]), 0)
                         with self._acts_lock:
                             self.acts.extend(acts)
                             del self.acts[:-300]
@@ -804,6 +819,9 @@ def live_parts(found: dict[str, dict]) -> dict:
         out["stamp_goal"] = out["acorn"].get("stamps", {}).get("goal", 5)
     if "critter_bingo" in found and (b := _loaded("critter_bingo")) is not None:
         out["bingo"] = b.extension_view(now_mono, now_wall)
+    from sprigcast import extension_perks
+
+    out["subs"] = extension_perks.shown()
     return out
 
 
@@ -834,7 +852,9 @@ def extras_now(found: dict[str, dict]) -> dict:
 STORE_NAMES = {"break_guard": "Break & End Guard", "punishments": "Streamer Punishments", "chat_walkers": "Chat Walkers",
                "critter_catch": "Critter Catch", "fan_crown": "Fan Crown", "roll_call": "Roll Call",
                "first_five": "First Five", "word_bloom": "Word Bloom", "next_stream": "Next Stream",
-               "acorn_toss": "Acorn Toss", "critter_memes": "Critter Memes", "critter_bingo": "Critter Bingo"}
+               "acorn_toss": "Acorn Toss", "critter_memes": "Critter Memes", "critter_bingo": "Critter Bingo",
+               "tier_vote": "Tier Vote", "picture_peek": "Picture Peek", "letter_race": "Letter Race",
+               "pond_cast": "Pond Cast"}
 SPENDS = ("acorn_toss", "critter_memes", REQUESTS)  # viewers spend Chat Bot points on these
 REDEEMED = ("punishments", "fan_crown", "roll_call", "first_five")  # viewers use these with Twitch channel points only
 

@@ -245,7 +245,7 @@ class FeedbackCard(CardDialog):
             tile.setText(tt(words))
             tile.setCheckable(True)
             tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-            tile.setIcon(icons.tile_icon(glyph, hue, 34))
+            tile.setIcon(icons.press_tile_icon(glyph, hue, 34))
             tile.setIconSize(QSize(34, 34))
             tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             tile.setFixedHeight(78)

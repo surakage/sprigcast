@@ -333,7 +333,7 @@ class SoundCard(QWidget):
         top.addWidget(self.edit)
         self.settings = QPushButton()
         # (user 2026-12-04) a tile like Edit beside it, in Settings orange
-        self.settings.setIcon(icons.tile_icon("gear", theme.TOOL_TILES["settings"], theme.EDIT_TILE))
+        self.settings.setIcon(icons.press_tile_icon("gear", theme.TOOL_TILES["settings"], theme.EDIT_TILE))
         self.settings.setIconSize(QSize(theme.EDIT_TILE, theme.EDIT_TILE))
         self.settings.setStyleSheet(theme.bare_icon_style(theme.EDIT_TILE))
         self.settings.setFixedSize(theme.EDIT_TILE + 4, theme.EDIT_TILE + 4)

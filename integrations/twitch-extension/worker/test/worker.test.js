@@ -313,6 +313,28 @@ test("a Bits purchase plays once, only with Twitch's receipt for that viewer and
   assert.deepEqual(snaps.map((a) => [a.id, a.bits, a.saved]), [["cam", 100, undefined], ["cam", undefined, true]]);
 });
 
+test("a game's boost goes through for Bits or as one SprigCast saved, for a game that has boosts", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const viewer = await jwt({ role: "viewer", user_id: "7" });
+  const act = (body) => call(env, "/v1/act", { method: "POST", token: viewer, body });
+  const receipt = (sku, amount, tx) => signJwt({ topic: "bits_transaction_receipt",
+    exp: Math.floor(Date.now() / 1000) + 60, data: { transactionId: tx, userId: "7",
+      product: { sku, cost: { amount, type: "bits" } } } }, SECRET);
+  assert.equal((await act({ kind: "boost", part: "word_bloom", id: "hint" })).status, 409);  // for Bits
+  assert.equal((await act({ kind: "boost", part: "roulette", id: "spin", receipt: await receipt("boost-50", 50, "b0") })).status, 409);
+  assert.equal((await act({ kind: "boost", part: "word_bloom", id: "hint", receipt: await receipt("throw-50", 50, "b1") })).status, 409);
+  assert.equal((await act({ kind: "boost", part: "word_bloom", id: "Hint!", receipt: await receipt("boost-50", 50, "b2") })).status, 200);
+  const other = await jwt({ role: "viewer", user_id: "8" });  // (a viewer's own acts without Bits are 2 s apart)
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: other,
+    body: { kind: "boost", part: "pond_cast", id: "cast", saved: true, bits: 999 } })).status, 200);
+  const { acts } = await (await call(env, "/v1/picks", { token: `42.${key}` })).json();
+  assert.deepEqual(acts.map((a) => [a.kind, a.part, a.id, a.bits, a.saved]),
+    [["boost", "word_bloom", "hint", 50, undefined], ["boost", "pond_cast", "cast", undefined, true]]);
+});
+
 test("each viewer sees only their own Pouch, medals and Stamp Card, and a stamp can be bought", async () => {
   const env = makeEnv();
   const owner = await jwt({ role: "broadcaster" });

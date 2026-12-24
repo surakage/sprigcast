@@ -564,7 +564,7 @@ def _switch_row(box: QVBoxLayout, text: str, tip: str = "") -> Switch:
 def _tile_button(icon: str, shade: str, tip: str, name: str) -> QPushButton:
     """An icon-only button: its V1 tile alone (Add's green, Refresh's slate)."""
     button = QPushButton()
-    button.setIcon(icons.tile_icon(icon, shade, 28))
+    button.setIcon(icons.press_tile_icon(icon, shade, 28))
     button.setIconSize(QSize(28, 28))
     button.setFixedSize(32, 32)
     button.setStyleSheet(theme.bare_icon_style(28))

@@ -47,6 +47,10 @@ CANCEL_PILL = theme.button_style(20, "9px 30px") + theme.CANCEL_COLORS + PILL_SH
 PRIMARY_PILL = theme.PRIMARY_STYLE + PILL_SHAPE + \
     f"QPushButton:disabled {{ background: transparent; color: {theme.MUTED}; border: 1px solid {theme.BUTTON_OFF_EDGE}; }}"
 SAVE_PILL = PRIMARY_PILL + theme.SAVE_COLORS  # every big Save: light green, faded (not grey) when nothing changed
+# (0.8 flat) a small button riding in a flat title bar: 28 px in the 40 px bar (Petal 412/413). Its own min-height, as
+# SMALL_SHAPE's 18 px plus padding made 32 px whatever setFixedHeight said.
+BAR_BUTTON = ("QPushButton { border-radius: 14px; padding: 0px 14px; font-size: 13px; font-weight: 800;"
+              " min-height: 26px; max-height: 26px; }")
 SMALL_SHAPE = ("QPushButton { border-radius: 16px; padding: 6px 18px; font-size: 14px; font-weight: 800;"
                " min-height: 18px; }")
 
@@ -104,6 +108,43 @@ def section(title: str = "", spacing: int = 12) -> tuple[QFrame, QVBoxLayout]:
     if title:
         box.addWidget(section_title(title))
     return frame, box
+
+
+def flat_section(title: str = "", spacing: int = 10, margins=(24, 12, 20, 12)) -> tuple[QFrame, QVBoxLayout]:
+    """(0.8 flat, Petal pc-08) a section with no card: a tinted title bar between two hairlines, edge to edge, over
+    its contents. Returns (the section, the layout under the bar). Put it in a body with no side margins."""
+    frame = QFrame()
+    frame.setObjectName("flatSection")
+    frame.setStyleSheet("#flatSection { background: transparent; border: none; }")
+    outer = QVBoxLayout(frame)
+    outer.setContentsMargins(0, 0, 0, 0)
+    outer.setSpacing(0)
+    if title:
+        bar = QLabel(tt(title))
+        bar.setObjectName("flatBar")
+        bar.setStyleSheet(f"#flatBar {{ background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT}; font-weight: 800;"
+                          f" font-size: {theme.SECTION_TITLE_PX - 1}px; padding: 8px 20px 8px 20px;"  # (Petal 411) one left edge with the labels
+                          f" border: none; border-top: 1px solid {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        outer.addWidget(bar)
+        frame.bar = bar
+    box = QVBoxLayout()
+    box.setContentsMargins(*margins)
+    box.setSpacing(spacing)
+    outer.addLayout(box)
+    return frame, box
+
+
+def flat_bar_row(frame: QFrame) -> QHBoxLayout:
+    """A layout inside a flat_section's title bar, just right of its words, for a quiet note and a small button that
+    ride in the bar (Petal's New Sprig / Add a Leaf). The bar becomes 40 px with side padding only, since a layout
+    works inside the padding."""
+    bar = frame.bar
+    bar.setStyleSheet(bar.styleSheet().replace("padding: 8px 20px 8px 20px;", "padding: 0px 20px 0px 20px;"))
+    bar.setFixedHeight(40)
+    row = QHBoxLayout(bar)
+    row.setContentsMargins(bar.fontMetrics().horizontalAdvance(bar.text()) + 10, 0, 0, 0)
+    row.setSpacing(10)
+    return row
 
 
 def section_title(text: str) -> QLabel:
@@ -570,8 +611,47 @@ class CardDialog(QDialog):
         close.setVisible(not getattr(self, "has_cancel", False))
         return close
 
+    _flat = False
+
+    def flat_shell(self, tile: tuple[str, str] | None = None) -> None:
+        """(0.8 flat, Petal pc-08 "Flat style everywhere") the pop-up's head is a bar with its coloured tile and
+        title over one hairline, and its buttons a foot bar over another; the body between is flat, no card in it.
+        Call it before add_buttons."""
+        from sprigcast.app import icons
+
+        self._flat = True
+        holder = self._card.layout()
+        holder.setContentsMargins(1, 1, 1, 1)  # the hairlines run edge to edge, inside the card's 1 px edge
+        self.layout().setContentsMargins(4, 4, 4, 4)  # (Petal 409) no drawn shadow round a flat pop-up
+        self._scroll.chrome = 4 + 4 + 1 + 1 + 2
+        holder.setSpacing(0)
+        self._card.setStyleSheet(f"#popCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
+                                 " border-radius: 18px; }" + theme.v1_controls())
+        head = QWidget()
+        head.setObjectName("popHead")
+        head.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        head.setStyleSheet(f"#popHead {{ background: transparent; border: none;"
+                           f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        line = QHBoxLayout(head)
+        line.setContentsMargins(24, 16, 20, 14)
+        line.setSpacing(12)
+        if tile is not None:
+            mark = QLabel()
+            mark.setPixmap(icons.tile_icon(*tile, 30).pixmap(30, 30))
+            mark.setStyleSheet("background: transparent;")
+            mark.setFixedSize(30, 30)
+            line.addWidget(mark)
+        self.body.removeWidget(self.heading)
+        self.heading.setWordWrap(False)
+        line.addWidget(self.heading, 1)
+        holder.insertWidget(0, head)
+        self._scroll.below.append((head, 0))
+        self._head = head
+        self.body.setContentsMargins(24, 14, 20, 14)
+
     def paintEvent(self, event) -> None:  # noqa: N802
-        theme.paint_card_shadow(self, self._card)
+        if not self._flat:  # a flat pop-up has its 1 px edge only
+            theme.paint_card_shadow(self, self._card)
 
     def showEvent(self, event) -> None:  # noqa: N802
         fit_texts(self)  # each box as wide as its words in this PC's fonts, before the card is measured
@@ -610,6 +690,12 @@ class CardDialog(QDialog):
         if self.isVisible() and event.oldSize().isValid() and event.size().height() > event.oldSize().height():
             QTimer.singleShot(0, self, lambda: keep_on_screen(self))
 
+    def flat_section(self, title: str = "", spacing: int = 10, margins=(24, 12, 20, 12)) -> QVBoxLayout:
+        """A flat section (title bar over its contents) added to a flat_shell body; returns its layout."""
+        frame, box = flat_section(title, spacing, margins)
+        self.body.addWidget(frame)
+        return box
+
     def section(self, title: str = "", spacing: int = 12) -> QVBoxLayout:
         """A titled section card added to the body; returns its layout to fill."""
         frame, box = section(tr(title), spacing)
@@ -643,7 +729,8 @@ class CardDialog(QDialog):
                 self._cross.hide()
         yes = QPushButton(tt(primary))
         yes.setStyleSheet(PRIMARY_PILL + theme.CANCEL_COLORS if close
-                          else SAVE_PILL if primary in ("Save", tr("Save")) else PRIMARY_PILL)
+                          else SAVE_PILL if primary in ("Save", tr("Save")) or self._flat  # (Petal 409) flat: light green, dark words
+                          else PRIMARY_PILL)
         yes.setDefault(True)
         yes.clicked.connect(self.accept)
         buttons.append(yes)
@@ -656,6 +743,11 @@ class CardDialog(QDialog):
         bar.setObjectName("popCardButtons")
         bar.setStyleSheet("#popCardButtons { background: transparent; }")
         row.setContentsMargins(24, 10, 24, 0)
+        if self._flat:  # the foot bar over its hairline
+            bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            bar.setStyleSheet(f"#popCardButtons {{ background: transparent; border: none;"
+                              f" border-top: 1px solid {theme.PANE_LINE}; }}")
+            row.setContentsMargins(24, 12, 20, 14)
         bar.setLayout(row)
         self._card.layout().addWidget(bar)
         self._scroll.below.append((bar, max(0, self._card.layout().spacing())))
