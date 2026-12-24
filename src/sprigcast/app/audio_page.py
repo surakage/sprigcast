@@ -159,14 +159,14 @@ def page_style() -> str:
         f"QPushButton#trackAdd:hover {{ border-color: {t.ACCENT}; }}"
         f"QLabel#audioChip {{ background: {chip}; color: {t.TEXT_BRIGHT}; border: 1px solid {t.SECTION_EDGE}; border-radius: 12px;"
         f" padding: 2px 9px; font-weight: 600; }}"
-        f"QPushButton#trackPill {{ background: {t.RAISED}; color: {t.TEXT_BRIGHT}; border: 1px solid transparent;"
+        f"QPushButton#trackPill {{ background: transparent; color: {t.TEXT_BRIGHT}; border: 1px solid {t.EDGE_STRONG};"
         f" border-radius: 13px; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; padding: 0;"
         f" font-weight: 700; }}"
-        f"QPushButton#trackPill:checked {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT}; border-color: {t.ACCENT}; }}"
+        f"QPushButton#trackPill:checked {{ background: {t.pick_fill()}; color: {t.PICK_TEXT}; border-color: {t.pick_fill()}; }}"
         f"QPushButton#trackPill:disabled {{ color: {t.LABEL}; }}"
-        f"QPushButton#mixPill {{ background: {t.RAISED}; color: {t.TEXT_BRIGHT}; border: 1px solid transparent;"
+        f"QPushButton#mixPill {{ background: transparent; color: {t.TEXT_BRIGHT}; border: 1px solid {t.EDGE_STRONG};"
         f" border-radius: 9px; min-height: 24px; max-height: 24px; padding: 0px 10px; font-weight: 700; }}"
-        f"QPushButton#mixPill:checked {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT}; border: 1px solid {t.ACCENT}; }}"
+        f"QPushButton#mixPill:checked {{ background: {t.pick_fill()}; color: {t.PICK_TEXT}; border: 1px solid {t.pick_fill()}; }}"
         f"QPushButton#mixPill:disabled {{ color: {t.LABEL}; }}"
         + _pick_style()
         + _pick_style("audioHear", field=True)
@@ -499,7 +499,7 @@ class _SoundTable(QFrame):
         p.fillRect(0, 0, self.width(), bar.bottom() + 1, QColor(theme.PANE_TITLE))
         p.fillRect(0, 0, self.width(), 1, line)
         p.fillRect(0, bar.bottom(), self.width(), 1, line)
-        for mark in self.lines[1:]:  # (the first sits right under the bar, which has its own)
+        for mark in self.lines:  # (each under its sound, so the first row sits as near the bar as the rest)
             if mark.isVisibleTo(self):
                 p.fillRect(0, mark.y(), self.width(), 1, line)
         p.end()
@@ -1459,7 +1459,7 @@ class AudioPage(QWidget):
         for row, source in enumerate(sounds, 1):
             line = self._lines[source.id] = _line()
             line.setObjectName("soundLine")  # its place in the table; the table draws it edge to edge
-            grid.addWidget(line, 2 * row - 1, 0, 1, 8)
+            grid.addWidget(line, 2 * row + 1, 0, 1, 8)
         table.lines = list(self._lines.values())
         self._filter_sounds()
         self._rows_waiting = [(grid, row, source, tracks) for row, source in enumerate(sounds, 1)]
@@ -1515,6 +1515,14 @@ class AudioPage(QWidget):
 
             QTimer.singleShot(self.ROW_GAP_MS, self, self._more_rows)
 
+    def _tag_width(self, tag: QLabel) -> int:
+        """The type column's width: the widest type word here, measured once."""
+        if not getattr(self, "_tag_w", 0):
+            from sprigcast.app.sound_card import GROUPS
+
+            self._tag_w = max(tag.fontMetrics().horizontalAdvance(tr(g)) for g in GROUPS) + 6
+        return self._tag_w
+
     def _sound_row(self, grid: QGridLayout, row: int, source: SourceConfig, tracks: int, half: int = 0) -> None:
         """A sound's row; half 1 or 2: its first boxes (name to sync offset) or the rest (listeners, tracks)."""
         st = source.settings
@@ -1522,7 +1530,7 @@ class AudioPage(QWidget):
             volume, mono, balance, sync = self._first_halves.pop(source.id)
             self._row_rest(grid, row, source, tracks, st, volume, mono, balance, sync)
             return
-        at = 2 * row  # (odd rows are the hairlines between sounds)
+        at = 2 * row  # (the odd row after it is the hairline under this sound)
         from sprigcast.app.sound_card import GROUP_COLOURS
 
         from sprigcast.app.live_stage import Elided
@@ -1530,7 +1538,9 @@ class AudioPage(QWidget):
         # (Lichen, Ubuntu 1280: "Deskt", "Backgrour") a long name ends in "…", never cut mid-letter; the tip has it
         name = Elided(source.name)
         name.setObjectName("audioName")
-        name.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)  # its words, or less with "…"
+        # (Petal 417) the name takes the column's room and the type sits in a column of its own at its end, so the
+        # types line up down the table whatever each name's length
+        name.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         name.setMinimumWidth(40)
         kind = self._sound_type.get(source.id, "")
         who = QWidget()  # the type's dot, the name, the type (mockup 31)
@@ -1543,14 +1553,14 @@ class AudioPage(QWidget):
         tag = QLabel(tr(kind))
         tag.setObjectName("audioTag")
         who_row.addWidget(dot)
-        who_row.addWidget(name, 0)
+        tag.setFixedWidth(self._tag_width(tag))
+        who_row.addWidget(name, 1)
         who_row.addWidget(tag)
-        who_row.addStretch(1)
         grid.addWidget(who, at, 0)
         # (Lichen, 0.6 test build 2, Ubuntu 1280: "Desktop au…") the Sound column keeps room for its names, up to
         # NAME_ROOM each; the sliders give up the rest (bold names, so measured a little wide)
         words = round(name.fontMetrics().horizontalAdvance(source.name) * 1.08)
-        room = 8 + 8 + min(self.NAME_ROOM, words) + 8 + tag.sizeHint().width()
+        room = 8 + 8 + min(self.NAME_ROOM, words) + 8 + tag.width()
         if room > grid.columnMinimumWidth(0):
             grid.setColumnMinimumWidth(0, room)
         self.__dict__.setdefault("name_labels", {})[source.id] = name  # renamed in place when its device changes
@@ -1749,7 +1759,11 @@ class AudioPage(QWidget):
                        " width: 10px; height: 10px; }")
         except OSError:
             chevron = ""
-        self.sound_type.setStyleSheet(theme.button_style(13, "0px 28px 0px 12px", extra="min-height: 26px;") + chevron)
+        # (Petal 417) a pick, so the field look of the other drop-downs, not a raised button
+        self.sound_type.setStyleSheet(
+            f"QPushButton {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; border: 1px solid {theme.FIELD_EDGE};"
+            " border-radius: 9px; padding: 0px 30px 0px 14px; min-height: 30px; font-weight: 600; }"
+            f"QPushButton:hover, QPushButton:focus {{ border-color: {theme.ACCENT}; }}" + chevron)
         menu = V1Menu("", self.sound_type)
         menu.setProperty("menuPlain", True)  # a list of names: no job tiles
         counts = {g: sum(t == g for t in self._sound_type.values()) for g in GROUPS}

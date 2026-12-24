@@ -43,7 +43,7 @@ class _Rule(QWidget):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(theme.SECTION_EDGE))
+        painter.fillRect(self.rect(), QColor(theme.PANE_LINE))  # (0.8 flat) the panes' own line
         painter.end()
 
 
@@ -82,7 +82,7 @@ class RailWindow(QDialog):
             if entry == RULE:
                 row = QListWidgetItem(self.rail)
                 row.setFlags(Qt.ItemFlag.NoItemFlags)
-                row.setSizeHint(QSize(0, 25))  # the item sheet's padding and margin leave the line 1 px
+                row.setSizeHint(QSize(0, 27))  # the item sheet's padding, margin and edge (26) leave the line 1 px
                 self.rail.setItemWidget(row, _Rule())
                 continue
             self._add_rail_row(entry)
