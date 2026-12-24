@@ -1035,7 +1035,11 @@ class RewardsWindow(CardDialog):
         # area") Show In: the blooms this reward is on in; off, hidden from viewers, in every other bloom
         _row, line = self._form_row(fields, "Show In")
         self.blooms_button = QPushButton(tt("Every Bloom"))
-        self.blooms_button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.menu_arrow_style())
+        # (Petal 419) a pick: the field look of the other drop-downs, not a raised button
+        self.blooms_button.setStyleSheet(
+            f"QPushButton {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; border: 1px solid {theme.FIELD_EDGE};"
+            " border-radius: 9px; padding: 0px 14px; min-height: 32px; max-height: 32px; font-weight: 700; }"
+            f"QPushButton:hover, QPushButton:focus {{ border-color: {theme.ACCENT}; }}" + theme.menu_arrow_style(pad=12))
         self.blooms_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.blooms_button.setAutoDefault(False)
         self.blooms_menu = _stay_menu(self)
@@ -1096,7 +1100,9 @@ class RewardsWindow(CardDialog):
         self.problem.setWordWrap(True)
         self.problem.setStyleSheet(NOTE_CSS + f"color: {theme.WARN}; font-size: 12px;")
         self.delete_button = QPushButton(tt("Delete"))
-        self.delete_button.setStyleSheet(theme.REMOVE_PILL)
+        from sprigcast.app.card import BAR_BUTTON
+
+        self.delete_button.setStyleSheet(theme.REMOVE_PILL + BAR_BUTTON)  # (Petal 419) both foot buttons 28 px
         self.delete_button.setAutoDefault(False)
         self.delete_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.delete_button.clicked.connect(self._delete)
@@ -1109,7 +1115,7 @@ class RewardsWindow(CardDialog):
         # (user 2026-12-06 "instead of save apply ... next to delete ... leave done by itself") Apply's sky blue:
         # it sends the change to the platform and the window stays open; Done alone closes
         self.save_button = QPushButton(tt("Apply"))
-        self.save_button.setStyleSheet(PRIMARY_PILL + theme.APPLY_COLORS)
+        self.save_button.setStyleSheet(PRIMARY_PILL + theme.APPLY_COLORS + BAR_BUTTON)
         self.save_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_button.setToolTip(tr("Send this reward to the platform. The window stays open."))
         self.save_button.clicked.connect(self._save)
@@ -1127,8 +1133,10 @@ class RewardsWindow(CardDialog):
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         # (0.8 flat) the Limits' boxes one column: each as wide as the widest once fitted to this PC's fonts
-        widest = max(number.width() for _switch, number in self.limit_boxes.values())
-        for _switch, number in self.limit_boxes.values():
+        # (Petal 419) Cost's box too: one number-box width in the form
+        boxes = [number for _switch, number in self.limit_boxes.values()] + [self.cost]
+        widest = max(number.width() for number in boxes)
+        for number in boxes:
             number.setFixedWidth(widest)
         QTimer.singleShot(0, self, self._fit_screen)
         if getattr(self, "_session_timer", None) is None:  # This Session's "2 min ago": only while open
