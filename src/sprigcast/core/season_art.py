@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import random
 
-ROOM = 9.0  # how far a season's edge reaches past the card (the card's box keeps this much room round it)
+ROOM = 11.0  # how far a season's edge reaches past the card (the card's box keeps this much room round it)
 
 # What each season does to each part. A season that isn't here keeps its drawn topper and corner piece.
 PARTS: dict[str, dict[str, str]] = {
@@ -102,16 +102,16 @@ def _snow(p, x: float, y: float, w: float, r: float) -> None:
         top.arcTo(QRectF(x + w - 2 * r, y, 2 * r, 2 * r), 90, -90)
     top.lineTo(QPointF(x + w, y + r * 0.9 + 6))
     stroker = QPainterPathStroker()
-    stroker.setWidth(7.0)
+    stroker.setWidth(9.0)
     stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
     stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     snow = stroker.createStroke(top)
     rnd = random.Random(int(w) * 7 + 3)
     at = x + r * 0.5
     while at < x + w - r * 0.5:  # the drifts: soft mounds of different sizes along the top
-        size = rnd.uniform(5.0, 8.5)
+        size = rnd.uniform(6.0, 10.5)
         mound = QPainterPath()
-        mound.addEllipse(QPointF(at, y - size * 0.18), size * 1.7, size)
+        mound.addEllipse(QPointF(at, y - size * 0.15), size * 1.7, size)
         snow = snow.united(mound)
         at += size * rnd.uniform(1.6, 2.6)
     at = x + r + rnd.uniform(10, 40)
@@ -391,3 +391,183 @@ def bar(p, season, grown, radius: float, accent) -> None:
         p.setBrush(_c("#ffe3ec"))
         p.drawPath(heart(grown.right() - 1, grown.center().y() + 0.5, size))
     p.restore()
+
+
+# Inside the card -----------------------------------------------------------------------------------------
+
+def scene(p, kind: str, x: float, y: float, w: float, h: float) -> None:
+    """The look's own scene, drawn into the card's pane in shades of the pane itself (the painter is clipped to
+    the card): the words stay the brightest thing on it. kind: a season's id, or "canopy" (the everyday look)."""
+    painter = _SCENES.get(kind)
+    if painter is not None:
+        p.save()
+        painter(p, x, y, w, h, random.Random(int(w) * 13 + int(h)))
+        p.restore()
+
+
+def _dots(p, rnd, x, y, w, h, count: int, colour: str, alpha: float, low: float = 1.4, high: float = 2.8) -> None:
+    from PySide6.QtCore import QPointF, Qt
+
+    p.setPen(Qt.PenStyle.NoPen)
+    for _ in range(count):
+        p.setBrush(_c(colour, alpha * rnd.uniform(0.6, 1.0)))
+        r = rnd.uniform(low, high)
+        p.drawEllipse(QPointF(rnd.uniform(x + 8, x + w - 8), rnd.uniform(y + h * 0.18, y + h - 8)), r, r)
+
+
+def _pine(p, cx: float, base: float, tall: float, colour: str, snow: float = 0.0) -> None:
+    """A pine in three tiers, a little snow on each."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QPainterPath
+
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(_c(colour))
+    p.drawRect(QRectF(cx - tall * 0.035, base - tall * 0.12, tall * 0.07, tall * 0.12))
+    for k in range(3):
+        top = base - tall + k * tall * 0.26
+        foot = base - tall * 0.10 - (2 - k) * tall * 0.20
+        half = tall * (0.17 + 0.09 * k)
+        tier = QPainterPath()
+        tier.moveTo(QPointF(cx, top))
+        tier.lineTo(QPointF(cx + half, foot))
+        tier.lineTo(QPointF(cx - half, foot))
+        tier.closeSubpath()
+        p.setBrush(_c(colour))
+        p.drawPath(tier)
+        if snow:
+            cap = QPainterPath()
+            cap.moveTo(QPointF(cx, top))
+            cap.lineTo(QPointF(cx + half * 0.42, top + (foot - top) * 0.42))
+            cap.quadTo(QPointF(cx, top + (foot - top) * 0.30), QPointF(cx - half * 0.42, top + (foot - top) * 0.42))
+            cap.closeSubpath()
+            p.setBrush(_c("#ffffff", snow))
+            p.drawPath(cap)
+
+
+def _hill(p, x: float, w: float, foot: float, top: float, lean: float, colour: str) -> None:
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QPainterPath
+
+    hill = QPainterPath()
+    hill.moveTo(QPointF(x, foot))
+    hill.lineTo(QPointF(x, top + (foot - top) * (0.55 + lean)))
+    hill.cubicTo(QPointF(x + w * 0.3, top - (foot - top) * 0.25), QPointF(x + w * 0.62, top + (foot - top) * 0.9),
+                 QPointF(x + w, top + (foot - top) * (0.35 - lean)))
+    hill.lineTo(QPointF(x + w, foot))
+    hill.closeSubpath()
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(_c(colour))
+    p.drawPath(hill)
+
+
+def _scene_christmas(p, x, y, w, h, rnd) -> None:
+    """A pine wood on a snowy rise at the card's foot, a gold star on the tallest tree, snow falling."""
+    from PySide6.QtCore import QPointF
+
+    foot = y + h
+    _dots(p, rnd, x, y, w, h * 0.8, max(10, int(w / 34)), "#ffffff", 0.30)
+    _hill(p, x, w, foot, foot - h * 0.20, 0.10, "#143a2b")
+    spots = [0.50, 0.59, 0.66, 0.75, 0.83, 0.90, 0.965]
+    talls = [0.26, 0.38, 0.30, 0.50, 0.34, 0.42, 0.28]
+    for i, (sx, tall) in enumerate(zip(spots, talls)):
+        _pine(p, x + w * sx, foot - h * (0.035 + 0.05 * (i % 2)), h * tall,
+              "#184a33" if i % 2 else "#1c563b", 0.22)
+    cx, cy = x + w * spots[3], foot - h * 0.035 - h * talls[3] - 5
+    p.setBrush(_c("#ffd866", 0.8))
+    p.drawPath(star(cx, cy, 8.5))
+    _hill(p, x, w, foot, foot - h * 0.09, -0.12, "#1a4a35")
+    p.setBrush(_c("#ffffff", 0.16))
+    p.drawEllipse(QPointF(x + w * 0.3, foot + h * 0.02), w * 0.5, h * 0.06)
+
+
+def _scene_winter(p, x, y, w, h, rnd) -> None:
+    """Snowy hills under a pale moon, a few pines, snow falling."""
+    from PySide6.QtCore import QPointF, Qt
+
+    foot = y + h
+    p.setPen(Qt.PenStyle.NoPen)
+    mx, my, mr = x + w * 0.86, y + h * 0.40, h * 0.13
+    p.setBrush(_c("#cfe9ff", 0.06))
+    p.drawEllipse(QPointF(mx, my), mr * 1.5, mr * 1.5)
+    p.setBrush(_c("#e6f4ff", 0.20))
+    p.drawEllipse(QPointF(mx, my), mr, mr)
+    _dots(p, rnd, x, y, w, h * 0.8, max(12, int(w / 30)), "#ffffff", 0.34)
+    _hill(p, x, w, foot, foot - h * 0.26, 0.12, "#16305a")
+    for sx, tall in ((0.56, 0.24), (0.63, 0.32), (0.70, 0.22)):
+        _pine(p, x + w * sx, foot - h * 0.13, h * tall, "#1d3f6e", 0.3)
+    _hill(p, x, w, foot, foot - h * 0.15, -0.14, "#1f4276")
+    _hill(p, x + w * 0.35, w * 0.65, foot, foot - h * 0.08, 0.05, "#2a5593")
+
+
+def _scene_valentines(p, x, y, w, h, rnd) -> None:
+    """Heart balloons drifting up the card's right side, each on its string."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QPainterPath, QPen
+
+    foot = y + h
+    for sx, sy, size, colour in ((0.62, 0.62, 0.26, "#4a1530"), (0.74, 0.44, 0.36, "#5c1a3a"),
+                                 (0.88, 0.58, 0.30, "#6e2046"), (0.95, 0.34, 0.20, "#4a1530"),
+                                 (0.52, 0.80, 0.16, "#5c1a3a")):
+        cx, cy, s = x + w * sx, y + h * sy, h * size
+        string = QPainterPath()
+        string.moveTo(QPointF(cx, cy + s * 0.46))
+        string.cubicTo(QPointF(cx - s * 0.2, cy + s), QPointF(cx + s * 0.2, cy + s * 1.3), QPointF(cx, foot + 4))
+        p.setPen(QPen(_c("#ff9ebb", 0.28), 1.3))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(string)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(_c(colour))
+        p.drawPath(heart(cx, cy, s))
+        p.setBrush(_c("#ffffff", 0.13))
+        p.drawEllipse(QPointF(cx - s * 0.2, cy - s * 0.16), s * 0.09, s * 0.13)
+    _dots(p, rnd, x, y, w, h, max(6, int(w / 70)), "#ff9ebb", 0.30, 1.2, 2.2)
+
+
+def _scene_canopy(p, x, y, w, h, rnd) -> None:
+    """Night Canopy: broad leaves reaching in from the card's lower right, fireflies among them."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QPainterPath, QPen
+
+    ox, oy = x + w + h * 0.06, y + h + h * 0.10
+    for deg, long, colour in ((196, 0.95, "#22352c"), (222, 1.10, "#294036"), (246, 0.92, "#22352c"),
+                              (208, 0.62, "#30493e"), (234, 0.70, "#30493e"), (262, 0.60, "#294036")):
+        a = math.radians(deg)
+        length = h * long
+        tx, ty = ox + math.cos(a) * length, oy + math.sin(a) * length
+        nx, ny = -math.sin(a), math.cos(a)
+        wide = length * 0.20
+        mx, my = ox + math.cos(a) * length * 0.5, oy + math.sin(a) * length * 0.5
+        leaf = QPainterPath()
+        leaf.moveTo(QPointF(ox, oy))
+        leaf.quadTo(QPointF(mx + nx * wide, my + ny * wide), QPointF(tx, ty))
+        leaf.quadTo(QPointF(mx - nx * wide, my - ny * wide), QPointF(ox, oy))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(_c(colour))
+        p.drawPath(leaf)
+        p.setPen(QPen(_c("#1a2520", 0.9), 1.2))
+        p.drawLine(QPointF(ox, oy), QPointF(tx, ty))
+    p.setPen(Qt.PenStyle.NoPen)
+    for _ in range(max(4, int(w / 110))):
+        fx, fy = rnd.uniform(x + w * 0.45, x + w - 14), rnd.uniform(y + h * 0.30, y + h - 14)
+        p.setBrush(_c("#f4cc63", 0.16))
+        p.drawEllipse(QPointF(fx, fy), 6.0, 6.0)
+        p.setBrush(_c("#ffe08a", 0.85))
+        p.drawEllipse(QPointF(fx, fy), 2.0, 2.0)
+
+
+def star(cx: float, cy: float, r: float):
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QPainterPath
+
+    path = QPainterPath()
+    for i in range(10):
+        a = -math.pi / 2 + i * math.pi / 5
+        rr = r if i % 2 == 0 else r * 0.45
+        pt = QPointF(cx + math.cos(a) * rr, cy + math.sin(a) * rr)
+        path.moveTo(pt) if i == 0 else path.lineTo(pt)
+    path.closeSubpath()
+    return path
+
+
+_SCENES = {"christmas": _scene_christmas, "winter": _scene_winter, "valentines": _scene_valentines,
+           "canopy": _scene_canopy}

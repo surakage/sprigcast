@@ -645,6 +645,14 @@ def body(p, width: float, height: float, look: style.Style | None, detail: float
         p.drawPath(shape)
         if look.card_image:
             _card_image(p, shape, QRectF(x, y, w, h), look.card_image, look.card_image_fit, detail)
+    kind = season.id if season is not None else look.scene
+    if kind and card.alpha():
+        from sprigcast.core import season_art
+
+        p.save()
+        p.setClipPath(shape)
+        season_art.scene(p, kind, x, y, w, h)
+        p.restore()
     if family(look) and card.alpha():
         _stripe(p, shape, x, y, h, accent)
     if look.border_width:

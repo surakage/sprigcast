@@ -115,6 +115,7 @@ ALIASES = {
     "eyebrow": "eyebrow", "top-line": "eyebrow", "eyebrow-color": "eyebrow", "eyebrow-colour": "eyebrow",
     "rivets": "rivets", "studs": "rivets",
     "head": "head", "title-bar": "head", "header": "head",
+    "scene": "scene",
     "season": "season", "holiday": "season", "theme": "season",
     "gradient": "gradient", "background-gradient": "gradient", "fill": "gradient",
 }
@@ -182,6 +183,7 @@ class Style:
     card_image: str = ""  # a picture inside the card (a frame PNG, a texture)
     card_image_fit: str = "cover"  # cover, tile or stretch
     eyebrow: str | None = None  # the top line's colour ("AD BREAK"); None: the label colour, else the accent
+    scene: str = ""  # a scene drawn into the pane in its own shades (core/season_art.py): "canopy"
     head: str | None = None  # (flat look, user 2026-12-24) the tinted title bar behind the top line, a line under it
     rivets: str | None = None  # (Village Post, from StreamBridge's noticeboard) brass studs in the corners
     season: str | None = None  # a seasonal or holiday look (core/seasons.py id, or "auto" by the calendar)
@@ -199,7 +201,7 @@ class Style:
                 self.small_weight, self.big_italic, self.small_italic, self.big_spacing, self.small_spacing,
                 self.big_case, self.small_case, self.align, self.big_outline, self.badge_side, self.small_position,
                 self.bar_color, self.bar_gradient, self.bar_ends, self.bar_position, self.padding,
-                self.card_image, self.card_image_fit, self.eyebrow, self.rivets, self.season, self.head)
+                self.card_image, self.card_image_fit, self.eyebrow, self.rivets, self.season, self.head, self.scene)
 
     def shows(self, part: str, settings: dict[str, Any] | None = None, default: bool = True) -> bool:
         """Whether a part (date, dot, label...) is drawn: the custom look wins, then show_<part>, then default."""
@@ -425,6 +427,8 @@ def _rule(what: str, value: str) -> Any:
             else:
                 return None
         return (width if width is not None else (3.0 if what == "inner" else 10.0), col)
+    if what == "scene":
+        return v.strip().lower() if v.strip().lower() in ("canopy",) else None
     if what in ("label", "track", "eyebrow", "rivets", "head"):
         return colour(v)
     if what == "season":
@@ -686,7 +690,7 @@ def _resolve(items: tuple, base_items: tuple) -> Style:
                  card_image=brand_file(rules.get("card-image", ("", ""))[0]),
                  card_image_fit=rules.get("card-image", ("", "cover"))[1] or "cover",
                  eyebrow=rules.get("eyebrow"), rivets=rules.get("rivets"), season=rules.get("season"),
-                 head=rules.get("head"))
+                 head=rules.get("head"), scene=rules.get("scene", ""))
 
 
 def look_problems(text: str) -> list[str]:
@@ -958,7 +962,8 @@ def _look(group: str, name: str, text: str, card: str, accent: str, custom: str,
 
 LOOKS: dict[str, dict[str, str]] = {}
 # Night Canopy is every plugin's own look: blank, so a new card matches it; its glass is NIGHT_CANOPY (resolve)
-NIGHT_CANOPY = flat("#43554b", "#1a2520f5", "#27362ff5", label="#d8b24c", eyebrow="#4fc3f7", track="#ffffff26")
+NIGHT_CANOPY = flat("#43554b", "#1a2520f5", "#27362ff5", label="#d8b24c", eyebrow="#4fc3f7", track="#ffffff26",
+                    extra="scene: canopy")
 _look("Basic", "Night Canopy", "", "", "", "", corners="")
 _look("Basic", "Glass", "#ffffff", "#ffffff2e", "#ffffff", glass("#ffffff80", "#ffffff40", "#ffffff14"))
 _look("Basic", "Plain", "#ffffff", "#000000b3", "#ffffff",
