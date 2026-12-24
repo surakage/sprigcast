@@ -11,11 +11,12 @@ from typing import Any, Callable, Iterable
 
 log = logging.getLogger(__name__)
 
-PLACES = ("twitch", "youtube", "kick")
+PLACES = ("twitch", "youtube", "kick", "tiktok")  # TikTok chat comes and goes through the TikFinity app
 PLACE_COLORS = {"twitch": "#9146ff", "youtube": "#ff2d48", "kick": "#3ccf12"}
 MODS = {"moderator", "broadcaster", "owner"}
-PLACE_DEFAULTS = {"play_twitch": True, "play_youtube": True, "play_kick": True}
-PLACE_LABELS = {"play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick"}
+# TikTok is off unless a game turns it on and lists it: TikFinity lets only two lines out every fifteen seconds.
+PLACE_DEFAULTS = {"play_twitch": True, "play_youtube": True, "play_kick": True, "play_tiktok": False}
+PLACE_LABELS = {"play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "play_tiktok": "TikTok"}
 LOOK_DEFAULTS = {"text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#8fd16a", "font": ""}
 
 
@@ -57,7 +58,7 @@ class ChatReader:
             newest = max(newest, line.at)
             message = line.message
             if message.notice or getattr(message, "ignored", "") or message.platform not in PLACES \
-                    or not settings.get(f"play_{message.platform}", True):
+                    or not settings.get(f"play_{message.platform}", PLACE_DEFAULTS[f"play_{message.platform}"]):
                 continue
             out.append(message)
         self.seen = newest
@@ -65,7 +66,7 @@ class ChatReader:
 
 
 def places(settings: dict[str, Any]) -> tuple[str, ...]:
-    on = tuple(p for p in PLACES if settings.get(f"play_{p}", True))
+    on = tuple(p for p in PLACES if settings.get(f"play_{p}", PLACE_DEFAULTS[f"play_{p}"]))
     try:
         from sprigcast import chat_extras
 

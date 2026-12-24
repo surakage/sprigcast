@@ -618,7 +618,8 @@ def test_a_tournament_pays_the_biggest_catches(monkeypatch, quiet):
     feed = Feed()
     _fresh(pc, monkeypatch, feed)
     monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(8)))
-    settings = {**pc.PondCastSource.defaults, "spot": "garden", "tournament_prizes": "100, 50"}
+    settings = {**pc.PondCastSource.defaults, "spot": "garden", "tournament_prizes": "100, 50",
+                "tournament_score": "biggest", "tournament_big_fish": 0}
     pc.tick(settings, 0.0)
     feed.say(_message("!pond tournament 2"))  # not a mod
     pc.tick(settings, 1.0)
@@ -743,7 +744,8 @@ def test_channel_points_bits_and_subs_cast_and_chat_casts_cost_leaves(monkeypatc
     monkeypatch.setitem(pc.REWARDS, "twitch", Reward())
     wallet = {"youtube:9": 30}
     monkeypatch.setattr(pc.sg, "spend", lambda key, n: wallet.get(key, 0) >= n and not wallet.update({key: wallet[key] - n}))
-    settings = {**pc.PondCastSource.defaults, "twitch_reward_id": "r1", "cast_delay_s": 3}
+    settings = {**pc.PondCastSource.defaults, "twitch_reward_id": "r1", "cast_delay_s": 3,
+                "twitch_chat_too": False}  # (on by default: chat casts beside the reward)
     assert pc.heard(StreamEvent("redeem", "twitch", "Fern", "1", reward_id="r1", ref="x"), settings, 0.0) == "cast"
     assert settled == [("x", True)] and not pc.POND.line  # waits Cast Delay for the alert first
     assert pc.heard(StreamEvent("redeem", "twitch", "Fern", "1", reward_id="other"), settings, 0.0) is None
@@ -975,3 +977,132 @@ def test_the_pond_tells_chat_its_weather_fish_and_paints_every_weather(tmp_path,
             for phase, more in (("wait", {"bite_in": 3.0}), ("fight", {"fight": (2.0, 6, 7, 2, "epic")})):
                 view = {**base, "season": season, "weather": weather, "phase": phase, "at": 0.4, "clock": 12.5, **more}
                 assert not pc.paint(view, settings, 0.5).isNull(), (weather, season, phase)
+
+
+def test_tournaments_are_scored_the_ways_real_ones_are(monkeypatch, quiet):
+    """User 2026-12-24: "research how fishing competitions are and the way they grade fishes by size, weight, lenght"."""
+    from sprigcast import pond_game as pg
+    from sprigcast.store import pond_cast as pc
+
+    def fish(kg, cm, kind="bluegill", rarity="common"):
+        return {"id": kind, "name": kind.title(), "rarity": rarity, "cm": cm, "kg": kg}
+
+    limit = pg.Tournament(10.0, "limit")  # five heaviest: a sixth only counts by replacing a lighter one
+    for kg in (1.0, 2.0, 0.5, 3.0, 1.5):
+        assert limit.add("a", "A", "twitch", fish(kg, 30))
+    assert limit.rows["a"]["points"] == 8.0
+    assert not limit.add("a", "A", "twitch", fish(0.4, 20))  # too light to make the five
+    assert limit.add("a", "A", "twitch", fish(2.5, 44)) and limit.rows["a"]["points"] == 10.0  # culls the 0.5
+    length = pg.Tournament(10.0, "length")
+    for cm in (30, 41, 22, 55, 38, 47):
+        length.add("a", "A", "twitch", fish(1.0, cm))
+    assert length.rows["a"]["points"] == 30 + 41 + 55 + 38 + 47
+    weight = pg.Tournament(10.0, "weight")
+    weight.add("a", "A", "twitch", fish(1.25, 30))
+    assert not weight.add("a", "A", "twitch", fish(0.05, 8))  # under the scorable weight
+    weight.add("a", "A", "twitch", fish(0.75, 25))
+    assert weight.rows["a"]["points"] == 2.0
+    slam = pg.Tournament(10.0, "slam")
+    assert slam.add("a", "A", "twitch", fish(1, 30, "bluegill"))
+    assert not slam.add("a", "A", "twitch", fish(2, 35, "bluegill"))  # the same kind counts once
+    assert slam.add("a", "A", "twitch", fish(1, 30, "walleye"))
+    slam.add("b", "B", "kick", fish(1, 30, "walleye"))
+    slam.add("b", "B", "kick", fish(1, 30, "bluegill"))
+    assert [k for k, _r in slam.standings()] == ["a", "b"]  # level: whoever got there first
+    assert not slam.add("b", "B", "kick", {"id": "old-garden-boot", "name": "Boot", "rarity": "treasure", "cm": 20, "curio": True})
+    assert slam.big["key"] == "a" and slam.big["kg"] == 2  # the heaviest single fish is the Big Fish
+    assert pg.points_text(8.0, "limit") == "8.00 kg" and pg.points_text(2, "slam") == "2 kinds"
+    assert pg.points_text(1, "slam") == "1 kind" and pg.points_text(211, "length") == "211 cm"
+    feed = Feed()
+    _fresh(pc, monkeypatch, feed)
+    monkeypatch.setattr(pc, "POND", pg.Pond(random.Random(8)))
+    settings = {**pc.PondCastSource.defaults, "tournament_prizes": "100", "tournament_big_fish": 40}
+    pc.start_tournament(settings, 0.0, 1)
+    assert pc.POND.tournament.score == "limit"  # the default: a five-fish limit
+    pc.POND.tournament.add("twitch:1", "Fern", "twitch", fish(1.0, 30))
+    pc.POND.tournament.add("kick:2", "Ivy", "kick", fish(3.0, 60))
+    pc.POND.tournament.add("twitch:1", "Fern", "twitch", fish(2.5, 50))
+    quiet.given.clear()
+    pc.end_tournament(settings)
+    assert quiet.given == [("twitch:1", 100), ("kick:2", 40)]  # Fern's two outweigh Ivy's one; Ivy has the Big Fish
+
+
+def test_the_fish_dex_keeps_its_numbers_and_fits_in_a_small_message():
+    import json
+    import zlib
+
+    from sprigcast import pond_facts
+    from sprigcast import pond_game as pg
+
+    # A fish's Dex number is shown to viewers and sent to the Twitch extension, so it must never move: add new fish
+    # at the END of their table (ours in pond_fish.TABLE, real ones in REAL), then pin the first 263 again here.
+    assert zlib.crc32(" ".join(pg.KINDS[:263]).encode()) == 4148814495, "the first 263 Dex numbers moved"
+    assert pg.DEX["moss-minnow"] == 1 and pg.DEX["bluegill"] == 163 and pg.DEX["giant-squid"] == 263
+    assert [row[0] for row in pg.dex_list()] == list(range(1, pg.FISH_COUNT + 1))
+
+    everything = pg.dex_of({kind: {"cm": 30 + n} for n, kind in enumerate(pg.KINDS)})
+    assert everything["n"] == everything["of"] == pg.FISH_COUNT and len(json.dumps(everything)) < 200
+    some = pg.dex_of({"bluegill": {"cm": 21}, "moss-minnow": {"cm": 9}, "old-boot": {"cm": 30}, "gone-fish": {"cm": 99}})
+    assert some["n"] == 2 and some["best"] == [163, 21]  # curios and fish that no longer exist don't count
+    assert int(some["v"], 16) == 1 | 1 << 162
+    assert pg.dex_of({}) == {"v": "0", "n": 0, "of": pg.FISH_COUNT, "best": []}
+
+    usual = pg.usual_cm("bluegill")
+    assert [pg.grade("bluegill", usual * share) for share in (0.5, 0.85, 1.0, 1.15, 1.4)] == \
+        ["Small", "Keeper", "Quality", "Memorable", "Trophy"]
+    real = {pg.ROW_BY_ID[k]["name"] for k in pg.KINDS if pg.ROW_BY_ID[k].get("real")}
+    assert real == set(pond_facts.FACTS), "every real fish has its facts, and nothing else does"
+    assert all(len(f["note"]) <= 90 and f["species"] and f["lives"] and f["eats"] for f in pond_facts.FACTS.values())
+    assert pg.facts_of("bluegill")["species"] == "Lepomis macrochirus" and pg.facts_of("moss-minnow") == {}
+
+
+def test_a_cast_from_outside_chat_says_why_not_and_a_quiet_pond_stays_alive(quiet):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import pond_cast as pc
+
+    _app = QApplication.instance() or QApplication([])
+    settings = dict(pc.PondCastSource.defaults)
+    assert settings["twitch_chat_too"] and settings["cast_views"] and settings["idle_life"]
+    assert pc.cast_for("twitch", "Fern", "twitch:1", {**settings, "play_twitch": False}, 0.0) == "off"
+    live = pc.sg.live_now
+    try:
+        pc.sg.live_now = lambda: False
+        assert pc.cast_for("twitch", "Fern", "twitch:1", settings, 0.0) == "offline"
+        pc.sg.live_now = lambda: True
+        assert pc.cast_for("twitch", "Fern", "twitch:1", settings, 0.0) == "ok"
+        assert pc._STATE["later"][-1][1:] == ("twitch:1", "Fern", "twitch")
+        pc._STATE["later"] = [(0.0, "k", "n", "twitch")] * pc.pg.MOST_WAITING
+        assert pc.cast_for("twitch", "Ivy", "twitch:2", settings, 0.0) == "full"  # nothing taken: the caller keeps it
+        assert pc.extension_boost("twitch:2", "Ivy", "cast")[0] is False  # the extension saves it for later
+        assert pc.extension_boost("twitch:2", "Ivy", "rod") == (False, "Pond Cast doesn't have that.")
+        assert pc.extension_boosts({"bits_per_cast": 120}) == [["cast", "Cast Now", 100]]
+        assert pc.extension_boosts({"bits_per_cast": 0}) == []
+    finally:
+        pc.sg.live_now = live
+        pc._STATE["later"] = []
+
+    # Quiet, the pond's sign turns every few seconds and a fish jumps now and then; in between nothing is redrawn.
+    pc.POND.now, pc.POND.paused = None, False
+    assert "jump" in pc.view(pc.JUMP_EVERY_S * 3 + 0.5) and "jump" not in pc.view(pc.JUMP_EVERY_S * 3 + 5.0)
+    assert pc.view(100.0)["idle"] == pc.view(101.0)["idle"] != pc.view(100.0 + pc.IDLE_LINE_S)["idle"]
+    base = {k: v for k, v in pc.sample_view().items() if k not in ("caught", "new", "name", "phase", "at")}
+    still = pc.paint({**base, "phase": "idle", "idle": 0}, settings, 0.5)
+    for turn, jump in ((1, None), (2, None), (0, (3, 0.5)), (0, (3, 1.4))):
+        shown = {**base, "phase": "idle", "idle": turn, **({"jump": jump} if jump else {})}
+        assert pc.paint(shown, settings, 0.5) != still
+    # every view of a cast paints, with the angler's poses all there
+    for phase, at, more in (("cast", 0.2, {}), ("cast", 0.5, {}), ("wait", 1.0, {"bite_in": 0.7}), ("bite", 0.2, {}),
+                            ("fight", 1.0, {"fight": (2.0, 7, 9, 2, "epic")}), ("lost", 0.5, {"lost": ("snapped", "Koi", "rare")})):
+        shown = {**base, "name": "Moplet", "spot": "garden", "season": "summer", "time": "day", "phase": phase, "at": at, **more}
+        assert pc.paint(shown, settings, 0.5) != pc.paint(shown, {**settings, "cast_views": False}, 0.5) or phase == "lost"
+    for pose in [f"stand{i}" for i in range(6)] + [f"back{i}" for i in range(3)] + [f"throw{i}" for i in range(6)] + \
+            [f"pull{i}" for i in range(8)]:
+        assert (pc.ANGLER / f"moplet-{pose}.webp").is_file(), pose
+    assert all((pc.LURES / f"{look}.webp").is_file() for look in pc.ROD_LURES.values())
+    # a viewer with no critter chosen fishes without one: the rod stands in a holder, in every view
+    assert pc.angler_of("twitch:nobody-has-this-key") == ""
+    for phase, at, more in (("cast", 0.5, {}), ("fight", 1.0, {"fight": (2.0, 7, 9, 2, "epic")}), ("lost", 0.5, {"lost": ("away", "Koi", "rare")})):
+        shown = {**base, "name": "Fern", "spot": "garden", "season": "summer", "time": "day", "phase": phase, "at": at, **more}
+        assert pc.paint({**shown, "angler": ""}, settings, 0.5) != pc.paint(shown, settings, 0.5)
+    assert {pc.view_of(p) for p in ("cast", "wait", "bite", "fight", "leap", "lost", "idle")} == {"behind", "close", "fight", ""}
