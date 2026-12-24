@@ -1028,6 +1028,10 @@ def test_a_cast_from_outside_chat_says_why_not_and_a_quiet_pond_stays_alive(quie
         assert pc._STATE["later"][-1][1:] == ("twitch:1", "Fern", "twitch")
         pc._STATE["later"] = [(0.0, "k", "n", "twitch")] * pc.pg.MOST_WAITING
         assert pc.cast_for("twitch", "Ivy", "twitch:2", settings, 0.0) == "full"  # nothing taken: the caller keeps it
+        assert pc.extension_boost("twitch:2", "Ivy", "cast")[0] is False  # the extension saves it for later
+        assert pc.extension_boost("twitch:2", "Ivy", "rod") == (False, "Pond Cast doesn't have that.")
+        assert pc.extension_boosts({"bits_per_cast": 120}) == [["cast", "Cast Now", 100]]
+        assert pc.extension_boosts({"bits_per_cast": 0}) == []
     finally:
         pc.sg.live_now = live
         pc._STATE["later"] = []

@@ -485,6 +485,31 @@ def cast_for(place: str, name: str, key: str, settings: dict[str, Any] | None = 
     return "ok" if paid_cast(key, name or "Someone", place, now, settings, "extension") else "full"
 
 
+BOOST_BITS = (25, 50, 100, 250, 500)  # the Bits products the Twitch extension has; a cast costs one of them
+
+
+def extension_boosts(settings: dict[str, Any] | None = None) -> list[list]:
+    """What the Twitch extension's panel offers for Bits here: [[id, label, Bits]]. One known thing, a cast right
+    now, with the same odds as any other cast. Nothing when Bits for a Cast is 0 (off)."""
+    settings = settings if settings is not None else dict(_SETTINGS)
+    asked = int(settings.get("bits_per_cast", 100) or 0)
+    if asked <= 0:
+        return []
+    return [["cast", "Cast Now", min(BOOST_BITS, key=lambda bits: abs(bits - asked))]]
+
+
+def extension_boost(key: str, name: str, boost: str) -> tuple[bool, str]:
+    """A viewer used Bits in the extension for `boost`: (played, words for the viewer). When nobody can cast right
+    now it isn't played and says why, and the extension keeps the cast for them to use later with no more Bits."""
+    if boost != "cast":
+        return False, "Pond Cast doesn't have that."
+    place = key.split(":", 1)[0] if ":" in key else "twitch"
+    why = cast_for(place, name, key)
+    return why == "ok", {"ok": "Your line is going out!", "off": "Pond Cast isn't out right now. Your cast is saved.",
+                         "offline": "The stream isn't live. Your cast is saved.",
+                         "full": "The pond's line is full. Your cast is saved."}[why]
+
+
 def _heard(event: StreamEvent) -> None:
     heard(event)
 
