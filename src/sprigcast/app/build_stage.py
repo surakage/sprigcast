@@ -573,6 +573,7 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "ending_cards": ("power", "violet"), "word_bloom": ("bloom", "rose"), "points_games": ("gamepad", "amber"),
     "acorn_toss": ("target", "orange"), "critter_memes": ("chat", "magenta"), "critter_bingo": ("star", "teal"),
     "canopy_quiz": ("info", "yellow"),
+    "wheel_puzzle": ("gamepad", "amber"),
 }
 PLUGIN_TILE = ("plugleaf", "green")  # a plugin that names no icon of its own
 

@@ -10013,6 +10013,78 @@
       "plugin": "Chat Walkers"
     },
     {
+      "name": "wheel.call",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: play chat's letter now, without waiting for the clock.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
+      "name": "wheel.end",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: end the game now; Leaves are paid for the scores so far.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
+      "name": "wheel.get",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: the game on now, its board, the letters called and the scores.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
+      "name": "wheel.pause",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: pause the game (the clock stops).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
+      "name": "wheel.resume",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: carry on after a pause.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
+      "name": "wheel.skip",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: show this puzzle's answer and go to the next one.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
+      "name": "wheel.spin",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: spin the wheel (when it waits for a spin).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
+      "name": "wheel.start",
+      "group": "wheel",
+      "about": "Lucky Leaf Wheel: start a new game (a paused one carries on).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "wheel_puzzle"
+    },
+    {
       "name": "wordbloom.end",
       "group": "wordbloom",
       "about": "Word Bloom: end the game now (its finds count); nothing starts until Start.",
