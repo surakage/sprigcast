@@ -27,6 +27,7 @@ from sprigcast.core.lang import tr, tt
 
 LIST_W = 216  # the list of alerts
 PREVIEW_W = 300  # the Preview's column (narrower on a small screen)
+LEAST_WIDE = 960  # the widest rows (a file box with Browse, Before and After) need 446 in the middle pane
 WIDE, TALL = 1180, 640  # the three panes at most; a smaller screen gets what fits
 EDGE = 20  # one left edge: a bar's words, the rows under it
 ROW_H = 44
@@ -168,7 +169,8 @@ def build(d, cls, previewed: bool) -> None:
     values = d.values()
 
     room = screen_room(d)
-    wide = min(WIDE, (room.width() if room is not None else 1280) - 24)
+    # never narrower than its widest rows need (the smallest screen SprigCast fits is 1024 wide)
+    wide = max(LEAST_WIDE, min(WIDE, (room.width() if room is not None else 1280) - 24))
     tall = min(TALL, (room.height() if room is not None else 800) - 190)
     d._card.setFixedWidth(wide)
     d.body.setContentsMargins(0, 0, 0, 0)

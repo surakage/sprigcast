@@ -1658,6 +1658,8 @@ class SettingsDialog(CardDialog):
                 if pill.property("tabPill"):
                     _snug_pill(pill, self.tabs.maximumWidth())
 
+        if self.tabs is None:  # (a list, not tabs: app/alert_list.py keeps one size itself)
+            return
         tabs, shown = self.tabs, self.tabs.currentIndex()
         top_left = self.pos()
         self.setUpdatesEnabled(False)  # each tab is laid out once, unseen, to learn the size it needs

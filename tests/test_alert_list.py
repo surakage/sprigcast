@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QApplication
 
 @pytest.fixture
 def form():
-    QApplication.instance() or QApplication([])
+    app = QApplication.instance() or QApplication([])  # (held: one made here must outlive the pop-up)
     from sprigcast.app.settings_dialog import SettingsDialog
     from sprigcast.app.source_preview import SampleGrab
     from sprigcast.store.alerts import AlertsSource as cls
@@ -15,6 +15,7 @@ def form():
     dialog = SettingsDialog("Alerts", dict(cls.defaults), settings, None, cls=cls, grab=SampleGrab(cls))
     yield dialog
     dialog.deleteLater()
+    app.processEvents()
 
 
 def test_every_alert_is_in_one_list_and_nothing_is_lost(form):

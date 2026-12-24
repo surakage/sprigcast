@@ -12,6 +12,17 @@ pytest.importorskip("PySide6")
 PIL = pytest.importorskip("PIL.Image")
 
 
+@pytest.fixture(autouse=True)
+def _a_widget_app():
+    """make_icon makes a QGuiApplication when there is no app yet. Run first in its CI group, that left the tests after
+    it an app that can't hold widgets ("Cannot create a QWidget without QApplication", an abort). A QApplication made
+    first serves both."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    yield app
+
+
 def test_logo_has_no_tile():
     svg = (ROOT / "src" / "sprigcast" / "data" / "logo.svg").read_text()
     assert "<rect" not in svg
