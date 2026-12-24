@@ -75,7 +75,8 @@ def test_the_card_comes_in_rings_once_for_a_burst_then_folds_into_the_count(wind
         assert vr.ask("drawing", "twitch:1", "MossyMarshmallowWWWWWWWWW"[: 10 + i * 8], "Big Card", 1)[0]
     alert.tick()
     assert alert.card.isVisible() and not alert.chip.isVisible()
-    assert alert.card.title.text().replace("\u200b", "").endswith("sent a drawing and 2 more")
+    assert alert.card.action.text() == "sent a drawing and 2 more"
+    assert alert.card.title.text().endswith("…") and alert.card.title.toolTip().startswith("MossyMarshmallow")
     assert alert.card.under.text() == "3 waiting for your yes or no."
     assert len(rung) == 1  # three at once ring once
     alert.slide.setCurrentTime(alert.slide.duration())  # slid all the way in

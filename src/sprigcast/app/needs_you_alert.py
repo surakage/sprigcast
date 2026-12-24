@@ -33,7 +33,7 @@ CARD_KEY = "alerts/needs_you_card"
 CHIME_KEY = "alerts/needs_you_chime"
 CARD_S = 8  # the card stays this long, then folds into the chip
 QUIET_S = 4  # one chime at most this often (ten memes at once ring once)
-MARGIN = 14
+MARGIN = 12  # from the window's right edge (Bramble)
 CARD_W = 300  # at most: never wider than the right-hand panel under it (Petal), so canvas tools stay clear
 TILE = 28
 
@@ -81,17 +81,6 @@ def play_to_me(device: str | None) -> None:
     threading.Thread(target=run, name="sprigcast-needs-you-chime", daemon=True).start()
 
 
-def go_pill() -> str:
-    """Look Now: the raised green pill, the same height and round ends as Later (SMALL_PILL_STYLE), lit the shared
-    way (theme.lit_fill + raise_up: a light line inside the top, a deeper lower rim, no blur)."""
-    rim = theme.shade(theme.ACCENT, -0.25)
-    return theme.raise_up(
-        f"QPushButton {{ background: {theme.lit_fill(theme.ACCENT)}; color: {theme.ACCENT_TEXT}; border: 1px solid {rim};"
-        f" border-radius: 13px; padding: 6px 13px; font-weight: 800; }}"
-        f"QPushButton:hover {{ background: {theme.lit_fill(theme.ACCENT_HOVER)}; }}"
-        f"QPushButton:pressed {{ background: {theme.ACCENT}; }}")
-
-
 class NeedsYouCard(QFrame):
     """The card that slides in: an hourglass, what came in, what else waits, Look Now and Later."""
 
@@ -100,7 +89,7 @@ class NeedsYouCard(QFrame):
         self.setObjectName("needsYouCard")
         self.setFixedWidth(CARD_W)
         self.setStyleSheet(
-            f"#needsYouCard {{ background: {theme.PANEL}; border: 1px solid {theme.SELECT_EDGE}; border-radius: 12px; }}"
+            f"#needsYouCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 12px; }}"
             f"#needsYouCard QLabel {{ background: transparent; border: none; }}")
         box = QVBoxLayout(self)
         box.setContentsMargins(14, 12, 14, 12)
@@ -113,23 +102,28 @@ class NeedsYouCard(QFrame):
         top.addWidget(self.mark, 0, Qt.AlignmentFlag.AlignTop)
         words = QVBoxLayout()
         words.setSpacing(2)
-        self.title = QLabel()
-        self.title.setWordWrap(True)
+        self.title = QLabel()  # the viewer's name: one line, cut with … when long (the whole name is its tooltip)
         self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px;")
+        self.action = QLabel()  # "sent a drawing"
+        self.action.setWordWrap(True)
+        self.action.setStyleSheet(f"color: {theme.TEXT}; font-size: 13px; font-weight: 700;")
         self.under = QLabel()
         self.under.setWordWrap(True)
         self.under.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px;")
         words.addWidget(self.title)
+        words.addWidget(self.action)
         words.addWidget(self.under)
         top.addLayout(words, 1)
         box.addLayout(top)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
         self.later = QPushButton(tt("Later"))
-        self.later.setStyleSheet(theme.SMALL_PILL_STYLE)
+        from sprigcast.app import card
+
+        self.later.setStyleSheet(card.CANCEL_PILL + card.BAR_BUTTON)  # the flat pop-ups' raised pills, 28 px
         self.later.clicked.connect(later)
         self.look = QPushButton(tt("Look Now"))
-        self.look.setStyleSheet(go_pill())
+        self.look.setStyleSheet(card.SAVE_PILL + card.BAR_BUTTON)
         self.look.clicked.connect(look)
         for b in (self.later, self.look):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -137,15 +131,18 @@ class NeedsYouCard(QFrame):
         box.addLayout(buttons)
         self.hide()
 
-    def fill(self, title: str, under: str, width: int = CARD_W) -> None:
+    def fill(self, title: str, action: str, under: str, width: int = CARD_W) -> None:
+        """title: the viewer's name (or what came in, with no name); action: "sent a drawing"; under: the count."""
         self.setFixedWidth(width)
-        # a 25-letter name with no space breaks onto the next line instead of running off the card
-        self.title.setText(" ".join(w if len(w) <= 14 else "\u200b".join(w[i:i + 14] for i in range(0, len(w), 14))
-                                    for w in title.split(" ")))
+        room = width - 28 - TILE - 10  # the card's margins, the hourglass and its gap
+        self.title.setFixedWidth(room)
+        self.title.setText(self.title.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, room))
+        self.title.setToolTip(title if self.title.text() != title else "")
+        self.action.setText(action)
+        self.action.setVisible(bool(action))
         self.under.setText(under)
         self.under.setVisible(bool(under))
-        room = width - 28 - TILE - 10  # the card's margins, the hourglass and its gap
-        for label in (self.title, self.under):
+        for label in (self.action, self.under):
             label.setFixedWidth(room)
             label.setFixedHeight(label.heightForWidth(room))  # a wrapped name gets every line it needs
         self.resize(width, self.layout().totalHeightForWidth(width))
@@ -164,7 +161,8 @@ class NeedsYouAlert:
         self.chip = QPushButton(window)
         self.chip.setObjectName("needsYouChip")
         self.chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chip.setStyleSheet(theme.SMALL_PILL_STYLE)  # something you press: the plain raised pill (Petal)
+        self.chip.setStyleSheet(theme.button_style(14, "0px 12px") + "QPushButton { min-height: 26px; max-height: 26px;"
+                                " font-size: 13px; font-weight: 800; }")  # a raised 28 px pill: it's pressed
         self.chip.setIcon(icons.tile_icon("hourglass", "amber", size=18))
         self.chip.setIconSize(QSize(18, 18))
         self.chip.clicked.connect(self.look)
@@ -193,14 +191,18 @@ class NeedsYouAlert:
 
     def arrived(self, pings) -> None:
         _n, kind, who, _w, _at = pings[-1]
-        title = needs_you.words(kind, who)
-        if len(pings) > 1:
-            title += " " + tr("and {n} more").format(n=len(pings) - 1)
+        more = " " + tr("and {n} more").format(n=len(pings) - 1) if len(pings) > 1 else ""
+        title = needs_you.words(kind, who)  # for the taskbar and tray
+        if who:
+            name, action = who, tr("sent {what}").format(what=needs_you.WORDS.get(kind, "something")) + more
+        else:
+            name, action = title + more, ""
+        title += more
         rows = self.lists()
         many = sum(r[2] for r in rows)
         under = tr("{n} waiting for your yes or no.").format(n=many) if many > 1 else tr("It waits for your yes or no.")
         if card_on():
-            self.card.fill(title, under, self.card_width())
+            self.card.fill(name, action, under, self.card_width())
             self.show_card()
         now = time.monotonic()
         if chime_on() and now - self.rung >= QUIET_S:
@@ -270,8 +272,13 @@ class NeedsYouAlert:
                       and (not isinstance(w, QLabel) or w.text() or w.pixmap() is not None and not w.pixmap().isNull())]
             lefts = [w.mapTo(self.window, QPoint(0, 0)).x() for w in things]
             nxt = min((left for left in lefts if left > box.right()), default=self.window.width())
-            if x + self.chip.width() + 12 <= nxt:
-                return QPoint(x, box.center().y() - self.chip.height() // 2 + 1)
+            for words in (self.words, self.short):  # tight (Live's Record and Go Live): the icon and the number
+                self.chip.setText(words)
+                self.chip.adjustSize()
+                if x + self.chip.width() + 12 <= nxt:
+                    return QPoint(x, box.center().y() - self.chip.height() // 2 + 1)
+        self.chip.setText(self.words)
+        self.chip.adjustSize()
         return self.corner(self.chip)
 
     def show_card(self) -> None:
@@ -301,8 +308,10 @@ class NeedsYouAlert:
         if not many:
             self.chip.hide()
             return
-        self.chip.setText(tt("{n} Waiting", n=f"{many:,}"))
-        self.chip.setToolTip(tr("Viewers sent things that wait for your yes or no. Press to look."))
+        self.words, self.short = tt("{n} Waiting", n=f"{many:,}"), f"{many:,}"
+        self.chip.setText(self.words)
+        self.chip.setToolTip(tr("{n} waiting for your yes or no. Press to look.").format(n=f"{many:,}"))
+        self.chip.setAccessibleName(self.words)
         self.chip.adjustSize()
         self.chip.move(self.chip_spot())
         self.chip.show()
