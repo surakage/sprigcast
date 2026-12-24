@@ -231,8 +231,11 @@ def test_starter_critters_reach_the_panel(monkeypatch):
     views = {"twitch:7": {"key": "cinderpup", "num": 4, "glimmer": False, "level": 3, "xp": [20, 90],
                           "next": "bellowhound", "at": 16}, "youtube:UCx": {"key": "moplet"}, "twitch:9": None}
 
+    import threading
+
     class Fake:
         viewers = views
+        lock = threading.RLock()
 
         @staticmethod
         def view(key):

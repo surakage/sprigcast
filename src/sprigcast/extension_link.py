@@ -219,8 +219,10 @@ def partner_views() -> dict[str, dict]:
     from sprigcast import partners
 
     out = {}
-    for key in list(partners.PARTNERS.viewers):
-        place, _, uid = str(key).partition(":")
+    with partners.PARTNERS.lock:  # chat XP lands on the window thread while this may run on the helper thread
+        keys = [str(k) for k in partners.PARTNERS.viewers if str(k).startswith("twitch:")]
+    for key in keys:
+        place, _, uid = key.partition(":")
         if place == "twitch" and uid.isdigit() and (view := partners.PARTNERS.view(key)) is not None:
             out[uid] = view
     return out
