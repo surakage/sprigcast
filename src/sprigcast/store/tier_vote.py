@@ -12,7 +12,7 @@ Pictures: Pictures Folder gives each item its picture: one named like the item (
 "Ice Cream.jpg"). SprigCast's own pictures (assets/tier_vote) fill in for an item your folder doesn't have. An
 item with no picture shows as its name. Lists can be anything: shows, movies, anime, characters, food.
 
-Find Pictures Online (off at first): for an item with no picture of yours, SprigCast looks its name and the list's
+Find Pictures Online (Any Picture at first; user's choice 2026-12-23): for an item with no picture of yours, SprigCast looks its name and the list's
 topic up on Wikipedia, once, on a worker, and keeps the small picture it finds (plugins-data/tier_vote_pictures, the
 newest 400). "Free Pictures Only" takes only pictures under a free licence; "Any Picture" takes posters and cover
 art too, which are copyrighted: none of them ships with SprigCast, and showing them is the streamer's choice. The
@@ -177,7 +177,7 @@ _FINDING = threading.Lock()
 
 
 def find_how(settings: dict[str, Any]) -> str:
-    how = str(settings.get("find_online") or "off")
+    how = str(settings.get("find_online") or "any")
     return how if how in ("free", "any") and settings.get("pictures", True) else "off"
 
 
@@ -1004,7 +1004,7 @@ def sample_view() -> dict[str, Any]:
 class TierVoteSource(Source):
     label = "Tier Vote"
     defaults = {"lists": LISTS, "order": "in_order", "vote_s": 20, "vote_how": "letters", "auto_restart": True, "next_s": 30,
-                "only_live": True, "hide_idle": False, "pictures": True, "folder": "", "find_online": "off", "my_pick": True,
+                "only_live": True, "hide_idle": False, "pictures": True, "folder": "", "find_online": "any", "my_pick": True,
                 "save_lists": True, "ideas": True, "idea_command": "!suggest", "idea_topic": "Chat's Picks",
                 "idea_leaves": 10,
                 **sg.PLACE_DEFAULTS, "give_leaves": True, "match_leaves": 5, "monthly_reset": True,

@@ -65,6 +65,8 @@ def quiet(monkeypatch):
 
 
 def _fresh(module, monkeypatch, feed):
+    if hasattr(module, "_find_later"):
+        monkeypatch.setattr(module, "_find_later", lambda *a: None)  # no test goes online
     monkeypatch.setattr(module, "FEED", feed)
     monkeypatch.setattr(module, "READER", sg.ChatReader())
     monkeypatch.setattr(module, "BOARD", sg.Board())
@@ -205,9 +207,9 @@ def test_tier_vote_finds_pictures_online_only_when_asked(monkeypatch, quiet, tmp
     assert len(asked) == before
     settings = {"find_online": "any"}
     assert tv.art_of(["Naruto", "Mystery"], settings, "Anime") == {"Naruto": str(kept)}
-    assert tv.art_of(["Naruto"], {}, "Anime") == {}  # off at first: never online, never a found picture
+    assert tv.art_of(["Naruto"], {"find_online": "off"}, "Anime") == {}  # off: never online, never a found picture
     assert tv.art_of(["Naruto"], {"find_online": "free"}, "Anime") == {}  # free never shows what "any" found
-    assert tv.TierVoteSource.defaults["find_online"] == "off"
+    assert tv.TierVoteSource.defaults["find_online"] == "any"  # the user's choice, 2026-12-23
 
     feed = Feed()  # in a game: the worker's finds reach the card at the next look, with the credit
     _fresh(tv, monkeypatch, feed)
