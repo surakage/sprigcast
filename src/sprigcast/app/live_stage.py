@@ -1753,7 +1753,7 @@ class LiveSide(QWidget):
             box.setStyleSheet(f"#placeEdit {{ background: {theme.RAISED}; border: 1px solid {theme.CARD_EDGE};"
                               " border-radius: 14px; }")
             box.setCursor(Qt.CursorShape.OpenHandCursor)
-            box.setToolTip(tr("Drag to reorder"))
+            box.setToolTip(place.name + "\n" + tr("Drag to reorder"))
         box.owner = self  # a press and a pull starts dragging it (_PlaceDrag)
         outer = QVBoxLayout(box)
         outer.setContentsMargins(*((6, 8, 8, 8) if self.editing else (2, 0, 2, 0)))
@@ -1805,7 +1805,7 @@ class LiveSide(QWidget):
         else:
             self._row_high(box)
         self.place_rows[place.id] = (tile, name, note, switch)
-        name.setVisible(self.editing or not getattr(self, "places_bare", False))
+        name.setVisible(not getattr(self, "places_bare", False))  # (0.8: under 1100 the logo says it, in Edit too)
         box.setProperty("place_id", place.id)
         if self.editing:
             tools_row = QHBoxLayout()
