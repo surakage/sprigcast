@@ -130,7 +130,7 @@ def test_downloading_a_model(ollama):
     _Ollama.replies = [(200, "\n".join(json.dumps(s) for s in [*steps, {"status": "success"}]).encode())]
     shares = []
     chat_ai.pull(ollama, shares.append)
-    assert shares == [None, 0.5, 1.0] and _Ollama.asked[-1] == ("/api/pull", {"model": "llama3.2:1b", "stream": True})
+    assert shares == [None, 0.5, 1.0] and _Ollama.asked[-1] == ("/api/pull", {"model": chat_ai.DEFAULT_MODEL, "stream": True})
     for words, why in (("pull model manifest: file does not exist", "no model called"),
                        ("write: no space left on device", "disk space"), ("dial tcp: no such host", "internet")):
         _Ollama.replies = [(200, json.dumps({"error": words}).encode())]

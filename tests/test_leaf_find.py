@@ -64,8 +64,8 @@ def test_search_and_chips_show_for_a_long_list(tmp_path, monkeypatch):
         f = w.leaf_finder
         assert not f.isHidden() and f.chips["all"].text() == "All 7"
         assert list(f.chips)[1] in ("cameras", "pictures")  # the kinds with most leaves come first
-        sizes = w.build_stage.right_panel.sizes()
-        w.build_stage.right_panel.setSizes([sum(sizes) - 200, 200])  # room for every row and the words
+        sizes = w.build_stage.left_split.sizes()  # (0.8) the lists on the left: Blooms on top, Leaves under it
+        w.build_stage.left_split.setSizes([200, sum(sizes) - 200])  # room for every row and the words
         _pump()
         w._stack_words()
         assert not w.on_top_word.isHidden() and not w.at_back_word.isHidden()
@@ -124,8 +124,8 @@ def test_stack_words_give_way_when_the_list_scrolls(tmp_path, monkeypatch):
     try:
         w.resize(1600, 1000)
         _pump()
-        sizes = w.build_stage.right_panel.sizes()
-        w.build_stage.right_panel.setSizes([150, sum(sizes) - 150])  # a short Leaves card: rows come first
+        sizes = w.build_stage.left_split.sizes()
+        w.build_stage.left_split.setSizes([sum(sizes) - 150, 150])  # a short Leaves card: rows come first
         w._stack_words()
         _pump()
         assert w.on_top_word.isHidden() and w.at_back_word.isHidden()
@@ -143,3 +143,15 @@ def test_more_holds_the_rest(tmp_path, monkeypatch):
         assert group in f.chips and f.chips[group].isChecked()
     finally:
         w.close()
+
+
+def test_a_narrow_leaves_row_folds_its_three_buttons_into_more():
+    """(0.8, Petal pc-08) in the narrow left pane a row's Lock, Settings and Remove fold into one More at the end, so
+    the name keeps its room; a wide row keeps the three."""
+    from PySide6.QtCore import QRectF
+
+    from sprigcast.app import build_stage
+
+    narrow, wide = QRectF(0, 0, 200, 42), QRectF(0, 0, 300, 42)
+    assert build_stage.row_actions(narrow) == ("more",) and len(build_stage.action_rects(narrow)) == 1
+    assert build_stage.row_actions(wide) == build_stage.ACTIONS and len(build_stage.action_rects(wide)) == 3

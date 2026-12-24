@@ -57,7 +57,9 @@ SETUP_RETRY_S = 300.0  # after a round that didn't get through
 MAX_SNAPSHOT = 4096
 BOARD_ROWS = 10
 KINDS = ("critter_catch", "chat_walkers", "fan_crown", "roll_call", "first_five", "punishments", "break_guard",
-         "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo")
+         "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo",
+         "tier_vote", "picture_peek", "letter_race", "pond_cast")
+GAME_BOARDS = ("tier_vote", "picture_peek", "letter_race", "pond_cast")  # stream_games.Board files
 BOT = "chat_points"  # the Chat Bot's points board (not a leaf: on while the bot's points are on for Twitch)
 LEVELS = "levels"  # the Chat Bot's levels board (on while levels are on for Twitch)
 LEVEL_ROWS = 15
@@ -120,11 +122,24 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
         rows = sorted((data.get("rows") or {}).values(), key=lambda r: (-r.get("points", 0), -r.get("firsts", 0)))
         board("first_five", _rows([(r.get("name", ""), r.get("points", 0)) for r in rows]),
               str(data.get("month") or ""))
+    if "chat_walkers" in on:  # Walker Wins: duels, royales, team battles and cups won this month (by name only)
+        data = files.get("chat_walkers", {})
+        month = str(data.get("month") or "")
+        # the file only starts a new month on a win, so last month's counts never show as this month's
+        rows = [] if month != community.month_of(time.time()) else sorted(
+            (data.get("rows") or {}).values(), key=lambda r: (-int(r.get("month", 0)), -int(r.get("all", 0))))
+        board("chat_walkers", _rows([(r.get("name", ""), r.get("month", 0)) for r in rows]), month)
     if "word_bloom" in on:
         data = files.get("word_bloom", {})
         rows = sorted((data.get("rows") or {}).values(), key=lambda r: (-r.get("leaves", 0), r.get("first", 0)))
         board("word_bloom", _rows([(r.get("name", ""), r.get("leaves", 0)) for r in rows]),
               str(data.get("month") or ""))
+    for kind in GAME_BOARDS:
+        if kind in on:
+            from sprigcast.stream_games import extension_rows
+
+            data = files.get(kind, {})
+            board(kind, _rows(extension_rows(data)), str(data.get("month") or ""))
     return out
 
 
@@ -306,6 +321,34 @@ def bot_commands(data: dict) -> list[list]:
     if _levels_on(data):
         out.append([str(levels.get("level_word") or "level")[:25], "Your level, XP and title", "", 0])
     return sorted(out, key=lambda r: r[0])[:COMMAND_ROWS]
+
+
+WALKER_WORDS = (  # Chat Walkers' chat words for the Commands list: (word, what it does, the setting it needs or "")
+    ("jump", "Your walker hops", ""), ("wave", "Your walker waves", ""), ("dance", "Your walker dances", ""),
+    ("sleep", "Your walker naps", ""), ("cheer", "Your walker cheers", ""), ("run", "Your walker dashes along", ""),
+    ("guard", "Gloves up", ""), ("dodge", "Duck aside", ""), ("punch", "Throw a few jabs", ""),
+    ("walker", "Which critter you walk as", ""), ("duel", "Box another walker: !duel @name", "duels"),
+    ("royale", "Start a Battle Royale", "viewer_royale"), ("wins", "Your walker wins", ""),
+    ("champions", "This month's top three walkers", ""),
+)
+
+
+def walker_commands(settings: dict) -> list[list]:
+    """Chat Walkers' words viewers can type, as Commands rows (only the ones that are on). !teams and !tourney are
+    the streamer's or a mod's, so they're left out like other mod-only commands."""
+    on = {**{"duels": False, "royale": False, "viewer_royale": False, "chat_replies": True}, **(settings or {})}
+    out = []
+    for word, text, needs in WALKER_WORDS:
+        if needs and not on.get(needs):
+            continue
+        if needs == "viewer_royale" and not on.get("royale"):
+            continue
+        if word in ("wins", "champions", "walker") and not on.get("chat_replies", True):
+            continue
+        name = str(on.get("command") or "walker").lstrip("!") if word == "walker" else word
+        cost = int(on.get("viewer_royale_cost") or 0) if word == "royale" else 0
+        out.append([name[:25], text, "", max(0, cost)])
+    return out
 
 
 def commands_text(rows: list[list]) -> str:
@@ -517,7 +560,8 @@ class Link:
             files = {kind: community.load_json(community.account_file(name)) for kind, name in
                      (("critter_catch", "critter-catch.json"), ("fan_crown", "fan_crown.json"),
                       ("roll_call", "roll_call.json"), ("first_five", "first_five.json"),
-                      ("word_bloom", "word_bloom.json"))}
+                      ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"),
+                      *((kind, f"{kind}.json") for kind in GAME_BOARDS))}
             text = snapshot(on, files, monthly, live)
             if text != self._last_snapshot:
                 self._last_snapshot = text
@@ -531,7 +575,7 @@ class Link:
             bot = (live or {}).get("bot")
             if bot is not None:
                 jobs += self._bot_jobs(bot)
-            if {"acorn_toss", "critter_catch"} & on:  # each viewer's Pouch, medals and Stamp Card that changed
+            if {"acorn_toss", "critter_catch", "critter_memes"} & on:  # Pouches (saved snaps too), medals, Stamp Cards
                 from sprigcast import acorn_extras
 
                 rows = acorn_extras.twitch_rows(acorn_extras.take_changed(ACORN_PER_ROUND),
@@ -546,7 +590,7 @@ class Link:
                     jobs.append(("/v1/extras", text.encode(), "POST"))
             pictures = (live or {}).get("pictures")
             if pictures is not None:
-                text = pictures_text(pictures)
+                text = pictures_text(pictures, (live or {}).get("meme_pictures"))
                 if text != self._last_pictures:
                     self._last_pictures = text
                     jobs.append(("/v1/pictures", text.encode(), "POST"))
@@ -701,16 +745,20 @@ def extras_text(extras: dict) -> str:
     return text
 
 
-def pictures_text(pictures: dict[str, str]) -> str:
-    """Acorn Toss's own throwables' small pictures as the JSON sent, the last left out past MAX_PICTURES."""
-    kept: dict[str, str] = {}
-    size = 20
-    for key, url in pictures.items():
-        if size + len(key) + len(url) + 8 > MAX_PICTURES:
-            break
-        kept[key] = url
-        size += len(key) + len(url) + 8
-    return json.dumps({"throws": kept}, separators=(",", ":"))
+def pictures_text(pictures: dict[str, str], memes: dict[str, str] | None = None) -> str:
+    """Acorn Toss's own throwables' small pictures (and Critter Memes' own, under "memes") as the JSON sent, the last
+    left out past MAX_PICTURES: both count toward the one limit, throwables first."""
+    out: dict[str, dict[str, str]] = {"throws": {}}
+    if memes:
+        out["memes"] = {}
+    size = 40
+    for into, given in (("throws", pictures), ("memes", memes or {})):
+        for key, url in given.items():
+            if size + len(key) + len(url) + 8 > MAX_PICTURES:
+                break
+            out[into][key] = url
+            size += len(key) + len(url) + 8
+    return json.dumps(out, separators=(",", ":"))
 
 
 LINK = Link()
@@ -920,6 +968,9 @@ def look(api) -> None:
         live["extras"] = extras_now(found)
         if "acorn_toss" in found and (a := _loaded("acorn_toss")) is not None:
             live["pictures"] = a.thumbnails(found["acorn_toss"])
+        if "critter_memes" in found and (m := _loaded("critter_memes")) is not None:
+            live.setdefault("pictures", {})
+            live["meme_pictures"] = m.thumbnails(found["critter_memes"])
     on = set(found)
     from sprigcast import viewer_requests
 
@@ -927,6 +978,10 @@ def look(api) -> None:
         on.add(REQUESTS)
     bot = live_bot()
     if bot is not None:
+        if "chat_walkers" in found:  # (user 2026-12-23) the walkers' chat words on the Commands list too
+            names = {row[0] for row in bot.get("commands") or []}
+            extra = [row for row in walker_commands(found["chat_walkers"]) if row[0] not in names]
+            bot["commands"] = sorted([*(bot.get("commands") or []), *extra], key=lambda r: r[0])[:COMMAND_ROWS]
         live["bot"] = bot
         if "board" in bot:
             on.add(BOT)

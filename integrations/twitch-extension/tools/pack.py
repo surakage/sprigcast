@@ -122,6 +122,8 @@ def throwables() -> list[tuple[str, bytes]]:
             icon = QImage(str(stills / f"{star}.webp"))
         elif sid in acorn_specials.acorn_pranks.GROUP:  # a scare or a meme: its own painted picture
             icon = acorn_specials.acorn_pranks.icon(sid)
+        elif sid in acorn_specials.acorn_weather.GROUP:  # a screen show: a little sky with the show in it
+            icon = acorn_specials.acorn_weather.icon(sid)
         else:
             icon = acorn_specials._puff(0)
         icon = icon.scaled(SIDE, SIDE, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
@@ -139,6 +141,11 @@ def pack(out: Path) -> Path:
         z.writestr("village.json", json.dumps(village, separators=(",", ":")))
         for name, data in throwables():
             z.writestr(f"throws/{name}", data)
+        templates = ROOT / "src" / "sprigcast" / "store" / "assets" / "critter_memes" / "templates"
+        for row in json.loads((templates / "templates.json").read_text("utf-8")).get("templates") or []:
+            z.write(templates / row["file"], f"templates/{row['id']}.webp")  # Critter Memes' free templates (CC0)
+            if row.get("moves"):  # a film clip, only loaded once it's picked
+                z.write(templates / row["moves"], f"templates/{row['id']}-alive.webp")
         for font in ("Nunito-Regular.ttf", "Nunito-SemiBold.ttf", "Nunito-Bold.ttf", "Nunito-ExtraBold.ttf", "Nunito-Black.ttf",
                      "Nunito-OFL.txt"):  # SprigCast's font, in the weights style.css uses
             z.write(ROOT / "src" / "sprigcast" / "data" / "fonts" / font, f"fonts/{font}")

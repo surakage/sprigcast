@@ -38,6 +38,7 @@ namespace sc::gl {
     X(glTexImage2D, PFNGLTEXIMAGE2DPROC)                                     \
     X(glTexSubImage2D, PFNGLTEXSUBIMAGE2DPROC)                               \
     X(glTexImage3D, PFNGLTEXIMAGE3DPROC)                                     \
+    X(glGenerateMipmap, PFNGLGENERATEMIPMAPPROC)                             \
     X(glTexParameteri, PFNGLTEXPARAMETERIPROC)                               \
     X(glTexParameteriv, PFNGLTEXPARAMETERIVPROC)                             \
     X(glTexParameterfv, PFNGLTEXPARAMETERFVPROC)                             \
@@ -91,6 +92,7 @@ namespace sc::gl {
     X(glBufferSubData, PFNGLBUFFERSUBDATAPROC)                               \
     X(glVertexAttribPointer, PFNGLVERTEXATTRIBPOINTERPROC)                   \
     X(glEnableVertexAttribArray, PFNGLENABLEVERTEXATTRIBARRAYPROC)           \
+    X(glDrawElements, PFNGLDRAWELEMENTSPROC)                                 \
     X(glDrawArrays, PFNGLDRAWARRAYSPROC)                                     \
     X(glMapBufferRange, PFNGLMAPBUFFERRANGEPROC)                             \
     X(glUnmapBuffer, PFNGLUNMAPBUFFERPROC)                                   \

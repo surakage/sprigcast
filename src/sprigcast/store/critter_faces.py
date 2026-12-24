@@ -1,0 +1,1313 @@
+"""Critter Faces: face filters of our own that follow your face on the webcam (user 2026-12-23: "is it possible to
+create a snapchat plugin that tracks your face and turn on filters like snapchat?"). Our own name; the art is ours, the fruit
+modelled after the real ones (tools/critter_art/models/fruit_model.py).
+
+Add Critter Faces (+ → Plugins → Critter Faces) to the blooms it should show on: it gets its own sprig filling the
+canvas, on top, and stays see-through. Pick a filter and it sits on your face, turning and tilting with your head:
+
+    Critters     Sloth Face, Bunny, Bear Cub, Fox, Kitty, Lion
+    Face Paint   Sugar Skull, Butterfly, Heart Freckles, Sparkle Glow
+    Wear         Sunset Shades, Round Specs, Heart Eyes, Grand Mustache, Royal Crown, Marigold Crown, Neon Horns, Leaf Mask,
+                 Big Beard, Pink Bob, Party Curls, Astronaut
+    Holidays     Santa Hat, Reindeer, Witch Hat, Toadstool Hat
+    Fruit        the fruit you become: Banana, Apple, Lemon, Lime, Pear, Pomegranate, Kiwi, Onion, Tomato, Strawberry,
+                 Carrot, Broccoli, Pineapple
+    Face Shapes  your own face reshaped: Big Eyes, Tiny Face, Wide Grin (the engine's face_warp, while drawn.WARP)
+    Reactions    nothing worn, your face sets them off: Rainbow Mouth (open wide), Spark Brows (raise them), Heart Blink
+    Characters   more to become, like the fruit: Pumpkin Head, Snowman, Potato, Egg
+
+Filter Gallery (right-click the leaf > Open the Gallery, or its settings; user 2026-12-24: "set it up like a store or
+similar that show how it looks the name tapping enables and disables", "also a preview window"): every filter as a
+picture with its name. A tap puts it on, right away; another tap takes it off. The Preview is your own camera as it's on
+air, or a made-up person while there's no camera to show (app/face_filters_window.py).
+
+Beauty (user 2026-12-24: "yes any") goes with any filter but the fruit: Soft Skin (smoother skin), Fresh (and clearer
+eyes, less shadow under them, a little glow) and Glam (and lipstick, blush and a winged liner), with a Strength. It never
+makes skin lighter: your skin keeps its own colour, and the makeup has its own shades for deep skin. The engine does it
+(core/drawn.py face_beauty, while drawn.BEAUTY) on the camera's picture before the camera leaf's own color filters, so a
+camera with a strong color look won't quite match the touched-up skin.
+
+How they're made (user 2026-12-23: "this need a deep dive rework and research on face filters"):
+- Face paint (Sloth Face, Bunny, Bear Cub, Fox) is painted on a face map and stretched by the engine over the 468
+  points the face finder tracks, so it sits on your own eyes, nose and mouth and bends when you talk or smile. It takes
+  your face's own light and shadow, measured against your face's average, so it reads the same on every skin.
+- Ears grow from the top of your head and bounce a little; hats, specs and masks are worn at your eyes.
+- Fruit ("turn the streamer into the fruit", "a floating banana"): a plain colour, or your own room without you, covers
+  your camera, the fruit floats where you were, whole and matte, and your own eyes, brows and mouth go on it, so it
+  talks and blinks as you do. It follows, tilts, turns and nods with your head (user 2026-12-24: "model every fruit
+  for more freedom": each is a 3D model, pictured turned up to 60 degrees either way and nodding up and down).
+- Every filter reacts: talking, opening wide or blinking sets something off (a yawn of Zs, a carrot to munch, a roar,
+  swirling leaves, petals and a butterfly, a glint, floating hearts, glowing spores, fireflies, a burst of sparkles).
+- Steady: a One Euro filter keeps the filter still while you hold still and quick when you move.
+
+Skin (user 2026-12-23: "got to be considerate about skin color"): opaque paint only (nothing see-through that only
+shows on light skin); lines on the skin (the Bunny's whiskers) are dark on light skin and cream on deep skin, picked
+from the skin the camera sees; your own eyes and mouth always show, with an ink ring round the eyes.
+
+    Filter               the one on now (None: off)
+    Beauty               None, Soft Skin, Fresh, Glam, Rosy, Bold Lip, Smoky Eye, Sunkissed, Groomed or Stubble, with its
+                         Strength (70%)
+    Behind the Fruit     Black, Green, Blue, or My Room (the room behind you, a soft guess where the camera never saw it)
+    Chat Can Pick        viewers type !face <name> (or !face for the list) for Leaves (the Chat Bot's points)
+    Each Pick Costs      Leaves a pick costs (200)
+    Reward               a channel point reward from Tools → Rewards (one that asks for text): the viewer types a
+                         filter's name, or anything else for a surprise
+    A Pick Lasts         how long a viewer's pick stays before yours comes back (30 s)
+    Wait Between Picks   (10 s)
+    Size                 (100%)
+    Moving Extras        the reactions and ear bounces (on)
+
+Faces come from SprigCast's own face finder (render/native_faces.py), which looks at the camera only while a filter
+is on (with the face mesh only for paint and fruit). With no webcam, or nobody in view, the filter waits, and fades
+out half a second after a face is lost. The face paint and the fruit are drawn by the engine (core/drawn.py face_paint,
+face_parts and hide_person, while drawn.FACES): without it, paint filters show their ears and fruit waits, as the leaf
+says.
+
+A SprigCast store plugin: add it from Tools → Plugin store.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import random
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from sprigcast import community
+from sprigcast.chat.feed import FEED
+from sprigcast.control.native import ApiError, register_action
+from sprigcast.core import drawn, painted
+from sprigcast.core.source import Source, register
+from sprigcast.events import EVENTS
+from sprigcast.plugin_hooks import register_item_menu
+
+log = logging.getLogger(__name__)
+
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 70, "adds": "Source",
+          "platforms": ("twitch", "youtube", "kick"),
+          "works_with": "A webcam (SprigCast's face finder)",
+          "needs": ("A webcam", "SprigCast's new engine",
+                    "Channel points or the Chat Bot's Leaves for viewer picks (optional)"),
+          "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
+          "new": "New: Critter Faces, with a gallery to pick from, beauty looks, and chat and channel point picks."}
+
+KIND = "critter_faces"
+W, H = 1920, 1080
+GALLERY = (
+    ("Critters", (("sloth", "Sloth Face"), ("bunny", "Bunny"), ("bear", "Bear Cub"), ("fox", "Fox"), ("cat", "Kitty"),
+                  ("lion", "Lion"))),
+    ("Face Paint", (("skull", "Sugar Skull"), ("butterfly", "Butterfly"), ("love", "Heart Freckles"),
+                    ("sparkle", "Sparkle Glow"))),
+    ("Wear", (("shades", "Sunset Shades"), ("glasses", "Round Specs"), ("hearts", "Heart Eyes"),
+              ("stache", "Grand Mustache"), ("crown", "Royal Crown"), ("flowers", "Marigold Crown"),
+              ("horns", "Neon Horns"), ("mask", "Leaf Mask"), ("beard", "Big Beard"),
+              ("wigpink", "Pink Bob"), ("wigcurly", "Party Curls"), ("astronaut", "Astronaut"))),
+    ("Holidays", (("santa", "Santa Hat"), ("reindeer", "Reindeer"), ("witch", "Witch Hat"), ("mushroom", "Toadstool Hat"))),
+    ("Fruit", (("banana", "Banana"), ("apple", "Apple"), ("lemon", "Lemon"), ("lime", "Lime"), ("pear", "Pear"),
+               ("pomegranate", "Pomegranate"), ("kiwi", "Kiwi"), ("onion", "Onion"), ("tomato", "Tomato"),
+               ("strawberry", "Strawberry"), ("carrot", "Carrot"), ("broccoli", "Broccoli"), ("pineapple", "Pineapple"))),
+    # your own face, reshaped (the engine's face_warp, while drawn.WARP). No slimming: these are for fun
+    ("Face Shapes", (("bigeyes", "Big Eyes"), ("tiny", "Tiny Face"), ("grin", "Wide Grin"))),
+    # nothing worn: what your face does sets them off (user 2026-12-24: "the more filters")
+    ("Reactions", (("rainbow", "Rainbow Mouth"), ("sparks", "Spark Brows"), ("blinks", "Heart Blink"))),
+    # more things to become, built and shown the way the fruit are
+    ("Characters", (("pumpkin", "Pumpkin Head"), ("snowman", "Snowman"), ("potato", "Potato"), ("egg", "Egg"))))
+FILTERS = tuple(pair for _title, pairs in GALLERY for pair in pairs)
+# Beauty goes with any filter but the fruit. user 2026-12-24: "add a few more beauty related ones, also female looking ones
+# along with males": after the three touch-ups, makeup looks (Rosy, Bold Lip, Smoky Eye, Sunkissed) and grooming ones
+# (Groomed: fuller brows and a little shape; Stubble). Nobody's told which is for whom: anyone wears any.
+BEAUTY = (("soft", "Soft Skin"), ("fresh", "Fresh"), ("glam", "Glam"), ("rosy", "Rosy"), ("bold", "Bold Lip"), ("smoky", "Smoky Eye"),
+          ("sunkissed", "Sunkissed"), ("groomed", "Groomed"), ("stubble", "Stubble"))
+TOUCH = {"soft": {"smooth": 1.0}, "fresh": {"smooth": 1.0, "eyes": 1.0, "under": 1.0, "glow": 1.0}}
+MAKEUP = ("glam", "rosy", "bold", "smoky", "sunkissed", "groomed", "stubble")  # a touch-up, and makeup on the face map over it
+TOUCH.update(dict.fromkeys(MAKEUP, TOUCH["fresh"]))
+TOUCH["sunkissed"] = {"smooth": 0.8, "eyes": 0.6, "under": 0.8, "glow": 1.0}
+TOUCH["groomed"] = {"smooth": 0.7, "eyes": 0.8, "under": 1.0, "glow": 0.3}
+TOUCH["stubble"] = {"smooth": 0.5, "eyes": 0.6, "under": 0.8}
+NAMES = dict(FILTERS)
+SHAPES = tuple(key for key, _ in dict(GALLERY)["Face Shapes"])
+REACTIONS = tuple(key for key, _ in dict(GALLERY)["Reactions"])  # they need the mouth, the eyes and the brows: the mesh
+FRUIT = tuple(key for title in ("Fruit", "Characters") for key, _ in dict(GALLERY)[title])
+DEEP = {"bunny", *MAKEUP}  # what sits on bare skin: a copy in colours that show on deep skin ("<name>@deep")
+DEEP_BELOW = 0.5          # the finder's "skin" (cheek lightness) below this takes the cream lines
+HOLD_S, FADE_S = 0.5, 0.4  # a lost face: the filter stays put, then fades
+MOST_FACES = 2
+MODS = {"moderator", "broadcaster", "owner"}
+
+ART = Path(__file__).parent / "assets" / "critter_faces"
+
+
+def _art_folder() -> Path:
+    if ART.exists():
+        return ART
+    from sprigcast import (
+        plugin_store,  # installed in the plugins folder: the art stays with SprigCast
+    )
+
+    return plugin_store.STORE_DIR / "assets" / "critter_faces"
+
+
+def _n(settings: dict[str, Any], key: str, default: float, low: float, high: float) -> float:
+    try:
+        return min(high, max(low, float(settings.get(key, default))))
+    except (TypeError, ValueError):
+        return default
+
+
+# The pictures (tools/critter_art/models/face_filters.py, fruit_model.py, packed by face_pack.py) ----------------
+
+class _Art:
+    """faces.json and the pictures it names (QImages, sent to the graphics card once by their keys). A picture is read
+    the first time it's drawn and let go once nothing has drawn it for a while (user 2026-12-24: "to make this lighter":
+    one fruit is 19 pictures, about 8 MB read in, and every filter tried used to stay until SprigCast closed)."""
+
+    KEEP_S = 20.0
+
+    def __init__(self):
+        self._info: dict | None = None
+        self._images: dict[str, Any] = {}
+        self._used: dict[str, float] = {}
+        self._tidied = 0.0
+
+    def tidy(self, now: float | None = None) -> int:
+        """Lets go of the pictures nothing has drawn for KEEP_S. -> how many. Cheap: looks once every few seconds."""
+        now = time.monotonic() if now is None else now
+        if now - self._tidied < 5.0:
+            return 0
+        self._tidied = now
+        old = [file for file, at in self._used.items() if now - at > self.KEEP_S]
+        for file in old:
+            self._images.pop(file, None)
+            del self._used[file]
+        return len(old)
+
+    def info(self) -> dict:
+        if self._info is None:
+            try:
+                self._info = json.loads((_art_folder() / "faces.json").read_text("utf-8"))
+            except (OSError, ValueError):
+                log.info("critter faces: its pictures aren't there")
+                self._info = {}
+        return self._info
+
+    def image(self, file: str):
+        if file not in self._images:
+            from PySide6.QtGui import QImage
+
+            image = QImage(str(_art_folder() / file))
+            self._images[file] = None if image.isNull() else image
+        self._used[file] = time.monotonic()
+        return self._images[file]
+
+
+ARTWORK = _Art()
+
+
+# Extras: small pictures painted once ---------------------------------------------------------------------------
+
+_SPRITES: dict[str, Any] = {}
+INK = "#3a2418"
+
+
+def sprite(name: str):
+    """A small extra (a Z, a leaf, a heart...) painted once at 96 px, with an ink outline."""
+    if name in _SPRITES:
+        return _SPRITES[name]
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import (
+        QColor,
+        QFont,
+        QImage,
+        QPainter,
+        QPainterPath,
+        QPen,
+        QRadialGradient,
+    )
+
+    s = 96
+    image = QImage(s, s, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(INK), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    kind, _, colour = name.partition(":")
+    try:
+        if kind == "z":
+            font = QFont("Nunito")
+            font.setWeight(QFont.Weight.Black)
+            font.setPixelSize(84)
+            path = QPainterPath()
+            path.addText(22, 80, font, "Z")
+            p.setPen(QPen(QColor("#2a1e46"), 8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.drawPath(path)
+            p.fillPath(path, QColor("#8a7ad8"))
+        elif kind == "leaf":
+            path = QPainterPath(QPointF(48, 6))
+            path.cubicTo(QPointF(86, 30), QPointF(80, 70), QPointF(48, 90))
+            path.cubicTo(QPointF(16, 70), QPointF(10, 30), QPointF(48, 6))
+            p.setPen(pen)
+            p.setBrush(QColor(colour))
+            p.drawPath(path)
+            p.setPen(QPen(QColor(INK), 3))
+            p.drawLine(QPointF(48, 14), QPointF(48, 84))
+        elif kind == "heart":
+            path = QPainterPath(QPointF(48, 86))
+            path.cubicTo(QPointF(4, 56), QPointF(6, 10), QPointF(48, 28))
+            path.cubicTo(QPointF(90, 10), QPointF(92, 56), QPointF(48, 86))
+            p.setPen(pen)
+            p.setBrush(QColor("#ff6f9c"))
+            p.drawPath(path)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 200))
+            p.drawEllipse(QRectF(24, 26, 16, 12))
+        elif kind == "star":
+            path = QPainterPath()
+            for i in range(10):
+                r = 42 if i % 2 == 0 else 18
+                a = i * math.pi / 5
+                pt = QPointF(48 + r * math.sin(a), 50 - r * math.cos(a))
+                path.moveTo(pt) if i == 0 else path.lineTo(pt)
+            path.closeSubpath()
+            p.setPen(QPen(QColor("#6a4a14"), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.setBrush(QColor("#ffe37a"))
+            p.drawPath(path)
+        elif kind == "glow":
+            g = QRadialGradient(QPointF(48, 48), 46)
+            c = QColor(colour)
+            g.setColorAt(0.0, QColor(255, 255, 240, 255))
+            g.setColorAt(0.22, QColor(c.red(), c.green(), c.blue(), 240))
+            g.setColorAt(0.5, QColor(c.red(), c.green(), c.blue(), 90))
+            g.setColorAt(1.0, QColor(c.red(), c.green(), c.blue(), 0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(g)
+            p.drawEllipse(QRectF(2, 2, 92, 92))
+        elif kind == "glint":
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 235))
+            p.drawRoundedRect(QRectF(38, 4, 20, 88), 10, 10)
+        elif kind == "roar":
+            p.setPen(QPen(QColor("#2a1a14"), 10, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawLine(QPointF(10, 48), QPointF(86, 48))
+        elif kind == "carrot":
+            path = QPainterPath(QPointF(30, 40))
+            path.lineTo(QPointF(92, 88))
+            path.lineTo(QPointF(42, 26))
+            path.closeSubpath()
+            p.setPen(pen)
+            p.setBrush(QColor("#ff8a26"))
+            p.drawPath(path)
+            p.setBrush(QColor("#5aae48"))
+            for dx, dy in ((-22, -6), (-14, -20), (0, -24)):
+                p.drawEllipse(QRectF(30 + dx, 26 + dy, 16, 26))
+        elif kind == "wing":
+            p.setPen(pen)
+            p.setBrush(QColor(colour or "#ffb11f"))
+            p.drawEllipse(QRectF(8, 16, 38, 50))
+            p.drawEllipse(QRectF(50, 16, 38, 50))
+            p.setBrush(QColor(INK))
+            p.drawRoundedRect(QRectF(44, 18, 8, 60), 4, 4)
+        elif kind == "snow":
+            p.setPen(QPen(QColor(120, 150, 190, 150), 5))
+            p.setBrush(QColor("#ffffff"))
+            p.drawEllipse(QRectF(8, 8, 80, 80))
+        elif kind == "petal":
+            p.setPen(QPen(QColor("#8a4a10"), 4))
+            p.setBrush(QColor(colour))
+            p.drawEllipse(QRectF(30, 14, 36, 68))
+    finally:
+        p.end()
+    _SPRITES[name] = image
+    return image
+
+
+# Following a face ------------------------------------------------------------------------------------------------
+# With the face mesh (468 points, faces.want(detail=True)) the head's frame comes from the mesh itself: the top of the
+# face (point 10), the chin (152), the sides (234, 454) and the eyes' rings. Without it (an engine that doesn't send
+# the mesh yet), from the finder's top, chin and eyes. Steadied with a One Euro filter: still when you hold still,
+# quick when you move (no wobble, no lag).
+
+TOP, CHIN, LEFT_SIDE, RIGHT_SIDE = 10, 152, 234, 454
+LEVEL, TALL_IN_GAPS, WIDE_IN_GAPS = 9.0, 2.4, 2.14  # a level head on the mesh: its forehead that many degrees nearer than its chin; a face, in eye gaps
+LEFT_EYE = (33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246)
+RIGHT_EYE = (263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466)
+LIPS = (61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185)
+
+
+class OneEuro:
+    """The One Euro filter (Casiez, Roussel and Vogel, 2012) over an array of numbers."""
+
+    def __init__(self, min_cut: float = 1.2, beta: float = 0.02, d_cut: float = 1.0):
+        self.min_cut, self.beta, self.d_cut = min_cut, beta, d_cut
+        self.x = self.dx = None
+        self.t = 0.0
+
+    @staticmethod
+    def _a(cut: float, dt: float) -> float:
+        r = 2 * math.pi * cut * dt
+        return r / (r + 1)
+
+    def __call__(self, x: np.ndarray, t: float) -> np.ndarray:
+        x = np.asarray(x, np.float32)
+        if self.x is None or self.x.shape != x.shape:
+            self.x, self.dx, self.t = x, np.zeros_like(x), t
+            return x
+        dt = max(1e-3, t - self.t)
+        self.t = t
+        self.dx = self.dx + self._a(self.d_cut, dt) * ((x - self.x) / dt - self.dx)
+        r = 2 * math.pi * (self.min_cut + self.beta * np.abs(self.dx)) * dt  # quicker the faster it moves
+        self.x = self.x + (r / (r + 1)) * (x - self.x)
+        return self.x
+
+
+class Look:
+    """One face as the filter follows it: where its head is (top, up, right, face height and width, eyes, mouth),
+    its mesh when there is one, how open the mouth is, blinks, and how light the skin is."""
+
+    def __init__(self):
+        self.points = OneEuro()
+        self.mesh_f = OneEuro()
+        self.mesh: np.ndarray | None = None
+        self.v: dict[str, Any] = {}
+        self.seen = float("-inf")
+        self.started = 0.0
+        self.blink_at = float("-inf")
+        self.roll_speed = 0.0
+        self.ear_lag = 0.0
+        self.face: dict = {}
+        self.yaw = 0.0  # degrees, to the right of the picture
+        self.bow = 0.0  # degrees, the head bent forward
+
+    def follow(self, face: dict, now: float, w: int, h: int) -> None:
+        fresh = not self.v or now - self.seen > HOLD_S + FADE_S
+        if fresh:
+            self.points, self.mesh_f, self.started = OneEuro(), OneEuro(), now
+        self.face = face
+        mesh = face.get("mesh")
+        if mesh and len(mesh) == 468:
+            m = self.mesh_f(np.array([(p[0] * w, p[1] * h, p[2] * w) for p in mesh], np.float32), now)
+            self.mesh = m
+            eyes = np.array([m[list(LEFT_EYE), :2].mean(0), m[list(RIGHT_EYE), :2].mean(0)])
+            top, chin = m[TOP, :2], m[CHIN, :2]
+            width = float(np.linalg.norm(m[RIGHT_SIDE, :2] - m[LEFT_SIDE, :2]))
+            broad = float(np.linalg.norm(m[RIGHT_SIDE] - m[LEFT_SIDE]))  # ...and as wide as the head is, turned or not
+            mouth = m[list(LIPS), :2].mean(0)
+            a, b = sorted((m[LEFT_SIDE], m[RIGHT_SIDE]), key=lambda p: p[0])  # the far side of a turned head is deeper
+            self.yaw = math.degrees(math.atan2(float(b[2] - a[2]), max(1.0, float(np.linalg.norm(b[:2] - a[:2])))))
+            self.bow = max(-35.0, min(35.0, math.degrees(math.atan2(
+                float(m[CHIN][2] - m[TOP][2]), max(1.0, float(np.linalg.norm(chin - top))))) - LEVEL))
+            # the head's own axes: ear to ear, chin to crown, and out through the nose
+            across = (b - a) / max(1.0, float(np.linalg.norm(b - a)))
+            crown = m[TOP] - m[CHIN]
+            crown = crown - across * float(crown @ across)
+            crown = crown / max(1e-6, float(np.linalg.norm(crown)))
+            ahead = np.cross(across, crown)
+            level = math.atan2(float(across[1]), float(across[0]))
+            rise = np.array([math.sin(level), -math.cos(level)])
+            # the middle of the head, seen from the top of the forehead: sideways it's midway between the ears (a turned
+            # face takes the forehead with it, the head stays), and up or down as the head bows
+            flat = np.array([math.cos(level), math.sin(level)])
+            aside = flat * float(((a + b)[:2] / 2 - top) @ flat) / max(1.0, broad)
+            back = aside + rise * float((-ahead[:2] - rise * math.sin(math.radians(LEVEL))) @ rise) * 0.35
+        else:
+            self.mesh = None
+            raw = [face["eyes"][0], face["eyes"][1], face.get("top"), face.get("chin"), face.get("mouth")]
+            (lx, ly), (rx, ry) = raw[0], raw[1]
+            gap = math.hypot((rx - lx) * w, (ry - ly) * h)
+            mid = np.array([(lx + rx) / 2 * w, (ly + ry) / 2 * h])
+            up0 = np.array([(ry - ly) * h, -(rx - lx) * w]) / max(1e-6, gap)  # 90° from the eye line
+            top = np.array(raw[2]) * (w, h) if raw[2] else mid + up0 * gap * 0.95
+            chin = np.array(raw[3]) * (w, h) if raw[3] else mid - up0 * gap * 1.75
+            mouth = np.array(raw[4]) * (w, h) if raw[4] else mid - up0 * gap * 0.95
+            eyes = np.array([[lx * w, ly * h], [rx * w, ry * h]])
+            yaw = math.radians(max(-60.0, min(60.0, float(face.get("yaw", 0.0)))))
+            width = float(np.linalg.norm(top - chin)) * 0.82 * max(0.5, math.cos(yaw))
+            broad = float(np.linalg.norm(top - chin)) * 0.82
+            level, back = None, np.array([-math.sin(yaw) * 0.3, 0.0])
+        flat = self.points(np.concatenate([eyes.ravel(), top, chin, mouth, [width]]), now)
+        eyes, top, chin, mouth, width = flat[:4].reshape(2, 2), flat[4:6], flat[6:8], flat[8:10], float(flat[10])
+        up = top - chin
+        tall = float(np.linalg.norm(up)) or 1.0
+        up = up / tall
+        right = np.array([-up[1], up[0]])
+        if right @ (eyes[1] - eyes[0]) < 0:
+            right = -right
+        roll = math.atan2(right[1], right[0])
+        if level is None:
+            level = roll
+        elif self.v:  # steadied like the rest
+            level = self.v["level"] + (level - self.v["level"]) * 0.5
+            back = self.v["back"] + (back - self.v["back"]) * 0.5
+        if self.v:
+            self.roll_speed = (roll - self.v["roll"]) / max(1e-3, now - self.seen)
+        eo = face.get("eye_open") or (1.0, 1.0)
+        if min(eo) < 0.3 and now - self.blink_at > 0.6:
+            self.blink_at = now
+        old_open = self.v.get("open", 0.0)
+        self.v = {"top": top, "chin": chin, "up": up, "right": right, "tall": tall, "wide": width, "eyes": eyes,
+                  "mid": eyes.mean(0), "gap": float(np.linalg.norm(eyes[1] - eyes[0])), "mouth": mouth,
+                  "roll": roll, "turn": max(0.55, min(1.0, width / (tall * 0.82))),
+                  "open": old_open + (float(face.get("mouth_open", 0.0)) - old_open) * 0.7,
+                  "skin": float(face.get("skin", 0.6)), "level": level, "back": back,
+                  "broad": broad if not self.v else self.v["broad"] + (broad - self.v["broad"]) * 0.3}
+        self.seen = now
+
+    def fade(self, now: float) -> float:
+        lost = now - self.seen
+        if lost <= HOLD_S:
+            return min(1.0, (now - self.started) / 0.25)
+        return max(0.0, 1 - (lost - HOLD_S) / FADE_S)
+
+
+def _match(looks: dict, faces: list[dict], w: int, h: int) -> list:
+    """Each face to the look that followed it (by the finder's id, else the nearest)."""
+    out = []
+    for face in faces[:MOST_FACES]:
+        if "eyes" not in face:
+            continue
+        key = face.get("id")
+        if key is None:
+            (lx, ly), (rx, ry) = face["eyes"]
+            at = np.array([(lx + rx) / 2 * w, (ly + ry) / 2 * h])
+            near = min(((k, float(np.linalg.norm(lk.v["mid"] - at))) for k, lk in looks.items() if lk.v),
+                       key=lambda kv: kv[1], default=None)
+            key = near[0] if near and near[1] < 200 else f"n{len(looks)}"
+        out.append((key, face))
+    return out
+
+
+# Drawing one filter on one face ----------------------------------------------------------------------------------
+# Three kinds (user 2026-12-23, after "it looks weird" and "the alignment is off", "turns the person into the fruit"):
+#   paint  face paint on the face map, stretched over the mesh by the engine (it lines up with your own eyes, nose
+#          and mouth and bends when you talk), with ears growing from the top of the head
+#   props  pictures worn at the eyes: specs, hearts, the crown, the toadstool, the leaf mask, sparkles
+#   fruit  you become the fruit: a plain colour or the room behind you covers the camera, the fruit floats where you were, and
+#          your own eyes, brows and mouth go on it (live, with soft edges, the skin round them in the fruit's colour)
+# Paint and fruit are the engine's (drawn.FACES). Without it, paint filters show their ears only and fruit waits (the
+# leaf's status says so).
+
+PAINT = ("sloth", "bunny", "bear", "fox", "cat", "lion", "skull", "butterfly", "love")
+BACKGROUNDS = {"black": (0, 0, 0), "green": (0, 177, 64), "blue": (0, 71, 187)}  # (the usual screen green and blue)
+EAR_BOUNCE = {"bunny": 5.0}  # degrees (3 for the others)
+
+
+def kind_of(name: str) -> str:
+    return "paint" if name in PAINT else "fruit" if name in FRUIT else "props"
+
+
+def engine_can() -> bool:
+    """Whether this computer's engine draws on faces (paint, the streamer's own eyes and mouth, the room over them)."""
+    return drawn.wanted() and drawn.FACES
+
+
+def beauty_can() -> bool:
+    """Whether this computer's engine touches faces up."""
+    return engine_can() and bool(getattr(drawn, "BEAUTY", False))
+
+
+def _paint(d, name: str, look: Look, opacity: float = 1.0, moved=None) -> None:
+    """A picture from the face map stretched over the face (the copy made for deep skin where there is one). moved: the
+    face's points where a face shape has put them, so makeup stays on the reshaped face."""
+    file = ARTWORK.info()["paint"].get(f"{name}@deep" if name in DEEP and look.v["skin"] < DEEP_BELOW else name)
+    if look.mesh is not None and file and engine_can():
+        d.face_paint(f"cf:{file}", ARTWORK.image(file), look.face, look.mesh if moved is None else moved, opacity)
+
+
+def warp_can() -> bool:
+    """Whether the engine can reshape a face (core/drawn.py face_warp, while drawn.WARP)."""
+    return engine_can() and bool(getattr(drawn, "WARP", False))
+
+
+def shaped(name: str, points: np.ndarray, gap: float) -> np.ndarray:
+    """Where each of the face's 468 points goes for a face shape. Every move fades out smoothly from its middle, which
+    is what the engine's warp does well (the engine office, 2026-12-24); a tiny face stays at 0.8 or bigger, because the
+    hair and headset keep their own size. tools/critter_art/models/face_person.py does the same for the Preview."""
+    moved = np.array(points, np.float32, copy=True)
+    flat = points[:, :2]
+
+    def swell(middle, reach, by):
+        away = flat - middle
+        near = np.clip(1 - (np.linalg.norm(away, axis=1) / reach) ** 2, 0, 1) ** 2
+        moved[:, :2] += away * (by * near)[:, None]
+
+    if name == "bigeyes":
+        for eye in (LEFT_EYE, RIGHT_EYE):
+            swell(flat[list(eye)].mean(0), gap * 0.62, 0.42)
+    elif name == "tiny":
+        middle = flat[[4, 168, 0]].mean(0)
+        moved[:, :2] = middle + (flat - middle) * 0.8
+    elif name == "grin":
+        up = flat[10] - flat[152]
+        up = up / max(1e-6, float(np.linalg.norm(up)))
+        for corner, other in ((61, 291), (291, 61)):
+            out = flat[corner] - flat[other]
+            out = out / max(1e-6, float(np.linalg.norm(out)))
+            near = np.clip(1 - (np.linalg.norm(flat - flat[corner], axis=1) / (gap * 0.62)) ** 2, 0, 1) ** 2
+            moved[:, :2] += (out * gap * 0.2 + up * gap * 0.11) * near[:, None]
+    return moved
+
+
+def touch_up(d, beauty: str, look: Look, amount: float, shape: str = "") -> None:
+    """A beauty look at `amount` (0 to 1), under the filter: the touch-up, and its makeup if it has any. shape: a face
+    shape to give the face as well. The two go to the engine in one call when both are on: a touch-up drawn after a
+    warp would put the unshaped face back over it."""
+    if look.mesh is None:
+        return
+    moved = shaped(shape, look.mesh, look.v["gap"]) if shape in SHAPES and warp_can() else None
+    on = beauty in TOUCH and amount > 0
+    if on and beauty_can():
+        more = {} if moved is None else {"moved": moved}
+        d.face_beauty(look.face, look.mesh, **{k: v * amount for k, v in TOUCH[beauty].items()}, **more)
+    elif moved is not None:
+        d.face_warp(look.face, look.mesh, moved)
+    if on and beauty in MAKEUP:
+        _paint(d, beauty, look, amount, moved)
+
+
+def draw_filter(d, name: str, look: Look, now: float, size: float = 1.0, extras: bool = True,
+                preview: bool = False, beauty: str = "", amount: float = 0.7) -> bool:
+    """The filter ("" for none) on one face into a Drawn, over its beauty look. False when its pictures aren't there."""
+    info = ARTWORK.info()
+    if not info or not look.v:
+        return False
+    fade = look.fade(now)
+    if fade <= 0:
+        return True
+    v, t = look.v, now - look.started
+    kind = kind_of(name)
+    d.save()
+    d.opacity(fade)
+    if kind != "fruit":
+        touch_up(d, beauty, look, amount, name)
+    if kind == "paint":
+        _ears(d, name, look, t, size, extras)
+        _paint(d, name, look)
+        _prop(d, name, look, size, info)  # (the Lion's mane, round its painted face)
+    elif kind == "fruit":
+        _fruit(d, name, look, t if extras else 0.0, size, info, preview)
+    else:
+        _prop(d, name, look, size, info)
+    if extras and name:
+        d.save()
+        d.translate(float(v["mid"][0]), float(v["mid"][1]))
+        d.rotate(math.degrees(v["roll"]))
+        d.scale(v["gap"] * size, v["gap"] * size)  # from here: units of the eye gap, x across, y down the face
+        react(d, name, look, t, now, preview)
+        d.restore()
+    d.restore()
+    return True
+
+
+def _image_at(d, key: str, image, at, pivot, k: float, degrees: float, squash: float = 1.0) -> None:
+    """A picture scaled by k (across by k * squash), its pivot (its own pixels) put on `at`, turned about it."""
+    if image is None:
+        return
+    d.save()
+    d.translate(float(at[0]), float(at[1]))
+    d.rotate(degrees)
+    d.scale(k * squash, k)
+    d.image(key, image, -pivot[0], -pivot[1], image.width(), image.height())
+    d.restore()
+
+
+def _on_head(look: Look, deep: float = 1.0) -> np.ndarray:
+    """Where the middle of the top of the head is: above the point midway between the ears, not above the forehead, which
+    goes with the face when it turns (user 2026-12-24: the hats "look offset"). deep: how much it rises as the head bows."""
+    v = look.v
+    right, up, _ = _head_axes(look)
+    return v["top"] + (right * float(v["back"] @ right) + up * float(v["back"] @ up) * deep) * v["broad"]
+
+
+def _head_axes(look: Look) -> tuple[np.ndarray, np.ndarray, float]:
+    """Right and up along the head as it's tilted (measured ear to ear: the line from chin to crown leans further
+    than the head does once it's turned or bowed), and that tilt in degrees."""
+    level = look.v["level"]
+    return np.array([math.cos(level), math.sin(level)]), np.array([math.sin(level), -math.cos(level)]), math.degrees(level)
+
+
+def _ears(d, name: str, look: Look, t: float, size: float, extras: bool) -> None:
+    """Ears grow from the top of the head, either side of its middle line, sized to the face (never measured from the
+    eyes: user 2026-12-23 "bunny ears is not aligned properly"). They bounce a little and lag when you turn."""
+    v = look.v
+    swing = EAR_BOUNCE.get(name, 3.0)
+    crown = _on_head(look, 0.6)
+    right, up, tilt = _head_axes(look)
+    ears = ARTWORK.info()["ears"].get(name, ())
+
+    def root(ear):
+        return crown + (right * ear["side"] * ear["spread"] * size * v["turn"] + up * ear["lift"]) * v["tall"]
+
+    whole = 1.0  # ears stay whole: shorter when there's no room above the head (user 2026-12-23: "bunny ears is clipped")
+    for ear in ears:
+        reach = ear["size"] * v["tall"] * size * ear["pivot"][1] / max(1, ear["box"][3]) * 1.04
+        whole = min(whole, max(0.2, (float(root(ear)[1]) - 4) / max(1.0, reach)))
+    look.ear_lag += (max(-0.35, min(0.35, -look.roll_speed * 0.12)) - look.ear_lag) * 0.25
+    for ear in ears:
+        image = ARTWORK.image(ear["file"])
+        if image is None:
+            continue
+        side = ear["side"]
+        k = ear["size"] * v["tall"] * size * whole / max(1, ear["box"][3])
+        angle = 0.0
+        if extras:
+            angle = side * swing * math.sin(t * 9.0 + side) + math.degrees(look.ear_lag) * 0.6
+            if name == "fox" and (t % 3.2) < 0.25:  # a quick flick
+                angle -= side * 14 * math.sin(math.pi * (t % 3.2) / 0.25)
+        _image_at(d, f"cf:{ear['file']}", image, root(ear), ear["pivot"], k, tilt + angle, v["turn"])
+
+
+def _prop(d, name: str, look: Look, size: float, info: dict) -> None:
+    """A picture worn on the head. What's worn on the face (glasses, a mustache) is put on at the eyes and narrows as
+    the face turns. A hat is put on from the top of the forehead and sized to the head's own width, so it sits flush on
+    every head (user 2026-12-24: "does not sit flush to the head"), and as its middle is "deep" eye gaps behind the
+    forehead it slides the other way when the face turns and rises when it bows."""
+    prop = info["props"].get(name)
+    if not prop:
+        return
+    v = look.v
+    turn = math.cos(math.radians(max(-55.0, min(55.0, look.yaw)))) if look.mesh is not None else max(0.6, v["turn"])
+    if "top" in prop:
+        k = v["broad"] / prop["wide"]
+        _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), _on_head(look, prop["deep"]),
+                  prop["top"], k * (1 + (size - 1) * 0.5), _head_axes(look)[2])
+    elif "mouth" in prop:  # a beard: hung from the mouth, tilted as the head is
+        _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), v["mouth"], prop["mouth"],
+                  v["broad"] / prop["wide"] * 1.15 * (1 + (size - 1) * 0.5), _head_axes(look)[2])
+    else:
+        _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), v["mid"], prop["eyes"],
+                  v["gap"] / turn * size / prop["gap"], math.degrees(v["roll"]), turn)
+    if f"{name}-nose" in info["props"]:
+        _prop(d, f"{name}-nose", look, size, info)
+
+
+def behind_fruit(d, looks, now: float, background: str = "black") -> None:
+    """What's behind the fruit, over the camera's own picture and drawn before any fruit: a plain colour (user
+    2026-12-23: "layer a background maybe black or an option for green, blue"), which needs nobody cut out, or the
+    streamer's own room with them taken out of it."""
+    if not engine_can():
+        return
+    cameras: dict[str, tuple[float, dict]] = {}
+    for look in looks:
+        if look.mesh is not None and look.face.get("leaf"):
+            source, fade = str(look.face.get("source")), look.fade(now)
+            if fade > cameras.get(source, (0.0, {}))[0]:
+                cameras[source] = (fade, look.face)
+    for fade, face in cameras.values():
+        colour = BACKGROUNDS.get(background)
+        if colour is None:
+            d.hide_person(face, fade)
+            continue
+        a, b, c, _ = (np.array((x * d.width, y * d.height)) for x, y in face["leaf"])
+        if (b - a)[0] * (c - a)[1] - (b - a)[1] * (c - a)[0] < 0:  # a mirrored camera: its corners the other way round
+            a, b, c = b, a, c + b - a
+        d.save()
+        d.opacity(fade)
+        d.translate(float(a[0]), float(a[1]))
+        d.rotate(math.degrees(math.atan2(*(b - a)[::-1])))
+        d.fill((*colour, 255), 0, 0, float(np.linalg.norm(b - a)), float(np.linalg.norm(c - a)))
+        d.restore()
+
+
+def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview: bool = False) -> None:
+    """The fruit floats where the streamer was, turned as their head is (a picture for every few degrees, one fading
+    into the next), with their own eyes, brows and mouth on it. The Preview has no camera: a stand-in's go on it."""
+    fruit = info["fruit"].get(name)
+    if not fruit or (not preview and (look.mesh is None or not engine_can())):
+        return
+    v, face = look.v, look.face
+    bw, bh = fruit["box"]
+    k = fruit["tall"] * v["tall"] * size / bh
+    middle = (v["mid"] + v["mouth"]) / 2
+    at = middle + v["up"] * v["tall"] * (0.17 + 0.03 * math.sin(t * 2.4))
+    if leaf := face.get("leaf"):  # whole, on the camera's own picture
+        top, bottom = (f(y for _, y in leaf) * d.height for f in (min, max))
+        k = min(k, 0.9 * (bottom - top) / bh)
+        half, room = bh * k / 2, bottom - top
+        at[1] = min(max(float(at[1]), top + half - room * 0.05), bottom - half + room * 0.1)
+    was, degrees, pivot = d.opacity(), math.degrees(v["roll"]), (bw / 2, bh / 2)
+
+    def row(files: dict, share: float) -> float:
+        """One row of pictures (all at one nod), the two nearest turns faded into each other. -> the turn shown."""
+        turns = sorted(int(a) for a in files)
+        yaw = max(turns[0], min(turns[-1], look.yaw))
+        near = max(a for a in turns if a <= yaw)
+        after = min((a for a in turns if a > yaw), default=near)
+        along = (yaw - near) / max(1, after - near)
+        # one fades into the next with no ghost of either: the next comes in over the first, then the first goes
+        for a, part in ((near, min(1.0, 2 - 2 * along)), (after, min(1.0, 2 * along) if after != near else 0.0)):
+            if part * share > 0.02:
+                file = files[str(a)]
+                d.opacity(was * part * share)
+                _image_at(d, f"cf:{file}", ARTWORK.image(file), at, pivot, k, degrees)
+        return yaw
+
+    # it nods as the head does (user 2026-12-24: "more freedom with movement"): the level row, and over it the row bent
+    # the same way, as far in as the head is bent
+    nods = sorted(int(n) for n in fruit.get("nods", {}))
+    bow = max(nods[0], min(nods[-1], look.bow - LEVEL)) if nods else 0.0
+    side = [n for n in nods if n * bow > 0]
+    bent = min(1.0, bow / side[0]) if side else 0.0
+    yaw = row(fruit["turns"], min(1.0, 2 - 2 * bent))
+    if bent > 0.01:
+        row(fruit["nods"][str(side[0])], min(1.0, 2 * bent))
+    d.opacity(was)
+    # the face goes round the fruit with the turn and the nod, and sits on it the size the fruit has room for
+    turn = math.radians(yaw)
+    dx = (fruit["face"][0] + math.sin(turn) * fruit["body"] * 0.36 - pivot[0]) * k
+    dy = (fruit["face"][1] + math.sin(math.radians(bow)) * fruit["body"] * 0.36 - pivot[1]) * k
+    spot = at + v["right"] * dx - v["up"] * dy
+    s = fruit["fit"] * fruit["body"] * k / (v["gap"] / max(0.6, math.cos(turn)) * 1.75)
+    if preview:
+        part = info["stand_in"]["parts"][name]
+        _image_at(d, f"cf:{part['file']}", ARTWORK.image(part["file"]), spot, part["middle"],
+                  s * W / info["stand_in"]["size"][0], degrees)
+        return
+    points = look.mesh * s
+    points[:, :2] += spot - middle * s
+    d.face_parts(face, points, tint=tuple(int(fruit["skin"][i:i + 2], 16) for i in (1, 3, 5)))
+
+
+def _put(d, key: str, x: float, y: float, s: float, turn: float = 0.0, opacity: float = 1.0) -> None:
+    """A sprite centred on (x, y), s wide, in the face's gap units."""
+    if opacity <= 0.01 or s <= 0:
+        return
+    was = d.opacity()
+    d.save()
+    d.translate(x, y)
+    if turn:
+        d.rotate(turn)
+    d.opacity(was * opacity)
+    d.image(f"cf:x:{key}", sprite(key), -s / 2, -s / 2, s, s)
+    d.restore()
+
+
+LEAVES = ("#e8742c", "#d84a2a", "#f0b03a")
+
+
+RAINBOW = ("#ff3b3b", "#ff9a2e", "#ffe23a", "#4fd85a", "#3aa8ff", "#9a5cf0")
+
+
+def brows_up(look: Look) -> float:
+    """How far the brows are raised, 0 to 1: their height over the eyes against where they usually rest on this face
+    (learnt slowly as it goes, so it suits every face). 0 without the mesh."""
+    m = look.mesh
+    if m is None:
+        return 0.0
+    gap = max(1.0, look.v["gap"])
+    high = float(np.linalg.norm(m[105, :2] - m[159, :2]) + np.linalg.norm(m[334, :2] - m[386, :2])) / (2 * gap)
+    rest = getattr(look, "brow_rest", None)
+    look.brow_rest = rest = high if rest is None else rest + (high - rest) * (0.004 if high > rest else 0.05)
+    return max(0.0, min(1.0, (high / max(rest, 0.01) - 1.07) / 0.1))
+
+
+def react(d, name: str, look: Look, t: float, now: float, show: bool = False) -> None:
+    """The filter's moving extras (user 2026-12-23), in eye-gap units about the eyes' middle. show: the Preview, where
+    nobody moves: what a face would set off is shown going."""
+    op = look.v.get("open", 0.0)
+    talk = min(1.0, max(0.0, (op - 0.08) / 0.12))
+    if name == "rainbow":  # an open mouth pours one out
+        wide = 1.0 if show else min(1.0, max(0.0, (op - 0.16) / 0.12))
+        if wide > 0:
+            for i, colour in enumerate(RAINBOW):
+                for k in range(16):
+                    u = (t * 1.1 + k / 16) % 1
+                    _put(d, f"glow:{colour}", (i - 2.5) * 0.15 * (1 + u * 1.8) + 0.05 * math.sin(u * 9 + i),
+                         1.1 + u * 3.4, 0.6 + 0.5 * u, 0, wide * (1 - u * 0.7))
+        return
+    if name == "sparks":  # raised brows throw sparks
+        up = 1.0 if show else brows_up(look)
+        if up > 0:
+            for side in (-1, 1):
+                for k in range(7):
+                    u = (t * 1.6 + k / 7) % 1
+                    q = math.radians(-90 + side * (20 + k * 17 % 60))
+                    _put(d, "glow:#ffd23a" if k % 2 else "star", side * 0.55 + math.cos(q) * u * 1.3,
+                         -0.55 + math.sin(q) * u * 1.3, (0.5 if k % 2 else 0.4) * (1 - u * 0.5), u * 140, up * (1 - u))
+        return
+    if name == "blinks":  # every blink sends up hearts
+        burst = 0.35 if show else now - look.blink_at
+        if burst < 1.1:
+            u = burst / 1.1
+            for side in (-0.5, 0.5):
+                for k in range(3):
+                    _put(d, "heart", side + (k - 1) * 0.3 * u + 0.08 * math.sin(u * 8 + k), -0.25 - u * (1.3 + 0.35 * k),
+                         0.2 + 0.22 * u, (k - 1) * 12, 1 - u * u)
+        return
+    if name == "sloth" and talk:
+        for i in range(3):
+            u = (t * 0.8 + i / 3) % 1
+            _put(d, "z", 1.0 + u * 0.8, -0.2 - u * 1.2, 0.3 + 0.3 * u, -12, talk * (1 - u * 0.6))
+    elif name == "bunny" and talk:
+        _put(d, "carrot", 0.42, 1.25, 0.75, 8 * math.sin(t * 18), talk)
+    elif name in ("bear", "lion") and op > 0.18:
+        wide = min(1.0, (op - 0.18) / 0.12)
+        for side in (-1, 1):
+            for a in (-25, 0, 25):
+                r = 0.95 + 0.25 * wide
+                rad = math.radians(a)
+                _put(d, "roar", side * r * math.cos(rad), 1.15 + r * math.sin(rad) * 0.8, 0.45 * wide, a * side, wide)
+    elif name == "fox":
+        for i in range(7):
+            q = math.tau * (i / 7 + t * 0.25)
+            _put(d, f"leaf:{LEAVES[i % 3]}", math.cos(q) * 1.9, 0.5 + math.sin(q) * 0.9 + 0.4 * math.sin(q * 2 + i),
+                 0.32, math.degrees(q * 2 + i), 0.35 + 0.65 * talk)
+    elif name == "flowers":
+        for i in range(8):
+            u = (t / 5 + i / 8) % 1
+            _put(d, f"petal:{('#ffb11f', '#ffd23a')[i % 2]}", -2 + i * 0.55 + 0.25 * math.sin(u * 9 + i),
+                 -2.2 + u * 4.5, 0.22, math.degrees(u * 9 + i), min(1.0, (1 - u) * 3))
+        q = t * 1.3
+        flap = abs(math.sin(t * 14))
+        d.save()
+        d.translate(math.cos(q) * 1.8, -1.4 - math.sin(q * 2) * 0.3)
+        d.scale(0.35 + 0.65 * flap, 1.0)
+        _put(d, "wing", 0, 0, 0.5)
+        d.restore()
+    elif name in ("glasses", "shades"):
+        u = (t % 2.5) / 0.5
+        if u < 1:
+            for s in (-0.5, 0.5):
+                _put(d, "glint", s - 0.25 + 0.5 * u, 0, 0.5 * math.sin(math.pi * u) + 0.05, 30, 0.9)
+    elif name in ("hearts", "love") and talk:
+        for i in range(5):
+            u = (t * 0.7 + i / 5) % 1
+            _put(d, "heart", (i - 2) * 0.35 + 0.2 * math.sin(u * 7 + i), 1.2 - u * 3, 0.25 + 0.3 * u, 0,
+                 talk * (1 - u * 0.5))
+    elif name in ("santa", "reindeer"):  # snow
+        for i in range(14):
+            u = (t / 6 + i * 0.618) % 1
+            _put(d, "snow", -2.4 + (i * 0.37) % 4.8 + 0.2 * math.sin(u * 8 + i), -2.6 + u * 5.2, 0.1 + 0.05 * (i % 3), 0,
+                 min(1.0, (1 - u) * 4))
+    elif name == "horns":  # the tubes' light, breathing
+        for s in (-1, 1):
+            for y in (-1.1, -1.65, -2.2):
+                _put(d, "glow:#ff3d9a", s * 1.38, y, 1.3, 0, 0.32 + 0.12 * math.sin(t * 3.0))
+    elif name == "crown":
+        for i in range(5):  # a sparkle on one point after another
+            u = (t * 0.9 - i * 0.4) % 2.0
+            if u < 0.5:
+                _put(d, "star", (i - 2) * 0.62, -1.7 - 0.2 * (2 - abs(i - 2)), 0.42 * math.sin(math.pi * u / 0.5), u * 90)
+    elif name == "witch":  # a green brew bubbling up
+        for i in range(8):
+            u = (t / 3.5 + i / 8) % 1
+            _put(d, "glow:#9dff5a", -1.7 + i * 0.48 + 0.15 * math.sin(u * 9 + i), 1.6 - u * 3.4, 0.2 + 0.1 * (i % 3), 0,
+                 math.sin(math.pi * u))
+    elif name == "skull":
+        for i in range(8):
+            u = (t / 5 + i / 8) % 1
+            _put(d, f"petal:{('#ff9a2e', '#ffc43a')[i % 2]}", -2 + i * 0.55 + 0.25 * math.sin(u * 9 + i),
+                 -2.2 + u * 4.5, 0.2, math.degrees(u * 9 + i), min(1.0, (1 - u) * 3))
+    elif name == "butterfly":
+        for i in range(3):
+            q = t * 1.1 + i * math.tau / 3
+            d.save()
+            d.translate(math.cos(q) * 1.9, -0.5 - math.sin(q * 2 + i) * 0.7)
+            d.scale(0.3 + 0.7 * abs(math.sin(t * 12 + i)), 1.0)
+            _put(d, "wing:#8a5cf0", 0, 0, 0.42)
+            d.restore()
+    elif name == "mushroom":
+        for i in range(10):
+            u = (t / 4 + i / 10) % 1
+            _put(d, "glow:#fff0aa", -1.6 + i * 0.36 + 0.2 * math.sin(u * 8 + i), -1.3 - u * 2.2,
+                 0.22 * (1 + math.sin(math.pi * u)), 0, math.sin(math.pi * u))
+    elif name == "mask":
+        for i in range(7):
+            q = math.tau * (t / 5 + i / 7)
+            _put(d, "glow:#dcff6e", math.cos(q) * 1.8, -math.sin(q) * 0.9 - 0.4 * math.sin(q * 3 + i), 0.24, 0,
+                 0.6 + 0.4 * math.sin(t * 5 + i))
+    elif name == "sparkle":
+        burst = now - look.blink_at
+        if burst < 0.45:
+            u = burst / 0.45
+            for i in range(10):
+                q = math.tau * i / 10
+                r = 1 + u * 0.8
+                _put(d, "star", math.cos(q) * r, -0.1 + math.sin(q) * r * 0.8, 0.34 * (1 - u * 0.4), 0, 1 - u * 0.7)
+
+
+# Who picked what -------------------------------------------------------------------------------------------------
+
+_LOCK = threading.Lock()
+PICK: dict[str, Any] = {}  # a viewer's pick on now: {"name", "by", "until"}
+_SETTINGS: dict[str, Any] = {}
+_CHAT = {"version": -1, "seen": None, "last": float("-inf")}
+REWARD = community.OwnReward("Critter Face", 300, "Type a filter: sloth, bunny, bear, fox, banana... (or anything for a surprise)",
+                             ask_text=True)
+
+
+def filter_named(text: str) -> str | None:
+    """A filter from what a viewer typed ("sloth", "Sloth Face", "heart eyes"...); None when nothing fits."""
+    words = " ".join(str(text or "").lower().replace("!face", " ").split())
+    if not words:
+        return None
+    first = words.split()[0]
+    for fits in (lambda key, name: words in (key, name), lambda key, name: first == key,
+                 lambda key, name: first == name.split()[0], lambda key, name: first in name.split()):  # "mustache"
+        for key, label in FILTERS:
+            if fits(key, label.lower()):
+                return key
+    return None
+
+
+def wear(name: str, by: str = "", seconds: float | None = None, now: float | None = None) -> None:
+    """A filter goes on for a while (a viewer's pick), then the streamer's own comes back."""
+    now = time.monotonic() if now is None else now
+    seconds = _n(_SETTINGS, "pick_s", 30, 5, 600) if seconds is None else seconds
+    with _LOCK:
+        PICK.update(name=name, by=str(by)[:40], until=now + seconds)
+
+
+def on_now(settings: dict[str, Any], now: float | None = None) -> str:
+    """The filter showing: a viewer's pick while it lasts, else the streamer's own ("" for none)."""
+    now = time.monotonic() if now is None else now
+    with _LOCK:
+        if PICK and now < PICK["until"]:
+            return PICK["name"]
+        PICK.clear()
+    name = str(settings.get("filter") or "")
+    return name if name in NAMES else ""
+
+
+def beauty_of(settings: dict[str, Any]) -> tuple[str, float]:
+    """The beauty look on ("" for none) and how strong, 0 to 1."""
+    beauty = str(settings.get("beauty") or "")
+    return (beauty if beauty in TOUCH else ""), _n(settings, "beauty_amount", 70, 0, 100) / 100
+
+
+def _say(text: str) -> None:
+    if _SETTINGS.get("say_chat", True):
+        community.say(text)
+
+
+def from_chat(message, now: float) -> str:
+    """!face [name]: what to say back ("" for nothing)."""
+    from sprigcast import chat_bot, viewer_requests
+
+    settings = dict(_SETTINGS)
+    words = message.text.strip()[5:].strip()
+    if not words:
+        return "Critter Faces: " + ", ".join(label for _, label in FILTERS) + "."
+    is_mod = bool(MODS & set(message.badges))
+    if words.lower() == "off":
+        if is_mod:
+            with _LOCK:
+                PICK.clear()
+        return ""
+    if not settings.get("chat_pick", True):
+        return ""
+    name = filter_named(words)
+    if name is None:
+        return f"@{message.user} there's no {words[:30]} filter. Type !face for the list."
+    wait = _n(settings, "wait_s", 10, 0, 600)
+    if not is_mod and now - _CHAT["last"] < wait:
+        return ""
+    if not is_mod:
+        why = viewer_requests.charge(chat_bot.viewer_key(message), int(_n(settings, "cost", 200, 0, 10_000_000)))
+        if why:
+            return f"@{message.user} {why}"
+    _CHAT["last"] = now
+    wear(name, message.user, now=now)
+    return f"{message.user} gave the streamer {NAMES[name]}!"
+
+
+def read_chat(api, now: float) -> None:
+    """!face in chat, on the UI thread once a second (only while Critter Faces is added)."""
+    settings = community.settings_of(api, KIND, CritterFacesSource.defaults)
+    _SETTINGS.clear()
+    if settings is None:
+        return
+    _SETTINGS.update(settings)
+    REWARD.ensure(picked=settings.get("reward_id"))
+    version = FEED.version
+    if version == _CHAT["version"]:
+        return
+    _CHAT["version"], lines = FEED.snapshot()
+    if _CHAT["seen"] is None:  # what chat said before it was added isn't for it
+        _CHAT["seen"] = max((line.at for line in lines), default=0.0)
+        return
+    newest = _CHAT["seen"]
+    for line in lines:
+        if line.at <= _CHAT["seen"]:
+            continue
+        newest = max(newest, line.at)
+        message = line.message
+        if message.notice or getattr(message, "ignored", "") or not message.text.lower().startswith("!face"):
+            continue
+        if (reply := from_chat(message, now)):
+            _say(reply)
+    _CHAT["seen"] = newest
+
+
+def heard(event) -> str | None:
+    """A redemption of the picked reward: its text picks the filter (or a surprise)."""
+    settings = dict(_SETTINGS)
+    if not settings or event.kind != "redeem" or event.platform != "twitch" or not REWARD.id \
+            or event.reward_id != REWARD.id:
+        return None
+    if why := community.gated(event, KIND, REWARD):
+        return why
+    name = filter_named(event.text) or random.choice([k for k, _ in FILTERS])
+    REWARD.settle(event.ref, True)
+    wear(name, event.user)
+    _say(f"{event.user} gave the streamer {NAMES[name]}!")
+    return name
+
+
+def _heard(event) -> None:
+    try:
+        heard(event)
+    except Exception:
+        log.debug("critter faces: a redemption couldn't be read", exc_info=True)
+
+
+EVENTS.listen(_heard)
+
+
+def _look(api) -> None:
+    try:
+        read_chat(api, time.monotonic())
+    except Exception:
+        log.debug("critter faces: chat couldn't be read", exc_info=True)
+
+
+_TIMER = community.every(1000, _look)
+
+
+# The leaf --------------------------------------------------------------------------------------------------------
+
+# The part of the Preview's canvas (x, y, wide, high) a gallery picture shows: the face close up, or with room for what's
+# on the head.
+CLOSE, ROOMY, TALL, WHOLE = (658, 234, 620, 490), (523, 85, 890, 703), (448, 0, 1040, 822), (340, 40, 1240, 980)
+TILE = {**dict.fromkeys((*TOUCH, "skull", "butterfly", "love", "shades", "glasses", "hearts", "stache", "mask"), CLOSE),
+        **dict.fromkeys(("bunny", "santa", "witch", "reindeer", "mushroom", "horns", "crown", "lion", "wigpink", "wigcurly",
+                         "astronaut"), TALL),
+        **dict.fromkeys(FRUIT, WHOLE)}
+SEEN = {"at": float("-inf")}  # when a Critter Faces leaf was last drawn: the gallery's Preview shows the camera then
+
+
+def tile(key: str, detail: float = 0.35):
+    """A gallery picture: the stand-in wearing one filter or beauty look (a QImage)."""
+    beauty = key if key in TOUCH else ""
+    image = CritterFacesSource.sample({"filter": "" if beauty else key, "beauty": beauty}, detail)
+    k = image.width() / W
+    return image.copy(*(round(v * k) for v in TILE.get(key, ROOMY)))
+
+
+def _stand_in(d, name: str, beauty: str = "", amount: float = 1.0) -> Look:
+    """The Preview's person (made up: tools/critter_art/models/face_person.py), as a camera would show them, with the
+    beauty look and the filter's face paint on. The fruit takes their place."""
+    info = ARTWORK.info()["stand_in"]
+    k = W / info["size"][0]
+    top = H - info["size"][1] * k
+
+    def picture(key: str, opacity: float = 1.0) -> None:
+        part = info["wearing"].get(key, {}) if key else {"file": info["file"], "at": (0, 0)}
+        image = ARTWORK.image(part["file"]) if part else None
+        if image is not None and opacity > 0:
+            was = d.opacity()
+            d.opacity(was * opacity)
+            d.image(f"cf:{part['file']}", image, part["at"][0] * k, top + part["at"][1] * k, image.width() * k, image.height() * k)
+            d.opacity(was)
+
+    def spot(p):
+        return (p[0] * k / W, (top + p[1] * k) / H)
+
+    if kind_of(name) != "fruit":
+        picture("")
+        if beauty in TOUCH:
+            picture("soft" if beauty == "soft" else "fresh", amount)
+            picture(beauty if beauty in MAKEUP else "none", amount)
+        picture(name or "none")
+    look = Look()
+    look.follow({"eyes": tuple(spot(p) for p in info["eyes"]), "top": spot(info["top"]), "chin": spot(info["chin"]),
+                 "mouth": spot(info["mouth"]), "mouth_open": 0.2, "skin": info["skin"]}, 0.0, W, H)
+    look.started = -1.0
+    look.bow = LEVEL  # a level head: the fruit isn't nodding
+    return look
+
+
+@register(KIND)
+class CritterFacesSource(Source):
+    label = "Critter Faces"
+    defaults = {"filter": "sloth", "beauty": "", "beauty_amount": 70, "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "pick_s": 30, "wait_s": 10,
+                "size": 100, "extras": True, "say_chat": True, "guest": ""}
+    ranges = {"cost": (0, 10_000_000, 50, ""), "pick_s": (5, 600, 5, "s"), "wait_s": (0, 600, 1, "s"),
+              "beauty_amount": (0, 100, 5, "%"), "size": (60, 160, 5, "%")}
+    choices = {"filter": (("", "None"),) + FILTERS, "beauty": (("", "None"),) + BEAUTY,
+               "guest": (("", "Same As Mine"),) + tuple(pair for pair in FILTERS if pair[0] not in FRUIT),
+               "background": (("black", "Black"), ("green", "Green"), ("blue", "Blue"), ("room", "My Room"))}
+    labels = {"filter": "Filter", "beauty": "Beauty", "beauty_amount": "Beauty Strength", "background": "Behind the Fruit", "chat_pick": "Chat Can Pick (!face)", "cost": "Each Pick Costs",
+              "reward_id": "Reward", "pick_s": "A Pick Lasts", "wait_s": "Wait Between Picks", "size": "Size",
+              "extras": "Moving Extras", "say_chat": "Say Each Pick In Chat", "guest": "A Guest's Filter"}
+    cards = (("Filter", ("filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")), ("Viewers", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s",
+                                                                  "say_chat")))
+    steps = (("Your Filter", ("filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
+             ("Viewers Pick", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s", "say_chat")))
+    hints = {"beauty": "Works on your camera before its own Color filters, so a strong color look won't quite match."}
+    step_platforms = {}
+    reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # picked from Tools → Rewards
+    sleeps = True
+    own_sprig = (W, H)
+    channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        s = {**cls.defaults, **settings}
+        name = str(s.get("filter") or "")
+        beauty, amount = beauty_of(s)
+        if simulation == "twitch:redeem":
+            name = "apple"
+        image, p = painted.canvas(W, H, detail)
+        try:
+            d = drawn.Drawn(W, H)
+            name = name if name in NAMES else ""
+            if name in FRUIT and (colour := BACKGROUNDS.get(str(s.get("background")))):
+                d.fill((*colour, 255), 0, 0, W, H)
+            look = _stand_in(d, name, beauty, amount)
+            draw_filter(d, name, look, 0.05, _n(s, "size", 100, 60, 160) / 100,
+                        bool(s.get("extras", True)), True, beauty, amount)
+            from PySide6.QtCore import QRectF
+
+            p.drawImage(QRectF(0, 0, W, H), d.paint())
+        finally:
+            p.end()
+        return image
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [("twitch:redeem", "A Viewer Picks Apple", "twitch"), ("chat:face", "!face bunny In Chat", "")]
+
+    def simulate(self, simulation: str) -> bool:
+        if simulation == "twitch:redeem":
+            wear("apple", "Moplet", 10)
+            return True
+        if simulation == "chat:face":
+            wear("bunny", "Fern", 10)
+            return True
+        return False
+
+    def __init__(self, source_id: str, settings: dict[str, Any]):
+        super().__init__(source_id, settings)
+        self._looks: dict[Any, Look] = {}
+        self._empty_sent = False
+        self.status = "no filter on"
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return W, H
+
+    def video_frame(self) -> np.ndarray | drawn.Drawn | None:
+        from sprigcast.core import faces
+
+        now = time.monotonic()
+        settings = {**self.defaults, **self.settings}
+        name = on_now(settings, now)
+        beauty, amount = beauty_of(settings)
+        SEEN["at"] = now
+        if not name and not beauty:
+            self.status = "no filter on"
+            self._looks.clear()
+            return self._empty()
+        kind = kind_of(name)
+        label = " and ".join(n for n in (NAMES.get(name), dict(BEAUTY).get(beauty)) if n)
+        # the finder looks at the camera only while a filter is on, with the face mesh for paint, fruit and beauty
+        guest_on = str(settings.get("guest") or "")
+        faces.want(1.5, now, detail=kind != "props" or bool(beauty) or name in REACTIONS + SHAPES
+                   or (guest_on in NAMES and (kind_of(guest_on) != "props" or guest_on in REACTIONS + SHAPES)))
+        for key, face in _match(self._looks, faces.latest(now=now), W, H):
+            self._looks.setdefault(key, Look()).follow(face, now, W, H)
+        for key in [k for k, look in self._looks.items() if now - look.seen > HOLD_S + FADE_S]:
+            del self._looks[key]
+        if not self._looks:
+            self.status = f"{label}: looking for your face"
+            return self._empty()
+        self.status = f"showing {label}"
+        if kind == "paint" and not engine_can():
+            self.status += " (ears only: face paint needs a newer SprigCast engine)"
+        elif kind == "fruit" and not engine_can():
+            self.status = f"{NAMES[name]} needs a newer SprigCast engine"
+        elif name in SHAPES and not warp_can():
+            self.status = f"{NAMES[name]} needs a newer SprigCast engine"
+        elif beauty and not beauty_can():
+            self.status += f" ({dict(BEAUTY)[beauty]} needs a newer SprigCast engine)"
+        self._empty_sent = False
+        ARTWORK.tidy()
+        size = _n(self.settings, "size", 100, 60, 160) / 100
+        extras = bool(self.settings.get("extras", True))
+        d = drawn.Drawn(W, H)
+        if kind == "fruit":
+            behind_fruit(d, self._looks.values(), now, str(self.settings.get("background", "black")))
+        # a second face in view is a guest, and can wear a filter of their own (user 2026-12-24: "the more filters"). The
+        # biggest face is the streamer's. Fruit covers the whole camera, so with fruit on everybody is fruit.
+        guest = str(settings.get("guest") or "")
+        guest = guest if guest in NAMES and guest not in FRUIT and kind != "fruit" else name
+        mine = max(self._looks.values(), key=lambda look: look.v.get("tall", 0.0))
+        for look in self._looks.values():
+            draw_filter(d, name if look is mine else guest, look, now, size, extras, False, beauty, amount)
+        return d if drawn.wanted() else d.picture()
+
+    def _empty(self):
+        if self._empty_sent:
+            return None
+        self._empty_sent = True
+        return painted.clear_frame(W, H)
+
+
+# Apps --------------------------------------------------------------------------------------------------------------
+
+def _wear(api, data):
+    if not any(s.kind == KIND for s in api.col.sources):
+        raise ApiError("not_found", "Add Critter Faces first (+ → Plugins → Critter Faces).")
+    name = filter_named(str(data.get("face") or ""))
+    if name is None:
+        raise ApiError("bad_request", "Filters: " + ", ".join(k for k, _ in FILTERS))
+    wear(name, str(data.get("name") or ""), _n(data, "seconds", 30, 1, 3600))
+    return {"filter": name}
+
+
+def _off(api, data):
+    with _LOCK:
+        PICK.clear()
+    return {}
+
+
+register_action("faces.wear", "Put on a Critter Faces filter for a while.",
+                {"face": "a face (" + ", ".join(k for k, _ in FILTERS) + ")",
+                 "seconds": "?how long (30)", "name": "?who picked it"}, _wear)
+register_action("faces.off", "Take a viewer's Critter Faces pick off now (your own filter comes back).", {}, _off)
+
+
+# The gallery -------------------------------------------------------------------------------------------------------
+
+def _open_gallery(window) -> None:
+    from sprigcast.app.face_filters_window import open_face_filters
+
+    open_face_filters(window)
+
+
+def _menu(api, source, add):
+    if source is not None and source.kind == KIND:
+        add("Open the Gallery…", lambda: _open_gallery(getattr(api.host, "w", None) or api.host))
+
+
+register_item_menu(_menu)
+
+
+def _from_settings(_values: dict[str, Any], _secrets: dict[str, str], dialog=None) -> None:
+    """The settings pop-up's Open the Gallery: it closes the pop-up (both change the same leaf) and opens over the window."""
+    from PySide6.QtCore import QTimer
+
+    window = dialog.parentWidget() if dialog is not None else None
+    while window is not None and not hasattr(window, "collection"):
+        window = window.parentWidget()
+    if window is not None:
+        dialog.reject()
+        QTimer.singleShot(0, window, lambda: _open_gallery(window))
+
+
+CritterFacesSource.card_buttons = {"Filter": (("Open the Gallery", _from_settings),)}

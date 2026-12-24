@@ -73,6 +73,18 @@ uniform float sil_boost;
 uniform float sil_px;       // the halo's size in canvas pixels
 uniform float blackout;     // 0 .. 1 toward black, keeping the outline
 uniform float veil_level;   // what blackout covers it with: 0 black (Hide It) .. 1 white (a flash)
+// The Backdrop filter, set by the native engine only (gl_compositor.cpp): the Python engine leaves bg_mode at 0.
+uniform int bg_mode;             // 0 off, 1 the room taken out, 2 blurred, 3 a picture
+uniform sampler2D person_mask;   // 1 = the person
+uniform sampler2D backdrop;      // the blurred room, or the picture
+uniform bool has_backdrop;
+uniform vec4 seg_map;            // the picture's uv into person_mask's (and the blurred room's): scale xy, offset zw
+uniform vec4 back_map;           // the quad's local into the picture's uv
+uniform float bg_edge;           // 0 sharp .. 1 soft
+uniform float bg_cut;            // where the mask is cut
+uniform float bg_gamma;          // the person's own light
+uniform float bg_light;
+uniform float bg_room_light;     // what shows behind them
 in vec2 uv;
 in vec2 local;
 out vec4 color;
@@ -267,6 +279,13 @@ vec4 blurred(vec2 st, vec2 r) {
     return premul ? acc : vec4(acc.rgb / max(acc.a, 0.0001), acc.a);
 }
 
+// How much of the picture at `st` is the person (the Backdrop filter), the mask's edge softened to taste.
+float person(vec2 st) {
+    float m = textureLod(person_mask, st * seg_map.xy + seg_map.zw, 0.0).r;
+    float e = mix(0.04, 0.4, bg_edge);
+    return smoothstep(bg_cut - e, bg_cut + e, m);
+}
+
 // How much a key leaves of a colour (1 = keep).
 float key_keep(vec3 rgb) {
     if (key_mode == 1) {
@@ -286,8 +305,12 @@ float body(vec2 l) {
     if (l.x < 0.0 || l.y < 0.0 || l.x > 1.0 || l.y > 1.0) {
         return 0.0;
     }
-    vec4 c = src(mix(uv_rect.xy, uv_rect.zw, l));
+    vec2 at = mix(uv_rect.xy, uv_rect.zw, l);
+    vec4 c = src(at);
     float a = c.a;
+    if (bg_mode == 1) {
+        a *= person(at);
+    }
     if (key_mode > 0) {
         a *= key_keep(premul && c.a > 0.0 ? c.rgb / c.a : c.rgb);
     }
@@ -396,6 +419,18 @@ void main() {
     }
     if (premul && c.a > 0.0) {
         c.rgb /= c.a;
+    }
+    if (bg_mode > 0) {  // the Backdrop filter: the person stays, the room goes, blurs or becomes a picture
+        float m = person(st);
+        c.rgb = clamp(pow(max(c.rgb, 0.0), vec3(bg_gamma)) + bg_light, 0.0, 1.0);
+        if (bg_mode == 1 || !has_backdrop) {
+            c.a *= m;
+        } else {
+            vec2 bt = bg_mode == 2 ? st * seg_map.xy + seg_map.zw : local * back_map.xy + back_map.zw;
+            vec4 b = textureLod(backdrop, bt, 0.0);
+            b.rgb = clamp(b.rgb + bg_room_light, 0.0, 1.0);
+            c = mix(b, c, m);
+        }
     }
     if (sharpen > 0.0) {
         vec2 px = tpx;

@@ -49,8 +49,9 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "instant_replay", "name": "Instant Replay", "version": 70, "adds": "Source",
+PLUGIN = {"id": "instant_replay", "name": "Instant Replay", "version": 71, "adds": "Source",
           "works_with": "Any game, camera or screen in SprigCast",
+          "needs": ("More Angles: a graphics-card encoder",),
           "about": "Play the last few seconds of your game (and camera) back on stream, with a replay wipe.",
           "new": "A simpler settings page in steps: what it replays, the corner and more angles, chat, then Pick a Look."}
 

@@ -158,7 +158,7 @@ class Switch(QCheckBox):
         p.setPen(Qt.PenStyle.NoPen)
         on = self.isChecked()
         track = QColor(theme.ACCENT if on else theme.EDGE_STRONG)
-        knob_color = QColor("#ffffff" if on else theme.MUTED)
+        knob_color = QColor("#ffffff" if on else theme.PEARL)  # (0.8 flat, Petal 407) a light knob in both themes
         if not self.isEnabled():
             track.setAlpha(110)
             knob_color.setAlpha(170)

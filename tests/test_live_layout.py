@@ -319,7 +319,8 @@ def test_both_shape_tabs_stay_whole_when_the_words_run_wider_than_planned(app, t
         w.resize(1900, 1000)
         for _ in range(10):
             app.processEvents()
-        assert not w._tools_level and tabs.tabText(0).startswith("Horizontal")
+        # (0.8) Bloom › Sprig shares the row now: with these long words the sizes may rest, the names come back
+        assert w._tools_level <= 1 and tabs.tabText(0).startswith("Horizontal")
     finally:
         w.close()
 

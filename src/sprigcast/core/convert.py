@@ -320,7 +320,7 @@ def _source(obs: dict[str, Any], audio_devices: list[str] | None, notes: list[st
         _missed("source", kind)
         return None
     if out is None:
-        notes.append(f"{name}: {kind or 'this kind of source'} has no match in SprigCast yet.")
+        notes.append(f"{name}: {kind_words(kind)} has no match in SprigCast yet.")
         _missed("source", kind)
         return None
     sk, settings = out
@@ -347,6 +347,27 @@ def _source(obs: dict[str, Any], audio_devices: list[str] | None, notes: list[st
 SOUND_SHAPED = ("audio_input", "audio_output", "app_audio", "media", "browser")
 OBS_FORCE_MONO = 1 << 1  # OBS's source flag
 OBS_ALL_TRACKS = 0b111111
+
+
+# Sources OBS (or a plugin) names by code: the words people know them by in the import report (Petal 0.7)
+KIND_WORDS = {"vlc_source": "VLC Video Source", "ndi_source": "NDI Source", "spectralizer": "Spectralizer",
+              "obs_shaderfilter": "Shader", "text_ft2_source": "Text (FreeType 2)", "text_ft2_source_v2": "Text (FreeType 2)",
+              "obs_audio_wave": "Audio Wave", "streamfx-source-mirror": "StreamFX Mirror", "teleport-source": "Teleport",
+              "decklink-input": "Blackmagic Device", "syphon-input": "Syphon Client", "jack_output_capture": "JACK Input"}
+
+
+def kind_words(kind: str | None) -> str:
+    """A source kind in plain words: "vlc_source" is "the VLC Video Source"; one we don't know reads as words."""
+    if not kind:
+        return "this kind of source"
+    known = KIND_WORDS.get(kind)
+    if known is None:
+        words = kind.replace("-", " ").replace("_", " ").strip()
+        for end in (" source", " input", " capture"):
+            if words.endswith(end):
+                words = words[: -len(end)]
+        known = " ".join(w.upper() if len(w) <= 3 else w.capitalize() for w in words.split()) + " Source"
+    return f"the {known}"
 
 
 def _slide_box(custom: Any) -> dict[str, int]:

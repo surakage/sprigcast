@@ -28,9 +28,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "cover_art", "name": "Cover Art", "version": 70, "adds": "Source",
+PLUGIN = {"id": "cover_art", "name": "Cover Art", "version": 71, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch or Kick category",
+          "needs": ("The internet, to fetch the category's cover",),
           "about": "The box art of the game you're streaming in, from Twitch or Kick, kept up to date by itself.",
           "new": "A simpler settings page in steps: where it reads your category, then Pick a Look."}
 
