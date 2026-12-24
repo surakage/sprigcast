@@ -120,6 +120,7 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
     "chat_walkers": ("command", "walker"),
     "text_to_speech": ("chat_command", "tts"),
     "word_bloom": ("command", "bloom"),
+    "canopy_quiz": ("command", "quiz"),
     "wheel_puzzle": ("command", "wheel"),
 }
 # A plugin's words that can't be renamed. Chat Walkers' !jump !wave !dance !sleep were missing, so typo help
@@ -134,7 +135,7 @@ PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishmen
 PLUGIN_ASKS: dict[str, tuple[str, str, str]] = {"video_requests": ("chat_command", "vr", ""),
                                                 "instant_replay": ("chat_command", "replay", "chat_on")}
 PLUGIN_NAMES = {"critter_catch": "Critter Catch", "chat_walkers": "Chat Walkers", "text_to_speech": "Text to Speech",
-                "punishments": "Punishments", "word_bloom": "Word Bloom", "video_requests": "Video Requests",
+                "punishments": "Punishments", "word_bloom": "Word Bloom", "canopy_quiz": "Canopy Quiz", "video_requests": "Video Requests",
                 "instant_replay": "Instant Replay", "wheel_puzzle": "Lucky Leaf Wheel"}
 
 # Groups (user 2026-12-13 "ability to organize by type and ability to minimize and maximize type along with

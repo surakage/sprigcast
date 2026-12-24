@@ -13,6 +13,7 @@
 
 #include "shader_compositor.h"
 #include "shader_draw.h"
+#include "shader_face.h"
 #include "shader_nv12.h"
 #include "shader_repack.h"
 #include "shader_transition.h"
@@ -44,6 +45,7 @@ int main(int argc, char **argv) {
         {"nv12", NV12_HLSL, sizeof NV12_HLSL - 1},
         {"repack", REPACK_HLSL, sizeof REPACK_HLSL - 1},
         {"transition", TRANSITION_HLSL, sizeof TRANSITION_HLSL - 1},
+        {"face", FACE_HLSL, sizeof FACE_HLSL - 1},
         {"segmenter", SEGMENTER_HLSL, sizeof SEGMENTER_HLSL - 1, true},
     };
     std::vector<std::pair<const char *, const char *>> drawing = {{"vs_main", "vs_4_0"}, {"ps_main", "ps_4_0"}};

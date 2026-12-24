@@ -20,7 +20,8 @@ chat-walkers-wins.json beside the account's other boards: !wins says yours, !cha
 
 Nothing is held back while it runs: points move only at the end of a duel (loser to winner) and as each walker is
 knocked out (to the pot, paid to the winner), so a viewer who leaves never loses more than they had, and nothing
-needs refunding. Points won count toward the leaderboard as earned. With Points on, the winner also gets the Win
+needs refunding. Points won from other viewers (stakes, entries) don't count as earned on the monthly board (Tansy, PR 2322); the
+Win Bonus does. With Points on, the winner also gets the Win
 Bonus (user 2026-12-17), made up rather than taken from anyone, so even a friendly duel or a free royale pays.
 
 The picture reads state(now): a plain dict (see Arena.state). Used on the render thread only (chat_walkers reads
@@ -116,6 +117,22 @@ def _save(bank) -> None:
             bank.save_points()
         except Exception:  # noqa: BLE001 (saved with the next points save anyway)
             pass
+
+
+def _pay(bank, key: str, name: str, moved: int, bonus: int) -> int:
+    """Give a winner what they won: `moved` points came from other viewers (stakes, entries), so they don't count as
+    earned on the monthly board, or betting often would climb it (Tansy, PR 2322); the Win Bonus is made up for
+    them, so it does. The whole amount."""
+    if bank is None:
+        return 0
+    if moved > 0:
+        try:
+            bank.add_points(key, moved, name, earned=False)
+        except TypeError:  # (a Chat Bot from before earned=False)
+            bank.add_points(key, moved, name)
+    if bonus > 0:
+        bank.add_points(key, bonus, name)
+    return max(0, moved) + max(0, bonus)
 
 
 def _take(bank, key: str, amount: int) -> int:
@@ -396,9 +413,8 @@ def tick(arena: Arena, now: float, say, rnd=random, quiet_start: bool = False) -
         loser = arena.bouts[0]["loser"] if arena.bouts else rnd.choice(arena.fighters)
         winner = next(k for k in arena.fighters if k != loser)
         took = _take(bank, loser, arena.stake)
-        won = took + (arena.bonus if bank is not None else 0)
+        won = _pay(bank, winner, arena.names[winner], took, arena.bonus)
         if won:
-            bank.add_points(winner, won, arena.names[winner])
             arena.changes.append((winner, won, now))
         if took:
             arena.changes.append((loser, -took, now))
@@ -449,9 +465,8 @@ def tick(arena: Arena, now: float, say, rnd=random, quiet_start: bool = False) -
             _next_round(arena, now, rnd)
             return
         winner = arena.fighters[0]
-        won = arena.pot + arena.bonus if bank is not None and not winner.startswith(HOUSE) else 0
+        won = _pay(bank, winner, arena.names[winner], arena.pot, arena.bonus) if not winner.startswith(HOUSE) else 0
         if won:
-            bank.add_points(winner, won, arena.names[winner])
             arena.changes.append((winner, won, now))
         _save(bank)
         count_win(winner, arena.names[winner], "royale")
@@ -519,7 +534,7 @@ def _teams_won(arena: Arena, now: float, say, bank, team: int) -> None:
     got = share + arena.bonus if bank is not None else 0
     for key in viewers:
         if got:
-            bank.add_points(key, got, arena.names[key])
+            _pay(bank, key, arena.names[key], share, arena.bonus)
             arena.changes.append((key, got, now))
         count_win(key, arena.names[key], "team")
     _save(bank)
@@ -561,9 +576,8 @@ def _cup_tick(arena: Arena, now: float, say, rnd, bank) -> None:
             arena.ahead, arena.match = [], 0
         if len(arena.bracket[-1]) == 1:
             champ = arena.bracket[-1][0]
-            won = arena.pot + arena.bonus if bank is not None and not champ.startswith(HOUSE) else 0
+            won = _pay(bank, champ, arena.names[champ], arena.pot, arena.bonus) if not champ.startswith(HOUSE) else 0
             if won:
-                bank.add_points(champ, won, arena.names[champ])
                 arena.changes.append((champ, won, now))
             _save(bank)
             count_win(champ, arena.names[champ], "cup")
