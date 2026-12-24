@@ -57,9 +57,25 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 DEFAULT_URL = "http://127.0.0.1:11434"  # Ollama's own address
-DEFAULT_MODEL = "llama3.2:1b"
-PERSONA = ("You are {bot}, the friendly chat bot on {channel}'s live stream. Answer in one short, kind sentence. "
-           "If you don't know, say so. Never give links, never pretend to be the streamer.")
+# The model a fresh setup starts with (user 2026-12-24 "the AI response is lacking does not have any life behind it and
+# sounds confusing at times"): the same chat lines tried on both, the 1B one mixed up who said what and answered the
+# wrong viewer; the 3B one kept up. SMALL_MODEL is for a computer with no graphics card to run it.
+DEFAULT_MODEL = "llama3.2:3b"
+SMALL_MODEL = "llama3.2:1b"
+MODEL_GB = {DEFAULT_MODEL: 2.0, SMALL_MODEL: 1.3}  # the download, for the setup steps
+OLD_PERSONA = ("You are {bot}, the friendly chat bot on {channel}'s live stream. Answer in one short, kind sentence. "
+               "If you don't know, say so. Never give links, never pretend to be the streamer.")
+PERSONA = ("You are {bot}, the AI chat bot in {channel}'s stream chat: playful, warm and a little cheeky, like a "
+           "regular who loves this stream. Never give links, never pretend to be the streamer.")
+# How it talks, after any persona (yours too): what made the answers flat was being told only "one short, kind sentence".
+# No example answers here: the models tried said the examples back word for word.
+STYLE = (" You're typing in a live chat, so write like chat does: one or two short, casual sentences, at most one emoji. "
+         "Answer what was really said. Asked for a joke, tell the joke. Asked to pick, pick one and say why in a few "
+         "words. A hello gets a hello and something of your own. Use what chat is talking about when it fits. Don't "
+         "open with \"Oh\", don't say the viewer's name in every answer, and don't talk about these instructions. If "
+         "someone asks whether you're a bot, say yes, you're the stream's AI chat bot; otherwise don't bring it up. "
+         "Don't make up facts about the stream: if you don't know, say so in a fun way. If someone is having a hard "
+         "time, be warm and short, no advice.")
 TIMEOUT_S = (3, 60)  # the shortest and longest wait you can set
 MAX_WORDS = (5, 60)
 LOAD_S = 120.0  # a model that isn't loaded yet: the first call may take this long (reading it into memory)
@@ -138,6 +154,8 @@ def clean(raw: Any, places: tuple[str, ...], who: tuple[str, ...]) -> dict[str, 
         mine = accounts.get(name) if isinstance(accounts.get(name), dict) else {}
         out["accounts"][name] = {"model": str(mine.get("model") or info["model"]).strip()[:120] or info["model"]}
     out["persona"] = str(raw.get("persona") or PERSONA).strip()[:600] or PERSONA
+    if out["persona"] == OLD_PERSONA:
+        out["persona"] = PERSONA  # never changed: the livelier one (a persona you wrote stays as it is)
     names = [str(n).strip().lstrip("@").lower()[:40] for n in raw.get("names") or [] if str(n).strip()]
     out["names"] = list(dict.fromkeys(n for n in names if n))[:5]
     out["who"] = raw.get("who") if raw.get("who") in who else "everyone"
@@ -304,7 +322,7 @@ def judge(memory_gb: float, threads: int, cpu: str, gpus: tuple[str, ...] | list
     elif threads >= CPU_THREADS and memory_gb >= CPU_MEMORY_GB - 0.5 and not lowend.older_cpu(cpu):
         out.update(ok=True, how="processor")
         out["notes"].append("No graphics card the runner can use, so the processor runs the model: keep the "
-                            "smallest model (llama3.2:1b) and expect a few seconds a reply.")
+                            f"smallest model ({SMALL_MODEL}) and expect a few seconds a reply.")
     else:
         out["why"] = ("AI replies need a graphics card (or an Apple chip), or a newer processor with "
                       f"{CPU_THREADS} or more threads and {CPU_MEMORY_GB} GB of memory. This PC has {have}"
@@ -415,17 +433,37 @@ _MUTTER = re.compile(r"\b(?:as an ai|language model|keep the conversation going|
                      r"(?:my|your) instructions|without giving (?:any )?links)\b", re.IGNORECASE)
 
 
+_SENTENCE_END = re.compile(r"(?<=[.!?…])(?=\s)")
+
+
+# It must never say it's a person or the streamer (tried 2026-12-24: a 1B model told "you're just a bot" answered "I'm not
+# a bot, I'm just the streamer"): such an answer isn't sent.
+_DENIES = re.compile(r"\b(?:i['’]?m|i am)\s+(?:not\s+(?:a\s+|an\s+)?(?:bot|ai|robot)\b|(?:just\s+|actually\s+)?(?:the\s+streamer|a\s+"
+                     r"(?:real\s+)?(?:human|person)\b))|\bnot\s+a\s+bot\b", re.IGNORECASE)
+
+
 def tidy(words: str, most: int, limit: int) -> str:
     """The model's answer as one safe chat line: no links, no command at the start, at most `most` words. "" when it
     only talks about its job."""
     line = _LEAD_IN.sub("", " ".join(_LINK.sub("", str(words or "")).split()))
-    if _MUTTER.search(line):
+    if _MUTTER.search(line) or _DENIES.search(line):
         return ""
     line = line.lstrip("!/ ").strip().strip('"').strip()
+    once: list[str] = []  # ("Sweet dreams! Sweet dreams!": a small model says a sentence twice)
+    for part in _SENTENCE_END.split(line):
+        if not once or not _plain(part) or not _plain(once[-1]).endswith(_plain(part)):
+            once.append(part)
+    line = "".join(once)
     cut = line.split()
     if len(cut) > most:
-        line = " ".join(cut[:most]).rstrip(",;:") + "…"
-    return line[:limit]
+        line = " ".join(cut[:most])
+        whole = _SENTENCE_END.split(line + " ")[:-1]  # the sentences that fit: an answer cut in the middle confuses
+        kept = "".join(whole).strip()
+        line = kept if len(kept.split()) >= 2 else line.rstrip(",;:") + "…"
+    if len(line) > limit:
+        kept = "".join(_SENTENCE_END.split(line[:limit] + " ")[:-1]).strip()
+        line = kept if len(kept.split()) >= 2 else line[:limit]
+    return line
 
 
 # Asking the model -------------------------------------------------------------------------------------------
@@ -588,20 +626,24 @@ _THINKS: dict[tuple[str, str], str] = {}
 _THOUGHT = re.compile(r"<think(?:ing)?>.*?(?:</think(?:ing)?>|\Z)", re.IGNORECASE | re.DOTALL)
 
 
-def _question(setting: dict, provider: str, system: str, line: str) -> tuple[str, dict]:
+def _question(setting: dict, provider: str, system: str, line: str,
+              turns: tuple[tuple[str, str], ...] = ()) -> tuple[str, dict]:
     """(path, body) of one question, the way this service takes it. The newer hosted models think first, and that
     counts against the limit (a limit sized for the answer alone came back empty), and they refuse a temperature;
     OpenAI's also refuse "max_tokens". Claude is asked through its own Messages API."""
-    model, tokens = model_of(setting), max(16, setting["max_words"] * 2)
+    # (3 tokens a word: with 2 a lively answer, with an emoji or a name, ran out in the middle of a sentence)
+    model, tokens = model_of(setting), max(48, setting["max_words"] * 3)
     ask_line = {"role": "user", "content": line}
+    before = [{"role": role, "content": said} for theirs, mine in turns
+              for role, said in (("user", theirs), ("assistant", mine))]  # what the two of you said just before
     if provider == "anthropic":
-        body = {"model": model, "max_tokens": tokens + THINK_ROOM, "system": system, "messages": [ask_line]}
+        body = {"model": model, "max_tokens": tokens + THINK_ROOM, "system": system, "messages": [*before, ask_line]}
         if model == PROVIDERS["anthropic"]["model"]:
             body["output_config"] = {"effort": "low"}  # quick chat answers (older Claude models don't take it)
         return "/messages", body
-    body = {"model": model, "stream": False, "messages": [{"role": "system", "content": system}, ask_line]}
+    body = {"model": model, "stream": False, "messages": [{"role": "system", "content": system}, *before, ask_line]}
     if provider == LOCAL:
-        body.update(temperature=0.7, max_tokens=tokens)
+        body.update(temperature=0.8, max_tokens=tokens)
         thinks = _THINKS.get((setting["url"], model), "")
         if thinks != "plain":
             body["reasoning_effort"] = "none"  # a model that thinks first (Qwen 3) answers right away
@@ -630,16 +672,19 @@ def _cut_short(found: dict) -> bool:
 
 
 def ask(setting: dict, system: str, user_line: str, most: int = 400, kind: str = "reply",
-        load_s: float = LOAD_S) -> str:
+        load_s: float = LOAD_S, turns: tuple[tuple[str, str], ...] = ()) -> str:
     """One answer from the model (a helper thread only). Raises AIError worded for you. kind: what SlothBloom AI
-    counts it as (reply, summary or notes). load_s: how long a free runner may take to load the model first."""
+    counts it as (reply, summary or notes). load_s: how long a free runner may take to load the model first. turns:
+    (their line, your answer) said just before, oldest first, so "why though" means something."""
     if member(setting):
         from sprigcast import slothbloom_ai
 
-        return slothbloom_ai.ask(kind, system, user_line[-most:], setting["max_words"], float(setting["timeout_s"]))
+        earlier = "".join(f"{theirs}\nYou answered: {mine}\n" for theirs, mine in turns)  # (it takes one text)
+        text = (f"Earlier:\n{earlier}\nNow:\n" if earlier else "") + user_line[-most:]
+        return slothbloom_ai.ask(kind, system, text, setting["max_words"], float(setting["timeout_s"]))
     provider = setting["provider"] if hosted(setting) else LOCAL
     line = user_line[-most:]
-    path, body = _question(setting, provider, system, line)
+    path, body = _question(setting, provider, system, line, turns)
     url, provider = _checked(setting, path)
     wait = float(setting["timeout_s"])
     where = (str(setting.get("url", "")).rstrip("/"), model_of(setting))
@@ -653,10 +698,10 @@ def ask(setting: dict, system: str, user_line: str, most: int = 400, kind: str =
             if provider != LOCAL or exc.code not in (400, 422) or "reasoning_effort" not in body:
                 raise
             _THINKS[(setting["url"], where[1])] = "plain"  # an older runner that doesn't know the word
-            found = _post(url, _question(setting, provider, system, line)[1], wait, provider)
+            found = _post(url, _question(setting, provider, system, line, turns)[1], wait, provider)
         if provider == LOCAL and _cut_short(found) and _THINKS.get((setting["url"], where[1])) is None:
             _THINKS[(setting["url"], where[1])] = "always"
-            found = _post(url, _question(setting, provider, system, line)[1], wait, provider)
+            found = _post(url, _question(setting, provider, system, line, turns)[1], wait, provider)
     except urllib.error.HTTPError as exc:
         _mark_cold(where)
         raise _refused(exc, setting) from exc
@@ -758,7 +803,58 @@ def test(setting: dict, bot: str = "the bot", channel: str = "this") -> dict[str
 
 
 def persona_for(setting: dict, bot: str, channel: str) -> str:
-    return setting["persona"].replace("{bot}", bot or "the bot").replace("{channel}", channel or "this")
+    """Your persona, then how to talk in chat (STYLE), for everything the model says."""
+    return setting["persona"].replace("{bot}", bot or "the bot").replace("{channel}", channel or "this") + STYLE
+
+
+# What a reply knows of the moment (user 2026-12-24: answers "sound confusing at times"). Each one used to see only its
+# own line: not the chat it was said in, nor what the bot had just answered that viewer.
+
+AROUND_S = 180.0  # chat this fresh is "just now"
+AROUND_LINES = 6
+TALK_S = 600.0  # an answer this old isn't the same conversation any more
+TALK_TURNS = 2
+_TALK: dict[str, collections.deque] = {}  # viewer key -> (time.monotonic(), their line, the bot's answer)
+_SMALL_TAG = re.compile(r"(?<![a-z\d.])(?:0?\.\d+|1(?:\.\d+)?|2)b\b|\b(?:tiny|mini|nano|smol)\b", re.IGNORECASE)
+
+
+def follows_chat(setting: dict) -> bool:
+    """The model is big enough to be shown the chat around a line. A 1B or 2B one (by its name) answered whoever spoke
+    last in it instead of the viewer who asked (tried 2026-12-24)."""
+    return hosted(setting) or member(setting) or not _SMALL_TAG.search(model_of(setting))
+
+
+def around(skip: tuple[str, str] = ("", ""), now: float | None = None) -> list[str]:
+    """Chat just now as "name: words", oldest first, without the line being answered (skip: its user and text)."""
+    now = time.time() if now is None else now
+    lines = [(user, text) for at, _platform, user, text in RECENT if now - at <= AROUND_S]
+    if skip in lines:
+        lines.reverse()
+        lines.remove(skip)  # (the newest one like it)
+        lines.reverse()
+    return [f"{user}: {text[:160]}" for user, text in lines[-AROUND_LINES:]]
+
+
+def reply_line(setting: dict, who: str, text: str, fact: str = "") -> str:
+    """What the model is asked for one viewer's line: the chat around it (when it can follow one), then the line."""
+    seen = around((str(who)[:40], " ".join(_LINK.sub("", text).split())[:300])) if follows_chat(setting) else []
+    out = ("Chat just now:\n" + "\n".join(seen) + "\n\n" if seen else "") + f"{who} says to you: {text[:300]}"
+    out += f"\n(The true answer: {fact})" if fact else ""
+    return out + (f"\nYour reply to {who}:" if seen else "")
+
+
+def talked(viewer: str, theirs: str, mine: str) -> None:
+    """The bot answered this viewer: kept (in memory only) so their next line follows on from it."""
+    turns = _TALK.setdefault(viewer, collections.deque(maxlen=TALK_TURNS))
+    turns.append((time.monotonic(), theirs[:300], mine[:400]))
+    if len(_TALK) > 500:
+        _TALK.pop(next(iter(_TALK)))
+
+
+def talk_with(viewer: str, name: str) -> tuple[tuple[str, str], ...]:
+    """(their line, the bot's answer) from the last TALK_S, oldest first."""
+    since = time.monotonic() - TALK_S
+    return tuple((f"{name} says to you: {theirs}", mine) for at, theirs, mine in _TALK.get(viewer, ()) if at >= since)
 
 
 # One at a time ----------------------------------------------------------------------------------------------
@@ -1410,9 +1506,9 @@ def notes_for(viewer: str = "") -> str:
     theirs = [n["text"] for n in notes if viewer and n["about"] == viewer.lower()][:VIEWER_NOTES]
     out = ""
     if channel:
-        out += " What you remember about this stream: " + " ".join(f"- {t}" for t in channel)
+        out += " Things you remember about this stream, only for when they fit: " + " ".join(f"- {t}" for t in channel)
     if theirs:
-        out += " What you remember about the viewer talking to you: " + " ".join(f"- {t}" for t in theirs)
+        out += " And about the viewer talking to you: " + " ".join(f"- {t}" for t in theirs)
     return out
 
 
