@@ -20,7 +20,6 @@ def lin(h):
     h=h.lstrip('#');return tuple(((c/12.92) if c<=.04045 else ((c+.055)/1.055)**2.4) for c in (int(h[i:i+2],16)/255 for i in(0,2,4)))
 # Matte and a little muted (the streamer asked for no shine): only the eyes still catch the light.
 MOST=int(os.environ.get("MOST","5"))  # (a corner a pixel at 75 pixels a unit)
-FINER=int(os.environ.get("FINER","0"))  # (the meme scenes are seen larger: finer edges between two colours)
 WET=("eye","gl","lm")
 DULL,DIM=float(os.environ.get("DULL",".90")),float(os.environ.get("DIM",".95"))
 def soften(c):
@@ -77,7 +76,7 @@ def mesh(name,parent,vs,fs,m,smooth=True,tint=None,sub=0):
 import bmesh
 def ball(name,parent,loc,r,m,shape=None,det=5,tint=None):
     """An ellipsoid of radii r, pushed about by shape(unit direction, point) -> point."""
-    det=min(det+FINER,MOST);bm=bmesh.new();bmesh.ops.create_icosphere(bm,subdivisions=det,radius=1);bm.verts.ensure_lookup_table()
+    det=min(det,MOST);bm=bmesh.new();bmesh.ops.create_icosphere(bm,subdivisions=det,radius=1);bm.verts.ensure_lookup_table()
     vs=[]
     for v in bm.verts:
         n=v.co.normalized();p=Vector((n.x*r[0],n.y*r[1],n.z*r[2]))

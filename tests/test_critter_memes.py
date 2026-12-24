@@ -339,9 +339,6 @@ def test_the_free_templates_are_free_small_and_can_be_captioned(memes):
     notice = (m.TEMPLATES / "NOTICE.txt").read_text("utf-8")
     for t in rows:
         assert t["artist"] and t["name"], t["id"]
-        if t["licence"] == "SprigCast's own":
-            assert t["id"].startswith("critter-") and t["name"] in notice
-            continue
         assert t["licence"].startswith(("CC0", "Public domain")), t["id"]
         assert t["source"].startswith("https://commons.wikimedia.org/") and t["source"] in notice, t["id"]
     assert {p.stem for p in m.TEMPLATES.glob("*.webp")} == (
@@ -392,20 +389,21 @@ def test_a_gif_plays_lightly_and_goes_on_the_wall_as_a_gif(memes, tmp_path):
     leaf.stop()
 
 
-def test_our_critters_act_out_memes_and_some_of_them_move(memes):
-    """(user 2026-12-23 "critter versions but they have to look proper", "also gifs as well")"""
+def test_a_template_can_have_a_moving_picture_of_its_own(memes, tmp_path, monkeypatch):
+    """(user 2026-12-23 "also gifs as well") its still in the lists, its moving one on stream and in the preview."""
+    from PIL import Image
+
     m, _vr, _wallet, _said = memes
-    ours = [t for t in m.templates() if t["id"].startswith("critter-")]
-    assert len(ours) == 6 and m.templates()[:6] == ours  # seen first
-    moving = [t for t in m.templates() if t.get("moves")]
-    assert {t["id"] for t in moving} >= {"critter-boat", "critter-yell", "critter-buttons"}
-    listed = {row[0]: row for row in m.menu(m._SETTINGS)["templates"]}
-    for t in moving:
-        still, film = m._file_of(f"t:{t['id']}", {}), m._file_of(f"t:{t['id']}", {}, moving=True)
-        arts, held = m.moves(film)
-        assert still != film and len(arts) >= 8 and 1 <= held * len(arts) <= m.MOVES_S, t["id"]
-        assert listed[f"t:{t['id']}"][2] == 1  # the extension's preview plays it
-    assert len(listed["t:scream"]) == 2 and m._file_of("t:scream", {}, moving=True) == m._file_of("t:scream", {})
+    frames = [Image.new("RGB", (320, 320), (i * 20, 90, 120)) for i in range(12)]
+    frames[0].save(tmp_path / "boat.webp")
+    frames[0].save(tmp_path / "boat-alive.webp", save_all=True, append_images=frames[1:], duration=200, loop=0)
+    row = {"id": "boat", "name": "Boat", "file": "boat.webp", "moves": "boat-alive.webp"}
+    monkeypatch.setattr(m, "TEMPLATES", tmp_path)
+    monkeypatch.setattr(m, "_TEMPLATES", [[row, {"id": "still", "name": "Still", "file": "boat.webp"}]])
+    assert m.menu(m._SETTINGS)["templates"] == [["t:boat", "Boat", 1], ["t:still", "Still"]]
+    assert m._file_of("t:boat", {}).name == "boat.webp" and m._file_of("t:still", {}, moving=True).name == "boat.webp"
+    arts, held = m.moves(m._file_of("t:boat", {}, moving=True))
+    assert len(arts) == 12 and abs(held * len(arts) - 2.4) < 0.01
 
 
 def test_open_makes_your_own_folder_and_says_what_is_in_it(memes, tmp_path, monkeypatch):

@@ -125,7 +125,7 @@ _TEMPLATES: list = []
 
 def templates() -> list[dict[str, str]]:
     """The free meme templates that ship with SprigCast (user 2026-12-23 "commercial free meme templates ... just the
-    image"): our own critters, or CC0 or public domain, each with its source (templates.json beside them, and Third-party notices)."""
+    image"): CC0 or public domain, each with its source (templates.json beside them, and Third-party notices)."""
     if not _TEMPLATES:
         try:
             rows = json.loads((TEMPLATES / "templates.json").read_text("utf-8")).get("templates") or []
