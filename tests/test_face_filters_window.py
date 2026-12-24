@@ -67,7 +67,7 @@ def test_every_filter_has_a_tile_with_its_picture(cf):
 
     g.PICTURES.clear()
     w, _leaf, _host = window(cf)
-    assert set(w.tiles) == {k for k, _ in cf.FILTERS} | {"soft", "fresh", "glam"}
+    assert set(w.tiles) == {k for k, _ in cf.FILTERS} | {k for k, _ in cf.BEAUTY}
     while w._to_draw:
         w._draw_one()
     assert all(not g.PICTURES[key].isNull() for key in w.tiles)

@@ -11,7 +11,19 @@
   "love": "paint-love.webp",
   "butterfly": "paint-butterfly.webp",
   "glam": "paint-glam.webp",
-  "glam@deep": "paint-glam@deep.webp"
+  "glam@deep": "paint-glam@deep.webp",
+  "rosy": "paint-rosy.webp",
+  "rosy@deep": "paint-rosy@deep.webp",
+  "bold": "paint-bold.webp",
+  "bold@deep": "paint-bold@deep.webp",
+  "smoky": "paint-smoky.webp",
+  "smoky@deep": "paint-smoky@deep.webp",
+  "sunkissed": "paint-sunkissed.webp",
+  "sunkissed@deep": "paint-sunkissed@deep.webp",
+  "groomed": "paint-groomed.webp",
+  "groomed@deep": "paint-groomed@deep.webp",
+  "stubble": "paint-stubble.webp",
+  "stubble@deep": "paint-stubble@deep.webp"
  },
  "ears": {
   "bunny": [
@@ -1059,6 +1071,48 @@
     "at": [
      657,
      321
+    ]
+   },
+   "rosy": {
+    "file": "stand-in-rosy.webp",
+    "at": [
+     655,
+     326
+    ]
+   },
+   "bold": {
+    "file": "stand-in-bold.webp",
+    "at": [
+     657,
+     335
+    ]
+   },
+   "smoky": {
+    "file": "stand-in-smoky.webp",
+    "at": [
+     671,
+     314
+    ]
+   },
+   "sunkissed": {
+    "file": "stand-in-sunkissed.webp",
+    "at": [
+     655,
+     272
+    ]
+   },
+   "groomed": {
+    "file": "stand-in-groomed.webp",
+    "at": [
+     656,
+     309
+    ]
+   },
+   "stubble": {
+    "file": "stand-in-stubble.webp",
+    "at": [
+     654,
+     309
     ]
    },
    "soft": {

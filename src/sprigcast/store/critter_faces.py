@@ -41,7 +41,8 @@ shows on light skin); lines on the skin (the Bunny's whiskers) are dark on light
 from the skin the camera sees; your own eyes and mouth always show, with an ink ring round the eyes.
 
     Filter               the one on now (None: off)
-    Beauty               None, Soft Skin, Fresh or Glam, with its Strength (70%)
+    Beauty               None, Soft Skin, Fresh, Glam, Rosy, Bold Lip, Smoky Eye, Sunkissed, Groomed or Stubble, with its
+                         Strength (70%)
     Behind the Fruit     Black, Green, Blue, or My Room (the room behind you, a soft guess where the camera never saw it)
     Chat Can Pick        viewers type !face <name> (or !face for the list) for Leaves (the Chat Bot's points)
     Each Pick Costs      Leaves a pick costs (200)
@@ -105,12 +106,20 @@ GALLERY = (
                ("pomegranate", "Pomegranate"), ("kiwi", "Kiwi"), ("onion", "Onion"), ("tomato", "Tomato"),
                ("strawberry", "Strawberry"), ("carrot", "Carrot"), ("broccoli", "Broccoli"), ("pineapple", "Pineapple"))))
 FILTERS = tuple(pair for _title, pairs in GALLERY for pair in pairs)
-BEAUTY = (("soft", "Soft Skin"), ("fresh", "Fresh"), ("glam", "Glam"))  # goes with any filter but the fruit
+# Beauty goes with any filter but the fruit. user 2026-12-24: "add a few more beauty related ones, also female looking ones
+# along with males": after the three touch-ups, makeup looks (Rosy, Bold Lip, Smoky Eye, Sunkissed) and grooming ones
+# (Groomed: fuller brows and a little shape; Stubble). Nobody's told which is for whom: anyone wears any.
+BEAUTY = (("soft", "Soft Skin"), ("fresh", "Fresh"), ("glam", "Glam"), ("rosy", "Rosy"), ("bold", "Bold Lip"), ("smoky", "Smoky Eye"),
+          ("sunkissed", "Sunkissed"), ("groomed", "Groomed"), ("stubble", "Stubble"))
 TOUCH = {"soft": {"smooth": 1.0}, "fresh": {"smooth": 1.0, "eyes": 1.0, "under": 1.0, "glow": 1.0}}
-TOUCH["glam"] = TOUCH["fresh"]  # and its makeup, on the face map
+MAKEUP = ("glam", "rosy", "bold", "smoky", "sunkissed", "groomed", "stubble")  # a touch-up, and makeup on the face map over it
+TOUCH.update(dict.fromkeys(MAKEUP, TOUCH["fresh"]))
+TOUCH["sunkissed"] = {"smooth": 0.8, "eyes": 0.6, "under": 0.8, "glow": 1.0}
+TOUCH["groomed"] = {"smooth": 0.7, "eyes": 0.8, "under": 1.0, "glow": 0.3}
+TOUCH["stubble"] = {"smooth": 0.5, "eyes": 0.6, "under": 0.8}
 NAMES = dict(FILTERS)
 FRUIT = tuple(key for key, _ in dict(GALLERY)["Fruit"])
-DEEP = {"bunny", "glam"}  # what sits on bare skin: a copy in colours that show on deep skin ("<name>@deep")
+DEEP = {"bunny", *MAKEUP}  # what sits on bare skin: a copy in colours that show on deep skin ("<name>@deep")
 DEEP_BELOW = 0.5          # the finder's "skin" (cheek lightness) below this takes the cream lines
 HOLD_S, FADE_S = 0.5, 0.4  # a lost face: the filter stays put, then fades
 MOST_FACES = 2
@@ -475,13 +484,13 @@ def _paint(d, name: str, look: Look, opacity: float = 1.0) -> None:
 
 
 def touch_up(d, beauty: str, look: Look, amount: float) -> None:
-    """Soft Skin, Fresh or Glam at `amount` (0 to 1), under the filter."""
+    """A beauty look at `amount` (0 to 1), under the filter: the touch-up, and its makeup if it has any."""
     if beauty not in TOUCH or look.mesh is None or amount <= 0:
         return
     if beauty_can():
         d.face_beauty(look.face, look.mesh, **{k: v * amount for k, v in TOUCH[beauty].items()})
-    if beauty == "glam":
-        _paint(d, "glam", look, amount)
+    if beauty in MAKEUP:
+        _paint(d, beauty, look, amount)
 
 
 def draw_filter(d, name: str, look: Look, now: float, size: float = 1.0, extras: bool = True,
@@ -987,7 +996,7 @@ def _stand_in(d, name: str, beauty: str = "", amount: float = 1.0) -> Look:
         picture("")
         if beauty in TOUCH:
             picture("soft" if beauty == "soft" else "fresh", amount)
-            picture(beauty if beauty == "glam" else "none", amount)
+            picture(beauty if beauty in MAKEUP else "none", amount)
         picture(name or "none")
     look = Look()
     look.follow({"eyes": tuple(spot(p) for p in info["eyes"]), "top": spot(info["top"]), "chin": spot(info["chin"]),
