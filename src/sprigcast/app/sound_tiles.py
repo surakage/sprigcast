@@ -95,8 +95,8 @@ class SoundTile(QPushButton):
         self._place_meter()
 
     def _name_w(self) -> int:
-        """The names' column: LINE_NAME_W, less on a narrow column, always leaving the bar 60 px."""
-        return max(56, min(LINE_NAME_W, self.width() - NAME_AT - 6 - 8 - 60 - SPEAKER - 14))
+        """The names' column: LINE_NAME_W, less on a narrow column, always leaving the bar 36 px."""
+        return max(56, min(LINE_NAME_W, self.width() - NAME_AT - 6 - 8 - 36 - SPEAKER - 14))  # (Petal: names stay 13 px, the bar gives way)
 
     def _place_meter(self) -> None:
         thick = 6  # (0.8) a slim bar on a line

@@ -145,7 +145,9 @@ class ColumnsLayout(QLayout):
         self._place(rect, move=True)
 
     def sizeHint(self):  # noqa: N802
-        return QSize(self.least, self.heightForWidth(self.least))
+        # as tall as at the width it has now (two across), not at its least (one long column)
+        width = self.geometry().width() or (2 * self.least + self._spacing)
+        return QSize(self.least, self.heightForWidth(width))
 
     def minimumSize(self):  # noqa: N802
         least = max((i.minimumSize().width() for i in self._items), default=0)

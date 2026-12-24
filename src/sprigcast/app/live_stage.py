@@ -57,7 +57,8 @@ NARROW_MIN_WIDTH = 1000  # what the narrow layout needs across (a 1024-wide scre
 # Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER, Clip, Screenshot and Virtual Cam show
 # their icons alone. SMALL_MIN_WIDTH is what that layout needs across.
 SMALL_UNDER, SMALL_MIN_WIDTH, SMALL_SIDE = 1000, 780, 232
-MID_UNDER, MID_SIDE = 1600, 312  # (0.8) a laptop screen: Chat a little narrower, so the bottom row keeps its columns
+MID_UNDER, MID_SIDE = 1600, 312
+BARE_PLACES_UNDER = 1100  # (0.8) Destinations shows logos and switches alone under this  # (0.8) a laptop screen: Chat a little narrower, so the bottom row keeps its columns
 
 
 
@@ -547,7 +548,7 @@ class GardenCheck(QPushButton):
         fill = theme.PANEL
         if theme.mode_in_use == "light":  # (Light: a shade darker, like the buttons beside it)
             fill = theme.pearl_fill(theme.BUTTON_FILL)  # (user 2026-12-04) the pearl bubble, like Light's buttons
-        self.setStyleSheet(f"#gardenCheck {{ background: {fill}; border: 2px solid {edge}; border-radius: 20px; }}"
+        self.setStyleSheet(f"#gardenCheck {{ background: {fill}; border: 2px solid {edge}; border-radius: {HEADER_PILL_HEIGHT // 2}px; }}"  # (half its height: more drew it square)
                            f"#gardenCheck:hover {{ background: {theme.BUTTON_HOVER}; }}")
 
     def set_on_air(self, on_air: bool) -> None:
@@ -1431,6 +1432,15 @@ class LiveSide(QWidget):
             if not self.editing:
                 self._row_high(box)
 
+    def set_places_bare(self, bare: bool) -> None:
+        """(0.8, Petal's flat plan) under 1100 px wide, Destinations shows each place's logo and switch alone; the name
+        is in the row's tooltip."""
+        if bare == getattr(self, "places_bare", False):
+            return
+        self.places_bare = bare
+        for _tile, name, _note, _switch in getattr(self, "place_rows", {}).values():
+            name.setVisible(not bare)
+
     def _row_high(self, box: QPushButton) -> None:
         """A destination's line at its height. (0.8 flat layout) a flat line on the pane, as the sounds beside it: a soft
         fill only under the pointer."""
@@ -1734,7 +1744,7 @@ class LiveSide(QWidget):
             # The row's height in the style sheet too: the app's QPushButton min-height would win at polish.
             box.setObjectName("placeRow")  # a raised row with the card's edge, as the sounds beside it
             box.setCursor(Qt.CursorShape.PointingHandCursor)
-            box.setToolTip(tr("Open this place's settings"))
+            box.setToolTip(place.name + "\n" + tr("Open this place's settings"))
             box.clicked.connect(lambda _=False, pid=place.id: self.on_destination(pid))
         else:
             box = _PlaceBox()
@@ -1795,6 +1805,7 @@ class LiveSide(QWidget):
         else:
             self._row_high(box)
         self.place_rows[place.id] = (tile, name, note, switch)
+        name.setVisible(self.editing or not getattr(self, "places_bare", False))
         box.setProperty("place_id", place.id)
         if self.editing:
             tools_row = QHBoxLayout()
@@ -2326,15 +2337,23 @@ class LiveStage(QWidget):
         for card, content in ((self.side.sound_card, self.side.sound), (self.blooms_card, None),
                               (self.side.where_card, None)):
             margins = card.layout().contentsMargins()
+            scrolled = [sc for sc in card.findChildren(QScrollArea) if sc.widget() is not None and sc.isVisibleTo(card)
+                        and sc.parentWidget() is card]
             if content is not None:
                 inside = content.sizeHint().height()
+            elif card is self.blooms_card and scrolled and scrolled[0].widget().hasHeightForWidth():
+                # (0.8) Blooms is its scroll alone (title inside): its tiles' height at the width they have
+                inside = scrolled[0].widget().heightForWidth(scrolled[0].viewport().width())
             else:
                 # its list whole: the list scrolls, so the card's own hint counts the scroller, not the rows in it
                 # (with Sound's More line the row came out short and Blooms and Destinations scrolled; 2026-12-04)
                 inside = card.layout().sizeHint().height() - margins.top() - margins.bottom()
                 for scroll in card.findChildren(QScrollArea):
                     if scroll.widget() is not None and scroll.isVisibleTo(card):
-                        inside += max(0, scroll.widget().sizeHint().height() - scroll.sizeHint().height())
+                        # (0.8) at the width it has: Blooms' tiles sit two across, so its height follows the width
+                        widget = scroll.widget()
+                        tall = widget.heightForWidth(scroll.viewport().width()) if widget.hasHeightForWidth() else -1
+                        inside += max(0, (tall if tall > 0 else widget.sizeHint().height()) - scroll.sizeHint().height())
             need = max(need, inside + margins.top() + margins.bottom() + 4)  # (+ its 1 px border, twice, and air)
         if self.narrow:  # (a 1024 screen: Blooms' list asks for less than its four wrapped rows, so it keeps 37%)
             need = max(need, int(self.height() * 0.37))
@@ -2487,6 +2506,7 @@ class LiveStage(QWidget):
         super().resizeEvent(event)
         self.set_narrow(self.width() < NARROW_UNDER)
         self.set_small(self.width() < SMALL_UNDER)
+        self.side.set_places_bare(0 < self.width() < BARE_PLACES_UNDER)
         self._fit_side(self._side_width())  # tabs may have come or gone since
         if self.narrow:
             # Measured again once the row has settled: Destinations' least was taken while its Details button still
