@@ -439,3 +439,7 @@ body.light.overlay #open:active { background: #36443d; box-shadow: none; }
 .board li b small { white-space: nowrap; }
 p.small + .grid { margin-top: 8px; }
 .menu li small.who { flex: 0 1 45%; text-align: right; min-width: 0; }
+/* a wide button that takes points is gold, like every points price you press */
+.primary.gold { background: linear-gradient(#ffd97a, #f2b53a); border-color: #a9741a; color: #2b1d00; }
+.primary.gold:hover { background: linear-gradient(#ffe394, #f7c254); }
+.primary.gold:active { background: #f2b53a; }

@@ -533,11 +533,16 @@ function myLevel(mine) {
   ];
 }
 
+// A long name breaks after an underscore before it breaks mid-word
+function soft(name) {
+  return String(name).split(/(?<=_)/).flatMap((part, i) => (i ? [document.createElement("wbr"), part] : [part]));
+}
+
 function boardList(rows, unit, most, mine = 0) {
   if (!rows.length) return el("p", { class: "quiet" }, "Nobody yet this month.");
   return el("ol", { class: "board" }, rows.slice(0, most).map(([name, value], i) => el("li", {
     class: `${i < 3 ? `top${i + 1}` : ""}${i + 1 === mine ? " me" : ""}` },
-    el("i", { class: "rank" }, `${i + 1}`), el("span", {}, name),
+    el("i", { class: "rank" }, `${i + 1}`), el("span", {}, soft(name)),
     el("b", {}, `${Number(value).toLocaleString()}`, el("small", {}, ` ${unit}`)))));
 }
 
@@ -605,7 +610,7 @@ function drawPunish(view) {
   const month = p.month || [];
   if (month.length) {
     view.append(section("This Month", el("ul", { class: "menu" }, month.map(([name, reps]) => el("li", {},
-      el("span", {}, name), el("b", {}, `${reps}`))))));
+      el("span", {}, name), el("b", {}, `${Number(reps).toLocaleString()}`))))));
   }
 }
 
@@ -1370,12 +1375,13 @@ function drawMemes(view) {
     send = el("button", { type: "button", class: "primary wide", onclick: () => act({ ...body(), saved: true },
       "Sending your meme…") }, `Send · Use a saved snap (${savedSnaps})`);
   } else if (snapBits) {
-    send = el("button", { type: "button", class: "primary wide", onclick: () => buy(snapSku, body()) },
+    send = el("button", { type: "button", class: "bits-button", onclick: () => buy(snapSku, body()) },
       `Send · ${snapBits.toLocaleString()} Bits`);
   } else if (cam && memes.snap_bits) {  // the streamer set a Bits price, but Bits aren't on for this channel here
     send = el("button", { type: "button", class: "primary wide", disabled: true }, "Snap the Streamer needs Bits");
   } else {
-    send = el("button", { type: "button", class: "primary wide", onclick: () => act(body(), "Sending your meme…") },
+    send = el("button", { type: "button", class: memes.cost ? "primary wide gold" : "primary wide",
+                          onclick: () => act(body(), "Sending your meme…") },
       memes.cost ? `Send · ◆ ${memes.cost.toLocaleString()}` : "Send");
   }
   const credit = el("input", { type: "checkbox", class: "switch", role: "switch", checked: state.memeCredit,
