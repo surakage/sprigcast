@@ -396,3 +396,84 @@ def test_a_line_typed_just_after_the_green_bar_counts(plugin, monkeypatch):
     feed.version, feed.snapshot = 2, lambda: (2, [_line(game.clue.answer, at=at)])
     plugin.tick(settings, at + 0.5)
     assert "twitch:1" in game.answers and game.answers["twitch:1"].right
+
+
+# Step 3: host controls ---------------------------------------------------------------------------------------------
+
+def test_the_host_sees_every_different_answer_and_can_undo_a_ruling():
+    game = cq.Game(random.Random(1))
+    game.start([_board()], 0.0)
+    at = _open(game)
+    for i, (key, text) in enumerate([("twitch:A", "mars"), ("kick:B", "Mars"), ("youtube:C", "venus"),
+                                     ("twitch:D", game.clue.answer)]):
+        game.answer(key, key[-1], key.split(":")[0], text, at + i, SETTINGS)
+    tally = game.tally()
+    assert [(r["answer"], r["count"], r["right"]) for r in tally] == [("mars", 2, False), ("Answer00", 1, True),
+                                                                     ("venus", 1, False)]
+    game.reveal(game.close_time("youtube", SETTINGS), SETTINGS)
+    assert game.rule("mars", True, SETTINGS) == 2 and game.players["kick:B"].score > 0
+    assert game.undo(SETTINGS) == 2 and game.players["kick:B"].score == -50
+    assert game.undo(SETTINGS) == 0  # nothing left to undo
+
+
+def test_moderators_rule_in_chat_and_viewers_cannot(plugin):
+    settings = dict(plugin.CanopyQuizSource.defaults)
+    game = plugin.GAME
+    plugin.start_game(settings, 0.0)
+    game.open_tile(0, 0, 0.0, settings)
+    game.tick(game.open_at, settings)
+    game.answer("twitch:1", "Fern", "twitch", "zzqx", game.open_at, settings)
+    assert plugin.command("!quiz right zzqx", "Ivy", "twitch:2", "twitch", False, settings, 1.0) is None or \
+        not game.answers["twitch:1"].right
+    assert plugin.command("!quiz right zzqx", "Moss", "twitch:3", "twitch", True, settings, 1.0) == "right"
+    assert game.answers["twitch:1"].right and 'counted "zzqx" right: 1 answer changed.' in plugin.said[-1]
+    plugin.command("!quiz undo", "Moss", "twitch:3", "twitch", True, settings, 1.0)
+    assert not game.answers["twitch:1"].right
+
+
+def test_autopilot_starts_the_next_game_while_live(plugin, monkeypatch):
+    settings = {**plugin.CanopyQuizSource.defaults, "autopilot": True, "autopilot_gap_s": 60}
+    monkeypatch.setattr(plugin, "FEED", SimpleNamespace(version=0, snapshot=lambda: (0, [])))
+    monkeypatch.setattr(plugin, "_live", lambda: False)
+    plugin.tick(settings, 0.0)
+    assert plugin.GAME.state == "stopped"  # not live: it waits
+    monkeypatch.setattr(plugin, "_live", lambda: True)
+    plugin.tick(settings, 1.0)
+    assert plugin.GAME.state == "board"
+    plugin.end_game(settings, 10.0)
+    plugin.tick(settings, 30.0)
+    assert plugin.GAME.state == "over"
+    plugin.tick(settings, 71.0)
+    assert plugin.GAME.state == "board"
+
+
+def test_the_host_window_shows_the_board_the_answer_and_chats_answers(plugin, monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    settings = dict(plugin.CanopyQuizSource.defaults)
+    monkeypatch.setattr(plugin, "_host_settings", lambda api: settings)
+    plugin.start_game(settings, 0.0)
+    window = plugin.HostWindow(None)
+    assert window.b_end.isEnabled() and not window.b_start.isEnabled()
+    window._open(0, 0)
+    game = plugin.GAME
+    assert game.state == "reading" and window.answer.text() == game.clue.answer
+    game.tick(game.open_at, settings)
+    game.answer("twitch:1", "Fern", "twitch", "zzqx", game.open_at, settings)
+    window.refresh()
+    window._rule("zzqx", True)
+    assert game.answers["twitch:1"].right and window.b_undo.isEnabled()
+    window.close()
+
+
+def test_the_host_can_open_answers_before_the_reading_time_is_up(plugin):
+    settings = dict(plugin.CanopyQuizSource.defaults)
+    game = plugin.GAME
+    plugin.start_game(settings, 0.0)
+    game.open_tile(0, 0, 0.0, settings)
+    length = game.close_at - game.open_at
+    plugin.open_now(settings, 1.0)
+    assert game.state == "open" and game.open_at == 1.0 and game.close_at - game.open_at == length
+    assert "is open: answer in chat" in plugin.said[-1]
