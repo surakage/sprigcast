@@ -50,10 +50,11 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.pause`](#breakpause), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
+  - **[Canopy Quiz](#canopy-quiz)**: [`quiz.accept`](#quizaccept), [`quiz.answers`](#quizanswers), [`quiz.close`](#quizclose), [`quiz.end`](#quizend), [`quiz.get`](#quizget), [`quiz.nextRound`](#quiznextround), [`quiz.open`](#quizopen), [`quiz.pause`](#quizpause), [`quiz.reject`](#quizreject), [`quiz.resume`](#quizresume), [`quiz.skip`](#quizskip), [`quiz.start`](#quizstart), [`quiz.undo`](#quizundo)
   - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.teams`](#walkersteams), [`walkers.test`](#walkerstest), [`walkers.tourney`](#walkerstourney)
   - **[Chat Word Counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
-  - **[Critter Bingo](#critter-bingo)**: [`bingo.call`](#bingocall), [`bingo.get`](#bingoget), [`bingo.start`](#bingostart), [`bingo.stop`](#bingostop)
+  - **[Critter Bingo](#critter-bingo)**: [`bingo.call`](#bingocall), [`bingo.get`](#bingoget), [`bingo.mark`](#bingomark), [`bingo.start`](#bingostart), [`bingo.stop`](#bingostop)
   - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.recap`](#crittercatchrecap), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
   - **[Critter Memes](#critter-memes)**: [`memes.show`](#memesshow), [`memes.skip`](#memesskip)
   - **[Death Count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
@@ -83,6 +84,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[events](#events)**: [`events.test`](#eventstest)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
   - **[quick_looks](#quick_looks)**: [`look.blur`](#lookblur), [`look.flash`](#lookflash), [`look.shake`](#lookshake), [`look.stop`](#lookstop), [`look.tint`](#looktint)
+  - **[wheel_puzzle](#wheel_puzzle)**: [`wheel.call`](#wheelcall), [`wheel.end`](#wheelend), [`wheel.get`](#wheelget), [`wheel.pause`](#wheelpause), [`wheel.resume`](#wheelresume), [`wheel.skip`](#wheelskip), [`wheel.spin`](#wheelspin), [`wheel.start`](#wheelstart)
 - [Other names](#other-names)
 - [Events](#events)
   - [every app](#every-app-events)
@@ -2853,6 +2855,125 @@ Stop the ending (ad, raid, offline): stay live.
 {"id": "1", "do": "end.stop"}
 ```
 
+### Canopy Quiz
+
+#### `quiz.accept`
+
+Canopy Quiz: count an answer right after all (everyone who typed it).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `answer` | yes | string | the answer as typed (what a viewer typed (Canopy Quiz)) |
+
+```json
+{"id": "1", "do": "quiz.accept", "answer": "Name"}
+```
+
+#### `quiz.answers`
+
+Canopy Quiz: every different answer to the clue on now (or the last one), how many typed it and whether it counts, with the right answer (for the host only).
+
+```json
+{"id": "1", "do": "quiz.answers"}
+```
+
+#### `quiz.close`
+
+Canopy Quiz: open answers now (while the clue is read), or close them and show the answer.
+
+```json
+{"id": "1", "do": "quiz.close"}
+```
+
+#### `quiz.end`
+
+Canopy Quiz: end the game now; Leaves are paid for the scores so far.
+
+```json
+{"id": "1", "do": "quiz.end"}
+```
+
+#### `quiz.get`
+
+Canopy Quiz: the game on now, its board, the clue and the scores. *(looks only)*
+
+```json
+{"id": "1", "do": "quiz.get"}
+```
+
+#### `quiz.nextRound`
+
+Canopy Quiz: go to the next round now (or the end, in the last round).
+
+```json
+{"id": "1", "do": "quiz.nextRound"}
+```
+
+#### `quiz.open`
+
+Canopy Quiz: open a tile (column and row from 1, top left first); none for SprigCast's pick.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `column` | no | integer | category from 1, left to right (1 = the first column) |
+| `row` | no | integer | row from 1, top down (1 = the cheapest tile) |
+
+```json
+{"id": "1", "do": "quiz.open"}
+```
+
+#### `quiz.pause`
+
+Canopy Quiz: pause the game (the clock stops).
+
+```json
+{"id": "1", "do": "quiz.pause"}
+```
+
+#### `quiz.reject`
+
+Canopy Quiz: count an answer wrong after all (everyone who typed it).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `answer` | yes | string | the answer as typed (what a viewer typed (Canopy Quiz)) |
+
+```json
+{"id": "1", "do": "quiz.reject", "answer": "Name"}
+```
+
+#### `quiz.resume`
+
+Canopy Quiz: carry on after a pause.
+
+```json
+{"id": "1", "do": "quiz.resume"}
+```
+
+#### `quiz.skip`
+
+Canopy Quiz: drop the clue on now (nobody scores) and go back to the board.
+
+```json
+{"id": "1", "do": "quiz.skip"}
+```
+
+#### `quiz.start`
+
+Canopy Quiz: start a new game (a paused one carries on).
+
+```json
+{"id": "1", "do": "quiz.start"}
+```
+
+#### `quiz.undo`
+
+Canopy Quiz: take back the last right-or-wrong ruling.
+
+```json
+{"id": "1", "do": "quiz.undo"}
+```
+
 ### Chat Walkers
 
 #### `walkers.clear`
@@ -3056,6 +3177,18 @@ The game of Critter Bingo now. *(looks only)*
 {"id": "1", "do": "bingo.get"}
 ```
 
+#### `bingo.mark`
+
+Tick one of Your Squares off: it happened on stream.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `name` | yes | string | the square: its number on your list (1, 2 ...), its words, or a part of them |
+
+```json
+{"id": "1", "do": "bingo.mark", "name": "Name"}
+```
+
 #### `bingo.start`
 
 Start a game of Critter Bingo.
@@ -3146,6 +3279,8 @@ Show a meme with Critter Memes.
 | `top` | no | string | top line |
 | `bottom` | no | string | bottom line |
 | `name` | no | string | who made it |
+| `mood` | no | `random` \| `shocked` \| `angry` \| `crying` \| `dizzy` \| `hyped` \| `love` \| `sleepy` \| `confused` \| `dancing` \| `nervous` | random, shocked, angry, crying, dizzy, hyped, love, sleepy, confused, dancing or nervous |
+| `look` | no | `classic` \| `bubble` \| `polaroid` | classic, bubble or polaroid |
 
 ```json
 {"id": "1", "do": "memes.show"}
@@ -4478,6 +4613,72 @@ Color something for a while.
 
 ```json
 {"id": "1", "do": "look.tint"}
+```
+
+### wheel_puzzle
+
+#### `wheel.call`
+
+Lucky Leaf Wheel: play chat's letter now, without waiting for the clock.
+
+```json
+{"id": "1", "do": "wheel.call"}
+```
+
+#### `wheel.end`
+
+Lucky Leaf Wheel: end the game now; Leaves are paid for the scores so far.
+
+```json
+{"id": "1", "do": "wheel.end"}
+```
+
+#### `wheel.get`
+
+Lucky Leaf Wheel: the game on now, its board, the letters called and the scores. *(looks only)*
+
+```json
+{"id": "1", "do": "wheel.get"}
+```
+
+#### `wheel.pause`
+
+Lucky Leaf Wheel: pause the game (the clock stops).
+
+```json
+{"id": "1", "do": "wheel.pause"}
+```
+
+#### `wheel.resume`
+
+Lucky Leaf Wheel: carry on after a pause.
+
+```json
+{"id": "1", "do": "wheel.resume"}
+```
+
+#### `wheel.skip`
+
+Lucky Leaf Wheel: show this puzzle's answer and go to the next one.
+
+```json
+{"id": "1", "do": "wheel.skip"}
+```
+
+#### `wheel.spin`
+
+Lucky Leaf Wheel: spin the wheel (when it waits for a spin).
+
+```json
+{"id": "1", "do": "wheel.spin"}
+```
+
+#### `wheel.start`
+
+Lucky Leaf Wheel: start a new game (a paused one carries on).
+
+```json
+{"id": "1", "do": "wheel.start"}
 ```
 
 ## Other names

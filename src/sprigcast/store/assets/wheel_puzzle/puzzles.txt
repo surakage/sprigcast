@@ -1,0 +1,1180 @@
+# SprigCast wheel puzzle pack, version 1 (2026-12-24).
+# One puzzle a line: Category | ANSWER. Lines starting with # are notes.
+# Source and licence: written for SprigCast by SlothBloom from everyday English: common sayings, names of places,
+# animals, foods and household things. Short phrases and names like these are not owned by anyone. None is taken
+# from any TV show's puzzles. Sayings were checked against Wiktionary's English idioms list
+# (https://en.wiktionary.org/wiki/Category:English_idioms, CC BY-SA 4.0), which was read but not copied.
+# This file is part of SprigCast and shares its licence.
+
+# Phrase
+Phrase | A BIRD IN THE HAND IS WORTH TWO IN THE BUSH
+Phrase | BETTER LATE THAN NEVER
+Phrase | EASY COME EASY GO
+Phrase | THE EARLY BIRD CATCHES THE WORM
+Phrase | DON'T COUNT YOUR CHICKENS BEFORE THEY HATCH
+Phrase | ACTIONS SPEAK LOUDER THAN WORDS
+Phrase | EVERY CLOUD HAS A SILVER LINING
+Phrase | PRACTICE MAKES PERFECT
+Phrase | TIME FLIES WHEN YOU'RE HAVING FUN
+Phrase | WHEN IT RAINS IT POURS
+Phrase | ROME WASN'T BUILT IN A DAY
+Phrase | THE GRASS IS ALWAYS GREENER ON THE OTHER SIDE
+Phrase | TWO HEADS ARE BETTER THAN ONE
+Phrase | BREAK A LEG
+Phrase | PIECE OF CAKE
+Phrase | ONCE IN A BLUE MOON
+Phrase | HIT THE NAIL ON THE HEAD
+Phrase | LET THE CAT OUT OF THE BAG
+Phrase | IT'S RAINING CATS AND DOGS
+Phrase | UNDER THE WEATHER
+Phrase | BITE OFF MORE THAN YOU CAN CHEW
+Phrase | CROSS THAT BRIDGE WHEN YOU COME TO IT
+Phrase | THE BALL IS IN YOUR COURT
+Phrase | BACK TO THE DRAWING BOARD
+Phrase | BEAT AROUND THE BUSH
+Phrase | CALL IT A DAY
+Phrase | CUT TO THE CHASE
+Phrase | GET OUT OF HAND
+Phrase | HANG IN THERE
+Phrase | IT TAKES TWO TO TANGO
+Phrase | KILL TWO BIRDS WITH ONE STONE
+Phrase | LET SLEEPING DOGS LIE
+Phrase | MISS THE BOAT
+Phrase | NO PAIN NO GAIN
+Phrase | ON THE BALL
+Phrase | PULL SOMEONE'S LEG
+Phrase | SO FAR SO GOOD
+Phrase | SPEAK OF THE DEVIL
+Phrase | THAT'S THE LAST STRAW
+Phrase | THE BEST OF BOTH WORLDS
+Phrase | TO MAKE A LONG STORY SHORT
+Phrase | WE'LL CROSS THAT BRIDGE LATER
+Phrase | YOU CAN'T JUDGE A BOOK BY ITS COVER
+Phrase | ADD INSULT TO INJURY
+Phrase | BARKING UP THE WRONG TREE
+Phrase | BLESSING IN DISGUISE
+Phrase | BURN THE MIDNIGHT OIL
+Phrase | CURIOSITY KILLED THE CAT
+Phrase | DON'T PUT ALL YOUR EGGS IN ONE BASKET
+Phrase | GO BACK TO SQUARE ONE
+Phrase | GIVE IT A SHOT
+Phrase | HOLD YOUR HORSES
+Phrase | IN THE NICK OF TIME
+Phrase | JUMP ON THE BANDWAGON
+Phrase | KEEP YOUR CHIN UP
+Phrase | LEAVE NO STONE UNTURNED
+Phrase | LIGHTNING NEVER STRIKES TWICE
+Phrase | MAKE A LONG STORY SHORT
+Phrase | NOT MY CUP OF TEA
+Phrase | ONCE BITTEN TWICE SHY
+Phrase | OUT OF THE BLUE
+Phrase | OVER THE MOON
+Phrase | PUT A SOCK IN IT
+Phrase | RAIN CHECK
+Phrase | SLOW AND STEADY WINS THE RACE
+Phrase | THE WHOLE NINE YARDS
+Phrase | THROUGH THICK AND THIN
+Phrase | TIME IS MONEY
+Phrase | UNDER THE SAME ROOF
+Phrase | UP IN THE AIR
+Phrase | WHAT GOES AROUND COMES AROUND
+Phrase | WHERE THERE'S SMOKE THERE'S FIRE
+Phrase | YOU ARE WHAT YOU EAT
+Phrase | ALL'S WELL THAT ENDS WELL
+Phrase | AN APPLE A DAY KEEPS THE DOCTOR AWAY
+Phrase | BEAUTY IS IN THE EYE OF THE BEHOLDER
+Phrase | BIRDS OF A FEATHER FLOCK TOGETHER
+Phrase | DON'T CRY OVER SPILLED MILK
+Phrase | FORTUNE FAVORS THE BOLD
+Phrase | GREAT MINDS THINK ALIKE
+Phrase | HONESTY IS THE BEST POLICY
+Phrase | IF IT AIN'T BROKE DON'T FIX IT
+Phrase | LOOK BEFORE YOU LEAP
+Phrase | MONEY DOESN'T GROW ON TREES
+Phrase | NECESSITY IS THE MOTHER OF INVENTION
+Phrase | OUT OF SIGHT OUT OF MIND
+Phrase | THE PEN IS MIGHTIER THAN THE SWORD
+Phrase | THERE'S NO PLACE LIKE HOME
+Phrase | WHEN IN ROME DO AS THE ROMANS DO
+Phrase | YOU CAN'T HAVE YOUR CAKE AND EAT IT TOO
+Phrase | A PENNY SAVED IS A PENNY EARNED
+Phrase | ALL THAT GLITTERS IS NOT GOLD
+Phrase | CLEANLINESS IS NEXT TO GODLINESS
+Phrase | DON'T BITE THE HAND THAT FEEDS YOU
+Phrase | GOOD THINGS COME TO THOSE WHO WAIT
+Phrase | HOME IS WHERE THE HEART IS
+Phrase | IGNORANCE IS BLISS
+Phrase | KNOWLEDGE IS POWER
+Phrase | LAUGHTER IS THE BEST MEDICINE
+Phrase | OLD HABITS DIE HARD
+Phrase | PATIENCE IS A VIRTUE
+Phrase | SEEING IS BELIEVING
+Phrase | THE MORE THE MERRIER
+Phrase | THE SKY IS THE LIMIT
+Phrase | TOO MANY COOKS SPOIL THE BROTH
+Phrase | WATER UNDER THE BRIDGE
+Phrase | A WATCHED POT NEVER BOILS
+Phrase | BETTER SAFE THAN SORRY
+Phrase | BREAK THE ICE
+Phrase | COLD FEET
+Phrase | DOWN TO EARTH
+Phrase | FACE THE MUSIC
+Phrase | FIT AS A FIDDLE
+Phrase | GO THE EXTRA MILE
+Phrase | HEAD OVER HEELS
+Phrase | IN HOT WATER
+Phrase | KEEP AN EYE ON IT
+Phrase | LET'S CALL IT A NIGHT
+Phrase | NO HARD FEELINGS
+Phrase | ON CLOUD NINE
+Phrase | ON THE SAME PAGE
+Phrase | PLAY IT BY EAR
+Phrase | SIT TIGHT
+Phrase | SLEEP ON IT
+Phrase | SPILL THE BEANS
+Phrase | STEAL THE SHOW
+Phrase | TAKE IT EASY
+Phrase | THE BIG PICTURE
+Phrase | THINK OUTSIDE THE BOX
+Phrase | TIP OF THE ICEBERG
+Phrase | WRAP IT UP
+Phrase | YOU NAME IT
+Phrase | AT THE DROP OF A HAT
+Phrase | BY THE SKIN OF YOUR TEETH
+Phrase | CLOSE BUT NO CIGAR
+Phrase | EASIER SAID THAN DONE
+Phrase | FROM RAGS TO RICHES
+Phrase | GET THE BALL ROLLING
+Phrase | HIT THE ROAD
+Phrase | HIT THE SACK
+Phrase | IN A NUTSHELL
+Phrase | IT'S NOT ROCKET SCIENCE
+Phrase | JUST WHAT THE DOCTOR ORDERED
+Phrase | LIKE A KID IN A CANDY STORE
+Phrase | MAKE YOURSELF AT HOME
+Phrase | NOW OR NEVER
+Phrase | ON THE FENCE
+Phrase | ONE STEP AT A TIME
+Phrase | PUT YOUR BEST FOOT FORWARD
+Phrase | RISE AND SHINE
+Phrase | SAVE THE BEST FOR LAST
+Phrase | SECOND TO NONE
+Phrase | SHOW ME THE WAY
+Phrase | STRAIGHT FROM THE HORSE'S MOUTH
+Phrase | TAKE A RAIN CHECK
+Phrase | THE COAST IS CLEAR
+Phrase | TIME WILL TELL
+Phrase | TURN OVER A NEW LEAF
+Phrase | WORTH ITS WEIGHT IN GOLD
+Phrase | YOUR GUESS IS AS GOOD AS MINE
+Phrase | ALL EARS
+Phrase | BRING HOME THE BACON
+Phrase | BUSY AS A BEE
+Phrase | CAUGHT RED HANDED
+Phrase | CRY WOLF
+Phrase | GO WITH THE FLOW
+Phrase | HAPPY AS A CLAM
+Phrase | LOST IN THOUGHT
+Phrase | MUM'S THE WORD
+Phrase | QUIET AS A MOUSE
+Phrase | SNUG AS A BUG IN A RUG
+Phrase | SLEEP TIGHT
+Phrase | STOP AND SMELL THE ROSES
+Phrase | THE SOONER THE BETTER
+Phrase | WAKE UP AND SMELL THE COFFEE
+Phrase | WHAT A SMALL WORLD
+Phrase | YOU ONLY LIVE ONCE
+Phrase | GAME ON
+Phrase | NO TIME LIKE THE PRESENT
+Phrase | GOOD AS GOLD
+Phrase | LIVE AND LEARN
+Phrase | SLOW BUT SURE
+
+# Thing
+Thing | ALARM CLOCK
+Thing | BIRTHDAY CAKE
+Thing | GARDEN HOSE
+Thing | HOT AIR BALLOON
+Thing | PAPER AIRPLANE
+Thing | PICNIC BASKET
+Thing | ROCKING CHAIR
+Thing | SNOW GLOBE
+Thing | TREASURE CHEST
+Thing | UMBRELLA STAND
+Thing | WIND CHIMES
+Thing | COMPASS AND MAP
+Thing | DIAMOND RING
+Thing | FIRST AID KIT
+Thing | FLASHLIGHT
+Thing | GOLDEN TICKET
+Thing | MAGNIFYING GLASS
+Thing | MESSAGE IN A BOTTLE
+Thing | PAPER CLIP
+Thing | PIGGY BANK
+Thing | ROLLER SKATES
+Thing | SLEEPING BAG
+Thing | SUNGLASSES
+Thing | TELESCOPE
+Thing | TOOTHBRUSH
+Thing | WALKING STICK
+Thing | WATERING CAN
+Thing | WHEELBARROW
+Thing | WRISTWATCH
+Thing | ZIPPER
+Thing | BACKPACK
+Thing | BUBBLE WRAP
+Thing | CHALKBOARD
+Thing | CROSSWORD PUZZLE
+Thing | DREAM CATCHER
+Thing | FIRE EXTINGUISHER
+Thing | GRANDFATHER CLOCK
+Thing | HOURGLASS
+Thing | JIGSAW PUZZLE
+Thing | KALEIDOSCOPE
+Thing | LAVA LAMP
+Thing | MUSIC BOX
+Thing | NEWSPAPER
+Thing | PAINTBRUSH
+Thing | POSTCARD
+Thing | RUBBER BAND
+Thing | SAFETY PIN
+Thing | SCARECROW
+Thing | SPACE SHUTTLE
+Thing | STEPLADDER
+Thing | TRAFFIC LIGHT
+Thing | TREEHOUSE
+Thing | TRAMPOLINE
+Thing | VIDEO GAME CONSOLE
+Thing | WISHING WELL
+Thing | YO-YO
+Thing | BIRDHOUSE
+Thing | CAMPFIRE
+Thing | DOORBELL
+Thing | FIREWORKS
+Thing | HAMMOCK
+Thing | LIGHTHOUSE
+Thing | PARACHUTE
+Thing | SAILBOAT
+Thing | SKATEBOARD
+Thing | STREET LAMP
+Thing | SUNFLOWER SEEDS
+Thing | WEATHER VANE
+Thing | WINDMILL
+Thing | MICROPHONE
+Thing | HEADPHONES
+Thing | WEBCAM
+Thing | GAME CONTROLLER
+Thing | KEYBOARD AND MOUSE
+Thing | PHONE CHARGER
+Thing | REMOTE CONTROL
+Thing | STICKY NOTES
+Thing | GREETING CARD
+Thing | PAPER LANTERN
+Thing | MOUNTAIN BIKE
+Thing | PADDLE BOAT
+Thing | FISHING ROD
+Thing | TOOLBOX
+Thing | MEASURING TAPE
+Thing | SCREWDRIVER
+
+# Things
+Things | SALT AND PEPPER
+Things | BOWS AND ARROWS
+Things | NUTS AND BOLTS
+Things | PENS AND PENCILS
+Things | SOCKS AND SHOES
+Things | BUCKET AND SPADE
+Things | CUPS AND SAUCERS
+Things | KNIVES AND FORKS
+Things | LOCK AND KEY
+Things | NEEDLE AND THREAD
+Things | BRUSHES AND COMBS
+Things | HATS AND GLOVES
+Things | CHAIRS AND TABLES
+Things | CANDLES AND MATCHES
+Things | BOOKS AND MAGAZINES
+Things | STARS AND PLANETS
+Things | SEASHELLS
+Things | MARBLES
+Things | BUILDING BLOCKS
+Things | COLORED PENCILS
+Things | FALLING LEAVES
+Things | FRESH FLOWERS
+Things | PINE CONES
+Things | ACORNS
+Things | SNOWFLAKES
+Things | RAINDROPS
+Things | FIREFLIES
+Things | BALLOONS AND STREAMERS
+Things | PARTY HATS
+Things | SPARKLERS
+Things | MUSICAL INSTRUMENTS
+Things | KITCHEN UTENSILS
+Things | GARDEN TOOLS
+Things | CAMPING GEAR
+Things | SCHOOL SUPPLIES
+Things | ART SUPPLIES
+Things | BOARD GAMES
+Things | PLAYING CARDS
+Things | DICE
+
+# Place
+Place | NATIONAL PARK
+Place | DOWNTOWN
+Place | FARMERS MARKET
+Place | MOVIE THEATER
+Place | PUBLIC LIBRARY
+Place | AMUSEMENT PARK
+Place | BOWLING ALLEY
+Place | COUNTRY ROAD
+Place | DESERT ISLAND
+Place | FIRE STATION
+Place | GROCERY STORE
+Place | HIGH SCHOOL
+Place | ICE RINK
+Place | LAUNDROMAT
+Place | MOUNTAIN CABIN
+Place | NATURAL HISTORY MUSEUM
+Place | OCEAN FLOOR
+Place | PET STORE
+Place | POST OFFICE
+Place | RAINFOREST
+Place | SANDY BEACH
+Place | SCIENCE LAB
+Place | SKATE PARK
+Place | SPACE STATION
+Place | TRAIN STATION
+Place | WATERFALL
+Place | ZOO
+Place | AQUARIUM
+Place | BAKERY
+Place | BOTANICAL GARDEN
+Place | CAMPGROUND
+Place | CANDY SHOP
+Place | COFFEE SHOP
+Place | FLOWER SHOP
+Place | GAS STATION
+Place | HARDWARE STORE
+Place | HOSPITAL
+Place | HOTEL LOBBY
+Place | MALL FOOD COURT
+Place | PLAYGROUND
+Place | RECORDING STUDIO
+Place | SHOPPING MALL
+Place | SWIMMING POOL
+Place | TOWN SQUARE
+Place | VILLAGE GREEN
+Place | ARCADE
+Place | CORN MAZE
+Place | PUMPKIN PATCH
+Place | APPLE ORCHARD
+Place | BAMBOO FOREST
+Place | CORAL REEF
+Place | SECRET GARDEN
+Place | HIDDEN VALLEY
+Place | MOUNTAIN TOP
+Place | RIVERBANK
+Place | MEADOW
+Place | ROOFTOP GARDEN
+Place | CITY PARK
+
+# On the Map
+On the Map | NEW YORK CITY
+On the Map | LOS ANGELES
+On the Map | SAN FRANCISCO
+On the Map | CHICAGO
+On the Map | NEW ORLEANS
+On the Map | LAS VEGAS
+On the Map | MIAMI BEACH
+On the Map | SEATTLE WASHINGTON
+On the Map | AUSTIN TEXAS
+On the Map | NASHVILLE TENNESSEE
+On the Map | DENVER COLORADO
+On the Map | BOSTON MASSACHUSETTS
+On the Map | PORTLAND OREGON
+On the Map | SALT LAKE CITY
+On the Map | PHILADELPHIA
+On the Map | WASHINGTON DC
+On the Map | HONOLULU HAWAII
+On the Map | ANCHORAGE ALASKA
+On the Map | TORONTO CANADA
+On the Map | VANCOUVER
+On the Map | MONTREAL
+On the Map | MEXICO CITY
+On the Map | RIO DE JANEIRO
+On the Map | BUENOS AIRES
+On the Map | LONDON ENGLAND
+On the Map | PARIS FRANCE
+On the Map | ROME ITALY
+On the Map | MADRID SPAIN
+On the Map | BERLIN GERMANY
+On the Map | AMSTERDAM
+On the Map | DUBLIN IRELAND
+On the Map | EDINBURGH SCOTLAND
+On the Map | ATHENS GREECE
+On the Map | VIENNA AUSTRIA
+On the Map | PRAGUE
+On the Map | STOCKHOLM SWEDEN
+On the Map | OSLO NORWAY
+On the Map | COPENHAGEN
+On the Map | HELSINKI FINLAND
+On the Map | LISBON PORTUGAL
+On the Map | ISTANBUL TURKEY
+On the Map | CAIRO EGYPT
+On the Map | NAIROBI KENYA
+On the Map | CAPE TOWN
+On the Map | TOKYO JAPAN
+On the Map | SEOUL SOUTH KOREA
+On the Map | BEIJING CHINA
+On the Map | HONG KONG
+On the Map | SINGAPORE
+On the Map | BANGKOK THAILAND
+On the Map | SYDNEY AUSTRALIA
+On the Map | MELBOURNE
+On the Map | AUCKLAND NEW ZEALAND
+On the Map | ICELAND
+On the Map | GREENLAND
+On the Map | MADAGASCAR
+On the Map | THE SAHARA DESERT
+On the Map | THE AMAZON RIVER
+On the Map | THE NILE RIVER
+On the Map | THE ROCKY MOUNTAINS
+On the Map | THE ALPS
+On the Map | THE ANDES MOUNTAINS
+On the Map | THE GREAT LAKES
+On the Map | THE PACIFIC OCEAN
+On the Map | THE ATLANTIC OCEAN
+On the Map | THE INDIAN OCEAN
+On the Map | THE ARCTIC CIRCLE
+On the Map | THE CARIBBEAN SEA
+On the Map | THE MEDITERRANEAN SEA
+On the Map | SOUTH AMERICA
+On the Map | NORTH AMERICA
+On the Map | ANTARCTICA
+On the Map | AUSTRALIA
+On the Map | SCANDINAVIA
+On the Map | CENTRAL AMERICA
+On the Map | THE MISSISSIPPI RIVER
+On the Map | NEW ENGLAND
+On the Map | THE GRAND CANYON
+On the Map | YELLOWSTONE
+On the Map | NIAGARA FALLS
+On the Map | MOUNT EVEREST
+On the Map | THE GULF OF MEXICO
+On the Map | CALIFORNIA
+On the Map | FLORIDA KEYS
+On the Map | TEXAS
+On the Map | OKLAHOMA
+On the Map | MINNESOTA
+On the Map | WISCONSIN
+On the Map | NEW MEXICO
+On the Map | ARIZONA
+On the Map | MONTANA
+On the Map | NORTH CAROLINA
+On the Map | SOUTH DAKOTA
+On the Map | WEST VIRGINIA
+On the Map | RHODE ISLAND
+On the Map | PENNSYLVANIA
+On the Map | MISSISSIPPI
+On the Map | LOUISIANA
+On the Map | SWITZERLAND
+On the Map | NETHERLANDS
+On the Map | ARGENTINA
+On the Map | PHILIPPINES
+On the Map | INDONESIA
+On the Map | VIETNAM
+On the Map | MOROCCO
+On the Map | COSTA RICA
+On the Map | JAMAICA
+On the Map | PUERTO RICO
+
+# Landmark
+Landmark | THE EIFFEL TOWER
+Landmark | THE STATUE OF LIBERTY
+Landmark | THE GREAT WALL OF CHINA
+Landmark | THE GOLDEN GATE BRIDGE
+Landmark | BIG BEN
+Landmark | THE LEANING TOWER OF PISA
+Landmark | THE COLOSSEUM
+Landmark | MOUNT RUSHMORE
+Landmark | STONEHENGE
+Landmark | THE PYRAMIDS OF GIZA
+Landmark | THE TAJ MAHAL
+Landmark | MACHU PICCHU
+Landmark | THE SYDNEY OPERA HOUSE
+Landmark | THE GREAT BARRIER REEF
+Landmark | THE PARTHENON
+Landmark | THE SPACE NEEDLE
+Landmark | THE HOLLYWOOD SIGN
+Landmark | THE WASHINGTON MONUMENT
+Landmark | THE LINCOLN MEMORIAL
+Landmark | TOWER BRIDGE
+Landmark | THE ARC DE TRIOMPHE
+Landmark | THE SPHINX
+Landmark | ANGKOR WAT
+Landmark | PETRA
+Landmark | THE GATEWAY ARCH
+Landmark | TIMES SQUARE
+Landmark | CENTRAL PARK
+Landmark | THE EMPIRE STATE BUILDING
+Landmark | BUCKINGHAM PALACE
+Landmark | THE KREMLIN
+Landmark | CHRIST THE REDEEMER
+Landmark | MOUNT FUJI
+Landmark | THE ALAMO
+Landmark | ALCATRAZ ISLAND
+Landmark | THE HOOVER DAM
+Landmark | LAKE TAHOE
+Landmark | OLD FAITHFUL
+Landmark | THE LOUVRE
+Landmark | NOTRE DAME
+Landmark | THE BRANDENBURG GATE
+
+# Food & Drink
+Food & Drink | PEANUT BUTTER AND JELLY
+Food & Drink | GRILLED CHEESE SANDWICH
+Food & Drink | CHOCOLATE CHIP COOKIES
+Food & Drink | MACARONI AND CHEESE
+Food & Drink | SPAGHETTI AND MEATBALLS
+Food & Drink | APPLE PIE
+Food & Drink | BANANA SPLIT
+Food & Drink | BLUEBERRY PANCAKES
+Food & Drink | BUTTERED POPCORN
+Food & Drink | CARAMEL APPLES
+Food & Drink | CHICKEN NOODLE SOUP
+Food & Drink | CINNAMON ROLLS
+Food & Drink | CORN ON THE COB
+Food & Drink | COTTON CANDY
+Food & Drink | FRENCH FRIES
+Food & Drink | FRENCH TOAST
+Food & Drink | FRIED CHICKEN
+Food & Drink | GARLIC BREAD
+Food & Drink | HOT CHOCOLATE
+Food & Drink | HOT DOGS AND HAMBURGERS
+Food & Drink | ICED TEA
+Food & Drink | LEMONADE
+Food & Drink | MASHED POTATOES AND GRAVY
+Food & Drink | MILKSHAKE
+Food & Drink | ORANGE JUICE
+Food & Drink | PEPPERONI PIZZA
+Food & Drink | PUMPKIN PIE
+Food & Drink | SCRAMBLED EGGS
+Food & Drink | STRAWBERRY SHORTCAKE
+Food & Drink | SWEET POTATO FRIES
+Food & Drink | TACO TUESDAY
+Food & Drink | TOMATO SOUP
+Food & Drink | VANILLA ICE CREAM
+Food & Drink | WAFFLES AND SYRUP
+Food & Drink | BACON AND EGGS
+Food & Drink | BAGELS AND CREAM CHEESE
+Food & Drink | BANANA BREAD
+Food & Drink | BEEF STEW
+Food & Drink | BIRTHDAY CUPCAKES
+Food & Drink | BLACK COFFEE
+Food & Drink | BREAKFAST BURRITO
+Food & Drink | BUFFALO WINGS
+Food & Drink | CAESAR SALAD
+Food & Drink | CARROT CAKE
+Food & Drink | CHEESEBURGER
+Food & Drink | CHERRY PIE
+Food & Drink | CHICKEN FRIED RICE
+Food & Drink | CHILI CON CARNE
+Food & Drink | CHOCOLATE MILK
+Food & Drink | CLAM CHOWDER
+Food & Drink | FISH AND CHIPS
+Food & Drink | FRUIT SALAD
+Food & Drink | GINGERBREAD COOKIES
+Food & Drink | GREEN TEA
+Food & Drink | GUACAMOLE AND CHIPS
+Food & Drink | HONEY TOAST
+Food & Drink | KEY LIME PIE
+Food & Drink | LASAGNA
+Food & Drink | MAPLE SYRUP
+Food & Drink | MEATLOAF
+Food & Drink | MINT CHOCOLATE CHIP
+Food & Drink | NACHOS
+Food & Drink | OATMEAL RAISIN COOKIES
+Food & Drink | ONION RINGS
+Food & Drink | PEACH COBBLER
+Food & Drink | PECAN PIE
+Food & Drink | POTATO SALAD
+Food & Drink | PRETZELS
+Food & Drink | RASPBERRY JAM
+Food & Drink | ROOT BEER FLOAT
+Food & Drink | SHRIMP COCKTAIL
+Food & Drink | SMOOTHIE
+Food & Drink | SUSHI ROLLS
+Food & Drink | TOASTED MARSHMALLOWS
+Food & Drink | TRAIL MIX
+Food & Drink | VEGGIE BURGER
+Food & Drink | WATERMELON SLICES
+Food & Drink | CHICKEN TENDERS
+Food & Drink | BAKED POTATO
+Food & Drink | BUTTERMILK BISCUITS
+Food & Drink | CHEESECAKE
+Food & Drink | CREAM OF MUSHROOM SOUP
+Food & Drink | DEVILED EGGS
+Food & Drink | EGG ROLLS
+Food & Drink | FROZEN YOGURT
+Food & Drink | GRILLED SALMON
+Food & Drink | HASH BROWNS
+Food & Drink | LEMON MERINGUE PIE
+Food & Drink | MANGO SMOOTHIE
+Food & Drink | PANCAKE STACK
+Food & Drink | RAMEN NOODLES
+Food & Drink | S'MORES
+Food & Drink | TOMATO KETCHUP
+Food & Drink | CHOCOLATE FUDGE BROWNIES
+Food & Drink | BOWL OF CEREAL
+Food & Drink | HOMEMADE BREAD
+Food & Drink | SPARKLING WATER
+
+# Around the House
+Around the House | KITCHEN SINK
+Around the House | LIVING ROOM COUCH
+Around the House | WASHING MACHINE
+Around the House | CLOTHES DRYER
+Around the House | COFFEE TABLE
+Around the House | BOOKSHELF
+Around the House | CEILING FAN
+Around the House | DINING ROOM TABLE
+Around the House | DISHWASHER
+Around the House | DOORMAT
+Around the House | FRONT PORCH
+Around the House | GARAGE DOOR
+Around the House | HALLWAY CLOSET
+Around the House | KITCHEN CABINETS
+Around the House | LAUNDRY BASKET
+Around the House | LIGHT SWITCH
+Around the House | MICROWAVE OVEN
+Around the House | NIGHTSTAND
+Around the House | PICTURE FRAMES
+Around the House | REFRIGERATOR MAGNETS
+Around the House | SHOWER CURTAIN
+Around the House | SPICE RACK
+Around the House | THROW PILLOWS
+Around the House | TOASTER OVEN
+Around the House | VACUUM CLEANER
+Around the House | WINDOW BLINDS
+Around the House | BATHROOM MIRROR
+Around the House | BUNK BEDS
+Around the House | CANDLE HOLDER
+Around the House | CUTTING BOARD
+Around the House | FIREPLACE
+Around the House | FLOOR LAMP
+Around the House | FRONT DOOR
+Around the House | KITCHEN TIMER
+Around the House | LINEN CLOSET
+Around the House | MAILBOX
+Around the House | MEDICINE CABINET
+Around the House | OVEN MITTS
+Around the House | PAPER TOWELS
+Around the House | POTTED PLANTS
+Around the House | RECLINER
+Around the House | SMOKE DETECTOR
+Around the House | STAIRCASE
+Around the House | TOWEL RACK
+Around the House | WALK-IN CLOSET
+Around the House | WELCOME MAT
+Around the House | WOODEN FLOORS
+Around the House | BACKYARD SWING
+Around the House | ATTIC
+Around the House | BASEMENT
+
+# In the Kitchen
+In the Kitchen | FRYING PAN
+In the Kitchen | ROLLING PIN
+In the Kitchen | MIXING BOWL
+In the Kitchen | WOODEN SPOON
+In the Kitchen | CHEESE GRATER
+In the Kitchen | CAN OPENER
+In the Kitchen | MEASURING CUPS
+In the Kitchen | TEA KETTLE
+In the Kitchen | BLENDER
+In the Kitchen | SPATULA
+In the Kitchen | WHISK
+In the Kitchen | COOKIE SHEET
+In the Kitchen | SLOW COOKER
+In the Kitchen | PIZZA CUTTER
+In the Kitchen | SALAD SPINNER
+In the Kitchen | ICE CUBE TRAY
+In the Kitchen | COFFEE MAKER
+In the Kitchen | BREAD KNIFE
+In the Kitchen | PEPPER GRINDER
+In the Kitchen | APRON
+In the Kitchen | DISH TOWEL
+In the Kitchen | SOUP LADLE
+In the Kitchen | GARLIC PRESS
+In the Kitchen | MUFFIN TIN
+
+# Animal
+Animal | GIANT PANDA
+Animal | THREE-TOED SLOTH
+Animal | POLAR BEAR
+Animal | BALD EAGLE
+Animal | BOTTLENOSE DOLPHIN
+Animal | KOALA BEAR
+Animal | KANGAROO
+Animal | HIPPOPOTAMUS
+Animal | RHINOCEROS
+Animal | ELEPHANT
+Animal | GIRAFFE
+Animal | CHEETAH
+Animal | ZEBRA
+Animal | GORILLA
+Animal | ORANGUTAN
+Animal | CHIMPANZEE
+Animal | HEDGEHOG
+Animal | PORCUPINE
+Animal | RACCOON
+Animal | SQUIRREL
+Animal | CHIPMUNK
+Animal | BEAVER
+Animal | OTTER
+Animal | RED FOX
+Animal | GRAY WOLF
+Animal | GRIZZLY BEAR
+Animal | MOUNTAIN GOAT
+Animal | MOOSE
+Animal | REINDEER
+Animal | ARMADILLO
+Animal | ANTEATER
+Animal | PLATYPUS
+Animal | WOMBAT
+Animal | MEERKAT
+Animal | LEMUR
+Animal | CAPYBARA
+Animal | ALPACA
+Animal | LLAMA
+Animal | CAMEL
+Animal | GOLDEN RETRIEVER
+Animal | GERMAN SHEPHERD
+Animal | DALMATIAN
+Animal | SIAMESE CAT
+Animal | GUINEA PIG
+Animal | HAMSTER
+Animal | BUNNY RABBIT
+Animal | BARN OWL
+Animal | PEACOCK
+Animal | FLAMINGO
+Animal | PENGUIN
+Animal | TOUCAN
+Animal | PARROT
+Animal | HUMMINGBIRD
+Animal | WOODPECKER
+Animal | BLUE JAY
+Animal | CARDINAL
+Animal | SEA TURTLE
+Animal | KILLER WHALE
+Animal | HUMPBACK WHALE
+Animal | GREAT WHITE SHARK
+Animal | SEA HORSE
+Animal | STARFISH
+Animal | JELLYFISH
+Animal | OCTOPUS
+Animal | LOBSTER
+Animal | HERMIT CRAB
+Animal | ALLIGATOR
+Animal | CROCODILE
+Animal | CHAMELEON
+Animal | IGUANA
+Animal | TREE FROG
+Animal | SALAMANDER
+Animal | BUMBLEBEE
+Animal | LADYBUG
+Animal | BUTTERFLY
+Animal | DRAGONFLY
+Animal | CATERPILLAR
+Animal | GRASSHOPPER
+Animal | SNAIL
+Animal | RED PANDA
+Animal | SNOW LEOPARD
+Animal | BENGAL TIGER
+Animal | AFRICAN LION
+Animal | JAGUAR
+Animal | HONEY BADGER
+Animal | SEA OTTER
+Animal | WALRUS
+Animal | HARBOR SEAL
+Animal | PUFFIN
+Animal | PELICAN
+Animal | SWAN
+Animal | MALLARD DUCK
+
+# Living Thing
+Living Thing | OAK TREE
+Living Thing | WEEPING WILLOW
+Living Thing | SUNFLOWER
+Living Thing | VENUS FLYTRAP
+Living Thing | CHERRY BLOSSOM
+Living Thing | MAPLE TREE
+Living Thing | PINE TREE
+Living Thing | PALM TREE
+Living Thing | REDWOOD TREE
+Living Thing | BAMBOO
+Living Thing | CACTUS
+Living Thing | DANDELION
+Living Thing | DAISY
+Living Thing | TULIP
+Living Thing | ROSE BUSH
+Living Thing | LAVENDER
+Living Thing | MOSS
+Living Thing | FERN
+Living Thing | IVY
+Living Thing | LILY PAD
+Living Thing | WATER LILY
+Living Thing | ORCHID
+Living Thing | POPPY
+Living Thing | MARIGOLD
+Living Thing | HONEYSUCKLE
+Living Thing | FOUR-LEAF CLOVER
+Living Thing | MUSHROOM
+Living Thing | SEAWEED
+Living Thing | ALOE VERA
+Living Thing | APPLE TREE
+Living Thing | LEMON TREE
+Living Thing | BLUEBERRY BUSH
+Living Thing | PUMPKIN VINE
+Living Thing | SNAPDRAGON
+Living Thing | MORNING GLORY
+Living Thing | SPIDER PLANT
+Living Thing | BONSAI TREE
+Living Thing | BIRCH TREE
+Living Thing | CHRISTMAS TREE
+Living Thing | WILDFLOWERS
+
+# Event
+Event | BIRTHDAY PARTY
+Event | WEDDING RECEPTION
+Event | FAMILY REUNION
+Event | SURPRISE PARTY
+Event | GRADUATION DAY
+Event | FIRST DAY OF SCHOOL
+Event | NEW YEAR'S EVE
+Event | FOURTH OF JULY
+Event | THANKSGIVING DINNER
+Event | HALLOWEEN NIGHT
+Event | VALENTINE'S DAY
+Event | MOTHER'S DAY
+Event | FATHER'S DAY
+Event | SUMMER VACATION
+Event | ROAD TRIP
+Event | CAMPING TRIP
+Event | SLUMBER PARTY
+Event | BAKE SALE
+Event | GARAGE SALE
+Event | SCIENCE FAIR
+Event | TALENT SHOW
+Event | SPELLING BEE
+Event | COUNTY FAIR
+Event | FIREWORKS SHOW
+Event | PARADE
+Event | BLOCK PARTY
+Event | BABY SHOWER
+Event | HOUSEWARMING PARTY
+Event | GAME NIGHT
+Event | MOVIE NIGHT
+Event | KARAOKE NIGHT
+Event | TRIVIA NIGHT
+Event | COSTUME PARTY
+Event | TEA PARTY
+Event | POTLUCK DINNER
+Event | PICNIC IN THE PARK
+Event | SOLAR ECLIPSE
+Event | METEOR SHOWER
+Event | FULL MOON
+Event | FIRST SNOWFALL
+Event | SPRING CLEANING
+Event | LIVE STREAM
+Event | CHARITY STREAM
+Event | SUBATHON
+Event | RAID TRAIN
+Event | MARATHON
+Event | FASHION SHOW
+Event | MAGIC SHOW
+Event | ROCK CONCERT
+Event | STAR GAZING
+
+# Fun & Games
+Fun & Games | HIDE AND SEEK
+Fun & Games | TAG YOU'RE IT
+Fun & Games | MUSICAL CHAIRS
+Fun & Games | HOPSCOTCH
+Fun & Games | JUMP ROPE
+Fun & Games | TUG OF WAR
+Fun & Games | SIMON SAYS
+Fun & Games | DUCK DUCK GOOSE
+Fun & Games | RED LIGHT GREEN LIGHT
+Fun & Games | ROCK PAPER SCISSORS
+Fun & Games | TIC-TAC-TOE
+Fun & Games | CHECKERS
+Fun & Games | CHESS
+Fun & Games | DOMINOES
+Fun & Games | SOLITAIRE
+Fun & Games | GO FISH
+Fun & Games | CROSSWORDS
+Fun & Games | WORD SEARCH
+Fun & Games | CHARADES
+Fun & Games | PICTIONARY
+Fun & Games | BINGO NIGHT
+Fun & Games | SCAVENGER HUNT
+Fun & Games | TREASURE HUNT
+Fun & Games | EGG AND SPOON RACE
+Fun & Games | SACK RACE
+Fun & Games | WATER BALLOON FIGHT
+Fun & Games | SNOWBALL FIGHT
+Fun & Games | PILLOW FIGHT
+Fun & Games | BUILDING A SNOWMAN
+Fun & Games | FLYING A KITE
+Fun & Games | SKIPPING STONES
+Fun & Games | BLOWING BUBBLES
+Fun & Games | MINIATURE GOLF
+Fun & Games | BOWLING
+Fun & Games | ROLLER COASTER
+Fun & Games | FERRIS WHEEL
+Fun & Games | BUMPER CARS
+Fun & Games | MERRY-GO-ROUND
+Fun & Games | VIDEO GAMES
+Fun & Games | SPEED RUN
+Fun & Games | HIGH SCORE
+Fun & Games | BOSS BATTLE
+Fun & Games | EXTRA LIFE
+Fun & Games | LEVEL UP
+Fun & Games | GAME OVER
+Fun & Games | PLAYER TWO
+Fun & Games | PRESS START
+Fun & Games | SAVE POINT
+Fun & Games | SIDE QUEST
+Fun & Games | POWER UP
+
+# Job
+Job | FIREFIGHTER
+Job | POLICE OFFICER
+Job | SCHOOL TEACHER
+Job | NURSE
+Job | VETERINARIAN
+Job | DENTIST
+Job | ASTRONAUT
+Job | AIRLINE PILOT
+Job | FLIGHT ATTENDANT
+Job | CHEF
+Job | BAKER
+Job | BARISTA
+Job | FARMER
+Job | GARDENER
+Job | FLORIST
+Job | MAIL CARRIER
+Job | LIBRARIAN
+Job | ARCHITECT
+Job | ELECTRICIAN
+Job | PLUMBER
+Job | CARPENTER
+Job | MECHANIC
+Job | LIFEGUARD
+Job | PARK RANGER
+Job | ZOOKEEPER
+Job | MARINE BIOLOGIST
+Job | SCIENTIST
+Job | MUSICIAN
+Job | PHOTOGRAPHER
+Job | ARTIST
+Job | AUTHOR
+Job | JOURNALIST
+Job | NEWS ANCHOR
+Job | WEATHER FORECASTER
+Job | TAXI DRIVER
+Job | BUS DRIVER
+Job | TRAIN CONDUCTOR
+Job | SHIP CAPTAIN
+Job | LUMBERJACK
+Job | BEEKEEPER
+Job | MAGICIAN
+Job | CLOWN
+Job | ACROBAT
+Job | DANCER
+Job | VIDEO EDITOR
+Job | GAME DEVELOPER
+Job | STREAMER
+Job | MODERATOR
+Job | WEB DESIGNER
+Job | DETECTIVE
+
+# Activity
+Activity | TAKING A NAP
+Activity | READING A BOOK
+Activity | BAKING COOKIES
+Activity | WALKING THE DOG
+Activity | WATERING THE PLANTS
+Activity | MOWING THE LAWN
+Activity | RAKING LEAVES
+Activity | SHOVELING SNOW
+Activity | DOING THE DISHES
+Activity | FOLDING LAUNDRY
+Activity | MAKING THE BED
+Activity | BRUSHING YOUR TEETH
+Activity | RIDING A BIKE
+Activity | GOING FOR A SWIM
+Activity | HIKING A TRAIL
+Activity | CLIMBING A TREE
+Activity | FISHING ON THE LAKE
+Activity | ROASTING MARSHMALLOWS
+Activity | SINGING IN THE SHOWER
+Activity | DANCING IN THE RAIN
+Activity | PAINTING A PICTURE
+Activity | PLAYING THE GUITAR
+Activity | WATCHING THE SUNSET
+Activity | COUNTING SHEEP
+Activity | DAYDREAMING
+Activity | WINDOW SHOPPING
+Activity | ORDERING A PIZZA
+Activity | PLANTING SEEDS
+Activity | PICKING STRAWBERRIES
+Activity | BUILDING A SANDCASTLE
+Activity | SLEEPING IN
+Activity | STRETCHING
+Activity | DOING YOGA
+Activity | JOGGING IN THE PARK
+Activity | KNITTING A SCARF
+Activity | WRITING A LETTER
+Activity | LEARNING TO DRIVE
+Activity | MAKING NEW FRIENDS
+Activity | CHATTING WITH VIEWERS
+Activity | GOING LIVE
+Activity | HANGING OUT
+Activity | RELAXING IN A HAMMOCK
+Activity | BIRD WATCHING
+Activity | TELLING JOKES
+Activity | TAKING A SELFIE
+
+# Clothing
+Clothing | BASEBALL CAP
+Clothing | COWBOY BOOTS
+Clothing | DENIM JACKET
+Clothing | FLIP-FLOPS
+Clothing | HOODED SWEATSHIRT
+Clothing | KNITTED SWEATER
+Clothing | LEATHER JACKET
+Clothing | PAJAMAS
+Clothing | RAIN BOOTS
+Clothing | RAINCOAT
+Clothing | RUNNING SHOES
+Clothing | SNOW BOOTS
+Clothing | STRAW HAT
+Clothing | SUMMER DRESS
+Clothing | SWIMSUIT
+Clothing | TOP HAT
+Clothing | TUXEDO
+Clothing | WINTER COAT
+Clothing | WOOL SOCKS
+Clothing | BOW TIE
+Clothing | FUZZY SLIPPERS
+Clothing | BEANIE
+Clothing | SCARF AND MITTENS
+Clothing | OVERALLS
+Clothing | CARGO SHORTS
+Clothing | TRENCH COAT
+Clothing | SNEAKERS
+Clothing | BATHROBE
+Clothing | SUNHAT
+Clothing | UGLY HOLIDAY SWEATER
+
+# Nature
+Nature | RAINBOW
+Nature | THUNDERSTORM
+Nature | NORTHERN LIGHTS
+Nature | SHOOTING STAR
+Nature | MORNING DEW
+Nature | AUTUMN LEAVES
+Nature | SPRING SHOWERS
+Nature | SUMMER BREEZE
+Nature | WINTER WONDERLAND
+Nature | SUNRISE
+Nature | SUNSET
+Nature | FULL MOON RISING
+Nature | MILKY WAY
+Nature | VOLCANO
+Nature | GLACIER
+Nature | ICEBERG
+Nature | SAND DUNES
+Nature | ROLLING HILLS
+Nature | BABBLING BROOK
+Nature | HOT SPRINGS
+Nature | TIDE POOLS
+Nature | FOGGY MORNING
+Nature | CLEAR BLUE SKY
+Nature | FLUFFY CLOUDS
+Nature | BLIZZARD
+Nature | HEAT WAVE
+Nature | EARTHQUAKE
+Nature | TORNADO
+Nature | HURRICANE
+Nature | MUD PUDDLE
+Nature | CAVE
+Nature | CANYON
+Nature | WATERFALL MIST
+Nature | FOREST FLOOR
+Nature | TREE BARK
+
+# Rhymes
+Rhymes | SUPER DUPER
+Rhymes | HOCUS POCUS
+Rhymes | NIGHT LIGHT
+Rhymes | BOOK NOOK
+Rhymes | FUN IN THE SUN
+Rhymes | NAME OF THE GAME
+Rhymes | SNAIL MAIL
+Rhymes | NEAT AND SWEET
+Rhymes | HUSTLE AND BUSTLE
+Rhymes | WEAR AND TEAR
+Rhymes | FAIR AND SQUARE
+Rhymes | HIGH AND DRY
+Rhymes | MEET AND GREET
+Rhymes | DOUBLE TROUBLE
+Rhymes | NITTY GRITTY
+Rhymes | TEENY TINY
+Rhymes | HELTER SKELTER
+Rhymes | HANKY PANKY
+Rhymes | ITSY BITSY
+Rhymes | OKEY DOKEY
+Rhymes | FENDER BENDER
+Rhymes | BRAIN DRAIN
+Rhymes | CHILL PILL
+Rhymes | FAT CAT
+Rhymes | HUMDRUM
+Rhymes | LOOSEY GOOSEY
+Rhymes | NO WAY JOSE
+Rhymes | SHOP TILL YOU DROP
+Rhymes | SEE YOU LATER ALLIGATOR
+Rhymes | AFTER A WHILE CROCODILE
+Rhymes | MOVE AND GROOVE
+Rhymes | DREAM TEAM
+Rhymes | TRICK OR TREAT
+Rhymes | READY OR NOT
+Rhymes | SLOW MO
+Rhymes | NAP TRAP
+Rhymes | SNUGGLE PUDDLE
+Rhymes | FUZZY WUZZY
+Rhymes | ROLY POLY
+Rhymes | WILLY NILLY
+
+# Mash-Up
+Mash-Up | HOT DOG DAYS OF SUMMER
+Mash-Up | APPLE PIE IN THE SKY
+Mash-Up | PIZZA PARTY ANIMAL
+Mash-Up | COUCH POTATO SALAD
+Mash-Up | BIRTHDAY CAKE WALK
+Mash-Up | ROCKING CHAIR LIFT
+Mash-Up | SPACE CADET BLUE
+Mash-Up | ICE CREAM CONE ZONE
+Mash-Up | SNOWBALL FIGHT CLUB
+Mash-Up | TEDDY BEAR HUG
+Mash-Up | COFFEE TABLE TENNIS
+Mash-Up | FIRE TRUCK STOP
+Mash-Up | HONEY BEE LINE
+Mash-Up | TREASURE CHEST OF DRAWERS
+Mash-Up | GARDEN PARTY HAT
+Mash-Up | PEANUT BUTTER FINGERS
+Mash-Up | RAINBOW TROUT FISHING
+Mash-Up | BOOKWORM HOLE
+Mash-Up | SUNFLOWER POWER
+Mash-Up | NIGHT OWL PARTY
