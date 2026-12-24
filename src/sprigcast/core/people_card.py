@@ -134,11 +134,12 @@ def _header(p, words: cards.Words, look: style.Style, x: float, y: float, w: flo
     if eye_font is not None:
         eye_h = QFontMetricsF(eye_font).capHeight()
         cards._eyebrow(p, words, look, eye_font, QRectF(x, top, w, eye_h), soft)
-        hair = QColor(ink)
-        hair.setAlphaF(0.12 * ink.alphaF())
-        p.setPen(QPen(hair, 1.5))
         line_y = top + eye_h + cards.HEAD_GAP - 10
-        p.drawLine(QPointF(x, line_y), QPointF(x + w, line_y))
+        if not look.head:  # (a flat look's title bar and its line are drawn first: cards.head_bar)
+            hair = QColor(ink)
+            hair.setAlphaF(0.12 * ink.alphaF())
+            p.setPen(QPen(hair, 1.5))
+            p.drawLine(QPointF(x, line_y), QPointF(x + w, line_y))
         top = line_y + 14
     big = cards._fonts(look)[0]
     big.setPixelSize(round(60 * look.scale))
@@ -184,6 +185,7 @@ def paint_podium(width: int, words: cards.Words, people: list[Person], look: sty
     image, p = painted.canvas(width, height, detail)
     x, y, w, h, _card, ink, look = cards.body(p, width, height, look, detail)
     pad = 34.0
+    cards.head_bar(p, words, look, y + cards.HEAD_TOP)
     row_top = _header(p, words, look, x + pad, y, w - 2 * pad, ink)
     count = max(1, min(5, len(people)))
     order = ORDER[count]
@@ -251,6 +253,7 @@ def paint_spotlight(width: int, words: cards.Words, person: Person, line: str, l
 
     image, p = painted.canvas(width, height, detail)
     x, y, w, h, _card, ink, look = cards.body(p, width, height, look, detail)
+    cards.head_bar(p, words, look, y - 4 + cards.HEAD_TOP)
     crown_room = 34.0 if person.crown else 0.0
     side = min(h - 64 - crown_room, 140.0)
     rect = QRectF(x + 32, y + (h - side + crown_room) / 2, side, side)

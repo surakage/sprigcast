@@ -19,6 +19,7 @@ Only painted when the words on it change (Aside, on the pictures lane), so it co
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -649,7 +650,41 @@ def body(p, width: float, height: float, look: style.Style | None, detail: float
         _rivets(p, x, y, w, h, look)
     if look.season and card.alpha():
         _season_touches(p, shape, x, y, w, h, look)
+    _BODY.box = (x, y, w, h)
     return x, y, w, h, card, ink, look
+
+
+_BODY = threading.local()  # the card body() drew last on this thread: head_bar() fills its top
+
+
+def head_bar(p, words: "Words", look: style.Style, eye_top: float) -> bool:
+    """(flat look) The tinted title bar behind the top line, from the card's top edge down to the header's line,
+    and that line in the card's own edge colour. Drawn before the picture, so a viewer's picture sits over it.
+    False: this look has no title bar (the caller draws its hairline)."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QFontMetricsF, QPen
+
+    if not look.head or not _eyebrow_shown(words, look) or not hasattr(_BODY, "box"):
+        return False
+    x, y, w, h = _BODY.box
+    line_y = eye_top + QFontMetricsF(_eyebrow_font(look)).capHeight() + HEAD_GAP - 10
+    b = look.border_width
+    p.save()
+    p.setClipPath(card_path(x + b, y + b, w - 2 * b, h - 2 * b, look))
+    p.fillRect(QRectF(x, y, w, line_y - y), style.qcolor(look.head))
+    p.setPen(QPen(style.qcolor(look.border_color), 2.0) if look.border_width else Qt.PenStyle.NoPen)
+    p.drawLine(int(x), round(line_y), int(x + w), round(line_y))
+    season = None
+    if look.season:
+        from sprigcast.core import seasons
+
+        season = seasons.resolve(look.season)
+    if season is not None:
+        seasons.hang(p, season, x + b, line_y + 1, w - 2 * b)
+    p.restore()
+    if season is not None:
+        _season_cap(p, card_path(x, y, w, h, look), x, y, w, h, look, season)
+    return True
 
 
 def _season_touches(p, shape, x: float, y: float, w: float, h: float, look: style.Style) -> None:
@@ -662,21 +697,52 @@ def _season_touches(p, shape, x: float, y: float, w: float, h: float, look: styl
     season = seasons.resolve(look.season)
     if season is None:
         return
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QPainterPath
+
     p.save()
     p.setClipPath(shape)
     for sx, sy, size in seasons.SPOTS:
-        seasons.draw(p, f"particle-{season.particle}", x + sx * w, y + sy * h, size * 1.4, 0.18)
-    cap = f"{season.id}-cap"
-    cap_h = 14.0  # thin: it sits above the top line's words
-    one = cap_h * seasons.ratio(cap)
-    count = int(w // one) + 2
-    left = x + (w - count * one) / 2
-    for i in range(count):
-        seasons.draw(p, cap, left + i * one, y, cap_h)
-    corner = f"{season.id}-corner"
-    ch = max(28.0, min(40.0, 0.2 * h))  # tucked in the bottom right corner
-    seasons.draw(p, corner, x + w - ch * seasons.ratio(corner) - 6, y + h - ch - 6, ch, 0.9)
+        seasons.draw(p, f"particle-{season.particle}", x + sx * w, y + sy * h, size * 1.6, 0.14)
     p.restore()
+    _season_cap(p, shape, x, y, w, h, look, season)
+    corner = f"{season.id}-corner"
+    ch = max(40.0, min(58.0, 0.27 * h))  # the corner piece sits on the bottom right corner, a little over its edge
+    seasons.draw(p, corner, x + w - ch * seasons.ratio(corner) + 3, y + h - ch + 3, ch)
+
+
+def _season_cap(p, shape, x: float, y: float, w: float, h: float, look: style.Style, season) -> None:
+    """A season's topper, lying on the card's top edge (drawn again over a title bar, which would cover it)."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QPainterPath
+
+    from sprigcast.core import seasons
+
+    # the topper lies on the top edge: a little of it above the card (in the box's own margin), the rest over the
+    # title bar, kept off the round corners
+    cap = f"{season.id}-cap"
+    if seasons.renderer(cap) is not None:
+        cap_h = seasons.CAP_HEIGHTS.get(season.id, 16.0)
+        up = min(float(EDGE), 3.0)
+        r = min(18.0, h * 0.3) if look.corners not in ("square", "pixel") else 0.0
+        over = QPainterPath()
+        over.addRect(QRectF(x + r * 0.55, y - up, w - r * 1.1, cap_h + up))
+        p.save()
+        p.setClipPath(over.united(shape).intersected(_box(x - EDGE, y - up, w + 2 * EDGE, cap_h + up)))
+        one = cap_h * seasons.ratio(cap)
+        count = int(w // one) + 2
+        left = x + (w - count * one) / 2
+        for i in range(count):
+            seasons.draw(p, cap, left + i * one, y - up, cap_h)
+        p.restore()
+
+def _box(x: float, y: float, w: float, h: float):
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QPainterPath
+
+    path = QPainterPath()
+    path.addRect(QRectF(x, y, w, h))
+    return path
 
 
 def _stripe(p, shape, x: float, y: float, h: float, accent: str) -> None:
@@ -737,6 +803,7 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
         words = replace(words, small="")
     if not look.shows("vine"):
         words = replace(words, vine=None)
+    barred = head_bar(p, words, look, y + look.border_width + look.inner_width + HEAD_TOP)
     art = bool(words.art)
     side = _badge_side(look, art)
     if (card.alpha() or look.card_image) and side:
@@ -833,11 +900,12 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
     if eye_h:
         eye_top = y + frame + HEAD_TOP
         _eyebrow(p, words, look, eye_font, QRectF(words_left + 2, eye_top, room - 2, eye_h), soft)
-        hair = QColor(ink)
-        hair.setAlphaF(0.12 * ink.alphaF())
-        p.setPen(QPen(hair, 1.5))
-        line_y = eye_top + eye_h + HEAD_GAP - 10
-        p.drawLine(QPointF(words_left + 2, line_y), QPointF(words_left + room, line_y))
+        if not barred:
+            hair = QColor(ink)
+            hair.setAlphaF(0.12 * ink.alphaF())
+            p.setPen(QPen(hair, 1.5))
+            line_y = eye_top + eye_h + HEAD_GAP - 10
+            p.drawLine(QPointF(words_left + 2, line_y), QPointF(words_left + room, line_y))
     if vine_h and look.bar_position == "top":
         _vine(p, bar.translated(0, top), words.vine, ink, accent, look)
         top += vine_h + gap

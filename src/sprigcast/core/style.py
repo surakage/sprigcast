@@ -114,6 +114,7 @@ ALIASES = {
     "bar-track": "track", "track": "track",
     "eyebrow": "eyebrow", "top-line": "eyebrow", "eyebrow-color": "eyebrow", "eyebrow-colour": "eyebrow",
     "rivets": "rivets", "studs": "rivets",
+    "head": "head", "title-bar": "head", "header": "head",
     "season": "season", "holiday": "season", "theme": "season",
     "gradient": "gradient", "background-gradient": "gradient", "fill": "gradient",
 }
@@ -181,6 +182,7 @@ class Style:
     card_image: str = ""  # a picture inside the card (a frame PNG, a texture)
     card_image_fit: str = "cover"  # cover, tile or stretch
     eyebrow: str | None = None  # the top line's colour ("AD BREAK"); None: the label colour, else the accent
+    head: str | None = None  # (flat look, user 2026-12-24) the tinted title bar behind the top line, a line under it
     rivets: str | None = None  # (Village Post, from StreamBridge's noticeboard) brass studs in the corners
     season: str | None = None  # a seasonal or holiday look (core/seasons.py id, or "auto" by the calendar)
     # (cards have no icon: user 2026-12-04 "remove the icons", "dont switch remove")
@@ -197,7 +199,7 @@ class Style:
                 self.small_weight, self.big_italic, self.small_italic, self.big_spacing, self.small_spacing,
                 self.big_case, self.small_case, self.align, self.big_outline, self.badge_side, self.small_position,
                 self.bar_color, self.bar_gradient, self.bar_ends, self.bar_position, self.padding,
-                self.card_image, self.card_image_fit, self.eyebrow, self.rivets, self.season)
+                self.card_image, self.card_image_fit, self.eyebrow, self.rivets, self.season, self.head)
 
     def shows(self, part: str, settings: dict[str, Any] | None = None, default: bool = True) -> bool:
         """Whether a part (date, dot, label...) is drawn: the custom look wins, then show_<part>, then default."""
@@ -423,7 +425,7 @@ def _rule(what: str, value: str) -> Any:
             else:
                 return None
         return (width if width is not None else (3.0 if what == "inner" else 10.0), col)
-    if what in ("label", "track", "eyebrow", "rivets"):
+    if what in ("label", "track", "eyebrow", "rivets", "head"):
         return colour(v)
     if what == "season":
         from sprigcast.core import seasons
@@ -567,7 +569,7 @@ def _today(settings: dict[str, Any], base: dict[str, Any] | None = None) -> dict
         full = colour(card) if card and card not in _OWN_CARDS else None
         full = None if full == own else full
         if full:  # a card colour picked by hand tints the glass
-            return {**settings, "custom_look": glass("#ffffff40", full, _darker(full))}
+            return {**settings, "custom_look": flat("#ffffff40", full, _toward(full[:7], "#ffffff", 0.1) + full[7:9])}
         return {**settings, "custom_look": NIGHT_CANOPY}
     if "season: auto" not in look:
         return settings
@@ -576,7 +578,7 @@ def _today(settings: dict[str, Any], base: dict[str, Any] | None = None) -> dict
     now = seasons.resolve(seasons.AUTO)
     if now is None:
         return settings
-    picked = _season_look(now.id, now.card, now.edge, now.accent)
+    picked = _season_look(now.id, now.card, now.edge, now.accent, now.head)
     if look.strip() != LOOKS[seasons.LOOK_NAMES[seasons.AUTO]]["custom_look"].strip():
         return settings  # changed by hand: kept as written
     return {**settings, **{k: picked[k] for k in ("card_color", "accent_color", "custom_look")}}
@@ -683,7 +685,8 @@ def _resolve(items: tuple, base_items: tuple) -> Style:
                  padding=rules.get("padding", 0.0),
                  card_image=brand_file(rules.get("card-image", ("", ""))[0]),
                  card_image_fit=rules.get("card-image", ("", "cover"))[1] or "cover",
-                 eyebrow=rules.get("eyebrow"), rivets=rules.get("rivets"), season=rules.get("season"))
+                 eyebrow=rules.get("eyebrow"), rivets=rules.get("rivets"), season=rules.get("season"),
+                 head=rules.get("head"))
 
 
 def look_problems(text: str) -> list[str]:
@@ -933,6 +936,16 @@ def glass(edge: str, top: str, bottom: str, *, label: str = "#ffffffd9", eyebrow
     return "\n".join(lines + ([extra] if extra else []))
 
 
+# (user 2026-12-24 "update all overlays to match the new design") the app's flat look on the stream's cards: one
+# plain pane with a firm line round it, a tinted title bar behind the top line, no wash, no shadow, no glow
+def flat(line: str, pane: str, head: str, *, label: str = "#ffffffd9", eyebrow: str = "#ffffffc0",
+         track: str = "#ffffff33", square: bool = False, extra: str = "") -> str:
+    lines = ([] if square else ["corners: 18"]) + [
+        f"border: 2 {line}", "shadow: off", f"gradient: {pane} {pane}", f"head: {head}", f"label: {label}",
+        f"eyebrow: {eyebrow}", "bar: solid", f"bar-track: {track}"]
+    return "\n".join(lines + ([extra] if extra else []))
+
+
 LOOK_GROUPS: dict[str, tuple[str, ...]] = {}  # (user 2026-12-09) the Looks list in groups: Basic, Styles, Seasonal
 
 
@@ -945,7 +958,7 @@ def _look(group: str, name: str, text: str, card: str, accent: str, custom: str,
 
 LOOKS: dict[str, dict[str, str]] = {}
 # Night Canopy is every plugin's own look: blank, so a new card matches it; its glass is NIGHT_CANOPY (resolve)
-NIGHT_CANOPY = glass("#d8b24c80", "#2a5a40b3", "#0e1411d9", label="#d8b24c", eyebrow="#4fc3f7", track="#ffffff26")
+NIGHT_CANOPY = flat("#43554b", "#1a2520f5", "#27362ff5", label="#d8b24c", eyebrow="#4fc3f7", track="#ffffff26")
 _look("Basic", "Night Canopy", "", "", "", "", corners="")
 _look("Basic", "Glass", "#ffffff", "#ffffff2e", "#ffffff", glass("#ffffff80", "#ffffff40", "#ffffff14"))
 _look("Basic", "Plain", "#ffffff", "#000000b3", "#ffffff",
@@ -971,13 +984,21 @@ _look("Styles", "Night Canopy Pixel", "#ffd866", "#0b1a12cc", "#d8b24c",
       corners="square", font="Pixelify Sans")
 
 
-def _season_look(season: str, card: str, edge: str, accent: str) -> dict[str, str]:
-    """A seasonal or holiday Look (user 2026-12-08): the glass card in the season's colours (2026-12-09).
-    Generic, so any streamer can use it."""
+def _season_look(season: str, card: str, edge: str, accent: str, head: str = "") -> dict[str, str]:
+    """A seasonal or holiday Look (user 2026-12-08), flat since 2026-12-24: the pane in the season's dark shade,
+    its title bar a step toward the season's colour, the season's line round it. Generic, so any streamer can use
+    it."""
     wash = card[:7]
-    return {"text_color": "#ffffff", "card_color": wash + "cc", "accent_color": accent, "font": "", "font_file": "",
-            "corners": "round", "custom_look": f"season: {season}\n" + glass(
-                edge + "b3" if len(edge) == 7 else edge, _lift(wash) + "d9", wash + "e6", eyebrow=accent)}
+    return {"text_color": "#ffffff", "card_color": wash + "f5", "accent_color": accent, "font": "", "font_file": "",
+            "corners": "round", "custom_look": f"season: {season}\n" + flat(
+                edge[:7], wash + "f5", (head or _toward(wash, accent[:7], 0.22)) + "f5", eyebrow=_lift(accent[:7], 0.25),
+                label=_lift(edge[:7], 0.3))}
+
+
+def _toward(a: str, b: str, share: float) -> str:
+    """#rrggbb a, `share` of the way to b."""
+    x, y = ([int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in (a, b))
+    return "#" + "".join(f"{round(m + (n - m) * share):02x}" for m, n in zip(x, y))
 
 
 def _lift(rgb: str, by: float = 0.22) -> str:
@@ -993,7 +1014,7 @@ def _add_season_looks() -> None:
     names = [seasons.LOOK_NAMES[seasons.AUTO]]
     holidays = []
     for s in seasons.SEASONS.values():
-        LOOKS[s.name] = _season_look(s.id, s.card, s.edge, s.accent)
+        LOOKS[s.name] = _season_look(s.id, s.card, s.edge, s.accent, s.head)
         (names if s.id in SEASON_IDS else holidays).append(s.name)
     LOOK_GROUPS["Seasons"] = tuple(names)  # (Dew's pass, user "the looks are good") seasons, then holidays
     LOOK_GROUPS["Holidays"] = tuple(holidays)

@@ -25,10 +25,11 @@ class Season:
     glow: str  # the soft glow in its top left (CSS #rrggbbaa)
     accent: str  # the top line, pills, bars and marked names
     particle: str  # snow, heart, leaf or petal
+    head: str = ""  # (flat look) the title bar's tint; empty: a step from the card toward the accent
 
 
 SEASONS: dict[str, Season] = {s.id: s for s in (
-    Season("christmas", "Christmas", "#0b1d18f2", "#e0b84f", "#ff4d5a59", "#e8434f", "snow"),
+    Season("christmas", "Christmas", "#0e2a1ff2", "#e0b84f", "#ff4d5a59", "#ff5a66", "snow", "#5c1822"),
     Season("winter", "Winter", "#0c1828f2", "#cfe9ff", "#96dcff73", "#7cc4ff", "snow"),
     Season("valentines", "Valentine's Day", "#1f0c17f2", "#ff5c8a", "#ff5c8a73", "#ff5c8a", "heart"),
     Season("black-history", "Black History Month", "#0e0c0af2", "#ffd866", "#ffd86659", "#2f9a55", "leaf"),
@@ -161,3 +162,19 @@ def decorate(p, season: Season, w: float, h: float, radius: float) -> None:
     p.save()
     draw(p, corner, w - cw - CORNER_IN + 14, h - ch - CORNER_IN + 12, ch, 0.9)
     p.restore()
+
+
+CAP_HEIGHTS = {"winter": 22.0, "valentines": 12.0}  # a topper's own height on a glass card (16 otherwise)
+HANG_H = 14.0  # how far a garland hangs under the title bar's line (the room above the card's words)
+
+
+def hang(p, season: Season, x: float, y: float, w: float) -> None:
+    """The season's garland, hung under the title bar's line: repeated at its own shape and centred."""
+    name = f"{season.id}-garland"
+    if renderer(name) is None:
+        return
+    one = HANG_H * ratio(name)
+    count = int(w // one) + 2
+    left = x + (w - count * one) / 2
+    for i in range(count):
+        draw(p, name, left + i * one, y, HANG_H)
