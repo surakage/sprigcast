@@ -106,7 +106,7 @@ def test_chat_words(tmp_path, monkeypatch):
     assert "already picked" in partners.starter("twitch:1", "Fern", "moplet")
     assert "Puddlepip, Lv 5" in partners.show("twitch:1", "Fern") and "Rillnewt" in partners.show("twitch:1", "Fern")
     said, grown = [], []
-    monkeypatch.setattr(partners, "ON_GROW", [lambda *a: grown.append(a)])
+    monkeypatch.setattr(partners, "ON_GROW", {"test": lambda *a: grown.append(a)})
     partners.feed("twitch:1", partners.xp_for(partners.GROW_BLOOMED), said.append)
     assert said == [f"✨ Fern's Puddlepip grew into Rillnewt! Lv {p.partner('twitch:1')[2]}."]
     assert grown == [("twitch:1", "Fern", 8, False)]

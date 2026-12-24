@@ -347,7 +347,9 @@ class Partners:
 
 
 PARTNERS = community.board(FILE, Partners(community.account_file(FILE)), Partners.reload)
-ON_GROW: list[Callable[[str, str, int, bool], None]] = []  # fn(key, name, num, glimmer) when a partner grows
+# fn(key, name, num, glimmer) when a partner grows, one per owner: a plugin loaded again replaces its own (Violet: an
+# old copy's hook would save a stale Field Journal over the live one)
+ON_GROW: dict[str, Callable[[str, str, int, bool], None]] = {}
 
 
 def critter_id(key: str) -> str | None:
@@ -413,7 +415,7 @@ def feed(key: str, amount: int, say: Callable[[str], None] | None = None,
                                                                                   "level")}))
         if what == "grew":
             log.info("partners: a partner critter grew into its next form")
-            for fn in list(ON_GROW):
+            for fn in list(ON_GROW.values()):
                 try:
                     fn(key, fill["name"], fill["num"], fill["glimmer"])
                 except Exception:  # noqa: BLE001

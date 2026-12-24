@@ -561,7 +561,13 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
             crowd.come(key, name, now, settings, rnd)
         return command
     w = crowd.come(key, name, now, settings, rnd)
-    if w is None:  # no partner yet: a game they asked to join hears how to pick one
+    if w is None:  # no partner yet: what needs no walker still works; a game they asked to join says how to pick one
+        game = BOSS_GAMES.get(command)
+        if game and settings.get(game[1], False) and boss:  # you or a mod open a game without walking (Rosemary)
+            entry = int(words[1]) if len(words) > 1 and words[1].isdigit() else 0
+            return _open(game[0], entry, now, settings, lambda line: _say(settings, line))
+        if command in ("wins", "champions"):
+            return _wins(key, name, command, now, settings)
         if command in ("duel", "accept", "join", "royale", "walker", *EMOTES):
             ask_starter(key, name, settings, again=command in ("duel", "accept", "join", "royale"))
         return "no partner"
@@ -601,15 +607,22 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
         return walker_arena.viewer_royale(arena, w.key, w.name, now, settings, say)
     if command == "join" and arena.mode in ("royale", "teams", "cup"):
         return walker_arena.join(arena, w.key, w.name, say, words[1] if len(words) > 1 else "")
-    if command in ("wins", "champions") and settings.get("chat_replies", True):
-        if now - _WINS_ASKED.get(w.key, -1e9) < walker_arena.WINS_SAY_S:
-            return "too soon"
-        _WINS_ASKED[w.key] = now
-        if len(_WINS_ASKED) > 500:
-            _WINS_ASKED.clear()
-        say(walker_arena.wins_line(w.key, w.name) if command == "wins" else walker_arena.champions_line())
-        return command
+    if command in ("wins", "champions"):
+        return _wins(w.key, w.name, command, now, settings)
     return "chat"
+
+
+def _wins(key: str, name: str, command: str, now: float, settings: dict[str, Any]) -> str:
+    """!wins / !champions: read from the wins board, so they need no walker; once every WINS_SAY_S a viewer."""
+    if not settings.get("chat_replies", True):
+        return "chat"
+    if now - _WINS_ASKED.get(key, -1e9) < walker_arena.WINS_SAY_S:
+        return "too soon"
+    _WINS_ASKED[key] = now
+    if len(_WINS_ASKED) > 500:
+        _WINS_ASKED.clear()
+    _say(settings, walker_arena.wins_line(key, name) if command == "wins" else walker_arena.champions_line())
+    return command
 
 
 def _open(mode: str, entry: int, now: float, settings: dict[str, Any], say) -> str:
@@ -682,7 +695,7 @@ def pick(w: Walker, wanted: str, settings: dict[str, Any]) -> str:
         return "not caught"
     if needs_partner(w.key, settings):
         if not owned:  # caught before partners existed (or Only Caught Critters off): theirs at its lowest level
-            partners.PARTNERS.give(w.key, w.name, kind.num, glimmer, Journal_level(w.key, kind.num))
+            partners.PARTNERS.give(w.key, w.name, kind.num, glimmer, journal_level(w.key, kind.num))
         partners.PARTNERS.switch(w.key, w.name, kind.num, glimmer)
         w.level = partners.PARTNERS.level(w.key, kind.num, glimmer)
     w.num, w.glimmer = kind.num, glimmer
@@ -734,7 +747,7 @@ def ask_starter(key: str, name: str, settings: dict[str, Any], again: bool = Fal
     _say(settings, partners.ask_line(name))
 
 
-def Journal_level(key: str, num: int) -> int:
+def journal_level(key: str, num: int) -> int:
     """The level a critter from their Field Journal comes at: the highest they caught it at, else its stage's
     lowest (Critter Catch keeps "lv" per keeper)."""
     try:
@@ -1092,7 +1105,7 @@ class ChatWalkersSource(Source):
                         partners.PARTNERS.choose_starter(key, name, kind.num)
                     continue
                 if not partners.PARTNERS.owns(key, kind.num, glimmer):
-                    partners.PARTNERS.give(key, name, kind.num, glimmer, Journal_level(key, kind.num))
+                    partners.PARTNERS.give(key, name, kind.num, glimmer, journal_level(key, kind.num))
                 partners.PARTNERS.switch(key, name, kind.num, glimmer)
                 continue  # follow_partners moves the walker
             PICKS.set(key, name, kind.num, glimmer)

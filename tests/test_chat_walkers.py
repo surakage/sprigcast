@@ -858,3 +858,13 @@ def test_walker_switches_to_a_journal_critter_at_its_caught_level(cw, tmp_path):
     assert cw.pick(w, "pilfurr", on) == "picked"
     assert partners.PARTNERS.partner("twitch:1") == (83, False, 21) and w.level == 21
     assert cw.pick(w, "puddlepip", on) == "picked" and w.level == partners.START_LEVEL  # back to the starter
+
+
+def test_a_mod_with_no_starter_still_opens_a_royale_and_anyone_can_ask_wins(cw):
+    crowd = cw.Crowd()
+    on = settings(cw, starters=True, royale=True)
+    assert cw.heard(crowd, "twitch:9", "Mod", "!royale", 0.0, on, boss=True) == "open"
+    assert cw.arena(0.0)["mode"] == "royale" and "twitch:9" not in crowd.walkers
+    cw._WINS_ASKED.clear()
+    assert cw.heard(crowd, "twitch:8", "Fern", "!wins", 1.0, on) == "wins"
+    assert cw.heard(crowd, "twitch:8", "Fern", "!wins", 2.0, on) == "too soon"

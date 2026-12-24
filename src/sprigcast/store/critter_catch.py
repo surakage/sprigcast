@@ -2453,4 +2453,4 @@ def grown(key: str, name: str, num: int, glimmer: bool) -> None:
 
 
 ON_CATCH.append(partners.caught)  # every catch is theirs to walk with, at the level it was caught
-partners.ON_GROW.append(grown)
+partners.ON_GROW["critter_catch"] = grown
