@@ -72,7 +72,8 @@ export const FORGET_AFTER_MS = 30 * 24 * 3600 * 1000;
 // the Chat Bot's commands
 export const PARTS = ["break_guard", "punishments", "chat_walkers", "commands", "critter_catch", "fan_crown", "roll_call",
                       "first_five", "word_bloom", "chat_points", "levels", "next_stream", "catch_button",
-                      "requests", "acorn_toss", "critter_memes", "quotes", "critter_bingo"];
+                      "requests", "acorn_toss", "critter_memes", "quotes", "critter_bingo",
+                      "tier_vote", "picture_peek", "letter_race", "pond_cast"];
 // Lists viewers pick from (POST /v1/extras), each hidden with its switch
 const EXTRAS = { requests: "requests", throws: "acorn_toss", memes: "critter_memes", quotes: "quotes" };
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";

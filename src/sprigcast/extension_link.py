@@ -852,7 +852,9 @@ def extras_now(found: dict[str, dict]) -> dict:
 STORE_NAMES = {"break_guard": "Break & End Guard", "punishments": "Streamer Punishments", "chat_walkers": "Chat Walkers",
                "critter_catch": "Critter Catch", "fan_crown": "Fan Crown", "roll_call": "Roll Call",
                "first_five": "First Five", "word_bloom": "Word Bloom", "next_stream": "Next Stream",
-               "acorn_toss": "Acorn Toss", "critter_memes": "Critter Memes", "critter_bingo": "Critter Bingo"}
+               "acorn_toss": "Acorn Toss", "critter_memes": "Critter Memes", "critter_bingo": "Critter Bingo",
+               "tier_vote": "Tier Vote", "picture_peek": "Picture Peek", "letter_race": "Letter Race",
+               "pond_cast": "Pond Cast"}
 SPENDS = ("acorn_toss", "critter_memes", REQUESTS)  # viewers spend Chat Bot points on these
 REDEEMED = ("punishments", "fan_crown", "roll_call", "first_five")  # viewers use these with Twitch channel points only
 
