@@ -824,13 +824,13 @@ def test_each_card_paints_and_is_wired(name):
 
 
 def test_every_pond_look_has_its_picture_and_a_missing_one_falls_back():
-    pytest.importorskip("PySide6.QtGui")
-    from PySide6.QtGui import QGuiApplication
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
 
     from sprigcast import pond_game
     from sprigcast.store import pond_cast as pc
 
-    _app = QGuiApplication.instance() or QGuiApplication([])
+    _app = QApplication.instance() or QApplication([])
     for spot in pond_game.SPOTS:
         for season in ("spring", "summer", "fall", "winter"):
             for time in ("day", "night"):
@@ -854,12 +854,12 @@ def test_a_hooked_fish_comes_in_as_chat_reels_and_stays_at_the_hole_under_ice():
 
 
 def test_the_pond_card_paints_every_moment_of_a_cast_in_every_kind_of_pond():
-    pytest.importorskip("PySide6.QtGui")
-    from PySide6.QtGui import QGuiApplication
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
 
     from sprigcast.store import pond_cast as pc
 
-    _app = QGuiApplication.instance() or QGuiApplication([])
+    _app = QApplication.instance() or QApplication([])
     settings = dict(pc.PondCastSource.defaults)
     base = {k: v for k, v in pc.sample_view().items() if k not in ("caught", "new", "phase", "at")}
     fish = pc.sample_view()["caught"]
