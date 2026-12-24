@@ -545,3 +545,9 @@ body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
    no darker rim. A price you press stays the raised gold or purple pill */
 .cell small.points { background: #f2b53a; border-color: #f2b53a; box-shadow: none; }
 .cell small.bits { background: #8b4dff; border-color: #8b4dff; box-shadow: none; }
+/* a view narrower than the 318 px panel (a small component, a narrow phone side bar): the six tabs still fit one
+   row without sliding */
+@media (max-width: 317px) {
+  #tabs { padding: 8px 3px; }
+  #tabs button { font-size: 11.5px; padding-left: 7px; padding-right: 7px; }
+}
