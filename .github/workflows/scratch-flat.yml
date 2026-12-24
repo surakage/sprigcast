@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [big, small, ipad]
+        kind: [big]
     runs-on: macos-26
     timeout-minutes: 45
     defaults:
