@@ -143,3 +143,15 @@ def test_more_holds_the_rest(tmp_path, monkeypatch):
         assert group in f.chips and f.chips[group].isChecked()
     finally:
         w.close()
+
+
+def test_a_narrow_leaves_row_folds_its_three_buttons_into_more():
+    """(0.8, Petal pc-08) in the narrow left pane a row's Lock, Settings and Remove fold into one More at the end, so
+    the name keeps its room; a wide row keeps the three."""
+    from PySide6.QtCore import QRectF
+
+    from sprigcast.app import build_stage
+
+    narrow, wide = QRectF(0, 0, 200, 42), QRectF(0, 0, 300, 42)
+    assert build_stage.row_actions(narrow) == ("more",) and len(build_stage.action_rects(narrow)) == 1
+    assert build_stage.row_actions(wide) == build_stage.ACTIONS and len(build_stage.action_rects(wide)) == 3

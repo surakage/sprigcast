@@ -64,6 +64,7 @@ MID_UNDER, MID_LEFT, HEAD_WRAP = 1600, 232, 980
 FLAT_GAP = 1  # (0.8) the line between panes
 WELL_MARGINS = (16, 10, 16, 12)  # round the bar and the picture in the work area
 NARROW_PAD = 8  # its sides in a narrow window
+LISTS_SHARE = 0.56  # the top list hugs its rows up to this share of the column
 PATH_SHARE = 0.42  # Bloom › Sprig › Leaf's most of the row over the picture
 RIGHT_WIDTH = 328  # the inspector's cards fit beside its scroll bar (26s: Filters and the cards cut off on the right)
 
@@ -350,7 +351,7 @@ class BuildStage(QWidget):
         total = sum(sizes)
         if total <= 0:
             return
-        need = max(self.library.minimumSizeHint().height(), min(need, total // 2))
+        need = max(self.library.minimumSizeHint().height(), min(need, round(total * LISTS_SHARE)))
         if abs(sizes[0] - need) > 4:
             self.left_split.setSizes([need, total - need])
 
@@ -830,10 +831,23 @@ def tag_badges(tag: str) -> list[tuple[str, str]]:
     return out
 
 
+FOLD_UNDER = 250  # (0.8, Petal pc-08 "a row's three small buttons fold into a More button") a narrower row folds them
+
+
+def folded(top: QRectF) -> bool:
+    return top.width() < FOLD_UNDER
+
+
 def action_rects(top: QRectF) -> list[QRectF]:
-    """Where a row's icons go: evenly spaced at the right end, lock first."""
+    """Where a row's icons go: evenly spaced at the right end, lock first. A narrow row has one, More, at the end."""
     right = top.right() - 6
+    if folded(top):
+        return [QRectF(right - ACTION_W, top.y(), ACTION_W, top.height())]
     return [QRectF(right - ACTION_W * (len(ACTIONS) - i), top.y(), ACTION_W, top.height()) for i in range(len(ACTIONS))]
+
+
+def row_actions(top: QRectF) -> tuple:
+    return ("more",) if folded(top) else ACTIONS
 
 
 class InsideDelegate(QStyledItemDelegate):
@@ -880,11 +894,14 @@ class InsideDelegate(QStyledItemDelegate):
             p.setFont(font)
             x += ICON + 10
         locked = bool(index.data(ROLE_LOCKED))
-        lock_w = ACTION_W * len(ACTIONS) + 4
+        actions = row_actions(top)
+        lock_w = ACTION_W * len(actions) + 4
         tools = hover or selected  # settings and remove only show when you point at (or pick) the row
         quiet = theme.LABEL
         slots = action_rects(top)
-        for action, slot in zip(ACTIONS, slots):
+        if actions == ("more",) and locked and not tools:
+            actions = ("lock",)  # at rest a narrow locked row shows its lock alone, as a wide one
+        for action, slot in zip(actions, slots):
             if action == "lock" and locked and not tools:
                 # (Lichen, build 19 Ubuntu: "Night backg…") a locked row at rest has its lock alone, at the end,
                 # so the name gets the room of the two tools that aren't showing
@@ -898,6 +915,8 @@ class InsideDelegate(QStyledItemDelegate):
                 tile = ("sprig", "green") if index.data(ROLE_OPENS) else ("gear", theme.TOOL_TILES["settings"])
             elif action == "remove" and tools:
                 tile = ("trash", "red")  # (Dew's sweep 55) red like every Remove; pink is Live's
+            elif action == "more" and tools:
+                tile = ("menu", "slate")  # More: lock, settings and remove in its menu
             if tile is not None:
                 _paint_tile(p, QRectF(slot.center().x() - TOOL_TILE / 2, slot.center().y() - TOOL_TILE / 2,
                                       TOOL_TILE, TOOL_TILE), *tile)
@@ -961,7 +980,8 @@ class InsideDelegate(QStyledItemDelegate):
             pos = event.position()
             if pos.y() - option.rect.y() < ROW_H:
                 top = QRectF(option.rect).adjusted(0, 1, 0, -1)
-                for action, slot in zip(ACTIONS, action_rects(QRectF(top.x(), top.y(), top.width(), ROW_H - 2))):
+                row_top = QRectF(top.x(), top.y(), top.width(), ROW_H - 2)
+                for action, slot in zip(row_actions(row_top), action_rects(row_top)):
                     if slot.contains(pos):
                         self.parent().action_clicked.emit(index.row(), action)
                         return True

@@ -8051,6 +8051,9 @@ class MainWindow(QMainWindow):
         if action == "lock":
             self._toggle_lock_row(row)
             return
+        if action == "more":  # (0.8) a narrow row's More: the same three in a menu
+            self._row_more_menu(row)
+            return
         self.source_list.setCurrentRow(row)
         if action == "settings":
             item, scene = self._item(), self._scene()
@@ -8062,6 +8065,28 @@ class MainWindow(QMainWindow):
             self._edit_source_settings(inner)
         elif action == "remove":
             self._remove_item()
+
+    def _row_more_menu(self, row: int) -> None:
+        """A narrow Leaves row folds Lock, Settings and Remove into More (Petal pc-08): they open here, under it."""
+        from sprigcast.app.menu_look import V1Menu, line_icon
+
+        scene = self._scene()
+        if scene is None or not 0 <= row < len(scene.items):
+            return
+        self.source_list.setCurrentRow(row)
+        item = list(reversed(scene.items))[row]
+        listed = self.source_list.item(row)
+        opens = bool(listed.data(ROLE_OPENS)) if listed is not None else False
+        menu = V1Menu("", self)
+        theme.rounded_menus(menu)
+        menu.addAction(line_icon("unlock" if item.locked else "lock"), tt("Unlock") if item.locked else tt("Lock")
+                       ).triggered.connect(lambda: self._row_action(row, "lock"))
+        menu.addAction(line_icon("sprig" if opens else "gear"), tt("Open Sprig") if opens else tt("Settings")
+                       ).triggered.connect(lambda: self._row_action(row, "settings"))
+        menu.addSeparator()
+        menu.addAction(line_icon("trash"), tt("Remove")).triggered.connect(lambda: self._row_action(row, "remove"))
+        rect = self.source_list.visualItemRect(listed) if listed is not None else self.source_list.rect()
+        menu.exec(self.source_list.viewport().mapToGlobal(rect.bottomRight()) - QPoint(menu.sizeHint().width(), 0))
 
     def _toggle_lock_row(self, row: int) -> None:
         """The lock at the end of a Leaves row: locked leaves can't be moved or picked on the canvas."""
