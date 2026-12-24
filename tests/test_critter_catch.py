@@ -54,6 +54,7 @@ def cc(tmp_path, monkeypatch):
     module._SETTINGS.clear()
     module._SETTINGS.update(module.CritterCatchSource.defaults)
     module._SETTINGS["migrations"] = False  # (a random Migration would change the waits; its own test turns it on)
+    module._SETTINGS["levels"] = False  # (a rolled level would change the lines and the odds; its own tests turn it on)
     module._SEEN[:] = [-1, None]
     FEED.clear()
     calls = []
@@ -951,6 +952,86 @@ def test_films_nobody_draws_are_let_go_by_themselves(monkeypatch):
     end = time.monotonic() + 5
     while critter_stage.held() and time.monotonic() < end:
         time.sleep(0.05)
-    assert critter_stage.held() == 0
+    assert critter_stage.held() == 0, [(k, f.done, time.monotonic() - f.used) for k, f in critter_stage._FILMS.items()] + [critter_stage._WATCH, critter_stage.QUIET_S]
     time.sleep(0.5)
     assert not (critter_stage._WATCH and critter_stage._WATCH[0].is_alive())  # nothing kept, nothing ticking
+
+
+def test_critters_turn_up_at_levels_by_how_grown_they_are(cc):
+    """(user 2026-12-24) "caught at different levels not just level 1": Sprouts low, Elders high, a Guardian 50."""
+    rng = random.Random(3)
+    for critter in cc.village():
+        low, high = cc.level_range(critter)
+        rolls = [cc.roll_level(critter, rng) for _ in range(40)]
+        assert low <= min(rolls) and max(rolls) <= high
+    sprout, elder = cc.find("Moplet"), next(c for c in cc.village() if c.stage == "Elder")
+    # ("each as different levels to evolve not set one specific level") Moplet grows at 16, Mosslow at 36
+    assert cc.level_range(sprout) == (2, 15) and cc.level_range(cc.find("Mosslow")) == (16, 35)
+    assert cc.level_range(elder) == (36, 48) and elder.name == "Grandbough"
+    assert cc.level_range(cc.find("Dandelet")) == (2, 11) and cc.level_range(cc.find("Puffpaw")) == (12, 32)
+    from sprigcast import critter_growth
+
+    by_num = {c.num: c for c in cc.village()}
+    for num, at in critter_growth.GROWS.items():  # a wild one is never past its own growing, nor under the last
+        grown = by_num[num + 1]
+        assert cc.level_range(by_num[num])[1] == at - 1 and cc.level_range(grown)[0] == at
+        assert (by_num[num].stage, grown.stage) in (("Sprout", "Bloomed"), ("Bloomed", "Elder"))
+    assert all(low <= high for low, high in map(cc.level_range, cc.village()))
+    assert cc.level_range(next(c for c in cc.village() if c.rarity == "guardian")) == (50, 50)
+    many = [cc.roll_level(elder, rng) for _ in range(2000)]
+    assert sum(v < 43 for v in many) > sum(v >= 43 for v in many) * 2  # high levels are the finds
+    s = {**cc._SETTINGS, "levels": True}
+    cc.STATE.live = True
+    visit = cc.spawn(s, 0.0, sprout, rng=random.Random(2))
+    assert 2 <= visit.level <= 15
+    assert cc.card_now(s, 1.0)[3].endswith(f" · Lv {visit.level}")
+    assert f"(Uncommon, Lv {visit.level})" in said(cc)[-1]
+    assert cc.extension_view(1.0, 1000.0, s)["level"] == visit.level
+    assert "levels" not in cc.CritterCatchSource.defaults  # (user 2026-12-24 "Levels should be set n can't change")
+    shown = [k for _title, keys in cc.CritterCatchSource.cards + cc.CritterCatchSource.steps for k in keys]
+    assert "levels" not in shown
+
+
+def test_a_higher_level_is_harder_and_a_better_basket_helps(cc):
+    """"some are easier to catch with the basic, while other are harder ... not impossible but harder and would
+    need to use a better basket": each level over a Basket's comfort takes 3% off, never under a quarter."""
+    s = {**cc._SETTINGS, "levels": True}
+    elder = next(c for c in cc.village() if c.stage == "Elder")  # rate 15
+    assert cc.chance(elder, "jar", False, s, 15) == 15.0  # at its comfort: as before
+    assert cc.chance(elder, "jar", False, s, 30) == pytest.approx(15 * 0.55, abs=0.06)
+    assert cc.chance(elder, "jar", False, s, 45) == pytest.approx(15 * 0.25, abs=0.06)  # the floor: never impossible
+    assert cc.chance(elder, "honey", False, s, 30) == 22.5  # the Honey Basket holds 30 with no trouble
+    assert cc.chance(elder, "honey", False, s, 45) == pytest.approx(22.5 * 0.55, abs=0.06)
+    assert cc.chance(elder, "moon", False, s, 45) == 37.5  # the Moon Basket holds any
+    assert cc.chance(elder, "jar", False, s, 45) < cc.chance(elder, "honey", False, s, 45) < cc.chance(elder, "moon", False, s, 45)
+    assert cc.chance(elder, "jar", False, {**s, "levels": False}, 45) == 15.0  # off: today's odds
+    guardian = next(c for c in cc.village() if c.rarity == "guardian")
+    assert cc.chance(guardian, "jar", False, s, 50) >= 1.0
+    sprout = cc.find("Moplet")
+    assert cc.chance(sprout, "jar", False, s, 15) == cc.chance(sprout, "jar", False, s, 2) == 35.0  # Moplet is always easy
+
+
+def test_a_catch_keeps_its_level_and_a_stronger_one_can_be_caught_again(cc):
+    s = {**cc._SETTINGS, "levels": True}
+    heard = []
+    cc.ON_CATCH.append(lambda *a: heard.append(a))
+    cc.ON_CATCH.append(lambda *a: 1 / 0)  # another part's trouble never loses the catch
+    try:
+        moplet = cc.find("Moplet")
+        cc.spawn(s, 0.0, moplet).level = 5
+        assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=True, rng=Rolls([0.0])) == "caught"
+        assert "Fern caught Moplet Lv 5 with a Basket!" in " ".join(said(cc))
+        assert cc.kept_level(cc.JOURNAL.keepers["twitch:1"], moplet.num) == 5
+        assert heard == [("twitch:1", "Fern", moplet, False, 5)]
+        cc.STATE = cc.State()
+        cc.spawn(s, 100.0, moplet).level = 4  # no stronger than theirs: it's in their Field Journal
+        assert cc.throw(s, "twitch:1", "Fern", "jar", 101.0, paid=True, rng=Rolls([0.0])) == "have it"
+        cc.STATE = cc.State()
+        cc.spawn(s, 200.0, moplet).level = 9  # a stronger one: worth a Basket, the count stays
+        assert cc.throw(s, "twitch:1", "Fern", "jar", 201.0, paid=True, rng=Rolls([0.0])) == "caught"
+        keeper = cc.JOURNAL.keepers["twitch:1"]
+        assert cc.kept_level(keeper, moplet.num) == 9 and cc.JOURNAL.count(keeper) == 1
+        assert heard[-1][-1] == 9
+        assert cc.Journal(cc.JOURNAL.path).keepers["twitch:1"]["lv"] == {str(moplet.num): 9}  # saved
+    finally:
+        cc.ON_CATCH.clear()
