@@ -122,6 +122,8 @@ def throwables() -> list[tuple[str, bytes]]:
             icon = QImage(str(stills / f"{star}.webp"))
         elif sid in acorn_specials.acorn_pranks.GROUP:  # a scare or a meme: its own painted picture
             icon = acorn_specials.acorn_pranks.icon(sid)
+        elif sid in acorn_specials.acorn_weather.GROUP:  # a screen show: a little sky with the show in it
+            icon = acorn_specials.acorn_weather.icon(sid)
         else:
             icon = acorn_specials._puff(0)
         icon = icon.scaled(SIDE, SIDE, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)

@@ -1,5 +1,6 @@
 """Critter Catch's three Baskets in 3D: basket.py <jar|honey|moon> <out dir> [action,...] renders every picture of
-every move, in the critters' own paint (kit.cel, one ink line round every shape). A Basket stands mouth down on the
+every move, in the finish the streamer picked for props on 2026-12-24: real materials (Principled), three soft lights,
+no ink line, no flat two-tone paint, no painted-on highlights. A Basket stands mouth down on the
 ground, its middle at 0; its mouth is about 2 units across. It is really woven: staves, and bands that go over one and
 under the next, so when it bursts it comes apart into woven pieces and loose strands."""
 import json, os, sys, random
@@ -8,10 +9,73 @@ from parts import soft, limb, line, outline_shape
 from forms import leaf, flat
 from mathutils import Quaternion
 from bpy_extras.object_utils import world_to_camera_view
+import kit, parts, forms
+
+STYLE = {}
+
+
+def fin(**k):
+    """How the shapes made from now on are finished: rough (0 mirror .. 1 chalk), spec, sss (light going into it),
+    coat (a wet or lacquered layer), bump + grain (texture you can see, and how fine), glow (lit from inside)."""
+    STYLE.clear(); STYLE.update(k)
+
+
+def real(name, col=None, rough=.55, sss=0.0, coat=0.0, sheen=0.0, attr=False, bump=0, bscale=30, emit=0):
+    k = STYLE
+    m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; N, L = nt.nodes.new, nt.links.new
+    b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    tint = None
+    if col: b.inputs["Base Color"].default_value = (*lin(col), 1)
+    if attr:
+        tint = N("ShaderNodeAttribute"); tint.attribute_name = "tint"; L(tint.outputs["Color"], b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = k.get("rough", .6)
+    b.inputs["Specular IOR Level"].default_value = k.get("spec", .35)
+    b.inputs["Subsurface Weight"].default_value = k.get("sss", .04)
+    b.inputs["Subsurface Radius"].default_value = (.10, .05, .03); b.inputs["Subsurface Scale"].default_value = .1
+    b.inputs["Coat Weight"].default_value = k.get("coat", 0); b.inputs["Coat Roughness"].default_value = .1
+    tc = N("ShaderNodeTexCoord")
+    where = tc.outputs["Object"]
+    if k.get("streak"):  # fibres: the texture is pulled long one way (cane runs round the Basket, staves run up it)
+        mp = N("ShaderNodeMapping"); mp.inputs["Scale"].default_value = k["streak"]; L(where, mp.inputs["Vector"]); where = mp.outputs["Vector"]
+    if k.get("bump") or k.get("mottle"):
+        n = N("ShaderNodeTexNoise"); n.inputs["Scale"].default_value = k.get("grain", 60); n.inputs["Detail"].default_value = 6
+        L(where, n.inputs["Vector"])
+        if k.get("bump"):
+            u = N("ShaderNodeBump"); u.inputs["Strength"].default_value = k["bump"]; u.inputs["Distance"].default_value = k.get("deep", .012)
+            if k.get("seeds"):  # packed little domes, like the middle of a daisy
+                v = N("ShaderNodeTexVoronoi"); v.inputs["Scale"].default_value = k["seeds"]; L(tc.outputs["Object"], v.inputs["Vector"])
+                inv = N("ShaderNodeMath"); inv.operation = "SUBTRACT"; inv.inputs[0].default_value = 1; L(v.outputs["Distance"], inv.inputs[1])
+                L(inv.outputs[0], u.inputs["Height"])
+            else:
+                L(n.outputs[0], u.inputs["Height"])
+            L(u.outputs[0], b.inputs["Normal"])
+        if k.get("mottle") and tint:  # no two strands quite the same colour, darker in the grain
+            r = N("ShaderNodeMapRange"); r.inputs["From Min"].default_value, r.inputs["From Max"].default_value = .3, .7
+            r.inputs["To Min"].default_value, r.inputs["To Max"].default_value = 1 - k["mottle"], 1.04
+            mx = N("ShaderNodeVectorMath"); mx.operation = "SCALE"
+            L(n.outputs[0], r.inputs["Value"]); L(tint.outputs["Color"], mx.inputs[0]); L(r.outputs[0], mx.inputs["Scale"])
+            L(mx.outputs[0], b.inputs["Base Color"])
+    glow = emit or k.get("glow", 0)
+    if glow:
+        b.inputs["Emission Color"].default_value = (*lin(col or "#ffffff"), 1)
+        if tint: L(tint.outputs["Color"], b.inputs["Emission Color"])
+        b.inputs["Emission Strength"].default_value = glow
+    return m
+
+
+for _m in (kit, parts, forms):  # every shape the kit makes gets the real finish, and no ink line
+    _m.mat = real
+    _m.inked = lambda o, w=.016: o
+parts.glow = lambda m, amount: None
+mat = real
+WICKER = dict(rough=.62, spec=.32, sss=.05, bump=.7, grain=26, deep=.02, streak=(1, 1, 22), mottle=.30)
+UPRIGHT = dict(WICKER, streak=(22, 22, 1))
+ROPE = dict(WICKER, streak=(1, 1, 1), grain=90, bump=.5)
+GREEN = dict(rough=.42, spec=.45, sss=.3, bump=.3, grain=18, deep=.01, mottle=.18)
 
 PX = int(os.environ.get("PX", "100"))
 WIDE, HIGH = 8.0, 5.6
-STAVES, BANDS, TOP = 16, 8, 1.30
+STAVES, BANDS, TOP = 28, 13, 1.30  # (user 2026-12-24 "too little geometry ... boxy, clunky") fine wicker, not sausages
 LOOK = {
     "jar": dict(a="#c58d52", b="#dca868", dark="#8a5a33", stave="#a9713d", rim="#e2b67a", rim2="#b47b45", door="#cf9a5e",
                 gem="#5fd08c", gem2="#2f9a63", petal="#fff4ec", mid="#f5b942"),
@@ -50,110 +114,157 @@ class Basket:
         self.pieces.append((o, at, f"{wall}{int(math.atan2(at.x, -at.y) % math.tau / math.tau * 4)}" if wall else o.name))
 
     def _weave(self, c):
-        inside = soft(self.body, (0, 0, .72), (.86, .86, .60), "#2c1c1a", w=0)
+        fin(rough=.95, spec=.1)
+        inside = soft(self.body, (0, 0, .70), (.90, .90, .63), "#2c1c1a", w=0, det=6)  # dark between the strands
         self.lining = inside
+        fin(**WICKER)
         for b in range(BANDS):
             z = .15 + b * (TOP - .20) / (BANDS - 1)
             first = 1 - b % 2  # a strand's ends are tucked behind a stave
-            for q in range(8):
-                a0, a1 = (first + q * 2) / STAVES * math.tau, (first + q * 2 + 2) / STAVES * math.tau
-                n = 17
+            for q in range(STAVES // 4):  # each strand runs over and under four staves, then the next takes over
+                a0, a1 = (first + q * 4) / STAVES * math.tau, (first + q * 4 + 4) / STAVES * math.tau
+                n = 33
                 ps = []
                 for i in range(n):
                     a = a0 + (a1 - a0) * i / (n - 1)
-                    r = round_at(z) + .052 * math.cos(STAVES / 2 * a + math.pi * b)
-                    ps.append((math.sin(a) * r, -math.cos(a) * r, z))
+                    r = round_at(z) + .026 * math.cos(STAVES / 2 * a + math.pi * b)
+                    ps.append((math.sin(a) * r, -math.cos(a) * r, z + .004 * math.sin(a * 7 + b)))
                 pale = c["b"] if b % 2 else c["a"]
 
                 def paint(p, b=b, pale=pale):
                     a = math.atan2(p.x, -p.y)
                     return mix(c["dark"], pale, step(-1.0, -.1, math.cos(STAVES / 2 * a + math.pi * b)))
-                o = limb(self.body, ps, [.080] * 3, paint, n=24, seg=10, w=.014)
+                o = limb(self.body, ps, [.040, .047, .047, .047, .040], paint, n=96, seg=16, w=.006, flat=.62)
                 m = (a0 + a1) / 2
                 loose = (b * 3 + q * 5) % 9 == 0  # a few strands come away by themselves
                 self.piece(o, (math.sin(m) * round_at(z), -math.cos(m) * round_at(z), z), "" if loose else "low" if b < BANDS / 2 else "high")
+        fin(**UPRIGHT)
         for k in range(STAVES):
             a = k / STAVES * math.tau
-            ps = [(math.sin(a) * (round_at(z) + .012), -math.cos(a) * (round_at(z) + .012), z) for z in (.02, .30, .60, .90, 1.10, 1.26)]
-            o = limb(self.body, ps, [.050, .050, .042], c["stave"], n=16, seg=8, w=.012)
+            ps = [(math.sin(a) * (round_at(z) + .004), -math.cos(a) * (round_at(z) + .004), z) for z in (.02, .20, .40, .60, .80, .96, 1.10, 1.20, 1.27)]
+            o = limb(self.body, ps, [.026, .026, .022], c["stave"], n=48, seg=12, w=.005)
             self.piece(o, (math.sin(a) * .95, -math.cos(a) * .95, .65), "high" if k % 2 else "low")
 
     def _mouth(self, c):
-        for q in range(4):  # the rim: two strands twisted round each other
-            for s in (0, math.pi):
+        fin(**ROPE)
+        for q in range(4):  # the rim: three strands twisted round each other, like a rope
+            for s, tone in ((0, c["rim"]), (math.tau / 3, c["rim2"]), (2 * math.tau / 3, c["rim"])):
                 ps = []
-                for i in range(25):
-                    a = (q + i / 24) / 4 * math.tau
-                    t = a * 12 + s
-                    r = 1.015 + .050 * math.cos(t)
-                    ps.append((math.sin(a) * r, -math.cos(a) * r, .035 + .050 * math.sin(t)))
-                o = limb(self.body, ps, [.066] * 3, c["rim"] if not s else c["rim2"], n=72, seg=8, w=.014)
+                for i in range(61):
+                    a = (q + i / 60) / 4 * math.tau
+                    t = a * 22 + s
+                    r = 1.005 + .036 * math.cos(t)
+                    ps.append((math.sin(a) * r, -math.cos(a) * r, .045 + .036 * math.sin(t)))
+                o = limb(self.body, ps, [.040] * 3, tone, n=180, seg=14, w=.008)
                 m = (q + .5) / 4 * math.tau
                 self.piece(o, (math.sin(m), -math.cos(m), .03), "low")
+        fin(rough=1, spec=0)
         self.light = soft(self.body, (0, 0, .04), (.93, .93, .04), "#fff2b8", emit=1.0, w=0)
+        fin(**UPRIGHT)
         self.doors = []
         for s in (-1, 1):  # two half lids that let it down over the critter
             d = bone(f"door{s}", self.body, (s * .93, 0, -.01))
-            for i in range(5):
-                x = .09 + i * .185
+            for i in range(9):  # woven slats, curved like the round mouth they close
+                x = .06 + i * .105
                 half = math.sqrt(max(.02, .93 ** 2 - (.93 - x) ** 2))
-                limb(d, [(-s * x, -half, 0), (-s * x, 0, 0), (-s * x, half, 0)], [.080, .092, .080], c["door"] if i % 2 else c["b"], n=6, seg=8, w=.012, flat=1.0)
+                ys = [-half + 2 * half * j / 8 for j in range(9)]
+                limb(d, [(-s * x, y, .012 * math.cos(j * math.pi + i * math.pi)) for j, y in enumerate(ys)], [.045, .052, .052, .045],
+                     c["door"] if i % 2 else c["b"], n=40, seg=14, w=.006, flat=.6)
             for y in (-.35, .35):
-                limb(d, [(-s * .02, y, .03), (-s * .45, y, .05), (-s * .84, y, .03)], [.035] * 3, c["rim2"], n=8, seg=6, w=.010)
+                limb(d, [(-s * .02, y, .035), (-s * .45, y, .055), (-s * .84, y, .035)], [.028] * 3, c["rim2"], n=32, seg=12, w=.006)
             self.doors.append((d, s))
             self.piece(d, (s * .5, 0, 0))
 
     def _crown(self, kind, c):
         """Its closed end, on top, and the bud that opens when a critter is caught."""
         top = bone("top", self.body, (0, 0, TOP - .03))
+        fin(**GREEN)
         if kind == "jar":  # a cap of leaves
-            soft(top, (0, 0, .02), (.60, .60, .17), "#4f8f4a", w=.014)
-            for i in range(9):
-                a = i / 9 * math.tau
-                leaf(top, (math.sin(a) * .16, -math.cos(a) * .16, .12), (math.cos(a) * 1.92, math.sin(a) * 1.92, 0), (.20, .04, .62), "#6fb35c" if i % 2 else "#5ba052", tip=.75, cup=-.10)
+            soft(top, (0, 0, .02), (.60, .60, .17), "#4f8f4a", w=.010, det=6)
+            for i in range(13):  # slim pointed leaves with a midrib, lying out over the top
+                a = i / 13 * math.tau
+                lay = 1.55 + .18 * (i % 3)
+                lf = leaf(top, (math.sin(a) * .18, -math.cos(a) * .18, .14), (math.cos(a) * lay, math.sin(a) * lay, 0), (.13, .016, .56),
+                          "#6fb35c" if i % 2 else "#5ba052", tip=1.0, cup=-.07, w=.007, det=6)
+                line(lf, [(0, -.018, .04), (0, -.022, .28), (0, -.016, .50)], .007, "#3f7a3c")
         elif kind == "honey":  # honey run down over it
-            soft(top, (0, 0, .0), (.70, .70, .22), "#f3a51f", det=5, w=.014, emit=.25)
+            fin(rough=.08, spec=.6, sss=.7, coat=.8, glow=.06)
+            soft(top, (0, 0, .0), (.70, .70, .22), "#f3a51f", det=6, w=.010, emit=.25)
             for j, k in enumerate((.20, .52, .10, .66, .30, .14, .44, .24, .58, .12)):
                 a = (j + .3) / 10 * math.tau
                 run = bone(f"run{j}", self.body, (0, 0, TOP - .03))  # each run of it goes with the wall it's on when it bursts
                 x, y = math.sin(a), -math.cos(a)
-                out = [round_at(TOP - .03 - d) + .13 for d in (.10, .10 + k / 2, .10 + k)]
-                limb(run, [(x * .48, y * .48, .12), (x * .68, y * .68, .04), (x * out[0], y * out[0], -.10), (x * out[1], y * out[1], -.10 - k / 2), (x * out[2], y * out[2], -.10 - k)],
-                     [.10, .10, .085, .070, .095], "#f3a51f", n=20, seg=12, w=.012, emit=.25)
-                soft(run, (x * out[2], y * out[2], -.12 - k), (.098, .098, .105), "#f3a51f", w=.012, emit=.25, det=4)
+                out = [round_at(TOP - .03 - d) + .045 for d in (.10, .10 + k / 2, .10 + k)]  # on the wall, not off it
+                limb(run, [(x * .48, y * .48, .14), (x * .70, y * .70, .06), (x * out[0], y * out[0], -.10), (x * out[1], y * out[1], -.10 - k / 2), (x * out[2], y * out[2], -.10 - k)],
+                     [.075, .066, .052, .040, .036], "#f3a51f", n=64, seg=18, w=.008, emit=.25, flat=.7)
+                soft(run, (x * (out[2] + .01), y * (out[2] + .01), -.13 - k), (.062, .055, .078), "#f3a51f", w=.008, emit=.25, det=6,
+                     shape=lambda nn, pp: Vector((pp.x * (1 - .35 * max(0, nn.z)), pp.y * (1 - .35 * max(0, nn.z)), pp.z)))
                 self.piece(run, (x * out[1], y * out[1], TOP - .13 - k / 2), "high")
             soft(top, (-.16, -.36, .15), (.20, .13, .04), "#ffd77a", w=0, emit=.4)
         else:  # a piece of night sky, with stars
-            soft(top, (0, 0, -.02), (.72, .72, .24), "#3d4a86", w=.014)
+            fin(rough=.35, spec=.5, sss=.05, coat=.4, bump=.06, grain=30)
+            soft(top, (0, 0, -.02), (.72, .72, .24), "#3d4a86", w=.010, det=6)
             for a, up, r in ((-.5, .5, .055), (.35, .2, .07), (.9, .75, .045), (-1.2, .2, .05), (0, .9, .05), (1.7, .4, .05), (2.6, .5, .05), (-2.2, .4, .05)):
                 e = up * 1.2
                 star = [((r if i % 2 else r * 2.0) * math.sin(i / 8 * math.tau), (r if i % 2 else r * 2.0) * math.cos(i / 8 * math.tau)) for i in range(8)]
                 star = [(x * (.55 if i % 2 else 1), z * (.55 if i % 2 else 1)) for i, (x, z) in enumerate(star)]
+                fin(rough=.3, spec=.6, coat=.6, glow=.8)
                 f = flat(top, (math.sin(a) * .74 * math.cos(e), -math.cos(a) * .74 * math.cos(e), .25 * math.sin(e)), star, .02, "#fff3b8", w=.006, n=2)
                 f.rotation_euler = (-e * 1.1, 0, a)
         top["left"] = .8
+        fin(**ROPE)
         self.piece(top, (0, 0, TOP))
         handle = bone("handle", self.body, (0, 0, TOP + .10))  # the loop it's carried by lies back behind the bud
-        limb(handle, [(-.30, .10, 0), (-.34, .16, .26), (0, .20, .44), (.34, .16, .26), (.30, .10, 0)], [.050, .046, .050], c["rim"], n=28, seg=10, w=.014)
+        bow = [Vector(v) for v in ((-.30, .10, 0), (-.34, .16, .26), (0, .20, .44), (.34, .16, .26), (.30, .10, 0))]
+        from kit import spline
+        path = spline(bow, 80)
+        for s, tone in ((0, c["rim"]), (math.pi, c["rim2"])):  # two strands wrapped round each other
+            twist = []
+            for i, pnt in enumerate(path):
+                t = i / (len(path) - 1)
+                turn = t * math.tau * 7 + s
+                side = Vector((math.cos(turn) * .022, 0, 0))
+                up = Vector((0, math.sin(turn) * .022, 0))
+                twist.append(pnt + side + up)
+            limb(handle, twist, [.026] * 3, tone, n=160, seg=12, w=.007)
         self.piece(handle, (0, .1, TOP + .3))
         self.bud = bone("bud", self.body, (0, -.02, TOP + .12))
+        fin(**GREEN)
         limb(self.bud, [(0, 0, 0), (.02, 0, .08), (0, 0, .15)], [.035] * 3, "#5a9a4c", n=8, seg=8, w=.010)
         self.petals = []
+        pale, deep_ = lin(c["petal"]), lin(c["mid"])
+
+        def petal(p):  # deeper and warmer at its base, a soft crease down the middle; never paper white
+            k = .66 - .16 * step(.20, .0, p.z) - .09 * step(.02, .0, abs(p.x)) * step(.32, .05, p.z)
+            warm = .30 * step(.16, .0, p.z)
+            return tuple((a * (1 - warm) + d * warm) * k for a, d in zip(pale, deep_))
         for i in range(8):
             a = (i + .5) / 8 * math.tau
             p = bone(f"petal{i}", self.bud, (math.sin(a) * .045, -math.cos(a) * .045, .16))
             p.rotation_euler = (0, 0, a)
             q = bone(f"petalup{i}", p)
-            leaf(q, (0, 0, 0), (0, 0, 0), (.125, .035, .36), c["petal"], tip=.25, cup=.05, w=.010, det=4)
+            fin(rough=.55, spec=.25, sss=.3, bump=.25, grain=14, deep=.01, streak=(9, 1, 1))  # veins run its length
+            leaf(q, (0, 0, 0), (0, 0, 0), (.125, .028, .36), petal, tip=.25, cup=.07, w=.008, det=6)
             self.petals.append(q)
-        self.eye = soft(self.bud, (0, 0, .19), (.115, .115, .08), c["mid"], w=.010, emit=.2)
+        fin(rough=.7, spec=.3, sss=.2, bump=1.0, seeds=38, deep=.02)
+        self.eye = soft(self.bud, (0, 0, .19), (.115, .115, .08), c["mid"], w=.008, det=6)
+        # closed, it's one smooth bud (the petals folded inside would show their edges through each other)
+        fin(rough=.55, spec=.25, sss=.3, bump=.25, grain=14, deep=.01, streak=(1, 1, .12))
+        self.shut = soft(self.bud, (0, 0, .27), (.105, .105, .15), tuple(v * .66 for v in pale), w=.008, det=6,
+                         shape=lambda nn, pp: Vector((pp.x * (1 - .55 * max(0, nn.z) ** 1.4), pp.y * (1 - .55 * max(0, nn.z) ** 1.4), pp.z)))
+        fin(**GREEN)
+        for i in range(4):  # the green leaves that hold it
+            a = (i + .5) / 4 * math.tau
+            leaf(self.bud, (math.sin(a) * .05, -math.cos(a) * .05, .14), (math.cos(a) * .55, math.sin(a) * .55, 0), (.05, .012, .17), "#5a9a4c", tip=1.0, w=.006, det=5)
         self.piece(self.bud, (0, 0, TOP + .2))
 
     def _clasp(self, kind, c):
         """The charm on its front that lights up."""
         z = .50
         clasp = bone("clasp", self.body, (0, -round_at(z) - .075, z))
-        g = mat("gem", c["gem"], emit=.35)
+        fin(rough=.06, spec=.7, sss=.3, coat=1.0, glow=.12)
+        g = mat("gem", c["gem"])
+        fin(**GREEN) if kind == "jar" else fin(rough=.4, spec=.4, coat=.3)
         self.gem = g
         if kind == "jar":  # a leaf, with a dewdrop on it
             flat(clasp, (0, .03, 0), [(0, -.30), (.20, -.10), (.19, .12), (0, .32), (-.19, .12), (-.20, -.10)], .05, "#4f8f4a", w=.014)
@@ -170,8 +281,7 @@ class Basket:
             arc = [.9 + i * (math.tau - 1.9) / 8 for i in range(9)]
             o = limb(clasp, [(.17 * math.sin(t) - .02, -.06, .17 * math.cos(t)) for t in arc], [.008, .05, .078, .05, .008], c["gem"], n=28, seg=10, w=0)
             o.data.materials[0] = g
-        glint = mat("glint", "#ffffff", emit=1.4)
-        ball("glint", clasp, (-.045, -.125, .05), (.022, .012, .028), glint, det=2)
+        # no painted-on glint: the lights make the shine
         self.piece(clasp, (0, -1, z))
 
     # Posing ----------------------------------------------------------------------------------------------------------
@@ -198,6 +308,12 @@ class Basket:
 
     def bloom(self, k):
         """0 a tight bud, 1 wide open."""
+        self.shut.hide_render = k > .12
+        for p in self.petals:
+            p.hide_render = k <= .12
+            for part in p.children_recursive:
+                part.hide_render = k <= .12
+        self.eye.hide_render = k <= .12
         for i, p in enumerate(self.petals):
             p.rotation_euler = (.14 + 1.05 * k + (.12 * k if i % 2 else 0), 0, 0)
             p.scale = (.62 + .73 * k, 1, .62 + .68 * k)
@@ -206,9 +322,8 @@ class Basket:
         self.bud.rotation_euler = (.85 * k, 0, 0)  # it turns its face to you
 
     def glow(self, k):
-        n = next(n for n in self.gem.node_tree.nodes if n.type == "HUE_SAT")
-        n.inputs["Value"].default_value = DIM * (1 + .30 * k)
-        n.inputs["Saturation"].default_value = DULL * (1 - .45 * k)
+        b = next(n for n in self.gem.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        b.inputs["Emission Strength"].default_value = .12 + 2.4 * k
 
     def pose(self, action, i, n):
         self.rest()
@@ -337,10 +452,10 @@ class Basket:
 
 def main():
     kind, out, want = sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else ""
-    s = reset(100, 8)
-    s.cycles.transparent_max_bounces = 24
-    s.cycles.max_bounces = 0
-    s.cycles.use_denoising = False
+    s = reset(100, int(os.environ.get("SAMPLES", "48")))
+    s.cycles.transparent_max_bounces = 8
+    s.cycles.max_bounces = 4
+    s.cycles.use_denoising = True
     s.render.threads_mode, s.render.threads = "FIXED", int(os.environ.get("THR", "1"))
     s.render.resolution_x, s.render.resolution_y = w, h = round(WIDE * PX), round(HIGH * PX)
     cam = s.camera
@@ -350,6 +465,12 @@ def main():
     cam.rotation_euler = (aim - cam.location).to_track_quat("-Z", "Y").to_euler()
     for l in list(bpy.data.lights):
         bpy.data.lights.remove(l)
+    def area(loc, size, power, col):  # three soft lights: warm key high on the left, cool fill, warm rim behind
+        l = bpy.data.lights.new("a", "AREA"); l.size = size; l.energy = power; l.color = col
+        o = bpy.data.objects.new("a", l); s.collection.objects.link(o); o.location = Vector(loc) + Vector((-.7, 0, 1.4))
+        o.rotation_euler = (-Vector(loc)).to_track_quat("-Z", "Y").to_euler()
+    area((-5.2, -6.8, 7.2), 6.4, 2300, (1, .96, .9)); area((7.2, -5.2, .8), 8, 800, (.82, .9, 1)); area((2.8, 6, 6), 5, 1900, (1, .9, .8))
+    bg = s.world.node_tree.nodes["Background"]; bg.inputs[0].default_value = (.86, .89, .95, 1); bg.inputs[1].default_value = .3
     b = Basket(kind)
     b.rest()
     os.makedirs(out, exist_ok=True)

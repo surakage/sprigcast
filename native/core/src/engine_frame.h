@@ -176,6 +176,18 @@ void take_pictures(sc_engine &e, std::unordered_map<uint64_t, Pic> &uploads,
         check(draw_list_now(e.dev, id, d, list_clock));
         changed.insert(id);
     }
+    // Lists showing a camera's own eyes and mouth, or hiding the person on it (sc_source_draws_faces): drawn again
+    // with each new picture of that camera.
+    for (auto &[id, d] : e.kept_draws) {
+        if (d.faces.empty() || d.count < 0 || changed.count(id)) continue;
+        const bool due = std::any_of(d.faces.begin(), d.faces.end(), [&](const sc_face_draw &f) {
+            return sc::face::follows_camera(f) && changed.count(f.camera);
+        });
+        if (!due) continue;
+        at_source(e, "drawing a face from its camera", id);
+        check(draw_list_now(e.dev, id, d, list_clock));
+        changed.insert(id);
+    }
     for (auto &[id, look] : looks) {
         check(sc_look_set(e.dev, id, look.table.data(), look.n));
         e.kept_looks[id] = std::move(look);
