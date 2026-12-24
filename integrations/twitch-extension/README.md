@@ -11,6 +11,15 @@ Tabs, most wanted first (each shows only while its plugin is added):
 - **Punish**: Streamer Punishments' screen effects and exercises with their costs, the one counting down now, what's
   owed and this month's totals.
 - **Walker**: pick which caught critter walks for them in Chat Walkers.
+- **Play**: the Catch button (a free Basket at the critter out now, as !catch), Acorn Toss (pick a throwable, tap
+  where it lands in the aim box, or on the video itself behind the video button; the Acorn Storm bar), Words (play
+  Word Bloom: the petals, the words found, a guess box) and Critter Bingo (the viewer's own free card, marked as
+  SprigCast calls critters, and a BINGO! button). Each sub-tab only while its plugin is on.
+- **Spend**: Requests (the streamer's list, for Chat Bot points, with a note; the streamer says yes or no in Tools →
+  Twitch Extension, and a no gives the points back) and Critter Memes (pick a critter, write a top and bottom line,
+  see it as it'll show).
+- **Quotes**: the Chat Bot's 40 latest quotes.
+- Next Stream's times (the soonest, then the rest of the week) in each viewer's own time, on Home, live or not.
 - **Commands**: the streamer's Chat Bot commands viewers can use on Twitch, each with what it says (short) and who
   may use it or what it costs. Off, moderators-only and Kick/YouTube-only commands, and any that read like something
   private (a password, a key), are left out.
@@ -47,6 +56,12 @@ tools/      pack.py: makes dist/sprigcast-extension.zip to upload to Twitch (run
 4. The helper keeps the latest of each per channel and passes the boards on to viewers through Twitch (at most
    once a second). The commands, and a viewer's own points (only to that viewer, after they share their Twitch ID),
    come when the extension opens. A channel that sends nothing for 30 days is deleted. No IP addresses are stored.
+5. What viewers do in the extension (a Catch, a throw, a meme, a request, a guess, a Bingo) goes to the helper
+   (POST /v1/act, with their Twitch id: Share My Twitch ID first), which queues it. While one of those plugins is on,
+   SprigCast collects the queue every 3 s, looks up each viewer's name itself (so nobody can pass as someone else),
+   plays it as the plugin's chat command would (cooldowns, points) and sends each viewer their own answer, which
+   their page asks for a few times (GET /v1/told). Critter Bingo keeps no cards: each card is made from the game and
+   the viewer's Twitch id, the same way in the page and in SprigCast.
 
 ## Setting it up (once, by the SlothBloom account)
 
@@ -85,6 +100,32 @@ python integrations/twitch-extension/tools/pack.py
 Upload `dist/sprigcast-extension.zip` under Files → Upload Version, then Move to Hosted Test and try it on your
 own channel. When it works, fill in the listing (icons, screenshots, terms and privacy links on slothbloom.com) and
 Submit for Review. Twitch's review takes about 8 to 14 days, and a channel must be live with it during review.
+
+## Bits (Catch and Acorn Toss)
+
+On Twitch, catching is paid: channel points (the streamer's Critter Catch rewards, listed under the
+Catch button) or Bits. Leaves (Chat Bot points) still pay for chat commands on every platform and,
+if the streamer leaves "Pay with Leaves" on, for Acorn Toss throws. Requests and memes stay
+Leaves only, because a streamer can say no to them and Bits can't be handed back.
+
+The helper checks every purchase receipt with the extension secret (topic `bits_transaction_receipt`,
+the viewer's own id, a known product), plays it once (the transaction id is kept so a receipt can't be
+reused) and drops any `bits` number a viewer's page sends by itself. Nothing bought with Bits is lost: a Bits
+Basket with no critter out, and any Bits purchase that can't play (Acorn Toss isn't on, SprigCast isn't live),
+waits in the viewer's Pouch (src/sprigcast/acorn_extras.py, kept on the streamer's PC) and is thrown from there.
+Each viewer's Pouch, medals and Stamp Card reach their own extension through /v1/points ("acorn", one storage key
+a viewer).
+
+Turn it on in the developer console (once):
+
+1. Monetization tab: finish Bits onboarding (not needed when the channel is Affiliate or Partner).
+2. Version settings > Monetization: turn on "Bits enabled".
+3. Add these products (SKU, Bits), "In Development" on until Twitch reviews the version:
+   `catch-25` 25, `catch-50` 50, `catch-100` 100, `catch-250` 250, `catch-500` 500,
+   `throw-10` 10, `throw-25` 25, `throw-50` 50, `throw-100` 100, `throw-250` 250, `throw-500` 500,
+   `throw-1000` 1000. The throw products also pay for Acorn Toss's specials and a missed stamp on the Stamp Card.
+
+Buying on your own channel while testing spends no Bits.
 
 ## Tests
 
