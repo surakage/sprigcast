@@ -38,7 +38,6 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate,
     QTreeWidget,
     QTreeWidgetItem,
-    QTreeWidgetItemIterator,
     QVBoxLayout,
     QWidget,
 )
@@ -403,14 +402,16 @@ class Library(QFrame):
         each shown row, so the list under it in the same column can take the rest."""
         tree = self.tree
         rows = 0
-        it = QTreeWidgetItemIterator(tree, QTreeWidgetItemIterator.IteratorFlag.NotHidden)
-        while it.value() is not None:
-            item = it.value()
-            parent = item.parent()
-            if parent is None or parent.isExpanded():
-                rect = tree.visualItemRect(item)
-                rows += rect.height() if rect.height() > 0 else tree.sizeHintForRow(0) or 34
-            it += 1
+        # (known trap: no QTreeWidgetItemIterator) walk the shown rows with topLevelItem()/child()
+        todo = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+        while todo:
+            item = todo.pop()
+            if item is None or item.isHidden():
+                continue
+            rect = tree.visualItemRect(item)
+            rows += rect.height() if rect.height() > 0 else tree.sizeHintForRow(0) or 34
+            if item.isExpanded():
+                todo.extend(item.child(i) for i in range(item.childCount()))
         lay = self.layout()
         m = lay.contentsMargins()
         above = sum(lay.itemAt(k).sizeHint().height() + lay.spacing() for k in range(lay.count())
