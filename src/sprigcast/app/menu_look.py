@@ -190,10 +190,14 @@ class V1Menu(QMenu):
         ⋯ > Look showed which look and which extras were on with no mark at all)."""
         if len(args) == 1 and isinstance(args[0], str):
             sub = V1Menu(args[0], self)
+            if self.flat:  # (Petal set 4, Projector) a flat menu's sub-menus are flat panels too
+                sub.set_flat()
             super().addMenu(sub)
             return sub
         if len(args) == 2 and isinstance(args[0], QIcon) and isinstance(args[1], str):
             sub = V1Menu(args[1], self)
+            if self.flat:
+                sub.set_flat()
             sub.setIcon(args[0])
             super().addMenu(sub)
             return sub
