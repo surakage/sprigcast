@@ -348,24 +348,25 @@ BACKGROUND_MODES = {"remove": 1, "blur": 2, "picture": 3}  # include/sprigcore.h
 
 
 def _background_status(_source_id: str) -> str:
-    """The Backdrop filter's note in the Filters window: how the person finder runs on this PC."""
+    """The Backdrop filter's note in the Filters window: how the person finder runs here."""
     from sprigcast import sprigcore
 
     if not sprigcore.use_native():
         return "Not on the old engine"
     status = sprigcore.background_status()
     if status is None:
-        return "" if sys.platform == "win32" else "Windows only for now"  # the OpenGL engine has no person finder yet
+        return ""
+    card = sys.platform == "win32"  # elsewhere the person is found on the processor (native/core/src/person_finder.h)
     if status["state"] == "no_card":
-        return "This graphics card can't run it"
+        return "This graphics card can't run it" if card else "It can't run here"
     if status["state"] == "too_slow":
-        return "Too slow on this graphics card"
+        return "Too slow on this graphics card" if card else "Too slow on this processor"
     if status["state"] == "running" and status["gpu_ms"] is not None:
-        return f"{status['gpu_ms']:.1f} ms on the graphics card"
+        return f"{status['gpu_ms']:.1f} ms on the {'graphics card' if card else 'processor'}"
     return ""
 
 
-# The person found by a small model on the graphics card (native/core/src/segmenter.h): the room behind them
+# The person found by a small model (native/core/src/segmenter.h, person_finder.h): the room behind them
 # blurred, swapped for a picture, or taken out.
 _KINDS[BACKGROUND] = FilterKind(BACKGROUND, "Backdrop", "video", [
     Field("mode", "Mode", "blur", choices=(("blur", "Blur"), ("picture", "Picture"), ("remove", "Remove"))),
