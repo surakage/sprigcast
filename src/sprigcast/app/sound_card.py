@@ -412,10 +412,9 @@ class SoundCard(QWidget):
         if self.editing:
             self._build_list()
         for sid, sound in self.sounds.items():  # volume changes in place: a drag isn't cut off by a rebuild
-            note = self.notes.get(sid)
-            text = note_text(sound)
-            if note is not None and note.text() != text:
-                note.setText(tr(text))
+            row = self.rows.get(sid)
+            if row is not None and hasattr(row, "level"):
+                self._show_note(row, sound)
             meter = self.meters.get(sid)
             if isinstance(meter, VolumeMeter) and meter.db != sound.volume_db:
                 meter.db = sound.volume_db
@@ -689,6 +688,13 @@ class SoundCard(QWidget):
             label.setMinimumHeight(label.fontMetrics().height() + 4)
         line.addWidget(row.name, 1)
         line.addWidget(row.note)
+        # (0.8 flat, Petal pc-08) the level as a number box with dB outside: type it in; the note's words only for
+        # muted and on desktop
+        from sprigcast.app.level_box import LevelBox
+
+        row.level = LevelBox(0.0, small=True)
+        row.level.valueChanged.connect(lambda db: self._typed_volume(row, db))
+        line.addWidget(row.level)
         col.addLayout(line)
         row.meter = VolumeMeter(0.0, lambda db: self._drag_volume(row.sid, db))
         col.addWidget(row.meter)
@@ -699,9 +705,7 @@ class SoundCard(QWidget):
         row.sid = sound.id
         if row.name.text() != sound.name:
             row.name.setText(sound.name)
-        note = note_text(sound)
-        if row.note.text() != note:
-            row.note.setText(tr(note))
+        self._show_note(row, sound)
         meter = row.meter
         meter.db, meter.colour = sound.volume_db, colour
         meter.recolour = lambda g=type_of(sound.group): group_dot_colour(g)  # (a new theme on Apply)
@@ -745,10 +749,34 @@ class SoundCard(QWidget):
         sound = self.sounds.get(sound_id)
         if sound is not None:
             sound.volume_db = db
-        note = self.notes.get(sound_id)
-        if note is not None and sound is not None:
-            note.setText(note_text(sound))
+        row = self.rows.get(sound_id)
+        if row is not None and sound is not None:
+            self._show_note(row, sound)
         self.on_change(sound_id, {"volume_db": db})
+
+    def _typed_volume(self, row: QWidget, db: float) -> None:
+        """A level typed in a row's box: its bar's knob follows, then the sound."""
+        if not row.sid:
+            return
+        sound = self.sounds.get(row.sid)
+        if sound is not None:
+            sound.volume_db = db
+        row.meter.db = db
+        row.meter.update()
+        self.on_change(row.sid, {"volume_db": db})
+
+    @staticmethod
+    def _show_note(row: QWidget, sound: Sound) -> None:
+        """Muted and on desktop say so in words; otherwise the level shows in its number box."""
+        words = sound.muted or sound.desktop
+        note = tr(note_text(sound)) if words else ""
+        if row.note.text() != note:
+            row.note.setText(note)
+        row.note.setVisible(words)
+        row.level.setVisible(not words)
+        if not words:
+            row.level.set_db(sound.volume_db)
+            row.level.box.setAccessibleName(tr("Volume of {name} in dB", name=sound.name))
 
     # Calm by default ----------------------------------------------------------------------
 
