@@ -121,6 +121,7 @@ void warm_shaders() {
     warm_repack_shaders();
     warm_nv12_shaders();
     warm_transition_shaders();
+    warm_face_shaders();
 }
 
 HRESULT compile_now(const char *source, size_t size, const char *entry, const char *profile, ComPtr<ID3DBlob> &out) {
