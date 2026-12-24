@@ -514,3 +514,7 @@ body.mobile .cell small.points.huge { font-size: 11px; padding: 3px 5px; }
 body.mobile .cell small.points.big::before, body.mobile .cell small.points.huge::before { font-size: 9px; }
 body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
 .quiz-board li .quiz-tiles { flex: none; }  /* the value tiles sit on the right edge at every width */
+/* a price you only read (on a tile: the whole tile is the button) is flat: one colour, no light line, no shading,
+   no darker rim. A price you press stays the raised gold or purple pill */
+.cell small.points { background: #f2b53a; border-color: #f2b53a; box-shadow: none; }
+.cell small.bits { background: #8b4dff; border-color: #8b4dff; box-shadow: none; }
