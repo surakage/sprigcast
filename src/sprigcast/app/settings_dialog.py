@@ -820,7 +820,15 @@ class SettingsDialog(CardDialog):
         super().__init__(title, parent, width=FORM_WIDTH)
         self._grab = grab
         self.preview_focus: str | None = None  # the open tab's made-up event (Alerts' Follow tab: "twitch:follow")
-        self.add_close(*_mark(cls))
+        from sprigcast.app import alert_list
+
+        self.listed = alert_list.wanted(cls) and _store_plugin(cls)
+        if self.listed:  # (0.8 flat, Petal pc-08 set 14) one list of alerts, flat: head and foot bars, no red x
+            from sprigcast.app.build_stage import KIND_TILES, PLUGIN_TILE
+
+            self.flat_shell(KIND_TILES.get(str(getattr(cls, "kind", "") or ""), PLUGIN_TILE))
+        else:
+            self.add_close(*_mark(cls))
         self.setStyleSheet(FORM_STYLE)
         self.collection = collection
         self.kind = str(getattr(cls, "kind", "") or "")
@@ -1025,7 +1033,10 @@ class SettingsDialog(CardDialog):
         if _store_plugin(cls) and not self.stepped:  # (user 2026-12-06 "way too long make it wider and utilize tabs")
             from sprigcast.app.source_preview import wants_preview
 
-            self._tabify(cls, grab is not None and wants_preview(cls))
+            if self.listed:
+                alert_list.build(self, cls, grab is not None and wants_preview(cls))
+            else:
+                self._tabify(cls, grab is not None and wants_preview(cls))
         for box in self.findChildren(QComboBox):  # (user 2026-12-03) crisp and bolder, as the boxes
             box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
         self.ok = self.add_buttons(tr("Save"))
@@ -1039,6 +1050,8 @@ class SettingsDialog(CardDialog):
             add_preview(self, grab, lambda: {**self._kept, **self.values()}, beside=True)
             if self.stepped:  # (Petal) the Preview fills its column, dark, and stays in view
                 plugin_steps.fit_preview(self)
+        if self.listed:
+            alert_list.finish(self)
         if self.stepped and getattr(self, "preview", None) is None:
             plugin_steps.no_preview(self)  # (Lichen, 0.7-3) no Preview here: no empty column where it would be
         text = self.fields.get("text")
@@ -1740,6 +1753,8 @@ class SettingsDialog(CardDialog):
 
     def _tab_path(self) -> list[str]:
         """The open tabs' names, top first (["YouTube", "Super Chat", "Alert"])."""
+        if getattr(self, "_list_path", None) is not None:  # the list's picked alert (app/alert_list.py)
+            return list(self._list_path)
         path, pages = [], self.tabs
         if pages is None and getattr(self, "step_pill", None) is not None:  # a long step page's tabs (Thyme)
             return [self.step_tab_titles[self.step_pill.value()]]
@@ -2005,9 +2020,21 @@ class SettingsDialog(CardDialog):
         self._watch_drivers()
         for key in self._planned.get(title, ()):
             self._lazy_values.pop(key, None)
+        later = getattr(self, "_set_later", {})
         for key, owner in list(self._card_of_key.items()):
             if owner == title:
                 self._lazy_values.pop(key, None)
+                if key in later:  # set while its card wasn't made (set_quietly)
+                    self._set(key, later.pop(key))
+
+    def set_quietly(self, key: str, value: Any) -> None:
+        """Set a box without making its card: one not made yet keeps the value for when it is (Copy Look to All
+        Alerts writes 20 boxes on each of 23 alerts; making 90 cards for it held the pop-up)."""
+        if key in getattr(self, "_lazy_values", {}) and key not in dict.keys(self.fields):
+            self._lazy_values[key] = value
+            self.__dict__.setdefault("_set_later", {})[key] = value
+        else:
+            self._set(key, value)
 
     def build_all_cards(self) -> None:
         """Every card made now (a test, or anything that reads every box)."""
@@ -2285,6 +2312,8 @@ class SettingsDialog(CardDialog):
             else:
                 frame.setVisible(want)
         self._sync_tabs()
+        if getattr(self, "_listed_sync", None) is not None:
+            self._listed_sync()
         if self.isVisible():
             self.adjustSize()
 
