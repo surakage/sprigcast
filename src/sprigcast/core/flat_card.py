@@ -350,7 +350,7 @@ def paint(width: int, height: int, spec: Spec, look: style.Style, detail: float 
         qf = type(small)(small)
         qf.setPixelSize(round(24 * look.scale))
         room = right - left - 26.0
-        most_h = max(30.0, min((foot - top) * 0.68, foot - top - 70.0))
+        most_h = max(30.0, min((foot - top) * 0.68, foot - top - 52.0))
         lines, qf, qm, step = fit(f"“{spec.quote}”", qf, room, most_h - 18.0, 6, 13, 1.28)
         strip_h = block_height(lines, qm, step) + 20.0
         strip = QRectF(left - 8, foot - strip_h + 4, right - left + 16, strip_h)
