@@ -17,6 +17,7 @@ SIDE = ("walk", "run", "guard", "punch", "hit", "dodge", "ko")
 PX = int(os.environ.get("PX", "150"))
 W, H = round(4.6 * PX / 4) * 4, round(3.4 * PX / 4) * 4
 tau = math.tau
+pi_ = math.pi
 APP_TALL = {"lumipad": 1.36, "lanterntoad": 1.62}
 ez = lambda x: x * x * (3 - 2 * x)
 cl = lambda x, a=0.0, b=1.0: max(a, min(b, x))
@@ -55,7 +56,7 @@ def keys(tab, u, loop=False):
 #   sw  throat swell, gl  its glow
 RESTV = (.11, -.18, -.365)  # a hand where it rests, from its shoulder
 SIT = dict(hy=0, hz=0, lean=0, roll=0, yaw=0, nod=0, turn=0, tilt=0, e=0, ed=0, fp=1, fth=0, aL=RESTV, aR=RESTV, hpL=1, hpR=1, thL=0, thR=0, sw=1, gl=1,
-           sx=1, sz=1, lift=0, phi=0)
+           sx=1, sz=1, lift=0, phi=0, spin=0)
 
 
 def K(**kw):
@@ -151,15 +152,23 @@ def stage_move(action, i):
         face["look"] = (cl((eye - yaw) * 6 + eye * 1.1, -1, 1), 0)
         face["eyes"] = "shut" if i in (14, 15, 36, 37) else "open"
         face["mouth"] = "open" if cro > .5 else "shut"
-    else:  # look
+    else:
+        # look: 0-7 its head goes to one side and back, with a blink; 8-14 it turns and crouches, ending in the run's
+        # first pose facing screen-left (the game mirrors the run, and also plays 8-14 alone as the turn before a bolt)
         T = lambda w: K(turn=.42 * w, tilt=.05 * w, yaw=.10 * w, nod=-.04 * abs(w), sw=1 + .08 * abs(w), gl=.8)
-        up_ = mixv(RESTV, (.26, -.14, .06), 1.0)
-        tab = [(0, T(0)), (f(2), T(-1)), (f(4.5), T(-1)), (f(6.5), T(0)), (f(8), T(1)), (f(10), T(1)), (f(11.5), K(turn=.12, lean=-.12, hz=.05, gl=1.0)),
-               (f(12.6), K(lean=-.22, hz=.09, nod=-.10, aL=up_, aR=up_, hpL=0, hpR=0, thL=.8, thR=.8, sz=1.06, sx=.97, gl=1.3, sw=1.2)), (1.0, K(hz=-.10, lean=.14, nod=-.16, sz=.86, sx=1.08, gl=1.0, sw=1.15))]
-        k = keys(tab, u)
-        face["look"] = (2 * float(k["turn"]), 0)
-        face["eyes"] = "shut" if i in (6, 7) else "open"
-        face["mouth"] = "open" if i in (12, 13) else "shut"
+        if i < 8:
+            w = -math.sin(pi_ * i / 7) ** .8 if 0 < i < 7 else 0.0
+            k = T(w)
+            face["look"] = (.9 * w, 0)
+            face["eyes"] = "shut" if i == 6 else "open"
+        else:
+            q = ez((i - 8) / 6)
+            go = keys(HOPS["run"], 0.0)
+            k = keys([(0, K(gl=.8)), (1, {**go, "gl": .9})], q)
+            k["spin"] = -1.40 * q
+            k["lift"] = .08 * math.sin(pi_ * q)
+            k["hz"] = float(k["hz"]) + .03 * math.sin(pi_ * q)
+            face["look"] = (-.6 * math.sin(pi_ * q), 0)
     return k, face, 0.0
 
 
@@ -325,6 +334,7 @@ def frame(m, action, i):
         p["tongue"] = tuple(mouth + np.array([0, -reach_ * s_ * tongue, -.10 * s_ * tongue]))
     side = action in SIDE
     yaw = 1.0 if side else .40
+    yaw += float(k.get("spin", 0))  # (a turn of the whole critter on the spot)
     if action == "dance" and i >= 16:
         yaw += min(1.0, (i - 16 + .5) / 15) * tau
     kk = APP_TALL[m.kind] / m.tall

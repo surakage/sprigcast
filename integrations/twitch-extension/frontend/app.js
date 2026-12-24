@@ -1,6 +1,6 @@
 "use strict";
 // The SprigCast extension: Play (the Catch button, Acorn Toss, Word Bloom, Critter Bingo, Canopy Quiz), Spend (Requests, Critter
-// Memes), Critter Dex, Walker, Commands, Leaderboards and Quotes tabs, and Next Stream on Home (offline too), in the panel and behind the video
+// Memes), Critter Dex, Walker, Commands, Leaderboards and Quotes tabs, and Next Stream on Home (offline too), in the panel, the component, the Twitch app (mobile.html) and behind the video
 // button. Data comes from SprigCast through the SprigCast extension helper (worker/worker.js): once when it opens,
 // then as Twitch's extension messages while the streamer is live. A tab shows only while its plugin is on in
 // SprigCast (Commands: while the streamer's Chat Bot has commands viewers can use; the Chat Bot's points board:

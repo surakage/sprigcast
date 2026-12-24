@@ -73,10 +73,12 @@ def move(a, i):
             tab = [(0, z(yw=.30 * w, lean=-.10, gl=.8 + .8 * abs(w))), (1, z(yw=.30 * w, lean=-.10, gl=.8 + .8 * abs(w)))]
             tail = (1.5, ph - 1.0, .2, 0)
             p.update(eyes="hurt", mouth="open", legs={1: .6 * w, -1: -.6 * w})
-        else:  # look: one way, a blink, the other way, stretched up, then crouched on its curled tail to dash off
-            tab = [(0, Z), (f(2), z(yw=-.40)), (f(4.5), z(yw=-.40)), (f(6.5), Z), (f(8), z(yw=.40)), (f(10), z(yw=.40)), (f(11.5), z(yw=.10, sz=1.04, sx=.98)),
-                   (f(12.6), z(sz=1.12, sx=.94, lean=-.20, tl=.4, gl=1.5)), (1.0, z(sz=.82, sx=1.12, lean=.08, tl=-.3, cu=.7, gl=1.1))]
-            p.update(eyes="shut" if i in (6, 7) else "open", mouth="open" if i in (12, 13) else "shut")
+        else:
+            # look: 0-7 it turns to one side and back, with a blink; 8-14 it swings round and gathers itself, ending
+            # in the run's first pose facing screen-left (the game also plays 8-14 alone as the turn before a bolt)
+            w = -math.sin(math.pi * i / 7) ** .8 if 0 < i < 7 else 0.0
+            tab = [(0, z(yw=.40 * w)), (1, z(yw=.40 * w))]
+            p.update(eyes="shut" if i == 6 else "open")
         v = {k_: float(x) for k_, x in FK(tab, t).items()}
         sz, sx = v["sz"], v["sx"]
         hips[3], hips[4], hips[1] = v["yw"], v["lean"], v["hy"]
@@ -90,6 +92,16 @@ def move(a, i):
         if a == "look":
             p["look"] = (2 * v["yw"], 0)
         p["glow"] = v["gl"]
+        if a == "look" and i >= 8:  # into the run's first picture, turned
+            q = ez((i - 8) / 6)
+            N["run"] = 16
+            pr, (rx, rz), rl, _ = move("run", 0)
+            mixt = lambda a_, b_: tuple(np.asarray(a_, float) * (1 - q) + np.asarray(b_, float) * q)
+            hips, roll, tail = list(mixt(hips, pr["hips"])), roll * (1 - q) + pr["roll"] * q, mixt(tail, pr["tail"])
+            sx, sz = sx * (1 - q) + rx * q, sz * (1 - q) + rz * q
+            lift = rl * q + .06 * math.sin(math.pi * q)
+            yaw = -1.40 * q
+            p.update(legs=pr["legs"] if q > .5 else p["legs"], look=(-.6 * math.sin(math.pi * q), 0), mouth=pr["mouth"] if q > .9 else "shut")
     elif a == "idle":
         # as the game plays it: 0-7 a slow breath, round and round; 8-23 a look to each side with a blink between;
         # 24-25 the first picture with its eyes shut

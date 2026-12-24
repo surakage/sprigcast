@@ -73,8 +73,13 @@ tools/      pack.py: makes dist/sprigcast-extension.zip to upload to Twitch (run
 
 At https://dev.twitch.tv/console/extensions → Create Extension, named **SprigCast**:
 
-- Types: **Panel** and **Video - Fullscreen**. Panel height 500.
-- Asset hosting: Panel `panel.html`, Video overlay `video_overlay.html`, Config `config.html`, Live config empty.
+- Types: **Panel**, **Video - Component** and **Mobile**. Panel height 500. A streamer puts the extension in one
+  spot (a panel below the video, or a component that opens from the video's side bar); the Mobile view comes with
+  either, in the Twitch app. Component sizing: aspect ratio 3 wide by 4 tall, target height as tall as Twitch allows,
+  autoscale off (the pages are fluid from 280 px wide).
+- Asset hosting: Panel `panel.html`, Video - Component `component.html`, Mobile `mobile.html`, Config `config.html`,
+  Live config empty. `video_overlay.html` (Video - Fullscreen) still ships in the zip but is no longer set: a channel
+  can run only one overlay, and everything it did (tap to aim on the Throw page too) works in the other three.
 - Capabilities: **Request Identity Link** on. Allowlist for URL Fetching Domains: `https://extension.slothbloom.com`.
 - Configuration Service: none (the helper holds everything).
 
