@@ -3814,6 +3814,15 @@
       "plugin": "Critter Catch"
     },
     {
+      "name": "crittercatch.recap",
+      "group": "crittercatch",
+      "about": "Show this stream's Stream Recap card on the stage for 20 seconds.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
       "name": "crittercatch.resetMonth",
       "group": "crittercatch",
       "about": "Start this month's catches again (Field Journals stay).",
@@ -10043,6 +10052,15 @@
       "name": "wordbloom.pause",
       "group": "wordbloom",
       "about": "Word Bloom: pause the game (the card waits).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.practice",
+      "group": "wordbloom",
+      "about": "Word Bloom: a practice round while not live (nothing is saved or said in chat).",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,

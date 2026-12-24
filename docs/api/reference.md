@@ -54,7 +54,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Chat Word Counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Critter Bingo](#critter-bingo)**: [`bingo.call`](#bingocall), [`bingo.get`](#bingoget), [`bingo.start`](#bingostart), [`bingo.stop`](#bingostop)
-  - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
+  - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.recap`](#crittercatchrecap), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
   - **[Critter Memes](#critter-memes)**: [`memes.show`](#memesshow), [`memes.skip`](#memesskip)
   - **[Death Count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
   - **[Emote Wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
@@ -82,7 +82,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
   - **[Tier Vote](#tier-vote)**: [`tiervote.get`](#tiervoteget), [`tiervote.next`](#tiervotenext), [`tiervote.start`](#tiervotestart), [`tiervote.stop`](#tiervotestop)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
-  - **[Word Bloom](#word-bloom)**: [`wordbloom.end`](#wordbloomend), [`wordbloom.get`](#wordbloomget), [`wordbloom.next`](#wordbloomnext), [`wordbloom.pause`](#wordbloompause), [`wordbloom.restart`](#wordbloomrestart), [`wordbloom.resume`](#wordbloomresume), [`wordbloom.shuffle`](#wordbloomshuffle), [`wordbloom.start`](#wordbloomstart), [`wordbloom.startOver`](#wordbloomstartover)
+  - **[Word Bloom](#word-bloom)**: [`wordbloom.end`](#wordbloomend), [`wordbloom.get`](#wordbloomget), [`wordbloom.next`](#wordbloomnext), [`wordbloom.pause`](#wordbloompause), [`wordbloom.practice`](#wordbloompractice), [`wordbloom.restart`](#wordbloomrestart), [`wordbloom.resume`](#wordbloomresume), [`wordbloom.shuffle`](#wordbloomshuffle), [`wordbloom.start`](#wordbloomstart), [`wordbloom.startOver`](#wordbloomstartover)
   - **[community](#community)**: [`ignore.add`](#ignoreadd), [`ignore.get`](#ignoreget), [`ignore.remove`](#ignoreremove), [`ignore.set`](#ignoreset), [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
   - **[events](#events)**: [`events.test`](#eventstest)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
@@ -3102,6 +3102,14 @@ No more visits until resumed.
 {"id": "1", "do": "crittercatch.pause"}
 ```
 
+#### `crittercatch.recap`
+
+Show this stream's Stream Recap card on the stage for 20 seconds.
+
+```json
+{"id": "1", "do": "crittercatch.recap"}
+```
+
 #### `crittercatch.resetMonth`
 
 Start this month's catches again (Field Journals stay).
@@ -4418,6 +4426,14 @@ Word Bloom: pause the game (the card waits).
 
 ```json
 {"id": "1", "do": "wordbloom.pause"}
+```
+
+#### `wordbloom.practice`
+
+Word Bloom: a practice round while not live (nothing is saved or said in chat).
+
+```json
+{"id": "1", "do": "wordbloom.practice"}
 ```
 
 #### `wordbloom.restart`

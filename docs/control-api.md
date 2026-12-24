@@ -668,6 +668,7 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `wordbloom.shuffle` | Word Bloom | Shuffle the petals. | |
 | `wordbloom.pause` | Word Bloom | Pause the game (the card waits). | |
 | `wordbloom.resume` | Word Bloom | Carry on after a pause. | |
+| `wordbloom.practice` | Word Bloom | A practice round while not live (nothing is saved or said in chat). | |
 | `pondcast.get` | Pond Cast | `{"paused", "waiting", "spot", "season", "time", "weather", "frenzy", "casting", "caught", "lost", "fight", "tournament", "month"}`. `weather`: `clear`, `rain`, `fog`, `storm` or `snow`; `frenzy`: true during a feeding frenzy. `season`: `winter`, `spring`, `summer` or `fall`; `time`: `day` or `night`. `fight` (null when none): `{"reels", "need", "helpers", "secondsLeft"}`. `lost`: `snapped` or `away` after a lost fish. `tournament` (null when none): `{"secondsLeft", "score", "top"}`. | |
 | `pondcast.book` | Pond Cast | `{"viewer", "what"}` (both optional). A viewer's Fishing Book (`fish`: each with `cm`, `kg`, `stars`, `n`, `at`, `spot`, `helped`) and the boards `longest`, `heaviest` and `helpers`; `what` keeps the boards to one type or one fish. | |
 | `pondcast.skip` | Pond Cast | End the cast on the pond now. | |
