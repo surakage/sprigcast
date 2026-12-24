@@ -195,10 +195,10 @@ def rest_soon(after_s: float = RECENT_S) -> None:
 
 
 def rest(idle_s: float = 0.0) -> None:
-    """Lets go of the films nobody has drawn from for idle_s seconds."""
+    """Lets go of the films nobody has drawn from for idle_s seconds (0: every film, whatever its clock says)."""
     now = time.monotonic()
     with _LOCK:
-        gone = [_FILMS.pop(k) for k in [k for k, f in _FILMS.items() if now - f.used >= idle_s]]
+        gone = [_FILMS.pop(k) for k in [k for k, f in _FILMS.items() if idle_s <= 0 or now - f.used >= idle_s]]
     if sum(f.bytes for f in gone) >= 8 * 2**20:
         gone.clear()
         pacing.give_back_freed_later("critter films put away")
