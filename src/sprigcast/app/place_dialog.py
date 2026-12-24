@@ -302,6 +302,12 @@ class PlaceDialog(CardDialog):
             card.setProperty("flatPlace", True)
         self.stream_page.installEventFilter(self)
         page._key_form.setContentsMargins(24, 17, 20, 0)
+        # (Petal 410) every row in a group the same height: a switch row as tall as a field row
+        tall = page.server.sizeHint().height()
+        for row in (page.use_account_row, page.twitch_row, page.signin_row):
+            row.setMinimumHeight(tall)
+        # the key's dots at the text's size (U+2022, not the big U+25CF)
+        page.key.setStyleSheet(page.key.styleSheet() + " QLineEdit { lineedit-password-character: 8226; }")
         form.setStyleSheet(form.styleSheet() + "#streamCard { background: transparent; border: none; border-radius: 0px; }")
         # The account is a row of its own: "Account", the name, then refresh and Sign Out
         self._account_names = []
@@ -385,10 +391,10 @@ class PlaceDialog(CardDialog):
 
         painter = QPainter(widget)
         line = QColor(theme.PANE_LINE)
-        if widget is self.stream_page:
+        if widget is self.stream_page:  # the line between the columns, below the cards too
             right = self.page.video_box
             if self._right.indexOf(right) >= 0 and right.isVisible():
-                painter.fillRect(right.x() - 1, 0, 1, widget.height(), line)
+                painter.fillRect(right.x(), 0, 1, widget.height(), line)
             return
         head = widget.layout().itemAt(0).layout()
         band = head.geometry().bottom() + 13 if head is not None else 0
@@ -396,6 +402,8 @@ class PlaceDialog(CardDialog):
         painter.fillRect(0, band, widget.width(), 1, line)
         if widget.y() > 0:
             painter.fillRect(0, 0, widget.width(), 1, line)
+        if widget.x() > 0:  # (Petal 410) the right column's divider runs through its title bar, as on Details
+            painter.fillRect(0, 0, 1, widget.height(), line)
         rows = []
         for layout in widget.findChildren(QFormLayout):
             owner = layout.parentWidget()
@@ -449,10 +457,23 @@ class PlaceDialog(CardDialog):
         super().showEvent(event)
         QTimer.singleShot(0, self, self._fit)  # once its rows are filled in and its fonts and styles are in place
 
+    def _key_gap(self) -> None:
+        """(Petal 410) Server is Connection's first row when the place has no account rows (TikTok, Custom): no
+        gap above it then, so it sits level with Canvas beside it."""
+        page = self.page
+        form = page._account_form
+        above = any(form.itemAt(r, role) is not None and form.itemAt(r, role).widget() is not None
+                    and not form.itemAt(r, role).widget().isHidden()
+                    for r in range(form.rowCount())
+                    for role in (QFormLayout.ItemRole.FieldRole, QFormLayout.ItemRole.SpanningRole))
+        page._key_form.setContentsMargins(24, 17 if above else 0, 20, 0)
+
     def _fit(self) -> None:
         """Wider than the mockup when a language needs it (French, Spanish), up to the screen; on a small screen
         (1024 wide) size and frame rate shorten ("1920×1080 (can…") rather than the card running off the edge."""
         self._show_account()  # (signed in or out just now)
+        if getattr(self, "_account_names", None) is not None:
+            self._key_gap()
         page = self.page  # rows start at the top; the account's line, when there is one, shares the spare height
         page._connection.layout().setStretch(2, 0 if page.signin_row.isHidden() and page.twitch_row.isHidden() else 1)
         most = _room()
