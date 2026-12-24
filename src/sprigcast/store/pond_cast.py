@@ -2097,8 +2097,8 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
             a = at * 1.3 + i * math.pi / 4
             sx, sy = cx + math.cos(a) * w * 0.56, cy + math.sin(a) * h * 0.53
             s = 7 + 4 * math.sin(at * 5 + i)
-            sx = max(SCENE[0] + 24, min(SCENE[0] + SCENE[2] - 24, sx))  # they stay inside the pond's picture
-            sy = max(SCENE[1] + 24, min(SCENE[1] + SCENE[3] - 24, sy))
+            if not (SCENE[1] + 16 < sy < SCENE[1] + SCENE[3] - 16):  # one that would leave the pond's picture hides
+                continue
             spark = QPainterPath(QPointF(sx, sy - s))
             for dx, dy in ((0.25, -0.25), (1, 0), (0.25, 0.25), (0, 1), (-0.25, 0.25), (-1, 0), (-0.25, -0.25), (0, -1)):
                 spark.lineTo(QPointF(sx + dx * s, sy + dy * s))
