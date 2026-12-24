@@ -59,6 +59,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Critter Faces](#critter-faces)**: [`faces.off`](#facesoff), [`faces.wear`](#faceswear)
   - **[Critter Memes](#critter-memes)**: [`memes.show`](#memesshow), [`memes.skip`](#memesskip)
   - **[Death Count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
+  - **[Doodle Patch](#doodle-patch)**: [`doodles.take_down`](#doodlestake_down)
   - **[Emote Wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
   - **[First Five](#first-five)**: [`firstfive.get`](#firstfiveget), [`firstfive.reset`](#firstfivereset), [`firstfive.resetMonth`](#firstfiveresetmonth)
@@ -89,6 +90,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[events](#events)**: [`events.test`](#eventstest)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
   - **[quick_looks](#quick_looks)**: [`look.blur`](#lookblur), [`look.flash`](#lookflash), [`look.shake`](#lookshake), [`look.stop`](#lookstop), [`look.tint`](#looktint)
+  - **[voice_actions](#voice_actions)**: [`voice.list`](#voicelist), [`voice.set`](#voiceset), [`voice.stop`](#voicestop)
   - **[wheel_puzzle](#wheel_puzzle)**: [`wheel.call`](#wheelcall), [`wheel.end`](#wheelend), [`wheel.get`](#wheelget), [`wheel.pause`](#wheelpause), [`wheel.resume`](#wheelresume), [`wheel.skip`](#wheelskip), [`wheel.spin`](#wheelspin), [`wheel.start`](#wheelstart)
 - [Other names](#other-names)
 - [Events](#events)
@@ -3400,6 +3402,16 @@ Pop the gravestone up with the count as it is.
 {"id": "1", "do": "deaths.show"}
 ```
 
+### Doodle Patch
+
+#### `doodles.take_down`
+
+Take the viewer's drawing on screen off now (Doodle Patch).
+
+```json
+{"id": "1", "do": "doodles.take_down"}
+```
+
 ### Emote Wall
 
 #### `emotes.burst`
@@ -4863,6 +4875,42 @@ Color something for a while.
 
 ```json
 {"id": "1", "do": "look.tint"}
+```
+
+### voice_actions
+
+#### `voice.list`
+
+The voices voice.set knows. *(looks only)*
+
+```json
+{"id": "1", "do": "voice.list"}
+```
+
+#### `voice.set`
+
+Change the streamer's voice for a while. One at a time: one asked for while another plays waits its turn (startsIn).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `voice` | yes | string | a voice's id or name, or Surprise |
+| `seconds` | no | number, 3.0 to 600.0, default `30` | 3 to 600 (30) |
+| `source` | no | string | a sound's name or id (without it: the mics) |
+
+```json
+{"id": "1", "do": "voice.set", "voice": "Name"}
+```
+
+#### `voice.stop`
+
+Back to the normal voice now, and none waiting.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | a sound's name or id (without it: every one) |
+
+```json
+{"id": "1", "do": "voice.stop"}
 ```
 
 ### wheel_puzzle

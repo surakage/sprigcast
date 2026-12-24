@@ -14,7 +14,9 @@ Tabs, most wanted first (each shows only while its plugin is added):
 - **Play**: the Catch button (a free Basket at the critter out now, as !catch), Acorn Toss (pick a throwable, tap
   where it lands in the aim box, or on the video itself behind the video button; the Acorn Storm bar), Words (play
   Word Bloom: the petals, the words found, a guess box) and Critter Bingo (the viewer's own free card, marked as
-  SprigCast calls critters, and a BINGO! button). Each sub-tab only while its plugin is on.
+  SprigCast calls critters, and a BINGO! button) and Wheel (Lucky Leaf Wheel: the puzzle board, a letter to tap
+  while letters are open, an answer box, and in Contestants mode Join, Spin and Buy a Vowel for game points; all
+  free, no points or Bits). Each sub-tab only while its plugin is on.
 - **Spend**: Requests (the streamer's list, for Chat Bot points, with a note; the streamer says yes or no in Tools →
   Twitch Extension, and a no gives the points back) and Critter Memes (pick a critter, write a top and bottom line,
   see it as it'll show).
@@ -61,7 +63,9 @@ tools/      pack.py: makes dist/sprigcast-extension.zip to upload to Twitch (run
    SprigCast collects the queue every 3 s, looks up each viewer's name itself (so nobody can pass as someone else),
    plays it as the plugin's chat command would (cooldowns, points) and sends each viewer their own answer, which
    their page asks for a few times (GET /v1/told). Critter Bingo keeps no cards: each card is made from the game and
-   the viewer's Twitch id, the same way in the page and in SprigCast.
+   the viewer's Twitch id, the same way in the page and in SprigCast. Lucky Leaf Wheel's acts (kind "wheel") carry
+   the puzzle's id, what was done and one short value (a letter, or an answer of 60 characters at most); an answer
+   is only compared with the puzzle in SprigCast and is never shown, said in chat or kept.
 
 ## Setting it up (once, by the SlothBloom account)
 
@@ -69,8 +73,13 @@ tools/      pack.py: makes dist/sprigcast-extension.zip to upload to Twitch (run
 
 At https://dev.twitch.tv/console/extensions → Create Extension, named **SprigCast**:
 
-- Types: **Panel** and **Video - Fullscreen**. Panel height 500.
-- Asset hosting: Panel `panel.html`, Video overlay `video_overlay.html`, Config `config.html`, Live config empty.
+- Types: **Panel**, **Video - Component** and **Mobile**. Panel height 500. A streamer puts the extension in one
+  spot (a panel below the video, or a component that opens from the video's side bar); the Mobile view comes with
+  either, in the Twitch app. Component sizing: aspect ratio 3 wide by 4 tall, target height as tall as Twitch allows,
+  autoscale off (the pages are fluid from 280 px wide).
+- Asset hosting: Panel `panel.html`, Video - Component `component.html`, Mobile `mobile.html`, Config `config.html`,
+  Live config empty. `video_overlay.html` (Video - Fullscreen) still ships in the zip but is no longer set: a channel
+  can run only one overlay, and everything it did (tap to aim on the Throw page too) works in the other three.
 - Capabilities: **Request Identity Link** on. Allowlist for URL Fetching Domains: `https://extension.slothbloom.com`.
 - Configuration Service: none (the helper holds everything).
 

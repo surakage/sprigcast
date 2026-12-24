@@ -38,7 +38,7 @@ from sprigcast.plugin_hooks import on_air, register_before_screenshot, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "snap", "name": "Snap", "version": 70, "adds": "Source",
+PLUGIN = {"id": "snap", "name": "Snap", "version": 71, "adds": "Source",
           "works_with": "Works on its own",
           "about": "Screenshots as a polaroid: a camera pops up on stream, flashes and prints the screenshot.",
           "new": "A simpler settings page: one short step for the polaroid."}
@@ -356,6 +356,7 @@ class SnapSource(Source):
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Snap", ("seconds", "flash", "freeze_screen", "save_polaroid_copy")),)
     units = {"seconds": "s"}
+    ranges = {"seconds": (1.0, 30.0, 0.5, "s")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-22 "with this style") the step page
     steps = (("The Polaroid", ("seconds", "flash", "freeze_screen", "save_polaroid_copy")),)
     labels = {"seconds": "Show For", "flash": "Camera Flash", "freeze_screen": "Freeze the Screen",

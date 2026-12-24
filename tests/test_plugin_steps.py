@@ -105,3 +105,43 @@ def test_a_long_page_shows_its_steps_as_tabs_and_saves_every_tab():
     d = SettingsDialog("Ad Break Countdown", dict(short.defaults), dict(short.defaults), None, cls=short)
     assert getattr(d, "step_pill", None) is None  # a short page stays one page
     d.close()
+
+
+def test_decimal_settings_get_a_slider_in_steps():
+    """(user 2026-12-24 "yes on those ideas") a decimal with a range: a slider that moves in its steps, the box
+    beside it still takes a value typed between steps, and Save gets the decimal."""
+    mod = _plugin("audio_visualizer")
+    cls = mod.AudioVisualizerSource
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    d = SettingsDialog("Audio Visualizer", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    box = d.fields["smoothing"]
+    slider = box.slider
+    assert slider.maximum() == 19 and slider.value() == 12  # 0.95 / 0.05, 0.6 / 0.05
+    slider.setValue(5)
+    assert d.values()["smoothing"] == pytest.approx(0.25)
+    box.setValue(0.33)  # typed between steps: kept
+    assert d.values()["smoothing"] == pytest.approx(0.33) and slider.value() == 7
+    d.close()
+
+
+def test_color_pill_shows_six_digits_and_saves_the_see_through_part():
+    mod = _plugin("ad_break")
+    cls = mod.AdBreakSource
+    from PySide6.QtWidgets import QLabel, QLineEdit
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    values = {**cls.defaults, "last_color": "#ff000080"}
+    d = SettingsDialog("Ad Break Countdown", dict(cls.defaults), values, None, cls=cls)
+    edit = d.fields["last_color"]
+    pill = edit.parentWidget()
+    code = pill.findChild(QLineEdit, "colorCode")
+    solid = pill.findChild(QLabel, "seeThrough")
+    assert code.text() == "#ff0000" and solid.text() == "50%" and not edit.isVisible()
+    code.setText("#00ff00")
+    code.textEdited.emit("#00ff00")
+    assert d.values()["last_color"] == "#00ff0080"
+    d._set("last_color", "#123456")
+    assert code.text() == "#123456" and solid.isHidden()
+    d.close()

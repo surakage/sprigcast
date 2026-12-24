@@ -474,6 +474,7 @@ class Game:
         self.held = False
         self.held_left: float | None = None
         self.started = 0.0
+        self.game_id = ""
         self.opened_at = self.revealed_at = -99.0  # when the clue on now came up, and when its answer showed
         self.gains: dict[str, int] = {}  # what the clue just revealed gave (or took from) each player
         self.rulings: list[tuple[str, bool, str]] = []  # (answer, what it was before, clue id): for Undo
@@ -550,6 +551,7 @@ class Game:
         self.players, self.answers, self.last, self.results = {}, {}, None, None
         self.picker, self.tile, self.clue = "", None, None
         self.held, self.held_left, self.started = False, None, now
+        self.game_id = f"{self.rng.getrandbits(32):08x}"  # the Twitch extension's Final Bloom answers name it
         if self.mode == "contestants":  # chat joins first, then the seats are filled
             self.state = "joining"
             self.join_until = now + _num(settings, "join_s", JOIN_S_DEFAULT, 10, 120)

@@ -211,6 +211,8 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     **{("media.set", f): {"type": "number"} for f in ("fadeIn", "fadeOut", "crossfade")},
     ("media.set", "loopList"): {"type": "boolean"},
     ("look.flash", "soft"): {"type": "boolean", "default": True},
+    ("voice.set", "voice"): {"type": "string"},
+    ("voice.set", "seconds"): {"type": "number", "default": 30},
     ("look.shake", "strength"): {"type": "string", "values": ["light", "medium", "strong"], "default": "medium"},
     ("look.tint", "strength"): {"type": "integer", "default": 100},
     ("look.stop", "look"): {"type": "string", "values": ["flash", "shake", "blur", "tint"]},
@@ -693,6 +695,8 @@ from sprigcast import quick_looks
 from sprigcast.events import register_actions
 register_actions()
 quick_looks.register_actions()
+from sprigcast import voice_actions
+voice_actions.register_actions()
 names = native._store_action_plugins()
 json.dump([[a.name, a.about, a.fields, names.get(a.name) or a.module.rsplit(".", 1)[-1]]
            for a in native._PLUGIN_ACTIONS.values()], sys.stdout)

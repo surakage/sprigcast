@@ -35,6 +35,15 @@ body.light {
 /* overflow-wrap: a name or word too long for its line breaks, it never runs out of its box */
 body { margin: 0; color: var(--text); background: var(--bg); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 body.overlay { background: transparent; }
+/* in the Twitch app (mobile.html): the same pages, the phone's full width. Typing boxes are 16 px so iOS doesn't zoom
+   the page when one is tapped; the window stops short of the phone's rounded corners and home bar */
+body.mobile { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+body.mobile #app { height: 100vh; height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
+body.mobile input, body.mobile textarea, body.mobile select { font-size: 16px; }
+/* on the video's side bar (component.html): the same pages in Twitch's own box, which sets the size */
+body.component #app { height: 100vh; }
+/* these two come in many widths: a tile is never narrower than in the 318 px panel (its name and price fit) */
+body.mobile .grid, body.component .grid { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
 button { font: inherit; color: inherit; cursor: pointer; }
 .quiet { color: var(--quiet); }
 .small { font-size: 12px; margin: 8px 0 0; }
@@ -432,6 +441,32 @@ body.light.overlay #open:active { background: #36443d; box-shadow: none; }
 .points-button:active { background: #f2b53a; box-shadow: none; }
 .bits-button.small { padding: 5px 13px 5px 11px; }
 .bits-button.small .bits { background: none; border: 0; padding: 0; font-size: 14px; }
+/* Doodle Patch (Play › Draw): a white pad, colour dots and brush sizes as flat picks with the pearl ring, the tools as
+   raised buttons, and the prices as the buttons themselves */
+.doodle { display: flex; flex-direction: column; gap: 8px; }
+.doodle .pickers { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.swatches { display: flex; gap: 5px; }
+.swatches button { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.45); }
+.swatches button.on { outline: 2px solid var(--pearl); outline-offset: 2px; }
+.sizes { display: flex; gap: 4px; }
+.sizes button { width: 28px; height: 28px; padding: 0; border-radius: 8px; display: flex; align-items: center;
+  justify-content: center; background: var(--raised); border: 1px solid var(--edge); }
+.sizes button.on { background: var(--pearl); border-color: var(--pearl-edge); }
+.sizes i { display: block; border-radius: 50%; background: var(--text); }
+.sizes button.on i { background: var(--pearl-text); }
+canvas.pad { display: block; width: 100%; aspect-ratio: 16 / 9; background: #fff; border: 1px solid var(--line);
+  border-radius: 8px; touch-action: none; cursor: crosshair; }
+.toolrow { display: flex; gap: 5px; }
+.toolrow .pill.tool { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 5px 4px; border-radius: 999px; border: 1px solid; font-size: 12px; font-weight: 800; }
+.toolrow .pill.tool.on { background: var(--pearl); color: var(--pearl-text); border-color: var(--pearl-edge); box-shadow: none; }
+.counter { font-size: 11px; color: var(--quiet); font-weight: 700; }
+.menu.prices li span small { display: block; font-size: 11px; }
+.primary.small { padding: 5px 14px; border-radius: 999px; border: 1px solid; font-weight: 900; }
+.menu.prices .bits-button.small { width: auto; flex: none; margin: 0; }
+/* five Play pages (Catch, Throw, Words, Bingo, Draw) fit one row at 318 px without sliding */
+.subtabs.many { gap: 2px; padding: 6px 4px; }
+.subtabs.many button { padding: 6px 8px; }
 /* Full look check (user 2026-12-24): a score's unit never splits in two ("golden / acorn coins"): it sits beside the
    number, or goes under it whole; a paragraph above a grid keeps a gap; who a punishment is from sits at the right */
 .board li b { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; column-gap: 5px;
@@ -443,3 +478,76 @@ p.small + .grid { margin-top: 8px; }
 .primary.gold { background: linear-gradient(#ffd97a, #f2b53a); border-color: #a9741a; color: #2b1d00; }
 .primary.gold:hover { background: linear-gradient(#ffe394, #f7c254); }
 .primary.gold:active { background: #f2b53a; }
+
+/* Lucky Leaf Wheel: the board (up to 4 rows of 15 tiles), what's happening, the letters to tap */
+.wheel-head { align-items: stretch; gap: 4px; padding: 8px 10px; margin-bottom: 6px; text-align: center; }
+.wheel-cat { align-self: center; max-width: 100%; padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 900;
+  letter-spacing: 0.5px; text-transform: uppercase; color: var(--accent-ink); background: var(--accent);
+  overflow-wrap: anywhere; }
+.wheel-board { display: grid; gap: 2px; padding: 5px; margin: 2px 0; border-radius: 8px; background: var(--field);
+  border: 1px solid var(--edge); }
+.wheel-board div { display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 2px; }
+.wheel-board i { height: 21px; border-radius: 3px; font-style: normal; text-align: center; overflow: hidden;
+  font-size: 12px; font-weight: 900; line-height: 21px; color: var(--pearl-text); background: var(--pearl); }
+.wheel-board i.blank { background: var(--pearl-edge); opacity: 0.55; }
+.wheel-board i.none { background: none; }
+.wheel-now { font-size: 16px; line-height: 1.25; color: var(--points-text); overflow-wrap: anywhere; }
+.wheel-head small { display: block; overflow-wrap: anywhere; }
+.wheel-keys { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
+.wheel-keys button { min-width: 0; height: 30px; padding: 0; font-size: 14px; font-weight: 900; line-height: 28px;
+  color: var(--text); border: 1px solid var(--plain-rim); border-radius: 7px;
+  background: linear-gradient(var(--plain-top), var(--plain-bottom));
+  box-shadow: inset 0 1px 0 var(--plain-light), 0 1px 0 var(--foot); }
+.wheel-keys button:active { background: var(--plain-bottom); }
+.wheel-keys button:disabled { opacity: 0.35; cursor: default; box-shadow: none; background: none; }
+.wheel-buy { display: block; margin: 8px 0 4px; }
+.wheel-top { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.wheel-top li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+.wheel-top span { min-width: 0; overflow-wrap: anywhere; }
+.wheel-top b { flex: none; color: var(--points-text); }
+
+/* Canopy Quiz: the board as a small grid (played tiles go dark), team bars in each platform's colour */
+.quiz-clue { font-size: 16px; color: var(--bright); font-weight: 800; }
+.quiz-answer { color: var(--gold); }
+body.light .quiz-answer { color: var(--points-text); }
+.quiz-board li { gap: 8px; padding: 6px 0; }
+.quiz-cat { flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 800; line-height: 1.2; }
+.quiz-tiles { display: flex; gap: 3px; flex: none; }
+.quiz-tile { display: grid; place-items: center; width: 30px; height: 20px; border-radius: 6px; font-style: normal; font-size: 10px; font-weight: 900;
+  color: var(--gold); background: var(--raised); border: 1px solid var(--edge); }
+body.light .quiz-tile { color: var(--points-text); }
+.quiz-tile.taken { background: var(--field); border-color: var(--line); }
+.quiz-teams li { gap: 8px; }
+.quiz-teams .two { flex: 0 0 74px; }
+.quiz-bar { flex: 1 1 auto; height: 8px; border-radius: 999px; background: var(--field); border: 1px solid var(--line); overflow: hidden; }
+.quiz-bar i { display: block; height: 100%; }
+.quiz-bar.twitch i { background: #9146ff; } .quiz-bar.youtube i { background: #ff2d48; } .quiz-bar.kick i { background: #3ccf12; }
+.menu li.quiz-up { margin: 0 -12px; padding: 6px 14px 6px 10px; background: var(--marked); border-left: 4px solid var(--gold); }
+.quiz-send input { flex: 1 1 auto; min-width: 0; width: 0; margin: 0; }
+.quiz-send .pill { padding: 9px 16px; }
+.quiz-send button { flex: 0 0 auto; }
+.quiz-mine b { white-space: nowrap; }
+
+/* phone and component widths vary: a tile's two prices (points, Bits) always sit one above the other, never squeezed
+   side by side against the tile's edges */
+body.mobile .cell small.points, body.mobile .cell small.bits,
+body.component .cell small.points, body.component .cell small.bits { display: table; margin: 2px auto 0; }
+/* on a phone: three bigger tiles a row, and prices big enough to read at arm's length (the whole tile is the
+   button; its prices are labels, the points or Bits choice is the row below the tiles) */
+body.mobile .grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+body.mobile .cell small.points, body.mobile .cell small.bits { font-size: 13px; padding: 3px 9px; margin-top: 5px; }
+body.mobile .cell small.points.big { font-size: 12px; padding: 3px 7px; }
+body.mobile .cell small.points.huge { font-size: 11px; padding: 3px 5px; }
+body.mobile .cell small.points.big::before, body.mobile .cell small.points.huge::before { font-size: 9px; }
+body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
+.quiz-board li .quiz-tiles { flex: none; }  /* the value tiles sit on the right edge at every width */
+/* a price you only read (on a tile: the whole tile is the button) is flat: one colour, no light line, no shading,
+   no darker rim. A price you press stays the raised gold or purple pill */
+.cell small.points { background: #f2b53a; border-color: #f2b53a; box-shadow: none; }
+.cell small.bits { background: #8b4dff; border-color: #8b4dff; box-shadow: none; }
+/* a view narrower than the 318 px panel (a small component, a narrow phone side bar): the six tabs still fit one
+   row without sliding */
+@media (max-width: 317px) {
+  #tabs { padding: 8px 3px; }
+  #tabs button { font-size: 11.5px; padding-left: 7px; padding-right: 7px; }
+}

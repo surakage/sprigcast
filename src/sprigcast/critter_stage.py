@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 
 FOLDER = Path(__file__).resolve().parent / "store" / "assets" / "critters" / "stage"
 UNIT = 110 * 0.0112  # pixels in a critter's film for one unit of its drawing (200 units square)
+OWN = ("stand",)  # moves only some films have, always packed last: a rebuilt critter's own standing loop
 MOST = 5  # films kept: a critter or two and the Baskets in use
 MOST_BYTES = 48 * 2**20  # ...and their pictures together (a big critter and the honey Basket are ~44 MB); past it the
 # longest unused goes first, but never one drawn in the last RECENT_S (it would be read again for every picture)
@@ -51,13 +52,16 @@ def info(name: str) -> dict[str, Any] | None:
 class Film:
     """Every picture of every move, each cut to what it shows."""
 
-    def __init__(self, name: str, glimmer: bool, known: dict[str, Any]):
+    def __init__(self, name: str, glimmer: bool, known: dict[str, Any], stand: bool = False):
         self.name, self.glimmer, self.known = name, glimmer, known
         self.first: dict[str, tuple[int, int]] = {}  # a move's first picture, and how many it has
         n = 0
         for action, count in known["actions"]:
+            if action in OWN and not stand:
+                break  # (packed last: reading stops before them)
             self.first[action] = (n, count)
             n += count
+        self.most = n  # pictures read
         self.pictures: list[tuple[Any, float, float]] = []  # (QImage, its left and top from the feet)
         self.done = False
         self.bytes = 0  # its pictures so far
@@ -103,6 +107,8 @@ class Film:
         with av.open(str(FOLDER / f"{self.name}.webm")) as film:
             critter_models.two_threads(film.streams.video[0])
             for frame in film.decode(video=0):
+                if len(self.pictures) >= self.most:
+                    break
                 whole = frame.to_ndarray(format="bgr24")
                 alpha = whole[:, wide:, 1]
                 seen = alpha > 6  # (less is the film's own faint noise)
@@ -123,16 +129,19 @@ class Film:
                     self._more.notify_all()
 
 
-def film(name: str, glimmer: bool = False) -> Film | None:
-    """A critter's or a Basket's film, its reading begun; None when it has none (its still picture is shown)."""
+def film(name: str, glimmer: bool = False, stand: bool = False) -> Film | None:
+    """A critter's or a Basket's film, its reading begun; None when it has none (its still picture is shown).
+    stand: with its own standing loop too, when it has one (OWN). Only Critter Catch draws that, and it's most of
+    such a film's pictures (Pilfurr: 27.8 MB with it, 17 without), so nobody else reads or keeps it."""
     known = info(name)
     if known is None:
         return None
-    key = (name, glimmer)
+    stand = stand and any(action in OWN for action, _count in known["actions"])
+    key = (name, glimmer, True) if stand else (name, glimmer)
     with _LOCK:
         kept = _FILMS.get(key)
         if kept is None:
-            kept = _FILMS[key] = Film(name, glimmer, known)
+            kept = _FILMS[key] = Film(name, glimmer, known, stand)
             while len(_FILMS) > MOST:
                 _FILMS.popitem(last=False)
         _FILMS.move_to_end(key)

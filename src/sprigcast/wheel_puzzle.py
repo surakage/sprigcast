@@ -30,6 +30,7 @@ Wedges are our own: values, Wilt (this round's points wilt away), Nap (the wheel
 
 from __future__ import annotations
 
+import os
 import random
 import re
 import unicodedata
@@ -236,6 +237,8 @@ class Game:
         self.state = "stopped"
         self.version = 0
         self.held = False
+        self.salt = os.urandom(2).hex()  # with serial: a name for each puzzle that says nothing about its answer
+        self.serial = 0
         self.reset()
 
     def reset(self) -> None:
@@ -272,6 +275,11 @@ class Game:
         self.bonus_player: str | None = None  # who plays the Bonus Round (set once it starts)
         self.bonus_won = False
         self.bonus_picks: tuple[str, ...] = ()
+
+    @property
+    def puzzle_id(self) -> str:
+        """This puzzle's name for the Twitch extension: an act made for an earlier puzzle is told so."""
+        return f"{self.salt}{self.serial}"
 
     def changed(self) -> None:
         self.version += 1
@@ -335,6 +343,7 @@ class Game:
         if self.round >= len(self.puzzles):
             return self._start_bonus(now, settings) if self._bonus_due() else self.finish(now)
         self.round += 1
+        self.serial += 1
         self.puzzle = self.puzzles[self.round - 1]
         self.shown, self.called, self.votes, self.wrong_until, self.locked = set(), [], {}, {}, set()
         self.solver, self.turning, self.spin, self.last_letter = None, None, None, None
@@ -370,6 +379,7 @@ class Game:
                 p.score += p.round
             p.round = 0
         player = self.ranked()[0]
+        self.serial += 1
         self.bonus_player, self.puzzle, self.kind = player.key, self.bonus_puzzle, "bonus"
         self.shown, self.called = set(COMMON) & set(self.puzzle.needs), list(COMMON)
         self.votes, self.spin, self.turning, self.solver, self.last_letter, self.claim = {}, None, None, None, None, None

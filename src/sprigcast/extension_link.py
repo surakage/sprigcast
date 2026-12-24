@@ -13,7 +13,7 @@ Walkers leaf):
                 level the same way
     every 10 s  walker picks viewers made in the extension are collected (only with a Chat Walkers leaf)
     every 3 s   what viewers did in the extension (a Catch, a throw, a meme, a request, a Word Bloom guess, a bingo
-                card or call) is collected while one of those is on, with their Twitch ids; names come from the
+                card or call, a Canopy Quiz Final Bloom answer) is collected while one of those is on, with their Twitch ids; names come from the
                 Chat Bot's points or Critter Catch, else Twitch. The answer to each goes back to that viewer only.
                 The lists viewers pick from (Viewer Requests, Acorn Toss, Critter Memes, the Chat Bot's latest
                 quotes) are sent when they change.
@@ -46,7 +46,8 @@ SECRET = "chat_walkers/extension"
 SNAPSHOT_EVERY_S = 5.0
 PICKS_EVERY_S = 10.0
 ACTS_EVERY_S = 3.0  # while viewers can do something in the extension: a Catch shouldn't wait long
-ACTS_KINDS = ("critter_catch", "word_bloom", "acorn_toss", "critter_memes", "critter_bingo")
+ACTS_KINDS = ("critter_catch", "word_bloom", "acorn_toss", "critter_memes", "critter_bingo", "doodle_patch",
+              "wheel_puzzle", "canopy_quiz")
 REQUESTS = "requests"  # Viewer Requests (not a leaf: on while its list is)
 QUOTES_SENT = 40
 MAX_EXTRAS = 16 * 1024
@@ -57,8 +58,8 @@ SETUP_RETRY_S = 300.0  # after a round that didn't get through
 MAX_SNAPSHOT = 4096
 BOARD_ROWS = 10
 KINDS = ("critter_catch", "chat_walkers", "fan_crown", "roll_call", "first_five", "punishments", "break_guard",
-         "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo",
-         "tier_vote", "picture_peek", "letter_race", "pond_cast")
+         "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo", "doodle_patch",
+         "tier_vote", "picture_peek", "letter_race", "pond_cast", "wheel_puzzle", "canopy_quiz")
 GAME_BOARDS = ("tier_vote", "picture_peek", "letter_race", "pond_cast")  # stream_games.Board files
 BOT = "chat_points"  # the Chat Bot's points board (not a leaf: on while the bot's points are on for Twitch)
 LEVELS = "levels"  # the Chat Bot's levels board (on while levels are on for Twitch)
@@ -134,6 +135,12 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
         rows = sorted((data.get("rows") or {}).values(), key=lambda r: (-r.get("leaves", 0), r.get("first", 0)))
         board("word_bloom", _rows([(r.get("name", ""), r.get("leaves", 0)) for r in rows]),
               str(data.get("month") or ""))
+    if "canopy_quiz" in on:  # Canopy Quiz: points won this month (never below 0 a game), every platform's players
+        data = files.get("canopy_quiz", {})
+        month = str(data.get("month") or "")
+        rows = [] if month != community.month_of(time.time()) else sorted(
+            (data.get("rows") or {}).values(), key=lambda r: (-int(r.get("points", 0)), r.get("first", 0)))
+        board("canopy_quiz", _rows([(r.get("name", ""), r.get("points", 0)) for r in rows]), month)
     for kind in GAME_BOARDS:
         if kind in on:
             from sprigcast.stream_games import extension_rows
@@ -190,13 +197,18 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
             shown["boards"][kind] = {**board, "rows": [list(r) for r in board.get("rows") or []]}
     for key, kind in (("punish", "punishments"), ("stream", "break_guard"), ("catch", "critter_catch"),
                       ("bloom", "word_bloom"), ("storm", "acorn_toss"), ("bingo", "critter_bingo"),
-                      ("acorn", "acorn_toss"), ("pond", "pond_cast"), ("starters", "chat_walkers")):
+                      ("acorn", "acorn_toss"), ("pond", "pond_cast"), ("starters", "chat_walkers"),
+                      ("draw", "doodle_patch"), ("wheel", "wheel_puzzle"), ("quiz", "canopy_quiz")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
     if live and live.get("subs") and BOT in on:  # the part of their points subscribers get back, by tier
         shown["subs"] = live["subs"]
     text = json.dumps(shown, separators=(",", ":"))
     punish = shown.get("punish") or {}
+    quiz_clue = (shown.get("quiz") or {}).get("clue") or {}
+    if len(text) > MAX_SNAPSHOT and quiz_clue.get("text"):  # the clue's words are on stream anyway
+        quiz_clue["text"] = ""
+        text = json.dumps(shown, separators=(",", ":"))
     while len(text) > MAX_SNAPSHOT and any(punish.get(k) for k in ("menu", "owed", "month")):
         for k in ("month", "owed", "menu"):
             if punish.get(k):
@@ -434,6 +446,7 @@ class Link:
         self._last_snapshot = ""
         self._last_journals: dict[str, dict] = {}
         self._last_pond: dict[str, dict] = {}  # each viewer's fish Dex as last sent (Pond Cast)
+        self._last_quiz: dict[str, list[int]] = {}  # each viewer's Canopy Quiz place as last sent
         self._last_partners: dict[str, dict] = {}  # each viewer's partner critter as last sent (Starter Critters)
         self._partners_at = float("-inf")
         self._last_commands = ""
@@ -597,6 +610,7 @@ class Link:
                      (("critter_catch", "critter-catch.json"), ("fan_crown", "fan_crown.json"),
                       ("roll_call", "roll_call.json"), ("first_five", "first_five.json"),
                       ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"),
+                      ("canopy_quiz", "canopy_quiz-wins.json"),
                       *((kind, f"{kind}.json") for kind in GAME_BOARDS))}
             text = snapshot(on, files, monthly, live)
             if text != self._last_snapshot:
@@ -611,7 +625,7 @@ class Link:
             bot = (live or {}).get("bot")
             if bot is not None:
                 jobs += self._bot_jobs(bot)
-            if {"acorn_toss", "critter_catch", "critter_memes"} & on:  # Pouches (saved snaps too), medals, Stamp Cards
+            if {"acorn_toss", "critter_catch", "critter_memes", "doodle_patch"} & on:  # Pouches (saved snaps and drawing turns too), medals, Stamp Cards
                 from sprigcast import acorn_extras
 
                 rows = acorn_extras.twitch_rows(acorn_extras.take_changed(ACORN_PER_ROUND),
@@ -638,6 +652,11 @@ class Link:
                 if changed:
                     self._last_partners = {**self._last_partners, **changed}
                     jobs.append(("/v1/points", {"viewers": {}, "partners": changed}, "POST"))
+            quiz = (live or {}).get("quiz_viewers")
+            if quiz is not None:  # Canopy Quiz: each Twitch viewer's own place this game and this month
+                changed = self._changed(quiz, self._last_quiz, [0] * 4, RANKS_PER_ROUND)
+                if changed:
+                    jobs.append(("/v1/points", {"viewers": {}, "quiz": changed}, "POST"))
             extras = (live or {}).get("extras")
             if extras is not None:
                 text = extras_text(extras)
@@ -687,6 +706,7 @@ class Link:
         self._last_snapshot, self._last_journals, self._last_commands, self._last_ranks = "", {}, "", {}
         self._last_levels, self._last_setup = {}, {}
         self._last_pond = {}
+        self._last_quiz = {}
         self._last_partners, self._partners_at = {}, float("-inf")
         from sprigcast import acorn_extras
 
@@ -733,6 +753,8 @@ class Link:
                         for a in acts:
                             a["name"] = names.get(str(a["user"])) or "A viewer"
                             a["tier"] = tiers.get(str(a["user"]), 0)
+                            if a.get("kind") == "drawing":  # Doodle Patch: its picture waits at the helper on its own
+                                a["picture"] = self.drawing(auth, str(a.get("id", "")))
                         with self._acts_lock:
                             self.acts.extend(acts)
                             del self.acts[:-300]
@@ -753,6 +775,19 @@ class Link:
         finally:
             self._busy.release()
 
+
+    @staticmethod
+    def drawing(auth: str, drawing_id: str) -> str:
+        """A viewer's drawing (Doodle Patch), taken from the helper, which lets go of it then: its data URL, or ""."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{8,32}", drawing_id):
+            return ""
+        try:
+            got = _post(f"/v1/drawing?id={drawing_id}", auth, None, "GET")
+        except Exception as exc:  # noqa: BLE001 (it's said to the viewer as a drawing that couldn't be read)
+            log.info("twitch extension: a drawing couldn't be fetched (%s)", type(exc).__name__)
+            return ""
+        url = got.get("picture")
+        return url if isinstance(url, str) and len(url) <= 32 * 1024 else ""
 
     def take_acts(self) -> list[dict]:
         with self._acts_lock:
@@ -884,6 +919,13 @@ def live_parts(found: dict[str, dict]) -> dict:
         out["bingo"] = b.extension_view(now_mono, now_wall)
     if "pond_cast" in found and (pc := _loaded("pond_cast")) is not None and hasattr(pc, "extension_boosts"):
         out["pond"] = {"boosts": pc.extension_boosts({**pc.PondCastSource.defaults, **found["pond_cast"]})}
+    if "wheel_puzzle" in found and (wh := _loaded("wheel_puzzle")) is not None:
+        out["wheel"] = wh.extension_view(now_mono, now_wall)
+    if "doodle_patch" in found and (dp := _loaded("doodle_patch")) is not None:  # the Draw page's prices
+        out["draw"] = dp.extension_view(found["doodle_patch"])
+    if "canopy_quiz" in found and (cq := _loaded("canopy_quiz")) is not None:  # the Quiz page, and each viewer's place
+        out["quiz"] = cq.extension_view(now_mono, now_wall)
+        out["quiz_viewers"] = cq.extension_viewers()
     if found.get("chat_walkers", {}).get("starters", True) and "chat_walkers" in found:
         from sprigcast import partners  # Starter Critters: the three a viewer picks their first from
 
@@ -923,8 +965,9 @@ STORE_NAMES = {"break_guard": "Break & End Guard", "punishments": "Streamer Puni
                "first_five": "First Five", "word_bloom": "Word Bloom", "next_stream": "Next Stream",
                "acorn_toss": "Acorn Toss", "critter_memes": "Critter Memes", "critter_bingo": "Critter Bingo",
                "tier_vote": "Tier Vote", "picture_peek": "Picture Peek", "letter_race": "Letter Race",
-               "pond_cast": "Pond Cast"}
-SPENDS = ("acorn_toss", "critter_memes", REQUESTS)  # viewers spend Chat Bot points on these
+               "pond_cast": "Pond Cast", "doodle_patch": "Doodle Patch", "wheel_puzzle": "Lucky Leaf Wheel",
+               "canopy_quiz": "Canopy Quiz"}
+SPENDS = ("acorn_toss", "critter_memes", "doodle_patch", REQUESTS)  # viewers spend Chat Bot points on these
 REDEEMED = ("punishments", "fan_crown", "roll_call", "first_five")  # viewers use these with Twitch channel points only
 
 

@@ -150,7 +150,11 @@ class LibraryDelegate(QStyledItemDelegate):
         if selected or (hover and row != "folder"):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(theme.pick_gray() if selected else theme.RAISED))
-            p.drawRoundedRect(r, 12, 12)
+            if selected and theme.colors_in_use == "contrast":  # (Petal, High contrast) a 2 px edge in the text colour
+                p.setPen(QPen(QColor(theme.TEXT_BRIGHT), 2))
+                p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 11, 11)
+            else:
+                p.drawRoundedRect(r, 12, 12)
         x = r.x() + 10
         mid = r.center().y()
         text_colour = QColor(theme.TEXT_BRIGHT if selected else theme.TEXT)

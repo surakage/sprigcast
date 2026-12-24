@@ -13,6 +13,10 @@ to each viewer alone.
     guess    Word Bloom: a word, played as if typed in Twitch chat
     bingo    Critter Bingo: the viewer pressed Bingo (their card is checked)
     punish   Streamer Punishments: a line off the Punish page, for the Chat Bot's points
+    drawing  Doodle Patch: a viewer's drawing (its picture fetched from the helper by extension_link), for the
+             streamer's yes: Small Corner for points, Big Card or Spotlight for Bits (a no keeps a turn)
+    wheel    Lucky Leaf Wheel: a letter, an answer or a contestant's move, played as if typed in Twitch chat (free)
+    answer   Canopy Quiz: a Final Bloom wager or answer, played as if typed in Twitch chat (nobody else sees it)
     boost    a game's named boost, for Bits (extension_perks): a hint, a cast. Never lost: one that can't be
              played now waits in the viewer's Pouch
 
@@ -27,10 +31,13 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 PART_OF = {"punish": "punishments", "catch": "critter_catch", "throw": "acorn_toss", "meme": "critter_memes", "guess": "word_bloom",
-           "bingo": "critter_bingo", "stamp": "acorn_toss"}
+           "bingo": "critter_bingo", "stamp": "acorn_toss", "drawing": "doodle_patch", "wheel": "wheel_puzzle",
+           "answer": "canopy_quiz"}
 NOT_ON = {"punishments": "Streamer Punishments isn't on right now.", "critter_catch": "Critter Catch isn't on right now.", "acorn_toss": "Acorn Toss isn't on right now.",
           "critter_memes": "Critter Memes isn't on right now.", "word_bloom": "Word Bloom isn't on right now.",
-          "critter_bingo": "Critter Bingo isn't on right now."}
+          "critter_bingo": "Critter Bingo isn't on right now.", "doodle_patch": "Doodle Patch isn't on right now.",
+          "wheel_puzzle": "Lucky Leaf Wheel isn't on right now.",
+          "canopy_quiz": "Canopy Quiz isn't on right now."}
 
 
 def _loaded(kind: str):
@@ -102,7 +109,8 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
     module = _loaded(part) if part in found else None
     bits = int(act.get("bits") or 0)  # only when the helper checked Twitch's receipt
     if module is None:
-        return _kept(key, name, kind, str(act.get("id", "")), bits) if bits > 0 else NOT_ON[part]
+        item = str(act.get("style", "")) if kind == "drawing" else str(act.get("id", ""))
+        return _kept(key, name, kind, item, bits) if bits > 0 else NOT_ON[part]
     if kind == "punish":
         return module.extension_buy(key, name, int(act.get("id") or 0), int(act.get("cost") or 0))
     if kind == "catch":
@@ -118,8 +126,18 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
         return module.from_viewer(key, name, str(act.get("id", "")), str(act.get("top", "")), str(act.get("bottom", "")),
                                   mood=str(act.get("mood") or "random"), credit=act.get("credit") is not False,
                                   bits=bits, saved=act.get("saved") is True)
+    if kind == "drawing":
+        return module.from_viewer(key, name, str(act.get("style", "")), str(act.get("picture", "")), bits=bits,
+                                  saved=act.get("saved") is True)
     if kind == "guess":
         return module.extension_guess(key, name, str(act.get("word", "")))
+    if kind == "wheel":
+        return module.from_viewer(key, name, str(act.get("do", "")), str(act.get("value", "")), str(act.get("round", "")))
+    if kind == "answer":
+        wager = act.get("wager")
+        return module.extension_answer(key, name, str(act.get("round", "")), str(act.get("text", "")),
+                                       wager if isinstance(wager, int) and not isinstance(wager, bool) else None,
+                                       act.get("all") is True)
     return module.from_viewer(key, name, str(act.get("round", "")))
 
 
@@ -137,6 +155,10 @@ def _kept(key: str, name: str, kind: str, item: str, bits: int, part: str = "") 
     if kind == "catch":
         acorn_extras.pouch_add(key, "basket", 1, name)
         return f"Thanks for the {bits} Bits! Your Basket is saved: it's thrown the next time you press Catch."
+    if kind == "drawing":  # a Big Card or Spotlight: a turn for their next drawing
+        style = item if item in ("card", "spotlight") else "card"
+        acorn_extras.pouch_add(key, f"draw:{style}", 1, name)
+        return f"Thanks for the {bits} Bits! Your turn is saved: use it when Doodle Patch is on."
     if kind == "meme":  # Snap the Streamer
         acorn_extras.pouch_add(key, "snap", 1, name)
         return f"Thanks for the {bits} Bits! Your snap is saved: use it when Critter Memes is on."
@@ -152,7 +174,8 @@ def kept_all(acts: list[dict]) -> dict[str, str]:
         uid = str(act.get("user", ""))
         if uid.isdigit():
             told[uid] = _kept(f"twitch:{uid}", str(act.get("name") or "A viewer")[:40], str(act.get("kind", "")),
-                              str(act.get("id", "")), int(act.get("bits") or 0), str(act.get("part", "")))
+                              str(act.get("style") if act.get("kind") == "drawing" else act.get("id", "")),
+                              int(act.get("bits") or 0), str(act.get("part", "")))
     return told
 
 

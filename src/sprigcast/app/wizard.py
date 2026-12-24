@@ -230,7 +230,9 @@ class Gauge(QWidget):
     """How much of something a quality takes, as a raised row: its name, the share in its colour, a bar over the
     green, amber and red bands (the same GREEN_PCT and 85% Optimize judges by) and what it is measured against."""
 
-    H = 96
+    H = 84  # (0.8 flat) a cell of a 2x2 grid split by lines
+    line_right = False
+    line_bottom = False
 
     def __init__(self, title: str):
         super().__init__()
@@ -250,11 +252,14 @@ class Gauge(QWidget):
 
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        r = QRectF(self.rect())
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.RAISED))
-        p.drawRoundedRect(r, 14, 14)
-        inner = r.adjusted(18, 12, -18, -12)
+        line = QColor(theme.PANE_LINE)  # (0.8 flat, Petal set 5) no raised box: the grid's own lines
+        if self.line_right:
+            p.fillRect(QRectF(r.right() - 1, r.top(), 1, r.height()), line)
+        if self.line_bottom:
+            p.fillRect(QRectF(r.left(), r.bottom() - 1, r.width(), 1), line)
+        inner = r.adjusted(24, 12, -20, -13)  # (flat_section bars put their words 24 px in)
         font = QFont(self.font())
         font.setBold(True)
         p.setFont(font)
@@ -298,10 +303,10 @@ class ChangeRow(QFrame):
         super().__init__()
         self.item, self.change = item, change
         self.setObjectName("changeRow")
-        self.setStyleSheet(f"#changeRow {{ background: {theme.RAISED}; border-radius: 14px; }}"
-                           " QLabel { background: transparent; }")
+        self.setStyleSheet(f"#changeRow {{ background: transparent; border: none; border-radius: 0px;"
+                           f" border-bottom: 1px solid {theme.PANE_LINE}; }} QLabel {{ background: transparent; }}")
         row = QHBoxLayout(self)
-        row.setContentsMargins(18, 12, 16, 12)
+        row.setContentsMargins(24, 10, 20, 10)
         row.setSpacing(14)
         words = QVBoxLayout()
         words.setSpacing(2)
@@ -474,6 +479,11 @@ def _rounded(value, places: int, unit: str = "") -> str:
 class OptimizeWizard(CardWindow):
     """Three pages: Start, Checking, Suggestions. ``chosen`` holds the ticked changes after Apply."""
 
+    MARGINS = (4, 4, 4, 4)  # (0.8 flat, Petal 409) no drawn shadow round a flat window, just its 1 px edge
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        """(0.8 flat) no shadow."""
+
     def __init__(self, collection: SceneCollection, waiting_fps: dict[str, int] | None = None,
                  first_run: bool = False, parent: QWidget | None = None, run_in_thread: bool = True,
                  one_click: bool = False):
@@ -515,34 +525,46 @@ class OptimizeWizard(CardWindow):
         self.go.setStyleSheet(theme.PRIMARY_STYLE)
         self.go.setDefault(True)
         self.go.clicked.connect(self._next)
-        # (Petal 0.7 opt-result) Test Again in the footer, violet as every test; only for a stream
+        # (Petal 0.7 opt-result) Test Again in the footer; (Petal set 5) sky blue: it runs a test, as Optimize Again
         self.test_again = QPushButton(tt("Test again"))
-        self.test_again.setStyleSheet(theme.TEST_COLORS)
+        self.test_again.setStyleSheet(theme.APPLY_COLORS)
         self.test_again.setAutoDefault(False)
         self.test_again.setCursor(Qt.CursorShape.PointingHandCursor)
         self.test_again.setToolTip(tr("Measure the upload again now (about 20 seconds)"))
         self.test_again.clicked.connect(self.test_upload_again)
-        buttons = QHBoxLayout()
+        self.card.setStyleSheet(f"#windowCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
+                                " border-radius: 18px; }")
+        foot = QWidget()  # (0.8 flat) the foot bar over its hairline
+        foot.setObjectName("optFoot")
+        foot.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        foot.setStyleSheet(f"#optFoot {{ background: transparent; border: none;"
+                           f" border-top: 1px solid {theme.PANE_LINE}; }}")
+        buttons = QHBoxLayout(foot)
+        buttons.setContentsMargins(20, 12, 20, 12)
         buttons.addWidget(self.test_again)
         buttons.addWidget(self.back)
         buttons.addStretch(1)
         buttons.addWidget(self.cancel)
         buttons.addWidget(self.go)
         root = QVBoxLayout(self.card)
-        root.setContentsMargins(22, 20, 22, 18)
-        root.setSpacing(14)
+        root.setContentsMargins(1, 1, 1, 1)  # the hairlines run edge to edge, inside the card's edge
+        root.setSpacing(0)
         # (Petal 0.7) the window's own title with its bolt tile, over Checking and the result (Start has its own)
         from sprigcast.app import pop_look
 
-        self.head = QWidget()
+        self.head = QWidget()  # (0.8 flat) the head bar: the tile, then the name, over a hairline
+        self.head.setObjectName("optHead")
+        self.head.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.head.setStyleSheet(f"#optHead {{ background: transparent; border: none;"
+                                f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
         head = QHBoxLayout(self.head)
-        head.setContentsMargins(0, 0, 0, 0)
+        head.setContentsMargins(20, 12, 20, 12)
         head.setSpacing(12)
-        head.addWidget(pop_look.title("Optimize"))
         mark = QLabel()
         mark.setPixmap(_bolt_tile(30))
         mark.setStyleSheet("background: transparent;")
         head.addWidget(mark)
+        head.addWidget(pop_look.title("Optimize"))
         head.addStretch(1)
         root.addWidget(self.head)
         # The pages scroll on a short screen instead of the window growing past it: on a 1600x900 all-in-one the
@@ -556,7 +578,7 @@ class OptimizeWizard(CardWindow):
         self.scroll.viewport().setStyleSheet("background: transparent")
         self.scroll.setWidget(self.pages)
         root.addWidget(self.scroll, 1)
-        root.addLayout(buttons)
+        root.addWidget(foot)
         self._timer = QTimer(self)
         self._timer.setInterval(100)
         self._timer.timeout.connect(self._poll)
@@ -598,7 +620,7 @@ class OptimizeWizard(CardWindow):
     def _start_page(self, first_run: bool) -> QWidget:
         page = QWidget()
         box = QVBoxLayout(page)
-        box.setContentsMargins(0, 0, 0, 0)
+        box.setContentsMargins(20, 14, 20, 14)
         from sprigcast.app.empty import ArtPicture
 
         self.welcome_art = ArtPicture("welcome", 240 if first_run else 170)
@@ -635,7 +657,7 @@ class OptimizeWizard(CardWindow):
     def _check_page(self) -> QWidget:
         page = QWidget()
         box = QVBoxLayout(page)
-        box.setContentsMargins(0, 0, 0, 0)
+        box.setContentsMargins(20, 14, 20, 14)
         from sprigcast.app import card as cards
 
         checking, inner = cards.section(machine_words("Checking Your PC", title=True), spacing=12)
@@ -673,18 +695,23 @@ class OptimizeWizard(CardWindow):
         page = QWidget()
         self.columns = QBoxLayout(QBoxLayout.Direction.LeftToRight, page)
         self.columns.setContentsMargins(0, 0, 0, 0)
-        self.columns.setSpacing(16)
+        self.columns.setSpacing(0)
         left = QVBoxLayout()
-        left.setSpacing(16)
+        left.setSpacing(0)
 
-        self.best_card, best = cards.section("", spacing=10)
-        top = QHBoxLayout()
-        top.addWidget(cards.section_title(machine_words("Best For This PC", title=True)))
+        def part(title: str, margins, spacing: int, first: bool):
+            """(0.8 flat, Petal set 5) a tinted title bar (40 px) over its contents, no card."""
+            frame, box = cards.flat_section(title, spacing=spacing, margins=margins)
+            if first:  # (the head's hairline is over it)
+                frame.bar.setStyleSheet(frame.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};",
+                                                                        ""))
+            return frame, box, cards.flat_bar_row(frame)
+
+        self.best_card, best, top = part(machine_words("Best for This PC", title=True), (24, 12, 20, 14), 10, True)
         top.addStretch(1)
         self.grow_label = _label("", KICKER_STYLE)
         self.grow_label.setWordWrap(False)
         top.addWidget(self.grow_label)
-        best.addLayout(top)
         row = QHBoxLayout()
         row.setSpacing(10)
         self.stages: list[StageButton] = []
@@ -708,21 +735,22 @@ class OptimizeWizard(CardWindow):
         self.follows = self.headline  # one line under the stages says what fits this PC, and why
         left.addWidget(self.best_card)
 
-        at, at_box = cards.section("At This Setting", spacing=12)
+        at, at_box, _bar = part("At This Setting", (0, 0, 0, 0), 0, False)
         grid = QGridLayout()
-        grid.setHorizontalSpacing(14)
-        grid.setVerticalSpacing(14)
+        grid.setHorizontalSpacing(0)
+        grid.setVerticalSpacing(0)
         self.pc_gauge = Gauge("Processor")  # what this setting takes: of the CPU (x264) or the graphics card
         self.upload_gauge = Gauge("Upload")
         self.now_gauge = Gauge("Graphics Card")  # the other one, as busy as it is now (only when it was read)
         self.memory_gauge = Gauge("Memory")
         for n, gauge in enumerate((self.pc_gauge, self.now_gauge, self.upload_gauge, self.memory_gauge)):
+            gauge.line_right, gauge.line_bottom = n % 2 == 0, True  # (a 2x2 grid split by lines)
             grid.addWidget(gauge, n // 2, n % 2)
         at_box.addLayout(grid)
         # Upload speed: the number to type over (the test runs again from Test Again below)
         self.upload_row = QWidget()
         upload = QHBoxLayout(self.upload_row)
-        upload.setContentsMargins(0, 0, 0, 0)
+        upload.setContentsMargins(24, 10, 20, 12)
         upload.setSpacing(12)
         upload.addWidget(cards.field_label("Upload Speed"))
         self.upload = QDoubleSpinBox()
@@ -747,15 +775,21 @@ class OptimizeWizard(CardWindow):
         left.addWidget(at)
         left.addStretch(1)
         self.columns.addLayout(left, 3)
+        self._split = QFrame()  # (0.8 flat) the panes split by one line
+        self._split.setFixedWidth(1)
+        self._split.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        self.columns.addWidget(self._split)
 
-        self.changes_card, changes = cards.section("What Changes", spacing=10)
+        self.changes_card, changes, _bar = part("What Changes", (0, 0, 0, 0), 0, True)
         self.change_rows = QVBoxLayout()
-        self.change_rows.setSpacing(10)
+        self.change_rows.setSpacing(0)
         changes.addLayout(self.change_rows)
-        self.notes = _label("", f"{theme.NOTE_STYLE} padding: 8px 10px;")
+        # (Petal set 5) the why on the well shade, under the rows
+        self.notes = _label("", f"color: {theme.TEXT}; background: {theme.BG}; padding: 12px 20px 12px 24px;"
+                                f" border-bottom: 1px solid {theme.PANE_LINE};")
         self.notes.setWordWrap(True)
         changes.addWidget(self.notes)
-        self.done_note = _label("", theme.MUTED_STYLE)
+        self.done_note = _label("", theme.MUTED_STYLE + " padding: 8px 20px 8px 24px;")
         changes.addWidget(self.done_note)
         changes.addStretch(1)
         side = QVBoxLayout()
@@ -784,8 +818,14 @@ class OptimizeWizard(CardWindow):
         wanted = QBoxLayout.Direction.LeftToRight if side else QBoxLayout.Direction.TopToBottom
         if self.columns.direction() != wanted:
             self.columns.setDirection(wanted)
+            if side:
+                self._split.setMinimumSize(1, 0)
+                self._split.setMaximumSize(1, 16777215)
+            else:  # one above the other: the line runs across
+                self._split.setMinimumSize(0, 1)
+                self._split.setMaximumSize(16777215, 1)
             self.columns.setStretch(0, 3 if side else 0)
-            self.columns.setStretch(1, 2 if side else 0)
+            self.columns.setStretch(2, 2 if side else 0)  # (1 is the line between)
 
     def _tick_changed(self, _item) -> None:
         for n in range(self.change_rows.count()):
@@ -976,11 +1016,11 @@ class OptimizeWizard(CardWindow):
     def _show_upload_source(self, typed: bool = False) -> None:
         source = self.profile.extra.get("upload_source")
         if typed:
-            text = "Typed in"
+            text = "Typed in."
         elif source:
-            text = f"Measured with {'a hidden Twitch test stream' if source == 'Twitch' else 'a speed test'}"
+            text = f"Measured with {'a hidden Twitch test stream' if source == 'Twitch' else 'a speed test'}."
         else:
-            text = "Not measured: type it in, or test again" if not self.profile.upload_kbps else ""
+            text = "Not measured: type it in, or test again." if not self.profile.upload_kbps else ""
         self.upload_label.setText(tr(text))
 
     def test_upload_again(self) -> None:
@@ -1088,7 +1128,7 @@ class OptimizeWizard(CardWindow):
         self.upload_row.setVisible(p.wants_stream)
         usable = optimize.usable_upload(p)
         proven = (usable or 0) > (p.upload_kbps or 0)
-        self.upload_gauge.set(upload, (f"of {usable / 1000:.1f} Mbps" + (" (your streams)" if proven else ""))
+        self.upload_gauge.set(upload, (f"Of {usable / 1000:.1f} Mbps" + (" (your streams)" if proven else ""))
                               if upload is not None else "Type your speed below")
         _clear(self.chips)
         from sprigcast.output.stream import SERVICES

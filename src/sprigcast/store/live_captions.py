@@ -48,7 +48,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 73, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 74, "adds": "Source",
           "works_with": "Your mic",
           "needs": ("A microphone",),
           "download": "Speech model, 32 MB, the first time captions go on air (60 MB for Sharper)",
@@ -793,7 +793,8 @@ class LiveCaptionsSource(Source):
         "font_weight": ((400, "Regular"), (700, "Bold"), (800, "Extra Bold"), (900, "Black")),
     }
     ranges = {"words_per_line": (0, 12, 1, ""), "box_opacity": (0, 100, 5, "%"), "text_outline": (0, 8, 1, "px"),
-              "text_scale_tall": (50, 250, 5, "%")}
+              "text_scale_tall": (50, 250, 5, "%"),
+              "hide_after": (1.0, 15.0, 0.5, "s")}  # (user 2026-12-24) decimal sliders
     looks = {STYLE_NAMES[k]: v for k, v in sorted(CAPTION_STYLES.items(), key=lambda kv: STYLE_NAMES[kv[0]])}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (

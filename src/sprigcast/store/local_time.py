@@ -27,14 +27,15 @@ import numpy as np
 from sprigcast.core import cards, painted
 from sprigcast.core.source import Source, register
 
-PLUGIN = {"id": "local_time", "name": "Local Time", "version": 70, "adds": "Source",
+PLUGIN = {"id": "local_time", "name": "Local Time", "version": 71, "adds": "Source",
           "works_with": "Works on its own",
           "about": "Your local time, and the date if you like, in a small card on stream.",
-          "new": "A simpler settings page in steps, then Pick a Look."}
+          "new": "The new medallion card: the plugin's mark in a ring that follows the season, the words beside "
+                 "it."}
 
 KIND = "local_time"
 H = cards.H
-W = 501  # how wide the card starts (its box follows the settings: card_width)
+W = 600  # how wide the card starts (its box follows the settings: card_width)
 OLD_W = 640  # the box before version 3, with the card at its right
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")

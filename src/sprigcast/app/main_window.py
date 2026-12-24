@@ -601,7 +601,9 @@ def aspect_mark(width: int, height: int) -> str:
 def shape_tabs_style(padding: int = 16) -> str:
     """The look of Build's shape tabs; the padding beside the words is the first thing a tight header gives up."""
     return ("#shapeTabs { background: transparent; }"
-            f"#shapeTabs::tab {{ padding: 0px {padding}px; margin: 4px 2px; height: 28px;"
+            # (user 2026-12-24 "make sure they stay flush") no margin round a tab: the pill's own even inset
+            # holds the pick, the same gap above, below and at both ends
+            f"#shapeTabs::tab {{ padding: 0px {padding}px; margin: 0px; height: 28px;"
             f" border: 1px solid transparent; border-radius: 15px; background: transparent; color: {theme.SEG_TEXT};"
             " font-weight: 700; }"
             f"#shapeTabs::tab:hover {{ color: {theme.TEXT}; }}"
@@ -1076,6 +1078,9 @@ class MainWindow(QMainWindow):
 
         self.tray = Tray(self)  # Settings → General → Startup; the icon only while that is on
         self.tray.sync()
+        from sprigcast.app import needs_you_alert
+
+        needs_you_alert.attach(self)  # Needs You: a card + chime when a viewer sends something for your yes or no
         self.camera = None  # SprigCast Camera (Settings → Video → Virtual camera), see _sync_camera
         self._camera_timer = QTimer(self, interval=1000)
         self._camera_timer.timeout.connect(self._poll_camera)
@@ -1403,6 +1408,9 @@ class MainWindow(QMainWindow):
 
             register_actions()
             quick_looks.register_actions()  # look.flash, look.shake, look.blur, look.tint (Sprouts)
+            from sprigcast import voice_actions
+
+            voice_actions.register_actions()  # voice.set, voice.stop, voice.list
             twitch_auth.account_events().changed.connect(lambda _login: self._events_wanted())
         login = twitch_auth.remembered_login()
         if login is None:  # older installs never recorded it
@@ -3726,7 +3734,7 @@ class MainWindow(QMainWindow):
         self._reach_poll.timeout.connect(self._reach_done)
         self._apply_features()  # Settings → General → Startup: hide what's switched off
         QTimer.singleShot(4000, self, self._sync_phones)  # a garden with a Phone Camera: its page server starts
-        self.live_side.garden.clicked.connect(lambda: self._open_garden_check())
+        self.live_side.garden.clicked.connect(self._open_status_drop)  # (0.8, Petal set 6) the quick view first
         self.live_stage = LiveStage(self.live_side)
         self.live_stage.card.anchor = self._stage_anchor
         def narrow_live(narrow: bool) -> None:
@@ -4202,6 +4210,9 @@ class MainWindow(QMainWindow):
             self.mode_buttons = getattr(self, "mode_buttons", {})
             self.mode_buttons[mode] = button
         self.mode_actions["build"].setChecked(True)
+        from sprigcast.app.segmented import same_width
+
+        same_width(self.mode_buttons.values())  # (user 2026-12-24) Live and Build halves the same: the pick sits flush
         from sprigcast.app import restyle
 
         restyle.on_new_look(self._paint_mode_icons)  # (a new theme on Apply: the icons' inks follow)
@@ -4213,9 +4224,9 @@ class MainWindow(QMainWindow):
         shapes.setObjectName("shapePill")
         shapes.setStyleSheet(f"#shapePill {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
                              " border-radius: 19px; }")
-        shapes.setFixedHeight(38)  # tabs 30 high + 4 each side: the highlight sits evenly inside the pill
+        shapes.setFixedHeight(38)  # tabs 30 high + the edge + 3 each side: the highlight sits evenly inside the pill
         shapes_row = QHBoxLayout(shapes)
-        shapes_row.setContentsMargins(2, 0, 2, 0)
+        shapes_row.setContentsMargins(3, 3, 3, 3)
         shapes_row.addWidget(self.canvas_tabs)
         # (V1) The shape tabs and the canvas tools sit over Build's canvas, not in the top bar; the top bar keeps
         # the status pill in Build too.
@@ -4909,6 +4920,7 @@ class MainWindow(QMainWindow):
             (("bulb", None), tt("Lights…"), self.open_lights)])
         # (0.7) one Sound window holds devices, App Split and the loudness meter (#2234): one entry, no list
         one(("mixer", None), tt("Sound"), self.open_sound)
+        one(("mic", "teal"), tt("Voices"), self.open_voices)  # (0.8) the voice changer
         self._plugins_menu = several(("plug", None), tt("Plugins"), tt("Store · Yours"), [
             (("plug", None), tt("Plugin store…"), self.open_plugin_store),
             (("plugleaf", None), tt("Your Plugins…"), lambda: self.open_plugins("yours"))])
@@ -4929,6 +4941,7 @@ class MainWindow(QMainWindow):
 
         popup = top_list(self)
         theme.rounded_menus(popup)
+        alert = getattr(self, "needs_you", None)
         for action in self.menuBar().actions():
             menu = action.menu()
             if menu is None:
@@ -4938,6 +4951,8 @@ class MainWindow(QMainWindow):
             entry.setText(name)
             icon, colour = self.MENU_ICONS.get(name, ("shapes", "slate"))
             entry.setIcon(icons.press_tile_icon(icon, colour, 24))
+        if alert is not None:
+            alert.menu_entry(popup)  # "Waiting for You (3)" first, while viewers' things wait for your yes
         return popup
 
     def _open_menus(self) -> None:
@@ -13719,6 +13734,15 @@ class MainWindow(QMainWindow):
 
         open_ai(self, page=page)
 
+    def open_voices(self, page: str = "store") -> None:
+        """Tools → Voices (0.8): the voice store, your voices and your own."""
+        from sprigcast.app.voices_window import open_voices
+        from sprigcast.core import workers
+
+        if workers.when_free(lambda: self.open_voices(page)):
+            return
+        open_voices(self, page)
+
     def open_sound(self, page: str = "devices", parent: QWidget | None = None) -> None:
         """Tools → Sound (0.7): devices, App Split, the loudness meter, all sounds, ducking and tracks."""
         from sprigcast.core import workers
@@ -14727,6 +14751,92 @@ class MainWindow(QMainWindow):
                                          + ("\n" + memory_tip(sample) if sample else ""))
         self.live_side.garden.set_numbers("  ·  ".join(parts), level, sample.get("cpu"))
         QTimer.singleShot(0, self, self._fit_header)
+
+    def _open_status_drop(self) -> None:
+        """The status pill: the drop-down under it (app/status_drop.py), with Open Garden Check for everything."""
+        from sprigcast.app.status_drop import StatusDrop
+
+        drop = getattr(self, "_status_drop", None)
+        if drop is not None and drop.isVisible():
+            drop.hide()
+            return
+        if drop is None:
+            drop = self._status_drop = StatusDrop(self._status_now, self._open_place, self._open_garden_check, self)
+        drop.open_under(self.live_side.garden)
+
+    def _status_now(self) -> dict:
+        """What the status drop-down shows this second, all from what the window already measures: the status word
+        and its why (health_word), the times, each switched-on place and this computer's four numbers."""
+        import shutil
+
+        from sprigcast.app import status_drop
+        from sprigcast.app.resources import memory_tip
+
+        judge = getattr(self, "_judge", None)
+        parts = getattr(self, "_side_parts", None) or {}
+        clock = []
+        for kind, word in (("live", "Live"), ("rec", "Recording")):
+            if kind in parts:
+                top = parts[kind][0]
+                clock.append(f"{tt(word)} {top // 3600}:{top // 60 % 60:02d}:{top % 60:02d}")
+        watch = getattr(self, "_place_watch", None) or status_drop.PlaceWatch()
+        self._place_watch = watch
+        sending = {}
+        if self.streaming is not None:
+            for _, st in self.streaming.streamers:
+                sending[getattr(st, "output_id", st.name)] = st
+        places = []
+        for target in self._reach_targets():
+            output = next((o for o in self.collection.outputs if o.id == target.output_id), None)
+            st = sending.get(target.output_id)
+            if st is None:
+                places.append(status_drop.place_line(target.name, getattr(output, "service", None), None,
+                                                      output_id=target.output_id))
+                continue
+            try:
+                stats = st.stats()
+            except Exception:  # noqa: BLE001 (a place that just ended)
+                continue
+            kbps = target_kbps = None
+            pilot = getattr(st, "autopilot", None)
+            if pilot is not None:
+                kbps, target_kbps = pilot.current_kbps, pilot.target_kbps
+            else:
+                try:
+                    kbps = st.measure_kbps()
+                except Exception:  # noqa: BLE001 (an output without its own measure)
+                    kbps = None
+            places.append(status_drop.place_line(
+                target.name, getattr(output, "service", None), stats, kbps, target_kbps,
+                watch.dropping(target.output_id, int(stats.get("dropped") or 0)), target.output_id))
+        sample = getattr(self, "last_resources", None) or {}
+        pc = {}
+        try:
+            import psutil
+
+            pc["CPU"] = (f"{psutil.cpu_percent():.0f}%", tr("The whole computer, every app"))
+        except Exception:  # noqa: BLE001 (no psutil)
+            pc["CPU"] = ("—", "")
+        gpu = sample.get("gpu")
+        pc["Graphics"] = (f"{gpu:.0f}%" if gpu is not None else "—", tr("The whole graphics card, every app"))
+        ram = sample.get("ram_mb")
+        pc["Memory"] = ((f"{ram / 1024:.1f} GB" if ram >= 1024 else f"{ram:.0f} MB") if ram else "—", memory_tip(sample))
+        try:
+            folder = self._recordings_folder()
+            folder = folder if folder.exists() else Path(folder.anchor or Path.home())
+            free = shutil.disk_usage(folder).free / 2**30
+            pc["Disk"] = (tr("{free} GB Free", free=format(free, ".0f" if free >= 10 else ".1f")), str(folder))
+        except (OSError, ValueError):
+            pc["Disk"] = ("—", "")
+        # (Petal 421) the head says what the pill says at that moment: its dot is the pill's colour; offline its
+        # word is the pill's own words ("Ready to go live"), on air the status word the pill is coloured by
+        word = getattr(self, "_render_word", "") or getattr(judge, "word", "") or "Smooth"
+        if not clock:
+            offline = (getattr(self, "_offline_clock", "") or "").split("  ·  ")[0]
+            word = tr(offline) if offline else word
+        return {"word": word, "cause": getattr(judge, "cause", "") or "", "level": self.live_side.garden.level,
+                "on_air": self.live_side.garden.on_air,
+                "clock": " · ".join(clock), "places": places, "pc": pc}
 
     def _open_garden_check(self, tab: str = "now"):
         """How SprigCast and the streams are doing (tiles, stream health, quick checks), and the last streams."""

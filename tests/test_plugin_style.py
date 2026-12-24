@@ -188,8 +188,9 @@ def test_clock_cards_take_the_look(app):  # noqa: F811
     red = cards.paint(400, words, look=cards.look_of({"card_color": "#ff0000"}))  # tints the glass
     assert QColor.fromRgba(red.pixel(200, 40)).red() > 200 and QColor.fromRgba(red.pixel(200, 200)).red() > 150
     square = cards.paint(400, words, look=cards.look_of({"corners": "square"}))
-    assert QColor.fromRgba(square.pixel(6, 6)).alpha() > 0  # leaf-cut by default; square fills the corner
-    assert QColor.fromRgba(cards.paint(400, words).pixel(6, 6)).alpha() == 0
+    # the bar's far corner (the medallion has the near end): round by default; square fills it
+    assert QColor.fromRgba(square.pixel(396, 34)).alpha() > 200
+    assert QColor.fromRgba(cards.paint(400, words).pixel(396, 34)).alpha() == 0
 
 
 def test_the_clock_plugins_have_the_style_tab(added):  # noqa: F811

@@ -47,6 +47,10 @@ def share_words(state: dict[str, Any]) -> str:
 
 
 def status_colour(state: str) -> str:
+    if theme.colors_in_use == "colorblind":  # (Petal's job set: no green beside red)
+        good, wait, bad = theme.ACCENT, theme.WARN, theme.BAD
+        return {"connected": good, "connecting": wait, "asking": wait, "no_leaf": wait, "failed": bad, "ended": bad,
+                "off": bad}.get(state, theme.LABEL)
     return {"connected": "#4fd08a", "connecting": "#f0b44a", "asking": "#f0b44a", "no_leaf": "#f0b44a", "failed": "#e5484d",
             "ended": "#e5484d", "off": "#e5484d"}.get(state, theme.LABEL)
 
@@ -479,7 +483,10 @@ class GuestLinkCard(CardDialog):
             return
         shares = share_words(state) if now == "connected" else ""
         colour = status_colour(now)
-        self.dot.setStyleSheet(f"background: {colour}; border-radius: 5px;")
+        from sprigcast.app import status_mark
+
+        status_mark.show(self.dot, {"connected": "on", "asking": "watch", "connecting": "watch", "no_leaf": "watch",
+                                                  "failed": "bad", "ended": "bad"}.get(now, "off"), colour, 10)
         if now in ("connected", "asking"):
             self.status.setTextFormat(Qt.TextFormat.RichText)
             ink = theme.ink_on(colour, theme.PANEL)  # 4.5:1 on Morning Canopy too

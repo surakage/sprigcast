@@ -38,11 +38,14 @@ def test_no_birthday_and_no_names():
 def test_calendar():
     pick = lambda s: seasons.for_date(dt.date.fromisoformat(s))  # noqa: E731
     assert pick("2026-12-09") == "christmas"
-    assert pick("2026-12-30") == "winter" and pick("2027-01-15") == "winter"
+    assert pick("2026-12-28") == "winter" and pick("2027-01-15") == "winter"
+    assert pick("2026-12-31") == "new-year" and pick("2027-01-02") == "new-year" and pick("2027-01-03") == "winter"
     assert pick("2027-02-12") == "valentines" and pick("2027-02-20") == "black-history"
     assert pick("2026-04-02") == "easter" and seasons.easter(2026) == dt.date(2026, 4, 5)
     assert pick("2026-05-10") == "spring" and pick("2026-07-04") == "summer"
-    assert pick("2026-10-31") == "fall" and pick("2026-11-11") == "veterans"
+    assert pick("2026-10-24") == "fall" and pick("2026-10-31") == "halloween" and pick("2026-11-11") == "veterans"
+    assert seasons.thanksgiving(2026) == dt.date(2026, 11, 26)
+    assert pick("2026-11-20") == "thanksgiving" and pick("2026-11-26") == "thanksgiving" and pick("2026-11-27") == "fall"
 
 
 def test_painted_at_the_same_size(qt):
@@ -53,4 +56,5 @@ def test_painted_at_the_same_size(qt):
         look = cards.look_of(style.apply_look({}, style.LOOKS[s.name]))
         img = family.paint(card, look, 160)
         assert (img.width(), img.height()) == (base.width(), base.height())
-    assert all(seasons.renderer(f"{s}-{part}") for s in seasons.IDS for part in ("cap", "corner"))
+    drawn = {"halloween", "new-year", "thanksgiving"}  # (2026-12-24) these came with the medallion card: no old art
+    assert all(seasons.renderer(f"{s}-{part}") for s in seasons.IDS if s not in drawn for part in ("cap", "corner"))
