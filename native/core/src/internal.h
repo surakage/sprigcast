@@ -39,6 +39,7 @@ struct sc_device;
 namespace sc {
 
 struct Segmenter;  // segmenter.cpp: the Background filter's person finder
+struct FaceSnaps;  // face_snap.cpp: the face finder's small copies of camera leaves
 
 struct Source {
     ComPtr<ID3D11Texture2D> texture;
@@ -247,6 +248,8 @@ struct sc_device {
 
     // The Background filter's person finder (segmenter.h), made the first time a picture asks for it.
     std::shared_ptr<sc::Segmenter> segmenter;
+    // The face finder's small copies of wanted camera leaves (face_snap.h), made only while faces are wanted.
+    std::shared_ptr<sc::FaceSnaps> face_snaps;
 };
 
 struct sc_canvas {
