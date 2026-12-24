@@ -273,24 +273,33 @@ def confetti(d, sp, t: float, w: int, h: int) -> None:
 
 
 def meteors(d, sp, t: float, w: int, h: int) -> None:
-    much = _env(sp, t, 1.0, 1.2)
-    d.fill((8, 10, 34, int(135 * much)), 0, 0, w, h)
+    much = _env(sp, t, 1.2, 1.4)
+    d.fill((8, 10, 34, int(140 * much)), 0, 0, w, h)
     k = h / 720
-    _tiled(d, "show:stars", _stars(), w, h, t * 4 * k, 0, TILE * k * 1.3, much * (0.75 + 0.15 * math.sin(t * 3)))
+    side = TILE * k * 1.3
+    _tiled(d, "show:stars", _stars(), w, h, 0, 0, side, much * 0.8)  # the sky stands still;
+    _tiled(d, "show:stars", _stars(), w, h, side * 0.37, side * 0.53, side,  # a second lot of stars twinkles slowly
+           much * (0.35 + 0.3 * math.sin(t * 1.6)))
     rnd = random.Random(sp.seed)
     image = _meteor()
-    for n in range(24):
-        start = 0.6 + rnd.uniform(0, sp.seconds - 2.0) if n else 0.5
-        x0, y0 = ((sp.x + 0.25) * w, (sp.y - 0.3) * h) if n == 0 else (rnd.uniform(0.2, 1.25) * w, rnd.uniform(-0.15, 0.45) * h)
-        long, lasts, slope = rnd.uniform(0.32, 0.55) * h, rnd.uniform(0.55, 0.9), rnd.uniform(24, 36)
+    count = 13
+    for n in range(count):  # one after another, evenly through the show, each on its own steady path
+        start = 0.7 + (sp.seconds - 3.2) * (n + rnd.uniform(-0.3, 0.3)) / (count - 1)
+        x0, y0 = rnd.uniform(0.3, 1.15) * w, rnd.uniform(-0.1, 0.35) * h
+        long, lasts, slope, far = rnd.uniform(0.34, 0.6) * h, rnd.uniform(1.1, 1.7), rnd.uniform(22, 34), rnd.uniform(0.7, 1.0) * h
+        if n == 0:  # the first comes down through the spot the viewer tapped
+            ang = math.radians(180 - slope)
+            x0, y0 = sp.x * w - math.cos(ang) * far * 0.5, sp.y * h - math.sin(ang) * far * 0.5
         age = t - start
         if not 0 <= age < lasts:
             continue
         e = age / lasts
-        go = (0.55 + 0.35 * rnd.random()) * h * e
         ang = math.radians(180 - slope)  # down and to the left
-        _at(d, "show:meteor", image, x0 + math.cos(ang) * go, y0 + math.sin(ang) * go, long, turn=180 - slope,
-            opacity=much * math.sin(math.pi * e) ** 0.6)
+        go = far * e
+        shine = _ease(e / 0.25) * _ease((1 - e) / 0.4)  # it grows out of the dark and burns away
+        wide = long * (0.25 + 0.75 * shine)  # its head leads; the picture's middle sits a little behind it
+        _at(d, "show:meteor", image, x0 + math.cos(ang) * (go - wide * 0.41), y0 + math.sin(ang) * (go - wide * 0.41),
+            wide, turn=180 - slope, opacity=much * min(1.0, shine * 1.4))
 
 
 def bubbles(d, sp, t: float, w: int, h: int) -> None:
