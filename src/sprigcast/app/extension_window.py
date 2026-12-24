@@ -398,7 +398,13 @@ class ExtensionWindow(RailWindow):
             inside = QVBoxLayout(pane)
             inside.setContentsMargins(18, 12, 18, 16)
             inside.addWidget(made)
-            return _scrolled(_page(pane))
+            scrolled = _scrolled(_page(pane))
+            from PySide6.QtWidgets import QScrollArea
+
+            for area in [scrolled, *scrolled.findChildren(QScrollArea)]:  # (Petal) the app's thin scroll bar
+                if isinstance(area, QScrollArea):
+                    area.setStyleSheet(area.styleSheet() + theme.SCROLL_BARS)
+            return scrolled
         return super().make_page(key)
 
     # Connect ---------------------------------------------------------------------------------------------------
@@ -553,7 +559,8 @@ class ExtensionWindow(RailWindow):
             note = QLabel(tr("Nothing yet. Add Critter Catch, Chat Walkers, Fan Crown, Streamer Punishments or Break"
                              " Guard to a bloom, or turn on Chat Bot points for Twitch, and its tab shows."))
             note.setWordWrap(True)
-            note.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+            note.setContentsMargins(24, 12, 20, 12)  # (on the rows' left edge, never against the pane's line)
+            note.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
             box.addWidget(note)
         self.shows.setVisible(paired)
         self.preview.fill(paired, parts, top_points() if paired else [])
