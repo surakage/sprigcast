@@ -1348,10 +1348,22 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
             super().__init__("Canopy Quiz: Host", None, width=760)
             self.setModal(False)
             self.api = api
-            shut = self.add_close("info", theme.WARN)
+            # (0.8 flat, Petal pc-08) head bar with the tile, flat sections edge to edge, rows as hairline lines
+            self.flat_shell(("info", "yellow"))
+            self.body.setContentsMargins(0, 0, 0, 0)
+            self.body.setSpacing(0)
+            shut = QPushButton()
+            shut.setToolTip("Close")
+            shut.setAccessibleName("Close")
+            shut.setCursor(Qt.CursorShape.PointingHandCursor)
+            theme.make_cross(shut, 30, red=True)  # no Cancel here, so the red × closes it
+            self._head.layout().addWidget(shut)
             self._seen = None
+            game = QVBoxLayout()
+            game.setContentsMargins(24, 12, 20, 14)
+            game.setSpacing(10)
             self.status = pop_look.text("", pop_look.NOTE)
-            self.body.addWidget(self.status)
+            game.addWidget(self.status)
             top_row = QHBoxLayout()
             top_row.setSpacing(8)
             self.b_start = self._button(top_row, "Start Game", pop_look.GO_PILL, lambda: self._do(start_game))
@@ -1360,17 +1372,17 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
             self.b_undo = self._button(top_row, "Undo", pop_look.PLAIN_PILL, self._undo)
             top_row.addStretch(1)
             self.b_end = self._button(top_row, "End Game", pop_look.REMOVE_PILL, lambda: self._do(end_game))
-            self.body.addLayout(top_row)  # the game's own buttons stay in view on small screens
+            game.addLayout(top_row)  # the game's own buttons stay in view on small screens
+            self.body.addLayout(game)
 
             # The board
-            frame, box = card.section("Board")
+            box = self.flat_section("Board")
             self.grid = QGridLayout()
             self.grid.setSpacing(6)
             box.addLayout(self.grid)
-            self.body.addWidget(frame)
 
             # The clue on now
-            frame, box = card.section("Clue")
+            box = self.flat_section("Clue")
             self.clue = pop_look.text("", pop_look.BODY)
             box.addWidget(self.clue)
             row = QHBoxLayout()
@@ -1392,14 +1404,12 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
             self.b_next = self._button(buttons, "Next Round", pop_look.PLAIN_PILL, lambda: self._do(next_round))
             buttons.addStretch(1)
             box.addLayout(buttons)
-            self.body.addWidget(frame)
 
-            # Chat's answers
-            frame, box = card.section("Chat's Answers")
+            # Chat's answers: flat lines, one hairline under each
+            box = self.flat_section("Chat's Answers", spacing=0, margins=(0, 0, 0, 8))
             self.answers = QVBoxLayout()
-            self.answers.setSpacing(6)
+            self.answers.setSpacing(0)
             box.addLayout(self.answers)
-            self.body.addWidget(frame)
 
             shut.clicked.connect(self.close)
 
@@ -1533,14 +1543,18 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
                     item.widget().deleteLater()
             rows = GAME.tally()
             if not rows:
-                self.answers.addWidget(pop_look.text("Answers show here as chat types them.", pop_look.NOTE))
+                empty = pop_look.text("Answers show here as chat types them.", pop_look.NOTE)
+                empty.setContentsMargins(24, 12, 20, 6)
+                self.answers.addWidget(empty)
                 return
             for row in rows[:12]:
                 line = QWidget()
                 line.setObjectName("quizAnswer")
-                line.setStyleSheet(f"#quizAnswer {{ background: {theme.RAISED}; border-radius: 14px; }}")
+                line.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+                line.setStyleSheet(f"#quizAnswer {{ background: transparent; border: none;"
+                                   f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
                 box = QHBoxLayout(line)
-                box.setContentsMargins(14, 6, 8, 6)
+                box.setContentsMargins(24, 6, 20, 6)
                 box.setSpacing(8)
                 box.addWidget(pop_look.text(row["answer"], pop_look.NAME, wrap=False), 1)
                 box.addWidget(pop_look.text(str(row["count"]), pop_look.BODY, wrap=False))
@@ -1548,8 +1562,8 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
                                      f"color: {theme.ACCENT if row['right'] else theme.MUTED}; font-weight: 700;"
                                      " background: transparent;", wrap=False)
                 box.addWidget(mark)
-                right = pop_look.button("Right", pop_look.GO_PILL)
-                wrong = pop_look.button("Wrong", pop_look.REMOVE_PILL)
+                right = pop_look.button("Right", pop_look.GO_PILL + card.SMALL_SHAPE)
+                wrong = pop_look.button("Wrong", pop_look.REMOVE_PILL + card.SMALL_SHAPE)
                 right.setEnabled(not row["right"])
                 wrong.setEnabled(row["right"])
                 right.clicked.connect(lambda _=False, a=row["answer"]: self._rule(a, True))
@@ -1558,7 +1572,9 @@ def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the 
                 box.addWidget(wrong)
                 self.answers.addWidget(line)
             if len(rows) > 12:
-                self.answers.addWidget(pop_look.text(f"and {len(rows) - 12} more", pop_look.NOTE))
+                more = pop_look.text(f"and {len(rows) - 12} more", pop_look.NOTE)
+                more.setContentsMargins(24, 8, 20, 0)
+                self.answers.addWidget(more)
 
     return _Host()
 
