@@ -105,3 +105,14 @@ def test_a_long_list_makes_the_rows_that_show_first(app):
     for _ in range(4):
         app.processEvents()
     assert len(editor.rows) == 9
+
+
+def test_a_line_from_before_the_extension_column_stays_as_it_was_until_its_picked(app):
+    from sprigcast.app.table_editor import TableEditor
+    from sprigcast.store.punishments import PunishmentsSource, parse_exercises
+
+    editor = TableEditor("Pushups | 10 | 1000\nSquats | 20 | 800 | none | bits", PunishmentsSource.tables["exercises"])
+    assert editor.text() == "Pushups | 10 | 1000\nSquats | 20 | 800 | none | bits"
+    box = editor.rows[0].boxes[-1]
+    box.setCurrentIndex(box.findData("points"))
+    assert [x.ext for x in parse_exercises(editor.text())] == ["points", "bits"]

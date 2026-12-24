@@ -436,3 +436,22 @@ def test_builds_canvas_keeps_the_alert_last_worked_on(al):
         assert raid != plain
     else:
         assert raid.shape != plain.shape or (np.asarray(raid) != np.asarray(plain)).any()
+
+
+def test_an_alert_shows_the_viewers_own_partner_or_no_critter(al, tmp_path, monkeypatch):
+    """(user 2026-12-24) a viewer who picked a starter gets that critter on their alert; one who hasn't gets none
+    (never a random one), and the words take the room."""
+    from sprigcast import partners
+
+    board = partners.Partners(tmp_path / "critter-partners.json")
+    monkeypatch.setattr(partners, "PARTNERS", board)
+    assert al.partner_art("twitch", "Fern") == ""
+    assert al.alert_card(ev("follow"), {}).art == ""
+    assert board.choose_starter("twitch:1", "Fern", 4)
+    art = al.partner_art("twitch", "@fern")
+    assert art.endswith(f"{partners.critter_id('twitch:1')}.webp")
+    assert al.alert_card(ev("follow"), {}).art == art
+    assert al.partner_art("youtube", "Fern") == ""  # the same name on another place is another viewer
+    for name in ("Fern", "Nobody"):  # both draw, with or without a picture
+        image = al.paint_alert(ev("follow", user=name), {}, 1.0)
+        assert image is not None and not image.isNull()
