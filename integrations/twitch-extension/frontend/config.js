@@ -8,25 +8,26 @@ const CODE_MS = 10 * 60 * 1000;  // how long the helper keeps a code
 
 const $ = (id) => document.getElementById(id);
 // What can be hidden from viewers: the helper's name for it, and what it's called here
+// In the order of the panel's top row, each with the group it sits in
 const PARTS = [
-  ["break_guard", "Breaks & Raids", "The Stream tab: next break, ending and raid"],
-  ["punishments", "Punishments", "The Punish tab: what to redeem and what's owed"],
-  ["chat_walkers", "Chat Walkers", "The Walker tab: viewers pick who walks for them"],
-  ["commands", "Chat Commands", "Your Chat Bot's commands"],
-  ["critter_catch", "Critter Catch", "The Dex tab and the Critter Keepers board"],
-  ["fan_crown", "Fan Crown", "Leaderboard"],
-  ["roll_call", "Roll Call", "Leaderboard"],
-  ["first_five", "First Five", "Leaderboard"],
-  ["word_bloom", "Word Bloom", "Leaderboard"],
-  ["chat_points", "Chat Points", "Leaderboard, and each viewer's own points"],
-  ["levels", "Levels", "Leaderboard, titles, and each viewer's own XP"],
-  ["next_stream", "Next Stream", "When you're on next, in each viewer's own time (offline too)"],
-  ["catch_button", "Catch Button", "The Play tab: viewers throw a Basket at the critter out"],
-  ["acorn_toss", "Acorn Toss", "The Play tab: viewers throw acorns and more at the video"],
-  ["critter_bingo", "Critter Bingo", "The Play tab: free bingo cards, the first full line wins"],
-  ["requests", "Requests", "The Spend tab: viewers spend points on your list, you say yes or no"],
-  ["critter_memes", "Critter Memes", "The Spend tab: viewers caption critters, you say yes first"],
-  ["quotes", "Quotes", "The Quotes tab: your Chat Bot's latest quotes"],
+  ["break_guard", "Breaks & Raids", "Stream › Now: next break, ending and raid", "Stream"],
+  ["punishments", "Punishments", "Stream › Punish: what to redeem and what's owed", "Stream"],
+  ["commands", "Chat Commands", "Stream › Commands: your Chat Bot's commands", "Stream"],
+  ["next_stream", "Next Stream", "When you're on next, in each viewer's own time (offline too)", "Stream"],
+  ["quotes", "Quotes", "Stream › Quotes: your Chat Bot's latest quotes", "Stream"],
+  ["catch_button", "Catch Button", "The Play tab: viewers throw a Basket at the critter out", "Play"],
+  ["acorn_toss", "Acorn Toss", "The Play tab: viewers throw acorns and more at the video", "Play"],
+  ["critter_bingo", "Critter Bingo", "The Play tab: free bingo cards, the first full line wins", "Play"],
+  ["requests", "Requests", "The Spend tab: viewers spend points on your list, you say yes or no", "Spend"],
+  ["critter_memes", "Critter Memes", "The Spend tab: viewers caption critters, you say yes first", "Spend"],
+  ["chat_walkers", "Chat Walkers", "You › Walker: viewers pick who walks for them", "You"],
+  ["critter_catch", "Critter Catch", "You › Dex, and the Critter Keepers board", "You"],
+  ["fan_crown", "Fan Crown", "Leaderboard", "Boards"],
+  ["roll_call", "Roll Call", "Leaderboard", "Boards"],
+  ["first_five", "First Five", "Leaderboard", "Boards"],
+  ["word_bloom", "Word Bloom", "Leaderboard", "Boards"],
+  ["chat_points", "Chat Points", "Leaderboard, and each viewer's own points", "Boards"],
+  ["levels", "Levels", "Leaderboard, titles, and each viewer's own XP", "Boards"],
 ];
 
 let token = "";
@@ -60,7 +61,7 @@ function draw() {
   // (a helper without settings sends no list: no switches then)
   $("settings").hidden = !paired || Boolean(code) || !Array.isArray(status.hide);
   if (!$("settings").hidden) {
-    for (const row of $("parts").children) drawRow(row, row.querySelector("input"));
+    for (const row of $("parts").querySelectorAll("li:not(.group)")) drawRow(row, row.querySelector("input"));
   }
   $("how").textContent = paired && !code
     ? "Moved to another computer? Get a new code and type it into SprigCast there: Tools → Twitch Extension. It takes over from this connection."
@@ -162,7 +163,15 @@ function change(part, on) {
 }
 
 function makeSwitches() {
-  for (const [part, name, what] of PARTS) {
+  let last = "";
+  for (const [part, name, what, group] of PARTS) {
+    if (group !== last) {
+      const title = document.createElement("li");
+      title.className = "group";
+      title.textContent = group;
+      $("parts").append(title);
+      last = group;
+    }
     const row = document.createElement("li");
     const label = document.createElement("label");
     const words = document.createElement("span");
@@ -192,6 +201,10 @@ document.addEventListener("visibilitychange", () => {
   clearTimeout(timer);
   if ((code || !document.hidden) && token && !asking) look();
 });
+// Twitch's own theme: the page follows it (flat look, Dark and Light)
+if (window.Twitch.ext.onContext) {
+  window.Twitch.ext.onContext((context) => document.body.classList.toggle("light", context.theme === "light"));
+}
 window.Twitch.ext.onAuthorized((auth) => {
   const first = !token;
   token = auth.token;

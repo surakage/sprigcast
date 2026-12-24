@@ -305,31 +305,33 @@ def test_live_shows_a_tile_per_sound_that_lights_up_and_mutes(app):
     card.close()
 
 
-def test_tiles_share_the_card_and_never_overlap(app):
-    from PySide6.QtCore import QRect
+def test_sound_lines_fill_columns_and_never_overlap(app):
+    """(0.8 flat layout, user OK 12-23) a flat line per sound, top to bottom then the next column; every line the same
+    height, inside the pane, none on another."""
+    from sprigcast.app import sound_tiles as st
 
     for count in (1, 2, 3, 5, 7, 12, 30):
         card = _tiles_card(app, count)
         tiles = card.tiles
-        boxes = [t.geometry() for t in tiles.tiles.values()] + ([tiles.more.geometry()] if not tiles.more.isHidden() else [])
-        all_of_them = QRect()
+        boxes = [tiles.tiles[sid].geometry() for sid in tiles.shown] + ([tiles.more.geometry()] if not tiles.more.isHidden() else [])
         for i, box in enumerate(boxes):
-            assert not any(box.intersects(other) for other in boxes[:i])
-            all_of_them = all_of_them.united(box)
-        assert all_of_them.width() == tiles.width(), count
-        if count >= 3:
-            assert all_of_them.height() == tiles.height(), count  # no empty patch
-        else:  # one or two: strips together in the middle, never tall empty boxes
-            assert all(60 <= box.height() <= 72 for box in boxes), count
-            assert abs(all_of_them.center().y() - tiles.rect().center().y()) <= 1, count
-        assert len(boxes) == min(count, 12)
+            assert not any(box.intersects(other) for other in boxes[:i]), count
+            assert box.height() == tiles.row_h() and box.right() < tiles.width() and box.bottom() < tiles.height(), count
+        assert len({b.x() for b in boxes}) == min(tiles.across(), len(boxes)), count  # a column each, no more
+        if -(-len(boxes) // tiles.across()) > 1:
+            assert boxes[1].x() == boxes[0].x(), count  # top to bottom first
+        waiting = count - len(tiles.shown)
+        assert tiles.more.isHidden() == (waiting == 0), count
+        assert len(tiles.shown) <= tiles.across() * tiles.rows(), count
+        assert tiles.row_h() in (st.ROW_H, st.ROW_H_SMALL)
         card.close()
 
 
 def test_a_quiet_sound_gives_its_tile_to_one_that_starts_and_no_other_moves(app):
     card = _tiles_card(app, 20, playing=("s00", "s01"))
     tiles = card.tiles
-    assert tiles.more.text() == "+9 Quiet" and len(tiles.shown) == 11
+    waiting = 20 - len(tiles.shown)
+    assert waiting > 0 and tiles.more.text() == f"+{waiting} Quiet"
     before = list(tiles.shown)
     assert "s19" not in before
     card.set_levels({"s19": (-10.0, -10.0)}, now=101.0)
@@ -371,6 +373,7 @@ def test_an_empty_card_says_when_its_sounds_wait_for_a_bloom_on_air(app):
 
 
 def test_a_wide_card_shows_every_sound_in_more_columns(app):
+    """(0.8) columns of lines at least COLUMN_LEAST wide, up to three; a taller pane holds more lines."""
     from sprigcast.app.sound_card import Sound
     from sprigcast.app.sound_tiles import SoundTiles
 
@@ -378,14 +381,14 @@ def test_a_wide_card_shows_every_sound_in_more_columns(app):
     sounds = [Sound(f"s{i}", f"Sound {i}", group="Game") for i in range(14)]
     tiles.resize(554, 212)
     tiles.show_sounds(sounds, frozenset(), lambda _g: "#50c878")
-    assert tiles.across() == 4 and len(tiles.shown) == 11  # and "+3 Quiet"
+    assert tiles.across() == 2 and len(tiles.shown) == 2 * tiles.rows() - 1 and not tiles.more.isHidden()
     tiles.resize(1088, 264)
     tiles._place()
-    assert tiles.across() == 5 and len(tiles.shown) == 14 and tiles.more.isHidden()
+    assert tiles.across() == 3 and len(tiles.shown) == 14 and tiles.more.isHidden()
 
 
-def test_a_wide_card_adds_columns_and_keeps_every_tile_the_same_width(app):
-    """Petal, 2240 at 1920 and 2560: tiles stretched to ~330 px and the last row's tiles were wider than the rest."""
+def test_a_wide_card_keeps_every_line_the_same_width(app):
+    """Every column's lines the same width, the hairline between columns, the last column's lines from its top."""
     from sprigcast.app.sound_card import Sound
     from sprigcast.app.sound_tiles import SoundTiles
 
@@ -393,8 +396,9 @@ def test_a_wide_card_adds_columns_and_keeps_every_tile_the_same_width(app):
     sounds = [Sound(f"s{i}", f"Sound {i}", group="Game") for i in range(14)]
     tiles.resize(1500, 220)
     tiles.show_sounds(sounds, frozenset(), lambda _g: "#50c878")
-    assert tiles.across() == 6 and len(tiles.shown) == 14
+    assert tiles.across() == 3 and len(tiles.shown) == 14
     widths = {tiles.tiles[sid].width() for sid in tiles.shown}
-    assert max(widths) - min(widths) <= 1 and max(widths) <= 250
-    first, last = (tiles.tiles[tiles.shown[i]] for i in (0, 12))
-    assert last.x() == first.x() and last.width() == first.width()  # the short last row starts at the left
+    assert max(widths) - min(widths) <= 1
+    rows = -(-14 // 3)
+    last = tiles.tiles[tiles.shown[2 * rows]]
+    assert last.y() == 0 and len(tiles._columns) == 2
