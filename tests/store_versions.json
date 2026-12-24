@@ -51,6 +51,10 @@
   80,
   "91d436adcbc3e753892d5bb11e1dba8de8886976b7d43b7686efe0b4ff2790fc"
  ],
+ "critter_faces": [
+  70,
+  "fd85f12f902882e4ca838f64f319dcd7b944f1601fc3a91d13caad900e437339"
+ ],
  "critter_memes": [
   77,
   "b7c7212857a24ea2bd324357c45b026478e35740d9cce39780d9c716839264fd"
@@ -103,6 +107,10 @@
   71,
   "4856f3869f00e2e0bc73fd3d5d09ce1e2f8a24978949be58a0fea7589ff4a219"
  ],
+ "letter_race": [
+  70,
+  "6178e0c60375444184e35fc7097a809d5154a5bc9260c8a1f898913f52b8ae76"
+ ],
  "live_captions": [
   73,
   "8d64d455aa07aa2adbec05371fb57eafd52ee2a121d23a1bc6dd201e097c240c"
@@ -131,6 +139,10 @@
   70,
   "107d2ae6b33b63803926a0d10b2a659a08c5368d7dac903ea8050ff98c055579"
  ],
+ "picture_peek": [
+  71,
+  "1b98b38fbf14db93e5096fc507a7ab6afe86deb541c4499ebaca5e6acb048c53"
+ ],
  "pinned": [
   70,
   "a24d1f6198f451fe905b59c31f4afad0b5d99d71ae0aa8f3d2589776f75929bc"
@@ -146,6 +158,10 @@
  "points_games": [
   2,
   "b359bc8387310d17a33b8138ff3f506dd1c1f6710116284c595b4895be456e1e"
+ ],
+ "pond_cast": [
+  85,
+  "2a91535cd6a25d537e279f9a03d2e2f5266ebf296d0c953062d4259b56ebc263"
  ],
  "prism": [
   70,
@@ -187,6 +203,10 @@
   70,
   "2f159dfb531d2b5817ee602c701e2079902d8706a77a376c0a03cebc81b821d3"
  ],
+ "tier_vote": [
+  70,
+  "969ebffbc5418d45fcfd815fe8260dbdb72fc5950919e5188ccbe093ca6eeab2"
+ ],
  "tilt": [
   70,
   "bb345f7c76909075c4b687e8a713111a61cb9b1f4802be16c82908d4debfed77"
@@ -194,6 +214,10 @@
  "video_requests": [
   73,
   "3ab0792961c7b9c01cb648bbff9eecf1fbdf24e5795880b5905c7de0a2e34218"
+ ],
+ "wheel_puzzle": [
+  72,
+  "8f0ccb581234169b9ed06c5481cfe624d8d0a52a8b6c4629216f79b763c78a4d"
  ],
  "word_bloom": [
   77,

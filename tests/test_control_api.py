@@ -565,7 +565,7 @@ def test_connections_names_the_apps_connected_now_and_marks_paired_ones():
                 for label in rows.itemAt(i).widget().findChildren(QLabel)] + [
             rows.itemAt(i).widget().text() for i in range(rows.count()) if isinstance(rows.itemAt(i).widget(), QLabel)]
 
-    assert texts(page.connected_rows) == ["No apps yet"] and page.status.text() == "On · no apps connected"
+    assert texts(page.connected_rows) == ["No Apps Yet"] and page.status.text() == "On · no apps connected"
     assert "●  Connected" not in texts(page.device_rows)
     server.sessions = {1: Session(handler=None), 2: SimpleNamespace(key="k2"), 3: SimpleNamespace(key="")}
     server.on_clients_changed(3)
@@ -577,7 +577,7 @@ def test_connections_names_the_apps_connected_now_and_marks_paired_ones():
     assert "Paired Nov 18" in texts(page.device_rows)
     server.sessions = {}
     server.on_clients_changed(0)
-    assert texts(page.connected_rows) == ["No apps yet"] and "●  Connected" not in texts(page.device_rows)
+    assert texts(page.connected_rows) == ["No Apps Yet"] and "●  Connected" not in texts(page.device_rows)
     page.enabled.setChecked(False)
     assert page.status.text() == "Off" and not page.block.isEnabled()
     QSettings().clear()

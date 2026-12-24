@@ -287,6 +287,7 @@ def plugin_leaf_name(kind: str, fallback: str = "") -> str:
 SAMPLE_BUDGET_MS = 12  # plugin samples painted per engine poll at most this long (the rest next poll)
 MEDIA_KEY_PREFIX = "media:"  # app/hotkeys.MEDIA_PREFIX: "media:<source id>:<toggle|restart|stop>"
 SIDE_SOUND_W = 250  # Sound's width beside a tall canvas in a short window (_sound_side)
+STACKED_INSPECTOR = 980  # (0.8) a window this tall shows Place, Crop and Look at once, no tabs
 SHORT_CANVAS = 860  # a window this short gets Build's short look (shorter Sound strips, tighter gaps): the canvas was under ~390 px
 SHORT_WINDOW = 800  # a window this short gets the header's tight gaps whatever its width (U1 size check)
 THUMB_KEY = "sprigcast-bloom"  # a bloom picture's note of what the bloom held when it was taken (_bloom_key)
@@ -6761,30 +6762,11 @@ class MainWindow(QMainWindow):
             room -= layout.itemAt(0).sizeHint().height() if layout.itemAt(0).widget() is None else 0  # the title row
             want = rows_h <= room
             listed.setMaximumHeight(rows_h if want else 16777215)  # the words sit right under the last row
-            self._hug_leaves(card, rows_h, card.height() - room)
         else:
             listed.setMaximumHeight(16777215)
         for word in (self.on_top_word, self.at_back_word):
             if word.isHidden() == want:
                 word.setVisible(want)
-
-    def _hug_leaves(self, card: QWidget, rows_h: int, chrome: int) -> None:
-        """(Petal, Build screen check: a short list left the Sprigs card half empty while the inspector under it was
-        cut) until you drag the gap yourself, the list's card is as tall as its rows (at least three) and the
-        inspector gets the rest."""
-        split = self.build_stage.right_panel
-        if QSettings().value("build/leaves_split2") is not None or split.count() != 2:
-            return
-        listed = self.source_list
-        row = max((listed.sizeHintForRow(i) for i in range(min(listed.count(), 1))), default=0) or 44
-        need = chrome + max(rows_h, 3 * (row + 2 * listed.spacing()) + 2 * listed.frameWidth() + 4)
-        sizes = split.sizes()
-        total = sum(sizes)
-        if sizes[0] < need:  # growing for its rows: at most half, the inspector keeps the rest
-            need = min(need, total // 2)  # (shrinking stops at its rows, so On Top / At the Back still fit)
-        need = max(card.minimumSizeHint().height(), need)
-        if total > 0 and abs(sizes[0] - need) > 4:
-            split.setSizes([need, total - need])
 
     def _refresh_sprig_icons(self) -> None:
         """The Sprigs list's icons say what each sprig holds: kept right as leaves come and go (user's PC,
@@ -8085,6 +8067,9 @@ class MainWindow(QMainWindow):
         if action == "lock":
             self._toggle_lock_row(row)
             return
+        if action == "more":  # (0.8) a narrow row's More: the same three in a menu
+            self._row_more_menu(row)
+            return
         self.source_list.setCurrentRow(row)
         if action == "settings":
             item, scene = self._item(), self._scene()
@@ -8096,6 +8081,28 @@ class MainWindow(QMainWindow):
             self._edit_source_settings(inner)
         elif action == "remove":
             self._remove_item()
+
+    def _row_more_menu(self, row: int) -> None:
+        """A narrow Leaves row folds Lock, Settings and Remove into More (Petal pc-08): they open here, under it."""
+        from sprigcast.app.menu_look import V1Menu, line_icon
+
+        scene = self._scene()
+        if scene is None or not 0 <= row < len(scene.items):
+            return
+        self.source_list.setCurrentRow(row)
+        item = list(reversed(scene.items))[row]
+        listed = self.source_list.item(row)
+        opens = bool(listed.data(ROLE_OPENS)) if listed is not None else False
+        menu = V1Menu("", self)
+        theme.rounded_menus(menu)
+        menu.addAction(line_icon("unlock" if item.locked else "lock"), tt("Unlock") if item.locked else tt("Lock")
+                       ).triggered.connect(lambda: self._row_action(row, "lock"))
+        menu.addAction(line_icon("sprig" if opens else "gear"), tt("Open Sprig") if opens else tt("Settings")
+                       ).triggered.connect(lambda: self._row_action(row, "settings"))
+        menu.addSeparator()
+        menu.addAction(line_icon("trash"), tt("Remove")).triggered.connect(lambda: self._row_action(row, "remove"))
+        rect = self.source_list.visualItemRect(listed) if listed is not None else self.source_list.rect()
+        menu.exec(self.source_list.viewport().mapToGlobal(rect.bottomRight()) - QPoint(menu.sizeHint().width(), 0))
 
     def _toggle_lock_row(self, row: int) -> None:
         """The lock at the end of a Leaves row: locked leaves can't be moved or picked on the canvas."""
@@ -12711,6 +12718,9 @@ class MainWindow(QMainWindow):
             strips.set_short(short)
             self.build_stage.set_short(short)
             self._sound_side()
+        tabs = getattr(self, "inspector_tabs", None)
+        if tabs is not None:  # (0.8, Petal pc-08) a tall window: Place, Crop and Look one under another, no tabs
+            tabs.set_stacked(self.height() >= STACKED_INSPECTOR)
 
     def _small_saves(self) -> None:
         """(user 2026-12-22 "the more we can save the better the experience on smaller screens") under SMALL_SCREEN

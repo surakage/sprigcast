@@ -57,7 +57,9 @@ SETUP_RETRY_S = 300.0  # after a round that didn't get through
 MAX_SNAPSHOT = 4096
 BOARD_ROWS = 10
 KINDS = ("critter_catch", "chat_walkers", "fan_crown", "roll_call", "first_five", "punishments", "break_guard",
-         "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo")
+         "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo",
+         "tier_vote", "picture_peek", "letter_race", "pond_cast")
+GAME_BOARDS = ("tier_vote", "picture_peek", "letter_race", "pond_cast")  # stream_games.Board files
 BOT = "chat_points"  # the Chat Bot's points board (not a leaf: on while the bot's points are on for Twitch)
 LEVELS = "levels"  # the Chat Bot's levels board (on while levels are on for Twitch)
 LEVEL_ROWS = 15
@@ -132,6 +134,12 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
         rows = sorted((data.get("rows") or {}).values(), key=lambda r: (-r.get("leaves", 0), r.get("first", 0)))
         board("word_bloom", _rows([(r.get("name", ""), r.get("leaves", 0)) for r in rows]),
               str(data.get("month") or ""))
+    for kind in GAME_BOARDS:
+        if kind in on:
+            from sprigcast.stream_games import extension_rows
+
+            data = files.get(kind, {})
+            board(kind, _rows(extension_rows(data)), str(data.get("month") or ""))
     return out
 
 
@@ -552,7 +560,8 @@ class Link:
             files = {kind: community.load_json(community.account_file(name)) for kind, name in
                      (("critter_catch", "critter-catch.json"), ("fan_crown", "fan_crown.json"),
                       ("roll_call", "roll_call.json"), ("first_five", "first_five.json"),
-                      ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"))}
+                      ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"),
+                      *((kind, f"{kind}.json") for kind in GAME_BOARDS))}
             text = snapshot(on, files, monthly, live)
             if text != self._last_snapshot:
                 self._last_snapshot = text

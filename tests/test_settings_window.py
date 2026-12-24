@@ -560,7 +560,7 @@ def test_hotkeys_page_cards_search_and_sound_keys(app):
     shown = [r.action for r in page.rows if not r.isHidden()]
     assert shown and all(a.startswith(SOUND_PREFIX + "mic-1") for a in shown)
     page.edits[f"{SOUND_PREFIX}mic-1:toggle"].setKeySequence(QKeySequence("Ctrl+M"))
-    assert page.count.text() == "1 key set"
+    assert page.count.text() == "1 Key Set"
     w.save_button.click()
     assert w.result() and col.hotkeys == {f"{SOUND_PREFIX}mic-1:toggle": "Ctrl+M"}
 
@@ -828,12 +828,12 @@ def test_the_recording_page_shows_its_boxes(app):
     w.close()
 
 
-def test_sections_are_titled_cards_with_bold_titles_and_fields_with_an_edge(app):
+def test_sections_are_bold_titles_over_a_hairline_and_fields_with_an_edge(app):
     from sprigcast.app import theme
     from sprigcast.app.settings_window import SECTION_TITLE_PX, window_style
 
-    style = window_style()
-    assert theme.SECTION in style and theme.SECTION_EDGE in style and theme.FIELD_EDGE in style
+    style = window_style()  # (0.8 flat) no section cards: a bold title over one hairline, flat rows under it
+    assert f"border-top: 1px solid {theme.PANE_LINE}" in style and theme.FIELD_EDGE in style
     assert theme.LABEL in style and f"font-size: {SECTION_TITLE_PX}px" in style
     assert theme.nature_pictures()["section_leaf"] not in style  # V1: bold titles, no leaf
 
@@ -885,6 +885,12 @@ def test_accounts_is_gone_and_old_links_land_on_stream_places(app):
     w.close()
 
 
+def _grid_labels(grid):
+    from PySide6.QtWidgets import QLabel
+
+    return [grid.itemAt(i).widget() for i in range(grid.count()) if isinstance(grid.itemAt(i).widget(), QLabel)]
+
+
 def test_quality_tab_quick_picks_places_and_delay(app):
     from sprigcast.core.scene import Output
 
@@ -901,7 +907,7 @@ def test_quality_tab_quick_picks_places_and_delay(app):
     f = q.stream_form
     f.quick.buttons["lighter"].click()  # Faster
     assert f.quality.currentData() == "lighter" and f.values().preset == "p3"
-    texts = [q.places_grid.itemAt(i).widget().text() for i in range(q.places_grid.count())]
+    texts = [w_.text().removeprefix("● ") for w_ in _grid_labels(q.places_grid)]  # (0.8 flat) lines between
     assert "Twitch" in texts and "YouTube" in texts and "Kick" not in texts and "6000 kbps" in texts
     assert "Vertical 1080×1920" in texts and "On" in texts and "Off" in texts
     assert "10.8 Mbps" in q.upload.text()  # 6000 + 4500 + 2 × 160 audio
@@ -910,7 +916,7 @@ def test_quality_tab_quick_picks_places_and_delay(app):
     w.stream_page.outputs[1].enabled = False  # an unsaved change on Places shows on Quality
     w.stream_tabs.setCurrentIndex(0)
     w.stream_tabs.setCurrentIndex(1)
-    texts = [q.places_grid.itemAt(i).widget().text() for i in range(q.places_grid.count())]
+    texts = [w_.text().removeprefix("● ") for w_ in _grid_labels(q.places_grid)]  # (0.8 flat) lines between
     assert "YouTube" not in texts
     q.change_places.click()
     assert w.stream_tabs.currentIndex() == 0
