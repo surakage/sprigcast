@@ -3,7 +3,8 @@ app's own frame (size, camera and poses of tools/critter_art/models/render.py). 
 import json, math, os, sys, time
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import raccoon as R
+import importlib
+R = importlib.import_module(os.environ.get("CRITTER", "raccoon"))  # CRITTER=moplet: another critter on the same rig
 import anim_lib as AL
 from stage import Stage
 
@@ -14,7 +15,9 @@ LAUGH = {"wave", "cheer", "dance", "call"}
 PX = int(os.environ.get("PX", "150"))
 W, H = round(4.6 * PX / 4) * 4, round(3.4 * PX / 4) * 4
 tau = math.tau
-TALL = 1.78  # how tall Pilfurr stands in the app
+NAME = getattr(R, "NAME", "pilfurr")
+TALL = getattr(R, "TALL", 1.78)  # how tall it stands in the app (Pilfurr: 1.78)
+GAIT = getattr(R, "GAIT", "gallop")  # how it runs: a raccoon bounds on all fours; "upright" hurries along on its feet
 
 
 def roty(a):
@@ -232,7 +235,11 @@ def own(m, action, i, n):
         c.update(yaw=yaw, tilt=.08 * yaw, cy=.35 * _keyed([(min(1.0, w + .04), v) for w, v in turn], t), lx=(eye - yaw) * 5 + eye, ts=-.2 - .8 * yaw)
         p, P = _act(m, c)
         w = max(0.0, (t - .54) / .46)
-        if w > 0:
+        if w > 0 and GAIT != "gallop":  # it turns to go and leans into its first step
+            w = w * w * (3 - 2 * w)
+            p["hips"] = (0, 0, 0, 0, .10 * w)
+            P.update(face=.40 + (-1.0 - .40) * w, lean=6 * w)
+        elif w > 0:
             w = w * w * (3 - 2 * w)
             run, ext, fly = gallop(m, 0, 16)
             at = {s: tuple(np.asarray(m.arms[s]["S"], float) + np.asarray(p["hand"][s], float)) for s in (-1, 1)}
@@ -301,7 +308,7 @@ def frame(m, action, i, run):
     elif action == "punch":
         p, lunge, coil = slash(m, i, n)
         P = {**P, "up": 0, "lean": 0, "tilt": 0, "sx": 1 + .07 * lunge - .03 * coil, "sy": 1 - .05 * lunge + .03 * coil, "lift": 0, "along": (14 * lunge - 5 * coil)}
-    elif action == "run":
+    elif action == "run" and GAIT == "gallop":
         p, ext, fly = gallop(m, i, n)  # stretched long and low in the air, bunched up as it lands
         P = {**P, "up": 0, "lean": 0, "tilt": 0, "sx": 1 + .13 * ext - .04 * (1 - ext), "sy": 1 - .08 * ext + .05 * (1 - ext), "lift": 13 * fly, "along": 0}
     else:
@@ -392,18 +399,18 @@ def main():
         a, *pick = a.split("/")
         jobs += [(a, int(i)) for i in pick] if pick else [(a, i) for i in range(len(data[a]))]
     share, of = (int(v) for v in os.environ.get("PART", "0/1").split("/"))
-    jobs = [j for j in jobs[share::of] if not os.path.exists(f"{out}/pilfurr-{j[0]}-{j[1]:02d}.png")]
+    jobs = [j for j in jobs[share::of] if not os.path.exists(f"{out}/{NAME}-{j[0]}-{j[1]:02d}.png")]
     if not jobs:
         return
     E = os.environ.get
-    m = R.build(cache=f"{HERE}/pilfurr.npz")
+    m = R.build(cache=f"{HERE}/{NAME}.npz")
     st = Stage(m, res=(W, H), ss=int(E("SS", "1")), samples=int(E("S", "12")), fur=R.FUR, shadow=False)
     st.camera((0, 0, 1.22), (0, -10, 2.35), W / PX)
     t0 = time.time()
     for a, i in jobs:
         p, M, t = frame(m, a, i, data[a])
         V, A = R.pose(m, p)
-        st.shot(V @ M.T + t, np.einsum("ij,vjk->vik", M, A), f"{out}/pilfurr-{a}-{i:02d}.png", bg=E("BG") or None)
+        st.shot(V @ M.T + t, np.einsum("ij,vjk->vik", M, A), f"{out}/{NAME}-{a}-{i:02d}.png", bg=E("BG") or None)
         print(a, i, round(time.time() - t0), flush=True)
 
 
