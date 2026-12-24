@@ -26,7 +26,7 @@ import numpy as np
 from sprigcast.core.source import Source, register
 from sprigcast.sources.image import load_rgba
 
-PLUGIN = {"id": "slide_show", "name": "Slide Show", "version": 70, "adds": "Source",
+PLUGIN = {"id": "slide_show", "name": "Slide Show", "version": 71, "adds": "Source",
           "works_with": "A folder of pictures",
           "about": "Plays every picture in a folder, one after another: seconds per picture, shuffle and loop.",
           "new": "A simpler settings page in steps: your pictures, then the size."}
@@ -102,6 +102,7 @@ class SlideShowSource(Source):
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Pictures", ("folder", "seconds", "shuffle", "loop")), ("Size", ("width", "height")))
     units = {"seconds": "s", "width": "px", "height": "px"}
+    ranges = {"seconds": (0.5, 60.0, 0.5, "s")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-22 "with this style") the step page
     steps = (("Your Pictures", ("folder", "seconds", "shuffle", "loop")), ("The Size", ("width", "height")))
     labels = {"folder": "Picture Folder", "seconds": "Each Picture For", "loop": "Start Over at the End"}

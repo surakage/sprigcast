@@ -126,7 +126,15 @@ def test_live_shows_the_banner_and_the_garden_check_opens_the_last_stream(app, t
         pop = w._open_health()  # Stream health: the Garden check, on the last streams
         assert pop.garden.page.records[0].seconds == 600 and pop.garden.stack.currentWidget() is pop.garden.page
         pop.close()
-        side.garden.click()
+        side.garden.click()  # (0.8, Petal set 6) the pill opens the status drop-down first
+        drop = w._status_drop
+        assert drop.isVisible() and drop.numbers["Memory"].text() == "209 MB"
+        assert drop.word.text() == w.mode_clock.text()  # offline: the pill's own words, never a second state
+        from PySide6.QtWidgets import QPushButton
+
+        go = next(b for b in drop.findChildren(QPushButton) if b.text() == "Open Garden Check")
+        go.click()  # ... and its Open Garden Check the whole picture
+        assert not drop.isVisible()
         pop = w.findChildren(type(pop))[-1]
         garden = pop.garden
         assert garden.stack.currentIndex() == 0  # now: tiles, stream health and checks
@@ -136,7 +144,7 @@ def test_live_shows_the_banner_and_the_garden_check_opens_the_last_stream(app, t
         assert garden.values["cpu"].text() == "4.6%" and garden.values["ram"].text() == "209 MB"
         assert garden.values["recording"].text() == "Off" and garden.values["upload"].text() == "Not live"
         labels = [garden.checks.itemAt(i).widget().text() for i in range(garden.checks.count())]
-        assert any("GPU encoder" in t for t in labels) and any("Disk has room" in t for t in labels)
+        assert any("GPU Encoder" in t for t in labels) and any("Disk Has Room" in t for t in labels)
         garden.history.click()
         assert garden.stack.currentWidget() is pop.garden.page
         garden.done.click()

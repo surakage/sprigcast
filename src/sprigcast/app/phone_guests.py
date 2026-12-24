@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -45,6 +46,7 @@ class PhoneGuestsWindow(RailWindow):
     ICON = "phone"
     PAGES = (("phones", "Your Phones", "phone"), ("add", "Add a Phone", "add"), RULE,
              ("guest", "Guest Link", "link"))
+    EDGE_PAGES = frozenset({"phones"})
     SIZE = (1180, 760)
 
     def __init__(self, window, page: str = "", parent: QWidget | None = None, lan_address=None):
@@ -83,11 +85,11 @@ class PhoneGuestsWindow(RailWindow):
     # Your Phones ----------------------------------------------------------------------------------------------
 
     def page_phones(self) -> QWidget:
-        from sprigcast.app.settings_window import _page, _scrolled
+        from sprigcast.app.rail_window import edge_page
 
-        self._phones_page = _page(stretch=False)
+        scroll, self._phones_page = edge_page()  # (0.8 flat, Petal set 5) bars and rows to the pane's edges
         self._fill_phones()
-        return _scrolled(self._phones_page)
+        return scroll
 
     def _signature(self) -> tuple:
         pairer = self.pairer
@@ -120,27 +122,40 @@ class PhoneGuestsWindow(RailWindow):
         self._shown_phones = self._signature()
         here = self.pairer._here()
         phones = sorted(self.pairer.phones(), key=lambda d: d.key not in here)  # connected ones first
-        for device in phones:
-            box.addWidget(self._phone_card(device, device.key in here))
-        if not phones:
-            card = QGroupBox(tt("Your Phones"))
-            inside = QVBoxLayout(card)
-            inside.addWidget(EmptyState("No phones yet. Pair one and it comes back by itself after that.",
-                                        "+ " + tt("Add a Phone"), lambda: self.open_page("add"), green=True))
-            box.addWidget(card)
-        box.addWidget(self._used_in_card())
-        box.addStretch(1)  # (Petal, Sprouts) cards hug what's in them
-        self._sw.line_up_labels(self._phones_page)
+        # (0.8 flat, Petal set 5) a tinted bar with the paired count, a flat row a phone over a hairline
+        from sprigcast.app import card as card_parts
+        from sprigcast.app.rail_window import bar_note
 
-    def _phone_card(self, device, connected: bool) -> QGroupBox:
+        card, inside = card_parts.flat_section("Your Phones", spacing=0, margins=(0, 0, 0, 0))
+        card.bar.setStyleSheet(card.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
+        if phones:
+            line = card_parts.flat_bar_row(card)
+            line.addStretch(1)
+            line.addWidget(bar_note(tr("{n} Paired", n=len(phones))))
+        for device in phones:
+            inside.addWidget(self._phone_card(device, device.key in here))
+        box.addWidget(card)
+        if not phones:
+            empty = QWidget()
+            pad = QVBoxLayout(empty)
+            pad.setContentsMargins(24, 12, 20, 12)
+            pad.addWidget(EmptyState("No phones yet. Pair one and it comes back by itself after that.",
+                                     "+ " + tt("Add a Phone"), lambda: self.open_page("add"), green=True))
+            inside.addWidget(empty)
+        box.addWidget(self._used_in_card(bool(phones)))
+        box.addStretch(1)
+
+    def _phone_card(self, device, connected: bool) -> QFrame:
         from sprigcast.app.connections_page import last_seen
         from sprigcast.app.phone_chat_window import PHONE_NAMES
 
-        card = QGroupBox()
+        card = QFrame()
         card.setObjectName("phoneCard")
-        card.setStyleSheet("#settingsWindow QGroupBox#phoneCard { padding: 16px 18px 16px 18px; }")
+        card.setStyleSheet(f"QFrame#phoneCard {{ background: transparent; border: none;"
+                           f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
         box = QVBoxLayout(card)
-        box.setSpacing(12)
+        box.setContentsMargins(24, 10, 20, 10)
+        box.setSpacing(6)
         top = QHBoxLayout()
         top.setSpacing(14)
         tile = QLabel()
@@ -151,7 +166,7 @@ class PhoneGuestsWindow(RailWindow):
         words.setSpacing(2)
         name = QLabel(tr(PHONE_NAMES[device.name]))
         font = name.font()
-        font.setPixelSize(17)
+        font.setPixelSize(15)
         font.setWeight(font.Weight.Black)
         name.setFont(font)
         name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
@@ -180,6 +195,8 @@ class PhoneGuestsWindow(RailWindow):
             note = QLabel(tr("Chat only. For its camera or screen, use the Companion app."))
             note.setWordWrap(True)
             note.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
+            note.setIndent(0)
+            note.setContentsMargins(TILE + 14, 0, 0, 0)  # (Petal 420) on the name's edge
             box.addWidget(note)
         return card
 
@@ -211,13 +228,20 @@ class PhoneGuestsWindow(RailWindow):
         holder = QWidget()
         holder.setStyleSheet("background: transparent;")
         col = QVBoxLayout(holder)
-        col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(6)
-        col.addWidget(SetRow("Camera From Anywhere", switch, words))
+        col.setContentsMargins(TILE + 14, 0, 0, 0)  # (Petal set 5) the phone's option sits under its name
+        col.setSpacing(2)
+        row = SetRow("Camera From Anywhere", switch, words)
+        row.setStyleSheet("#setRow { background: transparent; border: none; }")  # (inside the phone's row: no line)
+        row.setMinimumHeight(0)
+        m = row.layout().contentsMargins()
+        row.layout().setContentsMargins(0, m.top(), 0, m.bottom())  # (Petal 420) on the name's edge
+        row.label.setIndent(0)
+        col.addWidget(row)
         note = QLabel(words)
         note.setObjectName("awayNote")
         note.setWordWrap(True)
-        note.setStyleSheet(theme.MUTED_STYLE + "; background: transparent; padding-left: 14px;")
+        note.setStyleSheet(theme.MUTED_STYLE + "; background: transparent; padding-left: 0px;")
+        note.setIndent(0)
         col.addWidget(note)
         return holder
 
@@ -229,14 +253,18 @@ class PhoneGuestsWindow(RailWindow):
         self.pairer._remove(device_id)
         QTimer.singleShot(0, self, self._fill_phones)  # (not under the button's own click)
 
-    def _used_in_card(self) -> QGroupBox:
-        """The garden's Phone leaves, each with the bloom it shows in."""
+    def _used_in_card(self, line_over: bool = True) -> QWidget:
+        """The garden's Phone leaves, each with the bloom it shows in: a tinted bar, the chips on the well."""
+        from sprigcast.app import card as card_parts
         from sprigcast.app.live_panel import FlowLayout
         from sprigcast.app.phone_camera import blooms_of, phone_kind
 
-        card = QGroupBox(tt("Used In"))
+        card, box = card_parts.flat_section("Used In", spacing=8, margins=(24, 12, 20, 14))
+        if line_over:  # (the last phone row draws the line over it)
+            card.bar.setStyleSheet(card.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
         card.setObjectName("usedIn")
-        box = QVBoxLayout(card)
+        card.setStyleSheet(f"#usedIn {{ background: {theme.BG}; border: none;"
+                           f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
         leaves = self._phone_leaves()
         if not leaves:
             note = QLabel(tr("No Phone leaves yet. In Build, + Add › Phone puts your phone's camera or screen in a "

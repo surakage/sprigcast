@@ -32,7 +32,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ending_cards", "name": "Ending Cards", "version": 71, "adds": "Source",
+PLUGIN = {"id": "ending_cards", "name": "Ending Cards", "version": 72, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Break & End Guard's ending (ad, raid, offline)",
           "needs": ("The internet, to fetch the profile pictures",),
@@ -257,6 +257,35 @@ def paint(card: dict[str, Any], size: tuple[int, int], dim: bool, detail: float 
     return image
 
 
+def _snug(image, dim: bool, margin: int = 48):
+    """(user 2026-12-24 "yes" to Ending Cards small Preview) the pop-up's Preview shows the card big: the whole
+    canvas left it a small card in a big dim field. Cut to the card with a border of the dimmed stream round it
+    (or none when Dim the Stream is off), so the Preview column fills with the card itself."""
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    if image is None or image.isNull():
+        return image
+    rgba = image.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+    w, h = rgba.width(), rgba.height()
+    alpha = np.frombuffer(rgba.constBits(), np.uint8, count=rgba.bytesPerLine() * h) \
+        .reshape(h, rgba.bytesPerLine() // 4, 4)[:, :w, 3]
+    rows, cols = np.flatnonzero(alpha.any(axis=1)), np.flatnonzero(alpha.any(axis=0))
+    if not len(rows) or not len(cols):
+        return image
+    edge = margin if dim else 0
+    box = QRect(int(cols[0]), int(rows[0]), int(cols[-1] - cols[0] + 1), int(rows[-1] - rows[0] + 1))
+    box = box.adjusted(-edge, -edge, edge, edge).intersected(QRect(0, 0, w, h))
+    out = QImage(box.size(), QImage.Format.Format_RGBA8888_Premultiplied)
+    out.fill(QColor(10, 14, 12, 150) if dim else QColor(0, 0, 0, 0))
+    p = QPainter(out)
+    try:
+        p.drawImage(0, 0, rgba, box.x(), box.y(), box.width(), box.height())
+    finally:
+        p.end()
+    return out
+
+
 @register(KIND)
 class EndingCardsSource(Source):
     label = "Ending Cards"
@@ -290,7 +319,8 @@ class EndingCardsSource(Source):
         """The Next Stop card mid-countdown (the pop-up's Preview)."""
         now = {"step": "raid", "since": 0.0, "seconds": 90.0, "raid": community.SAMPLE_NAMES[4],
                "game": "Cozy Grove", "viewers": 128, "picture": ""}
-        return paint(shown(now, 30.0, {**cls.defaults, **settings}), (W, H), bool(settings.get("dim", True)), detail)
+        image = paint(shown(now, 30.0, {**cls.defaults, **settings}), (W, H), False, detail)
+        return _snug(image, bool(settings.get("dim", True)))
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

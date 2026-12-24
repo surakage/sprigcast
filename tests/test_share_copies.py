@@ -96,6 +96,6 @@ def test_garden_check_lists_copies_and_shares_one(app):
 
     page = GardenCheckPage(lambda: GardenSnapshot(), [], copies=copies, share=share)
     page.refresh()
-    assert page._copies_card.isVisibleTo(page) and page._copies_box.count() == 2  # title and one copy
+    assert page._copies_card.isVisibleTo(page) and page._copies_box.count() == 1  # one copy (its title bar sits over the rows)
     page._share("clock-v")
     assert shared == ["clock-v"] and not page._copies_card.isVisibleTo(page)

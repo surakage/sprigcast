@@ -15,7 +15,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
                                QWidget)
 
 from sprigcast.app import theme
@@ -117,31 +117,47 @@ class _NumbersCard(QFrame):
     def __init__(self, title: str, rows: list[str], caption: str, colour: str):
         super().__init__()
         self.setObjectName("numbersCard")
-        box = QVBoxLayout(self)
-        box.setContentsMargins(18, 14, 18, 14)
-        box.setSpacing(8)
-        head = QHBoxLayout()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        # (0.8 flat, Petal pc-08 set 2) no card: a tinted title bar, flat value rows split by lines, then the line
+        self.bar = QFrame()
+        self.bar.setObjectName("numbersBar")
+        self.bar.setFixedHeight(BAR_TALL)
+        head = QHBoxLayout(self.bar)
+        head.setContentsMargins(EDGE, 0, EDGE, 0)
         head.setSpacing(10)
         self.title = QLabel(tt(title))
         self.note = QLabel("")
         head.addWidget(self.title)
         head.addWidget(self.note)
         head.addStretch(1)
-        box.addLayout(head)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(8)
+        outer.addWidget(self.bar)
         self.labels: dict[str, QLabel] = {}
         self.values: dict[str, _Value] = {}
-        for i, name in enumerate(rows):
+        self.lines: list[QFrame] = []
+        for name in rows:
+            line = QFrame()
+            line.setObjectName("numbersRow")
+            line.setFixedHeight(ROW_TALL)
+            cells = QHBoxLayout(line)
+            cells.setContentsMargins(0, 0, 0, 0)
+            cells.setSpacing(12)
             label = QLabel(tt(name))
             value = _Value("—")
             value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            grid.addWidget(label, i, 0)
-            grid.addWidget(value, i, 1)
+            cells.addWidget(label, 1)
+            cells.addWidget(value)
+            row = QHBoxLayout()
+            row.setContentsMargins(EDGE, 0, EDGE, 0)
+            row.addWidget(line)
+            outer.addLayout(row)
             self.labels[name], self.values[name] = label, value
-        grid.setColumnStretch(0, 1)
-        box.addLayout(grid)
+            self.lines.append(line)
+        box = QVBoxLayout()
+        box.setContentsMargins(EDGE, 12, EDGE, 12)
+        box.setSpacing(8)
+        outer.addLayout(box, 1)
         self.line = Line(colour)
         box.addWidget(self.line, 1)
         foot = QHBoxLayout()
@@ -154,9 +170,12 @@ class _NumbersCard(QFrame):
         box.addLayout(foot)
 
     def restyle(self) -> None:
-        self.setStyleSheet(f"#numbersCard {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE};"
-                           " border-radius: 18px; }")
-        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
+        self.setStyleSheet(f"#numbersCard {{ background: transparent; border: none; }}"
+                           f"#numbersBar {{ background: {theme.PANE_TITLE}; border: none; border-bottom: 1px solid"
+                           f" {theme.PANE_LINE}; }}"
+                           f"#numbersRow {{ background: transparent; border: none; border-bottom: 1px solid"
+                           f" {theme.PANE_LINE}; }}")
+        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX - 1}px;"
                                  " background: transparent;")
         for quiet in (self.note, self.caption, self.aside):
             quiet.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
@@ -166,6 +185,8 @@ class _NumbersCard(QFrame):
 
 PLACE_COLUMNS = ("Place", "Sent / Dropped", "Send Buffer", "Waiting on Network", "Bitrate", "Data Written")
 COLUMN_WIDTHS = (120, 90, 140, 130, 100)  # the numbers columns, so the head and the rows line up
+EDGE = 22  # (0.8 flat) one left edge: the bars' words, the rows and the foot
+BAR_TALL, ROW_TALL = 40, 38
 
 
 class _PlaceRow(QFrame):
@@ -174,7 +195,7 @@ class _PlaceRow(QFrame):
         self.setObjectName("placeRow")
         self.setFixedHeight(40)
         row = QHBoxLayout(self)
-        row.setContentsMargins(12, 0, 12, 0)
+        row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(10)
         self.logo = QLabel()
         self.logo.setFixedSize(24, 24)
@@ -189,9 +210,17 @@ class _PlaceRow(QFrame):
             row.addWidget(cell)
             self.cells.append(cell)
 
+    last = False  # the table's last row: the foot's line is under it already
+
+    def set_last(self, on: bool) -> None:
+        if on != self.last:
+            self.last = on
+            self.restyle()
+
     def restyle(self) -> None:
-        self.setStyleSheet(f"#placeRow {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
-                           " border-radius: 10px; }")
+        # (0.8 flat) a flat line split from the next by a hairline, no card
+        under = "none" if self.last else f"1px solid {theme.PANE_LINE}"
+        self.setStyleSheet(f"#placeRow {{ background: transparent; border: none; border-bottom: {under}; }}")
         self.name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
 
 
@@ -207,16 +236,19 @@ class StatsPanel(QWidget):
         self.text_now = ""  # the numbers as Copy Numbers copies them
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(14)
+        outer.setSpacing(0)  # (0.8 flat) areas split by lines, edge to edge
         # Header: dot, title, the status pill, how often it refreshes, the red Close.
-        head = QHBoxLayout()
+        self.head_bar = QFrame()
+        self.head_bar.setObjectName("statsHead")
+        head = QHBoxLayout(self.head_bar)
+        head.setContentsMargins(EDGE, 12, 16, 12)
         head.setSpacing(12)
         self.dot = QLabel()
         self.dot.setFixedSize(12, 12)
         self.heading = QLabel(tt("All the Numbers"))
         self.status = QLabel("")
         self.status.setObjectName("statsStatus")
-        self.refreshes = QLabel(tt("Refreshes Once a Second"))
+        self.refreshes = QLabel(tr("Refreshes once a second."))  # (Petal) hints are sentences
         self.close_button = QPushButton()
         theme.make_cross(self.close_button, 30, red=True)
         self.close_button.setToolTip(tt("Close"))
@@ -225,9 +257,9 @@ class StatsPanel(QWidget):
             head.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
         head.addStretch(1)
         head.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        outer.addLayout(head)
+        outer.addWidget(self.head_bar)
         cards = QHBoxLayout()
-        cards.setSpacing(14)
+        cards.setSpacing(0)
         self.pc = _NumbersCard("This Mac" if MAC else "This PC",
                                ["SprigCast CPU", "SprigCast Memory", "Free Space for Recordings", "GPU → CPU Copies"],
                                "CPU, Last 30 Seconds", theme.JOB_HUES["info"])
@@ -237,16 +269,25 @@ class StatsPanel(QWidget):
         self.picture = _NumbersCard("Picture", ["Render", "Late Render Ticks", "Encoding per Frame", "Previews"],
                                     "Time per Frame, Last 30 Seconds", theme.ACCENT)
         cards.addWidget(self.pc, 1)
+        self.split = QFrame()  # the line between the two
+        self.split.setFixedWidth(1)
+        cards.addWidget(self.split)
         cards.addWidget(self.picture, 1)
         outer.addLayout(cards)
         # Each Place
         self.places = QFrame()
         self.places.setObjectName("placesCard")
         pbox = QVBoxLayout(self.places)
-        pbox.setContentsMargins(18, 14, 18, 16)
-        pbox.setSpacing(6)
+        pbox.setContentsMargins(0, 0, 0, 0)
+        pbox.setSpacing(0)
         self.places_title = QLabel(tt("Each Place"))
+        self.places_title.setFixedHeight(BAR_TALL)
+        self.places_title.setIndent(0)  # (a label with a border indents 4 px: one left edge with the bars beside)
         pbox.addWidget(self.places_title)
+        table = QVBoxLayout()
+        table.setContentsMargins(EDGE, 0, EDGE, 0)
+        table.setSpacing(0)
+        pbox.addLayout(table)
         self.columns = _PlaceRow()
         self.columns.setObjectName("placeHead")
         self.columns.setFixedHeight(30)
@@ -254,20 +295,23 @@ class StatsPanel(QWidget):
         self.columns.name.setText(tt(PLACE_COLUMNS[0]))
         for cell, name in zip(self.columns.cells, PLACE_COLUMNS[1:]):
             cell.setText(tt(name))
-        pbox.addWidget(self.columns)
+        table.addWidget(self.columns)
         self.rows_box = QVBoxLayout()
-        self.rows_box.setSpacing(6)
-        pbox.addLayout(self.rows_box)
+        self.rows_box.setSpacing(0)
+        table.addLayout(self.rows_box)
         self.rows: list[_PlaceRow] = []
         self.none = QLabel(tt("Not Streaming or Recording"))
         self.none.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.none.setFixedHeight(40)
-        pbox.addWidget(self.none)
+        table.addWidget(self.none)
         outer.addWidget(self.places)
-        # Footer
-        foot = QHBoxLayout()
+        # Footer: a bar with a line over it
+        self.foot_bar = QFrame()
+        self.foot_bar.setObjectName("statsFoot")
+        foot = QHBoxLayout(self.foot_bar)
+        foot.setContentsMargins(EDGE, 12, 16, 12)
         foot.setSpacing(10)
-        self.hint = QLabel(tt("Ctrl+Shift+S Opens This · Draws Only While Open"))
+        self.hint = QLabel(tr("Ctrl+Shift+S opens this. Draws only while open."))
         self.copy = QPushButton(tt("Copy Numbers"))
         self.copy.setToolTip(tr("Every number here as text, to paste into a report"))
         self.copy.clicked.connect(self.copy_numbers)
@@ -277,7 +321,7 @@ class StatsPanel(QWidget):
         foot.addWidget(self.hint, 1)
         foot.addWidget(self.copy)
         foot.addWidget(self.garden)
-        outer.addLayout(foot)
+        outer.addWidget(self.foot_bar)
         self.restyle()
 
     # The window ---------------------------------------------------------------------------------------------
@@ -303,11 +347,15 @@ class StatsPanel(QWidget):
             card.restyle()
         self.pc.line.colour = theme.JOB_HUES["info"]
         self.picture.line.colour = theme.ACCENT
-        self.places.setStyleSheet(f"#placesCard {{ background: {theme.SECTION}; border: 1px solid "
-                                  f"{theme.SECTION_EDGE}; border-radius: 18px; }}")
-        self.places_title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: "
-                                        f"{theme.SECTION_TITLE_PX}px; background: transparent;")
-        self.columns.setStyleSheet("#placeHead { background: transparent; border: none; }")
+        line = theme.PANE_LINE
+        self.head_bar.setStyleSheet(f"#statsHead {{ background: transparent; border: none; border-bottom: 1px solid {line}; }}")
+        self.foot_bar.setStyleSheet(f"#statsFoot {{ background: transparent; border: none; border-top: 1px solid {line}; }}")
+        self.split.setStyleSheet(f"background: {line}; border: none;")
+        self.places.setStyleSheet(f"#placesCard {{ background: transparent; border: none; border-top: 1px solid {line}; }}")
+        self.places_title.setStyleSheet(f"background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT}; font-weight: 800;"
+                                        f" font-size: {theme.SECTION_TITLE_PX - 1}px; padding: 0px {EDGE}px;"
+                                        f" border: none; border-bottom: 1px solid {line};")
+        self.columns.setStyleSheet(f"#placeHead {{ background: transparent; border: none; border-bottom: 1px solid {line}; }}")
         self.columns.name.setStyleSheet(f"color: {theme.MUTED}; font-weight: 700; background: transparent;")
         for cell in self.columns.cells:
             cell.setStyleSheet(f"color: {theme.MUTED}; font-weight: 700; background: transparent;")
@@ -429,6 +477,7 @@ class StatsPanel(QWidget):
             self.rows.append(row)
         for i, row in enumerate(self.rows):
             row.setVisible(i < len(outputs))
+            row.set_last(i == len(outputs) - 1)
         self.none.setVisible(not outputs)
         self.columns.setVisible(bool(outputs))  # no heads over nothing
         if not outputs:
@@ -497,13 +546,12 @@ class StatsPanel(QWidget):
         """The card's size for the screen: WIDE, or what a small screen has room for; on a short screen (1024x768,
         1366x768 with a taskbar) the two lines are lower, so the card never runs past the screen."""
         width = WIDE if room_width is None else max(860, min(WIDE, room_width - 32))
-        self.setFixedWidth(width - 2 * 22)
+        self.setFixedWidth(width - 2)
         self.refreshes.setVisible(width >= 760)
         short = room_height is not None and room_height < 860
         for card in (self.pc, self.picture):
             card.line.setMinimumHeight(56 if short else 96)
             card.line.setMaximumHeight(56 if short else 16777215)
-        self.layout().setSpacing(10 if short else 14)
 
 
 class StatsStrip(QWidget):
@@ -527,7 +575,7 @@ class StatsStrip(QWidget):
         self.card = QFrame(self, Qt.WindowType.Popup)
         self.card.setObjectName("statsCard")
         inner = QVBoxLayout(self.card)
-        inner.setContentsMargins(22, 18, 22, 20)
+        inner.setContentsMargins(1, 1, 1, 6)  # (0.8 flat) the panel's bars and lines reach the card's edge
         inner.addWidget(panel)
         panel.on_close = self.card.hide
         self.on_open = None  # set by the window: fill the numbers before the card shows
@@ -545,7 +593,7 @@ class StatsStrip(QWidget):
         from sprigcast.app.card import screen_room
 
         self.card.setStyleSheet(f"#statsCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
-                                " border-radius: 20px; }")
+                                " border-radius: 16px; }")
         self.panel.restyle()
         under = self.anchor() if callable(self.anchor) else None
         room = screen_room(under if under is not None else self)

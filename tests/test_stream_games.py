@@ -261,6 +261,11 @@ def test_tier_vote_ideas_wait_for_a_yes(monkeypatch, quiet):
     settings = {**tv.TierVoteSource.defaults, "lists": "Snacks | chips, popcorn", "vote_s": 10, "auto_restart": False,
                 "save_lists": False}
     mod = ("moderator",)
+    from sprigcast import needs_you
+
+    start = needs_you.VERSION[0]
+    monkeypatch.setitem(needs_you.WORDS, "tier_vote", "an idea")
+    pings = []
     tv.tick(settings, 0.0)
     feed.say(_message("!suggest olives"))  # not asked yet: nothing kept
     feed.say(_message("!tier ask Pizza toppings", user="Mod", uid="5", badges=mod))
@@ -270,7 +275,10 @@ def test_tier_vote_ideas_wait_for_a_yes(monkeypatch, quiet):
              _message("!suggest ham", "kick", "Ivy", "2"), _message("!suggest something rude", "youtube", "Moss", "3"),
              _message("!tier ok all"))  # not a moderator
     tv.tick(settings, 2.0)
+    pings = needs_you.since(start)
     assert [w[0] for w in tv.IDEAS.waiting.values()] == ["pineapple", "ham", "something rude"]
+    assert [(p[1], p[2], p[3]) for p in pings] == [("tier_vote", "Fern", "an idea"), ("tier_vote", "Ivy", "an idea"),
+                                                   ("tier_vote", "Moss", "an idea")]  # the same idea twice rings once
     assert tv.view(2.0)["ideas"] == {"topic": "Pizza toppings", "open": True, "waiting": 3, "in": []}  # no words shown
     feed.say(_message("!tier no something rude", user="Mod", uid="5", badges=mod),
              _message("!tier ok all", user="Mod", uid="5", badges=mod))

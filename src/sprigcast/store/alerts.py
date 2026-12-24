@@ -57,18 +57,18 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 74, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 76, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "Each alert shows the viewer's own partner critter (the starter they picked), else their profile "
-                 "picture, else the first letter of their name."}
+          "new": "The new alert card: the viewer's picture pops in as a medallion, the card grows out of it, and their "
+                 "own message slides down under it. Each season and holiday has its own ring and background."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
 H = cards.H
-W = 900
+W = 760  # (user 2026-12-24 "it does not have to look that long")
 KINDS = ("follow", "sub", "resub", "gift", "cheer", "raid", "redeem")
 WORDS = {"follow": "{name} followed!", "sub": "{name} subscribed!", "resub": "{name} subscribed for {months}!",
          "gift": "{name} gifted {subs}!", "cheer": "{name} cheered {bits}!", "raid": "{name} is raiding with {viewers}!",
@@ -616,8 +616,25 @@ LINES = {"twitch": {"follow": "Just followed. Welcome to the canopy!", "sub": "S
                     "resub": "Subscribed again", "cheer": "Sent {reward}", "share": "Shared your LIVE",
                     "likes": "Tapped your LIVE past a milestone"}}
 BIG = {"raid": (50, "Big Raid"), "gift": (10, "Gift Bomb"), "cheer": (1000, "Big Cheer")}  # a big moment: from N
-ENTER_S = 0.6  # the critter's jump and the burst
-ENTER_STEPS, LINE_STEPS = 12, 24  # pictures painted for each: a few dozen an alert, never one a frame
+# (user 2026-12-24 "starts with the picture medallion then animates out to show the card and if there is a message
+# it animates like a slide down after", "animation is perfect") the medal pops in, the bar grows out of it, then
+# the message slides down: seconds from the alert's start
+ENTER_S = 1.35
+POP_S, GROW_S, DROP_S = (0.0, 0.35), (0.3, 0.8), (0.95, 1.35)
+ENTER_STEPS, LINE_STEPS = 27, 24  # pictures painted for each: a few dozen an alert, never one a frame
+
+
+def entrance(enter: float) -> tuple[float, float, float]:
+    """(pop, grow, drop), each 0..1, for an alert `enter` (0..1) of the way through its entrance."""
+    at = max(0.0, min(1.0, enter)) * ENTER_S
+
+    def part(span: tuple[float, float]) -> float:
+        return max(0.0, min(1.0, (at - span[0]) / (span[1] - span[0])))
+
+    pop = part(POP_S) - 1
+    c1 = 1.70158  # the pop overshoots a little and settles (ease out back)
+    out = 1 - (1 - part(GROW_S)) ** 3, 1 - (1 - part(DROP_S)) ** 3
+    return (1 + (c1 + 1) * pop ** 3 + c1 * pop ** 2, *out)
 
 
 def alert_card(event: StreamEvent, settings: dict[str, Any], left: float = 1.0, enter: float = 1.0):
@@ -679,13 +696,17 @@ def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.
 
         a = alert_card(event, settings, left, enter)
         line = a.line + (f" · {a.num} {a.unit}" if a.num else "")
-        if a.say:
+        from sprigcast.core import medal_card
+
+        medal = medal_card.wanted(look)  # (user 2026-12-24) their own words hang under the bar, not in its line
+        if a.say and not medal:
             line = f"{line} · “{a.say}”" if line else f"“{a.say}”"
         shown = cards.Words(cards.marked(a.name), eyebrow=a.flag or a.top, chip=a.place)
         # (user 2026-12-24 "users with no critters show profile picture, when they have neither then the letter of
         # there username is fine") their partner critter, else their profile picture, else the letter disc
         return paint_spotlight(W, shown, Person(a.name, a.art or a.photo or None), line, look, detail, height=H,
-                               wrap=WRAP_LINES)  # (user 2026-12-10) every detail shown, never cut
+                               wrap=WRAP_LINES, quote=a.say if medal else "",  # (user 2026-12-10) never cut
+                               **dict(zip(("pop", "grow", "drop"), entrance(enter))))
     big, small = words(event, settings, mark=True)
     return paint_fitted(big, small, settings, detail, *tag_of(event))
 
@@ -784,6 +805,25 @@ def _alert_tabs(p: str, k: str) -> tuple:
 TABS = (*((PLACE_NAMES[p], tuple((ALERT_NAMES[p][k], _alert_tabs(p, k)) for k in ks))
           for p, ks in PLACE_KINDS.items()),
         ("All Alerts", ("Sound", "Queue", "Looks", "Before and After", "Colors", "Text and Shape", "Style Rules")))
+# (0.8 flat, Petal pc-08 set 14, user "good") one list of alerts instead of four rows of tabs (app/alert_list.py):
+# each place's alerts with their on/off, the picked one's cards under four bars, the rest under All Alerts.
+LOOK_CARDS = (" Text", " Shadow", " Sub Message", " Style")  # Fonts and Colors: what Copy Look to All Alerts copies
+
+
+def _listed(p: str, k: str) -> tuple:
+    card = _card(p, k)
+    bars = [("Picture", (f"{card} Media",), False), ("Words", (card,), False),
+            ("Sound and Motion", (f"{card} Sound", f"{card} Motion"), False),
+            ("Fonts and Colors", tuple(card + part for part in LOOK_CARDS), True)]
+    if p == "twitch" and k == "cheer":
+        bars.append(("Exact Bits", tuple(f"Exact Bits {n}" for n in range(1, EXACT_SLOTS + 1)), True))
+    return ALERT_NAMES[p][k], place_key(p, k, "on"), f"{p}:{k}", tuple(bars)
+
+
+LISTED = (("", (("All Alerts", "", "", (("Volume and Queue", ("Sound", "Queue"), False), *(
+              (name, (name,), False) for name in ("Looks", "Before and After", "Colors", "Text and Shape",
+                                                  "Style Rules")))),)),
+          *((PLACE_NAMES[p], tuple(_listed(p, k) for k in ks)) for p, ks in PLACE_KINDS.items()))
 TAB_NAMES = {f"{_card(p, k)}{part}": name for p, k in _ALL
              for part, name in (("", "Alert"), (" Media", "Media"), (" Motion", "Motion"), (" Text", "Big Message"),
                                 (" Shadow", "Shadow"), (" Sub Message", "Sub Message"), (" Sound", "Sound"),
@@ -1003,6 +1043,7 @@ class AlertsSource(Source):
                   for n in range(1, EXACT_SLOTS + 1)}}
     cards = CARDS
     tabs = TABS
+    listed = LISTED
     tab_names = TAB_NAMES
     tab_samples = TAB_SAMPLES
     card_switches = CARD_SWITCHES
@@ -1056,6 +1097,20 @@ class AlertsSource(Source):
             log.info("alert picture not read (%s)", type(exc).__name__)
             return card
         return as_image(with_picture(painted.Frame()(card).copy(), picture, str(s.get("text_at") or "bottom")))
+
+    @classmethod
+    def copy_look(cls, settings: dict[str, Any], ref: str) -> dict[str, Any]:
+        """Every other alert's fonts and colours as the one named ("twitch:follow") has them: what's on its Big
+        Message, Shadow, Sub Message and Style cards."""
+        place, kind = ref.split(":")[:2]
+        mine = _card(place, kind)
+        s = {**cls.defaults, **settings}
+        keys = {title: keys for title, keys in CARDS}
+        own = place_key(place, kind, "")
+        parts = [k[len(own):] for part in LOOK_CARDS for k in keys.get(mine + part, ()) if k.startswith(own)]
+        parts.append("own_look")
+        return {place_key(p, k, part): s[place_key(place, kind, part)] for p, k in _ALL if (p, k) != (place, kind)
+                for part in parts if place_key(p, k, part) in cls.defaults}
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
@@ -1325,7 +1380,8 @@ class AlertsSource(Source):
         big, small = words(showing.event, settings, mark=True)
         tag = tag_of(showing.event)
         gone = max(0.0, time.monotonic() - showing.since)
-        enter = min(ENTER_STEPS, int(gone / ENTER_S * ENTER_STEPS)) / ENTER_STEPS  # (a few steps, not every frame)
+        # (a few steps, not every frame; the first is already a step in: an alert's first picture is never empty)
+        enter = min(ENTER_STEPS, int(gone / ENTER_S * ENTER_STEPS) + 1) / ENTER_STEPS
         left = 1 - min(LINE_STEPS, int(gone / lasts * LINE_STEPS)) / LINE_STEPS
         photo = avatars.ready(showing.event)  # (arrives a moment after the alert at the latest: drawn again then)
         key = (big, small, cards.look_of(settings).key, self.detail, tag, enter, left, photo is not None)

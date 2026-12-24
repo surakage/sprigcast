@@ -46,7 +46,7 @@ SECRET = "chat_walkers/extension"
 SNAPSHOT_EVERY_S = 5.0
 PICKS_EVERY_S = 10.0
 ACTS_EVERY_S = 3.0  # while viewers can do something in the extension: a Catch shouldn't wait long
-ACTS_KINDS = ("critter_catch", "word_bloom", "acorn_toss", "critter_memes", "critter_bingo")
+ACTS_KINDS = ("critter_catch", "word_bloom", "acorn_toss", "critter_memes", "critter_bingo", "doodle_patch")
 REQUESTS = "requests"  # Viewer Requests (not a leaf: on while its list is)
 QUOTES_SENT = 40
 MAX_EXTRAS = 16 * 1024
@@ -57,7 +57,7 @@ SETUP_RETRY_S = 300.0  # after a round that didn't get through
 MAX_SNAPSHOT = 4096
 BOARD_ROWS = 10
 KINDS = ("critter_catch", "chat_walkers", "fan_crown", "roll_call", "first_five", "punishments", "break_guard",
-         "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo",
+         "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo", "doodle_patch",
          "tier_vote", "picture_peek", "letter_race", "pond_cast")
 GAME_BOARDS = ("tier_vote", "picture_peek", "letter_race", "pond_cast")  # stream_games.Board files
 BOT = "chat_points"  # the Chat Bot's points board (not a leaf: on while the bot's points are on for Twitch)
@@ -190,7 +190,8 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
             shown["boards"][kind] = {**board, "rows": [list(r) for r in board.get("rows") or []]}
     for key, kind in (("punish", "punishments"), ("stream", "break_guard"), ("catch", "critter_catch"),
                       ("bloom", "word_bloom"), ("storm", "acorn_toss"), ("bingo", "critter_bingo"),
-                      ("acorn", "acorn_toss"), ("pond", "pond_cast"), ("starters", "chat_walkers")):
+                      ("acorn", "acorn_toss"), ("pond", "pond_cast"), ("starters", "chat_walkers"),
+                      ("draw", "doodle_patch")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
     if live and live.get("subs") and BOT in on:  # the part of their points subscribers get back, by tier
@@ -611,7 +612,7 @@ class Link:
             bot = (live or {}).get("bot")
             if bot is not None:
                 jobs += self._bot_jobs(bot)
-            if {"acorn_toss", "critter_catch", "critter_memes"} & on:  # Pouches (saved snaps too), medals, Stamp Cards
+            if {"acorn_toss", "critter_catch", "critter_memes", "doodle_patch"} & on:  # Pouches (saved snaps and drawing turns too), medals, Stamp Cards
                 from sprigcast import acorn_extras
 
                 rows = acorn_extras.twitch_rows(acorn_extras.take_changed(ACORN_PER_ROUND),
@@ -733,6 +734,8 @@ class Link:
                         for a in acts:
                             a["name"] = names.get(str(a["user"])) or "A viewer"
                             a["tier"] = tiers.get(str(a["user"]), 0)
+                            if a.get("kind") == "drawing":  # Doodle Patch: its picture waits at the helper on its own
+                                a["picture"] = self.drawing(auth, str(a.get("id", "")))
                         with self._acts_lock:
                             self.acts.extend(acts)
                             del self.acts[:-300]
@@ -753,6 +756,19 @@ class Link:
         finally:
             self._busy.release()
 
+
+    @staticmethod
+    def drawing(auth: str, drawing_id: str) -> str:
+        """A viewer's drawing (Doodle Patch), taken from the helper, which lets go of it then: its data URL, or ""."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{8,32}", drawing_id):
+            return ""
+        try:
+            got = _post(f"/v1/drawing?id={drawing_id}", auth, None, "GET")
+        except Exception as exc:  # noqa: BLE001 (it's said to the viewer as a drawing that couldn't be read)
+            log.info("twitch extension: a drawing couldn't be fetched (%s)", type(exc).__name__)
+            return ""
+        url = got.get("picture")
+        return url if isinstance(url, str) and len(url) <= 32 * 1024 else ""
 
     def take_acts(self) -> list[dict]:
         with self._acts_lock:
@@ -884,6 +900,8 @@ def live_parts(found: dict[str, dict]) -> dict:
         out["bingo"] = b.extension_view(now_mono, now_wall)
     if "pond_cast" in found and (pc := _loaded("pond_cast")) is not None and hasattr(pc, "extension_boosts"):
         out["pond"] = {"boosts": pc.extension_boosts({**pc.PondCastSource.defaults, **found["pond_cast"]})}
+    if "doodle_patch" in found and (dp := _loaded("doodle_patch")) is not None:  # the Draw page's prices
+        out["draw"] = dp.extension_view(found["doodle_patch"])
     if found.get("chat_walkers", {}).get("starters", True) and "chat_walkers" in found:
         from sprigcast import partners  # Starter Critters: the three a viewer picks their first from
 
@@ -923,8 +941,8 @@ STORE_NAMES = {"break_guard": "Break & End Guard", "punishments": "Streamer Puni
                "first_five": "First Five", "word_bloom": "Word Bloom", "next_stream": "Next Stream",
                "acorn_toss": "Acorn Toss", "critter_memes": "Critter Memes", "critter_bingo": "Critter Bingo",
                "tier_vote": "Tier Vote", "picture_peek": "Picture Peek", "letter_race": "Letter Race",
-               "pond_cast": "Pond Cast"}
-SPENDS = ("acorn_toss", "critter_memes", REQUESTS)  # viewers spend Chat Bot points on these
+               "pond_cast": "Pond Cast", "doodle_patch": "Doodle Patch"}
+SPENDS = ("acorn_toss", "critter_memes", "doodle_patch", REQUESTS)  # viewers spend Chat Bot points on these
 REDEEMED = ("punishments", "fan_crown", "roll_call", "first_five")  # viewers use these with Twitch channel points only
 
 

@@ -53,14 +53,15 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "stream_timer", "name": "Stream Timer", "version": 71, "adds": "Source",
+PLUGIN = {"id": "stream_timer", "name": "Stream Timer", "version": 72, "adds": "Source",
           "works_with": "Works on its own",
           "about": "How long you've been live, a countdown or a stopwatch, in a small card on stream.",
-          "new": "A simpler settings page in steps: the timer, its words, when it shows, then Pick a Look."}
+          "new": "The new medallion card: the plugin's mark in a ring that follows the season, the words beside "
+                 "it."}
 
 KIND = "stream_timer"
 H = cards.H
-W = 314  # how wide the card starts (its box follows the words: timer_width)
+W = 439  # how wide the card starts (its box follows the words: timer_width)
 OLD_W = 640  # the box before version 3, with the card at its left
 MOST_MINUTES = 24 * 60
 RESTART_WAIT = 0.5  # seconds a countdown coming on screen waits to be started over before it draws anyway

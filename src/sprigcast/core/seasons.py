@@ -28,7 +28,8 @@ class Season:
 
 
 SEASONS: dict[str, Season] = {s.id: s for s in (
-    Season("christmas", "Christmas", "#0b1d18f2", "#e0b84f", "#ff4d5a59", "#e8434f", "snow"),
+    Season("christmas", "Christmas", "#0e2a1ff2", "#e0b84f", "#ff4d5a59", "#ff5a66", "snow"),
+    Season("new-year", "New Year", "#0f1020f2", "#f2d16b", "#f2d16b59", "#f2d16b", "snow"),
     Season("winter", "Winter", "#0c1828f2", "#cfe9ff", "#96dcff73", "#7cc4ff", "snow"),
     Season("valentines", "Valentine's Day", "#1f0c17f2", "#ff5c8a", "#ff5c8a73", "#ff5c8a", "heart"),
     Season("black-history", "Black History Month", "#0e0c0af2", "#ffd866", "#ffd86659", "#2f9a55", "leaf"),
@@ -36,7 +37,9 @@ SEASONS: dict[str, Season] = {s.id: s for s in (
     Season("easter", "Easter", "#181327f2", "#d6beff", "#d6beff80", "#b78cff", "petal"),
     Season("summer", "Summer", "#1e170ff2", "#ffb347", "#ff8c3c73", "#ff8a3c", "leaf"),
     Season("fall", "Fall", "#1e130bf2", "#e2702a", "#ff9a3c73", "#e2702a", "leaf"),
+    Season("halloween", "Halloween", "#170f22f2", "#ff8a2a", "#ff8a2a59", "#ff8a2a", "leaf"),
     Season("veterans", "Veterans Day", "#0c1222f2", "#f6f8fa", "#7896e680", "#ff4a5e", "snow"),
+    Season("thanksgiving", "Thanksgiving", "#20140cf2", "#e8b54a", "#e8b54a59", "#e0703a", "leaf"),
 )}
 IDS = tuple(SEASONS)
 # The look names, the way the Looks list shows them ("Seasonal (Auto)" first, then the calendar's order)
@@ -58,6 +61,12 @@ def easter(year: int) -> _dt.date:
     return _dt.date(year, month, day)
 
 
+def thanksgiving(year: int) -> _dt.date:
+    """The fourth Thursday of November."""
+    first = _dt.date(year, 11, 1)
+    return first + _dt.timedelta(days=(3 - first.weekday()) % 7 + 21)
+
+
 def for_date(day: _dt.date) -> str:
     """The season or holiday a date falls in (holidays first)."""
     md = day.month * 100 + day.day
@@ -68,10 +77,17 @@ def for_date(day: _dt.date) -> str:
         return "valentines"
     if 201 <= md <= 229:
         return "black-history"
+    if 1025 <= md <= 1031:
+        return "halloween"
     if 1108 <= md <= 1111:
         return "veterans"
+    feast = thanksgiving(day.year)  # (user 2026-12-24 "seasonal variants and holidays") its week, to the day itself
+    if feast - _dt.timedelta(days=6) <= day <= feast:
+        return "thanksgiving"
     if 1201 <= md <= 1226:
         return "christmas"
+    if md >= 1230 or md <= 102:
+        return "new-year"
     if md >= 1227 or md <= 131:
         return "winter"
     if md <= 531:

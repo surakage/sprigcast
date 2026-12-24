@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
+from sprigcast.app.level_box import LevelBox
 from sprigcast.app.sound_card import (  # the garden's sound types: these change in place
     GROUP_COLOURS,
     GROUPS,
@@ -79,6 +80,8 @@ def group_colour(group: str) -> str:
     """The same colour a type has on Live's Sound card."""
     return theme.ink_on(GROUP_COLOURS.get(group, theme.MUTED), theme.RAISED, theme.INK_DOT)  # light: its darker twin
 
+
+KIND_ICON_W = 9 + 31 + 9 + 2  # the type pill as an icon: its padding, the icon with its chevron, its edges
 
 class Fader(QWidget):
     """An upright level bar with a round knob for the volume: drag it (or click the bar) to set it,
@@ -368,9 +371,9 @@ class Strip(QFrame):
         col.addWidget(self.tag)
         # (user 2026-12-04 "place the db up the slider to show instead of being bare") the level in a small chip
         # over the slider
-        self.db = QLabel()
-        self.db.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.db.setStyleSheet(_db_chip(False))
+        # (0.8 flat, Petal pc-08) the level is a number box with dB outside, as on the Sound window: type it in
+        self.db = LevelBox(sound.volume_db, small=True)
+        self.db.valueChanged.connect(self._typed)
         chip_row = self.chip_row = QHBoxLayout()
         chip_row.setContentsMargins(0, 2, 0, 0)
         chip_row.addStretch(1)
@@ -590,6 +593,7 @@ class Strip(QFrame):
             self.name.setFixedWidth(ROW_NAME_W)
             self.chip_row.addWidget(self.name)
             self.chip_row.addWidget(self.fader, 1)
+            self.db.set_small(True)  # (1024 px) the slider keeps its length beside the box
             self.chip_row.addWidget(self.db, 0, Qt.AlignmentFlag.AlignVCenter)
             for button in (self.mute, play, self.more):
                 if button is not None:
@@ -601,6 +605,7 @@ class Strip(QFrame):
             self.col.setSpacing(0)
             self.tag.hide()
         elif on:
+            self.db.set_small(False)
             self.name.setMinimumWidth(0)
             self.name.setMaximumWidth(16777215)
             self.chip_row.setContentsMargins(0, 0, 0, 0)
@@ -624,6 +629,7 @@ class Strip(QFrame):
             self.col.setSpacing(2)
             self.tag.hide()
         else:
+            self.db.set_small(True)
             self.name.setMinimumWidth(0)
             self.name.setMaximumWidth(16777215)
             self.chip_row.setContentsMargins(0, 0 if self.compact else 2, 0, 0)
@@ -648,8 +654,6 @@ class Strip(QFrame):
             self.col.setContentsMargins(STRIP_SIDE, 6 if self.compact else 10, STRIP_SIDE, 6 if self.compact else 10)
             self.col.setSpacing(2 if self.compact else 4)
             self.tag.setVisible(not self.compact and getattr(self, "tag_room", True))
-        # by its slider the level keeps one width, so every slider in the grid is as long as the next
-        self.db.setMinimumWidth(QFontMetrics(_bold(self.db.font(), 11)).horizontalAdvance("+12 dB0") + 18 if grid else 0)
         self.fader.set_across(on)
         self._style()
         self.name.set_align("left" if on else "center")
@@ -725,7 +729,13 @@ class Strip(QFrame):
             self.on_rename(self.sound_id, name)
 
     def _volume(self, db: float) -> None:
-        self.db.setText((tr("{db} dB", db=format(db, '+.0f')) if db else tr("0 dB")))
+        self.db.set_db(db)
+        self.on_change(self.sound_id, {"volume_db": db})
+
+    def _typed(self, db: float) -> None:
+        """A level typed in its box: the fader follows, then the sound."""
+        self.fader.db = db
+        self.fader.update()
         self.on_change(self.sound_id, {"volume_db": db})
 
     def show_sound(self, sound) -> None:
@@ -744,15 +754,16 @@ class Strip(QFrame):
             self.fader.db = sound.volume_db
         self.fader.muted = sound.muted
         self.fader.update()
-        self.db.setText((tr("Muted") if sound.muted else (tr("{volume_db} dB", volume_db=format(sound.volume_db, '+.0f')) if sound.volume_db else tr("0 dB"))))
+        self.db.set_db(sound.volume_db)
         if self.mute.isChecked() != sound.muted:
             self.mute.blockSignals(True)  # showing the state, not changing it
             self.mute.setChecked(sound.muted)
             self.mute.blockSignals(False)
         self.mute.setIcon(icons.icon("volume-off", theme.MUTE_OFF_INK, ICON_PX) if sound.muted
                           else icons.icon("volume-on", theme.MUTE_ON_INK, ICON_PX))
-        # Muted: the words in amber (V1 mockup 10); the button is the pearl, its speaker red (user 2026-12-04)
-        self.db.setStyleSheet(_db_chip(sound.muted))
+        # Muted: the level stays (what it comes back at), faint; the button is the pearl, its speaker red (user 12-04)
+        self.db.set_muted(sound.muted)
+        self.db.box.setAccessibleName(tr("Volume of {name} in dB", name=sound.name))
         has = bool(getattr(sound, "filters", None))
         self.filters.setIcon(icons.icon("filters", theme.MUTE_ON_INK if has else theme.PEARL_INK, ICON_PX))
         self.filters.setToolTip(tr("Filters: {names}", names=", ".join(sound.filters)) if has else tr("Filters"))
@@ -768,11 +779,24 @@ def _empty(layout) -> None:
         layout.takeAt(0)
 
 
-def _db_chip(muted: bool) -> str:
-    """The level over the slider in a small chip; muted, its words amber (V1 mockup 10)."""
-    return (f"QLabel {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 9px;"
-            f" padding: 1px 8px; color: {theme.WARN if muted else theme.TEXT_BRIGHT}; font-size: 11px;"
-            " font-weight: 700; }")
+CHEVRON_ICON_W = 16 + 5 + 10  # the type's icon, a gap, the chevron
+
+
+def _with_chevron(icon):
+    """The type pill as an icon: its icon and the menu's chevron in one picture, drawn at each screen's sharpness."""
+    from PySide6.QtGui import QIcon, QPixmap
+
+    made = QIcon()
+    for ratio in (1.0, 2.0):
+        pix = QPixmap(round(CHEVRON_ICON_W * ratio), round(16 * ratio))
+        pix.setDevicePixelRatio(ratio)
+        pix.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pix)
+        p.drawPixmap(0, 0, icon.pixmap(QSize(16, 16), ratio))
+        p.drawPixmap(16 + 5, 3, icons.icon("chevron-down", theme.LABEL, 10).pixmap(QSize(10, 10), ratio))
+        p.end()
+        made.addPixmap(pix)
+    return made
 
 
 def _dot(colour: str):
@@ -1019,7 +1043,9 @@ class SoundStrips(QFrame):
         pill.setStyleSheet(
             f"#soundShow {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 15px; }}"
             f"#soundShow QPushButton {{ background: transparent; border: none; border-radius: 12px; padding: 0 10px;"
-            f" min-height: 24px; max-height: 24px; color: {theme.SEG_TEXT}; font-weight: 700; font-size: 12px;"
+            # (user 2026-12-24 "white is not flushed") 22 + the 1 px edge each side = 24: in the 30 px pill with its
+            # edge and 2 px inset, the same gap above, below and at both ends
+            f" min-height: 22px; max-height: 22px; color: {theme.SEG_TEXT}; font-weight: 700; font-size: 12px;"
             " border: 1px solid transparent; }"
             f"#soundShow QPushButton:hover {{ color: {theme.TEXT}; }}"
             # (user 2026-12-04) the same silver pick as Live | Build
@@ -1042,8 +1068,7 @@ class SoundStrips(QFrame):
         self.kind.setFixedHeight(30)
         self.kind.setCursor(Qt.CursorShape.PointingHandCursor)
         self.kind.setToolTip(tr("Show one type"))
-        self.kind.setStyleSheet(theme.button_style(15, "0px 12px", extra="font-size: 12px; font-weight: 600;")
-                                + theme.menu_arrow_style())
+        self.kind.setStyleSheet(self._kind_style(False))
         from sprigcast.app.menu_look import V1Menu
 
         self.kind_menu = V1Menu("", self.kind)  # (V1 mockup 40)
@@ -1401,7 +1426,7 @@ class SoundStrips(QFrame):
     def _fit_head_now(self, room: int) -> None:
         words = "" if getattr(self, "brief", False) else self.where.text()
         self.toggle.setToolTip(self.where.text() if getattr(self, "brief", False) else "")
-        for button in (*self.chips.values(), self.kind):  # the pills keep their words whole (never "s Blo")
+        for button in (*self.chips.values(), *(() if self.icons else (self.kind,))):  # words whole (never "s Blo")
             want = button.sizeHint().width()
             if button.minimumWidth() != want:
                 button.setMinimumWidth(want)
@@ -1564,15 +1589,30 @@ class SoundStrips(QFrame):
         self.kind.setText(tr(self.type_shown) if self.type_shown else tt("All Types"))
         self._kind_words()
 
+    @staticmethod
+    def _kind_style(icon: bool) -> str:  # noqa: D102
+        """(user 2026-12-24 "using a lot of space for that small icon") as an icon the pill hugs it and its chevron."""
+        if icon:  # the chevron is drawn into the icon (with_chevron): Qt's indicator kept room for words
+            return (theme.button_style(15, "0px 9px", extra="font-size: 12px; font-weight: 600;")
+                    + "QPushButton::menu-indicator { image: none; width: 0px; }")
+        return (theme.button_style(15, "0px 12px", extra="font-size: 12px; font-weight: 600;")
+                + theme.menu_arrow_style(pad=12))
+
     def _kind_words(self) -> None:
         """Beside a tall canvas the type pill is an icon: the type's own dot when one is shown, else the sliders;
         its words go in the tooltip."""
         words = tr(self.type_shown) if self.type_shown else tt("All Types")
+        self.kind.setStyleSheet(self._kind_style(self.icons))
+        if self.icons:  # the icon, a little air, the chevron: Qt's own hint keeps room for words it no longer has
+            self.kind.setFixedWidth(KIND_ICON_W)
+        else:
+            self.kind.setMinimumWidth(0)  # measured again from the new look (_fit_head)
+            self.kind.setMaximumWidth(16777215)
         if self.icons:
             self.kind.setText("")
-            self.kind.setIcon(_dot(group_colour(self.type_shown)) if self.type_shown
-                              else icons.icon("sliders", theme.TEXT, 16))
-            self.kind.setIconSize(QSize(16, 16))
+            self.kind.setIcon(_with_chevron(_dot(group_colour(self.type_shown)) if self.type_shown
+                                            else icons.icon("sliders", theme.TEXT, 16)))
+            self.kind.setIconSize(QSize(CHEVRON_ICON_W, 16))
             self.kind.setToolTip(tr("Showing {value}: pick one type", value=words))
         else:
             self.kind.setIcon(QIcon())

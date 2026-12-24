@@ -25,8 +25,12 @@ def _garden() -> SceneCollection:
     return col
 
 
+_APP = None  # kept: an app made here and let go was gone before the first widget (the first Qt test of its CI group)
+
+
 def _window(col, **kw):
-    QApplication.instance() or QApplication([])
+    global _APP
+    _APP = QApplication.instance() or QApplication([])
     from sprigcast.app.app_split_page import AppSplitPage
 
     calls = []

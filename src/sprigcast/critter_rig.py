@@ -895,6 +895,9 @@ def _work() -> None:
 
 def _palette(r: Rig) -> list[tuple[tuple, tuple]]:
     """The drawn critter's colours and what each turns into when it's a glimmer: (plain, glimmer) RGB, 0..255."""
+    known = critter_models.info(r.name) or {}
+    if known.get("glimmer"):  # a rebuilt critter's film has colours of its own: models.json says what each turns into
+        return [(tuple(int(a[i:i + 2], 16) for i in (1, 3, 5)), tuple(int(b[i:i + 2], 16) for i in (1, 3, 5))) for a, b in known["glimmer"]]
     pairs = {}
     for item in r.items:
         plain, glimmer = item.paints

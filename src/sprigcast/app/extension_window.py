@@ -52,6 +52,7 @@ PARTS = {
     "acorn_toss": ("Throw things at your stream with Leaves or Bits", "Play › Throw"),
     "critter_bingo": ("Free bingo cards that mark themselves", "Play › Bingo"),
     "critter_memes": ("Viewers caption a critter picture", "Spend › Memes"),
+    "doodle_patch": ("Viewers draw a picture; you say yes first", "Play › Draw"),
     "next_stream": ("Countdown and week schedule, shown while you're offline", "Home"),
     "punishments": ("The list, the one counting down and what's owed", "Stream › Punish"),
     "break_guard": ("The next break, the end and the raid", "Stream › Now"),
@@ -65,7 +66,8 @@ ICONS = {"critter_catch": "target", "chat_walkers": "walkers", "fan_crown": "sta
          "first_five": "flag", "word_bloom": "type", "acorn_toss": "target", "punishments": "skull",
          "break_guard": "hourglass", "Commands": "chat", "points": "star", "tier_vote": "bars", "picture_peek": "picture",
          "letter_race": "type", "pond_cast": "drop", "chat_games": "cup",
-         "critter_bingo": "target", "critter_memes": "picture", "next_stream": "calendar"}
+         "critter_bingo": "target", "critter_memes": "picture", "next_stream": "calendar",
+         "doodle_patch": "picture"}
 TAB_ORDER = ("Home", "Stream", "Play", "Spend", "You", "Boards")
 
 
@@ -92,10 +94,15 @@ def _card(title: str) -> tuple[QGroupBox, QVBoxLayout]:
     return card, box
 
 
-def _row_frame() -> QFrame:
-    """A row inside a card: raised, with the section edge (brand rule: never borderless)."""
+def _row_frame(flat: bool = False) -> QFrame:
+    """A row inside a card: raised, with the section edge; flat (0.8, Petal set 5): a row over a hairline, edge to
+    edge in its pane."""
     frame = QFrame()
     frame.setObjectName("extRow")
+    if flat:
+        frame.setStyleSheet(f"#extRow {{ background: transparent; border: none;"
+                            f" border-bottom: 1px solid {theme.PANE_LINE}; border-radius: 0px; }}")
+        return frame
     frame.setStyleSheet(f"#extRow {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
                         " border-radius: 14px; }")
     return frame
@@ -143,6 +150,19 @@ def _chip(text: str, good: bool) -> QLabel:
     return chip
 
 
+def _memes_has_pictures(settings: dict) -> bool:
+    """Critter Memes' tab shows in the extension only with a picture to pick (app.js memePicks): the webcam, the
+    templates, our critters or your own pictures. Unknown (not loaded): shown, as before."""
+    memes = extension_link._loaded("critter_memes")
+    if memes is None or not hasattr(memes, "menu"):
+        return True
+    try:
+        menu = memes.menu(settings)
+    except Exception:  # noqa: BLE001
+        return True
+    return bool(menu.get("cam") or menu.get("templates") or menu.get("critters") or menu.get("pics"))
+
+
 def shown_parts(collection) -> list[tuple[str, str, str, str]]:
     """What the extension really shows viewers now: [(name, what, tab, icon)], plugins first (once each), then the
     Chat Bot's commands and points as extension_link sends them."""
@@ -161,6 +181,8 @@ def shown_parts(collection) -> list[tuple[str, str, str, str]]:
         kind = source.kind
         if kind in extension_link.KINDS and kind not in seen:
             seen.add(kind)
+            if kind == "critter_memes" and not _memes_has_pictures(getattr(source, "settings", None) or {}):
+                continue  # (as the extension decides) the Memes tab shows only with something to caption
             cls = source_class(kind)
             name = str(getattr(cls, "label", "") or kind.replace("_", " ").title())
             # A kind the extension shows that has no row words yet still gets its row (Heather 12-23: new kinds
@@ -169,6 +191,8 @@ def shown_parts(collection) -> list[tuple[str, str, str, str]]:
             out.append((tt(name), tr(what, unit=unit) if "{unit}" in what else tr(what), tab, ICONS.get(kind, "plug")))
             if kind == "chat_walkers":  # (Heather PR 2347) its wins board, as extension_link sends it with the plugin
                 out.append((tt("Walker Wins"), tr("Duel, royale and cup wins this month"), "Boards", "walkers"))
+            if kind == "pond_cast":  # (Heather PR 2383) the Fish page under You, sent with the plugin's board
+                out.append((tt("Fishing Book"), tr("Each viewer's own Fishing Book"), "You › Fish", "drop"))
     try:
         from sprigcast import chat_bot
 
@@ -332,6 +356,7 @@ class ExtensionWindow(RailWindow):
     TITLE = "Twitch Extension"
     ICON = "people"
     SIZE = (1180, 720)
+    EDGE_PAGES = frozenset({"link"})
 
     def __init__(self, window, page: str = "", parent: QWidget | None = None):
         extras = tuple((key, name, icon) for key, name, icon, cls in EXTRA_PAGES
@@ -342,10 +367,15 @@ class ExtensionWindow(RailWindow):
         super().__init__(page, parent if parent is not None else window)
         from sprigcast.app import platform_logos
 
-        mark = self.top.itemAt(1).widget()  # the Twitch logo beside the title, as every platform shows it
+        mark = self.top.itemAt(0).widget()  # the Twitch logo before the title, as every platform shows it
         mark.setPixmap(platform_logos.tile("twitch", 26))
         self.state_chip = QLabel()
         self.top.insertWidget(2, self.state_chip)
+        self.foot_note = QLabel(tr("You can keep this open while you read the code on Twitch."))
+        self.foot_note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
+        self.foot.insertWidget(0, self.foot_note)  # (Petal set 5) only while it isn't connected
+        m = self.foot.contentsMargins()
+        self.foot.setContentsMargins(24, m.top(), m.right(), m.bottom())  # (Petal 420) on the bar titles' edge
         self.card = extension_card.ExtensionCard(self)  # the link's pairing logic and boxes, lent to the Connect page
         self.card.hide()
         self._paired: bool | None = None
@@ -373,14 +403,17 @@ class ExtensionWindow(RailWindow):
     # Connect ---------------------------------------------------------------------------------------------------
 
     def page_link(self) -> QWidget:
-        from sprigcast.app.settings_window import _page, _scrolled
+        """(0.8 flat, Petal set 5) the steps (or the link and It Shows) under tinted bars as flat rows, What Viewers
+        See on the well in a pane of its own, split by one line."""
+        from sprigcast.app import card as card_parts
+        from sprigcast.app.rail_window import bar_note, edge_page
 
         card = self.card
         # not paired: the three steps
-        self.steps = QWidget()
-        steps = QVBoxLayout(self.steps)
-        steps.setContentsMargins(0, 0, 0, 0)
-        steps.setSpacing(12)
+        self.steps, steps = card_parts.flat_section("Connect in Three Steps", spacing=0, margins=(0, 0, 0, 0))
+        self.steps.bar.setStyleSheet(self.steps.bar.styleSheet().replace(
+            f"border-top: 1px solid {theme.PANE_LINE};", ""))
+        card_parts.flat_bar_row(self.steps)  # (every bar 40 px: level with What Viewers See's)
         one = self._step(1, tt("Add the SprigCast Extension to Your Channel"),
                          tr("Twitch › Creator Dashboard › Extensions"))
         self.open_twitch = QPushButton(tt("Open On Twitch"))
@@ -393,7 +426,7 @@ class ExtensionWindow(RailWindow):
         steps.addWidget(one)
         steps.addWidget(self._step(2, tt("Copy the Code From Its Setup Page"),
                                    tr("A 6-letter code, like K7M2QX. It lasts 10 minutes.")))
-        three = self._step(3, tt("Type It Here"), "")
+        three = self._step(3, tt("Type It Here"), tr("It pairs this computer with your channel."))
         card.code_row.setParent(None)
         card.code.setFixedWidth(220)
         card.code.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -406,39 +439,53 @@ class ExtensionWindow(RailWindow):
         steps.addWidget(three)
 
         # paired: who it's paired with, Disconnect, and what it shows
-        self.paired_row = _row_frame()
+        self.paired_row = _row_frame(flat=True)
         line = QHBoxLayout(self.paired_row)
-        line.setContentsMargins(16, 12, 16, 12)
+        line.setContentsMargins(24, 12, 20, 12)
         line.setSpacing(14)
         line.addWidget(_tile("link", "green", 36))
         line.addLayout(_words(tt("Paired With Your Twitch Channel"), tr("Viewers see it while you're live")), 1)
         card.disconnect_button.setParent(None)
         card.disconnect_button.setMinimumWidth(card.disconnect_button.sizeHint().width() + 8)  # never cut short
         line.addWidget(card.disconnect_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.shows, self.shows_box = _card("It Shows")
+        self.shows, self.shows_box = card_parts.flat_section("It Shows", spacing=0, margins=(0, 0, 0, 0))
+        self.shows.bar.setStyleSheet(self.shows.bar.styleSheet().replace(
+            f"border-top: 1px solid {theme.PANE_LINE};", ""))  # (the link's row draws the line over it)
+        card_parts.flat_bar_row(self.shows)
 
-        left = QVBoxLayout()
-        left.setSpacing(16)
+        left_pane = QWidget()
+        left = QVBoxLayout(left_pane)
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(0)
         left.addWidget(self.steps)
         left.addWidget(self.paired_row)
         left.addWidget(self.shows)
         left.addStretch(1)
-        viewers, vbox = _card("What Viewers See")
+        viewers, vbox = card_parts.flat_section("What Viewers See", spacing=0, margins=(20, 16, 20, 16))
+        viewers.bar.setStyleSheet(viewers.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
+        bar = card_parts.flat_bar_row(viewers)
+        bar.addStretch(1)
+        self.viewers_note = bar_note("")
+        bar.addWidget(self.viewers_note)
+        viewers.setObjectName("extWell")  # (Petal) the preview sits on the well shade
+        viewers.setStyleSheet(f"#extWell {{ background: {theme.BG}; border: none; }}")
         self.preview = ViewerPreview()
         vbox.addWidget(self.preview)
-        right = QVBoxLayout()
-        right.addWidget(viewers)
-        right.addStretch(1)
-        page = QWidget()
+        vbox.addStretch(1)
+        self._split = QFrame()
+        self._split.setFixedWidth(1)
+        self._split.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        scroll, page = edge_page()
         columns = self._columns = QBoxLayout(QBoxLayout.Direction.LeftToRight)
-        page.setLayout(columns)
+        page.layout().addLayout(columns, 1)
         columns.setContentsMargins(0, 0, 0, 0)
-        columns.setSpacing(16)
-        columns.addLayout(left, 3)
-        columns.addLayout(right, 2)
+        columns.setSpacing(0)
+        columns.addWidget(left_pane, 3)
+        columns.addWidget(self._split)
+        columns.addWidget(viewers, 2)
         self._fit_columns()
         self._shown()
-        return _scrolled(_page(page))
+        return scroll
 
     def _fit_columns(self) -> None:
         """(no clipping) the steps and What Viewers See side by side on a wide window, one above the other else."""
@@ -446,6 +493,12 @@ class ExtensionWindow(RailWindow):
         if columns is not None:
             wide = self.width() >= SIDE_BY_SIDE
             columns.setDirection(QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom)
+            if wide:
+                self._split.setMinimumSize(1, 0)
+                self._split.setMaximumSize(1, 16777215)
+            else:  # (one above the other: the line runs across)
+                self._split.setMinimumSize(0, 1)
+                self._split.setMaximumSize(16777215, 1)
             columns.setStretch(0, 3 if wide else 0)  # stacked: each hugs its cards, no gap between them
             columns.setStretch(1, 2 if wide else 0)
 
@@ -454,9 +507,9 @@ class ExtensionWindow(RailWindow):
         self._fit_columns()
 
     def _step(self, number: int, title: str, under: str) -> QFrame:
-        frame = _row_frame()
+        frame = _row_frame(flat=True)
         row = QHBoxLayout(frame)
-        row.setContentsMargins(16, 14, 16, 14)
+        row.setContentsMargins(24, 12, 20, 12)
         row.setSpacing(14)
         row.addWidget(_disc(number), 0, Qt.AlignmentFlag.AlignTop)
         frame.words = _words(title, under)
@@ -481,9 +534,9 @@ class ExtensionWindow(RailWindow):
                 gone.hide()  # (gone now, not when the loop next deletes: no ghost rows behind the new ones)
                 gone.deleteLater()
         for name, what, where, icon in parts:
-            row = _row_frame()
+            row = _row_frame(flat=True)
             line = QHBoxLayout(row)
-            line.setContentsMargins(14, 8, 14, 8)
+            line.setContentsMargins(24, 8, 20, 8)
             line.setSpacing(12)
             line.addWidget(_tile(icon, None, 34))
             line.addLayout(_words(name, what), 1)
@@ -503,6 +556,8 @@ class ExtensionWindow(RailWindow):
             box.addWidget(note)
         self.shows.setVisible(paired)
         self.preview.fill(paired, parts, top_points() if paired else [])
+        self.preview.note.setVisible(paired)  # (Petal set 5) not connected: the bar says it instead
+        self.viewers_note.setText("" if paired else tt("Shows Once You Connect"))
 
     def _follow(self) -> None:
         """Once a second: the chip, the rail's extra pages (only once paired) and the Connect page follow the link
@@ -521,6 +576,7 @@ class ExtensionWindow(RailWindow):
         if not paired and self.current_page() in self.extras:
             self.open_page("link")
         self._side.setVisible(paired and bool(self.extras))  # one page alone needs no rail
+        self.foot_note.setVisible(not paired)
         self.card.refresh()
         self._shown()
 

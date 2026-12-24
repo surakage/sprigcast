@@ -772,7 +772,7 @@ function nextStreamCard() {
     el("p", { class: "quiet small" }, "Shown in your own time."));
 }
 
-// Play: the Catch button, Acorn Toss, Word Bloom and Critter Bingo
+// Play: the Catch button, Acorn Toss, Word Bloom, Critter Bingo and Doodle Patch
 function playParts() {
   const on = new Set(state.snapshot.on || []);
   const parts = [];
@@ -780,6 +780,7 @@ function playParts() {
   if (on.has("acorn_toss") && (state.throws || []).length) parts.push(["throw", "Throw"]);
   if (on.has("word_bloom") && state.snapshot.bloom) parts.push(["bloom", "Words"]);
   if (on.has("critter_bingo") && state.snapshot.bingo) parts.push(["bingo", "Bingo"]);
+  if (on.has("doodle_patch") && state.snapshot.draw) parts.push(["draw", "Draw"]);
   return parts;
 }
 
@@ -787,7 +788,7 @@ function drawPlay(view) {
   const parts = playParts();
   if (!parts.some(([id]) => id === state.play)) state.play = parts.length ? parts[0][0] : "";
   if (parts.length > 1) {
-    view.append(el("nav", { class: "subtabs", role: "tablist" }, parts.map(([id, title]) => el("button", {
+    view.append(el("nav", { class: parts.length >= 5 ? "subtabs many" : "subtabs", role: "tablist" }, parts.map(([id, title]) => el("button", {
       type: "button", role: "tab", "aria-selected": id === state.play ? "true" : "false",
       onclick: () => { state.play = id; draw(); },
     }, title))));
@@ -797,6 +798,169 @@ function drawPlay(view) {
   else if (state.play === "throw") drawThrow(view);
   else if (state.play === "bloom") drawBloom(view);
   else if (state.play === "bingo") drawBingo(view);
+  else if (state.play === "draw") drawDoodle(view);
+}
+
+// Doodle Patch (user 2026-12-24): viewers draw on a small pad and pick how it shows. Small Corner is for points;
+// Big Card and Spotlight are for Bits (draw-<n> products), which pay for that showing, never for the picture itself
+// (Twitch's rule 6.2.8). Every drawing waits for the streamer's yes (rule 7.2); nobody else sees it before then. The
+// pad is one canvas kept across redraws (an update every few seconds never wipes it); each stroke is one step, so
+// Undo and Redo are exact.
+const PAD_W = 480, PAD_H = 270, PAD_STEPS = 60;
+const PAD_COLORS = ["#1b1b1b", "#e8467c", "#f08a24", "#ffd24a", "#3aa35a", "#3473e0", "#8a6a4a"];
+const PAD_SIZES = [4, 9, 18];
+const DRAWING_MOST = 32 * 1024;  // the helper's limit for one drawing
+const STYLE_NAMES = { corner: ["Small Corner", "10 seconds in a corner"], card: ["Big Card", "20 seconds, bigger, with a chime"],
+                      spotlight: ["Spotlight", "30 seconds in the middle of the screen"] };
+
+function doodlePad() {
+  if (state.doodle) return state.doodle;
+  const canvas = el("canvas", { class: "pad", width: PAD_W, height: PAD_H, "aria-label": "Drawing pad" });
+  const pad = { canvas, strokes: [], undone: [], color: PAD_COLORS[1], size: 1, eraser: false, now: null };
+  const point = (event) => {
+    const box = canvas.getBoundingClientRect();
+    return [Math.round((event.clientX - box.left) * PAD_W / box.width), Math.round((event.clientY - box.top) * PAD_H / box.height)];
+  };
+  canvas.addEventListener("pointerdown", (event) => {
+    if (pad.strokes.length >= PAD_STEPS) return;
+    canvas.setPointerCapture(event.pointerId);
+    pad.now = { color: pad.eraser ? "#ffffff" : pad.color, size: PAD_SIZES[pad.size] * (pad.eraser ? 2 : 1), points: [point(event)] };
+    pad.strokes.push(pad.now);
+    pad.undone = [];
+    paintPad(pad);
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!pad.now) return;
+    const [x, y] = point(event);
+    const last = pad.now.points[pad.now.points.length - 1];
+    if (Math.abs(x - last[0]) + Math.abs(y - last[1]) >= 2 && pad.now.points.length < 2000) {
+      pad.now.points.push([x, y]);
+      paintPad(pad);
+    }
+  });
+  const end = () => {
+    if (pad.now) {
+      pad.now = null;
+      draw();  // the step count and Undo
+    }
+  };
+  canvas.addEventListener("pointerup", end);
+  canvas.addEventListener("pointercancel", end);
+  state.doodle = pad;
+  paintPad(pad);
+  return pad;
+}
+
+function paintPad(pad) {
+  const g = pad.canvas.getContext("2d");
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, PAD_W, PAD_H);
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  for (const stroke of pad.strokes) {
+    g.strokeStyle = stroke.color;
+    g.fillStyle = stroke.color;
+    g.lineWidth = stroke.size;
+    const [first, ...rest] = stroke.points;
+    if (!rest.length) {
+      g.beginPath();
+      g.arc(first[0], first[1], stroke.size / 2, 0, Math.PI * 2);
+      g.fill();
+      continue;
+    }
+    g.beginPath();
+    g.moveTo(first[0], first[1]);
+    for (let i = 0; i < rest.length - 1; i += 1) {  // smooth: through the midpoints
+      g.quadraticCurveTo(rest[i][0], rest[i][1], (rest[i][0] + rest[i + 1][0]) / 2, (rest[i][1] + rest[i + 1][1]) / 2);
+    }
+    const last = rest[rest.length - 1];
+    g.lineTo(last[0], last[1]);
+    g.stroke();
+  }
+}
+
+// The drawing as a small picture for the helper: WebP where the browser makes it, else PNG; smaller until it fits
+function padPicture(pad) {
+  for (const [scale, kind, quality] of [[1, "image/webp", 0.85], [1, "image/webp", 0.6], [1, "image/png"], [0.67, "image/webp", 0.7],
+                                         [0.67, "image/png"]]) {
+    let canvas = pad.canvas;
+    if (scale !== 1) {
+      canvas = el("canvas", { width: Math.round(PAD_W * scale), height: Math.round(PAD_H * scale) });
+      canvas.getContext("2d").drawImage(pad.canvas, 0, 0, canvas.width, canvas.height);
+    }
+    const url = canvas.toDataURL(kind, quality);
+    if (url.startsWith(`data:${kind};`) && url.length <= DRAWING_MOST) return url;
+  }
+  return "";
+}
+
+function padButton(label, icon, onclick, { on = false, off = false } = {}) {
+  return el("button", { type: "button", class: `pill tool${on ? " on" : ""}`, disabled: off, "aria-pressed": on ? "true" : "false",
+                        onclick }, el("span", { class: "icon", "aria-hidden": "true" }, icon), label);
+}
+
+function drawDoodle(view) {
+  const prices = state.snapshot.draw || {};
+  const pad = doodlePad();
+  const steps = pad.strokes.length;
+  const swatches = el("div", { class: "swatches", role: "radiogroup", "aria-label": "Colour" }, PAD_COLORS.map((color) =>
+    el("button", { type: "button", class: !pad.eraser && color === pad.color ? "on" : "", style: `background:${color}`,
+                   "aria-label": color, "aria-pressed": !pad.eraser && color === pad.color ? "true" : "false",
+                   onclick: () => { pad.color = color; pad.eraser = false; draw(); } })));
+  const sizes = el("div", { class: "sizes", role: "radiogroup", "aria-label": "Brush size" }, PAD_SIZES.map((size, i) =>
+    el("button", { type: "button", class: i === pad.size ? "on" : "", "aria-label": ["Thin", "Medium", "Thick"][i],
+                   "aria-pressed": i === pad.size ? "true" : "false", onclick: () => { pad.size = i; draw(); } },
+       el("i", { style: `width:${4 + i * 4}px;height:${4 + i * 4}px` }))));
+  const tools = el("div", { class: "toolrow" },
+    padButton("Undo", "↶", () => { if (pad.strokes.length) pad.undone.push(pad.strokes.pop()); paintPad(pad); draw(); }, { off: !steps }),
+    padButton("Redo", "↷", () => { if (pad.undone.length) pad.strokes.push(pad.undone.pop()); paintPad(pad); draw(); }, { off: !pad.undone.length }),
+    padButton("Eraser", "⌫", () => { pad.eraser = !pad.eraser; draw(); }, { on: pad.eraser }),
+    padButton("Clear", "✕", () => { pad.undone = pad.strokes.reverse(); pad.strokes = []; paintPad(pad); draw(); }, { off: !steps }));
+  view.append(el("section", { class: "section" },
+    el("h2", {}, "Your Drawing", el("span", { class: "counter" }, `${steps} / ${PAD_STEPS} steps`)),
+    el("div", { class: "doodle" }, el("div", { class: "pickers" }, swatches, sizes), pad.canvas, tools)));
+  const send = (style, extra) => {
+    if (!pad.strokes.length) {
+      state.note = "Draw something first.";
+      draw();
+      return null;
+    }
+    const picture = padPicture(pad);
+    if (!picture) {
+      state.note = "That drawing is too detailed to send. Try fewer strokes.";
+      draw();
+      return null;
+    }
+    return { kind: "drawing", style, picture, ...extra };
+  };
+  const rows = [];
+  if (prices.corner) {
+    rows.push(el("li", {}, el("span", {}, STYLE_NAMES.corner[0], el("small", { class: "quiet" }, STYLE_NAMES.corner[1])),
+      el("button", { type: "button", class: "points points-button",
+                     "aria-label": `Use ${prices.corner.toLocaleString()} ${pointsUnit()} for a Small Corner`,
+                     onclick: () => { const body = send("corner"); if (body) act(body, "Sending your drawing…"); } },
+         prices.corner.toLocaleString())));
+  }
+  for (const style of ["card", "spotlight"]) {
+    const sku = `draw-${prices[style] || 0}`;
+    const saved = pouchOf(`draw:${style}`);
+    const [title, words] = STYLE_NAMES[style];
+    if (saved) {
+      rows.push(el("li", {}, el("span", {}, title, el("small", { class: "quiet" }, `${words} · ${saved} saved`)),
+        el("button", { type: "button", class: "primary small", onclick: () => { const body = send(style, { saved: true });
+          if (body) act(body, "Sending your drawing…"); } }, "Use Saved")));
+    } else if (prices[style] && bitsFor(sku)) {
+      rows.push(el("li", {}, el("span", {}, title, el("small", { class: "quiet" }, words)),
+        el("button", { type: "button", class: "bits-button small", "aria-label": `Use ${bitsFor(sku)} Bits for a ${title}`,
+                       onclick: () => { const body = send(style); if (body) buy(sku, body); } },
+           el("b", { class: "bits" }, `${bitsFor(sku)}`))));
+    }
+  }
+  view.append(section("Show It on Stream", rows.length ? el("ul", { class: "menu prices" }, rows)
+      : el("p", { class: "quiet" }, "The streamer hasn't set a way to show drawings yet."),
+    el("p", { class: "quiet small" }, "The streamer looks at every drawing first. If a Big Card or Spotlight "
+      + "isn't shown, your turn is saved for your next drawing." + (prices.corner && prices.wait
+      ? ` You can send a Small Corner every ${prices.wait} s.` : ""))));
 }
 
 function drawCatch(view) {
@@ -994,7 +1158,7 @@ function aimWords(tag) {
 
 function drawPouch(view) {
   const rows = ((state.acorn || {}).p || []).filter(([id]) => !["basket", "snap", "snap_bits"].includes(id)
-    && !id.startsWith("boost:"));
+    && !id.startsWith("boost:") && !id.startsWith("draw:"));  // (Doodle Patch turns show on its own page)
   if (!rows.length) return;
   view.append(section("Your Pouch", el("ul", { class: "menu" }, rows.map(([id, n]) => el("li", {},
     el("button", { type: "button", class: "link", onclick: () => { state.item = id; state.pay = "pouch"; draw(); } },

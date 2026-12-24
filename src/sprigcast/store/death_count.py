@@ -41,7 +41,7 @@ _SANS = system_fonts.sans()  # each system's own (Segoe UI, Helvetica Neue, Noto
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "death_count", "name": "Death Count", "version": 70, "adds": "Source",
+PLUGIN = {"id": "death_count", "name": "Death Count", "version": 71, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A gravestone grows out of the ground, ticks the death count over and sinks back down.",
           "new": "A simpler settings page in steps: what it counts, then how long it shows."}
@@ -150,6 +150,7 @@ class DeathCountSource(Source):
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Counter", ("count", "label", "seconds")),)
     units = {"seconds": "s"}
+    ranges = {"seconds": (0.5, 15.0, 0.5, "s")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-22, Petal's step pages)
     steps = (("What It Counts", ("count", "label")), ("How Long It Shows", ("seconds",)))
     labels = {"count": "Count Now", "label": "Words on the Stone", "seconds": "Shows For"}

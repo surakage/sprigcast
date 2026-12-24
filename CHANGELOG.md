@@ -57,6 +57,9 @@ Connect Twitch again once in 0.7 test build 3, so SprigCast can reach Hype Train
 
 ### Changed
 
+- Sign in with TikTok is back in Settings → Stream and Accounts: TikTok approved the app (as "SlothBloom"), so
+  SprigCast now uses its production key. If you signed in with TikTok during testing, sign in again.
+
 - Break & End Guard v22 and v23: the card stays up for the last 30 seconds before a break, the Goodbye bloom and
   the end; the raid is timed inside the end ad, and the raid card shows the whole name and game (#2151, #2153).
 - Word Bloom v14 writes a logbook line as each level starts and ends (#2144).

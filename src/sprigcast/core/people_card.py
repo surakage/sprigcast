@@ -197,8 +197,10 @@ def paint_podium(width: int, words: cards.Words, people: list[Person], look: sty
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QFontMetricsF
 
-    from sprigcast.core import painted
+    from sprigcast.core import medal_card, painted
 
+    if medal_card.wanted(look):  # (user 2026-12-24) the medallion card's tall one: each picture in the look's ring
+        return medal_card.paint_podium(width, height, medal_card.from_words(words, look), people, look, detail)
     image, p = painted.canvas(width, height, detail)
     x, y, w, h, _card, ink, look = cards.body(p, width, height, look, detail)
     pad = 34.0
@@ -259,14 +261,20 @@ def paint_podium(width: int, words: cards.Words, people: list[Person], look: sty
 
 
 def paint_spotlight(width: int, words: cards.Words, person: Person, line: str, look: style.Style,
-                    detail: float = 1.0, height: int = cards.H, chip_colour: str = "", wrap: int = 3):
-    """One viewer on the glass card: their picture at the left (crowned for Fan Crown), the top line, the big
-    words and a line under them. The alert uses it too: picture, name, what they did, and the place's chip."""
+                    detail: float = 1.0, height: int = cards.H, chip_colour: str = "", wrap: int = 3,
+                    quote: str = "", pop: float = 1.0, grow: float = 1.0, drop: float = 1.0):
+    """One viewer on the card: their picture as its medal (crowned for Fan Crown), the top line, the big words
+    and a line under them. The alert uses it too: picture, name, what they did, the place, and their own message
+    (quote) under the bar; pop, grow, drop are its entrance (core/medal_card.py)."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QFontMetricsF
 
-    from sprigcast.core import painted
+    from sprigcast.core import medal_card, painted
 
+    if medal_card.wanted(look):  # (user 2026-12-24) the medallion card: their picture is the medal
+        spec = medal_card.replace(medal_card.from_words(words, look), person=person, line=line, quote=quote,
+                                  title_px=50 * look.scale, line_on_top=False)
+        return medal_card.paint(width, height, spec, look, detail, pop, grow, drop)
     image, p = painted.canvas(width, height, detail)
     x, y, w, h, _card, ink, look = cards.body(p, width, height, look, detail)
     crown_room = 34.0 if person.crown else 0.0

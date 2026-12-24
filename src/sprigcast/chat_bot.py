@@ -157,15 +157,16 @@ ACTION_NAMES = {"": "Nothing Else", "shoutout": "Shout-Out", "clip": "Save a Cli
 ACTION_RUNNERS: dict[str, Callable] = {}
 # Also Does (user 2026-12-16): any number of things a command does, each with its own cooldown and level. Those in
 # TARGET_KINDS name what they act on (a sound or media leaf, a card leaf, a bloom), handed to the runner as target=.
-ALSO_KINDS = ("clip", "marker", "sound", "card", "bloom", "filter", "shoutout", "timeout", "ban")
-TARGET_KINDS = ("sound", "card", "bloom", "filter")  # filter: "<source> / <filter>" (chat_actions.FILTER_SPLIT)
+ALSO_KINDS = ("clip", "marker", "sound", "card", "bloom", "filter", "voice", "shoutout", "timeout", "ban")
+TARGET_KINDS = ("sound", "card", "bloom", "filter", "voice")  # filter: "<source> / <filter>" (chat_actions.FILTER_SPLIT)
+# voice: a voice's id or "surprise" (voice_actions.py), for back_s seconds
 # Go Back After (Maple 2026-12-19, 24/7 stream): a bloom comes back off air, a card hides again, after back_s seconds
-BACK_KINDS = ("card", "bloom", "filter")
+BACK_KINDS = ("card", "bloom", "filter", "voice")
 BACK_MAX_S = 3600
 ALSO_MAX = 5
 ALSO_WORDS = {"clip": "Saves a clip", "marker": "Adds a stream marker", "sound": "Plays {target}",
               "card": "Shows {target} on screen", "bloom": "Switches to the {target} bloom",
-              "filter": "Turns on {target}",
+              "filter": "Turns on {target}", "voice": "Changes your voice to {target}",
               "shoutout": "Gives a shout-out", "timeout": "Times them out everywhere", "ban": "Bans them everywhere"}
 STREAK_TEXT = "Welcome back {user}, {streak} streams in a row! 🔥"
 # Feels responsive to chat (user 2026-12-19, 24/7 stream "begin"): each off until you turn it on.
@@ -2662,12 +2663,12 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
             if said:
                 _send_now(said, (reply_place(message),), as_bot, f"command:{name}")
 
-        if not _act(command, message, args, as_bot, then=later):
+        if not _act(command, message, args, as_bot, then=later, paid=cost):
             workers.run(later, name="chat-bot")
         return fill(reply, message, args, command["count"], command["name"])
     answer = fill(reply, message, args, command["count"], command["name"])
     what = f"command:{command['name']}"
-    if not _act(command, message, args, as_bot,
+    if not _act(command, message, args, as_bot, paid=cost,
                 then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (reply_place(message),), as_bot, what)):
         say(answer, (reply_place(message),), as_bot=as_bot, what=what)
     return answer
@@ -2725,11 +2726,13 @@ def _seconds_words(seconds: int) -> str:
     return f"{seconds} s" if seconds < 60 or seconds % 60 else f"{seconds // 60} min"
 
 
-def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: float | None = None) -> bool:
+def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: float | None = None,
+         paid: int = 0) -> bool:
     """The command's Also Does (ALSO_KINDS), in order, on a helper thread. The reply (then) is said only once they
     worked, so "!ban x" never says "x is banned everywhere" when the ban was refused; a refusal is said instead (and
     the rest aren't done), and a line a runner gives back is said after the reply. False when there's nothing to do
-    (the caller says the reply)."""
+    (the caller says the reply). paid: the points this use cost, given back when the first thing it does is refused
+    (nothing happened for them); once one worked, the points stay spent."""
     items = _also_now(command, message, time.monotonic() if now is None else now)
     if not items:
         return False
@@ -2755,6 +2758,9 @@ def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: 
                 said = str(exc) if isinstance(exc, ValueError) or type(exc).__name__ == "ActionError" else ""
                 if said:
                     _send_now(said[:REPLY_MAX], (reply_place(message),), as_bot)
+                if paid and item is runners[0][0]:
+                    refund(viewer_key(message), paid, message.user)
+                    log.info("chat bot: !%s's points given back", command["name"])
                 return
             if extra:
                 extras.append(str(extra))

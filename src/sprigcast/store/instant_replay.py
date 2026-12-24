@@ -49,7 +49,7 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "instant_replay", "name": "Instant Replay", "version": 71, "adds": "Source",
+PLUGIN = {"id": "instant_replay", "name": "Instant Replay", "version": 72, "adds": "Source",
           "works_with": "Any game, camera or screen in SprigCast",
           "needs": ("More Angles: a graphics-card encoder",),
           "about": "Play the last few seconds of your game (and camera) back on stream, with a replay wipe.",
@@ -367,9 +367,9 @@ def _mix(a, b, t: float) -> tuple[int, int, int]:
 
 
 def look_of(settings: dict[str, Any]):
-    from sprigcast.core import cards
+    from sprigcast.core import cards, style
 
-    return cards.look_of(settings)
+    return style.resolve(settings, cards.LOOK_BASE)  # its own bar and wipe: not the cards' seasonal look
 
 
 def glass_colours(look) -> dict:
