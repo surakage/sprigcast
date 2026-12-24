@@ -48,11 +48,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #tabs::-webkit-scrollbar, .subtabs::-webkit-scrollbar { display: none; }
 #tabs.more-right, .subtabs.more-right { -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent);
   mask-image: linear-gradient(90deg, #000 82%, transparent); }
-#tabs.more-left, .subtabs.more-left { -webkit-mask-image: linear-gradient(270deg, #000 82%, transparent);
-  mask-image: linear-gradient(270deg, #000 82%, transparent); }
+#tabs.more-left, .subtabs.more-left { -webkit-mask-image: linear-gradient(270deg, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(270deg, #000 calc(100% - 14px), transparent); }
 #tabs.more-left.more-right, .subtabs.more-left.more-right {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); }
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14px, #000 86%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 14px, #000 86%, transparent); }
 #view { flex: 1; overflow-y: auto; padding: 0; background: var(--panel); }
 /* what sits straight in the pane (a line of words, a form, a grid) keeps the pane's padding */
 #view > :not(.section):not(.card):not(.subtabs):not(.note):not(.share):not(.bingo-go) { margin: 10px 12px; }
@@ -70,6 +70,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border-bottom: 1px solid var(--line); }
 .subtabs button { flex: 1 0 auto; font-size: 12px; padding: 6px 11px; }
 #tabs button { font-size: 12.5px; }
+/* the boards: every name whole, on as many lines as they need (no sliding, nothing cut at an edge) */
+.subtabs.wrap { flex-wrap: wrap; overflow: visible; gap: 4px; } .subtabs.wrap button { flex: 0 0 auto; }
 
 /* sections: a title on a tinted bar with a line under it, then flat rows (no card, no edge of its own) */
 .section { display: block; width: 100%; text-align: left; margin: 0; padding: 0 12px 10px; border: 0; border-radius: 0;
@@ -93,7 +95,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .bar { height: 8px; border-radius: 999px; background: var(--field); border: 1px solid var(--line); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.chip { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; background: var(--field); border: 1px solid; }
+.chip { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; background: var(--field); border: 1px solid;
+  text-transform: capitalize; }
 .chip.common { color: var(--common); } .chip.uncommon { color: var(--uncommon); }
 .chip.rare { color: var(--rare); } .chip.guardian { color: var(--guardian); }
 .walking { display: flex; align-items: center; gap: 10px; }
@@ -177,7 +180,7 @@ img.alive { animation: breathe 2.2s ease-in-out infinite; transform-origin: 50% 
   cursor: pointer; background: var(--field); border: 1px solid var(--edge); }
 .switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
   background: var(--quiet); }
-.switch:checked { background: var(--accent-deep); border-color: var(--accent); }
+.switch:checked { background: var(--accent); border-color: var(--accent); }
 .switch:checked::before { left: 20px; background: var(--knob); }
 .switch:focus-visible { outline: 2px solid var(--bright); outline-offset: 2px; }
 /* off in SprigCast: the switch can't be used, and the row says how to turn it on */
@@ -228,10 +231,11 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--accent); outli
 .bingo li b { color: var(--gold); font-weight: 900; font-size: 11px; }
 /* the card uses the whole width: wider cells (not square), so words have room and pictures sit big */
 .bingo.wordy { width: auto; }
-.bingo.wordy li { aspect-ratio: auto; height: 76px; padding: 3px 4px; } .bingo.wordy.s4 li { height: 62px; }
-.bingo.wordy.s5 li { height: 48px; padding: 2px 3px; }
-.bingo.wordy li img { width: 44px; height: 44px; } .bingo.wordy.s3 li img { width: 48px; height: 48px; }
-.bingo.wordy.s5 li img { width: 38px; height: 38px; }
+/* fixed heights, so the whole card and BINGO! fit the 500 px panel under the two tab rows (3x3, 4x4 and 5x5) */
+.bingo.wordy li { aspect-ratio: auto; height: 66px; padding: 2px 4px; } .bingo.wordy.s4 li { height: 52px; padding: 1px 3px; }
+.bingo.wordy.s5 li { height: 40px; padding: 1px 2px; }
+.bingo.wordy li img { width: 40px; height: 40px; } .bingo.wordy.s3 li img { width: 46px; height: 46px; }
+.bingo.wordy.s5 li img { width: 32px; height: 32px; }
 .bingo li.own em { font-style: normal; font-size: 10px; font-weight: 800; line-height: 1.15; text-align: center;
   letter-spacing: 0; max-height: calc(4 * 1.15em); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4;
   -webkit-box-orient: vertical; overflow-wrap: anywhere; width: 100%; }

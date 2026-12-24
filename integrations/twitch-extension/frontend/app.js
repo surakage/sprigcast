@@ -316,7 +316,7 @@ function drawBoards(view) {
   const boards = state.snapshot.boards || {};
   const shown = boardsOn();
   if (!shown.some(([id]) => id === state.board)) state.board = shown.length ? shown[0][0] : "";
-  view.append(el("nav", { class: "subtabs", role: "tablist" }, shown.map(([id, title]) => el("button", {
+  view.append(el("nav", { class: "subtabs wrap", role: "tablist" }, shown.map(([id, title]) => el("button", {
     type: "button", role: "tab", "aria-selected": id === state.board ? "true" : "false",
     onclick: () => openTab("boards", id),
   }, title))));
@@ -958,7 +958,7 @@ function bingoCard(game, userId) {
 // The ways to win (store/critter_bingo.py WIN_WORDS, shapes): the words, and the squares outlined for a shape
 const BINGO_WINS = { line: "a full line across, down or corner to corner", corners: "all four corners",
                      x: "an X: both corner-to-corner lines", full: "every square" };
-const BINGO_SHORT = { line: "Any line", corners: "Four corners", x: "An X", full: "Full card" };
+const BINGO_SHORT = { line: "Any Line", corners: "Four Corners", x: "An X", full: "Full Card" };
 
 // " · next in 0:09", gone once it reaches 0 (a late call or an old snapshot never sits on 0:00)
 function bingoNext(at) {
@@ -1177,7 +1177,12 @@ function fitTabs() {
     if (picked && !row.dataset.fitted) {
       row.dataset.fitted = "1";
       const left = picked.offsetLeft - row.offsetLeft, right = left + picked.offsetWidth;
-      if (left < row.scrollLeft || right > row.scrollLeft + row.clientWidth) row.scrollLeft = left - 24;
+      if (left < row.scrollLeft || right > row.scrollLeft + row.clientWidth) {
+        // slide to a whole pill, never to the middle of a name: the first one that, sat at the left edge, still
+        // leaves the pick in full view
+        const first = [...row.children].find((b) => right - (b.offsetLeft - row.offsetLeft) <= row.clientWidth - 22) || picked;
+        row.scrollLeft = first.offsetLeft - row.offsetLeft - 14;
+      }
     }
     const mark = () => {
       row.classList.toggle("more-left", row.scrollLeft > 2);
