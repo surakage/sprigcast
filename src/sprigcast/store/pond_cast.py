@@ -1867,19 +1867,25 @@ ROD_LOOKS = {"twig": ("#3f2a17", "#7d5836", "#b48a5c", "#5e4128", "#c9b083", "#8
 ROD_FLEX = {"twig": 2.0, "bamboo": 2.3, "willow": 2.7, "moon": 2.5}  # higher keeps the butt stiffer, the tip whippier
 
 
-def _rod(p, base, rest, tip, kind: str) -> tuple[float, float]:
-    """The angler's rod, from the dock to its tip: it thins as it goes, with a grip, a reel, wrappings and line rings.
-    `rest` is where its tip sits with nothing on the line and `tip` where the pull has taken it: the butt stays put
-    and the rod curves over more and more toward the tip, like a real blank under load."""
-    from PySide6.QtCore import QPointF, Qt
-    from PySide6.QtGui import QColor, QPen, QPolygonF, QRadialGradient
+RODS_ART = Path(__file__).resolve().parent / "assets" / "pond_cast" / "rods"
+ROD_PICTURE = (15.0, 770.0, 35.0)  # in a rod's picture (800 x 100): where its butt and tip are, and how far down its middle
+_RODS: dict[str, Any] = {}
 
-    dark, wood, light, grip, wrap, metal, thick = ROD_LOOKS.get(kind, ROD_LOOKS["twig"])
+
+def _rod(p, base, rest, tip, kind: str) -> tuple[float, float]:
+    """The angler's rod, from its butt to its tip, in the same realistic finish as the lure and the ponds: a picture
+    of a straight rod (tools/fish_art/rods.py: grip, reel seat, spinning reel, wraps and guides) cut into slices and
+    laid along a curve. `rest` is where its tip sits with nothing on the line and `tip` where the pull has taken it:
+    the butt stays put and the rod curves over more and more toward the tip, like a real blank under load. Returns
+    where the tip really is (a bent rod is no longer than a straight one)."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage
+
+    kind = kind if kind in ROD_FLEX else "twig"
     ax, ay = base[0], base[1]
     ux, uy, px, py = rest[0] - ax, rest[1] - ay, tip[0] - rest[0], tip[1] - rest[1]
-    flex = ROD_FLEX.get(kind, 2.3)
-    steps = 28
-    reach, run, last = 1.0, 0.0, (ax, ay)  # a bent rod is no longer than a straight one: stop where its length runs out
+    flex = ROD_FLEX[kind]
+    reach, run, last = 1.0, 0.0, (ax, ay)  # stop where its length runs out
     full = math.hypot(ux, uy) * 1.03
     for i in range(1, 49):
         t = i / 48
@@ -1889,63 +1895,34 @@ def _rod(p, base, rest, tip, kind: str) -> tuple[float, float]:
             reach = (i - 1 + (full - run) / (step or 1.0)) / 48
             break
         run, last = run + step, here
-    places = []  # (x, y, the way across, half as thick)
+    steps = 36
+    places = []
     for i in range(steps + 1):
         t = i / steps * reach
-        x, y = ax + ux * t + px * t ** flex, ay + uy * t + py * t ** flex
-        dx, dy = ux + px * flex * t ** (flex - 1), uy + py * flex * t ** (flex - 1)
-        long = math.hypot(dx, dy) or 1.0
-        half = thick / 2 * (1 - i / steps) ** 0.8 + 0.55
-        if kind == "twig":  # knobbly
-            half *= 1 + 0.14 * math.sin(i * 1.9) * (1 - i / steps)
-        elif kind == "bamboo" and i % 6 == 0:  # its joints
-            half *= 1.28
-        places.append((x, y, -dy / long, dx / long, half))
-
-    def strip(first: int, last: int, low: float, high: float, colour, more: float = 0.0) -> None:
-        part = places[first:last + 1]
-        shape = [QPointF(x + nx * (h + more) * low, y + ny * (h + more) * low) for x, y, nx, ny, h in part]
-        shape += [QPointF(x + nx * (h + more) * high, y + ny * (h + more) * high) for x, y, nx, ny, h in reversed(part)]
-        p.setBrush(QColor(colour))
-        p.drawPolygon(QPolygonF(shape))
-
-    flip = 1 if places[0][2] < 0 else -1  # the light comes from the left
-    p.setPen(Qt.PenStyle.NoPen)
-    strip(0, steps, -1, 1, dark)
-    strip(0, steps, flip * -0.55, flip * 0.95, wood)
-    strip(0, steps, flip * 0.25, flip * 0.72, light)
-    strip(0, 5, -1, 1, QColor(grip).darker(150), 1.5)
-    strip(0, 5, flip * -0.45, flip * 0.95, grip, 1.5)
-    strip(0, 5, flip * 0.3, flip * 0.7, QColor(grip).lighter(140), 1.5)
-    for at in (5, 11, 17, 22, 26):  # thread wrapped round, holding a ring for the line
-        strip(at, at + 1, -1, 1, wrap, 0.45)
-        x, y, nx, ny, h = places[at]
-        if at > 5:
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(metal), 1.1))
-            p.drawEllipse(QPointF(x - flip * nx * (h + 1.9), y - flip * ny * (h + 1.9)), 1.8, 1.8)
-            p.setPen(Qt.PenStyle.NoPen)
-    x, y, nx, ny, h = places[7]  # the reel under the rod: a foot, a round spool and its handle
-    rx, ry = x - flip * nx * (h + 5.0), y - flip * ny * (h + 5.0)
-    p.setPen(QPen(QColor(metal).darker(150), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawLine(QPointF(x, y), QPointF(rx, ry))
-    p.setPen(Qt.PenStyle.NoPen)
-    shade = QRadialGradient(QPointF(rx - 2, ry - 2.4), 9)
-    shade.setColorAt(0.0, QColor(metal).lighter(150))
-    shade.setColorAt(0.5, QColor(metal))
-    shade.setColorAt(1.0, QColor(metal).darker(230))
-    p.setBrush(shade)
-    p.drawEllipse(QPointF(rx, ry), 6.0, 6.0)
-    p.setBrush(QColor(28, 26, 30, 170))
-    p.drawEllipse(QPointF(rx, ry), 3.5, 3.5)
-    p.setBrush(QColor(metal).lighter(135))
-    p.drawEllipse(QPointF(rx, ry), 1.5, 1.5)
-    p.setPen(QPen(QColor(metal).lighter(120), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawLine(QPointF(rx, ry), QPointF(rx + 5.6, ry + 4.2))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(grip).darker(120))
-    p.drawEllipse(QPointF(rx + 6.0, ry + 4.5), 1.9, 1.9)
-    return places[-1][0], places[-1][1]
+        places.append((ax + ux * t + px * t ** flex, ay + uy * t + py * t ** flex))
+    image = _RODS.get(kind)
+    if image is None:
+        image = QImage(str(RODS_ART / f"{kind}.webp"))
+        _RODS[kind] = image
+    if image.isNull() or full < 2.0:
+        return places[-1]
+    butt, end, middle = ROD_PICTURE
+    each = (end - butt) / steps  # of the picture, per slice
+    fat = max(full / (end - butt), 0.42)  # seen small, it keeps enough thickness to read
+    high = image.height()
+    for i in range(steps):
+        (x0, y0), (x1, y1) = places[i], places[i + 1]
+        long = math.hypot(x1 - x0, y1 - y0)
+        first = butt + each * i - (butt if i == 0 else 0.0)  # the first slice takes the butt cap with it
+        wide = each + (butt if i == 0 else 0.0) + (image.width() - end if i == steps - 1 else 0.0)
+        scale = long / each
+        p.save()
+        p.translate(x0, y0)
+        p.rotate(math.degrees(math.atan2(y1 - y0, x1 - x0)))
+        p.drawImage(QRectF(-(butt * scale if i == 0 else 0.0), -middle * fat, wide * scale + 0.7, high * fat),
+                    image, QRectF(first, 0.0, wide + 0.7 / scale, high))
+        p.restore()
+    return places[-1]
 
 
 def _line(p, tip, end, sag: float, alpha: int = 170, shake: float = 0.0, tint=None) -> None:
