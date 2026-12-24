@@ -659,6 +659,24 @@ PANE_TITLE = mix(PANEL, RAISED, 0.6) if luminance(PANEL) < 0.5 else mix(PANEL, P
 HEADER_HUES = {"search": "#5560e8", "menu": "#8a55d6", "settings": "#e8702e"}
 # "Where you are" (the picked side of Live | Build): silver in Dark, charcoal in Light, never a job colour.
 PICK_FILL = "#e3ebe6" if mode_in_use != "light" else "#3c4a44"
+
+
+def _in_theme_hue(color: str, like: str) -> str:
+    """`color` with `like`'s hue (its own lightness and saturation): the pick pill in each theme's own tint
+    (Petal, themes in the flat look) instead of one grey-green in all ten. A grey `like` leaves it as it is."""
+    import colorsys
+
+    try:
+        hue, _l, sat = colorsys.rgb_to_hls(*_rgb(like))
+        _h, light, own_sat = colorsys.rgb_to_hls(*_rgb(color))
+    except (TypeError, ValueError):
+        return color
+    if sat < 0.04:
+        return color
+    return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, own_sat))
+
+
+PICK_FILL = _in_theme_hue(PICK_FILL, PANE_TITLE if isinstance(globals().get("PANE_TITLE"), str) else BG)
 PICK_TEXT = "#14201a" if mode_in_use != "light" else "#fffffb"  # (a hair off white: see _own)
 
 
