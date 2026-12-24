@@ -228,10 +228,15 @@ class _PairScreenState extends State<PairScreen> {
 
   Widget _how(BuildContext context) {
     final tight = small(context);
+    // a shorter phone (iPhone SE): Pip gives up height and the page its extra line, so every way in stays in sight
+    final media = MediaQuery.of(context);
+    final room = media.size.height - media.padding.vertical;
+    final short = !tight && room < 792;
+    final close = tight || short;
     Widget way(Key key, IconData icon, Color color, String title, String sub, VoidCallback onTap) => KitRow(
       key: key,
-      big: !tight,
-      leading: KitTile(icon, color, size: tight ? 38 : 46),
+      big: !close,
+      leading: KitTile(icon, color, size: close ? 38 : 46),
       title: title,
       sub: sub,
       onTap: onTap,
@@ -259,13 +264,13 @@ class _PairScreenState extends State<PairScreen> {
     // only option")
     return EvenPage(
       spread: MainAxisAlignment.center,
-      gap: 26,
+      gap: short ? 12 : 26,
       children: [
         _title(
           context,
-          top: Image.asset('assets/pip/hello.png', height: tight ? 72 : 170),
+          top: Image.asset('assets/pip/hello.png', height: tight ? 72 : (room - 555).clamp(72, 170)),
           t("Let's Get Started"),
-          tight ? null : t('Pick one. You can change it any time.'),
+          close ? null : t('Pick one. You can change it any time.'),
         ),
         Group(
           keep: true,
@@ -274,7 +279,7 @@ class _PairScreenState extends State<PairScreen> {
             children: [
               Builder(
                 builder: (context) => Padding(
-                  padding: EdgeInsets.fromLTRB(PaneSide.of(context), tight ? 10 : 14, PaneSide.of(context), 12),
+                  padding: EdgeInsets.fromLTRB(PaneSide.of(context), close ? 10 : 14, PaneSide.of(context), 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -282,8 +287,8 @@ class _PairScreenState extends State<PairScreen> {
                         t('On your PC, open Tools > Phone Companion. It shows a code.'),
                         style: TextStyle(color: Canopy.muted, fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.3),
                       ),
-                      SizedBox(height: tight ? 8 : 12),
-                      if (canScan) ...[scan, SizedBox(height: tight ? 6 : 10)],
+                      SizedBox(height: close ? 8 : 12),
+                      if (canScan) ...[scan, SizedBox(height: close ? 6 : 10)],
                       type,
                     ],
                   ),
