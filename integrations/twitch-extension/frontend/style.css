@@ -35,6 +35,15 @@ body.light {
 /* overflow-wrap: a name or word too long for its line breaks, it never runs out of its box */
 body { margin: 0; color: var(--text); background: var(--bg); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 body.overlay { background: transparent; }
+/* in the Twitch app (mobile.html): the same pages, the phone's full width. Typing boxes are 16 px so iOS doesn't zoom
+   the page when one is tapped; the window stops short of the phone's rounded corners and home bar */
+body.mobile { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+body.mobile #app { height: 100vh; height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
+body.mobile input, body.mobile textarea, body.mobile select { font-size: 16px; }
+/* on the video's side bar (component.html): the same pages in Twitch's own box, which sets the size */
+body.component #app { height: 100vh; }
+/* these two come in many widths: a tile is never narrower than in the 318 px panel (its name and price fit) */
+body.mobile .grid, body.component .grid { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
 button { font: inherit; color: inherit; cursor: pointer; }
 .quiet { color: var(--quiet); }
 .small { font-size: 12px; margin: 8px 0 0; }
@@ -518,4 +527,27 @@ body.light .quiz-tile { color: var(--points-text); }
 .quiz-send .pill { padding: 9px 16px; }
 .quiz-send button { flex: 0 0 auto; }
 .quiz-mine b { white-space: nowrap; }
-.quiz-teams li > b { flex: 0 0 62px; text-align: right; }
+
+/* phone and component widths vary: a tile's two prices (points, Bits) always sit one above the other, never squeezed
+   side by side against the tile's edges */
+body.mobile .cell small.points, body.mobile .cell small.bits,
+body.component .cell small.points, body.component .cell small.bits { display: table; margin: 2px auto 0; }
+/* on a phone: three bigger tiles a row, and prices big enough to read at arm's length (the whole tile is the
+   button; its prices are labels, the points or Bits choice is the row below the tiles) */
+body.mobile .grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+body.mobile .cell small.points, body.mobile .cell small.bits { font-size: 13px; padding: 3px 9px; margin-top: 5px; }
+body.mobile .cell small.points.big { font-size: 12px; padding: 3px 7px; }
+body.mobile .cell small.points.huge { font-size: 11px; padding: 3px 5px; }
+body.mobile .cell small.points.big::before, body.mobile .cell small.points.huge::before { font-size: 9px; }
+body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
+.quiz-board li .quiz-tiles { flex: none; }  /* the value tiles sit on the right edge at every width */
+/* a price you only read (on a tile: the whole tile is the button) is flat: one colour, no light line, no shading,
+   no darker rim. A price you press stays the raised gold or purple pill */
+.cell small.points { background: #f2b53a; border-color: #f2b53a; box-shadow: none; }
+.cell small.bits { background: #8b4dff; border-color: #8b4dff; box-shadow: none; }
+/* a view narrower than the 318 px panel (a small component, a narrow phone side bar): the six tabs still fit one
+   row without sliding */
+@media (max-width: 317px) {
+  #tabs { padding: 8px 3px; }
+  #tabs button { font-size: 11.5px; padding-left: 7px; padding-right: 7px; }
+}
