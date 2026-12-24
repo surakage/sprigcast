@@ -685,6 +685,10 @@ class RewardsWindow(CardDialog):
         for chip in self.views.group.buttons():
             chip.setMinimumHeight(30)
         self.views.group.idClicked.connect(lambda i: self.show_view(("rewards", "queues")[i]))
+        from sprigcast.app.segmented import same_width
+
+        same_width(self.places.group.buttons())  # (user 2026-12-24 "make sure they stay flush") in their own look
+        same_width(self.views.group.buttons())
         title.insertWidget(3, self.views)
         title.insertSpacing(4, 10)
         title.insertWidget(5, self.places)

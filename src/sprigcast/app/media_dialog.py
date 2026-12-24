@@ -115,6 +115,10 @@ class Choice(QWidget):
             self.group.addButton(chip, len(self.values))
             self.values.append(value)
             row.addWidget(chip, 1 if stretch else 0)
+        if pill and len(self.values) == 2:  # (user 2026-12-24 "make sure they stay flush") two sides, one width
+            from sprigcast.app.segmented import same_width
+
+            same_width(self.group.buttons())
         if not stretch:
             self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.set_value(current)
