@@ -17,10 +17,11 @@ community.say = lambda *a, **k: None
 cw.crown_holder = lambda now=None: ""
 drawn.wanted = lambda: False
 s = {**cw.ChatWalkersSource.defaults, "size": 200}
+cw.needs_partner = lambda key, settings: False  # (Starter Critters would keep a viewer with no partner off the stage)
 crowd = cw.Crowd()
 rnd = random.Random(2)
 a, b = crowd.come("twitch:1", "Fern", 0.0, s, rnd), crowd.come("twitch:2", "Hoot", 0.0, s, rnd)
-a.num = b.num = 83
+a.num = b.num = int(os.environ.get("NUM", "83"))
 a.glimmer, b.glimmer = False, True
 W, H, FPS = 1280, 720, 24
 ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
