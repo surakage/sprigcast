@@ -255,7 +255,7 @@ class FaceFeed:
         live = (ctypes.c_uint64 * max(1, len(self._canvases)))(*self._canvases)
         lib.sc_faces_live(live, len(self._canvases))
         rate = int(getattr(faces, "RATE", RATE))
-        most = int(getattr(faces, "MOST", MOST))
+        most = MOST  # not faces.MOST: that is how many it keeps (8), and each face asked for costs a look
         detail = 1 if getattr(faces, "DETAIL", False) else 0
         self._cameras = {}
         for source in collection.sources:
