@@ -69,6 +69,7 @@ export const BITS_SKU = /^(catch|throw|snap|boost|draw)-\d{1,5}$/;
 // Doodle Patch: one viewer drawing, as a data URL (the extension's 480 x 270 pad), kept apart from the acts until
 // SprigCast takes it; at most DRAWINGS_KEPT wait at once, each at most DRAWING_KEEP_MS
 export const MAX_DRAWING = 32 * 1024;
+const MAX_ACT_READ = 1024 * 1024;  // the most of an act body the helper reads at all
 export const DRAWINGS_KEPT = 40;
 export const DRAWING_KEEP_MS = 10 * 60 * 1000;
 const DRAWING_URL = /^data:image\/(webp|png);base64,[A-Za-z0-9+/]+={0,2}$/;
@@ -523,13 +524,16 @@ export class ChannelData {
       if (!row.id || !(row.top || row.bottom)) return "pick a picture and write a caption";
     } else if (kind === "drawing") {  // Doodle Patch: Small Corner for points, Big Card and Spotlight for Bits
       row.style = DRAWING_STYLES.includes(body.style) ? body.style : "";
+      // Bits already used never stop here: the row goes on (a Big Card when the style is wrong, no picture when
+      // the picture is bad) and SprigCast saves the turn in the viewer's Pouch
+      if (bits && (!row.style || row.style === "corner")) row.style = "card";
       if (!row.style) return "pick how your drawing shows";
-      if (bits && row.style === "corner") return "a Small Corner is for points";
-      if (body.saved === true) row.saved = true;  // a turn saved from a Big Card or Spotlight (SprigCast checks it)
+      if (body.saved === true && !bits) row.saved = true;  // a turn saved from a Big Card or Spotlight (SprigCast checks it)
       if (row.style !== "corner" && !bits && !row.saved) return "that one is for Bits";
       const url = body.picture;
-      if (typeof url !== "string" || url.length > MAX_DRAWING || !DRAWING_URL.test(url)) return "that drawing is too big or isn't a picture";
-      row.id = await this.keepDrawing(url, now);
+      const good = typeof url === "string" && url.length <= MAX_DRAWING && DRAWING_URL.test(url);
+      if (!good && !bits) return "that drawing is too big or isn't a picture";
+      row.id = good ? await this.keepDrawing(url, now) : "";
     } else if (kind === "bingo") {
       row.round = short(body.round, 20);
       if (!row.round) return "no game of Critter Bingo is on";
@@ -562,7 +566,23 @@ export class ChannelData {
     while (kept.length > DRAWINGS_KEPT) old.push(kept.shift());
     await this.storage.put({ [`drawing:${id}`]: url, drawings: kept });
     if (old.length) await this.storage.delete(old.map(([k]) => `drawing:${k}`));
+    // wake up by the time this one is due to go, even if no other drawing comes (alarm() sweeps)
+    const due = now + DRAWING_KEEP_MS;
+    const alarm = await this.storage.getAlarm();
+    if (alarm === null || alarm === undefined || alarm > due) await this.storage.setAlarm(due);
     return id;
+  }
+
+  // Drawings older than DRAWING_KEEP_MS go; the time the next one is due, or 0 when none wait
+  async sweepDrawings(now = Date.now()) {
+    const all = (await this.storage.get("drawings")) || [];
+    const kept = all.filter(([, at]) => now - at < DRAWING_KEEP_MS);
+    const old = all.filter(([, at]) => now - at >= DRAWING_KEEP_MS);
+    if (old.length) {
+      await this.storage.delete(old.map(([k]) => `drawing:${k}`));
+      await this.storage.put("drawings", kept);
+    }
+    return kept.length ? Math.min(...kept.map(([, at]) => at)) + DRAWING_KEEP_MS : 0;
   }
 
   // SprigCast takes a drawing once: it's deleted here as it goes
@@ -640,7 +660,7 @@ export class Channel {
     if (op === "set-key") {
       await this.data.setKey(body.key, now);
       await this.data.touch(now);
-      await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      await this.forgetLater(now);
       return reply({ ok: true });
     }
     if (op === "pairing") return reply(await this.data.pairing());
@@ -652,7 +672,7 @@ export class Channel {
     if (op === "snapshot") {
       await this.data.setSnapshot(body.text);
       await this.data.touch(now);
-      await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      await this.forgetLater(now);
       if (now - this.lastSent >= 1000) {
         this.lastSent = now;
         await broadcast(this.env, body.channel, await this.data.shown()).catch(() => false);
@@ -662,7 +682,7 @@ export class Channel {
     if (op === "setup") {
       await this.data.setSetup(body.parts);
       await this.data.touch(now);
-      await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      await this.forgetLater(now);
       return reply({ ok: true });
     }
     if (op === "settings") {
@@ -704,7 +724,7 @@ export class Channel {
     if (op === "schedule") {
       await this.data.setSchedule(body.schedule);
       await this.data.touch(now);
-      await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      await this.forgetLater(now);
       return reply({ ok: true });
     }
     if (op === "told") {
@@ -724,10 +744,20 @@ export class Channel {
     return reply({ error: "not found" }, 404);
   }
 
+  // The 30 day forget moves on, but a sooner alarm (a drawing due to go) stays
+  async forgetLater(now) {
+    const alarm = await this.state.storage.getAlarm();
+    const forget = now + FORGET_AFTER_MS;
+    await this.state.storage.setAlarm(alarm && alarm > now && alarm < forget ? alarm : forget);
+  }
+
   async alarm() {
+    const now = Date.now();
     const seen = (await this.state.storage.get("seen")) || 0;
-    if (Date.now() - seen >= FORGET_AFTER_MS) await this.state.storage.deleteAll();
-    else await this.state.storage.setAlarm(seen + FORGET_AFTER_MS);
+    if (now - seen >= FORGET_AFTER_MS) return this.state.storage.deleteAll();
+    const next = await this.data.sweepDrawings(now);  // a drawing nobody took goes after DRAWING_KEEP_MS
+    const forget = seen + FORGET_AFTER_MS;
+    await this.state.storage.setAlarm(next ? Math.min(next, forget) : forget);
   }
 }
 
@@ -878,7 +908,9 @@ export default {
       const stub = channelStub(env, claims.channel_id);
       if (path === "/v1/told") return ask(stub, "told", { user: claims.user_id });
       const text = await request.text();
-      if (text.length > MAX_DRAWING + 4096) return reply({ error: "too big" }, 413);
+      // never read past MAX_ACT_READ (the extension never sends that); a drawing too big for MAX_DRAWING goes
+      // on to act(), so Bits already used for it end as a saved turn and are never lost here
+      if (text.length > MAX_ACT_READ) return reply({ error: "too big" }, 413);
       let act = {};
       try {
         act = JSON.parse(text) || {};
@@ -886,6 +918,8 @@ export default {
         return reply({ error: "not JSON" }, 400);
       }
       if (text.length > 4096 && act.kind !== "drawing") return reply({ error: "too big" }, 413);  // only a drawing is big
+      if (text.length > MAX_DRAWING + 4096 && !act.receipt) return reply({ error: "too big" }, 413);
+      if (typeof act.picture === "string" && act.picture.length > MAX_DRAWING) act.picture = "";  // act() says why
       const receipt = act.receipt;
       delete act.receipt;
       delete act.bits;  // only a checked receipt says Bits were used
