@@ -4,11 +4,11 @@ the rod is held in every picture, which way it points, and whether it goes in fr
 import json, math, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import raccoon as R
 import film as FL
+R = FL.R  # CRITTER=<module> picks the critter
 from stage import Stage
 
-NAME = "pilfurr"
+NAME = FL.NAME
 W, H, UNIT, SS = 360, 380, 150, int(os.environ.get("SS", 2))
 AT, FRM = np.array([0, 0, 1.0]), np.array([0, -10, 2.1])
 YAW = math.radians(212)
@@ -84,7 +84,7 @@ def px(pt):
 
 out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
-R_M = m = R.build(cache=os.path.dirname(os.path.abspath(__file__)) + "/pilfurr.npz")
+R_M = m = R.build(cache=os.path.dirname(os.path.abspath(__file__)) + f"/{NAME}.npz")
 M = FL.rotz(YAW).astype(np.float64)
 palm = R.ARM[1]["Wr"] + .055 * R.ARM[1]["d"]
 near = np.nonzero(np.linalg.norm(m.V - palm, axis=1) < .105)[0]
