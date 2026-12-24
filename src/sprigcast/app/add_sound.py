@@ -278,10 +278,13 @@ class KindTile(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         picked = self.isChecked()
-        edge = theme.TEXT_BRIGHT if picked else theme.ACCENT if self.hasFocus() else theme.CARD_EDGE
-        p.setBrush(QColor(theme.RAISED_HOVER if self.underMouse() and not picked else theme.RAISED))
-        p.setPen(QPen(QColor(edge), 2 if picked else 1))
-        p.drawRoundedRect(self.rect().toRectF().adjusted(1.5, 1.5, -1.5, -1.5), 14, 14)
+        # (0.8 flat, Petal pc-08) only the picked kind has a box (raised, pearl edge); the others lie flat on the
+        # pop-up, lit on hover, ringed green when they have the keyboard
+        if picked or self.underMouse() or self.hasFocus():
+            edge = theme.TEXT_BRIGHT if picked else theme.ACCENT if self.hasFocus() else theme.PANE_LINE
+            p.setBrush(QColor(theme.RAISED))
+            p.setPen(QPen(QColor(edge), 2 if picked else 1))
+            p.drawRoundedRect(self.rect().toRectF().adjusted(1.5, 1.5, -1.5, -1.5), 12, 12)
         self.mark.paint(p, 14, (self.height() - 32) // 2, 32, 32)
         name, small = self._fonts()
         left, room = 58, self.width() - 58 - 10
@@ -309,11 +312,13 @@ class SoundRow(QFrame):
     def __init__(self, name: str, small: str, tip: str = "", meter: bool = True):
         super().__init__()
         self.setObjectName("soundRow")
-        self.setStyleSheet(f"#soundRow {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 12px; }}"
+        # (0.8 flat) a line on the pop-up, split from the next by a hairline: no card
+        self.setStyleSheet(f"#soundRow {{ background: transparent; border: none; border-bottom: 1px solid"
+                           f" {theme.PANE_LINE}; border-radius: 0px; }}"
                            "#soundRow QLabel { background: transparent; }")
         self.setFixedHeight(self.TALL)  # five of them fit whole under the four kinds
         row = QHBoxLayout(self)
-        row.setContentsMargins(14, 0, 12, 0)
+        row.setContentsMargins(2, 0, 2, 0)
         row.setSpacing(16)
         words = QVBoxLayout()
         words.setSpacing(0)
@@ -344,9 +349,10 @@ class SoundRow(QFrame):
         self.add.setAutoDefault(False)
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add.clicked.connect(self.added)
-        self.chip = QLabel("✓ " + tt("In Use"))
-        self.chip.setStyleSheet(f"QLabel {{ background: {theme.CHROME}; color: {theme.LABEL}; border-radius: 12px;"
-                                " padding: 4px 10px; font-size: 12px; font-weight: 700; }")
+        self.chip = QLabel("✓ " + tt("In Use"))  # (0.8 flat) a quiet status: an outline, no fill
+        self.chip.setStyleSheet(f"QLabel {{ background: transparent; color: {theme.TEXT}; border: 1px solid"
+                                f" {theme.PANE_LINE}; border-radius: 13px; padding: 3px 10px; font-size: 12px;"
+                                " font-weight: 700; }")
         self.chip.setFixedHeight(26)
         self.chip.hide()
         ends.addWidget(self.add)
@@ -427,22 +433,12 @@ class AddSoundSheet(CardDialog):
         self._finder = _Finder(self)
         self._finder.found.connect(self._listed)
 
-        top = QHBoxLayout()
-        top.setSpacing(10)
-        self.body.removeWidget(self.heading)
-        self.heading.setWordWrap(False)
-        top.addWidget(self.heading)
-        mark = QLabel()
-        mark.setPixmap(icons.tile_icon("mixer", "orange", 24).pixmap(24, 24))
-        mark.setStyleSheet("background: transparent;")
-        top.addWidget(mark)
-        top.addStretch(1)
-        self.body.addLayout(top)
+        self.flat_shell(("mixer", "orange"))  # (0.8 flat) head bar: the tile, then the title
 
         # (Petal's Build pop-ups, user OK 2026-12-22) the 4 kinds as a row of tiles across the top, the list under
         # them the sheet's full width: no tall side column
         kinds = QHBoxLayout()
-        kinds.setSpacing(10)
+        kinds.setSpacing(8)
         self.tiles: dict[str, KindTile] = {}
         for key, name, small, tile in KINDS:
             made = self.tiles[key] = KindTile(name, small, tile)
@@ -452,8 +448,16 @@ class AddSoundSheet(CardDialog):
             made.setMinimumWidth(made.minimumSizeHint().width())
             kinds.addWidget(made, 1)
         self.body.addLayout(kinds)
-        right, side = section(spacing=10)
-        side.setContentsMargins(14, 14, 14, 14)
+        # (0.8 flat) the list lies on the pop-up: a title line over a hairline, flat rows under it
+        rule = QFrame()
+        rule.setFixedHeight(1)
+        rule.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        self.body.addWidget(rule)
+        right = QWidget()
+        right.setStyleSheet("background: transparent;")
+        side = QVBoxLayout(right)
+        side.setSpacing(0)
+        side.setContentsMargins(0, 0, 0, 0)
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         self.title = section_title("")
@@ -461,7 +465,13 @@ class AddSoundSheet(CardDialog):
         self.count.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
         head.addWidget(self.title, 1)
         head.addWidget(self.count)
-        side.addLayout(head)
+        heading = QWidget()
+        heading.setObjectName("soundListHead")
+        heading.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        heading.setStyleSheet(f"#soundListHead {{ background: transparent; border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        head.setContentsMargins(2, 0, 2, 10)
+        heading.setLayout(head)
+        side.addWidget(heading)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -470,14 +480,15 @@ class AddSoundSheet(CardDialog):
         # up to six rows before it scrolls, fewer when the screen is short; a page with
         # less is that much shorter, so the card never holds an empty patch
         # (the default mic and five more; whole rows only, so the bar shows just when some hide, Petal 2026-12-23)
-        rows = 6 if room is None else max(2, min(6, (room.height() - 430 + 8) // (SoundRow.TALL + 8)))
-        self.most = rows * SoundRow.TALL + (rows - 1) * 8
+        rows = 6 if room is None else max(2, min(6, (room.height() - 430) // SoundRow.TALL))
+        self.most = rows * SoundRow.TALL
         side.addWidget(self.scroll, 1)
         foot = QHBoxLayout()
         foot.setSpacing(10)
+        foot.setContentsMargins(2, 12, 2, 0)
         self.note = QLabel()
         self.note.setWordWrap(True)
-        self.note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 12px; background: transparent;")
+        self.note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 12px; background: transparent;")
         foot.addWidget(self.note, 1)
         self.split = QPushButton(tt("Open App Split"))
         self.split.setStyleSheet(theme.button_style(16, "6px 18px") + SMALL_SHAPE)
@@ -490,7 +501,6 @@ class AddSoundSheet(CardDialog):
         side.addLayout(foot)
         self.body.addWidget(right, 1)
         self.done_button = self.add_buttons("Cancel", cancel=None, close=True)
-        self.button_row.setContentsMargins(24, 10, 24, 0)
         # Plays In (the same picks as a strip's Plays In, settings "blooms"): Every Bloom, the base, or only the
         # bloom open in Build. Left out with one bloom, and on Audio File (its own settings pick its blooms).
         self.bloom = open_bloom(window)
@@ -548,7 +558,7 @@ class AddSoundSheet(CardDialog):
         inner.setStyleSheet("#soundRows { background: transparent; }")
         col = QVBoxLayout(inner)
         col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(8)
+        col.setSpacing(0)  # (0.8 flat) rows on hairlines
         for widget in widgets:
             col.addWidget(widget)
         col.addStretch(1)
@@ -591,7 +601,7 @@ class AddSoundSheet(CardDialog):
         n = len(self._found[kind]) - 1
         self.count.setText(tt("{n} found", n=n))
         # (Petal 2026-12-23) Desktop says nothing here: Plays In below already says where it plays
-        self.note.setText(tt("Meters Move So You Can Tell Which Mic Is Which") if kind == MIC else "")
+        self.note.setText(tr("Meters move so you can tell which mic is which.") if kind == MIC else "")
         self.note.setVisible(kind == MIC)
         self._fill(list(self.rows.values()))
         self._show_used()

@@ -570,6 +570,42 @@ class CardDialog(QDialog):
         close.setVisible(not getattr(self, "has_cancel", False))
         return close
 
+    _flat = False
+
+    def flat_shell(self, tile: tuple[str, str] | None = None) -> None:
+        """(0.8 flat, Petal pc-08 "Flat style everywhere") the pop-up's head is a bar with its coloured tile and
+        title over one hairline, and its buttons a foot bar over another; the body between is flat, no card in it.
+        Call it before add_buttons."""
+        from sprigcast.app import icons
+
+        self._flat = True
+        holder = self._card.layout()
+        holder.setContentsMargins(0, 0, 4, 0)
+        holder.setSpacing(0)
+        self._card.setStyleSheet(f"#popCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
+                                 " border-radius: 18px; }" + theme.v1_controls())
+        head = QWidget()
+        head.setObjectName("popHead")
+        head.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        head.setStyleSheet(f"#popHead {{ background: transparent; border: none;"
+                           f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        line = QHBoxLayout(head)
+        line.setContentsMargins(24, 16, 20, 14)
+        line.setSpacing(12)
+        if tile is not None:
+            mark = QLabel()
+            mark.setPixmap(icons.tile_icon(*tile, 30).pixmap(30, 30))
+            mark.setStyleSheet("background: transparent;")
+            mark.setFixedSize(30, 30)
+            line.addWidget(mark)
+        self.body.removeWidget(self.heading)
+        self.heading.setWordWrap(False)
+        line.addWidget(self.heading, 1)
+        holder.insertWidget(0, head)
+        self._scroll.below.append((head, 0))
+        self._head = head
+        self.body.setContentsMargins(24, 14, 20, 14)
+
     def paintEvent(self, event) -> None:  # noqa: N802
         theme.paint_card_shadow(self, self._card)
 
@@ -656,6 +692,11 @@ class CardDialog(QDialog):
         bar.setObjectName("popCardButtons")
         bar.setStyleSheet("#popCardButtons { background: transparent; }")
         row.setContentsMargins(24, 10, 24, 0)
+        if self._flat:  # the foot bar over its hairline
+            bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            bar.setStyleSheet(f"#popCardButtons {{ background: transparent; border: none;"
+                              f" border-top: 1px solid {theme.PANE_LINE}; }}")
+            row.setContentsMargins(24, 12, 20, 14)
         bar.setLayout(row)
         self._card.layout().addWidget(bar)
         self._scroll.below.append((bar, max(0, self._card.layout().spacing())))
