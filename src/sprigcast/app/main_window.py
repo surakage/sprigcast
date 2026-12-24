@@ -4749,6 +4749,14 @@ class MainWindow(QMainWindow):
         entry(file_menu, "out", tt("Save Settings to a File…")).triggered.connect(lambda: self.export_settings())
         entry(file_menu, "in", tt("Load Settings from a File…")).triggered.connect(lambda: self.import_settings())
         file_menu.addSeparator()
+        if sys.platform == "darwin":
+            # (Maple, Mac 0.7-3) macOS keeps its own SprigCast › Settings… item in the app menu, and it stayed greyed
+            # with nothing behind it: this one takes its place there (Qt moves it out of File), the gear's opener.
+            # Its key stays on the window's own Ctrl+, (⌘,) shortcut, so it isn't set twice.
+            prefs = QAction(tt("Settings…"), self)
+            prefs.setMenuRole(QAction.MenuRole.PreferencesRole)
+            prefs.triggered.connect(lambda: self._open_settings())
+            file_menu.addAction(prefs)
         quit_action = QAction(line_icon("power"), tt("Quit"), self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         quit_action.triggered.connect(self.close)
