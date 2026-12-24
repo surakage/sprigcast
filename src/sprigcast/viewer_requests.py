@@ -30,7 +30,9 @@ DEFAULTS: dict[str, Any] = {"enabled": False, "list": "Sing a song, 1000\nPick m
 
 _LOCK = threading.RLock()
 _DATA: dict[str, Any] = {}
-_APPROVED: dict[str, Callable[[dict], None]] = {}  # kind -> what a yes does (Critter Memes shows the meme)
+_APPROVED: dict[str, Callable[[dict], Any]] = {}  # kind -> what a yes does (Critter Memes shows the meme); False: it
+# couldn't, so the points go back
+_DECLINED: dict[str, Callable[[dict], None]] = {}  # kind -> what a no lets go of (a meme's webcam still)
 _CHANGED: list[Callable[[], None]] = []  # windows that show the waiting list
 VERSION = [0]  # goes up with each change to what's waiting
 
@@ -77,8 +79,18 @@ def on_changed(fn: Callable[[], None]) -> None:
     _CHANGED.append(fn)
 
 
-def on_approved(kind: str, fn: Callable[[dict], None]) -> None:
+def on_approved(kind: str, fn: Callable[[dict], Any]) -> None:
     _APPROVED[kind] = fn
+
+
+def on_declined(kind: str, fn: Callable[[dict], None]) -> None:
+    _DECLINED[kind] = fn
+
+
+def poke() -> None:
+    """Something a waiting row shows changed (a meme's picture is ready, on any thread): Waiting for You looks at
+    VERSION each second and shows it again. Windows aren't called from here (it may not be their thread)."""
+    VERSION[0] += 1
 
 
 def slug(name: str) -> str:
@@ -128,22 +140,23 @@ def waiting() -> list[dict[str, Any]]:
     return list(load()["waiting"])
 
 
-def _points() -> tuple[bool, str]:
-    """(Points are on for Twitch, what they're called)."""
+def _points(place: str = "twitch") -> tuple[bool, str]:
+    """(Points are on for this place, what they're called)."""
     try:
         from sprigcast import chat_bot
 
         points = chat_bot.load()["points"]
-        return bool(points["enabled"] and "twitch" in points["places"]), str(points.get("name") or "points")
+        return bool(points["enabled"] and place in points["places"]), str(points.get("name") or "points")
     except Exception:  # noqa: BLE001 (no chat bot file yet)
         return False, "points"
 
 
-def charge(key: str, cost: int) -> str:
-    """Takes `cost` points: "" when it went (or it's free), else why not, said to the viewer."""
+def charge(key: str, cost: int, place: str = "twitch") -> str:
+    """Takes `cost` points: "" when it went (or it's free), else why not, said to the viewer. `place`: where they
+    asked from (Critter Memes' !meme on YouTube or Kick); the extension is Twitch."""
     if cost <= 0:
         return ""
-    on, unit = _points()
+    on, unit = _points(place)
     if not on:
         return f"{unit.title()} aren't on in the streamer's Chat Bot right now."
     from sprigcast import chat_bot
@@ -173,14 +186,14 @@ def lowered(key: str, amount: int, since: float) -> None:
         save()
 
 
-def ask(kind: str, key: str, name: str, what: str, cost: int, **more: Any) -> tuple[bool, str]:
+def ask(kind: str, key: str, name: str, what: str, cost: int, place: str = "twitch", **more: Any) -> tuple[bool, str]:
     """A viewer's request (or meme) for the streamer's OK: its points are taken now. (asked, what to tell them)."""
     data = load()
     if len(data["waiting"]) >= WAITING_MOST:
         return False, "The streamer has a lot waiting already. Try again later."
     if sum(1 for w in data["waiting"] if w["key"] == key) >= 3:
         return False, "You have 3 waiting already. Wait for the streamer to answer those first."
-    why = charge(key, cost)
+    why = charge(key, cost, place)
     if why:
         return False, why
     with _LOCK:
@@ -230,9 +243,12 @@ def approve(n: int) -> bool:
     fn = _APPROVED.get(row["kind"])
     if fn is not None:
         try:
-            fn(row)
-        except Exception:  # noqa: BLE001 (its plugin was taken off meanwhile: the points stay spent, it said yes)
+            shown = fn(row)
+        except Exception:  # noqa: BLE001 (its plugin hit a problem: like one taken off, the points go back)
             log.info("viewer requests: an approved %s couldn't be shown", row["kind"], exc_info=True)
+            shown = False
+        if shown is False:  # (a meme with Critter Memes off, or its webcam still gone): nothing showed, nothing spent
+            give_back(row["key"], int(row.get("cost") or 0), row.get("name", ""))
     return True
 
 
@@ -243,6 +259,12 @@ def decline(n: int) -> bool:
         return False
     give_back(row["key"], int(row.get("cost") or 0), row.get("name", ""))
     save()
+    fn = _DECLINED.get(row["kind"])
+    if fn is not None:
+        try:
+            fn(row)
+        except Exception:  # noqa: BLE001
+            log.debug("viewer requests: a declined %s couldn't let go", row["kind"], exc_info=True)
     if row["kind"] == "request":
         _say(f"@{row['name']} your request \"{row['what']}\" wasn't picked this time. Your points are back.")
     return True

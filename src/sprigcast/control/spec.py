@@ -208,6 +208,9 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("look.shake", "strength"): {"type": "string", "values": ["light", "medium", "strong"], "default": "medium"},
     ("look.tint", "strength"): {"type": "integer", "default": 100},
     ("look.stop", "look"): {"type": "string", "values": ["flash", "shake", "blur", "tint"]},
+    ("memes.show", "mood"): {"type": "string", "values": ["random", "shocked", "angry", "crying", "dizzy", "hyped",
+                                                    "love", "sleepy", "confused", "dancing", "nervous"]},
+    ("memes.show", "look"): {"type": "string", "values": ["classic", "bubble", "polaroid"]},
 
 }
 

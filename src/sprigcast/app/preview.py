@@ -486,9 +486,9 @@ class Preview(QWidget):
             # widget too was a third of the idle Mac's preview time (Bramble, build 41, 2026-12-04).
             region = QRegion(self.rect()).subtracted(QRegion(rect.toAlignedRect().adjusted(1, 1, -1, -1)))
             for part in region:
-                p.fillRect(part, QColor(theme.PANEL))
+                p.fillRect(part, QColor(theme.BG))  # (0.8) the stage's well round the picture
         else:
-            p.fillRect(self.rect(), QColor(theme.PANEL))
+            p.fillRect(self.rect(), QColor(theme.BG))
         p.save()
         band = 22 if self.show_title else 0  # zoomed in, the canvas stays under the title (when there is one)
         p.setClipRect(QRectF(0, band, self.width(), self.height() - band))

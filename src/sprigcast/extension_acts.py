@@ -58,7 +58,7 @@ def one(act: dict[str, Any], found: dict[str, dict]) -> str:
     chat_bot.refund(key, part, name)
     chat_bot.save_points()
     viewer_requests.lowered(key, part, since)
-    return f"{text[:150]} Subscriber perk: {part:,} {viewer_requests._points()[1]} back."
+    return f"{text[:150]} Subscriber perk: {part:,} {viewer_requests._points("twitch")[1]} back."
 
 
 def boost(act: dict[str, Any], found: dict[str, dict], key: str, name: str) -> str:
@@ -112,7 +112,9 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
     if kind == "stamp":
         return module.from_stamp(key, name, bits=bits)
     if kind == "meme":
-        return module.from_viewer(key, name, str(act.get("id", "")), str(act.get("top", "")), str(act.get("bottom", "")))
+        return module.from_viewer(key, name, str(act.get("id", "")), str(act.get("top", "")), str(act.get("bottom", "")),
+                                  mood=str(act.get("mood") or "random"), credit=act.get("credit") is not False,
+                                  bits=bits, saved=act.get("saved") is True)
     if kind == "guess":
         return module.extension_guess(key, name, str(act.get("word", "")))
     return module.from_viewer(key, name, str(act.get("round", "")))
@@ -132,6 +134,9 @@ def _kept(key: str, name: str, kind: str, item: str, bits: int, part: str = "") 
     if kind == "catch":
         acorn_extras.pouch_add(key, "basket", 1, name)
         return f"Thanks for the {bits} Bits! Your Basket is saved: it's thrown the next time you press Catch."
+    if kind == "meme":  # Snap the Streamer
+        acorn_extras.pouch_add(key, "snap", 1, name)
+        return f"Thanks for the {bits} Bits! Your snap is saved: use it when Critter Memes is on."
     known = item if item and (item.startswith(("sp:", "my:")) or item.isalpha()) else "acorn"
     acorn_extras.pouch_add(key, known[:40] if kind == "throw" else "acorn", 1, name)
     return f"Thanks for the {bits} Bits! It's in your Pouch: throw it when Acorn Toss is on."

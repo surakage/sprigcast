@@ -30,9 +30,9 @@ def wallet(monkeypatch):
     monkeypatch.setattr(chat_bot, "points_of", lambda key: points.get(key, 0))
     monkeypatch.setattr(chat_bot, "refund", lambda key, n, name="": points.__setitem__(key, points.get(key, 0) + n))
     monkeypatch.setattr(chat_bot, "save_points", lambda: None)
-    monkeypatch.setattr(viewer_requests, "_points", lambda: (True, "leaves"))
+    monkeypatch.setattr(viewer_requests, "_points", lambda place="twitch": (True, "leaves"))
 
-    def charge(key, cost):
+    def charge(key, cost, place="twitch"):
         if points.get(key, 0) < cost:
             return "Not enough."
         points[key] -= cost
