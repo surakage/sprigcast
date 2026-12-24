@@ -46,7 +46,7 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "now_playing", "name": "Now Playing", "version": 70, "adds": "Source",
+PLUGIN = {"id": "now_playing", "name": "Now Playing", "version": 71, "adds": "Source",
           "works_with": "Spotify, YouTube Music or a browser (Windows only)", "systems": ["win32"],
           "about": "The song you're playing in Spotify, YouTube Music or a browser, with its cover, a time bar and "
                    "sound bars. No keys needed.",
@@ -419,7 +419,7 @@ _FAMILIES = threading.local()  # the font the card being drawn uses (its look's)
 
 def _look_of(settings: dict[str, Any]) -> style.Style:
     """The card's look (colours, font, corners, custom look), and its font for the drawing on this thread."""
-    st = style.resolve(settings, LOOK_BASE)
+    st = style.resolve(settings, LOOK_BASE, calendar=True)
     _FAMILIES.families = st.families()
     return st
 

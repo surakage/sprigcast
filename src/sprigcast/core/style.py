@@ -552,11 +552,15 @@ def _rule(what: str, value: str) -> Any:
 
 # Resolving -----------------------------------------------------------------------------------------------
 
-def resolve(settings: dict[str, Any], base: dict[str, Any] | None = None) -> Style:
+def resolve(settings: dict[str, Any], base: dict[str, Any] | None = None, calendar: bool = False) -> Style:
     """The look these settings ask for. base: the plugin's own defaults (its colours, corners). Never raises:
-    anything that isn't valid falls back to the plugin's own look."""
+    anything that isn't valid falls back to the plugin's own look. calendar: the cards (core/cards.py): with
+    nothing set they follow the season. Chat, captions and the ticker have looks of their own and stay as
+    they were."""
     base = base or {}
     try:
+        if not calendar and not str(settings.get("custom_look") or "").strip():
+            return _resolve(_items({**settings, "custom_look": _CANOPY_GLASS}, base), _items(base, {}))
         return _resolve(_items(_today(settings, base), base), _items(base, {}))
     except Exception:  # noqa: BLE001
         return Style()
@@ -971,6 +975,8 @@ def _look(group: str, name: str, text: str, card: str, accent: str, custom: str,
 
 LOOKS: dict[str, dict[str, str]] = {}
 # Night Canopy is every plugin's own look: blank, so a new card matches it; its glass is NIGHT_CANOPY (resolve)
+# the glass every other overlay (chat, captions, ticker, Instant Replay's wipe) has with nothing set
+_CANOPY_GLASS = glass("#d8b24c80", "#2a5a40b3", "#0e1411d9", label="#d8b24c", eyebrow="#4fc3f7", track="#ffffff26")
 NIGHT_CANOPY = flat("#43554b", "#1a2520f5", label="#d8b24c", eyebrow="#4fc3f7", track="#ffffff26",
                     extra="scene: canopy")
 _look("Basic", "Night Canopy", "", "", "", NIGHT_CANOPY, corners="")

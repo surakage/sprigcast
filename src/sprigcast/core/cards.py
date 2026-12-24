@@ -48,13 +48,13 @@ MOON = "#dfeee6"
 
 FAMILIES = list(style.OWN_FONT)  # Nunito, then this system's own (core/system_fonts.py)
 LOOK_BASE = {"text_color": TEXT, "card_color": CARD, "accent_color": ACCENT, "corners": "leaf"}
-PLAIN = style.resolve({}, LOOK_BASE)
+PLAIN = style.resolve({}, LOOK_BASE, calendar=True)
 SMALL_PARTS = ("label", "date", "line")  # what "hide:" calls the small words
 
 
 def look_of(settings: dict[str, Any]) -> style.Style:
     """The card's look from a plugin's settings (cached: free to ask every frame)."""
-    return style.resolve(settings, LOOK_BASE)
+    return style.resolve(settings, LOOK_BASE, calendar=True)
 
 
 def _badge_shown(look: style.Style, art: bool = False) -> bool:
