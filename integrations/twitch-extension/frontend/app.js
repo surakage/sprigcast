@@ -1040,7 +1040,7 @@ function drawMemes(view) {
   if (!CALM && (picks.find(([id]) => id === state.meme) || [])[2]) {  // a film clip: moves here once picked, never in the grid
     const film = preview.querySelector("img");
     film.dataset.always = "1";
-    if (document.hidden) film.classList.add("resting");
+    if (document.hidden || panelHidden) film.classList.add("resting");
     else comeAlive(film, true);
   }
   const keep = () => {
