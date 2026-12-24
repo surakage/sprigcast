@@ -1,24 +1,36 @@
 """Critter Catch: wild Village Critters wander onto the stream now and then, and viewers throw Baskets to catch them.
 
-Add Critter Catch (+ → Plugins → Critter Catch) and connect Twitch (Settings › Going Live › Destinations). It's for Twitch only (user
-2026-12-06): while you're live and signed in to Twitch a critter wanders in every 6 to 12 minutes (Shortest / Longest
-wait) and stays a while (Common 90 s, Uncommon 75, Rare 60, Guardian 120). Viewers throw a Jar by typing !catch in
-Twitch chat (YouTube and Kick chat are left alone; Seconds between a viewer's throws, 30), or with channel point rewards SprigCast makes (its own, so it may refund them): Throw a Jar
-(500), Throw a Honey Jar (1,500, 1.5 times the catch chance) and Throw a Moon Jar (4,000, 2.5 times), each
-renamed with its own setting (Jar reward name...; a rename on Twitch stays too). The rewards are open only while
-a critter is on screen; one that can't throw (the critter just left, you caught it already) is refunded.
+Add Critter Catch (+ → Plugins → Critter Catch) and connect Twitch, YouTube or Kick (Settings › Going Live › Destinations). While
+you're live a critter wanders in every 6 to 12 minutes (Shortest / Longest wait) and stays a while (Common 90 s,
+Uncommon 75, Rare 60, Guardian 120). Viewers throw Baskets: on Twitch with the channel point Baskets you pick in
+Tools → Rewards (Basket, Honey Basket 1.5 times the catch chance, Moon Basket 2.5 times), or the Catch button in the
+SprigCast Twitch extension (Bits), and by typing !catch only if Twitch Chat Throws Too is on; on YouTube by typing
+!catch (Seconds between a viewer's throws, 30); on Kick with its channel rewards. The Basket rewards are open only
+while a critter is on screen; one that can't throw (the critter just left, you caught it already) is refunded.
 
-Each throw is rolled: the critter's catch rate times the Jar, at most Highest catch chance (90%; Guardians 25%).
-Everyone whose Jar lands adds it to their Field Journal (or only the first, then it leaves). A miss can scare it off
+Each throw is rolled: the critter's catch rate times the Basket, at most Highest catch chance (90%; Guardians 25%).
+Everyone whose Basket lands adds it to their Field Journal (or only the first, then it leaves). A miss can scare it off
 (Common 5%, Uncommon 10%, Rare 15%, Guardian 20%). Visits are shared Common 55, Uncommon 30, Rare 12, Guardian 3, at
 most 3 Guardians a month, and about 1 in 200 is a shiny Glimmer (a little harder to catch). Field Journals never
 reset; monthly catches start again on the 1st (Reset Each Month, on; off, they keep adding up), and the month's top
 Keeper is kept. Right-click the leaf → Reset This Month (or its hotkey) starts them again by hand.
 
 Chat: !catch, !catch journal (or !catch dex: the Critter Dex, by rarity), !catch top, !catch info Moplet (its
-guide entry, once caught). A critter already in someone's Field Journal is said and not thrown at (their Jar's
+guide entry, once caught). A critter already in someone's Field Journal is said and not thrown at (their Basket's
 points come back), unless Catch Again is on; a Glimmer of one they have is still new. Moderators and you: !catch spawn [name], !catch end,
-!catch pause, !catch resume. Replies go to your Twitch chat.
+!catch pause, !catch resume. Replies go to the chat the throw came from.
+
+Leaves (Chat Bot Points, when Points are on): a catch pays Chat Bot Points (25), and with Rarer Critters Pay More a
+Common pays that, Uncommon 2 times, Rare 4, Guardian 10, and a Glimmer twice as much again. Field Journal milestones:
+25, 50, 100 and all 151 different critters each pay bonus Leaves once and give the Keeper a title (Sprout Keeper,
+Grove Keeper, Forest Keeper, Village Warden), said in chat, shown by !catch journal and on the extension's Field Journal.
+
+Migrations (on): about 1 visit in 10 starts a Migration, three critters one after another with a short wait between
+and twice the Rare and Guardian odds (the Guardian limit still holds). Seasonal Critters (on): the season's type turns
+up three times as often (spring Bloom, summer Ember, fall Moss, winter Night).
+
+Stream Recap: right-click the leaf → Show Recap (or its hotkey, or crittercatch.recap) shows this stream's catches,
+Glimmers and top Keeper on the stage for 20 seconds, drawn once; Recap In Chat says it in chat when the stream ends.
 
 The 151 Village Critters come from THSV StreamBridge's Critter Catch (same artist, same rules).
 
@@ -38,7 +50,7 @@ Light: a one-second look on the UI thread only while it's added; the card is pai
 helper thread; the Field Journals are a small file beside your settings.
 
 Apps: crittercatch.get, crittercatch.spawn {"critter": "Moplet"}, crittercatch.end, crittercatch.pause,
-crittercatch.resume, crittercatch.resetMonth.
+crittercatch.resume, crittercatch.resetMonth, crittercatch.recap.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -68,11 +80,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 75, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 76, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "On Twitch the extension shows your channel point Baskets and a Bits Basket button; a Bits Basket with no critter out is kept, even after a restart."}
+          "new": "Rarer critters pay more Leaves, Field Journal titles at 25, 50, 100 and 151, Migrations and seasonal critters, and a Stream Recap card."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -119,6 +131,23 @@ TOP = "Top Keepers this month: {top}"
 NO_CATCHES = "Nobody has caught a critter yet this month."
 INFO = "#{number} {critter} ({rarity} {type}): {entry}"
 NOT_CAUGHT = "{name}, you haven't caught {critter} yet."
+TITLE_LINE = " Title: {title}."
+# (user 2026-12-23 "implement them all but make sure its light weight") Leaves by rarity, Field Journal milestones,
+# Migrations, seasonal critters and the Stream Recap. All of it is a few numbers per catch or visit: no timers, no
+# pictures kept, the recap card drawn once.
+PAYS = {"common": 1, "uncommon": 2, "rare": 4, "guardian": 10}  # x the Chat Bot Points setting; a Glimmer x2
+MILESTONES = ((25, "Sprout Keeper", 100), (50, "Grove Keeper", 250), (100, "Forest Keeper", 500),
+              (151, "Village Warden", 1500))  # (different critters, title, bonus Leaves)
+MILESTONE = "{name} reached {count} critters in their Field Journal and is now a {title}! +{leaves} Leaves."
+MIGRATION_SIZE = 3  # critters in a Migration, this one included
+MIGRATION_WAIT = (20, 40)  # seconds between them
+MIGRATION_BOOST = {"rare": 2, "guardian": 2}
+MIGRATION = "A Critter Migration! {count} critters are passing through, one after another. Rare ones turn up more."
+SEASON_TYPES = {"spring": "Bloom", "summer": "Ember", "fall": "Moss", "winter": "Night"}
+SEASON_BOOST = 3
+RECAP_S = 20.0  # the Stream Recap card stays this long on the stage
+RECAP = "Critter Catch this stream: {visits}, {caught} caught{glimmers}. Top Keeper: {top}."
+NO_RECAP = "Critter Catch this stream: {visits}, nobody caught one this time."
 
 
 @dataclass(frozen=True)
@@ -184,13 +213,46 @@ def pick(settings: dict[str, Any], guardians_this_month: int, rng: random.Random
     rng = rng or random
     pool = village()
     weights = {r: number(settings, f"{r}_share", (55, 30, 12, 3)[i], 0, 1000) for i, r in enumerate(RARITIES)}
+    if STATE.migration > 0:  # a Migration: Rares and Guardians twice as often
+        weights = {r: w * MIGRATION_BOOST.get(r, 1) for r, w in weights.items()}
     if guardians_this_month >= number(settings, "guardians_per_month", 3, 0, 100):
         weights["guardian"] = 0
     allowed = [r for r in RARITIES if weights[r] > 0]
     if not allowed:
         return rng.choice(pool)
     rarity = rng.choices(allowed, [weights[r] for r in allowed])[0]
-    return rng.choice([c for c in pool if c.rarity == rarity])
+    of = [c for c in pool if c.rarity == rarity]
+    kind = season_type(time.time()) if settings.get("seasonal", True) else ""
+    if kind and any(kind in c.type for c in of):  # the season's type, three times as often
+        return rng.choices(of, [SEASON_BOOST if kind in c.type else 1 for c in of])[0]
+    return rng.choice(of)
+
+
+def season_type(wall: float) -> str:
+    """The critter type the season brings out (northern seasons by month)."""
+    month = time.localtime(wall).tm_mon
+    season = ("winter", "spring", "summer", "fall")[(month % 12) // 3]
+    return SEASON_TYPES[season]
+
+
+def pays(critter: Critter, glimmer: bool, settings: dict[str, Any]) -> int:
+    """Leaves for one catch: the Chat Bot Points setting, times its rarity with Rarer Critters Pay More, x2 Glimmer."""
+    base = int(number(settings, "chat_points", 25, 0, 100_000))
+    if not settings.get("rarer_pays_more", True):
+        return base
+    return base * PAYS.get(critter.rarity, 1) * (2 if glimmer else 1)
+
+
+def milestones(keeper: dict, count: int) -> list[tuple[int, str, int]]:
+    """The milestones this Keeper has just reached (marked reached; the newest title kept)."""
+    reached = set(keeper.get("miles") or [])
+    total = len(village())
+    new = [(min(need, total), title, leaves) for need, title, leaves in MILESTONES
+           if count >= min(need, total) and need not in reached]
+    if new:
+        keeper["miles"] = sorted(reached | {need for need, _t, _l in MILESTONES if count >= min(need, total)})
+        keeper["title"] = new[-1][1]
+    return new
 
 
 def _has(mask: str, num: int) -> bool:
@@ -310,6 +372,9 @@ class State:
     gone: Visit | None = None  # the last one that ran off by itself (a !catch just after is told it was too late)
     coming: tuple = ()  # a critter asked for while the last one's move still plays: (Critter or None for any,)
     still: float = 0.0  # when the last move ended and it stood still again
+    migration: int = 0  # critters still to come in this Migration (0: none on)
+    session: dict = field(default_factory=lambda: {"visits": 0, "caught": [], "glimmers": []})  # this stream
+    recap: tuple = ()  # the Stream Recap on the stage: (until, title, lines) or ()
 
 
 JOURNAL = community.board("critter-catch.json",
@@ -388,6 +453,9 @@ def _title(settings: dict[str, Any], jar: str) -> str:
 
 
 def plan(settings: dict[str, Any], now: float, rng: random.Random | None = None) -> None:
+    if STATE.migration > 0:  # the next critter of a Migration comes soon
+        STATE.next_at = now + (rng or random).uniform(*MIGRATION_WAIT)
+        return
     low = number(settings, "wait_min", 6, 1, 240)
     high = max(low, number(settings, "wait_max", 12, 1, 240))
     STATE.next_at = now + (rng or random).uniform(low, high) * 60
@@ -397,7 +465,16 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
           rng: random.Random | None = None) -> Visit:
     rng = rng or random
     JOURNAL.turn_month(time.time())
+    if STATE.migration <= 0 and wanted is None and settings.get("migrations", True):
+        odds = int(number(settings, "migration_odds", 10, 0, 1000))
+        if odds > 0 and rng.randrange(odds) == 0:
+            STATE.migration = MIGRATION_SIZE
+            for place in _places(settings) if STATE.live else ():  # (off air: chat isn't told; Maple 12-23)
+                _say(settings, community.words(MIGRATION, count=MIGRATION_SIZE), place)
     critter = wanted or pick(settings, JOURNAL.guardians, rng)
+    if STATE.migration > 0:  # (counted after the pick, so every critter of it gets the better odds)
+        STATE.migration -= 1
+    STATE.session["visits"] = int(STATE.session.get("visits", 0)) + 1
     odds = int(number(settings, "glimmer_odds", 200, 0, 100000))
     glimmer = odds > 0 and rng.randrange(odds) == 0
     if critter.rarity == "guardian":
@@ -415,7 +492,7 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
             sfx(name)  # the mixer thread only plays them
     except Exception:  # noqa: BLE001 (a call that can't be made is only quiet)
         log.debug("critter catch: no call for %s", critter.name, exc_info=True)
-    for place in _places(settings):
+    for place in _places(settings) if STATE.live else ():  # (off air: chat isn't told; Maple 12-23)
         _say(settings, community.words(GLIMMER_SPAWN if glimmer else SPAWN, critter=critter.name,
                                        rarity=critter.rarity.title(), how=_how(settings, place)), place)
     return STATE.visit
@@ -431,7 +508,7 @@ def end(settings: dict[str, Any], now: float, status: str = "left", announce: bo
     STATE.card = card_now(settings, now)
     plan(settings, now)
     if announce and status == "left" and not visit.caught_by:
-        for place in _places(settings):
+        for place in _places(settings) if STATE.live else ():  # (off air: chat isn't told; Maple 12-23)
             _say(settings, community.words(LEFT, critter=visit.critter.name), place)
 
 
@@ -490,6 +567,9 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
     words = {"name": name, "critter": critter.name, "jar": jar_name}
     if rng.random() * 100 < chance(critter, jar, visit.glimmer, settings):
         count = JOURNAL.record(key, name, critter, visit.glimmer, time.time())
+        STATE.session["caught"].append(name)
+        if visit.glimmer:
+            STATE.session["glimmers"].append(f"{name} ({critter.name})")
         visit.caught_by.append(name)
         visit.keys.add(key)
         visit.line, visit.line_until = f"{name} caught it!", now + RESULT_S
@@ -498,10 +578,20 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
         if not have and not visit.entry_said and settings.get("journal_entry", True):  # new to their journal
             visit.entry_said = True
             lines.append(community.words(ENTRY, number=critter.number, critter=critter.name, entry=critter.entry))
-        said_after(_queue("throw", jar, "caught", name, now=now), "caught", *lines)
         from sprigcast import chat_bot  # (user 2026-12-17) a catch also earns Chat Bot points, when Points are on
 
-        chat_bot.reward(key, settings.get("chat_points", 25), name, "Critter Catch")
+        chat_bot.reward(key, pays(critter, visit.glimmer, settings), name, "Critter Catch")
+        if not have and settings.get("milestones", True):  # a new critter can reach a Field Journal milestone
+            keeper = JOURNAL.keepers.get(key) or {}
+            reached = milestones(keeper, count)
+            if reached:
+                JOURNAL.save()
+            for need, title, leaves in reached:
+                given = chat_bot.reward(key, leaves, name, "Critter Catch milestone")
+                lines.append(community.words(MILESTONE, name=name, count=need, title=title, leaves=given or leaves)
+                             if given else community.words(MILESTONE.split(" +")[0], name=name, count=need,
+                                                           title=title))
+        said_after(_queue("throw", jar, "caught", name, now=now), "caught", *lines)
         # (Dew, build 18) a new key for build 18's new default: "first_only" was saved off in every older leaf
         if settings.get("first_catch_only", True):
             end(settings, now, "caught")
@@ -619,10 +709,58 @@ def live(on: bool, settings: dict[str, Any], now: float) -> None:
         return
     STATE.live = on
     if on:
+        STATE.session = {"visits": 0, "caught": [], "glimmers": []}
+        STATE.migration = 0
         plan(settings, now)
     else:  # the stream ended: the critter slips away quietly, and nothing visits until you're back
         end(settings, now, "left", announce=False)
-        STATE.next_at = None
+        STATE.next_at, STATE.migration = None, 0
+        if settings.get("recap_chat", True) and STATE.session.get("caught"):  # (none caught: it stays quiet)
+            for place in ("twitch", "youtube", "kick"):
+                if place in _places(settings) or place == "twitch" and _twitch_signed_in():
+                    _say(settings, recap_line(), place)
+
+
+def recap_lines() -> tuple[str, list[str]]:
+    """This stream's Critter Catch, for the Stream Recap card: a title and up to 4 short lines."""
+    s = STATE.session
+    caught = list(s.get("caught") or [])
+    lines = [f"{_visits(s)}, {len(caught)} caught"]
+    if caught:
+        counts: dict[str, int] = {}
+        for name in caught:
+            counts[name] = counts.get(name, 0) + 1
+        top = sorted(counts.items(), key=lambda kv: -kv[1])[:3]
+        lines.append("Top Keepers: " + ", ".join(f"{n} {c}" for n, c in top))
+    else:
+        lines.append("Nobody caught one this time")
+    glimmers = list(s.get("glimmers") or [])
+    if glimmers:
+        lines.append("Glimmers: " + ", ".join(glimmers[:3]))
+    return "Stream Recap", lines
+
+
+def _visits(session: dict) -> str:
+    n = int(session.get("visits", 0))
+    return f"{n} visit" if n == 1 else f"{n} visits"
+
+
+def recap_line() -> str:
+    s = STATE.session
+    caught = list(s.get("caught") or [])
+    if not caught:
+        return community.words(NO_RECAP, visits=_visits(s))
+    top = max(dict.fromkeys(caught), key=caught.count)  # (a tie: the first to catch one)
+    glimmers = len(s.get("glimmers") or [])
+    return community.words(RECAP, visits=_visits(s), caught=len(caught), top=top,
+                           glimmers=f", {glimmers} Glimmer{'s' if glimmers != 1 else ''}" if glimmers else "")
+
+
+def show_recap(now: float | None = None) -> None:
+    """The Stream Recap on the stage for RECAP_S (by hand: menu, hotkey, crittercatch.recap)."""
+    now = time.monotonic() if now is None else now
+    title, lines = recap_lines()
+    STATE.recap = (now + RECAP_S, title, tuple(lines))
 
 
 def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any], now: float) -> str:
@@ -641,7 +779,8 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
                  f"{sum(c.rarity == r for c in village())}" for r in ("common", "uncommon", "rare", "guardian")}
         say(community.words(DEX, name=name, count=Journal.count(keeper), total=len(village()),
                                        glimmers=Journal.count(keeper, glimmers=True),
-                                       month=int(keeper.get("month", 0)), **by))
+                                       month=int(keeper.get("month", 0)), **by)
+            + (community.words(TITLE_LINE, title=keeper["title"]) if keeper.get("title") else ""))
         return "journal"
     if sub == "top":
         JOURNAL.turn_month(time.time())
@@ -1611,6 +1750,36 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
     return image
 
 
+def paint_recap(recap: tuple, detail: float = 1.0):
+    """The Stream Recap card on the stage (W x TALL box units), drawn once while it shows: title and its lines."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFontMetricsF, QPen
+
+    _until, title, lines = recap
+    image, p = painted.canvas(W, TALL, detail)
+    title_font, line_font = _font(ART * 0.11, 900), _font(ART * 0.065, 800)
+    tm, lm = QFontMetricsF(title_font), QFontMetricsF(line_font)
+    pad, gap = ART * 0.07, ART * 0.03
+    wide = min(W - 8, max([tm.horizontalAdvance(title)] + [lm.horizontalAdvance(t) for t in lines]) + pad * 2)
+    tall = pad * 2 + tm.height() + gap + len(lines) * (lm.height() + gap * 0.6)
+    box = QRectF(W - wide - 4, TALL - tall - 4, wide, tall)
+    p.setPen(QPen(QColor(255, 255, 255, 46), 2))
+    p.setBrush(QColor(10, 18, 13, 220))
+    p.drawRoundedRect(box, ART * 0.06, ART * 0.06)
+    y = box.top() + pad + tm.ascent()
+    _shadowed(p, box.left() + pad, y, title, title_font, "#b6e37a", 2)
+    y += tm.descent() + gap
+    p.setFont(line_font)
+    for text in lines:
+        y += lm.ascent()
+        p.setPen(QColor("#ffffff"))
+        p.drawText(QRectF(box.left() + pad, y - lm.ascent(), wide - pad * 2, lm.height()),
+                   Qt.AlignmentFlag.AlignLeft, lm.elidedText(text, Qt.TextElideMode.ElideRight, wide - pad * 2))
+        y += lm.descent() + gap * 0.6
+    p.end()
+    return image
+
+
 # Calls ---------------------------------------------------------------------------------------------------------
 
 _CALLS: dict[tuple[int, bool], np.ndarray] = {}
@@ -1846,7 +2015,7 @@ def _editing_picture(cls, settings: dict[str, Any], detail: float):
 @register(KIND)
 class CritterCatchSource(Source):
     label = "Critter Catch"
-    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "chat_points": 25, "jar_rewards": True, "extension_button": True, "extension_bits": "50", "extension_jar": "honey",
+    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "chat_points": 25, "rarer_pays_more": True, "milestones": True, "migrations": True, "migration_odds": 10, "seasonal": True, "recap_chat": True, "jar_rewards": True, "extension_button": True, "extension_bits": "50", "extension_jar": "honey",
                 "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "jar_title": "Throw a Basket",
                 "honey_title": "Throw a Honey Basket", "moon_title": "Throw a Moon Basket", "wait_min": 6, "wait_max": 12,
                 "first_catch_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
@@ -1864,17 +2033,18 @@ class CritterCatchSource(Source):
               "guardian_cap": (1, 100, 1, "%"), "glimmer_odds": (0, 100000, 10, ""),
               "common_share": (0, 1000, 1, ""), "uncommon_share": (0, 1000, 1, ""), "rare_share": (0, 1000, 1, ""),
               "guardian_share": (0, 1000, 1, ""), "guardians_per_month": (0, 100, 1, ""),
-              "sound_level": (0, 200, 5, "%"), "chat_points": (0, 100_000, 5, "")}
+              "sound_level": (0, 200, 5, "%"), "chat_points": (0, 100_000, 5, ""),
+              "migration_odds": (2, 1000, 1, "visits")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("On Screen", ("on_screen", "look")),
         ("Catching", ("command", "chat_throws", "twitch_typed", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
-                      "first_catch_only", "catch_again", "chat_points")),
+                      "first_catch_only", "catch_again", "chat_points", "rarer_pays_more", "milestones")),
         # (user 2026-12-08: plugins never make their own rewards) each basket is a reward picked from Tools > Rewards;
         # their old name and cost boxes sat in the last tab (Sound) as leftovers (Dew's sweep 48)
         ("Channel Point Baskets", ("jar_reward_id", "honey_reward_id", "moon_reward_id", "kick_jars",
                                    "kick_jar_reward_id", "kick_honey_reward_id", "kick_moon_reward_id")),
-        ("Visits", ("wait_min", "wait_max", "common_share", "uncommon_share", "rare_share", "guardian_share",
+        ("Visits", ("wait_min", "wait_max", "migrations", "migration_odds", "seasonal", "recap_chat", "common_share", "uncommon_share", "rare_share", "guardian_share",
                     "guardians_per_month", "glimmer_odds")),
         ("Catch Chance", ("catch_cap", "guardian_cap", "monthly_reset")),  # (sweep 48) the month's reset is the
         ("Chat", ("chat_replies", "journal_entry", "say_misses")),           # Field Journal's, not chat's
@@ -1886,16 +2056,19 @@ class CritterCatchSource(Source):
     steps = (("Put It On Screen", ("on_screen", "look")),
              ("How Viewers Catch", ("command", "chat_throws", "twitch_typed", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
                                     "first_catch_only",
-                                    "catch_again", "chat_points")),
+                                    "catch_again", "chat_points", "rarer_pays_more", "milestones")),
              ("Channel Point Baskets", ("jar_rewards", "jar_reward_id", "honey_reward_id", "moon_reward_id",
                                         "kick_jars", "kick_jar_reward_id", "kick_honey_reward_id",
                                         "kick_moon_reward_id")),
-             ("Visits, Chat and Sound", ("wait_min", "wait_max", "chat_replies", "journal_entry", "say_misses",
+             ("Visits, Chat and Sound", ("wait_min", "wait_max", "migrations", "migration_odds", "seasonal",
+                                         "recap_chat", "chat_replies", "journal_entry", "say_misses",
                                          "spawn_sound", "sound_level")))
     reward_picks = {**{f"{jar}_reward_id": ("twitch", lambda jar=jar: REWARDS.get(jar)) for jar in JARS},
                     **{f"kick_{jar}_reward_id": ("kick", lambda jar=jar: KICK_REWARDS.get(jar)) for jar in JARS}}
     form_hides = ("jar_cost", "honey_cost", "moon_cost", "jar_title", "honey_title", "moon_title")
-    labels = {"chat_points": "Chat Bot Points", "chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too",
+    labels = {"chat_points": "Chat Bot Points", "rarer_pays_more": "Rarer Critters Pay More",
+              "milestones": "Field Journal Titles", "migrations": "Migrations", "migration_odds": "A Migration About 1 In",
+              "seasonal": "Seasonal Critters", "recap_chat": "Recap In Chat", "chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too",
               "extension_button": "Catch Button In the Twitch Extension",
               "extension_bits": "Catch Button Costs", "extension_jar": "Catch Button Throws", "kick_jars": "Kick Baskets",
               "jar_reward_id": "Basket", "honey_reward_id": "Honey Basket", "moon_reward_id": "Moon Basket",
@@ -1908,7 +2081,7 @@ class CritterCatchSource(Source):
                   **{f"{jar}_reward_id": ("jar_rewards", (True,)) for jar in JARS},
                   "jar_cost": ("jar_rewards", (True,)),
                   "honey_cost": ("jar_rewards", (True,)), "moon_cost": ("jar_rewards", (True,)),
-                  "sound_level": ("spawn_sound", (True,)), "look": ("on_screen", (on_screen.STAY,))}
+                  "sound_level": ("spawn_sound", (True,)), "migration_odds": ("migrations", (True,)), "look": ("on_screen", (on_screen.STAY,))}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -2007,6 +2180,11 @@ class CritterCatchSource(Source):
             self._hidden = False
             return self._card.picture(("editing", self.detail), _editing_picture, type(self), dict(self.settings),
                                       self.detail)
+        if not card and STATE.recap and not on_screen.chat_only(self.settings):
+            if time.monotonic() < STATE.recap[0]:  # the Stream Recap: one picture, drawn once
+                self._hidden = False
+                return self._card.picture(("recap", STATE.recap, self.detail), paint_recap, STATE.recap, self.detail)
+            STATE.recap = ()
         if not card:
             if self._hidden:
                 return None
@@ -2162,21 +2340,35 @@ def _reset_month(api, data):
 
 def _menu(api, source, add):
     if source is not None and source.kind == KIND:
+        add("Show Recap", show_recap)
         add("Reset This Month", lambda: JOURNAL.reset_month(time.time()))
 
 
 def _hotkeys(collection):
     if not any(s.kind == KIND for s in collection.sources):
         return []
-    return [("critter_catch:reset_month", "Critter Catch: Reset This Month")]
+    return [("critter_catch:recap", "Critter Catch: Show Recap"),
+            ("critter_catch:reset_month", "Critter Catch: Reset This Month")]
 
 
 def _run_hotkey(api, hid):
     if hid == "critter_catch:reset_month":
         JOURNAL.reset_month(time.time())
+    elif hid == "critter_catch:recap":
+        show_recap()
     return None
 
 
 register_item_menu(_menu)
 register_hotkeys(_hotkeys, _run_hotkey)
 register_action("crittercatch.resetMonth", "Start this month's catches again (Field Journals stay).", {}, _reset_month)
+
+
+def _recap(api, data):
+    _settings(api)
+    show_recap()
+    title, lines = recap_lines()
+    return {"title": title, "lines": lines, "seconds": RECAP_S}
+
+
+register_action("crittercatch.recap", "Show this stream's Stream Recap card on the stage for 20 seconds.", {}, _recap)

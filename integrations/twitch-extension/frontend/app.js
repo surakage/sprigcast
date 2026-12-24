@@ -64,7 +64,9 @@ const CALM = window.matchMedia && window.matchMedia("(prefers-reduced-motion: re
 function portrait(critter, glimmer, attrs = {}, always = false) {
   const still = art(critter, glimmer);
   const image = el("img", { src: still, ...attrs });
-  if (!CALM && always) comeAlive(image, true);
+  if (always) image.dataset.always = "1";  // moves while shown (not only under the pointer)
+  if (!CALM && always && (document.hidden || panelHidden)) image.classList.add("resting");
+  else if (!CALM && always) comeAlive(image, true);
   return image;
 }
 
@@ -74,6 +76,18 @@ function comeAlive(image, on) {
   image.classList.toggle("alive", on && !CALM);
   image.onerror = on ? () => comeAlive(image, false) : null;
 }
+
+// A hidden panel (tab in the background, panel closed) loads no moving pictures: those showing go still, and wake
+// again when it's back (user 2026-12-23 "make sure its light weight")
+function restAll(hidden) {
+  for (const image of document.querySelectorAll(hidden ? "img.alive" : "img.resting")) {
+    const always = image.dataset.always === "1";  // a hover cell just goes still and waits for the pointer
+    image.classList.toggle("resting", hidden && always);
+    comeAlive(image, !hidden && always);
+  }
+}
+let panelHidden = false;
+document.addEventListener("visibilitychange", () => restAll(document.hidden || panelHidden));
 
 function wakes(cell) {
   const image = cell.querySelector("img");
@@ -200,11 +214,21 @@ function drawDex(view) {
   view.append(section("Field Journal", grid));
 }
 
+// The Field Journal's star: the rarest critter the viewer has (a Glimmer first), moving while the panel shows
+function dexStar(caught, journal) {
+  const order = { guardian: 0, rare: 1, uncommon: 2, common: 3 };
+  const best = [...caught].sort((a, b) => (has(journal.g, b.num) - has(journal.g, a.num))
+    || (order[a.rarity] ?? 9) - (order[b.rarity] ?? 9) || a.num - b.num)[0];
+  return best ? portrait(best, has(journal.g, best.num), { alt: best.name, class: "star" }, true) : "";
+}
+
 function dexHero(journal) {
   const caught = state.village.filter((c) => has(journal.v, c.num));
   const share = state.village.length ? caught.length / state.village.length : 0;
   return el("div", { class: "card hero" },
-    el("b", { class: "big" }, `${caught.length}`, el("small", {}, ` of ${state.village.length} caught`)),
+    el("div", { class: "walking" }, dexStar(caught, journal),
+       el("div", {}, el("b", { class: "big" }, `${caught.length}`, el("small", {}, ` of ${state.village.length} caught`)),
+          journal.title ? el("small", { class: "title" }, journal.title) : "")),
     el("div", { class: "bar" }, el("i", { style: `width:${Math.round(share * 100)}%` })),
     el("div", { class: "chips" }, RARITIES.map((r) => {
       const all = state.village.filter((c) => c.rarity === r);
@@ -1168,6 +1192,12 @@ async function start() {
       const app = $("app");
       app.hidden = !app.hidden;
       open.setAttribute("aria-expanded", String(!app.hidden));
+    });
+  }
+  if (window.Twitch.ext.onVisibilityChanged) {  // Twitch hides the panel or overlay: same as a background tab
+    window.Twitch.ext.onVisibilityChanged((visible) => {
+      panelHidden = !visible;
+      restAll(document.hidden || panelHidden);
     });
   }
   window.Twitch.ext.onAuthorized((auth) => {
