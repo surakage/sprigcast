@@ -276,6 +276,11 @@ def card_width(widest: list[Words], look: style.Style | None = None) -> int:
         if words.small and _small_shown(look):
             need = max(need, QFontMetricsF(small).horizontalAdvance(cased(words.small, look.small_case)) + 2)
     art = any(words.art for words in widest)
+    from sprigcast.core import medal_card
+
+    if medal_card.wanted(look):  # the medal and its ring take the left; the words are fitted to what is left
+        left, right = medal_card.side_room(H, look)
+        return int(max(LEAST_W, min(MOST_W, round(left + need * 0.86 + right))))
     return int(max(LEAST_W, min(MOST_W, round(_words_left(look, art) + need + _words_right(look, art)))))
 
 
@@ -321,7 +326,7 @@ def _leaf(base, tip, bulge: float):
 
 
 def _badge(p, cx: float, cy: float, kind: str, accent: str = ACCENT, openness: float = 1.0,
-           shape: str = "round") -> None:
+           shape: str = "round", disc: bool = True) -> None:
     """The round badge: a sprig (SprigCast's mark), or a sun by day and a moon by night for the clock. A look's
     "badge: square" draws it square with an accent edge, like the pixel frame's tag."""
     import math
@@ -335,7 +340,9 @@ def _badge(p, cx: float, cy: float, kind: str, accent: str = ACCENT, openness: f
         kind = kind[:-6]
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(BADGE_QUIET if quiet else BADGE_FILL))
-    if shape == "square":
+    if not disc:  # (the medallion card draws its own disc: core/medal_card.py)
+        pass
+    elif shape == "square":
         p.setPen(QPen(QColor(QUIET) if quiet else style.qcolor(accent), 4))
         p.drawRect(QRectF(cx - r + 2, cy - r + 2, 2 * r - 4, 2 * r - 4))
         p.setPen(Qt.PenStyle.NoPen)
@@ -730,6 +737,10 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
 
     from sprigcast.core import painted
 
+    from sprigcast.core import medal_card
+
+    if medal_card.wanted(look):  # (user 2026-12-24) the medallion card: a medal, its ring, a bar with the words
+        return medal_card.paint(width, H, medal_card.from_words(words, look), look, detail)
     image, p = painted.canvas(width, H, detail)
     x, y, w, h, card, ink, look = body(p, width, H, look, detail, text_colour, card_colour)
     accent = look.accent

@@ -736,10 +736,14 @@ def paint_card(name: str, text: str, foot: str, settings: dict[str, Any], detail
     from sprigcast.core import people_card
 
     look = cards.look_of(settings)
-    line = f"{text}  ·  {foot}" if foot else text
+    from sprigcast.core import medal_card
+
+    medal = medal_card.wanted(look)  # (user 2026-12-24) the medallion card: what they said hangs under the bar
+    line = foot if medal else (f"{text}  ·  {foot}" if foot else text)
     shown = cards.Words(cards.marked(name) if name else "Someone", eyebrow=EYEBROW)
     person = people_card.Person(name, people_card.face(name) if name else None)
-    return people_card.paint_spotlight(BOX[0], shown, person, line, look, detail, height=BOX[1])
+    return people_card.paint_spotlight(BOX[0], shown, person, line, look, detail, height=BOX[1],
+                                       quote=text if medal else "")
 
 
 @register(KIND)
