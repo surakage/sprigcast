@@ -281,7 +281,7 @@ def plugin(monkeypatch):
     monkeypatch.setattr(mod, "_say", lambda text, settings, places=None: said.append(text))
     monkeypatch.setattr(mod, "_reward", lambda key, name, leaves, settings: paid.append((key, leaves)) or leaves)
     mod.GAME.__init__(random.Random(5))
-    mod._STATE.update(seen=None, version=-1, pack=None, pack_key=None, played=[], settings={})
+    mod._STATE.update(seen=None, version=-1, pack=None, pack_key=None, played=[], settings={}, walls={})
     yield mod, said, paid
     mod.GAME.__init__()
 
@@ -611,6 +611,7 @@ def test_the_extension_sees_the_board_with_times_not_seconds_and_no_answer(plugi
     assert view["ends"] == round(1_900_000_000.0 + mod.GAME.until - now)
     later = mod.extension_view(now + 3, 1_900_000_003.0)
     assert later == view  # nothing ticks: the page counts down by itself
+    assert mod.extension_view(now + 4, 1_900_000_004.6) == view  # nor when the two clocks drift apart a little
     text = str(view)
     assert "BETTER" not in text and "twitch:" not in text and len(text) < 1000
     mod._STATE["settings"] = {**s, "play_twitch": False}

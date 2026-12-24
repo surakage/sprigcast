@@ -410,6 +410,15 @@ _TIMER = community.every(1000, look_now)
 EXTENSION_DOES = ("letter", "solve", "join", "spin", "buy", "pick")
 
 
+def _wall_at(name: str, at: float, now: float, wall: float) -> int:
+    """A game time as Unix seconds, worked out once for each new time: the two clocks drift a little, and a time
+    that flipped by a second now and then would send the whole snapshot to every viewer again (Heather, PR 2422)."""
+    kept = _STATE.setdefault("walls", {})
+    if kept.get(name, (None, 0))[0] != at:
+        kept[name] = (at, round(wall + at - now))
+    return kept[name][1]
+
+
 def extension_view(now: float, wall: float) -> dict | None:
     """The puzzle for the extension's Wheel page, while a game is on (extension_link, the UI thread). Nothing in it
     changes from second to second: a turn's end is sent as a time (Unix seconds) and the page counts down. Names
@@ -433,9 +442,9 @@ def extension_view(now: float, wall: float) -> dict | None:
             out["wedge"] = f"{game.speed_value:,}"
     ticking = game.state in ("joining", "calling", *wp.BONUS_STATES) and game.until != float("inf")
     if ticking and not game.held and game.claim is None:
-        out["ends"] = round(wall + game.until - now)
+        out["ends"] = _wall_at("ends", game.until, now, wall)
         if game.state == "calling" and game.opens_at > now:
-            out["opens"] = round(wall + game.opens_at - now)
+            out["opens"] = _wall_at("opens", game.opens_at, now, wall)
     if game.state == "calling":
         mover = game.players.get(game.mover or "") if game.kind == "spin" else None
         if mover is not None:
@@ -445,7 +454,7 @@ def extension_view(now: float, wall: float) -> dict | None:
             out["vowel"] = int(community.number(settings, "vowel_cost", wp.VOWEL_COST_DEFAULT, 0, 100000))
     if game.claim is not None and not game.held:
         out["solving"] = game.claim[1][:20]
-        out["ends"] = round(wall + game.claim[3] - now)
+        out["ends"] = _wall_at("solving", game.claim[3], now, wall)
     if game.kind == "bonus":
         player = game.players.get(game.bonus_player or "")
         out["bonus"] = player.name[:20] if player else ""
