@@ -1,7 +1,8 @@
 import sys, os, math, time
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, "/tmp/s5")
 import numpy as np
-import raccoon as R
+import importlib, os
+R = importlib.import_module(os.environ.get("CRITTER", "raccoon"))
 tau = math.tau
 ez = lambda x: x * x * (3 - 2 * x)
 cl = lambda x: max(0.0, min(1.0, x))
