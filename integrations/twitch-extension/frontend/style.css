@@ -432,3 +432,10 @@ body.light.overlay #open:active { background: #36443d; box-shadow: none; }
 .points-button:active { background: #f2b53a; box-shadow: none; }
 .bits-button.small { padding: 5px 13px 5px 11px; }
 .bits-button.small .bits { background: none; border: 0; padding: 0; font-size: 14px; }
+/* Full look check (user 2026-12-24): a score's unit never splits in two ("golden / acorn coins"): it sits beside the
+   number, or goes under it whole; a paragraph above a grid keeps a gap; who a punishment is from sits at the right */
+.board li b { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; column-gap: 5px;
+  flex: 0 1 auto; max-width: 62%; white-space: nowrap; }
+.board li b small { white-space: nowrap; }
+p.small + .grid { margin-top: 8px; }
+.menu li small.who { flex: 0 1 45%; text-align: right; min-width: 0; }
