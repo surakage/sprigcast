@@ -121,3 +121,19 @@ def test_settings_form_swatches_slider_looks_and_preview(app, monkeypatch):
     plain = SettingsDialog("Glow", Glow.defaults, dict(Glow.defaults), None, cls=Glow)  # no engine: no preview
     assert getattr(plain, "preview", None) is None
     dlg.close()
+
+
+def test_color_codes_show_six_digits_and_keep_see_through():
+    """(user 2026-12-24 "yes", Petal) the code box shows #rrggbb; a see-through colour says how solid it is."""
+    from sprigcast.app import settings_dialog as sd
+
+    assert sd._six_digits("#11223380") == "#112233"
+    assert sd._six_digits("#abc") == "#aabbcc"
+    assert sd._six_digits("gold") == "gold"
+    assert sd._solid_share("#11223380") == 50
+    assert sd._solid_share("#112233") is None and sd._solid_share("") is None
+    assert sd._with_alpha("#445566", "#11223380") == "#44556680"  # the see-through part stays
+    assert sd._with_alpha("#44556640", "#11223380") == "#44556640"  # 8 digits pasted win
+    assert sd._with_alpha("#445566", "#112233") == "#445566"
+    assert sd._with_alpha("", "#11223380") == ""
+    assert sd._with_alpha("#44", "#112233") == "#44"  # not a colour: stays as typed

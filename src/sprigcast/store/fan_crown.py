@@ -50,7 +50,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 71, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 72, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
@@ -352,7 +352,8 @@ class FanCrownSource(Source):
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {**community.WAIT_RANGES, "base_cost": (1, 1_000_000, 50, ""), "each_capture_adds": (0, 100_000, 50, ""),
               "highest_cost": (1, 1_000_000, 500, ""), "round_to": (1, 10_000, 1, ""), "cooldown": (0, 1440, 1, "min"),
-              "card_seconds": (0, 300, 1, "s"), "chat_points": (0, 100_000, 10, "")}
+              "card_seconds": (0, 300, 1, "s"), "chat_points": (0, 100_000, 10, ""),
+              "multiply_by": (1.0, 10.0, 0.05, "×")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Crown", ("reward_id", "title", "holder_title", "new_each_stream", "monthly_reset", "on_screen", "card_seconds")),

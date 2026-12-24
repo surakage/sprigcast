@@ -513,6 +513,86 @@ class _TidyNumber(QDoubleSpinBox):
         return text.rstrip("0").rstrip(".") if "." in text else text
 
 
+def _six_digits(text: str) -> str:
+    """A colour code as shown: #rrggbb for one SprigCast can read (#rgb grows, #rrggbbaa loses its see-through
+    part), anything else as typed."""
+    from sprigcast.app.color_picker import color_of, hex_of
+
+    text = str(text or "").strip()
+    if not text:
+        return ""
+    color = color_of(text)
+    return hex_of(color, alpha=False) if color.isValid() else text
+
+
+def _solid_share(text: str) -> int | None:
+    """How solid a see-through code is, as a percent (#rrggbb80 -> 50); None for a solid or unreadable one."""
+    from sprigcast.app.color_picker import color_of
+
+    color = color_of(text) if str(text or "").strip() else None
+    if color is None or not color.isValid() or color.alpha() >= 255:
+        return None
+    return round(color.alpha() * 100 / 255)
+
+
+def _with_alpha(typed: str, before: str) -> str:
+    """The whole code after typing in the 6-digit box: a typed #rrggbb keeps the see-through part `before` had;
+    8 digits typed or pasted win; an empty box clears it; anything else stays as typed (so it shows as wrong)."""
+    from sprigcast.app.color_picker import color_of, hex_of
+
+    typed = str(typed or "").strip()
+    if not typed:
+        return ""
+    digits = typed.lstrip("#")
+    color = color_of(typed)
+    if not color.isValid() or len(digits) == 8:
+        return typed
+    old = color_of(before) if str(before or "").strip() else None
+    if old is not None and old.isValid() and old.alpha() < 255:
+        color.setAlpha(old.alpha())
+    return hex_of(color)
+
+
+def _step_decimals(step: float) -> int:
+    """How many decimals a step needs: 0.5 -> 1, 0.25 -> 2, 0.05 -> 2, 1 -> 0."""
+    text = f"{float(step):.4f}".rstrip("0").rstrip(".")
+    return len(text.split(".")[1]) if "." in text else 0
+
+
+def _decimal_slider(default: float, value: Any, least: float, most: float, step: float):
+    """(user 2026-12-24 "yes on those ideas") a decimal setting as a slider in `step`s with a box beside it: the
+    slider counts steps (QSlider takes whole numbers), the box shows 0.25, 1.5 or 3 and still takes any value
+    typed in its range. Dragging snaps to a step; typing between steps keeps what was typed."""
+    step = float(step) or 0.1
+    box = _TidyNumber()
+    box.setDecimals(max(1, _step_decimals(step)))
+    box.setRange(float(least), float(most))
+    box.setSingleStep(step)
+    try:
+        box.setValue(float(value))
+    except (TypeError, ValueError):
+        box.setValue(float(default))
+    _snug_number(box, box.textFromValue(float(least)), box.textFromValue(float(most)))
+    slider = QSlider(Qt.Orientation.Horizontal)
+    slider.setRange(round(float(least) / step), round(float(most) / step))
+    slider.setValue(round(box.value() / step))
+
+    def dragged(n: int) -> None:
+        if round(box.value() / step) != n:  # a typed 0.3 stays 0.3 while the slider sits on its nearest step
+            box.setValue(n * step)
+
+    def typed(v: float) -> None:
+        if slider.value() != round(v / step):
+            slider.blockSignals(True)
+            slider.setValue(round(v / step))
+            slider.blockSignals(False)
+
+    slider.valueChanged.connect(dragged)
+    box.valueChanged.connect(typed)
+    box.slider = slider  # kept alive with the box; tests reach it here
+    return box, slider
+
+
 def _snug_number(box: QAbstractSpinBox, *samples: str) -> QAbstractSpinBox:
     """A number box as wide as its widest likely value, the number in the middle (user 2026-12-03)."""
     from PySide6.QtGui import QFont, QFontMetrics
@@ -2419,21 +2499,25 @@ class SettingsDialog(CardDialog):
             box.setChecked(bool(value))
             self.fields[key] = box
             return box
-        if isinstance(default, int) and key in self.ranges:  # a slider to drag, the number beside it to type
+        if isinstance(default, (int, float)) and not isinstance(default, bool) and key in self.ranges:
+            # a slider to drag, the number beside it to type
             least, most, step, suffix = self.ranges[key]
-            box = _number(default, int(least), int(most))  # (user 2026-12-03) the unit beside the box, not in it
-            box.setSingleStep(int(step))
-            slider = QSlider(Qt.Orientation.Horizontal)
-            slider.setRange(int(least), int(most))
-            slider.setSingleStep(int(step))
+            if isinstance(default, float):  # (user 2026-12-24 "yes") decimals get a slider too, in steps
+                box, slider = _decimal_slider(default, value, least, most, step)
+            else:
+                box = _number(default, int(least), int(most))  # (user 2026-12-03) the unit beside the box, not in it
+                box.setSingleStep(int(step))
+                slider = QSlider(Qt.Orientation.Horizontal)
+                slider.setRange(int(least), int(most))
+                slider.setSingleStep(int(step))
+                try:
+                    box.setValue(int(value))
+                except (TypeError, ValueError):
+                    box.setValue(int(default))
+                slider.setValue(box.value())
+                slider.valueChanged.connect(box.setValue)
+                box.valueChanged.connect(slider.setValue)
             slider.setAccessibleName(_label(key))
-            try:
-                box.setValue(int(value))
-            except (TypeError, ValueError):
-                box.setValue(int(default))
-            slider.setValue(box.value())
-            slider.valueChanged.connect(box.setValue)
-            box.valueChanged.connect(slider.setValue)
             self.fields[key] = box
             row = QWidget()
             layout = QHBoxLayout(row)
@@ -2528,11 +2612,18 @@ class SettingsDialog(CardDialog):
 
             self._slider_boxes = []
 
-            sliders = [r for k, r in self.ranges.items() if isinstance(self.defaults.get(k), int)
+            sliders = [r for k, r in self.ranges.items() if isinstance(self.defaults.get(k), (int, float))
                        and not isinstance(self.defaults.get(k), bool)]
             widest = 0
-            for least, most, _step, _suffix in sliders:
-                probe = _number(int(least), int(least), int(most))
+            for k, r in self.ranges.items():
+                if r not in sliders:
+                    continue
+                least, most, step, _suffix = r
+                if isinstance(self.defaults.get(k), float):
+                    probe, bar = _decimal_slider(float(least), float(least), least, most, step)
+                    bar.deleteLater()
+                else:
+                    probe = _number(int(least), int(least), int(most))
                 widest = max(widest, probe.width())
                 probe.deleteLater()
             font = QFont(self.font())
@@ -2544,7 +2635,12 @@ class SettingsDialog(CardDialog):
 
     def _color_row(self, edit: QLineEdit, optional: bool = False) -> QWidget:
         """(mockup 54) a colour as a raised pill: its round dot (click to pick) and its code to type or paste. One that
-        may be left empty says None; right-click its dot for No Color."""
+        may be left empty says None; right-click its dot for No Color.
+
+        (user 2026-12-24 "yes", Petal 2026-12-22) the code always shows 6 digits (#rrggbb); a see-through colour
+        says how solid it is in a small chip beside the code ("70%") instead of two more digits on the end. `edit`
+        (the field Save reads) is kept hidden and holds the whole code, #rrggbbaa included; the shown box edits
+        the 6 digits and keeps the see-through part as it was. Pasting 8 digits still works."""
         from sprigcast.app.color_picker import Swatch, color_of
 
         pill = QFrame()
@@ -2561,16 +2657,43 @@ class SettingsDialog(CardDialog):
         swatch.clicked.connect(lambda: self._pick_color(edit))
         edit.textChanged.connect(lambda text: swatch.show_color(color_of(text) if text.strip() else QColor()))
         swatch.show_color(color_of(edit.text()) if edit.text().strip() else QColor())
-        edit.setStyleSheet("")  # the pill's own look: no box inside the pill
-        # the longest code (#rrggbbaa) whole, measured in the pill's 12 px bold: at 33 px "#151c19e8" showed as
-        # "#151c" (clip scan, 2026-12-03)
-        code_font = QFont(edit.font())
+        edit.setParent(pill)
+        edit.hide()  # the whole code, for Save; the box below is what shows
+        code = QLineEdit(_six_digits(edit.text()))
+        code.setObjectName("colorCode")
+        code.setAccessibleName(edit.accessibleName() or tr("Color code"))
+        code.setMaxLength(9)  # "#" and 8 digits, when one is pasted whole
+        code_font = QFont(code.font())
         code_font.setPixelSize(12)
         code_font.setWeight(QFont.Weight.Bold)
-        code_width = QFontMetrics(code_font).horizontalAdvance("#DDDDDDDD") + 8
-        edit.setMinimumWidth(code_width)
-        pill.setMinimumWidth(8 + 22 + 6 + code_width + 6 + 2)
-        edit.setCursorPosition(0)  # the start of a long code shows, not its end
+        code_width = QFontMetrics(code_font).horizontalAdvance("#DDDDDD") + 8
+        code.setMinimumWidth(code_width)
+        code.setCursorPosition(0)
+        solid = QLabel()
+        solid.setObjectName("seeThrough")
+        solid.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        solid.setStyleSheet(f"#seeThrough {{ background: {theme.FIELD}; color: {theme.LABEL}; border-radius: 9px;"
+                            " font-size: 11px; font-weight: 800; padding: 1px 6px; }")
+        solid.setToolTip(tr("How solid this color is (100% is not see-through). Click the dot to change it."))
+        solid.setFixedSize(QFontMetrics(code_font).horizontalAdvance("100%") + 14, 20)
+
+        def from_full(text: str) -> None:
+            six = _six_digits(text)
+            if code.text() != six and not code.hasFocus():
+                code.setText(six)
+                code.setCursorPosition(0)
+            share = _solid_share(text)
+            solid.setText(f"{share}%" if share is not None else "")
+            solid.setVisible(share is not None)
+
+        def from_code(text: str) -> None:
+            edit.setText(_with_alpha(text, edit.text()))
+
+        edit.textChanged.connect(from_full)
+        code.textEdited.connect(from_code)
+        code.editingFinished.connect(lambda: from_full(edit.text()))
+        from_full(edit.text())
+        pill.setMinimumWidth(8 + 22 + 6 + code_width + 6 + solid.width() + 6 + 2)  # the chip never clips the code
         if optional:
             if not edit.placeholderText():  # (Alerts) an empty one can mean "the Text Style's", said by the plugin
                 edit.setPlaceholderText(tr("None"))
@@ -2582,8 +2705,10 @@ class SettingsDialog(CardDialog):
                 choices.exec(swatch.mapToGlobal(pos))
 
             swatch.customContextMenuRequested.connect(menu)
+        code.setPlaceholderText(edit.placeholderText())
         layout.addWidget(swatch)
-        layout.addWidget(edit, 1)
+        layout.addWidget(code, 1)
+        layout.addWidget(solid)
         return pill
 
     def _pick_color(self, edit: QLineEdit) -> None:
