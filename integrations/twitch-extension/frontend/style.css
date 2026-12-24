@@ -1,157 +1,180 @@
-/* SprigCast extension in SprigCast V1's look: Night Canopy colours (app/theme.py), titled section cards with a visible
-   edge on a deeper background, raised pill buttons with a light inner edge, a pearl pick, Nunito, one colour per job.
-   Light: no blur, no animation, no filters beyond the not-caught silhouettes. */
+/* SprigCast extension in SprigCast's flat look (user 2026-12-23, Petal's pc-08): flat panes that touch the edge and are
+   split by one clear line, section titles on a plain tinted bar, rows as flat lines, no card inside a card, no
+   shadows and no gradients. Same Night Canopy colours, Nunito, pearl pick and one colour per job. Areas never blend:
+   the well, the panes and the title bars are three clearly different shades, in Dark and in Light (Twitch's theme).
+   Light on the viewer's device: plain fills only, no blur, no filters beyond the not-caught silhouettes. */
 @font-face { font-family: "Nunito"; src: url("fonts/Nunito-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Nunito"; src: url("fonts/Nunito-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
 @font-face { font-family: "Nunito"; src: url("fonts/Nunito-Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
 @font-face { font-family: "Nunito"; src: url("fonts/Nunito-ExtraBold.ttf") format("truetype"); font-weight: 800; font-display: swap; }
 @font-face { font-family: "Nunito"; src: url("fonts/Nunito-Black.ttf") format("truetype"); font-weight: 900; font-display: swap; }
 :root {
-  --bg: #0a0e0c; --chrome: #111814; --panel: #1a241f; --section: #202c26; --section-edge: #465850; --edge: #52655b;
-  --raised: #26322c; --raised-top: #34443c; --text: #e6ede8; --bright: #ffffff; --quiet: #a9bbb1;
-  --accent: #4fd88f; --accent-deep: #2a9c5e;
-  --pearl-top: #f4f6f3; --pearl: #dfe6e1; --pearl-edge: #b9c6bf; --pearl-text: #0d1511;
-  --points: #f2c14e; --points-deep: #b8860b; --live: #ff5a8a;
+  --bg: #0a0e0c; --chrome: #1a2520; --panel: #1a2520; --section: #1a2520; --band: #222f29; --line: #43554b;
+  --section-edge: #43554b; --edge: #55695e; --raised: #2a3830; --field: #0b0f0d;
+  --text: #e9f0eb; --bright: #ffffff; --quiet: #9fafa6;
+  --accent: #4fd88f; --accent-deep: #2a9c5e; --accent-text: #4fd88f; --accent-ink: #07130d; --me: #24432f;
+  --pearl: #e3ebe6; --pearl-edge: #b9c6bf; --pearl-text: #14201a; --knob: #f4f3ee;
+  --points: #f2c14e; --points-deep: #b8860b; --points-text: #f2c14e; --live: #f0477f; --say: #f2c14e;
   --common: #8fb39a; --uncommon: #6fb7e8; --rare: #c48cf0; --guardian: #f2c14e;
-  --gold: #f2c14e; --silver: #c9d3ce; --bronze: #d8a985;
+  --gold: #f2c14e; --silver: #c9d3ce; --bronze: #d8a985; --marked: #4a3b12; --silhouette: brightness(0) invert(1) opacity(0.16);
   font-family: "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
+/* Twitch's light theme (app.js sets the class from the extension's context): darker same-hue text, panes and lines a
+   clear step apart so nothing blends into the background */
+body.light {
+  --bg: #cbb98f; --chrome: #f6f2e8; --panel: #f6f2e8; --section: #f6f2e8; --band: #ebe3d0; --line: #b3a070;
+  --section-edge: #b3a070; --edge: #a8956a; --raised: #e6dcc4; --field: #fbf9f3;
+  --text: #14251b; --bright: #0b1a12; --quiet: #55645a;
+  --accent-text: #1b7447; --me: #cfe9d6;
+  --pearl: #36443d; --pearl-edge: #36443d; --pearl-text: #fffffb; --knob: #fffffb;
+  --points-text: #8a6800; --live: #d92d68; --say: #8a6800;
+  --common: #4f7a5d; --uncommon: #2f6fc4; --rare: #7d4fc9; --guardian: #8a6800;
+  --marked: #f3dfa0; --silhouette: brightness(0) opacity(0.14);
+}
 * { box-sizing: border-box; }
-body { margin: 0; color: var(--text); background: var(--bg); font-size: 14px; font-weight: 600; }
+/* overflow-wrap: a name or word too long for its line breaks, it never runs out of its box */
+body { margin: 0; color: var(--text); background: var(--bg); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 body.overlay { background: transparent; }
 button { font: inherit; color: inherit; cursor: pointer; }
 .quiet { color: var(--quiet); }
 .small { font-size: 12px; margin: 8px 0 0; }
-.note { margin: 0 0 10px; padding: 8px 12px; border-radius: 14px; background: var(--section); border: 1px solid var(--accent-deep); }
+.note { margin: 0; padding: 8px 12px; background: var(--band); border-bottom: 1px solid var(--line); border-left: 4px solid var(--accent); }
 
-/* the window: a chrome bar of tabs over a deep background */
+/* the window: a flat bar of tabs over one pane */
 #app { display: flex; flex-direction: column; height: 100vh; background: var(--bg); }
 /* one row of tabs that slides sideways when there are more than fit (never squeezed, never cut): the edge that has
    more fades out, and the picked one is slid into view */
-#tabs { display: flex; gap: 6px; padding: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
-  background: var(--chrome); border-bottom: 1px solid var(--section-edge); flex: none; }
+#tabs { display: flex; gap: 0; padding: 8px 5px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  background: var(--band); border-bottom: 1px solid var(--line); flex: none; }
 #tabs::-webkit-scrollbar, .subtabs::-webkit-scrollbar { display: none; }
 #tabs.more-right, .subtabs.more-right { -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent);
   mask-image: linear-gradient(90deg, #000 82%, transparent); }
-#tabs.more-left, .subtabs.more-left { -webkit-mask-image: linear-gradient(270deg, #000 82%, transparent);
-  mask-image: linear-gradient(270deg, #000 82%, transparent); }
+#tabs.more-left, .subtabs.more-left { -webkit-mask-image: linear-gradient(270deg, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(270deg, #000 calc(100% - 14px), transparent); }
 #tabs.more-left.more-right, .subtabs.more-left.more-right {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); }
-#view { flex: 1; overflow-y: auto; padding: 10px; }
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14px, #000 86%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 14px, #000 86%, transparent); }
+#view { flex: 1; overflow-y: auto; padding: 0; background: var(--panel); }
+/* what sits straight in the pane (a line of words, a form, a grid) keeps the pane's padding */
+#view > :not(.section):not(.card):not(.subtabs):not(.note):not(.share):not(.bingo-go) { margin: 10px 12px; }
 
-/* raised pills: a slightly lighter top, a light inner edge and a dark lip under them */
+/* tabs: plain words on the bar; the pick is the pearl pill (flat) */
 #tabs button, .subtabs button {
-  flex: 0 0 auto; padding: 6px 13px; font-size: 13px; font-weight: 800; white-space: nowrap; border-radius: 999px;
-  border: 1px solid var(--edge); background: linear-gradient(180deg, var(--raised-top), var(--raised));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 2px 0 rgba(0, 0, 0, 0.55);
+  flex: 1 0 auto; padding: 6px 7px; font-size: 13px; font-weight: 800; white-space: nowrap; border-radius: 999px;
+  border: 1px solid transparent; background: none; color: var(--text);
 }
-#tabs button:hover, .subtabs button:hover { border-color: #6d8578; }
-/* the pick: a pearl pill with dark text, as Live/Build in V1's header */
+#tabs button:hover, .subtabs button:hover { background: var(--raised); border-color: var(--edge); }
 #tabs button[aria-selected="true"], .subtabs button[aria-selected="true"] {
-  color: var(--pearl-text); border-color: var(--pearl-edge); background: linear-gradient(180deg, var(--pearl-top), var(--pearl));
-  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.12), 0 2px 0 rgba(0, 0, 0, 0.55);
+  color: var(--pearl-text); border-color: var(--pearl-edge); background: var(--pearl);
 }
-.subtabs { display: flex; gap: 6px; margin: 0 -10px 10px; padding: 2px 10px 4px; overflow-x: auto; scrollbar-width: none; }
+.subtabs { display: flex; gap: 6px; margin: 0; padding: 6px 8px; overflow-x: auto; scrollbar-width: none;
+  border-bottom: 1px solid var(--line); }
 .subtabs button { flex: 1 0 auto; font-size: 12px; padding: 6px 11px; }
+#tabs button { font-size: 12.5px; }
+/* the boards: every name whole, on as many lines as they need (no sliding, nothing cut at an edge) */
+.subtabs.wrap { flex-wrap: wrap; overflow: visible; gap: 4px; } .subtabs.wrap button { flex: 0 0 auto; }
 
-/* titled section cards */
-.section { display: block; width: 100%; text-align: left; margin: 0 0 10px; padding: 12px 12px 12px; border-radius: 18px;
-  background: var(--section); border: 1px solid var(--section-edge); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
-.section h2 { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; font-size: 15px;
-  font-weight: 900; color: var(--bright); }
+/* sections: a title on a tinted bar with a line under it, then flat rows (no card, no edge of its own) */
+.section { display: block; width: 100%; text-align: left; margin: 0; padding: 0 12px 10px; border: 0; border-radius: 0;
+  background: var(--section); border-bottom: 1px solid var(--line); }
+.section h2 { display: flex; align-items: center; justify-content: space-between; margin: 0 -12px 8px; padding: 7px 12px;
+  font-size: 14px; font-weight: 900; color: var(--bright); background: var(--band); border-bottom: 1px solid var(--line); }
 .snippet { cursor: pointer; }
-.snippet:hover { border-color: var(--edge); }
-.snippet .more { color: var(--accent); font-size: 20px; line-height: 1; }
+.snippet:hover h2 { background: var(--raised); }
+.snippet .more { color: var(--accent-text); font-size: 20px; line-height: 1; }
 .snippet > .quiet { display: block; margin-top: 2px; }
 
-/* big cards: the clock-card leaf cut (big round corners top-left and bottom-right) */
-.card { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; padding: 12px 14px; background: var(--panel);
-  border: 1px solid var(--section-edge); border-radius: 22px 8px 22px 8px; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
-.card.live { border: 2px solid var(--accent); background: linear-gradient(180deg, #1f3227, var(--panel)); }
+/* big moments (a countdown, what's happening now): a flat block; the live one carries a green edge on its left */
+.card { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 10px 12px; background: var(--panel);
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.card.live { border-left: 4px solid var(--accent); background: var(--band); }
 .big { font-size: 22px; font-weight: 900; color: var(--bright); letter-spacing: 0.2px; }
 .big small { font-size: 14px; font-weight: 700; color: var(--quiet); }
 .clock .big { font-variant-numeric: tabular-nums; }
 .hero .big { font-size: 26px; }
-.hero .title { color: var(--accent); font-weight: 800; font-size: 12px; letter-spacing: 0.3px; }
-.bar { height: 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--section-edge); overflow: hidden; }
-.bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(180deg, #7ff0b0, var(--accent)); }
+.hero .title { color: var(--accent-text); font-weight: 800; font-size: 12px; letter-spacing: 0.3px; }
+.bar { height: 8px; border-radius: 999px; background: var(--field); border: 1px solid var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.chip { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; background: var(--bg); border: 1px solid; }
+.chip { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; background: var(--field); border: 1px solid;
+  text-transform: capitalize; }
 .chip.common { color: var(--common); } .chip.uncommon { color: var(--uncommon); }
 .chip.rare { color: var(--rare); } .chip.guardian { color: var(--guardian); }
 .walking { display: flex; align-items: center; gap: 10px; }
 .walking img { width: 56px; height: 56px; object-fit: contain; }
 .walking small { display: block; }
+.walking .big { font-size: 22px; }  /* the longest critter name and its star fit one line */
 
 /* critter grid */
-.grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; }
-.cell { text-align: center; border-radius: 12px; padding: 4px 2px; border: 1.5px solid var(--edge);
-  background: linear-gradient(180deg, #26332d, var(--panel)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+.grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 4px; }
+.cell { text-align: center; border-radius: 10px; padding: 4px 0; border: 1.5px solid var(--edge); background: var(--raised); }
 .cell img { width: 46px; height: 46px; object-fit: contain; display: block; margin: 0 auto; }
 img.alive { animation: breathe 2.2s ease-in-out infinite; transform-origin: 50% 100%; }
 @keyframes breathe { 50% { transform: scale(1.03, 0.965); } }
 @media (prefers-reduced-motion: reduce) { img.alive { animation: none; } }
-.cell span { display: block; font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cell.unknown { background: var(--bg); border-color: #26302b; box-shadow: none; }
-.cell.unknown img { filter: brightness(0) invert(1) opacity(0.16); }
+/* names are never cut: a long one takes a second line */
+.cell span { display: block; padding: 0 2px; font-size: 9px; font-weight: 700; line-height: 1.15; letter-spacing: -0.3px; }
+.cell.unknown { background: var(--field); }
+.cell.unknown img { filter: var(--silhouette); }
 .cell.unknown span { color: var(--quiet); }
 .cell.common { border-color: var(--common); } .cell.uncommon { border-color: var(--uncommon); }
 .cell.rare { border-color: var(--rare); } .cell.guardian { border-color: var(--guardian); }
-.cell.unknown.unknown { border-color: #2c3a33; }
+.cell.unknown.unknown { border-color: var(--line); }
 .cell button { width: 100%; border: 0; background: none; padding: 0; }
-.cell.chosen { outline: 2px solid var(--accent); outline-offset: 1px; background: linear-gradient(180deg, #24432f, var(--panel)); }
+.cell.chosen { outline: 2px solid var(--accent); outline-offset: 1px; background: var(--me); }
 
 /* lists: leaderboards, the punishment menu, what's owed */
 .board, .menu { list-style: none; margin: 0; padding: 0; }
-.board li, .menu li { display: flex; align-items: center; gap: 8px; padding: 6px 2px; border-bottom: 1px solid #2c3a33; }
+.board li, .menu li { display: flex; align-items: center; gap: 8px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
 .board li:last-child, .menu li:last-child { border-bottom: 0; }
-.board li span, .menu li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.board li b { color: var(--bright); font-weight: 900; }
+.board li span, .menu li span { flex: 1 1 55%; min-width: 0; }  /* a long name wraps, it's never cut */
+/* the number and its unit never break inside a word; a long unit drops under the number */
+.board li b { color: var(--bright); font-weight: 900; flex: 0 1 auto; text-align: right; overflow-wrap: normal; }
 .board li b small { color: var(--quiet); font-weight: 700; }
-.rank { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal;
+.rank { color: var(--text); flex: none; min-width: 24px; height: 24px; padding: 0 5px; box-sizing: border-box; white-space: nowrap; border-radius: 999px; display: grid; place-items: center; font-style: normal;
   font-size: 12px; font-weight: 900; background: var(--raised); border: 1px solid var(--edge); }
 .top1 .rank { background: var(--gold); color: #2b1d00; border-color: #fff1c9; }
 .top2 .rank { background: var(--silver); color: #18201c; border-color: #f2f6f4; }
 .top3 .rank { background: var(--bronze); color: #2a1709; border-color: #f6e2b8; }
-.menu .two small { display: block; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.menu .two small { display: block; font-size: 11px; }
 .menu .tag { flex: none; max-width: 40%; font-size: 11px; text-align: right; }
 .menu .earned span { color: var(--bright); }
-.menu .earned .tag { color: var(--accent); }
-.board .two small { display: block; font-size: 11px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.menu .earned .tag { color: var(--accent-text); }
+.board .two small { display: block; font-size: 11px; font-weight: 700; }
 /* the viewer's own row on the Chat Bot's points board */
-.board li.me { margin: 0 -6px; padding: 6px 8px; border-radius: 12px; background: #24432f;
-  border-bottom-color: transparent; outline: 1px solid var(--accent-deep); }
+.board li.me { margin: 0 -12px; padding: 6px 14px 6px 10px; background: var(--me); border-left: 4px solid var(--accent); }
 /* channel points: gold, the one job gold has here */
-.points { flex: none; padding: 2px 10px 2px 8px; border-radius: 999px; font-weight: 900; font-size: 13px; color: #2b1d00;
-  background: linear-gradient(180deg, #ffd77a, var(--points)); border: 1px solid var(--points-deep);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+.points { flex: none; white-space: nowrap; overflow-wrap: normal; padding: 2px 10px 2px 8px; border-radius: 999px; font-weight: 900; font-size: 13px; color: #2b1d00;
+  background: var(--points); border: 1px solid var(--points-deep); }
 .points::before { content: "◆ "; font-size: 10px; }
 
 /* Share My Twitch ID: Save green, as SprigCast's go-ahead buttons */
-.share { text-align: center; padding: 14px 10px; border-radius: 18px; background: var(--section); border: 1px solid var(--section-edge); margin-bottom: 10px; }
+.share { text-align: center; padding: 14px 12px; background: var(--band); border-bottom: 1px solid var(--line); }
 .share p { margin: 0 0 10px; }
-.primary { padding: 9px 22px; border-radius: 999px; border: 1px solid #2a9c5e; color: #062012; font-weight: 900;
-  background: linear-gradient(180deg, #7ff0b0, var(--accent)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 2px 0 rgba(0, 0, 0, 0.55); }
+.primary { padding: 9px 22px; border-radius: 999px; border: 1px solid var(--accent-deep); color: var(--accent-ink); font-weight: 900;
+  background: var(--accent); }
 
-/* on the video: a pearl bubble, and the window it opens */
+/* on the video: a pearl pill, and the window it opens (one panel with one edge, no shadow) */
 .overlay #open { position: fixed; right: 12px; bottom: 90px; display: flex; align-items: center; gap: 6px;
   padding: 4px 14px 4px 4px; border-radius: 999px; font-weight: 900; color: var(--pearl-text); border: 1px solid var(--pearl-edge);
-  background: linear-gradient(180deg, var(--pearl-top), var(--pearl)); box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45); }
+  background: var(--pearl); }
 .overlay #open img { width: 32px; height: 32px; }
-.overlay #app { position: fixed; right: 12px; bottom: 136px; width: 330px; height: 62vh; border-radius: 20px;
-  border: 1px solid var(--edge); overflow: hidden; box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45); }
+/* on a small video the panel stops 12 px short of the top edge, it never touches or passes it */
+.overlay #app { position: fixed; right: 12px; bottom: 136px; width: 330px; height: min(62vh, calc(100vh - 148px)); max-width: calc(100vw - 24px); border-radius: 14px;
+  border: 1px solid var(--edge); overflow: hidden; }
 .overlay #app[hidden] { display: none; }
-.config main { max-width: 560px; padding: 20px; }
-.config .code { font-size: 32px; font-weight: 900; letter-spacing: 6px; color: var(--accent); user-select: all; }
+/* the setup page: one pane with a header bar; its own lines of words keep the pane's padding */
+.config main { max-width: 560px; margin: 16px; padding: 0 0 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.config h1 { margin: 0; padding: 12px 16px; font-size: 20px; font-weight: 900; color: var(--bright); border-bottom: 1px solid var(--line); }
+.config main > p, .config main > button { margin: 12px 16px; }
+.config .section { padding: 0 16px 10px; } .config .section h2 { margin: 0 -16px 8px; padding: 8px 16px; }
+.config .card { padding: 12px 16px; }
+.config .code { font-size: 32px; font-weight: 900; letter-spacing: 6px; color: var(--accent-text); user-select: all; }
 .config [hidden] { display: none; }
-.config .card { margin-bottom: 16px; }
-.config .tick { color: var(--accent); }
+.config .tick { color: var(--accent-text); }
 .config button { margin-bottom: 4px; }
 .config button:disabled { opacity: 0.55; cursor: default; }
-.pill { padding: 9px 22px; border-radius: 999px; border: 1px solid var(--edge); font-weight: 900;
-  background: linear-gradient(180deg, var(--raised-top), var(--raised));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 2px 0 rgba(0, 0, 0, 0.55); }
+.pill { padding: 9px 22px; border-radius: 999px; border: 1px solid var(--edge); font-weight: 900; background: var(--raised); }
 .config .section p { margin: 0 0 6px; }
 .config .menu li { padding: 0; }
 .config .menu label { flex: 1; display: flex; align-items: center; gap: 12px; padding: 7px 2px; cursor: pointer; }
@@ -159,98 +182,103 @@ img.alive { animation: breathe 2.2s ease-in-out infinite; transform-origin: 50% 
 .config .menu .two small { font-size: 12px; white-space: normal; }
 /* a switch: SprigCast's green while on */
 .switch { appearance: none; flex: none; position: relative; width: 40px; height: 22px; margin: 0; border-radius: 999px;
-  cursor: pointer; background: var(--bg); border: 1px solid var(--edge); }
+  cursor: pointer; background: var(--field); border: 1px solid var(--edge); }
 .switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
   background: var(--quiet); }
-.switch:checked { background: var(--accent-deep); border-color: var(--accent); }
-.switch:checked::before { left: 20px; background: var(--pearl-top); }
+.switch:checked { background: var(--accent); border-color: var(--accent); }
+.switch:checked::before { left: 20px; background: var(--knob); }
 .switch:focus-visible { outline: 2px solid var(--bright); outline-offset: 2px; }
 /* off in SprigCast: the switch can't be used, and the row says how to turn it on */
 .config .off label { cursor: default; }
 .config .off .switch { opacity: 0.4; cursor: default; }
 .config .off .two { color: var(--quiet); }
-.config .menu .say { color: var(--gold); }
+.config .menu .say { color: var(--say); }
 
 /* Play and Spend: typing boxes, the aim box, Word Bloom's petals, the bingo card, a meme, quotes */
 input[type="text"], select { width: 100%; margin: 6px 0 0; padding: 8px 12px; border-radius: 12px; font: inherit;
-  color: var(--text); background: var(--bg); border: 1px solid var(--edge); }
+  color: var(--text); background: var(--field); border: 1px solid var(--edge); }
 input[type="text"]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .row { display: flex; gap: 6px; align-items: center; }
 .row input { margin: 0; }
 .primary.wide { display: block; width: 100%; margin-top: 10px; }
 .hero .primary { margin-top: 8px; }
 .cell small.points { display: inline-block; margin-top: 2px; font-size: 10px; padding: 0 6px; }
+.cell small.points.big { font-size: 9px; padding: 0 5px; letter-spacing: -0.2px; }
+.cell small.points.huge { font-size: 7.5px; padding: 0 3px; letter-spacing: -0.3px; }
+.cell small.points.big::before, .cell small.points.huge::before { font-size: 7px; }
 .aim { display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: 12px; cursor: crosshair; margin-bottom: 8px;
-  background: repeating-linear-gradient(45deg, #17211c 0 10px, #1b2620 10px 20px); border: 1px dashed var(--edge); }
+  background: var(--field); border: 1px dashed var(--edge); }
 .aim:focus-visible { outline: 2px solid var(--accent); }
 .aim-layer { position: fixed; inset: 0; cursor: crosshair; display: grid; place-items: start center; padding-top: 14px; }
 .aim-layer span { padding: 6px 14px; border-radius: 999px; font-weight: 900; color: var(--pearl-text);
-  background: linear-gradient(180deg, var(--pearl-top), var(--pearl)); border: 1px solid var(--pearl-edge); }
-.bar.gold i { background: linear-gradient(180deg, #ffd77a, var(--points)); }
+  background: var(--pearl); border: 1px solid var(--pearl-edge); }
+.bar.gold i { background: var(--points); }
 .petals { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0; }
 .petals b { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50% 50% 50% 8px; font-size: 18px;
-  font-weight: 900; color: #3a1530; background: linear-gradient(180deg, #ffd1ea, #f59ac8); border: 1px solid #d86aa5; }
-.petals b.hidden { color: var(--quiet); background: var(--bg); border-color: var(--edge); }
-.words { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 22px; }
-.words li { display: flex; justify-content: space-between; gap: 6px; font-weight: 800; letter-spacing: 1px; }
-.words li.found span { color: var(--accent); }
+  font-weight: 900; color: #3a1530; background: #f7a8d0; border: 1px solid #d86aa5; }
+.petals b.hidden { color: var(--quiet); background: var(--field); border-color: var(--edge); }
+.words { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 22px; }
+.words li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 6px; min-width: 0; font-weight: 800; letter-spacing: 1px; }
+.words li.found span { color: var(--accent-text); }
 .words .slots { color: var(--edge); letter-spacing: 0; }
-.words small { font-size: 10px; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.words small { font-size: 10px; letter-spacing: 0; min-width: 0; }
 .bingo { list-style: none; margin: 0 auto; padding: 0; display: grid; gap: 4px; width: min(100%, 236px); }
 .bingo.s3 { grid-template-columns: repeat(3, 1fr); width: min(100%, 222px); }
 .bingo.s4 { grid-template-columns: repeat(4, 1fr); } .bingo.s5 { grid-template-columns: repeat(5, 1fr); }
 .bingo li { position: relative; aspect-ratio: 1; display: grid; place-items: center; padding: 2px; border-radius: 9px;
-  background: var(--panel); border: 2px solid transparent; overflow: hidden; }
+  background: var(--raised); border: 2px solid transparent; overflow: hidden; }
 .bingo li img { width: 74%; height: 74%; object-fit: contain; }
 .bingo li span { display: none; }
 .bingo.s3 li img { width: 62%; height: 62%; } .bingo.s3 li span { display: block; font-size: 9px; font-weight: 800;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.bingo li.goal { border-color: var(--accent-deep); border-style: dashed; }
+.bingo li.goal { border-color: var(--edge); border-style: dashed; }
 /* marked: one gold edge, a warm fill and a small tick in the corner (nothing drawn over the picture or the words) */
-.bingo li.marked { border-color: var(--gold); border-style: solid; background: #3d3112; }
+.bingo li.marked { border-color: var(--gold); border-style: solid; background: var(--marked); }
 .bingo li.marked::after { content: "✓"; position: absolute; top: 2px; right: 3px; font-size: 9px; font-weight: 900;
-  line-height: 1; color: var(--gold); }
+  line-height: 1; color: var(--points-text); }
 .bingo li b { color: var(--gold); font-weight: 900; font-size: 11px; }
 /* the card uses the whole width: wider cells (not square), so words have room and pictures sit big */
-.bingo.wordy { width: 100%; }
-.bingo.wordy li { aspect-ratio: auto; height: 76px; padding: 3px 4px; } .bingo.wordy.s4 li { height: 62px; }
-.bingo.wordy.s5 li { height: 48px; padding: 2px 3px; }
-.bingo.wordy li img { width: 44px; height: 44px; } .bingo.wordy.s3 li img { width: 48px; height: 48px; }
-.bingo.wordy.s5 li img { width: 38px; height: 38px; }
+.bingo.wordy { width: auto; }
+/* fixed heights, so the whole card and BINGO! fit the 500 px panel under the two tab rows (3x3, 4x4 and 5x5) */
+.bingo.wordy li { aspect-ratio: auto; height: 66px; padding: 2px 4px; } .bingo.wordy.s4 li { height: 52px; padding: 1px 3px; }
+.bingo.wordy.s5 li { height: 40px; padding: 1px 2px; }
+.bingo.wordy li img { width: 40px; height: 40px; } .bingo.wordy.s3 li img { width: 46px; height: 46px; }
+.bingo.wordy.s5 li img { width: 32px; height: 32px; }
 .bingo li.own em { font-style: normal; font-size: 10px; font-weight: 800; line-height: 1.15; text-align: center;
   letter-spacing: 0; max-height: calc(4 * 1.15em); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4;
   -webkit-box-orient: vertical; overflow-wrap: anywhere; width: 100%; }
 .bingo.s3 li.own em { font-size: 12px; }
-.bingo.s5 li.own em { font-size: 8.5px; -webkit-line-clamp: 3; max-height: calc(3 * 1.15em); }
+.bingo.s5 li.own em { font-size: 8px; line-height: 1.1; -webkit-line-clamp: 4; max-height: calc(4 * 1.1em); }
 /* top: what was just called, with the game's count at the right; under it the way to win and the calls before */
 .bingo-head { flex-direction: row; align-items: center; gap: 10px; padding: 6px 12px; margin-bottom: 6px; }
 .bingo-head img { width: 44px; height: 44px; object-fit: contain; flex: none; }
 .bingo-dot { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
   font-style: normal; font-weight: 900; font-size: 18px; color: #2b1d00; background: var(--gold); }
 .bingo-now { flex: 1; min-width: 0; }
-.bingo-now b { display: block; font-size: 16px; line-height: 1.15; color: var(--bright); overflow: hidden;
+.bingo-now b { display: block; font-size: 16px; line-height: 1.3; color: var(--bright); overflow: hidden;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .bingo-head small { display: block; }
-.bingo-count { flex: none; text-align: center; padding-left: 10px; border-left: 1px solid var(--section-edge); }
-.bingo-count b { display: block; font-size: 20px; font-weight: 900; line-height: 1; color: var(--accent); }
+.bingo-count { flex: none; text-align: center; padding-left: 10px; border-left: 1px solid var(--line); }
+.bingo-count b { display: block; font-size: 20px; font-weight: 900; line-height: 1; color: var(--accent-text); }
 .bingo-count small { font-size: 10px; }
 .bingo-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; min-height: 26px; }
-.bingo-pill { flex: none; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; color: var(--gold);
-  background: var(--panel); border: 1px solid var(--section-edge); }
-.bingo-before { list-style: none; margin: 0 0 0 auto; padding: 0; display: flex; gap: 4px; overflow: hidden; }
-.bingo-before li { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--panel); display: grid;
-  place-items: center; font-size: 9px; font-weight: 900; color: var(--gold); }
+.bingo-pill { flex: none; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; color: var(--points-text);
+  background: var(--raised); border: 1px solid var(--edge); }
+.bingo-before { list-style: none; margin: 0 0 0 auto; padding: 0; display: flex; flex-wrap: wrap; justify-content: flex-end;
+  gap: 4px; height: 26px; overflow: hidden; }  /* one that doesn't fit whole drops out, never half shown */
+.bingo-before li { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--raised); display: grid;
+  place-items: center; font-size: 9px; font-weight: 900; color: var(--points-text); }
 .bingo-before li:nth-child(n+5) { opacity: 0.55; }
 .bingo-before img { width: 20px; height: 20px; object-fit: contain; }
 .bingo-win { text-align: center; margin: 6px 0 0; }
 /* bottom: how many to go, and BINGO! (quiet until the card wins, then the bright one) */
-.bingo-go { position: sticky; bottom: -10px; margin: 6px -10px -10px; padding: 4px 10px 10px; background: var(--bg); text-align: center; }
+.bingo-go { position: sticky; bottom: 0; margin: 0; padding: 6px 12px 10px; background: var(--panel); border-top: 1px solid var(--line); text-align: center; }
 .bingo-go small { display: block; font-size: 12px; }
-.bingo-go .bingo-ready { color: var(--gold); font-weight: 900; }
+.bingo-go .bingo-ready { color: var(--points-text); font-weight: 900; }
 .bingo-go .wide { margin-top: 5px; width: 100%; }
 .bingo-go .bingo-wait { padding: 9px; border-radius: 999px; font-weight: 900; color: var(--quiet); background: var(--raised);
-  border: 1px solid var(--section-edge); }
-.bingo.won li.goal.marked { background: var(--gold); border-color: #fff1c9; }
+  border: 1px solid var(--edge); }
+.bingo.won li.goal.marked { background: var(--gold); border-color: var(--gold); }
 .bingo.won li.goal.marked em, .bingo.won li.goal.marked b, .bingo.won li.goal.marked::after { color: #2b1d00; }
 .meme { position: relative; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--panel);
   border: 1px solid var(--edge); display: grid; place-items: center; }
@@ -260,44 +288,72 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--accent); outli
   text-shadow: 2px 2px 0 #000, -2px 2px 0 #000, 2px -2px 0 #000, -2px -2px 0 #000; }
 .meme .top { top: 6px; } .meme .bottom { bottom: 6px; }
 .quotes { list-style: none; margin: 0; padding: 0; }
-.quotes li { padding: 8px 2px; border-bottom: 1px solid #2c3a33; }
+.quotes li { padding: 8px 2px; border-bottom: 1px solid var(--line); }
 .quotes li:last-child { border-bottom: 0; }
 .quotes q { display: block; color: var(--bright); }
 .quotes small { font-size: 11px; }
 
 /* Bits: Twitch's purple, the one job purple has here; channel points: the gold pill's outline */
 .bits { flex: none; padding: 1px 8px 1px 6px; border-radius: 999px; font-weight: 900; font-size: 12px; color: #fff;
-  background: linear-gradient(180deg, #a970ff, #772ce8); border: 1px solid #5c16c5; }
+  background: #8b4dff; border: 1px solid #5c16c5; }
 .bits::before { content: "◆ "; font-size: 9px; }
 .cell small.bits { display: inline-block; margin: 2px 0 0 2px; font-size: 10px; padding: 0 6px; }
 .bits-button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; margin-top: 10px;
   padding: 9px 18px; border-radius: 999px; font-weight: 900; color: #fff; border: 1px solid #5c16c5;
-  background: linear-gradient(180deg, #a970ff, #772ce8); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 rgba(0, 0, 0, 0.55); }
+  background: #8b4dff; }
 .bits-button .bits { background: rgba(0, 0, 0, 0.25); border-color: rgba(255, 255, 255, 0.35); }
-.channel-points { flex: none; padding: 1px 10px; border-radius: 999px; font-weight: 900; font-size: 12px; color: var(--points);
-  border: 1px solid var(--points-deep); background: var(--bg); }
+.channel-points { flex: none; padding: 1px 10px; border-radius: 999px; font-weight: 900; font-size: 12px; color: var(--points-text);
+  border: 1px solid var(--points-deep); background: var(--field); }
 .channel-points::before { content: "◎ "; }
 
 /* Acorn Toss's Pouch, bundles, Stamp Card and medals (user 2026-12-23) */
-.cell small.pouch-count { display: block; margin: 1px 0; font-size: 10px; font-weight: 900; color: var(--accent); }
+.cell small.pouch-count { display: block; margin: 1px 0; font-size: 10px; font-weight: 900; color: var(--accent-text); }
 .bundles { display: flex; gap: 6px; margin: 0 0 10px; }
 .bundles button { flex: 1 1 0; min-width: 0; padding: 7px 4px; border-radius: 14px; font-weight: 900; font-size: 12px;
   background: var(--raised); border: 1px solid var(--edge); color: var(--text); }
 .bundles button.chosen { background: var(--pearl); color: var(--pearl-text); border-color: var(--pearl-edge); }
-.bundles small { display: block; font-size: 10px; color: var(--points); }
-.bundles button.chosen small { color: var(--points-deep); }
+.bundles small { display: block; font-size: 10px; color: var(--points-text); }
+.bundles button.chosen small { color: inherit; }
 .stamps { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
-.stamps i { width: 26px; height: 26px; border-radius: 50%; border: 2px dashed var(--edge); background: var(--bg); }
-.stamps i.on { border: 2px solid var(--points-deep); background: radial-gradient(circle at 35% 35%, #ffe7a3, var(--points));
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
-.bar.golden i { background: linear-gradient(90deg, #fff1b8, #ffcf3a, #e0a020); }
+.stamps i { width: 26px; height: 26px; border-radius: 50%; border: 2px dashed var(--edge); background: var(--field); }
+.stamps i.on { border: 2px solid var(--points-deep); background: var(--points); }
+.bar.golden i { background: #ffcf3a; }
 .medal { flex: none; padding: 1px 9px; border-radius: 999px; font-size: 11px; font-weight: 900; color: #1b130a;
   border: 1px solid rgba(0, 0, 0, 0.4); }
 .medal.bronze { background: var(--bronze); } .medal.silver { background: var(--silver); }
 .medal.gold, .medal.golden { background: var(--gold); }
-.medal.platinum { background: linear-gradient(135deg, #f4fbff, #b9d7ee, #f4fbff); }
+.medal.platinum { background: #d5e8f5; }
 button.link { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; text-align: left; min-width: 0; }
 img.tiny { width: 26px; height: 26px; object-fit: contain; }
 /* a throwable's or special's name is never cut: a long one takes two lines */
-.cell button span { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; min-height: 2.3em;
+.cell button span { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; min-height: 2.3em; font-size: 9px; letter-spacing: -0.3px;
   display: flex; align-items: center; justify-content: center; }
+
+/* Configure: the switches sit under the panel group they belong to, each group under its own title bar */
+.config .menu li.group { margin: 0 -16px; padding: 7px 16px; background: var(--band); color: var(--bright);
+  font-size: 13px; font-weight: 800; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.config .menu li.group:first-child { border-top: 0; }
+.config .menu li.group + li { border-top: 0; }
+
+/* a button's own word is never broken in two; a button beside a typing box keeps its width */
+button:not(.snippet) { overflow-wrap: normal; }  /* a Home block is a button too, and its names still wrap */
+.primary { flex: none; }
+
+/* more below: the bottom of the page fades out, so a row is never sliced flat by the window's edge */
+#view.more-down { -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 36px), transparent); }
+
+/* a short video (a small or embedded player): the panel takes the height from the top edge down to just above
+   Twitch's own controls, and the Critters button steps to its left, so the panel isn't squeezed above the button */
+@media (max-height: 420px) {
+  .overlay #app { bottom: 84px; height: calc(100vh - 96px); }
+  .overlay #open[aria-expanded="true"] { right: calc(12px + min(330px, 100vw - 24px) + 8px); bottom: 84px; }
+}
+
+/* the page's scroll bar always shows when there is more than fits: a slim flat bar on its own track, so it is
+   plain that the page scrolls and where you are in it */
+@supports not selector(::-webkit-scrollbar) { #view { scrollbar-width: thin; scrollbar-color: var(--edge) var(--band); } }
+#view::-webkit-scrollbar { width: 9px; }
+#view::-webkit-scrollbar-track { background: var(--band); border-left: 1px solid var(--line); }
+#view::-webkit-scrollbar-thumb { background: var(--edge); border-radius: 999px; border: 2px solid var(--band); }
+#view::-webkit-scrollbar-thumb:hover { background: var(--bright); }
