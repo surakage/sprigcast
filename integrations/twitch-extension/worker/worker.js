@@ -35,7 +35,7 @@
 //   GET  /v1/state           the snapshot and the commands, plus the viewer's own journal, walker and Chat Bot
 //                            points ({"rank", "score", "points"}) and level when they shared their id
 //   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared)
-//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp", ...}: a viewer's act
+//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost", ...}: a viewer's act
 //                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
 //   GET  /v1/told            the answer to the viewer's last act ({"text", "at"} or null)
 //   GET  /v1/pictures        the streamer's own throwables' small pictures ({"throws": {...}}), unless Acorn Toss is hidden
@@ -59,9 +59,11 @@ export const MAX_ACTS = 300;
 export const MAX_PICTURES = 120 * 1024;
 export const MAX_PICTURE = 12 * 1024;
 const PICTURE_URL = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
-export const BITS_SKU = /^(catch|throw)-\d{1,5}$/;
+export const BITS_SKU = /^(catch|throw|boost)-\d{1,5}$/;
+// games that offer a named boost for Bits (a hint, a cast): SprigCast's extension_perks.BOOST_PARTS
+export const BOOST_PARTS = ["word_bloom", "letter_race", "picture_peek", "tier_vote", "pond_cast", "chat_walkers"];
 export const ACORN_PER_CALL = 100;  // viewers' Acorn Toss parts in one /v1/points (each its own key)
-const SKU_OF = { catch: "catch-", throw: "throw-", stamp: "throw-" };  // which products pay for which act  // the products in the developer console (README)
+const SKU_OF = { catch: "catch-", throw: "throw-", stamp: "throw-", boost: "boost-" };  // which products pay for which act  // the products in the developer console (README)
 const TXS_KEPT = 2000;  // purchases already used, so one receipt never plays twice
 export const ACT_GAP_MS = 2000;  // one act per viewer every 2 s at most
 export const TOLD_KEEP_MS = 5 * 60 * 1000;
@@ -400,8 +402,9 @@ export class ChannelData {
   async act(userId, body, now = Date.now()) {
     const kind = String((body && body.kind) || "");
     const hide = await this.hidden();
-    const part = { catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
-                   guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss" }[kind];
+    const part = kind === "boost" ? (BOOST_PARTS.includes(body.part) ? body.part : "")
+      : { catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
+          guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss" }[kind];
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
     const last = (await this.storage.get("actAt")) || {};
@@ -425,6 +428,12 @@ export class ChannelData {
         if (body.pouch === true) row.pouch = true;  // thrown from the Pouch
         if (body.note) row.note = short(body.note, 100);  // what Chimeling Says says
       }
+    } else if (kind === "boost") {  // a game's named boost: for Bits, or one SprigCast saved for them (it checks)
+      row.part = part;
+      row.id = short(body.id, 20).toLowerCase().replace(/[^a-z0-9_]/g, "");
+      if (!row.id) return "pick one first";
+      if (!bits && body.saved !== true) return "that one is for Bits";
+      if (!bits) row.saved = true;
     } else if (kind === "meme") {
       row.id = short(body.id, 40);
       row.top = short(body.top, 60);

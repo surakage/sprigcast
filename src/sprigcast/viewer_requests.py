@@ -162,6 +162,17 @@ def give_back(key: str, cost: int, name: str = "") -> None:
         chat_bot.save_points()
 
 
+def lowered(key: str, amount: int, since: float) -> None:
+    """A subscriber got `amount` of a waiting request's points back already (extension_acts): a no gives back only
+    the rest, so nobody gains points by asking."""
+    with _LOCK:
+        rows = [w for w in load()["waiting"] if w["key"] == key and float(w.get("at") or 0) >= since]
+        if rows:
+            rows[-1]["cost"] = max(0, int(rows[-1].get("cost") or 0) - int(amount))
+    if rows:
+        save()
+
+
 def ask(kind: str, key: str, name: str, what: str, cost: int, **more: Any) -> tuple[bool, str]:
     """A viewer's request (or meme) for the streamer's OK: its points are taken now. (asked, what to tell them)."""
     data = load()

@@ -1,0 +1,141 @@
+"""Bits boosts and subscriber perks in the Twitch extension (user 2026-12-24)."""
+
+import types
+
+import pytest
+
+
+@pytest.fixture
+def perks(monkeypatch, tmp_path):
+    from sprigcast import acorn_extras, community, extension_perks, viewer_requests
+
+    monkeypatch.setattr(community, "account_file", lambda name: tmp_path / name)
+    monkeypatch.setattr(acorn_extras, "save", lambda: None)
+    for module in (acorn_extras, viewer_requests):
+        module.forget()
+    extension_perks._DATA.clear()
+    extension_perks._TIERS.clear()
+    yield extension_perks
+    for module in (acorn_extras, viewer_requests):
+        module.forget()
+    extension_perks._DATA.clear()
+    extension_perks._TIERS.clear()
+
+
+@pytest.fixture
+def wallet(monkeypatch):
+    from sprigcast import chat_bot, viewer_requests
+
+    points = {"twitch:7": 1000}
+    monkeypatch.setattr(chat_bot, "points_of", lambda key: points.get(key, 0))
+    monkeypatch.setattr(chat_bot, "refund", lambda key, n, name="": points.__setitem__(key, points.get(key, 0) + n))
+    monkeypatch.setattr(chat_bot, "save_points", lambda: None)
+    monkeypatch.setattr(viewer_requests, "_points", lambda: (True, "leaves"))
+
+    def charge(key, cost):
+        if points.get(key, 0) < cost:
+            return "Not enough."
+        points[key] -= cost
+        return ""
+
+    monkeypatch.setattr(viewer_requests, "charge", charge)
+    monkeypatch.setattr(viewer_requests, "give_back", lambda key, cost, name="": points.__setitem__(key, points[key] + cost))
+    return points
+
+
+def test_twitch_says_who_is_subscribed_once_per_viewer_and_nobody_when_it_cant(perks, monkeypatch):
+    asked = []
+
+    def ask(uids):
+        asked.append(sorted(uids))
+        return {"7": 3, "8": 1}
+
+    monkeypatch.setattr(perks, "_ask", ask)
+    assert perks.tiers({"7", "8", "9", "not-an-id"}, now=0.0) == {"7": 3, "8": 1, "9": 0}
+    assert perks.tiers({"7", "9"}, now=60.0) == {"7": 3, "9": 0} and len(asked) == 1  # kept ten minutes
+    assert perks.tiers({"7"}, now=700.0) == {"7": 3} and len(asked) == 2
+    assert [perks.back_of(t) for t in (0, 1, 2, 3, 9)] == [0, 10, 20, 30, 0]
+
+    def away(uids):
+        raise OSError("no network")
+
+    monkeypatch.setattr(perks, "_ask", away)
+    assert perks.tiers({"10"}, now=701.0) == {} and "couldn't be asked" in perks.WHY_NOT[0]
+    perks.change(subs=False)
+    assert perks.back_of(3) == 0 and perks.shown() is None and perks.tiers({"11"}, now=702.0) == {}
+    perks.change(subs=True, back=[5, 99, "x"])
+    assert perks.shown() == [10, 20, 30]  # nonsense: the usual numbers
+    perks.change(back=[5, 99, 0])
+    assert perks.shown() == [5, 50, 0]
+
+
+def test_a_subscriber_gets_part_of_their_points_back_and_a_no_returns_only_the_rest(perks, wallet):
+    from sprigcast import extension_acts, viewer_requests
+
+    viewer_requests.load().update({"enabled": True, "list": "Sing a song, 400"})
+    item = viewer_requests.items()[0]["id"]
+    act = {"user": "7", "name": "Fern", "kind": "request", "id": item}
+    told = extension_acts.handle([{**act, "tier": 2}], {})["7"]
+    assert told.endswith("Subscriber perk: 80 leaves back.") and wallet["twitch:7"] == 680
+    row = viewer_requests.waiting()[-1]
+    assert row["cost"] == 320
+    viewer_requests.decline(row["n"])
+    assert wallet["twitch:7"] == 1000  # exactly what they had: nothing gained by asking
+    told = extension_acts.handle([act], {})["7"]  # not subscribed (no tier from Twitch): the full price
+    assert "perk" not in told and wallet["twitch:7"] == 600
+    perks.change(subs=False)
+    assert "perk" not in extension_acts.handle([{**act, "tier": 3}], {})["7"] and wallet["twitch:7"] == 200
+
+
+def test_a_boost_plays_for_bits_and_is_saved_when_it_cant_be_played(perks, wallet, monkeypatch):
+    from sprigcast import acorn_extras, extension_acts
+
+    played = []
+
+    def boost(key, name, item):
+        if item != "hint":
+            return False, "No round is on."
+        played.append((key, name, item))
+        return True, "A letter is shown!"
+
+    game = types.SimpleNamespace(extension_boost=boost)
+    monkeypatch.setattr(extension_acts, "_loaded", lambda kind: game if kind == "word_bloom" else None)
+    found = {"word_bloom": {}}
+    act = {"user": "7", "name": "Fern", "kind": "boost", "part": "word_bloom", "id": "hint"}
+    assert extension_acts.handle([act], found)["7"] == "That one is for Bits."  # no receipt, nothing saved
+    assert extension_acts.handle([{**act, "bits": 50}], found)["7"] == "A letter is shown!" and len(played) == 1
+    told = extension_acts.handle([{**act, "id": "skip", "bits": 50}], found)["7"]
+    assert told.startswith("No round is on.") and "saved for you" in told
+    assert acorn_extras.pouch("twitch:7") == {"boost:word_bloom:skip": 1}
+    told = extension_acts.handle([{**act, "part": "pond_cast", "id": "cast", "bits": 100}], found)["7"]  # not added
+    assert "isn't on" in told and acorn_extras.pouch("twitch:7")["boost:pond_cast:cast"] == 1
+    acorn_extras.pouch_add("twitch:7", "boost:word_bloom:hint", 1, "Fern")
+    assert extension_acts.handle([{**act, "saved": True}], found)["7"] == "A letter is shown!"  # the saved one
+    assert "boost:word_bloom:hint" not in acorn_extras.pouch("twitch:7") and len(played) == 2
+    assert extension_acts.handle([{**act, "part": "roulette", "bits": 50}], found) == {}  # not a game with boosts
+    kept = extension_acts.kept_all([{**act, "bits": 50}])["7"]  # off air: kept too
+    assert "saved for you" in kept and acorn_extras.pouch("twitch:7")["boost:word_bloom:hint"] == 1
+
+
+def test_the_snapshot_says_what_subscribers_get_back_only_with_points_on(perks):
+    import json
+
+    from sprigcast import extension_link as el
+
+    live = {"subs": perks.shown(), "bot": {"board": {"rows": [], "unit": "leaves"}}}
+    assert json.loads(el.snapshot({el.BOT}, {}, {}, live))["subs"] == [10, 20, 30]
+    assert "subs" not in json.loads(el.snapshot(set(), {}, {}, live))
+
+
+def test_the_streamers_card_saves_the_switch_and_the_three_numbers(perks):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.extension_card import PerksCard
+
+    card = PerksCard()
+    assert card.on.isChecked() and [spin.value() for spin in card.back] == [10, 20, 30]
+    card.back[0].setValue(15)
+    card.on.setChecked(False)
+    card._save()
+    assert perks.load()["subs"] is False and perks.load()["back"] == [15, 20, 30] and perks.shown() is None

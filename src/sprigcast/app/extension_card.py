@@ -168,6 +168,71 @@ class RequestsCard(BadgedGroup):
         self.refresh()
 
 
+class PerksCard(BadgedGroup):
+    """Subscriber Perks (user 2026-12-24): subscribers get part of the points they use in the extension back, by
+    tier. SprigCast asks Twitch who is subscribed (extension_perks); saved with Save."""
+
+    def __init__(self, parent: QWidget | None = None):
+        from PySide6.QtWidgets import QSpinBox
+
+        from sprigcast.app.live_stage import Switch
+
+        super().__init__(tt("Subscriber Perks"), "", theme.SELECT_TEXT, parent)
+        box = QVBoxLayout(self)
+        box.setSpacing(10)
+        about = QLabel(tr("Your Twitch subscribers get part of the Chat Bot points they use in the SprigCast extension"
+                          " back. SprigCast checks with Twitch who is subscribed."))
+        about.setWordWrap(True)
+        about.setStyleSheet(f"color: {theme.TEXT}")
+        box.addWidget(about)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr("Subscribers Get Points Back")), 1)
+        self.on = Switch()
+        self.on.setAccessibleName(tr("Subscribers Get Points Back"))
+        row.addWidget(self.on)
+        box.addLayout(row)
+        self.back: list = []
+        for tier in (1, 2, 3):
+            row = QHBoxLayout()
+            row.addWidget(QLabel(tr("Tier {n}").format(n=tier)), 1)
+            spin = QSpinBox()
+            spin.setRange(0, 50)
+            spin.setAccessibleName(tr("Tier {n}: percent back").format(n=tier))
+            spin.setFixedWidth(84)
+            row.addWidget(spin)
+            row.addWidget(QLabel("%"))  # the unit sits outside the number box
+            self.back.append(spin)
+            box.addLayout(row)
+        self.why = QLabel()
+        self.why.setWordWrap(True)
+        self.why.setStyleSheet(f"color: {theme.LABEL}")
+        box.addWidget(self.why)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.save_button = _pill("Save", SAVE_PILL)
+        self.save_button.clicked.connect(self._save)
+        row.addWidget(self.save_button)
+        box.addLayout(row)
+        self.refresh()
+
+    def refresh(self) -> None:
+        from sprigcast import extension_perks
+
+        data = extension_perks.load()
+        self.on.setChecked(bool(data["subs"]))
+        for spin, n in zip(self.back, data["back"]):
+            spin.setValue(int(n))
+        self.why.setText(tr(extension_perks.WHY_NOT[0]) if data["subs"] else "")
+        self.why.setVisible(bool(self.why.text()))
+        self.set_badge("On" if extension_perks.shown() else "Off")
+
+    def _save(self) -> None:
+        from sprigcast import extension_perks
+
+        extension_perks.change(subs=self.on.isChecked(), back=[spin.value() for spin in self.back])
+        self.refresh()
+
+
 class EarningsCard(BadgedGroup):
     """Earnings (user 2026-12-23, our take on Viewer Attack's Revenue page): the Bits and Leaves viewers spent in the
     extension each day for 30 days (Acorn Toss's throws, specials, bundles, stamps), and what they threw most."""
@@ -331,6 +396,8 @@ class ExtensionWindow(CardDialog):
         self.body.addWidget(self.requests)
         self.earnings = EarningsCard()
         self.body.addWidget(self.earnings)
+        self.perks = PerksCard()
+        self.body.addWidget(self.perks)
 
 
 def open_twitch_extension(window) -> ExtensionWindow:
