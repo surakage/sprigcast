@@ -265,6 +265,9 @@ class InspectorTabs(QWidget):
         row.setSpacing(2)
         self.buttons: dict[str, QPushButton] = {}
         self.pages: dict[str, QWidget] = {}
+        self.titles: dict[str, QLabel] = {}
+        self.stacked = False
+        self.open_tab = names[0]
         self.stack = QVBoxLayout()
         self.stack.setContentsMargins(0, 0, 0, 0)
         for name in names:
@@ -280,9 +283,17 @@ class InspectorTabs(QWidget):
             box = QVBoxLayout(page)
             box.setContentsMargins(0, 0, 0, 0)
             box.setSpacing(12)
+            # (0.8, Petal pc-08) a tall window shows every page one under another, each under its name in caps
+            title = QLabel(tt(name).upper())
+            title.setStyleSheet(f"color: {theme.LABEL}; font-size: 11px; font-weight: 800; letter-spacing: 1px;"
+                                " background: transparent;")
+            title.hide()
+            box.addWidget(title)
+            self.titles[name] = title
             self.pages[name] = page
             self.stack.addWidget(page)
         col.addWidget(bar)
+        self.bar = bar
         bar.setVisible(len(names) > 1)  # one page needs no tabs
         col.addLayout(self.stack)
         saved = str(QSettings().value(self.KEY, names[0]) or names[0])
@@ -293,25 +304,33 @@ class InspectorTabs(QWidget):
         and Crop)."""
         holder = QFrame()
         holder.setObjectName("inspGroup")
-        if plain:
-            holder.setStyleSheet("#inspGroup { background: transparent; border: none; }")
-        else:
-            holder.setStyleSheet(f"#inspGroup {{ background: {theme.SECTION}; border: 1px solid {theme.EDGE_STRONG};"
-                                 " border-radius: 18px; }")
+        # (0.8 flat, user 12-23 "Flat style everywhere") no group cards: a group is its title and rows on the pane
+        holder.setStyleSheet("#inspGroup { background: transparent; border: none; }")
         box = QVBoxLayout(holder)
-        box.setContentsMargins(*((0, 0, 0, 0) if plain else (14, 12, 14, 14)))
-        box.setSpacing(12)
-        if title and not plain:
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(10)
+        if title and not plain and tr(title) != tr(tab):  # (its tab's name is said over it already)
             label = QLabel(tr(title))
-            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; font-size: 16px; background: transparent;")
+            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; font-size: 14px; background: transparent;")
             box.addWidget(label)
         self.pages[tab].layout().addWidget(holder)
         return holder
 
+    def set_stacked(self, on: bool) -> None:
+        """(0.8) every page at once with its name over it and no tabs (a tall window), or the tabs (a short one)."""
+        if on == self.stacked or len(self.names) < 2:
+            return
+        self.stacked = on
+        self.bar.setVisible(not on)
+        for name in self.names:
+            self.titles[name].setVisible(on)
+        self.show_tab(self.open_tab, remember=False)
+
     def show_tab(self, name: str, remember: bool = True) -> None:
+        self.open_tab = name
         for key, button in self.buttons.items():
             button.setChecked(key == name)
-            self.pages[key].setVisible(key == name)
+            self.pages[key].setVisible(self.stacked or key == name)
         if remember:
             QSettings().setValue(self.KEY, name)
 
