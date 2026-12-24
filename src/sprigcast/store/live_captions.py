@@ -48,8 +48,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 72, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 73, "adds": "Source",
           "works_with": "Your mic",
+          "needs": ("A microphone",),
+          "download": "Speech model, 32 MB, the first time captions go on air (60 MB for Sharper)",
           "about": "What you say, as captions on stream. Free, private and offline: it runs on your own computer.",
           "new": "Rests after 5 minutes when you're not live, recording or on SprigCast Camera, so its speech model "
                  "gives its memory back; it listens again when one starts, or when its bloom shows again."}

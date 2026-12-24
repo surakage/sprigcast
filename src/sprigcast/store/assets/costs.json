@@ -1,0 +1,4 @@
+{
+ "_about": "What each store plugin adds on a real computer, measured (Hemlock's price-tag script, CPU from a real PC run). Each entry: {\"memory_mb\": added memory on air, \"cpu\": % of one core, \"measured\": where and when}. A plugin with no entry shows Not measured yet. Never fill this by hand or from a guess.",
+ "plugins": {}
+}

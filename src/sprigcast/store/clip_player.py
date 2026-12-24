@@ -53,9 +53,10 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 71, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 72, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
+          "needs": ("The internet, to fetch your clips",),
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
           "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
