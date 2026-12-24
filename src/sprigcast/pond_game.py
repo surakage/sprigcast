@@ -21,6 +21,8 @@ RARITY = {"junk": (7, 1, "#a7a39a", 26), "treasure": (2.2, 40, "#f2d16b", 20), "
           "legendary": (0.5, 200, "#f2b84b", 70)}
 
 ROWS = pond_fish.fish_rows() + pond_fish.real_rows() + pond_fish.curio_rows()
+pond_fish.tag_weather(ROWS)
+WEATHERS, WEATHER_NAMES = pond_fish.WEATHERS, pond_fish.WEATHER_NAMES
 # (id, name, rarity, body colour, fin colour, shape) as the card draws them
 FISH = tuple((r["id"], r["name"], r["rarity"], r["body"], r["fin"], r["shape"]) for r in ROWS)
 FISH_BY_ID = {f[0]: f for f in FISH}
@@ -86,17 +88,27 @@ def set_own(pictures: list[tuple[str, str, str]]) -> None:
     OWN_IDS.clear()
     for fish_id, name, rarity in pictures:
         row = {"id": fish_id, "name": name, "rarity": rarity, "shape": "own", "color": "", "body": "#ffffff",
-               "fin": "#ffffff", "spot": "*", "seasons": SEASONS, "times": TIMES, "curio": False, "own": True}
+               "fin": "#ffffff", "spot": "*", "seasons": SEASONS, "times": TIMES, "weather": WEATHERS,
+               "curio": False, "own": True}
         ROW_BY_ID[fish_id] = row
         FISH_BY_ID[fish_id] = (fish_id, name, rarity, "#ffffff", "#ffffff", "own")
         OWN_IDS.append(fish_id)
 
 
-def pool(spot: str, season: str, time: str) -> tuple[str, ...]:
-    """Everything that can bite at this spot, season and time of day. At the sea only its own creatures (and the
-    curios) bite: the pond fish that swim everywhere stay in fresh water."""
+def pool(spot: str, season: str, time: str, weather: str = "") -> tuple[str, ...]:
+    """Everything that can bite at this spot, season and time of day, in this weather (in any, when none is given).
+    At the sea only its own creatures (and the curios) bite: the pond fish that swim everywhere stay in fresh water."""
     return tuple(r["id"] for r in ROWS if (r["spot"] == spot or (r["spot"] == "*" and (spot != SEA or r["curio"])))
-                 and season in r["seasons"] and time in r["times"])
+                 and season in r["seasons"] and time in r["times"] and (not weather or weather in r["weather"]))
+
+
+def weather_words(row: dict) -> str:
+    """ "rain, storms or snow" for a fish tied to its weather, "" for one that bites in any."""
+    likes = row.get("weather", WEATHERS)
+    if len(likes) >= len(WEATHERS):
+        return ""
+    names = [WEATHER_NAMES[w] for w in likes]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
 
 
 # id -> (name, price in Leaves, luck (rare and up bite more), size bonus, colour)
@@ -151,7 +163,7 @@ def spot_of(text: str) -> str:
 
 
 def weights(spot: str, rod: str = "twig", bait: str = "", season: str = "summer",
-            time: str = "day", boost: dict[str, float] | None = None) -> list[tuple[str, float]]:
+            time: str = "day", boost: dict[str, float] | None = None, weather: str = "") -> list[tuple[str, float]]:
     """(id, chance weight) for one cast here and now with this rod and bait. Luck lifts rare and up (uncommon by
     its square root); bait multiplies its rarities, twice as much at its own spot."""
     luck = RODS.get(rod, RODS["twig"])[2]
@@ -163,15 +175,15 @@ def weights(spot: str, rod: str = "twig", bait: str = "", season: str = "summer"
             lift[rarity] *= (k if home != spot else (k * 2 if k >= 1 else k / 2))
     for rarity, k in (boost or {}).items():  # Rare Boost, a feeding frenzy, the weather
         lift[rarity] = lift.get(rarity, 1.0) * k
-    ids = pool(spot if spot in SPOTS else "garden", season, time) + tuple(OWN_IDS)
+    ids = pool(spot if spot in SPOTS else "garden", season, time, weather) + tuple(OWN_IDS)
     count = {r: sum(1 for f in ids if FISH_BY_ID[f][2] == r) for r in RARITIES}
     return [(f, RARITY[FISH_BY_ID[f][2]][0] * lift[FISH_BY_ID[f][2]] / count[FISH_BY_ID[f][2]]) for f in ids]
 
 
 def catch(rng: random.Random, spot: str = "garden", rod: str = "twig", bait: str = "", season: str = "summer",
-          time: str = "day", boost: dict[str, float] | None = None) -> dict:
+          time: str = "day", boost: dict[str, float] | None = None, weather: str = "") -> dict:
     """What bites: a fish or curio (by rarity weight), its size (times its usual), its length and its Leaves."""
-    table = weights(spot, rod, bait, season, time, boost)
+    table = weights(spot, rod, bait, season, time, boost, weather)
     row = ROW_BY_ID[rng.choices([f for f, _w in table], [w for _f, w in table])[0]]
     bonus = RODS.get(rod, RODS["twig"])[3]
     size = round(min(1.6, rng.uniform(0.6, 1.4) + bonus * rng.random()), 2)
@@ -183,7 +195,7 @@ def catch(rng: random.Random, spot: str = "garden", rod: str = "twig", bait: str
         low, high = row["cm"]
         length = low + (high - low) * max(0.0, min(1.0, (size - 0.6) / 0.9))
     out = {"id": row["id"], "name": row["name"], "rarity": row["rarity"], "size": size, "spot": spot,
-           "season": season, "time": time, "curio": row["curio"],
+           "season": season, "time": time, "weather": weather, "curio": row["curio"],
            "leaves": max(1, round(leaves * size)), "cm": max(1, round(length))}
     if not row["curio"]:
         out["kg"] = kilos(row, out["cm"])
@@ -300,6 +312,7 @@ class Pond:
         self.paused = False
         self.spot = "garden"
         self.season, self.time = "summer", "day"
+        self.weather = ""  # "" = any weather's fish (the card sets it: "clear", "wind", "rain", "fog", "storm", "snow")
         self.tournament: Tournament | None = None
         self.boost: dict[str, float] = {}  # rarity -> times as likely (Rare Boost, frenzy, weather)
         self.quick = 1.0  # times the wait for a bite (rain and frenzies: sooner)
@@ -345,7 +358,7 @@ class Pond:
         settings = settings or {}
         if "hooked" not in cast and now >= cast["bite_at"]:
             cast["hooked"] = catch(self.rng, self.spot, cast.get("rod", "twig"), cast.get("bait", ""), self.season,
-                                   self.time, self.boost)
+                                   self.time, self.boost, self.weather)
             self.version += 1
             cast["hooked_at"] = now
             fight = Fight(cast["hooked"], cast.get("rod", "twig"), now, self.rng, settings, cast["key"]) \

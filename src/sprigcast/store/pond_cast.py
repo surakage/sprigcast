@@ -13,8 +13,9 @@ Fish: 162 made up (18 legendary) and 101 real kinds with their real lengths and 
 (pond_art.py), plus 20 curios and your own catches from a picture folder ("Name (rare).png"). Five spots, Garden Pond,
 Willow Marsh, Lantern Pond, Pine Lake and Seaside Cove, each rendered for every season, by day and by night. The season
 follows the calendar (winter freezes the pond for ice fishing) and day and night follow your clock; many fish bite
-only in one season, or only by day or by night. Weather changes on its own: rain (quicker bites), fog (more rare
-fish), storms (legendary fish stir), snow. A feeding frenzy now and then: 90 seconds of quick bites and rare fish.
+only in one season, or only by day or by night, and about four in ten only in their own weather. Weather changes on
+its own: wind, rain (quicker bites), fog (more rare fish), storms (legendary fish stir), snow; `!pond weather` names
+fish that bite only now and `!pond when koi` says where and when a fish bites. A feeding frenzy now and then: 90 seconds of quick bites and rare fish.
 
 Fights: a big fish fights back and pulls the line out all the time. Everyone but the angler types !reel to pull it in
 before the time runs out, or it gets away; a better rod pulls a little on its own. Helpers get Leaves when it's
@@ -57,7 +58,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 82, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 83, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
@@ -81,10 +82,14 @@ REWARDS: dict[str, Any] = {}  # "twitch" / "kick" -> the channel point reward th
 _SETTINGS: dict[str, Any] = {}  # the leaf's settings at the last look, for events heard between looks
 _OWN: dict[str, str] = {}  # own catch id -> its picture's path
 OWN_TYPES = (".png", ".jpg", ".jpeg", ".webp", ".gif")
-WEATHER = ("clear", "rain", "fog", "storm", "snow")
-WEATHER_WORDS = {"clear": "The sky cleared.", "rain": "It's raining: fish bite sooner!",
-                 "fog": "Fog rolled in: rare fish come up in the fog.",
-                 "storm": "A storm! Legendary fish stir in storms.", "snow": "Snow is falling: fish bite slowly."}
+WEATHER = ("clear", "wind", "rain", "fog", "storm", "snow")
+WEATHER_WORDS = {"clear": "The sky cleared: the fair-weather fish are back.",
+                 "wind": "The wind picked up: the wind fish are out.",
+                 "rain": "It's raining: fish bite sooner, and the rain fish are out!",
+                 "fog": "Fog rolled in: rare fish and fog fish come up in the fog.",
+                 "storm": "A storm! Legendary fish stir, and storm fish only bite now.",
+                 "snow": "Snow is falling: fish bite slowly, and the snow fish are out."}
+WEATHER_SHOWS = {"clear": "", "wind": "Windy", "rain": "Rain", "fog": "Fog", "storm": "Storm", "snow": "Snow"}
 FRENZY_S = 90  # a feeding frenzy: bites come twice as quick and rare fish twice as often
 
 
@@ -304,6 +309,19 @@ def _size_board(what: str, now: float, settings: dict[str, Any]) -> str:
     one = bool(pick) and pick not in pg.TYPES
     return f"{title}: " + (", ".join(f"{i}. {r['name']} {r[by]} {by}" + ("" if one else f" {r['fish']}")
                                      for i, r in enumerate(rows, 1)) or "none caught yet") + "."
+
+
+def _when_line(fish: str) -> str:
+    """Where and when a fish bites: its spots, seasons, day or night, and its weather."""
+    kind = pg.kind_of(fish) or fish
+    rows = [r for r in pg.ROWS if r.get("kind", r["id"]) == kind] or [ROW_BY_ID[fish]]
+    row = rows[0]
+    spots = "any pond" if row["spot"] == "*" else " and ".join(pg.SPOTS[r["spot"]]["name"] for r in rows)
+    seasons = "all year" if len(row["seasons"]) == 4 else "in " + ", ".join(row["seasons"])
+    times = "day and night" if len(row["times"]) == 2 else f"by {row['times'][0]}" if row["times"][0] == "day" else "at night"
+    weather = pg.weather_words(row)
+    return (f"{row['name']} ({row['rarity']}) bites at {spots}, {seasons}, {times}, "
+            + (f"only in {weather}." if weather else "in any weather."))
 
 
 def _record_line(text: str) -> str:
@@ -594,10 +612,23 @@ def command(message, settings: dict[str, Any], now: float) -> str | None:
         sg.say(_record_line(rest), settings, (place,))
         return "record"
     if what in ("spot", "season", "time", "weather"):
+        weather = _STATE.get("weather", "clear")
+        only = [ROW_BY_ID[f]["name"] for f in pg.pool(POND.spot, POND.season, POND.time, weather)
+                if 0 < len(ROW_BY_ID[f]["weather"]) < len(pg.WEATHERS)]
+        random.Random(f"{POND.spot}{POND.season}{POND.time}{weather}").shuffle(only)
         sg.say(f"Fishing at {pg.SPOTS[POND.spot]['name']}: {POND.season} {POND.time}, "
-               f"{_STATE.get('weather', 'clear')}. Fish change with the season, the weather and from day to night.",
-               settings, (place,))
+               f"{pg.WEATHER_NAMES.get(weather, weather)}. "
+               + (f"Biting only in this weather: {', '.join(only[:4])}"
+                  + (f" and {len(only) - 4} more. " if len(only) > 4 else ". ") if only else "")
+               + "Fish change with the season, the weather and from day to night.", settings, (place,))
         return "spot"
+    if what in ("when", "where", "find") and rest:
+        fish = pg.fish_of(rest)
+        if not fish:
+            sg.say(f"@{name} no fish called {rest[:20]}.", settings, (place,))
+            return "nofish"
+        sg.say(_when_line(fish), settings, (place,))
+        return "when"
     if what == "move" and mod:
         return "moved" if _move(settings, pg.spot_of(rest)) else "same"
     if what == "frenzy" and mod:
@@ -644,8 +675,8 @@ def _weather_clock(settings: dict[str, Any], now: float) -> None:
             _STATE["weather"] = "snow"
         return
     _STATE["weather_at"] = now + random.uniform(10, 25) * 60
-    choices = (("clear", 5), ("snow", 3), ("fog", 2)) if POND.season == "winter" else \
-        (("clear", 6), ("rain", 3), ("fog", 2), ("storm", 1))
+    choices = (("clear", 5), ("snow", 3), ("fog", 2), ("wind", 2)) if POND.season == "winter" else \
+        (("clear", 6), ("rain", 3), ("wind", 3), ("fog", 2), ("storm", 1))
     weather = random.choices([w for w, _k in choices], [k for _w, k in choices])[0]
     if weather != _STATE.get("weather", "clear") and _STATE.get("weather") is not None and settings.get("say_spot", True):
         sg.say(WEATHER_WORDS[weather], settings)
@@ -671,7 +702,7 @@ def _boost(settings: dict[str, Any], now: float) -> None:
         boost["legendary"] *= 1.8
     elif weather == "snow":
         quick *= 1.3
-    POND.boost, POND.quick = boost, quick
+    POND.boost, POND.quick, POND.weather = boost, quick, weather
 
 
 def _own_catches(settings: dict[str, Any]) -> None:
@@ -1520,7 +1551,9 @@ def _base(v: dict[str, Any], settings: dict[str, Any], detail: float):
     if image is not None:
         return image
     image, p = painted.canvas(W, H, detail)
-    right = f"{pg.SPOTS[spot]['name']} · {season.title()} {daytime.title()}" + (" · Paused" if v.get("paused") else "")
+    right = f"{pg.SPOTS[spot]['name']} · {season.title()} {daytime.title()}" \
+        + (f" · {WEATHER_SHOWS[v['weather']]}" if WEATHER_SHOWS.get(v.get("weather", "clear")) else "") \
+        + (" · Paused" if v.get("paused") else "")
     pen = sg.frame(p, W, H, settings, str(settings.get("title") or "Pond Cast"), right)
     box = QRectF(*SCENE)
     window = QPainterPath()
@@ -1533,6 +1566,10 @@ def _base(v: dict[str, Any], settings: dict[str, Any], detail: float):
         p.fillRect(box, QColor(226, 232, 230, 70))
     elif weather in ("rain", "storm"):
         p.fillRect(box, QColor(40, 54, 70, 60 if weather == "rain" else 100))
+    elif weather == "snow":
+        p.fillRect(box, QColor(214, 226, 240, 44))
+    elif weather == "wind":
+        p.fillRect(box, QColor(206, 214, 200, 22))
     p.restore()
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(QColor(255, 255, 255, 40), 2))
@@ -1660,24 +1697,40 @@ ROD_LOOKS = {"twig": ("#3f2a17", "#7d5836", "#b48a5c", "#5e4128", "#c9b083", "#8
              "moon": ("#3c4a86", "#93a9f6", "#eef3ff", "#2f345e", "#f2d98a", "#f0d27a", 5.2)}
 
 
-def _rod(p, base, tip, kind: str, bend: float) -> None:
-    """The angler's rod, from the dock to its tip: it thins as it goes, with a grip, a reel, wrappings and line rings."""
+ROD_FLEX = {"twig": 2.0, "bamboo": 2.3, "willow": 2.7, "moon": 2.5}  # higher keeps the butt stiffer, the tip whippier
+
+
+def _rod(p, base, rest, tip, kind: str) -> tuple[float, float]:
+    """The angler's rod, from the dock to its tip: it thins as it goes, with a grip, a reel, wrappings and line rings.
+    `rest` is where its tip sits with nothing on the line and `tip` where the pull has taken it: the butt stays put
+    and the rod curves over more and more toward the tip, like a real blank under load."""
     from PySide6.QtCore import QPointF, Qt
     from PySide6.QtGui import QColor, QPen, QPolygonF, QRadialGradient
 
     dark, wood, light, grip, wrap, metal, thick = ROD_LOOKS.get(kind, ROD_LOOKS["twig"])
-    ax, ay, cx, cy = base[0], base[1], tip[0], tip[1]
-    mx, my = (ax + cx) / 2, (ay + cy) / 2 - 4 + bend * 3
+    ax, ay = base[0], base[1]
+    ux, uy, px, py = rest[0] - ax, rest[1] - ay, tip[0] - rest[0], tip[1] - rest[1]
+    flex = ROD_FLEX.get(kind, 2.3)
     steps = 28
+    reach, run, last = 1.0, 0.0, (ax, ay)  # a bent rod is no longer than a straight one: stop where its length runs out
+    full = math.hypot(ux, uy) * 1.03
+    for i in range(1, 49):
+        t = i / 48
+        here = (ax + ux * t + px * t ** flex, ay + uy * t + py * t ** flex)
+        step = math.hypot(here[0] - last[0], here[1] - last[1])
+        if run + step >= full:
+            reach = (i - 1 + (full - run) / (step or 1.0)) / 48
+            break
+        run, last = run + step, here
     places = []  # (x, y, the way across, half as thick)
     for i in range(steps + 1):
-        t = i / steps
-        x, y = (1 - t) ** 2 * ax + 2 * t * (1 - t) * mx + t * t * cx, (1 - t) ** 2 * ay + 2 * t * (1 - t) * my + t * t * cy
-        dx, dy = 2 * (1 - t) * (mx - ax) + 2 * t * (cx - mx), 2 * (1 - t) * (my - ay) + 2 * t * (cy - my)
+        t = i / steps * reach
+        x, y = ax + ux * t + px * t ** flex, ay + uy * t + py * t ** flex
+        dx, dy = ux + px * flex * t ** (flex - 1), uy + py * flex * t ** (flex - 1)
         long = math.hypot(dx, dy) or 1.0
-        half = thick / 2 * (1 - t) ** 0.8 + 0.55
+        half = thick / 2 * (1 - i / steps) ** 0.8 + 0.55
         if kind == "twig":  # knobbly
-            half *= 1 + 0.14 * math.sin(i * 1.9) * (1 - t)
+            half *= 1 + 0.14 * math.sin(i * 1.9) * (1 - i / steps)
         elif kind == "bamboo" and i % 6 == 0:  # its joints
             half *= 1.28
         places.append((x, y, -dy / long, dx / long, half))
@@ -1725,6 +1778,7 @@ def _rod(p, base, tip, kind: str, bend: float) -> None:
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(grip).darker(120))
     p.drawEllipse(QPointF(rx + 6.0, ry + 4.5), 1.9, 1.9)
+    return places[-1][0], places[-1][1]
 
 
 def _line(p, tip, end, sag: float, alpha: int = 170, shake: float = 0.0, tint=None) -> None:
@@ -2043,35 +2097,94 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
 
 
 def _weather(p, box, v: dict[str, Any]) -> None:
-    from PySide6.QtCore import QPointF, Qt
+    """Rain with rings where it lands, a storm's heavier slanted rain and lightning, snow in three depths, drifting
+    fog banks, and wind: streaks, blown leaves and ruffled water. A few dozen plain shapes each, nothing blurred."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QPen
 
     weather, clock = v.get("weather", "clear"), float(v.get("clock") or 0.0)
+    w, h, x0, y0 = box.width(), box.height(), box.x(), box.y()
+    camera = _camera()
+    open_water = not (v.get("season") == "winter" and v.get("spot") != "cove")  # not iced over
+
+    def on_water(rng: random.Random) -> tuple[float, float, float]:
+        """A place on the pond (and how big things look there), spread evenly over it."""
+        turn, out = rng.uniform(0, math.tau), math.sqrt(rng.uniform(0.0, 0.72))
+        return camera.point(POND_A * out * math.cos(turn), 0.0, POND_B * out * math.sin(turn))
+
     if weather in ("rain", "storm"):
+        storm = weather == "storm"
+        gust = math.sin(clock * 0.7) * 0.5 + 0.5 if storm else 0.0
+        slant = 0.18 + (0.34 + 0.2 * gust if storm else 0.0)
         rng = random.Random(4)
-        p.setPen(QPen(QColor(220, 236, 250, 110), 1.4))
-        for _ in range(90 if weather == "rain" else 150):
-            x0, speed = rng.uniform(0, box.width() + 80), rng.uniform(520, 760)
-            y = (rng.uniform(0, box.height()) + clock * speed) % (box.height() + 30) - 15
-            x = (x0 - clock * speed * 0.18) % (box.width() + 80) - 40
-            p.drawLine(QPointF(box.x() + x, box.y() + y), QPointF(box.x() + x - 4, box.y() + y + 16))
-        if weather == "storm" and (clock * 10) % 97 < 1.2:
-            p.fillRect(box, QColor(255, 255, 255, 90))  # lightning, now and then
+        for layer, (count, alpha, wide, long) in enumerate(((60, 70, 1.0, 11), (50 if not storm else 90, 120, 1.5, 17))):
+            p.setPen(QPen(QColor(220, 236, 250, alpha), wide))
+            for _ in range(count):
+                start, speed = rng.uniform(0, w + 160), rng.uniform(520, 760) * (0.8 + 0.3 * layer) * (1.25 if storm else 1.0)
+                y = (rng.uniform(0, h) + clock * speed) % (h + 30) - 15
+                x = (start - clock * speed * slant) % (w + 160) - 80
+                p.drawLine(QPointF(x0 + x, y0 + y), QPointF(x0 + x - long * slant, y0 + y + long))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        rng = random.Random(6)
+        for _ in range((18 if not storm else 30) if open_water else 0):  # rings where drops land on the water
+            px, py, size = on_water(rng)
+            age = ((clock + rng.uniform(0, 2)) / rng.uniform(0.7, 1.3)) % 1.0
+            p.setPen(QPen(QColor(232, 244, 252, int(170 * (1 - age))), 1.2))
+            p.drawEllipse(QPointF(px, py), (0.2 + 1.0 * age) * size, (0.08 + 0.38 * age) * size)
+        if storm:
+            beat = (clock * 10) % 97
+            if beat < 1.2 or 2.4 < beat < 3.0:  # lightning: a flash, then a fainter second one
+                p.fillRect(box, QColor(255, 255, 255, 90 if beat < 1.2 else 50))
     elif weather == "snow":
         rng = random.Random(5)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 255, 255, 200))
-        for _ in range(70):
-            x0, speed, r = rng.uniform(0, box.width()), rng.uniform(26, 60), rng.uniform(1.4, 3.2)
-            y = (rng.uniform(0, box.height()) + clock * speed) % box.height()
-            x = (x0 + math.sin(clock * 0.8 + x0) * 12) % box.width()
-            p.drawEllipse(QPointF(box.x() + x, box.y() + y), r, r)
+        for count, alpha, size, fall in ((46, 120, 1.3, 22), (40, 190, 2.2, 38), (16, 235, 3.6, 60)):
+            p.setBrush(QColor(255, 255, 255, alpha))
+            for _ in range(count):
+                start, speed, r = rng.uniform(0, w), rng.uniform(0.8, 1.25) * fall, rng.uniform(0.75, 1.25) * size
+                y = (rng.uniform(0, h) + clock * speed) % h
+                x = (start + math.sin(clock * 0.8 + start) * (8 + size * 3) + clock * 7) % w
+                p.drawEllipse(QPointF(x0 + x, y0 + y), r, r)
     elif weather == "fog":
         p.setPen(Qt.PenStyle.NoPen)
-        for i in range(3):
-            x = (clock * (12 + i * 6) + i * 260) % (box.width() + 400) - 200
-            p.setBrush(QColor(236, 240, 238, 46))
-            p.drawEllipse(QPointF(box.x() + x, box.y() + box.height() * (0.45 + 0.14 * i)), 260, 46)
+        for i in range(5):
+            x = (clock * (9 + i * 5) + i * 230) % (w + 520) - 260
+            p.setBrush(QColor(236, 240, 238, 30 + 6 * (i % 3)))
+            p.drawEllipse(QPointF(x0 + x, y0 + h * (0.34 + 0.13 * i)), 250 + 30 * (i % 2), 34 + 9 * i)
+    elif weather == "wind":
+        gust = 0.6 + 0.4 * math.sin(clock * 0.9)
+        rng = random.Random(7)
+        for _ in range(14):  # long faint streaks rushing across
+            start, y, speed, long = rng.uniform(0, w + 300), rng.uniform(0.06, 0.94), rng.uniform(380, 620), rng.uniform(50, 130)
+            x = (start + clock * speed) % (w + 300) - 150
+            wave = math.sin(clock * 2.0 + start) * 5
+            p.setPen(QPen(QColor(255, 255, 255, int(46 * gust)), 1.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawLine(QPointF(x0 + x, y0 + y * h + wave), QPointF(x0 + x + long, y0 + y * h + wave - 3))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for i in range(26 if open_water else 0):  # the water ruffles: short bright dashes that slide downwind and fade
+            px, py, size = on_water(rng)
+            age = (clock * rng.uniform(0.5, 0.9) + i * 0.37) % 1.0
+            p.setPen(QPen(QColor(244, 250, 252, int(150 * math.sin(age * math.pi) * gust)), 1.3,
+                          Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawLine(QPointF(px + (age - 0.5) * 1.4 * size, py), QPointF(px + (age - 0.5) * 1.4 * size + 1.1 * size, py))
+        season = v.get("season", "summer")
+        leaves = {"fall": ((214, 120, 40), (196, 70, 38), (226, 170, 54)), "winter": ((250, 252, 255),),
+                  "spring": ((250, 190, 208), (255, 226, 234))}.get(season, ((96, 150, 70), (140, 176, 82)))
+        p.setPen(Qt.PenStyle.NoPen)
+        for i in range(16 if season != "winter" else 30):  # leaves (petals in spring, snow dust in winter) tumbling by
+            start, lane, speed = rng.uniform(0, w + 80), rng.uniform(0.05, 0.9), rng.uniform(170, 300)
+            x = (start + clock * speed) % (w + 80) - 40
+            y = lane * h + math.sin(clock * 2.4 + start) * 16 + math.sin(clock * 0.6 + i) * 22
+            red, green, blue = leaves[i % len(leaves)]
+            p.setBrush(QColor(red, green, blue, 220))
+            if season == "winter":
+                p.drawEllipse(QPointF(x0 + x, y0 + y), 1.6, 1.6)
+                continue
+            p.save()
+            p.translate(x0 + x, y0 + y)
+            p.rotate((clock * 300 + i * 50) % 360)
+            p.drawEllipse(QRectF(-4.6, -2.0 * abs(math.cos(clock * 5 + i)) - 0.5, 9.2, 4.0 * abs(math.cos(clock * 5 + i)) + 1.0))
+            p.restore()
 
 
 def _sheet(p, pen, box, sheet: dict[str, Any], detail: float) -> None:
@@ -2137,6 +2250,8 @@ def _sheet(p, pen, box, sheet: dict[str, Any], detail: float) -> None:
         lines = [(name, 18, ink, black), (f"{cm} cm · {kg} kg", 17, QColor(46, 122, 44), black),
                  (("★" * stars + "☆" * (3 - stars) + "  " if stars else "") + f"Caught {n}", 15, soft, bold),
                  (" · ".join(t for t in (spot, day) if t), 14, soft, bold)]
+        if single and kind in ROW_BY_ID:
+            lines.append((_when_line(kind).split(" bites ", 1)[-1].capitalize(), 13, soft, bold))
         if single and helped:
             lines.append(("Reeled in with " + ", ".join(helped), 14, soft, bold))
         at = cell.y() + 18 + top
@@ -2373,26 +2488,34 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
         bend, lean = 0.0, 0.0
         fx, fz = bx, bz
         if phase == "cast":
-            bend = -2.2 * math.sin(min(1.0, at / 0.5) * math.pi)
+            bend = -3.4 * math.sin(min(1.0, at / 0.3) * math.pi) if at < 0.3 else \
+                2.6 * math.exp(-(at - 0.3) * 6.0) * math.sin((at - 0.3) * 14.0 + 1.2)  # back, then it whips forward
         elif phase == "wait":
             bite_in = float(v.get("bite_in", 9.0))
             dip = sum(0.55 * math.exp(-((bite_in - n) / 0.12) ** 2) for n in (1.6, 0.7))  # two nibbles first
-            bend = 0.9 * dip
+            bend = 1.8 * dip
         elif phase == "fight":
             progress, need, left, helpers, rarity = v["fight"]
             share = min(1.0, progress / need) if need else 0.25
             fx, fz = _fish_at(clock, share, ice)
             far = min(1.3, math.hypot(fx - ROD_TIP[0], fz - ROD_TIP[2]) / 13.0)
-            bend = 1.1 + 1.5 * far + 0.22 * math.sin(clock * 15.0)
-            lean = (fx - ROD_TIP[0]) * 0.14
+            bend = 2.2 + 2.2 * far + 0.3 * math.sin(clock * 15.0) + 0.5 * math.sin(clock * 2.3) * far
+            lean = (fx - ROD_TIP[0]) * 0.3
         elif phase == "bite":
-            bend = 1.6 * min(1.0, at / 0.2)
+            bend = 3.0 * min(1.0, at / 0.2)
         elif phase == "leap":
-            bend = 2.4 * max(0.0, 1 - at / 0.6)
+            bend = 4.2 * max(0.0, 1 - at / 0.6) - 0.9 * math.exp(-max(0.0, at - 0.6) * 5.0) * math.sin(max(0.0, at - 0.6) * 16.0)
         elif phase == "lost":
-            bend = -1.2 * math.exp(-at * 5.0) * math.cos(at * 16.0)  # it springs back
-        tip = camera.point(ROD_TIP[0] + bend * 0.5 + lean, ROD_TIP[1] - bend, ROD_TIP[2])
-        _rod(p, base, tip, v.get("rod") or "twig", bend)
+            bend = -2.4 * math.exp(-at * 4.0) * math.cos(at * 16.0)  # it springs back and quivers
+        sway = 0.0
+        if v.get("weather") in ("wind", "storm"):  # the wind works the tip
+            sway = 0.28 * math.sin(clock * 3.1) + 0.14 * math.sin(clock * 7.3)
+        elif phase in ("wait", "idle"):
+            sway = 0.06 * math.sin(clock * 1.7)
+        rest = camera.point(*ROD_TIP)
+        tip = camera.point(ROD_TIP[0] + bend * 0.62 + lean + sway, ROD_TIP[1] - bend * (1.0 if bend > 0 else 0.6),
+                           ROD_TIP[2] + bend * 0.25)
+        tip = (*_rod(p, base, rest, tip, v.get("rod") or "twig"), tip[2])
         gear = pg.RODS.get(v.get("rod") or "twig", pg.RODS["twig"])[0]
         if v.get("bait") in pg.BAIT:
             gear += f" · {pg.BAIT[v['bait']][0]}"
@@ -2570,7 +2693,8 @@ class PondCastSource(Source):
                           *((k, k.title()) for k in pg.SEASONS)],
                "daytime": [("auto", "Follow Your Clock"), ("day", "Always Day"), ("night", "Always Night")],
                "weather": [("auto", "Changes On Its Own"), ("clear_only", "Always Clear"), ("rain", "Always Rain"),
-                           ("fog", "Always Fog"), ("storm", "Always Storms"), ("snow", "Always Snow")]}
+                           ("wind", "Always Windy"), ("fog", "Always Fog"), ("storm", "Always Storms"),
+                           ("snow", "Always Snow")]}
     ranges = {"cast_wait_s": (0, 3600, 10, "s"), "spot_minutes": (5, 240, 5, " min"), "price_scale": (0, 500, 10, "%"),
               "page_bonus": (0, 10000, 50, ""), "tournament_min": (1, 60, 1, " min"),
               "tournament_wait_s": (0, 600, 5, "s"), "auto_tournament_min": (0, 240, 5, " min"),
@@ -2608,7 +2732,7 @@ class PondCastSource(Source):
              "cast_cost": "Leaves; YouTube and Kick", "twitch_chat_too": "!cast as Well as Rewards",
              "bits_per_cast": "0 Means Off", "cast_delay_s": "After the Alert", "frenzy_every_min": "0 Means Never",
              "rare_boost": "Rare, Epic, Legendary", "own_folder": "\"Name (rare).png\"",
-             "card_size": "Small Shows Only While Someone Fishes", "hide_idle": "Shows Again With the Next Cast", "weather": "Rain, Fog, Storms, Snow"}
+             "card_size": "Small Shows Only While Someone Fishes", "hide_idle": "Shows Again With the Next Cast", "weather": "Wind, Rain, Fog, Storms, Snow: Some Fish Bite Only in Theirs"}
     reward_picks = {"twitch_reward_id": ("twitch", lambda: REWARDS.get("twitch")),
                     "kick_reward_id": ("kick", lambda: REWARDS.get("kick"))}
     cards = (("Game", ("command", "cast_wait_s", "only_live", "spot", "spot_minutes", "say_spot", "season",

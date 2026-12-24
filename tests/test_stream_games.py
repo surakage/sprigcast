@@ -404,8 +404,8 @@ def _hook(pc, rarity, now, settings, rng_seed=1, rod="twig"):
     pc.POND.now = {"key": "twitch:1", "name": "Fern", "place": "twitch", "bait": "", "rod": rod, "bite_at": now}
     real = pg.catch
 
-    def fixed(rng, spot="garden", rod="twig", bait="", season="summer", time="day", boost=None):
-        got = real(rng, spot, rod, bait, season, time, boost)
+    def fixed(rng, spot="garden", rod="twig", bait="", season="summer", time="day", boost=None, weather=""):
+        got = real(rng, spot, rod, bait, season, time, boost, weather)
         return {**got, "id": fish["id"], "name": fish["name"], "rarity": rarity, "curio": False}
 
     return fixed
@@ -872,3 +872,60 @@ def test_the_pond_card_paints_every_moment_of_a_cast_in_every_kind_of_pond():
             view = {**base, "spot": spot, "season": season, "time": "day", "phase": phase, "at": at, "clock": 12.3, **more}
             image = pc.paint(view, settings, 0.5)
             assert not image.isNull() and image.width() == pc.W // 2, (spot, phase)
+
+
+def test_some_fish_bite_only_in_their_weather_and_no_weather_empties_a_rarity():
+    """User 2026-12-24: "make sure the fishes that are caught are specific to the season, time of day and weather"."""
+    import random
+    from collections import Counter
+
+    from sprigcast import pond_game as pg
+
+    tied = [r for r in pg.ROWS if len(r["weather"]) < len(pg.WEATHERS)]
+    assert len(tied) >= 100 and not any(r["curio"] for r in tied)
+    assert {w for r in tied for w in r["weather"]} == set(pg.WEATHERS)  # every weather has fish of its own
+    for spot in pg.SPOTS:
+        for season in pg.SEASONS:
+            for time in pg.TIMES:
+                every = {pg.ROW_BY_ID[f]["rarity"] for f in pg.pool(spot, season, time)}
+                for weather in pg.WEATHERS:
+                    here = pg.pool(spot, season, time, weather)
+                    assert {pg.ROW_BY_ID[f]["rarity"] for f in here} == every, (spot, season, time, weather)
+    rng = random.Random(3)
+    for weather in pg.WEATHERS:  # a cast only ever brings up what bites here and now
+        for season, time in (("summer", "day"), ("winter", "night")):
+            for _ in range(400):
+                got = pg.catch(rng, "marsh", season=season, time=time, weather=weather)
+                row = pg.ROW_BY_ID[got["id"]]
+                assert weather in row["weather"] and season in row["seasons"] and time in row["times"]
+                assert row["spot"] in ("marsh", "*") and got["weather"] == weather
+    fog = Counter(pg.catch(rng, "garden", weather="fog")["id"] for _ in range(3000))
+    clear = Counter(pg.catch(rng, "garden", weather="clear")["id"] for _ in range(3000))
+    assert set(fog) - set(clear) and set(clear) - set(fog)  # the two bring up different fish
+    kinds: dict[str, set] = {}
+    for row in pg.ROWS:  # a real fish keeps one weather wherever it swims... or none at one spot, to keep a rarity
+        if len(row["weather"]) < len(pg.WEATHERS):
+            kinds.setdefault(row.get("kind", row["id"]), set()).add(row["weather"])
+    assert all(len(v) == 1 for v in kinds.values())
+
+
+def test_the_pond_tells_chat_its_weather_fish_and_paints_every_weather(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast import pond_game as pg
+    from sprigcast.store import pond_cast as pc
+
+    _app = QApplication.instance() or QApplication([])
+    row = next(r for r in pg.ROWS if r["weather"] == ("fog",))
+    assert "only in fog." in pc._when_line(row["id"])
+    free = next(r for r in pg.ROWS if len(r["weather"]) == len(pg.WEATHERS) and not r["curio"])
+    assert "in any weather." in pc._when_line(free["id"])
+    assert set(pc.WEATHER) == set(pg.WEATHERS) == set(pc.WEATHER_WORDS)
+    settings = dict(pc.PondCastSource.defaults)
+    base = {k: v for k, v in pc.sample_view().items() if k not in ("caught", "new", "phase", "at")}
+    for weather in pc.WEATHER:
+        for season in ("fall", "winter"):
+            for phase, more in (("wait", {"bite_in": 3.0}), ("fight", {"fight": (2.0, 6, 7, 2, "epic")})):
+                view = {**base, "season": season, "weather": weather, "phase": phase, "at": 0.4, "clock": 12.5, **more}
+                assert not pc.paint(view, settings, 0.5).isNull(), (weather, season, phase)

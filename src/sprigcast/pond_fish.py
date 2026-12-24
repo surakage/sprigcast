@@ -14,6 +14,7 @@ seasons "*" or letters w (winter) s (spring) u (summer) f (fall), time "*", "d" 
 from __future__ import annotations
 
 import re
+import zlib
 
 SEASONS = ("winter", "spring", "summer", "fall")
 SEASON_LETTERS = {"w": "winter", "s": "spring", "u": "summer", "f": "fall"}
@@ -370,6 +371,68 @@ GROUPS = {**{f: "crustacean" for f in ("crab", "hermit", "kingcrab", "lobster", 
           **{f: "ray" for f in ("ray", "eagleray", "manta")},
           **{f: "shark" for f in ("shark", "hammerhead", "whaleshark")},
           **{f: "squid" for f in ("squid", "cuttlefish", "octopus")}}
+
+
+# Weather (user 2026-12-24: "make sure the fishes that are caught are specific to the season, time of day and
+# weather"). About four fish in ten bite only in their own weather; the rest bite in any. A fish's name can say which
+# ("Frost", "Mist", "Storm"); the others get theirs from their name's checksum, so it never changes between versions.
+WEATHERS = ("clear", "wind", "rain", "fog", "storm", "snow")
+WEATHER_NAMES = {"clear": "clear skies", "wind": "wind", "rain": "rain", "fog": "fog", "storm": "storms", "snow": "snow"}
+WET = ("rain", "storm", "snow")  # rain turns to snow in winter, so a rain fish still bites then
+WEATHER_HINTS = ((r"snow|frost|ice|icicle|blizzard|glacier|arctic", ("snow",)),
+                 (r"storm|thunder|lightning|tempest", ("storm",)),
+                 (r"rain|puddle|drizzle|dew|drop", WET),
+                 (r"mist|fog|cloud|ghost|phantom|shadow|smoke", ("fog",)),
+                 (r"breeze|wind|gale|kite|feather|whisper|reed", ("wind",)),
+                 (r"sun|gold|lemon|honey|amber", ("clear",)))
+WEATHER_SHARE = 42  # of every hundred fish, how many are tied to a weather
+
+
+def weather_of(row: dict) -> tuple[str, ...]:
+    """The weather this fish would like to keep to (tag_weather() decides whether it may)."""
+    winter_only = row["seasons"] == ("winter",)
+    name = row["name"].lower()
+    for pattern, likes in WEATHER_HINTS:
+        if re.search(pattern, name):
+            if likes == ("snow",) and not winter_only:
+                likes = ("snow", "fog") if "winter" in row["seasons"] else ("fog",)
+            if likes == ("storm",) and winter_only:  # no storms in winter
+                likes = ("snow",)
+            return likes
+    pick = zlib.crc32(("weather " + row.get("kind", row["id"])).encode()) % 100
+    if winter_only:
+        return (("snow",), ("fog",), ("clear",), ("wind",))[pick % 4]
+    if row["rarity"] in ("epic", "legendary") and pick < 14:
+        return ("storm", "snow") if "winter" in row["seasons"] else ("storm",)
+    return (("clear",), ("wind",), WET, ("fog",), ("clear", "wind"), ("fog", "rain", "storm", "snow"))[pick % 6]
+
+
+def tag_weather(rows: list[dict]) -> None:
+    """Gives rows their "weather" (the kinds it bites in; every kind when it has no tie). A fish is tied only while
+    another of its rarity that bites in any weather stays at every spot, season and time it swims in, so no weather
+    ever empties a rarity."""
+    def pools(row: dict):
+        spots = [s for s in SPOT_LETTERS.values() if row["spot"] in (s, "*") and not (row["spot"] == "*" and s == SEA)]
+        return [(spot, season, time, row["rarity"]) for spot in spots for season in row["seasons"] for time in row["times"]]
+
+    free: dict[tuple, int] = {}
+    for row in rows:
+        row["weather"] = WEATHERS
+        if not row["curio"]:
+            for key in pools(row):
+                free[key] = free.get(key, 0) + 1
+    order = sorted((r for r in rows if not r["curio"]), key=lambda r: zlib.crc32(r.get("kind", r["id"]).encode()))
+    likes: dict[str, tuple[str, ...]] = {}  # a real fish keeps one weather at all its spots
+    for row in order:
+        kind = row.get("kind", row["id"])
+        if zlib.crc32(("tied " + kind).encode()) % 100 >= WEATHER_SHARE and kind not in likes:
+            continue
+        if any(free[key] < 2 for key in pools(row)):
+            continue
+        likes.setdefault(kind, weather_of(row))
+        row["weather"] = likes[kind]
+        for key in pools(row):
+            free[key] -= 1
 
 
 def real_rows() -> list[dict]:
