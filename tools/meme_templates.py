@@ -17,7 +17,7 @@ from PIL import Image, ImageCms, ImageOps
 
 OUT = Path(__file__).resolve().parents[1] / "src" / "sprigcast" / "store" / "assets" / "critter_memes" / "templates"
 SIDE = 480
-ARTISTS = {"sideeye": "Georges de La Tour", "clubs": "Francisco de Goya"}  # (Commons' own field is empty for these)
+ARTISTS = {"sideeye": "Georges de La Tour", "clubs": "Francisco de Goya", "trainwreck": "Levy & fils"}  # (Commons' own field is empty for these)
 FREE = re.compile(r"(CC0|Public domain|PD\b)", re.IGNORECASE)
 
 # No photos of real, identifiable people (NASA's astronauts too): captioning them could suggest they endorse it.
@@ -37,6 +37,11 @@ PICKS: dict[str, tuple[str, str, float, float, float]] = {
     "almost": ("Almost Touching", "Michelangelo - Creation", 0.42, 0.42, 0.72),
     "clubs": ("Club Fight", "Francisco de Goya", 0.35, 0.5, 1.0),
     "clifftop": ("Man On A Cliff", "Caspar David", 0.5, 0.6, 1.0),
+    "trainwreck": ("Train Wreck", "Train wreck at Montparnasse", 0.5, 0.62, 1.0),
+    "pearl": ("Pearl Earring", "1665 Girl with a Pearl", 0.5, 0.36, 0.85),
+    "unamused": ("Unamused Lady", "Quentin Matsys", 0.5, 0.3, 0.85),
+    "wave": ("The Great Wave", "Tsunami by hokusai", 0.4, 0.5, 1.0),
+    "sorrow": ("Head In Hands", "Vincent Willem van Gogh 002", 0.5, 0.35, 0.95),
 }
 
 

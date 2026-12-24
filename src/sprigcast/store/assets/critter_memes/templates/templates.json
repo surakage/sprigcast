@@ -34,6 +34,14 @@
    "licence": "Public domain"
   },
   {
+   "id": "yawning",
+   "name": "Yawning Man",
+   "file": "yawning.webp",
+   "artist": "Joseph Ducreux",
+   "source": "https://commons.wikimedia.org/wiki/File:Joseph_Ducreux_(French)_-_Self-Portrait,_Yawning_-_Google_Art_Project.jpg",
+   "licence": "Public domain"
+  },
+  {
    "id": "monalisa",
    "name": "Mona Lisa",
    "file": "monalisa.webp",
@@ -103,6 +111,46 @@
    "file": "clifftop.webp",
    "artist": "Caspar David Friedrich",
    "source": "https://commons.wikimedia.org/wiki/File:Caspar_David_Friedrich_-_Wanderer_above_the_sea_of_fog.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "trainwreck",
+   "name": "Train Wreck",
+   "file": "trainwreck.webp",
+   "artist": "Levy & fils",
+   "source": "https://commons.wikimedia.org/wiki/File:Train_wreck_at_Montparnasse_1895.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "pearl",
+   "name": "Pearl Earring",
+   "file": "pearl.webp",
+   "artist": "Johannes Vermeer",
+   "source": "https://commons.wikimedia.org/wiki/File:1665_Girl_with_a_Pearl_Earring.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "unamused",
+   "name": "Unamused Lady",
+   "file": "unamused.webp",
+   "artist": "Quinten Massijs",
+   "source": "https://commons.wikimedia.org/wiki/File:Quentin_Matsys_-_A_Grotesque_old_woman.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "wave",
+   "name": "The Great Wave",
+   "file": "wave.webp",
+   "artist": "Katsushika Hokusai",
+   "source": "https://commons.wikimedia.org/wiki/File:Tsunami_by_hokusai_19th_century.jpg",
+   "licence": "Public domain"
+  },
+  {
+   "id": "sorrow",
+   "name": "Head In Hands",
+   "file": "sorrow.webp",
+   "artist": "Vincent van Gogh",
+   "source": "https://commons.wikimedia.org/wiki/File:Vincent_Willem_van_Gogh_002.jpg",
    "licence": "Public domain"
   }
  ]
