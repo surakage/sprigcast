@@ -12,6 +12,10 @@ Pictures: Pictures Folder gives each item its picture: one named like the item (
 "Ice Cream.jpg"). SprigCast's own pictures (assets/tier_vote) fill in for an item your folder doesn't have. An
 item with no picture shows as its name. Lists can be anything: shows, movies, anime, characters, food.
 
+Your own lists, two ways: type them in Lists (a topic and its items), or make a folder inside the Pictures Folder
+and drop pictures in it: the folder's name is the topic and each picture's name is an item ("My Games/Zelda.png"),
+up to 12, no typing. Folder lists play along with the typed ones.
+
 Find Pictures Online (Any Picture at first; user's choice 2026-12-23): for an item with no picture of yours, SprigCast looks its name and the list's
 topic up on Wikipedia, once, on a worker, and keeps the small picture it finds (plugins-data/tier_vote_pictures, the
 newest 400). "Free Pictures Only" takes only pictures under a free licence; "Any Picture" takes posters and cover
@@ -67,7 +71,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 72, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -148,6 +152,28 @@ def _files(folder: Path) -> dict[str, str]:
     return {sg.plain(p.stem.replace("_", " ").replace("-", " ")): str(p) for p in found}
 
 
+def folder_lists(settings: dict[str, Any]) -> list[tuple[str, list[str]]]:
+    """The lists made by folders of pictures inside the Pictures Folder: (folder's name, its pictures' names)."""
+    own = str(settings.get("folder") or "").strip()
+    if not own or not settings.get("pictures", True):
+        return []
+    try:
+        folders = sorted((p for p in Path(own).expanduser().iterdir() if p.is_dir()), key=lambda p: p.name.lower())[:40]
+    except OSError:
+        return []
+    out = []
+    for folder in folders:
+        try:
+            names = sorted((p.stem.replace("_", " ").strip() for p in folder.iterdir()
+                            if p.suffix.lower() in PICTURE_TYPES), key=str.lower)
+        except OSError:
+            continue
+        names = [n[:28] for n in dict.fromkeys(names) if n][:MOST_ITEMS]
+        if len(names) >= 2:
+            out.append((folder.name[:40], names))
+    return out
+
+
 def art_of(items: list[str], settings: dict[str, Any], topic: str = "") -> dict[str, str]:
     """{item: picture file} for the items that have one: the streamer's folder first, then SprigCast's own, then
     one found online before (only with Find Pictures Online on; looking one up is find_pictures' job)."""
@@ -155,6 +181,13 @@ def art_of(items: list[str], settings: dict[str, Any], topic: str = "") -> dict[
         return {}
     own = str(settings.get("folder") or "").strip()
     mine = _files(Path(own).expanduser()) if own else {}
+    if own and topic:  # the list's own folder of pictures first
+        try:
+            inside = [p for p in Path(own).expanduser().iterdir() if p.is_dir() and sg.plain(p.name) == sg.plain(topic)]
+        except OSError:
+            inside = []
+        for folder in inside[:1]:
+            mine = {**mine, **_files(folder)}
     ours = _files(_art_folder())
     how, out = find_how(settings), {}
     for item in items:
@@ -456,7 +489,9 @@ _STATE: dict[str, Any] = {"held": False}
 
 
 def _lists(settings: dict[str, Any]) -> list[tuple[str, list[str]]]:
-    return lists_of(settings.get("lists") or LISTS)
+    typed = lists_of(settings.get("lists") or LISTS)
+    taken = {sg.plain(topic) for topic, _items in typed}
+    return typed + [(topic, items) for topic, items in folder_lists(settings) if sg.plain(topic) not in taken]
 
 
 def _start(settings: dict[str, Any], now: float, which: str = "") -> None:
@@ -1039,7 +1074,7 @@ class TierVoteSource(Source):
                             "idea_command", "idea_topic", "idea_leaves", "say_rounds", "monthly_reset", "say_winner")),
              ("Pick a Look", ("hide_idle", "save_lists", "title", "accent_color", "text_color", "card_color", "font")))
     hints = {"give_leaves": "Chat Bot Points", "lists": "Up to 12 Items Each", "only_live": "Start It by Hand to Try It",
-             "match_leaves": "For Each Item", "folder": "A Picture Named Like Each Item",
+             "match_leaves": "For Each Item", "folder": "A Picture Named Like Each Item; a Folder Inside Is a List",
              "find_online": "Wikipedia, for Items Your Folder Lacks", "my_pick": "A Hotkey, or !tier S From You",
              "save_lists": "Recordings Folder → Tier Lists", "ideas": "!tier ask, Then !tier ok to Let Them In",
              "vote_how": "\"Only !tier S\" Ignores a Lone F in Chat"}

@@ -229,6 +229,26 @@ def test_tier_vote_finds_pictures_online_only_when_asked(monkeypatch, quiet, tmp
     assert not later and not tv.GAME.art and "credit" not in tv.view(0.0)
 
 
+def test_tier_vote_a_folder_of_pictures_is_a_list(tmp_path):
+    from sprigcast.store import tier_vote as tv
+
+    games = tmp_path / "My Games"
+    games.mkdir()
+    for name in ("Zelda.png", "Stardew_Valley.jpg", "notes.txt"):
+        (games / name).write_bytes(b"")
+    (tmp_path / "Lonely").mkdir()
+    (tmp_path / "Lonely" / "one.png").write_bytes(b"")  # one picture isn't a list
+    (tmp_path / "Snacks").mkdir()  # a typed list of that name wins
+    for name in ("a.png", "b.png"):
+        (tmp_path / "Snacks" / name).write_bytes(b"")
+    settings = {"folder": str(tmp_path), "lists": "Snacks | chips, popcorn"}
+    assert tv.folder_lists(settings)[0] == ("My Games", ["Stardew Valley", "Zelda"])
+    assert tv._lists(settings) == [("Snacks", ["chips", "popcorn"]), ("My Games", ["Stardew Valley", "Zelda"])]
+    assert tv.art_of(["Stardew Valley", "Zelda"], {**settings, "find_online": "off"}, "My Games") == {
+        "Stardew Valley": str(games / "Stardew_Valley.jpg"), "Zelda": str(games / "Zelda.png")}
+    assert tv.folder_lists({**settings, "pictures": False}) == []
+
+
 def test_tier_vote_ideas_wait_for_a_yes(monkeypatch, quiet):
     from sprigcast.store import tier_vote as tv
 
