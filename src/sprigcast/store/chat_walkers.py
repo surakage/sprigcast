@@ -5,14 +5,20 @@ While you're live, each viewer who chats (Twitch, YouTube and Kick: any chat the
 Village Critter with their name over it, wanders left and right, stops now and then, and walks off after Idle
 minutes (10) without chatting. At most Most walkers (25) at once: past that, the quietest one makes room.
 
-A new chatter gets a Common critter of their own (the same one every stream). Chat:
+Starter Critters (on; user 2026-12-24): a viewer walks once they pick one of three starters (Moplet, Cinderpup,
+Puddlepip) with !starter <name> or in the Twitch extension; until then they're told once a stream how to pick. Their
+critter is their partner (sprigcast/partners.py): it levels with the chat XP they earn, shows "Lv 18" by their name
+(Show Levels), grows into its next form at set levels with a short sparkle, and follows them into other games.
+With Starter Critters off, a new chatter gets a Common critter of their own (the same one every stream). Chat:
+    !starter Moplet       pick your starter (once); !starter alone lists the three
+    !critter              your partner, its level and how far it is from growing
     !jump                 a hop
     !wave, !dance, !sleep a wave, a dance with a spin, a nap
     !cheer, !run          a cheer, a dash along the hill
     !guard, !dodge, !punch  boxing moves: put the gloves up, duck aside, throw a few jabs
     !walker               which critter you are, and how many you can pick from
     !walker Moplet        walk as another critter: with Only caught critters on (the default), one in your Critter
-                          Catch Field Journal (a Glimmer only once you caught that Glimmer)
+                          Catch Field Journal or one your partner grew into (a Glimmer only once you have that Glimmer)
     !duel @name [stake]   a duel: they type !accept, the two box, one wins. With the chat bot's Points on, the winner
                           takes the stake from the loser (Duels, off; Most Stake 100; a minute per viewer)
     !royale [entry]       (you or a mod; Battle Royale, off) viewers type !join, pairs box round by round, the last
@@ -55,7 +61,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, critter_models, critter_rig, extension_link, walker_arena, walker_fight
+from sprigcast import community, critter_models, critter_rig, extension_link, partners, walker_arena, walker_fight
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
@@ -66,12 +72,12 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 73, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 74, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Lighter while walkers only walk, and nothing is said in chat off air. Also new: !cheer !run !guard "
-                 "!dodge !punch, Team Battles, Tournaments, viewer Battle Royales, !wins and !champions."}
+          "new": "Starter Critters: viewers pick one of three starters with !starter to walk, and their critter levels "
+                 "up from chat and grows into its next form."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -232,6 +238,14 @@ class Walker:
     bubble: str = ""
     bubble_until: float = 0.0
     duel_at: float = field(default=-DUEL_COOLDOWN_S)
+    level: int = 0  # their partner critter's level (0: not shown, as for house and Simulate walkers)
+    grew_at: float = -1e9  # when their partner last grew (a short sparkle)
+
+    def tag(self, settings: dict[str, Any]) -> str:
+        """The name tag's words: the name, and "Lv 18" when Show Levels is on."""
+        if self.level and settings.get("show_levels", True):
+            return f"{self.name[:25]} Lv {self.level}"
+        return self.name[:25]
 
 
 def _settled(w: Walker, now: float, rnd=random) -> None:
@@ -352,23 +366,57 @@ class Crowd:
         self.seen_at: float | None = None  # chat lines up to here are done
         self.version = -1
         self.last = 0.0
+        self.partners_seen = -1
 
     def clear(self) -> None:
         self.walkers.clear()
 
-    def come(self, key: str, name: str, now: float, settings: dict[str, Any], rnd=random) -> Walker:
+    def come(self, key: str, name: str, now: float, settings: dict[str, Any], rnd=random) -> Walker | None:
+        """The viewer's walker, brought in if new. None for a viewer with no partner critter yet while Starter
+        Critters is on (user 2026-12-24: "until they do it via command, twitch extension then they wont show up as a
+        chat walker"); they're told once a stream how to pick one."""
         w = self.walkers.get(key)
         if w is None:
+            level = 0
+            if needs_partner(key, settings):
+                got = partners.PARTNERS.partner(key)
+                if got is None:
+                    ask_starter(key, name, settings)
+                    return None
+                num, glimmer, level = got
+            else:
+                num, glimmer = PICKS.of(key, name, rnd)
             most = int(number(settings, "most_walkers", 25, 1, 100))
             while len(self.walkers) >= most:  # a house walker makes room first, then whoever was quiet longest
                 del self.walkers[min(self.walkers, key=lambda k: (not k.startswith(HOUSE), self.walkers[k].seen))]
-            num, glimmer = PICKS.of(key, name, rnd)
             edge = rnd.random() < 0.5
             w = Walker(key, name, num, glimmer, x=SPRITE / 2 if edge else W - SPRITE / 2,
-                       heading=1.0 if edge else -1.0, seen=now, until=now + rnd.uniform(3.0, 8.0), started=now)
+                       heading=1.0 if edge else -1.0, seen=now, until=now + rnd.uniform(3.0, 8.0), started=now,
+                       level=level)
             self.walkers[key] = w
         w.name, w.seen = name, now
         return w
+
+    def follow_partners(self, settings: dict[str, Any], now: float) -> None:
+        """A partner switched, grew or levelled (chat XP, the extension, a catch): its walker follows. Looked at
+        only when the partner record changed."""
+        if partners.PARTNERS.version == self.partners_seen:
+            return
+        self.partners_seen = partners.PARTNERS.version
+        for key, w in list(self.walkers.items()):
+            if not needs_partner(key, settings):
+                continue
+            got = partners.PARTNERS.partner(key)
+            if got is None:
+                del self.walkers[key]
+                continue
+            num, glimmer, level = got
+            if (num, glimmer) != (w.num, w.glimmer):
+                grew = partners.next_form(w.num) == num and glimmer == w.glimmer
+                w.num, w.glimmer = num, glimmer
+                if grew:
+                    w.grew_at = now
+            w.level = level
 
     def read_chat(self, settings: dict[str, Any], now: float, live: bool) -> None:
         if FEED.version == self.version:
@@ -501,8 +549,22 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
             entry = int(words[1]) if len(words) > 1 and words[1].isdigit() else 0
             return _open(mode[0], entry, now, settings, lambda line: _say(settings, line))
         return "hidden"
-    w = crowd.come(key, name, now, settings, rnd)
     text = text.strip()
+    words = text[1:].split() if text.startswith("!") else []
+    command = words[0].lower() if words else ""
+    if command in ("starter", "critter") and settings.get("starters", True):
+        if settings.get("chat_replies", True):
+            _say(settings, partners.starter(key, name, " ".join(words[1:])) if command == "starter"
+                 else partners.show(key, name))
+        if command == "starter":
+            crowd.follow_partners(settings, now)
+            crowd.come(key, name, now, settings, rnd)
+        return command
+    w = crowd.come(key, name, now, settings, rnd)
+    if w is None:  # no partner yet: a game they asked to join hears how to pick one
+        if command in ("duel", "accept", "join", "royale", "walker", *EMOTES):
+            ask_starter(key, name, settings, again=command in ("duel", "accept", "join", "royale"))
+        return "no partner"
     if not text.startswith("!"):
         limit = int(number(settings, "bubble_letters", 40, 5, 200))
         if settings.get("bubbles", True) and len(text) <= limit:  # longer lines walk quietly (user 2026-12-08)
@@ -613,14 +675,73 @@ def pick(w: Walker, wanted: str, settings: dict[str, Any]) -> str:
     if kind is None:
         _say(settings, community.words(NO_SUCH, name=w.name, wanted=plain[:30]))
         return "no such"
-    if settings.get("only_caught", True) and not JOURNALS.caught(w.key, kind, glimmer):
+    owned = partners.PARTNERS.owns(w.key, kind.num, glimmer)
+    if settings.get("only_caught", True) and not owned and not JOURNALS.caught(w.key, kind, glimmer):
         _say(settings, community.words(NOT_YOURS, name=w.name,
                                        critter=f"{kind.name} Glimmer" if glimmer else kind.name))
         return "not caught"
+    if needs_partner(w.key, settings):
+        if not owned:  # caught before partners existed (or Only Caught Critters off): theirs at its lowest level
+            partners.PARTNERS.give(w.key, w.name, kind.num, glimmer, Journal_level(w.key, kind.num))
+        partners.PARTNERS.switch(w.key, w.name, kind.num, glimmer)
+        w.level = partners.PARTNERS.level(w.key, kind.num, glimmer)
     w.num, w.glimmer = kind.num, glimmer
     PICKS.set(w.key, w.name, kind.num, glimmer)
     _say(settings, community.words(PICKED, name=w.name, critter=f"{kind.name} Glimmer" if glimmer else kind.name))
     return "picked"
+
+
+_ASKED_STARTER: set[str] = set()  # viewers told how to pick a starter this stream (cleared at stream start)
+_ASKED_FOR: list = [None]  # the stream they were told in (live_for_viewers()'s start time)
+
+
+_CARRIED: set = set()  # partner files the old walker picks were carried into
+
+
+def carry_over() -> None:
+    """Once per account: walkers viewers picked before Starter Critters (a critter from their Field Journal) stay
+    theirs as their partner, so nobody loses the walker they chose. A random Common they were handed doesn't."""
+    path = partners.PARTNERS.path
+    if path is None or path in _CARRIED:
+        return
+    _CARRIED.add(path)
+    try:
+        moved = partners.PARTNERS.carry_over(
+            PICKS.rows, lambda key, num, glimmer: (kind := find(str(num))) is not None
+            and JOURNALS.caught(key, kind, glimmer))
+        if moved:
+            log.info("chat walkers: %d earlier walker picks became partner critters", moved)
+    except Exception:  # noqa: BLE001
+        log.info("chat walkers: earlier picks not carried over", exc_info=True)
+
+
+def needs_partner(key: str, settings: dict[str, Any]) -> bool:
+    """A real viewer walks as their partner critter (Starter Critters on). House and Simulate walkers don't."""
+    return bool(settings.get("starters", True)) and not key.startswith((HOUSE, "test:"))
+
+
+def ask_starter(key: str, name: str, settings: dict[str, Any], again: bool = False) -> None:
+    """Tell a viewer with no partner how to pick a starter: once a stream (again: a game they tried to join
+    asks once more, still at most twice)."""
+    since = live_for_viewers()
+    if since != _ASKED_FOR[0]:
+        _ASKED_FOR[0] = since
+        _ASKED_STARTER.clear()
+    mark = f"{key}#again" if again and key in _ASKED_STARTER else key
+    if mark in _ASKED_STARTER or len(_ASKED_STARTER) > 5000:
+        return
+    _ASKED_STARTER.add(mark)
+    _say(settings, partners.ask_line(name))
+
+
+def Journal_level(key: str, num: int) -> int:
+    """The level a critter from their Field Journal comes at: the highest they caught it at, else its stage's
+    lowest (Critter Catch keeps "lv" per keeper)."""
+    try:
+        got = int((JOURNALS.keeper(key).get("lv") or {}).get(str(num)) or 0)
+    except (TypeError, ValueError, AttributeError):
+        got = 0
+    return got or partners.lowest(num)
 
 
 def _say(settings: dict[str, Any], text: str) -> None:
@@ -738,7 +859,8 @@ _SHOWN: list[dict] = []  # who's walking, for walkers.get (written on the render
 class ChatWalkersSource(Source):
     label = "Chat Walkers"
     defaults = {"most_walkers": 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
-                "command": "walker", "only_caught": True, "duels": False, "chat_replies": True,
+                "command": "walker", "only_caught": True, "starters": True, "show_levels": True,
+                "duels": False, "chat_replies": True,
                 "royale": False, "duel_max_stake": walker_arena.STAKE_DEFAULT, "royale_join_s": walker_arena.JOIN_DEFAULT,
                 "win_bonus": walker_arena.BONUS_DEFAULT, "house_walkers": 0, "house_royale": False,
                 "house_royale_min": 20, "house_royale_max": 45, "teams": False, "tourney": False,
@@ -747,7 +869,7 @@ class ChatWalkersSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "extension_code": ""}
     cards = (("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "bubble_letters", "text_color",
                            "card_color")),
-             ("Chat", ("command", "only_caught", "duels", "royale", "viewer_royale", "viewer_royale_cost",
+             ("Chat", ("command", "only_caught", "starters", "show_levels", "duels", "royale", "viewer_royale", "viewer_royale_cost",
                       "viewer_royale_wait", "teams", "tourney", "duel_max_stake", "royale_join_s", "win_bonus",
                       "chat_replies")),
              ("House Walkers", ("house_walkers", "house_royale", "house_royale_min", "house_royale_max")),
@@ -771,13 +893,15 @@ class ChatWalkersSource(Source):
               "only_caught": "Only Caught Critters", "chat_replies": "Chat Replies", "size": "Critter Size",
               "names": "Names", "bubbles": "Chat Bubbles", "duels": "Duels",
               "viewer_royale": "Viewers Can Start One", "viewer_royale_cost": "Cost to Start",
-              "viewer_royale_wait": "Wait Between", "teams": "Team Battles", "tourney": "Tournaments"}
+              "viewer_royale_wait": "Wait Between", "teams": "Team Battles", "tourney": "Tournaments",
+              "starters": "Starter Critters", "show_levels": "Show Levels"}
     shows_when = {"house_royale_min": ("house_royale", (True,)), "house_royale_max": ("house_royale", (True,)),
                   "bubble_letters": ("bubbles", (True,)),
                   "viewer_royale": ("royale", (True,)), "viewer_royale_cost": ("viewer_royale", (True,)),
                   "viewer_royale_wait": ("viewer_royale", (True,))}
     # the step page (user 2026-12-22 plugin revamp), as tabs so the Preview shows what the open one changes
-    steps = (("Who Walks", ("most_walkers", "idle_minutes", "command", "only_caught", "chat_replies", "hide_bots",
+    steps = (("Who Walks", ("most_walkers", "idle_minutes", "command", "only_caught", "starters", "show_levels",
+                            "chat_replies", "hide_bots",
                             "hidden_accounts")),
              ("Duels and Royales", ("duels", "royale", "viewer_royale", "viewer_royale_cost", "viewer_royale_wait",
                                     "teams", "tourney", "royale_join_s", "duel_max_stake", "win_bonus")),
@@ -787,6 +911,8 @@ class ChatWalkersSource(Source):
     tab_samples = {"Who Walks": "tab:walkers", "Duels and Royales": "tab:fights", "House Walkers": "tab:house", "Pick a Look": "tab:look"}
     hints = {"idle_minutes": "Minutes Without Chatting", "command": "No ! Needed",
              "only_caught": "Viewers Pick From Their Critter Catch Journal",
+             "starters": "Viewers Walk Once They Pick One With !starter",
+             "show_levels": "Their Critter's Level Beside the Name",
              "duels": "Chat Starts One With !duel @name", "royale": "You or a Mod Start One With !royale",
              "duel_max_stake": "Chat Bot Points, for Duels and Every Fight's Entry",
              "royale_join_s": "For Royales, Team Battles and Tournaments", "win_bonus": "Extra Chat Bot Points for the Winner",
@@ -950,6 +1076,7 @@ class ChatWalkersSource(Source):
 
     def _extension_picks(self, now: float) -> None:
         """Walkers viewers picked in the Twitch extension (it checked their Field Journal)."""
+        carry_over()
         picks = extension_link.LINK.picks
         while picks:
             got = picks.pop(0)
@@ -959,6 +1086,15 @@ class ChatWalkersSource(Source):
             key = f"twitch:{user}"
             glimmer = bool(got.get("glimmer"))
             name = str(got.get("name") or user)[:40]
+            if needs_partner(key, self.settings):
+                if got.get("starter"):  # the extension's Pick Your Starter card
+                    if kind.num in partners.starters() and not glimmer:
+                        partners.PARTNERS.choose_starter(key, name, kind.num)
+                    continue
+                if not partners.PARTNERS.owns(key, kind.num, glimmer):
+                    partners.PARTNERS.give(key, name, kind.num, glimmer, Journal_level(key, kind.num))
+                partners.PARTNERS.switch(key, name, kind.num, glimmer)
+                continue  # follow_partners moves the walker
             PICKS.set(key, name, kind.num, glimmer)
             w = self.crowd.walkers.get(key)
             if w is not None:
@@ -973,7 +1109,7 @@ class ChatWalkersSource(Source):
 
     def _lead(self, now: float, width: int, height: int, squeeze: float = 1.0):
         """Read chat, walk the crowd (laid out 1920 wide) and draw it on a width x height picture."""
-        quick = walker_arena.ARENA.busy() or any(w.state not in STILL_STATES + ("walk",)
+        quick = walker_arena.ARENA.busy() or any(w.state not in STILL_STATES + ("walk",) or growing(w, now)
                                                   for w in self.crowd.walkers.values())
         if now - self.crowd.last < 1.0 / (FPS if quick else WALK_FPS) - 0.002:
             return None
@@ -982,6 +1118,7 @@ class ChatWalkersSource(Source):
         settings = self.settings
         self._asked(now)
         self._extension_picks(now)
+        self.crowd.follow_partners(settings, now)
         live = live_for_viewers() is not None
         self.crowd.read_chat(settings, now, live)
         asked = _HOUSE[0]
@@ -1054,9 +1191,11 @@ def _pictured(w: Walker, now: float) -> tuple[str, int, float]:
 def _still_key(walkers: list, fight: dict, now: float, settings: dict[str, Any] | None = None) -> tuple | None:
     """When nobody on the hill goes anywhere (every walker sitting or asleep, no bubble, no duel or royale): what it
     looks like, so an unchanged hill isn't drawn again: only each breath and blink is (REST_HZ). None otherwise."""
-    if fight.get("mode") or any(w.state not in STILL_STATES or (w.bubble and now < w.bubble_until) for w in walkers):
+    if fight.get("mode") or any(w.state not in STILL_STATES or (w.bubble and now < w.bubble_until)
+                                or growing(w, now) for w in walkers):
         return None
-    return tuple((w.key, w.name, w.num, w.glimmer, round(w.x), w.heading > 0, *_pictured(w, now)) for w in walkers) + \
+    return tuple((w.key, w.name, w.level, w.num, w.glimmer, round(w.x), w.heading > 0, *_pictured(w, now))
+                 for w in walkers) + \
         (critter_rig.MADE[0], crown_holder(now), repr(sorted((settings or {}).items())))  # a changed setting (size, names) draws again
 
 
@@ -1217,6 +1356,8 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
             crown = _crown_picture(side)
             d.image(f"walker-crown:{crown.width()}", crown, head_x - crown.width() / 2,
                     head_y - crown.height() * 0.55, crown.width(), crown.height())
+        if growing(w, now) and not down:  # (user 2026-12-24) a partner that just grew into its next form
+            _sparkle(d, side, x, floor, tall, (now - w.grew_at) / GROW_S)
         y = floor - lift - (side * 0.75 if down else tall + (side * 0.22 if action == "cheer" else 0.0))  # names keep still while their critters bob
         if act is not None and act["hearts"] is not None and not down:
             y -= _hearts(d, side, x, y, act["hearts"], act["of"])
@@ -1225,9 +1366,10 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
         if settings.get("names", True) and not down:
             team = teams.get(w.key)  # a Team Battle: each side's names in its own colour
             shade = colours if team is None else (walker_arena.TEAMS[team][1], colours[1])
-            tag = PICTURES.label(w.name[:25], max(12, side // 5), False, shade)
+            words = w.tag(settings)
+            tag = PICTURES.label(words, max(12, side // 5), False, shade)
             y -= tag.height() * (1 + rows.get(w.key, 0))  # a row up when a neighbour's is in the way
-            d.image(f"walker-name:{w.name}:{side}:{shade}", tag, x - tag.width() / 2, y, tag.width(), tag.height())
+            d.image(f"walker-name:{words}:{side}:{shade}", tag, x - tag.width() / 2, y, tag.width(), tag.height())
         if w.bubble and now < w.bubble_until:
             bubble = PICTURES.label(w.bubble, max(12, side // 5), True, colours)
             y -= bubble.height() + 4
@@ -1283,6 +1425,57 @@ def _puff(d, side: int, x: float, floor: float, p: float) -> None:
     d.restore()
 
 
+GROW_S = 1.6  # a grown partner's sparkle
+
+
+def growing(w: Walker, now: float) -> bool:
+    return 0.0 <= now - w.grew_at < GROW_S
+
+
+def _sparkle(d, side: int, x: float, floor: float, tall: float, p: float) -> None:
+    """A partner just grew: a warm glow behind it and six glints rising around it, p 0..1. One kept picture."""
+    if not 0 <= p < 1:
+        return
+    glow = _glint_picture(side)
+    d.save()
+    d.opacity(0.85 * math.sin(math.pi * p))
+    size = side * (0.9 + 0.5 * p)
+    d.image(f"walker-glint:{side}", glow, x - size / 2, floor - tall / 2 - size / 2, size, size)
+    for i in range(6):
+        turn = i / 6 * math.tau + p * 2.0
+        r = side * (0.30 + 0.25 * p)
+        g = side * 0.18 * (1 - p * 0.5)
+        gx, gy = x + math.cos(turn) * r, floor - tall * (0.15 + 0.9 * p) + math.sin(turn) * r * 0.35
+        d.image(f"walker-glint:{side}", glow, gx - g / 2, gy - g / 2, g, g)
+    d.restore()
+
+
+def _glint_picture(side: int):
+    """The growing sparkle: a soft golden disc fading to nothing."""
+    key = ("glint", side)
+    made = _FIGHT_PICTURES.get(key)
+    if made is not None:
+        return made
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QRadialGradient
+
+    n = max(16, int(side * 0.85))
+    image = QImage(n, n, QImage.Format.Format_RGBA8888_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    glow = QRadialGradient(n / 2, n / 2, n / 2)
+    glow.setColorAt(0.0, QColor(255, 250, 220, 230))
+    glow.setColorAt(0.25, QColor(255, 214, 110, 170))
+    glow.setColorAt(1.0, QColor(255, 190, 60, 0))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(glow)
+    p.drawEllipse(0, 0, n, n)
+    p.end()
+    _FIGHT_PICTURES[key] = image
+    return image
+
+
 def _snore(d, side: int, x: float, y: float, now: float) -> None:
     """Three z's drifting up from a sleeper, a step with each breath's picture."""
     beat = int(now * REST_HZ)
@@ -1305,7 +1498,7 @@ def _name_rows(walkers: list, settings: dict[str, Any], side: int, colours: tupl
     taken: list[list[float]] = [[], [], []]  # each row: the right ends of the tags in it
     rows: dict[str, int] = {}
     for w in sorted(walkers, key=lambda v: xs[v.key]):
-        width = PICTURES.label(w.name[:25], size, False, colours).width()
+        width = PICTURES.label(w.tag(settings or {}), size, False, colours).width()
         left = xs[w.key] - width / 2
         row = next((r for r in range(3) if not taken[r] or taken[r][-1] + 6 <= left), 2)
         taken[row].append(left + width)

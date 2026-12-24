@@ -74,7 +74,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, critter_stage
+from sprigcast import community, critter_stage, partners
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
@@ -87,11 +87,12 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 78, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 79, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Critters turn up at different levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps."}
+          "new": "Critters turn up at different levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
+                 "Each catch can walk with its viewer as their partner at the level it was caught."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -2436,3 +2437,20 @@ def _recap(api, data):
 
 
 register_action("crittercatch.recap", "Show this stream's Stream Recap card on the stage for 20 seconds.", {}, _recap)
+
+
+# Partner critters (partners.py, Fennel) ---------------------------------------------------------------------------
+
+def grown(key: str, name: str, num: int, glimmer: bool) -> None:
+    """A viewer's partner grew into its next form: that form goes in their Field Journal too, marked "gr" (grown,
+    not caught), so it counts towards Keeper titles without adding a catch to the month's board."""
+    keeper = JOURNAL.keeper(key, name)
+    keeper["v"] = _with(keeper["v"], num)
+    if glimmer:
+        keeper["g"] = _with(keeper["g"], num)
+    keeper["gr"] = _with(str(keeper.get("gr") or ""), num)
+    JOURNAL.save()
+
+
+ON_CATCH.append(partners.caught)  # every catch is theirs to walk with, at the level it was caught
+partners.ON_GROW.append(grown)
