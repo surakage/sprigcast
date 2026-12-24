@@ -268,6 +268,7 @@ bool person_find(sc_device &dev, uint64_t key, int pic_w, int pic_h, bool room, 
     if (!p.fence && now - p.drawn >= status.interval * 0.9) f.look(p, draw);
     if (room && (fresh || p.room_blur != blur) && !f.make_room(p, blur, draw)) return false;
     out.mask = p.mask.id;
+    out.found = p.have != 0;
     out.room = room ? p.room.texture.id : 0;
     std::memcpy(out.map, p.map, sizeof out.map);
     return true;

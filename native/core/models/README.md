@@ -35,7 +35,11 @@ on its own worker thread, only while a plugin wants faces. No AI library ships.
   `1055cb9d...c814`) from the google-ai-edge/mediapipe repository. 192 x 192 RGB in (0 to 1); 468 points and a
   face-or-not score. About 35 M multiply-adds.
 
-Both by Google, licensed under the [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+- `../src/face_map.h`: where those 468 points sit on a flat face map, and the triangles between them, from MediaPipe's
+  canonical face model (`mediapipe/modules/face_geometry/data/canonical_face_model.obj`), made by
+  `tools/make_face_map.py`. Only numbers for drawing, not a model that runs.
+
+All by Google, licensed under the [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0).
 Google's BlazeFace model card gives its fairness check: across five skin tone groups it finds 94.7% to 100% of faces
 (98.1% on average). Changes made here: turned into SprigCast's own layer list with `tools/make_facefinder.py`, which folds each
 activation and channel padding into the layer before it, reuses working memory, and keeps the weights as float16.

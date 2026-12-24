@@ -145,7 +145,7 @@ def _through(corners, x: float, y: float) -> tuple[float, float]:
 
 def on_canvas(face: dict, corners) -> dict:
     """The face placed on the canvas through its leaf's corners (top left, top right, bottom left, bottom right),
-    keeping the leaf's own values under "local"."""
+    keeping the leaf's own values under "local" and the corners under "leaf"."""
     to = lambda p: _through(corners, p[0], p[1])
     x, y, w, h = face["box"]
     pts = [to((x, y)), to((x + w, y)), to((x, y + h)), to((x + w, y + h))]
@@ -158,7 +158,8 @@ def on_canvas(face: dict, corners) -> dict:
                nose=to(face["nose"]), mouth=to(face["mouth"]), ears=tuple(sorted(to(p) for p in face["ears"])),
                top=to(face["top"]), chin=to(face["chin"]), roll=math.degrees(math.atan2(ry - ly, rx - lx)),
                size=face["size"] * across,
-               speed=(face["speed"][0] * across, face["speed"][1] * across), local=face)
+               speed=(face["speed"][0] * across, face["speed"][1] * across), local=face,
+               leaf=tuple((float(cx), float(cy)) for cx, cy in corners))
     return out
 
 

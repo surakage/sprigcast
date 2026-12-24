@@ -262,6 +262,32 @@ SC_API int sc_source_hold(sc_device *device, uint64_t id, uint64_t source, uint6
  * picture wherever it shows. The list is copied and drawn once, before the next canvas that needs it. A picture
  * uploaded for `id` replaces the list; count < 0 drops it. */
 SC_API int sc_source_draws(sc_device *device, uint64_t id, int width, int height, const sc_item *items, int count);
+/* Something drawn on a face, or for one, inside such a list (the Critter Faces plugin; core/drawn.py face_paint,
+ * face_parts and hide_person). The face is one of sc_faces_get's with detail, on `camera`'s leaf of live bloom `scene`:
+ *  - SC_FACE_PAINT: `picture` (a source, on the face map: face_map.h) stretched over the 468 points.
+ *  - SC_FACE_PARTS: the camera's own eyes with their brows, and lips, cut out with soft edges and drawn at the points.
+ *  - SC_FACE_HIDE: the person on the camera's leaf (the Background filter's finder) covered with the room behind them:
+ *    as it was last seen, or filled in softly from round them where it never was. points[0..3] are the leaf's corners.
+ * A list with parts or a hidden person is drawn again with each new picture of its camera. What can't be drawn (the
+ * camera's leaf isn't there, no person finder on this computer) is left out. */
+#define SC_FACE_POINTS 468
+enum { SC_FACE_PAINT = 1, SC_FACE_PARTS = 2, SC_FACE_HIDE = 3 };
+typedef struct sc_face_draw {
+    uint64_t picture, camera, scene;
+    int kind;              /* SC_FACE_PAINT ... */
+    int before;            /* drawn before the list's item with this index (the list's count: after them all) */
+    float opacity;
+    float light;           /* paint: how strongly it takes the face's light and shadow, 0..2 (0: flat) */
+    float skin;            /* the face's own brightness (sc_face.skin); 0: not known, no light taken */
+    float soft;            /* parts: how wide the soft edge is, a share of the distance between the eyes */
+    float tint[3];         /* parts: the colour the skin round them turns to... */
+    float amount;          /* ...and how much, 0..1 */
+    float points[SC_FACE_POINTS * 3];  /* x, y in the list's pixels, z (toward the camera is less) */
+    float seen[SC_FACE_POINTS * 2];    /* the same points on the camera's leaf, 0..1 (sc_faces_mesh's x, y) */
+} sc_face_draw;
+/* sc_source_draws with up to 64 of those. */
+SC_API int sc_source_draws_faces(sc_device *device, uint64_t id, int width, int height, const sc_item *items, int count,
+                                 const sc_face_draw *faces, int face_count);
 /* A colour look: n x n x n RGB floats, red fastest (core/looks.py). */
 SC_API int sc_look_set(sc_device *device, uint64_t id, const float *table, int n);
 /* A shape picture: RGBA. luma = 1 when it has no transparency (white keeps, black cuts). */
@@ -514,6 +540,9 @@ SC_API int sc_engine_source_visual(sc_engine *engine, uint64_t id, struct sc_vis
  * with the pictures it uses uploaded with SC_UPLOAD_KEEP). A picture uploaded for `id` replaces it. */
 SC_API int sc_engine_source_draws(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,
                                   int count);
+/* sc_source_draws_faces for the engine. Python looks it up by name (no interface bump). */
+SC_API int sc_engine_source_draws_faces(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,
+                                        int count, const sc_face_draw *faces, int face_count);
 /* As sc_engine_source_draws, with part of the list sliding left on its own (Ticker's words; native/core/src/marquee.h):
  * items[0 .. moving_from) stay still, items[moving_from ..) slide left at px_per_s from t0 (Python's
  * time.perf_counter() seconds) as a group repeating every `period` pixels (0: no repeat), each copy drawn where it
