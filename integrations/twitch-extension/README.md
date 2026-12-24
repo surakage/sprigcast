@@ -143,6 +143,14 @@ A game's part: list its boosts in its extension view, `"boosts": [[id, label, Bi
 `sprigcast.extension_perks`). A boost that can't be played (returns `False`, the game isn't on, SprigCast isn't
 live) is saved in the viewer's Pouch as `boost:<kind>:<id>` and used later from the same row with no more Bits.
 
+## Fish Dex (Pond Cast)
+
+You > Fish shows the viewer's own Fishing Book: which of Pond Cast's fish they caught and their longest catch.
+`tools/pack.py` puts the list (`fish.json`), the real fish's facts (`fish-facts.json`) and a 96 px picture of each
+(`fish/<number>.webp`) in the zip; SprigCast sends each Twitch viewer's own Dex to the helper (about 110 bytes: the
+caught numbers as hex, how many, their longest), which shows it to that viewer only. Other viewers' books are by
+chat command (`!dex @name`).
+
 ## Subscribers
 
 Subscribers get part of the Chat Bot points they use in the extension back: 10%, 20% or 30% by tier (Tools >

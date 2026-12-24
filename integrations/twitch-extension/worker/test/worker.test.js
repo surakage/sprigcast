@@ -335,6 +335,22 @@ test("a game's boost goes through for Bits or as one SprigCast saved, for a game
     [["boost", "word_bloom", "hint", 50, undefined], ["boost", "pond_cast", "cast", undefined, true]]);
 });
 
+test("each viewer sees only their own fish Dex, unless Pond Cast is hidden", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const pond = { 7: { v: "1f", n: 5, of: 263, best: [3, 41] }, 8: { v: "not hex", n: 1, of: 263, best: [] },
+                 9: { v: "1", n: 1, of: 263, best: ["x", 2], more: "dropped" } };
+  assert.equal((await call(env, "/v1/points", { method: "POST", token: `42.${key}`, body: { viewers: {}, pond } })).status, 200);
+  const state = async (id) => (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id: id }) })).json();
+  assert.deepEqual((await state("7")).pond, { v: "1f", n: 5, of: 263, best: [3, 41] });
+  assert.equal((await state("8")).pond, undefined);
+  assert.deepEqual((await state("9")).pond, { v: "1", n: 1, of: 263, best: [] });
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["pond_cast"] } });
+  assert.equal((await state("7")).pond, undefined);
+});
+
 test("each viewer sees only their own Pouch, medals and Stamp Card, and a stamp can be bought", async () => {
   const env = makeEnv();
   const owner = await jwt({ role: "broadcaster" });

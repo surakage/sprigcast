@@ -21,7 +21,8 @@
 //                            Chat Bot commands viewers can use, at most 4 KB (all of them each time they change)
 //   POST /v1/points          body {"viewers": {"<twitch user id>": [rank this month, earned this month, to spend]}}:
 //                            Chat Bot points that changed ([0, 0, 0]: gone), at most 64 KB; and "levels": {"<twitch
-//                            user id>": [place, level, XP into it, XP it takes, XP in all]}, the same way
+//                            user id>": [place, level, XP into it, XP it takes, XP in all]}, the same way; and
+//                            "pond": {"<twitch user id>": {"v", "n", "of", "best"}}, each viewer's fish Dex
 //   GET  /v1/picks           walker picks waiting since the last call: [{"user", "name", "num", "glimmer"}], and
 //                            "acts": what viewers did in the extension since ([{"user", "kind", ...}], see act())
 //   POST /v1/told            body {"told": {"<twitch user id>": "what happened"}}: the answer to a viewer's act,
@@ -181,6 +182,7 @@ export function without(text, hide) {
   if (hide.includes("critter_catch") || hide.includes("catch_button")) delete shown.catch;
   if (hide.includes("acorn_toss")) delete shown.storm;
   if (hide.includes("critter_bingo")) delete shown.bingo;
+  if (hide.includes("pond_cast")) delete shown.pond;
   return JSON.stringify(shown);
 }
 
@@ -279,6 +281,19 @@ export class ChannelData {
 
   // Acorn Toss's part of each viewer (Pouch, medals, Stamp Card, Golden Acorns), one key each: {"p": [[item, n]],
   // "m": [[item, medal, throws]], "s": [in a row, goal, stamped today 0/1, a missed day to buy 0/1], "g": n}; null drops
+  // Pond Cast's part of each viewer, one key each: their fish Dex {"v": caught numbers as hex, "n", "of", "best": [number, cm]}
+  async mergePond(viewers) {
+    const puts = {};
+    const count = (n) => Number.isInteger(n) && n >= 0 && n <= 1e6;
+    for (const [id, row] of Object.entries(viewers || {}).slice(0, 200)) {
+      if (!/^\d{1,20}$/.test(id) || !row || typeof row !== "object") continue;
+      if (typeof row.v !== "string" || !/^[0-9a-f]{1,256}$/.test(row.v) || !count(row.n) || !count(row.of)) continue;
+      const best = Array.isArray(row.best) && row.best.length === 2 && row.best.every(count) ? row.best : [];
+      puts[`pond:${id}`] = { v: row.v, n: row.n, of: row.of, best };
+    }
+    if (Object.keys(puts).length) await this.storage.put(puts);
+  }
+
   async mergeAcorn(viewers) {
     const puts = {};
     const drops = [];
@@ -343,10 +358,12 @@ export class ChannelData {
       let acorn = hide.includes("acorn_toss") && hide.includes("critter_memes") ? null
         : await this.storage.get(`acorn:${userId}`);
       if (acorn && hide.includes("acorn_toss")) {  // Acorn Toss hidden: only the saved snaps (Critter Memes) show
-        const snaps = (acorn.p || []).filter(([item]) => item === "snap");
+        const snaps = (acorn.p || []).filter(([item]) => item === "snap" || item.startsWith("boost:"));
         acorn = snaps.length ? { p: snaps } : null;
       }
       if (acorn) out.acorn = acorn;
+      const pond = hide.includes("pond_cast") ? null : await this.storage.get(`pond:${userId}`);
+      if (pond) out.pond = pond;
       if (level && !hide.includes("levels")) {
         out.level = { rank: level[0], level: level[1], into: level[2], next: level[3], xp: level[4] };
       }
@@ -585,6 +602,7 @@ export class Channel {
       await this.data.mergePoints(body.viewers);
       await this.data.mergeLevels(body.levels);
       await this.data.mergeAcorn(body.acorn);
+      await this.data.mergePond(body.pond);
       return reply({ ok: true });
     }
     if (op === "picks") return reply({ picks: await this.data.takePicks(), acts: await this.data.takeActs() });
@@ -744,7 +762,7 @@ export default {
       if (path === "/v1/pictures") return ask(who.stub, "pictures", { pictures: body });
       if (path === "/v1/schedule") return ask(who.stub, "schedule", { schedule: body });
       if (path === "/v1/points") return ask(who.stub, "points", { viewers: body.viewers || {}, levels: body.levels || {},
-                                                                     acorn: body.acorn || {} });
+                                                                     acorn: body.acorn || {}, pond: body.pond || {} });
       return ask(who.stub, "journals", { keepers: body.keepers || {} });
     }
 

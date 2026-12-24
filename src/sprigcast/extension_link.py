@@ -189,7 +189,7 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
             shown["boards"][kind] = {**board, "rows": [list(r) for r in board.get("rows") or []]}
     for key, kind in (("punish", "punishments"), ("stream", "break_guard"), ("catch", "critter_catch"),
                       ("bloom", "word_bloom"), ("storm", "acorn_toss"), ("bingo", "critter_bingo"),
-                      ("acorn", "acorn_toss")):
+                      ("acorn", "acorn_toss"), ("pond", "pond_cast")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
     if live and live.get("subs") and BOT in on:  # the part of their points subscribers get back, by tier
@@ -207,6 +207,21 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
                 b["rows"].pop()
         text = json.dumps(shown, separators=(",", ":"))
     return text
+
+
+POND_PER_ROUND = 200
+
+
+def pond_dexes(fish: dict[str, dict]) -> dict[str, dict]:
+    """{Twitch id: that viewer's fish Dex (pond_game.dex_of: caught numbers as hex, how many, their longest)}."""
+    from sprigcast import pond_game
+
+    out = {}
+    for key, mine in fish.items():
+        place, _, uid = str(key).partition(":")
+        if place == "twitch" and uid.isdigit() and mine:
+            out[uid] = pond_game.dex_of(dict(mine))
+    return out
 
 
 def twitch_journals(keepers: dict[str, dict]) -> dict[str, dict]:
@@ -402,6 +417,7 @@ class Link:
         self._auth: str | None = None
         self._last_snapshot = ""
         self._last_journals: dict[str, dict] = {}
+        self._last_pond: dict[str, dict] = {}  # each viewer's fish Dex as last sent (Pond Cast)
         self._last_commands = ""
         self._last_ranks: dict[str, list[int]] = {}
         self._last_levels: dict[str, list[int]] = {}
@@ -584,6 +600,15 @@ class Link:
                                                 int((live or {}).get("stamp_goal") or 5))
                 if rows:
                     jobs.append(("/v1/points", {"viewers": {}, "acorn": rows}, "POST"))
+            if "pond_cast" in on and (pond := _loaded("pond_cast")) is not None:  # each viewer's own fish Dex
+                try:
+                    dexes = pond_dexes(dict(pond._log().fish))
+                except Exception:  # noqa: BLE001 (the Log changed under us: the next round reads it again)
+                    dexes = self._last_pond
+                changed = dict(list((uid, row) for uid, row in dexes.items() if self._last_pond.get(uid) != row)[:POND_PER_ROUND])
+                if changed:
+                    self._last_pond = {**self._last_pond, **changed}
+                    jobs.append(("/v1/points", {"viewers": {}, "pond": changed}, "POST"))
             extras = (live or {}).get("extras")
             if extras is not None:
                 text = extras_text(extras)
@@ -632,6 +657,7 @@ class Link:
         """Everything goes again next round (after pairing, or a round that didn't go through)."""
         self._last_snapshot, self._last_journals, self._last_commands, self._last_ranks = "", {}, "", {}
         self._last_levels, self._last_setup = {}, {}
+        self._last_pond = {}
         from sprigcast import acorn_extras
 
         acorn_extras.mark_all()
@@ -819,6 +845,8 @@ def live_parts(found: dict[str, dict]) -> dict:
         out["stamp_goal"] = out["acorn"].get("stamps", {}).get("goal", 5)
     if "critter_bingo" in found and (b := _loaded("critter_bingo")) is not None:
         out["bingo"] = b.extension_view(now_mono, now_wall)
+    if "pond_cast" in found and (pc := _loaded("pond_cast")) is not None and hasattr(pc, "extension_boosts"):
+        out["pond"] = {"boosts": pc.extension_boosts({**pc.PondCastSource.defaults, **found["pond_cast"]})}
     from sprigcast import extension_perks
 
     out["subs"] = extension_perks.shown()
