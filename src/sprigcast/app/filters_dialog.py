@@ -191,6 +191,7 @@ class FilterForm(QWidget):
         self.setters: dict[str, Callable[[object], None]] = {}
         self.rows: dict[str, QWidget] = {}
         self.form = form = QFormLayout(self)
+        form.setContentsMargins(0, 0, 0, 0)  # (Petal 414) the rows on the bar's left edge
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         form.setFormAlignment(Qt.AlignmentFlag.AlignTop)
@@ -205,6 +206,22 @@ class FilterForm(QWidget):
             form.addRow(tr(label), self.rows[f.key])
         self.changed.connect(self._show_rows)
         self._show_rows()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        """(0.8 flat, Petal 414) a hairline between the shown rows, halfway down the gap, as in the other flat pop-ups."""
+        rows = []
+        for i in range(self.form.rowCount()):
+            item = self.form.itemAt(i, QFormLayout.ItemRole.FieldRole) or self.form.itemAt(i, QFormLayout.ItemRole.SpanningRole)
+            widget = item.widget() if item is not None else None
+            if widget is not None and widget.isVisible():
+                rows.append(widget.geometry())
+        if len(rows) < 2:
+            return
+        p = QPainter(self)
+        gap = self.form.verticalSpacing() // 2
+        for above in rows[:-1]:
+            p.fillRect(QRect(0, above.bottom() + gap, self.width(), 1), QColor(theme.PANE_LINE))
+        p.end()
 
     def _show_rows(self) -> None:
         """Show only the rows that matter for the current choices (a file row only when "from a file")."""
@@ -337,16 +354,17 @@ class FilterForm(QWidget):
             spin.setRange(f.minimum, f.maximum)
             spin.setDecimals(2 if f.step < 0.1 else 1 if f.step < 1 else 0)
         spin.setSingleStep(f.step)
-        spin.setSuffix(f.suffix)
+        # (0.8 flat, Petal 414) the unit sits outside the box, in a slot every row keeps, so all boxes are one width
+        # and the sliders end on one line
         # (user rule 2026-12-03, Petal 2026-12-23) as wide as its widest value and no wider, the number in the middle;
         # the room it frees goes to the slider
         from PySide6.QtGui import QFontMetrics
 
         bold = QFont(spin.font())
         bold.setWeight(QFont.Weight.Bold)
-        ends = [spin.textFromValue(v) + f.suffix for v in (f.minimum, f.maximum)]
+        ends = [spin.textFromValue(v) for v in (f.minimum, f.maximum)]
         widest = max(QFontMetrics(bold).horizontalAdvance(t) for t in ends)
-        spin.setFixedWidth(max(64, widest + 10 * 2 + 2 + 14))  # its padding, its edge, a little air
+        spin.setFixedWidth(max(NUMBER_BOX, widest + 10 * 2 + 2 + 14))  # its padding, its edge, a little air
         spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
         spin.setValue(value)
         slider.setValue(round(float(value) * scale))
@@ -361,6 +379,11 @@ class FilterForm(QWidget):
         spin.valueChanged.connect(from_spin)
         layout.addWidget(slider, 1)
         layout.addWidget(spin)
+        unit = QLabel(f.suffix.strip())
+        unit.setObjectName("filterUnit")
+        unit.setFixedWidth(UNIT_SLOT)
+        unit.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 12px; background: transparent;")
+        layout.addWidget(unit)
         self.getters[f.key] = spin.value
         self.setters[f.key] = lambda v: spin.setValue(v)
         return row
@@ -503,12 +526,12 @@ class FilterRow(QStyledItemDelegate):
         # on the picked row's green (Light) the switch kept its shape only by a thin edge in the row's ink
         # (user 2026-12-09 "toggles look too bright when selected") a calmer green, no white ring on the picked row
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.ACCENT).darker(135) if on else QColor(theme.BUTTON_EDGE))
+        p.setBrush(QColor(theme.ACCENT) if on else QColor(theme.EDGE_STRONG))  # (Petal 414) the app's Switch
         p.drawRoundedRect(QRectF(sw), sw.height() / 2, sw.height() / 2)
         p.setPen(Qt.PenStyle.NoPen)
         knob = sw.height() - 6
         x = sw.right() - 2 - knob if on else sw.left() + 3
-        p.setBrush(QColor(theme.TEXT_BRIGHT if on else theme.TEXT))  # (mockups 15, 42) a light knob on the green
+        p.setBrush(QColor("#ffffff" if on else theme.MUTED))  # (Petal 414) the white knob on green in both looks
         p.drawEllipse(QRectF(x, sw.top() + 3, knob, knob))
         p.restore()
 
@@ -1396,6 +1419,8 @@ class CanvasSwitch(QWidget):
 
 
 PREVIEW_TALL = 200
+NUMBER_BOX = 76  # (Petal 414) every settings row's number box, so the sliders end on one line
+UNIT_SLOT = 22  # its unit's place outside the box (°, %, px), kept empty when there's none
 LEFT = 266  # the list's width (Petal 2026-12-23: Quick Looks' names whole, three across)
 COLUMN = LEFT + 32  # (0.8 flat) the left column: Quick Looks' LEFT plus 16 px each side
 _WHAT = {"camera": "Camera", "display_capture": "Screen", "window_capture": "Window", "game_capture": "Game",
