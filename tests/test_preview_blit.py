@@ -70,7 +70,7 @@ def test_the_margins_round_the_canvas_are_still_filled(app):
     _frame(view, int(r.width()), int(r.height()), "#0000ff")
     picture = view.grab().toImage()
     assert r.x() > 4
-    assert picture.pixelColor(1, 150).name() == QColor(theme.PANEL).name()
+    assert picture.pixelColor(1, 150).name() == QColor(theme.BG).name()  # (0.8 flat) the stage's well
 
 
 def test_a_reused_buffer_is_copied_into_the_picture_the_preview_keeps(app):
