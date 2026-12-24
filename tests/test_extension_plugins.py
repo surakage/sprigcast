@@ -1,0 +1,422 @@
+"""The Twitch extension's new parts (user 2026-12-23: "1-6", and Critter Bingo): Viewer Requests, Acorn Toss, Critter
+Memes, Critter Bingo and Next Stream's week."""
+
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6.QtWidgets")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _put_away(tmp_path_factory):
+    """The store plugins loaded here leave with the file: other tests expect none added."""
+    had = {n for n in sys.modules if n.startswith("sprigcast_plugin_")}
+    yield
+    from sprigcast import plugin_store
+
+    for name in [n for n in sys.modules if n.startswith("sprigcast_plugin_") and n not in had]:
+        plugin_store.remove(tmp_path_factory.getbasetemp(), name.removeprefix("sprigcast_plugin_"))
+
+
+def _plugin(name):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    import sprigcast.store
+    from sprigcast.plugins import load_plugin_file
+
+    load_plugin_file(Path(sprigcast.store.__path__[0]) / f"{name}.py")
+    return sys.modules[f"sprigcast_plugin_{name}"]
+
+
+@pytest.fixture
+def requests(monkeypatch, tmp_path):
+    """Viewer Requests in a folder of its own, with points kept in a dict and chat kept in a list."""
+    from sprigcast import community, viewer_requests
+
+    wallet = {"twitch:1": 1000, "twitch:2": 50}
+    said = []
+    monkeypatch.setattr(community, "account_file", lambda name: tmp_path / name)
+    monkeypatch.setattr(community, "say", said.append)
+
+    def charge(key, cost):
+        if wallet.get(key, 0) < cost:
+            return "Not enough points."
+        wallet[key] = wallet.get(key, 0) - cost
+        return ""
+
+    monkeypatch.setattr(viewer_requests, "charge", charge)
+    monkeypatch.setattr(viewer_requests, "give_back", lambda key, cost, name="": wallet.__setitem__(key, wallet[key] + cost))
+    viewer_requests.forget()
+    yield viewer_requests, wallet, said
+    viewer_requests.forget()
+
+
+def test_a_request_takes_its_points_and_a_no_gives_them_back(requests):
+    vr, wallet, said = requests
+    vr.set_settings(True, "Sing a song, 300\nHydrate!, 100\nSay hi", True)
+    assert [(i["name"], i["cost"]) for i in vr.items()] == [("Sing a song", 300), ("Hydrate!", 100), ("Say hi", 0)]
+    song = vr.items()[0]["id"]
+    assert vr.request("twitch:1", "Fern", song, "please") == "Sent! The streamer will say yes or no."
+    assert wallet["twitch:1"] == 700
+    assert vr.request("twitch:2", "Moss", song) == "Not enough points."
+    assert vr.request("twitch:1", "Fern", "gone") == "That request isn't on the list anymore."
+    first = vr.waiting()[0]
+    assert vr.decline(first["n"]) and wallet["twitch:1"] == 1000 and "points are back" in said[-1]
+    vr.request("twitch:1", "Fern", song)
+    assert vr.approve(vr.waiting()[0]["n"]) and wallet["twitch:1"] == 700 and "is a yes" in said[-1]
+    assert vr.waiting() == []
+    for _ in range(4):
+        vr.request("twitch:1", "Fern", vr.items()[1]["id"])
+    assert len(vr.waiting()) == 3  # three each at most
+
+
+def test_viewer_requests_off_shows_no_list(requests):
+    vr, _wallet, _said = requests
+    vr.set_settings(False, "Sing a song, 300")
+    assert vr.items() == []
+
+
+def test_acorn_toss_throws_from_the_extension_with_a_cooldown_and_a_storm(requests, monkeypatch):
+    _vr, wallet, _said = requests
+    acorns = _plugin("acorn_toss")
+    acorns._SETTINGS.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "storm_goal": 100, "say_storm": False})
+    acorns.THROWS.clear()
+    acorns._LAST.clear()
+    acorns.STORM.update(spent=0, until=0.0, bar_until=0.0)
+    assert [row[0] for row in acorns.menu(acorns._SETTINGS)][:5] == ["acorn", "berry", "pinecone", "leaves", "mud"]
+    assert acorns.from_viewer("twitch:1", "Fern", "acorn", 0.4, 0.6, now=1000.0) == "Your Acorn is on its way!"
+    assert wallet["twitch:1"] == 950 and len(acorns.THROWS) == 1
+    assert "rest" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.4, 0.6, now=1002.0)
+    assert acorns.from_viewer("twitch:1", "Fern", "rocket", 0.4, 0.6, now=1100.0).startswith("That isn't")
+    acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=1100.0)  # 100 thrown: the storm blows
+    assert acorns.storm_on(1101.0)
+    assert "free" in acorns.from_viewer("twitch:1", "Fern", "mud", 0.5, 0.5, now=1120.0)
+    assert wallet["twitch:1"] == 900  # the mud ball was free
+
+
+def test_a_meme_with_a_link_or_a_blocked_word_never_shows(requests):
+    memes = _plugin("critter_memes")
+    settings = {**memes.CritterMemesSource.defaults, "blocked": "badword, worse thing"}
+    assert memes.blocked("go to www.example.com", settings) and memes.blocked("A BADWORD here", settings)
+    assert memes.blocked("the worse thing", settings) and not memes.blocked("when the stream starts", settings)
+    assert memes.pictures(settings)[0][0].startswith("c:")
+
+
+def test_a_meme_waits_for_the_streamers_yes(requests):
+    vr, wallet, _said = requests
+    memes = _plugin("critter_memes")
+    memes._SETTINGS.clear()
+    memes._SETTINGS.update(memes.CritterMemesSource.defaults)
+    memes.QUEUE.clear()
+    told = memes.from_viewer("twitch:1", "Fern", "c:moplet", "When the stream", "starts on time")
+    assert told == "Sent! It shows once the streamer says yes." and wallet["twitch:1"] == 700 and not memes.QUEUE
+    vr.approve(vr.waiting()[0]["n"])
+    assert memes.QUEUE and memes.QUEUE[-1]["top"] == "When the stream"
+
+
+def test_bingo_cards_are_the_same_in_sprigcast_and_the_extension():
+    bingo = _plugin("critter_bingo")
+    # the numbers the extension's JavaScript (frontend/app.js: fnv, mulberry, shuffled) makes for these
+    assert bingo.fnv("abc") == 440920331
+    assert bingo.pick(list(range(10)), 5, "abc") == [5, 6, 2, 9, 8]
+    assert round(bingo.mulberry(bingo.fnv("x"))(), 12) == round(0.4801359330303967, 12)
+    page = (Path(__file__).parents[1] / "integrations/twitch-extension/frontend/app.js").read_text(encoding="utf-8")
+    assert "0x6d2b79f5" in page and "0x01000193" in page and "`${game.round}:pool`" in page
+
+
+def test_bingo_checks_a_line_and_pays_the_winners_in_turn(monkeypatch):
+    bingo = _plugin("critter_bingo")
+    from sprigcast import chat_bot, community
+
+    paid = []
+    monkeypatch.setattr(community, "say", lambda text: None)
+    monkeypatch.setattr(chat_bot, "reward", lambda key, amount, name="", why="": paid.append((key, amount)) or amount)
+    bingo._SETTINGS.clear()
+    bingo._SETTINGS.update({**bingo.CritterBingoSource.defaults, "winners": 2})
+    assert bingo.start(now=0.0) == ""
+    game = bingo.GAME
+    assert len(game["pool"]) == 30 and len(set(game["pool"])) == 30
+    assert "full line" in bingo.from_viewer("twitch:7", "Fern", game["round"], now=1.0)
+    card = bingo.card_of(game["round"], "7", game["pool"], 4)
+    assert len(card) == 16 and set(card) <= set(game["pool"])
+    game["called"] = card[4:8]  # the second row
+    assert bingo.from_viewer("twitch:7", "Fern", game["round"], now=2.0).startswith("BINGO! You're first")
+    assert "already" in bingo.from_viewer("twitch:7", "Fern", game["round"], now=3.0)
+    assert bingo.from_viewer("twitch:7", "Fern", "old", now=3.0).startswith("That card is from another game")
+    other = bingo.card_of(game["round"], "8", game["pool"], 4)
+    game["called"] += [other[i] for i in (0, 5, 10, 15)]  # corner to corner
+    assert "second" in bingo.from_viewer("twitch:8", "Moss", game["round"], now=4.0)
+    assert paid == [("twitch:7", 500), ("twitch:8", 250)] and game["over"]  # two winners end it
+    five = bingo.card_of("r", "1", list(range(1, 31)), 5)
+    assert len(five) == 25 and five[12] == 0 and bingo.has_bingo(five, set(five[10:15]), 5)
+
+
+def test_bingo_calls_every_few_seconds_only_while_its_scoreboard_is_up(monkeypatch):
+    bingo = _plugin("critter_bingo")
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "say", lambda text: None)
+    bingo._SETTINGS.clear()
+    bingo._SETTINGS.update({**bingo.CritterBingoSource.defaults, "call_s": 10})
+    bingo.start(now=0.0)
+    bingo._SEEN[0] = float("-inf")
+    bingo.tick(now=20.0)
+    assert bingo.GAME["called"] == []  # not on screen: nothing is called
+    bingo._SEEN[0] = 20.0
+    bingo.tick(now=20.0)
+    bingo.tick(now=25.0)
+    bingo.tick(now=30.0)
+    assert len(bingo.GAME["called"]) == 2
+    view = bingo.extension_view(30.0, 1_900_000_000.0)
+    assert view["round"] == bingo.GAME["round"] and view["count"] == 30 and len(view["called"]) == 2
+
+
+def test_next_stream_sends_the_whole_week_soonest_first():
+    nxt = _plugin("next_stream")
+    now = datetime(2026, 12, 23, 12, 0)  # a Wednesday
+    times = nxt.schedule({"when": "Friday 7 PM", "week": "Monday 7 PM, Wed 8:30 PM, nonsense", "label": "Next"}, now)
+    assert [datetime.fromtimestamp(t).strftime("%a %H:%M") for t in times["slots"]] == ["Wed 20:30", "Fri 19:00",
+                                                                                        "Mon 19:00"]
+    assert times["next"] == times["slots"][0] and times["label"] == "Next"
+    assert nxt.schedule({"when": "", "week": ""}, now) is None
+
+
+def test_bits_throws_fly_at_once_with_no_points_and_can_be_bits_only(requests):
+    _vr, wallet, said = requests
+    acorns = _plugin("acorn_toss")
+    acorns._SETTINGS.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "pay_points": False, "pay_acorn": "both"})
+    acorns.THROWS.clear()
+    acorns._LAST.clear()
+    rows = {row[0]: row for row in acorns.menu(acorns._SETTINGS)}
+    assert rows["acorn"][2:4] == [-1, 10] and rows["mud"][3] == 50
+    assert "Bits only" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=10.0)
+    assert "Thanks for the 10 Bits" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=10.0, bits=10)
+    assert "Thanks" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=10.5, bits=10)  # no wait
+    assert len(acorns.THROWS) == 2 and wallet["twitch:1"] == 1000 and "10 Bits" in said[-1]
+    assert acorns.drawn_art("item", "acorn", 64) is not None and acorns.drawn_art("splat", "mud", 64, seed=5) is not None
+
+
+def test_the_catch_button_throws_for_bits_and_saves_a_basket_it_cant_throw(monkeypatch):
+    catch = _plugin("critter_catch")
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "say", lambda text: None)
+    thrown = []
+    monkeypatch.setattr(catch, "throw", lambda s, key, name, jar, now, paid: thrown.append((jar, paid)) or results.pop(0))
+    from sprigcast import acorn_extras
+
+    acorn_extras.forget()
+    monkeypatch.setattr(acorn_extras, "save", lambda: None)
+    settings = {**catch.CritterCatchSource.defaults}
+    assert "channel points" in catch.extension_throw(settings, "twitch:1", "Fern", now=1.0)  # no Bits: never free
+    results = ["none", "caught"]
+    assert "saved" in catch.extension_throw(settings, "twitch:1", "Fern", now=2.0, bits=50)
+    assert acorn_extras.pouch("twitch:1") == {"basket": 1}
+    assert catch.extension_throw(settings, "twitch:1", "Fern", now=3.0) == catch.EXTENSION_SAYS["caught"]
+    assert acorn_extras.pouch("twitch:1") == {} and thrown == [("honey", True), ("honey", True)]
+
+
+def test_each_throwable_is_paid_with_leaves_bits_or_both():
+    acorns = _plugin("acorn_toss")
+    settings = {**acorns.AcornTossSource.defaults}
+    rows = {row[0]: row[2:4] for row in acorns.menu(settings)}
+    assert rows["acorn"] == [50, 0] and rows["mud"] == [-1, 50] and rows["pinecone"] == [100, 25]
+    settings.update(pay_mud="leaves", bits_mud="0", pay_acorn="bits", bits_acorn="0")
+    rows = {row[0]: row[2:4] for row in acorns.menu(settings)}
+    assert "acorn" not in rows and rows["mud"] == [200, 0]  # Bits only with no Bits price: not shown
+
+
+@pytest.fixture
+def ledger(monkeypatch):
+    from sprigcast import acorn_extras
+
+    acorn_extras.forget()
+    monkeypatch.setattr(acorn_extras, "save", lambda: None)
+    yield acorn_extras
+    acorn_extras.forget()
+
+
+def test_bundles_wait_in_the_pouch_and_bits_are_never_lost(requests, ledger):
+    _vr, wallet, said = requests
+    acorns = _plugin("acorn_toss")
+    acorns._SETTINGS.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "say_medals": False})
+    acorns.THROWS.clear()
+    acorns._LAST.clear()
+    told = acorns.from_viewer("twitch:1", "Fern", "acorn", 0, 0, now=10.0, n=10)
+    assert "10 Acorns are in your Pouch, for 450" in told and wallet["twitch:1"] == 550 and not acorns.THROWS
+    assert "9 more" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=11.0, pouch=True)
+    assert ledger.pouch("twitch:1") == {"acorn": 9} and len(acorns.THROWS) == 1 and wallet["twitch:1"] == 550
+    acorns._SETTINGS.clear()  # Acorn Toss isn't on screen: a Bits Owl Swoop waits in the Pouch
+    assert "in your Pouch" in acorns.from_viewer("twitch:2", "Moss", "sp:owl", 0.5, 0.5, now=12.0, bits=100)
+    assert ledger.pouch("twitch:2") == {"sp:owl": 1}
+    assert ledger.earnings()["bits"] == 100 and ledger.earnings()["leaves"] == 450
+
+
+def test_specials_play_with_their_message_and_medals_count(requests, ledger):
+    _vr, _wallet, said = requests
+    acorns = _plugin("acorn_toss")
+    acorns._SETTINGS.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "blocked": "darn", "cost_acorn": 0})
+    acorns.PLAYING.clear()
+    acorns._LAST.clear()
+    acorns.from_viewer("twitch:1", "Fern", "sp:chime", 0.5, 0.5, now=1.0, bits=100, note="darn it, see www.x.com")
+    assert acorns.PLAYING[-1].note == "*** it, see (link)"
+    for n in range(5):
+        acorns._LAST.clear()
+        acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=100.0 + n)
+    assert ledger.medals("twitch:1")[0] == ["acorn", "bronze", 5] and "Bronze Acorn medal" in said[-1]
+    for n in range(3):  # three at once: the third waits for the first to end
+        acorns.special("bark", 0.5, 0.5, now=500.0)
+    assert acorns.PLAYING[-1].born > 500.0
+
+
+def test_the_golden_acorn_and_the_bits_storm(requests, ledger):
+    acorns = _plugin("acorn_toss")
+    acorns._SETTINGS.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "golden_goal": 150, "storm_bits_goal": 200,
+                             "say_golden": False, "say_storm": False})
+    acorns.THROWS.clear()
+    acorns.GOLD["bits"] = 0
+    acorns.STORM.update(spent=0, bits=0, until=0.0, bar_until=0.0)
+    acorns.from_viewer("twitch:1", "Fern", "mud", 0.5, 0.5, now=1.0, bits=100)
+    assert not any(t.item == "golden" for t in acorns.THROWS)
+    acorns.from_viewer("twitch:2", "Moss", "mud", 0.5, 0.5, now=2.0, bits=100)
+    assert any(t.item == "golden" and t.name == "Moss" for t in acorns.THROWS) and ledger.golden_of("twitch:2") == 1
+    assert acorns.storm_on(3.0) and acorns.BANNER["words"].startswith("Moss threw the GOLDEN")
+
+
+def test_a_full_stamp_card_wins_a_special_and_bits_fill_a_missed_day(requests, ledger):
+    acorns = _plugin("acorn_toss")
+    acorns._SETTINGS.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "stamp_goal": 3, "stamp_prize": "sp:owl",
+                             "say_stamps": False})
+    assert ledger.stamp("twitch:1", 3, day="2026-12-01") == ("stamped", 1)
+    assert ledger.stamp("twitch:1", 3, day="2026-12-01") == ("already", 1)
+    ledger.stamp("twitch:9", 3, day="2026-12-02")  # a stream day Fern missed
+    assert ledger.stamp_view("twitch:1", 3, day="2026-12-03") == {"row": 0, "goal": 3, "today": False,
+                                                                 "missed": "2026-12-02"}
+    assert ledger.stamp("twitch:1", 3, bought=True, day="2026-12-03") == ("stamped", 2)
+    assert ledger.stamp("twitch:1", 3, day="2026-12-03") == ("full", 3)
+    assert ledger.stamp_view("twitch:1", 3, day="2026-12-03")["row"] == 0  # the card starts again
+    assert acorns.from_stamp("twitch:5", "Fern", now=1.0) == "Stamped! 1 of 3 in a row."
+
+
+def test_moderators_change_prices_and_turn_things_off_from_chat():
+    acorns = _plugin("acorn_toss")
+    settings = {**acorns.AcornTossSource.defaults}
+    assert acorns.mod_command("!toss off mud ball", settings, 0.0)[0] == {"on_mud": False}
+    assert acorns.mod_command("!toss price owl 500", settings, 0.0)[0] == {"cost_sp_owl": 500}
+    assert acorns.mod_command("!toss bits acorns 25", settings, 0.0)[0] == {"bits_acorn": "25"}
+    assert "Bits can be" in acorns.mod_command("!toss bits acorn 7", settings, 0.0)[1]
+    assert acorns.mod_command("hello", settings, 0.0) == ({}, "")
+
+
+def test_a_bits_act_for_a_plugin_that_isnt_on_waits_in_the_pouch(ledger):
+    from sprigcast import extension_acts
+
+    told = extension_acts.kept_all([{"user": "7", "name": "Fern", "kind": "throw", "id": "sp:bees", "bits": 100},
+                                    {"user": "8", "name": "Moss", "kind": "catch", "bits": 50}])
+    assert "Pouch" in told["7"] and "saved" in told["8"]
+    assert ledger.pouch("twitch:7") == {"sp:bees": 1} and ledger.pouch("twitch:8") == {"basket": 1}
+    rows = ledger.twitch_rows(["twitch:7", "youtube:x"], 5)
+    assert list(rows) == ["7"] and rows["7"]["p"] == [["sp:bees", 1]] and rows["7"]["s"] == [0, 5, 0, 0]
+
+
+def test_scares_and_memes_draw_play_loud_and_stickers_dont_wait(ledger):
+    """(user 2026-12-23 "add more throwables and louder sounds", "to scare", "and meme the streamer")"""
+    from sprigcast import acorn_pranks, acorn_specials
+    from sprigcast.core import drawn
+
+    acorns = _plugin("acorn_toss")
+    rows = {r[0]: r for r in acorns.menu({})}
+    for item in ("tomato", "egg", "snowball", "pie", "balloon", "slime", "banana", "duck", "donut", "pillow", "glitter",
+                 "spaghetti", "fish", "paint", "cupcake", "honey", "mushroom", "popcorn"):
+        assert item in rows and acorns.drawn_art("item", item, 64) is not None
+        assert acorns.drawn_art("splat", item, 64, 2) is not None
+        assert abs(acorns.sfx(acorns.LAND_SOUND[item])).max() > 0.9
+    assert rows["sp:ghost"][4] == "scare" and rows["sp:shades"][4] == "meme" and rows["sp:owl"][4] == "special"
+    for sid in acorn_pranks.GROUP:
+        sp = acorn_specials.make(sid, 0.5, 0.4, 0.0, "Fern")
+        for share in (0.05, 0.3, 0.6, 0.95):
+            d = drawn.Drawn(640, 360)
+            acorn_specials.draw(d, sp, sp.seconds * share, 640, 360)
+        for _at, name in acorn_specials.CUES[sid]:
+            assert abs(acorn_specials.sfx(name)).max() > 0.6, name
+        assert acorn_pranks.icon(sid) is not None or acorn_specials.STAR[sid]
+    acorns.PLAYING.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "meme_size": "large"})
+    acorns.special("bark", 0.5, 0.5, now=10.0)
+    acorns.special("bark", 0.5, 0.5, now=10.0)
+    sticker = acorns.special("shades", 0.5, 0.5, now=10.0)  # on the face at once, beside two specials
+    assert sticker.born == 10.0 and sticker.size == 1.6
+    assert acorns.special("ghost", 0.5, 0.5, now=10.0).born > 10.0
+    assert acorns._thing("cool shades") == "sp_shades" and acorns._thing("tomato") == "tomato"
+
+
+def test_memes_follow_the_face_the_webcam_sees_else_sit_where_tapped():
+    """(user 2026-12-23 "face tracking if a webcam is available if not let them place it where ever")"""
+    from sprigcast import acorn_pranks, acorn_specials
+    from sprigcast.core import faces
+
+    faces.forget()
+    sp = acorn_specials.make("googly", 0.3, 0.3, 0.0)
+    at = acorn_pranks.spot(sp, 1000, 1000, now=5.0)
+    assert not at.tracked and at.nose == (300, 300)  # no webcam: where the viewer tapped
+    assert faces.wanted(now=5.5) and not faces.wanted(now=7.0)  # the finder looks only while a meme is up
+    face = {"box": (0.6, 0.2, 0.2, 0.3), "eyes": ((0.74, 0.32), (0.65, 0.3)), "nose": (0.7, 0.38), "mouth": (0.7, 0.44)}
+    faces.publish([face], now=5.0)
+    near = acorn_specials.make("googly", 0.66, 0.35, 0.0)
+    at = acorn_pranks.spot(near, 1000, 1000, now=5.1)
+    assert at.tracked and at.nose == (700, 380) and at.eyes[0][0] < at.eyes[1][0] and at.top[1] < 220
+    assert abs(at.s - 92 / 0.44) < 2 and 10 < at.tilt < 15  # sized by the eyes' gap, turned with the head
+    faces.publish([{**face, "box": (0.5, 0.2, 0.2, 0.3), "nose": (0.6, 0.38)}], now=5.2)
+    moved = acorn_pranks.spot(near, 1000, 1000, now=5.25)
+    assert 600 < moved.nose[0] < 700  # follows, smoothed
+    gone = acorn_pranks.spot(near, 1000, 1000, now=9.0)
+    assert gone.tracked and gone.nose == moved.nose  # out of sight: stays where it last was
+    assert not acorn_pranks.spot(acorn_specials.make("googly", 0.1, 0.9, 0.0), 1000, 1000, now=5.25).tracked  # far away
+    acorns = _plugin("acorn_toss")
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "follow_face": False})
+    faces.publish([face], now=time.monotonic())
+    assert not acorn_pranks.spot(acorns.special("stache", 0.66, 0.35), 1000, 1000).tracked
+    acorns._SETTINGS.update(acorns.AcornTossSource.defaults)
+    faces.forget()
+
+
+@pytest.mark.parametrize("name", ["acorn_toss", "critter_memes", "critter_bingo", "next_stream"])
+def test_each_new_leaf_can_be_made_and_draws(name):
+    """Every new leaf can be added to a scene (a missing size once stopped Acorn Toss and Critter Memes being made)."""
+    plugin = _plugin(name)
+    cls = next(c for c in vars(plugin).values() if isinstance(c, type) and c.__name__.endswith("Source")
+               and c.__module__ == plugin.__name__)
+    leaf = cls("t", dict(cls.defaults))
+    w, h = leaf.size
+    assert w > 0 and h > 0
+    leaf.wake()
+    leaf.video_frame()
+    leaf.close() if hasattr(leaf, "close") else None
+
+
+def test_your_own_pictures_go_to_the_extension_small(tmp_path):
+    from PySide6.QtGui import QColor, QImage
+
+    from sprigcast import extension_link
+
+    acorns = _plugin("acorn_toss")
+    for name in ("Tomato", "Rubber Duck"):
+        image = QImage(800, 600, QImage.Format.Format_ARGB32)
+        image.fill(QColor("#d8342a"))
+        image.save(str(tmp_path / f"{name}.png"))
+    found = acorns.thumbnails({"folder": str(tmp_path)})
+    assert set(found) == {"my:Tomato", "my:Rubber Duck"}
+    assert all(u.startswith("data:image/") and len(u) <= acorns.THUMB_MOST for u in found.values())
+    text = extension_link.pictures_text({f"my:{n}": "data:image/png;base64," + "A" * 11000 for n in range(20)})
+    assert len(text) <= extension_link.MAX_PICTURES

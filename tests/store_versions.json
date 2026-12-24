@@ -1,11 +1,15 @@
 {
+ "acorn_toss": [
+  78,
+  "2cf82c46ccc53a689cf7f9fd19b8a584cbc6f8bda14b02494424b19306125202"
+ ],
  "ad_break": [
   72,
   "03f7401e6e9e09a16f369689c6c0484ddf1cc2ced405a20384e7c4e9d954a674"
  ],
  "alerts": [
-  72,
-  "7c32997c46342b7cbb14c27c3d799d5d42ee2be4fce6ed894ca26147b31b3a7d"
+  73,
+  "b5dd75d4a2498e13fae3271828bd8dc9fd5a2ceb3944b8141a750c37642de25f"
  ],
  "audio_visualizer": [
   70,
@@ -20,8 +24,8 @@
   "46c20f1a80e6d7130aa3d66c337319cb03c62232a86a8871157e1585ffe9f9f1"
  ],
  "chat_walkers": [
-  71,
-  "04805b5a18acffae793c3621195062a3de74aae915e4af60aa821cdc91e7017a"
+  72,
+  "6d754022bce058ef58a7c2549e42196155989a20e189650c4cc351545cd97bbe"
  ],
  "clip_player": [
   71,
@@ -35,9 +39,17 @@
   70,
   "2280e529dac656683788a4e25c264c30354f119e002ae00f310776116d5b8b35"
  ],
+ "critter_bingo": [
+  70,
+  "5c8157b2ea3758be4bd8d20f79f9c4a6ef33dd2117738fced7772fa34349c838"
+ ],
  "critter_catch": [
-  74,
-  "65be7512cb4386e0c3f477d19580e5f27a011be8603286b5c62dba3057f392a6"
+  75,
+  "3a8d852a10b51a13e79066c0811dc8df06d2e5b60f8a2757e9fe9da749c25525"
+ ],
+ "critter_memes": [
+  71,
+  "7c019709795521c1ca64acac56e550e4b715b896c2c4eecdddd4719e1bc47a03"
  ],
  "death_count": [
   70,
@@ -112,8 +124,8 @@
   "f1585eeb72930112fca1947e95981bb43ceb6248844c0f5ac025d7d8d02b3414"
  ],
  "next_stream": [
-  70,
-  "4630a1f91dcdcb958304dc08fce3e2e868c6bcdd9cc6982d0fbde40142dd327a"
+  71,
+  "58dea2bd2d8fbf97d608f8434140e535f20b4b00462965463440264885d47f28"
  ],
  "now_playing": [
   70,
@@ -134,6 +146,10 @@
  "pngtuber": [
   71,
   "bcc39799a468b3e854ea72eeb6d2c2334615fa8a875bedfe3d5fefbcb6f23861"
+ ],
+ "points_games": [
+  1,
+  "3453fbe2b71f29333a6fcd4a4eb521fde8d17bb486e30bd507d4d0670ac20687"
  ],
  "pond_cast": [
   78,
@@ -192,8 +208,8 @@
   "2926fe0a278ea0d6b34dbcd70d90bc080c32d7241de9b9bc6fd8d31d2e833d2b"
  ],
  "word_bloom": [
-  71,
-  "55c8c551d4dc0c73b0d9c6168a1803c8b5420065fe35de695787c6c2af219248"
+  75,
+  "f899651480ea1008b33e7234e47b1546c506d1cae2b664a5881e83f2915fc362"
  ],
  "word_count": [
   71,

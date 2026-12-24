@@ -39,6 +39,9 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "battery": {"type": "object"},
     "maxSide": {"type": "integer"},
     "label": {"type": "string"},
+    "picture": {"type": "string", "accepts": "c:<critter> or my:<your picture>"},
+    "top": {"type": "string"},
+    "bottom": {"type": "string"},
     "args": {"type": "string"},
     "slow": {"type": "integer"},
     "followersOnly": {"type": "integer"},
@@ -155,6 +158,7 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
     "until": ["number", "null"],
     "timersPaused": "boolean",
     "automod": "boolean",
+    "games": "boolean",
 }
 
 
@@ -192,6 +196,8 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("hide.toggle", "how"): {"type": "string", "values": ["pixelate", "blackout"], "default": "pixelate"},
     ("bloom.new", "shape"): {"type": "string", "values": list(SHAPES), "default": "both"},
     ("walkers.royale", "entry"): {"type": "integer"},  # points, not Video Requests' request id
+    ("walkers.teams", "entry"): {"type": "integer"},
+    ("walkers.tourney", "entry"): {"type": "integer"},
     ("media.set", "plays"): {"type": "string", "values": ["bloom", "hand", "open"]},
     ("media.set", "backOnAir"): {"type": "string", "values": ["restart", "resume"]},
     **{("media.set", f): {"type": "number"} for f in ("fadeIn", "fadeOut", "crossfade")},
@@ -333,8 +339,9 @@ EVENTS: dict[str, dict[str, Any]] = {
     "sprouts.changed": {"group": "plugin", "about": "A Sprout started, ended or joined the line, or your Sprouts "
                         "changed: read sprouts.list again.", "fields": []},
     "chatbot.changed": {"group": "chat", "about": "The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto "
-                        "Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list "
-                        "again).", "fields": ["timersPaused", "automod"]},
+                        "Mod on or off), games (chatbot.games: the points games on or off), or neither when commands "
+                        "were added, removed or renamed (read chatbot.list again).",
+                        "fields": ["timersPaused", "automod", "games"]},
     "chatbot.unfollows.changed": {"group": "chat", "about": "The Unfollows list changed (a look found who left "
                                   "or came back): read chatbot.unfollows again.", "fields": []},
     "chat.modes.changed": {"group": "chat", "about": "Chat modes changed (chat.modes.set): places as chat.modes.get.",
@@ -543,7 +550,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                       "a place turned down last time)"), ("timersPaused", "boolean", "timed messages paused"),
                      ("youtubeLines", "object", "today's bot lines on YouTube (its chat costs quota): {day, sent, games, "
                       "limit, gameLimit, quotaGone}"),
-                     ("automod", "object", "{on}")],
+                     ("automod", "object", "{on}"), ("games", "object", "{on}: the points games")],
+    "chatbot.games": [("on", "boolean", "the points games are on"),
+                      ("pointsOn", "boolean", "Points are on (the games need them)")],
     "chat.modes.get": [("places", "object", "{twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places "
                                             "an app may set")],
     "automod.bans": [("bans", "array", "{id, when, platform, user, rule, text, places, undone}, newest first")],

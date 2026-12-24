@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import worker, { Channel, ChannelData, Pairing, code, signJwt, verifyJwt } from "../worker.js";
+import worker, { Channel, ChannelData, Pairing, code, signJwt, verifyJwt, without } from "../worker.js";
 
 const SECRET = btoa("a test extension secret, 32 bytes");
 
 class Storage {
   constructor() { this.map = new Map(); }
   async get(k) { return this.map.get(k); }
-  async put(k, v) { this.map.set(k, structuredClone(v)); }
-  async delete(k) { this.map.delete(k); }
+  async put(k, v) {  // as Durable Object storage: one key, or an object of up to 128 keys
+    if (typeof k === "object") for (const [key, value] of Object.entries(k)) this.map.set(key, structuredClone(value));
+    else this.map.set(k, structuredClone(v));
+  }
+  async delete(k) { for (const key of Array.isArray(k) ? k : [k]) this.map.delete(key); }
   async deleteAll() { this.map.clear(); }
   async setAlarm(when) { this.alarm = when; }
 }
@@ -123,4 +126,225 @@ test("the Chat Bot's commands reach every viewer, and each viewer sees only thei
   assert.equal(gone.points, null);
   const big = { viewers: Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`${1e9 + i}`, [i, i, i]])) };
   assert.equal((await call(env, "/v1/points", { method: "POST", token: sprig, body: big })).status, 413);
+});
+
+test("the setup page hears when SprigCast connects, connects again and disconnects", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const status = async () => (await call(env, "/v1/pair/status", { token: owner })).json();
+  const pair = async () => {
+    const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+    return (await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json()).key;
+  };
+  assert.equal((await call(env, "/v1/pair/status", { token: await jwt({ role: "viewer" }) })).status, 403);
+  assert.equal((await call(env, "/v1/pair/status")).status, 403);
+  assert.deepEqual(await status(), { paired: false, pairedAt: 0, seen: 0, hide: [] });
+  const first = await pair();
+  const one = await status();
+  assert.ok(one.paired && one.pairedAt > 0 && one.seen >= one.pairedAt);
+  assert.equal("key" in one, false);  // the page never sees the key
+  await new Promise((done) => setTimeout(done, 5));
+  const second = await pair();
+  assert.ok((await status()).pairedAt > one.pairedAt);
+  // the computer it was on before can't disconnect the new one
+  assert.equal((await call(env, "/v1/unpair", { method: "POST", token: `42.${first}` })).status, 401);
+  assert.equal((await status()).paired, true);
+  assert.equal((await call(env, "/v1/unpair", { method: "POST", token: `42.${second}` })).status, 200);
+  assert.equal((await status()).paired, false);
+  assert.equal((await call(env, "/v1/picks", { token: `42.${second}` })).status, 401);
+});
+
+test("a SprigCast paired before the helper kept when still counts as connected", async () => {
+  const data = new ChannelData(new Storage());
+  await data.storage.put("key", "an older key");
+  await data.touch(5);
+  assert.deepEqual(await data.pairing(), { paired: true, pairedAt: 0, seen: 5, hide: [], setup: {} });
+});
+
+test("what the streamer hides never reaches a viewer, live or when the extension opens", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const fern = await jwt({ role: "viewer", user_id: "7" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const sprig = `42.${key}`;
+  const full = { on: ["break_guard", "chat_points", "fan_crown", "punishments"], punish: { menu: [] },
+                 stream: { end_at: 5 }, boards: { fan_crown: { rows: [["Fern", 3]] }, chat_points: { rows: [["Fern", 9]] } } };
+  await call(env, "/v1/snapshot", { method: "POST", token: sprig, body: full });
+  await call(env, "/v1/commands", { method: "POST", token: sprig, body: { commands: [["hug", "a hug", "", 0]] } });
+  await call(env, "/v1/points", { method: "POST", token: sprig, body: { viewers: { 7: [1, 9, 9] } } });
+  const seen = async () => (await call(env, "/v1/state", { token: fern })).json();
+  assert.deepEqual((await seen()).snapshot, full);
+  const set = (token, body) => call(env, "/v1/settings", { method: "POST", token, body });
+  assert.equal((await set(fern, { hide: ["commands"] })).status, 403);
+  assert.equal((await set(owner, "nonsense")).status, 400);
+  assert.equal((await set(owner, "null")).status, 400);
+  const hide = ["punishments", "break_guard", "commands", "chat_points", "made up"];
+  assert.deepEqual((await (await set(owner, { hide })).json()).hide, ["break_guard", "punishments", "commands", "chat_points"]);
+  const less = await seen();
+  assert.deepEqual(less.snapshot, { on: ["fan_crown"], boards: { fan_crown: { rows: [["Fern", 3]] } } });
+  assert.equal(less.commands, undefined);
+  assert.equal(less.points, null);
+  assert.equal(without(JSON.stringify(full), ["fan_crown"]).includes("Fan"), false);
+  // SprigCast's next update stays without them, and they come back when switched on again
+  await call(env, "/v1/snapshot", { method: "POST", token: sprig, body: full });
+  assert.deepEqual((await seen()).snapshot.on, ["fan_crown"]);
+  await set(owner, { hide: [] });
+  const back = await seen();
+  assert.deepEqual(back.snapshot, full);
+  assert.equal(back.commands.length, 1);
+  assert.equal(back.points.rank, 1);
+});
+
+test("each viewer sees only their own level", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const send = (levels) => call(env, "/v1/points", { method: "POST", token: `42.${key}`, body: { viewers: {}, levels } });
+  const seen = async (user_id) => (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id }) })).json();
+  await send({ 7: [2, 2, 10, 200, 260], 8: [1, 2, 3], x: [1, 1, 1, 1, 1] });
+  assert.deepEqual((await seen("7")).level, { rank: 2, level: 2, into: 10, next: 200, xp: 260 });
+  assert.equal((await seen("8")).level, undefined);
+  assert.equal((await seen(undefined)).level, undefined);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["levels"] } });
+  assert.equal((await seen("7")).level, undefined);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: [] } });
+  await send({ 7: [0, 0, 0, 0, 0] });
+  assert.equal((await seen("7")).level, undefined);
+});
+
+test("the setup page hears what's on in SprigCast, and viewers don't", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const parts = { fan_crown: [false, "Not installed."], levels: [true, ""], made_up: [true, ""], roll_call: "nonsense",
+                  word_bloom: ["yes", "x".repeat(500)] };
+  assert.equal((await call(env, "/v1/setup", { method: "POST", body: { parts } })).status, 401);
+  assert.equal((await call(env, "/v1/setup", { method: "POST", token: `42.${key}`, body: { parts } })).status, 200);
+  const { setup } = await (await call(env, "/v1/pair/status", { token: owner })).json();
+  assert.deepEqual(setup, { fan_crown: [false, "Not installed."], levels: [true, ""], word_bloom: [false, "x".repeat(160)] });
+  const seen = await (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id: "7" }) })).text();
+  assert.equal(seen.includes("installed"), false);
+  assert.equal((await call(env, "/v1/setup", { method: "POST", token: `42.${key}`, body: {} })).status, 200);
+});
+
+test("viewers' acts reach SprigCast once, checked and spaced, and each viewer hears only their own answer", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const app = `42.${key}`;
+  const viewer = await jwt({ role: "viewer", user_id: "7" });
+  const act = (token, body) => call(env, "/v1/act", { method: "POST", token, body });
+  assert.equal((await act(await jwt({ role: "viewer" }), { kind: "catch" })).status, 403);  // not shared
+  assert.equal((await act(viewer, { kind: "hack" })).status, 409);
+  assert.equal((await act(viewer, { kind: "throw", id: "acorn", x: 4, y: -1 })).status, 200);
+  assert.equal((await act(viewer, { kind: "catch" })).status, 409);  // too soon after the last
+  const { picks, acts } = await (await call(env, "/v1/picks", { token: app })).json();
+  assert.deepEqual(picks, []);
+  assert.equal(acts.length, 1);
+  assert.deepEqual([acts[0].user, acts[0].kind, acts[0].id, acts[0].x, acts[0].y], ["7", "throw", "acorn", 1, 0]);
+  assert.deepEqual((await (await call(env, "/v1/picks", { token: app })).json()).acts, []);
+  await call(env, "/v1/told", { method: "POST", token: app, body: { told: { 7: "Your acorn flew!", 8: "Nope" } } });
+  assert.equal((await (await call(env, "/v1/told", { token: viewer })).json()).told.text, "Your acorn flew!");
+  const other = await jwt({ role: "viewer", user_id: "9" });
+  assert.equal((await (await call(env, "/v1/told", { token: other })).json()).told, null);
+  assert.equal((await call(env, "/v1/told", { method: "POST", body: { told: {} } })).status, 401);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["word_bloom"] } });
+  assert.equal((await act(other, { kind: "guess", word: "Bloom!" })).status, 409);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: [] } });
+  assert.equal((await act(other, { kind: "meme", id: "moplet" })).status, 409);  // no caption
+});
+
+test("the lists and Next Stream's times reach viewers, live or not, unless hidden", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const app = `42.${key}`;
+  const extras = { requests: [["r1", "Sing a song", 500]], throws: [["acorn", "Acorn", 50]], quotes: [[1, "hi"]],
+                   other: "never kept" };
+  assert.equal((await call(env, "/v1/extras", { method: "POST", token: app, body: extras })).status, 200);
+  assert.equal((await call(env, "/v1/schedule", { method: "POST", token: app,
+                                                   body: { next: 1900000000, slots: [1900000000, "x"], label: "On next" } })).status, 200);
+  const seen = async () => (await call(env, "/v1/state", { token: await jwt({ role: "viewer" }) })).json();
+  let state = await seen();
+  assert.deepEqual(state.requests, extras.requests);
+  assert.deepEqual(state.throws, extras.throws);
+  assert.equal(state.other, undefined);
+  assert.deepEqual(state.schedule, { next: 1900000000, slots: [1900000000], label: "On next" });
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["requests", "next_stream"] } });
+  state = await seen();
+  assert.equal(state.requests, undefined);
+  assert.equal(state.schedule, undefined);
+  assert.deepEqual(state.quotes, [[1, "hi"]]);
+  assert.equal((await call(env, "/v1/extras", { method: "POST", token: app, body: { quotes: "x".repeat(20000) } })).status, 413);
+});
+
+test("a Bits purchase plays once, only with Twitch's receipt for that viewer and that kind of act", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const viewer = await jwt({ role: "viewer", user_id: "7" });
+  const act = (body) => call(env, "/v1/act", { method: "POST", token: viewer, body });
+  const receipt = (sku, amount, tx = "tx-1", userId = "7") => signJwt({ topic: "bits_transaction_receipt",
+    exp: Math.floor(Date.now() / 1000) + 60, data: { transactionId: tx, userId,
+      product: { sku, cost: { amount, type: "bits" } } } }, SECRET);
+  assert.equal((await act({ kind: "throw", id: "mud", x: 0.5, y: 0.5, bits: 500 })).status, 200);  // made-up Bits: none
+  assert.equal((await act({ kind: "throw", id: "mud", receipt: "nonsense" })).status, 403);
+  assert.equal((await act({ kind: "throw", id: "mud", receipt: await receipt("throw-50", 50, "tx-1", "8") })).status, 403);
+  assert.equal((await act({ kind: "catch", receipt: await receipt("throw-50", 50) })).status, 409);  // another kind
+  assert.equal((await act({ kind: "throw", id: "mud", x: 0.2, y: 0.3, receipt: await receipt("throw-50", 50) })).status, 200);
+  assert.equal((await act({ kind: "throw", id: "mud", receipt: await receipt("throw-50", 50) })).status, 409);  // used
+  const { acts } = await (await call(env, "/v1/picks", { token: `42.${key}` })).json();
+  assert.deepEqual(acts.map((a) => a.bits), [undefined, 50]);
+});
+
+test("each viewer sees only their own Pouch, medals and Stamp Card, and a stamp can be bought", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const send = (acorn) => call(env, "/v1/points", { method: "POST", token: `42.${key}`, body: { viewers: {}, acorn } });
+  const seen = async (user_id) => (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id }) })).json();
+  await send({ 7: { p: [["acorn", 9], ["sp:owl", 1], ["<b>", 2]], m: [["acorn", "gold", 17], ["mud", "shiny", 3]],
+                    s: [3, 5, 0, 1], g: 1 }, x: { p: [] } });
+  assert.deepEqual((await seen("7")).acorn, { p: [["acorn", 9], ["sp:owl", 1]], m: [["acorn", "gold", 17]], s: [3, 5, 0, 1], g: 1 });
+  assert.equal((await seen("8")).acorn, undefined);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["acorn_toss"] } });
+  assert.equal((await seen("7")).acorn, undefined);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: [] } });
+  await send({ 7: null });
+  assert.equal((await seen("7")).acorn, undefined);
+  const viewer = await jwt({ role: "viewer", user_id: "7" });
+  const receipt = await signJwt({ topic: "bits_transaction_receipt", exp: Math.floor(Date.now() / 1000) + 60,
+    data: { transactionId: "tx-s", userId: "7", product: { sku: "throw-50", cost: { amount: 50, type: "bits" } } } }, SECRET);
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: viewer, body: { kind: "stamp", receipt } })).status, 200);
+  const later = await jwt({ role: "viewer", user_id: "9" });
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: later,
+    body: { kind: "throw", id: "acorn", n: 10, note: "hi", pouch: true } })).status, 200);
+  const { acts } = await (await call(env, "/v1/picks", { token: `42.${key}` })).json();
+  assert.deepEqual(acts.map((a) => [a.kind, a.bits, a.n, a.pouch]), [["stamp", 50, undefined, undefined],
+                                                                     ["throw", undefined, 10, true]]);
+});
+
+test("the streamer's own throwables' small pictures reach viewers, pictures only, unless Acorn Toss is hidden", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const app = `42.${key}`;
+  const good = "data:image/webp;base64,UklGRg==";
+  const body = { throws: { "my:Tomato": good, "my:Bad": "javascript:alert(1)", "my:Big": `data:image/png;base64,${"A".repeat(13000)}`,
+                           acorn: good } };
+  assert.equal((await call(env, "/v1/pictures", { method: "POST", token: app, body })).status, 200);
+  const seen = async () => (await call(env, "/v1/pictures", { token: await jwt({ role: "viewer" }) })).json();
+  assert.deepEqual(await seen(), { throws: { "my:Tomato": good } });
+  assert.equal((await call(env, "/v1/pictures", {})).status, 401);
+  assert.equal((await call(env, "/v1/pictures", { method: "POST", token: "42.wrong", body })).status, 401);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["acorn_toss"] } });
+  assert.deepEqual(await seen(), { throws: {} });
 });

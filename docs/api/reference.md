@@ -18,7 +18,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.quickLayout`](#bloomquicklayout), [`bloom.remove`](#bloomremove), [`bloom.rename`](#bloomrename), [`bloom.show`](#bloomshow), [`bloom.startFromCanvas`](#bloomstartfromcanvas), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
   - **chat**: [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
-  - **chatbot**: [`chatbot.list`](#chatbotlist), [`chatbot.quotes`](#chatbotquotes), [`chatbot.raffle`](#chatbotraffle), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.stats`](#chatbotstats), [`chatbot.timers`](#chatbottimers), [`chatbot.try`](#chatbottry), [`chatbot.unfollows`](#chatbotunfollows)
+  - **chatbot**: [`chatbot.games`](#chatbotgames), [`chatbot.list`](#chatbotlist), [`chatbot.quotes`](#chatbotquotes), [`chatbot.raffle`](#chatbotraffle), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.stats`](#chatbotstats), [`chatbot.timers`](#chatbottimers), [`chatbot.try`](#chatbottry), [`chatbot.unfollows`](#chatbotunfollows)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
   - **detail**: [`details.categories`](#detailscategories), [`details.get`](#detailsget), [`details.set`](#detailsset)
   - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
@@ -44,15 +44,18 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **viewers**: [`viewers.counts`](#viewerscounts)
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
 - [Store plugin actions](#store-plugin-actions)
+  - **[Acorn Toss](#acorn-toss)**: [`acorns.clear`](#acornsclear), [`acorns.throw`](#acornsthrow)
   - **[Ad Break Countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget), [`adbreak.snooze`](#adbreaksnooze)
   - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
   - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.pause`](#breakpause), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
-  - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.test`](#walkerstest)
+  - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.teams`](#walkersteams), [`walkers.test`](#walkerstest), [`walkers.tourney`](#walkerstourney)
   - **[Chat Word Counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
+  - **[Critter Bingo](#critter-bingo)**: [`bingo.call`](#bingocall), [`bingo.get`](#bingoget), [`bingo.start`](#bingostart), [`bingo.stop`](#bingostop)
   - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
+  - **[Critter Memes](#critter-memes)**: [`memes.show`](#memesshow), [`memes.skip`](#memesskip)
   - **[Death Count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
   - **[Emote Wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
@@ -718,6 +721,23 @@ Take the pinned chat line down.
 
 ### chatbot
 
+#### `chatbot.games`
+
+Turn the Chat Bot's points games (!roulette, !slots, !coinflip, !duel, !pot, !bigwins) on or off, or leave on out to read whether they're on.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `on` | no | boolean | true to turn them on, false off |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `on` | boolean | the points games are on |
+| `pointsOn` | boolean | Points are on (the games need them) |
+
+```json
+{"id": "1", "do": "chatbot.games"}
+```
+
 #### `chatbot.list`
 
 The Chat Bot's commands (name with "!", about, level everyone/subs/mods, alsoDoes, on, group, asks user/words), its timed messages (id, name, everyMin, on), timersPaused and Auto Mod's on. *(looks only)*
@@ -729,6 +749,7 @@ The Chat Bot's commands (name with "!", about, level everyone/subs/mods, alsoDoe
 | `timersPaused` | boolean | timed messages paused |
 | `youtubeLines` | object | today's bot lines on YouTube (its chat costs quota): {day, sent, games, limit, gameLimit, quotaGone} |
 | `automod` | object | {on} |
+| `games` | object | {on}: the points games |
 
 ```json
 {"id": "1", "do": "chatbot.list"}
@@ -2632,6 +2653,30 @@ While live on YouTube: how many watch, in all and on each YouTube stream (read f
 
 These come with a store plugin. While it isn't added, the action answers `plugin_missing` naming the plugin to add. `plugins.list` says which are added.
 
+### Acorn Toss
+
+#### `acorns.clear`
+
+Wipe every splat off the stream.
+
+```json
+{"id": "1", "do": "acorns.clear"}
+```
+
+#### `acorns.throw`
+
+Throw something at the stream with Acorn Toss.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `item` | no | string | acorn, berry, pinecone, leaves, mud (default acorn) (name or id) |
+| `x` | no | number, 0.0 to 1.0 | 0 to 1 across |
+| `y` | no | number, 0.0 to 1.0 | 0 to 1 down |
+
+```json
+{"id": "1", "do": "acorns.throw"}
+```
+
 ### Ad Break Countdown
 
 #### `adbreak.get`
@@ -2854,6 +2899,18 @@ Open a Battle Royale now. House walkers join when the join time is up, so it run
 {"id": "1", "do": "walkers.royale"}
 ```
 
+#### `walkers.teams`
+
+Open a Team Battle now: viewers !join (or !join acorn / !join dew), Acorn vs Dew.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `entry` | no | integer | points to get in (default 0) |
+
+```json
+{"id": "1", "do": "walkers.teams"}
+```
+
 #### `walkers.test`
 
 Made-up walkers come in (even off air), to see how it looks.
@@ -2864,6 +2921,18 @@ Made-up walkers come in (even off air), to see how it looks.
 
 ```json
 {"id": "1", "do": "walkers.test"}
+```
+
+#### `walkers.tourney`
+
+Open a Tournament now: up to 16 viewers !join a bracket, one match at a time.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `entry` | no | integer | points to get in (default 0) |
+
+```json
+{"id": "1", "do": "walkers.tourney"}
 ```
 
 ### Chat Word Counter
@@ -2973,6 +3042,40 @@ Start the countdown, or pause it if it's going.
 {"id": "1", "do": "countdown.toggle"}
 ```
 
+### Critter Bingo
+
+#### `bingo.call`
+
+Call the next critter now.
+
+```json
+{"id": "1", "do": "bingo.call"}
+```
+
+#### `bingo.get`
+
+The game of Critter Bingo now. *(looks only)*
+
+```json
+{"id": "1", "do": "bingo.get"}
+```
+
+#### `bingo.start`
+
+Start a game of Critter Bingo.
+
+```json
+{"id": "1", "do": "bingo.start"}
+```
+
+#### `bingo.stop`
+
+End the game of Critter Bingo.
+
+```json
+{"id": "1", "do": "bingo.stop"}
+```
+
 ### Critter Catch
 
 #### `crittercatch.end`
@@ -3025,6 +3128,31 @@ Send a critter now (a random one, or the one named).
 
 ```json
 {"id": "1", "do": "crittercatch.spawn"}
+```
+
+### Critter Memes
+
+#### `memes.show`
+
+Show a meme with Critter Memes.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `picture` | no | string | c:<critter> or my:<your picture> |
+| `top` | no | string | top line |
+| `bottom` | no | string | bottom line |
+| `name` | no | string | who made it |
+
+```json
+{"id": "1", "do": "memes.show"}
+```
+
+#### `memes.skip`
+
+Take the meme on screen off now.
+
+```json
+{"id": "1", "do": "memes.skip"}
 ```
 
 ### Death Count
@@ -4687,7 +4815,7 @@ High volume: only when asked for by name.
 | `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array, `room` string, `who` string | A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. room: on YouTube, the live video it was written in (a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere). who: you, bot (yours or a well-known one), listed (on your Ignore List) or viewer. |
 | `chat.status` | `places` array | How reading chat is going changed: places has {platform, state, why?} for twitch, youtube and kick; state is connected, connecting, failed or off. |
 | `chat.unpinned` | `platform` string, `id` string | The pinned chat line came down (chat.unpin or its seconds ran out). |
-| `chatbot.changed` | `timersPaused` boolean, `automod` boolean | The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list again). |
+| `chatbot.changed` | `timersPaused` boolean, `automod` boolean, `games` boolean | The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), games (chatbot.games: the points games on or off), or neither when commands were added, removed or renamed (read chatbot.list again). |
 | `chatbot.unfollows.changed` | none | The Unfollows list changed (a look found who left or came back): read chatbot.unfollows again. |
 
 ### phone events

@@ -13673,8 +13673,8 @@ class MainWindow(QMainWindow):
         open_help(self, words)
 
     def open_twitch_extension(self):
-        """Tools → Twitch Extension: pair the SprigCast Twitch extension (app/extension_card.py)."""
-        from sprigcast.app.extension_card import open_twitch_extension
+        """Tools → Twitch Extension: pair the SprigCast Twitch extension and see what it shows (app/extension_window.py)."""
+        from sprigcast.app.extension_window import open_twitch_extension
 
         return open_twitch_extension(self)
 
