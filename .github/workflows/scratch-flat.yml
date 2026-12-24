@@ -1,0 +1,35 @@
+# Scratch, never merged: simulator pictures of the flat look, pushed to the branch flat-pics-<device>.
+name: Scratch flat pictures
+on:
+  push:
+    branches: [claude/iphone-flat-pics]
+permissions:
+  contents: write
+jobs:
+  pics:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [big, small, ipad]
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+          cache: true
+      - name: Build both apps for the simulator
+        run: |
+          flutter build ios --simulator --debug -t test/sim_home_demo.dart && cp -R build/ios/iphonesimulator/Runner.app /tmp/Home.app
+          flutter build ios --simulator --debug && cp -R build/ios/iphonesimulator/Runner.app /tmp/Real.app
+      - run: bash tool/flat_pictures.sh /tmp/pics ${{ matrix.kind }}
+      - name: Push the pictures
+        if: always()
+        run: |
+          cd /tmp/pics && git init -q -b p && git add . && git -c user.name=pics -c user.email=pics@users.noreply.github.com commit -qm "scratch: flat pictures ${{ matrix.kind }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" p:refs/heads/claude/flat-pics-${{ matrix.kind }}
