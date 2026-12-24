@@ -4749,6 +4749,14 @@ class MainWindow(QMainWindow):
         entry(file_menu, "out", tt("Save Settings to a File…")).triggered.connect(lambda: self.export_settings())
         entry(file_menu, "in", tt("Load Settings from a File…")).triggered.connect(lambda: self.import_settings())
         file_menu.addSeparator()
+        if sys.platform == "darwin":
+            # (Maple, Mac 0.7-3) macOS keeps its own SprigCast › Settings… item in the app menu, and it stayed greyed
+            # with nothing behind it: this one takes its place there (Qt moves it out of File), the gear's opener.
+            # Its key stays on the window's own Ctrl+, (⌘,) shortcut, so it isn't set twice.
+            prefs = QAction(tt("Settings…"), self)
+            prefs.setMenuRole(QAction.MenuRole.PreferencesRole)
+            prefs.triggered.connect(lambda: self._open_settings())
+            file_menu.addAction(prefs)
         quit_action = QAction(line_icon("power"), tt("Quit"), self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         quit_action.triggered.connect(self.close)
@@ -5558,7 +5566,7 @@ class MainWindow(QMainWindow):
                 moved = self.collection.hug_cards(card_sizes) or moved or turned
                 moved = self.collection.fit_tickers() or moved  # a Bottom Ticker chat runs the canvas's full width
                 if moved:
-                    self._changed()  # its places moved so the card stays put
+                    self._changed(by_itself=True)  # its places moved so the card stays put
                 elif touched:
                     self._settings_changed(touched)  # only the width it's laid out for: the light way
                 shown_sizes = {**self.source_sizes, **drawn_sizes} if drawn_sizes else self.source_sizes
@@ -5869,8 +5877,9 @@ class MainWindow(QMainWindow):
             self.engine.send(ReplaceCollection(_with_draft(self, type(self.collection).model_validate(dump))))
         self._engine_dump = dump
 
-    def _changed(self, save: bool = True) -> None:
-        """Hand a copy of the collection to the engine after every edit, and save it unless mid-drag."""
+    def _changed(self, save: bool = True, by_itself: bool = False) -> None:
+        """Hand a copy of the collection to the engine after every edit, and save it unless mid-drag. by_itself: nobody
+        edited (a card grew, a phone turned): no Undo step, Undo goes back to your own last edit."""
         if save:
             self._sync_phones()
             self._tidy_guests()
@@ -5892,7 +5901,10 @@ class MainWindow(QMainWindow):
         if timer is not None:
             timer.stop()  # this full send carries the drag's end
         self._save_soon()
-        self._remember_for_undo()
+        if by_itself:
+            self._undo_current = self.collection.to_text()
+        else:
+            self._remember_for_undo()
         self._stale_thumbs_soon()
         self._send_to_engine()
         self._sync_push_key()
@@ -6031,7 +6043,11 @@ class MainWindow(QMainWindow):
         """Put the whole collection back as it was (in place: everything holding it sees the change).
         saved=False: the caller saves it (a garden switch saves the same text to the new garden's file).
         another_garden: a garden switch (the engine cuts to it)."""
+        from sprigcast.app import playlists
+
         restored = SceneCollection.model_validate_json(text)
+        if not another_garden and playlists.keep_playing(self.collection.sources, restored.sources):
+            text = restored.to_text()
         for name in type(self.collection).model_fields:
             setattr(self.collection, name, getattr(restored, name))
         # The Transitions cards edit the collection's transition object itself: after undo, redo or a garden
