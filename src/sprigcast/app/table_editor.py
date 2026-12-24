@@ -153,6 +153,8 @@ class _Row(QWidget):
                         box.addItem(tt(label), key)
                     at = box.findData(value.strip().lower())
                     box.setCurrentIndex(max(0, at))
+                    if i >= len(parts) and i == len(columns) - 1:  # a last column the line never had (Punishments'
+                        box.setProperty("as_was", box.currentIndex())  # Extension): left alone, the line stays as it was
                     box.currentIndexChanged.connect(self.changed)
                 else:  # a leaf or sprig of the garden, or a name typed in (added later)
                     box.setEditable(True)
