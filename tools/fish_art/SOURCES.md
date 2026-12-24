@@ -1,4 +1,4 @@
-# Where Pond Cast's fish pictures come from
+# Where Pond Cast's pictures come from
 
 ## Paintings
 
@@ -54,6 +54,7 @@ have confirmed. `photo_cut.py` cuts the creature out, straightens it and takes o
 | barbel | Barbus barbus | https://www.inaturalist.org/observations/143173882 | 245520009 |
 | bay-scallop | Argopecten irradians | https://www.inaturalist.org/observations/78907394 | 129186874 |
 | blue-mussel | Mytilus edulis | https://www.inaturalist.org/observations/314839443 | 568684274 |
+| burbot | Lota lota | https://www.inaturalist.org/observations/15241887 | 22806149 |
 | common-octopus | Octopus vulgaris | https://www.inaturalist.org/observations/184933472 | 322883970 |
 | cuttlefish | Sepia officinalis | https://www.inaturalist.org/observations/350919616 | 640296572 |
 | eastern-oyster | Crassostrea virginica | https://www.inaturalist.org/observations/355458347 | 648261938 |
@@ -83,6 +84,46 @@ have confirmed. `photo_cut.py` cuts the creature out, straightens it and takes o
 | tench | Tinca tinca | https://www.inaturalist.org/observations/99984054 | 166804489 |
 | whale-shark | Rhincodon typus | https://www.inaturalist.org/observations/371910102 | 679551348 |
 | zander | Sander lucioperca | https://www.inaturalist.org/observations/244120121 | 435417903 |
+
+## Bodies of the made-up fish
+
+The 162 made-up fish are pictures of real fish with new colours, markings and fins (`dream_fish.py`; its `MADE` table says
+which body each one has). Most bodies are pictures from the tables on this page. These CC0 photos are used only for that;
+`photo_cut.py bases` fetches and cuts them. One body needs a credit, the lake sturgeon by Nicole Michel (below): it
+is also the Snowglobe Sturgeon, Jade Sturgeon, Antler Sturgeon and Copperleaf Sturgeon.
+
+| Body | Species | Observation | Photo |
+|---|---|---|---|
+| betta_1 | Betta anabatoides | https://www.inaturalist.org/observations/254789884 | 456455993 |
+| boxfish_0 | Ostracion cubicum | https://www.inaturalist.org/observations/259519679 | 465877519 |
+| boxfish_10 | Lactophrys triqueter | https://www.inaturalist.org/observations/75450168 | 123438906 |
+| butterflyfish_11 | Chaetodon falcula | https://www.inaturalist.org/observations/236101402 | 419993422 |
+| cichlid_10 | Rubricatochromis guttatus | https://www.inaturalist.org/observations/360961665 | 658710748 |
+| darter21 | Percina carbonaria | https://www.inaturalist.org/observations/39184023 | 62130956 |
+| darter210 | Percina carbonaria | https://www.inaturalist.org/observations/84746808 | 139320557 |
+| darter5 | Etheostoma grahami | https://www.inaturalist.org/observations/13650895 | 20096576 |
+| darter6 | Etheostoma spectabile pulchellum | https://www.inaturalist.org/observations/71903645 | 117142061 |
+| filefish_1 | Aluterus scriptus | https://www.inaturalist.org/observations/190752391 | 334468605 |
+| filefish_10 | Cantherhines macrocerus | https://www.inaturalist.org/observations/78949549 | 129263884 |
+| goby_2 | Nemateleotris magnifica | https://www.inaturalist.org/observations/412442501 | 758918964 |
+| loach_0 | Misgurnus anguillicaudatus | https://www.inaturalist.org/observations/159267867 | 275164970 |
+| loach_3 | Lepidocephalichthys thermalis | https://www.inaturalist.org/observations/69939272 | 113602997 |
+| mudskipper3 | Periophthalmus argentilineatus | https://www.inaturalist.org/observations/142661097 | 244622129 |
+| parrotfish_4 | Scarus niger | https://www.inaturalist.org/observations/311403409 | 562142442 |
+| porcupine_11 | Diodon hystrix | https://www.inaturalist.org/observations/420797728 | 775749528 |
+| porcupine_3 | Diodon hystrix | https://www.inaturalist.org/observations/241550632 | 430512641 |
+| puffer_0 | Sphoeroides parvus | https://www.inaturalist.org/observations/47771980 | 75779461 |
+| puffer_7 | Arothron nigropunctatus | https://www.inaturalist.org/observations/142455359 | 244229747 |
+| seaangel_10 | Pomacanthus imperator | https://www.inaturalist.org/observations/235686517 | 419190050 |
+| seaangel_11 | Pygoplites diacanthus | https://www.inaturalist.org/observations/90067530 | 148805583 |
+| seaangel_9 | Pomacanthus imperator | https://www.inaturalist.org/observations/235686517 | 419190072 |
+| shiner10 | Cyprinella spiloptera | https://www.inaturalist.org/observations/178776866 | 311147068 |
+| shiner3 | Notropis atherinoides | https://www.inaturalist.org/observations/222793534 | 394693456 |
+| smelt5 | Osmerus mordax | https://www.inaturalist.org/observations/24779717 | 38323363 |
+| sucker11 | Catostomus commersonii | https://www.inaturalist.org/observations/9989926 | 13731917 |
+| surgeon_11 | Acanthurus sohal | https://www.inaturalist.org/observations/326003121 | 590352814 |
+| wrasse_4 | Scarus ghobban | https://www.inaturalist.org/observations/267297285 | 480340789 |
+| wrasse_5 | Notolabrus parilus | https://www.inaturalist.org/observations/169341951 | 293580157 |
 
 ## Photos that need a credit
 
@@ -123,4 +164,18 @@ in all three.
 | scalloped-hammerhead | Sphyrna lewini | coenobita | https://www.inaturalist.org/observations/19164555 | 29428647 |
 | wels-catfish | Silurus glanis | Mattia Menchetti | https://www.inaturalist.org/observations/535275 | 680696 |
 
-Every other fish, sea creature and curio is our own, made in Blender (`tools/critter_art/models`).
+Three fish are our own, made in Blender (`tools/critter_art/models`): tiger-muskie, taimen and giant-squid.
+
+## Things and places
+
+The 20 odd catches (`pond_items.py`) and the 40 ponds (`pond_scenes.py`) are rendered in Blender. These models, ground
+pictures and skies in them are from [Poly Haven](https://polyhaven.com), all CC0 (read 2026-12-24); the rest is modelled in
+those two files. `pack_items.py` makes the renders small.
+
+- Catches: rubber_duck_toy, rubber_boots, can_rusted, tea_set_01, fishermans_hat, treasure_chest; wood
+  rosewood_veneer1; light brown_photostudio_02.
+- Ponds: fir_sapling_medium, tree_small_02, island_tree_02, grass_medium_01, grass_medium_02, fern_02, flower_gazania,
+  flower_empodium, flower_ursinia, periwinkle_plant, dandelion_01, rock_moss_set_01, namaqualand_boulder_02,
+  namaqualand_boulder_05, wooden_lantern_01, lambis_shell; ground leafy_grass, forest_ground_04, brown_mud_leaves_01,
+  river_small_rocks, coast_sand_01, snow_02, brown_planks_03, bark_brown_02; skies
+  kloofendal_48d_partly_cloudy_puresky, kloofendal_overcast_puresky, qwantani_sunset_puresky.

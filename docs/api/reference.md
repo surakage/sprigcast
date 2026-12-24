@@ -66,13 +66,13 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Hide It](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
   - **[Hydration](#hydration)**: [`hydrate.get`](#hydrateget), [`hydrate.show`](#hydrateshow), [`hydrate.snooze`](#hydratesnooze)
   - **[Instant Replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.save`](#replaysave), [`replay.status`](#replaystatus), [`replay.stop`](#replaystop)
-  - **[Letter Race](#letter-race)**: [`letterrace.get`](#letterraceget), [`letterrace.next`](#letterracenext), [`letterrace.stop`](#letterracestop)
+  - **[Letter Race](#letter-race)**: [`letterrace.get`](#letterraceget), [`letterrace.next`](#letterracenext), [`letterrace.start`](#letterracestart), [`letterrace.stop`](#letterracestop)
   - **[Live Count](#live-count)**: [`livecount.get`](#livecountget), [`livecount.set`](#livecountset)
   - **[Move](#move)**: [`move.camera`](#movecamera), [`move.play`](#moveplay), [`move.toggle`](#movetoggle), [`move.value`](#movevalue)
   - **[Name Tag](#name-tag)**: [`nametag.show`](#nametagshow)
   - **[News Ticker](#news-ticker)**: [`ticker.add`](#tickeradd), [`ticker.get`](#tickerget), [`ticker.hide`](#tickerhide), [`ticker.remove`](#tickerremove), [`ticker.set`](#tickerset), [`ticker.show`](#tickershow), [`ticker.toggle`](#tickertoggle)
   - **[PNGtuber](#pngtuber)**: [`pngtuber.expression`](#pngtuberexpression), [`pngtuber.expressions`](#pngtuberexpressions), [`pngtuber.next`](#pngtubernext), [`pngtuber.outfit`](#pngtuberoutfit), [`pngtuber.outfits`](#pngtuberoutfits), [`pngtuber.react`](#pngtuberreact), [`pngtuber.reset`](#pngtuberreset)
-  - **[Picture Peek](#picture-peek)**: [`picturepeek.get`](#picturepeekget), [`picturepeek.next`](#picturepeeknext), [`picturepeek.reveal`](#picturepeekreveal), [`picturepeek.stop`](#picturepeekstop)
+  - **[Picture Peek](#picture-peek)**: [`picturepeek.get`](#picturepeekget), [`picturepeek.next`](#picturepeeknext), [`picturepeek.reveal`](#picturepeekreveal), [`picturepeek.start`](#picturepeekstart), [`picturepeek.stop`](#picturepeekstop)
   - **[Pinned Message](#pinned-message)**: [`pin.clear`](#pinclear), [`pin.get`](#pinget), [`pin.set`](#pinset)
   - **[Pond Cast](#pond-cast)**: [`pondcast.book`](#pondcastbook), [`pondcast.clear`](#pondcastclear), [`pondcast.get`](#pondcastget), [`pondcast.move`](#pondcastmove), [`pondcast.pause`](#pondcastpause), [`pondcast.resume`](#pondcastresume), [`pondcast.skip`](#pondcastskip), [`pondcast.tournament`](#pondcasttournament)
   - **[Random Clip Player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
@@ -3598,6 +3598,14 @@ Letter Race: score this round now and start the next.
 {"id": "1", "do": "letterrace.next"}
 ```
 
+#### `letterrace.start`
+
+Letter Race: start a round now, also before you go live.
+
+```json
+{"id": "1", "do": "letterrace.start"}
+```
+
 #### `letterrace.stop`
 
 Letter Race: stop (the card waits).
@@ -3911,6 +3919,14 @@ Picture Peek: show the answer now.
 
 ```json
 {"id": "1", "do": "picturepeek.reveal"}
+```
+
+#### `picturepeek.start`
+
+Picture Peek: start a round now, also before you go live.
+
+```json
+{"id": "1", "do": "picturepeek.start"}
 ```
 
 #### `picturepeek.stop`

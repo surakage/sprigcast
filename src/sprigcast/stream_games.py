@@ -234,6 +234,14 @@ class Pen:
             size -= 1
         return size
 
+    def short(self, words: str, size: float, room: float, weight=None) -> str:
+        """The words, with their end cut to "…" when they'd need to be smaller than `size` to fit."""
+        if self.width(words, size, weight) <= room:
+            return words
+        while words and self.width(words + "…", size, weight) > room:
+            words = words[:-1]
+        return words.rstrip(" _-") + "…"
+
     def text(self, rect, words: str, size: float, color=None, align=None, weight=None, fit: bool = True) -> None:
         from PySide6.QtCore import Qt
 
@@ -293,6 +301,101 @@ def place_dot(p, x: float, y: float, place: str, size: float = 12) -> None:
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(PLACE_COLORS.get(place, "#8fd16a")))
     p.drawRoundedRect(QRectF(x, y, size, size), size / 4, size / 4)
+
+
+def time_bar(p, rect, share: float, color) -> None:
+    """How much of a round is left (1 to 0), as a bar that runs down."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor
+
+    r = rect.height() / 2
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255, 255, 255, 34))
+    p.drawRoundedRect(rect, r, r)
+    if share > 0:
+        p.setBrush(QColor(color))
+        p.drawRoundedRect(QRectF(rect.x(), rect.y(), max(rect.height(), rect.width() * min(1.0, share)), rect.height()), r, r)
+
+
+def confetti(p, rect, at: float, seed: int = 7) -> None:
+    """A short burst over `rect`, `at` seconds in (nothing left after CONFETTI_S)."""
+    import math
+    import random
+
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor
+
+    if not 0 <= at < CONFETTI_S:
+        return
+    rng = random.Random(seed)
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    for _ in range(36):
+        angle, speed = rng.uniform(-math.pi, 0), rng.uniform(260, 620)
+        x = rect.center().x() + math.cos(angle) * speed * at
+        y = rect.center().y() + math.sin(angle) * speed * at + 420 * at * at
+        color = QColor(rng.choice(("#ff6b6b", "#f2b84b", "#8fd16a", "#6bc5f2", "#b18cf2")))
+        color.setAlphaF(max(0.0, min(1.0, (CONFETTI_S - at) / 0.5)))
+        p.setBrush(color)
+        p.save()
+        p.translate(x, y)
+        p.rotate(rng.uniform(0, 360) + at * rng.uniform(-400, 400))
+        p.drawRoundedRect(QRectF(-7, -4, 14, 8), 2, 2)
+        p.restore()
+    p.restore()
+
+
+# Motion ---------------------------------------------------------------------------------------------------------
+
+FPS, BAR_FPS = 30, 10  # pictures a second while something moves, and while only a time bar runs down
+CONFETTI_S = 1.8
+
+
+def moment(seconds: float, rate: float = FPS) -> float:
+    """A time rounded to the picture it falls in, so the same moment is never drawn twice."""
+    import math
+
+    from sprigcast.core import motion
+
+    rate = motion.fps(rate)
+    return round(math.floor(max(0.0, seconds) * rate) / rate, 3)
+
+
+def ease_out(t: float) -> float:
+    return 1 - (1 - max(0.0, min(1.0, t))) ** 3
+
+
+def pop(t: float) -> float:
+    """0 to 1 with a little overshoot: something popping in."""
+    t = max(0.0, min(1.0, t))
+    return 1 + 2.9 * (t - 1) ** 3 + 1.9 * (t - 1) ** 2
+
+
+def allowed(state: dict[str, Any], settings: dict[str, Any]) -> bool:
+    """Whether a round game may run now: not ended by hand, and live, or started by hand (to try it before a stream)."""
+    if state.get("held"):
+        return False
+    if not settings.get("only_live", True):
+        return True
+    if live_now():
+        state["by_hand"] = False  # from here the stream decides
+        return True
+    return bool(state.get("by_hand"))
+
+
+def show_card(source, view: dict[str, Any], playing: bool, paint: Callable, w: int, h: int):
+    """A round game's next picture (or None: nothing new), or an empty one with Hide When Not Playing."""
+    from sprigcast.core import painted
+
+    settings, card = {**source.defaults, **source.settings}, source._card
+    if not playing and settings.get("hide_idle"):
+        if card.landed == ("hidden",):
+            return None
+        card.drop()
+        card.landed = ("hidden",)
+        return painted.clear_frame(w, h)
+    key = (repr(sorted(view.items())), repr(sorted(settings.items())), source.detail)
+    return card.picture(key, paint, view, settings, source.detail)
 
 
 def clock(seconds: float | None) -> str:

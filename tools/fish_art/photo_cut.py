@@ -1,6 +1,6 @@
 """Cut the fish and sea creatures of Pond Cast out of free photos.
 
-    python photo_cut.py <isnet-general-use.onnx> <out dir> [names]
+    python photo_cut.py <isnet-general-use.onnx> <out dir> [names, or `bases` for the made-up fish's bodies]
 
 PHOTOS lists each picture: its iNaturalist photo number, the observation it
 comes from, and what to do with it. CREDITED lists the same for photos shared
@@ -31,6 +31,7 @@ SIDE = 400
 # kind: (photo, observation, turn in degrees anticlockwise, mirror it, how much
 # of a water tint to take out, 0 to 1). The turn comes before the mirror.
 PHOTOS: dict[str, tuple[int, int, float, bool, float]] = {
+    "burbot": (22806149, 15241887, 8, False, 0.55),  # Lota lota
     "apple-snail": (64670004, 40795170, 0, False, 0.0),  # Pomacea canaliculata
     "barbel": (245520009, 143173882, 0, False, 0.0),  # Barbus barbus
     "bay-scallop": (129186874, 78907394, 0, False, 0.0),  # Argopecten irradians
@@ -99,6 +100,40 @@ CREDITED: dict[str, tuple[int, int, float, bool, float]] = {
     "wels-catfish": (680696, 535275, 0, True, 0.0),  # Silurus glanis
 }
 
+# CC0 photos whose bodies our made-up fish borrow: dream_fish.py turns and paints them.
+BASES = {
+    "betta_1": (456455993, 254789884, 0, False, 0.55),  # Betta anabatoides
+    "boxfish_0": (465877519, 259519679, 0, False, 0.55),  # Ostracion cubicum
+    "boxfish_10": (123438906, 75450168, 0, False, 0.55),  # Lactophrys triqueter
+    "butterflyfish_11": (419993422, 236101402, 0, False, 0.55),  # Chaetodon falcula
+    "cichlid_10": (658710748, 360961665, 0, False, 0.55),  # Rubricatochromis guttatus
+    "darter21": (62130956, 39184023, 0, False, 0.55),  # Percina carbonaria
+    "darter210": (139320557, 84746808, 0, False, 0.55),  # Percina carbonaria
+    "darter5": (20096576, 13650895, 0, False, 0.55),  # Etheostoma grahami
+    "darter6": (117142061, 71903645, 0, False, 0.55),  # Etheostoma spectabile pulchellum
+    "filefish_1": (334468605, 190752391, 0, False, 0.55),  # Aluterus scriptus
+    "filefish_10": (129263884, 78949549, 0, False, 0.55),  # Cantherhines macrocerus
+    "goby_2": (758918964, 412442501, 0, False, 0.55),  # Nemateleotris magnifica
+    "loach_0": (275164970, 159267867, 0, False, 0.55),  # Misgurnus anguillicaudatus
+    "loach_3": (113602997, 69939272, 0, False, 0.55),  # Lepidocephalichthys thermalis
+    "mudskipper3": (244622129, 142661097, 0, False, 0.55),  # Periophthalmus argentilineatus
+    "parrotfish_4": (562142442, 311403409, 0, False, 0.55),  # Scarus niger
+    "porcupine_11": (775749528, 420797728, 0, False, 0.55),  # Diodon hystrix
+    "porcupine_3": (430512641, 241550632, 0, False, 0.55),  # Diodon hystrix
+    "puffer_0": (75779461, 47771980, 0, False, 0.55),  # Sphoeroides parvus
+    "puffer_7": (244229747, 142455359, 0, False, 0.55),  # Arothron nigropunctatus
+    "seaangel_10": (419190050, 235686517, 0, False, 0.55),  # Pomacanthus imperator
+    "seaangel_11": (148805583, 90067530, 0, False, 0.55),  # Pygoplites diacanthus
+    "seaangel_9": (419190072, 235686517, 0, False, 0.55),  # Pomacanthus imperator
+    "shiner10": (311147068, 178776866, 0, False, 0.55),  # Cyprinella spiloptera
+    "shiner3": (394693456, 222793534, 0, False, 0.55),  # Notropis atherinoides
+    "smelt5": (38323363, 24779717, 0, False, 0.55),  # Osmerus mordax
+    "sucker11": (13731917, 9989926, 0, False, 0.55),  # Catostomus commersonii
+    "surgeon_11": (590352814, 326003121, 0, False, 0.55),  # Acanthurus sohal
+    "wrasse_4": (480340789, 267297285, 0, False, 0.55),  # Scarus ghobban
+    "wrasse_5": (293580157, 169341951, 0, False, 0.55),  # Notolabrus parilus
+}
+
 # Grey creatures that the water made blue all over: made grey again rather than untinted, which turns them pink.
 GREY = {"great-white-shark", "manta-ray"}
 
@@ -106,6 +141,7 @@ GREY = {"great-white-shark", "manta-ray"}
 FADE = {"great-white-shark": 0.16, "leopard-shark": 0.06}
 
 # Something else in the photo that touches the creature: the corners of a patch to clear, in the finished picture.
+PATCH = {"burbot": [(40, 0, 60, 60, 22)]}
 ERASE = {
     "peacock-bass": [(292, 34), (330, 0), (372, 0), (360, 14), (306, 38)],
     "hermit-crab": [(25, 312), (52, 312), (78, 350), (62, 395), (25, 395)],
@@ -179,8 +215,8 @@ def grey(pixels: np.ndarray, alpha: np.ndarray) -> np.ndarray:
 
 
 def cut(model: onnxruntime.InferenceSession, kind: str) -> tuple[Image.Image, str]:
-    number, observation, turn, mirror, share = PHOTOS.get(kind) or CREDITED[kind]
-    picture, credit = photo(number, observation, "cc0" if kind in PHOTOS else "cc-by")
+    number, observation, turn, mirror, share = PHOTOS.get(kind) or BASES.get(kind) or CREDITED[kind]
+    picture, credit = photo(number, observation, "cc-by" if kind in CREDITED else "cc0")
     alpha = mask(model, picture)
     pixels = np.asarray(picture)
     pixels = grey(pixels, alpha) if kind in GREY else untint(pixels, alpha, share)
@@ -205,12 +241,24 @@ def cut(model: onnxruntime.InferenceSession, kind: str) -> tuple[Image.Image, st
     return out, credit
 
 
+def patched(picture: Image.Image, kind: str) -> Image.Image:
+    """Cover something lying on the creature with skin from beside it: (left, top, right, bottom, how far beside)."""
+    pixels = np.array(picture)
+    for left, top, right, bottom, beside in PATCH[kind]:
+        pixels[top:bottom, left:right] = pixels[top:bottom, left + beside:right + beside]
+    pixels[..., 3] = biggest(pixels[..., 3].copy())
+    return trim(Image.fromarray(pixels))
+
+
 def main() -> None:
     model = onnxruntime.InferenceSession(sys.argv[1], providers=["CPUExecutionProvider"])
     folder = Path(sys.argv[2])
     folder.mkdir(parents=True, exist_ok=True)
-    for kind in sys.argv[3:] or [*PHOTOS, *CREDITED]:
+    asked = sys.argv[3:]
+    for kind in BASES if asked == ["bases"] else asked or [*PHOTOS, *CREDITED]:
         out, credit = cut(model, kind)
+        if kind in PATCH:
+            out = patched(out, kind)
         out.save(folder / f"{kind}.webp", quality=88, method=6)
         print(f"{kind} {out.size} {credit}", flush=True)
         if kind in CREDITED:

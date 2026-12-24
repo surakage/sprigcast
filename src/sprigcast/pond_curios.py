@@ -1,10 +1,8 @@
-"""Pond Cast's curios, each painted as itself by SprigCast (no picture files): a boot, a tin can, a rubber duck, a
-message in a bottle, a treasure chest... User 2026-12-23: the rubber duck "does not look like a rubber duck" when every
-curio shared one of three plain shapes.
+"""Pond Cast's curios, each its own picture: a boot, a tin can, a rubber duck, a message in a bottle, a treasure chest...
 
 picture(curio_id, width) gives a transparent QImage (width x width*0.6), made once per size and kept. It uses the
-Blender render in store/assets/pond_cast/curios/<id>.webp (the critters' cartoon paint, made by
-tools/critter_art/models/curios.py); the painters below draw in a 100 x 60 box and stand in when a render is missing.
+render in store/assets/pond_cast/curios/<id>.webp (lit and textured like a photo, made by tools/fish_art/pond_items.py);
+the painters below draw in a 100 x 60 box and stand in when a render is missing.
 """
 
 from __future__ import annotations

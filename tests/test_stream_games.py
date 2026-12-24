@@ -119,10 +119,10 @@ def test_picture_peek_round(monkeypatch, quiet, tmp_path):
     feed = Feed()
     _fresh(pp, monkeypatch, feed)
     monkeypatch.setattr(pp, "GAME", pp.Game(random.Random(1)))
-    settings = {**pp.PicturePeekSource.defaults, "folder": str(tmp_path), "round_s": 60}
+    settings = {**pp.PicturePeekSource.defaults, "pictures": "folder", "folder": str(tmp_path), "round_s": 60}
     pp.tick(settings, 0.0)
     assert pp.GAME.state == "guessing" and pp.GAME.name == "Sunny Carp"
-    feed.say(_message("sunny cap"), _message("Sunny Carp!", "kick", "Ivy", "2"))
+    feed.say(_message("sunny cat"), _message("Sunny Carp!", "kick", "Ivy", "2"))
     pp.tick(settings, 15.0)
     assert pp.GAME.state == "shown" and quiet.given == [("kick:2", 38)]  # 50 x three quarters left
     pp.tick(settings, 24.0)
@@ -142,10 +142,92 @@ def test_picture_peek_nobody_gets_it(monkeypatch, quiet, tmp_path):
     (tmp_path / "Fern.png").write_bytes(b"")
     _fresh(pp, monkeypatch, Feed())
     monkeypatch.setattr(pp, "GAME", pp.Game(random.Random(1)))
-    settings = {**pp.PicturePeekSource.defaults, "folder": str(tmp_path), "round_s": 20, "auto_restart": False}
+    settings = {**pp.PicturePeekSource.defaults, "pictures": "folder", "folder": str(tmp_path), "round_s": 20, "auto_restart": False}
     pp.tick(settings, 0.0)
     pp.tick(settings, 21.0)
     assert pp.GAME.state == "waiting" and pp.GAME.winner is None and not quiet.given
+
+
+def test_picture_peek_forgives_one_letter_in_a_long_name():
+    from sprigcast.store import picture_peek as pp
+
+    for guess in ("mosslet", "moslet", "mossslet", "mozslet", "msoslet"):
+        assert pp.near(guess, "mosslet"), guess
+    for guess in ("moss", "mosslets now", "tosslit"):
+        assert not pp.near(guess, "mosslet"), guess
+    assert not pp.near("kol", "koi")  # a short name has to be right
+
+
+def test_picture_peek_pictures_and_ways_to_show_them(monkeypatch, quiet):
+    from sprigcast.store import picture_peek as pp
+
+    critters, fish = pp.pictures({"pictures": "critters"}), pp.pictures({"pictures": "fish"})
+    assert len(critters) > 20 and len(fish) >= 90 and len(pp.pictures({})) == len(critters) + len(fish)
+    names = {pp.shown_name(n): pp.answers_of(n) for _f, n in fish}
+    assert names["Scalloped Hammerhead"] == ["scalloped hammerhead", "hammerhead"]
+    assert names["Brown Trout"] == ["brown trout"]  # there is more than one trout
+    game, settings = pp.Game(random.Random(2)), {**pp.PicturePeekSource.defaults}
+    seen, styles = set(), []
+    for n in range(len(fish)):
+        assert game.start(fish, float(n), settings)
+        seen.add(game.file)
+        styles.append(game.style)
+    assert len(seen) == len(fish) and styles[:4] == ["blur", "tiles", "zoom", "blur"]  # none twice, each way in turn
+    assert game.start(critters, 0.0, {**settings, "reveal": "tiles"}) and game.style == "tiles"
+    assert game.file in {f for f, _n in critters}  # other pictures: a new order
+
+
+def test_a_round_can_be_tried_before_going_live(monkeypatch, quiet):
+    from sprigcast.store import letter_race as lr
+    from sprigcast.store import picture_peek as pp
+    from sprigcast.store import tier_vote as tv
+
+    monkeypatch.setattr(sg, "live_now", lambda: False)
+    for module, start, on in ((tv, "start_now", "voting"), (pp, "next_round", "guessing"), (lr, "next_round", "answering")):
+        _fresh(module, monkeypatch, Feed())
+        monkeypatch.setattr(module, "GAME", module.Game())
+        settings = dict(next(v for k, v in vars(module).items() if k.endswith("Source") and k != "Source").defaults)
+        module.tick(settings, 0.0)
+        assert module.GAME.state == "stopped"
+        getattr(module, start)(settings, 1.0)
+        module.tick(settings, 2.0)
+        assert module.GAME.state == on
+        module.stop(settings, 3.0)
+        module.tick(settings, 4.0)
+        assert module.GAME.state == "stopped"
+
+
+@pytest.mark.parametrize("name", ["tier_vote", "picture_peek", "letter_race"])
+def test_a_round_card_paints_at_every_moment_and_can_hide(name, monkeypatch, quiet):
+    pytest.importorskip("PySide6.QtWidgets")
+    import importlib
+
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    module = importlib.import_module(f"sprigcast.store.{name}")
+    feed = Feed()
+    _fresh(module, monkeypatch, feed)
+    monkeypatch.setattr(module, "GAME", module.Game())
+    source = next(v for k, v in vars(module).items() if k.endswith("Source") and k != "Source")
+    settings = {**source.defaults, "vote_s": 5, "round_s": 10, "answer_s": 10, "review_s": 3, "next_s": 5}
+    feed.say(_message("before"))
+    states = set()
+    for n in range(200):
+        now = n * 0.25
+        if n % 4 == 0:
+            if n == 8:
+                letter = getattr(module.GAME, "letter", "") or "S"
+                feed.say(_message("S" if name == "tier_vote" else f"{letter}ox"))
+            module.tick(settings, now)
+        shown = module.view(now)
+        states.add(shown["state"])
+        assert not module.paint(shown, settings, 0.25).isNull()
+    assert len(states) >= 2
+    card = source("x", {"hide_idle": True})
+    monkeypatch.setattr(module, "GAME", module.Game())
+    frame = card.video_frame()
+    assert frame is not None and frame[..., 3].max() == 0 and card.video_frame() is None  # empty, sent once
 
 
 # Letter Race ------------------------------------------------------------------------------------------------

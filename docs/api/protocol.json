@@ -6279,6 +6279,15 @@
       "plugin": "Letter Race"
     },
     {
+      "name": "letterrace.start",
+      "group": "letterrace",
+      "about": "Letter Race: start a round now, also before you go live.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Letter Race"
+    },
+    {
       "name": "letterrace.stop",
       "group": "letterrace",
       "about": "Letter Race: stop (the card waits).",
@@ -7507,6 +7516,15 @@
       "name": "picturepeek.reveal",
       "group": "picturepeek",
       "about": "Picture Peek: show the answer now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Picture Peek"
+    },
+    {
+      "name": "picturepeek.start",
+      "group": "picturepeek",
+      "about": "Picture Peek: start a round now, also before you go live.",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,

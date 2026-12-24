@@ -9,9 +9,9 @@ On the card, 30 pictures a second while something moves: the bobber flies out in
 pops up at the bite, a fish leaps out and its catch card pops in: rarity, the fish's picture, length, weight, stars,
 the Leaves counting up, NEW! and Record!, and the angler's Leaves now.
 
-Fish: 162 of our own (18 legendary) and 60 real freshwater kinds (Bluegill to Lake Sturgeon) with their real lengths
-and weights, all painted by SprigCast (pond_art.py, no picture files), plus 20 curios and your own catches from a
-picture folder ("Name (rare).png"). Four spots, Garden Pond, Willow Marsh, Lantern Pond and Pine Lake. The season
+Fish: 162 made up (18 legendary) and 101 real kinds with their real lengths and weights, each with its own picture
+(pond_art.py), plus 20 curios and your own catches from a picture folder ("Name (rare).png"). Five spots, Garden Pond,
+Willow Marsh, Lantern Pond, Pine Lake and Seaside Cove, each rendered for every season, by day and by night. The season
 follows the calendar (winter freezes the pond for ice fishing) and day and night follow your clock; many fish bite
 only in one season, or only by day or by night. Weather changes on its own: rain (quicker bites), fog (more rare
 fish), storms (legendary fish stir), snow. A feeding frenzy now and then: 90 seconds of quick bites and rare fish.
@@ -28,7 +28,7 @@ Controls (right-click, hotkeys, the Stream Deck's Run action, the phone's deck, 
 pondcast.clear, pondcast.pause, pondcast.resume, pondcast.move, pondcast.tournament. Moderators: !cast for @name,
 !pond move [spot], !pond tournament [minutes|end], !pond frenzy.
 
-Light: each spot is drawn once and kept, with the line and board; each moving picture copies it and draws only the
+Light: each spot's picture is read once and kept, with the line and board; each moving picture copies it and draws only the
 bobber, splashes, the fish and the card (2-10 ms, on the pictures lane). Nothing is drawn while the pond is quiet
 (rain and snow drift at 12 a second). Hide When Nobody Fishes takes the card away until the next cast.
 
@@ -41,6 +41,7 @@ import logging
 import math
 import random
 import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -56,12 +57,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 80, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 81, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "New: a small strip for a corner of your stream, and real photos of almost every real fish and sea creature."}
+          "new": "New: ponds with real trees, flowers and water, lifelike catches from the rubber duck to the treasure chest, better rods, and a small strip for a corner of your stream."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
@@ -1155,8 +1156,34 @@ def _rgb(text: str) -> tuple[int, int, int]:
     return int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16)
 
 
+PONDS = Path(__file__).resolve().parent / "assets" / "pond_cast" / "ponds"
+
+
+def _keep_scene(key: tuple, image):
+    if len(_SCENES) > 2:  # keep the look on screen and one more, not all 40
+        _SCENES.pop(next(iter(_SCENES)))
+    _SCENES[key] = image
+    return image
+
+
+def _real_pond(detail: float, spot: str, season: str, time: str):
+    """The pond rendered from real plants, rocks and wood (tools/fish_art/pond_scenes.py), or None if it isn't there."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+
+    image = QImage(str(PONDS / f"{spot}-{season}-{time}.webp"))
+    if image.isNull():
+        return None
+    _x, _y, w, h = SCENE
+    image = image.scaled(max(1, round(w * detail)), max(1, round(h * detail)), Qt.AspectRatioMode.IgnoreAspectRatio,
+                         Qt.TransformationMode.SmoothTransformation)
+    return _keep_scene((detail, spot, season, time),
+                       image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied))
+
+
 def pond_picture(detail: float, spot: str = "garden", season: str = "summer", time: str = "day"):
-    """The pond at a spot, season and time of day as one picture (a QImage of the scene's box), drawn once each."""
+    """The pond at a spot, season and time of day as one picture (a QImage of the scene's box), made once each: the
+    render in assets/pond_cast/ponds, or painted here when that file is missing."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import (
         QColor,
@@ -1174,6 +1201,9 @@ def pond_picture(detail: float, spot: str = "garden", season: str = "summer", ti
     kept = _SCENES.get((detail, spot, season, time))
     if kept is not None:
         return kept
+    real = _real_pond(detail, spot, season, time)
+    if real is not None:
+        return real
     look = look_of(spot, season, time)
     night, winter = look["night"], look["winter"]
     sea = bool(look.get("sea"))
@@ -1448,10 +1478,7 @@ def pond_picture(detail: float, spot: str = "garden", season: str = "summer", ti
         p.setBrush(warm)
         p.drawRect(QRectF(x0, y0, w, h))
     p.end()
-    if len(_SCENES) > 2:  # keep the look on screen and one more, not all 32
-        _SCENES.pop(next(iter(_SCENES)))
-    _SCENES[(detail, spot, season, time)] = image
-    return image
+    return _keep_scene((detail, spot, season, time), image)
 
 
 def _ring(p, camera, x: float, z: float, radius: float, alpha: int, width: float = 2.0) -> None:
@@ -1573,19 +1600,103 @@ def _drops(p, camera, seed: int, x: float, z: float, t: float, count: int = 10, 
 
 
 def _bobber(p, camera, x: float, y: float, z: float) -> tuple[float, float, float]:
+    """A round float: glossy red on top, white below, a dark band and a little stem."""
     from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor
-
-    from sprigcast.core import lowpoly as lp
+    from PySide6.QtGui import QColor, QPen, QRadialGradient
 
     sx, sy, k = camera.point(x, y + 0.5, z)
-    lp.orb(p, sx, sy, 0.95 * k, "#ff5a5a")
+    r = 0.98 * k
+    ball = QRectF(sx - r, sy - r, 2 * r, 2 * r)
+    p.setPen(QPen(QColor("#b01c1c"), 0.42 * k, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawLine(QPointF(sx, sy - r), QPointF(sx, sy - 1.42 * r))
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(250, 250, 250))
-    p.drawChord(QRectF(sx - 0.95 * k, sy - 0.95 * k, 1.9 * k, 1.9 * k), 0, 180 * 16)  # the white top half
-    p.setBrush(QColor(255, 255, 255, 190))
-    p.drawEllipse(QPointF(sx - 0.35 * k, sy - 0.45 * k), 0.2 * k, 0.13 * k)
+    for start, light, middle, dark in ((0, "#ff8a78", "#e22a24", "#8e1010"), (180, "#ffffff", "#f1efe8", "#8f9aa4")):
+        shade = QRadialGradient(QPointF(sx - 0.35 * r, sy - 0.45 * r), 1.75 * r)
+        shade.setColorAt(0.0, QColor(light))
+        shade.setColorAt(0.45, QColor(middle))
+        shade.setColorAt(1.0, QColor(dark))
+        p.setBrush(shade)
+        p.drawChord(ball, start * 16, 180 * 16)
+    p.setPen(QPen(QColor(34, 30, 32), max(1.0, 0.16 * k)))
+    p.drawLine(QPointF(sx - r * 0.97, sy), QPointF(sx + r * 0.97, sy))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255, 255, 255, 210))
+    p.drawEllipse(QPointF(sx - 0.36 * r, sy - 0.48 * r), 0.2 * r, 0.13 * r)
     return sx, sy, k
+
+
+# How each rod looks: (dark edge, wood, light edge, grip, wrapping, metal, thickness at the butt)
+ROD_LOOKS = {"twig": ("#3f2a17", "#7d5836", "#b48a5c", "#5e4128", "#c9b083", "#8f8a80", 6.4),
+             "bamboo": ("#7a6430", "#cfb566", "#f3e2a4", "#b98a58", "#3f6a3a", "#c9a24a", 5.6),
+             "willow": ("#2f3f24", "#6d8c52", "#b6cf94", "#c79a68", "#e8dcc0", "#d4d9dd", 5.4),
+             "moon": ("#3c4a86", "#93a9f6", "#eef3ff", "#2f345e", "#f2d98a", "#f0d27a", 5.2)}
+
+
+def _rod(p, base, tip, kind: str, bend: float) -> None:
+    """The angler's rod, from the dock to its tip: it thins as it goes, with a grip, a reel, wrappings and line rings."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QPen, QPolygonF, QRadialGradient
+
+    dark, wood, light, grip, wrap, metal, thick = ROD_LOOKS.get(kind, ROD_LOOKS["twig"])
+    ax, ay, cx, cy = base[0], base[1], tip[0], tip[1]
+    mx, my = (ax + cx) / 2, (ay + cy) / 2 - 4 + bend * 3
+    steps = 28
+    places = []  # (x, y, the way across, half as thick)
+    for i in range(steps + 1):
+        t = i / steps
+        x, y = (1 - t) ** 2 * ax + 2 * t * (1 - t) * mx + t * t * cx, (1 - t) ** 2 * ay + 2 * t * (1 - t) * my + t * t * cy
+        dx, dy = 2 * (1 - t) * (mx - ax) + 2 * t * (cx - mx), 2 * (1 - t) * (my - ay) + 2 * t * (cy - my)
+        long = math.hypot(dx, dy) or 1.0
+        half = thick / 2 * (1 - t) ** 0.8 + 0.55
+        if kind == "twig":  # knobbly
+            half *= 1 + 0.14 * math.sin(i * 1.9) * (1 - t)
+        elif kind == "bamboo" and i % 6 == 0:  # its joints
+            half *= 1.28
+        places.append((x, y, -dy / long, dx / long, half))
+
+    def strip(first: int, last: int, low: float, high: float, colour, more: float = 0.0) -> None:
+        part = places[first:last + 1]
+        shape = [QPointF(x + nx * (h + more) * low, y + ny * (h + more) * low) for x, y, nx, ny, h in part]
+        shape += [QPointF(x + nx * (h + more) * high, y + ny * (h + more) * high) for x, y, nx, ny, h in reversed(part)]
+        p.setBrush(QColor(colour))
+        p.drawPolygon(QPolygonF(shape))
+
+    flip = 1 if places[0][2] < 0 else -1  # the light comes from the left
+    p.setPen(Qt.PenStyle.NoPen)
+    strip(0, steps, -1, 1, dark)
+    strip(0, steps, flip * -0.55, flip * 0.95, wood)
+    strip(0, steps, flip * 0.25, flip * 0.72, light)
+    strip(0, 5, -1, 1, QColor(grip).darker(150), 1.5)
+    strip(0, 5, flip * -0.45, flip * 0.95, grip, 1.5)
+    strip(0, 5, flip * 0.3, flip * 0.7, QColor(grip).lighter(140), 1.5)
+    for at in (5, 11, 17, 22, 26):  # thread wrapped round, holding a ring for the line
+        strip(at, at + 1, -1, 1, wrap, 0.45)
+        x, y, nx, ny, h = places[at]
+        if at > 5:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(metal), 1.1))
+            p.drawEllipse(QPointF(x - flip * nx * (h + 1.9), y - flip * ny * (h + 1.9)), 1.8, 1.8)
+            p.setPen(Qt.PenStyle.NoPen)
+    x, y, nx, ny, h = places[7]  # the reel under the rod: a foot, a round spool and its handle
+    rx, ry = x - flip * nx * (h + 5.0), y - flip * ny * (h + 5.0)
+    p.setPen(QPen(QColor(metal).darker(150), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawLine(QPointF(x, y), QPointF(rx, ry))
+    p.setPen(Qt.PenStyle.NoPen)
+    shade = QRadialGradient(QPointF(rx - 2, ry - 2.4), 9)
+    shade.setColorAt(0.0, QColor(metal).lighter(150))
+    shade.setColorAt(0.5, QColor(metal))
+    shade.setColorAt(1.0, QColor(metal).darker(230))
+    p.setBrush(shade)
+    p.drawEllipse(QPointF(rx, ry), 6.0, 6.0)
+    p.setBrush(QColor(28, 26, 30, 170))
+    p.drawEllipse(QPointF(rx, ry), 3.5, 3.5)
+    p.setBrush(QColor(metal).lighter(135))
+    p.drawEllipse(QPointF(rx, ry), 1.5, 1.5)
+    p.setPen(QPen(QColor(metal).lighter(120), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawLine(QPointF(rx, ry), QPointF(rx + 5.6, ry + 4.2))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(grip).darker(120))
+    p.drawEllipse(QPointF(rx + 6.0, ry + 4.5), 1.9, 1.9)
 
 
 def _line(p, tip, end, sag: float, alpha: int = 170) -> None:
@@ -2153,12 +2264,7 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
         elif phase == "bite":
             bend = 1.4 * min(1.0, at / 0.2)
         tip = camera.point(ROD_TIP[0] + bend * 0.5, ROD_TIP[1] - bend, ROD_TIP[2])
-        rod_path = QPainterPath(QPointF(base[0], base[1]))
-        rod_path.quadTo(QPointF((base[0] + tip[0]) / 2, (base[1] + tip[1]) / 2 - 4 + bend * 3), QPointF(tip[0], tip[1]))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(QColor(pg.RODS.get(v.get("rod") or "twig", pg.RODS["twig"])[4]), 5, Qt.PenStyle.SolidLine,
-                      Qt.PenCapStyle.RoundCap))
-        p.drawPath(rod_path)
+        _rod(p, base, tip, v.get("rod") or "twig", bend)
         gear = pg.RODS.get(v.get("rod") or "twig", pg.RODS["twig"])[0]
         if v.get("bait") in pg.BAIT:
             gear += f" · {pg.BAIT[v['bait']][0]}"

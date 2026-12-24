@@ -1,19 +1,22 @@
-"""Picture Peek: a blurred picture slowly comes clear on your stream, and chat races to name it (Twitch, YouTube, Kick).
+"""Picture Peek: a hidden picture slowly comes clear on your stream, and chat races to name it (Twitch, YouTube, Kick).
 
-Add Picture Peek (+ → Plugins → Picture Peek): it gets a sprig of its own with the picture card. Each round shows a
-picture blurred; it sharpens step by step over Round Time. The first viewer to type its name wins Leaves (Chat Bot
-points): more the sooner they get it. Halfway, the name's shape shows (_ _ _ _ _) with its first letter, and later
-a few more letters. Nobody gets it: the name shows and the next round starts.
+Add Picture Peek (+ → Plugins → Picture Peek): it gets a sprig of its own with the picture card. Each round hides a
+picture and shows more of it over Round Time: a blur that clears, tiles that lift off, or a close-up that zooms out
+(How It Shows; each in turn at first). The first viewer to type its name wins Leaves (Chat Bot points): more the sooner
+they get it, and the card says what it's worth right now. One wrong letter in a long name is fine. Halfway, the name's
+shape shows (_ _ _ _ _) with its first letter, and later a few more letters. Nobody gets it: the name shows and the
+next round starts.
 
-Pictures: the Village Critters at first (SprigCast's own art; chat names the critter). Your own folder instead: each
-picture's file name is its answer ("Mario Kart (MK8).png" takes "Mario Kart" or "MK8"; _ and - count as spaces).
+Pictures: the Village Critters and Pond Cast's real fish and sea creatures at first, or your own folder: each picture's
+file name is its answer ("Mario Kart (MK8).png" takes "Mario Kart" or "MK8"; _ and - count as spaces).
 
 Restart On Its Own (on): the next round starts after a pause; off, it waits for you. Boards: this month's (Leaves
 won, starts again on the 1st) and each viewer's best round. Controls (right-click, hotkeys, the Stream Deck's Run
-action, the phone's deck, apps): picturepeek.get, picturepeek.next, picturepeek.reveal, picturepeek.stop.
-Moderators: !peek next, !peek stop.
+action, the phone's deck, apps): picturepeek.get, picturepeek.start (also before you go live, to try it),
+picturepeek.next, picturepeek.reveal, picturepeek.stop. Moderators: !peek start, !peek next, !peek stop.
 
-Light: the picture is read once a round, blurred in a few steps (not every frame); chat is read once a second.
+Light: the picture is read once a round and a few steps of it are kept; chat is read once a second. The card draws 30
+pictures a second only for the moment something moves, 10 while the time runs down, none between rounds.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -37,11 +40,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 1, "adds": "Source",
+PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 70, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
-          "about": "A blurred picture comes clear bit by bit; chat races to name it for Leaves.",
-          "new": "New: guess the blurred picture, with the Village Critters or your own pictures."}
+          "about": "A hidden picture comes clear bit by bit; chat races to name it for Leaves.",
+          "new": "New: guess the hidden picture. It clears from a blur, tile by tile or from a close-up, with critters, real fish or your own pictures."}
 
 KIND = "picture_peek"
 CHAT_READERS.add(KIND)
@@ -50,6 +53,9 @@ STEPS = (6, 9, 13, 18, 26, 38, 56, 84, 130, 0)  # the picture's width while it c
 PICTURE_TYPES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
 _HERE = Path(__file__).resolve().parent / "assets" / "critters"
 _BLURRED: dict[tuple, Any] = {}  # (file, step, box) -> the picture, so a clock tick doesn't read the file again
+STYLES = ("blur", "tiles", "zoom")
+TILES = (8, 6)
+FADE_S, LIFT_S = 0.7, 0.35  # one blur step melting into the next, and a tile lifting off
 
 
 def _critters() -> Path:
@@ -58,6 +64,20 @@ def _critters() -> Path:
     from sprigcast import plugin_store  # installed in the plugins folder: the art stays with SprigCast
 
     return plugin_store.STORE_DIR / "assets" / "critters"
+
+
+def near(guess: str, answer: str) -> bool:
+    """The answer, or one letter off it (swapped, missing, extra or wrong) when the name has 6 letters or more."""
+    if guess == answer:
+        return True
+    if len(answer) < 6 or abs(len(guess) - len(answer)) > 1:
+        return False
+    first = next((i for i, (a, b) in enumerate(zip(guess, answer)) if a != b), min(len(guess), len(answer)))
+    if len(guess) == len(answer):
+        swapped = guess[first:first + 2] == answer[first:first + 2][::-1] and guess[first + 2:] == answer[first + 2:]
+        return swapped or guess[first + 1:] == answer[first + 1:]
+    longer, shorter = (guess, answer) if len(guess) > len(answer) else (answer, guess)
+    return longer[first + 1:] == shorter[first:]
 
 
 def answers_of(stem: str) -> list[str]:
@@ -73,16 +93,7 @@ def shown_name(stem: str) -> str:
     return " ".join(re.sub(r"\([^)]*\)", " ", stem.replace("_", " ").replace("-", " ")).split())
 
 
-def pictures(settings: dict[str, Any]) -> list[tuple[Path, str]]:
-    """(file, name) of every picture a round can use."""
-    folder = str(settings.get("folder") or "").strip()
-    if folder:
-        try:
-            found = sorted(p for p in Path(folder).expanduser().iterdir() if p.suffix.lower() in PICTURE_TYPES)
-        except OSError:
-            found = []
-        if found:
-            return [(p, shown_name(p.stem)) for p in found]
+def _critter_pictures() -> list[tuple[Path, str]]:
     try:
         import json
 
@@ -92,6 +103,43 @@ def pictures(settings: dict[str, Any]) -> list[tuple[Path, str]]:
         return []
     return [(folder / f"{str(r[1]).lower()}.webp", str(r[1])) for r in rows
             if (folder / f"{str(r[1]).lower()}.webp").exists()]
+
+
+def _fish_pictures() -> list[tuple[Path, str]]:
+    """Pond Cast's real fish and sea creatures. A name's last word is enough when no other fish has it
+    ("hammerhead" for the Scalloped Hammerhead, but not "trout" for the Brown Trout)."""
+    from collections import Counter
+
+    from sprigcast import pond_art, pond_fish
+
+    names: dict[str, str] = {}
+    for row in pond_fish.real_rows():
+        names.setdefault(row["kind"], row["name"])
+    last = Counter(sg.plain(n).split()[-1] for n in names.values())
+    out = []
+    for kind, name in names.items():
+        file, word = pond_art.RENDERS / f"{kind}.webp", sg.plain(name).split()[-1]
+        if file.exists():
+            out.append((file, f"{name} ({word})" if last[word] == 1 and word not in (sg.plain(name), "dollar", "star") else name))
+    return out
+
+
+def pictures(settings: dict[str, Any]) -> list[tuple[Path, str]]:
+    """(file, name) of every picture a round can use; a name's brackets hold other answers it takes."""
+    which = str(settings.get("pictures") or "both")
+    folder = str(settings.get("folder") or "").strip()
+    if which == "folder" and folder:
+        try:
+            found = sorted(p for p in Path(folder).expanduser().iterdir() if p.suffix.lower() in PICTURE_TYPES)
+        except OSError:
+            found = []
+        if found:
+            return [(p, p.stem) for p in found]
+    if which == "critters":
+        return _critter_pictures()
+    if which == "fish":
+        return _fish_pictures()
+    return _critter_pictures() + _fish_pictures()
 
 
 def hint_of(name: str, share: float) -> str:
@@ -121,18 +169,26 @@ class Game:
         self.ends = 0.0
         self.next_at: float | None = None
         self.winner: dict | None = None
-        self.order: list[int] = []
+        self.order: list[tuple[Path, str]] = []
+        self.of: tuple = ()  # the pictures the order was made from
+        self.style = "blur"
+        self.rounds = 0
+        self.shown_at = 0.0
         self.version = 0
 
     def start(self, found: list[tuple[Path, str]], now: float, settings: dict[str, Any]) -> bool:
         if not found:
             return False
-        if not self.order:  # every picture once before any comes back
-            self.order = list(range(len(found)))
+        if not self.order or self.of != tuple(found):  # every picture once before any comes back
+            self.order, self.of = list(found), tuple(found)
             self.rng.shuffle(self.order)
-        index = self.order.pop() % len(found)
-        self.file, self.name = found[index]
-        self.answers = answers_of(self.name)
+            if len(found) > 1 and self.order[-1][0] == self.file:
+                self.order.insert(0, self.order.pop())
+        self.file, stem = self.order.pop()
+        self.name, self.answers = shown_name(stem), answers_of(stem)
+        style = str(settings.get("reveal") or "mix")
+        self.style = style if style in STYLES else STYLES[self.rounds % len(STYLES)]
+        self.rounds += 1
         self.started, self.winner, self.next_at = now, None, None
         self.ends = now + max(10, int(settings.get("round_s", 60) or 60))
         self.state = "guessing"
@@ -145,18 +201,23 @@ class Game:
     def step(self, now: float) -> int:
         return min(len(STEPS) - 2, int(self.share(now) * (len(STEPS) - 1)))
 
-    def guess(self, text: str, key: str, name: str, place: str, now: float, settings: dict[str, Any]) -> int:
-        """The Leaves won (0: not right, or not guessing)."""
-        if self.state != "guessing" or not self.answers or sg.plain(text) not in self.answers:
-            return 0
+    def worth(self, now: float, settings: dict[str, Any]) -> int:
+        """What a right answer wins now."""
         most = int(settings.get("most_leaves", 50) or 0)
-        leaves = max(min(5, most), round(most * (1 - self.share(now))))
+        return max(min(5, most), round(most * (1 - self.share(now))))
+
+    def guess(self, text: str, key: str, name: str, place: str, now: float, settings: dict[str, Any]) -> int:
+        """The Leaves won (-1: not right, or not guessing)."""
+        words = sg.plain(text)
+        if self.state != "guessing" or not words or not any(near(words, a) for a in self.answers):
+            return -1
+        leaves = self.worth(now, settings)
         self.winner = {"key": key, "name": name, "place": place, "leaves": leaves}
         self._show(now, settings)
         return leaves
 
     def _show(self, now: float, settings: dict[str, Any]) -> None:
-        self.state = "shown"
+        self.state, self.shown_at = "shown", now
         self.next_at = now + max(3, int(settings.get("next_s", 8) or 8)) if settings.get("auto_restart", True) else None
         if self.next_at is None:
             self.state = "waiting"
@@ -188,9 +249,12 @@ def _start(settings: dict[str, Any], now: float) -> None:
         sg.say("Picture Peek: what's in the picture? Type its name!", settings)
 
 
+def _pays(settings: dict[str, Any]) -> bool:
+    return bool(settings.get("give_leaves", True)) and int(settings.get("most_leaves", 50) or 0) > 0
+
+
 def tick(settings: dict[str, Any], now: float) -> None:
-    allowed = not _STATE["held"] and (not settings.get("only_live", True) or sg.live_now())
-    if not allowed:
+    if not sg.allowed(_STATE, settings):
         if GAME.state != "stopped":
             GAME.stop()
         return
@@ -198,19 +262,19 @@ def tick(settings: dict[str, Any], now: float) -> None:
         _start(settings, now)
     for message in READER.new(FEED, settings):
         low = message.text.strip().lower()
-        if sg.is_mod(message) and low in ("!peek next", "!peek stop"):
-            (next_round if low == "!peek next" else stop)(settings, now)
+        if sg.is_mod(message) and low in ("!peek start", "!peek next", "!peek stop"):
+            (stop if low == "!peek stop" else next_round)(settings, now)
             continue
         if low.startswith("!"):
             continue
         key, name = sg.key_of(message), message.user or "Someone"
         leaves = GAME.guess(message.text, key, name, message.platform, now, settings)
-        if leaves:
+        if leaves >= 0:
             sg.reward(key, name, leaves, settings, "Picture Peek")
             BOARD.add(key, name, leaves, time.time())
             BOARD.save()
             if settings.get("say_rounds", False):
-                sg.say(f"{name} got it: {GAME.name}! +{leaves}", settings)
+                sg.say(f"{name} got it: {GAME.name}!" + (f" +{leaves}" if _pays(settings) else ""), settings)
     happened = GAME.tick(now, settings)
     if happened == "next":
         _start(settings, now)
@@ -230,7 +294,7 @@ _TIMER = community.every(1000, look_now)
 
 
 def next_round(settings: dict[str, Any], now: float) -> None:
-    _STATE["held"] = False
+    _STATE["held"], _STATE["by_hand"] = False, True
     _start(settings, now)
 
 
@@ -240,7 +304,7 @@ def reveal(settings: dict[str, Any], now: float) -> None:
 
 
 def stop(settings: dict[str, Any], now: float) -> None:
-    _STATE["held"] = True
+    _STATE["held"], _STATE["by_hand"] = True, False
     GAME.stop()
 
 
@@ -260,11 +324,13 @@ def _act(fn):
     return run
 
 
-ACTIONS = {"picturepeek.next": ("Picture Peek: the next picture now.", next_round, "Next picture"),
+ACTIONS = {"picturepeek.start": ("Picture Peek: start a round now, also before you go live.", next_round, "Start a round"),
+           "picturepeek.next": ("Picture Peek: the next picture now.", next_round, "Next picture"),
            "picturepeek.reveal": ("Picture Peek: show the answer now.", reveal, "Show the answer"),
-           "picturepeek.stop": ("Picture Peek: stop (the card waits).", stop, "Stop")}
+           "picturepeek.stop": ("Picture Peek: stop (the card waits).", stop, "End game")}
 register_action("picturepeek.get", "Picture Peek: the round on now and this month's board.", {},
                 lambda api, data: (sg.need(api, KIND, "Picture Peek", PicturePeekSource.defaults), _answer())[1])
+register_action("picturepeek.start", ACTIONS["picturepeek.start"][0], {}, _act(next_round))
 register_action("picturepeek.next", ACTIONS["picturepeek.next"][0], {}, _act(next_round))
 register_action("picturepeek.reveal", ACTIONS["picturepeek.reveal"][0], {}, _act(reveal))
 register_action("picturepeek.stop", ACTIONS["picturepeek.stop"][0], {}, _act(stop))
@@ -272,89 +338,238 @@ register_action("picturepeek.stop", ACTIONS["picturepeek.stop"][0], {}, _act(sto
 
 # The card -------------------------------------------------------------------------------------------------------
 
-def view(now: float) -> dict[str, Any]:
+def view(now: float, settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    settings = settings or PicturePeekSource.defaults
     out: dict[str, Any] = {"state": "paused" if _STATE["held"] else GAME.state, "file": str(GAME.file or ""),
+                           "style": GAME.style, "seed": GAME.rounds,
                            "top": [(r["name"], r["score"]) for r in BOARD.top(3)]}
     if GAME.state == "guessing":
-        share = GAME.share(now)
-        out.update(step=GAME.step(now), left=sg.clock(GAME.ends - now), hint=hint_of(GAME.name, share))
+        share, passed = GAME.share(now), now - GAME.started
+        long = GAME.ends - GAME.started
+        out.update(left=sg.clock(GAME.ends - now), hint=hint_of(GAME.name, share),
+                   bar=max(0.0, 1 - sg.moment(passed, sg.BAR_FPS) / max(1.0, long)))
+        if _pays(settings):
+            out["worth"] = GAME.worth(now, settings)
+        step = GAME.step(now)
+        out["step"] = step
+        if GAME.style == "blur":
+            since = passed - step * long / (len(STEPS) - 1)
+            if step and since < FADE_S:
+                out["fade"] = sg.moment(since)
+        elif GAME.style == "tiles":
+            each = long / (TILES[0] * TILES[1])
+            out["gone"] = gone = int(passed / each)
+            if passed - gone * each < LIFT_S:
+                out["fade"] = sg.moment(passed - gone * each)
+        else:
+            out["zoom"] = round(sg.moment(passed, sg.BAR_FPS) / long, 4)
     elif GAME.state in ("shown", "waiting"):
-        out.update(step=len(STEPS) - 1, name=GAME.name, winner=GAME.winner,
+        out.update(name=GAME.name, winner=GAME.winner,
                    next=sg.clock(GAME.next_at - now) if GAME.next_at is not None else "")
+        if now - GAME.shown_at < sg.CONFETTI_S:
+            out["since"] = sg.moment(now - GAME.shown_at)
+            out["was"] = (GAME.step(GAME.shown_at), round(GAME.share(GAME.shown_at), 3))
     return out
 
 
 def _blurred(file: str, step: int, box: tuple[float, float]):
     """The picture fitted into box, shrunk to the step's width and grown back smooth (a soft blur)."""
     from PySide6.QtCore import Qt
-    from PySide6.QtGui import QImage
+    from PySide6.QtGui import QImage, QPainter
 
     key = (file, step, round(box[0]), round(box[1]))
     if key in _BLURRED:
         return _BLURRED[key]
-    image = QImage(file)
-    if image.isNull():
-        return None
-    image = image.scaled(int(box[0]), int(box[1]), Qt.AspectRatioMode.KeepAspectRatio,
-                         Qt.TransformationMode.SmoothTransformation)
-    width = STEPS[step]
-    if width:
-        small = image.scaledToWidth(max(2, width), Qt.TransformationMode.SmoothTransformation)
+    whole = key[:1] + (len(STEPS) - 1,) + key[2:]
+    image = _BLURRED.get(whole)
+    if image is None:
+        image = QImage(file)
+        if image.isNull():
+            return None
+        image = image.scaled(int(box[0] * 0.94), int(box[1] * 0.94), Qt.AspectRatioMode.KeepAspectRatio,
+                             Qt.TransformationMode.SmoothTransformation)
+        room = QImage(int(box[0]), int(box[1]), QImage.Format.Format_ARGB32_Premultiplied)
+        room.fill(Qt.GlobalColor.transparent)
+        q = QPainter(room)  # with clear space round it, so a blur has no cut-off edges
+        q.drawImage((room.width() - image.width()) // 2, (room.height() - image.height()) // 2, image)
+        q.end()
+        image = room
+        _BLURRED.clear()  # one round's picture kept: whole, and its newest two steps
+        _BLURRED[whole] = image
+    if STEPS[step]:
+        small = image.scaledToWidth(max(2, STEPS[step]), Qt.TransformationMode.SmoothTransformation)
         image = small.scaled(image.width(), image.height(), Qt.AspectRatioMode.IgnoreAspectRatio,
                              Qt.TransformationMode.SmoothTransformation)
-    _BLURRED.clear()  # one picture kept: the round's newest step
-    _BLURRED[key] = image
+        if len(_BLURRED) > 2:
+            _BLURRED.pop(next(k for k in _BLURRED if k != whole))
+        _BLURRED[key] = image
     return image
+
+
+def _hidden(p, v: dict[str, Any], box, detail: float, sharp) -> None:
+    """The picture as the round shows it now: part blurred, part covered or close up."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QLinearGradient, QPen
+
+    last, room = len(STEPS) - 1, (box.width() * detail, box.height() * detail)
+
+    def show(picture, alpha: float = 1.0) -> None:
+        if picture is not None and alpha > 0:
+            w, h = picture.width() / detail, picture.height() / detail
+            p.setOpacity(alpha)
+            p.drawImage(QRectF(box.x() + (box.width() - w) / 2, box.y() + (box.height() - h) / 2, w, h), picture)
+            p.setOpacity(1.0)
+
+    style, step, share = v.get("style", "blur"), v.get("step", 0), v.get("zoom", 0.0)
+    if style == "blur":
+        if "fade" in v:
+            k = sg.ease_out(v["fade"] / FADE_S)
+            show(_blurred(v["file"], step - 1, room), 1.0)
+            show(_blurred(v["file"], step, room), k)
+        else:
+            show(_blurred(v["file"], step, room))
+    elif style == "zoom":
+        rng = random.Random(v.get("seed", 0))
+        big = 1 + 7.5 * (1 - share) ** 1.6
+        w, h = sharp.width() / detail, sharp.height() / detail
+        x, y = _middle(v["file"], sharp, rng)  # the close-up starts on the creature, not beside it
+        k = min(1.0, share * 1.15)
+        fx, fy = x + (0.5 - x) * k, y + (0.5 - y) * k
+        p.save()
+        p.setRenderHint(p.RenderHint.SmoothPixmapTransform)
+        p.translate(box.center())
+        p.scale(big, big)
+        p.drawImage(QRectF(-fx * w, -fy * h, w, h), sharp)
+        p.restore()
+    else:
+        show(_blurred(v["file"], last, room))
+        across, down = TILES
+        order = list(range(across * down))
+        random.Random(v.get("seed", 0)).shuffle(order)
+        gone = int(v.get("gone", 0))
+        w, h = box.width() / across, box.height() / down
+        for n, tile in enumerate(order):
+            lift = 0.0
+            if n < gone:
+                if n < gone - 1 or "fade" not in v:
+                    continue
+                lift = sg.ease_out(v["fade"] / LIFT_S)
+            x, y = box.x() + tile % across * w, box.y() + tile // across * h
+            grow = 1 - 0.5 * lift
+            spot = QRectF(x + w * (1 - grow) / 2 + 2, y + h * (1 - grow) / 2 + 2, w * grow - 4, h * grow - 4)
+            shade = QLinearGradient(QPointF(spot.x(), spot.y()), QPointF(spot.right(), spot.bottom()))
+            shade.setColorAt(0.0, QColor("#4a7d58"))
+            shade.setColorAt(1.0, QColor("#2c5240"))
+            p.setOpacity(1 - lift)
+            p.setPen(QPen(QColor(255, 255, 255, 40), 1.5))
+            p.setBrush(shade)
+            p.drawRoundedRect(spot, 12, 12)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 26))
+            p.drawEllipse(spot.center(), 13 * grow, 13 * grow)
+        p.setOpacity(1.0)
+
+
+_SPOTS: dict[str, tuple[float, float]] = {}
+
+
+def _middle(file: str, picture, rng: random.Random) -> tuple[float, float]:
+    """A place on the picture that isn't see-through (0 to 1 across and down)."""
+    if file not in _SPOTS:
+        _SPOTS.clear()
+        spot = (0.5, 0.5)
+        for _ in range(60):
+            x, y = rng.uniform(0.25, 0.75), rng.uniform(0.25, 0.75)
+            if picture.pixelColor(int(x * picture.width()), int(y * picture.height())).alpha() > 200:
+                spot = (x, y)
+                break
+        _SPOTS[file] = spot
+    return _SPOTS[file]
 
 
 def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QPainterPath
+    from PySide6.QtGui import QColor, QFont, QPainterPath, QRadialGradient
 
     image, p = painted.canvas(W, H, detail)
+    black = QFont.Weight.Black
+    guessing, over = v.get("state") == "guessing", v.get("state") in ("shown", "waiting")
     right = f"{v['left']} left" if v.get("left") else (f"Next in {v['next']}" if v.get("next") else "")
     pen = sg.frame(p, W, H, settings, str(settings.get("title") or "Picture Peek"), right,
-                   "Type what you see in chat" if v.get("state") == "guessing" else "")
-    box = QRectF(48, 112, 760, 520)
+                   "Type what you see in chat" if guessing else "")
+    box = QRectF(48, 112, 760, 500)
     path = QPainterPath()
     path.addRoundedRect(box, 28, 28)
-    p.fillPath(path, QColor(255, 255, 255, 16))
-    if v.get("file") and v.get("step") is not None:
-        picture = _blurred(v["file"], v["step"], (box.width() * detail, box.height() * detail))
-        if picture is not None:
-            w, h = picture.width() / detail, picture.height() / detail
-            at = QRectF(box.x() + (box.width() - w) / 2, box.y() + (box.height() - h) / 2, w, h)
+    glow = QRadialGradient(box.center(), 460)
+    glow.setColorAt(0.0, QColor(255, 255, 255, 54))
+    glow.setColorAt(1.0, QColor(255, 255, 255, 12))
+    p.fillPath(path, glow)
+    since = v.get("since")
+    if v.get("file") and (guessing or over):
+        room = (box.width() * detail, box.height() * detail)
+        sharp = _blurred(v["file"], len(STEPS) - 1, room)
+        if sharp is not None:
             p.save()
             p.setClipPath(path)
-            p.drawImage(at, picture)
+            if guessing:
+                _hidden(p, v, box, detail, sharp)
+            else:
+                grow = 0.94 + 0.06 * sg.pop(since / 0.5) if since is not None else 1.0
+                w, h = sharp.width() / detail * grow, sharp.height() / detail * grow
+                if since is not None and since < 0.4 and v.get("was"):
+                    step = v["was"][0]
+                    p.setOpacity(1 - since / 0.4)
+                    p.drawImage(QRectF(box.center().x() - w / 2, box.center().y() - h / 2, w, h),
+                                _blurred(v["file"], step, room))
+                    p.setOpacity(since / 0.4)
+                p.setRenderHint(p.RenderHint.SmoothPixmapTransform)
+                p.drawImage(QRectF(box.center().x() - w / 2, box.center().y() - h / 2, w, h), sharp)
+                p.setOpacity(1.0)
             p.restore()
-    side = QRectF(840, 120, 392, 500)
-    if v.get("state") == "guessing":
-        pen.text(QRectF(side.x(), side.y(), side.width(), 40), "Who or what is it?", 30, pen.gold,
-                 weight=QFont.Weight.Black)
+    if guessing:
+        bar = float(v.get("bar", 1.0))
+        sg.time_bar(p, QRectF(64, 622, 728, 10), bar, pen.accent if bar > 0.25 else QColor("#ff6b6b"))
+    side = QRectF(840, 124, 392, 500)
+    if guessing:
+        pen.text(QRectF(side.x(), side.y(), side.width(), 44), "Who or what is it?", 32, pen.gold, weight=black)
+        if v.get("worth") is not None:
+            pen.text(QRectF(side.x(), side.y() + 50, side.width(), 34), f"Worth {v['worth']} Leaves now", 24, pen.accent)
         if v.get("hint"):
-            pen.text(QRectF(side.x(), side.y() + 60, side.width(), 60), v["hint"], 34, pen.text_color,
-                     weight=QFont.Weight.Black)
+            words = v["hint"].split("   ")
+            size = min(pen.fit(w, 34, side.width(), black) for w in words)
+            for i, word in enumerate(words[:4]):  # one word a line, so long names stay big
+                pen.text(QRectF(side.x(), side.y() + 104 + i * 46, side.width(), 44), word, size, pen.text_color, weight=black)
         else:
-            pen.text(QRectF(side.x(), side.y() + 60, side.width(), 40), "A hint comes halfway", 22, pen.dim)
-    elif v.get("state") in ("shown", "waiting"):
-        winner = v.get("winner")
-        pen.text(QRectF(side.x(), side.y(), side.width(), 60), v.get("name", ""), 40, pen.gold,
-                 weight=QFont.Weight.Black)
-        pen.text(QRectF(side.x(), side.y() + 66, side.width(), 40),
-                 f"{winner['name']} got it! +{winner['leaves']}" if winner else "Nobody got it this time", 26,
-                 pen.accent if winner else pen.dim)
+            pen.text(QRectF(side.x(), side.y() + 104, side.width(), 40), "A hint comes halfway", 22, pen.dim)
+    elif over:
+        winner, grow = v.get("winner"), sg.pop(since / 0.45) if since is not None else 1.0
+        if grow > 0:
+            p.save()
+            p.translate(side.x(), side.y() + 32)
+            p.scale(grow, grow)
+            pen.text(QRectF(0, -32, side.width(), 64), v.get("name", ""), 42, pen.gold, weight=black)
+            p.restore()
+        if winner:
+            pen.text(QRectF(side.x(), side.y() + 72, side.width(), 44), f"{winner['name']} got it!", 30, pen.text_color, weight=black)
+            if settings.get("give_leaves", True) and winner["leaves"]:
+                pen.text(QRectF(side.x(), side.y() + 118, side.width(), 40), f"+{winner['leaves']} Leaves", 28, pen.accent, weight=black)
+        else:
+            pen.text(QRectF(side.x(), side.y() + 72, side.width(), 40), "Nobody got it this time", 26, pen.dim)
         if v.get("state") == "waiting":
-            pen.text(QRectF(side.x(), side.y() + 112, side.width(), 40), "Next when you start it", 22, pen.dim)
+            pen.text(QRectF(side.x(), side.y() + 172, side.width(), 40), "Next when you start it", 22, pen.dim)
     else:
-        pen.text(QRectF(side.x(), side.y(), side.width(), 50), "Paused" if v.get("state") == "paused"
-                 else "Starts when you go live", 30, pen.gold, weight=QFont.Weight.Black)
+        sg.panel(p, pen, QRectF(148, 232, 560, 260),
+                 [("Game over" if v.get("state") == "paused" else "Picture Peek", 44, pen.gold),
+                  ("Start a round to play again" if v.get("state") == "paused" else "Starts when you go live", 26,
+                   pen.text_color)])
     if v.get("top"):
-        pen.text(QRectF(side.x(), 420, side.width(), 34), "This month", 24, pen.dim)
+        pen.text(QRectF(side.x(), 440, side.width(), 34), "This month", 24, pen.dim)
         for i, (name, score) in enumerate(v["top"]):
-            y = 460 + i * 40
-            pen.text(QRectF(side.x(), y, 290, 36), f"{i + 1}. {name}", 24)
+            y = 478 + i * 40
+            pen.text(QRectF(side.x(), y, 282, 36), f"{i + 1}. {name}", 24)
             pen.text(QRectF(side.x() + 290, y, 102, 36), f"{score:,}", 24, pen.accent, Qt.AlignmentFlag.AlignRight)
+    if since is not None and v.get("winner"):
+        sg.confetti(p, box, since)
     p.end()
     return image
 
@@ -362,27 +577,39 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
 def sample_view() -> dict[str, Any]:
     found = pictures({})
     file = str(found[0][0]) if found else ""
-    return {"state": "guessing", "file": file, "step": 3, "left": "0:31", "hint": hint_of("Moplet", 0.6),
+    return {"state": "guessing", "file": file, "style": "tiles", "gone": 26, "seed": 4, "step": 4, "left": "0:27", "bar": 0.46,
+            "worth": 23, "hint": hint_of(shown_name(found[0][1]) if found else "Moplet", 0.6),
             "top": [("Moplet", 120), ("Budling", 85), ("Hootlet", 40)]}
 
 
 @register(KIND)
 class PicturePeekSource(Source):
     label = "Picture Peek"
-    defaults = {"folder": "", "round_s": 60, "auto_restart": True, "next_s": 8, "only_live": True,
+    defaults = {"pictures": "both", "folder": "", "reveal": "mix", "round_s": 60, "hide_idle": False, "auto_restart": True, "next_s": 8, "only_live": True,
                 **sg.PLACE_DEFAULTS, "give_leaves": True, "most_leaves": 50, "monthly_reset": True,
                 "say_rounds": False, "say_winner": True, "title": "Picture Peek", **sg.LOOK_DEFAULTS}
     ranges = {"round_s": (10, 600, 5, "s"), "next_s": (3, 300, 1, "s"), "most_leaves": (0, 10_000, 5, "")}
-    labels = {"folder": "Your Pictures Folder (empty: Village Critters)", "round_s": "Round Time",
+    choices = {"pictures": [("both", "Critters and Fish"), ("critters", "Village Critters"),
+                            ("fish", "Real Fish and Sea Creatures"), ("folder", "My Own Pictures")],
+               "reveal": [("mix", "Each in Turn"), ("blur", "Blur Clears"), ("tiles", "Tiles Lift Off"),
+                          ("zoom", "Close-Up Zooms Out")]}
+    labels = {"pictures": "Pictures", "folder": "Pictures Folder", "reveal": "How It Shows",
+              "hide_idle": "Hide When Not Playing", "round_s": "Round Time",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live",
-              **sg.PLACE_LABELS, "give_leaves": "Give Leaves (Chat Bot Points)", "most_leaves": "Most Leaves",
+              **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "most_leaves": "Most Leaves",
               "monthly_reset": "Reset Board Each Month", "say_rounds": "Say Each Round",
               "say_winner": "Say the Month's Winner", "title": "Title"}
-    shows_when = {"next_s": ("auto_restart", (True,)), "most_leaves": ("give_leaves", (True,))}
-    cards = (("Game", ("folder", "round_s", "auto_restart", "next_s", "only_live")),
+    shows_when = {"folder": ("pictures", ("folder",)), "next_s": ("auto_restart", (True,)), "most_leaves": ("give_leaves", (True,))}
+    cards = (("Game", ("pictures", "folder", "reveal", "round_s", "auto_restart", "next_s", "only_live")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "most_leaves", "say_rounds")),
              ("Board", ("monthly_reset", "say_winner")),
-             ("Card", ("title", "accent_color", "text_color", "card_color", "font")))
+             ("Card", ("hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "only_live", "give_leaves", "most_leaves")),
+             ("The Pictures", ("pictures", "folder", "reveal", "round_s", "auto_restart", "next_s", "say_rounds",
+                               "monthly_reset", "say_winner")),
+             ("Pick a Look", ("hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+    hints = {"give_leaves": "Chat Bot Points", "folder": "File Names Are the Answers",
+             "only_live": "Start It by Hand to Try It", "most_leaves": "Less as It Clears"}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -413,10 +640,8 @@ class PicturePeekSource(Source):
         self._frame.release()
 
     def video_frame(self) -> np.ndarray | None:
-        settings = {**self.defaults, **self.settings}
-        shown = view(time.monotonic())
-        key = (repr(sorted(shown.items())), repr(sorted(settings.items())), self.detail)
-        return self._card.picture(key, paint, shown, settings, self.detail)
+        shown = view(time.monotonic(), {**self.defaults, **self.settings})
+        return sg.show_card(self, shown, shown["state"] not in ("stopped", "paused"), paint, W, H)
 
 
 sg.controls(KIND, "Picture Peek", ACTIONS, PicturePeekSource.defaults)

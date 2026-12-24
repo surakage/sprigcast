@@ -1,15 +1,12 @@
-"""Pond Cast's fish pictures, painted by SprigCast itself (no picture files, no photos): a side view with a body
-shaped for its kind, fins with rays, a back-to-belly colour fade, scales, a lateral line, a gill cover, an eye with a
-glint and the markings of its species (spots, bars, a pink band, worm marks, a sunfish's ear, koi patches...).
+"""Pond Cast's fish pictures: a real picture of every real fish, and made-up fish built from pictures of real ones.
 
-User 2026-12-23: "use real world fishes as well along with the unique ones ... and get the real life look of the
-fishes". Project rule: own art only, so every fish is drawn here from numbers, never copied from a photo.
+picture(fish_id, width) gives a transparent QImage, nose to the left, made once per size and kept (the catch card and
+the leap reuse it). It reads store/assets/pond_cast/fish/<kind>.webp only when that fish is shown; tools/fish_art makes
+those files and lists where each came from.
 
-A fish is a FORM (its outline and fins) + a palette (back, side, belly, fins) + markings. picture(fish_id, width)
-gives a transparent QImage, nose to the left, made once per size and kept (the catch card and the leap reuse it).
-It uses the fish's Blender render in store/assets/pond_cast/fish/<kind>.webp (the critters' cartoon paint, built
-from these same numbers by tools/critter_art/models/fish3d.py), read only when that fish is shown; this painting
-stands in for a fish with no render.
+A fish with no picture file is painted here from numbers instead: a FORM (its outline and fins) + a palette (back, side,
+belly, fins) + markings (spots, bars, a pink band, worm marks, a sunfish's ear, koi patches...), with fin rays, scales,
+a lateral line, a gill cover and an eye with a glint.
 """
 
 from __future__ import annotations

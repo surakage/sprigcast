@@ -681,10 +681,12 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `tiervote.next` | Tier Vote | Place this item now. | |
 | `tiervote.stop` | Tier Vote | Stop (the card waits). | |
 | `picturepeek.get` | Picture Peek | `{"state", "month"}`, and `secondsLeft` while chat guesses, or `name` and `winner` once it shows. | |
+| `picturepeek.start` | Picture Peek | Start a round now, also before you go live. | |
 | `picturepeek.next` | Picture Peek | The next picture now. | |
 | `picturepeek.reveal` | Picture Peek | Show the answer now. | |
 | `picturepeek.stop` | Picture Peek | Stop (the card waits). | |
 | `letterrace.get` | Letter Race | `{"state", "letter", "category", "answers", "month"}`, and `secondsLeft` while answering or in review. | |
+| `letterrace.start` | Letter Race | Start a round now, also before you go live. | |
 | `letterrace.next` | Letter Race | Score this round now and start the next. | |
 | `letterrace.stop` | Letter Race | Stop (the card waits). | |
 | `emotes.burst` | Emote wall | Send a shower of one emote across the Emote wall. | `emote` (an https picture link), `count` (optional, default 40) |

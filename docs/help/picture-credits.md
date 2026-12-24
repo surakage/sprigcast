@@ -2,7 +2,7 @@
 title: Picture credits
 group: Help
 order: 99
-summary: Who took the photos and painted the fish you see in Pond Cast.
+summary: Who took the photos and made the pictures you see in Pond Cast.
 keywords: credits, attribution, photo credits, licence, license, creative commons, cc by, fish pictures, pond cast, photographers, painters
 ---
 
@@ -44,8 +44,16 @@ These photos were shared on iNaturalist under [Creative Commons Attribution 4.0]
 | Scalloped Hammerhead | [coenobita](https://www.inaturalist.org/photos/29428647) |
 | Wels Catfish | [Mattia Menchetti](https://www.inaturalist.org/photos/680696) |
 
-Another 33 photos were shared on iNaturalist with no rights reserved, so their takers don't ask for a credit. We're thankful for them all the same.
+Another 66 photos were shared on iNaturalist with no rights reserved, so their takers don't ask for a credit. We're thankful for them all the same.
+
+## Made-up fish
+
+Our made-up fish are pictures of real fish with new colours, markings and shapes. The Snowglobe Sturgeon, Jade Sturgeon, Antler Sturgeon and Copperleaf Sturgeon are Nicole Michel's Lake Sturgeon photo, changed that way. The others come from the pictures that don't ask for a credit.
 
 ## Pond Cast paintings
 
 35 of the freshwater fish are public domain paintings by Duane Raver and Timothy Knepp for the U.S. Fish and Wildlife Service.
+
+## Pond Cast scenery and things
+
+The ponds and the odd catches, like the rubber duck and the treasure chest, are 3D scenes made for SprigCast. Many of their trees, plants, rocks and objects are free models from [Poly Haven](https://polyhaven.com).
