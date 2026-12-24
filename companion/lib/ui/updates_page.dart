@@ -168,11 +168,19 @@ Future<void> showWhatsNew(BuildContext context) => showModalBottomSheet<void>(
                   Text(buildLabel, style: TextStyle(color: Canopy.muted, fontSize: 13.5)),
                   for (final note in whatsNew.take(3)) ...[
                     SizedBox(height: 12),
-                    Section(
-                      title: note.title,
+                    Container(
+                      padding: const EdgeInsets.only(top: 10),
+                      decoration: BoxDecoration(
+                        border: Border(top: BorderSide(color: Canopy.edge)),
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          Text(
+                            note.title,
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Canopy.bright),
+                          ),
+                          const SizedBox(height: 4),
                           for (final line in note.lines)
                             Padding(
                               padding: EdgeInsets.symmetric(vertical: 3),
