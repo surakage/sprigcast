@@ -59,7 +59,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 86, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 87, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
@@ -1306,7 +1306,7 @@ def tug(clock: float) -> float:
     return max(0.0, math.sin(clock * 2.3) * 0.75 + math.sin(clock * 3.7 + 1.3) * 0.35) ** 1.6
 
 
-ANGLER_DEFAULT = "moplet"
+ANGLER_DEFAULT = "pilfurr"  # the first critter with its own fishing set (Hickory, 2026-12-24)
 _HAS_SET: dict[str, bool] = {}
 
 
