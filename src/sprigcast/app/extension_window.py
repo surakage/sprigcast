@@ -143,6 +143,19 @@ def _chip(text: str, good: bool) -> QLabel:
     return chip
 
 
+def _memes_has_pictures(settings: dict) -> bool:
+    """Critter Memes' tab shows in the extension only with a picture to pick (app.js memePicks): the webcam, the
+    templates, our critters or your own pictures. Unknown (not loaded): shown, as before."""
+    memes = extension_link._loaded("critter_memes")
+    if memes is None or not hasattr(memes, "menu"):
+        return True
+    try:
+        menu = memes.menu(settings)
+    except Exception:  # noqa: BLE001
+        return True
+    return bool(menu.get("cam") or menu.get("templates") or menu.get("critters") or menu.get("pics"))
+
+
 def shown_parts(collection) -> list[tuple[str, str, str, str]]:
     """What the extension really shows viewers now: [(name, what, tab, icon)], plugins first (once each), then the
     Chat Bot's commands and points as extension_link sends them."""
@@ -161,6 +174,8 @@ def shown_parts(collection) -> list[tuple[str, str, str, str]]:
         kind = source.kind
         if kind in extension_link.KINDS and kind not in seen:
             seen.add(kind)
+            if kind == "critter_memes" and not _memes_has_pictures(getattr(source, "settings", None) or {}):
+                continue  # (as the extension decides) the Memes tab shows only with something to caption
             cls = source_class(kind)
             name = str(getattr(cls, "label", "") or kind.replace("_", " ").title())
             # A kind the extension shows that has no row words yet still gets its row (Heather 12-23: new kinds
@@ -169,6 +184,8 @@ def shown_parts(collection) -> list[tuple[str, str, str, str]]:
             out.append((tt(name), tr(what, unit=unit) if "{unit}" in what else tr(what), tab, ICONS.get(kind, "plug")))
             if kind == "chat_walkers":  # (Heather PR 2347) its wins board, as extension_link sends it with the plugin
                 out.append((tt("Walker Wins"), tr("Duel, royale and cup wins this month"), "Boards", "walkers"))
+            if kind == "pond_cast":  # (Heather PR 2383) the Fish page under You, sent with the plugin's board
+                out.append((tt("Fishing Book"), tr("Each viewer's own Fishing Book"), "You › Fish", "drop"))
     try:
         from sprigcast import chat_bot
 
@@ -342,7 +359,7 @@ class ExtensionWindow(RailWindow):
         super().__init__(page, parent if parent is not None else window)
         from sprigcast.app import platform_logos
 
-        mark = self.top.itemAt(1).widget()  # the Twitch logo beside the title, as every platform shows it
+        mark = self.top.itemAt(0).widget()  # the Twitch logo before the title, as every platform shows it
         mark.setPixmap(platform_logos.tile("twitch", 26))
         self.state_chip = QLabel()
         self.top.insertWidget(2, self.state_chip)

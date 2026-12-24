@@ -136,7 +136,7 @@ def test_live_shows_the_banner_and_the_garden_check_opens_the_last_stream(app, t
         assert garden.values["cpu"].text() == "4.6%" and garden.values["ram"].text() == "209 MB"
         assert garden.values["recording"].text() == "Off" and garden.values["upload"].text() == "Not live"
         labels = [garden.checks.itemAt(i).widget().text() for i in range(garden.checks.count())]
-        assert any("GPU encoder" in t for t in labels) and any("Disk has room" in t for t in labels)
+        assert any("GPU Encoder" in t for t in labels) and any("Disk Has Room" in t for t in labels)
         garden.history.click()
         assert garden.stack.currentWidget() is pop.garden.page
         garden.done.click()
