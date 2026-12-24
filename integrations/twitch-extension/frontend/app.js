@@ -784,10 +784,11 @@ function drawThrow(view) {
   if (chosen[2] >= 0) ways.push(["points", pointsUnit()]);
   if (bitsFor(`throw-${chosen[3]}`)) ways.push(["bits", "Bits"]);
   if (!ways.some(([id]) => id === state.pay)) state.pay = ways.length ? ways[0][0] : "";
+  // Twitch's rules for Bits in extensions (6.5): never "pay", "buy" or "spend" for Bits, so the words are "Use Bits"
   if (ways.length > 1) {
-    view.append(el("nav", { class: "subtabs", role: "tablist", "aria-label": "Pay with" }, ways.map(([id, label]) => el("button", {
+    view.append(el("nav", { class: "subtabs", role: "tablist", "aria-label": "Use" }, ways.map(([id, label]) => el("button", {
       type: "button", role: "tab", "aria-selected": id === state.pay ? "true" : "false",
-      onclick: () => { state.pay = id; draw(); } }, id === "pouch" ? `From ${label}` : `Pay with ${label}`))));
+      onclick: () => { state.pay = id; draw(); } }, id === "pouch" ? `From ${label}` : `Use ${label}`))));
   }
   if (state.pay === "points" && extras.bundles && chosen[2] > 0) {  // bundles: into the Pouch, a little cheaper
     const [off10, off25] = extras.bundles;
@@ -850,7 +851,7 @@ function drawStamps(view, stamps) {
     Array.from({ length: goal }, (_, i) => el("i", { class: i < row ? "on" : "" })));
   const buyMissed = missed && bitsFor(`throw-${stamps.bits}`)
     ? el("button", { type: "button", class: "bits-button", onclick: () => buy(`throw-${stamps.bits}`, { kind: "stamp" }) },
-        el("span", {}, "Buy the Stamp You Missed"), el("b", { class: "bits" }, `${stamps.bits}`)) : "";
+        el("span", {}, "Get the Stamp You Missed"), el("b", { class: "bits" }, `${stamps.bits}`)) : "";
   view.append(section("Stamp Card", dots,
     today ? el("p", { class: "quiet small" }, "You have today's stamp. Come back next stream!")
       : el("button", { type: "button", class: "primary wide", onclick: () => act({ kind: "stamp" }, "Stamping…") }, "Stamp Today"),
