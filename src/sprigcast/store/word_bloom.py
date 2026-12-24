@@ -60,7 +60,7 @@ PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 76, "adds": "Sour
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "Practice Round (right-click): try the game before going live; nothing is saved or said in chat."}
+          "new": "Practice Round (right-click): try the game before going live; nothing is saved or said in chat. Viewers can play from the SprigCast Twitch extension too."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -726,6 +726,48 @@ def look_now(api) -> None:
 
 
 _TIMER = community.every(1000, look_now)
+
+
+def extension_guess(key: str, name: str, word: str, now: float | None = None) -> str:
+    """A guess typed in the SprigCast Twitch extension (extension_acts, the UI thread): played as if typed in
+    Twitch chat. What to tell the viewer."""
+    settings = _STATE.get("settings")
+    if not settings or GAME.state != "playing" or _STATE["held"] or GAME.level is None:
+        return "Word Bloom isn't being played right now."
+    if not settings.get("play_twitch", True):
+        return "Word Bloom isn't open to Twitch right now."
+    now = time.monotonic() if now is None else now
+    if _duel_takes(key, word):
+        return "You're in a word duel: your words count there."
+    guess = word_bloom.guess_of(word)
+    found = GAME.guess(guess, key, name, "twitch", now, settings)
+    if found:
+        line = _found(found, key, settings)
+        _keep_level(now)
+        _say_finds([line], settings)
+        return f"You found {found['word'].upper()}! +{found['leaves']}"
+    if GAME.queued.get(key):
+        return "Got it. It counts once your short wait after a find is over."
+    if guess in GAME.level.found:
+        return f"{guess.upper()} was found already."
+    _maybe_tip(key, now, settings)
+    return "Not one of the words. Keep trying!"
+
+
+def extension_view(now: float, wall: float) -> dict | None:
+    """The board for the extension's Word Bloom tab, while a level is played: the letters ("?" for a hidden petal),
+    each word's length and, once found, the word and who found it, and when time's up (Unix seconds)."""
+    level = GAME.level
+    if GAME.state != "playing" or level is None:
+        return None
+    rows = []
+    for w in level.rows:
+        got = level.found.get(w)
+        rows.append([len(w), w.upper() if got else "", str((got or {}).get("name", ""))[:20]])
+    out = {"level": level.number, "letters": "".join(level.shown_letters()).upper(), "rows": rows[:24]}
+    if level.ends is not None:
+        out["ends"] = int(wall + level.ends - now)
+    return out
 
 
 # The controls: right-click, hotkeys, the Stream Deck, the phone ------------------------------------------------
