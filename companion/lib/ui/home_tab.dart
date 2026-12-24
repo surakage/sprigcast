@@ -63,9 +63,6 @@ class _Head extends StatelessWidget {
   Widget build(BuildContext context) {
     final tight = _tight(context);
     return Row(
-      crossAxisAlignment: MediaQuery.sizeOf(context).height >= upright
-          ? CrossAxisAlignment.start
-          : CrossAxisAlignment.center,
       children: [
         Expanded(
           child: Column(
@@ -77,25 +74,16 @@ class _Head extends StatelessWidget {
                 least: 0.75,
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 12.5 : 14, color: Canopy.muted),
               ),
-              if (MediaQuery.sizeOf(context).height >= upright)
-                // an upright tablet: long names get a second line before they're cut
-                Text(
-                  big,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 24, height: 1.15, color: Canopy.bright),
-                )
-              else
-                OneLine(
-                  big,
-                  least: 0.7,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: tight ? 20 : 26,
-                    height: 1.15,
-                    color: Canopy.bright,
-                  ),
+              OneLine(
+                big,
+                least: 0.7,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: tight ? 20 : 26,
+                  height: 1.15,
+                  color: Canopy.bright,
                 ),
+              ),
             ],
           ),
         ),

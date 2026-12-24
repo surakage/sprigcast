@@ -331,8 +331,11 @@ class GroupLabel extends StatelessWidget {
 
 /// Rows, picks or a box under their title bar. On small phones without the bar, unless [keep] says the words matter.
 class Group extends StatelessWidget {
-  const Group({super.key, this.label, this.keep = false, this.rows, required this.child});
+  const Group({super.key, this.label, this.trailing, this.keep = false, this.rows, required this.child});
   final String? label;
+
+  /// At the right end of the bar: a small button.
+  final Widget? trailing;
   final bool keep;
 
   /// [child] starts with rows, which begin right under the bar (known by itself for a plain [ListCard]).
@@ -348,7 +351,7 @@ class Group extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        GroupLabel(label!),
+        GroupLabel(label!, trailing: trailing),
         // rows start right under the bar, whose line is theirs too; anything else stands off it
         if (!rows) SizedBox(height: tight ? 7 : 11),
         _UnderBar(on: rows, child: child),

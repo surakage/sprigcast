@@ -308,58 +308,6 @@ bool snug(BuildContext context) {
   return media.size.width / media.textScaler.scale(1) < 340;
 }
 
-class Section extends StatelessWidget {
-  const Section({super.key, this.title, this.note, this.actions = const [], required this.child});
-
-  /// No title: a plain card (a row of buttons, the health line).
-  final String? title;
-  final String? note;
-  final List<Widget> actions; // small tiles in the title row (Edit, Add), like V1's card headers
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final tight = snug(context);
-    return Container(
-      padding: tight ? EdgeInsets.fromLTRB(12, 10, 12, 12) : EdgeInsets.fromLTRB(16, 14, 16, 16),
-      decoration: BoxDecoration(
-        color: Canopy.section,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Canopy.sectionEdge),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // the title wraps instead of running off the card on small phones or with bigger text
-          if (title != null) ...[
-            Row(
-              crossAxisAlignment: actions.isEmpty ? CrossAxisAlignment.start : CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Text(
-                    title!,
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 19, color: Canopy.bright),
-                  ),
-                ),
-                if (note != null) ...[
-                  SizedBox(width: 8),
-                  Text(
-                    note!,
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Canopy.muted),
-                  ),
-                ],
-                for (final a in actions) ...[const SizedBox(width: 8), a],
-              ],
-            ),
-            SizedBox(height: tight ? 6 : 10),
-          ],
-          child,
-        ],
-      ),
-    );
-  }
-}
-
 /// A job colour: fill, words, edge; and for a raised button its two stops and how light its top line is.
 class Job {
   const Job(this.fill, this.ink, this.edge, {this._top, this._low, this.light = 0.45});

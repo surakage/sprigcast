@@ -798,8 +798,9 @@ class _CameraTabState extends State<CameraTab> {
   }
 
   /// The PC didn't answer: say so and offer another look. Never "add a leaf": it may have one already.
-  Widget _unread(Object why) => Section(
-    title: t("Your PC Didn't Answer"),
+  Widget _unread(Object why) => Group(
+    keep: true,
+    label: t("Your PC Didn't Answer"),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -832,8 +833,9 @@ class _CameraTabState extends State<CameraTab> {
       icon: Icons.refresh_rounded,
       onTap: () => setState(() => listed = null),
     );
-    return Section(
-      title: canAdd
+    return Group(
+      keep: true,
+      label: canAdd
           ? (screen ? t('Show This Screen In SprigCast') : t('Use This Phone As A Camera'))
           : (screen ? t('Add Your Phone Screen First') : t('Add Your Phone Camera First')),
       child: Column(
@@ -909,42 +911,38 @@ class _CameraTabState extends State<CameraTab> {
                   if (mounted) _pickFromSprigCast(only);
                 });
               }
-              return Section(
-                title: screen ? t('Send Your Screen To') : t('Send Your Camera To'),
-                actions: [
-                  ToolTile(
-                    color: Canopy.apply.fill,
-                    icon: Icons.refresh_rounded,
-                    tip: t('Look Again'),
-                    onTap: looking ? null : () => setState(() => listed = null),
-                  ),
-                ],
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (looking)
-                      Text(t('Looking…'), style: TextStyle(color: Canopy.muted))
-                    else
-                      for (final (i, c) in cameras.indexed)
-                        Padding(
-                          padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
-                          child: _LeafRow(
-                            model: widget.model,
-                            code: '${c['code'] ?? ''}',
-                            bloom: '${c['bloom'] ?? ''}',
-                            name: '${c['name']}',
-                            screen: c['kind'] == 'screen' || (c['kind'] == null && screen),
-                            onTap: () => _pickFromSprigCast(c.cast<String, dynamic>()),
-                          ),
-                        ),
-                  ],
+              return Group(
+                keep: true,
+                rows: !looking,
+                label: screen ? t('Send Your Screen To') : t('Send Your Camera To'),
+                trailing: ToolTile(
+                  color: Canopy.apply.fill,
+                  icon: Icons.refresh_rounded,
+                  tip: t('Look Again'),
+                  onTap: looking ? null : () => setState(() => listed = null),
                 ),
+                child: looking
+                    ? Text(t('Looking…'), style: TextStyle(color: Canopy.muted))
+                    : ListCard(
+                        children: [
+                          for (final c in cameras)
+                            _LeafRow(
+                              model: widget.model,
+                              code: '${c['code'] ?? ''}',
+                              bloom: '${c['bloom'] ?? ''}',
+                              name: '${c['name']}',
+                              screen: c['kind'] == 'screen' || (c['kind'] == null && screen),
+                              onTap: () => _pickFromSprigCast(c.cast<String, dynamic>()),
+                            ),
+                        ],
+                      ),
               );
             },
           )
         else
-          Section(
-            title: t('Scan The Leaf'),
+          Group(
+            keep: true,
+            label: t('Scan The Leaf'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1054,85 +1052,74 @@ class _LeafRow extends StatelessWidget {
     final onAir = model.onAir[code] == true;
     final w = screen ? (tight ? 22.0 : 30.0) : (tight ? 58.0 : 84.0);
     final h = screen ? (tight ? 38.0 : 52.0) : (tight ? 34.0 : 48.0);
-    return Material(
-      color: Canopy.button,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: Canopy.buttonEdge),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          child: Row(
-            children: [
-              SizedBox(
-                width: tight ? 58 : 84,
-                height: h,
-                child: Center(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(7),
-                    child: SizedBox(
-                      width: w,
-                      height: h,
-                      child: FutureBuilder<Uint8List?>(
-                        future: model.thumb(code, maxSide: 160),
-                        initialData: model.cachedThumb(code),
-                        builder: (context, snap) {
-                          final jpeg = snap.data;
-                          if (jpeg != null) return Image.memory(jpeg, fit: BoxFit.cover, gaplessPlayback: true);
-                          // no picture yet (older PC, or the leaf isn't drawing): the kind's icon on dark
-                          return ColoredBox(
-                            color: const Color(0xFF0B0F0D),
-                            child: Icon(
-                              screen ? Icons.smartphone_rounded : Icons.videocam_rounded,
-                              color: Canopy.camera,
-                              size: tight ? 18 : 22,
-                            ),
-                          );
-                        },
-                      ),
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: max(PaneSide.of(context), 14), vertical: 9),
+        child: Row(
+          children: [
+            SizedBox(
+              width: screen ? w : (tight ? 58 : 84),
+              height: h,
+              child: Center(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(7),
+                  child: SizedBox(
+                    width: w,
+                    height: h,
+                    child: FutureBuilder<Uint8List?>(
+                      future: model.thumb(code, maxSide: 160),
+                      initialData: model.cachedThumb(code),
+                      builder: (context, snap) {
+                        final jpeg = snap.data;
+                        if (jpeg != null) return Image.memory(jpeg, fit: BoxFit.cover, gaplessPlayback: true);
+                        // no picture yet (older PC, or the leaf isn't drawing): the kind's icon on dark
+                        return ColoredBox(
+                          color: const Color(0xFF0B0F0D),
+                          child: Icon(
+                            screen ? Icons.smartphone_rounded : Icons.videocam_rounded,
+                            color: Canopy.camera,
+                            size: tight ? 18 : 22,
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name.replaceAll('-', '\u2011'), // "Wi-Fi" never splits at its hyphen
-                      style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w700),
-                    ),
-                    if (onAir || bloom.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 3),
-                        child: Row(
-                          children: [
-                            if (onAir) ...[
-                              OnAirPill(label: t('On Air'), filled: true, small: true),
-                              SizedBox(width: 6),
-                            ],
-                            if (bloom.isNotEmpty)
-                              Flexible(
-                                child: Text(
-                                  t('In {0}', [bloom]),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w600),
-                                ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name.replaceAll('-', '\u2011'), // "Wi-Fi" never splits at its hyphen
+                    style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  if (onAir || bloom.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Row(
+                        children: [
+                          if (onAir) ...[OnAirPill(label: t('On Air'), filled: true, small: true), SizedBox(width: 6)],
+                          if (bloom.isNotEmpty)
+                            Flexible(
+                              child: Text(
+                                t('In {0}', [bloom]),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w600),
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-              Icon(Icons.chevron_right_rounded, color: Canopy.text),
-            ],
-          ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: Canopy.text),
+          ],
         ),
       ),
     );
@@ -1222,7 +1209,7 @@ class _AwayRow extends StatelessWidget {
         if (model.pcClosed) {
           return Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: Section(
+            child: _Flat(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1246,7 +1233,7 @@ class _AwayRow extends StatelessWidget {
         }
         return Padding(
           padding: const EdgeInsets.only(top: 10),
-          child: Section(
+          child: _Flat(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1279,6 +1266,22 @@ class _AwayRow extends StatelessWidget {
       },
     );
   }
+}
+
+/// Words and a button on the pane itself, between two thin lines.
+class _Flat extends StatelessWidget {
+  const _Flat({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ListCard(
+    children: [
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: max(PaneSide.of(context), 14), vertical: 12),
+        child: child,
+      ),
+    ],
+  );
 }
 
 /// A dark round button over the picture.
