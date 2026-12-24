@@ -3,6 +3,7 @@
 
 #include "base.h"
 #include "card_time.h"
+#include "face_draw.h"
 #include "move.h"
 
 #include <d3d11.h>
@@ -39,6 +40,7 @@ struct sc_device;
 namespace sc {
 
 struct Segmenter;  // segmenter.cpp: the Background filter's person finder
+struct FaceSnaps;  // face_snap.cpp: the face finder's small copies of camera leaves
 
 struct Source {
     ComPtr<ID3D11Texture2D> texture;
@@ -107,6 +109,7 @@ struct Shaded {
 struct Drawn {
     int width = 0, height = 0;
     std::vector<sc_item> items;
+    std::vector<sc_face_draw> faces;  // drawn among them (sc_source_draws_faces)
     bool dirty = true;
     Target target;
 };
@@ -117,6 +120,8 @@ struct Snapshot {
     std::vector<sc_effects> effects;
     std::unordered_map<uint64_t, size_t> by_id;
 };
+
+struct FaceArt;
 
 struct Compositor {
     ComPtr<ID3D11VertexShader> vs;
@@ -146,6 +151,8 @@ struct Compositor {
     // no time (not shader_live) is drawn again only when its source changed since (sc::shade_still).
     std::unordered_map<uint64_t, uint64_t> changed_at;
     uint64_t all_changed_at = 0;
+    std::map<std::pair<uint64_t, uint64_t>, face::LeafSpot> face_leaf;  // (camera, live bloom) -> its leaf
+    std::shared_ptr<FaceArt> face_art;                  // face_art.h, once something is drawn on a face
     std::unordered_map<uint64_t, uint64_t> part_frame;  // the engine frame each sprig's picture was drawn in
 };
 
@@ -164,6 +171,7 @@ void warm_compositor_shaders();
 void warm_repack_shaders();
 void warm_nv12_shaders();
 void warm_transition_shaders();
+void warm_face_shaders();
 int make_target(ID3D11Device *device, int width, int height, Target &out,
                 DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM);
 // Checks an upload's description; gives the bytes its data spans (the last row needs only its own pixels).
@@ -247,6 +255,8 @@ struct sc_device {
 
     // The Background filter's person finder (segmenter.h), made the first time a picture asks for it.
     std::shared_ptr<sc::Segmenter> segmenter;
+    // The face finder's small copies of wanted camera leaves (face_snap.h), made only while faces are wanted.
+    std::shared_ptr<sc::FaceSnaps> face_snaps;
 };
 
 struct sc_canvas {

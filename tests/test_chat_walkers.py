@@ -29,6 +29,7 @@ def cw(tmp_path, monkeypatch):
     module.JOURNALS = module.Journals(tmp_path / "critter-catch.json")
     said = []
     monkeypatch.setattr(community, "say", said.append)
+    monkeypatch.setattr(module, "_chat_live", lambda: True)  # chat lines go out only while live
     module.said = said
     FEED.clear()
     yield module
@@ -780,3 +781,12 @@ def test_wins_are_counted_and_chat_can_ask(cw, arena):
     board.won("twitch:2", "Moss", "cup")
     assert "1. Moss (1)" in walker_arena.champions_line()
     assert "2 in all" in walker_arena.wins_line("twitch:1", "Fern")
+
+
+def test_nothing_is_said_in_chat_off_air(cw, arena, monkeypatch):
+    """(Maple, 0.7-3 Mac: a test royale posted "Battle Royale! Type !join" in the real Twitch chat off air)"""
+    walker_arena, _bank = arena
+    monkeypatch.setattr(cw, "_chat_live", lambda: False)
+    before = len(cw.said)
+    walker_arena.open_royale(walker_arena.ARENA, 0, 0.0, settings(cw, royale=True), lambda line: cw._say({}, line))
+    assert walker_arena.ARENA.mode == "royale" and len(cw.said) == before

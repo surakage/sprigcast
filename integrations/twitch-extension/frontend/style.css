@@ -26,13 +26,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* the window: a chrome bar of tabs over a deep background */
 #app { display: flex; flex-direction: column; height: 100vh; background: var(--bg); }
-#tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px; background: var(--chrome);
-  border-bottom: 1px solid var(--section-edge); }
+/* one row of tabs that slides sideways when there are more than fit (never squeezed, never cut): the edge that has
+   more fades out, and the picked one is slid into view */
+#tabs { display: flex; gap: 6px; padding: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  background: var(--chrome); border-bottom: 1px solid var(--section-edge); flex: none; }
+#tabs::-webkit-scrollbar, .subtabs::-webkit-scrollbar { display: none; }
+#tabs.more-right, .subtabs.more-right { -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent);
+  mask-image: linear-gradient(90deg, #000 82%, transparent); }
+#tabs.more-left, .subtabs.more-left { -webkit-mask-image: linear-gradient(270deg, #000 82%, transparent);
+  mask-image: linear-gradient(270deg, #000 82%, transparent); }
+#tabs.more-left.more-right, .subtabs.more-left.more-right {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); }
 #view { flex: 1; overflow-y: auto; padding: 10px; }
 
 /* raised pills: a slightly lighter top, a light inner edge and a dark lip under them */
 #tabs button, .subtabs button {
-  padding: 6px 4px; font-size: 13px; font-weight: 800; white-space: nowrap; border-radius: 999px;
+  flex: 0 0 auto; padding: 6px 13px; font-size: 13px; font-weight: 800; white-space: nowrap; border-radius: 999px;
   border: 1px solid var(--edge); background: linear-gradient(180deg, var(--raised-top), var(--raised));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 2px 0 rgba(0, 0, 0, 0.55);
 }
@@ -42,8 +52,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   color: var(--pearl-text); border-color: var(--pearl-edge); background: linear-gradient(180deg, var(--pearl-top), var(--pearl));
   box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.12), 0 2px 0 rgba(0, 0, 0, 0.55);
 }
-.subtabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
-.subtabs button { font-size: 12px; }
+.subtabs { display: flex; gap: 6px; margin: 0 -10px 10px; padding: 2px 10px 4px; overflow-x: auto; scrollbar-width: none; }
+.subtabs button { flex: 1 0 auto; font-size: 12px; padding: 6px 11px; }
 
 /* titled section cards */
 .section { display: block; width: 100%; text-align: left; margin: 0 0 10px; padding: 12px 12px 12px; border-radius: 18px;
@@ -63,6 +73,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .big small { font-size: 14px; font-weight: 700; color: var(--quiet); }
 .clock .big { font-variant-numeric: tabular-nums; }
 .hero .big { font-size: 26px; }
+.hero .title { color: var(--accent); font-weight: 800; font-size: 12px; letter-spacing: 0.3px; }
 .bar { height: 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--section-edge); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(180deg, #7ff0b0, var(--accent)); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
@@ -159,3 +170,134 @@ img.alive { animation: breathe 2.2s ease-in-out infinite; transform-origin: 50% 
 .config .off .switch { opacity: 0.4; cursor: default; }
 .config .off .two { color: var(--quiet); }
 .config .menu .say { color: var(--gold); }
+
+/* Play and Spend: typing boxes, the aim box, Word Bloom's petals, the bingo card, a meme, quotes */
+input[type="text"], select { width: 100%; margin: 6px 0 0; padding: 8px 12px; border-radius: 12px; font: inherit;
+  color: var(--text); background: var(--bg); border: 1px solid var(--edge); }
+input[type="text"]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.row { display: flex; gap: 6px; align-items: center; }
+.row input { margin: 0; }
+.primary.wide { display: block; width: 100%; margin-top: 10px; }
+.hero .primary { margin-top: 8px; }
+.cell small.points { display: inline-block; margin-top: 2px; font-size: 10px; padding: 0 6px; }
+.aim { display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: 12px; cursor: crosshair; margin-bottom: 8px;
+  background: repeating-linear-gradient(45deg, #17211c 0 10px, #1b2620 10px 20px); border: 1px dashed var(--edge); }
+.aim:focus-visible { outline: 2px solid var(--accent); }
+.aim-layer { position: fixed; inset: 0; cursor: crosshair; display: grid; place-items: start center; padding-top: 14px; }
+.aim-layer span { padding: 6px 14px; border-radius: 999px; font-weight: 900; color: var(--pearl-text);
+  background: linear-gradient(180deg, var(--pearl-top), var(--pearl)); border: 1px solid var(--pearl-edge); }
+.bar.gold i { background: linear-gradient(180deg, #ffd77a, var(--points)); }
+.petals { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0; }
+.petals b { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50% 50% 50% 8px; font-size: 18px;
+  font-weight: 900; color: #3a1530; background: linear-gradient(180deg, #ffd1ea, #f59ac8); border: 1px solid #d86aa5; }
+.petals b.hidden { color: var(--quiet); background: var(--bg); border-color: var(--edge); }
+.words { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 22px; }
+.words li { display: flex; justify-content: space-between; gap: 6px; font-weight: 800; letter-spacing: 1px; }
+.words li.found span { color: var(--accent); }
+.words .slots { color: var(--edge); letter-spacing: 0; }
+.words small { font-size: 10px; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bingo { list-style: none; margin: 0 auto; padding: 0; display: grid; gap: 4px; width: min(100%, 236px); }
+.bingo.s3 { grid-template-columns: repeat(3, 1fr); width: min(100%, 222px); }
+.bingo.s4 { grid-template-columns: repeat(4, 1fr); } .bingo.s5 { grid-template-columns: repeat(5, 1fr); }
+.bingo li { position: relative; aspect-ratio: 1; display: grid; place-items: center; padding: 2px; border-radius: 9px;
+  background: var(--panel); border: 2px solid transparent; overflow: hidden; }
+.bingo li img { width: 74%; height: 74%; object-fit: contain; }
+.bingo li span { display: none; }
+.bingo.s3 li img { width: 62%; height: 62%; } .bingo.s3 li span { display: block; font-size: 9px; font-weight: 800;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.bingo li.goal { border-color: var(--accent-deep); border-style: dashed; }
+/* marked: one gold edge, a warm fill and a small tick in the corner (nothing drawn over the picture or the words) */
+.bingo li.marked { border-color: var(--gold); border-style: solid; background: #3d3112; }
+.bingo li.marked::after { content: "✓"; position: absolute; top: 2px; right: 3px; font-size: 9px; font-weight: 900;
+  line-height: 1; color: var(--gold); }
+.bingo li b { color: var(--gold); font-weight: 900; font-size: 11px; }
+/* the card uses the whole width: wider cells (not square), so words have room and pictures sit big */
+.bingo.wordy { width: 100%; }
+.bingo.wordy li { aspect-ratio: auto; height: 76px; padding: 3px 4px; } .bingo.wordy.s4 li { height: 62px; }
+.bingo.wordy.s5 li { height: 48px; padding: 2px 3px; }
+.bingo.wordy li img { width: 44px; height: 44px; } .bingo.wordy.s3 li img { width: 48px; height: 48px; }
+.bingo.wordy.s5 li img { width: 38px; height: 38px; }
+.bingo li.own em { font-style: normal; font-size: 10px; font-weight: 800; line-height: 1.15; text-align: center;
+  letter-spacing: 0; max-height: calc(4 * 1.15em); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical; overflow-wrap: anywhere; width: 100%; }
+.bingo.s3 li.own em { font-size: 12px; }
+.bingo.s5 li.own em { font-size: 8.5px; -webkit-line-clamp: 3; max-height: calc(3 * 1.15em); }
+/* top: what was just called, with the game's count at the right; under it the way to win and the calls before */
+.bingo-head { flex-direction: row; align-items: center; gap: 10px; padding: 6px 12px; margin-bottom: 6px; }
+.bingo-head img { width: 44px; height: 44px; object-fit: contain; flex: none; }
+.bingo-dot { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  font-style: normal; font-weight: 900; font-size: 18px; color: #2b1d00; background: var(--gold); }
+.bingo-now { flex: 1; min-width: 0; }
+.bingo-now b { display: block; font-size: 16px; line-height: 1.15; color: var(--bright); overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.bingo-head small { display: block; }
+.bingo-count { flex: none; text-align: center; padding-left: 10px; border-left: 1px solid var(--section-edge); }
+.bingo-count b { display: block; font-size: 20px; font-weight: 900; line-height: 1; color: var(--accent); }
+.bingo-count small { font-size: 10px; }
+.bingo-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; min-height: 26px; }
+.bingo-pill { flex: none; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; color: var(--gold);
+  background: var(--panel); border: 1px solid var(--section-edge); }
+.bingo-before { list-style: none; margin: 0 0 0 auto; padding: 0; display: flex; gap: 4px; overflow: hidden; }
+.bingo-before li { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--panel); display: grid;
+  place-items: center; font-size: 9px; font-weight: 900; color: var(--gold); }
+.bingo-before li:nth-child(n+5) { opacity: 0.55; }
+.bingo-before img { width: 20px; height: 20px; object-fit: contain; }
+.bingo-win { text-align: center; margin: 6px 0 0; }
+/* bottom: how many to go, and BINGO! (quiet until the card wins, then the bright one) */
+.bingo-go { position: sticky; bottom: -10px; margin: 6px -10px -10px; padding: 4px 10px 10px; background: var(--bg); text-align: center; }
+.bingo-go small { display: block; font-size: 12px; }
+.bingo-go .bingo-ready { color: var(--gold); font-weight: 900; }
+.bingo-go .wide { margin-top: 5px; width: 100%; }
+.bingo-go .bingo-wait { padding: 9px; border-radius: 999px; font-weight: 900; color: var(--quiet); background: var(--raised);
+  border: 1px solid var(--section-edge); }
+.bingo.won li.goal.marked { background: var(--gold); border-color: #fff1c9; }
+.bingo.won li.goal.marked em, .bingo.won li.goal.marked b, .bingo.won li.goal.marked::after { color: #2b1d00; }
+.meme { position: relative; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--panel);
+  border: 1px solid var(--edge); display: grid; place-items: center; }
+.meme img { width: 86%; height: 86%; object-fit: contain; }
+.meme b { position: absolute; left: 6px; right: 6px; text-align: center; font-size: 20px; font-weight: 900; color: #fff;
+  text-transform: uppercase; overflow-wrap: anywhere;
+  text-shadow: 2px 2px 0 #000, -2px 2px 0 #000, 2px -2px 0 #000, -2px -2px 0 #000; }
+.meme .top { top: 6px; } .meme .bottom { bottom: 6px; }
+.quotes { list-style: none; margin: 0; padding: 0; }
+.quotes li { padding: 8px 2px; border-bottom: 1px solid #2c3a33; }
+.quotes li:last-child { border-bottom: 0; }
+.quotes q { display: block; color: var(--bright); }
+.quotes small { font-size: 11px; }
+
+/* Bits: Twitch's purple, the one job purple has here; channel points: the gold pill's outline */
+.bits { flex: none; padding: 1px 8px 1px 6px; border-radius: 999px; font-weight: 900; font-size: 12px; color: #fff;
+  background: linear-gradient(180deg, #a970ff, #772ce8); border: 1px solid #5c16c5; }
+.bits::before { content: "◆ "; font-size: 9px; }
+.cell small.bits { display: inline-block; margin: 2px 0 0 2px; font-size: 10px; padding: 0 6px; }
+.bits-button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; margin-top: 10px;
+  padding: 9px 18px; border-radius: 999px; font-weight: 900; color: #fff; border: 1px solid #5c16c5;
+  background: linear-gradient(180deg, #a970ff, #772ce8); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 rgba(0, 0, 0, 0.55); }
+.bits-button .bits { background: rgba(0, 0, 0, 0.25); border-color: rgba(255, 255, 255, 0.35); }
+.channel-points { flex: none; padding: 1px 10px; border-radius: 999px; font-weight: 900; font-size: 12px; color: var(--points);
+  border: 1px solid var(--points-deep); background: var(--bg); }
+.channel-points::before { content: "◎ "; }
+
+/* Acorn Toss's Pouch, bundles, Stamp Card and medals (user 2026-12-23) */
+.cell small.pouch-count { display: block; margin: 1px 0; font-size: 10px; font-weight: 900; color: var(--accent); }
+.bundles { display: flex; gap: 6px; margin: 0 0 10px; }
+.bundles button { flex: 1 1 0; min-width: 0; padding: 7px 4px; border-radius: 14px; font-weight: 900; font-size: 12px;
+  background: var(--raised); border: 1px solid var(--edge); color: var(--text); }
+.bundles button.chosen { background: var(--pearl); color: var(--pearl-text); border-color: var(--pearl-edge); }
+.bundles small { display: block; font-size: 10px; color: var(--points); }
+.bundles button.chosen small { color: var(--points-deep); }
+.stamps { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.stamps i { width: 26px; height: 26px; border-radius: 50%; border: 2px dashed var(--edge); background: var(--bg); }
+.stamps i.on { border: 2px solid var(--points-deep); background: radial-gradient(circle at 35% 35%, #ffe7a3, var(--points));
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
+.bar.golden i { background: linear-gradient(90deg, #fff1b8, #ffcf3a, #e0a020); }
+.medal { flex: none; padding: 1px 9px; border-radius: 999px; font-size: 11px; font-weight: 900; color: #1b130a;
+  border: 1px solid rgba(0, 0, 0, 0.4); }
+.medal.bronze { background: var(--bronze); } .medal.silver { background: var(--silver); }
+.medal.gold, .medal.golden { background: var(--gold); }
+.medal.platinum { background: linear-gradient(135deg, #f4fbff, #b9d7ee, #f4fbff); }
+button.link { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; text-align: left; min-width: 0; }
+img.tiny { width: 26px; height: 26px; object-fit: contain; }
+/* a throwable's or special's name is never cut: a long one takes two lines */
+.cell button span { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; min-height: 2.3em;
+  display: flex; align-items: center; justify-content: center; }
