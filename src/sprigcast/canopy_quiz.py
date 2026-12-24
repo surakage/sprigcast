@@ -461,6 +461,7 @@ class Game:
         self.started = 0.0
         self.opened_at = self.revealed_at = -99.0  # when the clue on now came up, and when its answer showed
         self.gains: dict[str, int] = {}  # what the clue just revealed gave (or took from) each player
+        self.rulings: list[tuple[str, bool, str]] = []  # (answer, what it was before, clue id): for Undo
         self.cues: list[tuple[int, str]] = []  # the moments' sounds: (number, name), newest last
         self._cue = 0
 
@@ -573,18 +574,45 @@ class Game:
                     player.wrong += 1
             player.score += got.points
 
-    def rule(self, answer: str, right: bool, settings: dict[str, Any]) -> int:
+    def _ruled(self) -> dict[str, Answer]:
+        """The answers a ruling changes: the clue being shown, or the last one once the board is back."""
+        return self.answers if self.state in ("open", "reveal") else (self.last or {}).get("answers") or {}
+
+    def tally(self) -> list[dict]:
+        """Every different answer to the clue on now (or the last one), most typed first: what the host rules on."""
+        rows: dict[str, dict] = {}
+        for got in sorted(self._ruled().values(), key=lambda a: a.at):
+            row = rows.setdefault(got.norm, {"answer": got.text, "count": 0, "right": got.right})
+            row["count"] += 1
+        return sorted(rows.values(), key=lambda r: (-r["count"], r["answer"].lower()))
+
+    def undo(self, settings: dict[str, Any]) -> int:
+        """The host's last ruling taken back (only while its clue is still the one shown or the last one)."""
+        if not self.rulings:
+            return 0
+        norm, was, clue_id = self.rulings[-1]
+        clue = self.clue if self._ruled() is self.answers else (self.last or {}).get("clue")
+        if clue is None or clue.id != clue_id:
+            self.rulings = []
+            return 0
+        self.rulings.pop()
+        return self.rule(norm, was, settings, record=False)
+
+    def rule(self, answer: str, right: bool, settings: dict[str, Any], record: bool = True) -> int:
         """The host says an answer is right (or wrong) after all: everyone who typed it is scored again. How many
         answers it changed. Works on the clue being revealed, or the last one once the board is back."""
         norm = normalise(answer)
         if not norm:
             return 0
-        answers = self.answers if self.state in ("open", "reveal") else (self.last or {}).get("answers") or {}
+        answers = self._ruled()
         changed = 0
         for got in answers.values():
             if got.norm == norm and got.right != right:
                 got.right = right
                 changed += 1
+        if changed and record:
+            clue = self.clue if answers is self.answers else (self.last or {}).get("clue")
+            self.rulings = [*self.rulings[-19:], (norm, not right, clue.id if clue else "")]
         if changed:
             if answers is not self.answers:  # the last clue: score it as it was
                 keep = (self.answers, self.value, self.clue)
