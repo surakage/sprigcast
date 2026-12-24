@@ -20,6 +20,13 @@ guide entry, once caught). A critter already in someone's Field Journal is said 
 points come back), unless Catch Again is on; a Glimmer of one they have is still new. Moderators and you: !catch spawn [name], !catch end,
 !catch pause, !catch resume. Replies go to the chat the throw came from.
 
+Levels (Critters Have Levels, on; user 2026-12-24): every critter turns up at a level, by how grown it is (Sprout 2 to
+14, Bloomed 15 to 29, Elder 30 to 45, one that never grows 5 to 40, a Guardian 50; high levels are the uncommon ones),
+shown as "Lv 22" on screen and in chat. Each Basket is comfortable up to a level (Basket 15, Honey Basket 30, Moon
+Basket any): every level above it takes 3% off the catch chance, never below a quarter of it, so a strong critter wants
+a better Basket but is never impossible. The Field Journal keeps the highest level caught of each critter, and one a
+Keeper already has can be thrown at again when the wild one's level is higher than theirs.
+
 Leaves (Chat Bot Points, when Points are on): a catch pays Chat Bot Points (25), and with Rarer Critters Pay More a
 Common pays that, Uncommon 2 times, Rare 4, Guardian 10, and a Glimmer twice as much again. Field Journal milestones:
 25, 50, 100 and all 151 different critters each pay bonus Leaves once and give the Keeper a title (Sprout Keeper,
@@ -80,11 +87,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 77, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 78, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "New 3D Baskets with real lighting: fine woven cane, a rope rim, a braided handle, glossy honey and a bud that opens into a flower."}
+          "new": "Critters turn up at different levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -102,14 +109,21 @@ FLEE = {"common": 5, "uncommon": 10, "rare": 15, "guardian": 20}  # percent afte
 JARS = {"jar": ("Basket", 1.0, 500, "Throw a Basket at the critter on screen!"),
         "honey": ("Honey Basket", 1.5, 1500, "A sticky Honey Basket: 1.5 times the catch chance."),
         "moon": ("Moon Basket", 2.5, 4000, "A glowing Moon Basket: 2.5 times the catch chance.")}
+# (user 2026-12-24 "caught at different levels not just level 1 which increases the catch difficulty ... some are
+# easier to catch with the basic, while other are harder ... not impossible but harder and would need to use a better
+# basket") Numbers agreed with Fennel (Starter Critter Office), whose partners grow at 15 and 30.
+LEVELS = {"Sprout": (2, 14), "Bloomed": (15, 29), "Elder": (30, 45), "Never grows": (5, 40), "Guardian": (50, 50)}
+COMFORT = {"jar": 15, "honey": 30, "moon": 999}  # the highest level a Basket holds with no trouble
+LEVEL_OFF, LEVEL_FLOOR = 0.03, 0.25  # each level above it, and the least that's left of the chance
+ON_CATCH: list[Any] = []  # fn(key, name, critter, glimmer, level) on every catch (Fennel's partners); a failing one is skipped
 OLD_TITLES = {"Throw a Jar", "Throw a Honey Jar", "Throw a Moon Jar"}  # the Jar days' default names
 REWARD_TITLE = "Throw a {jar}"
 RESULT_S = 4.0  # a throw's result stays on the card this long
 END_S = 6.0  # the card after a visit ends
 MOST_KEEPERS = 2000
 
-SPAWN = "A wild {critter} ({rarity}) wandered in! {how}"
-GLIMMER_SPAWN = "A shimmering Glimmer {critter} ({rarity}) wandered in! {how}"
+SPAWN = "A wild {critter} ({rarity}{level}) wandered in! {how}"
+GLIMMER_SPAWN = "A shimmering Glimmer {critter} ({rarity}{level}) wandered in! {how}"
 CAUGHT = "{name} caught {critter} with a {jar}! Field Journal: {count} of {total}."
 GLIMMER_CAUGHT = "{name} caught a Glimmer {critter} with a {jar}! Field Journal: {count} of {total}."
 ENTRY = "Field Journal #{number} {critter}: {entry}"
@@ -200,12 +214,44 @@ def find(text: str) -> Critter | None:
     return None
 
 
-def chance(critter: Critter, jar: str, glimmer: bool, settings: dict[str, Any]) -> float:
-    """Percent that one throw lands: base rate x the Jar, x0.8 for a Glimmer, capped."""
+def level_range(critter: Critter) -> tuple[int, int]:
+    return LEVELS.get(critter.stage) or LEVELS["Never grows"]
+
+
+def roll_level(critter: Critter, rng: random.Random | None = None) -> int:
+    """The level a wild one turns up at: the lower of two rolls in its stage's range, so high ones are the finds."""
+    low, high = level_range(critter)
+    one = random.Random(rng.random()) if rng is not None else random  # (one draw from rng: seeded visits stay as they were)
+    return min(one.randint(low, high), one.randint(low, high))
+
+
+def level_factor(jar: str, level: int) -> float:
+    """What's left of the chance when the critter's level is above what this Basket holds comfortably."""
+    over = max(0, int(level) - COMFORT.get(jar, COMFORT["jar"]))
+    return max(LEVEL_FLOOR, 1.0 - LEVEL_OFF * over)
+
+
+def chance(critter: Critter, jar: str, glimmer: bool, settings: dict[str, Any], level: int = 0) -> float:
+    """Percent that one throw lands: base rate x the Jar, x0.8 for a Glimmer, less for a level above the Jar's
+    comfort (level 0, or Critters Have Levels off: no levels), capped."""
     cap = (number(settings, "guardian_cap", 25, 1, 100) if critter.rarity == "guardian"
            else number(settings, "catch_cap", 90, 1, 100))
     value = critter.rate * JARS.get(jar, JARS["jar"])[1] * (0.8 if glimmer else 1.0)
+    if level and settings.get("levels", True):
+        value *= level_factor(jar, level)
     return max(1.0, min(cap, round(value, 1)))
+
+
+def _lv(settings: dict[str, Any], visit: Any, lead: str = " ") -> str:
+    return f"{lead}Lv {visit.level}" if settings.get("levels", True) and visit.level else ""
+
+
+def kept_level(keeper: dict, num: int) -> int:
+    """The highest level this Keeper caught of a critter; 0 when no level was kept (never caught, or before levels)."""
+    try:
+        return int((keeper.get("lv") or {}).get(str(num), 0))
+    except (TypeError, ValueError, AttributeError):
+        return 0
 
 
 def pick(settings: dict[str, Any], guardians_this_month: int, rng: random.Random | None = None) -> Critter:
@@ -316,10 +362,15 @@ class Journal:
         keeper["name"] = name
         return keeper
 
-    def record(self, key: str, name: str, critter: Critter, glimmer: bool, now: float) -> int:
-        """Adds the catch; how many different critters this Keeper has now."""
+    def record(self, key: str, name: str, critter: Critter, glimmer: bool, now: float, level: int = 0) -> int:
+        """Adds the catch (and its level, when that's their highest of it); how many different critters this Keeper
+        has now."""
         keeper = self.keeper(key, name)
         keeper["v"] = _with(keeper["v"], critter.num)
+        if level > kept_level(keeper, critter.num):
+            if not isinstance(keeper.get("lv"), dict):
+                keeper["lv"] = {}
+            keeper["lv"][str(critter.num)] = int(level)
         if glimmer:
             keeper["g"] = _with(keeper["g"], critter.num)
         keeper["catches"] = int(keeper.get("catches", 0)) + 1
@@ -346,6 +397,7 @@ class Visit:
     critter: Critter
     glimmer: bool
     ends: float  # time.monotonic()
+    level: int = 0  # the level it turned up at (LEVELS); 0: none rolled
     caught_by: list[str] = field(default_factory=list)  # Keeper names, in order
     keys: set[str] = field(default_factory=set)
     last_throw: dict[str, float] = field(default_factory=dict)
@@ -480,7 +532,7 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
     if critter.rarity == "guardian":
         JOURNAL.guardians += 1
         JOURNAL.save()
-    STATE.visit = Visit(critter, glimmer, now + STAY_S[critter.rarity])
+    STATE.visit = Visit(critter, glimmer, now + STAY_S[critter.rarity], roll_level(critter))
     STATE.next_at = None
     STATE.coming, STATE.gone = (), None
     _queue("spawn", now=now)
@@ -494,7 +546,8 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
         log.debug("critter catch: no call for %s", critter.name, exc_info=True)
     for place in _places(settings) if STATE.live else ():  # (off air: chat isn't told; Maple 12-23)
         _say(settings, community.words(GLIMMER_SPAWN if glimmer else SPAWN, critter=critter.name,
-                                       rarity=critter.rarity.title(), how=_how(settings, place)), place)
+                                       rarity=critter.rarity.title(), level=_lv(settings, STATE.visit, ", "),
+                                       how=_how(settings, place)), place)
     return STATE.visit
 
 
@@ -552,7 +605,10 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
         return "already"
     keeper = JOURNAL.keepers.get(key) or {}
     have = _has(keeper.get("v", ""), critter.num) and (not visit.glimmer or _has(keeper.get("g", ""), critter.num))
-    if have and not settings.get("catch_again", False):  # in their Field Journal already: said, not thrown
+    levels = bool(settings.get("levels", True)) and visit.level > 0
+    # a stronger one than theirs is worth a Basket (Fennel's partners take the higher level; the count stays)
+    stronger = levels and have and visit.level > max(kept_level(keeper, critter.num), level_range(critter)[0])
+    if have and not stronger and not settings.get("catch_again", False):  # in their Field Journal already: said, not thrown
         if not paid:  # a paid Jar is refunded with the reason (heard)
             say(community.words(HAVE_IT, name=name, critter=critter.name, number=critter.number))
         return "have it"
@@ -564,9 +620,15 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
     visit.last_throw[key] = now
     jar_name = JARS.get(jar, JARS["jar"])[0]
     visit.thrown_line = f"{name} throws a {jar_name}!"
-    words = {"name": name, "critter": critter.name, "jar": jar_name}
-    if rng.random() * 100 < chance(critter, jar, visit.glimmer, settings):
-        count = JOURNAL.record(key, name, critter, visit.glimmer, time.time())
+    words = {"name": name, "critter": critter.name + _lv(settings, visit), "jar": jar_name}
+    if rng.random() * 100 < chance(critter, jar, visit.glimmer, settings, visit.level):
+        level = visit.level if levels else level_range(critter)[0]
+        count = JOURNAL.record(key, name, critter, visit.glimmer, time.time(), level if levels else 0)
+        for hook in list(ON_CATCH):
+            try:
+                hook(key, name, critter, visit.glimmer, level)
+            except Exception:  # noqa: BLE001 (another part's trouble never loses the catch)
+                log.warning("critter catch: a catch hook failed", exc_info=True)
         STATE.session["caught"].append(name)
         if visit.glimmer:
             STATE.session["glimmers"].append(f"{name} ({critter.name})")
@@ -658,6 +720,8 @@ def extension_view(now: float, wall: float, settings: dict[str, Any] | None = No
     settings = settings or {}
     out = {"name": visit.critter.name, "art": visit.critter.art, "glimmer": bool(visit.glimmer),
            "until": int(wall + visit.ends - now)}
+    if settings.get("levels", True) and visit.level:
+        out["level"] = visit.level
     try:
         bits = int(settings.get("extension_bits", 50))
     except (TypeError, ValueError):
@@ -928,7 +992,7 @@ def card_now(settings: dict[str, Any], now: float) -> tuple:
         return ()
     critter = visit.critter
     name = f"{'Glimmer' if visit.glimmer else 'A wild'} {critter.name}"
-    chip = f"{'Glimmer' if visit.glimmer else critter.rarity.title()} · {critter.type}"
+    chip = f"{'Glimmer' if visit.glimmer else critter.rarity.title()} · {critter.type}{_lv(settings, visit, ' · ')}"
     if visit.status == "wild":
         share = max(0.0, min(1.0, (visit.ends - now) / STAY_S[critter.rarity]))
         return critter.art, visit.glimmer, name, chip, critter.rarity, round(share, 2), True
@@ -2015,7 +2079,7 @@ def _editing_picture(cls, settings: dict[str, Any], detail: float):
 @register(KIND)
 class CritterCatchSource(Source):
     label = "Critter Catch"
-    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "chat_points": 25, "rarer_pays_more": True, "milestones": True, "migrations": True, "migration_odds": 10, "seasonal": True, "recap_chat": True, "jar_rewards": True, "extension_button": True, "extension_bits": "50", "extension_jar": "honey",
+    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "chat_points": 25, "levels": True, "rarer_pays_more": True, "milestones": True, "migrations": True, "migration_odds": 10, "seasonal": True, "recap_chat": True, "jar_rewards": True, "extension_button": True, "extension_bits": "50", "extension_jar": "honey",
                 "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "jar_title": "Throw a Basket",
                 "honey_title": "Throw a Honey Basket", "moon_title": "Throw a Moon Basket", "wait_min": 6, "wait_max": 12,
                 "first_catch_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
@@ -2039,7 +2103,7 @@ class CritterCatchSource(Source):
     cards = (
         ("On Screen", ("on_screen", "look")),
         ("Catching", ("command", "chat_throws", "twitch_typed", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
-                      "first_catch_only", "catch_again", "chat_points", "rarer_pays_more", "milestones")),
+                      "first_catch_only", "catch_again", "levels", "chat_points", "rarer_pays_more", "milestones")),
         # (user 2026-12-08: plugins never make their own rewards) each basket is a reward picked from Tools > Rewards;
         # their old name and cost boxes sat in the last tab (Sound) as leftovers (Dew's sweep 48)
         ("Channel Point Baskets", ("jar_reward_id", "honey_reward_id", "moon_reward_id", "kick_jars",
@@ -2056,7 +2120,7 @@ class CritterCatchSource(Source):
     steps = (("Put It On Screen", ("on_screen", "look")),
              ("How Viewers Catch", ("command", "chat_throws", "twitch_typed", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
                                     "first_catch_only",
-                                    "catch_again", "chat_points", "rarer_pays_more", "milestones")),
+                                    "catch_again", "levels", "chat_points", "rarer_pays_more", "milestones")),
              ("Channel Point Baskets", ("jar_rewards", "jar_reward_id", "honey_reward_id", "moon_reward_id",
                                         "kick_jars", "kick_jar_reward_id", "kick_honey_reward_id",
                                         "kick_moon_reward_id")),
@@ -2066,7 +2130,7 @@ class CritterCatchSource(Source):
     reward_picks = {**{f"{jar}_reward_id": ("twitch", lambda jar=jar: REWARDS.get(jar)) for jar in JARS},
                     **{f"kick_{jar}_reward_id": ("kick", lambda jar=jar: KICK_REWARDS.get(jar)) for jar in JARS}}
     form_hides = ("jar_cost", "honey_cost", "moon_cost", "jar_title", "honey_title", "moon_title")
-    labels = {"chat_points": "Chat Bot Points", "rarer_pays_more": "Rarer Critters Pay More",
+    labels = {"chat_points": "Chat Bot Points", "levels": "Critters Have Levels", "rarer_pays_more": "Rarer Critters Pay More",
               "milestones": "Field Journal Titles", "migrations": "Migrations", "migration_odds": "A Migration About 1 In",
               "seasonal": "Seasonal Critters", "recap_chat": "Recap In Chat", "chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too",
               "extension_button": "Catch Button In the Twitch Extension",
@@ -2285,7 +2349,7 @@ def _get(api, data):
     JOURNAL.turn_month(time.time())
     return {"critter": None if visit is None or visit.status != "wild" else {
                 "name": visit.critter.name, "number": visit.critter.num, "rarity": visit.critter.rarity,
-                "glimmer": visit.glimmer, "secondsLeft": max(0, round(visit.ends - now)), "caughtBy": visit.caught_by},
+                "glimmer": visit.glimmer, "level": visit.level, "secondsLeft": max(0, round(visit.ends - now)), "caughtBy": visit.caught_by},
             "paused": STATE.paused, "nextInSeconds": None if STATE.next_at is None else max(0, round(STATE.next_at - now)),
             "top": [{"name": k["name"], "caught": k["month"]} for k in JOURNAL.top(3)],
             "keepers": len(JOURNAL.keepers)}
