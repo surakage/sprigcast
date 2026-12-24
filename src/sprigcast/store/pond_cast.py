@@ -58,9 +58,9 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 84, "adds": "Source",
-          "platforms": ("twitch", "youtube", "kick"),
-          "works_with": "Chat on Twitch, YouTube and Kick",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 85, "adds": "Source",
+          "platforms": ("twitch", "youtube", "kick", "tiktok"),
+          "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
           "new": "New: ponds with real trees, flowers and water, lifelike catches from the rubber duck to the treasure chest, better rods, and a small strip for a corner of your stream."}
@@ -276,14 +276,19 @@ def _open_book(key: str, name: str, now: float, settings: dict[str, Any], only: 
 
 def _entry_line(name: str, kind: str, e: dict | None) -> str:
     fish = ROW_BY_ID[kind]["name"]
-    if e is None:
-        return f"@{name} you haven't caught {pg.an(fish)} yet."
+    number = f"No. {pg.DEX.get(kind, 0)} "
+    facts = pg.facts_of(kind)
+    note = f" {facts['note']}." if facts else ""
+    if e is None:  # not in their Dex yet: where to look for it
+        return f"@{name} {number}{fish}: not caught yet. {_when_line(kind)}{note}"[:400]
     where = " · ".join(w for w in (pg.SPOTS.get(e.get("spot", ""), {}).get("name", ""), _day(e.get("at", 0))) if w)
     helped = f" Reeled in with {', '.join(e['helped'])}." if e.get("helped") else ""
     board = _log().biggest(kind, "cm", 1000)
     place = next((i for i, r in enumerate(board, 1) if r["key"] == _log().who(name)), 0)
-    return (f"@{name} {fish} ({ROW_BY_ID[kind]['rarity']}): biggest {_size(e)}" + (f", {where}" if where else "")
-            + f". Caught {e['n']}." + (f" #{place} of {len(board)} by size." if place else "") + helped)
+    stars = "★" * int(e.get("stars", 1))
+    return (f"@{name} {number}{fish} ({ROW_BY_ID[kind]['rarity']}): biggest {_size(e)}, {pg.grade(kind, e['cm'])} {stars}"
+            + (f", {where}" if where else "")
+            + f". Caught {e['n']}." + (f" #{place} of {len(board)} by size." if place else "") + helped + note)[:400]
 
 
 def _size_board(what: str, now: float, settings: dict[str, Any]) -> str:
@@ -345,9 +350,11 @@ def start_tournament(settings: dict[str, Any], now: float, minutes: float | None
                                     pg.prizes_of(settings.get("tournament_prizes", "300, 150, 75")))
     POND.waits.clear()  # everyone can cast straight away
     POND.version += 1
-    what = "biggest catch" if POND.tournament.score == "biggest" else "most caught (cm added up)"
-    sg.say(f"Pond Cast tournament! {int(length)} minutes, {what} wins. Prizes: "
-           f"{', '.join(str(p) for p in POND.tournament.prizes)} Leaves. Type {_word(settings)}!", settings)
+    title, what, _unit = pg.SCORING[POND.tournament.score]
+    big = _big_prize(settings)
+    sg.say(f"Pond Cast tournament: {title}! {int(length)} minutes, {what} wins. Prizes: "
+           f"{', '.join(str(p) for p in POND.tournament.prizes)} Leaves"
+           + (f", and {big} for the Big Fish" if big else "") + f". Type {_word(settings)}!", settings)
     log.info("pond cast: tournament starts (%d min, %s)", int(length), POND.tournament.score)
     return True
 
@@ -361,14 +368,21 @@ def end_tournament(settings: dict[str, Any]) -> list[tuple[str, dict, int]]:
     for (key, row), prize in zip(tourney.standings(), tourney.prizes):
         sg.reward(key, row["name"], prize, settings, "Pond Cast tournament")
         paid.append((key, row, prize))
+    big, prize = tourney.big, _big_prize(settings)
+    if big and prize:
+        sg.reward(big["key"], big["name"], prize, settings, "Pond Cast Big Fish")
     if paid:
-        unit = "cm"
-        sg.say("Tournament over! " + ", ".join(f"{i}. {row['name']} {row['points']} {unit} +{prize}"
-                                               for i, (_k, row, prize) in enumerate(paid, 1)), settings)
+        sg.say("Tournament over! " + ", ".join(f"{i}. {row['name']} {pg.points_text(row['points'], tourney.score)} +{prize}"
+                                               for i, (_k, row, prize) in enumerate(paid, 1))
+               + (f". Big Fish: {big['name']}'s {big['fish']}, {big['kg']} kg +{prize}" if big and prize else ""), settings)
     else:
         sg.say("Tournament over: nobody caught a fish.", settings)
     log.info("pond cast: tournament over, %d anglers", len(tourney.rows))
     return paid
+
+
+def _big_prize(settings: dict[str, Any]) -> int:
+    return max(0, int(settings.get("tournament_big_fish", 100) or 0))
 
 
 def _move(settings: dict[str, Any], spot: str = "") -> bool:
@@ -385,12 +399,13 @@ def _cast_cost(settings: dict[str, Any]) -> int:
 
 
 def _chat_may_cast(place: str, settings: dict[str, Any]) -> bool:
-    """Twitch casts by its channel point reward once one is picked (unless Twitch Chat Casts Too); YouTube has no
-    channel points, so it casts by chat (paid in Leaves); Kick casts by its reward too when one is picked."""
+    """Twitch casts by its channel point reward once one is picked, and by chat as well while Chat Casts Too is on
+    (it is, unless switched off); YouTube has no channel points, so it casts by chat (paid in Leaves); Kick casts
+    by its reward too when one is picked."""
     if place == "twitch" and settings.get("twitch_reward_id"):
-        return bool(settings.get("twitch_chat_too", False))
+        return bool(settings.get("twitch_chat_too", True))
     if place == "kick" and settings.get("kick_reward_id"):
-        return bool(settings.get("twitch_chat_too", False))
+        return bool(settings.get("twitch_chat_too", True))
     return True
 
 
@@ -427,7 +442,7 @@ def heard(event: StreamEvent, settings: dict[str, Any] | None = None, now: float
         return None
     now = time.monotonic() if now is None else now
     place = event.platform
-    if place in ("twitch", "youtube", "kick") and not settings.get(f"play_{place}", True):
+    if place in sg.PLACES and not settings.get(f"play_{place}", True):
         return None
     if settings.get("only_live", True) and not sg.live_now() and not event.test:
         return None
@@ -454,6 +469,45 @@ def heard(event: StreamEvent, settings: dict[str, Any] | None = None, now: float
         each = int(settings.get("gift_casts", 1) or 0)
         return "cast" if paid_cast(key, name, place, now, settings, "gifts", each * max(1, event.amount)) else None
     return None
+
+
+def cast_for(place: str, name: str, key: str, settings: dict[str, Any] | None = None, now: float | None = None) -> str:
+    """One cast for a viewer from outside chat (the Twitch extension's Cast button, after its Bits or for free):
+    "ok", or why not in a few words -- "off" (Pond Cast isn't out, or this place is switched off), "offline" (the
+    stream isn't live) or "full" (the pond's line is full). Nothing is taken on anything but "ok", so the caller can
+    keep the viewer's Bits cast saved for later. The catch is the same as any other cast: no better odds."""
+    settings = settings if settings is not None else (dict(_SETTINGS) or None)
+    if settings is None or (place in sg.PLACES and not settings.get(f"play_{place}", True)):
+        return "off"
+    if settings.get("only_live", True) and not sg.live_now():
+        return "offline"
+    now = time.monotonic() if now is None else now
+    return "ok" if paid_cast(key, name or "Someone", place, now, settings, "extension") else "full"
+
+
+BOOST_BITS = (25, 50, 100, 250, 500)  # the Bits products the Twitch extension has; a cast costs one of them
+
+
+def extension_boosts(settings: dict[str, Any] | None = None) -> list[list]:
+    """What the Twitch extension's panel offers for Bits here: [[id, label, Bits]]. One known thing, a cast right
+    now, with the same odds as any other cast. Nothing when Bits for a Cast is 0 (off)."""
+    settings = settings if settings is not None else dict(_SETTINGS)
+    asked = int(settings.get("bits_per_cast", 100) or 0)
+    if asked <= 0:
+        return []
+    return [["cast", "Cast Now", min(BOOST_BITS, key=lambda bits: abs(bits - asked))]]
+
+
+def extension_boost(key: str, name: str, boost: str) -> tuple[bool, str]:
+    """A viewer used Bits in the extension for `boost`: (played, words for the viewer). When nobody can cast right
+    now it isn't played and says why, and the extension keeps the cast for them to use later with no more Bits."""
+    if boost != "cast":
+        return False, "Pond Cast doesn't have that."
+    place = key.split(":", 1)[0] if ":" in key else "twitch"
+    why = cast_for(place, name, key)
+    return why == "ok", {"ok": "Your line is going out!", "off": "Pond Cast isn't out right now.",
+                         "offline": "The stream isn't live.",
+                         "full": "The pond's line is full."}[why]
 
 
 def _heard(event: StreamEvent) -> None:
@@ -877,7 +931,9 @@ def _book_answer(data: dict[str, Any]) -> dict[str, Any]:
         return [{k: r[k] for k in ("name", "fish", "cm", "kg")} for r in log_.biggest(pick, by, 10)]
 
     return {"viewer": log_.names.get(key, ""), "found": _book().found(key), "of": pg.FISH_COUNT,
-            "fish": [{"id": k, "name": ROW_BY_ID[k]["name"], "rarity": ROW_BY_ID[k]["rarity"], "type": pg.type_of(k), **e}
+            "dex": pg.dex_of(log_.fish.get(key) or {}),
+            "fish": [{"id": k, "number": pg.DEX.get(k, 0), "name": ROW_BY_ID[k]["name"], "rarity": ROW_BY_ID[k]["rarity"],
+                      "type": pg.type_of(k), "grade": pg.grade(k, e.get("cm", 0)), **pg.facts_of(k), **e}
                      for k, e in log_.pages(key)],
             "longest": board("cm"), "heaviest": board("kg"),
             "helpers": [dict(r) for r in log_.top_helpers(10)]}
@@ -916,6 +972,7 @@ register_action("pondcast.tournament", ACTIONS["pondcast.tournament"][0], {}, _a
 FPS = 30  # new pictures a second while something moves on the pond (Light plug-in motion: fewer); none when quiet
 FADE_S = 0.4  # a catch card fades out over its last moments
 ROW_S, ROWS_SMALL = 2.0, 8  # the small card: seconds on each fish of a book or board, and the most it shows
+IDLE_LINE_S, JUMP_EVERY_S, JUMP_S = 8.0, 24.0, 1.5  # a quiet pond: its sign's lines, and a fish that jumps
 HIDE_AFTER_S = 8.0  # Hide When Nobody Fishes: the card goes this long after the last cast
 
 
@@ -945,7 +1002,8 @@ def view(now: float, small: bool = False) -> dict[str, Any]:
                            "weather": _STATE.get("weather", "clear"), "frenzy": _frenzy_left(now) > 0,
                            "top": [(r["name"], r["score"]) for r in BOARD.top(3)], "phase": "idle"}
     if t is not None:
-        out["tourney"] = (int(t.left(now) + 0.999), t.score, tuple((r["name"], r["points"]) for _k, r in t.standings()[:3]))
+        out["tourney"] = (int(t.left(now) + 0.999), t.score,
+                          tuple((r["name"], pg.points_text(r["points"], t.score)) for _k, r in t.standings()[:3]))
     if out["weather"] != "clear" and not POND.paused:
         out["clock"] = round(math.floor((now % 600) * 12) / 12, 3)  # rain, snow and fog drift while it waits too
     sheet = _STATE.get("sheet")
@@ -969,8 +1027,13 @@ def view(now: float, small: bool = False) -> dict[str, Any]:
     elif sheet is not None and "open" in sheet:
         _STATE["sheet"] = None  # a bite shut it
     if cast is None:
+        if not POND.paused:  # a quiet pond stays alive, cheaply: its sign changes
+            out["idle"] = int(now // IDLE_LINE_S)  # every few seconds, and now and then a fish jumps (drawn only then)
+            if now % JUMP_EVERY_S < JUMP_S:
+                out["jump"] = (int(now // JUMP_EVERY_S), _step(now % JUMP_EVERY_S))
         return out
-    out.update(name=cast["name"], place=cast["place"], rod=cast.get("rod", "twig"), bait=cast.get("bait", ""))
+    out.update(name=cast["name"], place=cast["place"], rod=cast.get("rod", "twig"), bait=cast.get("bait", ""),
+               angler=angler_of(str(cast.get("key") or "")))
     start = cast.get("start", now)
     out["clock"] = _step(now % 600)
     fight = cast.get("fight")
@@ -1092,10 +1155,257 @@ def look_of(spot: str, season: str, time: str) -> dict[str, Any]:
 _SCENES: dict[tuple, Any] = {}  # (detail, spot, season, time) -> the pond's picture (drawn once: it never changes)
 
 
-def _camera():
+# A cast is shown from three places (user 2026-12-24: "third person view and a close up at the lure in the water"): from
+# behind the angler as the line goes out, low over the water at the float while it waits and bites, and the whole pond
+# for the fight and the catch. The same numbers as VIEWS in tools/fish_art/pond_scenes.py, which renders each pond from
+# there; a pond without those pictures keeps the whole-pond view throughout.
+VIEWS = {"": (EYE, LOOK_AT, FOV), "behind": ((-17.0, 10.0, -31.0), (1.0, -3.5, 3.0), 38.0),
+         "close": ((1.2, 1.5, -8.5), (5.0, 0.5, 1.0), 26.0), "fight": ((-15.5, 6.0, -21.5), (0.0, -2.5, -1.0), 40.0)}
+ANGLER_AT = (DOCK_X + 0.3, 1.25, DOCK_END - 2.2)  # where the angler stands on the dock
+ANGLER = Path(__file__).resolve().parent / "assets" / "pond_cast" / "angler"
+ANGLER_FOOT, ANGLER_TALL, ANGLER_PX = (138 / 286, 310 / 314), 314, 150 / 2.3  # its feet in the picture; dots a game unit
+ANGLER_HAND = (0.62, 1.55)  # where it holds the rod, in front of its body: game units right of and above its feet
+# The rod's tip with nothing on the line, per view: seen close from behind, the angler holds it lower and further out.
+ROD_TIPS = {"fight": (ANGLER_AT[0] + 5.2, 6.4, ANGLER_AT[2] + 3.0)}
+LURES = Path(__file__).resolve().parent / "assets" / "pond_cast" / "lures"
+LURE_TIE, LURE_MIDDLE, LURE_MOUTH = (0.116, 0.375), (0.5, 0.47), (0.2, 0.47)  # shares of the lure's picture
+LURE_LONG = 3.4  # game units, nose ring to tail hook, on the whole pond (sign-sized, like the old float)
+ROD_LURES = {"twig": "perch", "bamboo": "shad", "willow": "fire", "moon": "night"}  # each rod comes with its own
+_ANGLERS: dict[tuple, Any] = {}
+_LURES: dict[str, Any] = {}
+_NO_VIEW: set[tuple] = set()
+
+
+def _camera(view: str = ""):
     from sprigcast.core import lowpoly
 
-    return lowpoly.Camera(EYE, LOOK_AT, FOV, SCENE)
+    return lowpoly.Camera(*VIEWS.get(view, VIEWS[""]), SCENE)
+
+
+def view_of(phase: str) -> str:
+    return {"cast": "behind", "wait": "close", "bite": "close", "fight": "fight"}.get(phase, "")
+
+
+def _view_picture(detail: float, spot: str, season: str, time: str, view: str):
+    """A pond seen from behind the angler or close at the lure, or None when that picture isn't there."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+
+    key = (detail, spot, season, time, view)
+    if key in _SCENES:
+        return _SCENES[key]
+    if key[1:] in _NO_VIEW:
+        return None
+    image = QImage(str(PONDS / f"{spot}-{season}-{time}-{view}.webp"))
+    if image.isNull():
+        _NO_VIEW.add(key[1:])
+        return None
+    _x, _y, w, h = SCENE
+    image = image.scaled(max(1, round(w * detail)), max(1, round(h * detail)), Qt.AspectRatioMode.IgnoreAspectRatio,
+                         Qt.TransformationMode.SmoothTransformation)
+    return _keep_scene(key, image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied))
+
+
+def angler_pose(phase: str, at: float, clock: float) -> tuple[str, float, float]:
+    """Which picture of the angler to show, how far it leans (degrees, back from the water is below zero) and how
+    much it squashes down (0-1): it winds up and throws on a cast, stands breathing while it waits, braces and heaves
+    against a fish, throws its arms up at a catch and droops when one gets away."""
+    if phase == "cast":
+        if at < 0.3:  # winds up, leaning back
+            return f"back{min(2, int(at / 0.1))}", -9.0 * math.sin(at / 0.3 * math.pi / 2), 0.0
+        if at < 0.72:  # and throws, following through
+            u = (at - 0.3) / 0.42
+            return f"throw{min(5, int(u * 6))}", -9.0 + 17.0 * _ease_out(u), 0.05 * math.sin(u * math.pi)
+        return f"stand{int(clock * 5) % 6}", 8.0 * math.exp(-(at - 0.72) * 7.0), 0.0
+    if phase == "bite":  # it starts, then sets the hook
+        return f"strike{min(1, int(at / 0.12))}", -12.0 * min(1.0, at / 0.18), 0.06 * math.exp(-at * 8.0)
+    if phase == "fight":
+        heave = tug(clock)
+        return f"pull{int(clock * 9) % 8}", -7.0 - 9.0 * heave + 1.2 * math.sin(clock * 13.0), 0.05 * heave
+    if phase == "leap":
+        if at < 0.6:
+            return "pull2", -16.0 * (1 - at / 0.6), 0.0
+        hop = abs(math.sin((at - 0.6) * 7.0)) * math.exp(-(at - 0.6) * 0.9)  # a few happy hops
+        return f"cheer{(0, 1, 2, 1)[int(at * 8) % 4]}", 0.0, -0.07 * hop
+    if phase == "lost":
+        return f"droop{min(1, int(at / 0.4))}", 5.0 * (1 - math.exp(-at * 3.0)), 0.07 * (1 - math.exp(-at * 3.0))
+    return f"stand{int(clock * 5) % 6}", 0.0, 0.0
+
+
+def tug(clock: float) -> float:
+    """How hard a hooked fish is pulling right now, 0-1: it surges, eases while the angler gains line, and surges
+    again, never quite on the beat."""
+    return max(0.0, math.sin(clock * 2.3) * 0.75 + math.sin(clock * 3.7 + 1.3) * 0.35) ** 1.6
+
+
+ANGLER_DEFAULT = "moplet"
+_HAS_SET: dict[str, bool] = {}
+
+
+def angler_of(key: str) -> str:
+    """Which critter fishes for this viewer: their own partner critter when it has a fishing set (pictures named
+    <critter>-<move><n>.webp in the angler folder), the default angler when theirs has no set yet, and "" when they
+    haven't chosen a critter: then the rod stands in a holder on the dock and fishes without one (user 2026-12-24:
+    "if a critter is not chosen then continue the games ... animation without them as well")."""
+    try:
+        from sprigcast import partners
+
+        critter = str(partners.critter_id(key) or "")
+    except Exception:  # no partners in this build
+        critter = ""
+    if not critter:
+        return ""
+    critter = critter.split("-glimmer")[0]
+    if critter and critter not in _HAS_SET:
+        _HAS_SET[critter] = (ANGLER / f"{critter}-stand0.webp").is_file()
+    return critter if _HAS_SET[critter] else ANGLER_DEFAULT
+
+
+# A set without its own strike, cheer or droop pictures borrows these.
+POSE_STAND_INS = {"strike": "pull", "cheer": "back", "droop": "stand"}
+_SETS: dict[str, dict] = {}
+
+
+def _rod_holder(p, camera) -> tuple[float, float, bool]:
+    """A steel rod holder clamped to the dock, for a cast with no critter: a post, a cradle and its shadow. Returns
+    where the rod's butt sits in it."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QLinearGradient, QPen
+
+    x, y, k = camera.point(ANGLER_AT[0] + 0.5, ANGLER_AT[1], ANGLER_AT[2])
+    top = (x + 0.12 * k, y - 1.15 * k)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(0, 0, 0, 70))
+    p.drawEllipse(QRectF(x - 0.5 * k, y - 0.1 * k, 1.0 * k, 0.2 * k))
+    steel = QLinearGradient(QPointF(x - 0.12 * k, 0), QPointF(x + 0.14 * k, 0))
+    for stop, shade in ((0.0, "#4a5056"), (0.45, "#c9d0d6"), (1.0, "#5b6269")):
+        steel.setColorAt(stop, QColor(shade))
+    p.setBrush(steel)
+    p.drawRoundedRect(QRectF(x - 0.3 * k, y - 0.12 * k, 0.6 * k, 0.16 * k), 0.05 * k, 0.05 * k)  # its foot plate
+    p.setPen(QPen(steel, max(1.5, 0.16 * k), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawLine(QPointF(x, y - 0.08 * k), QPointF(*top))
+    p.setPen(QPen(QColor("#2e3338"), max(1.5, 0.2 * k), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawLine(QPointF(top[0] - 0.1 * k, top[1] + 0.22 * k), QPointF(top[0] + 0.12 * k, top[1] - 0.18 * k))  # the cradle
+    p.setPen(Qt.PenStyle.NoPen)
+    return top[0], top[1], True
+
+
+def fishing_set(critter: str) -> dict:
+    """How a critter's fishing pictures are laid out, from <critter>-fishing.json beside them: {"foot": [x, y] (its
+    feet in the picture), "tall": the picture's height, "grip": {pose: [x, y]} (where it holds the rod in each
+    picture: paws, mouth, tail or whatever suits its body), "aim": {pose: degrees}, "over": true, false or
+    {pose: bool} (is the rod drawn in front of it)}. A set without the file holds the rod in front of its body."""
+    found = _SETS.get(critter)
+    if found is None:
+        found = {}
+        try:
+            import json
+
+            found = json.loads((ANGLER / f"{critter}-fishing.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        if not isinstance(found, dict):
+            found = {}
+        _SETS[critter] = found
+    return found
+
+
+def _angler(p, camera, pose: str, detail: float, lean: float = 0.0, squash: float = 0.0,
+            draw: bool = True, critter: str = ANGLER_DEFAULT) -> tuple[float, float, bool]:
+    """The angler on the dock, seen from behind, turned about its feet by `lean`. Returns where it holds the rod, and
+    whether the rod goes in front of it."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QImage
+
+    image = _ANGLERS.get((critter, pose))
+    if image is None:
+        image = QImage(str(ANGLER / f"{critter}-{pose}.webp"))
+        move = pose.rstrip("0123456789")
+        if image.isNull() and move in POSE_STAND_INS:
+            pose = POSE_STAND_INS[move] + pose[len(move):]
+            image = QImage(str(ANGLER / f"{critter}-{pose}.webp"))
+        if len(_ANGLERS) > 60:  # a couple of critters' sets at most are kept
+            _ANGLERS.clear()
+        _ANGLERS[(critter, pose)] = image
+    layout = fishing_set(critter)
+    high = float(layout.get("tall") or ANGLER_TALL)
+    wide_px = float(image.width() or 286)
+    foot = layout.get("foot") or (ANGLER_FOOT[0] * wide_px, ANGLER_FOOT[1] * high)
+    x, y, k = camera.point(*ANGLER_AT)
+    tall = ANGLER_TALL / ANGLER_PX * k
+    dot = tall / high  # screen dots for each of the picture's
+    grip = (layout.get("grip") or {}).get(pose)
+    over = layout.get("over", False)
+    over = bool(over.get(pose, False)) if isinstance(over, dict) else bool(over)
+    turn = math.radians(lean)
+    up = 1.0 - squash
+    if grip:
+        hx, hy = (grip[0] - foot[0]) * dot * (1 + squash * 0.6), (grip[1] - foot[1]) * dot * up
+    else:
+        hx, hy = ANGLER_HAND[0] * k * (1 + squash * 0.6), -ANGLER_HAND[1] * k * up
+    hand = (x + hx * math.cos(turn) - hy * math.sin(turn), y + hx * math.sin(turn) + hy * math.cos(turn), over)
+    if image.isNull() or not draw:
+        return hand
+    wide = wide_px * dot
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    for size, dark in ((0.40, 50), (0.27, 70)):  # its shadow on the boards, darkest right under it
+        p.setBrush(QColor(0, 0, 0, dark))
+        p.drawEllipse(QRectF(x - wide * size, y - tall * 0.05, wide * size * 2, tall * 0.1))
+    p.translate(x, y)
+    p.rotate(lean)
+    p.scale(1 + squash * 0.6, up)
+    p.drawImage(QRectF(-foot[0] * dot, -foot[1] * dot, wide, image.height() * dot), image)
+    p.restore()
+    return hand
+
+
+def _lure(p, at, long: float, turn: float = 0.0, look: str = "perch", hold=LURE_MIDDLE, water: float | None = None,
+          alpha: float = 1.0) -> tuple[float, float]:
+    """The lure: a painted minnow plug with a diving lip, split rings and two treble hooks, nose to the left where the
+    line ties. `hold` (a share of its picture) is put at `at` and it is turned about that point by `turn` degrees.
+    With `water` (the surface's height on screen) what is under it shows dimly, and a bright line marks where the
+    water meets it. Returns where the line ties, so the line always ends on its ring."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QPen
+
+    image = _LURES.get(look)
+    if image is None:
+        image = QImage(str(LURES / f"{look}.webp"))
+        _LURES[look] = image
+    tall = long / 0.87 * 220 / 380  # the lure fills 87 in 100 of its picture's width
+    wide = long / 0.87
+    angle = math.radians(turn)
+    dx, dy = (LURE_TIE[0] - hold[0]) * wide, (LURE_TIE[1] - hold[1]) * tall
+    tie = (at[0] + dx * math.cos(angle) - dy * math.sin(angle), at[1] + dx * math.sin(angle) + dy * math.cos(angle))
+    if image.isNull():
+        return tie
+    reach = wide + tall
+
+    def draw(top: float, bottom: float, see: float) -> None:
+        if bottom <= top:
+            return
+        p.save()
+        p.setClipRect(QRectF(at[0] - reach, top, 2 * reach, bottom - top), Qt.ClipOperation.IntersectClip)
+        p.setOpacity(see)
+        p.translate(at[0], at[1])
+        p.rotate(turn)
+        p.drawImage(QRectF(-hold[0] * wide, -hold[1] * tall, wide, tall), image)
+        p.restore()
+
+    if water is None:
+        draw(at[1] - reach, at[1] + reach, alpha)
+        return tie
+    draw(at[1] - reach, water, alpha)
+    draw(water, at[1] + reach, 0.34 * alpha)
+    half = math.sqrt(max(0.0, 1 - ((water - at[1]) / (0.21 * tall)) ** 2)) * 0.36 * wide  # the body is an oval, about
+    if half > 1.0:
+        p.setPen(QPen(QColor(255, 255, 255, int(190 * alpha)), max(1.2, 0.012 * wide), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        middle = at[0] + (0.47 - hold[0]) * wide * math.cos(angle)
+        p.drawArc(QRectF(middle - half, water - half * 0.09, 2 * half, half * 0.18), 180 * 16, 180 * 16)
+        p.drawLine(QPointF(middle - half, water), QPointF(middle - half * 0.82, water))
+    return tie
 
 
 def _shore(x: float, z: float) -> float:
@@ -1192,7 +1502,7 @@ PONDS = Path(__file__).resolve().parent / "assets" / "pond_cast" / "ponds"
 
 
 def _keep_scene(key: tuple, image):
-    if len(_SCENES) > 2:  # keep the look on screen and one more, not all 40
+    if len(_SCENES) > 4:  # keep the look on screen with its two cast views and a little more, not all 40
         _SCENES.pop(next(iter(_SCENES)))
     _SCENES[key] = image
     return image
@@ -1619,12 +1929,12 @@ def _base(v: dict[str, Any], settings: dict[str, Any], detail: float):
     if tourney:  # a tournament takes the board's place: time left and the leaders
         left, score, rows = tourney
         gold = QColor(RARITY["legendary"][2])
-        heading(board_y, "Tournament", gold, sg.clock(left))
+        heading(board_y, pg.SCORING.get(score, pg.SCORING["biggest"])[0], gold, sg.clock(left))
         if not rows:
             pen.text(QRectF(inner.x(), board_y + 40, inner.width(), 30),
-                     "Biggest catch wins" if score == "biggest" else "Most caught wins", 20, pen.dim)
+                     pg.SCORING.get(score, pg.SCORING["biggest"])[1].capitalize() + " wins", 20, pen.dim)
         for i, (name, points) in enumerate(rows):
-            row(board_y + 40 + i * 42, str(i + 1), medals[i % 3], name, f"{points} cm", gold)
+            row(board_y + 40 + i * 42, str(i + 1), medals[i % 3], name, str(points), gold)
     elif v.get("top"):
         heading(board_y, "This month")
         for i, (name, score) in enumerate(v["top"]):
@@ -1650,7 +1960,8 @@ def _how_line(settings: dict[str, Any]) -> str:
     return f"Type {word} · !fishhelp"
 
 
-def _drops(p, camera, seed: int, x: float, z: float, t: float, count: int = 10, power: float = 1.0) -> None:
+def _drops(p, camera, seed: int, x: float, z: float, t: float, count: int = 10, power: float = 1.0,
+           size: float = 1.0) -> None:
     """Water thrown up at (x, z) t seconds ago, falling back."""
     from sprigcast.core import lowpoly as lp
 
@@ -1661,33 +1972,7 @@ def _drops(p, camera, seed: int, x: float, z: float, t: float, count: int = 10, 
         if y < 0:
             continue
         qx, qy, qk = camera.point(x + vx * t, y, z + vz * t)
-        lp.orb(p, qx, qy, rng.uniform(0.22, 0.45) * qk, "#d6f1f6")
-
-
-def _bobber(p, camera, x: float, y: float, z: float) -> tuple[float, float, float]:
-    """A round float: glossy red on top, white below, a dark band and a little stem."""
-    from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QPen, QRadialGradient
-
-    sx, sy, k = camera.point(x, y + 0.5, z)
-    r = 0.98 * k
-    ball = QRectF(sx - r, sy - r, 2 * r, 2 * r)
-    p.setPen(QPen(QColor("#b01c1c"), 0.42 * k, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawLine(QPointF(sx, sy - r), QPointF(sx, sy - 1.42 * r))
-    p.setPen(Qt.PenStyle.NoPen)
-    for start, light, middle, dark in ((0, "#ff8a78", "#e22a24", "#8e1010"), (180, "#ffffff", "#f1efe8", "#8f9aa4")):
-        shade = QRadialGradient(QPointF(sx - 0.35 * r, sy - 0.45 * r), 1.75 * r)
-        shade.setColorAt(0.0, QColor(light))
-        shade.setColorAt(0.45, QColor(middle))
-        shade.setColorAt(1.0, QColor(dark))
-        p.setBrush(shade)
-        p.drawChord(ball, start * 16, 180 * 16)
-    p.setPen(QPen(QColor(34, 30, 32), max(1.0, 0.16 * k)))
-    p.drawLine(QPointF(sx - r * 0.97, sy), QPointF(sx + r * 0.97, sy))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(255, 255, 255, 210))
-    p.drawEllipse(QPointF(sx - 0.36 * r, sy - 0.48 * r), 0.2 * r, 0.13 * r)
-    return sx, sy, k
+        lp.orb(p, qx, qy, rng.uniform(0.22, 0.45) * qk * size, "#d6f1f6")
 
 
 # How each rod looks: (dark edge, wood, light edge, grip, wrapping, metal, thickness at the butt)
@@ -1700,19 +1985,25 @@ ROD_LOOKS = {"twig": ("#3f2a17", "#7d5836", "#b48a5c", "#5e4128", "#c9b083", "#8
 ROD_FLEX = {"twig": 2.0, "bamboo": 2.3, "willow": 2.7, "moon": 2.5}  # higher keeps the butt stiffer, the tip whippier
 
 
-def _rod(p, base, rest, tip, kind: str) -> tuple[float, float]:
-    """The angler's rod, from the dock to its tip: it thins as it goes, with a grip, a reel, wrappings and line rings.
-    `rest` is where its tip sits with nothing on the line and `tip` where the pull has taken it: the butt stays put
-    and the rod curves over more and more toward the tip, like a real blank under load."""
-    from PySide6.QtCore import QPointF, Qt
-    from PySide6.QtGui import QColor, QPen, QPolygonF, QRadialGradient
+RODS_ART = Path(__file__).resolve().parent / "assets" / "pond_cast" / "rods"
+ROD_PICTURE = (15.0, 770.0, 35.0)  # in a rod's picture (800 x 100): where its butt and tip are, and how far down its middle
+_RODS: dict[str, Any] = {}
 
-    dark, wood, light, grip, wrap, metal, thick = ROD_LOOKS.get(kind, ROD_LOOKS["twig"])
+
+def _rod(p, base, rest, tip, kind: str) -> tuple[float, float]:
+    """The angler's rod, from its butt to its tip, in the same realistic finish as the lure and the ponds: a picture
+    of a straight rod (tools/fish_art/rods.py: grip, reel seat, spinning reel, wraps and guides) cut into slices and
+    laid along a curve. `rest` is where its tip sits with nothing on the line and `tip` where the pull has taken it:
+    the butt stays put and the rod curves over more and more toward the tip, like a real blank under load. Returns
+    where the tip really is (a bent rod is no longer than a straight one)."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage
+
+    kind = kind if kind in ROD_FLEX else "twig"
     ax, ay = base[0], base[1]
     ux, uy, px, py = rest[0] - ax, rest[1] - ay, tip[0] - rest[0], tip[1] - rest[1]
-    flex = ROD_FLEX.get(kind, 2.3)
-    steps = 28
-    reach, run, last = 1.0, 0.0, (ax, ay)  # a bent rod is no longer than a straight one: stop where its length runs out
+    flex = ROD_FLEX[kind]
+    reach, run, last = 1.0, 0.0, (ax, ay)  # stop where its length runs out
     full = math.hypot(ux, uy) * 1.03
     for i in range(1, 49):
         t = i / 48
@@ -1722,63 +2013,34 @@ def _rod(p, base, rest, tip, kind: str) -> tuple[float, float]:
             reach = (i - 1 + (full - run) / (step or 1.0)) / 48
             break
         run, last = run + step, here
-    places = []  # (x, y, the way across, half as thick)
+    steps = 36
+    places = []
     for i in range(steps + 1):
         t = i / steps * reach
-        x, y = ax + ux * t + px * t ** flex, ay + uy * t + py * t ** flex
-        dx, dy = ux + px * flex * t ** (flex - 1), uy + py * flex * t ** (flex - 1)
-        long = math.hypot(dx, dy) or 1.0
-        half = thick / 2 * (1 - i / steps) ** 0.8 + 0.55
-        if kind == "twig":  # knobbly
-            half *= 1 + 0.14 * math.sin(i * 1.9) * (1 - i / steps)
-        elif kind == "bamboo" and i % 6 == 0:  # its joints
-            half *= 1.28
-        places.append((x, y, -dy / long, dx / long, half))
-
-    def strip(first: int, last: int, low: float, high: float, colour, more: float = 0.0) -> None:
-        part = places[first:last + 1]
-        shape = [QPointF(x + nx * (h + more) * low, y + ny * (h + more) * low) for x, y, nx, ny, h in part]
-        shape += [QPointF(x + nx * (h + more) * high, y + ny * (h + more) * high) for x, y, nx, ny, h in reversed(part)]
-        p.setBrush(QColor(colour))
-        p.drawPolygon(QPolygonF(shape))
-
-    flip = 1 if places[0][2] < 0 else -1  # the light comes from the left
-    p.setPen(Qt.PenStyle.NoPen)
-    strip(0, steps, -1, 1, dark)
-    strip(0, steps, flip * -0.55, flip * 0.95, wood)
-    strip(0, steps, flip * 0.25, flip * 0.72, light)
-    strip(0, 5, -1, 1, QColor(grip).darker(150), 1.5)
-    strip(0, 5, flip * -0.45, flip * 0.95, grip, 1.5)
-    strip(0, 5, flip * 0.3, flip * 0.7, QColor(grip).lighter(140), 1.5)
-    for at in (5, 11, 17, 22, 26):  # thread wrapped round, holding a ring for the line
-        strip(at, at + 1, -1, 1, wrap, 0.45)
-        x, y, nx, ny, h = places[at]
-        if at > 5:
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(metal), 1.1))
-            p.drawEllipse(QPointF(x - flip * nx * (h + 1.9), y - flip * ny * (h + 1.9)), 1.8, 1.8)
-            p.setPen(Qt.PenStyle.NoPen)
-    x, y, nx, ny, h = places[7]  # the reel under the rod: a foot, a round spool and its handle
-    rx, ry = x - flip * nx * (h + 5.0), y - flip * ny * (h + 5.0)
-    p.setPen(QPen(QColor(metal).darker(150), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawLine(QPointF(x, y), QPointF(rx, ry))
-    p.setPen(Qt.PenStyle.NoPen)
-    shade = QRadialGradient(QPointF(rx - 2, ry - 2.4), 9)
-    shade.setColorAt(0.0, QColor(metal).lighter(150))
-    shade.setColorAt(0.5, QColor(metal))
-    shade.setColorAt(1.0, QColor(metal).darker(230))
-    p.setBrush(shade)
-    p.drawEllipse(QPointF(rx, ry), 6.0, 6.0)
-    p.setBrush(QColor(28, 26, 30, 170))
-    p.drawEllipse(QPointF(rx, ry), 3.5, 3.5)
-    p.setBrush(QColor(metal).lighter(135))
-    p.drawEllipse(QPointF(rx, ry), 1.5, 1.5)
-    p.setPen(QPen(QColor(metal).lighter(120), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawLine(QPointF(rx, ry), QPointF(rx + 5.6, ry + 4.2))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(grip).darker(120))
-    p.drawEllipse(QPointF(rx + 6.0, ry + 4.5), 1.9, 1.9)
-    return places[-1][0], places[-1][1]
+        places.append((ax + ux * t + px * t ** flex, ay + uy * t + py * t ** flex))
+    image = _RODS.get(kind)
+    if image is None:
+        image = QImage(str(RODS_ART / f"{kind}.webp"))
+        _RODS[kind] = image
+    if image.isNull() or full < 2.0:
+        return places[-1]
+    butt, end, middle = ROD_PICTURE
+    each = (end - butt) / steps  # of the picture, per slice
+    fat = max(full / (end - butt), 0.42)  # seen small, it keeps enough thickness to read
+    high = image.height()
+    for i in range(steps):
+        (x0, y0), (x1, y1) = places[i], places[i + 1]
+        long = math.hypot(x1 - x0, y1 - y0)
+        first = butt + each * i - (butt if i == 0 else 0.0)  # the first slice takes the butt cap with it
+        wide = each + (butt if i == 0 else 0.0) + (image.width() - end if i == steps - 1 else 0.0)
+        scale = long / each
+        p.save()
+        p.translate(x0, y0)
+        p.rotate(math.degrees(math.atan2(y1 - y0, x1 - x0)))
+        p.drawImage(QRectF(-(butt * scale if i == 0 else 0.0), -middle * fat, wide * scale + 0.7, high * fat),
+                    image, QRectF(first, 0.0, wide + 0.7 / scale, high))
+        p.restore()
+    return places[-1]
 
 
 def _line(p, tip, end, sag: float, alpha: int = 170, shake: float = 0.0, tint=None) -> None:
@@ -1805,13 +2067,13 @@ def _line(p, tip, end, sag: float, alpha: int = 170, shake: float = 0.0, tint=No
 LAND = (-4.0, -1.5)  # where a fish is brought in to, off the end of the dock
 
 
-def _fish_at(clock: float, share: float, ice: bool = False) -> tuple[float, float]:
+def _fish_at(clock: float, share: float, ice: bool = False, come: float = 0.85) -> tuple[float, float]:
     """Where a hooked fish is: it runs from side to side, and comes in toward the dock as the reeling goes (share 0-1).
     Under ice it can only tug at the hole."""
     share = max(0.0, min(1.0, share))
     if ice:
         return BOBBER[0] + 0.5 * math.sin(clock * 7.0), BOBBER[2] + 0.3 * math.sin(clock * 5.0 + 1.0)
-    cx, cz = BOBBER[0] + (LAND[0] - BOBBER[0]) * share * 0.85, BOBBER[2] + (LAND[1] - BOBBER[2]) * share * 0.85
+    cx, cz = BOBBER[0] + (LAND[0] - BOBBER[0]) * share * come, BOBBER[2] + (LAND[1] - BOBBER[2]) * share * come
     run = 7.5 * (1 - 0.6 * share)
     return (cx + run * (math.sin(clock * 1.9) + 0.3 * math.sin(clock * 4.3 + 1.0)),
             cz + 0.42 * run * math.sin(clock * 1.3 + 0.8))
@@ -2108,7 +2370,7 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
     p.restore()
 
 
-def _weather(p, box, v: dict[str, Any]) -> None:
+def _weather(p, box, v: dict[str, Any], camera=None) -> None:
     """Rain with rings where it lands, a storm's heavier slanted rain and lightning, snow in three depths, drifting
     fog banks, and wind: streaks, blown leaves and ruffled water. A few dozen plain shapes each, nothing blurred."""
     from PySide6.QtCore import QPointF, QRectF, Qt
@@ -2116,13 +2378,17 @@ def _weather(p, box, v: dict[str, Any]) -> None:
 
     weather, clock = v.get("weather", "clear"), float(v.get("clock") or 0.0)
     w, h, x0, y0 = box.width(), box.height(), box.x(), box.y()
-    camera = _camera()
+    camera = camera or _camera()
     open_water = not (v.get("season") == "winter" and v.get("spot") != "cove")  # not iced over
 
     def on_water(rng: random.Random) -> tuple[float, float, float]:
-        """A place on the pond (and how big things look there), spread evenly over it."""
+        """A place on the pond (and how big things look there), spread evenly over it; off the picture when it is
+        behind the camera."""
         turn, out = rng.uniform(0, math.tau), math.sqrt(rng.uniform(0.0, 0.72))
-        return camera.point(POND_A * out * math.cos(turn), 0.0, POND_B * out * math.sin(turn))
+        spot = (POND_A * out * math.cos(turn), 0.0, POND_B * out * math.sin(turn))
+        if float(camera.project((spot,))[1][0]) < 2.0:
+            return -9999.0, -9999.0, 0.0
+        return camera.point(*spot)
 
     if weather in ("rain", "storm"):
         storm = weather == "storm"
@@ -2474,7 +2740,7 @@ def _small_bobber(p, circle, phase: str, at: float, clock: float, bite_in: float
 
 
 def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image) -> None:
-    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 
     from sprigcast.core import lowpoly as lp
@@ -2490,18 +2756,34 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
     window.addRoundedRect(box, 30, 30)
     p.save()
     p.setClipPath(window)
-    camera = _camera()
     bx, _by, bz = BOBBER
     ice = v.get("season") == "winter" and v.get("spot") != "cove"  # fishing through a hole
     phase, at, clock = v.get("phase", "idle"), float(v.get("at") or 0.0), float(v.get("clock") or 0.0)
+    view = view_of(phase) if v.get("name") and settings.get("cast_views", True) else ""
+    if view:
+        plate = _view_picture(detail, v["spot"], v["season"], v["time"], view)
+        if plate is None:
+            view = ""
+        else:
+            p.drawImage(box, plate)
+            tint = {"fog": (226, 232, 230, 70), "rain": (40, 54, 70, 60), "storm": (40, 54, 70, 100),
+                    "snow": (214, 226, 240, 44), "wind": (206, 214, 200, 22)}.get(v.get("weather", "clear"))
+            if tint:
+                p.fillRect(box, QColor(*tint))
+    camera = _camera(view)
+    near = view == "close"
+    small = 0.55 if near else 1.0  # close at the float, things are drawn at their true size, not the sign-sized ones
     banner: list[tuple[str, float, Any, Any]] = []
     bar = None
     word = "!" + (str(settings.get("command") or "cast").strip().lstrip("!") or "cast")
     card = False
-    if v.get("name"):  # the rod leans out from the dock's end; it bends and turns toward a fish that pulls
-        base = camera.point(DOCK_X + 0.5, 1.7, DOCK_END - 1.0)
+    if v.get("name"):  # the angler stands on the dock with the rod; it bends and turns toward a fish that pulls
+        look = ROD_LURES.get(v.get("rod") or "twig", "perch")
+        long = LURE_LONG * small  # the lure's length in game units
+        rod_tip = ROD_TIPS.get(view, ROD_TIP)
         bend, lean = 0.0, 0.0
         fx, fz = bx, bz
+        heave = 0.0
         if phase == "cast":
             bend = -3.4 * math.sin(min(1.0, at / 0.3) * math.pi) if at < 0.3 else \
                 2.6 * math.exp(-(at - 0.3) * 6.0) * math.sin((at - 0.3) * 14.0 + 1.2)  # back, then it whips forward
@@ -2512,10 +2794,14 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
         elif phase == "fight":
             progress, need, left, helpers, rarity = v["fight"]
             share = min(1.0, progress / need) if need else 0.25
-            fx, fz = _fish_at(clock, share, ice)
+            come = 0.12 if view == "fight" else 0.85  # seen from the dock, it stays out in front of the angler
+            fx, fz = _fish_at(clock, share, ice, come)
+            heave = tug(clock)
             far = min(1.3, math.hypot(fx - ROD_TIP[0], fz - ROD_TIP[2]) / 13.0)
-            bend = 2.2 + 2.2 * far + 0.3 * math.sin(clock * 15.0) + 0.5 * math.sin(clock * 2.3) * far
+            bend = 2.0 + 1.8 * far + 1.9 * heave + 0.25 * math.sin(clock * 15.0)
             lean = (fx - ROD_TIP[0]) * 0.3
+            if view == "fight":  # seen close, the same pull is a smaller share of the rod
+                bend, lean = bend * 0.5, lean * 0.3
         elif phase == "bite":
             bend = 3.0 * min(1.0, at / 0.2)
         elif phase == "leap":
@@ -2527,72 +2813,127 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
             sway = 0.28 * math.sin(clock * 3.1) + 0.14 * math.sin(clock * 7.3)
         elif phase in ("wait", "idle"):
             sway = 0.06 * math.sin(clock * 1.7)
-        rest = camera.point(*ROD_TIP)
-        tip = camera.point(ROD_TIP[0] + bend * 0.62 + lean + sway, ROD_TIP[1] - bend * (1.0 if bend > 0 else 0.6),
-                           ROD_TIP[2] + bend * 0.25)
-        tip = (*_rod(p, base, rest, tip, v.get("rod") or "twig"), tip[2])
+        rest = camera.point(*rod_tip)
+        tip = camera.point(rod_tip[0] + bend * 0.62 + lean + sway, rod_tip[1] - bend * (1.0 if bend > 0 else 0.6),
+                           rod_tip[2] + bend * 0.25)
+
+        def draw_rod() -> None:  # in the angler's hand; seen close from behind it is drawn bigger, like the angler
+            nonlocal tip
+            grow = max(1.0, camera.point(*ANGLER_AT)[2] / 24.0)
+            p.save()
+            p.translate(hand[0], hand[1])
+            p.scale(grow, grow)
+            end = _rod(p, (0.0, 0.0), ((rest[0] - hand[0]) / grow, (rest[1] - hand[1]) / grow),
+                       ((tip[0] - hand[0]) / grow, (tip[1] - hand[1]) / grow), v.get("rod") or "twig")
+            p.restore()
+            tip = (hand[0] + end[0] * grow, hand[1] + end[1] * grow, tip[2])
+
+        hand = (0.0, 0.0, False)
+        def draw_angler() -> None:
+            nonlocal hand
+            pose, tilt, squash = angler_pose(phase, at, clock)
+            who = str(v.get("angler", ANGLER_DEFAULT))
+            if not who:  # nobody's critter: the rod stands in a holder on the dock
+                hand = _rod_holder(p, camera)
+                draw_rod()
+                return
+            hand = _angler(p, camera, pose, detail, tilt, squash, False, who)
+            if hand[2]:  # this critter's set says the rod shows in front of it here
+                _angler(p, camera, pose, detail, tilt, squash, True, who)
+                draw_rod()
+            else:  # held in front of its body: from behind, the body hides the grip
+                draw_rod()
+                _angler(p, camera, pose, detail, tilt, squash, True, who)
+
+        if not near and phase != "fight":  # close at the lure the angler and rod are out of the picture
+            draw_angler()  # (in a fight it is drawn after the water, which it stands in front of)
         gear = pg.RODS.get(v.get("rod") or "twig", pg.RODS["twig"])[0]
         if v.get("bait") in pg.BAIT:
             gear += f" · {pg.BAIT[v['bait']][0]}"
-        if phase == "cast":  # the bobber flies out in an arc, the line trailing loose behind it, and lands with a splash
+        if phase == "cast":  # the lure flies out in an arc, the line trailing loose behind it, and lands with a splash
             u = _ease_out(at / pg.CAST_S)
-            x = ROD_TIP[0] + (bx - ROD_TIP[0]) * u
-            z = ROD_TIP[2] + (bz - ROD_TIP[2]) * u
-            y = ROD_TIP[1] * (1 - u) + 7.0 * math.sin(u * math.pi)
-            end = _bobber(p, camera, x, y, z)
-            _line(p, tip, (end[0], end[1] - 0.9 * end[2]), -18 * math.sin(u * math.pi) + 22 * u, 190, 5 * math.sin(at * 14) * (1 - u))
+            x = rod_tip[0] + (bx - rod_tip[0]) * u
+            z = rod_tip[2] + (bz - rod_tip[2]) * u
+            y = rod_tip[1] * (1 - u) + 7.0 * math.sin(u * math.pi)
+            sx, sy, k = camera.point(x, y + 0.2, z)
+            tie = _lure(p, (sx, sy), long * k, -38 + 80 * u + 10 * math.sin(at * 23), look)
+            _line(p, tip, tie, -18 * math.sin(u * math.pi) + 22 * u, 190, 5 * math.sin(at * 14) * (1 - u))
             banner = [(f"{v['name']} cast a line!", 28, pen.text_color, QFont.Weight.Black), (gear, 20, pen.dim, QFont.Weight.DemiBold)]
         elif phase == "wait":
-            bob = 0.16 * math.sin(clock * 3.7) - dip
-            for i in range(3):  # rings spread from the bobber
+            twitch = math.exp(-((clock % 2.6) / 0.22) ** 2) if dip < 0.05 else 0.0  # now and then the angler twitches it
+            bob = 0.1 * math.sin(clock * 3.7) - 1.1 * dip
+            lx = bx - 0.7 * small * twitch
+            for i in range(3):  # rings spread from the lure
                 grow = ((clock * 0.45 + i / 3) % 1.0)
-                _ring(p, camera, bx, bz, 1.6 + grow * 6.5, int(150 * (1 - grow)), 1.8)
+                _ring(p, camera, lx, bz, 1.6 + grow * 6.5, int(150 * (1 - grow)), 1.8)
             if at < 0.6:
-                _drops(p, camera, 11, bx, bz, at, 9, 0.8)
+                _drops(p, camera, 11, bx, bz, at, 9, 0.8 * small, small * small)
                 _ring(p, camera, bx, bz, 2 + at * 10, int(200 * (1 - at / 0.6)), 2.5)
             if dip > 0.05:
                 _ring(p, camera, bx, bz, 1.2 + dip * 3, int(220 * min(1.0, dip * 2)), 2.2)
-            end = _bobber(p, camera, bx, bob, bz)
-            settle = min(1.0, at / 0.8)  # the line settles after the cast, sways in the breeze, and twitches at a nibble
-            sag = 22 + 12 * settle + 4.5 * math.sin(clock * 1.1) - 30 * min(1.0, dip * 1.6)
-            _line(p, tip, (end[0], end[1] - 0.9 * end[2]), sag, 185, 2.2 * math.sin(clock * 0.9 + 1) + 6 * dip * math.sin(clock * 30))
+            if near and not ice:  # something dark noses up to the lure before each nibble, and at the bite
+                for n in (1.6, 0.7, 0.0):
+                    come = 1 - min(1.0, abs(bite_in - n - 0.25) / 0.9)
+                    if come > 0:
+                        lp.shadow(p, camera, bx + 1.2 + (1 - come) * 5.0, -0.3, bz + 0.8 + (1 - come) * 2.5,
+                                  1.3 + 0.5 * come, int(170 * come))
+            wx, wy, k = camera.point(lx, 0.0, bz)
+            settle = min(1.0, at / 0.8)  # it plunges in after the cast and bobs back up; a nibble tips its tail down
+            plunge = 0.9 * math.exp(-at * 5.0) * math.cos(at * 9.0)
+            tie = _lure(p, (wx, wy - (bob - plunge) * small * k - 0.03 * long * k), long * k,
+                        3 * math.sin(clock * 2.1) - 16 * twitch + 24 * min(1.0, dip * 2), look, water=wy)
+            sag = 22 + 12 * settle + 4.5 * math.sin(clock * 1.1) - 30 * min(1.0, dip * 1.6) - 26 * twitch
+            _line(p, tip, tie, sag, 185, 2.2 * math.sin(clock * 0.9 + 1) + 6 * dip * math.sin(clock * 30))
             banner = [(f"{v['name']} is fishing…", 28, pen.text_color, QFont.Weight.Bold), (gear, 20, pen.dim, QFont.Weight.DemiBold)]
-        elif phase == "bite":
-            under = min(1.0, at / 0.15)
+        elif phase == "bite":  # the lure is snatched under and dragged off, the line going tight
+            under = _ease_out(min(1.0, at / 0.22))
             _ring(p, camera, bx, bz, 2.4 + (clock * 9) % 4.0, 160, 2.4)
             _ring(p, camera, bx, bz, 5.0 + (clock * 7) % 4.0, 90)
-            _drops(p, camera, 12, bx, bz, at, 12, 1.0)
-            end = _bobber(p, camera, bx, -0.35 - 0.6 * under, bz)
-            _line(p, tip, (end[0], end[1] - 0.5 * end[2]), 26 * (1 - under), 220, 1.6 * math.sin(clock * 38))
-            sx, sy, k = camera.point(bx, 6.5, bz)
+            if near and not ice:
+                lp.shadow(p, camera, bx + 0.9 + 0.8 * under, -0.3, bz + 0.4, 1.9, 190)
+            wx, wy, k = camera.point(bx + 0.9 * small * under + 0.12 * small * math.sin(at * 31), 0.0, bz)
+            tie = _lure(p, (wx, wy + (1.5 * under - 0.03) * small * k * 0.9 + 0.05 * long * k * under), long * k,
+                        -34 * under + 5 * math.sin(at * 27), look, water=wy, alpha=1.0 - 0.25 * under)
+            _drops(p, camera, 12, bx, bz, at, 14, 1.0 * small, small * small)
+            _line(p, tip, tie, 26 * (1 - under), 220, 1.6 * math.sin(clock * 38))
+            sx, sy, k = camera.point(bx, 6.5 if not near else 1.9, bz)
             _alert(p, pen, sx, sy - 10 + 4 * math.sin(at * 18), _pop(at / 0.25) * (1.0 if at < 0.9 else max(0.0, (1.1 - at) / 0.2)),
                    QColor("#ffd24a"))
             banner = [("A bite!", 30, QColor("#ffd24a"), QFont.Weight.Black), (gear, 20, pen.dim, QFont.Weight.DemiBold)]
         elif phase == "fight":
             tint = QColor(RARITY.get(rarity, RARITY["common"])[2])
             big = {"common": 0.0, "uncommon": 0.3, "rare": 0.6, "epic": 0.9, "legendary": 1.3}.get(rarity, 0.5)
-            ahead = _fish_at(clock + 0.1, share, ice)
+            ahead = _fish_at(clock + 0.1, share, ice, come)
             hx, hz = ahead[0] - fx, ahead[1] - fz
-            long = math.hypot(hx, hz) or 1.0
-            hx, hz = hx / long, hz / long
+            long_way = math.hypot(hx, hz) or 1.0
+            hx, hz = hx / long_way, hz / long_way
             for n in range(1, 6):  # its wake: rings left behind where it has just been
                 if ice:
                     break
-                wx, wz = _fish_at(clock - 0.14 * n, share)
+                wx, wz = _fish_at(clock - 0.14 * n, share, False, come)
                 _ring(p, camera, wx, wz, 0.9 + 0.55 * n, int(120 * (1 - n / 6)), 1.4)
-            if not ice:  # the fish, dark under the water: body and tail
+            if not ice:  # the fish, dark under the water: body and a tail that beats harder as it surges
+                beat = math.sin(clock * (9.0 + 9.0 * heave)) * (0.5 + 0.7 * heave)
                 lp.shadow(p, camera, fx, -0.3, fz, 2.8 + big, 210)
-                lp.shadow(p, camera, fx - hx * (2.2 + big), -0.3, fz - hz * (2.2 + big),
+                lp.shadow(p, camera, fx - hx * (2.2 + big) - hz * beat, -0.3, fz - hz * (2.2 + big) + hx * beat,
                           1.8 + 0.6 * big, 170)
-            burst = clock / 1.1  # now and then it thrashes at the top
+            burst = clock / 1.1  # now and then it thrashes at the top; a surge throws water too
             _drops(p, camera, int(burst), fx, fz, (burst % 1.0) * 1.1, 9, 0.75 if not ice else 0.45)
+            if heave > 0.55:
+                _drops(p, camera, int(clock * 2.3 / math.tau), fx, fz, (heave - 0.55) * 0.9, 12, 0.9 if not ice else 0.5)
+                _ring(p, camera, fx, fz, 2.0 + 5.0 * (heave - 0.55), int(200 * (1 - heave) + 40), 2.2)
             if not ice:
                 _ring(p, camera, fx, fz, 1.0 + 0.35 * math.sin(clock * 9), 210, 1.8)
-            end = camera.point(fx, -0.1, fz)
+            draw_angler()
+            end = camera.point(fx - hx * 0.4, -0.1, fz - hz * 0.4)
             close = max(0.0, 1 - left / 4.0) if need else 0.0  # the line reddens when time is nearly up
             strain = QColor(255, int(255 - 150 * close), int(255 - 170 * close))
-            _line(p, tip, end, 0, 235, 1.3 + 1.6 * close, strain)
-            sx, sy, _k = camera.point(fx, 6.0, fz)
+            _line(p, tip, end, 0, 235, 0.8 + 1.8 * heave + 1.6 * close, strain)
+            p.setPen(QPen(QColor(255, 255, 255, 210), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            cut = 3.0 + 0.16 * end[2]  # the little V where the line cuts the water
+            p.drawLine(QPointF(end[0], end[1]), QPointF(end[0] + cut, end[1] - cut * 0.3))
+            p.drawLine(QPointF(end[0], end[1]), QPointF(end[0] + cut, end[1] + cut * 0.3))
+            sx, sy, _k = camera.point(fx, 3.2 if view == "fight" else 6.0, fz)
             if at < 1.0:
                 _alert(p, pen, sx, sy - 10 + 4 * math.sin(at * 18), _pop(at / 0.25) * (1.0 if at < 0.9 else max(0.0, (1.1 - at) / 0.2)), tint)
             reel = "!" + _reel_word(settings)
@@ -2619,7 +2960,6 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
                 turn = math.radians(-64 + 58 * u + 9 * math.sin(at * 34))
                 grow = 0.55 + 0.45 * u
                 mouth = (sx - math.cos(turn) * size * 0.44 * grow, sy - math.sin(turn) * size * 0.44 * grow)
-                _line(p, tip, mouth if picture is not None else (sx, sy), 0, 230, 1.2)
                 if picture is not None:
                     p.save()
                     p.translate(sx, sy)
@@ -2628,6 +2968,10 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
                     tall = size * picture.height() / picture.width()
                     p.drawImage(QRectF(-size / 2, -tall / 2, size, tall), picture)
                     p.restore()
+                else:
+                    mouth = (sx, sy)
+                mouth = _lure(p, mouth, 30 + 16 * grow, math.degrees(turn) + 62, look, hold=LURE_MOUTH)  # in its lip
+                _line(p, tip, mouth, 0, 230, 1.2)
                 _drops(p, camera, 14, x, z, at * 0.7, 8, 0.5)  # water running off it
             card = True
             curio = bool(caught.get("curio"))
@@ -2643,15 +2987,15 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
             hang = (tip[0] + 10 + 26 * math.exp(-at * 3.0) * math.sin(at * 20), tip[1] + (64 if how == "snapped" else 118))
             end = (was[0] + (hang[0] - was[0]) * back, was[1] + (hang[1] - was[1]) * back)
             _line(p, tip, end, 30 * math.sin(back * math.pi), 190, 9 * math.exp(-at * 2.5) * math.sin(at * 26))
-            if how != "snapped":  # the empty hook swings on the end
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.setPen(QPen(QColor(220, 226, 230, 220), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                p.drawArc(QRectF(end[0] - 5, end[1] - 2, 9, 9), 0, -200 * 16)
+            if how != "snapped":  # the lure comes back with nothing on it, swinging on the end
+                swing = 90 - 70 * (1 - back) + 24 * math.exp(-at * 2.0) * math.sin(at * 9.0)
+                _lure(p, end, LURE_LONG * 0.8 * camera.point(*ROD_TIP)[2], swing, look, hold=LURE_TIE)
             _ring(p, camera, gone_x, gone_z, 3.0 + at * 5, int(150 * max(0.0, 1 - at / 2.5)), 2.0)
             if not ice:
                 lp.shadow(p, camera, gone_x + at * 4.5, -0.5, gone_z + at * 1.5, 4.0, int(110 * max(0.0, 1 - at / 3)))
             if how == "snapped" and not ice:  # the bobber drifts away on its own
-                _bobber(p, camera, gone_x + at * 1.2, 0.12 * math.sin(clock * 3.7), gone_z - at * 0.5)
+                wx, wy, k = camera.point(gone_x + at * 1.2, 0.0, gone_z - at * 0.5)
+                _lure(p, (wx, wy - 0.1 * k * math.sin(clock * 3.7)), LURE_LONG * k, 4 * math.sin(clock * 2.1), look, water=wy)
             shake = 6 * math.exp(-at * 4) * math.sin(at * 40)
             words = "SNAP! The line broke" if how == "snapped" else "It got away…"
             sign = QRectF(box.x() + 90 + shake, box.y() + 132, box.width() - 180, 84)
@@ -2666,7 +3010,45 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
         how = "use channel points or type " + word if settings.get("twitch_reward_id") or \
             settings.get("kick_reward_id") else "type " + word
         banner = [(f"The pond is quiet. To fish, {how}", 26, pen.text_color, QFont.Weight.Bold)]
-    _weather(p, box, v)
+        biting = [f for f in pg.pool(v["spot"], v["season"], v["time"], v.get("weather", "")) if not ROW_BY_ID[f]["curio"]]
+        turn = int(v.get("idle", 0))
+        if biting and turn % 3:  # what is biting right now, or who leads the month: a reason to cast
+            rng = random.Random(turn * 7919)
+            if turn % 3 == 1 or not v.get("top"):
+                names = [ROW_BY_ID[f]["name"] for f in rng.sample(biting, min(3, len(biting)))]
+                line = "Biting now: " + ", ".join(names)
+            else:
+                line = f"{v['top'][0][0]} leads the month with {v['top'][0][1]:,} Leaves"
+            banner = [(line, 26, pen.text_color, QFont.Weight.Bold), (f"To fish, {how}", 20, pen.dim, QFont.Weight.DemiBold)]
+        if v.get("jump") and biting and not ice:  # a fish leaps clear of the water and drops back in
+            index, t = v["jump"]
+            rng = random.Random(index * 104729 + 7)
+            small_ones = [f for f in biting if pg.type_of(pg.kind_of(f) or f) == "fish"  # fish jump; crabs don't
+                          and ROW_BY_ID[f].get("cm", (20, 40))[1] <= 150] or biting
+            fish = rng.choice(small_ones)
+            jx, jz, way = rng.uniform(-13.0, 15.0), rng.uniform(-5.0, 7.0), rng.choice((-1, 1))
+            u = t / JUMP_S * 1.25  # in the air for the first four fifths, then only its rings
+            if u < 1.0:
+                x = jx + way * 3.2 * u
+                sx, sy, k = camera.point(x, 5.0 * math.sin(u * math.pi), jz)
+                picture = _fish_image({"id": fish}, int(96 * detail))
+                if picture is not None:
+                    wide = 3.6 * k
+                    tall = wide * picture.height() / picture.width()
+                    p.save()
+                    p.translate(sx, sy)
+                    if way > 0:  # the pictures face left
+                        p.scale(-1, 1)
+                    p.rotate(-62 * math.cos(u * math.pi))
+                    p.drawImage(QRectF(-wide / 2, -tall / 2, wide, tall), picture)
+                    p.restore()
+                _drops(p, camera, index, jx, jz, t, 9, 0.7)
+            _ring(p, camera, jx, jz, 1.0 + t * 7.0, int(190 * max(0.0, 1 - t / JUMP_S)), 2.0)
+            if u > 0.95:
+                down = t - 0.95 * JUMP_S / 1.25
+                _ring(p, camera, jx + way * 3.2, jz, 1.0 + down * 9.0, int(210 * max(0.0, 1 - down / 0.4)), 2.2)
+                _drops(p, camera, index + 1, jx + way * 3.2, jz, down, 10, 0.8)
+    _weather(p, box, v, camera)
     if v.get("sheet"):
         banner = []
         _sheet(p, pen, box, v["sheet"], detail)
@@ -2689,21 +3071,26 @@ def sample_view() -> dict[str, Any]:
 @register(KIND)
 class PondCastSource(Source):
     label = "Pond Cast"
-    defaults = {"command": "cast", "cast_cost": 25, "twitch_chat_too": False, "bits_per_cast": 100, "bits_many": True,
+    defaults = {"command": "cast", "cast_cost": 25, "twitch_chat_too": True, "cast_views": True, "idle_life": True,
+                "bits_per_cast": 100, "bits_many": True,
                 "sub_casts": 1, "gift_casts": 1, "cast_delay_s": 0, "card_size": "full", "hide_idle": False,
                 "weather": "auto", "frenzy_every_min": 20, "rare_boost": 100, "own_folder": "",
-                "cast_wait_s": 60, "only_live": True, **sg.PLACE_DEFAULTS, "give_leaves": True,
+                "cast_wait_s": 60, "only_live": True, **sg.PLACE_DEFAULTS, "play_tiktok": True, "give_leaves": True,
                 "spot": "rotate", "spot_minutes": 30, "say_spot": True, "price_scale": 100, "page_bonus": 250,
                 "season": "auto", "daytime": "auto", "day_from": 6, "night_from": 19,
                 "fights": True, "snaps": True, "reel_command": "reel", "fight_reels": 100, "fight_time": 100,
                 "help_leaves": 5, "help_share": 50, "show_book": True,
-                "tournament_min": 5, "tournament_score": "biggest", "tournament_prizes": "300, 150, 75",
+                "tournament_min": 5, "tournament_score": "limit", "tournament_prizes": "300, 150, 75",
+                "tournament_big_fish": 100,
                 "tournament_wait_s": 20, "auto_tournament_min": 0,
                 "say_catches": True, "monthly_reset": True, "say_winner": True, "title": "Pond Cast",
                 **sg.LOOK_DEFAULTS}
     choices = {"card_size": [("full", "Full Pond"), ("small", "Small Strip")],
                "spot": [("rotate", "Move On Its Own"), *((k, s["name"]) for k, s in pg.SPOTS.items())],
-               "tournament_score": [("biggest", "Biggest Catch Wins"), ("total", "Most Caught (cm Added Up)")],
+               "tournament_score": [("biggest", "Big Fish: Longest Fish Wins"), ("limit", "Five-Fish Limit: Five Heaviest"),
+                                    ("length", "Catch and Release: Five Longest"),
+                                    ("weight", "Every Fish Counts: Weight Added Up"), ("slam", "Slam: Most Kinds"),
+                                    ("total", "Total Length: All Added Up")],
                "season": [("auto", "Follow the Calendar"), ("auto_south", "Follow the Calendar (South of the Equator)"),
                           *((k, k.title()) for k in pg.SEASONS)],
                "daytime": [("auto", "Follow Your Clock"), ("day", "Always Day"), ("night", "Always Night")],
@@ -2712,7 +3099,7 @@ class PondCastSource(Source):
                            ("snow", "Always Snow")]}
     ranges = {"cast_wait_s": (0, 3600, 10, "s"), "spot_minutes": (5, 240, 5, " min"), "price_scale": (0, 500, 10, "%"),
               "page_bonus": (0, 10000, 50, ""), "tournament_min": (1, 60, 1, " min"),
-              "tournament_wait_s": (0, 600, 5, "s"), "auto_tournament_min": (0, 240, 5, " min"),
+              "tournament_wait_s": (0, 600, 5, "s"), "tournament_big_fish": (0, 100000, 25, ""), "auto_tournament_min": (0, 240, 5, " min"),
               "day_from": (0, 23, 1, ":00"), "night_from": (0, 23, 1, ":00"), "fight_reels": (25, 300, 25, "%"),
               "fight_time": (50, 300, 25, "%"), "help_leaves": (0, 500, 1, ""), "help_share": (0, 200, 5, "%"), "cast_cost": (0, 100000, 5, ""),
               "bits_per_cast": (0, 100000, 50, ""), "sub_casts": (0, 10, 1, ""), "gift_casts": (0, 10, 1, ""),
@@ -2721,7 +3108,8 @@ class PondCastSource(Source):
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "spot": "Fishing Spot",
               "spot_minutes": "Spot Time", "say_spot": "Say When the Spot Moves", "price_scale": "Shop Prices",
               "page_bonus": "Page Bonus", "tournament_min": "Tournament Length",
-              "tournament_score": "Tournament Winner", "tournament_prizes": "Tournament Prizes",
+              "tournament_score": "Tournament Kind", "tournament_prizes": "Tournament Prizes",
+              "tournament_big_fish": "Big Fish Prize",
               "tournament_wait_s": "Cast Wait in a Tournament", "auto_tournament_min": "Tournament Every",
               "say_catches": "Say Each Catch", "monthly_reset": "Reset Board Each Month",
               "say_winner": "Say the Month's Winner", "title": "Title", "season": "Season",
@@ -2732,14 +3120,15 @@ class PondCastSource(Source):
               "cast_cost": "Chat Cast Costs", "twitch_chat_too": "Chat Casts Too", "twitch_reward_id": "Twitch Reward",
               "kick_reward_id": "Kick Reward", "bits_per_cast": "Bits for a Cast", "bits_many": "More Bits, More Casts",
               "sub_casts": "Casts for a Sub", "gift_casts": "Casts for Each Gifted Sub", "cast_delay_s": "Cast Delay",
-              "card_size": "Card Size", "hide_idle": "Hide When Nobody Fishes", "weather": "Weather", "frenzy_every_min": "Feeding Frenzy Every",
+              "card_size": "Card Size", "cast_views": "Follow the Cast", "idle_life": "A Lively Pond While It Waits", "hide_idle": "Hide When Nobody Fishes", "weather": "Weather", "frenzy_every_min": "Feeding Frenzy Every",
               "rare_boost": "Rare Boost", "own_folder": "Your Own Catches (Picture Folder)"}
-    shows_when = {"hide_idle": ("card_size", ("full",)), "spot_minutes": ("spot", ("rotate",)), "say_spot": ("spot", ("rotate",)),
+    shows_when = {"hide_idle": ("card_size", ("full",)), "cast_views": ("card_size", ("full",)), "idle_life": ("card_size", ("full",)), "spot_minutes": ("spot", ("rotate",)), "say_spot": ("spot", ("rotate",)),
                   "day_from": ("daytime", ("auto",)), "night_from": ("daytime", ("auto",)),
                   "snaps": ("fights", (True,)), "reel_command": ("fights", (True,)),
                   "fight_reels": ("fights", (True,)), "fight_time": ("fights", (True,)),
                   "help_leaves": ("fights", (True,)), "help_share": ("fights", (True,))}
     hints = {"command": "No ! Needed", "give_leaves": "Chat Bot Points", "price_scale": "Rods and Bait",
+             "play_tiktok": "Through TikFinity",
              "page_bonus": "Leaves for a Full Spot", "auto_tournament_min": "0 Means Only by Hand",
              "tournament_prizes": "Leaves for 1st, 2nd, 3rd", "fights": "Chat Types !reel to Help",
              "help_leaves": "At Least This Much Each",
@@ -2747,7 +3136,7 @@ class PondCastSource(Source):
              "cast_cost": "Leaves; YouTube and Kick", "twitch_chat_too": "!cast as Well as Rewards",
              "bits_per_cast": "0 Means Off", "cast_delay_s": "After the Alert", "frenzy_every_min": "0 Means Never",
              "rare_boost": "Rare, Epic, Legendary", "own_folder": "\"Name (rare).png\"",
-             "card_size": "Small Shows Only While Someone Fishes", "hide_idle": "Shows Again With the Next Cast", "weather": "Wind, Rain, Fog, Storms, Snow: Some Fish Bite Only in Theirs"}
+             "card_size": "Small Shows Only While Someone Fishes", "cast_views": "Behind the Angler, Then Close at the Lure", "idle_life": "Fish Jump; the Sign Says What Bites", "hide_idle": "Shows Again With the Next Cast", "weather": "Wind, Rain, Fog, Storms, Snow: Some Fish Bite Only in Theirs"}
     reward_picks = {"twitch_reward_id": ("twitch", lambda: REWARDS.get("twitch")),
                     "kick_reward_id": ("kick", lambda: REWARDS.get("kick"))}
     cards = (("Game", ("command", "cast_wait_s", "only_live", "spot", "spot_minutes", "say_spot", "season",
@@ -2756,23 +3145,23 @@ class PondCastSource(Source):
                               "bits_many", "sub_casts", "gift_casts", "cast_delay_s")),
              ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
              ("Shop and Book", ("price_scale", "page_bonus", "show_book")),
-             ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_wait_s",
+             ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish", "tournament_wait_s",
                               "auto_tournament_min")),
-             ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "say_catches")),
+             ("Chat", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "give_leaves", "say_catches")),
              ("Board", ("monthly_reset", "say_winner")),
-             ("Card", ("card_size", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+             ("Card", ("card_size", "cast_views", "idle_life", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     step_tabs = {"Who Plays": "Players", "How to Cast": "Casting", "The Pond": "Pond", "Fights": "Fights", "Tournaments": "Tournaments",
                  "Pick a Look": "Look"}
-    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "only_live", "give_leaves")),
+    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "only_live", "give_leaves")),
              ("How to Cast", ("twitch_reward_id", "kick_reward_id", "command", "cast_cost", "twitch_chat_too",
                               "bits_per_cast", "bits_many", "sub_casts", "gift_casts", "cast_delay_s", "cast_wait_s")),
              ("The Pond", ("spot", "spot_minutes", "say_spot", "season", "daytime", "day_from", "night_from",
                            "weather", "frenzy_every_min", "rare_boost", "own_folder",
                            "price_scale", "page_bonus", "show_book", "say_catches", "monthly_reset", "say_winner")),
              ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
-             ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_wait_s",
+             ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish", "tournament_wait_s",
                               "auto_tournament_min")),
-             ("Pick a Look", ("card_size", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+             ("Pick a Look", ("card_size", "cast_views", "idle_life", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -2808,6 +3197,9 @@ class PondCastSource(Source):
         now = time.monotonic()
         small = _small(settings)
         shown = view(now, small)
+        if small or not settings.get("idle_life", True) or settings.get("hide_idle"):
+            shown.pop("idle", None)  # nothing moves on a quiet pond unless A Lively Pond is on
+            shown.pop("jump", None)
         if shown["phase"] != "idle" or shown.get("line") or shown.get("sheet"):
             _STATE["busy_at"] = now
         elif small or settings.get("hide_idle"):

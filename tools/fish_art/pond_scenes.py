@@ -28,6 +28,14 @@ TAU = math.tau
 # from store/pond_cast.py: x across, y up, z away; here that is x, z, y
 SCENE = (28.0, 108.0, 712.0, 484.0)
 EYE, LOOK_AT, FOV = (0.0, 31.0, -60.0), (0.0, 0.0, -4.0), 36.0
+# Two more views of each pond for a cast (VIEW=behind|close|fight; the game's VIEWS in store/pond_cast.py): from behind the
+# angler on the dock, and low over the water right at the float, with the far bank out of focus.
+VIEWS = {"behind": ((-17.0, 10.0, -31.0), (1.0, -3.5, 3.0), 38.0, 0.0), "close": ((1.2, 1.5, -8.5), (5.0, 0.5, 1.0), 26.0, 0.9),
+         "fight": ((-15.5, 6.0, -21.5), (0.0, -2.5, -1.0), 40.0, 0.0)}
+VIEW = os.environ.get("VIEW", "")
+BLUR = 0.0  # the lens's f-stop when the far bank should blur (0: everything sharp)
+if VIEW:
+    EYE, LOOK_AT, FOV, BLUR = VIEWS[VIEW]
 POND_A, POND_B, BOBBER, DOCK_X, DOCK_END = 30.0, 19.0, (5.0, 0.0, 1.0), -11.0, -8.0
 ISLE = (20.0, 36.0, 9.0)
 SPOTS = {
@@ -982,6 +990,9 @@ def begin():
     s.view_settings.view_transform = "Khronos PBR Neutral"
     lens = bpy.data.cameras.new("camera")
     lens.sensor_fit, lens.angle, lens.clip_end = "VERTICAL", math.radians(FOV), 600
+    if BLUR:
+        lens.dof.use_dof, lens.dof.aperture_fstop = True, BLUR
+        lens.dof.focus_distance = math.dist(EYE, (BOBBER[0], BOBBER[1], BOBBER[2]))
     o = bpy.data.objects.new("camera", lens)
     eye, at = Vector((EYE[0], EYE[2], EYE[1])), Vector((LOOK_AT[0], LOOK_AT[2], LOOK_AT[1]))
     o.location, o.rotation_euler = eye, (at - eye).to_track_quat("-Z", "Y").to_euler()
@@ -1061,7 +1072,7 @@ def look(spot, season):
         if os.environ.get("ONLY") and os.environ["ONLY"] != ("night" if night else "day"):
             continue
         made = daylight(spot, season, night, lights)
-        path = OUT / f"{spot}-{season}-{'night' if night else 'day'}.png"
+        path = OUT / f"{spot}-{season}-{'night' if night else 'day'}{'-' + VIEW if VIEW else ''}.png"
         bpy.context.scene.render.filepath = str(path)
         bpy.ops.render.render(write_still=True)
         finish(path, spot, season, night, lights, random.Random(5))
