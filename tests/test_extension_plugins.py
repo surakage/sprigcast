@@ -132,10 +132,10 @@ def test_bingo_cards_are_the_same_in_sprigcast_and_the_extension():
 
 def test_bingo_checks_a_line_and_pays_the_winners_in_turn(monkeypatch):
     bingo = _plugin("critter_bingo")
-    from sprigcast import chat_bot, community
+    from sprigcast import chat_bot
 
     paid = []
-    monkeypatch.setattr(community, "say", lambda text: None)
+    monkeypatch.setattr(chat_bot, "say", lambda *a, **k: None)
     monkeypatch.setattr(chat_bot, "reward", lambda key, amount, name="", why="": paid.append((key, amount)) or amount)
     bingo._SETTINGS.clear()
     bingo._SETTINGS.update({**bingo.CritterBingoSource.defaults, "winners": 2})
@@ -152,16 +152,19 @@ def test_bingo_checks_a_line_and_pays_the_winners_in_turn(monkeypatch):
     other = bingo.card_of(game["round"], "8", game["pool"], 4)
     game["called"] += [other[i] for i in (0, 5, 10, 15)]  # corner to corner
     assert "second" in bingo.from_viewer("twitch:8", "Moss", game["round"], now=4.0)
-    assert paid == [("twitch:7", 500), ("twitch:8", 250)] and game["over"]  # two winners end it
+    assert paid == [("twitch:7", 500), ("twitch:8", 250)] and game["closing"] and not game["over"]
+    bingo._SEEN[0] = 4.0
+    bingo.tick(now=4.0 + bingo.TIE_S)
+    assert game["over"]  # two winners end it, once a tie from the same call has had its moment
     five = bingo.card_of("r", "1", list(range(1, 31)), 5)
     assert len(five) == 25 and five[12] == 0 and bingo.has_bingo(five, set(five[10:15]), 5)
 
 
 def test_bingo_calls_every_few_seconds_only_while_its_scoreboard_is_up(monkeypatch):
     bingo = _plugin("critter_bingo")
-    from sprigcast import community
+    from sprigcast import chat_bot
 
-    monkeypatch.setattr(community, "say", lambda text: None)
+    monkeypatch.setattr(chat_bot, "say", lambda *a, **k: None)
     bingo._SETTINGS.clear()
     bingo._SETTINGS.update({**bingo.CritterBingoSource.defaults, "call_s": 10})
     bingo.start(now=0.0)
@@ -175,6 +178,81 @@ def test_bingo_calls_every_few_seconds_only_while_its_scoreboard_is_up(monkeypat
     assert len(bingo.GAME["called"]) == 2
     view = bingo.extension_view(30.0, 1_900_000_000.0)
     assert view["round"] == bingo.GAME["round"] and view["count"] == 30 and len(view["called"]) == 2
+
+
+def _bingo_game(monkeypatch, **settings):
+    bingo = _plugin("critter_bingo")
+    from sprigcast import chat_bot
+
+    said, paid = [], []
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), **k: said.append((text, tuple(places))))
+    monkeypatch.setattr(chat_bot, "reward", lambda key, amount, name="", why="": paid.append((key, amount)) or amount)
+    bingo._SETTINGS.clear()
+    bingo._SETTINGS.update({**bingo.CritterBingoSource.defaults, **settings})
+    bingo.CHAT["out"].clear()
+    assert bingo.start(now=0.0) == ""
+    return bingo, said, paid
+
+
+def test_bingo_ways_to_win():
+    bingo = _plugin("critter_bingo")
+    card = list(range(1, 17))
+    assert bingo.has_bingo(card, {1, 4, 13, 16}, 4, "corners") and not bingo.has_bingo(card, {1, 2, 3, 4}, 4, "corners")
+    assert bingo.has_bingo(card, {1, 6, 11, 16, 4, 7, 10, 13}, 4, "x") and not bingo.has_bingo(card, {1, 6, 11, 16}, 4, "x")
+    assert bingo.has_bingo(card, set(card), 4, "full") and not bingo.has_bingo(card, set(card[1:]), 4, "full")
+    assert bingo.done_at(card, [9, 1, 2, 3, 30, 4], 4, "line") == 6 and bingo.done_at(card, [1, 2], 4) == 0
+    five = bingo.card_of("r", "1", list(range(1, 31)), 5)
+    assert bingo.done_at(five, [five[i] for i in (10, 11, 13, 14)], 5) == 4  # the free middle counts
+
+
+def test_a_slow_bingo_press_keeps_its_place_and_ties_share_it(monkeypatch):
+    bingo, _said, paid = _bingo_game(monkeypatch, winners=3, call_s=10)
+    game, settings = bingo.GAME, bingo._SETTINGS
+    first, tie, later = list(range(1, 17)), [1, 2, 3, 4] + list(range(40, 52)), list(range(17, 33))
+    game["called"], game["times"] = [1, 2, 3, 4, 17, 18, 19, 20], [float(i) for i in range(8)]
+    # the later card's fast phone presses first; the slow one finished on call 4 and comes before it's too late
+    assert bingo.claim("twitch:2", "Fast", later, 4, 8.0, settings)[0].startswith("BINGO! You're first")
+    assert bingo.claim("twitch:1", "Slow", first, 4, 9.0, settings)[0].startswith("BINGO! You're first")
+    assert bingo.claim("twitch:3", "Tie", tie, 4, 9.5, settings)[0].startswith("BINGO! You're first")  # same call
+    assert paid == [("twitch:2", 500), ("twitch:1", 500), ("twitch:3", 500)] and game["closing"]
+    assert game["last_done"] == 4
+    # once a game has its winners, only a tie from that call still gets in
+    assert "So close" in bingo.claim("twitch:4", "Next", later[4:] + later[:4], 4, 10.0, settings)[0]
+    # a press long after its call counts from the call on now (no taking a place back much later)
+    bingo.start(now=20.0)
+    game["called"], game["times"] = [1, 2, 3, 4, 60, 61, 62], [20.0, 21.0, 22.0, 23.0, 33.0, 43.0, 53.0]
+    assert bingo.claim("twitch:5", "Late", first, 4, 60.0, settings)[0].startswith("BINGO!")
+    assert game["winners"][-1][2] == 7
+
+
+def test_bingo_in_chat_deals_a_card_and_takes_a_bingo(monkeypatch):
+    bingo, said, paid = _bingo_game(monkeypatch, winners=1)
+    game = bingo.GAME
+    assert bingo.chat_command("!bingo", "Kay", "youtube:UC1", "youtube", False, bingo._SETTINGS, 1.0) == "card"
+    text, places = bingo.CHAT["out"][-1]
+    assert places == ("youtube",) and text.startswith("@Kay your Bingo card:") and text.count("|") == 2
+    assert len(text) <= 200  # YouTube's line length
+    card = bingo.chat_card_of(game["round"], "youtube:UC1", game["pool"])
+    assert bingo.chat_command("!bingo", "Kay", "youtube:UC1", "youtube", False, bingo._SETTINGS, 2.0) == "shown"
+    game["called"], game["times"] = card[:3], [2.0, 2.0, 2.0]
+    assert bingo.chat_command("!bingo", "Kay", "youtube:UC1", "youtube", False, bingo._SETTINGS, 3.0) == "claim"
+    assert paid == [("youtube:UC1", 500)] and "BINGO!" in bingo.CHAT["out"][-1][0]
+    assert all("youtube" not in p for _t, p in said)  # the game's own lines skip YouTube (its quota)
+    # mods run the game from chat; viewers can't
+    assert bingo.chat_command("!bingo stop", "Kay", "kick:9", "kick", False, bingo._SETTINGS, 4.0) != "stop"
+    assert bingo.chat_command("!bingo stop", "Mod", "kick:5", "kick", True, bingo._SETTINGS, 4.0) == "stop"
+    assert game["over"] and bingo.chat_command("!bingo start", "Mod", "kick:5", "kick", True, bingo._SETTINGS, 5.0) == "start"
+    assert not game["over"]
+
+
+def test_bingo_scoreboard_pops_a_few_frames_then_sits_still(monkeypatch):
+    bingo, _said, _paid = _bingo_game(monkeypatch)
+    bingo.call(bingo._SETTINGS, 10.0)
+    keys = {bingo.board_view(10.0 + i / 100).get("pop") for i in range(200)}
+    assert 3 <= len(keys) <= 6  # a handful of redraws per call, then none
+    assert bingo.board_view(12.0).get("pop") is None
+    sounds = bingo.sounds()
+    assert set(sounds) == {"call", "bingo", "start"} and sum(s.nbytes for s in sounds.values()) < 1_000_000
 
 
 def test_next_stream_sends_the_whole_week_soonest_first():
