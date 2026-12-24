@@ -334,7 +334,12 @@ def plugin_strings() -> list[str]:
                 label = option[1] if isinstance(option, (tuple, list)) and len(option) > 1 else option
                 if isinstance(label, str):
                     found.add(label)
+        own = dict(getattr(cls, "labels", None) or {})  # a plugin's own name for a field wins over the key's
+        tile = getattr(cls, "tile_key", None)
+        never = set(getattr(cls, "unshown", None) or ()) | set(dict(getattr(cls, "card_switches", None) or {}).values()) | ({tile, *(getattr(cls, "tile_hides", None) or ())} if tile else set())
         for key in dict(getattr(cls, "defaults", None) or {}):
+            if key in own or key in never:  # named by the plugin, or saved but never a row: the key's name never shows
+                continue
             name, unit = sd._unit_split(sd._label(key))
             found.update((name, unit))
             if key.endswith("color"):
