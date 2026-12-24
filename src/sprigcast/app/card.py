@@ -754,6 +754,14 @@ class CardDialog(QDialog):
         self.button_row = row
         return yes
 
+    def foot_edge(self, left: int) -> None:
+        """(Petal, set 3) a flat window whose body runs edge to edge puts its content on its own edge: the foot's
+        words and buttons start on that same edge, not 10 px to the right of it."""
+        row = getattr(self, "button_row", None)
+        if row is not None:
+            m = row.contentsMargins()
+            row.setContentsMargins(left, m.top(), m.right(), m.bottom())
+
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
