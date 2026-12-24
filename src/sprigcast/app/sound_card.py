@@ -154,17 +154,17 @@ class VolumeMeter(ThinMeter):
         super().__init__()
         self.db = db
         self.changed = changed
-        self.setFixedHeight(14)
+        self.setFixedHeight(18)  # the knob whole, as Build's
         self.setCursor(Qt.CursorShape.SizeHorCursor)
         self.setToolTip(tr("Drag to set the volume (double-click: 0 dB)"))
 
     def _x(self) -> float:
-        span = self.width() - 12
-        return 6 + span * (self.db - self.LOW) / (self.HIGH - self.LOW)
+        span = self.width() - 18
+        return 9 + span * (self.db - self.LOW) / (self.HIGH - self.LOW)
 
     def _set_from(self, x: float) -> None:
-        span = max(1, self.width() - 12)
-        db = round(self.LOW + (x - 6) / span * (self.HIGH - self.LOW))
+        span = max(1, self.width() - 18)
+        db = round(self.LOW + (x - 9) / span * (self.HIGH - self.LOW))
         db = max(self.LOW, min(self.HIGH, 0 if abs(db) <= 1 else db))  # 0 dB is easy to land on
         if db != self.db:
             self.db = db
@@ -192,21 +192,23 @@ class VolumeMeter(ThinMeter):
         event.accept()
 
     def paintEvent(self, event) -> None:  # noqa: N802
+        """(Petal 12-24) drawn as Build's fader lying down (sound_strips.Fader): a sunken well with its edge, the
+        level filling it green, yellow when loud, pink near clipping, and the white knob with its green ring."""
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        cy = self.height() / 2
+        bar = QRectF(0, cy - 4, self.width(), 8)
+        p.setPen(QPen(QColor(theme.BUTTON_EDGE), 1))
+        p.setBrush(QColor(theme.FIELD))
+        p.drawRoundedRect(bar.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
         p.setPen(Qt.PenStyle.NoPen)
-        bar = QRectF(0, self.height() / 2 - 2, self.width(), 4)
-        p.setBrush(QColor(theme.TRACK))
-        p.drawRoundedRect(bar, 2, 2)
         if self.level > 0 and not self.muted:
-            colour = self.colour or theme.ACCENT
-            if self.level >= theme.CLIP_LEVEL:
-                colour = theme.LIVE
+            colour = theme.ACCENT if self.level < theme.LOUD_LEVEL else theme.WARN if self.level < theme.CLIP_LEVEL else theme.LIVE
             p.setBrush(QColor(colour))
-            p.drawRoundedRect(QRectF(0, bar.top(), max(4.0, bar.width() * self.level), 4), 2, 2)
-        p.setBrush(QColor(theme.TEXT_BRIGHT if not self.muted else theme.MUTED))
-        p.setPen(QPen(QColor(self.colour or theme.ACCENT), 2))
-        p.drawEllipse(QPointF(self._x(), self.height() / 2), 5, 5)
+            p.drawRoundedRect(QRectF(0, bar.top(), max(8.0, bar.width() * self.level), 8), 4, 4)
+        p.setPen(QPen(QColor(theme.ACCENT if not self.muted else theme.MUTED), 2))
+        p.setBrush(QColor(theme.TEXT_BRIGHT if not self.muted else theme.RAISED_HOVER))
+        p.drawEllipse(QPointF(self._x(), cy), 7, 7)
         p.end()
 
 
@@ -412,10 +414,9 @@ class SoundCard(QWidget):
         if self.editing:
             self._build_list()
         for sid, sound in self.sounds.items():  # volume changes in place: a drag isn't cut off by a rebuild
-            note = self.notes.get(sid)
-            text = note_text(sound)
-            if note is not None and note.text() != text:
-                note.setText(tr(text))
+            row = self.rows.get(sid)
+            if row is not None and hasattr(row, "level"):
+                self._show_note(row, sound)
             meter = self.meters.get(sid)
             if isinstance(meter, VolumeMeter) and meter.db != sound.volume_db:
                 meter.db = sound.volume_db
@@ -689,6 +690,13 @@ class SoundCard(QWidget):
             label.setMinimumHeight(label.fontMetrics().height() + 4)
         line.addWidget(row.name, 1)
         line.addWidget(row.note)
+        # (0.8 flat, Petal pc-08) the level as a number box with dB outside: type it in; the note's words only for
+        # muted and on desktop
+        from sprigcast.app.level_box import LevelBox
+
+        row.level = LevelBox(0.0, small=True)
+        row.level.valueChanged.connect(lambda db: self._typed_volume(row, db))
+        line.addWidget(row.level)
         col.addLayout(line)
         row.meter = VolumeMeter(0.0, lambda db: self._drag_volume(row.sid, db))
         col.addWidget(row.meter)
@@ -699,9 +707,7 @@ class SoundCard(QWidget):
         row.sid = sound.id
         if row.name.text() != sound.name:
             row.name.setText(sound.name)
-        note = note_text(sound)
-        if row.note.text() != note:
-            row.note.setText(tr(note))
+        self._show_note(row, sound)
         meter = row.meter
         meter.db, meter.colour = sound.volume_db, colour
         meter.recolour = lambda g=type_of(sound.group): group_dot_colour(g)  # (a new theme on Apply)
@@ -745,10 +751,34 @@ class SoundCard(QWidget):
         sound = self.sounds.get(sound_id)
         if sound is not None:
             sound.volume_db = db
-        note = self.notes.get(sound_id)
-        if note is not None and sound is not None:
-            note.setText(note_text(sound))
+        row = self.rows.get(sound_id)
+        if row is not None and sound is not None:
+            self._show_note(row, sound)
         self.on_change(sound_id, {"volume_db": db})
+
+    def _typed_volume(self, row: QWidget, db: float) -> None:
+        """A level typed in a row's box: its bar's knob follows, then the sound."""
+        if not row.sid:
+            return
+        sound = self.sounds.get(row.sid)
+        if sound is not None:
+            sound.volume_db = db
+        row.meter.db = db
+        row.meter.update()
+        self.on_change(row.sid, {"volume_db": db})
+
+    @staticmethod
+    def _show_note(row: QWidget, sound: Sound) -> None:
+        """Muted and on desktop say so in words; otherwise the level shows in its number box."""
+        words = sound.muted or sound.desktop
+        note = tr(note_text(sound)) if words else ""
+        if row.note.text() != note:
+            row.note.setText(note)
+        row.note.setVisible(words)
+        row.level.setVisible(not words)
+        if not words:
+            row.level.set_db(sound.volume_db)
+            row.level.box.setAccessibleName(tr("Volume of {name} in dB", name=sound.name))
 
     # Calm by default ----------------------------------------------------------------------
 
