@@ -1403,6 +1403,9 @@ class MainWindow(QMainWindow):
 
             register_actions()
             quick_looks.register_actions()  # look.flash, look.shake, look.blur, look.tint (Sprouts)
+            from sprigcast import voice_actions
+
+            voice_actions.register_actions()  # voice.set, voice.stop, voice.list
             twitch_auth.account_events().changed.connect(lambda _login: self._events_wanted())
         login = twitch_auth.remembered_login()
         if login is None:  # older installs never recorded it

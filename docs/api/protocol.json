@@ -10095,6 +10095,64 @@
       "plugin": "Audio Visualizer"
     },
     {
+      "name": "voice.list",
+      "group": "voice",
+      "about": "The voices voice.set knows.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "voice_actions"
+    },
+    {
+      "name": "voice.set",
+      "group": "voice",
+      "about": "Change the streamer's voice for a while. One at a time: one asked for while another plays waits its turn (startsIn).",
+      "fields": [
+        {
+          "name": "voice",
+          "required": true,
+          "about": "a voice's id or name, or Surprise",
+          "type": "string"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "3 to 600 (30)",
+          "type": "number",
+          "default": 30,
+          "min": 3.0,
+          "max": 600.0
+        },
+        {
+          "name": "source",
+          "required": false,
+          "about": "a sound's name or id (without it: the mics)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "voice_actions"
+    },
+    {
+      "name": "voice.stop",
+      "group": "voice",
+      "about": "Back to the normal voice now, and none waiting.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "a sound's name or id (without it: every one)",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "voice_actions"
+    },
+    {
       "name": "vr.add",
       "group": "vr",
       "about": "Add a YouTube video to the Video Requests list (checked first).",
