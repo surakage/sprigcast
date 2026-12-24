@@ -96,3 +96,20 @@ def test_paired_shows_disconnect_and_it_shows(monkeypatch):
     assert not window.steps.isVisibleTo(window) and window.shows.isVisibleTo(window)
     assert window.shows_box.count() == 2  # Critter Catch and Commands
     window.close()
+
+
+def test_new_kinds_get_their_rows(monkeypatch):
+    """(Heather 12-23) Mallow's games and the points games' Biggest Wins board; a kind without words still shows."""
+    _app()
+    _bot(monkeypatch, points=True)
+    from sprigcast import chat_bot
+    from sprigcast.app import extension_window
+
+    monkeypatch.setattr(ext, "KINDS", (*ext.KINDS, "picture_peek", "brand_new_game"))
+    parts = extension_window.shown_parts(_main(("picture_peek", "brand_new_game")).collection)
+    assert parts[0][1] == "Leaves won guessing the hidden picture" and parts[0][2:] == ("Boards", "picture")
+    assert parts[1][1] == "Shown in the extension while it's on" and parts[1][3] == "plug"
+    data = chat_bot.load()
+    data["games"] = {"enabled": True}
+    assert ("Biggest Wins", "This month's biggest points-game wins, by name", "Boards", "cup") in \
+        extension_window.shown_parts(_main().collection)
