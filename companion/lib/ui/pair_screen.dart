@@ -228,17 +228,13 @@ class _PairScreenState extends State<PairScreen> {
 
   Widget _how(BuildContext context) {
     final tight = small(context);
-    Widget way(Key key, IconData icon, Color color, String title, String sub, VoidCallback onTap) => ListCard(
-      children: [
-        KitRow(
-          key: key,
-          big: !tight,
-          leading: KitTile(icon, color, size: tight ? 38 : 46),
-          title: title,
-          sub: sub,
-          onTap: onTap,
-        ),
-      ],
+    Widget way(Key key, IconData icon, Color color, String title, String sub, VoidCallback onTap) => KitRow(
+      key: key,
+      big: !tight,
+      leading: KitTile(icon, color, size: tight ? 38 : 46),
+      title: title,
+      sub: sub,
+      onTap: onTap,
     );
     final canScan = widget.camera && !kIsWeb;
     void link({required bool type}) {
@@ -276,19 +272,21 @@ class _PairScreenState extends State<PairScreen> {
           label: t('With SprigCast On My PC'),
           child: ListCard(
             children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(12, tight ? 10 : 14, 12, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      t('On your PC, open Tools > Phone Companion. It shows a code.'),
-                      style: TextStyle(color: Canopy.muted, fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.3),
-                    ),
-                    SizedBox(height: tight ? 8 : 12),
-                    if (canScan) ...[scan, SizedBox(height: tight ? 6 : 10)],
-                    type,
-                  ],
+              Builder(
+                builder: (context) => Padding(
+                  padding: EdgeInsets.fromLTRB(PaneSide.of(context), tight ? 10 : 14, PaneSide.of(context), 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        t('On your PC, open Tools > Phone Companion. It shows a code.'),
+                        style: TextStyle(color: Canopy.muted, fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.3),
+                      ),
+                      SizedBox(height: tight ? 8 : 12),
+                      if (canScan) ...[scan, SizedBox(height: tight ? 6 : 10)],
+                      type,
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -298,31 +296,33 @@ class _PairScreenState extends State<PairScreen> {
           Group(
             keep: true,
             label: t('Without A PC'),
-            child: _Together([
-              if (widget.onGoLive != null)
-                way(
-                  const Key('goLiveOnPhone'),
-                  Icons.sensors_rounded,
-                  Canopy.save.edge,
-                  !tabletScreen()
-                      ? t('Go Live From This Phone')
-                      : defaultTargetPlatform == TargetPlatform.iOS
-                      ? t('Go Live From This iPad')
-                      : t('Go Live From This Tablet'),
-                  t('Its camera or its screen'),
-                  // set up already: straight to its Go Live page
-                  () => goSetup.picked.isEmpty ? _to(_Ask.places) : widget.onGoLive!(),
-                ),
-              if (widget.onGuest != null)
-                way(
-                  const Key('joinAsGuest'),
-                  Icons.group_add_rounded,
-                  Canopy.camera,
-                  t("Join A Friend's Stream"),
-                  t('Your camera and mic in their stream'),
-                  widget.onGuest!,
-                ),
-            ]),
+            child: ListCard(
+              children: [
+                if (widget.onGoLive != null)
+                  way(
+                    const Key('goLiveOnPhone'),
+                    Icons.sensors_rounded,
+                    Canopy.save.edge,
+                    !tabletScreen()
+                        ? t('Go Live From This Phone')
+                        : defaultTargetPlatform == TargetPlatform.iOS
+                        ? t('Go Live From This iPad')
+                        : t('Go Live From This Tablet'),
+                    t('Its camera or its screen'),
+                    // set up already: straight to its Go Live page
+                    () => goSetup.picked.isEmpty ? _to(_Ask.places) : widget.onGoLive!(),
+                  ),
+                if (widget.onGuest != null)
+                  way(
+                    const Key('joinAsGuest'),
+                    Icons.group_add_rounded,
+                    Canopy.camera,
+                    t("Join A Friend's Stream"),
+                    t('Your camera and mic in their stream'),
+                    widget.onGuest!,
+                  ),
+              ],
+            ),
           ),
       ],
     );
@@ -529,10 +529,10 @@ class _PairScreenState extends State<PairScreen> {
             counterText: '',
             hintStyle: TextStyle(color: Canopy.muted),
             filled: true,
-            fillColor: Canopy.chrome,
+            fillColor: Canopy.field,
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+              borderSide: BorderSide(color: Canopy.fieldEdge),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),

@@ -64,7 +64,7 @@ class TabRail extends StatelessWidget {
                         padding: EdgeInsets.symmetric(vertical: big ? 10 : 5),
                         decoration: BoxDecoration(
                           color: i == at ? Canopy.pick : Colors.transparent,
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: Column(
                           children: [
@@ -153,7 +153,7 @@ class BottomTabs extends StatelessWidget {
                               padding: EdgeInsets.symmetric(vertical: short ? 4 : 6),
                               decoration: BoxDecoration(
                                 color: i == at ? Canopy.pick : Colors.transparent,
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(10),
                               ),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,

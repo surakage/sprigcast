@@ -14,6 +14,7 @@ import '../api/client.dart';
 import '../api/model.dart';
 import 'chat_tab.dart' show PlatformMark;
 import 'kit.dart' show CanopyToggle;
+import 'raised.dart';
 import 'theme.dart';
 import '../i18n.dart';
 
@@ -37,7 +38,7 @@ Future<void> sendBotCommand(BuildContext context, CompanionModel m, BotCommand c
   Buzz.lightImpact();
   try {
     final said = await m.runBot(c, args: args?.trim());
-    messenger.showSnackBar(SnackBar(content: Text(said), backgroundColor: Canopy.panel));
+    messenger.showSnackBar(SnackBar(content: Text(said)));
   } finally {
     _sending.remove(c.name);
   }
@@ -63,7 +64,7 @@ Future<String?> _askArgs(BuildContext context, BotCommand c) {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text(t('Cancel'))),
-        CanopyButton.job(Canopy.chat, label: t('Send'), onTap: () => Navigator.pop(context, words.text)),
+        CanopyButton.job(Canopy.save, label: t('Send'), onTap: () => Navigator.pop(context, words.text)),
       ],
     ),
   );
@@ -89,7 +90,7 @@ class _BotTabState extends State<BotTab> {
 
   void _say(String text) {
     if (!mounted) return; // the PC answered after this page closed
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
   @override
@@ -207,8 +208,12 @@ class _BotTabState extends State<BotTab> {
                     hintText: t('Find a command'),
                     prefixIcon: const Icon(Icons.search_rounded),
                     filled: true,
-                    fillColor: Canopy.card,
+                    fillColor: Canopy.field,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: Canopy.fieldEdge),
+                    ),
                   ),
                 ),
               ],
@@ -381,7 +386,7 @@ class _Halves extends StatelessWidget {
             decoration: BoxDecoration(
               color: picked ? Canopy.pick : Colors.transparent,
               borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: picked ? Canopy.pickEdge : Colors.transparent, width: 1.5),
+              border: Border.all(color: picked ? Canopy.pickEdge : Colors.transparent),
             ),
             child: Text(
               words,
@@ -400,7 +405,7 @@ class _Halves extends StatelessWidget {
       decoration: BoxDecoration(
         color: Canopy.section,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+        border: Border.all(color: Canopy.sectionEdge),
       ),
       child: Row(children: [half(left, !rightPicked, false), half(right, rightPicked, true)]),
     );
@@ -435,7 +440,7 @@ class BotSwitch extends StatelessWidget {
         color: Canopy.button,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: Canopy.buttonEdge, width: 1.5),
+          side: BorderSide(color: Canopy.buttonEdge),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
@@ -513,76 +518,72 @@ class BotKey extends StatelessWidget {
       excludeSemantics: true,
       child: Opacity(
         opacity: onTap == null || hidden ? 0.5 : 1,
-        child: Material(
-          color: job.fill,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: BorderSide(color: job.edge, width: organizing ? 2.5 : 1.5),
-          ),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(18),
-            onTap: onTap,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (c.alsoDoes.isNotEmpty) Icon(Icons.bolt_rounded, size: 17, color: job.ink),
-                            if (c.asks.isNotEmpty) Icon(Icons.person_add_alt_rounded, size: 16, color: job.ink),
-                            if (c.places.isNotEmpty) ...[
-                              if (c.alsoDoes.isNotEmpty || c.asks.isNotEmpty) const SizedBox(width: 4),
-                              for (final p in c.places)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 1),
-                                  child: PlatformMark(platform: p, size: 14),
-                                ),
-                            ],
+        child: Raised(
+          job: job,
+          radius: 18,
+          ring: organizing ? job.edge : null,
+          ringWidth: 2.5,
+          onTap: onTap,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (c.alsoDoes.isNotEmpty) Icon(Icons.bolt_rounded, size: 17, color: job.ink),
+                          if (c.asks.isNotEmpty) Icon(Icons.person_add_alt_rounded, size: 16, color: job.ink),
+                          if (c.places.isNotEmpty) ...[
+                            if (c.alsoDoes.isNotEmpty || c.asks.isNotEmpty) const SizedBox(width: 4),
+                            for (final p in c.places)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 1),
+                                child: PlatformMark(platform: p, size: 14),
+                              ),
                           ],
+                        ],
+                      ),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          c.name,
+                          maxLines: 1,
+                          style: TextStyle(color: job.ink, fontWeight: FontWeight.w900, fontSize: 17),
                         ),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
+                      ),
+                      if (tag != null)
+                        Container(
+                          margin: const EdgeInsets.only(top: 3),
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: job.ink.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
                           child: Text(
-                            c.name,
-                            maxLines: 1,
-                            style: TextStyle(color: job.ink, fontWeight: FontWeight.w900, fontSize: 17),
+                            tag,
+                            style: TextStyle(color: job.ink, fontWeight: FontWeight.w800, fontSize: 11),
                           ),
                         ),
-                        if (tag != null)
-                          Container(
-                            margin: const EdgeInsets.only(top: 3),
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: job.ink.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              tag,
-                              style: TextStyle(color: job.ink, fontWeight: FontWeight.w800, fontSize: 11),
-                            ),
-                          ),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
-                if (starred) Positioned(top: 6, right: 7, child: Icon(Icons.star_rounded, size: 18, color: job.ink)),
-                if (organizing)
-                  Positioned(
-                    top: 6,
-                    left: 7,
-                    child: Icon(
-                      hidden ? Icons.visibility_off_rounded : Icons.drag_indicator_rounded,
-                      size: 18,
-                      color: job.ink.withValues(alpha: 0.8),
-                    ),
+              ),
+              if (starred) Positioned(top: 6, right: 7, child: Icon(Icons.star_rounded, size: 18, color: job.ink)),
+              if (organizing)
+                Positioned(
+                  top: 6,
+                  left: 7,
+                  child: Icon(
+                    hidden ? Icons.visibility_off_rounded : Icons.drag_indicator_rounded,
+                    size: 18,
+                    color: job.ink.withValues(alpha: 0.8),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       ),
@@ -739,7 +740,7 @@ class _ModSideState extends State<ModSide> {
 
   void _say(String text) {
     if (!mounted) return; // the PC answered after this page closed
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
   void _pick(String p) {
@@ -1147,7 +1148,7 @@ class _Row extends StatelessWidget {
       decoration: BoxDecoration(
         color: Canopy.button,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Canopy.buttonEdge, width: 1.5),
+        border: Border.all(color: Canopy.buttonEdge),
       ),
       child: Row(
         children: [
@@ -1258,7 +1259,7 @@ class _ShieldState extends State<_Shield> with SingleTickerProviderStateMixin {
                     stops: [0, widget.on ? 1 : hold.value, widget.on ? 1 : hold.value, 1],
                   ),
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Canopy.remove.edge, width: 1.5),
+                  border: Border.all(color: Canopy.remove.edge),
                 ),
                 child: Row(
                   children: [
@@ -1338,7 +1339,7 @@ class BotTimerRow extends StatelessWidget {
         decoration: BoxDecoration(
           color: Canopy.button,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Canopy.buttonEdge, width: 1.5),
+          border: Border.all(color: Canopy.buttonEdge),
         ),
         child: Row(
           children: [
