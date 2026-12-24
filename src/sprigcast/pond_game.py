@@ -226,6 +226,7 @@ class Fight:
         self.helpers: dict[str, float] = {}  # key -> when they last counted
         self.names: list[str] = []
         self.named: dict[str, str] = {}  # key -> shown name
+        self.pulls: dict[str, int] = {}  # key -> how many of the pulls were theirs (their share)
         chance = SNAP.get(rarity, 0.0) * ROD_HOLD.get(rod, 1.0) * (1.0 if settings.get("snaps", True) else 0.0)
         self.snap_at = now + rng.uniform(0.25, 0.85) * self.length if rng.random() < chance else None
 
@@ -234,6 +235,7 @@ class Fight:
             return False
         self.helpers[key] = now
         self.named[key] = name
+        self.pulls[key] = self.pulls.get(key, 0) + 1
         if name not in self.names:
             self.names.append(name)
         self.reels += 1
@@ -477,3 +479,107 @@ class Book:
     @staticmethod
     def total(spot: str = "") -> int:
         return len(SPOTS[spot]["fish"]) if spot in SPOTS else FISH_COUNT
+
+
+# The Fishing Book: every viewer's catches with their details, the size boards made from them, and what each viewer
+# earned by reeling for others.
+TYPES = {"fish": "Fish", "shark": "Sharks", "ray": "Rays", "crustacean": "Crustaceans", "shellfish": "Shellfish",
+         "squid": "Squid and Octopus"}
+TYPE_WORDS = {"fish": "fish", "fishes": "fish", "shark": "shark", "sharks": "shark", "ray": "ray", "rays": "ray",
+              "stingrays": "ray", "crustacean": "crustacean", "crustaceans": "crustacean", "crabs": "crustacean",
+              "shellfish": "shellfish", "shells": "shellfish", "squid": "squid", "squids": "squid",
+              "octopus": "squid", "octopuses": "squid"}
+
+
+def type_of(kind: str) -> str:
+    """"fish", "shark", "ray", "crustacean", "shellfish" or "squid"."""
+    return (ROW_BY_ID.get(kind) or {}).get("group") or "fish"
+
+
+def shares(total: int, pulls: dict[str, int], least: int = 0) -> dict[str, int]:
+    """`total` Leaves split by how many pulls each helper made, whole Leaves that add up to it (the biggest leftover
+    parts get the odd ones), and never under `least` each."""
+    every = sum(pulls.values())
+    if not every:
+        return {}
+    exact = {k: total * n / every for k, n in pulls.items()}
+    out = {k: int(v) for k, v in exact.items()}
+    for k in sorted(exact, key=lambda k: -(exact[k] - out[k]))[:max(0, total - sum(out.values()))]:
+        out[k] += 1
+    return {k: max(least, v) for k, v in out.items()}
+
+
+class Log:
+    """{"names": {key: name}, "fish": {key: {kind: entry}}, "helpers": {key: {"name", "fish", "pulls", "leaves"}}}.
+    An entry is the viewer's biggest of that kind and how many they caught: {"n", "cm", "kg", "stars", "at" (when the
+    biggest was caught), "first", "spot", "season", "time", "rod", "bait", "helped" (names)}."""
+
+    def __init__(self, data: dict):
+        self.names = data.setdefault("names", {})
+        self.fish = data.setdefault("fish", {})
+        self.helpers = data.setdefault("helpers", {})
+
+    def take_old(self, books: dict, names: dict[str, str]) -> None:
+        """Books from before the details: their biggest sizes carry over, the rest isn't known."""
+        for key, have in books.items():
+            if key in self.fish or not isinstance(have, dict):
+                continue
+            mine = self.fish.setdefault(key, {})
+            self.names.setdefault(key, names.get(key) or key.split(":", 1)[-1])
+            for fish, cm in have.items():
+                row, kind = ROW_BY_ID.get(fish), kind_of(fish)
+                if row is None or row["curio"] or int(cm) <= int(mine.get(kind, {}).get("cm", 0)):
+                    continue
+                mine[kind] = {"n": 1, "cm": int(cm), "kg": kilos(row, int(cm)), "spot": row["spot"]}
+
+    def add(self, key: str, name: str, caught: dict, at: float, rod: str = "", bait: str = "",
+            helped: tuple[str, ...] = ()) -> dict | None:
+        """Write a catch down; its entry (None for a curio)."""
+        self.names[key] = name
+        if caught.get("curio"):
+            return None
+        mine = self.fish.setdefault(key, {})
+        kind = kind_of(caught["id"])
+        have = mine.get(kind)
+        if have is None:
+            have = mine[kind] = {"n": 0, "cm": 0, "first": int(at)}
+        have["n"] += 1
+        if caught["cm"] > have["cm"]:
+            have.update(cm=caught["cm"], kg=caught.get("kg", 0), stars=caught.get("stars", 1), at=int(at),
+                        spot=caught.get("spot", ""), season=caught.get("season", ""), time=caught.get("time", ""),
+                        rod=rod, bait=bait, helped=list(helped[:5]))
+        return have
+
+    def help(self, key: str, name: str, pulls: int, leaves: int) -> None:
+        row = self.helpers.setdefault(key, {"name": name, "fish": 0, "pulls": 0, "leaves": 0})
+        row.update(name=name, fish=row["fish"] + 1, pulls=row["pulls"] + pulls, leaves=row["leaves"] + leaves)
+
+    def pages(self, key: str) -> list[tuple[str, dict]]:
+        """A viewer's fish, the rarest first, then the biggest."""
+        mine = [(k, e) for k, e in (self.fish.get(key) or {}).items() if k in ROW_BY_ID]
+        return sorted(mine, key=lambda ke: (-RARITIES.index(ROW_BY_ID[ke[0]]["rarity"]), -ke[1]["cm"], ke[0]))
+
+    def who(self, name: str) -> str:
+        """The viewer with this name ("" when nobody has it)."""
+        word = name.strip().lstrip("@").lower()
+        return next((k for k, n in self.names.items() if word and n.lower() == word), "")
+
+    def biggest(self, what: str = "", by: str = "cm", count: int = 5) -> list[dict]:
+        """The size board: each viewer's biggest by length ("cm") or weight ("kg"), of every kind (""), one type
+        ("shark") or one kind ("bluegill"); one place each, the earlier catch first on a tie."""
+        rows = []
+        for key, mine in self.fish.items():
+            best = None
+            for kind, e in mine.items():
+                if kind not in ROW_BY_ID or (what and what != kind and (what not in TYPES or type_of(kind) != what)):
+                    continue
+                if best is None or e.get(by, 0) > best[1].get(by, 0):
+                    best = (kind, e)
+            if best is not None:
+                kind, e = best
+                rows.append({"key": key, "name": self.names.get(key, ""), "kind": kind, "fish": ROW_BY_ID[kind]["name"],
+                             "cm": e["cm"], "kg": e.get("kg", 0), "at": e.get("at", 0)})
+        return sorted(rows, key=lambda r: (-r[by], r["at"], r["name"]))[:count]
+
+    def top_helpers(self, count: int = 5) -> list[dict]:
+        return sorted(self.helpers.values(), key=lambda r: (-r["pulls"], r["name"]))[:count]

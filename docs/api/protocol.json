@@ -7685,6 +7685,28 @@
       "plugin": "PNGtuber"
     },
     {
+      "name": "pondcast.book",
+      "group": "pondcast",
+      "about": "Pond Cast: a viewer's Fishing Book, and the size boards.",
+      "fields": [
+        {
+          "name": "viewer",
+          "required": false,
+          "about": "the viewer's name (left out: only the boards).",
+          "type": "string"
+        },
+        {
+          "name": "what",
+          "required": false,
+          "about": "a type (shark, ray, crustacean, shellfish, squid, fish) or a fish's name, for the boards.",
+          "type": "any"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Pond Cast"
+    },
+    {
       "name": "pondcast.clear",
       "group": "pondcast",
       "about": "Pond Cast: empty the line of waiting casts.",

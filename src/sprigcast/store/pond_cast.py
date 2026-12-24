@@ -56,18 +56,19 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 76, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 77, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
-          "about": "Viewers !cast at four pond spots, buy rods and bait with Leaves, fill a Fish Book, set records "
+          "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "New: 162 fish across seasons and day and night, fights chat helps reel in, rods and bait, records and tournaments."}
+          "new": "New: a Fishing Book with every catch's size and weight, size boards by type of fish, and a share for everyone who reels."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
 W, H = 1100, 620
 RARITY = pg.RARITY
-FISH, FISH_BY_ID = pg.FISH, pg.FISH_BY_ID
+FISH, FISH_BY_ID, ROW_BY_ID = pg.FISH, pg.FISH_BY_ID, pg.ROW_BY_ID
+BOOK_PAGE, BOOK_PAGES, PAGE_S, BOARD_S = 6, 4, 6.0, 10.0  # the Fishing Book on the card: fish a page, pages, seconds
 
 POND = pg.Pond()
 BOARD = sg.account_board("pond_cast.json")
@@ -94,12 +95,18 @@ def _book() -> pg.Book:
                    BOARD.extra.setdefault("records", {}))
 
 
+def _log() -> pg.Log:
+    return pg.Log(BOARD.extra.setdefault("log", {}))
+
+
 def _old_books() -> None:
     """Books from before the spots (a list of ids) become {id: cm}."""
     books = BOARD.extra.get("books") or {}
     for key, have in list(books.items()):
         if isinstance(have, list):
             books[key] = {f: 1 for f in have if f in FISH_BY_ID}
+    if books and not (BOARD.extra.get("log") or {}).get("fish"):  # books from before the details
+        _log().take_old(books, {k: r.get("name", "") for k, r in {**BOARD.best, **BOARD.rows}.items()})
 
 
 def _word(settings: dict[str, Any]) -> str:
@@ -131,6 +138,10 @@ def _landed(cast: dict, settings: dict[str, Any]) -> None:
     tourney = POND.tournament
     if tourney is not None:
         cast["moved_up"] = tourney.add(cast["key"], cast["name"], cast["place"], caught)
+    helpers = _thank_helpers(cast, settings)
+    entry = _log().add(cast["key"], cast["name"], caught, time.time(), cast.get("rod", ""), cast.get("bait", ""),
+                       tuple(h[0] for h in cast.get("helped", ())))
+    cast["count"] = entry["n"] if entry else 0
     BOARD.save()
     try:  # the angler's Leaves now, for the card
         from sprigcast import chat_bot
@@ -138,7 +149,6 @@ def _landed(cast: dict, settings: dict[str, Any]) -> None:
         cast["total"] = chat_bot.points_of(cast["key"]) if settings.get("give_leaves", True) else None
     except Exception:  # noqa: BLE001
         cast["total"] = None
-    helpers = _thank_helpers(cast, settings)
     if settings.get("say_catches", True):
         extra = ""
         if marks["record"]:
@@ -158,20 +168,24 @@ def _landed(cast: dict, settings: dict[str, Any]) -> None:
 
 
 def _thank_helpers(cast: dict, settings: dict[str, Any]) -> str:
-    """Leaves for everyone (but the angler) who typed !reel in a fight that was won; their names for the line."""
+    """Each viewer (but the angler) who typed !reel in a won fight gets their share: Helpers' Share of the catch's
+    Leaves split by who pulled the most, at least Leaves for Helping each. On top of the angler's, never out of them."""
     fight = cast.get("fight")
     if fight is None:
         return ""
-    each = max(0, int(settings.get("help_leaves", 5) or 0))
-    names = []
-    for key, _at in fight.helpers.items():
-        if key == cast["key"]:
-            continue
-        name = getattr(fight, "named", {}).get(key) or (key.split(":", 1)[1] if ":" in key else key)
-        if each:
-            sg.reward(key, name, each, settings, "Pond Cast reel")
-        names.append(name)
-    return ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+    pulls = {k: n for k, n in fight.pulls.items() if k != cast["key"]}
+    pot = round(cast["caught"]["leaves"] * max(0, int(settings.get("help_share", 50) or 0)) / 100)
+    each = pg.shares(pot, pulls, max(0, int(settings.get("help_leaves", 5) or 0)))
+    helped = []
+    for key in sorted(pulls, key=lambda k: -pulls[k]):
+        name = fight.named.get(key) or key.split(":", 1)[-1]
+        if each[key]:
+            sg.reward(key, name, each[key], settings, "Pond Cast reel")
+        _log().help(key, name, pulls[key], each[key])
+        helped.append((name, pulls[key], each[key]))
+    cast["helped"] = helped  # for the card and the angler's book
+    return ", ".join(f"{n} +{got}" if got else n for n, _p, got in helped[:5]) + \
+        (f" and {len(helped) - 5} more" if len(helped) > 5 else "")
 
 
 def _hooked(cast: dict, settings: dict[str, Any]) -> None:
@@ -225,7 +239,69 @@ def _book_line(key: str, name: str) -> str:
     book = _book()
     parts = [f"{s['name']} {book.found(key, sid)}/{book.total(sid)}" for sid, s in pg.SPOTS.items()]
     return (f"@{name} your Fish Book: {' · '.join(parts)} ({book.found(key)} of {book.total()} fish, "
-            f"{book.curios(key)} of {len(pg.CURIOS)} curios).")
+            f"{book.curios(key)} of {len(pg.CURIOS)} curios). !dex <fish> for one of them.")
+
+
+def _size(e: dict) -> str:
+    return f"{e['cm']} cm" + (f", {e['kg']} kg" if e.get("kg") else "")
+
+
+def _day(at: float) -> str:
+    return f"{time.strftime('%b', time.localtime(at))} {time.localtime(at).tm_mday}" if at else ""
+
+
+def _show(now: float, sheet: dict[str, Any], settings: dict[str, Any]) -> None:
+    """Open the Fishing Book or a size board on the card, once no catch is on it."""
+    if settings.get("show_book", True):
+        _STATE["sheet"] = {**sheet, "asked": now}
+
+
+def _open_book(key: str, name: str, now: float, settings: dict[str, Any], only: str = "") -> None:
+    book, pages = _book(), _log().pages(key)
+    if only:
+        pages = [ke for ke in pages if ke[0] == only]
+    rows = tuple((k, ROW_BY_ID[k]["name"], ROW_BY_ID[k]["rarity"], e["cm"], e.get("kg", 0), e.get("stars", 0), e["n"],
+                  _day(e.get("at", 0)), pg.SPOTS.get(e.get("spot", ""), {}).get("name", ""),
+                  tuple(e.get("helped") or ())) for k, e in pages[:BOOK_PAGE * BOOK_PAGES])
+    if rows:
+        _show(now, {"kind": "book", "who": name, "rows": rows, "found": book.found(key), "of": book.total()}, settings)
+
+
+def _entry_line(name: str, kind: str, e: dict | None) -> str:
+    fish = ROW_BY_ID[kind]["name"]
+    if e is None:
+        return f"@{name} you haven't caught {pg.an(fish)} yet."
+    where = " · ".join(w for w in (pg.SPOTS.get(e.get("spot", ""), {}).get("name", ""), _day(e.get("at", 0))) if w)
+    helped = f" Reeled in with {', '.join(e['helped'])}." if e.get("helped") else ""
+    board = _log().biggest(kind, "cm", 1000)
+    place = next((i for i, r in enumerate(board, 1) if r["key"] == _log().who(name)), 0)
+    return (f"@{name} {fish} ({ROW_BY_ID[kind]['rarity']}): biggest {_size(e)}" + (f", {where}" if where else "")
+            + f". Caught {e['n']}." + (f" #{place} of {len(board)} by size." if place else "") + helped)
+
+
+def _size_board(what: str, now: float, settings: dict[str, Any]) -> str:
+    """A board by size: "" or "size" (length, any kind), "weight", a type ("sharks"), or one fish by name."""
+    log_ = _log()
+    if what in ("helpers", "reel", "reelers"):
+        rows = log_.top_helpers()
+        _show(now, {"kind": "helpers", "title": "Best Helpers",
+                    "rows": tuple((r["name"], f"{r['fish']} fish", f"{r['pulls']} pulls", "") for r in rows)}, settings)
+        return "Best helpers: " + (", ".join(f"{i}. {r['name']} {r['pulls']} pulls, {r['fish']} fish, +{r['leaves']:,}"
+                                             for i, r in enumerate(rows, 1)) or "nobody has reeled one in yet") + "."
+    by = "kg" if what in ("weight", "heavy", "heaviest", "kg") else "cm"
+    pick = "" if by == "kg" or what in ("size", "biggest", "length", "longest", "cm") else \
+        pg.TYPE_WORDS.get(what) or pg.kind_of(pg.fish_of(what))
+    if not pick and by == "cm" and what not in ("size", "biggest", "length", "longest", "cm"):
+        return f"No fish called {what[:20]}. Try size, weight, helpers, {', '.join(('sharks', 'rays', 'crabs', 'shells'))}."
+    title = "Heaviest Catches" if by == "kg" else "Biggest Catches" if not pick else \
+        f"Biggest {pg.TYPES[pick]}" if pick in pg.TYPES else f"Biggest {ROW_BY_ID[pick]['name']}"
+    rows = log_.biggest(pick, by)
+    if rows:
+        _show(now, {"kind": "sizes", "title": title,
+                    "rows": tuple((r["name"], r["fish"], f"{r[by]} {by}", r["kind"]) for r in rows)}, settings)
+    one = bool(pick) and pick not in pg.TYPES
+    return f"{title}: " + (", ".join(f"{i}. {r['name']} {r[by]} {by}" + ("" if one else f" {r['fish']}")
+                                     for i, r in enumerate(rows, 1)) or "none caught yet") + "."
 
 
 def _record_line(text: str) -> str:
@@ -382,7 +458,7 @@ def _help_line(settings: dict[str, Any]) -> str:
         ways.append("a sub")
     reel = "!" + _reel_word(settings)
     return (f"Fish by {', '.join(ways)}. When a big one bites, everyone else types {reel} to help land it. "
-            f"!dex your fish, !fishtop the board, !fishstats yours, !pond shop rods and bait.")
+            f"!dex your Fishing Book, !fishtop size the biggest catches, !fishstats yours, !pond shop rods and bait.")
 
 
 def command(message, settings: dict[str, Any], now: float) -> str | None:
@@ -420,9 +496,11 @@ def command(message, settings: dict[str, Any], now: float) -> str | None:
         if cast is not None and cast["key"] == key and cast.get("fight") is not None:
             return "own"  # the angler can't help: chat reels it in for them
         return "reel" if POND.reel(key, name, now) else "noreel"
-    alias = {"!fishhelp": "help", "!dex": "book", "!fishdex": "book", "!fishtop": "top", "!fishstats": "stats"}
-    if low in alias:
-        low = "!pond " + alias[low]
+    alias = {"!fishhelp": "help", "!dex": "book", "!fishdex": "book", "!fishbook": "book", "!fishtop": "top",
+             "!fishstats": "stats"}
+    first, _space, after = low.partition(" ")
+    if first in alias:
+        low = f"!pond {alias[first]} {after}".strip()
     if low != "!pond" and not low.startswith("!pond "):
         return None
     args = low.split()[1:]
@@ -431,6 +509,9 @@ def command(message, settings: dict[str, Any], now: float) -> str | None:
     if what == "help":
         sg.say(_help_line(settings), settings, (place,))
         return "help"
+    if what == "top" and rest:
+        sg.say(_size_board(rest, now, settings), settings, (place,))
+        return "sizes"
     if what == "top":
         rows = BOARD.top(5)
         sg.say("This month: " + (", ".join(f"{i + 1}. {r['name']} {r['score']:,}" for i, r in enumerate(rows))
@@ -446,11 +527,34 @@ def command(message, settings: dict[str, Any], now: float) -> str | None:
             leaves = chat_bot.points_of(key)
         except Exception:  # noqa: BLE001
             leaves = 0
+        reeled = _log().helpers.get(key)
+        biggest = max((_log().fish.get(key) or {}).items(), key=lambda ke: ke[1]["cm"], default=None)
         sg.say(f"@{name} {leaves:,} Leaves, {found} of {pg.FISH_COUNT} fish found"
+               + (f", biggest {ROW_BY_ID[biggest[0]]['name']} {_size(biggest[1])}" if biggest and biggest[0] in ROW_BY_ID
+                  else "")
+               + (f", helped land {reeled['fish']} (+{reeled['leaves']:,})" if reeled else "")
                + (f", {row['score']:,} caught this month (#{BOARD.rank(key)})." if row else "."), settings, (place,))
         return "stats"
+    if what == "book" and rest.startswith("@"):  # someone else's book
+        other = _log().who(rest)
+        if not other:
+            sg.say(f"@{name} no book for {rest[:26]} yet.", settings, (place,))
+            return "nobook"
+        shown = _log().names[other]
+        _open_book(other, shown, now, settings)
+        sg.say(_book_line(other, shown).replace("your Fish Book", "Fish Book"), settings, (place,))
+        return "book"
+    if what == "book" and rest:  # one fish, with everything written down about it
+        kind = pg.kind_of(pg.fish_of(rest))
+        if not kind or ROW_BY_ID[kind]["curio"]:
+            sg.say(f"@{name} no fish called {rest[:20]}.", settings, (place,))
+            return "nofish"
+        sg.say(_entry_line(name, kind, (_log().fish.get(key) or {}).get(kind)), settings, (place,))
+        _open_book(key, name, now, settings, kind)
+        return "entry"
     if what == "book":
         sg.say(_book_line(key, name), settings, (place,))
+        _open_book(key, name, now, settings)
         return "book"
     if what == "best":
         best = BOARD.best.get(key)
@@ -730,6 +834,22 @@ def _answer() -> dict[str, Any]:
                                                           for _k, r in t.standings()[:5]]}}
 
 
+def _book_answer(data: dict[str, Any]) -> dict[str, Any]:
+    log_ = _log()
+    what = str(data.get("what") or "").lower().strip()
+    pick = pg.TYPE_WORDS.get(what) or pg.kind_of(pg.fish_of(what)) if what else ""
+    key = log_.who(str(data.get("viewer") or ""))
+
+    def board(by: str) -> list[dict]:
+        return [{k: r[k] for k in ("name", "fish", "cm", "kg")} for r in log_.biggest(pick, by, 10)]
+
+    return {"viewer": log_.names.get(key, ""), "found": _book().found(key), "of": pg.FISH_COUNT,
+            "fish": [{"id": k, "name": ROW_BY_ID[k]["name"], "rarity": ROW_BY_ID[k]["rarity"], "type": pg.type_of(k), **e}
+                     for k, e in log_.pages(key)],
+            "longest": board("cm"), "heaviest": board("kg"),
+            "helpers": [dict(r) for r in log_.top_helpers(10)]}
+
+
 def _act(fn):
     def run(api, data):
         fn(sg.need(api, KIND, "Pond Cast", PondCastSource.defaults), time.monotonic())
@@ -746,6 +866,10 @@ ACTIONS = {"pondcast.skip": ("Pond Cast: end the cast on the pond now.", skip, "
                                    "Start or end a tournament")}
 register_action("pondcast.get", "Pond Cast: who's casting, the line, the spot, the tournament and this month's board.",
                 {}, lambda api, data: (sg.need(api, KIND, "Pond Cast", PondCastSource.defaults), _answer())[1])
+register_action("pondcast.book", "Pond Cast: a viewer's Fishing Book, and the size boards.",
+                {"viewer": "?the viewer's name (left out: only the boards).",
+                 "what": "?a type (shark, ray, crustacean, shellfish, squid, fish) or a fish's name, for the boards."},
+                lambda api, data: _book_answer(data))
 register_action("pondcast.skip", ACTIONS["pondcast.skip"][0], {}, _act(skip))
 register_action("pondcast.clear", ACTIONS["pondcast.clear"][0], {}, _act(clear))
 register_action("pondcast.pause", ACTIONS["pondcast.pause"][0], {}, _act(pause))
@@ -782,6 +906,20 @@ def view(now: float) -> dict[str, Any]:
         out["tourney"] = (int(t.left(now) + 0.999), t.score, tuple((r["name"], r["points"]) for _k, r in t.standings()[:3]))
     if out["weather"] != "clear" and not POND.paused:
         out["clock"] = round(math.floor((now % 600) * 12) / 12, 3)  # rain, snow and fog drift while it waits too
+    sheet = _STATE.get("sheet")
+    if sheet is not None and not POND.paused and (cast is None or not ({"caught", "lost", "fight"} & set(cast))):
+        opened = sheet.setdefault("open", now)  # it waits for a catch or a fight to finish first
+        turns = max(1, math.ceil(len(sheet["rows"]) / BOOK_PAGE)) if sheet["kind"] == "book" else 1
+        long = turns * PAGE_S if sheet["kind"] == "book" else BOARD_S
+        if now - opened >= long:
+            _STATE["sheet"] = None
+        else:
+            turn = min(turns - 1, int((now - opened) / PAGE_S))
+            rows = sheet["rows"][turn * BOOK_PAGE:(turn + 1) * BOOK_PAGE] if sheet["kind"] == "book" else sheet["rows"]
+            out["sheet"] = {**{k: v for k, v in sheet.items() if k not in ("open", "asked")}, "rows": rows,
+                            "turn": turn + 1, "turns": turns}
+    elif sheet is not None and "open" in sheet:
+        _STATE["sheet"] = None  # a bite shut it
     if cast is None:
         return out
     out.update(name=cast["name"], place=cast["place"], rod=cast.get("rod", "twig"), bait=cast.get("bait", ""))
@@ -798,7 +936,8 @@ def view(now: float) -> dict[str, Any]:
             out.update(phase="bite", at=_step(now - cast.get("landed_at", now)))
         else:
             out.update(phase="leap", at=_step(now - show), caught=cast["caught"], new=cast.get("new", False),
-                       record=cast.get("record", False), page=cast.get("page", ""), total=cast.get("total"))
+                       record=cast.get("record", False), page=cast.get("page", ""), total=cast.get("total"),
+                       helped=tuple(cast.get("helped") or ()))
             out["left"] = _step(max(0.0, cast.get("until", now) - now))
     elif fight is not None:
         out.update(phase="fight", at=_step(now - cast.get("hooked_at", now)),
@@ -1612,9 +1751,15 @@ def _catch_card(p, pen, v: dict[str, Any], settings: dict[str, Any], at: float, 
     shown = round(caught["leaves"] * _ease_out(count))
     pen.text(QRectF(x + 16, y + 376, w - 32, 36), f"+{shown} Leaves", 30, QColor(60, 140, 50),
              Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
-    if v.get("total"):
+    if v.get("total") and not v.get("helped"):
         pen.text(QRectF(x + 16, y + 410, w - 32, 24), f"{v.get('name', '')} has {v['total']:,} Leaves", 17, soft,
                  Qt.AlignmentFlag.AlignCenter, QFont.Weight.Bold)
+    if v.get("helped"):  # who reeled, and each one's share
+        words = " · ".join(f"{n} +{got}" for n, _p, got in v["helped"][:3])
+        more = len(v["helped"]) - 3
+        size = pen.fit("Helpers: " + words, 17, w - 60, QFont.Weight.Bold)
+        pen.text(QRectF(x + 16, y + 410, w - 32, 24), "Helpers: " + words + (f" +{more} more" if more > 0 else ""), size,
+                 QColor(60, 140, 50), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Bold)
     stamp = _pop((at - 0.9) / 0.3)
     for words, color, sx, turn, shown_ in (("NEW!", QColor(230, 60, 60), x + 12, -14, v.get("new")),
                                            ("RECORD!", QColor(236, 176, 40), x + w - 12, 12, v.get("record"))):
@@ -1688,6 +1833,80 @@ def _weather(p, box, v: dict[str, Any]) -> None:
             x = (clock * (12 + i * 6) + i * 260) % (box.width() + 400) - 200
             p.setBrush(QColor(236, 240, 238, 46))
             p.drawEllipse(QPointF(box.x() + x, box.y() + box.height() * (0.45 + 0.14 * i)), 260, 46)
+
+
+def _sheet(p, pen, box, sheet: dict[str, Any], detail: float) -> None:
+    """The Fishing Book (six fish a page: picture, length, weight, stars, how many, where and when) or a size board,
+    on paper over the pond."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont
+
+    left, center, right = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, Qt.AlignmentFlag.AlignCenter, \
+        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+    black, bold = QFont.Weight.Black, QFont.Weight.Bold
+    ink, soft = QColor(32, 36, 34), QColor(92, 96, 90)
+    paper = QRectF(box.x() + 16, box.y() + 14, box.width() - 32, box.height() - 28)
+    p.fillRect(box, QColor(8, 14, 14, 110))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(250, 247, 236))
+    p.drawRoundedRect(paper, 22, 22)
+
+    def picture(kind: str, room: QRectF) -> None:
+        if kind not in pg.ROW_BY_ID:
+            return
+        image = _fish_image({"id": kind}, max(8, int(room.width() * detail)))
+        if image is None:
+            return
+        k = min(room.width() / image.width(), room.height() / image.height())
+        w, h = image.width() * k, image.height() * k
+        p.drawImage(QRectF(room.center().x() - w / 2, room.center().y() - h / 2, w, h), image)
+
+    x, y, w = paper.x() + 22, paper.y() + 12, paper.width() - 44
+    if sheet["kind"] != "book":
+        pen.text(QRectF(x, y, w, 44), sheet["title"], 32, ink, left, black)
+        for i, (name, what, much, kind) in enumerate(sheet["rows"][:5]):
+            row = QRectF(x, y + 58 + i * 74, w, 66)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 14))
+            p.drawRoundedRect(row, 16, 16)
+            pen.text(QRectF(row.x() + 12, row.y(), 40, 66), str(i + 1), 30, QColor(190, 134, 24) if i == 0 else soft,
+                     center, black)
+            shift = 64
+            if kind:
+                picture(kind, QRectF(row.x() + 62, row.y() + 5, 104, 56))
+                shift = 182
+            room = row.width() - shift - 170
+            pen.text(QRectF(row.x() + shift, row.y() + 7, room, 30), name, pen.fit(name, 23, room, black), ink, left, black)
+            pen.text(QRectF(row.x() + shift, row.y() + 35, room, 24), what, pen.fit(what, 17, room, bold), soft, left, bold)
+            pen.text(QRectF(row.right() - 166, row.y(), 150, 66), much, 26, QColor(46, 122, 44), right, black)
+        return
+    title = f"{sheet['who']}'s Fishing Book"
+    pen.text(QRectF(x, y, w - 150, 40), title, pen.fit(title, 28, w - 150, black), ink, left, black)
+    pen.text(QRectF(x + w - 150, y, 150, 40), f"{sheet['found']} of {sheet['of']}", 21, soft, right, bold)
+    single = len(sheet["rows"]) == 1 and sheet["turns"] == 1
+    for i, (kind, name, rarity, cm, kg, stars, n, day, spot, helped) in enumerate(sheet["rows"]):
+        cell = QRectF(x, y + 50, w, 372) if single else \
+            QRectF(x + (i % 3) * (w + 10) / 3, y + 48 + (i // 3) * 190, (w - 20) / 3, 182)
+        big = 1.55 if single else 1.0
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 13))
+        p.drawRoundedRect(cell, 14, 14)
+        p.setBrush(QColor(RARITY[rarity][2]))
+        p.drawRoundedRect(QRectF(cell.x() + 12, cell.y() + 8, cell.width() - 24, 5), 2.5, 2.5)
+        top = cell.height() * (0.52 if single else 0.42)
+        picture(kind, QRectF(cell.x() + 14, cell.y() + 18, cell.width() - 28, top - 4))
+        lines = [(name, 18, ink, black), (f"{cm} cm · {kg} kg", 17, QColor(46, 122, 44), black),
+                 (("★" * stars + "☆" * (3 - stars) + "  " if stars else "") + f"Caught {n}", 15, soft, bold),
+                 (" · ".join(t for t in (spot, day) if t), 14, soft, bold)]
+        if single and helped:
+            lines.append(("Reeled in with " + ", ".join(helped), 14, soft, bold))
+        at = cell.y() + 18 + top
+        for words, size, color, weight in lines:
+            fitted = pen.fit(words, size * big, cell.width() - 16, weight)
+            pen.text(QRectF(cell.x() + 8, at, cell.width() - 16, (size + 5) * big), words, fitted, color, center, weight)
+            at += (size + 5) * big
+    if sheet["turns"] > 1:
+        pen.text(QRectF(x, paper.bottom() - 26, w, 22), f"Page {sheet['turn']} of {sheet['turns']}", 14, soft, center, bold)
 
 
 def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
@@ -1844,6 +2063,9 @@ def _moving(p, v: dict[str, Any], settings: dict[str, Any], detail: float, image
             settings.get("kick_reward_id") else "type " + word
         banner = [(f"The pond is quiet. To fish, {how}", 26, pen.text_color, QFont.Weight.Bold)]
     _weather(p, box, v)
+    if v.get("sheet"):
+        banner = []
+        _sheet(p, pen, box, v["sheet"], detail)
     if banner:
         tall = 22 + sum(size + 12 for _w, size, _c, _b in banner) + (30 if bar else 0)
         strip = QRectF(box.x(), box.bottom() - tall, box.width(), tall)
@@ -1887,7 +2109,7 @@ class PondCastSource(Source):
                 "spot": "rotate", "spot_minutes": 30, "say_spot": True, "price_scale": 100, "page_bonus": 250,
                 "season": "auto", "daytime": "auto", "day_from": 6, "night_from": 19,
                 "fights": True, "snaps": True, "reel_command": "reel", "fight_reels": 100, "fight_time": 100,
-                "help_leaves": 5,
+                "help_leaves": 5, "help_share": 50, "show_book": True,
                 "tournament_min": 5, "tournament_score": "biggest", "tournament_prizes": "300, 150, 75",
                 "tournament_wait_s": 20, "auto_tournament_min": 0,
                 "say_catches": True, "monthly_reset": True, "say_winner": True, "title": "Pond Cast",
@@ -1903,7 +2125,7 @@ class PondCastSource(Source):
               "page_bonus": (0, 10000, 50, ""), "tournament_min": (1, 60, 1, " min"),
               "tournament_wait_s": (0, 600, 5, "s"), "auto_tournament_min": (0, 240, 5, " min"),
               "day_from": (0, 23, 1, ":00"), "night_from": (0, 23, 1, ":00"), "fight_reels": (25, 300, 25, "%"),
-              "fight_time": (50, 300, 25, "%"), "help_leaves": (0, 500, 1, ""), "cast_cost": (0, 100000, 5, ""),
+              "fight_time": (50, 300, 25, "%"), "help_leaves": (0, 500, 1, ""), "help_share": (0, 200, 5, "%"), "cast_cost": (0, 100000, 5, ""),
               "bits_per_cast": (0, 100000, 50, ""), "sub_casts": (0, 10, 1, ""), "gift_casts": (0, 10, 1, ""),
               "cast_delay_s": (0, 60, 1, "s"), "frenzy_every_min": (0, 240, 5, " min"), "rare_boost": (0, 1000, 25, "%")}
     labels = {"command": "Chat Command", "cast_wait_s": "Cast Wait", "only_live": "Only While Live",
@@ -1916,7 +2138,8 @@ class PondCastSource(Source):
               "say_winner": "Say the Month's Winner", "title": "Title", "season": "Season",
               "daytime": "Day and Night", "day_from": "Day Starts", "night_from": "Night Starts",
               "fights": "Big Fish Fight Back", "snaps": "Lines Can Snap", "reel_command": "Reel Command",
-              "fight_reels": "Pulls Needed", "fight_time": "Fight Time", "help_leaves": "Leaves for Helping",
+              "fight_reels": "Pulls Needed", "fight_time": "Fight Time", "help_leaves": "Leaves for Helping", "help_share": "Helpers' Share",
+              "show_book": "Show Books and Boards",
               "cast_cost": "Chat Cast Costs", "twitch_chat_too": "Chat Casts Too", "twitch_reward_id": "Twitch Reward",
               "kick_reward_id": "Kick Reward", "bits_per_cast": "Bits for a Cast", "bits_many": "More Bits, More Casts",
               "sub_casts": "Casts for a Sub", "gift_casts": "Casts for Each Gifted Sub", "cast_delay_s": "Cast Delay",
@@ -1926,11 +2149,12 @@ class PondCastSource(Source):
                   "day_from": ("daytime", ("auto",)), "night_from": ("daytime", ("auto",)),
                   "snaps": ("fights", (True,)), "reel_command": ("fights", (True,)),
                   "fight_reels": ("fights", (True,)), "fight_time": ("fights", (True,)),
-                  "help_leaves": ("fights", (True,))}
+                  "help_leaves": ("fights", (True,)), "help_share": ("fights", (True,))}
     hints = {"command": "No ! Needed", "give_leaves": "Chat Bot Points", "price_scale": "Rods and Bait",
              "page_bonus": "Leaves for a Full Spot", "auto_tournament_min": "0 Means Only by Hand",
              "tournament_prizes": "Leaves for 1st, 2nd, 3rd", "fights": "Chat Types !reel to Help",
-             "help_leaves": "For Each Viewer Who Reeled", "daytime": "Some Fish Only Bite at Night",
+             "help_leaves": "At Least This Much Each",
+             "help_share": "Of the Catch, by Pulls", "show_book": "!dex and !fishtop size", "daytime": "Some Fish Only Bite at Night",
              "cast_cost": "Leaves; YouTube and Kick", "twitch_chat_too": "!cast as Well as Rewards",
              "bits_per_cast": "0 Means Off", "cast_delay_s": "After the Alert", "frenzy_every_min": "0 Means Never",
              "rare_boost": "Rare, Epic, Legendary", "own_folder": "\"Name (rare).png\"",
@@ -1942,8 +2166,8 @@ class PondCastSource(Source):
                        "hide_idle")),
              ("How to Cast", ("twitch_reward_id", "kick_reward_id", "cast_cost", "twitch_chat_too", "bits_per_cast",
                               "bits_many", "sub_casts", "gift_casts", "cast_delay_s")),
-             ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_leaves")),
-             ("Shop and Book", ("price_scale", "page_bonus")),
+             ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
+             ("Shop and Book", ("price_scale", "page_bonus", "show_book")),
              ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_wait_s",
                               "auto_tournament_min")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "say_catches")),
@@ -1956,8 +2180,8 @@ class PondCastSource(Source):
                               "bits_per_cast", "bits_many", "sub_casts", "gift_casts", "cast_delay_s", "cast_wait_s")),
              ("The Pond", ("spot", "spot_minutes", "say_spot", "season", "daytime", "day_from", "night_from",
                            "weather", "frenzy_every_min", "rare_boost", "own_folder", "hide_idle",
-                           "price_scale", "page_bonus", "say_catches", "monthly_reset", "say_winner")),
-             ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_leaves")),
+                           "price_scale", "page_bonus", "show_book", "say_catches", "monthly_reset", "say_winner")),
+             ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
              ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_wait_s",
                               "auto_tournament_min")),
              ("Pick a Look", ("title", "accent_color", "text_color", "card_color", "font")))
@@ -1994,7 +2218,7 @@ class PondCastSource(Source):
         settings = {**self.defaults, **self.settings}
         now = time.monotonic()
         shown = view(now)
-        if shown["phase"] != "idle" or shown.get("line"):
+        if shown["phase"] != "idle" or shown.get("line") or shown.get("sheet"):
             _STATE["busy_at"] = now
         elif settings.get("hide_idle") and now - float(_STATE.get("busy_at") or 0.0) > HIDE_AFTER_S:
             if self._card.landed != "hidden":

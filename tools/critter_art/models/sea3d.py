@@ -372,23 +372,23 @@ def ray(row, kind="ray"):
         soft(r, (0, 0, 0), (.62, .55, .07), lambda p: mix(back, side, step(.0, .5, -p.y)), disc, det=6)
     else:
         wing = .95 if kind == "manta" else .82
-        pts = [(-.28, 0), (-.05, wing * .35), (.22, wing), (.30, wing * .92), (.16, wing * .35), (.42, 0),
-               (.16, -wing * .35), (.30, -wing * .92), (.22, -wing), (-.05, -wing * .35)]
+        pts = [(-.44, 0), (-.40, .12), (-.22, wing * .30), (.12, wing), (.24, wing * .95), (.20, wing * .45), (.38, .10),
+               (.42, 0), (.38, -.10), (.20, -wing * .45), (.24, -wing * .95), (.12, -wing), (-.22, -wing * .30), (-.40, -.12)]
         b = bone("wings", r, (0, 0, 0))
         b.rotation_euler = (math.pi / 2, 0, 0)
         outline_shape(b, (0, 0, 0), pts, .06, lambda p: back, puff=.6, w=.014)
         if kind == "manta":  # pale edges to the wings, the two horn-like fins in front
             for s in (-1, 1):
-                soft(r, (-.34, s * .14, 0), (.12, .035, .03), back, det=4, w=.010)
-                soft(r, (.18, s * .7, .065), (.12, .05, .005), pale(back, .5), det=3, w=0)
+                soft(r, (-.44, s * .13, 0), (.13, .04, .03), back, det=4, w=.010)
+                soft(r, (-.08, s * .24, .05), (.09, .10, .012), pale(back, .6), det=3, w=0)
         else:  # an eagle ray's duck bill of a snout
-            soft(r, (-.36, 0, .0), (.12, .07, .05), back, det=4, w=.010)
+            soft(r, (-.46, 0, .0), (.14, .08, .05), back, det=4, w=.010)
     spots = mark(row, "spots")
     rnd = random.Random(row["kind"])
     if isinstance(spots, str):
         for _ in range(40):
             x, y = rnd.uniform(-.2, .3), rnd.uniform(-.7, .7)
-            if kind == "eagleray" and abs(y) > .75 * (1 - abs(x)):
+            if kind == "eagleray" and not (-.30 + .50 * abs(y) / .82 < x < .30 - .12 * abs(y)):
                 continue
             soft(r, (x, y, .07), (.025, .025, .006), spots, det=3, w=0)
     oc = mark(row, "ocelli")
@@ -403,7 +403,7 @@ def ray(row, kind="ray"):
     for s in (-1, 1):  # eyes on top, the breathing holes behind them
         soft(r, (front, s * .09, .07), (.03, .025, .02), "#141418", det=3, w=.006)
         soft(r, (front + .07, s * .09, .065), (.02, .015, .01), dark(back, .4), det=3, w=0)
-    tail = [(.42 if kind != "ray" else .55, 0, 0), (.8, 0, -.02), (1.1, .05, -.04), (1.35, .1, -.05)]
+    tail = [(.26 if kind != "ray" else .50, 0, 0), (.8, 0, -.02), (1.1, .05, -.04), (1.35, .1, -.05)]
     limb(r, tail, [.05, .03, .015, .004], back, n=24, w=.010)
     if kind == "ray":  # the barb
         limb(r, [(.85, 0, .01), (.98, .02, .02)], [.012, .003], "#d8d0c0", n=6, w=.006)
@@ -497,9 +497,9 @@ MAKERS = {"crab": crab, "kingcrab": lambda r: crab(r, king=True), "hermit": herm
           "cuttlefish": lambda r: squid(r, cuttle=True), "octopus": octopus}
 # How each is seen: (camera width, how high above) - rays and stars from above, shrimp and squid from the side.
 VIEW = {"crab": (2.3, 4.0), "kingcrab": (2.6, 4.0), "hermit": (1.7, 2.5), "lobster": (2.5, 6.0), "spiny": (2.6, 6.0),
-        "crayfish": (2.5, 6.0), "shrimp": (1.9, 1.5), "mantis": (1.9, 3.0), "ray": (2.6, 3.0), "eagleray": (2.9, 3.0),
-        "manta": (3.0, 3.0), "sanddollar": (2.2, 4.0), "starfish": (2.4, 4.0),
-        "nautilus": (2.2, 2.5), "conch": (2.0, 3.0), "squid": (2.6, 1.5), "cuttlefish": (2.3, 1.8), "octopus": (2.3, 2.6)}
+        "crayfish": (2.5, 6.0), "shrimp": (2.6, 1.5), "mantis": (2.6, 3.0), "ray": (3.2, 3.0), "eagleray": (3.6, 3.0),
+        "manta": (3.6, 3.0), "sanddollar": (2.2, 4.0), "starfish": (2.8, 4.0),
+        "nautilus": (2.2, 2.5), "conch": (2.0, 3.0), "squid": (3.3, 1.5), "cuttlefish": (3.0, 1.8), "octopus": (3.2, 2.6)}
 
 
 def rows():

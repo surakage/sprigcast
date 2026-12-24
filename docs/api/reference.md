@@ -71,7 +71,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[PNGtuber](#pngtuber)**: [`pngtuber.expression`](#pngtuberexpression), [`pngtuber.expressions`](#pngtuberexpressions), [`pngtuber.next`](#pngtubernext), [`pngtuber.outfit`](#pngtuberoutfit), [`pngtuber.outfits`](#pngtuberoutfits), [`pngtuber.react`](#pngtuberreact), [`pngtuber.reset`](#pngtuberreset)
   - **[Picture Peek](#picture-peek)**: [`picturepeek.get`](#picturepeekget), [`picturepeek.next`](#picturepeeknext), [`picturepeek.reveal`](#picturepeekreveal), [`picturepeek.stop`](#picturepeekstop)
   - **[Pinned Message](#pinned-message)**: [`pin.clear`](#pinclear), [`pin.get`](#pinget), [`pin.set`](#pinset)
-  - **[Pond Cast](#pond-cast)**: [`pondcast.clear`](#pondcastclear), [`pondcast.get`](#pondcastget), [`pondcast.move`](#pondcastmove), [`pondcast.pause`](#pondcastpause), [`pondcast.resume`](#pondcastresume), [`pondcast.skip`](#pondcastskip), [`pondcast.tournament`](#pondcasttournament)
+  - **[Pond Cast](#pond-cast)**: [`pondcast.book`](#pondcastbook), [`pondcast.clear`](#pondcastclear), [`pondcast.get`](#pondcastget), [`pondcast.move`](#pondcastmove), [`pondcast.pause`](#pondcastpause), [`pondcast.resume`](#pondcastresume), [`pondcast.skip`](#pondcastskip), [`pondcast.tournament`](#pondcasttournament)
   - **[Random Clip Player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
   - **[Roll Call](#roll-call)**: [`rollcall.get`](#rollcallget), [`rollcall.resetMonth`](#rollcallresetmonth)
   - **[Stream Timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
@@ -3825,6 +3825,19 @@ Pin a message on stream (Pinned message).
 ```
 
 ### Pond Cast
+
+#### `pondcast.book`
+
+Pond Cast: a viewer's Fishing Book, and the size boards.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `viewer` | no | string | the viewer's name (left out: only the boards). |
+| `what` | no | any | a type (shark, ray, crustacean, shellfish, squid, fish) or a fish's name, for the boards. |
+
+```json
+{"id": "1", "do": "pondcast.book"}
+```
 
 #### `pondcast.clear`
 

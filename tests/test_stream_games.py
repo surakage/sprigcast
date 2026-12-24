@@ -407,6 +407,82 @@ def test_the_book_pages_and_records():
     assert duck["new"] and not duck["record"] and book.curios("j") == 2 and book.found("j") == 1
 
 
+def test_the_log_keeps_details_and_makes_size_boards():
+    from sprigcast import pond_game as pg
+
+    log = pg.Log({})
+
+    def caught(kind, cm, kg):
+        return {"id": kind, "cm": cm, "kg": kg, "stars": 2, "spot": "cove", "season": "summer", "time": "day"}
+
+    log.add("t:1", "Fern", caught("bull-shark", 200, 90), 10.0, "moon", "star", ("Ivy",))
+    entry = log.add("t:1", "Fern", caught("bull-shark", 180, 70), 20.0)
+    assert entry["n"] == 2 and entry["cm"] == 200 and entry["at"] == 10 and entry["helped"] == ["Ivy"]
+    log.add("k:2", "Ivy", caught("great-white-shark", 200, 95), 30.0)
+    log.add("k:2", "Ivy", caught("blue-crab", 20, 0.5), 31.0)
+    assert log.add("k:2", "Ivy", {"id": "rubber-duck", "cm": 20, "curio": True}, 32.0) is None
+    assert [r["name"] for r in log.biggest()] == ["Fern", "Ivy"]  # a tie: the earlier catch
+    assert [r["name"] for r in log.biggest("", "kg")] == ["Ivy", "Fern"]
+    assert [r["kind"] for r in log.biggest("shark")] == ["bull-shark", "great-white-shark"]
+    assert [r["name"] for r in log.biggest("crustacean")] == ["Ivy"] and not log.biggest("ray")
+    assert [r["cm"] for r in log.biggest("bull-shark")] == [200]
+    assert log.who("@fern") == "t:1" and log.pages("k:2")[0][0] == "great-white-shark"
+    old = pg.Log({})
+    old.take_old({"t:9": {"blue-crab": 18, "rubber-duck": 20}}, {"t:9": "Oak"})
+    assert old.biggest()[0]["name"] == "Oak" and list(old.fish["t:9"]) == ["blue-crab"]
+
+
+def test_reel_shares_follow_the_pulls():
+    from sprigcast import pond_game as pg
+
+    assert pg.shares(100, {"a": 3, "b": 1}) == {"a": 75, "b": 25} and pg.shares(10, {}) == {}
+    split = pg.shares(100, {"a": 1, "b": 1, "c": 1})
+    assert sum(split.values()) == 100 and max(split.values()) - min(split.values()) == 1
+    assert pg.shares(4, {"a": 9, "b": 1}, 5) == {"a": 5, "b": 5}
+
+
+def test_helpers_get_their_share_and_the_book_opens(monkeypatch, quiet):
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    from sprigcast.store import pond_cast as pc
+
+    feed = Feed()
+    _fresh(pc, monkeypatch, feed)
+    monkeypatch.setitem(pc._STATE, "sheet", None)
+    settings = {**pc.PondCastSource.defaults, "help_share": 50, "help_leaves": 5}
+    fish = {"id": "bull-shark", "name": "Bull Shark", "rarity": "legendary", "cm": 210, "kg": 95.0, "stars": 3,
+            "leaves": 200, "spot": "marsh", "season": "summer", "time": "day", "curio": False}
+    fight = pc.pg.Fight(fish, "twig", 0.0, random.Random(1), {"snaps": False}, "twitch:1")
+    for t in range(3):
+        assert fight.reel("twitch:2", "Ivy", t * 2.0)
+    assert fight.reel("kick:3", "Oak", 1.0) and not fight.reel("twitch:1", "Fern", 1.0)
+    cast = {"key": "twitch:1", "name": "Fern", "place": "twitch", "rod": "moon", "caught": fish, "fight": fight}
+    pc._landed(cast, settings)
+    assert ("twitch:2", 75) in quiet.given and ("kick:3", 25) in quiet.given and ("twitch:1", 200) in quiet.given
+    assert cast["helped"] == [("Ivy", 3, 75), ("Oak", 1, 25)]
+    assert pc._log().helpers["twitch:2"] == {"name": "Ivy", "fish": 1, "pulls": 3, "leaves": 75}
+    pc.tick(settings, 0.0)
+    feed.say(_message("!dex bull shark"))
+    pc.tick(settings, 1.0)
+    assert "210 cm, 95.0 kg" in quiet.said[-1] and "Ivy, Oak" in quiet.said[-1] and "#1 of 1" in quiet.said[-1]
+    shown = pc.view(1.0)["sheet"]
+    assert shown["who"] == "Fern" and shown["rows"][0][0] == "bull-shark" and "sheet" not in pc.view(50.0)
+    feed.say(_message("!fishtop sharks", user="Ivy", uid="2"))
+    pc.tick(settings, 51.0)
+    assert quiet.said[-1] == "Biggest Sharks: 1. Fern 210 cm Bull Shark." and pc.view(51.0)["sheet"]["kind"] == "sizes"
+    for words, start in (("!fishtop weight", "Heaviest Catches: 1. Fern 95.0 kg"), ("!fishtop bull shark", "Biggest Bull Shark: 1. Fern"),
+                         ("!fishtop helpers", "Best helpers: 1. Ivy 3 pulls"), ("!fishtop zzz", "No fish called"),
+                         ("!dex @fern", "@Fern Fish Book")):
+        feed.say(_message(words))
+        pc.tick(settings, 52.0)
+        assert quiet.said[-1].startswith(start), quiet.said[-1]
+    for at in (52.0, 53.0):
+        assert not pc.paint(pc.view(at), settings).isNull()
+    answer = pc._book_answer({"viewer": "Fern", "what": "sharks"})
+    assert answer["fish"][0]["type"] == "shark" and answer["longest"][0]["cm"] == 210
+
+
 def test_a_tournament_pays_the_biggest_catches(monkeypatch, quiet):
     from sprigcast.store import pond_cast as pc
 
