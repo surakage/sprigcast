@@ -29,11 +29,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "points_games", "name": "Points Games Card", "version": 1, "adds": "Source",
+PLUGIN = {"id": "points_games", "name": "Points Games Card", "version": 2, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The Chat Bot's points games (Twitch, YouTube and Kick chat)",
+          "needs": ("The Chat Bot with Points and Games on (Tools › Chat Bot)",),
           "about": "Jackpots, big wins, duels and pots from the Chat Bot's points games, on stream for a moment.",
-          "new": "New: the points games' big moments on stream."}
+          "new": "Its store page lists what it needs."}
 
 KIND = "points_games"
 H = cards.H

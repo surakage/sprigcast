@@ -50,10 +50,16 @@ PARTS = {
     "acorn_toss": ("Throw things at your stream with Leaves or Bits", "Play"),
     "punishments": ("The list, the one counting down and what's owed", "Punish"),
     "break_guard": ("The next break, the end and the raid", "Stream"),
+    # Mallow's stream games (Heather 12-23): boards that list names only, on the Boards tab; {unit} = the points' name
+    "tier_vote": ("Who matched the chat's picks most this month", "Boards"),
+    "picture_peek": ("{unit} won guessing the hidden picture", "Boards"),
+    "letter_race": ("{unit} won racing to the word", "Boards"),
+    "pond_cast": ("{unit} won fishing the pond", "Boards"),
 }
 ICONS = {"critter_catch": "target", "chat_walkers": "walkers", "fan_crown": "star", "roll_call": "people",
-         "first_five": "flag", "word_bloom": "type", "acorn_toss": "target", "punishments": "skull", "break_guard": "hourglass",
-         "Commands": "chat", "points": "star"}
+         "first_five": "flag", "word_bloom": "type", "acorn_toss": "target", "punishments": "skull",
+         "break_guard": "hourglass", "Commands": "chat", "points": "star", "tier_vote": "bars", "picture_peek": "picture",
+         "letter_race": "type", "pond_cast": "drop", "chat_games": "cup"}
 TAB_ORDER = ("Home", "Stream", "Play", "Punish", "Walker", "Commands", "Dex", "Boards")
 # Hickory's cards (PR 2305), each on its own page once paired: (key, rail name, icon, class name in extension_card)
 EXTRA_PAGES = (("requests", "Viewer Requests", "note", "RequestsCard"),
@@ -126,14 +132,23 @@ def shown_parts(collection) -> list[tuple[str, str, str, str]]:
 
     out: list[tuple[str, str, str]] = []
     seen: set[str] = set()
+    unit = tr("Points")
+    try:
+        from sprigcast import chat_bot
+
+        unit = str((chat_bot.load().get("points") or {}).get("name") or unit)
+    except Exception:  # noqa: BLE001
+        pass
     for source in getattr(collection, "sources", None) or []:
         kind = source.kind
-        if kind in extension_link.KINDS and kind in PARTS and kind not in seen:
+        if kind in extension_link.KINDS and kind not in seen:
             seen.add(kind)
             cls = source_class(kind)
             name = str(getattr(cls, "label", "") or kind.replace("_", " ").title())
-            what, tab = PARTS[kind]
-            out.append((tt(name), tr(what), tab, ICONS[kind]))
+            # A kind the extension shows that has no row words yet still gets its row (Heather 12-23: new kinds
+            # come from other offices), told only what is sure: the extension shows it
+            what, tab = PARTS.get(kind, ("Shown in the extension while it's on", "Home"))
+            out.append((tt(name), tr(what, unit=unit) if "{unit}" in what else tr(what), tab, ICONS.get(kind, "plug")))
     try:
         from sprigcast import chat_bot
 
@@ -142,9 +157,12 @@ def shown_parts(collection) -> list[tuple[str, str, str, str]]:
             out.append((tt("Commands"), tr("Your Chat Bot commands viewers can use on Twitch"), "Commands", "chat"))
         points = data.get("points") or {}
         if data.get("enabled", True) and points.get("enabled") and "twitch" in (points.get("places") or ()):
-            unit = str(points.get("name") or "points")
             out.append((tt(unit), tr("Each viewer sees their own place and what they have to spend"), "Boards",
                         "star"))
+            # The points games' Biggest Wins board (Tansy, Heather 12-23): on with the games on, as extension_link
+            # sends it
+            if (data.get("games") or {}).get("enabled"):
+                out.append((tt("Biggest Wins"), tr("This month's biggest points-game wins, by name"), "Boards", "cup"))
     except Exception:  # noqa: BLE001 (no Chat Bot settings yet: nothing of its shows)
         log.debug("twitch extension: chat bot parts not read", exc_info=True)
     return out

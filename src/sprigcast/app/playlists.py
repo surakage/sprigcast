@@ -2,7 +2,9 @@
 one becomes the leaf's file and plays; Next and Previous step through the list.
 
 The leaf's file is changed as its settings, like a new file picked in its card (engine UpdateSourceSettings), and
-played once the player has it, so it works the same with the native engine and without.
+played once the player has it, so it works the same with the native engine and without. A track changing is playback, not
+an edit: no copy of the garden for it and no Undo step (a Mac playing all night added one every 2.5 minutes, 2026-12-23),
+and Undo leaves the track that's playing alone (keep_playing).
 
 Light: a look twice a second, only while some sound file has a list; one info() call per list leaf.
 """
@@ -22,6 +24,21 @@ log = logging.getLogger(__name__)
 
 LOOK_MS = 500
 PLAY_WAIT_S = 5.0  # the next file not taken by its player in this long: given up (said once in the log)
+
+
+def keep_playing(now: list[Any], restored: list[Any]) -> bool:
+    """Undo and Redo: each list still there stays on the file it plays now. True when one was changed."""
+    playing = {c.id: c.settings for c in now if c.kind == "media" and playlist.is_playlist(c.settings)}
+    changed = False
+    for config in restored:
+        was = playing.get(config.id)
+        if was is None or not playlist.is_playlist(config.settings):
+            continue
+        path = str(was.get("path", "") or "")
+        if path and path != config.settings.get("path") and path in playlist.tracks(config.settings):
+            config.settings = {**config.settings, "path": path}
+            changed = True
+    return changed
 
 
 class Playlists(QObject):
@@ -112,7 +129,7 @@ class Playlists(QObject):
             self._tails.append((mixer, tail))
         config.settings = {**config.settings, "path": nxt, "loop": False}  # the player has it already
         self._was[config.id] = "playing"
-        self.window._changed()
+        self.window._settings_changed([config])
         return True
 
     def _let_go(self, now: float, every: bool = False) -> None:
@@ -155,5 +172,5 @@ class Playlists(QObject):
         config.settings = {**config.settings, "path": path, "loop": False}  # a file's own loop is off in a list
         self._pending[source_id] = (path, time.monotonic())
         self._was[source_id] = "playing"
-        self.window._changed()
+        self.window._settings_changed([config])
         self.watch()

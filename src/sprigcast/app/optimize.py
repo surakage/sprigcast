@@ -194,10 +194,13 @@ def _check_memory(p: PcProfile) -> str:
     try:
         import psutil
 
-        p.memory_gb = psutil.virtual_memory().total / 2**30
+        memory = psutil.virtual_memory()
+        p.memory_gb = memory.total / 2**30
+        p.extra[MEMORY_USED] = float(memory.percent)  # in use now, for Optimize's Memory gauge (Petal 0.7)
+        free = memory.available / 2**30
     except Exception:
         return "Couldn't tell"
-    return f"{round(p.memory_gb)} GB"
+    return f"{round(p.memory_gb)} GB · {round(free)} GB Free"
 
 
 def _check_graphics(p: PcProfile) -> str:
@@ -427,6 +430,7 @@ def remember_measured(kbps: int | None) -> None:
 BUSY = "cpu_busy"  # PcProfile.extra: how much of the CPU everything on this PC is using right now, in percent
 GPU_BUSY = "gpu_busy"  # PcProfile.extra: the same for the graphics card
 DRAW_MS = "draw_ms"  # PcProfile.extra: how long SprigCast takes to draw one frame of the open garden, in ms
+MEMORY_USED = "memory_used"  # PcProfile.extra: the share of memory in use right now, in percent
 DRAWN = "drawn"  # PcProfile.extra: the share of its frames the open garden is drawing on time (1.0 = all of them)
 SAMPLES = "samples"  # PcProfile.extra: readings the window adds while the checks run, one a second:
 #   {"draw_ms": ..., "fps": ..., "target": ..., "gpu": ...}, each optional
@@ -465,12 +469,12 @@ def _check_load(p: PcProfile) -> str:
     said = []
     if busy is not None:
         p.extra[BUSY] = busy
-        said.append(f"CPU {busy:.0f}%")
+        said.append(f"Processor {busy:.0f}%")
     seen = [s for s in list(p.extra.get(SAMPLES) or ()) if isinstance(s, dict)]
     gpu = _middle([float(s["gpu"]) for s in seen if s.get("gpu") is not None])
     if gpu is not None:
         p.extra[GPU_BUSY] = gpu
-        said.append(f"graphics {gpu:.0f}%")
+        said.append(f"Graphics {gpu:.0f}%")
     draw = _middle([float(s["draw_ms"]) for s in seen if s.get("draw_ms")])
     if draw:
         p.extra[DRAW_MS] = draw

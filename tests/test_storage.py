@@ -82,12 +82,12 @@ def test_space_box_reads_and_saves_the_limits(tmp_path):
     col.recording.keep_screenshots = 50
     box = SpaceBox(col, QLineEdit(str(tmp_path)))
     box.show()  # the folder is counted once the box is seen
-    assert box.keep_screenshots.value() == 50 and box.keep_clips.text() == "Keep all"
+    assert box.keep_screenshots.value() == 50 and box.keep_clips.text() == "Keep All"
     deadline = time.time() + 5
     while "Counting" in box.usage.text() and time.time() < deadline:
         QApplication.processEvents()
         time.sleep(0.02)
-    assert box.usage.text().startswith("2 KB in this folder")
+    assert box.usage.text().startswith("2 KB Here") and box.usage.toolTip().startswith("2 KB in this folder")
     box.keep_clips.setValue(20)
     box.apply_to(col)
     assert col.recording.keep_clips == 20 and col.recording.keep_screenshots == 50

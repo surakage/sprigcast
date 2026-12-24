@@ -163,6 +163,43 @@ def draw_items(items):
     return array, len(items)
 
 
+FACE_POINTS = 468
+FACE_PAINT, FACE_PARTS, FACE_HIDE, FACE_BEAUTY, FACE_WARP = 1, 2, 3, 4, 5
+
+
+class FaceDraw(ctypes.Structure):
+    """include/sprigcore.h sc_face_draw."""
+
+    _fields_ = [("picture", ctypes.c_uint64), ("camera", ctypes.c_uint64), ("scene", ctypes.c_uint64),
+                ("kind", ctypes.c_int), ("before", ctypes.c_int), ("opacity", ctypes.c_float),
+                ("light", ctypes.c_float), ("skin", ctypes.c_float), ("soft", ctypes.c_float),
+                ("tint", ctypes.c_float * 3), ("amount", ctypes.c_float),
+                ("points", ctypes.c_float * (FACE_POINTS * 3)), ("seen", ctypes.c_float * (FACE_POINTS * 2)),
+                ("from_", ctypes.c_float * (FACE_POINTS * 2))]
+
+
+def face_draws(faces):
+    """[dict, ...] as the engine's faces: kind, before, camera (source id), scene (the live bloom's name, as
+    :meth:`Engine.show` takes it), picture (source id, paint only), opacity, light, skin, soft, tint, amount, points
+    (468 x 3 floats), seen and from_ (468 x 2 floats; from_: warp only); hidden
+    people only 4 points, their camera leaf's corners."""
+    import numpy as np
+
+    array = (FaceDraw * max(1, len(faces)))()
+    for out, face in zip(array, faces):
+        out.kind, out.before = int(face["kind"]), int(face["before"])
+        out.picture = key(face["picture"]) if face.get("picture") else 0
+        out.camera, out.scene = key(face["camera"]), key(face["scene"])
+        for name in ("opacity", "light", "skin", "soft", "amount"):
+            setattr(out, name, float(face.get(name, 0.0)))
+        out.tint[:] = [float(v) for v in face.get("tint", (0, 0, 0))]
+        for name in ("points", "seen", "from_"):
+            if face.get(name) is not None:
+                flat = np.ascontiguousarray(face[name], np.float32).reshape(-1)
+                ctypes.memmove(getattr(out, name), flat.ctypes.data, min(flat.nbytes, ctypes.sizeof(getattr(out, name))))
+    return array, len(faces)
+
+
 class SceneEntry(ctypes.Structure):
     _fields_ = [("id", ctypes.c_uint64), ("width", ctypes.c_int), ("height", ctypes.c_int),
                 ("first_item", ctypes.c_int), ("item_count", ctypes.c_int)]
@@ -333,14 +370,16 @@ def dll_path() -> Path:
 
 # Functions only the Direct3D 11 engine has (Windows): libsprigcore's OpenGL engine on macOS and Linux goes without.
 _WINDOWS_ONLY = frozenset({
-    "sc_background_info", "sc_d3d_device_luid", "sc_page_target_create",
-    "sc_page_target_handles", "sc_page_target_begin", "sc_page_target_end", "sc_page_target_read",
-    "sc_page_target_fill", "sc_page_target_destroy",
+    "sc_d3d_device_luid", "sc_page_target_create", "sc_page_target_handles", "sc_page_target_begin",
+    "sc_page_target_end", "sc_page_target_read", "sc_page_target_fill", "sc_page_target_destroy",
 })
 
 
 # Functions only libsprigcore's OpenGL engine has (macOS and Linux).
 _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
+
+# Functions an older library may lack: only what they are for is missing then (core/drawn.py FACES).
+_MAY_LACK = frozenset({"sc_source_draws_faces", "sc_engine_source_draws_faces", "sc_face_draw_kinds"})
 
 
 def shader_cache_folder() -> Path | None:
@@ -409,6 +448,9 @@ def _lib():
         "sc_source_forget": (c_int, [vp, ctypes.c_uint64]),
         "sc_source_hold": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_double]),
         "sc_source_draws": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int]),
+        "sc_face_draw_kinds": (c_int, []),
+        "sc_source_draws_faces": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int,
+                                          ctypes.POINTER(FaceDraw), c_int]),
         "sc_look_set": (c_int, [vp, ctypes.c_uint64, vp, c_int]),
         "sc_mask_set": (c_int, [vp, ctypes.c_uint64, vp, c_int, c_int, c_int]),
         "sc_shader_set": (c_int, [vp, ctypes.c_uint64, ctypes.c_char_p, c_int]),
@@ -431,6 +473,8 @@ def _lib():
         "sc_engine_source_forget": (c_int, [vp, ctypes.c_uint64]),
         "sc_engine_source_hold": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64]),
         "sc_engine_source_draws": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int]),
+        "sc_engine_source_draws_faces": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int,
+                                                 ctypes.POINTER(FaceDraw), c_int]),
         "sc_engine_source_marquee": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item),
                                              ctypes.POINTER(c_float), c_int, c_int, c_float, c_float, c_float,
                                              c_float, ctypes.c_double]),
@@ -494,6 +538,8 @@ def _lib():
                 continue  # Direct3D's own: nothing calls them off Windows
             if not unix and name in _UNIX_ONLY and not hasattr(lib, name):
                 continue  # OpenGL's own: nothing calls them on Windows
+            if name in _MAY_LACK and not hasattr(lib, name):
+                continue
             fn = getattr(lib, name)
             fn.restype, fn.argtypes = restype, argtypes
     except AttributeError as e:
@@ -754,10 +800,11 @@ def drain_log() -> int:
 
 
 def background_status() -> dict | None:
-    """How the Background filter's person finder is doing (state: BACKGROUND_STATES; gpu_ms: graphics card time a
-    mask, None before it's measured; per_second: masks a second). None without the native engine."""
-    lib = _lib()
-    if lib is None or not hasattr(lib, "sc_background_info"):  # (the OpenGL engine has no person finder yet)
+    """How the Background filter's person finder is doing (state: BACKGROUND_STATES; gpu_ms: time a mask, the
+    graphics card's on Windows and the processor's on Macs and Linux, None before it's measured; per_second: masks
+    a second). None without the native engine."""
+    lib = _lib() or _gl_lib()
+    if lib is None or not hasattr(lib, "sc_background_info"):  # (an engine built before it had one)
         return None
     info = BackgroundStatus()
     if lib.sc_background_info(ctypes.byref(info)) != SC_OK:
@@ -833,6 +880,9 @@ def _gl_lib():
         "sc_source_forget": (c_int, [vp, ctypes.c_uint64]),
         "sc_source_hold": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_double]),
         "sc_source_draws": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int]),
+        "sc_face_draw_kinds": (c_int, []),
+        "sc_source_draws_faces": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int,
+                                          ctypes.POINTER(FaceDraw), c_int]),
         "sc_look_set": (c_int, [vp, ctypes.c_uint64, vp, c_int]),
         "sc_mask_set": (c_int, [vp, ctypes.c_uint64, vp, c_int, c_int, c_int]),
         "sc_shader_set": (c_int, [vp, ctypes.c_uint64, ctypes.c_char_p, c_int]),
@@ -843,9 +893,12 @@ def _gl_lib():
                                                 ctypes.POINTER(TransitionSpec), c_float]),
         "sc_canvas_read_nv12": (c_int, [vp, vp, c_int, c_int, c_int]),
         "sc_speed_test_run": (c_int, [c_int, c_int, ctypes.POINTER(SpeedTest)]),
+        "sc_background_info": (c_int, [ctypes.POINTER(BackgroundStatus)]),
     }
     try:
         for name, (restype, argtypes) in sigs.items():
+            if name in _MAY_LACK and not hasattr(lib, name):
+                continue
             fn = getattr(lib, name)
             fn.restype, fn.argtypes = restype, argtypes
     except AttributeError as e:
@@ -1031,9 +1084,15 @@ class Device:
         _check(code)
         return True
 
-    def draws(self, source_id: str, width: int, height: int, items) -> None:
-        """Source ``source_id`` drawn from a list of pictures (:func:`draw_items`); None drops the list."""
+    def draws(self, source_id: str, width: int, height: int, items, faces=()) -> None:
+        """Source ``source_id`` drawn from a list of pictures (:func:`draw_items`); None drops the list. ``faces``:
+        what is drawn on faces among them (:func:`face_draws`)."""
         array, count = draw_items(items)
+        if faces:
+            drawn, n = face_draws(faces)
+            _check(_draw_lib().sc_source_draws_faces(self.handle, key(source_id), int(width), int(height), array, count,
+                                                     drawn, n))
+            return
         _check(_draw_lib().sc_source_draws(self.handle, key(source_id), int(width), int(height), array, count))
 
     def set_look(self, name: str, table) -> None:
@@ -1289,9 +1348,20 @@ class Engine:
         _check(_need().sc_engine_source_hold(self.handle, key(held_id), key(source) if source else 0,
                                              key(scene) if scene else 0))
 
-    def draws(self, source_id: str, width: int, height: int, items) -> None:
+    def draws_faces(self) -> bool:
+        """Whether this engine draws on faces, FACE_WARP included (an older library doesn't, and reads FaceDraw
+        otherwise)."""
+        kinds = getattr(_need(), "sc_face_draw_kinds", None)
+        return kinds is not None and kinds() >= FACE_WARP
+
+    def draws(self, source_id: str, width: int, height: int, items, faces=()) -> None:
         """As :meth:`Device.draws`, drawn from the next frame on (and again after a rebuild)."""
         array, count = draw_items(items)
+        if faces:
+            drawn, n = face_draws(faces)
+            _check(_need().sc_engine_source_draws_faces(self.handle, key(source_id), int(width), int(height), array,
+                                                        count, drawn, n))
+            return
         _check(_need().sc_engine_source_draws(self.handle, key(source_id), int(width), int(height), array, count))
 
     def source_marquee(self, source_id: str, width: int, height: int, items, moving_from: int, px_per_s: float,

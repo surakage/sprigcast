@@ -9,12 +9,19 @@
 
 const EBS = "https://extension.slothbloom.com";
 const RARITIES = ["common", "uncommon", "rare", "guardian"];
+const POINT_BOARDS = new Set(["picture_peek", "letter_race", "pond_cast"]);  // counted in the streamer's own points
 const BOARDS = [
   ["critter_catch", "Critter Keepers", "caught"],
   ["fan_crown", "Fan Crown", "points"],
   ["roll_call", "Roll Call", "check-ins"],
   ["first_five", "First Five", "points"],
   ["word_bloom", "Word Bloom", "letters"],
+  ["picture_peek", "Picture Peek", "points"],
+  ["letter_race", "Letter Race", "points"],
+  ["pond_cast", "Pond Cast", "points"],
+  ["tier_vote", "Tier Vote", "matches"],
+  ["chat_walkers", "Walker Wins", "wins"],  // Chat Walkers: duels, royales, team battles and cups won this month
+  ["chat_games", "Biggest Wins", "points"],  // the points games' biggest win this month, in the streamer's points
   ["chat_points", "Chat Points", "points"],  // the Chat Bot's: its title and unit are the streamer's own name for them
   ["levels", "Levels", "level"],  // the Chat Bot's: [name, level], and the titles with the level that gives each
 ];
@@ -24,7 +31,8 @@ const state = { token: "", linked: false, snapshot: {}, journal: null, walker: n
                 note: "", commands: [], points: null, level: null, loadedAt: 0, schedule: null, requests: [], throws: [],
                 memes: null, quotes: [], play: "", spend: "", item: "", meme: "", bitsOn: false, products: {},
                 productsAsked: false, pending: null, pay: "", saved: false, acorn: null, many: 1, fromPouch: "",
-                pictures: {}, picturesAsked: "",
+                pictures: {}, picturesAsked: "", opened: {}, memePictures: {}, memeMood: "random", memeFind: "",
+                memeCredit: true,
                 message: "" };
 
 const $ = (id) => document.getElementById(id);
@@ -113,6 +121,26 @@ function tabsOn() {
   return tabs;
 }
 
+// The top row holds a few groups, not one tab per feature, so everything fits the panel without sliding and a
+// new game lands inside a group that's already there. A group with one page on shows as that page.
+const TAB_GROUPS = [
+  ["home", "Home", ["home"]],
+  ["live", "Stream", ["stream", "punish", "commands", "quotes"]],
+  ["play", "Play", ["play"]],
+  ["spend", "Spend", ["spend"]],
+  ["mine", "You", ["walker", "dex"]],
+  ["boards", "Boards", ["boards"]],
+];
+const PAGE_NAMES = { stream: "Now" };
+
+function groupsOn(tabs) {
+  const names = new Map(tabs);
+  return TAB_GROUPS.map(([id, label, pages]) => {
+    const on = pages.filter((page) => names.has(page));
+    return [id, on.length === 1 ? names.get(on[0]) : label, on];
+  }).filter(([, , on]) => on.length);
+}
+
 async function ask(path, options = {}) {
   const response = await fetch(`${EBS}${path}`, {
     ...options, headers: { authorization: `Bearer ${state.token}`, "content-type": "application/json" },
@@ -134,7 +162,7 @@ async function load(keepNote = false) {
     state.schedule = body.schedule || null;
     state.requests = Array.isArray(body.requests) ? body.requests : [];
     state.throws = Array.isArray(body.throws) ? body.throws : [];
-    state.memes = body.memes && Array.isArray(body.memes.pics) ? body.memes : null;
+    state.memes = body.memes && Array.isArray(body.memes.pics) ? body.memes : null;  // pics: the streamer's own; critters: all of ours
     state.quotes = Array.isArray(body.quotes) ? body.quotes : [];
     state.acorn = body.acorn || null;
     state.saved = pouchOf("basket") > 0;
@@ -150,15 +178,21 @@ async function load(keepNote = false) {
 // (user 2026-12-23 "why is there nothing for tomato") small pictures of the streamer's own throwables, asked for
 // once, and again only when one shows up that isn't here yet
 async function loadPictures() {
+  // (Critter Memes) the streamer's own meme pictures come in the same answer, under "memes"
   const wanted = state.throws.map(([id]) => id).filter((id) => id.startsWith("my:"));
-  const missing = wanted.filter((id) => !(id in state.pictures)).sort().join("|");
+  const memesWanted = ((state.memes && state.memes.pics) || []).map(([id]) => id).filter((id) => id.startsWith("my:"));
+  const missing = [...wanted.filter((id) => !(id in state.pictures)).map((id) => `t${id}`),
+                   ...memesWanted.filter((id) => !(id in state.memePictures)).map((id) => `m${id}`)].sort().join("|");
   if (!missing || missing === state.picturesAsked) return;
   state.picturesAsked = missing;
   try {
     const body = await ask("/v1/pictures");
     for (const id of wanted) state.pictures[id] = "";
-    for (const [id, url] of Object.entries((body && body.throws) || {})) {
-      if (/^data:image\/(webp|png|jpeg);base64,/.test(url)) state.pictures[id] = url;
+    for (const id of memesWanted) state.memePictures[id] = "";
+    for (const [key, into] of [["throws", state.pictures], ["memes", state.memePictures]]) {
+      for (const [id, url] of Object.entries((body && body[key]) || {})) {
+        if (/^data:image\/(webp|png|jpeg);base64,/.test(url)) into[id] = url;
+      }
     }
     draw();
   } catch {
@@ -271,7 +305,7 @@ function walkerHero() {
   return el("div", { class: "card hero" }, now
     ? el("div", { class: "walking" }, portrait(now, state.walker.glimmer, { alt: "" }, true),
          el("div", {}, el("small", { class: "quiet" }, "You walk as"),
-            el("b", { class: "big" }, `${now.name}${state.walker.glimmer ? " ✦" : ""}`)))
+            el("b", { class: "big" }, `${now.name}${state.walker.glimmer ? "\u00a0✦" : ""}`)))
     : el("b", {}, "Chat while the stream is live and you'll walk in."));
 }
 
@@ -281,7 +315,9 @@ function boardsOn() {
   const boards = state.snapshot.boards || {};
   return BOARDS.filter(([id]) => on.has(id)).map(([id, title, unit]) => {
     const named = id === "chat_points" && (boards[id] || {}).unit;
-    return named ? [id, named, named.toLowerCase()] : [id, title, unit];
+    if (id === "chat_games" && (boards[id] || {}).unit) return [id, title, boards[id].unit.toLowerCase()];
+    if (named) return [id, named, named.toLowerCase()];
+    return [id, title, POINT_BOARDS.has(id) ? pointsUnit().toLowerCase() : unit];
   });
 }
 
@@ -293,7 +329,7 @@ function drawBoards(view) {
   const boards = state.snapshot.boards || {};
   const shown = boardsOn();
   if (!shown.some(([id]) => id === state.board)) state.board = shown.length ? shown[0][0] : "";
-  view.append(el("nav", { class: "subtabs", role: "tablist" }, shown.map(([id, title]) => el("button", {
+  view.append(el("nav", { class: "subtabs wrap", role: "tablist" }, shown.map(([id, title]) => el("button", {
     type: "button", role: "tab", "aria-selected": id === state.board ? "true" : "false",
     onclick: () => openTab("boards", id),
   }, title))));
@@ -494,7 +530,7 @@ function drawHome(view, tabs) {
     if (now) {
       view.append(snippet("walker", "Your Walker", el("div", { class: "walking" },
         portrait(now, state.walker.glimmer, { alt: "" }, true),
-        el("b", { class: "big" }, `${now.name}${state.walker.glimmer ? " ✦" : ""}`))));
+        el("b", { class: "big" }, `${now.name}${state.walker.glimmer ? "\u00a0✦" : ""}`))));
     }
   }
   if (has_.has("dex") && state.linked && state.journal) {
@@ -649,7 +685,7 @@ function drawCatch(view) {
 }
 
 // Bits (user 2026-12-23): only where Twitch says this channel takes Bits in extensions, for the products set up in the
-// developer console (catch-<n>, throw-<n>). Twitch shows its own box to confirm; its receipt goes to the helper,
+// developer console (catch-<n>, throw-<n>, snap-<n>). Twitch shows its own box to confirm; its receipt goes to the helper,
 // which checks it before SprigCast plays the act.
 function bitsFor(sku) {
   return state.bitsOn ? state.products[sku] || 0 : 0;
@@ -717,7 +753,9 @@ function cell(row, chosen, pick) {
     el("button", { type: "button", "aria-pressed": chosen ? "true" : "false", onclick: pick },
       el("img", { src: itemPicture(id), alt: "" }), el("span", {}, name),
       left ? el("small", { class: "pouch-count" }, `${left} in Pouch`) : "",
-      cost >= 0 ? el("small", { class: "points" }, cost ? cost.toLocaleString() : "Free") : "",
+      // a big price gets smaller numbers, so its pill keeps room on both sides and stays centered
+      cost >= 0 ? el("small", { class: "points" + (cost >= 1000000 ? " huge" : cost >= 10000 ? " big" : "") },
+                     cost ? cost.toLocaleString() : "Free") : "",
       bitsFor(`throw-${bits}`) ? el("small", { class: "bits" }, `${bits}`) : ""));
 }
 
@@ -759,10 +797,11 @@ function drawThrow(view) {
   if (chosen[2] >= 0) ways.push(["points", pointsUnit()]);
   if (bitsFor(`throw-${chosen[3]}`)) ways.push(["bits", "Bits"]);
   if (!ways.some(([id]) => id === state.pay)) state.pay = ways.length ? ways[0][0] : "";
+  // Twitch's rules for Bits in extensions (6.5): never "pay", "buy" or "spend" for Bits, so the words are "Use Bits"
   if (ways.length > 1) {
-    view.append(el("nav", { class: "subtabs", role: "tablist", "aria-label": "Pay with" }, ways.map(([id, label]) => el("button", {
+    view.append(el("nav", { class: "subtabs", role: "tablist", "aria-label": "Use" }, ways.map(([id, label]) => el("button", {
       type: "button", role: "tab", "aria-selected": id === state.pay ? "true" : "false",
-      onclick: () => { state.pay = id; draw(); } }, id === "pouch" ? `From ${label}` : `Pay with ${label}`))));
+      onclick: () => { state.pay = id; draw(); } }, id === "pouch" ? `From ${label}` : `Use ${label}`))));
   }
   if (state.pay === "points" && extras.bundles && chosen[2] > 0) {  // bundles: into the Pouch, a little cheaper
     const [off10, off25] = extras.bundles;
@@ -801,6 +840,7 @@ const GROUPS = [
   ["special", "Specials", "The Village Critters take over the stream, with sound."],
   ["scare", "Scares", "Give the streamer a fright, with a loud sound."],
   ["meme", "Memes", "Stick something on the streamer, or play a meme sound."],
+  ["show", "Screen Shows", "Weather and parties over the whole stream, with sound."],
 ];
 
 function aimWords(tag) {
@@ -809,7 +849,7 @@ function aimWords(tag) {
 }
 
 function drawPouch(view) {
-  const rows = ((state.acorn || {}).p || []).filter(([id]) => id !== "basket");
+  const rows = ((state.acorn || {}).p || []).filter(([id]) => !["basket", "snap", "snap_bits"].includes(id));
   if (!rows.length) return;
   view.append(section("Your Pouch", el("ul", { class: "menu" }, rows.map(([id, n]) => el("li", {},
     el("button", { type: "button", class: "link", onclick: () => { state.item = id; state.pay = "pouch"; draw(); } },
@@ -825,7 +865,7 @@ function drawStamps(view, stamps) {
     Array.from({ length: goal }, (_, i) => el("i", { class: i < row ? "on" : "" })));
   const buyMissed = missed && bitsFor(`throw-${stamps.bits}`)
     ? el("button", { type: "button", class: "bits-button", onclick: () => buy(`throw-${stamps.bits}`, { kind: "stamp" }) },
-        el("span", {}, "Buy the Stamp You Missed"), el("b", { class: "bits" }, `${stamps.bits}`)) : "";
+        el("span", {}, "Get the Stamp You Missed"), el("b", { class: "bits" }, `${stamps.bits}`)) : "";
   view.append(section("Stamp Card", dots,
     today ? el("p", { class: "quiet small" }, "You have today's stamp. Come back next stream!")
       : el("button", { type: "button", class: "primary wide", onclick: () => act({ kind: "stamp" }, "Stamping…") }, "Stamp Today"),
@@ -925,7 +965,8 @@ function shuffled(items, count, seedText) {
 }
 
 function bingoCard(game, userId) {
-  const pool = shuffled(state.village.map((c) => c.num), game.count, `${game.round}:pool`);
+  // your own squares: SprigCast sends the pool (the extension can't make it from the critters alone)
+  const pool = game.pool || shuffled(state.village.map((c) => c.num), game.count, `${game.round}:pool`);
   const cells = shuffled(pool, game.size * game.size - (game.size === 5 ? 1 : 0), `${game.round}:${userId}`);
   if (game.size === 5) cells.splice(12, 0, 0);
   return cells;
@@ -934,14 +975,7 @@ function bingoCard(game, userId) {
 // The ways to win (store/critter_bingo.py WIN_WORDS, shapes): the words, and the squares outlined for a shape
 const BINGO_WINS = { line: "a full line across, down or corner to corner", corners: "all four corners",
                      x: "an X: both corner-to-corner lines", full: "every square" };
-const BINGO_SHORT = { line: "Any line", corners: "Four corners", x: "An X", full: "Full card" };
-
-function bingoGoal(size, win) {
-  const corners = [0, size - 1, size * (size - 1), size * size - 1];
-  const x = [];
-  for (let i = 0; i < size; i++) x.push(i * size + i, i * size + size - 1 - i);
-  return new Set(win === "corners" ? corners : win === "x" ? x : []);
-}
+const BINGO_SHORT = { line: "Any Line", corners: "Four Corners", x: "An X", full: "Full Card" };
 
 // " · next in 0:09", gone once it reaches 0 (a late call or an old snapshot never sits on 0:00)
 function bingoNext(at) {
@@ -952,32 +986,84 @@ function bingoNext(at) {
   return part;
 }
 
-// Fits the 500 px panel with no scrolling: a one-line "just called" row, the card sized to the room left (names
-// only on 3 x 3), and BINGO! kept at the bottom of the view
+// Every group of squares that wins (store/critter_bingo.py shapes): rows, columns and both corner-to-corner lines
+// for "line", else the one shape
+function bingoShapes(size, win) {
+  const all = [...Array(size * size).keys()];
+  const diag = [all.filter((i) => i % (size + 1) === 0), all.filter((i) => i % (size - 1) === 0 && i > 0 && i < size * size - 1)];
+  if (win === "corners") return [[0, size - 1, size * (size - 1), size * size - 1]];
+  if (win === "x") return [[...new Set([...diag[0], ...diag[1]])]];
+  if (win === "full") return [all];
+  const lines = [...diag];
+  for (let r = 0; r < size; r++) {
+    lines.push(all.filter((i) => Math.floor(i / size) === r), all.filter((i) => i % size === r));
+  }
+  return lines;
+}
+
+// The win that's nearest on a card (`has`: each square marked or not): how many squares it still needs, and which
+// squares it is. 0 to go is a Bingo, the same answer as critter_bingo.has_bingo (tests run both on the same cards)
+function bingoAway(size, win, has) {
+  let best = [], away = Infinity;
+  for (const shape of bingoShapes(size, win)) {
+    const left = shape.filter((i) => !has[i]).length;
+    if (left < away) { away = left; best = shape; }
+  }
+  return { away, best };
+}
+
+// One of the calls before the newest, small: its picture, or the first letters of a square of words
+function bingoChip(num, own) {
+  const critter = state.village.find((c) => c.num === num);
+  if (critter) return el("li", { title: critter.name }, el("img", { src: art(critter), alt: critter.name, loading: "lazy" }));
+  const words = own[num] || "?";
+  return el("li", { title: words, "aria-label": words, class: "own" }, words.split(" ").slice(0, 2).map((w) => w[0]).join("").toUpperCase());
+}
+
+// Fits the 500 px panel with no scrolling. Top: what was just called, how far the game is, the calls before it.
+// Middle: the card (words get wider cells), the squares of the nearest win outlined. Bottom: how many to go, and
+// BINGO!, bright once the card wins
 function drawBingo(view) {
   const game = state.snapshot.bingo;
-  const called = new Set(game.called || []);
+  const calls = game.called || [];
+  const called = new Set(calls);
   const win = BINGO_WINS[game.win] ? game.win : "line";
-  const last = state.village.find((c) => c.num === (game.called || []).slice(-1)[0]);
+  const lastNum = calls.slice(-1)[0];
+  const own = game.squares || {};
+  const last = state.village.find((c) => c.num === lastNum) || (own[lastNum] ? { name: own[lastNum], own: true } : null);
+  const total = (game.pool || []).length || game.count || 0;
   view.append(el("div", { class: "card bingo-head" + (game.over ? "" : " live") },
-    last ? portrait(last, false, { alt: "" }, true) : "",
-    el("div", {}, el("small", { class: "quiet" }, game.over ? "Game over" : last ? "Just called" : "Starting soon…"),
-       last ? el("b", {}, last.name) : "",
-       el("small", { class: "quiet" }, `Win: ${BINGO_SHORT[win]}`, bingoNext(game.next)))));
+    last && !last.own ? portrait(last, false, { alt: "" }, true) : el("i", { class: "bingo-dot" }, last ? "✓" : "…"),
+    el("div", { class: "bingo-now" },
+       el("small", { class: "quiet" }, game.over ? "Game over" : last ? (last.own ? "It happened" : "Just called") : "Starting soon…",
+          bingoNext(game.next)),
+       last ? el("b", {}, last.name) : el("b", {}, "Get ready")),
+    el("div", { class: "bingo-count", title: "Calls so far" }, el("b", {}, `${calls.length}`), el("small", { class: "quiet" }, `of ${total}`))));
+  const before = calls.slice(0, -1).reverse().slice(0, 7);
+  view.append(el("div", { class: "bingo-row" },
+    el("span", { class: "bingo-pill" }, `Win: ${BINGO_SHORT[win]}`),
+    before.length ? el("ul", { class: "bingo-before", "aria-label": "Called before" }, before.map((num) => bingoChip(num, own))) : ""));
   const userId = window.Twitch.ext.viewer.id;
   if (state.linked && userId) {
-    const goal = bingoGoal(game.size, win);
     const cardCells = bingoCard(game, userId);
-    view.append(el("ul", { class: `bingo s${game.size}` }, cardCells.map((num, i) => {
+    const has = cardCells.map((num) => num === 0 || called.has(num));
+    // the win that's nearest: its squares are outlined, and "to go" counts what it still needs
+    const { away, best } = bingoAway(game.size, win, has);
+    const near = new Set(win !== "line" || away <= 2 ? best : []);
+    view.append(el("ul", { class: `bingo s${game.size}` + " wordy" + (away === 0 ? " won" : "") }, cardCells.map((num, i) => {
       const critter = state.village.find((c) => c.num === num);
-      const marks = (num === 0 || called.has(num) ? "marked " : "") + (goal.has(i) ? "goal" : "");
+      const marks = (has[i] ? "marked " : "") + (near.has(i) ? "goal " : "") + (own[num] ? "own" : "");
+      if (own[num]) return el("li", { class: marks.trim(), title: own[num] }, el("em", {}, own[num]));
       return el("li", { class: marks.trim(), title: critter ? critter.name : "Free" }, critter
         ? [el("img", { src: art(critter), alt: critter.name, loading: "lazy" }), el("span", {}, critter.name)]
         : el("b", {}, "FREE"));
     })));
     if (!game.over) {
-      view.append(el("div", { class: "bingo-go" }, el("small", { class: "quiet" }, `To win: ${BINGO_WINS[win]}.`), el("button", { type: "button", class: "primary wide",
-        onclick: () => act({ kind: "bingo", round: game.round }, "Checking your card…") }, "BINGO!")));
+      view.append(el("div", { class: "bingo-go" },
+        el("small", { class: away === 0 ? "bingo-ready" : "quiet" }, away === 0 ? "Your card wins: call it!"
+          : `${away} to go · ${BINGO_WINS[win]}`),
+        el("button", { type: "button", class: "wide " + (away === 0 ? "primary" : "bingo-wait"),
+          onclick: () => act({ kind: "bingo", round: game.round }, "Checking your card…") }, "BINGO!")));
     }
   } else {
     view.append(el("p", { class: "quiet small bingo-win" }, `To win: ${BINGO_WINS[win]}. Cards are free.`));
@@ -993,7 +1079,7 @@ function spendParts() {
   const on = new Set(state.snapshot.on || []);
   const parts = [];
   if ((state.requests || []).length) parts.push(["requests", "Requests"]);
-  if (on.has("critter_memes") && state.memes && (state.memes.pics || []).length) parts.push(["memes", "Memes"]);
+  if (on.has("critter_memes") && memePicks().length) parts.push(["memes", "Memes"]);
   return parts;
 }
 
@@ -1022,20 +1108,50 @@ function drawRequests(view) {
     el("p", { class: "quiet small" }, `The streamer says yes or no. A no gives your ${pointsUnit()} back.`)));
 }
 
+// Critter Memes (user 2026-12-23): every critter (their art is in this zip), the streamer's own pictures, and their
+// webcam when they let viewers snap it, as a grid of small pictures; a mood picks the critter's pose and funny face
+const CAMERA_ICON = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
+  '<rect x="6" y="18" width="52" height="36" rx="8" fill="#8fd46b" stroke="#0b100d" stroke-width="3"/>' +
+  '<rect x="22" y="10" width="20" height="12" rx="4" fill="#8fd46b" stroke="#0b100d" stroke-width="3"/>' +
+  '<circle cx="32" cy="36" r="11" fill="#151c19" stroke="#0b100d" stroke-width="3"/>' +
+  '<circle cx="36" cy="32" r="3" fill="#fff"/></svg>');
+
+function memePicks() {
+  const memes = state.memes;
+  if (!memes) return [];
+  const out = memes.cam ? [["cam", "Snap the Streamer"]] : [];
+  out.push(...(memes.templates || []));  // free pictures that ship with it (before the 151 critters, to be seen)
+  if (memes.critters) for (const c of state.village) out.push([`c:${c.name.toLowerCase()}`, c.name]);
+  return out.concat(memes.pics || []);
+}
+
 function memePicture(id) {
+  if (id === "cam") return CAMERA_ICON;
+  if (id.startsWith("my:")) return state.memePictures[id] || "throws/custom.png";
+  if (id.startsWith("t:")) return `templates/${id.slice(2).replace(/[^a-z0-9_-]/gi, "")}.webp`;
   const critter = id.startsWith("c:") && state.village.find((c) => c.name.toLowerCase() === id.slice(2));
   return critter ? art(critter) : "throws/custom.png";
 }
 
 function drawMemes(view) {
   const memes = state.memes;
-  if (!memes.pics.some(([id]) => id === state.meme)) state.meme = memes.pics[0][0];
+  const picks = memePicks();
+  if (!picks.some(([id]) => id === state.meme)) state.meme = picks[0][0];
   const top = el("input", { type: "text", maxlength: "60", placeholder: "Top line", "aria-label": "Top line",
                             value: state.memeTop || "" });
   const bottom = el("input", { type: "text", maxlength: "60", placeholder: "Bottom line", "aria-label": "Bottom line",
                                value: state.memeBottom || "" });
-  const preview = el("div", { class: "meme" }, el("img", { src: memePicture(state.meme), alt: "" }),
-    el("b", { class: "top" }, state.memeTop || ""), el("b", { class: "bottom" }, state.memeBottom || ""));
+  const moods = memes.moods || [];
+  const moodName = (moods.find(([id]) => id === state.memeMood) || [, ""])[1];
+  const preview = el("div", { class: state.meme.startsWith("t:") ? "meme photo" : "meme" }, el("img", { src: memePicture(state.meme), alt: "" }),
+    el("b", { class: "top" }, state.memeTop || ""), el("b", { class: "bottom" }, state.memeBottom || ""),
+    state.meme.startsWith("c:") && moodName ? el("i", { class: "mood" }, moodName) : "");
+  if (!CALM && (picks.find(([id]) => id === state.meme) || [])[2]) {  // a film clip: moves here once picked, never in the grid
+    const film = preview.querySelector("img");
+    film.dataset.always = "1";
+    if (document.hidden || panelHidden) film.classList.add("resting");
+    else comeAlive(film, true);
+  }
   const keep = () => {
     state.memeTop = top.value;
     state.memeBottom = bottom.value;
@@ -1044,13 +1160,59 @@ function drawMemes(view) {
   };
   top.addEventListener("input", keep);
   bottom.addEventListener("input", keep);
-  const picker = el("select", { "aria-label": "Picture", onchange: (event) => { state.meme = event.target.value; draw(); } },
-    memes.pics.map(([id, name]) => el("option", { value: id, selected: id === state.meme }, name)));
-  view.append(section("Make a Meme", preview, picker, top, bottom,
-    el("button", { type: "button", class: "primary wide", onclick: () => act({ kind: "meme", id: state.meme,
-      top: top.value.trim(), bottom: bottom.value.trim() }, "Sending your meme…") },
-      memes.cost ? `Send · ${memes.cost.toLocaleString()} ${pointsUnit()}` : "Send"),
-    el("p", { class: "quiet small" }, memes.ask ? "It shows on stream once the streamer says yes." : "It shows on stream in turn.")));
+  // a grid of small pictures, found by name; pictures load only as they scroll into view
+  const find = el("input", { type: "search", placeholder: "Find a picture", "aria-label": "Find a picture",
+                             value: state.memeFind || "" });
+  const shown = () => picks.filter(([id, name]) => !state.memeFind || id === "cam"
+    || name.toLowerCase().includes(state.memeFind.toLowerCase()));
+  const grid = el("ul", { class: "pics", role: "listbox", "aria-label": "Picture" });
+  const fill = () => {
+    grid.replaceChildren(...shown().map(([id, name]) => el("li", {},
+      el("button", { type: "button", class: id === state.meme ? "on" : "", title: name, "aria-label": name,
+                     "aria-selected": id === state.meme ? "true" : "false",
+                     onclick: () => { state.meme = id; draw(); } },
+        el("img", { src: memePicture(id), alt: "", loading: "lazy" })))));
+  };
+  find.addEventListener("input", () => { state.memeFind = find.value; fill(); });
+  fill();
+  const parts = [preview, find, grid];
+  if (state.meme.startsWith("c:") && moods.length) {
+    parts.push(el("div", { class: "chips", role: "radiogroup", "aria-label": "Mood" }, moods.map(([id, name]) =>
+      el("button", { type: "button", class: `pill${id === state.memeMood ? " on" : ""}`, "aria-pressed": id === state.memeMood ? "true" : "false",
+                     onclick: () => { state.memeMood = id; draw(); } }, name))));
+  }
+  const cam = state.meme === "cam";
+  const snapSku = `snap-${memes.snap_bits || 0}`;
+  const snapBits = cam && memes.snap_bits ? bitsFor(snapSku) : 0;  // Snap the Streamer takes Bits on Twitch
+  const savedSnaps = cam ? pouchOf("snap") : 0;  // a snap the streamer said no to (or that couldn't show) is kept
+  let note = cam ? "A picture of the streamer's webcam is taken as you send it. The streamer sees it first."
+    : memes.ask ? "It shows on stream once the streamer says yes." : "It shows on stream in turn.";
+  if (snapBits || savedSnaps) note += " If it isn't shown, your snap is saved for next time.";
+  const body = () => ({ kind: "meme", id: state.meme, mood: state.meme.startsWith("c:") ? state.memeMood : "",
+                        top: top.value.trim(), bottom: bottom.value.trim(), credit: state.memeCredit });
+  let send;
+  if (savedSnaps) {
+    send = el("button", { type: "button", class: "primary wide", onclick: () => act({ ...body(), saved: true },
+      "Sending your meme…") }, `Send · Use a saved snap (${savedSnaps})`);
+  } else if (snapBits) {
+    send = el("button", { type: "button", class: "primary wide", onclick: () => buy(snapSku, body()) },
+      `Send · ${snapBits.toLocaleString()} Bits`);
+  } else if (cam && memes.snap_bits) {  // the streamer set a Bits price, but Bits aren't on for this channel here
+    send = el("button", { type: "button", class: "primary wide", disabled: true }, "Snap the Streamer needs Bits");
+  } else {
+    send = el("button", { type: "button", class: "primary wide", onclick: () => act(body(), "Sending your meme…") },
+      memes.cost ? `Send · ${memes.cost.toLocaleString()} ${pointsUnit()}` : "Send");
+  }
+  const credit = el("input", { type: "checkbox", class: "switch", role: "switch", checked: state.memeCredit,
+                              "aria-checked": state.memeCredit ? "true" : "false" });
+  credit.addEventListener("change", () => {
+    state.memeCredit = credit.checked;
+    credit.setAttribute("aria-checked", credit.checked ? "true" : "false");
+  });
+  parts.push(top, bottom,
+    el("label", { class: "check" }, credit, "Show my name on the meme"), send,
+    el("p", { class: "quiet small" }, note + (memes.wait && !snapBits ? ` You can send one every ${memes.wait} s.` : "")));
+  view.append(section("Make a Meme", el("div", { class: "meme-form" }, ...parts)));
 }
 
 // Quotes: the Chat Bot's latest
@@ -1067,13 +1229,23 @@ function draw() {
   const slid = nav.scrollLeft;
   if (state.tab !== nav.dataset.tab) delete nav.dataset.fitted;  // a new pick: slide it into view once
   nav.dataset.tab = state.tab;
-  nav.replaceChildren(...tabs.map(([id, label]) => el("button", {
-    type: "button", role: "tab", "aria-selected": id === state.tab ? "true" : "false",
-    onclick: () => openTab(id),
+  const groups = groupsOn(tabs);
+  const [group, , pages] = groups.find(([, , on]) => on.includes(state.tab)) || ["", "", []];
+  state.opened[group] = state.tab;  // coming back to a group opens the page last looked at
+  nav.replaceChildren(...groups.map(([id, label, on]) => el("button", {
+    type: "button", role: "tab", "aria-selected": id === group ? "true" : "false",
+    onclick: () => openTab(on.includes(state.opened[id]) ? state.opened[id] : on[0]),
   }, label)));
   nav.scrollLeft = slid;
   const view = $("view");
   view.replaceChildren();
+  if (pages.length > 1) {
+    const names = new Map(tabs);
+    view.append(el("nav", { class: "subtabs", role: "tablist" }, pages.map((id) => el("button", {
+      type: "button", role: "tab", "aria-selected": id === state.tab ? "true" : "false",
+      onclick: () => openTab(id),
+    }, PAGE_NAMES[id] || names.get(id)))));
+  }
   if (state.note) view.append(el("p", { class: "note" }, state.note));
   if (tabs.length === 1) {
     if (state.schedule && state.schedule.next) view.append(nextStreamCard());
@@ -1093,12 +1265,25 @@ function draw() {
 
 // A row of tabs wider than the window slides: fade the edge that has more, and keep the picked one in view
 function fitTabs() {
+  const view = $("view");
+  const down = () => view.classList.toggle("more-down", !view.querySelector(".bingo-go")
+    && view.scrollTop + view.clientHeight < view.scrollHeight - 2);  // not over Bingo's own bottom bar
+  if (!view.dataset.watched) {
+    view.dataset.watched = "1";
+    view.addEventListener("scroll", down, { passive: true });
+  }
+  down();
   for (const row of document.querySelectorAll("#tabs, .subtabs")) {
     const picked = row.querySelector('[aria-selected="true"]');
     if (picked && !row.dataset.fitted) {
       row.dataset.fitted = "1";
       const left = picked.offsetLeft - row.offsetLeft, right = left + picked.offsetWidth;
-      if (left < row.scrollLeft || right > row.scrollLeft + row.clientWidth) row.scrollLeft = left - 24;
+      if (left < row.scrollLeft || right > row.scrollLeft + row.clientWidth) {
+        // slide to a whole pill, never to the middle of a name: the first one that, sat at the left edge, still
+        // leaves the pick in full view
+        const first = [...row.children].find((b) => right - (b.offsetLeft - row.offsetLeft) <= row.clientWidth - 22) || picked;
+        row.scrollLeft = first.offsetLeft - row.offsetLeft - 14;
+      }
     }
     const mark = () => {
       row.classList.toggle("more-left", row.scrollLeft > 2);
@@ -1140,6 +1325,10 @@ async function start() {
       app.hidden = !app.hidden;
       open.setAttribute("aria-expanded", String(!app.hidden));
     });
+  }
+  // Twitch's own theme: the page follows it (flat look, Dark and Light)
+  if (window.Twitch.ext.onContext) {
+    window.Twitch.ext.onContext((context) => document.body.classList.toggle("light", context.theme === "light"));
   }
   if (window.Twitch.ext.onVisibilityChanged) {  // Twitch hides the panel or overlay: same as a background tab
     window.Twitch.ext.onVisibilityChanged((visible) => {
