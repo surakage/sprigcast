@@ -203,7 +203,7 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--accent); outli
 .hero .primary { margin-top: 8px; }
 .cell small.points { display: inline-block; margin-top: 2px; font-size: 10px; padding: 0 6px; }
 .cell small.points.big { font-size: 9px; padding: 0 5px; letter-spacing: -0.2px; }
-.cell small.points.huge { font-size: 8px; padding: 0 4px; letter-spacing: -0.3px; }
+.cell small.points.huge { font-size: 7.5px; padding: 0 3px; letter-spacing: -0.3px; }
 .cell small.points.big::before, .cell small.points.huge::before { font-size: 7px; }
 .aim { display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: 12px; cursor: crosshair; margin-bottom: 8px;
   background: var(--field); border: 1px dashed var(--edge); }
@@ -348,3 +348,11 @@ button:not(.snippet) { overflow-wrap: normal; }  /* a Home block is a button too
   .overlay #app { bottom: 84px; height: calc(100vh - 96px); }
   .overlay #open[aria-expanded="true"] { right: calc(12px + min(330px, 100vw - 24px) + 8px); bottom: 84px; }
 }
+
+/* the page's scroll bar always shows when there is more than fits: a slim flat bar on its own track, so it is
+   plain that the page scrolls and where you are in it */
+@supports not selector(::-webkit-scrollbar) { #view { scrollbar-width: thin; scrollbar-color: var(--edge) var(--band); } }
+#view::-webkit-scrollbar { width: 9px; }
+#view::-webkit-scrollbar-track { background: var(--band); border-left: 1px solid var(--line); }
+#view::-webkit-scrollbar-thumb { background: var(--edge); border-radius: 999px; border: 2px solid var(--band); }
+#view::-webkit-scrollbar-thumb:hover { background: var(--bright); }
