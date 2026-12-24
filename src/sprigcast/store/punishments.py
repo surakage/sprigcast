@@ -30,14 +30,14 @@ own blooms picked in Tools → Rewards → Show In follows those instead.
 Light: a one-second look on the UI thread only while it's added, the card painted only when its words change, chat
 read from the Chat panel's own reader, Twitch calls on a helper thread.
 
-From the Twitch extension (Punish page; each off until you turn it on under From the Extension):
-    Chat Bot Points   every line can be triggered for its Cost in the Chat Bot's points, taken at once and given
-                      back when it can't run.
-    Bits              only SprigCast's own punishments, under SprigCast's own names (Twitch doesn't let Bits go to
-                      things a streamer names): the five screen effects, and exercises whose name is on the built-in
-                      list (BUILT_IN: Pushups, Squats, Sit-Ups...). Bits for an Effect / Bits for an Exercise pick the
-                      price (0 off; the nearest of 25, 50, 100, 250, 500). Bits are never lost: one that can't run
-                      waits in the viewer's Pouch.
+From the Twitch extension (Punish page): each line's Extension column says how viewers trigger it there
+(user 2026-12-24 "some as points and others for bits"): Off, Points, Bits, or Points or Bits.
+    Points   the line's Cost in the Chat Bot's points, taken at once and given back when it can't run.
+    Bits     only SprigCast's own punishments, under SprigCast's own names (Twitch doesn't let Bits go to things
+             a streamer names): the five screen effects, and exercises whose name is on the built-in list
+             (BUILT_IN: Pushups, Squats, Sit-Ups...). Another exercise set to Bits isn't offered for Bits. Bits
+             for an Effect / Bits for an Exercise pick the price (0 off; the nearest of 25, 50, 100, 250, 500).
+             Bits are never lost: one that can't run waits in the viewer's Pouch.
 
 Apps: punish.get, punish.add, punish.done, punish.next, punish.off, punish.clear, punish.resetMonth.
 
@@ -80,8 +80,9 @@ H = cards.H
 W = 900
 EFFECTS = {"blackout": "hide.blackout", "pixelate": "hide.pixelate", "roll": "roll.spin", "freeze": "freeze.start",
            "flip": "hang.start"}
-SAMPLE_EFFECTS = "Blackout | blackout | Game | 10 | 500"
-SAMPLE_EXERCISES = "Pushups | 10 | 1000\nSquats | 20 | 1000"
+SAMPLE_EFFECTS = "Blackout | blackout | Game | 10 | 500 |  | points\nFreeze Frame | freeze | Game | 10 | 500 |  | bits"
+SAMPLE_EXERCISES = ("Pushups | 10 | 1000 |  | points\nSquats | 20 | 1000 |  | points\n"
+                    "Jumping Jacks | 20 | 800 |  | both\nBurpees | 5 | 1500 |  | bits")
 EFFECT_SAID = "{viewer} hit the stream with {name} for {seconds}s!"
 BOUGHT = "{viewer} bought {reps} {name}! Starting in {seconds}s."
 STARTS = "Time for {reps} {name} from {viewer}! A mod types !done when they're done."
@@ -91,10 +92,19 @@ NONE_LEFT = "No exercises left this stream ({used} of {limit} used). Your points
 REFUNDED = "{viewer}, {name} couldn't run: {reason}. Your points are back."
 # What the Twitch extension may offer for Bits: SprigCast's own names only (Twitch's extension rule 6.2.8: Bits
 # can't go to things a broadcaster or viewer specifies). A streamer's line counts when its name is one of these.
-EFFECT_NAMES = {"blackout": "Blackout", "pixelate": "Hide It", "roll": "Barrel Roll", "freeze": "Freeze", "flip": "Hang"}
+EFFECT_NAMES = {"blackout": "Blackout", "pixelate": "Hide It", "roll": "Barrel Roll", "freeze": "Freeze Frame", "flip": "Hang"}
 BUILT_IN = {"pushups": "Pushups", "squats": "Squats", "situps": "Sit-Ups", "jumpingjacks": "Jumping Jacks",
             "lunges": "Lunges", "burpees": "Burpees", "crunches": "Crunches", "plank": "Plank", "wallsit": "Wall Sit",
-            "highknees": "High Knees", "calfraises": "Calf Raises", "mountainclimbers": "Mountain Climbers"}
+            "highknees": "High Knees", "calfraises": "Calf Raises", "mountainclimbers": "Mountain Climbers",
+            "jumpsquats": "Jump Squats", "starjumps": "Star Jumps", "sidelunges": "Side Lunges",
+            "buttkicks": "Butt Kicks", "legraises": "Leg Raises", "flutterkicks": "Flutter Kicks",
+            "bicyclecrunches": "Bicycle Crunches", "russiantwists": "Russian Twists", "glutebridges": "Glute Bridges",
+            "tricepdips": "Tricep Dips", "armcircles": "Arm Circles", "toetouches": "Toe Touches",
+            "shadowboxing": "Shadow Boxing", "jumprope": "Jump Rope", "bearcrawl": "Bear Crawl",
+            "supermans": "Supermans", "skaterhops": "Skater Hops", "kneepushups": "Knee Pushups",
+            "widepushups": "Wide Pushups", "sumosquats": "Sumo Squats", "sideplank": "Side Plank",
+            "stepups": "Step-Ups", "runninginplace": "Running in Place", "stretches": "Stretches"}
+EXT = ("off", "points", "bits", "both")  # a line's Extension column
 BOOST_BITS = (25, 50, 100, 250, 500)  # the Bits products the extension has
 GIVEN_BACK = "{viewer}, {name} couldn't run: {reason}. Your {unit} are back."
 NONE = "none"  # a line's Reward column set to None: no reward (kept apart from "", a line from before the column)
@@ -108,6 +118,7 @@ class Effect:
     seconds: float
     cost: int
     reward: str = ""  # the Twitch reward picked for this line (its id), NONE for none, "" never picked (older lines)
+    ext: str = "off"  # how the Twitch extension's viewers trigger it: one of EXT
 
 
 @dataclass(frozen=True)
@@ -116,6 +127,7 @@ class Exercise:
     reps: int
     cost: int
     reward: str = ""  # as Effect.reward
+    ext: str = "off"  # as Effect.ext
 
     @property
     def title(self) -> str:
@@ -129,6 +141,10 @@ def _int(text: str, default: int, low: int, high: int) -> int:
         return default
 
 
+def _ext(parts: list[str], at: int) -> str:
+    return parts[at].lower() if len(parts) > at and parts[at].lower() in EXT else "off"
+
+
 def parse_effects(text: str) -> list[Effect]:
     out = []
     for line in str(text or "").splitlines():
@@ -138,7 +154,7 @@ def parse_effects(text: str) -> list[Effect]:
         seconds = _int(parts[3] if len(parts) > 3 else "", 10, 1, 600)
         out.append(Effect(parts[0][:45], parts[1].lower(), parts[2], seconds,
                           _int(parts[4] if len(parts) > 4 else "", 500, 1, 1_000_000),
-                          parts[5] if len(parts) > 5 else ""))
+                          parts[5] if len(parts) > 5 else "", _ext(parts, 6)))
     return out
 
 
@@ -150,7 +166,7 @@ def parse_exercises(text: str) -> list[Exercise]:
             continue
         out.append(Exercise(parts[0][:38], _int(parts[1] if len(parts) > 1 else "", 10, 1, 10_000),
                             _int(parts[2] if len(parts) > 2 else "", 1000, 1, 1_000_000),
-                            parts[3] if len(parts) > 3 else ""))
+                            parts[3] if len(parts) > 3 else "", _ext(parts, 4)))
     return out
 
 
@@ -426,13 +442,17 @@ def _undo(settings: dict[str, Any], ref: tuple, viewer: str, name: str, why: str
 
 
 def _plain(name: str) -> str:
-    return "".join(ch for ch in str(name).lower() if ch.isalpha())
+    """The built-in exercise a name means ("Push-ups", "pushup" and "Pushups" are one), else its plain letters."""
+    plain = "".join(ch for ch in str(name).lower() if ch.isalpha())
+    return plain if plain in BUILT_IN or plain + "s" not in BUILT_IN else plain + "s"
 
 
 def extension_menu(settings: dict[str, Any]) -> list[list]:
-    """The Punish page's list: [name, cost, "effect" | "exercise"], effects first (a row's place is its id)."""
-    return ([[e.name, e.cost, "effect"] for e in parse_effects(settings.get("effects", ""))]
-            + [[x.title, x.cost, "exercise"] for x in parse_exercises(settings.get("exercises", ""))])
+    """The Punish page's list: [name, cost, "effect" | "exercise", 1 when points trigger it there], effects first
+    (a row's place is its id)."""
+    return ([[e.name, e.cost, "effect", int(e.ext in ("points", "both"))] for e in parse_effects(settings.get("effects", ""))]
+            + [[x.title, x.cost, "exercise", int(x.ext in ("points", "both"))]
+               for x in parse_exercises(settings.get("exercises", ""))])
 
 
 def _bits(settings: dict[str, Any], key: str) -> int:
@@ -445,11 +465,11 @@ def _bits_lines(settings: dict[str, Any]) -> dict[str, tuple[Any, str, int]]:
     effect and exercise."""
     out: dict[str, tuple[Any, str, int]] = {}
     if bits := _bits(settings, "ext_effect_bits"):
-        for effect in parse_effects(settings.get("effects", "")):
+        for effect in (e for e in parse_effects(settings.get("effects", "")) if e.ext in ("bits", "both")):
             out.setdefault(effect.effect, (effect, f"{EFFECT_NAMES[effect.effect]} · {int(effect.seconds)}s", bits))
     if bits := _bits(settings, "ext_exercise_bits"):
         for exercise in parse_exercises(settings.get("exercises", "")):
-            if (plain := _plain(exercise.name)) in BUILT_IN:
+            if exercise.ext in ("bits", "both") and (plain := _plain(exercise.name)) in BUILT_IN:
                 out.setdefault(plain, (exercise, f"{exercise.reps} {BUILT_IN[plain]}", bits))
     return out
 
@@ -487,12 +507,14 @@ def extension_buy(key: str, name: str, index: int, cost: int) -> str:
     from sprigcast import viewer_requests
 
     settings = dict(_SETTINGS)
-    if not settings or not settings.get("ext_points"):
-        return "Punishments for points aren't on right now."
+    if not settings:
+        return "Streamer Punishments isn't on right now."
     lines = parse_effects(settings.get("effects", "")) + parse_exercises(settings.get("exercises", ""))
     if not 0 <= index < len(lines) or lines[index].cost != cost:
         return "The list just changed. Have another look."
     line = lines[index]
+    if line.ext not in ("points", "both"):
+        return "That one isn't for points."
     if why := viewer_requests.charge(key, line.cost):
         return why
     went, text = _take(settings, line, name, ("points", key, line.cost), line.name)
@@ -728,7 +750,7 @@ class PunishmentsSource(Source):
     label = "Streamer Punishments"
     defaults = {"effects": SAMPLE_EFFECTS, "exercises": SAMPLE_EXERCISES, "grace": 30, "exercise_bloom": "",
                 "switch_back": True, "monthly_reset": True, "most_exercises": 5, "waiting_effects": 5, "effect_gap": 1, "chat_replies": True,
-                "ext_points": False, "ext_effect_bits": 0, "ext_exercise_bits": 0,
+                "ext_effect_bits": 100, "ext_exercise_bits": 250,
                 "show_tracker": True, "on_screen": on_screen.STAY, **community.WAIT_DEFAULTS, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#ff7a6b",
                 "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {"grace": (0, 600, 5, "s"), "most_exercises": (0, 100, 1, ""), "waiting_effects": (0, 50, 1, ""),
@@ -739,7 +761,7 @@ class PunishmentsSource(Source):
     labels = {**community.WAIT_LABELS, "monthly_reset": "Reset Totals Each Month", "on_screen": "On Screen",
               "waiting_effects": "Most Effects Waiting", "effect_gap": "Gap Between Effects", "grace": "Time to Get Ready",
               "most_exercises": "Most Exercises", "exercise_bloom": "Go to Bloom", "switch_back": "Come Back After",
-              "chat_replies": "Chat Replies", "ext_points": "Chat Bot Points", "ext_effect_bits": "Bits for an Effect",
+              "chat_replies": "Chat Replies", "ext_effect_bits": "Bits for an Effect",
               "ext_exercise_bits": "Bits for an Exercise"}
     placeholders = {"exercise_bloom": "Stay on This Bloom"}
     unlooks = ("Just Numbers",)
@@ -752,17 +774,19 @@ class PunishmentsSource(Source):
     tables = {
         "effects": (("Name", "text", "Blackout"),
                     ("Effect", "choice", (("blackout", "Blackout"), ("pixelate", "Hide It"), ("roll", "Barrel Roll"),
-                                          ("freeze", "Freeze"), ("flip", "Hang"))),
+                                          ("freeze", "Freeze Frame"), ("flip", "Hang"))),
                     ("Leaf or Sprig", "leaf", "Game"), ("Seconds", "number", (1, 600, 10)),
-                    ("Cost", "number", (1, 1_000_000, 500)), ("Reward", "reward", ("twitch", NONE))),
+                    ("Cost", "number", (1, 1_000_000, 500)), ("Reward", "reward", ("twitch", NONE)),
+                    ("Extension", "choice", (("off", "Off"), ("points", "Points"), ("bits", "Bits"), ("both", "Points or Bits")))),
         "exercises": (("Name", "text", "Pushups"), ("Reps", "number", (1, 10_000, 10)),
-                      ("Cost", "number", (1, 1_000_000, 1000)), ("Reward", "reward", ("twitch", NONE))),
+                      ("Cost", "number", (1, 1_000_000, 1000)), ("Reward", "reward", ("twitch", NONE)),
+                      ("Extension", "choice", (("off", "Off"), ("points", "Points"), ("bits", "Bits"), ("both", "Points or Bits")))),
     }  # (user 2026-12-19: a Situps redeem wasn't counted) each line picks the reward it answers to
     cards = (
         ("Screen Effects", ("effects", "waiting_effects", "effect_gap")),
         ("Exercises", ("exercises", "grace", "most_exercises", "exercise_bloom", "switch_back")),
         ("Chat", ("on_screen", "chat_replies", "monthly_reset")),
-        ("From the Extension", ("ext_points", "ext_effect_bits", "ext_exercise_bits")),
+        ("From the Extension", ("ext_effect_bits", "ext_exercise_bits")),
         ("Queue", community.WAIT_KEYS),
     )
     # (user 2026-12-22 "with this style") the step page; the queue waits under More
@@ -772,11 +796,11 @@ class PunishmentsSource(Source):
     steps = (("Screen Effects", ("effects", "waiting_effects", "effect_gap")),
              ("Exercises", ("exercises", "grace", "most_exercises", "exercise_bloom", "switch_back")),
              ("What Chat Sees", ("on_screen", "chat_replies", "monthly_reset")),
-             ("From the Extension", ("ext_points", "ext_effect_bits", "ext_exercise_bits")))
+             ("From the Extension", ("ext_effect_bits", "ext_exercise_bits")))
     step_platforms = {"Screen Effects": "twitch", "Exercises": "twitch"}  # Twitch rewards: greyed with Sign In
     hints = {"most_exercises": "0 Means No Limit", "grace": "Before the Exercise Starts",
-             "ext_points": "Viewers Trigger Any Line for Its Cost", "ext_effect_bits": "0 Means Off",
-             "ext_exercise_bits": "0 Means Off. Built-In Exercises Only"}
+             "ext_effect_bits": "For Lines Set to Bits. 0 Means Off",
+             "ext_exercise_bits": "Built-In Exercises Only. 0 Means Off"}
     bloom_keys = ("exercise_bloom",)
     sleeps = True
     keeps_picture = True

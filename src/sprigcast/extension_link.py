@@ -151,7 +151,8 @@ def wall(at: float | None, now_mono: float, now_wall: float) -> int | None:
 def punish_view(menu: list[list], now: dict | None, owed: list[dict], totals: dict[str, int],
                 now_mono: float, now_wall: float) -> dict:
     """Streamer Punishments for viewers: what can be bought, the one in progress, what's owed, this month's totals."""
-    out: dict[str, Any] = {"menu": [[str(n)[:45], int(c), str(k)] for n, c, k in menu][:20],
+    out: dict[str, Any] = {"menu": [[str(row[0])[:45], int(row[1]), str(row[2]), *([1] if len(row) > 3 and row[3] else [])]
+                                    for row in menu][:20],
                            "owed": [[int(o.get("reps", 0)), str(o.get("name", ""))[:38], str(o.get("viewer", ""))[:25]]
                                     for o in owed][:10],
                            "month": [[str(n)[:38], int(r)] for n, r in totals.items() if int(r) > 0][:10]}
@@ -856,8 +857,6 @@ def live_parts(found: dict[str, dict]) -> dict:
         settings = {**p.PunishmentsSource.defaults, **found["punishments"]}
         out["punish"] = punish_view(p.extension_menu(settings), p.TRACK.now, list(p.TRACK.owed), dict(p.TRACK.totals),
                                     now_mono, now_wall)
-        if settings.get("ext_points"):  # the Punish page triggers a line for the Chat Bot's points
-            out["punish"]["pts"] = 1
         if boosts := p.extension_boosts(settings):  # and SprigCast's own ones for Bits
             out["punish"]["boosts"] = boosts
     if "break_guard" in found and (b := _loaded("break_guard")) is not None:

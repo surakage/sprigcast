@@ -584,19 +584,19 @@ function drawPunish(view) {
   // (user 2026-12-24) a line can be triggered here for the Chat Bot's points when the streamer turned that on;
   // SprigCast's own punishments also for Bits (the Use Bits rows below)
   const unit = pointsUnit();
-  const here = !!p.pts;
-  view.append(section(p.pts ? `Use Your ${unit.replace(/^./, (c) => c.toUpperCase())}` : "Spend Your Points", menu.length
-    ? el("ul", { class: "menu" }, menu.map(([name, cost, kind], id) => el("li", {},
+  const any = menu.some((row) => row[3]);  // some lines can be triggered here for points
+  view.append(section(any ? `Use Your ${unit.replace(/^./, (c) => c.toUpperCase())}` : "Spend Your Points", menu.length
+    ? el("ul", { class: "menu" }, menu.map(([name, cost, kind, here], id) => el("li", {},
         el("span", { class: "two" }, name, el("small", { class: "quiet" }, kind === "effect" ? "Screen Effect" : "Exercise")),
         here ? el("button", { type: "button", class: "primary small", "aria-label": `${name}: use ${cost.toLocaleString()} ${unit}`,
                               onclick: () => act({ kind: "punish", id, cost }, "Sending…") },
                   el("b", { class: "points" }, `${cost.toLocaleString()}`))
              : el("b", { class: "points" }, `${cost.toLocaleString()}`))))
     : el("p", { class: "quiet" }, "Nothing to trigger yet."),
-    menu.length ? el("p", { class: "quiet small" }, p.pts
-      ? (state.linked ? `Tap a price to use your ${unit}, or redeem with channel points under the chat.`
+    menu.length ? el("p", { class: "quiet small" }, any
+      ? (state.linked ? `Tap a green price to use your ${unit}, or redeem with channel points under the chat.`
                       : `Share your Twitch ID to use your ${unit} here, or redeem with channel points under the chat.`)
-      : "Redeem with channel points under the chat.") : "", p.pts ? subLine() : ""));
+      : "Redeem with channel points under the chat.") : "", any ? subLine() : ""));
   drawBoosts(view, "punishments", p.boosts);
   const owed = p.owed || [];
   view.append(section(`Owed · ${owed.length}`, owed.length

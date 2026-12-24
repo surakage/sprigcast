@@ -195,18 +195,21 @@ def test_punishments_from_the_extension_for_points_and_bits(monkeypatch, tmp_pat
     monkeypatch.setattr(viewer_requests, "give_back", lambda key, cost, name="": back.append((key, cost)))
     monkeypatch.setattr(acorn_extras, "pouch_add", lambda key, item, n, name="": pouch.append((key, item)))
     settings = {**p.PunishmentsSource.defaults,
-                "effects": "Lights Out | blackout | Game | 10 | 500\nSecond | blackout | Cam | 5 | 100",
-                "exercises": "Push-Ups | 10 | 1000\nSing a Song | 1 | 300", "most_exercises": 2,
-                "ext_points": True, "ext_effect_bits": 90, "ext_exercise_bits": 250}
+                "effects": "Lights Out | blackout | Game | 10 | 500 | none | both\nSecond | blackout | Cam | 5 | 100 |  | points"
+                           "\nOld Line | roll | Game | 5 | 100\nIce | freeze | Game | 5 | 100 |  | bits",
+                "exercises": "Push-Up | 10 | 1000 |  | bits\nSing a Song | 1 | 300 |  | both\nSquats | 5 | 50 |  | points",
+                "most_exercises": 2, "ext_effect_bits": 90, "ext_exercise_bits": 250}
     monkeypatch.setattr(p, "_SETTINGS", settings)
-    assert p.extension_menu(settings)[0] == ["Lights Out", 500, "effect"]
+    assert p.extension_menu(settings)[0] == ["Lights Out", 500, "effect", 1]
+    assert [row[3] for row in p.extension_menu(settings)] == [1, 1, 0, 0, 0, 1, 1]  # a line from before the column: off
     # Bits: SprigCast's names, never the streamer's; the custom exercise isn't offered
-    assert p.extension_boosts(settings) == [["blackout", "Blackout · 10s", 100], ["pushups", "10 Pushups", 250]]
+    assert p.extension_boosts(settings) == [["blackout", "Blackout · 10s", 100], ["freeze", "Freeze Frame · 5s", 100],
+                                            ["pushups", "10 Pushups", 250]]
     # points: any line, at its cost; a changed list is refused before anything is taken
     assert "changed" in p.extension_buy("twitch:1", "Ann", 0, 499) and not took
     assert "on its way" in p.extension_buy("twitch:1", "Ann", 0, 500) and took == [("twitch:1", 500)]
     assert "still waiting" in p.extension_buy("twitch:1", "Ann", 1, 100) and back == [("twitch:1", 100)]
-    assert "added" in p.extension_buy("twitch:2", "Bo", 3, 300) and p.TRACK.now["name"] == "Sing a Song"
+    assert "added" in p.extension_buy("twitch:2", "Bo", 5, 300) and p.TRACK.now["name"] == "Sing a Song"
     played, text = p.extension_boost("twitch:3", "Cy", "pushups")
     assert played and p.TRACK.owed[-1] == {"name": "Pushups", "reps": 10, "viewer": "Cy"}
     played, text = p.extension_boost("twitch:4", "Di", "pushups")  # the stream's limit: not played, so it's saved
@@ -216,8 +219,7 @@ def test_punishments_from_the_extension_for_points_and_bits(monkeypatch, tmp_pat
     p._undo(settings, ("points", "twitch:1", 500), "Ann", "Lights Out", "there's no Game")
     p._undo(settings, ("bits", "twitch:5", "boost:punishments:blackout"), "Eve", "Blackout", "there's no Game")
     assert back[-1] == ("twitch:1", 500) and pouch == [("twitch:5", "boost:punishments:blackout")]
-    settings["ext_points"] = False
-    assert "aren't on" in p.extension_buy("twitch:1", "Ann", 0, 500)
+    assert "isn't for points" in p.extension_buy("twitch:1", "Ann", 4, 1000)  # a Bits-only line
 
 
 def test_starter_critters_reach_the_panel(monkeypatch):
