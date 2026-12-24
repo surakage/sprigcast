@@ -49,6 +49,7 @@ import numpy as np
 
 from sprigcast import community
 from sprigcast import pond_game as pg
+from sprigcast import pond_sounds
 from sprigcast import stream_games as sg
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import register_action
@@ -58,7 +59,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 85, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 86, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
@@ -973,6 +974,7 @@ FPS = 30  # new pictures a second while something moves on the pond (Light plug-
 FADE_S = 0.4  # a catch card fades out over its last moments
 ROW_S, ROWS_SMALL = 2.0, 8  # the small card: seconds on each fish of a book or board, and the most it shows
 IDLE_LINE_S, JUMP_EVERY_S, JUMP_S = 8.0, 24.0, 1.5  # a quiet pond: its sign's lines, and a fish that jumps
+SOUND_REST_S = 120.0  # this long with nothing heard, and the sounds made are let go
 HIDE_AFTER_S = 8.0  # Hide When Nobody Fishes: the card goes this long after the last cast
 
 
@@ -1060,6 +1062,72 @@ def view(now: float, small: bool = False) -> dict[str, Any]:
     else:
         out.update(phase="wait", at=_step(now - start - pg.CAST_S),
                    bite_in=round(cast.get("bite_at", now) - now, 3))
+    return out
+
+
+# Sound: what should be heard right now, each thing once (user 2026-12-24 "did u add sound effects") -----------------
+
+_HEARD: dict[str, Any] = {"cast": None, "done": set()}
+JINGLES = {"junk": "", "common": "catch", "uncommon": "catch", "treasure": "rare", "rare": "rare", "epic": "rare",
+           "legendary": "legend"}
+REEL_EVERY_S = 0.5  # the reel's clicks are half a second long and follow one another through a fight
+
+
+def sound_cues(now: float, lively: bool = True) -> list[tuple[str, float]]:
+    """The sounds that start at `now`, as (name in pond_sounds, how loud): the cast and the lure landing, nibbles,
+    the bite, the reel through a fight, the splash and jingle of a catch, a snap or a miss, and a fish jumping on a
+    quiet pond. Each is given once; one whose moment has passed (the card was added mid-cast) is never played late."""
+    cast = POND.now
+    done: set = _HEARD["done"]
+    out: list[tuple[str, float]] = []
+
+    def once(key, name: str, gain: float = 1.0) -> None:
+        if name and key not in done:
+            done.add(key)
+            out.append((name, gain))
+
+    if cast is None:
+        if _HEARD["cast"] is not None or len(done) > 32:
+            done.clear()
+            _HEARD["cast"] = None
+        frozen = POND.season == "winter" and POND.spot != "cove"
+        if lively and not POND.paused and not frozen and now % JUMP_EVERY_S < 0.3:
+            once(("jump", int(now // JUMP_EVERY_S)), "jump", 0.55)
+        return out
+    if _HEARD["cast"] is not cast:
+        done.clear()
+        _HEARD["cast"] = cast
+    start = float(cast.get("start", now))
+    fight = cast.get("fight")
+    waiting = fight is None and "caught" not in cast and "lost" not in cast
+    if waiting and now - start < 0.4:
+        once("cast", "cast")
+    if waiting and 0.0 <= now - start - pg.CAST_S < 0.4:
+        once("plop", "plop")
+    if "lost" in cast:
+        if now - float(cast.get("lost_at", now)) < 0.5:
+            once("lost", "snap" if cast["lost"] == "snapped" else "away")
+    elif "caught" in cast:
+        landed = float(cast.get("landed_at", now))
+        if fight is None and now - landed < 0.5:
+            once("bite", "bite")
+        show = landed + (0.0 if fight is not None else pg.LEAP_S)
+        if 0.0 <= now - show < 0.5:
+            rarity = cast["caught"].get("rarity", "common")
+            once("out", "thud" if rarity == "junk" else "splash")
+        if 0.25 <= now - show < 0.9:  # the jingle a beat after the splash, as its card pops
+            once("jingle", JINGLES.get(cast["caught"].get("rarity", "common"), "catch"))
+    elif fight is not None:
+        since = now - float(cast.get("hooked_at", now))
+        if since < 0.5:
+            once("bite", "bite")
+        if since >= 0.4:
+            once(("reel", int((since - 0.4) / REEL_EVERY_S)), "reel", 0.3 + 0.25 * tug(now % 600))  # under the rest, louder as the fish pulls
+    elif now - start >= pg.CAST_S:
+        left = float(cast.get("bite_at", now + 9.0)) - now
+        for n in (1.6, 0.7):
+            if n - 0.3 < left <= n:
+                once(("nibble", n), "nibble", 0.8)
     return out
 
 
@@ -3072,6 +3140,7 @@ def sample_view() -> dict[str, Any]:
 class PondCastSource(Source):
     label = "Pond Cast"
     defaults = {"command": "cast", "cast_cost": 25, "twitch_chat_too": True, "cast_views": True, "idle_life": True,
+                "sound": True, "sound_level": 100,
                 "bits_per_cast": 100, "bits_many": True,
                 "sub_casts": 1, "gift_casts": 1, "cast_delay_s": 0, "card_size": "full", "hide_idle": False,
                 "weather": "auto", "frenzy_every_min": 20, "rare_boost": 100, "own_folder": "",
@@ -3102,7 +3171,7 @@ class PondCastSource(Source):
               "tournament_wait_s": (0, 600, 5, "s"), "tournament_big_fish": (0, 100000, 25, ""), "auto_tournament_min": (0, 240, 5, " min"),
               "day_from": (0, 23, 1, ":00"), "night_from": (0, 23, 1, ":00"), "fight_reels": (25, 300, 25, "%"),
               "fight_time": (50, 300, 25, "%"), "help_leaves": (0, 500, 1, ""), "help_share": (0, 200, 5, "%"), "cast_cost": (0, 100000, 5, ""),
-              "bits_per_cast": (0, 100000, 50, ""), "sub_casts": (0, 10, 1, ""), "gift_casts": (0, 10, 1, ""),
+              "bits_per_cast": (0, 100000, 50, ""), "sound_level": (0, 200, 10, "%"), "sub_casts": (0, 10, 1, ""), "gift_casts": (0, 10, 1, ""),
               "cast_delay_s": (0, 60, 1, "s"), "frenzy_every_min": (0, 240, 5, " min"), "rare_boost": (0, 1000, 25, "%")}
     labels = {"command": "Chat Command", "cast_wait_s": "Cast Wait", "only_live": "Only While Live",
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "spot": "Fishing Spot",
@@ -3120,9 +3189,9 @@ class PondCastSource(Source):
               "cast_cost": "Chat Cast Costs", "twitch_chat_too": "Chat Casts Too", "twitch_reward_id": "Twitch Reward",
               "kick_reward_id": "Kick Reward", "bits_per_cast": "Bits for a Cast", "bits_many": "More Bits, More Casts",
               "sub_casts": "Casts for a Sub", "gift_casts": "Casts for Each Gifted Sub", "cast_delay_s": "Cast Delay",
-              "card_size": "Card Size", "cast_views": "Follow the Cast", "idle_life": "A Lively Pond While It Waits", "hide_idle": "Hide When Nobody Fishes", "weather": "Weather", "frenzy_every_min": "Feeding Frenzy Every",
+              "card_size": "Card Size", "cast_views": "Follow the Cast", "sound": "Sound Effects", "sound_level": "Sound Volume", "idle_life": "A Lively Pond While It Waits", "hide_idle": "Hide When Nobody Fishes", "weather": "Weather", "frenzy_every_min": "Feeding Frenzy Every",
               "rare_boost": "Rare Boost", "own_folder": "Your Own Catches (Picture Folder)"}
-    shows_when = {"hide_idle": ("card_size", ("full",)), "cast_views": ("card_size", ("full",)), "idle_life": ("card_size", ("full",)), "spot_minutes": ("spot", ("rotate",)), "say_spot": ("spot", ("rotate",)),
+    shows_when = {"hide_idle": ("card_size", ("full",)), "sound_level": ("sound", (True,)), "cast_views": ("card_size", ("full",)), "idle_life": ("card_size", ("full",)), "spot_minutes": ("spot", ("rotate",)), "say_spot": ("spot", ("rotate",)),
                   "day_from": ("daytime", ("auto",)), "night_from": ("daytime", ("auto",)),
                   "snaps": ("fights", (True,)), "reel_command": ("fights", (True,)),
                   "fight_reels": ("fights", (True,)), "fight_time": ("fights", (True,)),
@@ -3136,7 +3205,7 @@ class PondCastSource(Source):
              "cast_cost": "Leaves; YouTube and Kick", "twitch_chat_too": "!cast as Well as Rewards",
              "bits_per_cast": "0 Means Off", "cast_delay_s": "After the Alert", "frenzy_every_min": "0 Means Never",
              "rare_boost": "Rare, Epic, Legendary", "own_folder": "\"Name (rare).png\"",
-             "card_size": "Small Shows Only While Someone Fishes", "cast_views": "Behind the Angler, Then Close at the Lure", "idle_life": "Fish Jump; the Sign Says What Bites", "hide_idle": "Shows Again With the Next Cast", "weather": "Wind, Rain, Fog, Storms, Snow: Some Fish Bite Only in Theirs"}
+             "card_size": "Small Shows Only While Someone Fishes", "cast_views": "Behind the Angler, Then Close at the Lure", "sound": "Casts, Bites, Reeling, Catches", "idle_life": "Fish Jump; the Sign Says What Bites", "hide_idle": "Shows Again With the Next Cast", "weather": "Wind, Rain, Fog, Storms, Snow: Some Fish Bite Only in Theirs"}
     reward_picks = {"twitch_reward_id": ("twitch", lambda: REWARDS.get("twitch")),
                     "kick_reward_id": ("kick", lambda: REWARDS.get("kick"))}
     cards = (("Game", ("command", "cast_wait_s", "only_live", "spot", "spot_minutes", "say_spot", "season",
@@ -3149,7 +3218,7 @@ class PondCastSource(Source):
                               "auto_tournament_min")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "give_leaves", "say_catches")),
              ("Board", ("monthly_reset", "say_winner")),
-             ("Card", ("card_size", "cast_views", "idle_life", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+             ("Card", ("card_size", "cast_views", "idle_life", "sound", "sound_level", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     step_tabs = {"Who Plays": "Players", "How to Cast": "Casting", "The Pond": "Pond", "Fights": "Fights", "Tournaments": "Tournaments",
                  "Pick a Look": "Look"}
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "only_live", "give_leaves")),
@@ -3161,7 +3230,7 @@ class PondCastSource(Source):
              ("Fights", ("fights", "snaps", "reel_command", "fight_reels", "fight_time", "help_share", "help_leaves")),
              ("Tournaments", ("tournament_min", "tournament_score", "tournament_prizes", "tournament_big_fish", "tournament_wait_s",
                               "auto_tournament_min")),
-             ("Pick a Look", ("card_size", "cast_views", "idle_life", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+             ("Pick a Look", ("card_size", "cast_views", "idle_life", "sound", "sound_level", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -3179,6 +3248,9 @@ class PondCastSource(Source):
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._size = _box({**self.defaults, **self.settings})  # of what is on screen, so nothing stretches on a change
+        self._playing: list[list] = []  # [sound, how far in, how loud]
+        self._quiet: np.ndarray | None = None
+        self._heard_at = 0.0
         self.status = "ok"
 
     @property
@@ -3191,6 +3263,40 @@ class PondCastSource(Source):
 
     def sleep(self) -> None:
         self._frame.release()
+        self._playing = []
+        pond_sounds.rest()
+
+    # Sound (mixer thread) ------------------------------------------------------------------------------------------
+
+    def read_block(self, count: int) -> np.ndarray:
+        settings = self.settings
+        now = time.monotonic()
+        if settings.get("sound", True):
+            lively = bool(settings.get("idle_life", True)) and not settings.get("hide_idle") and not _small(settings)
+            try:
+                cues = sound_cues(now, lively)
+            except (KeyError, TypeError, AttributeError):  # the cast changed under us (another thread): next block
+                cues = []
+            for name, gain in cues:
+                self._playing.append([pond_sounds.sfx(name), 0, gain])
+                self._heard_at = now
+        if not self._playing:
+            if self._heard_at and now - self._heard_at > SOUND_REST_S:  # quiet for a while: the sounds are let go
+                self._heard_at = 0.0
+                pond_sounds.rest()
+            if self._quiet is None or len(self._quiet) != count:
+                self._quiet = np.zeros((count, 2), dtype=np.float32)
+            return self._quiet
+        block = np.zeros((count, 2), dtype=np.float32)
+        for playing in self._playing:
+            sound, at, gain = playing
+            part = sound[at:at + count]
+            block[:len(part)] += part if gain == 1.0 else part * gain
+            playing[1] = at + count
+        self._playing = [p for p in self._playing if p[1] < len(p[0])][-8:]
+        level = max(0, min(200, int(settings.get("sound_level", 100) or 0))) / 100
+        out = np.tanh(block * (1.2 * level)) / np.tanh(1.2)  # never breaking up when sounds pile on
+        return np.clip(out, -1.0, 1.0).astype(np.float32)
 
     def video_frame(self) -> np.ndarray | None:
         settings = {**self.defaults, **self.settings}

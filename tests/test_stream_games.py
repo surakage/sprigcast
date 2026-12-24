@@ -1306,3 +1306,79 @@ def test_a_cast_from_outside_chat_says_why_not_and_a_quiet_pond_stays_alive(quie
         shown = {**base, "name": "Fern", "spot": "garden", "season": "summer", "time": "day", "phase": phase, "at": at, **more}
         assert pc.paint({**shown, "angler": ""}, settings, 0.5) != pc.paint(shown, settings, 0.5)
     assert {pc.view_of(p) for p in ("cast", "wait", "bite", "fight", "leap", "lost", "idle")} == {"behind", "close", "fight", ""}
+
+
+def test_pond_cast_is_heard_each_sound_once_and_lets_its_sounds_go(monkeypatch, quiet):
+    """User 2026-12-24: "did u add sound effects"."""
+    import numpy as np
+
+    from sprigcast import pond_sounds
+    from sprigcast.store import pond_cast as pc
+
+    for name in pond_sounds.NAMES:  # every sound is real, short, two ears of one array, and never too loud
+        sound = pond_sounds.sfx(name)
+        assert sound.shape[1] == 2 and 0.05 * pond_sounds.RATE < len(sound) < 2.0 * pond_sounds.RATE, name
+        assert 0.3 < float(np.max(np.abs(sound))) <= 1.0 and abs(float(sound[-1, 0])) < 0.01, name
+        assert sound.base is not None and sound.base.nbytes == len(sound) * 4, name  # one ear's worth of memory
+
+    feed = Feed()
+    _fresh(pc, monkeypatch, feed)
+    monkeypatch.setattr(pc, "_HEARD", {"cast": None, "done": set()})
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(5)))
+    settings = {**pc.PondCastSource.defaults, "fights": False, "cast_cost": 0, "snaps": False, "spot": "garden",
+                "season": "summer"}
+    pc.tick(settings, 0.0)
+    feed.say(_message("!cast"))
+    pc.tick(settings, 1.0)
+    start = pc.POND.now["start"]
+    assert [n for n, _g in pc.sound_cues(start + 0.05)] == ["cast"] and pc.sound_cues(start + 0.1) == []
+    assert [n for n, _g in pc.sound_cues(start + pc.pg.CAST_S + 0.05)] == ["plop"]
+    bite = pc.POND.now["bite_at"]
+    heard = [n for at in (bite - 1.55, bite - 1.5, bite - 0.65) for n, _g in pc.sound_cues(at)]
+    assert heard == ["nibble", "nibble"]
+    pc.tick(settings, bite + 0.1)
+    assert [n for n, _g in pc.sound_cues(bite + 0.15)] == ["bite"]
+    out = [n for at in (0.05, 0.3, 0.6) for n, _g in pc.sound_cues(bite + 0.1 + pc.pg.LEAP_S + at)]
+    assert out[0] in ("splash", "thud") and len(out) <= 2 and set(out[1:]) <= {"catch", "rare", "legend"}
+
+    # A fight clicks the reel again and again, and a fish that gets away is heard going.
+    _fresh(pc, monkeypatch, feed)
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(2)))
+    settings = {**pc.PondCastSource.defaults, "spot": "garden", "snaps": False}
+    pc.tick(settings, 0.0)
+    monkeypatch.setattr(pc.pg, "catch", _hook(pc, "legendary", 1.0, settings))
+    pc.tick(settings, 1.0)
+    hooked = pc.POND.now["hooked_at"]
+    fight = [n for tenth in range(30) for n, _g in pc.sound_cues(hooked + tenth / 10)]
+    assert fight[0] == "bite" and fight.count("reel") == 6 and fight.count("bite") == 1
+    for second in range(2, 21):
+        pc.tick(settings, float(second))
+    assert [n for n, _g in pc.sound_cues(pc.POND.now["lost_at"] + 0.1)] == ["away"]
+    assert pc.sound_cues(pc.POND.now["lost_at"] + 5.0) == []  # a card added late plays nothing old
+
+    # A quiet pond: only a jumping fish, and none through ice, on the small strip or with the lively pond off.
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(2)))
+    at = pc.JUMP_EVERY_S * 4 + 0.1
+    assert [n for n, _g in pc.sound_cues(at)] == ["jump"] and pc.sound_cues(at + 0.1) == []
+    assert pc.sound_cues(at + pc.JUMP_EVERY_S, lively=False) == []
+    pc.POND.season = "winter"
+    assert pc.sound_cues(at + 2 * pc.JUMP_EVERY_S) == []
+
+    # The card itself: silence is one kept block, a sound is mixed in, Sound Effects off is silent, and sleep lets go.
+    clock = [pc.JUMP_EVERY_S * 50 + 0.1]
+    monkeypatch.setattr(pc.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(2)))
+    source = pc.PondCastSource.__new__(pc.PondCastSource)
+    source.settings = {**pc.PondCastSource.defaults, "sound": False}
+    source._playing, source._quiet, source._heard_at = [], None, 0.0
+    assert not source.read_block(480).any() and source.read_block(480) is source.read_block(480)
+    source.settings["sound"] = True
+    block = source.read_block(480)
+    assert block.shape == (480, 2) and block.dtype == np.float32 and block.any() and float(np.max(np.abs(block))) <= 1.0
+    source.settings["sound_level"] = 0
+    assert not source.read_block(480).any()
+    assert pond_sounds._SFX
+    clock[0] += pc.SOUND_REST_S + 30.0  # past the jump and its sound: nothing heard for two minutes
+    source._playing = []
+    source.read_block(480)
+    assert not pond_sounds._SFX
