@@ -81,6 +81,11 @@ def test_it_shows_only_what_is_really_sent(monkeypatch):
 
     assert [extension_window.group_of(t) for t in tabs] == ["You", "Boards", "Stream", "Stream", "Boards"]
     assert "PerksCard" in [cls for *_rest, cls in extension_window.EXTRA_PAGES]
+    # (Heather 12-24) a group with one page on takes the page's name; Break Guard alone stays "Stream"
+    words = extension_window.tab_words
+    assert words([("", "", "You › Dex", ""), ("", "", "Stream › Now", "")]) == [("Home", "Home"), ("Stream", "Stream"), ("You", "Dex")]
+    assert words([("", "", "You › Dex", ""), ("", "", "You › Walker", ""), ("", "", "Stream › Punish", "")]) == \
+        [("Home", "Home"), ("Stream", "Punish"), ("You", "You")]
     assert top_points() == [("CozyFern", 12480)]
     _bot(monkeypatch)
     assert shown_parts(_main().collection) == [] and top_points() == []  # points off: no board, nothing made up

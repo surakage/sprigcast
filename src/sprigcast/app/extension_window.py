@@ -49,7 +49,10 @@ PARTS = {
     "roll_call": ("This month's board", "Boards"),
     "first_five": ("This month's board", "Boards"),
     "word_bloom": ("This month's board", "Boards"),
-    "acorn_toss": ("Throw things at your stream with Leaves or Bits", "Play"),
+    "acorn_toss": ("Throw things at your stream with Leaves or Bits", "Play › Throw"),
+    "critter_bingo": ("Free bingo cards that mark themselves", "Play › Bingo"),
+    "critter_memes": ("Viewers caption a critter picture", "Spend › Memes"),
+    "next_stream": ("Countdown and week schedule, shown while you're offline", "Home"),
     "punishments": ("The list, the one counting down and what's owed", "Stream › Punish"),
     "break_guard": ("The next break, the end and the raid", "Stream › Now"),
     # Mallow's stream games (Heather 12-23): boards that list names only, on the Boards tab; {unit} = the points' name
@@ -61,7 +64,8 @@ PARTS = {
 ICONS = {"critter_catch": "target", "chat_walkers": "walkers", "fan_crown": "star", "roll_call": "people",
          "first_five": "flag", "word_bloom": "type", "acorn_toss": "target", "punishments": "skull",
          "break_guard": "hourglass", "Commands": "chat", "points": "star", "tier_vote": "bars", "picture_peek": "picture",
-         "letter_race": "type", "pond_cast": "drop", "chat_games": "cup"}
+         "letter_race": "type", "pond_cast": "drop", "chat_games": "cup",
+         "critter_bingo": "target", "critter_memes": "picture", "next_stream": "calendar"}
 TAB_ORDER = ("Home", "Stream", "Play", "Spend", "You", "Boards")
 
 
@@ -133,7 +137,7 @@ def _chip(text: str, good: bool) -> QLabel:
     so it never reads as a button (and red stays Close and Remove's)."""
     chip = QLabel(("✓  " if good else "●  ") + tt(text))
     chip.setStyleSheet(f"QLabel {{ background: transparent; color: {theme.ACCENT if good else theme.BAD};"
-                       f" font-weight: 700; border: 1px solid {theme.SECTION_EDGE}; border-radius: 13px;"
+                       f" font-weight: 700; border: 1px solid {theme.EDGE_STRONG}; border-radius: 13px;"
                        " padding: 4px 12px; }")
     chip.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
     return chip
@@ -182,6 +186,40 @@ def shown_parts(collection) -> list[tuple[str, str, str, str]]:
                 out.append((tt("Biggest Wins"), tr("This month's biggest points-game wins, by name"), "Boards", "cup"))
     except Exception:  # noqa: BLE001 (no Chat Bot settings yet: nothing of its shows)
         log.debug("twitch extension: chat bot parts not read", exc_info=True)
+    # (Heather 12-24, as the extension decides) Quotes shows with one quote or more in the Chat Bot's book; Requests
+    # with one thing or more on your Viewer Requests list
+    try:
+        from sprigcast import chat_quotes
+
+        if chat_quotes.listing("", 0, 1, newest_first=True).get("quotes"):
+            out.append((tt("Quotes"), tr("The Chat Bot's latest quotes"), "Stream › Quotes", "chat"))
+    except Exception:  # noqa: BLE001 (no quote book yet)
+        pass
+    try:
+        from sprigcast import viewer_requests
+
+        if viewer_requests.items():
+            out.append((tt("Requests"), tr("Viewers use points on your list, you say yes or no"), "Spend › Requests",
+                        "note"))
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def tab_words(parts: list[tuple]) -> list[tuple[str, str]]:
+    """The extension's tabs as viewers get them: [(group, its word)]. Home always; a group shows with something on,
+    and (Heather 12-24) a group with one page on takes that page's name ("Punish", "Dex")."""
+    out = [("Home", "Home")]
+    for group in TAB_ORDER[1:]:
+        pages = []
+        for part in parts:
+            if group_of(part[2]) == group:
+                page = part[2].split(" › ")[-1]
+                if page not in pages:
+                    pages.append(page)
+        if pages:
+            # Break Guard alone is "Stream": Now is the group's own first page
+            out.append((group, pages[0] if len(pages) == 1 and pages[0] != "Now" else group))
     return out
 
 
@@ -253,14 +291,16 @@ class ViewerPreview(QFrame):
     def fill(self, paired: bool, parts: list[tuple], board: list[tuple[str, int]]) -> None:
         self._clear(self.tabs)
         self._clear(self.rows)
-        tabs = ["Home"] + [t for t in TAB_ORDER[1:] if any(group_of(p[2]) == t for p in parts)]
-        picked = "Boards" if "Boards" in tabs and board else tabs[0]
-        for tab in tabs:
-            pill = QLabel(tt(tab))
+        tabs = tab_words(parts)
+        picked = "Boards" if board and any(group == "Boards" for group, _word in tabs) else "Home"
+        for tab, word in tabs:
+            pill = QLabel(tt(word))
             on = tab == picked
             pill.setStyleSheet(
-                f"background: {'#43cf84' if on else theme.RAISED}; color: {'#0c2b1a' if on else theme.TEXT_BRIGHT};"
-                f" border: 1px solid {'#2a9a5c' if on else theme.SECTION_EDGE}; border-radius: 10px;"
+                # (Petal 416) the picked tab is pearl, as picks are everywhere; green stays "do it"
+                f"background: {theme.PICK_FILL if on else theme.RAISED};"
+                f" color: {theme.PICK_TEXT if on else theme.TEXT_BRIGHT};"
+                f" border: 1px solid {theme.PICK_FILL if on else theme.SECTION_EDGE}; border-radius: 10px;"
                 " padding: 3px 10px; font-weight: 800;")
             self.tabs.addWidget(pill)
         self.tabs.addStretch(1)
@@ -319,7 +359,15 @@ class ExtensionWindow(RailWindow):
             from sprigcast.app.settings_window import _page, _scrolled
 
             made = getattr(extension_card, self.extras[key])()
-            return _scrolled(_page(made))
+            # (Petal 416) each page's card sits on a pane of its own, not bare on the window
+            pane = QFrame()
+            pane.setObjectName("extPane")
+            pane.setStyleSheet(f"#extPane {{ background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
+                               " border-radius: 14px; }")
+            inside = QVBoxLayout(pane)
+            inside.setContentsMargins(18, 12, 18, 16)
+            inside.addWidget(made)
+            return _scrolled(_page(pane))
         return super().make_page(key)
 
     # Connect ---------------------------------------------------------------------------------------------------
