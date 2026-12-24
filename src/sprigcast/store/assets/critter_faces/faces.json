@@ -18,150 +18,180 @@
    {
     "file": "ear-bunny-0.webp",
     "box": [
-     181,
-     45,
-     159,
-     422
+     232,
+     36,
+     139,
+     323
     ],
     "pivot": [
-     112.5,
-     395.8
+     75.0,
+     321.0
     ],
-    "side": -1
+    "side": -1,
+    "size": 1.338,
+    "spread": 0.326,
+    "lift": 0.105
    },
    {
     "file": "ear-bunny-1.webp",
     "box": [
-     172,
-     45,
-     159,
-     420
+     402,
+     37,
+     134,
+     320
     ],
     "pivot": [
-     46.5,
-     395.8
+     62.0,
+     318.0
     ],
-    "side": 1
+    "side": 1,
+    "size": 1.338,
+    "spread": 0.326,
+    "lift": 0.105
    }
   ],
   "fox": [
    {
     "file": "ear-fox-0.webp",
     "box": [
-     128,
-     83,
-     277,
-     354
+     165,
+     53,
+     187,
+     364
     ],
     "pivot": [
-     182.5,
-     295.0
+     74.0,
+     362.0
     ],
-    "side": -1
+    "side": -1,
+    "size": 1.121,
+    "spread": 0.528,
+    "lift": -0.236
    },
    {
     "file": "ear-fox-1.webp",
     "box": [
-     107,
-     83,
-     278,
-     354
+     420,
+     53,
+     184,
+     361
     ],
     "pivot": [
-     94.5,
-     295.0
+     109.0,
+     359.0
     ],
-    "side": 1
+    "side": 1,
+    "size": 1.121,
+    "spread": 0.528,
+    "lift": -0.236
    }
   ],
   "sloth": [
    {
     "file": "ear-sloth-0.webp",
     "box": [
-     138,
-     87,
-     259,
-     346
+     118,
+     89,
+     175,
+     243
     ],
     "pivot": [
-     198.1,
-     315.6
+     77.0,
+     241.0
     ],
-    "side": -1
+    "side": -1,
+    "size": 0.49,
+    "spread": 0.556,
+    "lift": -0.313
    },
    {
     "file": "ear-sloth-1.webp",
     "box": [
-     115,
+     489,
      88,
-     259,
-     345
+     162,
+     238
     ],
     "pivot": [
-     60.9,
-     314.6
+     88.0,
+     236.0
     ],
-    "side": 1
+    "side": 1,
+    "size": 0.49,
+    "spread": 0.556,
+    "lift": -0.313
    }
   ],
   "cat": [
    {
     "file": "ear-cat-0.webp",
     "box": [
-     102,
-     75,
-     318,
-     366
+     179,
+     70,
+     156,
+     243
     ],
     "pivot": [
-     190.0,
-     297.5
+     55.0,
+     241.0
     ],
-    "side": -1
+    "side": -1,
+    "size": 0.728,
+    "spread": 0.478,
+    "lift": -0.106
    },
    {
     "file": "ear-cat-1.webp",
     "box": [
-     92,
-     77,
-     318,
-     365
+     437,
+     68,
+     153,
+     242
     ],
     "pivot": [
-     128.0,
-     295.5
+     100.0,
+     241.0
     ],
-    "side": 1
+    "side": 1,
+    "size": 0.728,
+    "spread": 0.478,
+    "lift": -0.106
    }
   ],
   "bear": [
    {
-    "file": "ear-bear.webp",
+    "file": "ear-bear-0.webp",
     "box": [
-     0,
-     0,
-     200,
-     200
+     147,
+     78,
+     172,
+     175
     ],
     "pivot": [
-     100,
-     130
+     70.0,
+     172.0
     ],
-    "side": -1
+    "side": -1,
+    "size": 0.484,
+    "spread": 0.512,
+    "lift": 0.003
    },
    {
-    "file": "ear-bear.webp",
+    "file": "ear-bear-1.webp",
     "box": [
-     0,
-     0,
-     200,
-     200
+     454,
+     75,
+     159,
+     179
     ],
     "pivot": [
-     100,
-     130
+     100.0,
+     177.0
     ],
-    "side": 1
+    "side": 1,
+    "size": 0.484,
+    "spread": 0.512,
+    "lift": 0.003
    }
   ]
  },
@@ -169,72 +199,74 @@
   "flowers": {
    "file": "prop-flowers.webp",
    "box": [
-    134,
-    101,
-    244,
-    47
+    137,
+    102,
+    491,
+    279
    ],
    "eyes": [
-    122.0,
-    122.4
+    242.5,
+    224.8
    ],
-   "gap": 74.5
+   "gap": 157.0,
+   "deep": 0.75
   },
   "glasses": {
    "file": "prop-glasses.webp",
    "box": [
-    146,
-    186,
-    220,
-    74
+    215,
+    233,
+    338,
+    129
    ],
    "eyes": [
-    110.0,
-    37.4
+    171.7,
+    61.5
    ],
-   "gap": 74.5
+   "gap": 157.5
   },
   "hearts": {
    "file": "prop-hearts.webp",
    "box": [
-    176,
-    197,
-    159,
-    79
+    200,
+    229,
+    366,
+    153
    ],
    "eyes": [
-    80.0,
-    26.4
+    183.0,
+    63.3
    ],
-   "gap": 74.5
+   "gap": 151.0
   },
   "mushroom": {
    "file": "prop-mushroom.webp",
    "box": [
-    116,
-    54,
-    281,
-    112
+    87,
+    60,
+    596,
+    341
    ],
    "eyes": [
-    140.0,
-    169.4
+    297.4,
+    336.0
    ],
-   "gap": 74.5
+   "gap": 123.6,
+   "deep": 0.75
   },
   "mask": {
    "file": "prop-mask.webp",
    "box": [
-    136,
-    180,
-    240,
-    84
+    189,
+    178,
+    389,
+    189
    ],
    "eyes": [
-    120.0,
-    43.4
+    200.4,
+    101.1
    ],
-   "gap": 74.5
+   "gap": 167.9
   },
   "sparkle": {
    "file": "prop-sparkle.webp",
@@ -253,114 +285,134 @@
   "shades": {
    "file": "prop-shades.webp",
    "box": [
-    142,
-    187,
-    228,
-    76
+    199,
+    235,
+    368,
+    135
    ],
    "eyes": [
-    114.0,
-    36.4
+    184.8,
+    52.0
    ],
-   "gap": 74.5
+   "gap": 168.3
   },
   "stache": {
    "file": "prop-stache.webp",
    "box": [
-    176,
-    239,
-    160,
-    51
+    272,
+    375,
+    223,
+    76
    ],
    "eyes": [
-    80.0,
-    -15.6
+    110.9,
+    -102.9
    ],
-   "gap": 74.5
+   "gap": 142.9
   },
   "crown": {
    "file": "prop-crown.webp",
    "box": [
-    154,
-    17,
-    203,
-    143
+    187,
+    63,
+    388,
+    234
    ],
    "eyes": [
-    102.0,
-    206.4
+    194.5,
+    320.1
    ],
-   "gap": 74.5
+   "gap": 138.4,
+   "deep": 0.75
   },
   "horns": {
    "file": "prop-horns.webp",
    "box": [
-    163,
-    27,
-    186,
-    117
+    170,
+    62,
+    423,
+    204
    ],
    "eyes": [
-    93.0,
-    196.4
+    215.7,
+    306.0
    ],
-   "gap": 74.5
+   "gap": 123.0,
+   "deep": 0.35
   },
   "santa": {
    "file": "prop-santa.webp",
    "box": [
-    122,
-    2,
-    295,
-    173
+    187,
+    31,
+    510,
+    395
    ],
    "eyes": [
-    134.0,
-    221.4
+    196.6,
+    356.9
    ],
-   "gap": 74.5
+   "gap": 130.9,
+   "deep": 0.75
   },
   "reindeer": {
    "file": "prop-reindeer.webp",
    "box": [
-    133,
-    17,
-    246,
-    257
+    130,
+    48,
+    503,
+    270
    ],
    "eyes": [
-    123.0,
-    206.4
+    255.9,
+    366.8
    ],
-   "gap": 74.5
+   "gap": 115.8,
+   "deep": 0.6
   },
   "witch": {
    "file": "prop-witch.webp",
    "box": [
-    98,
-    -2,
-    316,
-    160
+    111,
+    30,
+    542,
+    428
    ],
    "eyes": [
-    158.0,
-    225.4
+    273.4,
+    384.9
    ],
-   "gap": 74.5
+   "gap": 111.9,
+   "deep": 0.75
   },
   "lion": {
    "file": "prop-lion.webp",
    "box": [
-    49,
-    9,
-    408,
-    446
+    133,
+    56,
+    511,
+    674
    ],
    "eyes": [
-    207.0,
-    214.4
+    247.2,
+    277.3
    ],
-   "gap": 74.5
+   "gap": 119.2,
+   "deep": 0.5
+  },
+  "reindeer-nose": {
+   "file": "prop-reindeer-nose.webp",
+   "box": [
+    347,
+    448,
+    77,
+    77
+   ],
+   "eyes": [
+    38.9,
+    -33.2
+   ],
+   "gap": 115.8
   }
  },
  "fruit": {
@@ -590,53 +642,178 @@
   }
  },
  "stand_in": {
-  "size": 720,
+  "size": [
+   1536,
+   864
+  ],
   "file": "stand-in.webp",
   "wearing": {
-   "sloth": "stand-in-sloth.webp",
-   "bunny": "stand-in-bunny.webp",
-   "bear": "stand-in-bear.webp",
-   "fox": "stand-in-fox.webp",
-   "cat": "stand-in-cat.webp",
-   "lion": "stand-in-lion.webp",
-   "skull": "stand-in-skull.webp",
-   "love": "stand-in-love.webp",
-   "butterfly": "stand-in-butterfly.webp",
-   "glam": "stand-in-glam.webp"
+   "fox": {
+    "file": "stand-in-fox.webp",
+    "at": [
+     653,
+     272
+    ]
+   },
+   "sloth": {
+    "file": "stand-in-sloth.webp",
+    "at": [
+     653,
+     272
+    ]
+   },
+   "bear": {
+    "file": "stand-in-bear.webp",
+    "at": [
+     653,
+     272
+    ]
+   },
+   "bunny": {
+    "file": "stand-in-bunny.webp",
+    "at": [
+     664,
+     409
+    ]
+   },
+   "cat": {
+    "file": "stand-in-cat.webp",
+    "at": [
+     653,
+     272
+    ]
+   },
+   "lion": {
+    "file": "stand-in-lion.webp",
+    "at": [
+     653,
+     272
+    ]
+   },
+   "skull": {
+    "file": "stand-in-skull.webp",
+    "at": [
+     653,
+     272
+    ]
+   },
+   "love": {
+    "file": "stand-in-love.webp",
+    "at": [
+     663,
+     379
+    ]
+   },
+   "butterfly": {
+    "file": "stand-in-butterfly.webp",
+    "at": [
+     663,
+     288
+    ]
+   },
+   "glam": {
+    "file": "stand-in-glam.webp",
+    "at": [
+     657,
+     321
+    ]
+   },
+   "soft": {
+    "file": "stand-in-soft.webp",
+    "at": [
+     647,
+     266
+    ]
+   },
+   "fresh": {
+    "file": "stand-in-fresh.webp",
+    "at": [
+     647,
+     266
+    ]
+   }
   },
+  "parts": {
+   "banana": {
+    "file": "stand-in-on-banana.webp",
+    "middle": [
+     120.0,
+     115.1
+    ]
+   },
+   "apple": {
+    "file": "stand-in-on-apple.webp",
+    "middle": [
+     120.0,
+     115.1
+    ]
+   },
+   "lemon": {
+    "file": "stand-in-on-lemon.webp",
+    "middle": [
+     120.0,
+     115.1
+    ]
+   },
+   "lime": {
+    "file": "stand-in-on-lime.webp",
+    "middle": [
+     120.0,
+     115.1
+    ]
+   },
+   "pear": {
+    "file": "stand-in-on-pear.webp",
+    "middle": [
+     120.0,
+     115.1
+    ]
+   },
+   "pomegranate": {
+    "file": "stand-in-on-pomegranate.webp",
+    "middle": [
+     120.0,
+     115.1
+    ]
+   },
+   "kiwi": {
+    "file": "stand-in-on-kiwi.webp",
+    "middle": [
+     120.0,
+     115.1
+    ]
+   },
+   "onion": {
+    "file": "stand-in-on-onion.webp",
+    "middle": [
+     120.0,
+     115.1
+    ]
+   }
+  },
+  "gap": 113.0,
   "eyes": [
    [
-    302.4,
-    312.5
+    717.7,
+    356.8
    ],
    [
-    414.7,
-    312.5
+    830.7,
+    353.9
    ]
   ],
   "top": [
-   360.0,
-   175.7
+   771.5,
+   272.3
   ],
   "chin": [
-   360.0,
-   493.9
+   777.6,
+   545.9
   ],
   "mouth": [
-   360,
-   413
+   775.7,
+   466.9
   ],
-  "parts": {
-   "file": "stand-in-parts.webp",
-   "eyes": [
-    103.54999999999995,
-    77.5
-   ],
-   "mouth": [
-    105,
-    178
-   ],
-   "gap": 112.3
-  }
+  "skin": 0.58
  }
 }

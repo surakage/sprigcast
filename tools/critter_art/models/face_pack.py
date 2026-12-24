@@ -1,10 +1,11 @@
 """Packs Critter Faces' pictures for the plugin (src/sprigcast/store/critter_faces.py):
 
-    ASSETS=1 python face_filters.py <rendered> sloth bunny fox flowers glasses hearts mushroom mask sparkle \
-        shades stache crown horns santa reindeer witch cat lion
+    ASSETS=1 python face_filters.py <rendered> sparkle
     python fruit_scan.py <scan.gltf> <rendered>/fruit-<name> ...   (the CC0 scans it lists)
     python face_paint.py canonical_face_model.obj <assets>
     python face_pack.py <rendered> <src/sprigcast/store/assets/critter_faces>
+    python face_worn.py <pictures> <assets>          (hats, glasses, horns, ears, the mane, and the animals' faces)
+    python face_person.py canonical_face_model.obj <person.png> <mesh.json> <assets>       (the Preview's person)
 
 Every picture is halved (512 px), cut to what's drawn and saved as webp. faces.json says where each sits:
     ears   the ears that grow from the top of the head (bunny, fox, sloth, bear): "pivot" where each grows from, in the
@@ -22,9 +23,7 @@ from PIL import Image, ImageDraw
 SRC, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(OUT, exist_ok=True)
 HALF = 2
-EARS = {"bunny": "bunny", "fox": "fox", "sloth": "sloth", "cat": "cat"}
-PROPS = ["flowers", "glasses", "hearts", "mushroom", "mask", "sparkle", "shades", "stache", "crown", "horns",
-         "santa", "reindeer", "witch", "lion"]
+PROPS = ["sparkle"]
 # name: (how far down the body the face sits, how much of its width the eyes and mouth take, height in faces)
 FRUIT = {"banana": (0.44, 0.70, 2.2), "apple": (0.56, 0.50, 1.75), "lemon": (0.50, 0.58, 2.0), "lime": (0.50, 0.58, 1.95),
          "pear": (0.68, 0.58, 2.2), "pomegranate": (0.55, 0.52, 1.95), "kiwi": (0.50, 0.58, 1.95), "onion": (0.62, 0.52, 2.1)}
@@ -49,30 +48,7 @@ def half(p):
     return [round(p[0] / HALF, 1), round(p[1] / HALF, 1)]
 
 
-def bear_ear(px=200):
-    """A bear cub's round ear, darker inside, with the ink line the other pictures have."""
-    im = Image.new("RGBA", (px, px), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    d.ellipse((10, 10, px - 10, px - 10), fill="#a8703f", outline="#2a1a14", width=8)
-    d.ellipse((50, 50, px - 50, px - 50), fill="#5a3820")
-    return im
-
-
 out = {"paint": {n: f"paint-{n}.webp" for n in PAINT}, "ears": {}, "props": {}, "fruit": {}}
-for name, stem in EARS.items():
-    info = json.load(open(os.path.join(SRC, stem + ".json")))
-    rows = []
-    for i, ear in enumerate(info.get("ears", [])):
-        row = save(Image.open(os.path.join(SRC, f"{stem}-ear{i}.png")).convert("RGBA"), f"ear-{name}-{i}", root=0.14)
-        bx, by = row["box"][:2]
-        px, py = half(ear["pivot"])
-        row.update(pivot=[round(px - bx, 1), round(py - by, 1)], side=ear["side"])
-        rows.append(row)
-    out["ears"][name] = rows
-ear = bear_ear()
-ear.save(os.path.join(OUT, "ear-bear.webp"), "WEBP", quality=90, method=6)
-out["ears"]["bear"] = [{"file": "ear-bear.webp", "box": [0, 0, ear.width, ear.height], "pivot": [100, 130], "side": s}
-                       for s in (-1, 1)]
 for name in PROPS:
     info = json.load(open(os.path.join(SRC, name + ".json")))
     row = save(Image.open(os.path.join(SRC, name + ".png")).convert("RGBA"), f"prop-{name}")
@@ -98,7 +74,5 @@ for name, (down, fit, tall) in FRUIT.items():
     near = ahead[int(y - body * .25):int(y + body * .25), int(x - body * .3):int(x + body * .3), :3].reshape(-1, 3)
     row.update(face=[round(x, 1), y], body=round(body, 1), skin="#%02x%02x%02x" % tuple(int(v) for v in np.median(near, 0)))
     out["fruit"][name] = row
-if os.path.exists(os.path.join(SRC, "stand.json")):  # the Preview's cartoon person, already painted
-    out["stand_in"] = json.load(open(os.path.join(SRC, "stand.json")))
 json.dump(out, open(os.path.join(OUT, "faces.json"), "w"), indent=1)
 print(sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT)) // 1024, "KB in", OUT)

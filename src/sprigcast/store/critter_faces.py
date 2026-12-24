@@ -14,7 +14,7 @@ canvas, on top, and stays see-through. Pick a filter and it sits on your face, t
 Filter Gallery (right-click the leaf > Open the Gallery, or its settings; user 2026-12-24: "set it up like a store or
 similar that show how it looks the name tapping enables and disables", "also a preview window"): every filter as a
 picture with its name. A tap puts it on, right away; another tap takes it off. The Preview is your own camera as it's on
-air, or a cartoon stand-in while there's no camera to show (app/face_filters_window.py).
+air, or a made-up person while there's no camera to show (app/face_filters_window.py).
 
 Beauty (user 2026-12-24: "yes any") goes with any filter but the fruit: Soft Skin (smoother skin), Fresh (and clearer
 eyes, less shadow under them, a little glow) and Glam (and lipstick, blush and a winged liner), with a Strength. It never
@@ -287,6 +287,7 @@ def sprite(name: str):
 # quick when you move (no wobble, no lag).
 
 TOP, CHIN, LEFT_SIDE, RIGHT_SIDE = 10, 152, 234, 454
+LEVEL, TALL_IN_GAPS = 9.0, 2.4  # a level head on the mesh: its forehead that many degrees nearer than its chin; a face, in eye gaps
 LEFT_EYE = (33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246)
 RIGHT_EYE = (263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466)
 LIPS = (61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185)
@@ -334,6 +335,7 @@ class Look:
         self.ear_lag = 0.0
         self.face: dict = {}
         self.yaw = 0.0  # degrees, to the right of the picture
+        self.bow = 0.0  # degrees, the head bent forward
 
     def follow(self, face: dict, now: float, w: int, h: int) -> None:
         fresh = not self.v or now - self.seen > HOLD_S + FADE_S
@@ -350,6 +352,8 @@ class Look:
             mouth = m[list(LIPS), :2].mean(0)
             a, b = sorted((m[LEFT_SIDE], m[RIGHT_SIDE]), key=lambda p: p[0])  # the far side of a turned head is deeper
             self.yaw = math.degrees(math.atan2(float(b[2] - a[2]), max(1.0, float(np.linalg.norm(b[:2] - a[:2])))))
+            self.bow = max(-35.0, min(35.0, math.degrees(math.atan2(
+                float(m[CHIN][2] - m[TOP][2]), max(1.0, float(np.linalg.norm(chin - top))))) - LEVEL))
         else:
             self.mesh = None
             raw = [face["eyes"][0], face["eyes"][1], face.get("top"), face.get("chin"), face.get("mouth")]
@@ -421,8 +425,7 @@ def _match(looks: dict, faces: list[dict], w: int, h: int) -> list:
 
 PAINT = ("sloth", "bunny", "bear", "fox", "cat", "lion", "skull", "butterfly", "love")
 BACKGROUNDS = {"black": (0, 0, 0), "green": (0, 177, 64), "blue": (0, 71, 187)}  # (the usual screen green and blue)
-EARS = {"bunny": (0.17, 0.17, 1.0, 5.0), "fox": (0.3, 0.15, 0.62, 3.0), "sloth": (0.36, 0.09, 0.38, 3.0),
-        "bear": (0.42, 0.12, 0.3, 3.0), "cat": (0.3, 0.1, 0.42, 3.0)}  # spread, lift (shares of the face's height), height, bounce (degrees)
+EAR_BOUNCE = {"bunny": 5.0}  # degrees (3 for the others)
 
 
 def kind_of(name: str) -> str:
@@ -502,42 +505,58 @@ def _image_at(d, key: str, image, at, pivot, k: float, degrees: float, squash: f
     d.restore()
 
 
+def _round_head(look: Look, deep: float, gap: float) -> np.ndarray:
+    """How far something round the middle of the head, "deep" eye gaps behind the eyes, slides as the head moves: the
+    other way when the face turns, up when it bows."""
+    v = look.v
+    return (v["up"] * math.sin(math.radians(look.bow)) - v["right"] * math.sin(math.radians(look.yaw))) * deep * gap
+
+
 def _ears(d, name: str, look: Look, t: float, size: float, extras: bool) -> None:
     """Ears grow from the top of the head, either side of its middle line, sized to the face (never measured from the
     eyes: user 2026-12-23 "bunny ears is not aligned properly"). They bounce a little and lag when you turn."""
     v = look.v
-    spread, lift, tall, swing = EARS.get(name, (0.3, 0.1, 0.4, 3.0))
-    crown = v["top"] + v["up"] * v["tall"] * lift
+    swing = EAR_BOUNCE.get(name, 3.0)
+    crown = v["top"] + _round_head(look, 0.6, v["tall"] / TALL_IN_GAPS)
     ears = ARTWORK.info()["ears"].get(name, ())
+
+    def root(ear):
+        return crown + (v["right"] * ear["side"] * ear["spread"] * size * v["turn"] + v["up"] * ear["lift"]) * v["tall"]
+
     whole = 1.0  # ears stay whole: shorter when there's no room above the head (user 2026-12-23: "bunny ears is clipped")
     for ear in ears:
-        root = crown + v["right"] * ear["side"] * spread * v["tall"] * size * v["turn"]
-        reach = tall * v["tall"] * size * ear["pivot"][1] / max(1, ear["box"][3]) * 1.04
-        whole = min(whole, max(0.35, (float(root[1]) - 4) / max(1.0, reach)))
+        reach = ear["size"] * v["tall"] * size * ear["pivot"][1] / max(1, ear["box"][3]) * 1.04
+        whole = min(whole, max(0.2, (float(root(ear)[1]) - 4) / max(1.0, reach)))
     look.ear_lag += (max(-0.35, min(0.35, -look.roll_speed * 0.12)) - look.ear_lag) * 0.25
     for ear in ears:
         image = ARTWORK.image(ear["file"])
         if image is None:
             continue
         side = ear["side"]
-        k = tall * v["tall"] * size * whole / max(1, ear["box"][3])
+        k = ear["size"] * v["tall"] * size * whole / max(1, ear["box"][3])
         angle = 0.0
         if extras:
             angle = side * swing * math.sin(t * 9.0 + side) + math.degrees(look.ear_lag) * 0.6
             if name == "fox" and (t % 3.2) < 0.25:  # a quick flick
                 angle -= side * 14 * math.sin(math.pi * (t % 3.2) / 0.25)
-        at = crown + v["right"] * side * spread * v["tall"] * size * v["turn"]
-        _image_at(d, f"cf:{ear['file']}:{side}", image, at, ear["pivot"], k, math.degrees(v["roll"]) + angle, v["turn"])
+        _image_at(d, f"cf:{ear['file']}", image, root(ear), ear["pivot"], k, math.degrees(v["roll"]) + angle, v["turn"])
 
 
 def _prop(d, name: str, look: Look, size: float, info: dict) -> None:
+    """A picture worn on the head. A hat sits round the middle of the head, "deep" eye gaps behind the eyes: it slides the
+    other way when the face turns, rises when it bows, and looks as wide from every side (user 2026-12-24: "the witch
+    hat, crown and Santa hat looks off"). What's worn on the face itself narrows with it."""
     prop = info["props"].get(name)
     if not prop:
         return
-    v = look.v
-    k = v["gap"] / max(0.6, v["turn"]) * size / prop["gap"]
-    _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), v["mid"], prop["eyes"], k,
-              math.degrees(v["roll"]), v["turn"])
+    v, deep = look.v, prop.get("deep", 0.0)
+    turn = math.cos(math.radians(max(-55.0, min(55.0, look.yaw)))) if look.mesh is not None else max(0.6, v["turn"])
+    gap = (v["gap"] / turn + v["tall"] / TALL_IN_GAPS) / 2 if deep else v["gap"] / turn
+    at = v["mid"] + _round_head(look, deep, gap)
+    _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), at, prop["eyes"], gap * size / prop["gap"],
+              math.degrees(v["roll"]), 1.0 if deep else turn)
+    if f"{name}-nose" in info["props"]:
+        _prop(d, f"{name}-nose", look, size, info)
 
 
 def behind_fruit(d, looks, now: float, background: str = "black") -> None:
@@ -602,10 +621,9 @@ def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview:
     spot = at + v["right"] * dx - v["up"] * dy
     s = fruit["fit"] * fruit["body"] * k / (v["gap"] / max(0.6, math.cos(turn)) * 1.75)
     if preview:
-        parts = info["stand_in"]["parts"]
-        (ex, ey), (mx, my) = parts["eyes"], parts["mouth"]
-        _image_at(d, "cf:parts", ARTWORK.image(parts["file"]), spot, ((ex + mx) / 2, (ey + my) / 2),
-                  s * v["gap"] / parts["gap"], degrees)
+        part = info["stand_in"]["parts"][name]
+        _image_at(d, f"cf:{part['file']}", ARTWORK.image(part["file"]), spot, part["middle"],
+                  s * W / info["stand_in"]["size"][0], degrees)
         return
     points = look.mesh * s
     points[:, :2] += spot - middle * s
@@ -680,13 +698,13 @@ def react(d, name: str, look: Look, t: float, now: float) -> None:
                  min(1.0, (1 - u) * 4))
     elif name == "horns":  # the tubes' light, breathing
         for s in (-1, 1):
-            for y in (-1.45, -1.95, -2.4):
-                _put(d, "glow:#ff3d9a", s * 0.92, y, 1.3, 0, 0.32 + 0.12 * math.sin(t * 3.0))
+            for y in (-1.1, -1.65, -2.2):
+                _put(d, "glow:#ff3d9a", s * 1.38, y, 1.3, 0, 0.32 + 0.12 * math.sin(t * 3.0))
     elif name == "crown":
         for i in range(5):  # a sparkle on one point after another
             u = (t * 0.9 - i * 0.4) % 2.0
             if u < 0.5:
-                _put(d, "star", (i - 2) * 0.5, -1.95 - 0.18 * (2 - abs(i - 2)), 0.42 * math.sin(math.pi * u / 0.5), u * 90)
+                _put(d, "star", (i - 2) * 0.62, -1.7 - 0.2 * (2 - abs(i - 2)), 0.42 * math.sin(math.pi * u / 0.5), u * 90)
     elif name == "witch":  # a green brew bubbling up
         for i in range(8):
             u = (t / 3.5 + i / 8) % 1
@@ -877,7 +895,7 @@ _TIMER = community.every(1000, _look)
 
 # The part of the Preview's canvas (x, y, wide, high) a gallery picture shows: the face close up, or with room for what's
 # on the head.
-CLOSE, ROOMY, TALL, WHOLE = (650, 395, 620, 490), (515, 215, 890, 703), (440, 85, 1040, 822), (340, 70, 1240, 980)
+CLOSE, ROOMY, TALL, WHOLE = (658, 234, 620, 490), (523, 85, 890, 703), (448, 0, 1040, 822), (340, 40, 1240, 980)
 TILE = {**dict.fromkeys((*TOUCH, "skull", "butterfly", "love", "shades", "glasses", "hearts", "stache", "mask"), CLOSE),
         **dict.fromkeys(("bunny", "santa", "witch", "reindeer", "mushroom", "horns", "crown", "lion"), TALL),
         **dict.fromkeys(FRUIT, WHOLE)}
@@ -892,34 +910,36 @@ def tile(key: str, detail: float = 0.35):
     return image.copy(*(round(v * k) for v in TILE.get(key, ROOMY)))
 
 
-def _stand_in(d, name: str) -> Look:
-    """The Preview's cartoon person (no camera needed), wearing the filter's paint; the fruit takes their place."""
+def _stand_in(d, name: str, beauty: str = "", amount: float = 1.0) -> Look:
+    """The Preview's person (made up: tools/critter_art/models/face_person.py), as a camera would show them, with the
+    beauty look and the filter's face paint on. The fruit takes their place."""
     info = ARTWORK.info()["stand_in"]
-    px, k = info["size"], 800 / info["size"]
-    left, top = (W - px * k) / 2, H - px * k
+    k = W / info["size"][0]
+    top = H - info["size"][1] * k
+
+    def picture(key: str, opacity: float = 1.0) -> None:
+        part = info["wearing"].get(key, {}) if key else {"file": info["file"], "at": (0, 0)}
+        image = ARTWORK.image(part["file"]) if part else None
+        if image is not None and opacity > 0:
+            was = d.opacity()
+            d.opacity(was * opacity)
+            d.image(f"cf:{part['file']}", image, part["at"][0] * k, top + part["at"][1] * k, image.width() * k, image.height() * k)
+            d.opacity(was)
 
     def spot(p):
-        return ((left + p[0] * k) / W, (top + p[1] * k) / H)
+        return (p[0] * k / W, (top + p[1] * k) / H)
 
     if kind_of(name) != "fruit":
-        file = info["wearing"].get(name) or info["file"]
-        d.image(f"cf:{file}", ARTWORK.image(file), left, top, px * k, px * k)
+        picture("")
+        if beauty in TOUCH:
+            picture("soft" if beauty == "soft" else "fresh", amount)
+            picture(beauty if beauty == "glam" else "none", amount)
+        picture(name or "none")
     look = Look()
     look.follow({"eyes": tuple(spot(p) for p in info["eyes"]), "top": spot(info["top"]), "chin": spot(info["chin"]),
-                 "mouth": spot(info["mouth"]), "mouth_open": 0.2, "skin": 0.6}, 0.0, W, H)
+                 "mouth": spot(info["mouth"]), "mouth_open": 0.2, "skin": info["skin"]}, 0.0, W, H)
     look.started = -1.0
     return look
-
-
-def _shine(d, beauty: str, look: Look) -> None:
-    """The stand-in is a drawing with nothing to smooth: sparkles say where a beauty look works (cheeks, then eyes too)."""
-    v = look.v
-    d.save()
-    d.translate(float(v["mid"][0]), float(v["mid"][1]))
-    d.scale(v["gap"], v["gap"])
-    for x, y, s in ((-0.78, 0.62, 0.3), (0.82, 0.5, 0.22)) + (((0.86, -0.2, 0.26), (-0.84, -0.16, 0.18)) if beauty != "soft" else ()):
-        _put(d, "star", x, y, s)
-    d.restore()
 
 
 @register(KIND)
@@ -958,10 +978,8 @@ class CritterFacesSource(Source):
             name = name if name in NAMES else ""
             if name in FRUIT and (colour := BACKGROUNDS.get(str(s.get("background")))):
                 d.fill((*colour, 255), 0, 0, W, H)
-            look = _stand_in(d, name or beauty)
-            if beauty and name not in FRUIT:
-                _shine(d, beauty, look)
-            draw_filter(d, name, look, 0.6, _n(s, "size", 100, 60, 160) / 100,
+            look = _stand_in(d, name, beauty, amount)
+            draw_filter(d, name, look, 0.05, _n(s, "size", 100, 60, 160) / 100,
                         bool(s.get("extras", True)), True, beauty, amount)
             from PySide6.QtCore import QRectF
 
