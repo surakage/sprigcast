@@ -163,7 +163,7 @@ def test_picture_peek_pictures_and_ways_to_show_them(monkeypatch, quiet):
     from sprigcast.store import picture_peek as pp
 
     critters, fish = pp.pictures({"pictures": "critters"}), pp.pictures({"pictures": "fish"})
-    assert len(critters) > 20 and len(fish) >= 90 and len(pp.pictures({})) == len(critters) + len(fish)
+    assert len(critters) > 20 and len(fish) >= 90 and len(pp.pictures({"pictures": "both"})) == len(critters) + len(fish)
     names = {pp.shown_name(n): pp.answers_of(n) for _f, n in fish}
     assert names["Scalloped Hammerhead"] == ["scalloped hammerhead", "hammerhead"]
     assert names["Brown Trout"] == ["brown trout"]  # there is more than one trout
@@ -176,6 +176,52 @@ def test_picture_peek_pictures_and_ways_to_show_them(monkeypatch, quiet):
     assert len(seen) == len(fish) and styles[:4] == ["blur", "tiles", "zoom", "blur"]  # none twice, each way in turn
     assert game.start(critters, 0.0, {**settings, "reveal": "tiles"}) and game.style == "tiles"
     assert game.file in {f for f, _n in critters}  # other pictures: a new order
+
+
+def test_picture_peek_photo_packs():
+    import json
+
+    from sprigcast.store import picture_peek as pp
+
+    packs = {pack: pp.pictures({"pictures": pack}) for pack in pp.PACKS}
+    assert len(packs["animals"]) >= 150 and len(packs["plants"]) >= 80 and len(packs["people"]) >= 100
+    everything = pp.pictures({})
+    assert len(everything) == sum(map(len, packs.values())) + len(pp.pictures({"pictures": "both"}))
+    assert len({file for file, _name in everything}) == len(everything)
+    for pack, found in packs.items():  # every listed photo is there, none is left over, each has an answer
+        listed = json.loads((pp._art() / f"{pack}.json").read_text("utf-8"))
+        assert len(found) == len(listed) == len(list((pp._art() / pack).glob("*.webp")))
+        assert all(pp.answers_of(name) and pp.shown_name(name) for _file, name in found)
+    names = {pp.shown_name(n): pp.answers_of(n) for _f, n in packs["animals"] + packs["people"]}
+    assert names["Red Fox"] == ["red fox", "fox"] and "twain" in names["Mark Twain"]
+    credits = (pp._art() / "CREDITS.txt").read_text("utf-8")
+    assert "CC BY 4.0" in credits and "Library of Congress" in credits and "Poly Haven" in credits
+
+
+def test_picture_peek_paints_both_looks():
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import picture_peek as pp
+
+    _app = QApplication.instance() or QApplication([])
+
+    people = pp.pictures({"pictures": "people"})
+    views = [pp.sample_view(),
+             {"state": "guessing", "file": str(people[0][0]), "style": "blur", "step": 3, "seed": 2, "left": "0:41", "bar": 0.7},
+             {"state": "guessing", "file": str(people[0][0]), "style": "zoom", "zoom": 0.4, "seed": 2, "left": "0:30", "bar": 0.5},
+             {"state": "shown", "file": str(people[0][0]), "name": "Abraham Lincoln", "since": 0.3, "was": (4, 0.5),
+              "winner": {"name": "Fern", "leaves": 33}, "next": "0:07", "top": [("Fern", 33)]},
+             {"state": "stopped", "file": ""}, {"state": "paused", "file": ""}]
+    for look in ("frame", "plain"):
+        settings = {**pp.PicturePeekSource.defaults, "look": look}
+        for view in views:
+            image = pp.paint(view, settings, 1.0)
+            assert (image.width(), image.height()) == (pp.W, pp.H)
+        corner, wall = image.pixelColor(2, 2), image.pixelColor(pp.W // 2, 100)
+        assert corner.alpha() == 0  # rounded corners in both looks
+        assert (wall.alpha() == 255) == (look == "frame")  # a solid wall, or the card's glass
+    assert pp._SCENE and pp._scene(1.0) is not None
 
 
 def test_a_round_can_be_tried_before_going_live(monkeypatch, quiet):
