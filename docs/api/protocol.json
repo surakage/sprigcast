@@ -9666,9 +9666,43 @@
       "plugin": "News Ticker"
     },
     {
+      "name": "tiervote.approve",
+      "group": "tiervote",
+      "about": "Tier Vote: let one of chat's ideas in, or all of them with no item.",
+      "fields": [
+        {
+          "name": "item",
+          "required": true,
+          "about": "str?",
+          "type": "string",
+          "accepts": "one idea's words; every idea when left out"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
+      "name": "tiervote.ask",
+      "group": "tiervote",
+      "about": "Tier Vote: ask chat for ideas for a list on this topic.",
+      "fields": [
+        {
+          "name": "topic",
+          "required": true,
+          "about": "str?",
+          "type": "string",
+          "accepts": "what the ideas are for"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
       "name": "tiervote.get",
       "group": "tiervote",
-      "about": "Tier Vote: the list, the item being voted on and the votes so far.",
+      "about": "Tier Vote: the list, the item being voted on, the votes so far and chat's ideas.",
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
@@ -9684,10 +9718,42 @@
       "plugin": "Tier Vote"
     },
     {
+      "name": "tiervote.pick",
+      "group": "tiervote",
+      "about": "Tier Vote: your own tier for this item (S, A, B, C, D or F), beside chat's.",
+      "fields": [
+        {
+          "name": "tier",
+          "required": true,
+          "about": "str",
+          "type": "string",
+          "values": [
+            "S",
+            "A",
+            "B",
+            "C",
+            "D",
+            "F"
+          ]
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Tier Vote"
+    },
+    {
       "name": "tiervote.start",
       "group": "tiervote",
-      "about": "Tier Vote: the next list now.",
-      "fields": [],
+      "about": "Tier Vote: the next list now, or the one named.",
+      "fields": [
+        {
+          "name": "list",
+          "required": true,
+          "about": "str?",
+          "type": "string",
+          "accepts": "a list's topic, or its number"
+        }
+      ],
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Tier Vote"

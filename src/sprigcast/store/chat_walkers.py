@@ -72,9 +72,12 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 74, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 75, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
+          "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
+                    "Critter Catch, for picking critters from your Field Journal (optional)",
+                    "The SprigCast Twitch extension, for viewers to pick a critter or starter (optional)",),
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
           "new": "Starter Critters: viewers pick one of three starters with !starter to walk, and their critter levels "
                  "up from chat and grows into its next form."}

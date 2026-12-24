@@ -181,6 +181,10 @@ def _snake(name: str) -> str:
 ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("sprouts.stop", "waiting"): {"type": "boolean"},
     ("pondcast.book", "what"): {"type": "string", "accepts": "a type of fish or a fish's name"},
+    ("tiervote.start", "list"): {"type": "string", "accepts": "a list's topic, or its number"},
+    ("tiervote.pick", "tier"): {"type": "string", "values": ["S", "A", "B", "C", "D", "F"]},
+    ("tiervote.ask", "topic"): {"type": "string", "accepts": "what the ideas are for"},
+    ("tiervote.approve", "item"): {"type": "string", "accepts": "one idea's words; every idea when left out"},
     ("chatbot.quotes", "search"): {"type": "string", "accepts": "words, or #n for one quote"},
     ("chatbot.quotes", "offset"): {"type": "integer", "minimum": 0},
     ("chatbot.quotes", "limit"): {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
