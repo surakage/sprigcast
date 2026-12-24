@@ -420,3 +420,9 @@ body.light.overlay #open:active { background: #36443d; box-shadow: none; }
 .fish-card > img, .fish-card > .no-picture { flex: none; width: 84px; height: 84px; object-fit: contain; }
 .fish-card .species { font-style: italic; margin: 6px 0 0; }
 .facts li { display: block; } .facts li small { display: block; font-size: 11px; font-weight: 800; }
+/* Starter Critters: three big cards to pick from */
+.grid.starters { grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0 2px; }
+.grid.starters .cell img { width: 72px; height: 72px; }
+.grid.starters .cell span, .grid.starters .cell button span { font-size: 12px; letter-spacing: 0; }
+/* Punish: a line's price is the button that triggers it for points */
+.menu button.primary.small { width: auto; flex: none; margin: 0; padding: 5px 10px; font-size: 13px; }

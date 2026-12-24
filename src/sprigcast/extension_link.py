@@ -189,7 +189,7 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
             shown["boards"][kind] = {**board, "rows": [list(r) for r in board.get("rows") or []]}
     for key, kind in (("punish", "punishments"), ("stream", "break_guard"), ("catch", "critter_catch"),
                       ("bloom", "word_bloom"), ("storm", "acorn_toss"), ("bingo", "critter_bingo"),
-                      ("acorn", "acorn_toss"), ("pond", "pond_cast")):
+                      ("acorn", "acorn_toss"), ("pond", "pond_cast"), ("starters", "chat_walkers")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
     if live and live.get("subs") and BOT in on:  # the part of their points subscribers get back, by tier
@@ -210,6 +210,19 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
 
 
 POND_PER_ROUND = 200
+PARTNERS_EVERY_S = 15.0  # a partner's XP moves with every chat line: its bar is sent this often at most
+
+
+def partner_views() -> dict[str, dict]:
+    """{Twitch id: that viewer's partner critter (partners.Partners.view)} for everyone who has one."""
+    from sprigcast import partners
+
+    out = {}
+    for key in list(partners.PARTNERS.viewers):
+        place, _, uid = str(key).partition(":")
+        if place == "twitch" and uid.isdigit() and (view := partners.PARTNERS.view(key)) is not None:
+            out[uid] = view
+    return out
 
 
 def pond_dexes(fish: dict[str, dict]) -> dict[str, dict]:
@@ -418,6 +431,8 @@ class Link:
         self._last_snapshot = ""
         self._last_journals: dict[str, dict] = {}
         self._last_pond: dict[str, dict] = {}  # each viewer's fish Dex as last sent (Pond Cast)
+        self._last_partners: dict[str, dict] = {}  # each viewer's partner critter as last sent (Starter Critters)
+        self._partners_at = float("-inf")
         self._last_commands = ""
         self._last_ranks: dict[str, list[int]] = {}
         self._last_levels: dict[str, list[int]] = {}
@@ -609,6 +624,17 @@ class Link:
                 if changed:
                     self._last_pond = {**self._last_pond, **changed}
                     jobs.append(("/v1/points", {"viewers": {}, "pond": changed}, "POST"))
+            if "chat_walkers" in on and time.monotonic() - self._partners_at >= PARTNERS_EVERY_S:
+                self._partners_at = time.monotonic()  # each viewer's partner critter, its level and bar
+                try:
+                    views = partner_views()
+                except Exception:  # noqa: BLE001 (the record changed under us: the next round reads it again)
+                    views = self._last_partners
+                changed = dict(list((uid, row) for uid, row in views.items()
+                                    if self._last_partners.get(uid) != row)[:POND_PER_ROUND])
+                if changed:
+                    self._last_partners = {**self._last_partners, **changed}
+                    jobs.append(("/v1/points", {"viewers": {}, "partners": changed}, "POST"))
             extras = (live or {}).get("extras")
             if extras is not None:
                 text = extras_text(extras)
@@ -658,6 +684,7 @@ class Link:
         self._last_snapshot, self._last_journals, self._last_commands, self._last_ranks = "", {}, "", {}
         self._last_levels, self._last_setup = {}, {}
         self._last_pond = {}
+        self._last_partners, self._partners_at = {}, float("-inf")
         from sprigcast import acorn_extras
 
         acorn_extras.mark_all()
@@ -686,7 +713,13 @@ class Link:
                              path)
                     continue
                 if path == "/v1/picks":
-                    self.picks.extend(p for p in answer.get("picks") or [] if isinstance(p, dict))
+                    picked = [p for p in answer.get("picks") or [] if isinstance(p, dict)]
+                    unnamed = {str(p.get("user")) for p in picked if not p.get("name") and str(p.get("user", "")).isdigit()}
+                    if unnamed:  # a starter picked by a viewer the helper has no name for yet
+                        names = self.names_of(unnamed)
+                        for p in picked:
+                            p["name"] = p.get("name") or names.get(str(p.get("user"))) or ""
+                    self.picks.extend(picked)
                     del self.picks[:-200]
                     acts = [a for a in answer.get("acts") or [] if isinstance(a, dict) and str(a.get("user", "")).isdigit()]
                     if acts:
@@ -821,9 +854,12 @@ def live_parts(found: dict[str, dict]) -> dict:
     out: dict = {}
     if "punishments" in found and (p := _loaded("punishments")) is not None:
         settings = {**p.PunishmentsSource.defaults, **found["punishments"]}
-        menu = [[e.name, e.cost, "effect"] for e in p.parse_effects(settings.get("effects", ""))]
-        menu += [[x.title, x.cost, "exercise"] for x in p.parse_exercises(settings.get("exercises", ""))]
-        out["punish"] = punish_view(menu, p.TRACK.now, list(p.TRACK.owed), dict(p.TRACK.totals), now_mono, now_wall)
+        out["punish"] = punish_view(p.extension_menu(settings), p.TRACK.now, list(p.TRACK.owed), dict(p.TRACK.totals),
+                                    now_mono, now_wall)
+        if settings.get("ext_points"):  # the Punish page triggers a line for the Chat Bot's points
+            out["punish"]["pts"] = 1
+        if boosts := p.extension_boosts(settings):  # and SprigCast's own ones for Bits
+            out["punish"]["boosts"] = boosts
     if "break_guard" in found and (b := _loaded("break_guard")) is not None:
         settings = {**b.BreakGuardSource.defaults, **found["break_guard"]}
         g = b.GUARD
@@ -847,6 +883,10 @@ def live_parts(found: dict[str, dict]) -> dict:
         out["bingo"] = b.extension_view(now_mono, now_wall)
     if "pond_cast" in found and (pc := _loaded("pond_cast")) is not None and hasattr(pc, "extension_boosts"):
         out["pond"] = {"boosts": pc.extension_boosts({**pc.PondCastSource.defaults, **found["pond_cast"]})}
+    if found.get("chat_walkers", {}).get("starters", True) and "chat_walkers" in found:
+        from sprigcast import partners  # Starter Critters: the three a viewer picks their first from
+
+        out["starters"] = partners.starters()
     from sprigcast import extension_perks
 
     out["subs"] = extension_perks.shown()
