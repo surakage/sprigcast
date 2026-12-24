@@ -18,10 +18,26 @@ pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="X1
 def xserver(monkeypatch):
     if not shutil.which("Xvfb"):
         pytest.skip("no Xvfb here")
-    display = ":96"
-    proc = subprocess.Popen(["Xvfb", display, "-screen", "0", "1280x720x24", "-nolisten", "tcp"],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(0.8)
+    # Xvfb picks a free display itself and writes its number once it takes connections (-displayfd): a fixed
+    # ":96" and a 0.8 s wait gave "connection reset" on the CI runner when the server wasn't ready yet
+    import os
+
+    read, write = os.pipe()
+    proc = subprocess.Popen(["Xvfb", "-displayfd", str(write), "-screen", "0", "1280x720x24", "-nolisten", "tcp"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, pass_fds=(write,))
+    os.close(write)
+    number = b""
+    started = time.monotonic()
+    while not number.endswith(b"\n") and time.monotonic() - started < 20:
+        part = os.read(read, 16)
+        if not part:
+            break
+        number += part
+    os.close(read)
+    if not number.strip():
+        proc.kill()
+        pytest.fail("Xvfb didn't start")
+    display = ":" + number.decode().strip()
     monkeypatch.setenv("DISPLAY", display)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
     monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
