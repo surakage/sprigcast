@@ -652,6 +652,7 @@ def body(p, width: float, height: float, look: style.Style | None, detail: float
         p.save()
         p.setClipPath(shape)
         season_art.scene(p, kind, x, y, w, h)
+        season_art.clear_words_side(p, style.qcolor(look.gradient[0]) if look.gradient else card, x, y, w, h)
         p.restore()
     if family(look) and card.alpha():
         _stripe(p, shape, x, y, h, accent)
@@ -699,8 +700,7 @@ def head_bar(p, words: "Words", look: style.Style, eye_top: float) -> bool:
     if season is not None:
         from sprigcast.core import season_art
 
-        season_art.pattern(p, season, x, y, w, line_y - y)
-        if season_art.part(season, "hang") or not season_art.built_in(season):
+        if not season_art.built_in(season):
             seasons.hang(p, season, x + b, line_y + 1, w - 2 * b)
     else:  # the everyday bar: a tab in the top line's colour at its left end, a light line along its top
         tab = style.qcolor(look.eyebrow or look.accent)
@@ -730,11 +730,6 @@ def _season_touches(p, shape, x: float, y: float, w: float, h: float, look: styl
     from sprigcast.core import season_art
 
     if season_art.built_in(season):  # the season is the card's own edge, not pieces laid on it
-        if season_art.part(season, "hang"):
-            p.save()
-            p.setClipPath(shape)
-            seasons.hang(p, season, x + look.border_width, y + look.border_width, w - 2 * look.border_width)
-            p.restore()
         season_art.edge(p, season, x, y, w, h, look)
         return
     from PySide6.QtCore import QRectF
@@ -899,7 +894,7 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
     # (173) the top line is a header row pinned at the top, a hairline under it; the rest is centred below
     head = (HEAD_TOP + eye_h + HEAD_GAP) if eye_h else 0.0
     if eye_h:  # (173) with a header row: the body's words a step smaller, closer, with air under them
-        gap = min(gap, 14.0 * max(0.6, min(1.0, look.scale)))
+        gap = min(gap, (19.0 if look.head else 14.0) * max(0.6, min(1.0, look.scale)))
         big.setPixelSize(max(min(40, big.pixelSize()), round(big.pixelSize() * 0.84)))
         _snug(big, look)
         big_m = QFontMetricsF(big)

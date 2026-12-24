@@ -10,13 +10,13 @@ from __future__ import annotations
 import math
 import random
 
-ROOM = 11.0  # how far a season's edge reaches past the card (the card's box keeps this much room round it)
+ROOM = 8.0  # how far a season's edge reaches past the card (the card's box keeps this much room round it)
 
 # What each season does to each part. A season that isn't here keeps its drawn topper and corner piece.
 PARTS: dict[str, dict[str, str]] = {
-    "christmas": {"top": "snow", "bar": "candy", "ring": "wreath", "pattern": "knit", "hang": "lights"},
-    "winter": {"top": "snow", "foot": "icicles", "bar": "ice", "ring": "frost", "pattern": "nordic"},
-    "valentines": {"edge": "lace", "bar": "heart", "ring": "hearts", "pattern": "hearts"},
+    "christmas": {"top": "snow", "bar": "candy", "ring": "wreath"},
+    "winter": {"top": "snow", "foot": "icicles", "bar": "ice", "ring": "frost"},
+    "valentines": {"edge": "lace", "bar": "heart"},
 }
 
 
@@ -80,6 +80,16 @@ def _lace(p, shape, season) -> None:
 
 def edge(p, season, x: float, y: float, w: float, h: float, look) -> None:
     """Drawn over the card's border (and again over a title bar): the snow along its top, the icicles under it."""
+    if part(season, "hang") == "lights":  # a string of lights tucked under the snow, in the room above the words
+        from PySide6.QtCore import QRectF
+
+        from sprigcast.core import seasons
+
+        r = _radius(look, h)
+        p.save()
+        p.setClipRect(QRectF(x + r * 0.7, y, w - r * 1.4, seasons.HANG_H + 6))
+        seasons.hang(p, season, x, y + 3.0, w)
+        p.restore()
     if part(season, "top") == "snow":
         _snow(p, x, y, w, _radius(look, h))
     if part(season, "foot") == "icicles":
@@ -102,14 +112,14 @@ def _snow(p, x: float, y: float, w: float, r: float) -> None:
         top.arcTo(QRectF(x + w - 2 * r, y, 2 * r, 2 * r), 90, -90)
     top.lineTo(QPointF(x + w, y + r * 0.9 + 6))
     stroker = QPainterPathStroker()
-    stroker.setWidth(9.0)
+    stroker.setWidth(7.0)
     stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
     stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     snow = stroker.createStroke(top)
     rnd = random.Random(int(w) * 7 + 3)
     at = x + r * 0.5
     while at < x + w - r * 0.5:  # the drifts: soft mounds of different sizes along the top
-        size = rnd.uniform(6.0, 10.5)
+        size = rnd.uniform(4.5, 8.0)
         mound = QPainterPath()
         mound.addEllipse(QPointF(at, y - size * 0.15), size * 1.7, size)
         snow = snow.united(mound)
@@ -328,12 +338,6 @@ def _frost(p, rect, square: bool) -> None:
     p.drawPath(snow.translated(0, 1.6))
     p.setBrush(_c("#ffffff"))
     p.drawPath(snow)
-    p.setPen(QPen(_c("#ffffff"), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    gx, gy = c.x() + radius * 0.82, c.y() + radius * 0.72  # a six-point glint on the ring
-    for k in range(3):
-        a = math.radians(60 * k + 30)
-        p.drawLine(QPointF(gx - math.cos(a) * 6.5, gy - math.sin(a) * 6.5),
-                   QPointF(gx + math.cos(a) * 6.5, gy + math.sin(a) * 6.5))
     p.restore()
 
 
@@ -405,6 +409,25 @@ def scene(p, kind: str, x: float, y: float, w: float, h: float) -> None:
         p.restore()
 
 
+def clear_words_side(p, pane, x: float, y: float, w: float, h: float) -> None:
+    """(user 2026-12-24: "each piece and design is fighting for a space") the scene keeps to the card's right
+    end: the pane's own colour is laid back over it, solid where the words are, thinning out to the right."""
+    from PySide6.QtCore import QPointF, QRectF
+    from PySide6.QtGui import QColor, QLinearGradient
+
+    solid = QColor(pane)
+    solid.setAlpha(255)
+    clear = QColor(pane)
+    clear.setAlpha(0)
+    fade = QLinearGradient(QPointF(x + w * SCENE_FROM, 0), QPointF(x + w * SCENE_FULL, 0))
+    fade.setColorAt(0.0, solid)
+    fade.setColorAt(1.0, clear)
+    p.fillRect(QRectF(x, y, w, h), fade)
+
+
+SCENE_FROM, SCENE_FULL = 0.66, 0.97  # where the scene starts to show, and where it shows in full
+
+
 def _dots(p, rnd, x, y, w, h, count: int, colour: str, alpha: float, low: float = 1.4, high: float = 2.8) -> None:
     from PySide6.QtCore import QPointF, Qt
 
@@ -465,7 +488,6 @@ def _scene_christmas(p, x, y, w, h, rnd) -> None:
     from PySide6.QtCore import QPointF
 
     foot = y + h
-    _dots(p, rnd, x, y, w, h * 0.8, max(10, int(w / 34)), "#ffffff", 0.30)
     _hill(p, x, w, foot, foot - h * 0.20, 0.10, "#143a2b")
     spots = [0.50, 0.59, 0.66, 0.75, 0.83, 0.90, 0.965]
     talls = [0.26, 0.38, 0.30, 0.50, 0.34, 0.42, 0.28]
@@ -491,7 +513,6 @@ def _scene_winter(p, x, y, w, h, rnd) -> None:
     p.drawEllipse(QPointF(mx, my), mr * 1.5, mr * 1.5)
     p.setBrush(_c("#e6f4ff", 0.20))
     p.drawEllipse(QPointF(mx, my), mr, mr)
-    _dots(p, rnd, x, y, w, h * 0.8, max(12, int(w / 30)), "#ffffff", 0.34)
     _hill(p, x, w, foot, foot - h * 0.26, 0.12, "#16305a")
     for sx, tall in ((0.56, 0.24), (0.63, 0.32), (0.70, 0.22)):
         _pine(p, x + w * sx, foot - h * 0.13, h * tall, "#1d3f6e", 0.3)
@@ -520,7 +541,6 @@ def _scene_valentines(p, x, y, w, h, rnd) -> None:
         p.drawPath(heart(cx, cy, s))
         p.setBrush(_c("#ffffff", 0.13))
         p.drawEllipse(QPointF(cx - s * 0.2, cy - s * 0.16), s * 0.09, s * 0.13)
-    _dots(p, rnd, x, y, w, h, max(6, int(w / 70)), "#ff9ebb", 0.30, 1.2, 2.2)
 
 
 def _scene_canopy(p, x, y, w, h, rnd) -> None:

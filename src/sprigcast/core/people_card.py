@@ -257,17 +257,41 @@ def paint_spotlight(width: int, words: cards.Words, person: Person, line: str, l
 
     image, p = painted.canvas(width, height, detail)
     x, y, w, h, _card, ink, look = cards.body(p, width, height, look, detail)
-    cards.head_bar(p, words, look, y - 4 + cards.HEAD_TOP)
-    crown_room = 34.0 if person.crown else 0.0
-    side = min(h - 64 - crown_room, 140.0)
-    rect = QRectF(x + 32, y + (h - side + crown_room) / 2, side, side)
-    _picture(p, person.picture, rect, look, look.accent, 5.0, person.name, detail)
-    if person.crown:
-        _crown(p, rect.center().x(), rect.top() - 4, side * 0.4, "#f2c94c")
-    left = rect.right() + 28
-    room = x + w - 30 - left
-    shown = words if not chip_colour else words
-    top = _header(p, shown, look, left, y - 4, room, ink)
+    flat = bool(look.head) and cards._eyebrow_shown(words, look)
+    if flat:  # (flat look, user 2026-12-24 "each piece ... fighting for a space") the title bar runs the card's
+        # whole width with the top line at its left; the picture and the words share the pane under it
+        from dataclasses import replace
+
+        bar_top = y - 4 + cards.HEAD_TOP
+        eye_font = cards._eyebrow_font(look)
+        eye_h = QFontMetricsF(eye_font).capHeight()
+        line_y = bar_top + eye_h + cards.HEAD_GAP - 10
+        cards.head_bar(p, words, look, bar_top)
+        cards._eyebrow(p, words, look, eye_font, QRectF(x + 32, bar_top, w - 62, eye_h),
+                       style.qcolor(look.label) if look.label else ink)
+        pane_h = y + h - line_y
+        crown_room = 16.0 if person.crown else 0.0
+        side = min(pane_h - 30 - crown_room, 140.0)
+        rect = QRectF(x + 30, line_y + (pane_h - side + crown_room) / 2, side, side)
+        _picture(p, person.picture, rect, look, look.accent, 4.0, person.name, detail)
+        if person.crown:
+            _crown(p, rect.center().x(), rect.top() - 3, side * 0.42, "#f2c94c")
+        left = rect.right() + 26
+        room = x + w - 32 - left
+        top = _header(p, replace(words, eyebrow="", chip=""), look, left,
+                      max(line_y + 16, rect.center().y() - (50 if line else 22)) - cards.HEAD_TOP, room, ink)
+    else:
+        cards.head_bar(p, words, look, y - 4 + cards.HEAD_TOP)
+        crown_room = 34.0 if person.crown else 0.0
+        side = min(h - 64 - crown_room, 140.0)
+        rect = QRectF(x + 32, y + (h - side + crown_room) / 2, side, side)
+        _picture(p, person.picture, rect, look, look.accent, 5.0, person.name, detail)
+        if person.crown:
+            _crown(p, rect.center().x(), rect.top() - 4, side * 0.4, "#f2c94c")
+        left = rect.right() + 28
+        room = x + w - 30 - left
+        shown = words if not chip_colour else words
+        top = _header(p, shown, look, left, y - 4, room, ink)
     if line:
         small = cards._fonts(look)[1]
         small.setPixelSize(round(26 * look.scale))

@@ -165,7 +165,7 @@ def decorate(p, season: Season, w: float, h: float, radius: float) -> None:
 
 
 CAP_HEIGHTS = {"winter": 22.0, "valentines": 12.0}  # a topper's own height on a glass card (16 otherwise)
-HANG_H = 12.0  # how far a garland hangs under the title bar's line (the room above the card's words)
+HANG_H = 11.0  # how far a garland hangs under the title bar's line (the room above the card's words)
 
 
 def hang(p, season: Season, x: float, y: float, w: float) -> None:
