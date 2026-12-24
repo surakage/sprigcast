@@ -1,0 +1,98 @@
+"""Tools › Twitch Extension (0.7, Petal's ext-* mockups): three steps, then Paired + It Shows + What Viewers See."""
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from sprigcast import extension_link as ext
+
+
+def _app():
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+def _settle():
+    import time
+
+    app = _app()
+    end = time.time() + 0.3
+    while time.time() < end:  # a page made in a shown window is shown on the next turn of the loop
+        app.processEvents()
+        time.sleep(0.01)
+
+
+def _main(kinds=()):
+    from PySide6.QtWidgets import QWidget
+
+    from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig
+
+    main = QWidget()
+    main.collection = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                                      sources=[SourceConfig(id=k, kind=k, name=k) for k in kinds])
+    return main
+
+
+def _link(monkeypatch, auth=""):
+    link = ext.Link()
+    monkeypatch.setattr(ext, "LINK", link)
+    monkeypatch.setattr(link, "auth", lambda: auth)
+    link.status = "connected" if auth else "not connected: get a code from the extension's setup page"
+    return link
+
+
+def _bot(monkeypatch, points=False, commands=False, board=()):
+    from sprigcast import chat_bot
+
+    data = {"enabled": True, "points": {"enabled": points, "places": ["twitch"], "name": "Leaves"},
+            "commands": [{"name": "discord", "reply": "Join us", "places": ["twitch"], "enabled": True,
+                          "who": "everyone"}] if commands else []}
+    monkeypatch.setattr(chat_bot, "load", lambda: data)
+    monkeypatch.setattr(chat_bot, "leaders", lambda period="month", count=10: [
+        {"key": f"twitch:{i}", "name": n, "score": s, "points": 0} for i, (n, s) in enumerate(board)][:count])
+
+
+def test_not_paired_shows_the_three_steps_and_opens_once(monkeypatch):
+    _app()
+    _link(monkeypatch)
+    _bot(monkeypatch)
+    from sprigcast.app.extension_window import open_twitch_extension
+
+    main = _main()
+    window = open_twitch_extension(main)
+    window._show("link")
+    _settle()
+    assert window.state_chip.text().endswith("Not Connected")
+    assert window.steps.isVisibleTo(window) and not window.paired_row.isVisibleTo(window)
+    assert window.card.code_row.isVisibleTo(window)
+    assert open_twitch_extension(main) is window
+    window.close()
+
+
+def test_it_shows_only_what_is_really_sent(monkeypatch):
+    _app()
+    _bot(monkeypatch, points=True, commands=True, board=[("CozyFern", 12480)])
+    from sprigcast.app.extension_window import shown_parts, top_points
+
+    tabs = [p[2] for p in shown_parts(_main(("chat_walkers", "text", "chat_walkers", "break_guard")).collection)]
+    assert tabs == ["Walker", "Stream", "Commands", "Boards"]  # each plugin once; a text leaf has no tab
+    assert top_points() == [("CozyFern", 12480)]
+    _bot(monkeypatch)
+    assert shown_parts(_main().collection) == [] and top_points() == []  # points off: no board, nothing made up
+
+
+def test_paired_shows_disconnect_and_it_shows(monkeypatch):
+    _app()
+    _link(monkeypatch, auth="123.key")
+    _bot(monkeypatch, commands=True)
+    from sprigcast.app.extension_window import ExtensionWindow
+
+    window = ExtensionWindow(_main(("critter_catch",)))
+    window.show()
+    window._show("link")
+    _settle()
+    window._shown()
+    assert window.state_chip.text().endswith("Connected") and window.paired_row.isVisibleTo(window)
+    assert not window.steps.isVisibleTo(window) and window.shows.isVisibleTo(window)
+    assert window.shows_box.count() == 2  # Critter Catch and Commands
+    window.close()
