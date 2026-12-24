@@ -1,0 +1,105 @@
+"""What viewers did in the SprigCast Twitch extension, played in SprigCast (on the UI thread).
+
+extension_link collects the acts (with each viewer's Twitch id and name, looked up by SprigCast, so no viewer can
+pass as another) and hands them here every few seconds. Each act goes to the plugin it's for, which checks it the way
+its chat command would (cooldowns, points, what's on screen) and says what to tell the viewer. The answers go back
+to each viewer alone.
+
+    catch    the Catch button: a Basket bought with Bits at the critter out now (Critter Catch)
+    request  Viewer Requests: an item off the streamer's list, for the streamer's OK (points taken now, given back
+             if they say no)
+    throw    Acorn Toss: something thrown at a spot on the video, for points or Bits
+    meme     Critter Memes: a picture with a caption (for the streamer's OK unless that's off)
+    guess    Word Bloom: a word, played as if typed in Twitch chat
+    bingo    Critter Bingo: the viewer pressed Bingo (their card is checked)
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+PART_OF = {"catch": "critter_catch", "throw": "acorn_toss", "meme": "critter_memes", "guess": "word_bloom",
+           "bingo": "critter_bingo", "stamp": "acorn_toss"}
+NOT_ON = {"critter_catch": "Critter Catch isn't on right now.", "acorn_toss": "Acorn Toss isn't on right now.",
+          "critter_memes": "Critter Memes isn't on right now.", "word_bloom": "Word Bloom isn't on right now.",
+          "critter_bingo": "Critter Bingo isn't on right now."}
+
+
+def _loaded(kind: str):
+    from sprigcast.extension_link import _loaded as loaded
+
+    return loaded(kind)
+
+
+def one(act: dict[str, Any], found: dict[str, dict]) -> str:
+    """One act: what to tell the viewer ("" for nothing)."""
+    uid = str(act.get("user", ""))
+    key, name, kind = f"twitch:{uid}", str(act.get("name") or "A viewer")[:40], str(act.get("kind", ""))
+    if kind == "request":
+        from sprigcast import viewer_requests
+
+        return viewer_requests.request(key, name, str(act.get("id", "")), str(act.get("note", "")))
+    part = PART_OF.get(kind)
+    if part is None:
+        return ""
+    module = _loaded(part) if part in found else None
+    bits = int(act.get("bits") or 0)  # only when the helper checked Twitch's receipt
+    if module is None:
+        return _kept(key, name, kind, str(act.get("id", "")), bits) if bits > 0 else NOT_ON[part]
+    if kind == "catch":
+        settings = {**module.CritterCatchSource.defaults, **found[part]}
+        return module.extension_throw(settings, key, name, bits=bits)
+    if kind == "throw":
+        return module.from_viewer(key, name, str(act.get("id", "")), float(act.get("x") or 0), float(act.get("y") or 0),
+                                  bits=bits, n=int(act.get("n") or 1), pouch=act.get("pouch") is True,
+                                  note=str(act.get("note", "")))
+    if kind == "stamp":
+        return module.from_stamp(key, name, bits=bits)
+    if kind == "meme":
+        return module.from_viewer(key, name, str(act.get("id", "")), str(act.get("top", "")), str(act.get("bottom", "")))
+    if kind == "guess":
+        return module.extension_guess(key, name, str(act.get("word", "")))
+    return module.from_viewer(key, name, str(act.get("round", "")))
+
+
+def _kept(key: str, name: str, kind: str, item: str, bits: int) -> str:
+    """A Bits purchase for a plugin that isn't on: never lost, it waits in the viewer's Pouch (acorn_extras)."""
+    from sprigcast import acorn_extras
+
+    if kind == "catch":
+        acorn_extras.pouch_add(key, "basket", 1, name)
+        return f"Thanks for the {bits} Bits! Your Basket is saved: it's thrown the next time you press Catch."
+    known = item if item and (item.startswith(("sp:", "my:")) or item.isalpha()) else "acorn"
+    acorn_extras.pouch_add(key, known[:40] if kind == "throw" else "acorn", 1, name)
+    return f"Thanks for the {bits} Bits! It's in your Pouch: throw it when Acorn Toss is on."
+
+
+def kept_all(acts: list[dict]) -> dict[str, str]:
+    """Paid acts that came while SprigCast isn't live for viewers: each waits in its viewer's Pouch."""
+    told = {}
+    for act in acts:
+        uid = str(act.get("user", ""))
+        if uid.isdigit():
+            told[uid] = _kept(f"twitch:{uid}", str(act.get("name") or "A viewer")[:40], str(act.get("kind", "")),
+                              str(act.get("id", "")), int(act.get("bits") or 0))
+    return told
+
+
+def handle(acts: list[dict], found: dict[str, dict]) -> dict[str, str]:
+    """Every act waiting, oldest first: {Twitch id: what to tell that viewer} (their last answer)."""
+    told: dict[str, str] = {}
+    for act in acts:
+        uid = str(act.get("user", ""))
+        if not uid.isdigit():
+            continue
+        try:
+            text = one(act, found)
+        except Exception:  # noqa: BLE001 (one bad act never stops the rest)
+            log.info("twitch extension: a viewer's %s couldn't be played", act.get("kind"), exc_info=True)
+            text = "Something went wrong. Try again."
+        if text:
+            told[uid] = text[:200]
+    return told

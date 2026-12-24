@@ -1,11 +1,15 @@
 {
+ "acorn_toss": [
+  84,
+  "3552f858fcd7b49d07731e3a2535f0b2301bd6272068c1f78ec52006e5facc8b"
+ ],
  "ad_break": [
   72,
   "03f7401e6e9e09a16f369689c6c0484ddf1cc2ced405a20384e7c4e9d954a674"
  ],
  "alerts": [
-  72,
-  "7c32997c46342b7cbb14c27c3d799d5d42ee2be4fce6ed894ca26147b31b3a7d"
+  73,
+  "b5dd75d4a2498e13fae3271828bd8dc9fd5a2ceb3944b8141a750c37642de25f"
  ],
  "audio_visualizer": [
   70,
@@ -35,9 +39,17 @@
   70,
   "2280e529dac656683788a4e25c264c30354f119e002ae00f310776116d5b8b35"
  ],
+ "critter_bingo": [
+  71,
+  "be82e6033e93a9432b42c486503d3f5530f613304ab93c6a23139b27e1b99d79"
+ ],
  "critter_catch": [
-  74,
-  "65be7512cb4386e0c3f477d19580e5f27a011be8603286b5c62dba3057f392a6"
+  76,
+  "ce0cf77f277311d4928b10f255a942d53c74e15cd24febb2e674ec4547bc9efc"
+ ],
+ "critter_memes": [
+  71,
+  "7c019709795521c1ca64acac56e550e4b715b896c2c4eecdddd4719e1bc47a03"
  ],
  "death_count": [
   70,
@@ -108,8 +120,8 @@
   "f1585eeb72930112fca1947e95981bb43ceb6248844c0f5ac025d7d8d02b3414"
  ],
  "next_stream": [
-  70,
-  "4630a1f91dcdcb958304dc08fce3e2e868c6bcdd9cc6982d0fbde40142dd327a"
+  71,
+  "58dea2bd2d8fbf97d608f8434140e535f20b4b00462965463440264885d47f28"
  ],
  "now_playing": [
   70,
@@ -126,6 +138,10 @@
  "pngtuber": [
   71,
   "bcc39799a468b3e854ea72eeb6d2c2334615fa8a875bedfe3d5fefbcb6f23861"
+ ],
+ "points_games": [
+  1,
+  "3453fbe2b71f29333a6fcd4a4eb521fde8d17bb486e30bd507d4d0670ac20687"
  ],
  "prism": [
   70,
@@ -176,8 +192,8 @@
   "2926fe0a278ea0d6b34dbcd70d90bc080c32d7241de9b9bc6fd8d31d2e833d2b"
  ],
  "word_bloom": [
-  72,
-  "a8d2f19d61c184395a0d8415f877a67434f4ea6b9fa424dc5dd25ff2a72577bc"
+  76,
+  "0682b416c91767954bd5a0a0e12a4fd1de322086fd84141f229c7d93853011e5"
  ],
  "word_count": [
   71,
