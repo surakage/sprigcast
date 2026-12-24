@@ -1531,19 +1531,46 @@ def ask(window) -> bool:
     from sprigcast.app.modal import modal
 
     every = stops()
-    dialog = CardDialog(tr("Hi, I'm Pip!"), window, width=500)
+    dialog = CardDialog(tr("Hi, I'm Pip!"), window, width=600)
+    # (0.8 flat, Petal set 7) Pip on the well shade on top over one hairline, the words under it, three thin chips,
+    # then the foot bar: the Help hint left, Skip for Now (slate) and Take the Tour (green) right
+    dialog.flat_shell()
+    head = dialog._head
+    line = head.layout()
+    line.removeWidget(dialog.heading)
+    line.setContentsMargins(0, 16, 0, 12)
+    line.addStretch(1)
+    line.addWidget(ArtPicture("pip-hello", 104, height=140), 0, Qt.AlignmentFlag.AlignHCenter)
+    line.addStretch(1)
+    head.setStyleSheet(f"#popHead {{ background: {theme.BG}; border: none; border-top-left-radius: 17px;"
+                       f" border-top-right-radius: 17px; border-bottom: 1px solid {theme.PANE_LINE}; }}")
+    dialog.heading.setWordWrap(True)
     dialog.heading.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-    dialog.body.insertWidget(0, ArtPicture("pip-hello", 104, height=150), 0, Qt.AlignmentFlag.AlignHCenter)
+    dialog.body.insertWidget(0, dialog.heading)
+    dialog.body.setContentsMargins(28, 18, 28, 18)
     words = QLabel(tr("Want a quick tour? I'll show you around and help you make your first bloom."))
     words.setWordWrap(True)
     words.setAlignment(Qt.AlignmentFlag.AlignHCenter)
     words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 600; background: transparent;")
     dialog.body.addWidget(words)
-    how_long = QLabel(tr("About {value} minutes  ·  {value2} stops", value=minutes(every), value2=len(every) - 1))
-    how_long.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-    how_long.setStyleSheet(pop_look.NOTE)
-    dialog.body.addWidget(how_long)
-    take = dialog.add_buttons(tr("Take the tour"), cancel="Skip for now")
+    chips = QHBoxLayout()
+    chips.setSpacing(8)
+    chips.addStretch(1)
+    for said in (tr("About {value} Minutes", value=minutes(every)), tr("{value} Stops", value=len(every) - 1),
+                 tr("Stop Any Time")):
+        chip = QLabel(said)
+        chip.setStyleSheet(f"color: {theme.ACCENT}; background: transparent; border: 1px solid {theme.ACCENT};"
+                           " border-radius: 12px; padding: 3px 12px; font-size: 13px; font-weight: 700;")
+        chips.addWidget(chip)
+    chips.addStretch(1)
+    dialog.body.addLayout(chips)
+    take = dialog.add_buttons(tr("Take the Tour"), cancel="Skip for Now")
+    hint = QLabel(tr("Help → {item} starts it again.", item=tt("Take the tour with Pip")))
+    hint.setStyleSheet(pop_look.NOTE)
+    hint.setWordWrap(True)
+    hint.setMinimumWidth(hint.fontMetrics().horizontalAdvance(hint.text()) // 2 + 24)  # (two lines at most)
+    dialog.button_row.insertWidget(0, hint, 1)
+    dialog.foot_edge(28)
     take.setFocus()
     from PySide6.QtWidgets import QDialog
 

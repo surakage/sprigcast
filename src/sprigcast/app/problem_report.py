@@ -28,17 +28,19 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
     QPushButton,
+    QVBoxLayout,
     QWidget,
 )
 
 from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
 from sprigcast.app import pop_look, theme, tester_report
-from sprigcast.app.card import CardDialog, field_label
+from sprigcast.app.card import CardDialog
 from sprigcast.core.lang import machine_words, tr, tt
 
 log = logging.getLogger(__name__)
@@ -338,6 +340,38 @@ def _label(text: str, colour: str = theme.TEXT) -> QLabel:
     return label
 
 
+def _found_rows(crash) -> list[tuple[str, str]]:
+    """The crash card's facts, only those that were recorded: when that run started, the likely cause, the line."""
+    rows = []
+    try:
+        started = datetime.strptime(crash.started, "%Y-%m-%d %H:%M:%S")
+        day = tr("Today") if started.date() == datetime.now().date() else f"{started:%d %b}"
+        rows.append((tr("Started"), f"{day}, {started:%H:%M}"))
+    except (TypeError, ValueError):
+        pass
+    rows.append((tr("Likely Cause"), crash.summary()))
+    if getattr(crash, "where", ""):
+        rows.append((tr("Where"), crash.where.replace("\\", "/").rsplit("/", 1)[-1].replace('"', "").strip()))
+    return rows
+
+
+def _fact_row(name: str, value: str) -> QFrame:
+    """A flat row: the name in the label colour, the value bright, a hairline under it."""
+    frame = QFrame()
+    frame.setObjectName("factRow")
+    frame.setStyleSheet(f"#factRow {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE}; }}")
+    line = QHBoxLayout(frame)
+    line.setContentsMargins(20, 9, 20, 9)
+    line.setSpacing(12)
+    left = _label(name, theme.LABEL)
+    left.setFixedWidth(110)
+    line.addWidget(left)
+    right = _label(value, theme.TEXT_BRIGHT)
+    right.setStyleSheet(right.styleSheet() + " font-weight: 600;")
+    line.addWidget(right, 1)
+    return frame
+
+
 def _link(text: str) -> QPushButton:
     button = QPushButton(tt(text))
     button.setStyleSheet(theme.LINK_STYLE)
@@ -349,25 +383,69 @@ class ReportCard(CardDialog):
     """The crash card (with `crash`) or Help → Report a problem: a note, the tick box, Send report."""
 
     def __init__(self, parent: QWidget | None = None, crash=None):
+        from sprigcast.app import card
+
         super().__init__("SprigCast closed unexpectedly" if crash is not None else "Report a problem", parent,
-                         width=480)
+                         width=520)
         self.crash = crash
+        # (0.8 flat, Petal set 7) the head bar with its tile, "What We Found" as flat rows, "Send a Report?" with the
+        # note and the log's switch row, the foot bar. Only what is known is said: no row for what wasn't recorded.
+        self.flat_shell(("bug", "red") if crash is not None else ("bug", "orange"))
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
         if crash is not None:
-            self.body.addWidget(_label(crash_line(crash), theme.LABEL))
-        asked = field_label((tr("What were you doing?") if crash is not None else tr("What happened?")))
-        asked.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")  # (V1 pass)
-        self.body.addWidget(asked)
+            found, rows = card.flat_section("What We Found", 0, (0, 0, 0, 0))
+            found.bar.setStyleSheet(found.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
+            for name, value in _found_rows(crash):
+                rows.addWidget(_fact_row(name, value))
+            self.body.addWidget(found)
+        ask, box = card.flat_section("Send a Report?" if crash is not None else "What Happened?", 10,
+                                     (20, 12, 20, 12))
+        if crash is not None:
+            note = QLabel(tr("Helps Us Fix It"))
+            note.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; font-weight: 600; background: transparent;"
+                               " border: none; padding: 0px;")
+            card.flat_bar_row(ask).addWidget(note)
+        else:
+            ask.bar.setStyleSheet(ask.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
         self.note = QPlainTextEdit()
-        self.note.setPlaceholderText((tr("Optional") if crash is not None else ""))
-        self.note.setFixedHeight(96)
-        self.body.addWidget(self.note)
-        # (user 2026-12-03) a switch, as everywhere in the app, not a tick box
-        row, self.include = pop_look.switch_row("Include the log and PC details", True)
-        self.see = _link(tr("See what's sent"))
+        self.note.setPlaceholderText(tr("What were you doing? (Optional)") if crash is not None
+                                     else "")
+        self.note.setFixedHeight(80)
+        box.addWidget(self.note)
+        self.body.addWidget(ask)
+        # (user 2026-12-03) a switch, as everywhere in the app, not a tick box: its row at the right, with what it
+        # leaves out under its name
+        line = QFrame()
+        line.setObjectName("logRow")
+        line.setStyleSheet(f"#logRow {{ background: transparent; border: none; border-top: 1px solid {theme.PANE_LINE}; }}")
+        row = QHBoxLayout(line)
+        row.setContentsMargins(20, 10, 20, 10)
+        row.setSpacing(12)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        name = QLabel(tt("Include the log and PC details"))
+        name.setStyleSheet(pop_look.NAME)
+        words.addWidget(name)
+        words.addWidget(_label(tr("No keys, passwords or chat messages."), theme.MUTED))
+        row.addLayout(words, 1)
+        self.see = QPushButton(tt("See what's sent"))
+        self.see.setStyleSheet(pop_look.PLAIN_PILL + card.BAR_BUTTON)
+        self.see.setFixedHeight(28)
+        self.see.setCursor(Qt.CursorShape.PointingHandCursor)
         self.see.clicked.connect(self._show_contents)
         row.addWidget(self.see)
-        self.body.addLayout(row)
-        self.send_button = self.add_buttons(tr("Send report"), (tr("Not now") if crash is not None else tr("Cancel")))
+        from sprigcast.app.live_stage import Switch
+
+        self.include = Switch()
+        self.include.setChecked(True)
+        self.include.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.include.setAccessibleName(tt("Include the log and PC details"))
+        row.addWidget(self.include)
+        self.body.addWidget(line)
+        self.send_button = self.add_buttons(tr("Send Report"), (tr("Not Now") if crash is not None else tr("Cancel")))
+        self.send_button.setStyleSheet(self.send_button.styleSheet() + theme.SAP_COLORS)  # (Petal set 7) teal
+        self.foot_edge(20)
         self.note.setFocus()
 
     def kind(self) -> str:
