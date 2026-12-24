@@ -7,15 +7,20 @@ they get it, and the card says what it's worth right now. One wrong letter in a 
 shape shows (_ _ _ _ _) with its first letter, and later a few more letters. Nobody gets it: the name shows and the
 next round starts.
 
-Pictures: the Village Critters and Pond Cast's real fish and sea creatures at first, or your own folder: each picture's
-file name is its answer ("Mario Kart (MK8).png" takes "Mario Kart" or "MK8"; _ and - count as spaces).
+Pictures: every pack at first, or one of them: Wild Animals, Plants, Fruit and Mushrooms, Famous People (photos shared
+for free use, credits in the help), the Village Critters and Pond Cast's real fish and sea creatures. Or your own folder:
+each picture's file name is its answer ("Mario Kart (MK8).png" takes "Mario Kart" or "MK8"; _ and - count as spaces).
+
+Look: a wooden picture frame on a plank wall with a chalkboard for the hint and the board, or the plain card in your
+own colours.
 
 Restart On Its Own (on): the next round starts after a pause; off, it waits for you. Boards: this month's (Leaves
 won, starts again on the 1st) and each viewer's best round. Controls (right-click, hotkeys, the Stream Deck's Run
 action, the phone's deck, apps): picturepeek.get, picturepeek.start (also before you go live, to try it),
 picturepeek.next, picturepeek.reveal, picturepeek.stop. Moderators: !peek start, !peek next, !peek stop.
 
-Light: the picture is read once a round and a few steps of it are kept; chat is read once a second. The card draws 30
+Light: the picture is read once a round and a few steps of it are kept; the frame is two pictures, let go when the
+card sleeps; chat is read once a second. The card draws 30
 pictures a second only for the moment something moves, 10 while the time runs down, none between rounds.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
@@ -40,11 +45,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 70, "adds": "Source",
+PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 71, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A hidden picture comes clear bit by bit; chat races to name it for Leaves.",
-          "new": "New: guess the hidden picture. It clears from a blur, tile by tile or from a close-up, with critters, real fish or your own pictures."}
+          "new": "New: a wooden picture frame look, and 347 new photos to guess: wild animals, plants and fruit, and famous people."}
 
 KIND = "picture_peek"
 CHAT_READERS.add(KIND)
@@ -52,6 +57,7 @@ W, H = 1280, 720
 STEPS = (6, 9, 13, 18, 26, 38, 56, 84, 130, 0)  # the picture's width while it comes clear (0: sharp)
 PICTURE_TYPES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
 _HERE = Path(__file__).resolve().parent / "assets" / "critters"
+PACKS = {"animals": "Wild Animals", "plants": "Plants, Fruit and Mushrooms", "people": "Famous People"}
 _BLURRED: dict[tuple, Any] = {}  # (file, step, box) -> the picture, so a clock tick doesn't read the file again
 STYLES = ("blur", "tiles", "zoom")
 TILES = (8, 6)
@@ -64,6 +70,16 @@ def _critters() -> Path:
     from sprigcast import plugin_store  # installed in the plugins folder: the art stays with SprigCast
 
     return plugin_store.STORE_DIR / "assets" / "critters"
+
+
+def _art() -> Path:
+    """The frame's pictures and the photo packs."""
+    here = _HERE.parent / "picture_peek"
+    if (here / "frame.webp").exists():
+        return here
+    from sprigcast import plugin_store
+
+    return plugin_store.STORE_DIR / "assets" / "picture_peek"
 
 
 def near(guess: str, answer: str) -> bool:
@@ -105,6 +121,18 @@ def _critter_pictures() -> list[tuple[Path, str]]:
             if (folder / f"{str(r[1]).lower()}.webp").exists()]
 
 
+def _pack_pictures(pack: str) -> list[tuple[Path, str]]:
+    """A photo pack: its list holds each file and its name, with other answers in brackets ("Red Fox (fox)")."""
+    try:
+        import json
+
+        folder = _art()
+        rows = json.loads((folder / f"{pack}.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [(folder / pack / f"{r[0]}.webp", str(r[1])) for r in rows if (folder / pack / f"{r[0]}.webp").exists()]
+
+
 def _fish_pictures() -> list[tuple[Path, str]]:
     """Pond Cast's real fish and sea creatures. A name's last word is enough when no other fish has it
     ("hammerhead" for the Scalloped Hammerhead, but not "trout" for the Brown Trout)."""
@@ -126,7 +154,7 @@ def _fish_pictures() -> list[tuple[Path, str]]:
 
 def pictures(settings: dict[str, Any]) -> list[tuple[Path, str]]:
     """(file, name) of every picture a round can use; a name's brackets hold other answers it takes."""
-    which = str(settings.get("pictures") or "both")
+    which = str(settings.get("pictures") or "all")
     folder = str(settings.get("folder") or "").strip()
     if which == "folder" and folder:
         try:
@@ -139,7 +167,10 @@ def pictures(settings: dict[str, Any]) -> list[tuple[Path, str]]:
         return _critter_pictures()
     if which == "fish":
         return _fish_pictures()
-    return _critter_pictures() + _fish_pictures()
+    if which in PACKS:
+        return _pack_pictures(which)
+    ours = _critter_pictures() + _fish_pictures()
+    return ours if which == "both" else [row for pack in PACKS for row in _pack_pictures(pack)] + ours
 
 
 def hint_of(name: str, share: float) -> str:
@@ -386,8 +417,13 @@ def _blurred(file: str, step: int, box: tuple[float, float]):
         image = QImage(file)
         if image.isNull():
             return None
-        image = image.scaled(int(box[0] * 0.94), int(box[1] * 0.94), Qt.AspectRatioMode.KeepAspectRatio,
-                             Qt.TransformationMode.SmoothTransformation)
+        if image.hasAlphaChannel():  # a cut-out sits inside with air round it
+            image = image.scaled(int(box[0] * 0.94), int(box[1] * 0.94), Qt.AspectRatioMode.KeepAspectRatio,
+                                 Qt.TransformationMode.SmoothTransformation)
+        else:  # a photo fills the frame when it has about its shape, else stands in it at full height
+            fills = abs(image.width() / max(1, image.height()) / (box[0] / box[1]) - 1) < 0.16
+            image = image.scaled(int(box[0]), int(box[1]), Qt.AspectRatioMode.KeepAspectRatioByExpanding if fills
+                                 else Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         room = QImage(int(box[0]), int(box[1]), QImage.Format.Format_ARGB32_Premultiplied)
         room.fill(Qt.GlobalColor.transparent)
         q = QPainter(room)  # with clear space round it, so a blur has no cut-off edges
@@ -406,8 +442,9 @@ def _blurred(file: str, step: int, box: tuple[float, float]):
     return image
 
 
-def _hidden(p, v: dict[str, Any], box, detail: float, sharp) -> None:
-    """The picture as the round shows it now: part blurred, part covered or close up."""
+def _hidden(p, v: dict[str, Any], box, detail: float, sharp, wood=None) -> None:
+    """The picture as the round shows it now: part blurred, part covered or close up. `wood`: the frame look's
+    sheet of tiles (the whole card's size), else the tiles are painted."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QLinearGradient, QPen
 
@@ -456,6 +493,13 @@ def _hidden(p, v: dict[str, Any], box, detail: float, sharp) -> None:
                 lift = sg.ease_out(v["fade"] / LIFT_S)
             x, y = box.x() + tile % across * w, box.y() + tile // across * h
             grow = 1 - 0.5 * lift
+            if wood is not None:  # the tile with its shadow, cut from the sheet where it lies
+                k, cut = wood.width() / W, QRectF(x - 3, y - 2, w + 8, h + 9)
+                p.setOpacity(1 - lift)
+                p.drawImage(QRectF(cut.center().x() - cut.width() * grow / 2, cut.center().y() - cut.height() * grow / 2,
+                                   cut.width() * grow, cut.height() * grow),
+                            wood, QRectF(cut.x() * k, cut.y() * k, cut.width() * k, cut.height() * k))
+                continue
             spot = QRectF(x + w * (1 - grow) / 2 + 2, y + h * (1 - grow) / 2 + 2, w * grow - 4, h * grow - 4)
             shade = QLinearGradient(QPointF(spot.x(), spot.y()), QPointF(spot.right(), spot.bottom()))
             shade.setColorAt(0.0, QColor("#4a7d58"))
@@ -487,23 +531,89 @@ def _middle(file: str, picture, rng: random.Random) -> tuple[float, float]:
     return _SPOTS[file]
 
 
+_SCENE: dict[float, Any] = {}  # the frame look's wall and tiles at the card's size; let go when the card sleeps
+OPEN, SLATE, SIGN, PLATE = (64, 128, 712, 468), (852, 112, 380, 500), (36, 18, 392, 66), (1052, 22, 180, 58)
+
+
+def _scene(detail: float):
+    """(the wall with its frames, the sheet of tiles) for the frame look, or None when the art is missing."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+
+    key = round(detail, 3)
+    if key not in _SCENE:
+        _SCENE.clear()
+        folder = _art()
+        both = [QImage(str(folder / name)) for name in ("frame.webp", "tiles.webp")]
+        _SCENE[key] = None if any(i.isNull() for i in both) else tuple(
+            i.scaled(round(W * detail), round(H * detail), Qt.AspectRatioMode.IgnoreAspectRatio,
+                     Qt.TransformationMode.SmoothTransformation) for i in both)
+    return _SCENE[key]
+
+
+class _Chalk(sg.Pen):
+    """The frame look's writing: chalk colours whatever the card's colours are, with a soft shadow under each line."""
+
+    def __init__(self, p, settings: dict[str, Any]):
+        from PySide6.QtGui import QColor
+
+        super().__init__(p, settings)
+        self.text_color, self.accent = QColor(236, 240, 232), QColor(160, 222, 124)
+        self.gold, self.dim, self.ink = QColor(255, 205, 110), QColor(176, 188, 180), QColor(38, 66, 40)
+
+    def text(self, rect, words: str, size: float, color=None, align=None, weight=None, fit: bool = True) -> None:
+        from PySide6.QtGui import QColor
+
+        if color is not self.ink:
+            super().text(rect.translated(1.5, 2), words, size, QColor(0, 0, 0, 150), align, weight, fit)
+        super().text(rect, words, size, color, align, weight, fit)
+
+
 def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
-    from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QPainterPath, QRadialGradient
+    from PySide6.QtCore import QLineF, QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QPainterPath, QPen, QRadialGradient
 
     image, p = painted.canvas(W, H, detail)
-    black = QFont.Weight.Black
+    black, centre = QFont.Weight.Black, Qt.AlignmentFlag.AlignCenter
     guessing, over = v.get("state") == "guessing", v.get("state") in ("shown", "waiting")
     right = f"{v['left']} left" if v.get("left") else (f"Next in {v['next']}" if v.get("next") else "")
-    pen = sg.frame(p, W, H, settings, str(settings.get("title") or "Picture Peek"), right,
-                   "Type what you see in chat" if guessing else "")
-    box = QRectF(48, 112, 760, 500)
+    title, bottom = str(settings.get("title") or "Picture Peek"), "Type what you see in chat" if guessing else ""
+    scene = _scene(detail) if str(settings.get("look") or "frame") == "frame" else None
     path = QPainterPath()
-    path.addRoundedRect(box, 28, 28)
-    glow = QRadialGradient(box.center(), 460)
-    glow.setColorAt(0.0, QColor(255, 255, 255, 54))
-    glow.setColorAt(1.0, QColor(255, 255, 255, 12))
-    p.fillPath(path, glow)
+    if scene is not None:
+        wall = QPainterPath()
+        wall.addRoundedRect(QRectF(0, 0, W, H), 30, 30)
+        p.save()
+        p.setClipPath(wall)
+        p.setRenderHint(p.RenderHint.SmoothPixmapTransform)
+        p.drawImage(QRectF(0, 0, W, H), scene[0])
+        p.restore()
+        pen = _Chalk(p, settings)
+        pen.text(QRectF(SIGN[0] + 22, SIGN[1], SIGN[2] - 44, SIGN[3]), pen.short(title, 22, SIGN[2] - 44, black), 38,
+                 pen.ink, centre, black)
+        if right:
+            pen.text(QRectF(PLATE[0] + 14, PLATE[1], PLATE[2] - 28, PLATE[3]), right, 26, align=centre)
+        if bottom:
+            pen.text(QRectF(OPEN[0] + 2, 664, OPEN[2], 36), bottom, 22, weight=QFont.Weight.DemiBold)
+        box, side = QRectF(*OPEN), QRectF(SLATE[0] + 26, SLATE[1] + 24, SLATE[2] - 52, SLATE[3] - 48)
+        month, bar_at = SLATE[1] + 330, QRectF(OPEN[0] + 3, 648, OPEN[2] - 6, 10)
+        path.addRoundedRect(box, 12, 12)
+        if v.get("top"):
+            p.setPen(QPen(QColor(236, 240, 232, 70), 1.5))
+            p.drawLine(QLineF(side.x(), month - 14, side.right(), month - 14))
+    else:
+        pen = sg.frame(p, W, H, settings, title, right, bottom)
+        box, side, month, bar_at = QRectF(48, 112, 760, 500), QRectF(840, 124, 392, 500), 440, QRectF(64, 622, 728, 10)
+        path.addRoundedRect(box, 28, 28)
+        glow = QRadialGradient(box.center(), 460)
+        glow.setColorAt(0.0, QColor(255, 255, 255, 54))
+        glow.setColorAt(1.0, QColor(255, 255, 255, 12))
+        p.fillPath(path, glow)
+    def line(rect, words: str, size: float, least: float, color=None, align=None, weight=None) -> None:
+        """One line that shrinks to `least` and then ends in "…": a long name stays readable."""
+        size = max(least, pen.fit(words, size, rect.width(), weight))
+        pen.text(rect, pen.short(words, size, rect.width(), weight), size, color, align, weight, fit=False)
+
     since = v.get("since")
     if v.get("file") and (guessing or over):
         room = (box.width() * detail, box.height() * detail)
@@ -512,7 +622,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             p.save()
             p.setClipPath(path)
             if guessing:
-                _hidden(p, v, box, detail, sharp)
+                _hidden(p, v, box, detail, sharp, scene[1] if scene is not None else None)
             else:
                 grow = 0.94 + 0.06 * sg.pop(since / 0.5) if since is not None else 1.0
                 w, h = sharp.width() / detail * grow, sharp.height() / detail * grow
@@ -528,8 +638,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             p.restore()
     if guessing:
         bar = float(v.get("bar", 1.0))
-        sg.time_bar(p, QRectF(64, 622, 728, 10), bar, pen.accent if bar > 0.25 else QColor("#ff6b6b"))
-    side = QRectF(840, 124, 392, 500)
+        sg.time_bar(p, bar_at, bar, pen.accent if bar > 0.25 else QColor("#ff6b6b"))
     if guessing:
         pen.text(QRectF(side.x(), side.y(), side.width(), 44), "Who or what is it?", 32, pen.gold, weight=black)
         if v.get("worth") is not None:
@@ -543,33 +652,46 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             pen.text(QRectF(side.x(), side.y() + 104, side.width(), 40), "A hint comes halfway", 22, pen.dim)
     elif over:
         winner, grow = v.get("winner"), sg.pop(since / 0.45) if since is not None else 1.0
+        name, room = [str(v.get("name", ""))], side.width() / max(1.0, grow)
+        words = name[0].split()
+        if len(words) > 1 and pen.width(name[0], 30, black) > room:  # a long name takes two lines, not small letters
+            cut = min(range(1, len(words)), key=lambda i: abs(len(" ".join(words[:i])) - len(" ".join(words[i:]))))
+            name = [" ".join(words[:cut]), " ".join(words[cut:])]
+        down = 44 * (len(name) - 1)
         if grow > 0:
             p.save()
             p.translate(side.x(), side.y() + 32)
             p.scale(grow, grow)
-            pen.text(QRectF(0, -32, side.width(), 64), v.get("name", ""), 42, pen.gold, weight=black)
+            for i, part in enumerate(name):
+                line(QRectF(0, -32 + i * 44, room, 64 if len(name) == 1 else 48), part, 42 if len(name) == 1 else 34, 24,
+                     pen.gold, weight=black)
             p.restore()
         if winner:
-            pen.text(QRectF(side.x(), side.y() + 72, side.width(), 44), f"{winner['name']} got it!", 30, pen.text_color, weight=black)
+            got = " got it!"
+            who = pen.short(str(winner["name"]), 24, side.width() - pen.width(got, 24, black), black)
+            line(QRectF(side.x(), side.y() + 72 + down, side.width(), 44), who + got, 30, 24, pen.text_color, weight=black)
             if settings.get("give_leaves", True) and winner["leaves"]:
-                pen.text(QRectF(side.x(), side.y() + 118, side.width(), 40), f"+{winner['leaves']} Leaves", 28, pen.accent, weight=black)
+                pen.text(QRectF(side.x(), side.y() + 118 + down, side.width(), 40), f"+{winner['leaves']} Leaves", 28, pen.accent, weight=black)
         else:
-            pen.text(QRectF(side.x(), side.y() + 72, side.width(), 40), "Nobody got it this time", 26, pen.dim)
+            pen.text(QRectF(side.x(), side.y() + 72 + down, side.width(), 40), "Nobody got it this time", 26, pen.dim)
         if v.get("state") == "waiting":
-            pen.text(QRectF(side.x(), side.y() + 172, side.width(), 40), "Next when you start it", 22, pen.dim)
+            pen.text(QRectF(side.x(), side.y() + 172 + down, side.width(), 40), "Next when you start it", 22, pen.dim)
     else:
-        sg.panel(p, pen, QRectF(148, 232, 560, 260),
+        sg.panel(p, pen, QRectF(box.center().x() - 280, box.center().y() - 130, 560, 260),
                  [("Game over" if v.get("state") == "paused" else "Picture Peek", 44, pen.gold),
                   ("Start a round to play again" if v.get("state") == "paused" else "Starts when you go live", 26,
                    pen.text_color)])
     if v.get("top"):
-        pen.text(QRectF(side.x(), 440, side.width(), 34), "This month", 24, pen.dim)
+        pen.text(QRectF(side.x(), month, side.width(), 34), "This month", 24, pen.dim)
         for i, (name, score) in enumerate(v["top"]):
-            y = 478 + i * 40
-            pen.text(QRectF(side.x(), y, 282, 36), f"{i + 1}. {name}", 24)
-            pen.text(QRectF(side.x() + 290, y, 102, 36), f"{score:,}", 24, pen.accent, Qt.AlignmentFlag.AlignRight)
+            y = month + 38 + i * 40
+            line(QRectF(side.x(), y, side.width() - 110, 36), f"{i + 1}. {name}", 24, 20)
+            pen.text(QRectF(side.right() - 102, y, 102, 36), f"{score:,}", 24, pen.accent, Qt.AlignmentFlag.AlignRight)
     if since is not None and v.get("winner"):
+        p.save()
+        p.setClipPath(path)  # the burst stays inside the picture
         sg.confetti(p, box, since)
+        p.restore()
     p.end()
     return image
 
@@ -585,29 +707,32 @@ def sample_view() -> dict[str, Any]:
 @register(KIND)
 class PicturePeekSource(Source):
     label = "Picture Peek"
-    defaults = {"pictures": "both", "folder": "", "reveal": "mix", "round_s": 60, "hide_idle": False, "auto_restart": True, "next_s": 8, "only_live": True,
+    defaults = {"pictures": "all", "folder": "", "look": "frame", "reveal": "mix", "round_s": 60, "hide_idle": False, "auto_restart": True, "next_s": 8, "only_live": True,
                 **sg.PLACE_DEFAULTS, "give_leaves": True, "most_leaves": 50, "monthly_reset": True,
                 "say_rounds": False, "say_winner": True, "title": "Picture Peek", **sg.LOOK_DEFAULTS}
     ranges = {"round_s": (10, 600, 5, "s"), "next_s": (3, 300, 1, "s"), "most_leaves": (0, 10_000, 5, "")}
-    choices = {"pictures": [("both", "Critters and Fish"), ("critters", "Village Critters"),
-                            ("fish", "Real Fish and Sea Creatures"), ("folder", "My Own Pictures")],
+    choices = {"pictures": [("all", "Everything"), *PACKS.items(), ("both", "Critters and Fish"),
+                            ("critters", "Village Critters"), ("fish", "Real Fish and Sea Creatures"),
+                            ("folder", "My Own Pictures")],
+               "look": [("frame", "Picture Frame"), ("plain", "Plain Card")],
                "reveal": [("mix", "Each in Turn"), ("blur", "Blur Clears"), ("tiles", "Tiles Lift Off"),
                           ("zoom", "Close-Up Zooms Out")]}
-    labels = {"pictures": "Pictures", "folder": "Pictures Folder", "reveal": "How It Shows",
+    labels = {"pictures": "Pictures", "folder": "Pictures Folder", "look": "Look", "reveal": "How It Shows",
               "hide_idle": "Hide When Not Playing", "round_s": "Round Time",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live",
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "most_leaves": "Most Leaves",
               "monthly_reset": "Reset Board Each Month", "say_rounds": "Say Each Round",
               "say_winner": "Say the Month's Winner", "title": "Title"}
-    shows_when = {"folder": ("pictures", ("folder",)), "next_s": ("auto_restart", (True,)), "most_leaves": ("give_leaves", (True,))}
+    shows_when = {"folder": ("pictures", ("folder",)), "accent_color": ("look", ("plain",)),
+                  "text_color": ("look", ("plain",)), "card_color": ("look", ("plain",)), "next_s": ("auto_restart", (True,)), "most_leaves": ("give_leaves", (True,))}
     cards = (("Game", ("pictures", "folder", "reveal", "round_s", "auto_restart", "next_s", "only_live")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "most_leaves", "say_rounds")),
              ("Board", ("monthly_reset", "say_winner")),
-             ("Card", ("hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+             ("Card", ("look", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "only_live", "give_leaves", "most_leaves")),
              ("The Pictures", ("pictures", "folder", "reveal", "round_s", "auto_restart", "next_s", "say_rounds",
                                "monthly_reset", "say_winner")),
-             ("Pick a Look", ("hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+             ("Pick a Look", ("look", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     hints = {"give_leaves": "Chat Bot Points", "folder": "File Names Are the Answers",
              "only_live": "Start It by Hand to Try It", "most_leaves": "Less as It Clears"}
     sleeps = True
@@ -638,6 +763,7 @@ class PicturePeekSource(Source):
 
     def sleep(self) -> None:
         self._frame.release()
+        _SCENE.clear()
 
     def video_frame(self) -> np.ndarray | None:
         shown = view(time.monotonic(), {**self.defaults, **self.settings})
