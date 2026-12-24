@@ -11,7 +11,7 @@ on:
             "tests/test_native_compositor.py", "tests/test_native_gl.py", "tests/test_native_bridge.py", "tests/native_cases.py", "tests/native_golden/**",
             "native/third_party/**", "src/sprigcast/sources/media.py", "tests/test_native_media.py",
             "src/sprigcast/app/browser_helper.py", "tests/test_native_shared.py", "tests/test_native_writer.py",
-            "src/sprigcast/audio/native_mixer.py", "src/sprigcast/sources/audio.py", "tests/test_native_mixer.py",
+            "src/sprigcast/audio/native_mixer.py", "src/sprigcast/sources/audio.py", "tests/test_native_mixer.py", "tests/test_native_voice.py",
             "tests/test_native_capture.py", "tests/test_native_playback.py", "tests/test_native_filters.py",
             "src/sprigcast/store/audio_visualizer.py", "tests/test_native_visualizer.py",
             "src/sprigcast/core/drawn.py", "src/sprigcast/store/snap.py", "src/sprigcast/store/death_count.py",
@@ -29,7 +29,7 @@ on:
             "tests/test_native_compositor.py", "tests/test_native_gl.py", "tests/test_native_bridge.py", "tests/native_cases.py", "tests/native_golden/**",
             "native/third_party/**", "src/sprigcast/sources/media.py", "tests/test_native_media.py",
             "src/sprigcast/app/browser_helper.py", "tests/test_native_shared.py", "tests/test_native_writer.py",
-            "src/sprigcast/audio/native_mixer.py", "src/sprigcast/sources/audio.py", "tests/test_native_mixer.py",
+            "src/sprigcast/audio/native_mixer.py", "src/sprigcast/sources/audio.py", "tests/test_native_mixer.py", "tests/test_native_voice.py",
             "tests/test_native_capture.py", "tests/test_native_playback.py", "tests/test_native_filters.py",
             "src/sprigcast/store/audio_visualizer.py", "tests/test_native_visualizer.py",
             "src/sprigcast/core/drawn.py", "src/sprigcast/store/snap.py", "src/sprigcast/store/death_count.py",
@@ -87,7 +87,7 @@ jobs:
           $env:SPRIGCAST_CORE_DLL = (Resolve-Path "build/core/Release/sprigcore.dll").Path
           $env:PYTHONPATH = "src"
           uv run --frozen python -c "from sprigcast import sprigcore; print(sprigcore.ffmpeg_libraries()); assert sprigcore.media_ready(), 'the engine could not load FFmpeg'"
-          uv run --frozen pytest -q tests/test_native_media.py tests/test_native_writer.py tests/test_native_mixer.py tests/test_native_mixer_parity.py tests/test_native_filters.py tests/test_native_capture.py tests/test_native_playback.py tests/test_native_visualizer.py tests/test_native_camera.py -rs 2>&1 | Tee-Object -FilePath media.txt
+          uv run --frozen pytest -q tests/test_native_media.py tests/test_native_writer.py tests/test_native_mixer.py tests/test_native_voice.py tests/test_native_mixer_parity.py tests/test_native_filters.py tests/test_native_capture.py tests/test_native_playback.py tests/test_native_visualizer.py tests/test_native_camera.py -rs 2>&1 | Tee-Object -FilePath media.txt
           if ($LASTEXITCODE -ne 0) { throw "media checks failed" }
           if (Select-String -Path media.txt -Pattern "isn't built|no g\+\+" -Quiet) { throw "media checks were skipped though the DLL is built" }
       - name: Cameras read by SprigCast's own reader (SprigCast Camera registered as a DirectShow camera)

@@ -8,6 +8,7 @@
 // clips, track 4, track 5, and Source record's clean track); and the monitor mix for your speakers.
 #include "base.h"
 #include "ffmpeg.h"
+#include "voice_shift.h"
 
 #include <algorithm>
 #include <atomic>
@@ -149,6 +150,7 @@ struct Graph {
     AVFrame *in = nullptr, *out = nullptr;
     int64_t pts = 0;
     std::deque<float> pending;  // filtered, interleaved, not handed out yet
+    size_t held = 0;            // samples (of each side) of silence put in so far: how late the chain is
 
     Graph() = default;
     Graph(const Graph &) = delete;
@@ -252,17 +254,101 @@ struct Graph {
             ff.av_frame_unref(out);
         }
         const size_t want = static_cast<size_t>(BLOCK) * 2;
-        if (pending.size() < want) pending.insert(pending.begin(), want - pending.size(), 0.0f);  // held back
+        if (pending.size() < want) {  // held back
+            held += (want - pending.size()) / 2;
+            pending.insert(pending.begin(), want - pending.size(), 0.0f);
+        }
         std::copy(pending.begin(), pending.begin() + static_cast<std::ptrdiff_t>(want), b);
         pending.erase(pending.begin(), pending.begin() + static_cast<std::ptrdiff_t>(want));
         return true;
     }
 };
 
+// A voice changer (SC_FILTER_VOICE): the pitch and formants moved, then a chain, then some of the original mixed back
+// in, held back as long as the changed voice is. A change of any of it glides from the old sound over one block.
+struct Voice {
+    struct How {
+        float pitch = 0.0f, formant = 0.0f, original = 0.0f;
+        std::shared_ptr<Graph> chain;
+        bool shifts() const { return pitch != 0.0f || formant != 0.0f; }
+        bool operator==(const How &) const = default;
+    };
+    How now, next;  // next: from sc_mixer_source_filters_text, taken up by the mixer's next block
+
+    // One block in place.
+    void process(float *b) {
+        constexpr size_t N = BLOCK * 2;
+        const bool changed = now != next, was_shifting = shifting;
+        std::vector<float> &before = scratch[0], &moved = scratch[1], &made = scratch[2];
+        if (next.shifts()) shift.set(next.pitch, next.formant);
+        if (next.shifts() && !was_shifting) {
+            before.assign(past.end() - WARM * 2, past.end());
+            shift.start(before);
+        }
+        shifting = next.shifts();
+        past.insert(past.end(), b, b + N);
+        if (past.size() > KEPT * 2) past.erase(past.begin(), past.end() - static_cast<std::ptrdiff_t>(KEEP * 2));
+        moved.assign(b, b + N);
+        if (shifting || was_shifting) shift.process(moved.data(), BLOCK);
+        const float *into = shifting ? moved.data() : b, *was = was_shifting ? moved.data() : b;
+        made.assign(into, into + N);
+        if (changed) {
+            before.assign(was, was + N);
+            if (now.chain == next.chain) {  // one chain can't take this block twice: what goes into it glides
+                glide(before, made);
+                if (next.chain) next.chain->process(made.data());
+                before = made;
+            } else {
+                if (now.chain) now.chain->process(before.data());
+                if (next.chain) next.chain->process(made.data());
+            }
+            mix(now, before);
+            mix(next, made);
+            glide(before, made);
+            now = next;
+        } else {
+            if (next.chain) next.chain->process(made.data());
+            mix(next, made);
+        }
+        std::copy(made.begin(), made.end(), b);
+    }
+
+    size_t late(const How &how) const {
+        return (how.shifts() ? sc::VoiceShift::LATENCY : 0) + (how.chain ? how.chain->held : 0);
+    }
+
+private:
+    static constexpr size_t KEEP = RATE / 2, KEPT = RATE;  // the original is held back half a second at most
+    static constexpr std::ptrdiff_t WARM = BLOCK * 4;          // what the shift hears before it starts
+    sc::VoiceShift shift;
+    bool shifting = false;
+    std::vector<float> past = std::vector<float>(KEEP * 2, 0.0f);  // the sound as it came, the newest last
+    std::vector<float> scratch[3];
+
+    // From one block's sound to another's, over it (into `to`).
+    static void glide(const std::vector<float> &from, std::vector<float> &to) {
+        for (int i = 0; i < BLOCK; ++i) {
+            const float g = static_cast<float>(i) / static_cast<float>(BLOCK - 1);
+            for (int c = 0; c < 2; ++c) to[2 * i + c] = from[2 * i + c] * (1.0f - g) + to[2 * i + c] * g;
+        }
+    }
+
+    // Some of the original into one setting's sound.
+    void mix(const How &how, std::vector<float> &out) const {
+        const float original = how.original;
+        if (original <= 0.0f) return;
+        const size_t back = std::min(late(how), KEEP - BLOCK);
+        const float *dry = past.data() + past.size() - (back + BLOCK) * 2;
+        for (size_t i = 0; i < static_cast<size_t>(BLOCK) * 2; ++i)
+            out[i] = out[i] * (1.0f - original) + dry[i] * original;
+    }
+};
+
 struct Filter {
     sc_mixer_filter settings{};
-    std::string text;              // SC_FILTER_GRAPH: its chain (Graph::build)
-    std::shared_ptr<Graph> graph;  // SC_FILTER_GRAPH: the chain, made by sc_mixer_source_filters_text
+    std::string text;              // SC_FILTER_GRAPH, SC_FILTER_VOICE: its chain (Graph::build)
+    std::shared_ptr<Graph> graph;  // the chain, made by sc_mixer_source_filters_text
+    std::shared_ptr<Voice> voice;  // SC_FILTER_VOICE
     bool open = false;
     double held = 0.0, level = 0.0, env = 0.0, gain = 1.0;
 
@@ -328,6 +414,9 @@ struct Filter {
             break;
         case SC_FILTER_GRAPH:
             if (graph) graph->process(b);
+            break;
+        case SC_FILTER_VOICE:
+            if (voice) voice->process(b);
             break;
         case SC_FILTER_DUCKING: {  // follow: the sound; p: amount_db, threshold_db, attack_ms, hold_ms, release_ms
             const double block_s = static_cast<double>(BLOCK) / RATE;
@@ -981,27 +1070,32 @@ SC_API int sc_mixer_source_filters_text(sc_mixer *mixer, int id, const sc_mixer_
             return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_source_filters: nothing given");
         std::vector<std::string> wanted(static_cast<size_t>(count));
         for (int i = 0; i < count; ++i) {
+            const bool said = texts && texts[i] && *texts[i];
+            if (filters[i].kind == SC_FILTER_VOICE && said) wanted[static_cast<size_t>(i)] = texts[i];
             if (filters[i].kind != SC_FILTER_GRAPH) continue;
-            if (!texts || !texts[i] || !*texts[i])
+            if (!said)
                 return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_source_filters: an FFmpeg filter chain without its text");
             wanted[static_cast<size_t>(i)] = texts[i];
         }
         // The chains already running with the same text are kept (their sound held back with them); new ones are
         // made here, outside the mixer's lock, so the mix never waits for FFmpeg to set one up.
         std::vector<std::shared_ptr<Graph>> graphs(static_cast<size_t>(count));
+        std::vector<std::shared_ptr<Voice>> voices(static_cast<size_t>(count));
         {
             std::lock_guard<std::mutex> hold(mixer->lock);
             auto found = mixer->sources.find(id);
             if (found == mixer->sources.end())
                 return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_source_filters: no such sound");
             const std::vector<Filter> &have = found->second.filters;
-            for (size_t i = 0; i < graphs.size() && i < have.size(); ++i)
-                if (filters[i].kind == SC_FILTER_GRAPH && have[i].settings.kind == SC_FILTER_GRAPH &&
-                    have[i].text == wanted[i])
-                    graphs[i] = have[i].graph;
+            for (size_t i = 0; i < graphs.size() && i < have.size(); ++i) {
+                if (filters[i].kind != have[i].settings.kind) continue;
+                if (have[i].text == wanted[i]) graphs[i] = have[i].graph;
+                voices[i] = have[i].voice;
+            }
         }
         for (size_t i = 0; i < graphs.size(); ++i) {
-            if (filters[i].kind != SC_FILTER_GRAPH || graphs[i]) continue;
+            if (filters[i].kind == SC_FILTER_VOICE && !voices[i]) voices[i] = std::make_shared<Voice>();
+            if (wanted[i].empty() || graphs[i]) continue;
             auto made = std::make_shared<Graph>();
             std::string why;
             made->build(wanted[i], why);
@@ -1022,7 +1116,31 @@ SC_API int sc_mixer_source_filters_text(sc_mixer *mixer, int id, const sc_mixer_
             f.settings = filters[i];  // state kept
             f.text = wanted[static_cast<size_t>(i)];
             f.graph = graphs[static_cast<size_t>(i)];
+            f.voice = voices[static_cast<size_t>(i)];
+            if (f.voice) {
+                const auto within = [&](int k, float low, float high) {
+                    const float v = f.settings.p[k];
+                    return std::isfinite(v) ? std::clamp(v, low, high) : 0.0f;
+                };
+                constexpr float MOST = sc::VoiceShift::MOST, SIZE = sc::VoiceShift::MOST_SIZE;
+                f.voice->next = {within(0, -MOST, MOST), within(1, -SIZE, SIZE), within(2, 0.0f, 1.0f), f.graph};
+            }
         }
+        return SC_OK;
+    });
+}
+
+SC_API int sc_mixer_source_filters_latency(sc_mixer *mixer, int id, int *samples) {
+    return sc::guarded("sc_mixer_source_filters_latency", [&]() -> int {
+        if (!mixer || !samples) return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_source_filters_latency: nothing given");
+        std::lock_guard<std::mutex> hold(mixer->lock);
+        auto found = mixer->sources.find(id);
+        if (found == mixer->sources.end())
+            return sc::fail(SC_ERR_ARGUMENT, "sc_mixer_source_filters_latency: no such sound");
+        size_t late = 0;
+        for (const Filter &f : found->second.filters)
+            late += f.voice ? f.voice->late(f.voice->next) : f.graph ? f.graph->held : 0;
+        *samples = static_cast<int>(late);
         return SC_OK;
     });
 }

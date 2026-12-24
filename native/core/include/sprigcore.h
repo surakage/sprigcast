@@ -1164,7 +1164,7 @@ SC_API int sc_mixer_source_media(sc_mixer *mixer, int id, sc_media *media, int a
 /* A sound's built-in filters (core/filters.py), run in order on its samples before mono, balance and delay. The same
  * filters again with new numbers keep their state. */
 enum { SC_FILTER_GAIN = 1, SC_FILTER_NOISE_GATE, SC_FILTER_COMPRESSOR, SC_FILTER_LIMITER, SC_FILTER_INVERT,
-       SC_FILTER_DUCKING, SC_FILTER_GRAPH };
+       SC_FILTER_DUCKING, SC_FILTER_GRAPH, SC_FILTER_VOICE };
 typedef struct sc_mixer_filter {
     int kind;     /* SC_FILTER_* */
     int follow;   /* ducking: the sound it ducks under (0: none) */
@@ -1176,6 +1176,12 @@ SC_API int sc_mixer_source_filters(sc_mixer *mixer, int id, const sc_mixer_filte
  * when a chain can't be made: the caller runs that sound's filters itself. Needs sc_mixer_ffmpeg_load_filters. */
 SC_API int sc_mixer_source_filters_text(sc_mixer *mixer, int id, const sc_mixer_filter *filters,
                                         const char *const *texts, int count);
+/* SC_FILTER_VOICE, a voice changer: p = pitch (-24 .. 24) and formants (-12 .. 12) in semitones (formants stay the voice's
+ * own when only the pitch moves), and how much of the original is mixed back in (0 .. 1, in time with the changed voice). Its
+ * text is an optional chain as SC_FILTER_GRAPH's, run after the shift. New numbers or a new text on the same filters
+ * glide over one block; all zero and no text passes the sound through with no delay.
+ * The samples a sound's filters hold it back by now (that shift: 1536; chains: what they kept): */
+SC_API int sc_mixer_source_filters_latency(sc_mixer *mixer, int id, int *samples);
 /* FFmpeg's libavfilter (PyAV's, beside the libraries sc_media_ffmpeg_load took) and its libavutil, after that. */
 SC_API int sc_mixer_ffmpeg_load_filters(const char *avfilter, const char *avutil);
 SC_API int sc_mixer_ffmpeg_filters_ready(void);
