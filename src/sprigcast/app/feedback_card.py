@@ -61,7 +61,8 @@ ADD_NAMES = ("Log", "System", "Version", "Cameras")  # problem_report.auto_summa
 ADD_ORDER = ("Log", "Version", "System", "Cameras")  # (Petal set 6) as the grid reads
 # (0.8 flat, Petal set 6) sizes from her drawing: the card, the right-hand pane, My Reports' list and height
 WIDE, NARROW = 1000, 940
-SIDE, SIDE_NARROW = 340, 310
+SIDE, SIDE_NARROW, SIDE_SMALL = 340, 310, 250
+SMALL = 900  # a card narrower than this (a small screen): the side pane and the kind tiles slim down
 LIST, LIST_NARROW = 350, 320
 NARROW_SCREEN = 1180  # under this screen width: the narrower sizes
 REPORTS_H = 400
@@ -182,7 +183,7 @@ class _Kind(QPushButton):
     """(0.8 flat, Petal set 6) one kind tile: its coloured tile, the name and a line under it; a thin edge, the
     pearl ring when picked."""
 
-    def __init__(self, key: str):
+    def __init__(self, key: str, small: bool = False):
         super().__init__()
         words, glyph, hue, _art, line = KINDS[key]
         self.setObjectName("fbKind")
@@ -213,6 +214,7 @@ class _Kind(QPushButton):
         under.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; font-weight: 600;")
         col.addWidget(name)
         col.addWidget(under)
+        under.setVisible(not small)  # (Poppy, small screens) the name alone; the line stays in the tooltip
         col.addStretch(1)
         row.addLayout(col, 1)
 
@@ -266,6 +268,7 @@ class FeedbackCard(CardDialog):
         wide = NARROW if self.tight else WIDE
         if room is not None:
             wide = min(wide, room.width() - 24)
+        self.small = wide < SMALL  # (Poppy, an 800 px screen: the side pane ran off the card) a narrower side
         super().__init__("Help SprigCast Grow", window, width=wide)
         # (0.8 flat, Petal set 6) head bar with the tile, the title and the two tabs; two panes split by a line;
         # a foot bar with Close and Send; no red x
@@ -316,7 +319,7 @@ class FeedbackCard(CardDialog):
         page.addLayout(left, 1)
         page.addWidget(_line(down=True))
         side = QWidget()
-        side.setFixedWidth(SIDE_NARROW if self.tight else SIDE)
+        side.setFixedWidth(SIDE_SMALL if self.small else SIDE_NARROW if self.tight else SIDE)
         right = QVBoxLayout(side)
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(0)
@@ -329,7 +332,7 @@ class FeedbackCard(CardDialog):
         self.kinds = QButtonGroup(self)
         self.tiles: dict[str, QPushButton] = {}
         for key in KINDS:
-            tile = _Kind(key)
+            tile = _Kind(key, self.small)
             tile.clicked.connect(lambda _on=False, k=key: self.set_kind(k))
             self.kinds.addButton(tile)
             self.tiles[key] = tile
@@ -376,6 +379,9 @@ class FeedbackCard(CardDialog):
         self.shot.setIcon(icons.icon("shutter", theme.TEXT_BRIGHT, 16))
         self.shot.setIconSize(QSize(16, 16))
         self.shot.clicked.connect(self._shot_menu)
+        if self.small:  # (user rule 2026-12-19: small screens swap words for icons) the camera alone, its tip says
+            self.shot.setText("")
+            self.shot.setAccessibleName(tt("Screenshot"))
         buttons.addWidget(self.shot)
         self.rec = pop_look.button(tr("Record {seconds} s", seconds=problem_report.CLIP_SECONDS),
                                    pop_look.PLAIN_PILL + BAR_BUTTON)
@@ -852,11 +858,13 @@ class FeedbackCard(CardDialog):
     def _record_look(self) -> None:
         if self.recording is not None:
             self.rec.setIcon(icons.icon("stop" if "stop" in icons.NAMES else "record", REC_INK, 14))
-            self.rec.setText(tr("Stop · {seconds} s", seconds=self._left))
+            self.rec.setText(tr("{seconds} s", seconds=self._left) if self.small
+                             else tr("Stop · {seconds} s", seconds=self._left))
             self.rec.setToolTip(tr("Recording: {seconds} s left. Click to stop", seconds=self._left))
         else:
             self.rec.setIcon(icons.icon("record", REC_INK, 14))
-            self.rec.setText(tr("Record {seconds} s", seconds=problem_report.CLIP_SECONDS))
+            self.rec.setText(tr("{seconds} s", seconds=problem_report.CLIP_SECONDS) if self.small
+                             else tr("Record {seconds} s", seconds=problem_report.CLIP_SECONDS))
             self.rec.setToolTip(tr("Record a short clip of what's on air ({seconds} s)",
                                    seconds=problem_report.CLIP_SECONDS))
 

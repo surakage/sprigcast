@@ -605,7 +605,7 @@ class PluginStorePage(QWidget):
 
         self.top_bar = QFrame(self)  # (0.8 flat) the search and picks over a hairline
         self.top_bar.setObjectName("storeTop")
-        top = QHBoxLayout(self.top_bar)
+        top = self._top_box = QHBoxLayout(self.top_bar)
         top.setContentsMargins(20, 10, 20, 10)
         top.setSpacing(12)
         self.search = QLineEdit()
@@ -728,6 +728,7 @@ class PluginStorePage(QWidget):
     ROWS_FIRST = 1  # cards made with the page itself (it's put in its scroll in the same go)
     ROWS_PER_STEP = 2  # then this many a tick: 4 a tick were 147 ms over the fill on the PC while live (2026-11-18)
     ROW_GAP_MS = 15
+    CARD_NARROW = 230  # 3 columns only while each card keeps this much, else 2
     CARD_LEAST = 260  # 4 columns only while each card keeps this much (Petal 12-23: names and shelves on one line)
     EDGES = 100  # the shelf card's own padding, the scroll bar and the page's margins, around the grid
 
@@ -810,8 +811,22 @@ class PluginStorePage(QWidget):
             if chat.text() != words:
                 chat.setText(words)
                 self._even_picks(narrow)
-        room = self.width() - self.EDGES - 3 * self.grid.horizontalSpacing()
-        columns = 4 if room >= 4 * self.CARD_LEAST else 3
+        # (Poppy, 1024 check) where the search and the picks don't fit on one line, the picks go under the search;
+        # the room is the scroll's view, not the page (a page is never narrower than its own first line)
+        from PySide6.QtWidgets import QBoxLayout, QScrollArea
+
+        view, scroll = self.width(), self.parentWidget()
+        while scroll is not None and not isinstance(scroll, QScrollArea):
+            scroll = scroll.parentWidget()
+        if scroll is not None:
+            view = scroll.viewport().width()
+        need = self.search.minimumWidth() + self.shelves.sizeHint().width() + 12 + 40
+        direction = QBoxLayout.Direction.TopToBottom if view < need else QBoxLayout.Direction.LeftToRight
+        if self._top_box.direction() != direction:
+            self._top_box.setDirection(direction)
+        room = min(self.width(), view) - self.EDGES - 3 * self.grid.horizontalSpacing()
+        # (Poppy, 1024 check: a narrow window ran the third column off the pane) 2 columns where 3 don't fit
+        columns = 4 if room >= 4 * self.CARD_LEAST else 3 if room >= 3 * self.CARD_NARROW else 2
         if columns != self.columns:
             self.columns = columns
             self._apply_filter()
