@@ -12,6 +12,10 @@ to each viewer alone.
     meme     Critter Memes: a picture with a caption (for the streamer's OK unless that's off)
     guess    Word Bloom: a word, played as if typed in Twitch chat
     bingo    Critter Bingo: the viewer pressed Bingo (their card is checked)
+    boost    a game's named boost, for Bits (extension_perks): a hint, a cast. Never lost: one that can't be
+             played now waits in the viewer's Pouch
+
+A subscriber gets part of the points an act took back (extension_perks, the tier Twitch told SprigCast).
 """
 
 from __future__ import annotations
@@ -35,13 +39,62 @@ def _loaded(kind: str):
 
 
 def one(act: dict[str, Any], found: dict[str, dict]) -> str:
-    """One act: what to tell the viewer ("" for nothing)."""
+    """One act: what to tell the viewer ("" for nothing). A subscriber gets part of the points it took back."""
+    from sprigcast import extension_perks
+
+    back = extension_perks.back_of(int(act.get("tier") or 0))
+    if not back:
+        return _one(act, found)
+    import time
+
+    from sprigcast import chat_bot, viewer_requests
+
+    key, name = f"twitch:{act.get('user', '')}", str(act.get("name") or "")[:40]
+    had, since = chat_bot.points_of(key), time.time()
+    text = _one(act, found)
+    part = (had - chat_bot.points_of(key)) * back // 100
+    if part <= 0:
+        return text
+    chat_bot.refund(key, part, name)
+    chat_bot.save_points()
+    viewer_requests.lowered(key, part, since)
+    return f"{text[:150]} Subscriber perk: {part:,} {viewer_requests._points("twitch")[1]} back."
+
+
+def boost(act: dict[str, Any], found: dict[str, dict], key: str, name: str) -> str:
+    """A game's boost for Bits: played now, or kept in the viewer's Pouch when it can't be (never lost)."""
+    from sprigcast import acorn_extras, extension_perks
+
+    part, item, bits = str(act.get("part", "")), str(act.get("id", ""))[:20], int(act.get("bits") or 0)
+    if part not in extension_perks.BOOST_PARTS or not item.replace("_", "").isalnum():
+        return ""
+    saved = extension_perks.boost_item(part, item)
+    if bits <= 0 and not (act.get("saved") is True and acorn_extras.pouch_take(key, saved)):
+        return "That one is for Bits."
+    module = _loaded(part) if part in found else None
+    play = getattr(module, "extension_boost", None)
+    played, text = False, "That game isn't on right now."
+    if play is not None:
+        try:
+            played, text = play(key, name, item)
+        except Exception:  # noqa: BLE001 (the Bits are kept below)
+            log.info("twitch extension: a boost couldn't be played", exc_info=True)
+            played, text = False, "Something went wrong."
+    if played:
+        return str(text)
+    acorn_extras.pouch_add(key, saved, 1, name)
+    return f"{str(text)[:110]} It's saved for you: use it any time, no more Bits needed."
+
+
+def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
     uid = str(act.get("user", ""))
     key, name, kind = f"twitch:{uid}", str(act.get("name") or "A viewer")[:40], str(act.get("kind", ""))
     if kind == "request":
         from sprigcast import viewer_requests
 
         return viewer_requests.request(key, name, str(act.get("id", "")), str(act.get("note", "")))
+    if kind == "boost":
+        return boost(act, found, key, name)
     part = PART_OF.get(kind)
     if part is None:
         return ""
@@ -67,10 +120,17 @@ def one(act: dict[str, Any], found: dict[str, dict]) -> str:
     return module.from_viewer(key, name, str(act.get("round", "")))
 
 
-def _kept(key: str, name: str, kind: str, item: str, bits: int) -> str:
+def _kept(key: str, name: str, kind: str, item: str, bits: int, part: str = "") -> str:
     """A Bits purchase for a plugin that isn't on: never lost, it waits in the viewer's Pouch (acorn_extras)."""
     from sprigcast import acorn_extras
 
+    if kind == "boost":
+        from sprigcast import extension_perks
+
+        if part not in extension_perks.BOOST_PARTS or not item.replace("_", "").isalnum():
+            part, item = "word_bloom", "hint"  # (the helper only passes known parts: Bits are still never lost)
+        acorn_extras.pouch_add(key, extension_perks.boost_item(part, item[:20]), 1, name)
+        return f"Thanks for the {bits} Bits! It's saved for you: use it when the game is on."
     if kind == "catch":
         acorn_extras.pouch_add(key, "basket", 1, name)
         return f"Thanks for the {bits} Bits! Your Basket is saved: it's thrown the next time you press Catch."
@@ -89,7 +149,7 @@ def kept_all(acts: list[dict]) -> dict[str, str]:
         uid = str(act.get("user", ""))
         if uid.isdigit():
             told[uid] = _kept(f"twitch:{uid}", str(act.get("name") or "A viewer")[:40], str(act.get("kind", "")),
-                              str(act.get("id", "")), int(act.get("bits") or 0))
+                              str(act.get("id", "")), int(act.get("bits") or 0), str(act.get("part", "")))
     return told
 
 
