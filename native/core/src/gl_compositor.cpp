@@ -10,6 +10,7 @@
 #include "compose_math.h"
 #include "memory_cap.h"
 #include "face_finder.h"
+#include "gl_face_draw.h"
 #include "gl_face_snap.h"
 #include "gl_internal.h"
 #include "gl_person.h"
@@ -341,6 +342,12 @@ struct Renderer {
             if (shown.part) {
                 face::faces_place(face_scene, shown.part, face_parent, face_corners(q, canvas_w, canvas_h));
             } else if (shown.source) {
+                if (dev.comp.face_leaf.size() > 64) dev.comp.face_leaf.clear();
+                sc::face::LeafSpot &leaf = dev.comp.face_leaf[{shown.source, face_scene}];
+                for (int n = 0; n < 3; ++n) {
+                    leaf.u[n] = static_cast<float>(q[n].u);
+                    leaf.v[n] = static_cast<float>(q[n].v);
+                }
                 find_faces(shown.source, p, q, canvas_w, canvas_h);
             }
         }
@@ -820,11 +827,125 @@ struct Renderer {
         return 0;
     }
 
-    void draw_items(const sc_item *items, int count, GLuint fbo, int width, int height) {
+    // What a list draws on faces before its item `before` (sc_source_draws_faces, face_draw.h).
+    void draw_faces(const std::vector<sc_face_draw> &faces, int before, int width, int height) {
+        for (const sc_face_draw &f : faces) {
+            if (f.before == before) draw_face(f, width, height);
+        }
+    }
+
+    // A camera's picture as it comes (none of its leaf's filters), also one the engine draws turned (a phone).
+    bool camera_piece(uint64_t camera, Piece &p) {
+        sc_item it = {};
+        it.source = camera;
+        const bool was = in_drawn;
+        in_drawn = false;
+        const bool ok = camera && piece_for(it, p) && p.texture;
+        in_drawn = was;
+        return ok;
+    }
+
+    void draw_face(const sc_face_draw &f, int width, int height) {
+        auto &comp = dev.comp;
+        const auto leaf = comp.face_leaf.find({f.camera, f.scene});
+        Piece camera;
+        const bool seen = leaf != comp.face_leaf.end() && camera_piece(f.camera, camera);
+        if (!seen && f.kind != SC_FACE_PAINT) return;
+        if (!face_art_ready(dev)) return;
+        FaceArt &art = *comp.face_art;
+        sc::face::Shape &shape = art.shape;
+        sc::face::Numbers n = sc::face::numbers_for(f, f.kind, static_cast<float>(width), static_cast<float>(height));
+        if (seen) {
+            n.k[2][3] = camera.premul ? 1.0f : 0.0f;
+            set4(n.k[3], camera.yuv[0], camera.yuv[1], camera.yuv[2], camera.planar);
+            set4(n.k[4], camera.pic_w, camera.pic_h, 0, 0);
+        }
+        GLuint textures[4] = {};
+        if (f.kind == SC_FACE_PAINT) {
+            const auto art_found = comp.sources.find(f.picture);
+            if (art_found == comp.sources.end() || !art_found->second.texture.id || art_found->second.planar) return;
+            Piece paint;
+            sc_item it = {};
+            it.source = f.picture;
+            if (!piece_for(it, paint)) return;
+            sc::face::ToCamera to;
+            if (seen) to = sc::face::to_camera(f, leaf->second);
+            if (!to.ok) n.k[1][0] = 0;  // no light without the camera
+            sc::face::paint_shape(f, to, shape);
+            n.k[1][3] = paint.premul ? 1.0f : 0.0f;
+            textures[0] = paint.texture;
+            textures[1] = to.ok ? camera.texture : paint.texture;
+        } else if (f.kind == SC_FACE_PARTS) {
+            sc::face::parts_shape(f, sc::face::to_camera(f, leaf->second), shape);
+            textures[1] = camera.texture;
+        } else if (f.kind == SC_FACE_HIDE) {
+            PersonViews person;
+            const bool found = find_person(f.camera, camera, false, 0, sc::face::ROOM_STEADY, person);
+            if (!found || !person.mask || !person.found) return;
+            set4(n.k[5], person.map[0], person.map[1], person.map[2], person.map[3]);
+            set4(n.k[6], 1.0 / 256, 1.0 / 144, 0, 0);
+            textures[1] = camera.texture;
+            textures[2] = person.mask;
+            FaceArt::Room &room = art.rooms[f.camera];
+            room.used = seconds_steady();
+            const int pic_w = camera.planar ? camera.pic_w : camera.tex_w;
+            const int pic_h = camera.planar ? camera.pic_h : camera.tex_h;
+            const double k = std::min(1.0, double(sc::face::ROOM_SIDE) / std::max(1, std::max(pic_w, pic_h)));
+            const int w = std::max(2, static_cast<int>(pic_w * k)), h = std::max(2, static_cast<int>(pic_h * k));
+            if (!comp.frame || room.frame != comp.frame) {  // once a frame, also with two canvases
+                room.frame = comp.frame;
+                GLint was = 0;
+                glGetIntegerv(GL_FRAMEBUFFER_BINDING, &was);
+                bool ok = true;
+                if (room.target.width() != w || room.target.height() != h) ok = new_room(room.target, w, h);
+                if (ok) {
+                    bind_target(room.target.fbo, w, h);
+                    sc::face::Numbers add = n;
+                    set4(add.k[0], w, h, sc::face::DRAW_ROOM, 1);
+                    sc::face::whole_shape(static_cast<float>(w), static_cast<float>(h), shape);
+                    face_art_draw(dev, shape, add, textures);
+                    glBindTexture(GL_TEXTURE_2D, room.target.texture.id);
+                    glGenerateMipmap(GL_TEXTURE_2D);
+                }
+                bind_target(static_cast<GLuint>(was), width, height);
+                if (!ok) {
+                    art.rooms.erase(f.camera);
+                    set_compositor_state(dev);
+                    return;
+                }
+            }
+            textures[3] = room.target.texture.id;
+            sc::face::leaf_shape(f, leaf->second, shape);
+        } else {
+            return;
+        }
+        face_art_draw(dev, shape, n, textures);
+        set_compositor_state(dev);
+    }
+
+    // A room's own picture, see-through, with its smaller copies.
+    bool new_room(Target &out, int width, int height) {
+        if (make_target(width, height, out) != SC_OK) return false;
+        glBindTexture(GL_TEXTURE_2D, out.texture.id);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1000);  // all of them (sampling() keeps to the first)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glGenerateMipmap(GL_TEXTURE_2D);
+        return true;
+    }
+
+    void draw_items(const sc_item *items, int count, GLuint fbo, int width, int height,
+                    const std::vector<sc_face_draw> *faces = nullptr) {
         bind_target(fbo, width, height);
         glClearColor(0, 0, 0, 0);
         glClear(GL_COLOR_BUFFER_BIT);
-        for (int i = first_shown(items, count, width, height); i < count; ++i) draw_item(items[i], width, height);
+        int i = first_shown(items, count, width, height);
+        for (; i < count; ++i) {
+            if (faces) draw_faces(*faces, i, width, height);
+            draw_item(items[i], width, height);
+        }
+        if (faces) draw_faces(*faces, count, width, height);
     }
 
     void draw_scene(const sc_scene &scene, GLuint fbo, int width, int height) {
@@ -841,7 +962,7 @@ struct Renderer {
                 if (code != SC_OK) return code;
             }
             in_drawn = true;
-            draw_items(d.items.data(), static_cast<int>(d.items.size()), t.fbo, t.width(), t.height());
+            draw_items(d.items.data(), static_cast<int>(d.items.size()), t.fbo, t.width(), t.height(), &d.faces);
             in_drawn = false;
             d.dirty = false;
             (void)id;
@@ -1055,6 +1176,7 @@ int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint
         return SC_OK;
     }
     person_rest(dev);   // the Background filter's person finder, once no picture has used it for a while
+    face_art_rest(dev, seconds_steady());
     face_collect(dev);  // the face finder's copies the card has finished, before drawing new ones
     set_compositor_state(dev);
     Renderer r(dev, *snap, time);
@@ -1159,6 +1281,7 @@ SC_API void sc_device_destroy(sc_device *device) {
         Current current(*device->context);
         if (current.ok()) {
             person_release(*device);
+            face_art_release(*device);
             drop_program(device->comp.program);
             drop_program(device->comp.transition);
             drop_program(device->comp.nv12);
@@ -1411,6 +1534,11 @@ SC_API int sc_source_hold(sc_device *device, uint64_t id, uint64_t source, uint6
 }
 
 SC_API int sc_source_draws(sc_device *device, uint64_t id, int width, int height, const sc_item *items, int count) {
+    return sc_source_draws_faces(device, id, width, height, items, count, nullptr, 0);
+}
+
+SC_API int sc_source_draws_faces(sc_device *device, uint64_t id, int width, int height, const sc_item *items, int count,
+                                 const sc_face_draw *faces, int face_count) {
     return device_call(device, "sc_source_draws", [&]() -> int {
         if (!id) return fail(SC_ERR_ARGUMENT, "sc_source_draws: no id");
         if (count < 0 || width <= 0 || height <= 0) {
@@ -1419,10 +1547,13 @@ SC_API int sc_source_draws(sc_device *device, uint64_t id, int width, int height
         }
         if (width > 8192 || height > 8192 || count > 4096 || (count > 0 && !items))
             return fail(SC_ERR_ARGUMENT, "sc_source_draws: too big, or no items");
+        if (face_count < 0 || face_count > 64 || (face_count > 0 && !faces))
+            return fail(SC_ERR_ARGUMENT, "sc_source_draws: too many faces, or none");
         Drawn &d = device->comp.drawn[id];
         d.width = width;
         d.height = height;
         d.items.assign(items, items + count);
+        d.faces.assign(faces, faces + face_count);
         for (sc_item &it : d.items) {
             it.part = 0;
             it.effects = -1;

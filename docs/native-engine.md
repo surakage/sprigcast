@@ -614,6 +614,18 @@ drawn at 256 x 144 and read back without waiting (`gl_person.cpp`), one calm thr
 back up as a texture. 30 masks a second when one takes about 4 ms or less, else 15; over 40 ms the filter leaves the
 picture as it is. Nothing runs, and nothing is kept, while no picture uses the filter.
 
+**Drawing on faces** (every system; Critter Faces): a `Drawn` may also hold `face_paint` (a flat face map stretched
+over the 468 points of the face finder's mesh, taking the real face's light), `face_parts` (the camera's own eyes, brows
+and lips, wherever the points put them, the skin round them tinted) and `hide_person` (everyone on that camera leaf
+covered with the room behind them). They go with the list (`sc_engine_source_draws_faces`), each before one of its
+pictures; `drawn.FACES` says whether the engine has them, and without it they do nothing. `src/face_draw.h` makes the
+triangles for both compositors, `src/shader_face.h` has the shaders, written twice (HLSL and GLSL): change one, change
+the other. A list with parts or a hidden person is drawn again with each new picture of its camera. The room is learned
+where nobody is, at 960 pixels a side at most, and guessed from round it where it was never seen; it goes 10 s after
+the last use. Finding the person is the Backdrop filter's own finder. The camera is read before its leaf's filters.
+`src/face_map.h` is made by `native/core/tools/make_face_map.py` from MediaPipe's canonical face model (Apache 2.0).
+Checked by `tests/test_native_face_draw.py`.
+
 **One copy less for each stream picture** (Mac and Linux): a linked writer copies a finished frame straight from the
 pixel buffer it came back in; the engine makes a copy of its own only when Python takes the frame too.
 `SPRIGCAST_COPY_STREAM_PICTURES_TWICE=1` brings the old way back.

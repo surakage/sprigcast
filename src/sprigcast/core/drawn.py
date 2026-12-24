@@ -14,6 +14,13 @@ with a QPainter (Drawn.picture), the way the plugin painted it before.
     d.fill((38, 30, 26, 240), x, y, w, h)                    # a box of one colour
     return d
 
+On faces (while FACES is True), with a face from core/faces.py asked for with detail:
+
+    d.face_paint("fox", face_map_qimage, face, points)        # a flat face map stretched over the face
+    d.hide_person(face)                                      # the streamer covered with the room behind them...
+    d.image("tomato", tomato_qimage, x, y, w, h)
+    d.face_parts(face, points, tint=(226, 72, 58))           # ...and their own live eyes and mouth on the fruit
+
 Art is told apart by its key and its QImage's cacheKey: a new picture under the same key is sent again.
 Transforms: translate, rotate and scale in any order, as long as a picture isn't skewed (scale then rotate keeps
 it a rectangle). A clip box is in the box's own units and is kept for pictures that aren't turned.
@@ -28,6 +35,10 @@ import numpy as np
 
 ENGINE = False  # the native engine draws lists (render/native_bridge.py sets it): plugins may hand one over
 MARQUEE = False  # ...and slides a list's moving part itself (Engine.source_marquee, Oak PR 1595): see Marquee
+
+
+FACES = False  # ...and draws on faces: Drawn.face_paint, face_parts and hide_person do nothing without it
+FACE_POINTS = 468
 
 
 def slides() -> bool:
@@ -56,6 +67,27 @@ class Place:
     transform: tuple[float, float, float, float, float, float]
     opacity: float
     clip: tuple[float, float, float, float] | None
+
+
+@dataclass
+class OnFace:
+    """Something drawn on a face, or for one (sprigcore.FACE_PAINT, FACE_PARTS or FACE_HIDE), before the list's
+    place number `before`."""
+
+    kind: int
+    before: int
+    camera: str
+    canvas: str
+    points: np.ndarray             # 468 x (x, y, z) in the source's box (a hidden person: the leaf's 4 corners)
+    seen: np.ndarray | None        # the same points on the camera's leaf, 0 to 1
+    skin: float
+    opacity: float
+    key: str = ""
+    image: object = None
+    light: float = 0.0
+    soft: float = 0.0
+    tint: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    amount: float = 0.0
 
 
 _SOLID: dict[tuple, object] = {}
@@ -109,6 +141,7 @@ class Drawn:
     def __init__(self, width: int, height: int):
         self.width, self.height = int(width), int(height)
         self.places: list[Place] = []
+        self.faces: list[OnFace] = []
         self._transform = _IDENTITY
         self._opacity = 1.0
         self._clip: tuple[float, float, float, float] | None = None
@@ -176,6 +209,51 @@ class Drawn:
     def fill(self, rgba: tuple[int, int, int, int], x: float, y: float, w: float, h: float) -> None:
         r, g, b, a = (int(v) for v in rgba)
         self.image(f"fill:{r},{g},{b},{a}", solid((r, g, b, a)), x, y, w, h, (1, 1, 2, 2))
+
+    # On faces -------------------------------------------------------------------------------------------------
+
+    def face_paint(self, key: str, image, face: dict, points, opacity: float = 1.0, light: float = 0.4) -> None:
+        """`image` (a QImage, drawn on the flat face map: 1024 x 1024 is plenty) stretched over the face: `points` is
+        its 468 (x, y, z) in the current coordinates (face["mesh"], steadied). `light`: how strongly the paint takes
+        the real face's light and shadow (0 flat)."""
+        if image is not None:
+            self._on_face(1, face, points, opacity, key=key, image=image, light=float(light))
+
+    def face_parts(self, face: dict, points, tint: tuple[float, float, float] = (0, 0, 0), amount: float = 1.0,
+                   soft: float = 0.07, opacity: float = 1.0) -> None:
+        """The camera's own eyes with their brows, and lips, live, at `points` (which may be moved or made bigger:
+        they go along). The skin round them turns to `tint` (0 to 255) by `amount`; `soft`: how wide the edge fades,
+        a share of the distance between the eyes. The camera as it comes, before its leaf's colour filters."""
+        self._on_face(2, face, points, opacity, soft=float(soft), amount=float(amount),
+                      tint=tuple(max(0.0, min(1.0, float(v) / 255.0)) for v in tint[:3]))
+
+    def hide_person(self, face: dict, opacity: float = 1.0) -> None:
+        """Everyone on the face's camera leaf covered with the room behind them, on what's drawn below this source."""
+        leaf = face.get("leaf")
+        if leaf is None or len(leaf) != 4:
+            return
+        self._on_face(3, face, [(x * self.width, y * self.height, 0.0) for x, y in leaf], opacity)
+
+    def _on_face(self, kind: int, face: dict, points, opacity: float, **more) -> None:
+        opacity = max(0.0, min(1.0, float(opacity) * self._opacity))
+        camera, canvas = face.get("source"), face.get("canvas")
+        if not FACES or not camera or not canvas or opacity <= 0.0:
+            return
+        spots = np.array(points, np.float32)
+        seen = None
+        if kind != 3:
+            mesh = (face.get("local") or {}).get("mesh")
+            seen = np.asarray(() if mesh is None else mesh, np.float32)
+            if spots.shape != (FACE_POINTS, 3) or seen.shape != (FACE_POINTS, 3):
+                return
+            seen = seen[:, :2]
+            a, b, c, d, e, f = self._transform
+            x, y = spots[:, 0].copy(), spots[:, 1].copy()
+            spots[:, 0], spots[:, 1] = a * x + c * y + e, b * x + d * y + f
+        if not np.isfinite(spots).all():
+            return
+        self.faces.append(OnFace(kind, len(self.places), str(camera), str(canvas), spots, seen,
+                                 float(face.get("skin") or 0.0), opacity, **more))
 
     # QPainter's names, so a plugin's paint() can draw into a Drawn as it painted into a QImage -----------------
 
@@ -256,9 +334,11 @@ class Drawn:
     def items(self) -> list[tuple[str, object, float, float, float, float, float, tuple[int, int, int, int], float]]:
         """Each picture as the engine draws it: (key, image, x, y (its box's top left, unturned), width, height,
         rotation in degrees about its middle, crop (left, top, right, bottom pixels of the picture), opacity).
-        Pictures clipped away entirely are left out."""
+        Pictures clipped away entirely are left out (`shown`: how many are in before each place)."""
         out = []
+        self.shown = shown = []
         for place in self.places:
+            shown.append(len(out))
             iw, ih = place.image.width(), place.image.height()
             sx, sy, sw, sh = place.src if place.src else (0.0, 0.0, float(iw), float(ih))
             a, b, c, d, e, f = place.transform
@@ -289,6 +369,7 @@ class Drawn:
             if iw - whole[0] - whole[2] <= 0 or ih - whole[1] - whole[3] <= 0:
                 continue
             out.append((place.key, place.image, x, y, width, height, rotation, tuple(whole), place.opacity))
+        shown.append(len(out))
         return out
 
 

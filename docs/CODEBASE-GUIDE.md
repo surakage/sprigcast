@@ -347,6 +347,7 @@ Only needed if you want to change how frames or sound are processed. Read
 | `mixer.cpp`, `capture.cpp`, `playback.cpp` | Sound: mixing, capture devices, headphones. |
 | `nv12.cpp`, `writer.cpp` | Making encoder pictures, encoding, writing files and streams. |
 | `segmenter.cpp`; `person_finder.cpp`, `gl_person.cpp` | The person finder behind the Background filter (remove, blur or replace the room): on the graphics card on Windows, on the processor on Macs and Linux. |
+| `face_finder.cpp`; `face_draw.h`, `face_art.cpp` / `gl_face_draw.cpp` | Finding faces on a camera; drawing paint, live eyes and mouth, or the room over the person (Critter Faces). |
 | `shader_*.h` | Small programs that run on the graphics card. |
 
 The engine is built on GitHub (`.github/workflows/core.yml` and the build workflows); building it yourself needs

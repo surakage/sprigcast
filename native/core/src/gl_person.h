@@ -12,6 +12,7 @@ namespace sc::gl {
 
 struct PersonViews {
     GLuint mask = 0;                // R8, 1 = the person; the model's size
+    bool found = false;             // a mask has come back (before that `mask` is empty: nobody)
     GLuint room = 0;                // the room blurred without the person (asked for), else 0
     float map[4] = {1, 1, 0, 0};    // the picture's u, v into the mask's: uv * map.xy + map.zw
 };
