@@ -31,7 +31,7 @@ import numpy as np
 SHOWS = (
     ("rain", "Rain Shower", "", 8.0, 50, "Rain pours down the whole screen"),
     ("storm", "Thunderstorm", "", 9.0, 100, "Dark clouds, heavy rain, and lightning strikes the spot"),
-    ("fireworks", "Fireworks", "", 9.5, 100, "Fireworks burst all over the screen in many colours"),
+    ("fireworks", "Fireworks", "", 9.5, 100, "Fireworks burst all over the screen in many colors"),
     ("blizzard", "Blizzard", "", 9.0, 100, "Snow blows across and frost creeps in from the edges"),
     ("gust", "Autumn Gust", "", 7.0, 50, "A gust blows leaves tumbling across the screen"),
     ("confetti", "Confetti Party", "", 7.0, 50, "Confetti cannons go off from both corners"),
