@@ -48,6 +48,16 @@ MENU_STYLE = (
 )
 
 
+FLAT_RADIUS = 12
+
+
+def flat_style() -> str:
+    """Added to a flat menu's sheet (built when used: the theme's colours change on Apply)."""
+    return ("QMenu { padding: 0px 0px 6px 0px; border-radius: 12px; }"
+            f"QMenu::item {{ border-radius: 0px; padding-top: 7px; padding-bottom: 7px; }}"
+            f"QMenu::separator {{ height: 1px; background: {theme.PANE_LINE}; margin: 0px; }}")
+
+
 COMPACT_STYLE = f"QMenu::item {{ padding: 3px 29px 3px {PAD_LEFT - 1}px; }} QMenu::separator {{ margin: 3px 8px; }}"
 
 
@@ -163,6 +173,7 @@ class V1Menu(QMenu):
     """A menu that draws group headings, key caps and the submenu ›, as the V1 mockup."""
 
     heading_left = PAD_LEFT
+    flat = False  # (0.8 flat, Petal pc-08 menus) set_flat: one edge, radius 12, headings as tinted bars
 
     def __init__(self, title: str = "", parent: QWidget | None = None):
         super().__init__(title, parent)
@@ -187,6 +198,14 @@ class V1Menu(QMenu):
             super().addMenu(sub)
             return sub
         return super().addMenu(*args)
+
+    def set_flat(self) -> None:
+        """(0.8 flat, Petal pc-08: "one panel one edge (radius 12), 1 px line between groups, picked row raised +
+        tick right") rows and lines reach the menu's edge; a heading is a tinted title bar in Title Case."""
+        if self.flat:
+            return
+        self.flat = True
+        self.setStyleSheet(self.styleSheet() + flat_style())
 
     def heading(self, text: str, before: QAction | None = None) -> QAction:
         """A small group heading (RECORDINGS, SETTINGS…): not an entry, it can't be picked."""
@@ -325,7 +344,8 @@ class V1Menu(QMenu):
         under.setRenderHint(QPainter.RenderHint.Antialiasing)
         under.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
         under.setBrush(QColor(theme.PANEL))
-        under.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 16, 16)
+        radius = FLAT_RADIUS if self.flat else 16
+        under.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
         under.end()
         super().paintEvent(event)
         p = QPainter(self)
@@ -416,6 +436,9 @@ class V1Menu(QMenu):
                    plain_words(action.text()))
 
     def _paint_heading(self, p: QPainter, r: QRectF, text: str) -> None:
+        if self.flat:
+            self._paint_bar(p, r, text)
+            return
         # Over the disabled row Qt drew: the panel's fill, then the small uppercase words at its foot.
         p.fillRect(r, QColor(theme.PANEL))
         font = QFont(self.font())
@@ -426,6 +449,29 @@ class V1Menu(QMenu):
         p.setPen(QColor(theme.LABEL))
         p.drawText(r.adjusted(self.heading_left, 0, -PAD_RIGHT, -3),
                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, plain_words(text).upper())
+
+    def _paint_bar(self, p: QPainter, r: QRectF, text: str) -> None:
+        """A flat menu's heading: a tinted bar edge to edge with a line under it (and over it, past the top), its
+        words bold in Title Case; the menu's round corners are kept."""
+        from PySide6.QtGui import QPainterPath
+
+        p.save()
+        edge = QPainterPath()
+        edge.addRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), FLAT_RADIUS - 1, FLAT_RADIUS - 1)
+        p.setClipPath(edge)
+        p.fillRect(r, QColor(theme.PANEL))
+        p.fillRect(r, QColor(theme.PANE_TITLE))
+        p.fillRect(QRectF(r.left(), r.bottom() - 0.0, r.width(), 1), QColor(theme.PANE_LINE))
+        if r.top() > 2:
+            p.fillRect(QRectF(r.left(), r.top() - 1, r.width(), 1), QColor(theme.PANE_LINE))
+        p.restore()
+        font = QFont(self.font())
+        font.setPixelSize(13)
+        font.setWeight(QFont.Weight.ExtraBold)
+        p.setFont(font)
+        p.setPen(QColor(theme.TEXT_BRIGHT))
+        p.drawText(r.adjusted(PAD_LEFT + 2, 0, -PAD_RIGHT, 0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   plain_words(text))
 
     def _paint_caps(self, p: QPainter, r: QRectF, caps: list[str]) -> None:
         font = self._cap_font()
