@@ -753,9 +753,17 @@ struct Renderer {
         } else if (f.kind == SC_FACE_PARTS) {
             face::parts_shape(f, face::to_camera(f, leaf->second), shape);
             textures[1] = camera.view;
-        } else if (f.kind == SC_FACE_BEAUTY) {
-            face::beauty_shape(f, face::to_camera(f, leaf->second), shape, n);
+        } else if (f.kind == SC_FACE_BEAUTY || f.kind == SC_FACE_WARP) {
+            const face::ToCamera to = face::to_camera(f, leaf->second);
             textures[1] = camera.view;
+            if (f.kind == SC_FACE_WARP) {  // the picture round the face, stretched to join up
+                face::Numbers round = n;
+                round.k[0][2] = face::DRAW_PARTS;
+                round.k[1][2] = 0;  // no tint
+                face::round_shape(f, to, leaf->second, shape);
+                face_art_draw(dev, shape, round, textures);
+            }
+            face::beauty_shape(f, to, leaf->second, shape, n);
         } else if (f.kind == SC_FACE_HIDE) {
             SegmentViews person;
             const bool found = find_person(f.camera, camera, false, 0, face::ROOM_STEADY, person);
