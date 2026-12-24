@@ -48,13 +48,13 @@ MOON = "#dfeee6"
 
 FAMILIES = list(style.OWN_FONT)  # Nunito, then this system's own (core/system_fonts.py)
 LOOK_BASE = {"text_color": TEXT, "card_color": CARD, "accent_color": ACCENT, "corners": "leaf"}
-PLAIN = style.resolve({}, LOOK_BASE)
+PLAIN = style.resolve({}, LOOK_BASE, calendar=True)
 SMALL_PARTS = ("label", "date", "line")  # what "hide:" calls the small words
 
 
 def look_of(settings: dict[str, Any]) -> style.Style:
     """The card's look from a plugin's settings (cached: free to ask every frame)."""
-    return style.resolve(settings, LOOK_BASE)
+    return style.resolve(settings, LOOK_BASE, calendar=True)
 
 
 def _badge_shown(look: style.Style, art: bool = False) -> bool:
@@ -276,6 +276,11 @@ def card_width(widest: list[Words], look: style.Style | None = None) -> int:
         if words.small and _small_shown(look):
             need = max(need, QFontMetricsF(small).horizontalAdvance(cased(words.small, look.small_case)) + 2)
     art = any(words.art for words in widest)
+    from sprigcast.core import medal_card
+
+    if medal_card.wanted(look):  # the medal and its ring take the left; the words are fitted to what is left
+        left, right = medal_card.side_room(H)
+        return int(max(LEAST_W, min(MOST_W, round(left + need * 0.86 + right))))
     return int(max(LEAST_W, min(MOST_W, round(_words_left(look, art) + need + _words_right(look, art)))))
 
 
@@ -321,7 +326,7 @@ def _leaf(base, tip, bulge: float):
 
 
 def _badge(p, cx: float, cy: float, kind: str, accent: str = ACCENT, openness: float = 1.0,
-           shape: str = "round") -> None:
+           shape: str = "round", disc: bool = True) -> None:
     """The round badge: a sprig (SprigCast's mark), or a sun by day and a moon by night for the clock. A look's
     "badge: square" draws it square with an accent edge, like the pixel frame's tag."""
     import math
@@ -335,7 +340,9 @@ def _badge(p, cx: float, cy: float, kind: str, accent: str = ACCENT, openness: f
         kind = kind[:-6]
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(BADGE_QUIET if quiet else BADGE_FILL))
-    if shape == "square":
+    if not disc:  # (the medallion card draws its own disc: core/medal_card.py)
+        pass
+    elif shape == "square":
         p.setPen(QPen(QColor(QUIET) if quiet else style.qcolor(accent), 4))
         p.drawRect(QRectF(cx - r + 2, cy - r + 2, 2 * r - 4, 2 * r - 4))
         p.setPen(Qt.PenStyle.NoPen)
@@ -648,7 +655,12 @@ def body(p, width: float, height: float, look: style.Style | None, detail: float
     if look.rivets and (card.alpha() or look.card_image):
         _rivets(p, x, y, w, h, look)
     if look.season and card.alpha():
-        _season_touches(p, shape, x, y, w, h, look)
+        from sprigcast.core import medal_card
+
+        # (user 2026-12-24 "remove the snow on the top and just make the card itself ... represent the seasons") a
+        # list card (Goal Tracker) shows its season in its colours and line; the old toppers stay on a hand-made frame
+        if not medal_card.wanted(look):
+            _season_touches(p, shape, x, y, w, h, look)
     return x, y, w, h, card, ink, look
 
 
@@ -730,6 +742,10 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
 
     from sprigcast.core import painted
 
+    from sprigcast.core import medal_card
+
+    if medal_card.wanted(look):  # (user 2026-12-24) the medallion card: a medal, its ring, a bar with the words
+        return medal_card.paint(width, H, medal_card.from_words(words, look), look, detail)
     image, p = painted.canvas(width, H, detail)
     x, y, w, h, card, ink, look = body(p, width, H, look, detail, text_colour, card_colour)
     accent = look.accent
