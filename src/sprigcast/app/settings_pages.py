@@ -698,7 +698,7 @@ class SimplePages:
 
         self.tier = _TierLabel(tr("Checking…"))
         self.tier.setObjectName("valueChip")
-        self.optimize_button = _pill("Optimize again")
+        self.optimize_button = _pill("Optimize again", theme.APPLY_COLORS)  # (0.8 flat) sky blue: it runs a test
         self.optimize_button.setToolTip(tr("Check this PC and pick stream and recording settings that fit it"))
         self.optimize_button.setEnabled(not (self.streaming or self.recording))
         self.optimize_button.clicked.connect(self._optimize)
