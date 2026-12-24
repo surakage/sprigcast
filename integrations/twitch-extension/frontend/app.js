@@ -293,7 +293,7 @@ function walkerHero() {
   return el("div", { class: "card hero" }, now
     ? el("div", { class: "walking" }, portrait(now, state.walker.glimmer, { alt: "" }, true),
          el("div", {}, el("small", { class: "quiet" }, "You walk as"),
-            el("b", { class: "big" }, `${now.name}${state.walker.glimmer ? " ✦" : ""}`)))
+            el("b", { class: "big" }, `${now.name}${state.walker.glimmer ? "\u00a0✦" : ""}`)))
     : el("b", {}, "Chat while the stream is live and you'll walk in."));
 }
 
@@ -517,7 +517,7 @@ function drawHome(view, tabs) {
     if (now) {
       view.append(snippet("walker", "Your Walker", el("div", { class: "walking" },
         portrait(now, state.walker.glimmer, { alt: "" }, true),
-        el("b", { class: "big" }, `${now.name}${state.walker.glimmer ? " ✦" : ""}`))));
+        el("b", { class: "big" }, `${now.name}${state.walker.glimmer ? "\u00a0✦" : ""}`))));
     }
   }
   if (has_.has("dex") && state.linked && state.journal) {
