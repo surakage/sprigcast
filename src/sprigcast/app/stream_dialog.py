@@ -711,11 +711,11 @@ class StreamPage(QWidget):
         ll = QHBoxLayout(let_row)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(10)
-        let_label = QLabel(tr("Let Twitch choose"))  # (a switch's words, as the mockup writes them)
+        let_label = QLabel(tt("Let Twitch choose"))  # (Petal 410) Title Case, its switch at the row's right edge
         let_label.setObjectName("streamStrong")
         ll.addWidget(let_label)
-        ll.addWidget(self.let_twitch)
         ll.addStretch(1)
+        ll.addWidget(self.let_twitch)
         form.addRow(let_row)
         form.addRow(tt("Bandwidth"), self._auto_row(self.enhanced_kbps_auto, self.enhanced_kbps, 8000))
         self._tracks_row = self._auto_row(self.enhanced_tracks_auto, self.enhanced_tracks, 3)

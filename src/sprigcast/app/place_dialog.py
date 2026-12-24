@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QFormLayout, QHBoxLay
 from sprigcast.app import icons, platform_logos, theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import PILL_SHAPE, PRIMARY_PILL, CardDialog
-from sprigcast.app.stream_dialog import CONNECTED_CHIP, EXPIRED_CHIP, PAGE_STYLE, Segment, StreamPage, _short_name
+from sprigcast.app.stream_dialog import PAGE_STYLE, Segment, StreamPage, _short_name
 from sprigcast.core.lang import tr, tt
 from sprigcast.core.scene import SceneCollection
 
@@ -26,6 +26,11 @@ EXPERT = "settings/expert"  # (settings_window.EXPERT: the same Expert settings 
 WIDE = 1040  # every place and both pages, so switching never changes the window's width
 SERVER_LEAST = 220
 LABEL_W, FIELD_W, CANVAS_W, EXTRA_W = 96, 120, 232, 206  # the mockup's label column, number boxes and canvas switch
+
+
+# (0.8 flat) whose account it is: a quiet outline chip, its words green (amber when Twitch turned down renewing it)
+QUIET_CHIP = ("QLabel {{ background: transparent; color: {ink}; border: 1px solid {ink};"
+              " border-radius: 15px; padding: 4px 13px; font-weight: 800; }}")
 
 
 def _room() -> int:
@@ -146,6 +151,7 @@ class PlaceDialog(CardDialog):
         self.panes: dict = {}
         self.tab = "stream"
         self._saving = self._kept = False
+        self._flat_look(hero, foot)
         self.show_tab(tab or self._first_tab())
         # (user 2026-12-10: signing in to YouTube clipped Picture and Save) the form changes after it opens (the
         # account chip, Sign Out, a sign-in error): fit the card again whenever its rows ask for new room
@@ -239,6 +245,192 @@ class PlaceDialog(CardDialog):
         font.setWeight(font.Weight.Black)
         page.hero.setFont(font)
 
+    def _flat_look(self, hero, foot) -> None:
+        """(0.8 flat, Petal pc-08 dest.js) a head bar (logo, name, account chip, Active, Test Only, Close) over a
+        hairline, the tab row over another, Connection | Picture split by one line, each a tinted title bar over
+        flat rows on hairlines, and a foot bar (Remove, the hint, Save) over its hairline. No card in a card."""
+        page = self.page
+        form = page.form_widget
+        groups = form.layout()
+        self.flat_shell(None)
+        line = self._head.layout()
+        groups.removeItem(hero)
+        hero.setParent(None)
+        line.addLayout(hero, 1)
+        self._hero = hero
+        groups.setSpacing(0)
+        page.live_note.setContentsMargins(24, 10, 20, 0)
+        # The tab row over its hairline
+        at = groups.indexOf(self.tabs)
+        groups.removeWidget(self.tabs)
+        bar = self._tab_bar = QWidget()
+        bar.setObjectName("placeTabs")
+        bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        bar.setStyleSheet(f"#placeTabs {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(24, 12, 20, 12)
+        row.addWidget(self.tabs)
+        row.addStretch(1)
+        groups.insertWidget(at, bar)
+        self._panes_box.setContentsMargins(0, 0, 0, 0)
+        # Flat columns: no cards, no stretch between their rows (both columns start level and keep no gaps)
+        self._columns.setSpacing(0)
+        for column in (self._left, self._right):
+            column.setSpacing(0)
+            for card in (page._connection, page.enhanced_box, page.video_box):
+                if column.indexOf(card) >= 0:
+                    column.setStretchFactor(card, 0)
+            column.addStretch(1)
+        for card in (page._connection, page.enhanced_box, page.video_box):
+            outer = card.layout()
+            for i in range(outer.count() - 1, -1, -1):
+                item = outer.itemAt(i)
+                if item.spacerItem() is not None:
+                    outer.takeAt(i)
+            outer.setContentsMargins(0, 0, 0, 12)
+            outer.setSpacing(0)
+            head = outer.itemAt(0).layout()
+            if head is not None:
+                head.setContentsMargins(24, 12, 20, 0)
+            for layout in card.findChildren(QFormLayout):
+                layout.setContentsMargins(24, 0, 20, 0)
+                layout.setVerticalSpacing(17)
+            first = outer.itemAt(1).layout() if outer.count() > 1 else None
+            if isinstance(first, QFormLayout):
+                first.setContentsMargins(24, 13 + 12, 20, 0)  # under the title bar (13 below the title) and its gap
+            card.installEventFilter(self)
+            card.setProperty("flatPlace", True)
+        self.stream_page.installEventFilter(self)
+        page._key_form.setContentsMargins(24, 17, 20, 0)
+        # (Petal 410) every row in a group the same height: a switch row as tall as a field row
+        tall = page.server.sizeHint().height()
+        for row in (page.use_account_row, page.twitch_row, page.signin_row):
+            row.setMinimumHeight(tall)
+        # the key's dots at the text's size (U+2022, not the big U+25CF)
+        page.key.setStyleSheet(page.key.styleSheet() + " QLineEdit { lineedit-password-character: 8226; }")
+        form.setStyleSheet(form.styleSheet() + "#streamCard { background: transparent; border: none; border-radius: 0px; }")
+        # The account is a row of its own: "Account", the name, then refresh and Sign Out
+        self._account_names = []
+        for box in (page.twitch_row.box, page.signin_row.layout()):
+            label = QLabel(tt("Account"))
+            label.setObjectName("streamLabel")
+            label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
+            label.setFixedWidth(LABEL_W)
+            name = QLabel()
+            name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+            box.insertWidget(0, label)
+            box.insertWidget(1, name)
+            self._account_names.append(name)
+        # The foot bar under the scrolling part, over its hairline
+        groups.removeItem(foot)
+        foot.setParent(None)
+        foot.setContentsMargins(24, 12, 20, 14)
+        bottom = self._foot = QWidget()
+        bottom.setObjectName("popCardButtons")
+        bottom.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        bottom.setStyleSheet(f"#popCardButtons {{ background: transparent; border: none; border-top: 1px solid {theme.PANE_LINE}; }}")
+        bottom.setLayout(foot)
+        self._card.layout().addWidget(bottom)
+        self._scroll.below.append((bottom, 0))
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
+
+    def _flatten_pane(self, pane) -> None:
+        """Details as flat as Stream: its section cards become columns with a tinted title bar over rows on
+        hairlines, split by one line; the signed-out line is a flat row."""
+        from sprigcast.app.card import SECTION_NAME
+
+        pane.layout().setSpacing(0)
+        outer = pane.form.layout()
+        outer.setSpacing(0)
+        side = outer.itemAt(0).layout() if outer.count() else None
+        if side is not None:
+            side.setSpacing(0)
+        for note in (pane.waiting_note, getattr(pane, "dual_note", None)):
+            if note is not None:
+                note.setContentsMargins(24, 8, 20, 8)
+        for frame in pane.findChildren(QWidget, SECTION_NAME):
+            frame.setStyleSheet(f"#{SECTION_NAME} {{ background: transparent; border: none; border-radius: 0px; }}")
+            box = frame.layout()
+            titled = box.count() and isinstance(box.itemAt(0).widget(), QLabel) and box.itemAt(0).widget().objectName() == "sectionTitle"
+            box.setContentsMargins(24, 12 if titled else 16, 20, 14 if titled else 16)
+            box.setSpacing(17)
+            if titled:
+                box.insertSpacing(1, 8)  # the title bar's bottom 13 px below the title, then the rows
+            frame.setProperty("flatSection", bool(titled))
+            frame.installEventFilter(self)
+
+    def _paint_section(self, frame: QWidget) -> None:
+        from PySide6.QtGui import QColor, QPainter
+
+        painter = QPainter(frame)
+        line = QColor(theme.PANE_LINE)
+        box = frame.layout()
+        title = box.itemAt(0).widget()
+        band = title.geometry().bottom() + 13
+        painter.fillRect(0, 0, frame.width(), band, QColor(theme.PANE_TITLE))
+        painter.fillRect(0, band, frame.width(), 1, line)
+        if frame.x() > 0:
+            painter.fillRect(0, 0, 1, frame.height(), line)
+        rows = []
+        for i in range(2, box.count()):
+            item = box.itemAt(i)
+            if item.spacerItem() is not None or item.geometry().height() <= 0:
+                continue
+            if item.widget() is not None and not item.widget().isVisible():
+                continue
+            g = item.geometry()
+            rows.append((g.top(), g.bottom()))
+        for (_, end), (start, _) in zip(rows, rows[1:]):
+            painter.fillRect(24, (end + start) // 2, frame.width() - 44, 1, line)
+        painter.end()
+
+    def _paint_flat(self, widget: QWidget) -> None:
+        """A flat column's tinted title bar and the hairlines between its rows; the line between the columns."""
+        from PySide6.QtGui import QColor, QPainter
+
+        painter = QPainter(widget)
+        line = QColor(theme.PANE_LINE)
+        if widget is self.stream_page:  # the line between the columns, below the cards too
+            right = self.page.video_box
+            if self._right.indexOf(right) >= 0 and right.isVisible():
+                painter.fillRect(right.x(), 0, 1, widget.height(), line)
+            return
+        head = widget.layout().itemAt(0).layout()
+        band = head.geometry().bottom() + 13 if head is not None else 0
+        painter.fillRect(0, 0, widget.width(), band, QColor(theme.PANE_TITLE))
+        painter.fillRect(0, band, widget.width(), 1, line)
+        if widget.y() > 0:
+            painter.fillRect(0, 0, widget.width(), 1, line)
+        if widget.x() > 0:  # (Petal 410) the right column's divider runs through its title bar, as on Details
+            painter.fillRect(0, 0, 1, widget.height(), line)
+        rows = []
+        for layout in widget.findChildren(QFormLayout):
+            owner = layout.parentWidget()
+            if owner is None or not owner.isVisible():
+                continue
+            for r in range(layout.rowCount()):
+                top = bottom = None
+                field = layout.itemAt(r, QFormLayout.ItemRole.FieldRole) or layout.itemAt(r, QFormLayout.ItemRole.SpanningRole)
+                if field is None or (field.widget() is not None and not field.widget().isVisible()):
+                    continue  # (a hidden field's empty "" label is no row)
+                for role in (QFormLayout.ItemRole.LabelRole, QFormLayout.ItemRole.FieldRole, QFormLayout.ItemRole.SpanningRole):
+                    item = layout.itemAt(r, role)
+                    shown = item is not None and (item.widget() is None or item.widget().isVisible())
+                    if not shown or item.geometry().height() <= 0:
+                        continue
+                    g = item.geometry()
+                    y0 = owner.mapTo(widget, g.topLeft()).y() if owner is not widget else g.top()
+                    top = y0 if top is None else min(top, y0)
+                    bottom = y0 + g.height() if bottom is None else max(bottom, y0 + g.height())
+                if top is not None:
+                    rows.append((top, bottom))
+        rows.sort()
+        for (_, end), (start, _) in zip(rows, rows[1:]):
+            y = (end + start) // 2
+            painter.fillRect(24, y, widget.width() - 44, 1, line)
+        painter.end()
+
     def _leave_out(self, widget: QWidget) -> None:
         """Take a row out of its form and keep it, never shown (the page's code still reads and sets it)."""
         for layout in self.page.form_widget.findChildren(QFormLayout):
@@ -250,6 +442,13 @@ class PlaceDialog(CardDialog):
                 return
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 (Qt naming)
+        if event.type() == QEvent.Type.Paint and (watched is getattr(self, "stream_page", None)
+                                                   or watched.property("flatPlace")):
+            self._paint_flat(watched)
+            return False
+        if event.type() == QEvent.Type.Paint and watched.property("flatSection"):
+            self._paint_section(watched)
+            return False
         if event.type() == QEvent.Type.LayoutRequest and self.isVisible():
             self._refit.start()
         return super().eventFilter(watched, event)
@@ -258,10 +457,23 @@ class PlaceDialog(CardDialog):
         super().showEvent(event)
         QTimer.singleShot(0, self, self._fit)  # once its rows are filled in and its fonts and styles are in place
 
+    def _key_gap(self) -> None:
+        """(Petal 410) Server is Connection's first row when the place has no account rows (TikTok, Custom): no
+        gap above it then, so it sits level with Canvas beside it."""
+        page = self.page
+        form = page._account_form
+        above = any(form.itemAt(r, role) is not None and form.itemAt(r, role).widget() is not None
+                    and not form.itemAt(r, role).widget().isHidden()
+                    for r in range(form.rowCount())
+                    for role in (QFormLayout.ItemRole.FieldRole, QFormLayout.ItemRole.SpanningRole))
+        page._key_form.setContentsMargins(24, 17 if above else 0, 20, 0)
+
     def _fit(self) -> None:
         """Wider than the mockup when a language needs it (French, Spanish), up to the screen; on a small screen
         (1024 wide) size and frame rate shorten ("1920×1080 (can…") rather than the card running off the edge."""
         self._show_account()  # (signed in or out just now)
+        if getattr(self, "_account_names", None) is not None:
+            self._key_gap()
         page = self.page  # rows start at the top; the account's line, when there is one, shares the spare height
         page._connection.layout().setStretch(2, 0 if page.signin_row.isHidden() and page.twitch_row.isHidden() else 1)
         most = _room()
@@ -351,6 +563,8 @@ class PlaceDialog(CardDialog):
         self.page.help.setVisible(not service)
         details = self.tab == "details"
         self.tabs.setVisible(bool(service))
+        if getattr(self, "_tab_bar", None) is not None:
+            self._tab_bar.setVisible(bool(service))
         self.tabs.pick(self.tab)
         self.stream_page.setVisible(not details)
         self.details_page.setVisible(details)
@@ -370,6 +584,7 @@ class PlaceDialog(CardDialog):
             pane = self.panes[service] = Pane(service, self, place.key_ref, place.vertical_key_ref,
                                               parent=self.details_page, wide=True)
             self._panes_box.addWidget(pane)
+            self._flatten_pane(pane)
             pane.show()
         if not pane.reading and (not pane.loaded or pane.shown_account != sd.account(service)):
             pane.load()
@@ -386,8 +601,12 @@ class PlaceDialog(CardDialog):
         self.account.setToolTip(tr("Signed in as {name}", name=name) if name else "")
         if self.account.property("expired") != expired:
             self.account.setProperty("expired", expired)
-            self.account.setStyleSheet(EXPIRED_CHIP if expired else CONNECTED_CHIP)
+            self.account.setStyleSheet(QUIET_CHIP.format(ink=theme.WARN if expired else theme.ACCENT))
         self.account.setVisible(bool(name))
+        for label in getattr(self, "_account_names", ()):
+            label.setText(_short_name(name or ""))
+            label.setToolTip(name or "")
+            label.setVisible(bool(name))
 
     # What Pane asks of the window it's in (StreamDetailsDialog has the same)
 
@@ -402,8 +621,8 @@ class PlaceDialog(CardDialog):
         from sprigcast.output import stream_details as sd
 
         if not text:
-            text = (tt("Saves straight to {name}", name=sd.LABELS[self._service()]) if self.tab == "details"
-                    else tt("Changes apply next time you go live"))
+            text = (tr("Saves straight to {name}.", name=sd.LABELS[self._service()]) if self.tab == "details"
+                    else tr("Changes apply next time you go live."))  # (Petal 408) a hint is a sentence
         colour = theme.WARN if warn else theme.ACCENT if good else theme.MUTED
         self.note.setStyleSheet(f"color: {colour}; background: transparent; font-weight: 600;")
         self.note.setText(tr(text))
