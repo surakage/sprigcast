@@ -350,7 +350,7 @@ def paint(width: int, height: int, spec: Spec, look: style.Style, detail: float 
         qf = type(small)(small)
         qf.setPixelSize(round(24 * look.scale))
         room = right - left - 26.0
-        most_h = (foot - top) * 0.68
+        most_h = max(30.0, min((foot - top) * 0.68, foot - top - 70.0))
         lines, qf, qm, step = fit(f"“{spec.quote}”", qf, room, most_h - 18.0, 6, 13, 1.28)
         strip_h = block_height(lines, qm, step) + 20.0
         strip = QRectF(left - 8, foot - strip_h + 4, right - left + 16, strip_h)
@@ -385,13 +385,13 @@ def paint(width: int, height: int, spec: Spec, look: style.Style, detail: float 
     line_lines, lm, lstep = [], None, 0.0
     line_h = 0.0
     if spec.line:
-        line_lines, lf, lm, lstep = fit(spec.line, lf, room, avail * 0.46, 3, 14, 1.3)
+        line_lines, lf, lm, lstep = fit(spec.line, lf, room, avail * 0.46 if avail > 90 else avail * 0.3, 3, 13, 1.3)
         line_h = block_height(line_lines, lm, lstep)
-    gap = 16.0 if spec.line else 0.0
+    gap = min(16.0, avail * 0.13) if spec.line else 0.0
     tf = type(big)(big)
     tf.setPixelSize(max(20, round(spec.title_px)))
     cards._snug(tf, look)
-    title_lines, tf, tm, tstep = fit(spec.title, tf, room, max(18.0, avail - line_h - gap), 2, 20, 1.12)
+    title_lines, tf, tm, tstep = fit(spec.title, tf, room, max(12.0, avail - line_h - gap), 2, 16, 1.12)
     title_h = block_height(title_lines, tm, tstep) + (tm.descent() * 0.3 if spec.line else 0.0)
     block = title_h + gap + line_h
     at = top + max(0.0, (avail - block) / 2)
