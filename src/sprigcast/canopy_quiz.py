@@ -38,6 +38,10 @@ FAIR_START_S_DEFAULT = 3
 YOUTUBE_EXTRA_S_DEFAULT = 3  # YouTube chat reaches SprigCast a few seconds after Twitch's and Kick's
 REVEAL_S_DEFAULT = 8
 PICK_S_DEFAULT = 12
+WAGER_S_DEFAULT = 15  # a Golden Acorn's wager: the picker's time to say how much
+FINAL_WAGER_S_DEFAULT = 30  # Final Bloom: everyone with points says how much, after seeing the category
+FINAL_ANSWER_S_DEFAULT = 30
+LEAST_WAGER = 5
 ROUND_BREAK_S = 10
 LEAF_RATE_DEFAULT = 10  # game points for 1 Leaf
 TOP_LEAVES_DEFAULT = (50, 30, 20)
@@ -215,6 +219,7 @@ class Column:
 class Board:
     round: int
     columns: list[Column]
+    acorns: set = field(default_factory=set)  # the hidden Golden Acorn tiles, (column, row)
 
     @property
     def values(self) -> tuple[int, ...]:
@@ -462,6 +467,15 @@ class Game:
         self.opened_at = self.revealed_at = -99.0  # when the clue on now came up, and when its answer showed
         self.gains: dict[str, int] = {}  # what the clue just revealed gave (or took from) each player
         self.rulings: list[tuple[str, bool, str]] = []  # (answer, what it was before, clue id): for Undo
+        # Golden Acorn, Final Bloom and the tiebreaker: "special" says which one the clue on now is ("" for none)
+        self.special = ""
+        self.wagers: dict[str, int] = {}
+        self.wager_until = 0.0
+        self.final_clue: Clue | None = None
+        self.tie_clue: Clue | None = None
+        self.finalists: list[str] = []
+        self.tied: list[str] = []
+        self.tie_winner = ""
         self.cues: list[tuple[int, str]] = []  # the moments' sounds: (number, name), newest last
         self._cue = 0
 
@@ -479,8 +493,18 @@ class Game:
 
     # Starting and moving on
 
-    def start(self, boards: list[Board], now: float) -> None:
+    def start(self, boards: list[Board], now: float, final: Clue | None = None, tie: Clue | None = None,
+              settings: dict[str, Any] | None = None) -> None:
+        settings = settings or {}
         self.boards, self.round = list(boards), 1
+        self.final_clue = final if settings.get("final_bloom", True) else None
+        self.tie_clue = tie if settings.get("tiebreaker", True) else None
+        self.special, self.wagers, self.finalists, self.tied, self.tie_winner = "", {}, [], [], ""
+        for board in self.boards:  # one Golden Acorn in round one, two in round two (never on the top row)
+            board.acorns = set()
+            if settings.get("golden_acorns", True):
+                spots = [(c, r) for c in range(len(board.columns)) for r in range(1, len(board.columns[c].clues))]
+                board.acorns = set(self.rng.sample(spots, min(len(spots), 1 if board.round == 1 else 2)))
         self.players, self.answers, self.last, self.results = {}, {}, None, None
         self.picker, self.tile, self.clue = "", None, None
         self.held, self.held_left, self.started = False, None, now
@@ -499,14 +523,53 @@ class Game:
         board.columns[column].used.add(row)
         self.tile, self.clue, self.value = (column, row), board.columns[column].clues[row], board.values[row]
         self.answers = {}
+        self.special = ""
+        if (column, row) in board.acorns and self.picker in self.players:
+            # A Golden Acorn: only the picker plays it, for as many of their points as they dare
+            self.special, self.wagers, self.state = "acorn", {}, "wager"
+            self.opened_at = now
+            self.wager_until = now + _num(settings, "wager_s", WAGER_S_DEFAULT, 5, 60)
+            self.cue("acorn")
+            self.changed()
+            return True
+        self.cue("pick")
+        self._read(now, settings)
+        return True
+
+    def _read(self, now: float, settings: dict[str, Any]) -> None:
+        """The clue shows: time to read it, Fair Start, then answers open."""
         self.state = "reading"
         self.opened_at = now
-        self.cue("pick")
         read = min(10.0, 2.0 + len(self.clue.text) * 0.045)  # long enough to read it out loud
         self.open_at = now + read + _num(settings, "fair_start_s", FAIR_START_S_DEFAULT, 0, 15)
-        self.close_at = self.open_at + _num(settings, "answer_s", ANSWER_S_DEFAULT, 5, 120)
+        long = _num(settings, "final_answer_s", FINAL_ANSWER_S_DEFAULT, 10, 120) if self.special == "final" \
+            else _num(settings, "answer_s", ANSWER_S_DEFAULT, 5, 120)
+        self.close_at = self.open_at + long
         self.changed()
-        return True
+
+    def most_wager(self, key: str) -> int:
+        """The most a player may wager now: a Golden Acorn lets them go up to the board's top value even with
+        fewer points (as on the show); Final Bloom only up to what they have."""
+        player = self.players.get(key)
+        score = player.score if player else 0
+        if self.special == "acorn":
+            board = self.board
+            return max(score, board.values[-1] if board else 0)
+        return max(0, score)
+
+    def wager(self, key: str, amount: int, now: float, settings: dict[str, Any]) -> int | None:
+        """A player's wager (clamped to what's allowed), or None when they can't wager now."""
+        if self.state != "wager" or self.held:
+            return None
+        if self.special == "acorn" and key != self.picker or self.special == "final" and key not in self.finalists:
+            return None
+        least = LEAST_WAGER if self.special == "acorn" else 0
+        amount = max(least, min(int(amount), self.most_wager(key)))
+        self.wagers[key] = amount
+        self.changed()
+        if self.special == "acorn" or all(k in self.wagers for k in self.finalists):
+            self._read(now, settings)  # everyone's in: the clue shows now
+        return amount
 
     def pick_any(self, now: float, settings: dict[str, Any]) -> bool:
         """SprigCast picks: the cheapest tile left in a random category (the show's usual way down a column)."""
@@ -534,6 +597,9 @@ class Game:
         """A chat line while answers are open: the viewer's first answer for this clue counts, the rest are talk."""
         if self.state != "open" or self.clue is None or key in self.answers or self.held:
             return None
+        if (self.special == "acorn" and key != self.picker or self.special == "final" and key not in self.wagers
+                or self.special == "tie" and key not in self.tied):
+            return None  # this clue is only theirs
         if now > self.close_time(platform, settings):
             return None
         text = answer_of(text)
@@ -552,7 +618,8 @@ class Game:
     def score_clue(self, settings: dict[str, Any]) -> None:
         """Every answer's points for the clue on now (again after a ruling changes one)."""
         cost = WRONG_COST.get(str(settings.get("wrong_cost") or "half"), 0.5)
-        bonus = bool(settings.get("speed_bonus", True))
+        bonus = bool(settings.get("speed_bonus", True)) and not self.special
+        wagered = self.special in ("acorn", "final")
         placed: dict[str, int] = {}
         for got in sorted(self.answers.values(), key=lambda a: a.at):
             player = self.players.get(got.key)
@@ -563,7 +630,15 @@ class Game:
                 player.right -= 1
             elif got.points < 0:
                 player.wrong -= 1
-            if got.right:
+            if self.special == "tie":
+                got.points = 0  # the tiebreaker changes no score: it only says who's first
+            elif wagered:
+                got.points = self.wagers.get(got.key, 0) * (1 if got.right else -1)
+                if got.right:
+                    player.right += 1
+                elif got.points:
+                    player.wrong += 1
+            elif got.right:
                 n = placed.get(got.platform, 0)
                 placed[got.platform] = n + 1
                 got.points = self.value + (round(self.value * SPEED_BONUS[n]) if bonus and n < len(SPEED_BONUS) else 0)
@@ -629,7 +704,16 @@ class Game:
         if self.held or self.state in ("stopped", "over"):
             return []
         out: list[dict] = []
-        if self.state == "reading" and now >= self.open_at:
+        if self.state == "wager" and now >= self.wager_until:
+            if self.special == "acorn":  # the picker said nothing: the tile's own value
+                self.wagers.setdefault(self.picker, min(self.value, self.most_wager(self.picker)))
+            for key in self.finalists:
+                self.wagers.setdefault(key, 0)  # no wager: they play for nothing
+            self._read(now, settings)
+            out.append({"kind": "wagers_in"})
+        elif self.state == "open" and self.special == "tie" and any(a.right for a in self.answers.values()):
+            out.append(self.reveal(now, settings))  # the first right answer wins it at once
+        elif self.state == "reading" and now >= self.open_at:
             self.state = "open"
             self.cue("open")
             self.changed()
@@ -655,6 +739,11 @@ class Game:
         return out
 
     def reveal(self, now: float, settings: dict[str, Any]) -> dict:
+        if self.special == "final":  # a finalist who didn't answer loses their wager, as a wrong answer would
+            for key in self.finalists:
+                player = self.players.get(key)
+                if key not in self.answers and player is not None and self.wagers.get(key):
+                    self.answers[key] = Answer(key, player.name, player.platform, "", "", now, False)
         before = {k: p.score for k, p in self.players.items()}
         self.score_clue(settings)
         self.gains = {k: p.score - before.get(k, 0) for k, p in self.players.items() if p.score != before.get(k, 0)}
@@ -663,26 +752,58 @@ class Game:
         self.next_at = now + _num(settings, "reveal_s", REVEAL_S_DEFAULT, 3, 30)
         right = sorted((a for a in self.answers.values() if a.right), key=lambda a: a.at)
         self.cue("right" if right else "nobody")
-        if right:
+        if self.special == "tie" and right:
+            self.tie_winner = right[0].key
+        elif right and self.special != "final":
             self.picker = right[0].key
         self.last = {"clue": self.clue, "value": self.value, "answers": self.answers}
         self.changed()
         return {"kind": "reveal", "answer": self.clue.answer if self.clue else "", "right": len(right),
-                "answered": len(self.answers), "first": [a.name for a in right[:3]]}
+                "answered": len(self.answers), "first": [a.name for a in right[:3]], "special": self.special,
+                "wager": self.wagers.get(self.picker, 0) if self.special == "acorn" else 0}
 
     def after_reveal(self, now: float, settings: dict[str, Any]) -> list[dict]:
+        special, self.special = self.special, ""
+        if special == "final":
+            return self._after_final(now, settings)
+        if special == "tie":
+            return [self.finish(now)]
         board = self.board
         if board is not None and not board.done():
             self._to_board(now, _num(settings, "pick_s", PICK_S_DEFAULT, 3, 60))
             return [{"kind": "board", "picker": self.players[self.picker].name if self.picker in self.players else ""}]
-        return self.end_round(now)
+        return self.end_round(now, settings)
 
-    def end_round(self, now: float) -> list[dict]:
+    def end_round(self, now: float, settings: dict[str, Any] | None = None) -> list[dict]:
+        settings = settings or {}
         if self.round < len(self.boards):
             self.state, self.next_at, self.tile, self.clue = "between", now + ROUND_BREAK_S, None, None
             self.cue("round")
             self.changed()
             return [{"kind": "between", "round": self.round + 1}]
+        finalists = [p.key for p in self.ranked() if p.score > 0]
+        if self.final_clue is not None and finalists:
+            # Final Bloom: the category shows, everyone with points wagers, then one clue and one answer each
+            self.special, self.state, self.tile, self.answers = "final", "wager", None, {}
+            self.clue, self.value, self.final_clue = self.final_clue, 0, None
+            self.finalists, self.wagers = finalists, {}
+            self.opened_at = now
+            self.wager_until = now + _num(settings, "final_wager_s", FINAL_WAGER_S_DEFAULT, 10, 120)
+            self.cue("final")
+            self.changed()
+            return [{"kind": "final", "category": self.clue.category, "players": len(finalists)}]
+        return self._after_final(now, settings)
+
+    def _after_final(self, now: float, settings: dict[str, Any]) -> list[dict]:
+        """A tie at the top: one sudden-death clue between them (first right answer wins), else the end."""
+        top = self.ranked()
+        tied = [p.key for p in top if top and p.score == top[0].score] if top and top[0].score > 0 else []
+        if self.tie_clue is not None and len(tied) > 1:
+            self.special, self.tied, self.tile, self.answers, self.value = "tie", tied, None, {}, 0
+            self.clue, self.tie_clue = self.tie_clue, None
+            self.cue("round")
+            self._read(now, settings)
+            return [{"kind": "tie", "names": [self.players[k].name for k in tied]}]
         return [self.finish(now)]
 
     def finish(self, now: float) -> dict:
@@ -696,7 +817,7 @@ class Game:
 
     def skip(self, now: float, settings: dict[str, Any]) -> list[dict]:
         """The clue on now is dropped (nobody scores) and the board comes back."""
-        if self.state in ("reading", "open"):
+        if self.state in ("reading", "open", "wager"):
             self.answers = {}
             self.last = None
             return self.after_reveal(now, settings)
@@ -707,10 +828,15 @@ class Game:
             self.state, self.next_at = "between", now
             return self.tick(now, settings)
         if self.state in ("board", "reveal"):
-            return [self.finish(now)]
+            self.special = ""
+            return self.end_round(now, settings)  # the last round: on to Final Bloom (or the end)
         return []
 
     def close_now(self, now: float, settings: dict[str, Any]) -> dict | None:
+        if self.state == "wager":
+            self.wager_until = now
+            events = self.tick(now, settings)
+            return events[0] if events else None
         if self.state == "reading":
             self.open_at = now
             self.state = "open"
@@ -732,6 +858,7 @@ class Game:
             self.open_at += gone
             self.close_at += gone
             self.next_at += gone
+            self.wager_until += gone
             if self.pick_until is not None:
                 self.pick_until += gone
             self.held = False
@@ -740,7 +867,8 @@ class Game:
     # Reading it
 
     def ranked(self) -> list[Player]:
-        return sorted(self.players.values(), key=lambda p: (-p.score, -p.right, p.name.lower()))
+        return sorted(self.players.values(), key=lambda p: (-p.score, p.key != self.tie_winner, -p.right,
+                                                            p.name.lower()))
 
     def _lowest(self) -> str:
         """Round two starts with the lowest scorer who has played picking, as on the show."""

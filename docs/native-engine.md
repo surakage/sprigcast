@@ -443,6 +443,13 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   and after about 2 s of exact silence going in: either way their output would be silence. Heard again, they run
   from the next block, eased in over it (what a chain held from before isn't heard as a blip); after silence the
   first sound comes whole. `SPRIGCAST_NO_FILTER_REST=1` runs them always.
+- **Voice changer** (`SC_FILTER_VOICE`, `src/voice_shift.h`): a voice's pitch and formants moved apart from each other,
+  then an FFmpeg chain, then some of the original mixed back in, held back as long. Our own pitch-synchronous
+  overlap-add: 32 ms of delay, under 1% of a core. It is for one voice, not music. A spectrum method (Signalsmith
+  Stretch) was measured on the same speech: at 32 ms it lost the pitch of a deep voice, at 50 ms it still blurred it.
+  Changes glide over a block; with nothing set it passes the sound through with no delay, so an "off" keeps the filter
+  in the list. `sc_mixer_source_filters_latency` says how late a sound's filters are. Checked by
+  `tests/test_native_voice.py`.
 - **Sound into the writers** (`sc_mixer_tap_writer`, interface 42): an output the engine's writer encodes
   (recordings, the shared stream and clips encoder, Source record) gets its sound straight from the mixer's
   thread, with no thread of Python's between. Python's mixer thread asks the output (`Recorder.sound_writer`) once

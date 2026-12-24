@@ -379,7 +379,8 @@ _WINDOWS_ONLY = frozenset({
 _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 
 # Functions an older library may lack: only what they are for is missing then (core/drawn.py FACES).
-_MAY_LACK = frozenset({"sc_source_draws_faces", "sc_engine_source_draws_faces", "sc_face_draw_kinds"})
+_MAY_LACK = frozenset({"sc_source_draws_faces", "sc_engine_source_draws_faces", "sc_face_draw_kinds",
+                       "sc_mixer_source_filters_latency"})
 
 
 def shader_cache_folder() -> Path | None:
@@ -1902,6 +1903,7 @@ class MixerLevel(ctypes.Structure):
 
 
 FILTER_GAIN, FILTER_NOISE_GATE, FILTER_COMPRESSOR, FILTER_LIMITER, FILTER_INVERT, FILTER_DUCKING, FILTER_GRAPH = range(1, 8)
+FILTER_VOICE = 8  # while has_voice_filter()
 
 
 class MixerFilter(ctypes.Structure):
@@ -2028,6 +2030,7 @@ def _media_sigs() -> dict:
         "sc_mixer_levels": (c_int, [vp, c_int, ctypes.POINTER(MixerLevel)]),
         "sc_mixer_source_filters": (c_int, [vp, c_int, ctypes.POINTER(MixerFilter), c_int]),
         "sc_mixer_source_filters_text": (c_int, [vp, c_int, ctypes.POINTER(MixerFilter), ctypes.POINTER(text), c_int]),
+        "sc_mixer_source_filters_latency": (c_int, [vp, c_int, ctypes.POINTER(c_int)]),
         "sc_mixer_ffmpeg_load_filters": (c_int, [text, text]),
         "sc_mixer_ffmpeg_filters_ready": (c_int, []),
         "sc_capture_open": (c_int, [vp, c_int, ctypes.c_wchar_p, c_int, ctypes.POINTER(vp)]),
@@ -2075,6 +2078,8 @@ def _media_lib():
         sigs = {"sc_interface_version": (ctypes.c_int, []), "sc_last_error": (ctypes.c_char_p, []),
                 "sc_log_drain": (ctypes.c_int, [ctypes.c_char_p, ctypes.c_int]), **_media_sigs()}
         for name, (restype, argtypes) in sigs.items():
+            if name in _MAY_LACK and not hasattr(lib, name):
+                continue
             fn = getattr(lib, name)
             fn.restype, fn.argtypes = restype, argtypes
     except (OSError, AttributeError) as e:
@@ -2112,6 +2117,11 @@ def _ffmpeg_file(av, name: str) -> str | None:
         if hits:
             return hits[0]
     return None
+
+
+def has_voice_filter() -> bool:
+    """Whether the engine's mixer has FILTER_VOICE (an older library doesn't)."""
+    return media_ready() and hasattr(_media_lib(), "sc_mixer_source_filters_latency")
 
 
 @functools.cache
@@ -3132,19 +3142,29 @@ class SoundMixer:
         data = np.ascontiguousarray(block, dtype=np.float32)
         _check(self._call(self._lib.sc_mixer_source_push, int(source), data.ctypes.data, int(data.shape[0])))
 
-    def set_filters(self, source: int, filters: list[tuple[int, int, tuple[float, ...] | str]]) -> None:
+    def set_filters(self, source: int, filters: list[tuple]) -> None:
         """A sound's built-in filters in order: (FILTER_*, the sound it follows or 0, its numbers), or for
-        FILTER_GRAPH (FILTER_GRAPH, 0, its FFmpeg chain as text: a filter a line, "name<TAB>args")."""
+        FILTER_GRAPH (FILTER_GRAPH, 0, its FFmpeg chain as text: a filter a line, "name<TAB>args").
+        A voice changer: (FILTER_VOICE, 0, (pitch, formant, original), chain text or ""): semitones, and how much of
+        the original is mixed back in, 0 to 1. Keep it in the list with zeros and "" to turn it off without a gap."""
         array = (MixerFilter * max(1, len(filters)))()
         texts = (ctypes.c_char_p * max(1, len(filters)))()
-        for i, (kind, follow, numbers) in enumerate(filters):
+        for i, (kind, follow, numbers, *chain) in enumerate(filters):
             array[i].kind, array[i].follow = int(kind), int(follow)
             if isinstance(numbers, str):
                 texts[i] = numbers.encode("utf-8")
                 continue
             for k, value in enumerate(list(numbers)[:6]):
                 array[i].p[k] = float(value)
+            if chain and chain[0]:
+                texts[i] = chain[0].encode("utf-8")
         _check(self._call(self._lib.sc_mixer_source_filters_text, int(source), array, texts, len(filters)))
+
+    def filter_latency(self, source: int) -> int:
+        """How many samples a sound's filters hold it back by now (48 are a millisecond)."""
+        late = ctypes.c_int(0)
+        _check(self._call(self._lib.sc_mixer_source_filters_latency, int(source), ctypes.byref(late)))
+        return late.value
 
     def link_media(self, source: int, player: MediaPlayer | None, asleep: bool = False) -> None:
         """The sound reads straight from an engine player (None: pushed again)."""

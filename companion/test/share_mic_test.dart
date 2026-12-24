@@ -26,7 +26,7 @@ class Leaf extends CameraSignal {
         }
       : null;
   @override
-  Future<void> check() async {}
+  Future<void> check({bool Function()? wanted}) async {}
   @override
   Future<void> state(String state) async {}
 }
