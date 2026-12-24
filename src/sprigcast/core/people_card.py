@@ -46,11 +46,12 @@ def partner_picture(name: str, place: str = "twitch") -> str:
 
 
 def face(name: str, place: str = "twitch"):
-    """A viewer's picture for a card: their own profile picture once read (core/avatars.py), else the partner critter
-    they picked, else None (the plain disc with their first letter, so the row keeps its shape)."""
+    """A viewer's picture for a card: the partner critter they picked, else their own profile picture once read
+    (core/avatars.py; user 2026-12-24 "if they do not have a critter just show there profile picture"), else None
+    (the plain disc with their first letter, so the row keeps its shape)."""
     from sprigcast.core import avatars
 
-    return avatars.by_name(name) or partner_picture(name, place) or None
+    return partner_picture(name, place) or avatars.by_name(name) or None
 
 
 def is_square(look: style.Style) -> bool:
