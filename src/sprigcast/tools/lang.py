@@ -265,7 +265,7 @@ def strings(root: Path = PACKAGE) -> list[str]:
             if not isinstance(node, ast.Call):
                 continue
             name = supers.get(id(node)) or _name(node.func)
-            if name in ("tr", "tt"):
+            if name in ("tr", "tt", "machine_words"):  # (its words go on to tr/tt, or are shown)
                 if node.args:
                     text(node.args[0])
             elif name in helpers:
@@ -322,7 +322,8 @@ def plugin_strings() -> list[str]:
         for name, short in dict(getattr(cls, "tab_names", None) or {}).items():
             found.update((name, short))
         found.update(_texts(list(dict(getattr(cls, "card_switches", None) or {}))))
-        for v in (getattr(cls, "labels", None), getattr(cls, "placeholders", None), getattr(cls, "units", None)):
+        for v in (getattr(cls, "labels", None), getattr(cls, "placeholders", None), getattr(cls, "units", None),
+                  getattr(cls, "hints", None)):
             found.update(t for t in dict(v or {}).values() if isinstance(t, str))
         for buttons in dict(getattr(cls, "card_buttons", None) or {}).values():
             found.update(text for text, _job in buttons if isinstance(text, str))
@@ -345,6 +346,13 @@ def plugin_strings() -> list[str]:
             if key.endswith("color"):
                 colour = sd._label(key)
                 found.add(colour[:-6] if colour.lower().endswith(" color") and len(colour) > 6 else colour)
+    try:  # Tools > Voices: each built-in voice's name, group and one-line blurb
+        from sprigcast.core import voices
+        found.update(voices.GROUPS)
+        for voice in voices.BUILT_IN:
+            found.update((voice.name, voice.group, voice.blurb))
+    except Exception as exc:  # noqa: BLE001
+        print(f"(voices left out: {type(exc).__name__})", file=sys.stderr)
     for plugin in plugin_store.catalog():
         found.update((plugin.name, plugin.about, plugin.adds, plugin.works_with))
     return sorted(t for t in found if t and re.search(r"[A-Za-z]{2}", t))
