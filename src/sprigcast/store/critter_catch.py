@@ -1267,6 +1267,7 @@ def _standing(now: float) -> int:
     return int((now % BREATH_S) / BREATH_S * 8)
 
 
+STAND_LIGHT_FPS = 6
 STAND_STILL = 8  # a standing film's first pictures: it faces ahead, so a call can start from them with no jump
 
 
@@ -1276,7 +1277,10 @@ def _stand(art: str, now: float) -> int | None:
     of eight breathing pictures over 2.2 s: "the idle animation, looks robotic"). It starts over when a move ends, so
     it carries on from the pose the move left it in. None: it has the 26 idle pictures only (_standing)."""
     count = next((n for move, n in (critter_stage.info(art) or {}).get("actions", ()) if move == "stand"), 0)
-    return int(max(0.0, now - STATE.still) * IDLE_FPS) % count if count else None
+    if not count:
+        return None
+    rate = motion.fps(IDLE_FPS, STAND_LIGHT_FPS)  # (Light plug-in motion: every other picture, so half the redraws)
+    return int(int(max(0.0, now - STATE.still) * rate) / rate * IDLE_FPS + 0.001) % count
 
 
 def _film_at(t: float, length: float, first: int, last: int) -> int:
@@ -1805,7 +1809,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(g)
             p.drawEllipse(QPointF(0, -tall / 2), ART * 0.45, ART * 0.45)
-        if not _draw_film(p, critter_stage.film(art, glimmer), pose.act, SCALE, pose.glow):
+        if not _draw_film(p, critter_stage.film(art, glimmer, True), pose.act, SCALE, pose.glow):
             picture = _picture(art, glimmer)  # its film can't be read here: its still picture hops through the moves
             if picture is not None:
                 p.drawImage(QRectF(-tall / 2, -tall, tall, tall), picture, QRectF(0, 0, picture.width(), picture.height()))

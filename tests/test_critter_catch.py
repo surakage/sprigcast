@@ -486,6 +486,24 @@ def test_a_critter_with_a_standing_film_of_its_own_plays_it_as_one_loop_from_whe
     assert [cc._stand("pilfurr", 10.0 + i / cc.IDLE_FPS + 0.001) for i in (0, 1, 2, 71, 72)] == [0, 1, 2, 71, 0]
     assert cc._stand("pilfurr", 3.0) == 0  # (a clock behind the move's end)
     assert cc._pose(("pilfurr",), (), now=10.51).act == ("stand", 6)
+    monkeypatch.setattr(cc.motion, "_light", [True])  # Light plug-in motion: every other picture
+    assert [cc._stand("pilfurr", 10.0 + i / cc.IDLE_FPS + 0.001) for i in range(5)] == [0, 0, 2, 2, 4]
+
+
+def test_only_critter_catch_reads_a_films_standing_loop(cc):
+    """(Violet 2026-12-24) Acorn Toss holds five films at once and draws no "stand": it mustn't pay for it."""
+    import time
+
+    stage = cc.critter_stage
+    if not any(move == "stand" for move, _n in stage.info("pilfurr")["actions"]):
+        return
+    plain, whole = stage.film("pilfurr"), stage.film("pilfurr", stand=True)
+    assert plain is not whole and "stand" not in plain.first and whole.count("stand") == 72
+    until = time.monotonic() + 20
+    while not (plain.done and whole.done) and time.monotonic() < until:
+        time.sleep(0.05)
+    assert len(plain.pictures) == 116 and len(whole.pictures) == 188 and plain.bytes < whole.bytes * 0.7
+    stage.rest()
 
 
 def test_every_moment_of_every_move_has_its_picture(cc):
