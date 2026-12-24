@@ -6086,5 +6086,6 @@
  "No Destinations Yet": "Pas Encore de Destination",
  "Every Destination Is Off": "Toutes les Destinations Sont Éteintes",
  "No destinations go live yet.": "Aucune destination ne passe encore en direct.",
- "Add Destination": "Ajouter une Destination"
+ "Add Destination": "Ajouter une Destination",
+ "{n} Found": "{n} trouvés"
 }

@@ -49,12 +49,19 @@ FROM = (  # (key, name, tile letters, fill, ink)
     ("meld", "Meld", "M", "#7b4dff", "#ffffff"),
     ("file", "A File", "", "", ""),
 )
-ROW_STYLE = (f"QPushButton#importRow {{ background: {theme.RAISED}; border: 2px solid transparent; border-radius: 14px;"
-             f" text-align: left; padding: 0; }}"
-             f"QPushButton#importRow:hover {{ background: {theme.RAISED_HOVER}; }}"
-             f"QPushButton#importRow:checked {{ border-color: {theme.ACCENT}; }}"
-             f"QPushButton#importRow:disabled {{ background: {theme.RAISED}; }}"
-             "QPushButton#importRow QLabel { background: transparent; }")
+# (0.8 flat, Petal pc-08 set 6) From's tiles keep a thin edge and wear a pearl ring when picked; Pick One's rows lie
+# flat between hairlines, the picked one raised with a tick at its right
+TILE_STYLE = (f"QPushButton#importRow {{ background: {theme.RAISED}; border: 1px solid {theme.PANE_LINE};"
+              " border-radius: 12px; text-align: left; padding: 0; }"
+              f"QPushButton#importRow:hover {{ background: {theme.RAISED_HOVER}; }}"
+              f"QPushButton#importRow:checked {{ border: 2px solid {theme.TEXT_BRIGHT}; }}"
+              "QPushButton#importRow QLabel { background: transparent; }")
+FLAT_ROW_STYLE = (f"QPushButton#importRow {{ background: transparent; border: none; border-radius: 0;"
+                  f" border-bottom: 1px solid {theme.PANE_LINE}; text-align: left; padding: 0; }}"
+                  f"QPushButton#importRow:hover {{ background: {theme.SELECT_BG}; }}"
+                  f"QPushButton#importRow:checked {{ background: {theme.RAISED}; }}"
+                  "QPushButton#importRow QLabel { background: transparent; }")
+EDGE = 24  # (flat) bars, rows and the foot words start here
 SUB = f"color: {theme.LABEL}; font-weight: 600;"
 NAME = f"color: {theme.TEXT_BRIGHT}; font-weight: 800;"
 TICK = f"color: {theme.ACCENT}; font-weight: 900; background: transparent;"
@@ -123,9 +130,9 @@ class _Row(QPushButton):
         self.setObjectName("importRow")
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setStyleSheet(ROW_STYLE)
+        self.setStyleSheet(FLAT_ROW_STYLE if dot else TILE_STYLE)
         row = QHBoxLayout(self)
-        row.setContentsMargins(18, 12, 18, 12)
+        row.setContentsMargins(EDGE, 10, EDGE, 10) if dot else row.setContentsMargins(14, 10, 14, 10)
         row.setSpacing(14)
         self.dot = None
         if tile is not None:
@@ -145,10 +152,17 @@ class _Row(QPushButton):
         words.addWidget(self.name)
         words.addWidget(self.line)
         row.addLayout(words, 1)
+        self.tick = None
+        if dot:
+            self.tick = QLabel("✓")
+            self.tick.setStyleSheet(TICK)
+            row.addWidget(self.tick)
         self.toggled.connect(self._dot)
         self._dot(False)
 
     def _dot(self, on: bool) -> None:
+        if self.tick is not None:
+            self.tick.setVisible(on)
         if self.dot is not None:
             # picked: a green ring round a dot; not picked: an empty ring (Petal: a solid dot read as filled)
             self.dot.setStyleSheet(f"background: {theme.ACCENT_TEXT if on else 'transparent'}; border-radius: 11px;"
@@ -167,10 +181,11 @@ def _fact(icon: str, colour: str, name: str, line: str, ticked: bool = True) -> 
 
     box = QFrame()
     box.setObjectName("importFact")
-    box.setStyleSheet(f"#importFact {{ background: {theme.RAISED}; border-radius: 14px; }}"
+    # (0.8 flat) a flat row between hairlines, edge to edge
+    box.setStyleSheet(f"#importFact {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE}; }}"
                       " QLabel { background: transparent; }")
     row = QHBoxLayout(box)
-    row.setContentsMargins(18, 12, 18, 12)
+    row.setContentsMargins(EDGE, 10, EDGE, 10)
     row.setSpacing(14)
     mark = QLabel()
     if icon:
@@ -213,6 +228,8 @@ class ImportWindow(cards.CardDialog):
         room = cards.screen_room(window)
         self.wide = min(1160, room.width() - 24) if room is not None else 1160
         super().__init__("Import", window, width=self.wide)
+        self.flat_shell(("in", "blue"))  # (0.8 flat, Petal set 6) head bar with its blue tile, foot bar, no shadow
+        self.body.setContentsMargins(0, 0, 0, 0)
         self.window_ = window
         self.menu = getattr(window, "gardens", None)
         if found is None:
@@ -221,37 +238,22 @@ class ImportWindow(cards.CardDialog):
         self.picked_app = ""
         self.picked: Path | None = None
         self._counted: dict[Path, tuple[float, dict | None]] = {}
-        # (Petal 0.7) the title with its blue tile
-        tile = QLabel()
-        from sprigcast.app import icons
-
-        tile.setPixmap(icons.tile_icon("in", "blue", size=30).pixmap(QSize(30, 30)))
-        tile.setStyleSheet("background: transparent;")
-        top = QHBoxLayout()
-        top.setSpacing(12)
-        self.body.removeWidget(self.heading)
-        self.heading.hide()
-        top.addWidget(pop_look.title("Import"))
-        top.addWidget(tile)
-        top.addStretch(1)
-        self.body.insertLayout(0, top)
         self.pages = QStackedWidget()
         self.pages.addWidget(self._pick_page())
         self.pages.addWidget(self._done_page())
         self.body.addWidget(self.pages, 1)
-        self.cancel = pop_look.button("Cancel", pop_look.CLOSE_PILL)
-        self.cancel.clicked.connect(self.reject)
-        self.go = pop_look.button("Import", pop_look.GO_PILL)
+        self.go = self.add_buttons("Import", cancel="Cancel", close=False)
+        self.cancel = self.button_row.itemAt(1).widget()  # (after the stretch)
         self.go.setDefault(True)
+        try:
+            self.go.clicked.disconnect()
+        except (RuntimeError, TypeError):
+            pass
         self.go.clicked.connect(self._import)
         self.done_button = pop_look.button("Done", pop_look.CLOSE_PILL)
         self.done_button.clicked.connect(self.accept)
         self.done_button.hide()
-        foot = QHBoxLayout()
-        foot.addStretch(1)
-        for button in (self.cancel, self.go, self.done_button):
-            foot.addWidget(button)
-        self.body.addLayout(foot)
+        self.button_row.addWidget(self.done_button)
         first = next((k for k, _n, *_ in FROM if self.found.get(k)), "file")
         self._from(first)
 
@@ -260,8 +262,29 @@ class ImportWindow(cards.CardDialog):
     def _columns(self) -> QBoxLayout:
         side = self.wide >= SIDE_BY_SIDE
         box = QBoxLayout(QBoxLayout.Direction.LeftToRight if side else QBoxLayout.Direction.TopToBottom)
-        box.setSpacing(16)
+        box.setSpacing(0)  # (flat) the panes are split by one line, not a gap
         return box
+
+    def _split(self) -> QFrame:
+        """(flat) the one line between the two panes, across or down as they stand."""
+        line = QFrame()
+        if self.wide >= SIDE_BY_SIDE:
+            line.setFixedWidth(1)
+        else:
+            line.setFixedHeight(1)
+        line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        return line
+
+    @staticmethod
+    def _well(text: str) -> QLabel:
+        """(flat) a quiet sentence on the well shade, filling the rest of its pane."""
+        note = QLabel(text)
+        note.setObjectName("importWell")
+        note.setWordWrap(True)
+        note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        note.setStyleSheet(f"#importWell {{ background: {theme.BG}; color: {theme.MUTED}; border: none;"
+                           f" padding: 12px 20px 12px {EDGE}px; }}")
+        return note
 
     def _pick_page(self) -> QWidget:
         page = QWidget()
@@ -269,10 +292,11 @@ class ImportWindow(cards.CardDialog):
         page.setLayout(cols)
         cols.setContentsMargins(0, 0, 0, 0)
         left = QVBoxLayout()
-        left.setSpacing(16)
-        from_card, from_box = cards.section("From", spacing=12)
+        left.setSpacing(0)
+        from_card, from_box = cards.flat_section("From", spacing=0, margins=(EDGE, 12, 20, 14))
+        from_card.bar.setStyleSheet(from_card.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
         grid = QGridLayout()
-        grid.setSpacing(14)
+        grid.setSpacing(10)
         self.apps: dict[str, _Row] = {}
         group = QButtonGroup(self)
         group.setExclusive(True)
@@ -292,23 +316,29 @@ class ImportWindow(cards.CardDialog):
             self.apps[key] = row
         from_box.addLayout(grid)
         left.addWidget(from_card)
-        self.pick_card, self.pick_box = cards.section("Pick One", spacing=10)
+        self.pick_card, self.pick_box = cards.flat_section("Pick One", spacing=0, margins=(0, 0, 0, 0))
+        bar = cards.flat_bar_row(self.pick_card)
+        bar.addStretch(1)
+        self.pick_count = QLabel()
+        self.pick_count.setStyleSheet(f"color: {theme.MUTED}; font-weight: 700; background: transparent; border: none;")
+        bar.addWidget(self.pick_count)
         self.pick_rows = QVBoxLayout()
-        self.pick_rows.setSpacing(10)
+        self.pick_rows.setSpacing(0)
         self.pick_box.addLayout(self.pick_rows)
         left.addWidget(self.pick_card)
         left.addStretch(1)
         cols.addLayout(left, 3)
+        cols.addWidget(self._split())
         right = QVBoxLayout()
-        self.over_card, over = cards.section("What Comes Over", spacing=10)
+        right.setSpacing(0)
+        self.over_card, over = cards.flat_section("What Comes Over", spacing=0, margins=(0, 0, 0, 0))
+        self.over_card.bar.setStyleSheet(
+            self.over_card.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
         self.over_rows = QVBoxLayout()
-        self.over_rows.setSpacing(10)
+        self.over_rows.setSpacing(0)
         over.addLayout(self.over_rows)
-        keys = QLabel(tr("Stream keys never come over."))
-        keys.setStyleSheet(theme.MUTED_STYLE)
-        over.addWidget(keys)
         right.addWidget(self.over_card)
-        right.addStretch(1)
+        right.addWidget(self._well(tr("Stream keys never come over.")), 1)
         cols.addLayout(right, 2)
         return page
 
@@ -373,9 +403,10 @@ class ImportWindow(cards.CardDialog):
             self.choices.addButton(row)
             self.pick_rows.addWidget(row)
             self.rows[path] = row
+        self.pick_count.setText(tr("{n} Found", n=len(files)) if len(files) > 1 else "")
         if not files:
             none = QLabel(machine_words(tr("No collections from this app on this PC. Pick A File to bring one in.")))
-            none.setStyleSheet(theme.MUTED_STYLE)
+            none.setStyleSheet(theme.MUTED_STYLE + f"; padding: 12px 20px 12px {EDGE}px;")
             none.setWordWrap(True)
             self.pick_rows.addWidget(none)
         self.picked = None
@@ -435,8 +466,8 @@ class ImportWindow(cards.CardDialog):
         page.setLayout(cols)
         cols.setContentsMargins(0, 0, 0, 0)
         left = QVBoxLayout()
-        left.setSpacing(16)
-        head, head_box = cards.section("", spacing=0)
+        left.setSpacing(0)
+        head, head_box = cards.flat_section("", spacing=0, margins=(EDGE, 14, 20, 14))
         row = QHBoxLayout()
         row.setSpacing(16)
         from sprigcast.app import platform_logos
@@ -464,23 +495,24 @@ class ImportWindow(cards.CardDialog):
         row.addWidget(self.open_now, 0, Qt.AlignmentFlag.AlignVCenter)
         head_box.addLayout(row)
         left.addWidget(head)
-        brought, brought_box = cards.section("Brought In", spacing=12)
+        brought, brought_box = cards.flat_section("Brought In", spacing=0, margins=(0, 0, 0, 0))
         self.brought = QGridLayout()
-        self.brought.setSpacing(14)
+        self.brought.setSpacing(0)
         brought_box.addLayout(self.brought)
         left.addWidget(brought)
         left.addStretch(1)
         cols.addLayout(left, 3)
+        cols.addWidget(self._split())
         right = QVBoxLayout()
-        self.look_card, look = cards.section("Needs a Look", spacing=10)
+        right.setSpacing(0)
+        self.look_card, look = cards.flat_section("Needs a Look", spacing=0, margins=(0, 0, 0, 0))
+        self.look_card.bar.setStyleSheet(
+            self.look_card.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
         self.look_rows = QVBoxLayout()
-        self.look_rows.setSpacing(10)
+        self.look_rows.setSpacing(0)
         look.addLayout(self.look_rows)
-        shared = QLabel(tr("Shared logs get types only, never names."))
-        shared.setStyleSheet(theme.MUTED_STYLE)
-        look.addWidget(shared)
         right.addWidget(self.look_card)
-        right.addStretch(1)
+        right.addWidget(self._well(tr("Shared logs get types only, never names.")), 1)
         cols.addLayout(right, 2)
         return page
 
@@ -537,20 +569,20 @@ class ImportWindow(cards.CardDialog):
                                                         if sid else None))
         if len(notes) > shown:
             more = QLabel(tr("…and {value} more", value=len(notes) - shown))
-            more.setStyleSheet(theme.MUTED_STYLE)
+            more.setStyleSheet(theme.MUTED_STYLE + f"; padding: 8px 20px 8px {EDGE}px;")
             self.look_rows.addWidget(more)
         if not notes and not plugins:
             fine = QLabel(tr("Nothing to check: everything came over."))
-            fine.setStyleSheet(f"color: {theme.TEXT};")
+            fine.setStyleSheet(f"color: {theme.TEXT}; padding: 12px 20px 12px {EDGE}px;")
             self.look_rows.addWidget(fine)
 
     def _look_row(self, name: str, line: str, action: str, go) -> QFrame:
         box = QFrame()
         box.setObjectName("importLook")
-        box.setStyleSheet(f"#importLook {{ background: {theme.RAISED}; border-radius: 14px; }}"
-                          " QLabel { background: transparent; }")
+        box.setStyleSheet(f"#importLook {{ background: transparent; border: none;"
+                          f" border-bottom: 1px solid {theme.PANE_LINE}; }} QLabel {{ background: transparent; }}")
         row = QHBoxLayout(box)
-        row.setContentsMargins(16, 12, 14, 12)
+        row.setContentsMargins(EDGE, 10, 20, 10)
         row.setSpacing(12)
         bang = QLabel("!")
         bang.setStyleSheet(f"color: {theme.WARN}; font-weight: 900;")
