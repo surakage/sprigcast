@@ -505,3 +505,12 @@ body.light .quiz-tile { color: var(--points-text); }
    side by side against the tile's edges */
 body.mobile .cell small.points, body.mobile .cell small.bits,
 body.component .cell small.points, body.component .cell small.bits { display: table; margin: 2px auto 0; }
+/* on a phone: three bigger tiles a row, and prices big enough to read at arm's length (the whole tile is the
+   button; its prices are labels, the points or Bits choice is the row below the tiles) */
+body.mobile .grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+body.mobile .cell small.points, body.mobile .cell small.bits { font-size: 13px; padding: 3px 9px; margin-top: 5px; }
+body.mobile .cell small.points.big { font-size: 12px; padding: 3px 7px; }
+body.mobile .cell small.points.huge { font-size: 11px; padding: 3px 5px; }
+body.mobile .cell small.points.big::before, body.mobile .cell small.points.huge::before { font-size: 9px; }
+body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
+.quiz-board li .quiz-tiles { flex: none; }  /* the value tiles sit on the right edge at every width */
