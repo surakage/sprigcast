@@ -288,6 +288,53 @@ def test_your_own_squares_are_ticked_by_hand_not_called(monkeypatch):
     assert bingo.from_viewer("twitch:7", "Fern", game["round"], now=201.0).startswith("BINGO!") and paid
 
 
+def test_the_panel_says_a_card_wins_only_when_sprigcast_would(tmp_path):
+    """The Bingo tab's "Your card wins" (app.js bingoShapes, bingoAway) against critter_bingo.has_bingo on the same
+    cards: every way to win, every size, the FREE square on 5 x 5."""
+    import random
+    import re
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node here")
+    bingo = _plugin("critter_bingo")
+    source = (Path(__file__).parents[1] / "integrations/twitch-extension/frontend/app.js").read_text("utf-8")
+    code = "".join(re.search(rf"^function {name}\(.*?^}}\n", source, re.S | re.M).group(0)
+                   for name in ("bingoShapes", "bingoAway"))
+    rng = random.Random(7)
+    cases = []
+    for size in (3, 4, 5):
+        for win in ("line", "corners", "x", "full"):
+            for share in (0.3, 0.6, 0.85, 1.0):
+                for _ in range(40):
+                    card = rng.sample(range(1, 60), size * size)
+                    if size == 5:
+                        card[12] = 0  # FREE
+                    called = [n for n in card if n and rng.random() < share]
+                    cases.append({"size": size, "win": win, "card": card, "called": called})
+    script = tmp_path / "check.js"
+    script.write_text(code + """
+const cases = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+console.log(JSON.stringify(cases.map((c) => {
+  const called = new Set(c.called);
+  const got = bingoAway(c.size, c.win, c.card.map((n) => n === 0 || called.has(n)));
+  return [got.away, bingoShapes(c.size, c.win).map((s) => s.slice().sort((a, b) => a - b))];
+})));
+""", "utf-8")
+    (tmp_path / "cases.json").write_text(json.dumps(cases), "utf-8")
+    out = json.loads(subprocess.run([node, str(script), str(tmp_path / "cases.json")], capture_output=True, text=True,
+                                    check=True, timeout=60).stdout)
+    wins = 0
+    for case, (away, shapes) in zip(cases, out):
+        ours = bingo.has_bingo(case["card"], set(case["called"]), case["size"], case["win"])
+        assert (away == 0) == ours, case
+        assert sorted(shapes) == sorted(sorted(s) for s in bingo.shapes(case["size"], case["win"]))
+        wins += ours
+    assert 100 < wins < len(cases) - 100  # both answers were really tried
+
+
 def test_viewers_add_squares_in_chat_a_mod_oks_them_and_they_join_the_next_game(monkeypatch, tmp_path):
     from sprigcast import community, viewer_requests
 

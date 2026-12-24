@@ -961,12 +961,23 @@ function bingoShapes(size, win) {
   return lines;
 }
 
+// The win that's nearest on a card (`has`: each square marked or not): how many squares it still needs, and which
+// squares it is. 0 to go is a Bingo, the same answer as critter_bingo.has_bingo (tests run both on the same cards)
+function bingoAway(size, win, has) {
+  let best = [], away = Infinity;
+  for (const shape of bingoShapes(size, win)) {
+    const left = shape.filter((i) => !has[i]).length;
+    if (left < away) { away = left; best = shape; }
+  }
+  return { away, best };
+}
+
 // One of the calls before the newest, small: its picture, or the first letters of a square of words
 function bingoChip(num, own) {
   const critter = state.village.find((c) => c.num === num);
   if (critter) return el("li", { title: critter.name }, el("img", { src: art(critter), alt: critter.name, loading: "lazy" }));
   const words = own[num] || "?";
-  return el("li", { title: words, class: "own" }, words.split(" ").slice(0, 2).map((w) => w[0]).join("").toUpperCase());
+  return el("li", { title: words, "aria-label": words, class: "own" }, words.split(" ").slice(0, 2).map((w) => w[0]).join("").toUpperCase());
 }
 
 // Fits the 500 px panel with no scrolling. Top: what was just called, how far the game is, the calls before it.
@@ -997,11 +1008,7 @@ function drawBingo(view) {
     const cardCells = bingoCard(game, userId);
     const has = cardCells.map((num) => num === 0 || called.has(num));
     // the win that's nearest: its squares are outlined, and "to go" counts what it still needs
-    let best = [], away = Infinity;
-    for (const shape of bingoShapes(game.size, win)) {
-      const left = shape.filter((i) => !has[i]).length;
-      if (left < away) { away = left; best = shape; }
-    }
+    const { away, best } = bingoAway(game.size, win, has);
     const near = new Set(win !== "line" || away <= 2 ? best : []);
     view.append(el("ul", { class: `bingo s${game.size}` + " wordy" + (away === 0 ? " won" : "") }, cardCells.map((num, i) => {
       const critter = state.village.find((c) => c.num === num);
