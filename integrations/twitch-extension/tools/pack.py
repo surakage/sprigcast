@@ -166,7 +166,7 @@ def pack(out: Path) -> Path:
     rows = json.loads((CRITTERS / "village.json").read_text("utf-8"))
     village = [{"num": int(r[0]), "name": str(r[1]), "rarity": str(r[2])} for r in rows]
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for name in ("panel.html", "video_overlay.html", "config.html", "app.js", "config.js", "style.css"):
+        for name in ("panel.html", "component.html", "mobile.html", "video_overlay.html", "config.html", "app.js", "config.js", "style.css"):
             z.write(HERE / "frontend" / name, name)
         z.writestr("village.json", json.dumps(village, separators=(",", ":")))
         fish_rows, fish_facts, fish_pictures = fish()

@@ -35,6 +35,15 @@ body.light {
 /* overflow-wrap: a name or word too long for its line breaks, it never runs out of its box */
 body { margin: 0; color: var(--text); background: var(--bg); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 body.overlay { background: transparent; }
+/* in the Twitch app (mobile.html): the same pages, the phone's full width. Typing boxes are 16 px so iOS doesn't zoom
+   the page when one is tapped; the window stops short of the phone's rounded corners and home bar */
+body.mobile { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+body.mobile #app { height: 100vh; height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
+body.mobile input, body.mobile textarea, body.mobile select { font-size: 16px; }
+/* on the video's side bar (component.html): the same pages in Twitch's own box, which sets the size */
+body.component #app { height: 100vh; }
+/* these two come in many widths: a tile is never narrower than in the 318 px panel (its name and price fit) */
+body.mobile .grid, body.component .grid { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
 button { font: inherit; color: inherit; cursor: pointer; }
 .quiet { color: var(--quiet); }
 .small { font-size: 12px; margin: 8px 0 0; }
@@ -491,4 +500,8 @@ body.light .quiz-tile { color: var(--points-text); }
 .quiz-send .pill { padding: 9px 16px; }
 .quiz-send button { flex: 0 0 auto; }
 .quiz-mine b { white-space: nowrap; }
-.quiz-teams li > b { flex: 0 0 62px; text-align: right; }
+
+/* phone and component widths vary: a tile's two prices (points, Bits) always sit one above the other, never squeezed
+   side by side against the tile's edges */
+body.mobile .cell small.points, body.mobile .cell small.bits,
+body.component .cell small.points, body.component .cell small.bits { display: table; margin: 2px auto 0; }
