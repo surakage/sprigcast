@@ -46,3 +46,20 @@ def test_windows_10_leaves_the_private_number_at_zero_and_the_whole_working_set_
     assert resources.windows_private_working_set() == 150_000_000
     filled.update(WorkingSetSize=0, PrivateWorkingSetSize=0)
     assert resources.windows_private_working_set() is None
+
+
+def test_helpers_count_like_task_manager_on_windows(monkeypatch):
+    # (Dew, 0.7 build 3 stream) helpers were counted by private bytes: the captions helper's 662 MB set aside (145 MB
+    # in RAM) made SprigCast read 2,569 MB with the main program at about 850
+    from types import SimpleNamespace
+
+    from sprigcast.app import resources
+
+    info = SimpleNamespace(private=662_000_000, rss=200_000_000, shared=0)
+    proc = SimpleNamespace(memory_info=lambda: info)
+    monkeypatch.setattr(resources.sys, "platform", "win32")
+    monkeypatch.setattr(resources, "windows_private_working_set", lambda pid=None: 145_000_000 if pid == 7 else None)
+    assert resources._helper_ram(7, proc) == 145_000_000
+    assert resources._helper_ram(8, proc) == 662_000_000  # can't be read: private bytes, as before
+    monkeypatch.setattr(resources.sys, "platform", "linux")
+    assert resources._helper_ram(7, proc) == 662_000_000

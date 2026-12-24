@@ -215,7 +215,7 @@ KIND = {"menu": "slate", "search": "slate", "gear": "slate", "record": "amber", 
         "album": "magenta", "disc": "cocoa", "skull": "slate", "target": "green", "drop": "blue", "captions": "teal",
         "people": "rose", "nametag": "yellow", "pinmsg": "orange", "share": "violet", "star": "amber",
         "ticker": "blue", "counter": "lime", "bars": "orange", "gradient": "magenta", "avatar": "teal",
-        "replay": "magenta", "clipplay": "magenta", "snap": "cocoa", "plugleaf": "green"}
+        "replay": "magenta", "clipplay": "magenta", "snap": "cocoa", "plugleaf": "green", "link": "teal"}
 
 # The app's icon names drawn from the pack (icons.icon / icons.tile_icon). Names not here keep their own drawing.
 APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "record", "broadcast": "live",

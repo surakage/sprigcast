@@ -1,6 +1,6 @@
 """A place's own pop-up over Live (Version 1 mockup "placePop"): the gear on a Destinations row opens it.
 
-It is Settings → Stream's form for that one place (StreamPage, so every row, rule and save is the same), laid out
+It is Settings › Going Live › Destinations's form for that one place (StreamPage, so every row, rule and save is the same), laid out
 as the mockup draws it: the logo, the name with a ▾ to switch places, Active and Twitch's Test only, a round ×;
 Connection (and Twitch's Enhanced Broadcasting) on the left, Picture on the right; Remove and Save at the foot.
 Twitch, YouTube and Kick have two pages (0.7): Details (title, category, tags: Stream Details' own fields, read only
@@ -156,7 +156,7 @@ class PlaceDialog(CardDialog):
     def _as_mockup(self, page: StreamPage, hero) -> None:
         """The cards as the V1 mockup draws them (placePop), in the app's own card, field and switch styles:
         titles without the leaf, labels on the left in a short column, the account line across the card, no
-        helper lines; the Service picker stays in Settings → Stream (a place's service is set when it's added)."""
+        helper lines; the Service picker stays in Settings › Going Live › Destinations (a place's service is set when it's added)."""
         form = page.form_widget
         for leaf in form.findChildren(QLabel, "streamLeaf"):
             leaf.setParent(page._spare)

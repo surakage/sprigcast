@@ -34,6 +34,7 @@ def style() -> str:
     return f"""
 #settingsWindow QTabWidget::tab-bar {{ left: 0px; alignment: left; }}
 #settingsWindow QFrame#setRow {{ background: {t.RAISED}; border: 1px solid {t.SECTION_EDGE}; border-radius: 12px; }}
+#settingsWindow QFrame#setSubRow {{ background: transparent; border: none; }}
 #settingsWindow QLabel#setRowName {{ color: {t.TEXT_BRIGHT}; font-weight: 800; background: transparent; }}
 #settingsWindow QLabel#setRowName:disabled {{ color: {t.LABEL}; }}
 #settingsWindow QPushButton#choiceTile, #settingsWindow QFrame#placeCard {{ background: {t.RAISED};
@@ -92,7 +93,9 @@ class SetRow(QFrame):
         box.setSpacing(6 if under else 12)
         if under:
             box.addWidget(self.label)
-            box.addWidget(self.control, 0, Qt.AlignmentFlag.AlignLeft)
+            # a control that asks to grow (a folder's box with its buttons) fills the line; others keep their width
+            grows = self.control.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Expanding
+            box.addWidget(self.control, 0, Qt.AlignmentFlag(0) if grows else Qt.AlignmentFlag.AlignLeft)
         else:
             box.addWidget(self.label, 1, Qt.AlignmentFlag.AlignVCenter)
             box.addWidget(self.control, 0, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight)

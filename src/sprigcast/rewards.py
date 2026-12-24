@@ -184,7 +184,7 @@ def _kick(call):
 
     try:
         if not sd.allowed("kick", "channel:rewards:write"):
-            raise RewardError("Turn on Kick rewards, then sign in to Kick again once (Settings → Stream).")
+            raise RewardError("Turn on Kick rewards, then sign in to Kick again once (Settings › Going Live › Destinations).")
         return sd._with_token("kick", call)
     except sd.NeedsSignIn as exc:
         raise RewardError(str(exc)) from exc

@@ -796,14 +796,16 @@
     {
       "name": "chatbot.changed",
       "group": "chat",
-      "about": "The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list again).",
+      "about": "The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), games (chatbot.games: the points games on or off), or neither when commands were added, removed or renamed (read chatbot.list again).",
       "fields": [
         "timersPaused",
-        "automod"
+        "automod",
+        "games"
       ],
       "fieldTypes": {
         "timersPaused": "boolean",
-        "automod": "boolean"
+        "automod": "boolean",
+        "games": "boolean"
       }
     },
     {
@@ -1644,7 +1646,7 @@
     },
     {
       "reason": "missing_scope",
-      "about": "The sign-in is missing a permission; scope names it, and Settings \u2192 Stream reconnects."
+      "about": "The sign-in is missing a permission; scope names it, and Settings \u203a Going Live \u203a Destinations reconnects."
     },
     {
       "reason": "not_paired",
@@ -1921,6 +1923,48 @@
     }
   ],
   "actions": [
+    {
+      "name": "acorns.clear",
+      "group": "acorn",
+      "about": "Wipe every splat off the stream.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Acorn Toss"
+    },
+    {
+      "name": "acorns.throw",
+      "group": "acorn",
+      "about": "Throw something at the stream with Acorn Toss.",
+      "fields": [
+        {
+          "name": "item",
+          "required": false,
+          "about": "acorn, berry, pinecone, leaves, mud (default acorn)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "x",
+          "required": false,
+          "about": "0 to 1 across",
+          "type": "number",
+          "min": 0.0,
+          "max": 1.0
+        },
+        {
+          "name": "y",
+          "required": false,
+          "about": "0 to 1 down",
+          "type": "number",
+          "min": 0.0,
+          "max": 1.0
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Acorn Toss"
+    },
     {
       "name": "adbreak.get",
       "group": "adbreak",
@@ -2420,6 +2464,42 @@
       ],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "bingo.call",
+      "group": "bingo",
+      "about": "Call the next critter now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Bingo"
+    },
+    {
+      "name": "bingo.get",
+      "group": "bingo",
+      "about": "The game of Critter Bingo now.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Critter Bingo"
+    },
+    {
+      "name": "bingo.start",
+      "group": "bingo",
+      "about": "Start a game of Critter Bingo.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Bingo"
+    },
+    {
+      "name": "bingo.stop",
+      "group": "bingo",
+      "about": "End the game of Critter Bingo.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Bingo"
     },
     {
       "name": "bloom.current",
@@ -3085,6 +3165,33 @@
       ]
     },
     {
+      "name": "chatbot.games",
+      "group": "chatbot",
+      "about": "Turn the Chat Bot's points games (!roulette, !slots, !coinflip, !duel, !pot, !bigwins) on or off, or leave on out to read whether they're on.",
+      "fields": [
+        {
+          "name": "on",
+          "required": false,
+          "about": "true to turn them on, false off",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "the points games are on"
+        },
+        {
+          "name": "pointsOn",
+          "type": "boolean",
+          "about": "Points are on (the games need them)"
+        }
+      ]
+    },
+    {
       "name": "chatbot.list",
       "group": "chatbot",
       "about": "The Chat Bot's commands (name with \"!\", about, level everyone/subs/mods, alsoDoes, on, group, asks user/words), its timed messages (id, name, everyMin, on), timersPaused and Auto Mod's on.",
@@ -3116,6 +3223,11 @@
           "name": "automod",
           "type": "object",
           "about": "{on}"
+        },
+        {
+          "name": "games",
+          "type": "object",
+          "about": "{on}: the points games"
         }
       ]
     },
@@ -3702,6 +3814,15 @@
       "plugin": "Critter Catch"
     },
     {
+      "name": "crittercatch.recap",
+      "group": "crittercatch",
+      "about": "Show this stream's Stream Recap card on the stage for 20 seconds.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
       "name": "crittercatch.resetMonth",
       "group": "crittercatch",
       "about": "Start this month's catches again (Field Journals stay).",
@@ -3887,7 +4008,7 @@
     {
       "name": "details.get",
       "group": "detail",
-      "about": "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings \u2192 Stream).",
+      "about": "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings \u203a Going Live \u203a Destinations).",
       "fields": [
         {
           "name": "platform",
@@ -6811,6 +6932,50 @@
       "oneStep": false
     },
     {
+      "name": "memes.show",
+      "group": "meme",
+      "about": "Show a meme with Critter Memes.",
+      "fields": [
+        {
+          "name": "picture",
+          "required": false,
+          "about": "c:<critter> or my:<your picture>",
+          "type": "string",
+          "accepts": "c:<critter> or my:<your picture>"
+        },
+        {
+          "name": "top",
+          "required": false,
+          "about": "top line",
+          "type": "string"
+        },
+        {
+          "name": "bottom",
+          "required": false,
+          "about": "bottom line",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "required": false,
+          "about": "who made it",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Memes"
+    },
+    {
+      "name": "memes.skip",
+      "group": "meme",
+      "about": "Take the meme on screen off now.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Memes"
+    },
+    {
       "name": "move.camera",
       "group": "move",
       "about": "Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).",
@@ -9606,6 +9771,22 @@
       "plugin": "Chat Walkers"
     },
     {
+      "name": "walkers.teams",
+      "group": "walker",
+      "about": "Open a Team Battle now: viewers !join (or !join acorn / !join dew), Acorn vs Dew.",
+      "fields": [
+        {
+          "name": "entry",
+          "required": false,
+          "about": "points to get in (default 0)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
       "name": "walkers.test",
       "group": "walker",
       "about": "Made-up walkers come in (even off air), to see how it looks.",
@@ -9614,6 +9795,22 @@
           "name": "count",
           "required": false,
           "about": "how many (default 10)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
+      "name": "walkers.tourney",
+      "group": "walker",
+      "about": "Open a Tournament now: up to 16 viewers !join a bracket, one match at a time.",
+      "fields": [
+        {
+          "name": "entry",
+          "required": false,
+          "about": "points to get in (default 0)",
           "type": "integer"
         }
       ],
@@ -9652,6 +9849,15 @@
       "name": "wordbloom.pause",
       "group": "wordbloom",
       "about": "Word Bloom: pause the game (the card waits).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.practice",
+      "group": "wordbloom",
+      "about": "Word Bloom: a practice round while not live (nothing is saved or said in chat).",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,

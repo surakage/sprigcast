@@ -18,12 +18,15 @@ typedef Ask = Future<Map<String, dynamic>> Function(String action, [Map<String, 
 
 const detailsPlatforms = [('twitch', 'Twitch'), ('youtube', 'YouTube'), ('kick', 'Kick')];
 
-Future<void> showDetailsSheet(BuildContext context, Ask ask, {String platform = 'twitch'}) =>
+/// What to show under a place that couldn't be read, or null; the callback reads it again.
+typedef DetailsFix = Widget? Function(String platform, VoidCallback again);
+
+Future<void> showDetailsSheet(BuildContext context, Ask ask, {String platform = 'twitch', DetailsFix? fix}) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => DetailsSheet(ask: ask, platform: platform),
+      builder: (_) => DetailsSheet(ask: ask, platform: platform, fix: fix),
     );
 
 /// One platform's details as the PC answered them, plus what the streamer has changed so far.
@@ -88,9 +91,10 @@ class StreamDetails {
 }
 
 class DetailsSheet extends StatefulWidget {
-  const DetailsSheet({super.key, required this.ask, this.platform = 'twitch', this.platforms, this.onNext});
+  const DetailsSheet({super.key, required this.ask, this.platform = 'twitch', this.platforms, this.onNext, this.fix});
   final Ask ask;
   final String platform;
+  final DetailsFix? fix;
 
   /// The places to show (default all three); Go Live On Phone shows only the signed-in ones.
   final List<(String, String)>? platforms;
@@ -302,8 +306,8 @@ class DetailsSheetState extends State<DetailsSheet> {
     ),
   );
 
-  Widget _label(String text) => Padding(
-    padding: EdgeInsets.only(bottom: 6),
+  Widget _label(String text, {double under = 6}) => Padding(
+    padding: EdgeInsets.only(bottom: under),
     child: Text(
       text,
       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.bright),
@@ -335,6 +339,7 @@ class DetailsSheetState extends State<DetailsSheet> {
     final gap = SizedBox(height: tight ? 10 : 14);
     final d = loaded[platform];
     final why = problem[platform];
+    final fix = widget.fix?.call(platform, () => _load(platform, again: true));
     return SafeArea(
       top: false,
       child: Container(
@@ -384,14 +389,17 @@ class DetailsSheetState extends State<DetailsSheet> {
               if (why != null) ...[
                 _note(why, bad: true, key: const Key('detailsProblem')),
                 SizedBox(height: 10),
-                CanopyButton(label: t('Try Again'), onTap: () => _load(platform, again: true)),
+                fix ?? CanopyButton(label: t('Try Again'), onTap: () => _load(platform, again: true)),
               ] else if (d == null || loading && d.raw['platform'] != platform)
                 Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),
                   child: Center(child: CircularProgressIndicator(color: Canopy.accent)),
                 )
-              else
+              else ...[
+                // YouTube still shows the phone's own details then
+                if (fix != null) ...[_note(t('Sign-In Ran Out'), bad: true), const SizedBox(height: 10), fix, gap],
                 ..._form(d, gap),
+              ],
               if (widget.onNext != null) ...[
                 gap,
                 CanopyButton.job(
@@ -410,13 +418,26 @@ class DetailsSheetState extends State<DetailsSheet> {
   }
 
   List<Widget> _form(StreamDetails d, Widget gap) => [
-    Row(
-      children: [
-        PlaceLogo(platform, size: 24),
-        SizedBox(width: 8),
-        Expanded(child: _label(t('Title'))),
-      ],
+    Padding(
+      padding: const EdgeInsets.only(bottom: 8), // the logo is taller than the word: it touched the box
+      child: Row(
+        children: [
+          PlaceLogo(platform, size: 24),
+          const SizedBox(width: 8),
+          Expanded(child: _label(t('Title'), under: 0)),
+        ],
+      ),
     ),
+    // offline, Kick sends no title or category: the phone's or the PC's last ones are filled in
+    if (d.raw['platform'] == 'kick' && d.raw['note'] != null)
+      Padding(
+        key: const Key('detailsLast'),
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(
+          t('Last used on Kick'),
+          style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w700),
+        ),
+      ),
     TextField(
       key: const Key('detailsTitle'),
       controller: d.title,
@@ -580,12 +601,6 @@ class DetailsSheetState extends State<DetailsSheet> {
           ),
         ),
       ),
-    ] else if (!d.youtube && platform == 'kick') ...[
-      gap,
-      Text(
-        t('Kick has no tags.'),
-        style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
-      ),
     ],
     if (d.youtube) ...[
       gap,
@@ -669,7 +684,7 @@ class DetailsSheetState extends State<DetailsSheet> {
         ),
       ],
     ],
-    if (d.raw['note'] != null) ...[
+    if (d.raw['note'] != null && d.raw['platform'] != 'kick') ...[
       SizedBox(height: 10),
       Text(
         '${d.raw['note']}',

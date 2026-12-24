@@ -33,6 +33,12 @@ frame.
   `--safe-mode`), a missing DLL or an older one means the Python engine for that start. While it runs, a faulted
   or stuck engine hands drawing back to Python by itself. The Python path for a part is deleted only after the
   native one passes its PC tests.
+- **The backup waits.** Beside a working engine, Python's compositor (`render/compositor.py` `LateCompositor`) opens
+  OpenGL only when it first has something to draw: the engine failed, or a picture only Python can make was asked for.
+  The log then says "Python's drawing started". `SPRIGCAST_BACKUP_ENGINE_AT_START=1` opens it at every start.
+- **Spare copies are small.** The engine keeps every still picture for a lost graphics card, with runs of the same
+  pixel kept as one (`still_pack.h`; `SPRIGCAST_STILLS_UNPACKED=1` keeps them whole). A plugin with nothing to show
+  sends one see-through dot at its size, not a whole empty picture (`native_bridge.CLEAR_DOT`).
 - **Old PCs first.** Direct3D 11 at feature level 10.0 or better, no runtime to install (static C runtime), and
   every part checked on the AMD E2-7110 and the 2013 all-in-one as well as the main PC.
 - **Safety nets.** Warnings are errors, every check also runs under AddressSanitizer in CI, Release builds keep a
@@ -601,6 +607,27 @@ needs OpenGL 3.3, the same as the Python engine, and draws with the Python engin
 into `src/shader_gl.h` by `native/core/tools/make_gl_shaders.py` (`tests/test_native_gl.py` fails while the copy is
 out of date). Khronos' `glcorearb.h` is in `native/third_party/khronos`. The geometry both compositors share is in
 `src/compose_math.h`. `sprigcore.drawing_available()` says whether `Device` and `Canvas` work here.
+
+**The Backdrop filter** (Mac and Linux): the model Windows runs as compute shaders (`segmenter.cpp`) runs on the
+processor (`person_finder.cpp`, `net_rows.h`), because macOS's OpenGL has no compute shaders. The camera's picture is
+drawn at 256 x 144 and read back without waiting (`gl_person.cpp`), one calm thread finds the person, and the mask goes
+back up as a texture. 30 masks a second when one takes about 4 ms or less, else 15; over 40 ms the filter leaves the
+picture as it is. Nothing runs, and nothing is kept, while no picture uses the filter.
+
+**Drawing on faces** (every system; Critter Faces): a `Drawn` may also hold `face_paint` (a flat face map stretched
+over the 468 points of the face finder's mesh, taking the real face's light), `face_parts` (the camera's own eyes, brows
+and lips, wherever the points put them, the skin round them tinted) and `hide_person` (everyone on that camera leaf
+covered with the room behind them). They go with the list (`sc_engine_source_draws_faces`), each before one of its
+pictures; `drawn.FACES` says whether the engine has them, and without it they do nothing. `src/face_draw.h` makes the
+triangles for both compositors, `src/shader_face.h` has the shaders, written twice (HLSL and GLSL): change one, change
+the other. A list with parts or a hidden person is drawn again with each new picture of its camera. The room is learned
+where nobody is, at 960 pixels a side at most, and guessed from round it where it was never seen; it goes 10 s after
+the last use. Finding the person is the Backdrop filter's own finder. The camera is read before its leaf's filters.
+`face_beauty` (while `drawn.BEAUTY`) draws the camera's own face over itself, touched up in one pass: an edge-keeping
+blur of the skin with the finest grain put back, clearer eyes, less shadow under them and a little light on the high
+points. How bright the cheeks are sets what counts as skin, so a beard stays and any skin keeps its own colour.
+`src/face_map.h` is made by `native/core/tools/make_face_map.py` from MediaPipe's canonical face model (Apache 2.0).
+Checked by `tests/test_native_face_draw.py`.
 
 **One copy less for each stream picture** (Mac and Linux): a linked writer copies a finished frame straight from the
 pixel buffer it came back in; the engine makes a copy of its own only when Python takes the frame too.

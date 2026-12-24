@@ -29,6 +29,7 @@ def cw(tmp_path, monkeypatch):
     module.JOURNALS = module.Journals(tmp_path / "critter-catch.json")
     said = []
     monkeypatch.setattr(community, "say", said.append)
+    monkeypatch.setattr(module, "_chat_live", lambda: True)  # chat lines go out only while live
     module.said = said
     FEED.clear()
     yield module
@@ -108,6 +109,7 @@ def arena(monkeypatch):
     from sprigcast import walker_arena
 
     walker_arena.ARENA = walker_arena.Arena()
+    monkeypatch.setattr(walker_arena, "WINS_BOARD", walker_arena.Wins(None))
     bank = _Bank()
     monkeypatch.setattr(walker_arena, "_bank", lambda: bank)
     monkeypatch.setattr(walker_arena, "_points_word", lambda: "Leaves")
@@ -645,3 +647,146 @@ def test_house_walkers_cant_be_challenged_and_a_timed_royale_waits_for_company(c
     assert lone.house_royale(on, 0.0, True, rnd) == "set"
     said = len(cw.said)
     assert lone.house_royale(on, 61.0, True, rnd) == "too few" and len(cw.said) == said
+
+
+def test_more_chat_moves_play_the_fight_films_and_run_goes_somewhere(cw):
+    """(user 2026-12-23 "more chat moves", "just make sure it is lightweight"): no new art, the fights' own moves."""
+    crowd = cw.Crowd()
+    s = settings(cw)
+    for move in ("cheer", "guard", "dodge", "punch"):
+        assert cw.heard(crowd, "kick:7", "Moss", f"!{move}", 0.0, s) == move
+        w = crowd.walkers["kick:7"]
+        for t in (0.0, 0.3, cw.EMOTE_S[move] - 0.05):
+            action, frame, lift = cw.pose(w, t)
+            assert action == move and 0 <= frame < 8 and lift == 0
+        x = w.x
+        cw.step(w, 0.2, 0.1, 1920)
+        assert w.x == x  # these stay put
+    assert cw.heard(crowd, "kick:7", "Moss", "!run", 10.0, s) == "run"
+    w = crowd.walkers["kick:7"]
+    x = w.x
+    cw.step(w, 10.5, 0.5, 1920)
+    assert abs(w.x - x) > 50 and cw.pose(w, 10.5)[0] == "run"
+    cw.step(w, 13.0, 0.1, 1920)
+    assert w.state in ("walk", "idle")
+
+
+def test_a_viewer_pays_to_start_a_royale_and_waits_between(cw, arena):
+    walker_arena, bank = arena
+    bank.points.update({"twitch:1": 500, "twitch:2": 50})
+    crowd = cw.Crowd()
+    for key, name in (("twitch:1", "Fern"), ("twitch:2", "Moss")):
+        cw.heard(crowd, key, name, "hi", 0.0, settings(cw))
+    on = settings(cw, royale=True, viewer_royale=True, viewer_royale_cost=200, viewer_royale_wait=10)
+    assert cw.heard(crowd, "twitch:1", "Fern", "!royale", 1.0, settings(cw, royale=True)) == "chat"  # not on
+    assert cw.heard(crowd, "twitch:2", "Moss", "!royale", 1.0, on) == "short"
+    assert cw.heard(crowd, "twitch:1", "Fern", "!royale 50", 1.0, on) == "open"
+    state = cw.arena(1.0)
+    assert bank.points["twitch:1"] == 300 and state["mode"] == "royale" and state["stake"] == 0
+    assert state["fighters"] == ["twitch:1"] and any("spent 200 Leaves" in line for line in cw.said)
+    walker_arena.ARENA.reset()
+    assert cw.heard(crowd, "twitch:1", "Fern", "!royale", 302.0, on) == "wait" and "in 5 min" in cw.said[-1]
+    assert cw.heard(crowd, "twitch:1", "Fern", "!royale", 602.0, on) == "open"
+
+
+def test_a_team_battle_splits_chat_and_the_last_side_standing_shares_the_pot(cw, arena):
+    walker_arena, bank = arena
+    names = ["Fern", "Moss", "Ivy", "Oak", "Elm"]
+    bank.points.update({f"twitch:{i}": 100 for i in range(5)})
+    crowd = cw.Crowd()
+    on = settings(cw, teams=True, royale_join_s=20)
+    for i, name in enumerate(names):
+        cw.heard(crowd, f"twitch:{i}", name, "hi", 0.0, on)
+    assert cw.heard(crowd, "twitch:0", "Fern", "!teams 10", 1.0, settings(cw), boss=True) == "chat"  # off
+    assert cw.heard(crowd, "twitch:0", "Fern", "!teams 10", 1.0, on, boss=True) == "open"
+    assert "!join acorn" in cw.said[-1]
+    for i in range(4):
+        cw.heard(crowd, f"twitch:{i}", names[i], "!join dew", 2.0, on)  # everyone picks Dew
+    cw.heard(crowd, "twitch:4", "Elm", "!join", 2.0, on)
+    now = 21.0
+    cw.settle_arena(crowd, on, now, random.Random(5))
+    state = cw.arena(now)
+    sides = [sum(1 for t in state["teams"].values() if t == i) for i in range(2)]
+    assert sorted(sides) == [2, 3]  # moved over so it's a fair fight
+    assert all(state["teams"][a] != state["teams"][b] for a, b in state["pairs"])
+    assert "Team Acorn" in cw.said[-1]
+    words = cw._banner_words(state, "Leaves")
+    assert words[0] == "Team Battle" and "Acorn" in words[2] and "Dew" in words[2]
+    rnd = random.Random(5)
+    while cw.arena(now)["phase"] != "done":
+        now += walker_arena.FIGHT_S
+        cw.settle_arena(crowd, on, now, rnd)
+    state = cw.arena(now)
+    won = state["teams"][state["winners"][0]]
+    team = [k for k, t in state["teams"].items() if t == won]
+    assert set(state["winners"]) == set(team) and "wins the Team Battle" in cw.said[-1]
+    share = state["pot"] // len(team) + walker_arena.BONUS_DEFAULT
+    for key in team:
+        assert bank.points[key] in (100 + share, 100 - 10 + share)  # knocked out ones paid their entry, then share
+        assert walker_arena.WINS_BOARD.of(key)["team"] == 1
+    cw.draw_walkers(list(crowd.walkers.values()), on, now, 1920, 1080, fight=state)
+
+
+def test_a_tournament_plays_a_bracket_one_match_at_a_time_with_byes(cw, arena, monkeypatch):
+    monkeypatch.setattr(drawn, "wanted", lambda: True)
+    walker_arena, bank = arena
+    names = ["Fern", "Moss", "Ivy", "Oak", "Elm"]
+    bank.points.update({f"twitch:{i}": 100 for i in range(5)})
+    crowd = cw.Crowd()
+    on = settings(cw, tourney=True, royale_join_s=20)
+    for i, name in enumerate(names):
+        cw.heard(crowd, f"twitch:{i}", name, "hi", 0.0, on)
+    assert cw.heard(crowd, "twitch:0", "Fern", "!tourney 10", 1.0, on, boss=True) == "open"
+    for i in range(5):
+        cw.heard(crowd, f"twitch:{i}", names[i], "!join", 2.0, on)
+    now, rnd, matches = 21.0, random.Random(9), 0
+    cw.settle_arena(crowd, on, now, rnd)
+    state = cw.arena(now)
+    assert state["phase"] == "next" and len(state["bracket"][0]) == 5 and "First up" in cw.said[-1]
+    tag, picture = cw._bracket_picture(state, 14)
+    assert picture.width() > 50 and tag.startswith("walker-bracket:")
+    cw.draw_walkers(list(crowd.walkers.values()), on, now, 1920, 1080, fight=state)
+    while cw.arena(now)["phase"] != "done":
+        now += max(walker_arena.NEXT_S, walker_arena.CUP_FIGHT_S)
+        cw.settle_arena(crowd, on, now, rnd)
+        state = cw.arena(now)
+        if state["phase"] == "fight":
+            matches += 1
+            assert len(state["pairs"]) == 1 and "·" in cw._banner_words(state, "Leaves")[2]
+            cw.draw_walkers(list(crowd.walkers.values()), on, now, 1920, 1080, fight=state)
+    assert matches == 4 and len(state["out"]) == 4  # five walkers, four matches
+    assert [len(r) for r in state["bracket"]] == [5, 3, 2, 1]
+    champ = state["winner"]
+    assert bank.points[champ] == 100 + 40 + walker_arena.BONUS_DEFAULT and "wins the Tournament" in cw.said[-1]
+    assert walker_arena.WINS_BOARD.of(champ)["cup"] == 1
+
+
+def test_wins_are_counted_and_chat_can_ask(cw, arena):
+    walker_arena, _bank = arena
+    board = walker_arena.WINS_BOARD
+    crowd = cw.Crowd()
+    s = settings(cw)
+    cw.heard(crowd, "twitch:1", "Fern", "hi", 0.0, s)
+    assert cw.heard(crowd, "twitch:1", "Fern", "!wins", 1.0, s) == "wins" and "no wins yet" in cw.said[-1]
+    assert cw.heard(crowd, "twitch:1", "Fern", "!wins", 2.0, s) == "too soon"
+    when = 1_798_000_000.0  # December 2026
+    board.won("twitch:1", "Fern", "duel", when)
+    board.won("twitch:1", "Fern", "royale", when)
+    board.won("twitch:2", "Moss", "duel", when)
+    walker_arena.count_win("house:1", "Moss (house)", "duel")  # the house never counts
+    assert "house:1" not in board.rows
+    assert [r["name"] for r in board.top(3, when)] == ["Fern", "Moss"]
+    assert board.of("twitch:1", when + 40 * 86400)["month"] == 0  # a new month starts again
+    assert board.rows["twitch:1"]["all"] == 2
+    board.won("twitch:2", "Moss", "cup")
+    assert "1. Moss (1)" in walker_arena.champions_line()
+    assert "2 in all" in walker_arena.wins_line("twitch:1", "Fern")
+
+
+def test_nothing_is_said_in_chat_off_air(cw, arena, monkeypatch):
+    """(Maple, 0.7-3 Mac: a test royale posted "Battle Royale! Type !join" in the real Twitch chat off air)"""
+    walker_arena, _bank = arena
+    monkeypatch.setattr(cw, "_chat_live", lambda: False)
+    before = len(cw.said)
+    walker_arena.open_royale(walker_arena.ARENA, 0, 0.0, settings(cw, royale=True), lambda line: cw._say({}, line))
+    assert walker_arena.ARENA.mode == "royale" and len(cw.said) == before

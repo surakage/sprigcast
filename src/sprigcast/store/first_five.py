@@ -1,6 +1,6 @@
 """First Five: the first viewers each stream claim 1st to 5th place with channel points (1 to 5 places, you pick).
 
-Add First Five (+ → Plugins → First Five) and connect Twitch (Settings → Stream): SprigCast makes one reward per
+Add First Five (+ → Plugins → First Five) and connect Twitch (Settings › Going Live › Destinations): SprigCast makes one reward per
 place, "First Five: Claim 1st Place" up to "5th Place" (its own, so it may refund them). Places (1 to 5, user
 2026-12-05: "if they just want 1 redeem they can set it up for that"): places you don't use are hidden from
 viewers, not deleted, so turning them back on keeps their history. When you go live only 1st is open;
@@ -46,11 +46,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 71, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 72, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "A Test Only stream doesn't count as live: the rewards stay closed."}
+          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)

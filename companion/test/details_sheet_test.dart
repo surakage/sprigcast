@@ -14,6 +14,7 @@ import 'package:sprigcast_companion/golive/sign_in.dart' show SignInProblem;
 import 'package:sprigcast_companion/ui/details_sheet.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
+import 'sign_in_test.dart' show FakeYoutube;
 import 'fit_test.dart' show loadFonts;
 
 class FakePc {
@@ -162,6 +163,85 @@ void main() {
       });
     }
   }
+
+  // User 2026-12-23: "let it fill in the last data like how the pc version does it instead of it being blank each time"
+  group('Kick on the phone fills in its last title and category', () {
+    late Map<String, dynamic> channel;
+    late List<Object?> saved;
+    PhoneDetails phone(GoSetup setup) => PhoneDetails(
+      setup,
+      signIn: () => FakeYoutube((method, url, json) {
+        if (url.contains('token')) return {'access_token': 'at'};
+        if (url.contains('categories')) {
+          return {
+            'data': [
+              {'id': 15, 'name': 'Just Chatting'},
+            ],
+          };
+        }
+        if (method == 'PATCH') saved.add(json);
+        return {
+          'data': [channel],
+        };
+      }),
+    );
+    // what Kick says while the channel is offline: no title, and a category with no name
+    Map<String, dynamic> offline(String slug) => {
+      'slug': slug,
+      'stream_title': '',
+      'category': {'id': 0, 'name': ''},
+    };
+    Future<GoSetup> opened() async {
+      final s = GoSetup();
+      await s.load();
+      return s..keepSignIn('kick', 'refresh');
+    }
+
+    setUp(() {
+      FlutterSecureStorage.setMockInitialValues({});
+      channel = offline('sloth');
+      saved = [];
+    });
+
+    test('saved while offline: there again after the app was closed', () async {
+      final d = phone(await opened());
+      expect((await d.ask('details.get', {'platform': 'kick'}))['title'], '', reason: 'nothing saved yet');
+      await d.ask('details.categories', {'platform': 'kick', 'query': 'just'});
+      final now = await d.ask('details.set', {'platform': 'kick', 'title': 'Cozy night', 'categoryId': '15'});
+      expect(saved.single, {'stream_title': 'Cozy night', 'category_id': 15});
+      expect(now['title'], 'Cozy night');
+
+      final next = phone(await opened());
+      var got = await next.ask('details.get', {'platform': 'kick'});
+      expect(got['title'], 'Cozy night');
+      expect(got['category'], {'id': '15', 'name': 'Just Chatting'});
+      expect(got['note'], isNotNull, reason: 'it says these are the last ones');
+      // a new title alone keeps the category
+      got = await next.ask('details.set', {'platform': 'kick', 'title': 'Late night'});
+      expect((got['title'], (got['category'] as Map)['name']), ('Late night', 'Just Chatting'));
+      // the category taken away stays away
+      got = await next.ask('details.set', {'platform': 'kick', 'categoryId': ''});
+      expect((got['title'], got['category']), ('Late night', null));
+    });
+
+    test("what Kick says while live wins and is remembered; another account doesn't get it", () async {
+      final setup = await opened();
+      setup.keepKickLast('sloth', title: 'Old', id: '1', name: 'Old game');
+      channel = {
+        'slug': 'sloth',
+        'stream_title': 'Live now',
+        'category': {'id': 7, 'name': 'Minecraft'},
+      };
+      var got = await phone(setup).ask('details.get', {'platform': 'kick'});
+      expect((got['title'], got['note']), ('Live now', null));
+      channel = offline('sloth');
+      got = await phone(await opened()).ask('details.get', {'platform': 'kick'});
+      expect((got['title'], (got['category'] as Map)['name']), ('Live now', 'Minecraft'));
+      channel = offline('someone-else');
+      got = await phone(await opened()).ask('details.get', {'platform': 'kick'});
+      expect((got['title'], got['category'], got['note']), ('', null, null));
+    });
+  });
 
   test('phone details: YouTube waits on the phone, a place with no sign-in says where to sign in', () async {
     FlutterSecureStorage.setMockInitialValues({});

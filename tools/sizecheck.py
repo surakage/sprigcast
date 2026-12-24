@@ -57,6 +57,10 @@ WINDOWS = {
     "word-bloom-settings": "w._edit_source_settings(word_bloom_card(w, col))",
     "main-build-critter-catch": "w._set_mode('build'); plugin_card(w, col, 'critter_catch', 'Critter Catch')",
     "critter-catch-settings": "w._edit_source_settings(plugin_card(w, col, 'critter_catch', 'Critter Catch'))",
+    "acorn-toss-settings": "w._edit_source_settings(plugin_card(w, col, 'acorn_toss', 'Acorn Toss'))",
+    "chat-walkers-settings": "w._edit_source_settings(plugin_card(w, col, 'chat_walkers', 'Chat Walkers'))",
+    "chat-walkers-fights-on": ("c = plugin_card(w, col, 'chat_walkers', 'Chat Walkers'); c.settings.update(duels=True, "
+                               "royale=True, viewer_royale=True, teams=True, tourney=True); w._edit_source_settings(c)"),
     "settings-my-setup": "w._open_settings('My Setup')",
     "settings-general-startup": "w._open_settings('General/Startup')",
     "settings-general-going-live": "w._open_settings('General/Going Live')",
@@ -433,6 +437,11 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
     def fake_exec(dialog) -> int:
         dialog.show()
         settle(SETTLE)  # (Settings builds its pages in slices after it shows)
+        step = int(os.environ.get("SIZECHECK_STEP", "0") or 0)  # a plugin's tabbed steps: check this tab (from 1)
+        pill = getattr(dialog, "step_pill", None)
+        if step and pill is not None and pill.group.button(step - 1) is not None:
+            pill.group.button(step - 1).click()
+            settle(SETTLE)
         try:
             record(dialog)
         finally:
@@ -499,8 +508,8 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         cls = source_class(kind)
         config = SourceConfig(id=f"sizecheck-{kind}", kind=kind, name=name, settings=dict(cls.defaults))
         collection.sources.append(config)
-        collection.own_sprig(show, config.id, tuple(cls.own_sprig), name, cls.own_sprig_corner,
-                             cls.own_sprig_height)
+        collection.own_sprig(show, config.id, tuple(cls.own_sprig), name, getattr(cls, "own_sprig_corner", None),
+                             getattr(cls, "own_sprig_height", None))
         win._changed()
         win.selected_scene_id = show.id
         win._refresh_all()

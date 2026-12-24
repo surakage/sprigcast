@@ -598,7 +598,7 @@ def key_from_account(service: str, vertical: bool = False, saved: str | None = N
         channel = channels[0] if channels else {}
         stream = channel.get("stream") or {}
         if not stream.get("key"):
-            raise SignInError("Kick didn't share the stream key. Sign out in Settings → Stream and sign in again.")
+            raise SignInError("Kick didn't share the stream key. Sign out in Settings › Going Live › Destinations and sign in again.")
         slug = str(channel.get("slug") or "Kick")
         return Fetched(account=slug, key=stream["key"], server=str(stream.get("url") or ""))
 

@@ -266,6 +266,7 @@ class Engine:
         self._sprigs_held: frozenset = frozenset()  # canvases whose new bloom's sprigs weren't drawn this tick
         self._woke = 0  # sources woken this tick (the waking-frame log line)
         self._tick_now = 0.0
+        self._face_feed = None  # render/native_faces.py FaceFeed, made on the native engine's first frame
         self._tap_last: dict[int, float] = {}  # id(tap callback) -> when it last took a frame (_tap_due)
         self._clean_scenes: dict[str, tuple] = {}  # canvas id -> (bloom on air, left out, the bloom without them)
         self._stirred = True  # something was asked of the render thread since its last working tick: no rest
@@ -942,13 +943,11 @@ class Engine:
     # Render thread -------------------------------------------------------------
 
     def _run(self) -> None:
-        from sprigcast.render.compositor import (
-            Compositor,  # GL context must live on this thread
-            GraphicsError,
-        )
+        from sprigcast.render.compositor import GraphicsError
 
+        self._start_native()
         try:
-            compositor = Compositor()
+            compositor = self._new_compositor()
         except GraphicsError as exc:  # no graphics driver, or graphics older than OpenGL 3.3
             self.events.put(EngineError(str(exc), graphics=True))
             return
@@ -957,28 +956,15 @@ class Engine:
             return
         self._warm_stingers(self._collection)
 
-        from sprigcast import sprigcore
         from sprigcast.core import pacing
 
-        if sprigcore.use_native():
-            from sprigcast.render.native_bridge import NativeCanvases
-
-            try:
-                self._native = NativeCanvases(self._collection)
-                from sprigcast.render import gpu_share
-
-                gpu_share.set_native(self._native)  # encoders opened from now on take its frames on the card
-                from sprigcast.core import memory_map
-
-                native = self._native  # the memory map line says what the engine holds for its sources
-                memory_map.engine_holds = lambda: native.engine.memory_note()
-            except Exception as exc:  # no native engine: Python's compositor draws everything
-                log.warning("native engine: couldn't start (%s); the Python compositor draws everything", exc)
-            sprigcore.drain_log()
         if pacing.raise_thread_priority():  # wake on time even while the window or a game keeps the CPU busy
             log.info("render thread priority raised")
         self._sync_sources(compositor)
         self._warm_up(compositor)
+        from sprigcast.render import early_card
+
+        early_card.close()  # macOS: the first frame is drawn, so the native engine keeps the card awake itself
         fps = drawing_fps(self._collection.canvases)
         interval = self._interval = 1.0 / fps
         next_tick = time.perf_counter()
@@ -993,6 +979,7 @@ class Engine:
         failed_run, reset_checked, rebuild_after = 0, 0.0, 0.0
         restarted_at, restarts = float("-inf"), 0  # graphics starts close together (GRAPHICS_RESTART_CALM_S)
         gpu = self._gpu_wait(compositor)
+        card_open = getattr(compositor, "opened", True)
         gpu_waited = 0.0
         skipped_gpu, gpu_logged = 0, float("-inf")
         skipped_run, behind_since = False, float("inf")
@@ -1047,11 +1034,14 @@ class Engine:
                             rebuild_after = started + GRAPHICS_RETRY_S
                         else:
                             compositor, gpu = fresh
+                            card_open = getattr(compositor, "opened", True)
                             failed_run, last_problem = 0, None
                             restarts = restarts + 1 if started - restarted_at < GRAPHICS_RESTART_CALM_S else 1
                             restarted_at = started
                             rebuild_after = started + min(GRAPHICS_RESTART_MAX_S, GRAPHICS_RETRY_S * 2 ** (restarts - 1))
                             continue
+                if gpu is None and not card_open and getattr(compositor, "opened", True):
+                    gpu, card_open = self._gpu_wait(compositor), True  # Python's drawing just started
                 if gpu is not None:
                     gpu.mark()
                 held_at = pacing.busy_end("render")
@@ -1151,9 +1141,45 @@ class Engine:
                 self._native.close()
                 self._native = None
 
+    def _start_native(self) -> None:
+        from sprigcast import sprigcore
+
+        if not sprigcore.use_native():
+            return
+        from sprigcast.render.native_bridge import NativeCanvases
+
+        try:
+            self._native = NativeCanvases(self._collection)
+            from sprigcast.render import gpu_share
+
+            gpu_share.set_native(self._native)  # encoders opened from now on take its frames on the card
+            from sprigcast.core import memory_map
+
+            native = self._native  # the memory map line says what the engine holds for its sources
+            memory_map.engine_holds = lambda: native.engine.memory_note()
+        except Exception as exc:  # no native engine: Python's compositor draws everything
+            log.warning("native engine: couldn't start (%s); the Python compositor draws everything", exc)
+        sprigcore.drain_log()
+
+    def _new_compositor(self):
+        """Python's compositor, on this thread (its OpenGL context lives here). Beside a working native engine it opens
+        the graphics card only when it first has something to draw; SPRIGCAST_BACKUP_ENGINE_AT_START=1: at once, as
+        before."""
+        from sprigcast.render import compositor
+
+        native = getattr(self, "_native", None)
+        if native is None or native.failed or os.environ.get("SPRIGCAST_BACKUP_ENGINE_AT_START") == "1":
+            return compositor.Compositor()
+        from sprigcast import sprigcore
+
+        compositor.name_card(sprigcore.drawing_card())
+        return compositor.LateCompositor()
+
     @staticmethod
     def _graphics_reset(compositor) -> bool:
         """Has the graphics driver reset under this context (OpenGL's own reset status, where it says)?"""
+        if not getattr(compositor, "opened", True):
+            return False  # (LateCompositor: there is no context to be reset, and looking at .gl would make one)
         gl = getattr(compositor, "gl", None)
         status = getattr(gl, "reset_status", None)
         return bool(status and status())
@@ -1163,19 +1189,17 @@ class Engine:
         texture and target on the card is gone. Like OBS rebuilding its device, start the graphics again and
         have every source send its picture afresh, instead of a black canvas until SprigCast restarts.
         Returns (compositor, gpu wait) or None when the card can't start yet (tried again shortly)."""
-        from sprigcast.render.compositor import Compositor
-
         log.warning("graphics driver reset: starting the graphics again")
         for step in (lambda: [self._finish_transition(c, compositor) for c in list(self._transitions)],
                      lambda: gpu.release() if gpu is not None else None,
                      compositor.release,
-                     lambda: compositor.ctx.release()):
+                     lambda: compositor.ctx.release() if getattr(compositor, "opened", True) else None):
             try:
                 step()
             except Exception:  # noqa: BLE001 (the old context is gone: letting go of it may fail too)
                 pass
         try:
-            fresh = Compositor()
+            fresh = self._new_compositor()
         except Exception as exc:  # noqa: BLE001
             log.warning("graphics didn't start again yet: %s", exc)
             return None
@@ -1197,6 +1221,8 @@ class Engine:
     @staticmethod
     def _gpu_wait(compositor):
         """Fences for this thread's OpenGL context, or None (a test stand-in, or no sync objects)."""
+        if not getattr(compositor, "opened", True):
+            return None  # Python draws nothing yet (LateCompositor): the loop asks again once it does
         import moderngl
 
         if not isinstance(getattr(compositor, "ctx", None), moderngl.Context):
@@ -3433,6 +3459,8 @@ class Engine:
                     # here (the newest only) for a tick it draws again. The native simple run (2026-11-17) had
                     # every camera picture sent to both, ~3x the default engine's CPU.
                     self._held_back[source_id] = (frame, source.channel_order, layout)
+                    if not getattr(compositor, "opened", True):
+                        compositor.newer_waits(source_id)
                 else:
                     self._held_back.pop(source_id, None)
                     self._upload(compositor, source_id, frame, source.channel_order, layout)
@@ -3481,6 +3509,16 @@ class Engine:
                         views=self._engine_views, held=kept, move_pieces=self._move_layout,
                         holds=self._item_frozen, split=getattr(compositor, "split_sources", frozenset()))
             native.check(now)
+            if self._face_feed is None:  # the face finder: idle (one check) until a meme or face filter wants faces
+                from sprigcast.render.native_faces import FaceFeed
+
+                self._face_feed = FaceFeed()
+            if self._face_feed:
+                try:
+                    self._face_feed.tick(self._collection)
+                except Exception:  # never the engine's problem: faces stop for this run (Oak)
+                    log.exception("faces: the face feed failed, so memes and face filters go without faces")
+                    self._face_feed = False
             sprigcore_drain()
             self._mark("native engine")
         else:

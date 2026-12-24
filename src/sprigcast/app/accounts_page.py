@@ -1,7 +1,7 @@
 """Accounts: who is signed in to Twitch, YouTube and Kick, and signing out.
 
 One sign-in per platform serves everything that platform offers: the stream key on your places, Stream details
-(title, category, tags) and chat. Signing in and out lives on each place in Settings → Stream (user, 2026-11-19:
+(title, category, tags) and chat. Signing in and out lives on each place in Settings › Going Live › Destinations (user, 2026-11-19:
 no separate Accounts tab), so a platform's sign-in only shows once you've added a place on it. Stream details and
 the Chat panel open Settings there (open_accounts) and use whoever is signed in.
 
@@ -75,7 +75,7 @@ def _main_window(parent: QWidget | None):
 
 
 def open_accounts(parent: QWidget | None, service: str | None = None) -> None:
-    """Sign in to `service`: Settings → Stream, on that platform's first place (or the place list if none)."""
+    """Sign in to `service`: Settings › Going Live › Destinations, on that platform's first place (or the place list if none)."""
     main = _main_window(parent)
     if main is None:
         log.warning("accounts: no main window to open Settings from")

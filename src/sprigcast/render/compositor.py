@@ -99,6 +99,18 @@ uniform float sil_boost;
 uniform float sil_px;       // the halo's size in canvas pixels
 uniform float blackout;     // 0 .. 1 toward black, keeping the outline
 uniform float veil_level;   // what blackout covers it with: 0 black (Hide It) .. 1 white (a flash)
+// The Backdrop filter, set by the native engine only (gl_compositor.cpp): the Python engine leaves bg_mode at 0.
+uniform int bg_mode;             // 0 off, 1 the room taken out, 2 blurred, 3 a picture
+uniform sampler2D person_mask;   // 1 = the person
+uniform sampler2D backdrop;      // the blurred room, or the picture
+uniform bool has_backdrop;
+uniform vec4 seg_map;            // the picture's uv into person_mask's (and the blurred room's): scale xy, offset zw
+uniform vec4 back_map;           // the quad's local into the picture's uv
+uniform float bg_edge;           // 0 sharp .. 1 soft
+uniform float bg_cut;            // where the mask is cut
+uniform float bg_gamma;          // the person's own light
+uniform float bg_light;
+uniform float bg_room_light;     // what shows behind them
 in vec2 uv;
 in vec2 local;
 out vec4 color;
@@ -293,6 +305,13 @@ vec4 blurred(vec2 st, vec2 r) {
     return premul ? acc : vec4(acc.rgb / max(acc.a, 0.0001), acc.a);
 }
 
+// How much of the picture at `st` is the person (the Backdrop filter), the mask's edge softened to taste.
+float person(vec2 st) {
+    float m = textureLod(person_mask, st * seg_map.xy + seg_map.zw, 0.0).r;
+    float e = mix(0.04, 0.4, bg_edge);
+    return smoothstep(bg_cut - e, bg_cut + e, m);
+}
+
 // How much a key leaves of a colour (1 = keep).
 float key_keep(vec3 rgb) {
     if (key_mode == 1) {
@@ -312,8 +331,12 @@ float body(vec2 l) {
     if (l.x < 0.0 || l.y < 0.0 || l.x > 1.0 || l.y > 1.0) {
         return 0.0;
     }
-    vec4 c = src(mix(uv_rect.xy, uv_rect.zw, l));
+    vec2 at = mix(uv_rect.xy, uv_rect.zw, l);
+    vec4 c = src(at);
     float a = c.a;
+    if (bg_mode == 1) {
+        a *= person(at);
+    }
     if (key_mode > 0) {
         a *= key_keep(premul && c.a > 0.0 ? c.rgb / c.a : c.rgb);
     }
@@ -422,6 +445,18 @@ void main() {
     }
     if (premul && c.a > 0.0) {
         c.rgb /= c.a;
+    }
+    if (bg_mode > 0) {  // the Backdrop filter: the person stays, the room goes, blurs or becomes a picture
+        float m = person(st);
+        c.rgb = clamp(pow(max(c.rgb, 0.0), vec3(bg_gamma)) + bg_light, 0.0, 1.0);
+        if (bg_mode == 1 || !has_backdrop) {
+            c.a *= m;
+        } else {
+            vec2 bt = bg_mode == 2 ? st * seg_map.xy + seg_map.zw : local * back_map.xy + back_map.zw;
+            vec4 b = textureLod(backdrop, bt, 0.0);
+            b.rgb = clamp(b.rgb + bg_room_light, 0.0, 1.0);
+            c = mix(b, c, m);
+        }
     }
     if (sharpen > 0.0) {
         vec2 px = tpx;
@@ -949,25 +984,11 @@ class Compositor:
     DRAWN_GIVE_UP_S = 1.0
 
     def __init__(self, ctx: moderngl.Context | None = None):
-        self.ctx = ctx or create_context()
-        # Uploads and read-backs through ctypes, without Python's lock while the driver makes them wait
-        # (render/gl_unlocked.py). None: moderngl's own calls, as before.
-        self.gl = None
-        if not os.environ.get("SPRIGCAST_MODERNGL_CALLS"):
-            from sprigcast.render.gl_unlocked import UnlockedGL
+        self._keep_books()
+        self._open_card(ctx or create_context())
 
-            gl = UnlockedGL(self.ctx)
-            self.gl = gl if gl.ok else None
-        # Frames handed to SprigCast's NVENC on the card (render/gpu_share.py): None until an encoder first
-        # wants one, False once it couldn't be set up.
-        self._bridge = None
-        if self.gl is not None and sys.platform == "win32":
-            from sprigcast.render import gpu_share
-
-            gpu_share.probe()
-        self.program = self.ctx.program(vertex_shader=VERTEX_SHADER, fragment_shader=FRAGMENT_SHADER)
-        self.vbo = self.ctx.buffer(reserve=4 * 4 * 4, dynamic=True)  # 4 vertices x (x, y, u, v) float32
-        self.vao = self.ctx.vertex_array(self.program, [(self.vbo, "2f 2f", "in_pos", "in_uv")])
+    def _keep_books(self) -> None:
+        """Everything that isn't on the graphics card: what is shown, what is frozen, when things were last used."""
         self.textures: dict[str, moderngl.Texture] = {}
         self.full_pbos: dict[str, _Pbos] = {}  # canvas id -> read-back buffers for read_full_later
         # Planar YUV sources: id -> (mode, (Kr, Kb, full), picture size); see planar_layout.
@@ -981,16 +1002,8 @@ class Compositor:
         self._spare: list[tuple[_CanvasTarget, float]] = []  # sprig targets let go of, kept for reuse (prune)
         self._spare_textures: list[tuple] = []  # sleeping sources' textures, kept for reuse (forget)
         self._to_free: list = []  # spares past their time, freed a few each frame (free_some)
-        self.nv12_program = self.ctx.program(vertex_shader=NV12_VERTEX, fragment_shader=NV12_FRAGMENT)
-        self.nv12_vao = self.ctx.vertex_array(self.nv12_program, [])
         self.nv12_targets: dict[tuple[str, tuple[int, int]], _Nv12Target] = {}
-        self.scale_program = self.ctx.program(vertex_shader=NV12_VERTEX, fragment_shader=SCALE_FRAGMENT)
-        self.scale_vao = self.ctx.vertex_array(self.scale_program, [])
         self.scaled_targets: dict[tuple[str, tuple[int, int]], _ScaledTarget] = {}
-        self.transition_program = self.ctx.program(vertex_shader=NV12_VERTEX, fragment_shader=TRANSITION_FRAGMENT)
-        for unit, name in enumerate(("old_scene", "new_scene", "overlay", "wipe_map")):
-            self.transition_program[name].value = unit
-        self.transition_vao = self.ctx.vertex_array(self.transition_program, [])
         # (nested-part source id, canvas id of the scene being drawn) -> that part's layout for the canvas
         self.parts: dict[tuple[str, str], moderngl.Texture] = {}
         # Frozen sprigs (the Freeze plugin, Snap's freeze): (placement source id, canvas id) -> (which freeze,
@@ -1009,8 +1022,6 @@ class Compositor:
         self.time = 0.0  # seconds, drives the Scroll filter
         self._applied: VideoEffects | None = None
         # Colour looks and shape pictures, loaded once each (key: "look:<name>" or a file path).
-        self.program["lut"].value = 1
-        self.program["mask"].value = 2
         self.looks: dict[str, moderngl.Texture3D | None] = {}
         self.masks: dict[str, tuple[moderngl.Texture, bool] | None] = {}
         self.load_errors: dict[str, str] = {}  # key -> why it couldn't be loaded (shown in the Filters window)
@@ -1022,13 +1033,45 @@ class Compositor:
         self._shader_timed: dict[str, list] = {}  # look or file -> [the shader read, frames timed so far]
         self._shader_targets: dict = {}
         self._shader_started: dict[str, float] = {}
-        self._shader_sampler = self.ctx.sampler(repeat_x=False, repeat_y=False, border_color=(0.0, 0.0, 0.0, 0.0),
-                                                filter=(moderngl.LINEAR, moderngl.LINEAR))
         # When each output-only target was last drawn: ("nv12" | "scaled", key) or ("canvas", "clean:<id>" | "shot:<id>").
         # prune() lets go of the ones nobody has drawn for a while (see prune).
         self._used: dict[tuple, float] = {}
         self._previewed: set[tuple] = set()  # scaled copies a preview reads (kept longer by prune)
         self._previewed_full: set[str] = set()  # canvases a preview reads at full size (their buffers too)
+
+    def _open_card(self, ctx: moderngl.Context) -> None:
+        """The OpenGL side: the context, the shaders and what they draw with (GL_PARTS names it all)."""
+        self.ctx = ctx
+        # Uploads and read-backs through ctypes, without Python's lock while the driver makes them wait
+        # (render/gl_unlocked.py). None: moderngl's own calls, as before.
+        self.gl = None
+        if not os.environ.get("SPRIGCAST_MODERNGL_CALLS"):
+            from sprigcast.render.gl_unlocked import UnlockedGL
+
+            gl = UnlockedGL(self.ctx)
+            self.gl = gl if gl.ok else None
+        # Frames handed to SprigCast's NVENC on the card (render/gpu_share.py): None until an encoder first
+        # wants one, False once it couldn't be set up.
+        self._bridge = None
+        if self.gl is not None and sys.platform == "win32":
+            from sprigcast.render import gpu_share
+
+            gpu_share.probe()
+        self.program = self.ctx.program(vertex_shader=VERTEX_SHADER, fragment_shader=FRAGMENT_SHADER)
+        self.vbo = self.ctx.buffer(reserve=4 * 4 * 4, dynamic=True)  # 4 vertices x (x, y, u, v) float32
+        self.vao = self.ctx.vertex_array(self.program, [(self.vbo, "2f 2f", "in_pos", "in_uv")])
+        self.nv12_program = self.ctx.program(vertex_shader=NV12_VERTEX, fragment_shader=NV12_FRAGMENT)
+        self.nv12_vao = self.ctx.vertex_array(self.nv12_program, [])
+        self.scale_program = self.ctx.program(vertex_shader=NV12_VERTEX, fragment_shader=SCALE_FRAGMENT)
+        self.scale_vao = self.ctx.vertex_array(self.scale_program, [])
+        self.transition_program = self.ctx.program(vertex_shader=NV12_VERTEX, fragment_shader=TRANSITION_FRAGMENT)
+        for unit, name in enumerate(("old_scene", "new_scene", "overlay", "wipe_map")):
+            self.transition_program[name].value = unit
+        self.transition_vao = self.ctx.vertex_array(self.transition_program, [])
+        self.program["lut"].value = 1
+        self.program["mask"].value = 2
+        self._shader_sampler = self.ctx.sampler(repeat_x=False, repeat_y=False, border_color=(0.0, 0.0, 0.0, 0.0),
+                                                filter=(moderngl.LINEAR, moderngl.LINEAR))
 
     # Sources -------------------------------------------------------------
 
@@ -2162,6 +2205,107 @@ class Compositor:
         self.ctx.release()
 
 
+class LateCompositor(Compositor):
+    """Python's compositor beside the native engine: it opens the graphics card only once it has something to draw.
+
+    The native engine draws everything on nearly every computer, and Python's OpenGL context, its shaders and its
+    driver stood by unused from the first second (~50-70 MB with a software renderer, and on a two-chip MacBook Pro
+    about a second of the start). Here the books are kept as always, and the first use of anything on the card
+    (GL_PARTS) opens it, on the render thread. Until then a picture handed over waits as a Waiting: `textures` says
+    which sources have one, as before, and opening the card copies them all up."""
+
+    GL_PARTS = frozenset(("ctx", "gl", "program", "vbo", "vao", "nv12_program", "nv12_vao", "scale_program", "scale_vao",
+                          "transition_program", "transition_vao", "_shader_sampler", "_bridge"))
+    RETRY_S = 10.0  # a card that wouldn't open isn't asked again sooner
+
+    def __init__(self):
+        self.opened = False
+        self._opening = False
+        self._refused: tuple[float, Exception] | None = None
+        self._keep_books()
+
+    def __getattr__(self, name: str):  # only for what isn't there yet
+        if name in LateCompositor.GL_PARTS and not self.__dict__.get("opened", True) and not self._opening:
+            self.open_card()
+            return self.__dict__[name]
+        raise AttributeError(name)
+
+    def open_card(self) -> None:
+        """Raises GraphicsError when the driver can't give a context (again at once for RETRY_S, without asking)."""
+        if self.opened:
+            return
+        if self._refused is not None and time.monotonic() - self._refused[0] < self.RETRY_S:
+            raise self._refused[1]
+        began = time.perf_counter()
+        self._opening = True
+        try:
+            self._open_card(create_context())
+        except Exception as exc:
+            for name in LateCompositor.GL_PARTS:
+                self.__dict__.pop(name, None)
+            self._refused = (time.monotonic(), exc)
+            raise
+        finally:
+            self._opening = False
+        self.opened, self._refused = True, None
+        waiting = [(sid, w) for sid, w in self.textures.items() if isinstance(w, Waiting)]
+        for source_id, picture in waiting:
+            del self.textures[source_id]
+            if picture.frame is not None:
+                super().upload(source_id, picture.frame, picture.order, picture.layout)
+        log.info("graphics: Python's drawing started in %.0f ms (the native engine had it alone until now), %d "
+                 "pictures copied over", 1000 * (time.perf_counter() - began), len(waiting))
+
+    def upload(self, source_id: str, frame: np.ndarray, channel_order: str = "RGBA",
+               size: tuple[int, int] | None = None) -> None:
+        if self.opened:
+            super().upload(source_id, frame, channel_order, size)
+        else:
+            self.textures[source_id] = Waiting(frame, channel_order, size)
+
+    def newer_waits(self, source_id: str) -> None:
+        """The engine keeps a newer picture of this source for Python (_held_back): the one here can go."""
+        picture = self.textures.get(source_id)
+        if isinstance(picture, Waiting):
+            picture.frame = None
+
+    def forget(self, source_id: str) -> None:
+        if self.opened:
+            super().forget(source_id)
+        else:
+            self.textures.pop(source_id, None)
+
+    # Drawing looks pictures up in `textures` before it touches the card: opened first, they are real ones.
+
+    def render(self, *args, **kwargs):
+        self.open_card()
+        return super().render(*args, **kwargs)
+
+    def render_part(self, *args, **kwargs):
+        self.open_card()
+        return super().render_part(*args, **kwargs)
+
+    def render_source(self, *args, **kwargs):
+        self.open_card()
+        return super().render_source(*args, **kwargs)
+
+    def release(self) -> None:
+        if self.opened:
+            super().release()
+        else:
+            self.textures.clear()
+
+
+class Waiting:
+    """A source's picture before the card is open (LateCompositor): the frame as it came, None once a newer one
+    waits with the engine."""
+
+    __slots__ = ("frame", "order", "layout")
+
+    def __init__(self, frame, order: str, layout):
+        self.frame, self.order, self.layout = frame, order, layout
+
+
 class GraphicsError(RuntimeError):
     """The graphics driver can't give SprigCast an OpenGL 3.3 context. The message is for the user."""
 
@@ -2172,7 +2316,14 @@ def gl_version(text: str) -> tuple[int, int] | None:
     return (int(match.group(1)), int(match.group(2))) if match else None
 
 
-RENDERER = ""  # what draws (OpenGL's own name for it), once the first compositor is made
+RENDERER = ""  # what draws (OpenGL's own name for it, or the native engine's), once the drawing has started
+
+
+def name_card(name: str) -> None:
+    """The native engine draws and OpenGL wasn't asked: its card's name, for the ones who look at RENDERER."""
+    global RENDERER
+    if name:
+        RENDERER = name
 
 
 def graphics_message(version: str, renderer: str, detail: str = "") -> str:

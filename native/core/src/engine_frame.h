@@ -145,6 +145,7 @@ void take_pictures(sc_engine &e, std::unordered_map<uint64_t, Pic> &uploads,
         changed.insert(id);
         e.kept_draws.erase(id);
         if (pic.keep) {
+            if (!pic.packed.empty()) std::vector<uint8_t>().swap(pic.data);
             e.kept_sources[id] = std::move(pic);
         } else {
             e.kept_sources.erase(id);
@@ -172,6 +173,18 @@ void take_pictures(sc_engine &e, std::unordered_map<uint64_t, Pic> &uploads,
         if (d.marquee.period > 0.0f) moved = std::min(moved, static_cast<double>(d.marquee.period) - moved);
         if (!std::isnan(d.shift_drawn) && moved < sc::MARQUEE_STEP_PX) continue;
         at_source(e, "sliding a source's list", id);
+        check(draw_list_now(e.dev, id, d, list_clock));
+        changed.insert(id);
+    }
+    // Lists showing a camera's own eyes and mouth, or hiding the person on it (sc_source_draws_faces): drawn again
+    // with each new picture of that camera.
+    for (auto &[id, d] : e.kept_draws) {
+        if (d.faces.empty() || d.count < 0 || changed.count(id)) continue;
+        const bool due = std::any_of(d.faces.begin(), d.faces.end(), [&](const sc_face_draw &f) {
+            return sc::face::follows_camera(f) && changed.count(f.camera);
+        });
+        if (!due) continue;
+        at_source(e, "drawing a face from its camera", id);
         check(draw_list_now(e.dev, id, d, list_clock));
         changed.insert(id);
     }

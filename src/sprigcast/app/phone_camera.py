@@ -401,7 +401,7 @@ class PhoneDialog(CardDialog):
         self.link_app.setStyleSheet(theme.button_style(12, "6px 16px") + theme.SAVE_COLORS)  # a link made: green
         self.link_app.setCursor(Qt.CursorShape.PointingHandCursor)
         self.link_app.setAutoDefault(False)
-        self.link_app.setToolTip(tr("Tools → Phone & Guests → Phone Companion: link the SprigCast Companion app once"))
+        self.link_app.setToolTip(tr("Tools › Phone & Guests › Add a Phone: link the SprigCast Companion app once"))
         self.link_app.clicked.connect(self._open_companion)
         app.addWidget(self.link_app, 0, Qt.AlignmentFlag.AlignLeft)
         self.fold = QPushButton()
@@ -505,7 +505,7 @@ class PhoneDialog(CardDialog):
         self.away = QLabel()
         self.away.setWordWrap(True)
         self.away.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
-        self.away.linkActivated.connect(lambda _=None: self._open_companion())
+        self.away.linkActivated.connect(lambda _=None: self._open_your_phones())
         self.away.hide()
         state.addWidget(self.away)
         label = field_label(tr("Shape"))
@@ -615,9 +615,16 @@ class PhoneDialog(CardDialog):
         if opener is not None:
             opener()
 
+    def _open_your_phones(self) -> None:
+        opener = getattr(self.parent(), "open_phone_guests", None)
+        if opener is not None:
+            opener("phones")
+        else:
+            self._open_companion()
+
     def _show_away(self) -> None:
-        """Camera From Anywhere on this leaf: how it is, and the way to its switch (on the phone's own row in Tools
-        → Phone Companion, so there's one place to change it)."""
+        """Camera From Anywhere on this leaf: how it is, and the way to its switch (on the phone's own card in Tools
+        › Phone & Guests › Your Phones, so there's one place to change it)."""
         from sprigcast.app import phone_away
 
         words = "" if self.screen or phone_away._away is None else \
@@ -625,7 +632,7 @@ class PhoneDialog(CardDialog):
         self.away.setVisible(bool(words))
         if words:
             self.away.setText(f"{tr('Camera From Anywhere')}: {words}  "
-                              f"<a href=\"#\" style=\"color: {theme.ACCENT};\">{tr('Open Phone Companion')}</a>")
+                              f"<a href=\"#\" style=\"color: {theme.ACCENT};\">{tr('Open Your Phones')}</a>")
 
     def _show_browser(self, on: bool) -> None:
         """No app: the phone's browser page, by its QR and code (folded away until asked for)."""

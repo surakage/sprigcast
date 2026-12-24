@@ -25,6 +25,8 @@ import sys
 import time
 import weakref
 
+import numpy as np
+
 from sprigcast import sprigcore
 from sprigcast.core import drawn, painted
 from sprigcast.core.scene import HUG, PART_KIND, Scene, SceneCollection, item_key
@@ -37,6 +39,7 @@ LINK_RESETS_TO_PYTHON = 2  # outputs made again this often while a recording is 
 LINK_RESET_WINDOW_S = 60.0  # ...within this long of each other (a stall is retried every ~10 s)
 
 STILL_AFTER_S = 1.0  # a source that sent nothing for this long is treated as a still picture (kept for rebuilds)
+CLEAR_DOT = np.zeros((1, 1, 4), np.uint8)
 STATS_EVERY_S = 1.0
 SLOW_END_S = 0.03  # an output's end taking this long is logged (a 352 ms step at Stop, stream review 2026-11-23)
 def _software_here() -> bool:
@@ -301,6 +304,8 @@ class NativeCanvases:
         self._tell_card()
         drawn.ENGINE = True  # store plugins may hand over lists of pictures (core/drawn.py)
         drawn.MARQUEE = hasattr(self.engine, "source_marquee")  # ...and sliding ones (the News ticker)
+        drawn.FACES = getattr(self.engine, "draws_faces", bool)()  # ...and things on faces (Critter Faces)
+        drawn.BEAUTY = drawn.FACES and getattr(self.engine, "touches_up_faces", bool)()
 
     def _tell_card(self) -> None:
         """Browser pages are drawn on the engine's card (sources/browser.use_card), once it has a device."""
@@ -344,7 +349,7 @@ class NativeCanvases:
     def fail(self, why: str) -> None:
         if not self.failed:
             self.failed = True
-            drawn.ENGINE = False
+            drawn.ENGINE = drawn.FACES = drawn.BEAUTY = False
             log.error("native engine: %s; the Python compositor draws the previews again", why)
             sprigcore.note_engine_failed(why)  # the window says the old engine is in use (app/main.py)
             self._unlink_all()
@@ -358,6 +363,8 @@ class NativeCanvases:
         keep = last is None or now - last > STILL_AFTER_S
         if source_id in self._arts:  # a picture again (the show is over): its list's art can go
             self._forget_arts(source_id)
+        if type(frame) is painted.Clear:  # nothing in it: one see-through dot at its size, not a whole empty picture
+            size, frame = size or (frame.shape[1], frame.shape[0]), CLEAR_DOT
         self._guard("upload", self.engine.upload, source_id, frame, channel_order, size, keep=keep)
 
     def attach_media(self, source_id: str, player, held: bool = False) -> bool:
@@ -443,8 +450,9 @@ class NativeCanvases:
         self._lists += 1
         turn = self._lists
         arts = self._arts.setdefault(source_id, {})
-        items, used = [], set()
-        for art_key, image, x, y, w, h, rotation, crop, opacity in picture.items():
+        items, faces, used = [], [], set()
+
+        def art(art_key: str, image) -> str | None:  # its picture's id, once the engine has it
             known = arts.get(art_key)
             stamp = image.cacheKey()
             if known is None or known[1] != stamp:
@@ -452,11 +460,24 @@ class NativeCanvases:
                 frame = painted.Frame()(image)
                 self._guard("art", self.engine.upload, art_id, frame, "pBGRA", None, keep=True)
                 if self.failed:
-                    return
+                    return None
                 known = (art_id, stamp, frame.nbytes, turn)
             arts[art_key] = (*known[:3], turn)
             used.add(art_key)
-            items.append((known[0], x, y, w, h, rotation, crop, opacity, image.width(), image.height()))
+            return known[0]
+
+        for art_key, image, x, y, w, h, rotation, crop, opacity in picture.items():
+            art_id = art(art_key, image)
+            if art_id is None:
+                return
+            items.append((art_id, x, y, w, h, rotation, crop, opacity, image.width(), image.height()))
+        for on in picture.faces:
+            art_id = art(on.key, on.image) if on.image is not None else ""
+            if art_id is None:
+                return
+            faces.append({"kind": on.kind, "before": picture.shown[on.before], "picture": art_id, "camera": on.camera,
+                          "scene": canvas_key(on.canvas), "opacity": on.opacity, "light": on.light, "skin": on.skin,
+                          "soft": on.soft, "tint": on.tint, "amount": on.amount, "points": on.points, "seen": on.seen})
         spare = sorted((k for k in arts if k not in used), key=lambda k: arts[k][3], reverse=True)  # newest first
         kept, held = 0, 0
         for art_key in spare:
@@ -468,6 +489,9 @@ class NativeCanvases:
             self._guard("marquee", self.engine.source_marquee, source_id, picture.width, picture.height, items,
                         picture.moving_from, picture.px_per_s, picture.clip_x0, picture.clip_x1, picture.period,
                         picture.t0)
+            return
+        if faces:
+            self._guard("draws", self.engine.draws, source_id, picture.width, picture.height, items, faces)
             return
         self._guard("draws", self.engine.draws, source_id, picture.width, picture.height, items)
 
@@ -1194,7 +1218,7 @@ class NativeCanvases:
         self._hung_ticks = stats.get("ticks", 0)
 
     def close(self) -> None:
-        drawn.ENGINE = False
+        drawn.ENGINE = drawn.FACES = drawn.BEAUTY = False
         self._unlink_all()
         try:
             self.engine.close()

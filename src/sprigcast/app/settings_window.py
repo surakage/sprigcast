@@ -64,14 +64,28 @@ from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
-TABS = ["My Setup", "General", "Look", "Stream", "Sound", "Video", "Recording", "Hotkeys", "Connections", "Updates"]
+# Settings 0.8 (Petal's plan, user OK 2026-12-23 "one page per job"): eleven pages, one job each.
+TABS = ["My Setup", "Going Live", "Recording", "Canvas", "Sound", "Look", "Building", "Performance", "Hotkeys",
+        "Connections", "App"]
 # Older names, and the windows that left Settings, land somewhere sensible ("Tab/Sub": a page's own tab).
-TAB_ALIASES = {"Output": "Stream/Quality", "Clips": "Recording/Clips", "Replay": "Recording/Clips",
-               "Advanced": "General", "Camera": "Video/Virtual Camera", "Plugins": "General",
-               "Accounts": "Stream/Destinations",  # sign-in is on each place now (user, 2026-11-19)
-               "General/This PC": "Video/This PC", "General/Updates": "Updates", "About": "Updates/About"}
-PAGE_ALIASES = {"Appearance": "Look", "Home": "My Setup"}  # pages renamed in 0.7, any tab of theirs
-SUB_ALIASES = {"places": "destinations", "recording/recording": "recording/where"}
+TAB_ALIASES = {"Output": "Going Live/Picture and Encoder", "Clips": "Recording/Clips", "Replay": "Recording/Clips",
+               "Advanced": "App", "Camera": "Canvas/Virtual Camera", "Plugins": "App",
+               "Accounts": "Going Live/Destinations",  # sign-in is on each place now (user, 2026-11-19)
+               "About": "App/Updates", "Stream": "Going Live", "Video": "Canvas", "General": "App", "Updates": "App/Updates",
+               # (0.8) every tab that moved, by its old address
+               "Stream/Quality": "Going Live/Picture and Encoder", "Stream/Destinations": "Going Live/Destinations",
+               "Video/Canvases": "Canvas/Canvases", "Video/Virtual Camera": "Canvas/Virtual Camera",
+               "Video/This PC": "Performance", "General/This PC": "Performance",
+               "General/Startup": "App/Startup", "General/Going Live": "Going Live/Start and Stop",
+               "General/Editing": "Building", "General/Privacy": "App/Your Data", "General/Backup": "App/Your Data",
+               "General/Updates": "App/Updates", "Updates/Updates": "App/Updates", "Updates/About": "App/Updates",
+               "Recording/Where": "Recording/What to Record", "Recording/Record": "Recording/What to Record",
+               "Recording/Quality": "Recording/Picture and Encoder", "Recording/Recording Quality": "Recording/Picture and Encoder"}
+PAGE_ALIASES = {"Appearance": "Look", "Home": "My Setup", "Stream": "Going Live", "Video": "Canvas",
+                "General": "App", "Updates": "App"}  # pages renamed, any tab of theirs
+SUB_ALIASES = {"places": "destinations", "recording/recording": "recording/what to record",
+               "recording/where": "what to record", "recording/record": "what to record",
+               "recording/quality": "picture and encoder", "recording/recording quality": "picture and encoder", "going live/quality": "picture and encoder", "going live/stream quality": "picture and encoder"}
 
 
 def sound_page(tab: str) -> str:
@@ -86,22 +100,23 @@ def where_is(tab: str) -> tuple[str, str]:
     page, _, sub = tab.partition("/")
     page = PAGE_ALIASES.get(page, page)
     if page not in TABS:
-        return "General", ""
+        return "App", ""
     sub = SUB_ALIASES.get(sub.lower(), SUB_ALIASES.get(f"{page}/{sub}".lower(), sub).rpartition("/")[2])
     return page, sub
 
 
 ABOUT = {  # one line about each page, for screen readers
     "My Setup": "What's ready, and what still needs setting up.",
-    "General": "How SprigCast starts, asks, snaps and keeps your data.",
-    "Look": "How SprigCast looks: theme, text size and colors.",
-    "Stream": "Where you go live, and how good it looks.",
+    "Going Live": "Where you go live, how good it looks, and what starts and stops with it.",
+    "Recording": "What gets recorded, where it's saved, how good it looks, and clips.",
+    "Canvas": "Your canvases and the virtual camera.",
     "Sound": "Your mic, desktop sound and apps, and how loud they are.",
-    "Recording": "Where recordings and clips go, and how good they look.",
-    "Video": "Your canvases, the virtual camera, and how much this PC carries.",
+    "Look": "How SprigCast looks and reads: theme, text size, colors and language.",
+    "Building": "Snapping, what shows on the canvas, and projectors.",
+    "Performance": "How much of this computer SprigCast uses, and while you're live.",
     "Hotkeys": "Keys for going live, blooms, sounds and plugins.",
-    "Connections": "Let other apps control SprigCast, and pair the Twitch extension.",
-    "Updates": "This version, what's new in it, and newer ones.",
+    "Connections": "Apps on this computer, the Twitch extension, and remote control.",
+    "App": "How SprigCast starts, its updates, and your data.",
 }
 EXPERT = "settings/expert"  # QSettings: show the expert rows
 PREVIEW_LIVE = "general/preview_live"  # QSettings: how the previews draw while live or recording
@@ -116,57 +131,59 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Theme", "Look/Theme", False), ("Text size", "Look/Theme", False), ("Colors", "Look/Theme", False),
     ("Color-Blind friendly", "Look/Theme", False), ("High contrast", "Look/Theme", False),
     ("Spacing", "Look/Theme", False), ("Look preview", "Look/Preview", False),
-    ("Language", "General/Startup", False), ("Open SprigCast", "General/Startup", False),
-    ("Start with Windows", "General/Startup", False), ("Start minimized", "General/Startup", False),
-    ("System tray", "General/Startup", False), ("Keep running in the tray", "General/Startup", False),
-    ("Close to the tray", "General/Startup", False), ("Minimize to the tray", "General/Startup", False),
-    ("Features", "General/Startup", False),
-    ("Before going live", "General/Going Live", False), ("Before ending the stream", "General/Going Live", False),
-    ("Before stopping a recording", "General/Going Live", False), ("Ask me first", "General/Going Live", False),
-    ("Keep recording after the stream", "General/Going Live", False), ("Record when I go live", "General/Going Live", False),
-    ("Instant replay", "General/Going Live", False),
-    ("Snapping", "General/Editing", False), ("Snap distance", "General/Editing", False),
-    ("Outside canvas", "General/Editing", False), ("Plugin samples", "General/Editing", False),
-    ("Projectors", "General/Editing", False), ("Always on top", "General/Editing", False),
-    ("Reopen next time", "General/Editing", False), ("Hide the mouse pointer", "General/Editing", False),
-    ("Hide SprigCast from capture", "General/Privacy", False), ("Privacy", "General/Privacy", False),
-    ("Share logs", "General/Privacy", False), ("Keep logs", "General/Privacy", False),
-    ("Install ID", "General/Privacy", False),
-    ("Backup", "General/Backup", False), ("Settings file", "General/Backup", False),
-    ("Save settings to a file", "General/Backup", False), ("Load settings from a file", "General/Backup", False),
-    ("Export settings", "General/Backup", False), ("Import settings", "General/Backup", False), ("Import from OBS", "General/Backup", False),
-    ("Import from Streamlabs", "General/Backup", False), ("Import from Meld", "General/Backup", False),
-    ("Clear my data", "General/Backup", False),
-    ("This PC", "Video/This PC", False), ("Optimize for this PC", "Video/This PC", False),
-    ("Priority", "Video/This PC", False), ("Graphics card", "Video/This PC", False),
-    ("Hidden sources", "Video/This PC", False), ("Preview while live", "Video/This PC", False),
-    ("Preview speed", "Video/This PC", False), ("Plugin motion", "Video/This PC", False),
-    ("Places to stream", "Stream/Destinations", False), ("Stream key", "Stream/Destinations", False),
-    ("Server", "Stream/Destinations", False), ("Resolution", "Stream/Destinations", False),
-    ("Frame rate (stream)", "Stream/Destinations", False), ("Bitrate (stream)", "Stream/Destinations", False),
-    ("Auto-pilot bitrate", "Stream/Destinations", False), ("Twitch Enhanced Broadcasting", "Stream/Destinations", False),
-    ("Bandwidth test (Test only)", "Stream/Destinations", False), ("Ignore service recommendations", "Stream/Destinations", True),
-    ("Stream encoder", "Stream/Quality", False), ("Stream quality", "Stream/Quality", False),
-    ("Video encoder (stream)", "Stream/Quality", False),
-    ("Stream delay", "Stream/Quality", False), ("Rate control", "Stream/Quality", True),
-    ("Keyframe interval", "Stream/Quality", True), ("Preset", "Stream/Quality", True),
-    ("B-frames", "Stream/Quality", True), ("Look-ahead", "Stream/Quality", True),
-    ("Audio bitrate (stream)", "Stream/Quality", True),
-    ("Recordings folder", "Recording/Where", False), ("File type", "Recording/Where", False),
-    ("Split files", "Recording/Where", False),
-    ("Repot as MP4", "Recording/Where", False),
-    ("Space", "Recording/Where", False), ("Keep screenshots", "Recording/Where", False),
-    ("File names", "Recording/Where", True), ("Sound only", "Recording/Where", False),
-    ("Leaf record", "Recording/Where", False),
-    ("Recording size", "Recording/Quality", False), ("Recording bitrate", "Recording/Quality", False),
-    ("Same as stream", "Recording/Quality", False), ("Recording encoder", "Recording/Quality", False),
-    ("Recording quality", "Recording/Quality", False), ("Audio bitrate (recordings)", "Recording/Quality", True),
+    ("Language", "Look", False), ("Open SprigCast", "App/Startup", False),
+    ("Start with Windows", "App/Startup", False), ("Start minimized", "App/Startup", False),
+    ("System tray", "App/Startup", False), ("Keep running in the tray", "App/Startup", False),
+    ("Close to the tray", "App/Startup", False), ("Minimize to the tray", "App/Startup", False),
+    ("Features", "App/Startup", False),
+    ("Before going live", "Going Live/Start and Stop", False), ("Before ending the stream", "Going Live/Start and Stop", False),
+    ("Before stopping a recording", "Going Live/Start and Stop", False), ("Ask me first", "Going Live/Start and Stop", False),
+    ("Keep recording after the stream", "Going Live/Start and Stop", False), ("Record when I go live", "Going Live/Start and Stop", False),
+    ("Instant replay", "Recording/Clips", False),
+    ("Snapping", "Building", False), ("Snap distance", "Building", False),
+    ("Show outside the canvas", "Building", False), ("Plugin samples", "Building", False),
+    ("Projectors", "Building", False), ("Always on top", "Building", False),
+    ("Reopen next time", "Building", False), ("Hide the mouse pointer", "Building", False),
+    ("Hide SprigCast from capture", "Performance", False), ("Screen capture", "Performance", False), ("Privacy", "App/Your Data", False),
+    ("Share logs", "App/Your Data", False), ("Keep logs", "App/Your Data", False),
+    ("Install ID", "App/Your Data", False),
+    ("Backup", "App/Your Data", False), ("Settings file", "App/Your Data", False),
+    ("Save settings to a file", "App/Your Data", False), ("Load settings from a file", "App/Your Data", False),
+    ("Export settings", "App/Your Data", False), ("Import settings", "App/Your Data", False), ("Import from OBS", "App/Your Data", False),
+    ("Import from Streamlabs", "App/Your Data", False), ("Import from Meld", "App/Your Data", False),
+    ("Clear my data", "App/Your Data", False),
+    ("This PC", "Performance", False), ("Optimize for this PC", "Performance", False),
+    ("Priority", "Performance", False), ("Graphics card", "Performance", False),
+    ("Hidden sources", "Performance", False), ("Preview while live", "Performance", False),
+    ("Preview speed", "Performance", False), ("Plugin motion", "Performance", False),
+    ("Places to stream", "Going Live/Destinations", False), ("Stream key", "Going Live/Destinations", False),
+    ("Server", "Going Live/Destinations", False), ("Resolution", "Going Live/Destinations", False),
+    ("Frame rate (stream)", "Going Live/Destinations", False), ("Bitrate (stream)", "Going Live/Destinations", False),
+    ("Auto-pilot bitrate", "Going Live/Destinations", False), ("Twitch Enhanced Broadcasting", "Going Live/Destinations", False),
+    ("Bandwidth test (Test only)", "Going Live/Destinations", False), ("Ignore service recommendations", "Going Live/Destinations", True),
+    ("Stream encoder", "Going Live/Picture and Encoder", False), ("Stream quality", "Going Live/Picture and Encoder", False),
+    ("Video encoder (stream)", "Going Live/Picture and Encoder", False),
+    ("Stream delay", "Going Live/Start and Stop", False), ("Rate control", "Going Live/Picture and Encoder", True),
+    ("Keyframe interval", "Going Live/Picture and Encoder", True), ("Preset", "Going Live/Picture and Encoder", True),
+    ("B-frames", "Going Live/Picture and Encoder", True), ("Look-ahead", "Going Live/Picture and Encoder", True),
+    ("Audio bitrate (stream)", "Going Live/Picture and Encoder", True),
+    ("Recordings folder", "Recording/What to Record", False), ("File type", "Recording/What to Record", False),
+    ("Split files", "Recording/What to Record", False),
+    ("Repot as MP4", "Recording/What to Record", False),
+    ("Space", "Recording/What to Record", False), ("Keep screenshots", "Recording/What to Record", False),
+    ("File names", "Recording/What to Record", True), ("Sound only", "Recording/What to Record", False),
+    ("Leaf record", "Recording/What to Record", False),
+    ("Recording size", "Recording/Picture and Encoder", False), ("Recording bitrate", "Recording/Picture and Encoder", False),
+    ("Same as stream", "Recording/Picture and Encoder", False), ("Record with the stream's settings", "Recording/Picture and Encoder", False),
+    ("While you're live", "Recording/Picture and Encoder", False), ("Encoding", "Recording/Picture and Encoder", False),
+    ("Picture and encoder", "Recording/Picture and Encoder", False), ("What to record", "Recording/What to Record", False), ("Recording encoder", "Recording/Picture and Encoder", False),
+    ("Recording quality", "Recording/Picture and Encoder", False), ("Audio bitrate (recordings)", "Recording/Picture and Encoder", True),
     # (Dew's settings review 12-23) rows search didn't find
-    ("Canvases to record", "Recording/Quality", False), ("Record horizontal", "Recording/Quality", False),
-    ("Record vertical", "Recording/Quality", False), ("Video encoder (recording)", "Recording/Quality", False),
-    ("Sound tracks (recording)", "Recording/Where", False), ("Each mic as its own WAV", "Recording/Where", False),
+    ("Canvases to record", "Recording/What to Record", False), ("Record horizontal", "Recording/What to Record", False),
+    ("Record vertical", "Recording/What to Record", False), ("Video encoder (recording)", "Recording/Picture and Encoder", False),
+    ("Sound tracks (recording)", "Recording/What to Record", False), ("Each mic as its own WAV", "Recording/What to Record", False),
     ("Clip shapes", "Recording/Clips", False), ("Sound tracks (clips)", "Recording/Clips", False),
-    ("Check automatically for updates", "Updates/Updates", False),
+    ("Check automatically for updates", "App/Updates", False),
     ("Clips", "Recording/Clips", False), ("Clip length", "Recording/Clips", False),
     ("Replay buffer", "Recording/Clips", False), ("Clips folder", "Recording/Clips", False),
     ("Sound devices", "Sound/Devices", False), ("Mic", "Sound/Devices", False), ("Desktop sound", "Sound/Devices", False),
@@ -176,14 +193,14 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Push to talk", "Sound/Devices", False), ("Push to mute", "Sound/Devices", False),
     ("Listen through", "Sound/Devices", False), ("Monitoring device", "Sound/Devices", False),
     ("Windows ducking", "Sound/Devices", False),
-    ("Canvas size", "Video/Canvases", False), ("Canvas frame rate", "Video/Canvases", False),
-    ("Vertical canvas", "Video/Canvases", False), ("Sent out at", "Video/Canvases", True),
-    ("Output size", "Video/Canvases", True),
-    ("Scaling", "Video/Canvases", True), ("Downscale filter", "Video/Canvases", True),
-    ("Virtual camera", "Video/Virtual Camera", False),
-    ("Accounts", "Stream/Destinations", False), ("Sign in", "Stream/Destinations", False), ("Sign out", "Stream/Destinations", False),
-    ("Twitch account", "Stream/Destinations", False), ("YouTube account", "Stream/Destinations", False),
-    ("Kick account", "Stream/Destinations", False),
+    ("Canvas size", "Canvas/Canvases", False), ("Canvas frame rate", "Canvas/Canvases", False),
+    ("Vertical canvas", "Canvas/Canvases", False), ("Sent out at", "Canvas/Canvases", True),
+    ("Output size", "Canvas/Canvases", True),
+    ("Scaling", "Canvas/Canvases", True), ("Downscale filter", "Canvas/Canvases", True),
+    ("Virtual camera", "Canvas/Virtual Camera", False),
+    ("Accounts", "Going Live/Destinations", False), ("Sign in", "Going Live/Destinations", False), ("Sign out", "Going Live/Destinations", False),
+    ("Twitch account", "Going Live/Destinations", False), ("YouTube account", "Going Live/Destinations", False),
+    ("Kick account", "Going Live/Destinations", False),
     ("Hotkeys", "Hotkeys", False), ("Keyboard shortcuts", "Hotkeys", False),
     ("Apps", "Connections/Apps", False), ("Stream Deck", "Connections/Apps", False),
     ("StreamBridge", "Connections/Apps", False), ("Streamer.bot", "Connections/Apps", False),
@@ -191,9 +208,9 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Pair a device", "Connections/Remote Control", False),
     ("OBS-style connection", "Connections/Remote Control", False), ("Port", "Connections/Remote Control", False),
     ("Phones on my network", "Connections/Remote Control", True), ("Web links", "Connections/Remote Control", True),
-    ("Twitch extension", "Connections/Remote Control", False),
-    ("Updates", "Updates/Updates", False), ("Check for updates", "Updates/Updates", False),
-    ("What's new", "Updates/Updates", False), ("About SprigCast", "Updates/About", False),
+    ("Twitch extension", "Connections/Apps", False),
+    ("Updates", "App/Updates", False), ("Check for updates", "App/Updates", False),
+    ("What's new", "App/Updates", False), ("About SprigCast", "App/Updates", False),
 ]
 # Each system shows only what works there (user 2026-11-29): a setting that isn't here isn't found either.
 ONLY_WITH = {"Priority": "process_priority", "Twitch Enhanced Broadcasting": "enhanced_broadcasting",
@@ -374,7 +391,7 @@ def expert_on() -> bool:
 
 
 def apply_pending_video(collection: SceneCollection) -> bool:
-    """At startup, move canvas changes from Settings → Video into the collection. True if any applied."""
+    """At startup, move canvas changes from Settings › Canvas into the collection. True if any applied."""
     pending = pending_video()
     if not pending:
         return False
@@ -551,8 +568,8 @@ def _put_away(widget: QWidget) -> bool:
 
 
 class CardColumns(QWidget):
-    """A page's cards two to a row, most important first (user 2026-12-02: two columns and a scroll, every card
-    the same size, evenly spaced). Each row's two cards are the same height; a narrow window has one column."""
+    """A page's cards in two columns, most important first (user 2026-12-02: two columns and a scroll, evenly
+    spaced). Each column stacks its own cards at their own height (0.8); a narrow window has one column."""
 
     MIN_COLUMN = 340
     MOST = 2
@@ -578,13 +595,7 @@ class CardColumns(QWidget):
             in_row = row_of(box) is not box  # beside its name: there's room for its choices' own words
             box.setMinimumContentsLength(max(8, min(longest * 3 // 4, 22)) if in_row else 8)
         card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        inside = card.layout()
-        if isinstance(inside, QVBoxLayout):  # beside a taller card, its rows stay together at the top
-            inside.addStretch(1)
-        elif isinstance(inside, QFormLayout):
-            spacer = QWidget()
-            spacer.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
-            inside.addRow(spacer)
+        card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Maximum)  # (0.8) as tall as its rows
         self.cards.insert(len(self.cards) if at is None else min(at, len(self.cards)), card)
         card.setProperty("wideCard", wide)
         card.installEventFilter(self)  # shown or hidden later (Expert rows, a Twitch-only card): laid out again
@@ -617,20 +628,50 @@ class CardColumns(QWidget):
             return
         self.count = count
         while self.grid.count():
-            self.grid.takeAt(0)
-        row = column = 0
+            item = self.grid.takeAt(0)
+            inner = item.layout()
+            if inner is not None:  # a column of last time: its cards come out, it goes
+                while inner.count():
+                    inner.takeAt(0)
+                inner.deleteLater()
+        # Settings 0.8 (Petal's plan, user OK 2026-12-23 "why so much empty space"): each column stacks its own
+        # cards, each card as tall as its rows; no card is stretched to its neighbour's height any more. Cards
+        # between two wide ones go, in order, to the column that's shortest so far.
+        row = 0
+        run: list[QWidget] = []
+
+        def put_run() -> None:
+            nonlocal row
+            if not run:
+                return
+            if len(run) == 1 and count > 1:  # one card alone between wide ones: it spans, no empty half beside it
+                self.grid.addWidget(run[0], row, 0, 1, count)
+                row += 1
+                run.clear()
+                return
+            columns = [QVBoxLayout() for _ in range(count)]
+            tall = [0] * count
+            gap = self.grid.verticalSpacing()
+            for card in run:
+                at = tall.index(min(tall))
+                columns[at].addWidget(card)
+                tall[at] += card.sizeHint().height() + gap
+            for at, column in enumerate(columns):
+                column.setContentsMargins(0, 0, 0, 0)
+                column.setSpacing(gap)
+                column.addStretch(1)
+                self.grid.addLayout(column, row, at)
+            row += 1
+            run.clear()
+
         for card in (c for c in self.cards if not _put_away(c)):
             if card.property("wideCard"):
-                if column:
-                    row, column = row + 1, 0
+                put_run()
                 self.grid.addWidget(card, row, 0, 1, count)
                 row += 1
                 continue
-            self.grid.addWidget(card, row, column)
-            column += 1
-            if column == count:
-                row, column = row + 1, 0
-        row += 1 if column else 0
+            run.append(card)
+        put_run()
         for at, card in enumerate(c for c in self.cards if _put_away(c)):  # kept in the page, out of sight
             self.grid.addWidget(card, row + at, 0, 1, count if card.property("wideCard") else 1)
         for column in range(self.MOST):
@@ -681,8 +722,9 @@ SIDE_WIDTH = 236  # the side panel (V1 mockup 26)
 SIDE_COMPACT = 76  # folded to its icon tiles on a narrow window
 NAV_ICON = 28
 RAIL_ROW = 54  # a page's row in the rail, on a window tall enough for all of them
-NAV_ICONS = {"My Setup": "sprig", "General": "home", "Look": "palette", "Stream": "live", "Sound": "mixer",
-             "Video": "monitor", "Recording": "record", "Hotkeys": "keyboard", "Connections": "plug", "Updates": "refresh"}
+NAV_ICONS = {"My Setup": "sprig", "Going Live": "live", "Recording": "record", "Canvas": "monitor", "Sound": "mixer",
+             "Look": "palette", "Building": "edit", "Performance": "stopwatch", "Hotkeys": "keyboard",
+             "Connections": "plug", "App": "home"}
 FILL_AFTER_MS = 30  # the window shows first, then its page is made (fill_after_show)
 STAND_IN = "settingsStandIn"
 PAGE_LATE_MS = 400  # a picked page still not in its place this long after: put it in now (_make_sure_shown)
@@ -751,15 +793,16 @@ class SettingsWindow(SimplePages, QDialog):
         # of them before showing anything kept the window from answering 2.4 s on the PC (2026-11-16).
         self._makers = {
             "My Setup": lambda: self._setup_page(control),
-            "General": self._general_page,
-            "Look": self._look_page,
-            "Stream": lambda: self._stream_page(encoder),
-            "Sound": self._sound_cards,
+            "Going Live": lambda: self._stream_page(encoder),
             "Recording": lambda: self._recording_page(encoder),
-            "Video": self._video_page,
+            "Canvas": self._video_page,
+            "Sound": self._sound_cards,
+            "Look": self._look_page,
+            "Building": self._building_page,
+            "Performance": self._performance_page,
             "Hotkeys": self._hotkeys_page,
             "Connections": lambda: self._connections_page(control),
-            "Updates": self._updates_page,
+            "App": self._app_page,
         }
         self._built: set[str] = set()
         self._tabs_of: dict[str, QTabWidget] = {}  # page -> its short tabs
@@ -1079,6 +1122,8 @@ class SettingsWindow(SimplePages, QDialog):
             tabs.addTab(stand_in, tt(name))
             tabs.tabBar().setTabData(i, name)
             late[i] = make
+        if len(parts) == 1:  # (0.8) a page with one job (Building, Performance) shows no lone tab above it
+            tabs.tabBar().hide()
         asked = self._subs.get(page, "").lower()
         first = next((i for i, (name, _m) in enumerate(parts) if name.lower() == asked), 0)
         tabs.setCurrentIndex(first)
@@ -1113,22 +1158,24 @@ class SettingsWindow(SimplePages, QDialog):
 
     # Making pages ------------------------------------------------------------------
 
-    _PAGE_OF = {"stream_page": "Stream", "stream_quality": "Stream", "stream_tabs": "Stream",
+    _PAGE_OF = {"stream_page": "Going Live", "stream_quality": "Going Live", "stream_tabs": "Going Live",
                 "recording_tabs": "Recording", "recording_page": "Recording",
-                "video_tabs": "Video", "camera_tab": "Video", "video_fields": "Video", "video_output": "Video",
-                "tier": "Video", "priority": "Video", "priority_row": "Video", "optimize_button": "Video",
-                "sleep_sources": "Video", "preview_live": "Video", "preview_live_on": "Video", "plugin_motion": "Video",
-                "graphics_card": "Video", "connections_page": "Connections", "app_cards": "Connections",
+                "video_tabs": "Canvas", "camera_tab": "Canvas", "video_fields": "Canvas", "video_output": "Canvas",
+                **dict.fromkeys(("tier", "priority", "priority_row", "optimize_button", "sleep_sources", "preview_live",
+                                 "preview_live_on", "plugin_motion", "graphics_card", "hide_from_capture"),
+                                "Performance"),
+                "connections_page": "Connections", "app_cards": "Connections",
                 "hotkeys_page": "Hotkeys", "setup_page": "My Setup", "theme": "Look", "text_size": "Look",
                 "spacing": "Look", "color_preset": "Look", "color_preview": "Look", "theme_tiles": "Look",
-                "theme_mode": "Look", "auto_updates": "Updates", "update_channel": "Updates",
-                "check_updates_button": "Updates", "go_back_button": "Updates", "stable_button": "Updates",
+                "theme_mode": "Look", "language": "Look", "auto_updates": "App", "update_channel": "App",
+                "check_updates_button": "App", "go_back_button": "App", "stable_button": "App",
+                **dict.fromkeys(("confirm_go_live", "confirm_stream", "confirm_recording", "record_with_live",
+                                 "keep_recording", "replay_on_live", "stream_delay", "delay_quick"), "Going Live"),
+                **dict.fromkeys(("snap_on", "snap_distance", "snap_to", "projector_on_top", "projector_hide_pointer",
+                                 "projector_reopen", "show_overflow", "show_samples"), "Building"),
                 **dict.fromkeys(("start_with_windows", "start_minimized", "tray_show", "tray_close", "tray_minimize",
-                                 "language", "feature_ticks", "confirm_go_live", "confirm_stream", "confirm_recording",
-                                 "record_with_live", "keep_recording", "replay_on_live", "snap_on", "snap_distance",
-                                 "snap_to", "projector_on_top", "projector_hide_pointer", "projector_reopen",
-                                 "show_overflow", "show_samples", "hide_from_capture", "keep_logs", "share_streams",
-                                 "import_button", "clear_data_button", "export_button"), "General")}
+                                 "keep_logs", "share_streams", "import_button", "clear_data_button",
+                                 "export_button"), "App")}
 
     def __getattr__(self, name: str):
         """A page's widgets asked for before the page was made: make that page (not knowing which: up to the one)."""
@@ -1366,7 +1413,7 @@ class SettingsWindow(SimplePages, QDialog):
             if page is not None and hasattr(page, "set_expert"):
                 page.set_expert(self._expert)
         self.experts.show(self._expert)
-        if "Video" in self._built:
+        if "Canvas" in self._built:
             self._video_expert()
 
     # Pages -------------------------------------------------------------------------
@@ -1554,7 +1601,8 @@ class SettingsWindow(SimplePages, QDialog):
             self.stream_page.other_paths_ids = gardens.taken_output_ids()
         if self.streaming:  # only the places sending right now are locked; the rest can be fixed and started
             self.stream_page.set_live(self.live_places)
-        self.stream_tabs = self._short_tabs("Stream", (("Destinations", places), ("Quality", quality)))
+        self.stream_tabs = self._short_tabs("Going Live", (("Destinations", places), ("Picture and Encoder", quality),
+                                                           ("Start and Stop", self._going_live_part)))
         self.stream_tabs.currentChanged.connect(self._stream_tab_changed)
         return self.stream_tabs
 
@@ -1601,8 +1649,8 @@ class SettingsWindow(SimplePages, QDialog):
         page.service.setCurrentIndex(page._service_row(key))
 
     def _show_place_form(self) -> None:
-        self.open_tab("Stream/Destinations")
-        self.ensure("Stream")
+        self.open_tab("Going Live/Destinations")
+        self.ensure("Going Live")
         if "places_stack" not in self.__dict__:  # (Quality was opened first)
             self.stream_tabs.setCurrentIndex(0)
         if not getattr(self, "_form_asked", False):
@@ -1653,6 +1701,20 @@ class SettingsWindow(SimplePages, QDialog):
         )
         self.recording_tabs = RecordingTabs(self.collection, encoder, self.recording_page, recording=self.recording,
                                             parts_later=True)
+        # (0.8) Record When I Go Live lives on Going Live › Start and Stop: said here, with the way there
+        from sprigcast.app.settings_pages import _pill
+        from sprigcast.app.settings_parts import rows_card
+
+        with_stream = QHBoxLayout()
+        with_stream.setSpacing(10)
+        state = self.record_with_live_said = QLabel()
+        state.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+        self.say_record_with_live()
+        go = _pill("Change in Going Live")
+        go.clicked.connect(lambda: self.open_tab("Going Live/Start and Stop"))
+        with_stream.addWidget(state)
+        with_stream.addWidget(go)
+        self.recording_tabs.cards.add(rows_card("With the stream", SetRow("Record when I go live", with_stream)))
         for _part in self.recording_tabs.later:  # one part a tick (_slice); Save makes any left first
             self._slice(self.recording_tabs.take_part)
         tabs = self._tabs_of["Recording"] = self.recording_tabs.tabs
@@ -1662,9 +1724,18 @@ class SettingsWindow(SimplePages, QDialog):
             holder.layout().addWidget(_scrolled(inner))
         return self.recording_tabs
 
+    def say_record_with_live(self) -> None:
+        """Recording › With the Stream: On or Off as Going Live's switch is now, saved or not (Dew 12-23)."""
+        said = getattr(self, "record_with_live_said", None)
+        if said is None:
+            return
+        switch = getattr(self, "record_with_live", None)
+        on = switch.isChecked() if switch is not None else self.collection.recording.record_when_live
+        said.setText(tr("On") if on else tr("Off"))
+
     def _tab_changed(self, row: int) -> None:
         quality = self.__dict__.get("stream_quality")  # (made a tick after the page: then this runs again)
-        if 0 <= row < len(TABS) and TABS[row] == "Stream" and quality is not None:
+        if 0 <= row < len(TABS) and TABS[row] == "Going Live" and quality is not None:
             # the banner follows the place list's unsaved choices
             quality.banner.setVisible(any(
                 o.enabled and o.service == "twitch" and o.enhanced for o in self.stream_page.outputs
@@ -1692,12 +1763,11 @@ class SettingsWindow(SimplePages, QDialog):
         if systems.has("virtual_camera"):
             def camera() -> QWidget:
                 self.camera_tab = CameraTab(self.collection)
-                self._saves["Video", "Virtual Camera"] = self.camera_tab.apply
+                self._saves["Canvas", "Virtual Camera"] = self.camera_tab.apply
                 return self.camera_tab
 
             parts.append(("Virtual Camera", camera))
-        parts.append(("This PC", self._this_pc_part))
-        self.video_tabs = self._short_tabs("Video", parts)
+        self.video_tabs = self._short_tabs("Canvas", parts)
         return self.video_tabs
 
     def _canvases_part(self) -> QWidget:
@@ -1849,7 +1919,7 @@ class SettingsWindow(SimplePages, QDialog):
         scaling_needed()
         page.add(sent)
         self._video_expert()
-        self._saves["Video", "Canvases"] = self._apply_video
+        self._saves["Canvas", "Canvases"] = self._apply_video
         if not locked:
             return page
         return _page(_hint(tr("Stop streaming and recording to change the canvases.")), page)
@@ -2010,7 +2080,7 @@ class SettingsWindow(SimplePages, QDialog):
                 msgbox.warning(self, tr("Hotkeys"), tr(problem))
                 return False
             self.collection.hotkeys = self.hotkeys_page.result_hotkeys()
-        if "Stream" in built:
+        if "Going Live" in built:
             if not self.stream_page.apply_to(self.collection):
                 self._show_place_form()
                 return False

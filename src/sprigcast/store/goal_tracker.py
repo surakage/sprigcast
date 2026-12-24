@@ -22,7 +22,7 @@ the places together. What each place can tell:
     Kick      subscribers; Kick doesn't share a follower count
 A place it can't read, or that isn't signed in, adds nothing and is named in goal.get's "unread".
 
-It counts while SprigCast reads your chats (your own channels, the ones in Settings → Stream), so a Goal Tracker in
+It counts while SprigCast reads your chats (your own channels, the ones in Settings › Going Live › Destinations), so a Goal Tracker in
 your garden keeps them read, like the Chat panel does. Nothing is asked of the platforms on a timer for it: it
 hears the same subs, follows and cheers the Activity tab lists. The count is kept with your blooms.
 
@@ -58,10 +58,10 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 71, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 72, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "A simpler settings page in steps, with a Steps list beside it: one step per goal, then Pick a Look."}
+          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -247,7 +247,7 @@ def read_real(tracks: str, where: str) -> dict[str, Any]:
             continue
         if not _signed_in(place):
             if where != "all":
-                unread.append(f"Sign in to {label} in Settings → Stream to read it")
+                unread.append(f"Sign in to {label} in Settings › Going Live › Destinations to read it")
             continue
         try:
             parts[place] = TOTALS[place](tracks)

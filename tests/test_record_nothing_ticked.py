@@ -69,7 +69,7 @@ def test_the_recording_page_says_when_nothing_is_ticked():
     settings = RecordingSettings()
     settings.canvases = []
     page = RecordingPage(settings, "", "x264", canvases=[Canvas(id="horizontal", width=1920, height=1080)])
-    form = page.picture_form
+    form = page.what_form
     assert form.isRowVisible(page.none_ticked)
     page.canvas_boxes["horizontal"].setChecked(True)
     assert not form.isRowVisible(page.none_ticked)
@@ -89,7 +89,7 @@ def test_recording_settings_opens_on_the_tab_with_the_record_row(tmp_path, monke
         assert w._tick_a_canvas_to_record() is False
         for _ in range(5):
             QApplication.processEvents()
-        assert opened == ["Recording/Quality"] and where_is(opened[0]) == ("Recording", "Quality")
+        assert opened == ["Recording/What to Record"] and where_is(opened[0]) == ("Recording", "What to Record")
     finally:
         w.close()
         w.deleteLater()
@@ -106,9 +106,9 @@ def test_no_warning_when_sound_only_records_without_a_canvas():
     settings = RecordingSettings()
     settings.canvases, settings.sound_only = [], "wav"
     page = RecordingPage(settings, "", "x264", canvases=[Canvas(id="horizontal", width=1920, height=1080)])
-    assert not page.picture_form.isRowVisible(page.none_ticked)
+    assert not page.what_form.isRowVisible(page.none_ticked)
     page.follow_sound_only("off")
-    assert page.picture_form.isRowVisible(page.none_ticked)
+    assert page.what_form.isRowVisible(page.none_ticked)
     page.follow_sound_only("mp3")
-    assert not page.picture_form.isRowVisible(page.none_ticked)
+    assert not page.what_form.isRowVisible(page.none_ticked)
     page.deleteLater()

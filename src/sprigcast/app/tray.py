@@ -1,4 +1,4 @@
-"""Settings → General → Startup: SprigCast's icon beside the clock, and the window out of the way there.
+"""Settings › App → Startup: SprigCast's icon beside the clock, and the window out of the way there.
 
 - Show in the tray: the icon, with Open SprigCast, Go live, Start recording and Quit. A click on it opens the
   window, and resting the pointer on it says whether you're live or recording.

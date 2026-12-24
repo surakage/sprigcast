@@ -5,22 +5,44 @@
 //   POST /v1/pair/start      viewer page = the extension's setup page, Authorization: Bearer <extension JWT of the
 //                            broadcaster>  →  {"code": "K7M2QX"} for ten minutes
 //   POST /v1/pair/finish     SprigCast, body {"code"}  →  {"channel": "<channel id>", "key": "<secret>"}
-// From SprigCast (Authorization: Bearer <channel id>.<key>), only while the streamer is live:
+//   GET  /v1/pair/status     the setup page, signed as for a code  →  {"paired", "pairedAt", "seen", "hide", "setup"}: whether
+//                            a SprigCast is connected, since when, when it last sent something (times in ms, or 0),
+//                            what the streamer hides from viewers, and what's on in SprigCast
+//   POST /v1/settings        the setup page, body {"hide": ["fan_crown"]}: what viewers don't get to see (PARTS)
+//   POST /v1/unpair          SprigCast (Authorization as below), when the streamer presses Disconnect
+// From SprigCast (Authorization: Bearer <channel id>.<key>):
+//   POST /v1/setup           body {"parts": {"fan_crown": [false, "the step that turns it on"]}}: what's on in
+//                            SprigCast, for the setup page only (viewers never get it), when it changes
+// and only while the streamer is live:
 //   POST /v1/snapshot        body: what every viewer sees (leaderboards, plugins on), at most 4 KB. Kept, and sent to
 //                            the channel's viewers through Twitch's extension messages (at most once a second).
-//   POST /v1/journals        body {"keepers": {"<twitch user id>": {"name", "v", "g"}}}: Field Journals that changed
+//   POST /v1/journals        body {"keepers": {"<twitch user id>": {"name", "v", "g", "title"}}}: Field Journals that changed
 //   POST /v1/commands        body {"commands": [["name", "what it says", "" | "subscribers" | "vips", cost]]}: the
 //                            Chat Bot commands viewers can use, at most 4 KB (all of them each time they change)
 //   POST /v1/points          body {"viewers": {"<twitch user id>": [rank this month, earned this month, to spend]}}:
-//                            Chat Bot points that changed ([0, 0, 0]: gone), at most 64 KB
-//   GET  /v1/picks           walker picks waiting since the last call: [{"user", "name", "num", "glimmer"}]
+//                            Chat Bot points that changed ([0, 0, 0]: gone), at most 64 KB; and "levels": {"<twitch
+//                            user id>": [place, level, XP into it, XP it takes, XP in all]}, the same way
+//   GET  /v1/picks           walker picks waiting since the last call: [{"user", "name", "num", "glimmer"}], and
+//                            "acts": what viewers did in the extension since ([{"user", "kind", ...}], see act())
+//   POST /v1/told            body {"told": {"<twitch user id>": "what happened"}}: the answer to a viewer's act,
+//                            shown to that viewer only (they ask for it with /v1/told)
+//   POST /v1/extras          body {"requests", "throws", "memes", "quotes"}: lists viewers pick from, at most 16 KB
+//   POST /v1/pictures        body {"throws": {"my:<name>": "data:image/...;base64,..."}}: small pictures of the
+//                            streamer's own Acorn Toss throwables (96 px, each at most 12 KB), at most 120 KB
+// and live or not, when it changed:
+//   POST /v1/schedule        body {"next": <unix s>, "slots": [<unix s>], "label"}: Next Stream's times
 // From the extension (Authorization: Bearer <the viewer's extension JWT>, checked with the extension secret):
 //   GET  /v1/state           the snapshot and the commands, plus the viewer's own journal, walker and Chat Bot
-//                            points ({"rank", "score", "points"}) when they shared their id
+//                            points ({"rank", "score", "points"}) and level when they shared their id
 //   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared)
+//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp", ...}: a viewer's act
+//                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
+//   GET  /v1/told            the answer to the viewer's last act ({"text", "at"} or null)
+//   GET  /v1/pictures        the streamer's own throwables' small pictures ({"throws": {...}}), unless Acorn Toss is hidden
 //
-// Kept per channel (one Durable Object each): the snapshot, viewers' Twitch ids + names + caught critters, waiting
-// picks, the Chat Bot's commands, viewers' Twitch ids + their points (numbers only), the SprigCast key. A channel
+// Kept per channel (one Durable Object each): the snapshot, what the streamer hides, what's on in their SprigCast, viewers' Twitch ids + names + caught critters,
+// waiting acts (what kind, the Twitch id, what was picked or typed) and the answer to each viewer's last one (5 min), the lists viewers pick from, Next Stream's times,
+// waiting picks, the Chat Bot's commands, viewers' Twitch ids + their points and levels (numbers only), the SprigCast key. A channel
 // that sends nothing for 30 days is deleted. Nothing else, no IP addresses.
 // Secrets: EXT_SECRET (the extension's base64 secret), EXT_CLIENT_ID, EXT_OWNER_ID (the developer's Twitch id).
 
@@ -32,7 +54,25 @@ export const MAX_COMMAND_ROWS = 40;
 export const MAX_POINTS = 64 * 1024;
 export const MAX_RANKED = 5000;
 export const CODE_TTL_MS = 10 * 60 * 1000;
+export const MAX_EXTRAS = 16 * 1024;
+export const MAX_ACTS = 300;
+export const MAX_PICTURES = 120 * 1024;
+export const MAX_PICTURE = 12 * 1024;
+const PICTURE_URL = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
+export const BITS_SKU = /^(catch|throw)-\d{1,5}$/;
+export const ACORN_PER_CALL = 100;  // viewers' Acorn Toss parts in one /v1/points (each its own key)
+const SKU_OF = { catch: "catch-", throw: "throw-", stamp: "throw-" };  // which products pay for which act  // the products in the developer console (README)
+const TXS_KEPT = 2000;  // purchases already used, so one receipt never plays twice
+export const ACT_GAP_MS = 2000;  // one act per viewer every 2 s at most
+export const TOLD_KEEP_MS = 5 * 60 * 1000;
 export const FORGET_AFTER_MS = 30 * 24 * 3600 * 1000;
+// What a streamer can hide on the setup page: the plugins and the Chat Bot's points as the snapshot names them, and
+// the Chat Bot's commands
+export const PARTS = ["break_guard", "punishments", "chat_walkers", "commands", "critter_catch", "fan_crown", "roll_call",
+                      "first_five", "word_bloom", "chat_points", "levels", "next_stream", "catch_button",
+                      "requests", "acorn_toss", "critter_memes", "quotes", "critter_bingo"];
+// Lists viewers pick from (POST /v1/extras), each hidden with its switch
+const EXTRAS = { requests: "requests", throws: "acorn_toss", memes: "critter_memes", quotes: "quotes" };
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 // JWT (HS256, what Twitch extensions use) ---------------------------------------------------------------------
@@ -62,7 +102,7 @@ export async function signJwt(payload, secretB64) {
   return `${head}.${body}.${b64urlBytes(new Uint8Array(sig))}`;
 }
 
-export async function verifyJwt(token, secretB64, now = Date.now()) {
+export async function verifyJwt(token, secretB64, now = Date.now(), forChannel = true) {
   const parts = String(token || "").split(".");
   if (parts.length !== 3 || !secretB64) return null;
   try {
@@ -72,7 +112,9 @@ export async function verifyJwt(token, secretB64, now = Date.now()) {
                                           enc.encode(`${parts[0]}.${parts[1]}`));
     if (!ok) return null;
     const claims = JSON.parse(new TextDecoder().decode(bytesOfB64(parts[1])));
-    if (!claims.exp || claims.exp * 1000 < now || !claims.channel_id) return null;
+    if (forChannel ? !claims.exp || claims.exp * 1000 < now || !claims.channel_id : claims.exp && claims.exp * 1000 < now) {
+      return null;
+    }
     return claims;
   } catch {
     return null;
@@ -119,6 +161,26 @@ function sameText(a, b) {
   return diff === 0;
 }
 
+// The snapshot without what the streamer hides: it never reaches a viewer's page, live or when it opens
+export function without(text, hide) {
+  if (!hide.length) return text;
+  let shown;
+  try {
+    shown = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (Array.isArray(shown.on)) shown.on = shown.on.filter((kind) => !hide.includes(kind));
+  for (const kind of hide) if (shown.boards) delete shown.boards[kind];
+  if (hide.includes("punishments")) delete shown.punish;
+  if (hide.includes("break_guard")) delete shown.stream;
+  if (hide.includes("word_bloom")) delete shown.bloom;
+  if (hide.includes("critter_catch") || hide.includes("catch_button")) delete shown.catch;
+  if (hide.includes("acorn_toss")) delete shown.storm;
+  if (hide.includes("critter_bingo")) delete shown.bingo;
+  return JSON.stringify(shown);
+}
+
 // One channel's data: plain logic over a storage with get/put/delete (a Durable Object's, or a Map in tests) ------
 
 export class ChannelData {
@@ -130,8 +192,48 @@ export class ChannelData {
     await this.storage.put("seen", now);
   }
 
-  async setKey(key) {
+  async setKey(key, now = Date.now()) {
     await this.storage.put("key", key);
+    await this.storage.put("pairedAt", now);
+  }
+
+  async forgetKey() {
+    await this.storage.delete("key");
+    await this.storage.delete("pairedAt");
+    await this.storage.delete("setup");
+  }
+
+  // For the streamer's setup page. A SprigCast paired before pairedAt was kept is paired since 0.
+  async pairing() {
+    const hide = await this.hidden();
+    if (!(await this.storage.get("key"))) return { paired: false, pairedAt: 0, seen: 0, hide };
+    return { paired: true, pairedAt: (await this.storage.get("pairedAt")) || 0,
+             seen: (await this.storage.get("seen")) || 0, hide, setup: (await this.storage.get("setup")) || {} };
+  }
+
+  async setSetup(parts) {
+    const kept = {};
+    for (const part of PARTS) {
+      const row = parts && parts[part];
+      if (Array.isArray(row)) kept[part] = [row[0] === true, String(row[1] || "").slice(0, 160)];
+    }
+    await this.storage.put("setup", kept);
+  }
+
+  async hidden() {
+    return (await this.storage.get("hide")) || [];
+  }
+
+  async setHidden(hide) {
+    const wanted = Array.isArray(hide) ? hide : [];
+    const kept = PARTS.filter((part) => wanted.includes(part));
+    await this.storage.put("hide", kept);
+    return kept;
+  }
+
+  // What every viewer sees now, as the text sent
+  async shown() {
+    return without((await this.storage.get("snapshot")) || "{}", await this.hidden());
   }
 
   async keyMatches(key) {
@@ -148,7 +250,7 @@ export class ChannelData {
     for (const [id, row] of Object.entries(keepers || {})) {
       if (!/^\d{1,20}$/.test(id) || typeof row !== "object" || row === null) continue;
       all[id] = { name: String(row.name || "").slice(0, 40), v: String(row.v || "").slice(0, 64),
-                  g: String(row.g || "").slice(0, 64) };
+                  g: String(row.g || "").slice(0, 64), title: String(row.title || "").slice(0, 40) };
     }
     const ids = Object.keys(all);
     for (const id of ids.slice(0, Math.max(0, ids.length - MAX_KEEPERS))) delete all[id];
@@ -169,29 +271,77 @@ export class ChannelData {
   }
 
   async mergePoints(viewers) {
-    const all = (await this.storage.get("points")) || {};
+    await this.mergeNumbers("points", 3, viewers);
+  }
+
+  // Acorn Toss's part of each viewer (Pouch, medals, Stamp Card, Golden Acorns), one key each: {"p": [[item, n]],
+  // "m": [[item, medal, throws]], "s": [in a row, goal, stamped today 0/1, a missed day to buy 0/1], "g": n}; null drops
+  async mergeAcorn(viewers) {
+    const puts = {};
+    const drops = [];
+    const word = (w) => typeof w === "string" && /^[a-z0-9:_ -]{1,40}$/i.test(w);
+    const count = (n) => Number.isInteger(n) && n >= 0 && n <= 1e6;
+    for (const [id, row] of Object.entries(viewers || {}).slice(0, ACORN_PER_CALL)) {
+      if (!/^\d{1,20}$/.test(id)) continue;
+      if (row === null) { drops.push(`acorn:${id}`); continue; }
+      if (!row || typeof row !== "object") continue;
+      const kept = {
+        p: (Array.isArray(row.p) ? row.p : []).filter((r) => Array.isArray(r) && word(r[0]) && count(r[1])).slice(0, 40)
+          .map((r) => [r[0], r[1]]),
+        m: (Array.isArray(row.m) ? row.m : []).filter((r) => Array.isArray(r) && word(r[0]) && ["", "bronze", "silver", "gold",
+          "platinum"].includes(r[1]) && count(r[2])).slice(0, 24).map((r) => [r[0], r[1], r[2]]),
+        s: Array.isArray(row.s) && row.s.length === 4 && row.s.every(count) ? row.s : [0, 0, 0, 0],
+        g: count(row.g) ? row.g : 0,
+      };
+      puts[`acorn:${id}`] = kept;
+    }
+    if (drops.length) await this.storage.delete(drops);
+    if (Object.keys(puts).length) await this.storage.put(puts);
+  }
+
+  async mergeLevels(viewers) {
+    await this.mergeNumbers("levels", 5, viewers);
+  }
+
+  // Rows of `size` whole numbers by Twitch id: the changed ones over what's kept, all zeros drops one
+  async mergeNumbers(where, size, viewers) {
+    if (!viewers || !Object.keys(viewers).length) return;
+    const all = (await this.storage.get(where)) || {};
     const whole = (n) => Number.isInteger(n) && n >= 0 && n <= 1e12;
     for (const [id, row] of Object.entries(viewers || {})) {
-      if (!/^\d{1,20}$/.test(id) || !Array.isArray(row) || row.length !== 3 || !row.every(whole)) continue;
+      if (!/^\d{1,20}$/.test(id) || !Array.isArray(row) || row.length !== size || !row.every(whole)) continue;
       if (row.every((n) => n === 0)) delete all[id];
       else all[id] = row;
     }
     const ids = Object.keys(all);
     for (const id of ids.slice(0, Math.max(0, ids.length - MAX_RANKED))) delete all[id];
-    await this.storage.put("points", all);
+    await this.storage.put(where, all);
   }
 
   async state(userId) {
-    const out = { snapshot: JSON.parse((await this.storage.get("snapshot")) || "{}") };
+    const hide = await this.hidden();
+    const out = { snapshot: JSON.parse(await this.shown()) };
     const commands = (await this.storage.get("commands")) || [];
-    if (commands.length) out.commands = commands;
+    if (commands.length && !hide.includes("commands")) out.commands = commands;
+    const schedule = await this.storage.get("schedule");
+    if (schedule && !hide.includes("next_stream") && (schedule.next || schedule.slots.length)) out.schedule = schedule;
+    const extras = (await this.storage.get("extras")) || {};
+    for (const [key, part] of Object.entries(EXTRAS)) {
+      if (extras[key] !== undefined && !hide.includes(part)) out[key] = extras[key];
+    }
     if (userId) {
       const keepers = (await this.storage.get("keepers")) || {};
       const walkers = (await this.storage.get("walkers")) || {};
       const points = ((await this.storage.get("points")) || {})[userId];
+      const level = ((await this.storage.get("levels")) || {})[userId];
       out.journal = keepers[userId] || { v: "", g: "" };
       out.walker = walkers[userId] || null;
-      out.points = points ? { rank: points[0], score: points[1], points: points[2] } : null;
+      out.points = points && !hide.includes("chat_points") ? { rank: points[0], score: points[1], points: points[2] } : null;
+      const acorn = hide.includes("acorn_toss") ? null : await this.storage.get(`acorn:${userId}`);
+      if (acorn) out.acorn = acorn;
+      if (level && !hide.includes("levels")) {
+        out.level = { rank: level[0], level: level[1], into: level[2], next: level[3], xp: level[4] };
+      }
     }
     return out;
   }
@@ -215,9 +365,125 @@ export class ChannelData {
     await this.storage.put("picks", []);
     return picks;
   }
+
+  // What SprigCast set out for viewers to pick from, without what the streamer hides
+  async setExtras(body) {
+    const kept = {};
+    for (const key of Object.keys(EXTRAS)) if (body && body[key] !== undefined) kept[key] = body[key];
+    await this.storage.put("extras", kept);
+  }
+
+  // Small pictures of the streamer's own throwables: data URLs of pictures only, each a little one
+  async setPictures(body) {
+    const kept = {};
+    for (const [id, url] of Object.entries((body && body.throws) || {}).slice(0, 24)) {
+      if (/^my:.{1,30}$/.test(id) && typeof url === "string" && url.length <= MAX_PICTURE && PICTURE_URL.test(url)) {
+        kept[id] = url;
+      }
+    }
+    await this.storage.put("pictures", kept);
+  }
+
+  async pictures() {
+    if ((await this.hidden()).includes("acorn_toss")) return { throws: {} };
+    return { throws: (await this.storage.get("pictures")) || {} };
+  }
+
+  async setSchedule(body) {
+    const whole = (n) => Number.isInteger(n) && n > 0 && n < 1e11;
+    const slots = (Array.isArray(body && body.slots) ? body.slots : []).filter(whole).slice(0, 14);
+    await this.storage.put("schedule", { next: whole(body && body.next) ? body.next : 0, slots,
+                                         label: String((body && body.label) || "").slice(0, 40) });
+  }
+
+  // A viewer's act, checked for shape only (SprigCast checks the rest, spends points and answers). "" or why not.
+  async act(userId, body, now = Date.now()) {
+    const kind = String((body && body.kind) || "");
+    const hide = await this.hidden();
+    const part = { catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
+                   guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss" }[kind];
+    if (!part) return "not something the extension does";
+    if (hide.includes(part)) return "the streamer turned this off";
+    const last = (await this.storage.get("actAt")) || {};
+    if (!(body && body.bits) && now - (last[userId] || 0) < ACT_GAP_MS) return "one moment: try again in a couple of seconds";
+    const row = { user: userId, kind, at: now };
+    const bits = body && body.bits;
+    if (bits) {
+      if (!SKU_OF[kind] || !bits.sku.startsWith(SKU_OF[kind])) return "that purchase is for something else";
+      if (((await this.storage.get("txs")) || []).includes(bits.tx)) return "that purchase was used already";
+      row.bits = bits.amount;
+    }
+    const short = (text, most) => String(text || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, most);
+    if (kind === "request" || kind === "throw") {
+      row.id = short(body.id, 40);
+      if (!row.id) return "pick one first";
+      if (kind === "request") row.note = short(body.note, 100);
+      if (kind === "throw") {
+        row.x = Math.min(1, Math.max(0, Number(body.x) || 0));
+        row.y = Math.min(1, Math.max(0, Number(body.y) || 0));
+        if ([10, 25].includes(body.n)) row.n = body.n;  // a bundle, into the Pouch
+        if (body.pouch === true) row.pouch = true;  // thrown from the Pouch
+        if (body.note) row.note = short(body.note, 100);  // what Chimeling Says says
+      }
+    } else if (kind === "meme") {
+      row.id = short(body.id, 40);
+      row.top = short(body.top, 60);
+      row.bottom = short(body.bottom, 60);
+      if (!row.id || !(row.top || row.bottom)) return "pick a picture and write a caption";
+    } else if (kind === "bingo") {
+      row.round = short(body.round, 20);
+      if (!row.round) return "no game of Critter Bingo is on";
+    } else if (kind === "guess") {
+      row.word = short(body.word, 20).toLowerCase().replace(/[^a-z]/g, "");
+      if (!row.word) return "type a word";
+    }
+    if (bits) {
+      const txs = (await this.storage.get("txs")) || [];
+      txs.push(bits.tx);
+      await this.storage.put("txs", txs.slice(-TXS_KEPT));
+    }
+    const acts = (await this.storage.get("acts")) || [];
+    acts.push(row);
+    await this.storage.put("acts", acts.slice(-MAX_ACTS));
+    last[userId] = now;
+    for (const [id, at] of Object.entries(last)) if (now - at > 60000) delete last[id];
+    await this.storage.put("actAt", last);
+    return "";
+  }
+
+  async takeActs() {
+    const acts = (await this.storage.get("acts")) || [];
+    if (acts.length) await this.storage.put("acts", []);
+    return acts;
+  }
+
+  async setTold(told, now = Date.now()) {
+    const all = (await this.storage.get("told")) || {};
+    for (const [id, text] of Object.entries(told || {})) {
+      if (/^\d{1,20}$/.test(id)) all[id] = { text: String(text || "").slice(0, 200), at: now };
+    }
+    for (const [id, row] of Object.entries(all)) if (now - row.at > TOLD_KEEP_MS) delete all[id];
+    await this.storage.put("told", all);
+  }
+
+  async told(userId) {
+    return ((await this.storage.get("told")) || {})[userId] || null;
+  }
 }
 
 // Twitch: the extension's message to every viewer of a channel ------------------------------------------------
+
+// Bits: the receipt Twitch hands the viewer's page after a purchase (onTransactionComplete), signed with the
+// extension secret. What it bought, or null when it isn't a real receipt for this viewer.
+export async function bitsOf(receipt, userId, secretB64, now = Date.now()) {
+  const claims = await verifyJwt(receipt, secretB64, now, false);
+  const data = claims && claims.topic === "bits_transaction_receipt" && claims.data;
+  const product = data && data.product;
+  if (!product || String(data.userId) !== String(userId) || !data.transactionId) return null;
+  const amount = Number(product.cost && product.cost.amount);
+  if (!BITS_SKU.test(String(product.sku)) || !Number.isInteger(amount) || amount < 1) return null;
+  return { sku: String(product.sku), amount, tx: String(data.transactionId).slice(0, 80) };
+}
 
 export async function broadcast(env, channel, message, fetcher = fetch) {
   if (!env.EXT_SECRET || !env.EXT_CLIENT_ID || !env.EXT_OWNER_ID) return false;
@@ -248,9 +514,14 @@ export class Channel {
     const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
     const now = Date.now();
     if (op === "set-key") {
-      await this.data.setKey(body.key);
+      await this.data.setKey(body.key, now);
       await this.data.touch(now);
       await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      return reply({ ok: true });
+    }
+    if (op === "pairing") return reply(await this.data.pairing());
+    if (op === "forget-key") {
+      await this.data.forgetKey();
       return reply({ ok: true });
     }
     if (op === "check-key") return reply({ ok: await this.data.keyMatches(body.key || "") });
@@ -260,9 +531,21 @@ export class Channel {
       await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
       if (now - this.lastSent >= 1000) {
         this.lastSent = now;
-        await broadcast(this.env, body.channel, body.text).catch(() => false);
+        await broadcast(this.env, body.channel, await this.data.shown()).catch(() => false);
       }
       return reply({ ok: true });
+    }
+    if (op === "setup") {
+      await this.data.setSetup(body.parts);
+      await this.data.touch(now);
+      await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      return reply({ ok: true });
+    }
+    if (op === "settings") {
+      const hide = await this.data.setHidden(body.hide);
+      this.lastSent = now;  // viewers watching now see the change at once
+      await broadcast(this.env, body.channel, await this.data.shown()).catch(() => false);
+      return reply({ hide });
     }
     if (op === "journals") {
       await this.data.mergeJournals(body.keepers);
@@ -274,9 +557,35 @@ export class Channel {
     }
     if (op === "points") {
       await this.data.mergePoints(body.viewers);
+      await this.data.mergeLevels(body.levels);
+      await this.data.mergeAcorn(body.acorn);
       return reply({ ok: true });
     }
-    if (op === "picks") return reply({ picks: await this.data.takePicks() });
+    if (op === "picks") return reply({ picks: await this.data.takePicks(), acts: await this.data.takeActs() });
+    if (op === "pictures") {
+      await this.data.setPictures(body.pictures);
+      return reply({ ok: true });
+    }
+    if (op === "get-pictures") return reply(await this.data.pictures());
+    if (op === "extras") {
+      await this.data.setExtras(body.extras);
+      return reply({ ok: true });
+    }
+    if (op === "schedule") {
+      await this.data.setSchedule(body.schedule);
+      await this.data.touch(now);
+      await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      return reply({ ok: true });
+    }
+    if (op === "told") {
+      if (body.user) return reply({ told: await this.data.told(body.user) });
+      await this.data.setTold(body.told, now);
+      return reply({ ok: true });
+    }
+    if (op === "act") {
+      const why = await this.data.act(body.user, body.act, now);
+      return why ? reply({ error: why }, 409) : reply({ ok: true });
+    }
     if (op === "state") return reply(await this.data.state(body.user || ""));
     if (op === "pick") {
       const why = await this.data.pick(body.user, body.num, body.glimmer);
@@ -345,6 +654,28 @@ export default {
       return env.PAIRING.get(env.PAIRING.idFromName("all")).fetch("https://do/start", {
         method: "POST", body: JSON.stringify({ channel: claims.channel_id }) });
     }
+    if (path === "/v1/pair/status" && request.method === "GET") {
+      const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
+      if (!claims || claims.role !== "broadcaster") return reply({ error: "only the broadcaster can see this" }, 403);
+      return ask(channelStub(env, claims.channel_id), "pairing");
+    }
+    if (path === "/v1/settings" && request.method === "POST") {
+      const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
+      if (!claims || claims.role !== "broadcaster") return reply({ error: "only the broadcaster can change this" }, 403);
+      const text = await request.text();
+      if (text.length > MAX_SNAPSHOT) return reply({ error: "too big" }, 413);
+      let body = null;
+      try {
+        body = JSON.parse(text);
+      } catch { /* said below */ }
+      if (!body || !Array.isArray(body.hide)) return reply({ error: "not a list" }, 400);
+      return ask(channelStub(env, claims.channel_id), "settings", { channel: claims.channel_id, hide: body.hide });
+    }
+    if (path === "/v1/unpair" && request.method === "POST") {
+      const who = await fromSprigCast(request, env);
+      if (!who) return reply({ error: "not paired" }, 401);
+      return ask(who.stub, "forget-key");
+    }
     if (path === "/v1/pair/finish" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const answer = await env.PAIRING.get(env.PAIRING.idFromName("all")).fetch("https://do/finish", {
@@ -356,7 +687,13 @@ export default {
       return reply({ channel, key });
     }
 
-    const fromApp = ["/v1/snapshot", "/v1/journals", "/v1/picks", "/v1/commands", "/v1/points"];
+    const fromApp = ["/v1/snapshot", "/v1/journals", "/v1/picks", "/v1/commands", "/v1/points", "/v1/setup",
+                     "/v1/extras", "/v1/schedule", "/v1/pictures"];
+    if (path === "/v1/pictures" && request.method === "GET") {  // a viewer's extension
+      const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
+      if (!claims) return reply({ error: "not signed by Twitch" }, 401);
+      return ask(channelStub(env, claims.channel_id), "get-pictures");
+    }
     if (fromApp.includes(path)) {
       const who = await fromSprigCast(request, env);
       if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
@@ -366,7 +703,8 @@ export default {
         if (text.length > MAX_SNAPSHOT) return reply({ error: "snapshot too big" }, 413);
         return ask(who.stub, "snapshot", { channel: who.channel, text });
       }
-      const most = { "/v1/commands": MAX_COMMANDS, "/v1/points": MAX_POINTS }[path];
+      const most = { "/v1/commands": MAX_COMMANDS, "/v1/points": MAX_POINTS, "/v1/setup": MAX_SNAPSHOT,
+                     "/v1/extras": MAX_EXTRAS, "/v1/schedule": MAX_SNAPSHOT, "/v1/pictures": MAX_PICTURES }[path];
       if (most && text.length > most) return reply({ error: "too big" }, 413);
       let body = {};
       try {
@@ -375,10 +713,51 @@ export default {
         return reply({ error: "not JSON" }, 400);
       }
       if (path === "/v1/commands") return ask(who.stub, "commands", { commands: body.commands || [] });
-      if (path === "/v1/points") return ask(who.stub, "points", { viewers: body.viewers || {} });
+      if (path === "/v1/setup") return ask(who.stub, "setup", { parts: body.parts });
+      if (path === "/v1/extras") return ask(who.stub, "extras", { extras: body });
+      if (path === "/v1/pictures") return ask(who.stub, "pictures", { pictures: body });
+      if (path === "/v1/schedule") return ask(who.stub, "schedule", { schedule: body });
+      if (path === "/v1/points") return ask(who.stub, "points", { viewers: body.viewers || {}, levels: body.levels || {},
+                                                                     acorn: body.acorn || {} });
       return ask(who.stub, "journals", { keepers: body.keepers || {} });
     }
 
+    if (path === "/v1/told" && request.method === "POST") {
+      const who = await fromSprigCast(request, env);
+      if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
+      const text = await request.text();
+      if (text.length > MAX_SNAPSHOT) return reply({ error: "too big" }, 413);
+      let body = {};
+      try {
+        body = JSON.parse(text) || {};
+      } catch {
+        return reply({ error: "not JSON" }, 400);
+      }
+      return ask(who.stub, "told", { told: body.told || {} });
+    }
+    if (path === "/v1/act" || path === "/v1/told") {
+      const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
+      if (!claims) return reply({ error: "not signed by Twitch" }, 401);
+      if (!claims.user_id) return reply({ error: "share your Twitch ID first" }, 403);
+      const stub = channelStub(env, claims.channel_id);
+      if (path === "/v1/told") return ask(stub, "told", { user: claims.user_id });
+      const text = await request.text();
+      if (text.length > 4096) return reply({ error: "too big" }, 413);
+      let act = {};
+      try {
+        act = JSON.parse(text) || {};
+      } catch {
+        return reply({ error: "not JSON" }, 400);
+      }
+      const receipt = act.receipt;
+      delete act.receipt;
+      delete act.bits;  // only a checked receipt says Bits were used
+      if (receipt) {
+        act.bits = await bitsOf(receipt, claims.user_id, env.EXT_SECRET);
+        if (!act.bits) return reply({ error: "that purchase couldn't be checked" }, 403);
+      }
+      return ask(stub, "act", { user: claims.user_id, act });
+    }
     if (path === "/v1/state" || path === "/v1/pick") {
       const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
       if (!claims) return reply({ error: "not signed by Twitch" }, 401);

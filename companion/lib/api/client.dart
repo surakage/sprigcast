@@ -498,6 +498,17 @@ class SprigCastClient {
     wasHeld ? connect() : _tryAgain();
   }
 
+  /// Long out of sight with nothing running: lets the link go, so its checks and SprigCast's news don't keep waking
+  /// the phone. [backInSight] connects again at once.
+  void rest() {
+    final channel = _channel;
+    if (_closed || channel == null || state != Link.connected || !outOfSight() || keepTrying()) return;
+    note?.call('link: resting until the app is back on screen');
+    channel.sink.close();
+    _retry = 0;
+    _lost(null);
+  }
+
   void _stillThere() {
     final channel = _channel;
     ask('app.info')

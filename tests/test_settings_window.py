@@ -52,7 +52,7 @@ def test_tabs_and_apply_writes_everything(app):
     col = _collection()
     w = _window(col, tab="Video")
     assert [w.tabs.item(i).text() for i in range(w.tabs.count())] == TABS
-    assert w.current_tab() == "Video"
+    assert w.current_tab() == "Canvas"
     fired = []
     w.applied.connect(lambda: fired.append(True))
 
@@ -134,15 +134,15 @@ def test_the_plugin_store_has_its_own_window(app):
     assert "countdown_example.py" in mine and "broken.py" in mine and "SyntaxError" in mine
     assert "slide_show" in w.store.rows  # and the store
     s = _window(_collection(), tab="Plugins")  # an old link lands on General, not on a missing page
-    assert s.current_tab() == "General" and "Plugins" not in [s.tabs.item(i).text() for i in range(s.tabs.count())]
+    assert s.current_tab() == "App" and "Plugins" not in [s.tabs.item(i).text() for i in range(s.tabs.count())]
 
 
 def test_stream_quality_and_recording_encoders(app):
     from sprigcast.core.scene import Output
 
     col = _collection()
-    w = _window(col, tab="Output")  # the old name opens Stream → Quality
-    assert w.current_tab() == "Stream" and w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Quality"
+    w = _window(col, tab="Output")  # the old name opens Going Live → Picture and Encoder
+    assert w.current_tab() == "Going Live" and w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Picture and Encoder"
     assert not w.stream_quality.banner.isVisibleTo(w)
     w.expert.setChecked(True)
     f = w.stream_quality.stream_form
@@ -156,7 +156,8 @@ def test_stream_quality_and_recording_encoders(app):
     assert f.quality.currentData() == "custom"
     w.recording_tabs.record_form.keyint.setValue(4)
     w.recording_tabs.record_form.audio.setCurrentIndex(w.recording_tabs.record_form.audio.findData(320))
-    w.stream_quality.stream_delay.setValue(10)
+    w.open_tab("Going Live/Start and Stop")  # (0.8) the delay lives here now
+    w.stream_delay.setValue(10)
     assert w.apply()
     enc = col.stream_encoder
     assert (enc.rate_control, enc.preset, enc.multipass, enc.b_frames, enc.lookahead) == ("cqp", "p7", "qres", 0, True)
@@ -232,7 +233,7 @@ def test_my_setup_is_green_only_for_what_is_really_ready(app, tmp_path):
     w.setup_page.refresh()
     assert not next(p.ready for p in w.setup_page.parts if p.key == "stream")  # on, but no key yet
     w.setup_page.opened.emit("Stream/Destinations")
-    assert w.current_tab() == "Stream"
+    assert w.current_tab() == "Going Live"
     w.close()
 
 
@@ -325,8 +326,8 @@ def test_clip_length_shapes_and_ready_on_open(app):
 def test_settings_look_titles_pills_and_pages(app):
     from sprigcast.app.settings_window import ABOUT, TABS
 
-    assert TABS == ["My Setup", "General", "Look", "Stream", "Sound", "Video", "Recording", "Hotkeys",
-                    "Connections", "Updates"]
+    assert TABS == ["My Setup", "Going Live", "Recording", "Canvas", "Sound", "Look", "Building", "Performance",
+                    "Hotkeys", "Connections", "App"]
     w = _window(_collection(), tab="Stream/Quality")
     assert set(ABOUT) == set(TABS) and w.objectName() == "settingsWindow"
     assert [b.text() for b in (w.cancel_button, w.apply_button, w.save_button)] == ["Close", "Apply", "Save"]
@@ -344,11 +345,12 @@ def test_settings_look_titles_pills_and_pages(app):
     assert form.values().encoder == "libx264" and form.values().x264_preset == "faster"
     assert form.quality.currentData() == "better"
     tabs = lambda t: [t.tabText(i) for i in range(t.count())]  # noqa: E731
-    assert tabs(w.stream_tabs) == ["Destinations", "Quality"]
-    assert tabs(w.recording_tabs.tabs) == ["Where", "Quality", "Clips"]
+    assert tabs(w.stream_tabs) == ["Destinations", "Picture and Encoder", "Start and Stop"]
+    assert tabs(w.recording_tabs.tabs) == ["What to Record", "Picture and Encoder", "Clips"]
     from sprigcast.core.lang import tt
 
-    assert tabs(w.video_tabs) == ["Canvases", "Virtual Camera", tt("This PC")]
+    assert tabs(w.video_tabs) == ["Canvases", "Virtual Camera"]  # (0.8) This PC is Performance now
+    assert tt("This PC")
     assert not w.findChildren(type(w.tabs), "settingsColour")
     w.close()
 
@@ -356,15 +358,15 @@ def test_settings_look_titles_pills_and_pages(app):
 def test_search_jumps_to_the_page_and_turns_expert_on(app):
     w = _window(_collection())
     w.find("virtual cam")
-    assert w.current_tab() == "Video" and w.video_tabs.currentIndex() == 1
+    assert w.current_tab() == "Canvas" and w.video_tabs.currentIndex() == 1
     assert not w.expert.isChecked()
     w.find("stream delay")
     assert not w.expert.isChecked()  # everyone's row, as it always was
-    assert w.current_tab() == "Stream" and w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Quality"
+    assert w.current_tab() == "Going Live" and w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Start and Stop"
     w.find("Downscale filter")  # an expert row: the tick goes on so it's there to find
-    assert w.current_tab() == "Video" and w.expert.isChecked() and w.video_tabs.currentIndex() == 0
+    assert w.current_tab() == "Canvas" and w.expert.isChecked() and w.video_tabs.currentIndex() == 0
     w.find("zzqx")  # nothing: stays put
-    assert w.current_tab() == "Video"
+    assert w.current_tab() == "Canvas"
     from sprigcast.app.settings_window import SEARCH, TABS
 
     assert all(where.partition("/")[0] in [*TABS, "Sound"] for _l, where, _x in SEARCH)  # (Sound: its own window)
@@ -458,7 +460,7 @@ def test_file_names_live_with_recording(app):
     from sprigcast.output import naming
 
     w = _window(_collection(), tab="Advanced")
-    assert w.current_tab() == "General"
+    assert w.current_tab() == "App"
     names = w.recording_tabs.names
     assert names.isHidden()  # expert
     names.filename.setText("{date} live")
@@ -571,7 +573,7 @@ def test_virtual_camera_tab(app, monkeypatch):
     monkeypatch.setattr(virtualcam, "supported", lambda: (False, "The SprigCast camera needs Windows 11."))
     w = _window(_collection(), tab="Camera")
     tab = w.camera_tab
-    assert w.current_tab() == "Video" and w.video_tabs.tabText(w.video_tabs.currentIndex()) == "Virtual Camera"
+    assert w.current_tab() == "Canvas" and w.video_tabs.tabText(w.video_tabs.currentIndex()) == "Virtual Camera"
     assert "Windows 11" in tab.needs.text() and "See Setup" in tab.status.text()  # the why moved into Setup
     assert not tab.setup.isVisible() and not tab.on.isEnabled()
     tab.on.setEnabled(True)
@@ -607,10 +609,10 @@ def test_only_the_shown_page_is_made_before_the_window_opens(app, monkeypatch):
 def test_apply_and_attributes_make_pages_not_made_yet(app):
 
     w = _window(_collection())
-    assert w._built == {"General"}
-    assert w.stream_page is not None and w._built == {"General", "Stream"}  # only the page asked for
-    assert w.apply() and w._built == {"General", "Stream"}  # Save writes the pages made, makes no others
-    assert w.confirm_stream is not None and w._built == {"General", "Stream"}  # General's own: nothing more made
+    assert w._built == {"App"}
+    assert w.stream_page is not None and w._built == {"App", "Going Live"}  # only the page asked for
+    assert w.apply() and w._built == {"App", "Going Live"}  # Save writes the pages made, makes no others
+    assert w.confirm_stream is not None and w._built == {"App", "Going Live"}  # Going Live's own: nothing more made
 
 
 def test_sound_opens_its_own_window_from_settings(app):
@@ -642,7 +644,7 @@ def test_save_leaves_pages_never_opened_as_they_were(app):
     before = [(c.width, c.height, c.fps, c.enabled) for c in col.canvases]
     w = _window(col)
     w.confirm_stream.setChecked(not w.confirm_stream.isChecked())
-    assert w.apply() and w._built == {"General"}
+    assert w.apply() and w._built == {"App", "Going Live"}  # (0.8) Ask Me First lives on Going Live
     assert QSettings().value(CONFIRM_STREAM, type=bool) == w.confirm_stream.isChecked()
     assert [(c.width, c.height, c.fps, c.enabled) for c in col.canvases] == before
 
@@ -657,13 +659,13 @@ def test_the_window_shows_first_and_its_page_fills_in_just_after(app):
     w = _window(col, tab="Stream", fill_after_show=True)
     picked = []
     w.soon(lambda: picked.append(w.current_tab()))
-    assert "Stream" not in w._built and w.current_tab() == "Stream" and not picked
+    assert "Going Live" not in w._built and w.current_tab() == "Going Live" and not picked
     w.show()
     deadline = time.monotonic() + 3
-    while "Stream" not in w._built and time.monotonic() < deadline:
+    while "Going Live" not in w._built and time.monotonic() < deadline:
         app.processEvents()
         time.sleep(0.005)
-    assert "Stream" in w._built and picked == ["Stream"]
+    assert "Going Live" in w._built and picked == ["Going Live"]
     w.soon(lambda: picked.append("now"))  # made already: straight away
     assert picked[-1] == "now"
     w.close()
@@ -866,7 +868,7 @@ def test_recording_ticks_line_up_with_the_boxes(app):
     app.processEvents()
     from PySide6.QtWidgets import QCheckBox, QComboBox
 
-    tick = next(t for t in w.findChildren(QCheckBox) if t.accessibleName() == "Same as Stream While Live")
+    tick = next(t for t in w.findChildren(QCheckBox) if t.accessibleName() == "Record with the Stream's Settings")
     size = w.recording_page.size_box  # the box above it in the Picture card (V1: Files and Picture are cards of their own)
     assert isinstance(size, QComboBox)
     assert abs(tick.mapTo(w, tick.rect().topLeft()).x() - size.mapTo(w, size.rect().topLeft()).x()) <= 2
@@ -878,7 +880,7 @@ def test_accounts_is_gone_and_old_links_land_on_stream_places(app):
     w.show()
     w.ensure_all()
     app.processEvents()
-    assert "Accounts" not in TABS and w.current_tab() == "Stream"
+    assert "Accounts" not in TABS and w.current_tab() == "Going Live"
     assert w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Destinations"
     w.close()
 
@@ -904,7 +906,6 @@ def test_quality_tab_quick_picks_places_and_delay(app):
     assert "Vertical 1080×1920" in texts and "On" in texts and "Off" in texts
     assert "10.8 Mbps" in q.upload.text()  # 6000 + 4500 + 2 × 160 audio
     q.audio_quick.buttons[192].click()
-    q.delay_quick.buttons[30].click()
     assert not f.load_row.isVisibleTo(f)  # no reading off air
     w.stream_page.outputs[1].enabled = False  # an unsaved change on Places shows on Quality
     w.stream_tabs.setCurrentIndex(0)
@@ -913,6 +914,8 @@ def test_quality_tab_quick_picks_places_and_delay(app):
     assert "YouTube" not in texts
     q.change_places.click()
     assert w.stream_tabs.currentIndex() == 0
+    w.open_tab("Going Live/Start and Stop")
+    w.delay_quick.buttons[30].click()
     assert w.apply()
     from sprigcast.app.output_page import stream_delay
 
@@ -951,7 +954,7 @@ def test_general_going_live_snapping_popouts_and_privacy_are_saved(app):
     from PySide6.QtWidgets import QGroupBox
 
     titles = [b.title() for b in w.findChildren(QGroupBox)]
-    for title in ("Ask Me First", "Also Start", "Snapping", "Projectors", "On Screen"):
+    for title in ("Ask Me First", "Also Start", "Snapping", "Projectors", "Screen Capture"):
         assert title in titles
     assert not w.confirm_go_live.isChecked() and w.snap_on.isChecked() and w.projector_hide_pointer.isChecked()
     w.confirm_go_live.setChecked(True)
@@ -1344,10 +1347,10 @@ def test_search_finds_a_setting_in_the_language_picked_and_in_english(app):
     try:
         w = _window(_collection())
         w.find("langue")
-        assert w.current_tab() == "General"
+        assert w.current_tab() == "Look"
         w.find("stream delay")
         w.find("language")
-        assert w.current_tab() == "General"
+        assert w.current_tab() == "Look"
         w.close()
     finally:
         lang.use("en")
@@ -1360,7 +1363,7 @@ def test_search_scrolls_to_the_row_it_found(app):
     try:
         w.find("stream delay")
         w.find("language")
-        assert w.current_tab() == "General"
+        assert w.current_tab() == "Look"
         assert w._reveal("Language") is w.language
     finally:
         w.close()

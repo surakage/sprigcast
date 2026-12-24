@@ -1,7 +1,7 @@
 """Alerts: a card on stream (and a sound) for each follow, sub, gift, cheer, raid and channel point redemption.
 
 Add Alerts (+ → Plugins → Alerts): it gets a sprig of its own with the card in a top corner of your bloom. When one of
-your Twitch events comes in (Connect Twitch in Settings → Stream), the card shows its words for Show for seconds,
+your Twitch events comes in (Connect Twitch in Settings › Going Live › Destinations), the card shows its words for Show for seconds,
 with that kind's sound, then hides. Alerts wait their turn: they never stack, and gifts from one viewer that come
 while they wait become one card ("Pal gifted 10 subs!").
 
@@ -57,13 +57,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 71, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "Says in the log when an alert's sound plays, and how loud. Its tabs per place "
-                 "and per alert stay as they were."}
+          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -1280,7 +1279,7 @@ class AlertsSource(Source):
         if showing is None:
             missing = TWITCH_MISSING[0]
             self.status = f"{len(self._waiting)} waiting" if self._waiting else (
-                f"Connect Twitch again once so {missing} show (Settings → Stream)" if missing
+                f"Connect Twitch again once so {missing} show (Settings › Going Live › Destinations)" if missing
                 else "waiting for an alert")
             key = ("hidden", self._w, self._h)
             if key == self._hidden_key:
