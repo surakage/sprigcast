@@ -490,6 +490,19 @@ def test_a_critter_with_a_standing_film_of_its_own_plays_it_as_one_loop_from_whe
     assert [cc._stand("pilfurr", 10.0 + i / cc.IDLE_FPS + 0.001) for i in range(5)] == [0, 0, 2, 2, 4]
 
 
+def test_a_rebuilt_critter_that_bolts_from_standing_turns_first(cc):
+    # (user 2026-12-24: "update the running, escape and other animation for critter catch")
+    pose = cc._Pose()
+    cc._scurry(pose, 0.0, True)
+    assert pose.act == ("look", 8) and pose.critter[0] == 0
+    cc._scurry(pose, cc.TURN_S - 0.001, True)
+    assert pose.act == ("look", 14)
+    cc._scurry(pose, cc.TURN_S, True)
+    assert pose.act == ("run", 0)
+    cc._scurry(pose, 0.0)
+    assert pose.act == ("run", 0)  # a flat one's look doesn't end turned: it just runs
+
+
 def test_only_critter_catch_reads_a_films_standing_loop(cc):
     """(Violet 2026-12-24) Acorn Toss holds five films at once and draws no "stand": it mustn't pay for it."""
     import time

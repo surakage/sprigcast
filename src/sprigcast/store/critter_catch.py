@@ -89,7 +89,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 81, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 82, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -97,7 +97,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 81, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "A rebuilt critter stands, breathes and looks about smoothly while it waits. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
+          "new": "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
                  "Each catch can walk with its viewer as their partner at the level it was caught."}
 
 KIND = "critter_catch"
@@ -1288,8 +1288,16 @@ def _film_at(t: float, length: float, first: int, last: int) -> int:
     return first + min(last - first, int(max(0.0, t) / length * (last - first + 1)))
 
 
-def _scurry(pose: _Pose, t: float) -> None:
-    """It runs off to the left, kicking up dust, fading before the stage ends."""
+TURN_S = 0.28  # a rebuilt critter that bolts from standing turns and drops onto all fours first (its look's end)
+
+
+def _scurry(pose: _Pose, t: float, turns: bool = False) -> None:
+    """It runs off to the left, kicking up dust, fading before the stage ends. turns: from standing still, in a film
+    whose "look" ends turned to go (a rebuilt critter's: those with a "stand"); the others' just start running."""
+    if turns and t < TURN_S:
+        pose.act, pose.shown, pose.plate, pose.shadow = ("look", 8 + min(6, int(t / TURN_S * 7))), True, 0.0, 1.0
+        return
+    t -= TURN_S if turns else 0.0
     k = max(0.0, min(1.0, t / SCURRY_S))
 
     def where(share: float) -> float:
@@ -1492,7 +1500,7 @@ def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, kee
     t -= GROW_S + OUT_HOLD_S
     if look == "card":  # said as it bolts, not while it still stands there
         pose.banner = ("It ran off!", name, "#ffd2c8", t, RAN_S)
-    _scurry(pose, t)  # and it bolts
+    _scurry(pose, t, _stand(card[0], 0.0) is not None)  # and it bolts
 
 
 def _grow(pose: _Pose, t: float, look: str, move: str, first: int, length: float = GROW_S + OUT_HOLD_S) -> None:

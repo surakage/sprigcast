@@ -20,14 +20,19 @@ clock = [100.0]
 cc.time.monotonic = lambda: clock[0]
 source = create_source("critter_catch", "cc-1", dict(s))
 W, H, FPS = cc.W, cc.TALL, 24
-ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-                       "-vf", "crop=iw/2:ih:iw/2:0,pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p", "-crf", "18", sys.argv[1]], stdin=subprocess.PIPE)
+ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", os.environ.get("FPS", str(FPS)), "-i", "-",
+                       "-vf", ("crop=iw/2:ih:iw/2:0," if os.environ.get("HALF", "1") == "1" else "") + "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p", "-crf", "18", sys.argv[1]], stdin=subprocess.PIPE)
 bg = np.array([0x42, 0x34, 0x2c], np.float32)
 last = np.zeros((H, W, 4), np.uint8)
 cc.spawn(s, clock[0], cc.find("Pilfurr"), rng=random.Random(7))
 cc.STATE.card = cc.card_now(s, clock[0])
+PLAN = [p.split(":") for p in os.environ.get("PLAN", "").split(",") if p]  # PLAN=2.2:call,3.2:fled,...: when, and call|run|caught|missed|fled
+FPS = int(os.environ.get("FPS", FPS))
 for i in range(int(float(os.environ.get("SECS", "9")) * FPS)):
     clock[0] = 100.0 + i / FPS
+    while PLAN and float(PLAN[0][0]) <= i / FPS:
+        what = PLAN.pop(0)[1]
+        cc._queue(what, now=clock[0]) if what in ("call", "run") else cc._queue("throw", "jar", what, "Viewer", now=clock[0])
     cc.STATE.card = cc.card_now(s, clock[0])
     f = source.video_frame()
     if f is not None:
