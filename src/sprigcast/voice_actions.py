@@ -15,6 +15,7 @@ quick_looks.py it goes to the engine only.
 from __future__ import annotations
 
 import itertools
+import json
 import logging
 import random
 import time
@@ -80,7 +81,9 @@ def _put_on(api, entry: dict) -> None:
             taken = {f.id for s in api.col.sources for f in s.filters}
             flt = Filter(id=new_filter_id(taken), kind=KIND, name="Viewer Voice")
             target.filters.append(flt)
-        flt.settings = {"voice": entry["voice"].id, "recipe": "", "resting_until": 0.0, "until": until}
+        voice = entry["voice"]
+        recipe = json.dumps(voice.to_json()) if voice.id == voices.CUSTOM else ""  # (Make a Voice's Try)
+        flt.settings = {"voice": voice.id, "recipe": recipe, "resting_until": 0.0, "until": until}
         flt.enabled = True
         own = find_filter(target, OWN)
         if own is not None:

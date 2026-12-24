@@ -1,0 +1,107 @@
+"""Tools → Voices (voices_window.py): the Voice Store, Your Voices and Make a Voice."""
+
+from __future__ import annotations
+
+import json
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6.QtWidgets")
+from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from sprigcast.core import voices  # noqa: E402
+from sprigcast.core.scene import Canvas, Scene, SceneCollection, SourceConfig  # noqa: E402
+
+
+@pytest.fixture
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def window(app):
+    from sprigcast.app import voices_window as vw
+
+    QSettings().remove("voices")
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Main", canvas="horizontal")])
+    col.sources += [SourceConfig(id="mic", kind="audio_input", name="Mic"),
+                    SourceConfig(id="desk", kind="audio_output", name="Desktop audio")]
+    saved, tried = [], []
+    card = vw.VoicesWindow(col, "store", changed=lambda: saved.append(True),
+                           try_voice=lambda voice, seconds: tried.append((voice.id, seconds)))
+    card.saved, card.tried = saved, tried
+    card.ensure("store")  # (made a moment after the window shows)
+    yield card
+    card.close()
+    QSettings().remove("voices")
+
+
+def test_every_voice_has_an_icon_and_a_tile_colour():
+    from sprigcast.app import icon_pack, voice_icons
+
+    for voice in voices.BUILT_IN:
+        assert voice.icon in voice_icons.PATHS or voice.icon == "mic", voice.id
+        assert voice.color in icon_pack.TILE and voice.color != "off", voice.id
+    voice_icons.add()
+    for name in voice_icons.PATHS:
+        assert icon_pack.svg(voice_icons.PREFIX + name, "tile").startswith(b"<svg")
+
+
+def test_the_store_lists_every_voice_and_narrows(window):
+    assert len(window.cells) == 67 and window.count.text() == "67 Voices"
+    window.search.setText("ghost")
+    assert [v.id for v in window._shown_voices()] == ["ghost"] and window.count.text() == "1 Voice"
+    window.search.setText("")
+    window.group.setCurrentIndex(window.group.findData("Scary"))
+    assert {v.group for v in window._shown_voices()} == {"Scary"}
+
+
+def test_add_use_and_turn_off(window):
+    from sprigcast.app import voices_window as vw
+
+    mic = window.collection.source("mic")
+    window.add("robot")
+    assert vw.added_ids() == ["robot"] and not window.cells["robot"].add.isVisibleTo(window)
+    window.open_page("yours")
+    assert list(window.yours_rows) == ["robot"]
+    window.use(voices.BY_ID["robot"])
+    assert [f.kind for f in mic.filters] == ["voice"] and mic.filters[0].settings["voice"] == "robot"
+    assert not window.collection.source("desk").filters  # only the mics
+    assert window.now.text() == "Robot Is On" and window.saved
+    window.use(None)
+    assert mic.filters[0].settings["voice"] == "" and window.now.text() == "Normal Voice"  # kept: no gap next time
+    window.remove("robot")
+    assert vw.added_ids() == [] and not window.yours_rows
+
+
+def test_try_plays_it_for_a_moment(window):
+    window.cells["cave"].try_it.click()
+    assert window.tried == [("cave", 8.0)] and not window.collection.source("mic").filters
+
+
+def test_make_a_voice_and_share_it(window):
+    from sprigcast.app import voices_window as vw
+
+    window.open_page("make")
+    window.start.setCurrentIndex(window.start.findData("wizard"))
+    window._start_from(0)
+    window.pitch.setValue(8)
+    mine = vw.my_voice()
+    assert mine.pitch == 4 and mine.blocks == voices.BY_ID["wizard"].blocks and mine.name == "My Own Voice"
+    window.make_use.click()
+    flt = window.collection.source("mic").filters[0]
+    assert flt.settings["voice"] == voices.CUSTOM and json.loads(flt.settings["recipe"])["pitch"] == 4
+    window.keep.setValue(30)  # it's on: the mic follows
+    assert json.loads(window.collection.source("mic").filters[0].settings["recipe"])["mix"] == 0.3
+    window.copy.click()
+    assert json.loads(QApplication.clipboard().text())["pitch"] == 4
+    QApplication.clipboard().setText('{"pitch": 99, "blocks": [{"block": "amovie"}]}')
+    window.paste.click()
+    assert vw.my_voice().pitch == voices.PITCH_RANGE[1] and vw.my_voice().blocks == []
+    QApplication.clipboard().setText("hello")
+    window.paste.click()
+    assert window.make_note.text() == "That isn't a voice recipe."

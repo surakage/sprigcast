@@ -4912,6 +4912,7 @@ class MainWindow(QMainWindow):
             (("bulb", None), tt("Lights…"), self.open_lights)])
         # (0.7) one Sound window holds devices, App Split and the loudness meter (#2234): one entry, no list
         one(("mixer", None), tt("Sound"), self.open_sound)
+        one(("mic", "teal"), tt("Voices"), self.open_voices)  # (0.8) the voice changer
         self._plugins_menu = several(("plug", None), tt("Plugins"), tt("Store · Yours"), [
             (("plug", None), tt("Plugin store…"), self.open_plugin_store),
             (("plugleaf", None), tt("Your Plugins…"), lambda: self.open_plugins("yours"))])
@@ -13684,6 +13685,15 @@ class MainWindow(QMainWindow):
         from sprigcast.app.ai_window import open_ai
 
         open_ai(self, page=page)
+
+    def open_voices(self, page: str = "store") -> None:
+        """Tools → Voices (0.8): the voice store, your voices and your own."""
+        from sprigcast.app.voices_window import open_voices
+        from sprigcast.core import workers
+
+        if workers.when_free(lambda: self.open_voices(page)):
+            return
+        open_voices(self, page)
 
     def open_sound(self, page: str = "devices", parent: QWidget | None = None) -> None:
         """Tools → Sound (0.7): devices, App Split, the loudness meter, all sounds, ducking and tracks."""
