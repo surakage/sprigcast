@@ -139,3 +139,44 @@ def test_the_streamers_card_saves_the_switch_and_the_three_numbers(perks):
     card.on.setChecked(False)
     card._save()
     assert perks.load()["subs"] is False and perks.load()["back"] == [15, 20, 30] and perks.shown() is None
+
+
+def test_each_twitch_viewers_fish_dex_is_sent_small_and_the_cast_boost_is_in_the_snapshot():
+    import json
+
+    from sprigcast import extension_link as el
+    from sprigcast import pond_game
+
+    kinds = list(pond_game.DEX)
+    fish = {"twitch:7": {kinds[0]: {"cm": 12, "n": 3}, kinds[4]: {"cm": 40, "n": 1}}, "youtube:abc": {kinds[1]: {"cm": 9}},
+            "twitch:8": {}, "twitch:not-an-id": {kinds[2]: {"cm": 5}}}
+    rows = el.pond_dexes(fish)
+    assert rows == {"7": {"v": "11", "n": 2, "of": len(kinds), "best": [5, 40]}}
+    everything = el.pond_dexes({"twitch:9": {kind: {"cm": 500} for kind in kinds}})["9"]
+    assert len(json.dumps(everything, separators=(",", ":"))) < 200 and everything["n"] == len(kinds)
+    link = el.Link()
+    live = {"pond": {"boosts": [["cast", "Cast Now", 100]]}}
+    assert json.loads(el.snapshot({"pond_cast"}, {}, {}, live))["pond"] == live["pond"]
+    assert "pond" not in json.loads(el.snapshot(set(), {}, {}, live))
+    assert link._last_pond == {}
+
+
+def test_the_packed_extension_has_every_fish_in_number_order_with_a_small_picture():
+    import importlib.util
+    import json
+    from pathlib import Path
+
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast import pond_game
+
+    path = Path(__file__).resolve().parents[1] / "integrations" / "twitch-extension" / "tools" / "pack.py"
+    spec = importlib.util.spec_from_file_location("extension_pack", path)
+    pack = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pack)
+    rows, facts, pictures = pack.fish()
+    rows, facts = json.loads(rows), json.loads(facts)
+    assert [r[0] for r in rows] == list(range(1, len(pond_game.DEX) + 1)) and all(len(r) == 6 and r[5] > 0 for r in rows)
+    assert len(facts) == sum(r[4] for r in rows) and all(len(f) == 4 for f in facts.values())
+    assert len(pictures) == len(rows) and max(len(data) for _name, data in pictures) < 12_000

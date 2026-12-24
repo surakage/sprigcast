@@ -116,6 +116,7 @@ function tabsOn() {
   if (spendParts().length) tabs.push(["spend", "Spend"]);
   if (state.commands.length) tabs.push(["commands", "Commands"]);
   if (on.has("critter_catch")) tabs.push(["dex", "Dex"]);
+  if (on.has("pond_cast")) tabs.push(["fish", "Fish"]);
   if (BOARDS.some(([id]) => on.has(id))) tabs.push(["boards", "Boards"]);
   if ((state.quotes || []).length) tabs.push(["quotes", "Quotes"]);
   return tabs;
@@ -128,7 +129,7 @@ const TAB_GROUPS = [
   ["live", "Stream", ["stream", "punish", "commands", "quotes"]],
   ["play", "Play", ["play"]],
   ["spend", "Spend", ["spend"]],
-  ["mine", "You", ["walker", "dex"]],
+  ["mine", "You", ["walker", "dex", "fish"]],
   ["boards", "Boards", ["boards"]],
 ];
 const PAGE_NAMES = { stream: "Now" };
@@ -165,6 +166,7 @@ async function load(keepNote = false) {
     state.memes = body.memes && Array.isArray(body.memes.pics) ? body.memes : null;  // pics: the streamer's own; critters: all of ours
     state.quotes = Array.isArray(body.quotes) ? body.quotes : [];
     state.acorn = body.acorn || null;
+    state.pond = body.pond || null;  // the viewer's own fish Dex (Pond Cast)
     state.saved = pouchOf("basket") > 0;
     loadPictures();
     state.loadedAt = Date.now();
@@ -240,6 +242,76 @@ function drawDex(view) {
     grid.append(mine ? wakes(cell) : cell);
   }
   view.append(section("Field Journal", grid));
+}
+
+// Pond Cast's Dex (user 2026-12-24: "allow viewers to view there dex in the twitch extension"): the viewer's own
+// catches. The list of fish and their small pictures come with the extension (fish.json, fish/<number>.webp), read
+// the first time this page opens; a picture loads only when its row is on screen. Other viewers' are by chat command.
+const FISH_TYPES = { fish: "Fish", crustacean: "Crustacean", shellfish: "Shellfish", ray: "Ray", shark: "Shark", squid: "Squid" };
+const FISH_GRADES = [[1.25, "Trophy"], [1.1, "Memorable"], [0.95, "Quality"], [0.8, "Keeper"], [0, "Small"]];
+
+function loadFish() {
+  if (state.fish || state.fishAsked) return;
+  state.fishAsked = true;
+  fetch("fish.json").then((r) => r.json()).then((rows) => { state.fish = Array.isArray(rows) ? rows : []; draw(); })
+    .catch(() => { state.fish = []; draw(); });
+  fetch("fish-facts.json").then((r) => r.json()).then((facts) => { state.fishFacts = facts || {}; if (state.fishOpen) draw(); })
+    .catch(() => {});
+}
+
+function fishPicture(number, name, mine) {
+  const image = el("img", { src: `fish/${number}.webp`, alt: mine ? name : "Not caught yet", loading: "lazy" });
+  image.addEventListener("error", () => image.replaceWith(el("b", { class: "no-picture" }, `#${number}`)));
+  return image;
+}
+
+function fishGrade(row, cm) {
+  const share = cm / (row[5] || 1);
+  return FISH_GRADES.find(([least]) => share >= least)[1];
+}
+
+function drawFish(view) {
+  drawBoosts(view, "pond_cast", (state.snapshot.pond || {}).boosts);
+  if (!state.linked) return view.append(shareButton("Share your Twitch ID to see the fish you caught."));
+  loadFish();
+  if (!state.fish) return view.append(el("p", { class: "quiet" }, "Opening your Dex…"));
+  const mine = state.pond || { v: "", n: 0, best: [] };
+  const all = state.fish.length;
+  const caught = state.fish.filter(([n]) => has(mine.v, n - 1));
+  const best = mine.best && mine.best.length === 2 && state.fish.find(([n]) => n === mine.best[0]);
+  view.append(el("div", { class: "card hero" },
+    el("div", { class: "walking" }, best ? fishPicture(best[0], best[1], true) : "",
+      el("div", {}, el("b", { class: "big" }, `${caught.length}`, el("small", {}, ` of ${all} caught`)),
+        best ? el("small", { class: "title" }, `Longest: ${best[1]}, ${mine.best[1]} cm · ${fishGrade(best, mine.best[1])}`) : "")),
+    el("div", { class: "bar" }, el("i", { style: `width:${all ? Math.round((caught.length / all) * 100) : 0}%` }))));
+  const open = state.fishOpen && state.fish.find(([n]) => n === state.fishOpen && has(mine.v, n - 1));
+  if (open) {
+    const [n, name, type, rarity, real] = open;
+    const facts = (state.fishFacts || {})[n] || [];
+    view.append(section(name, el("div", { class: "fish-card" }, fishPicture(n, name, true),
+      el("div", {}, el("div", { class: "chips" }, el("span", { class: "chip" }, `No. ${n}`),
+          el("span", { class: `chip ${rarity}` }, rarity), el("span", { class: "chip" }, FISH_TYPES[type] || "Fish")),
+        facts[0] ? el("p", { class: "small species" }, facts[0]) : "",
+        real ? "" : el("p", { class: "quiet small" }, "A Pond Cast original."))),
+      facts.length ? el("ul", { class: "menu facts" },
+        [["Lives", facts[1]], ["Eats", facts[2]], ["Did You Know", facts[3]]].filter(([, text]) => text).map(([label, text]) =>
+          el("li", {}, el("small", { class: "quiet" }, label), el("span", {}, text)))) : ""));
+  }
+  const grid = el("ul", { class: "grid" });
+  for (const [n, name, , rarity] of state.fish) {
+    const have = has(mine.v, n - 1);
+    const cell = el("li", { class: `cell ${have ? "caught" : "unknown"} ${rarity}${state.fishOpen === n && have ? " chosen" : ""}`,
+                            title: have ? `No. ${n} ${name}` : `No. ${n} ???` });
+    if (have) {
+      cell.append(el("button", { type: "button", "aria-pressed": state.fishOpen === n ? "true" : "false",
+        onclick: () => { state.fishOpen = state.fishOpen === n ? 0 : n; draw(); document.getElementById("view").scrollTop = 0; } },
+        fishPicture(n, name, true), el("span", {}, name)));
+    } else {
+      cell.append(fishPicture(n, name, false), el("span", {}, `#${n}`));
+    }
+    grid.append(cell);
+  }
+  view.append(section("Fishing Book", grid, el("p", { class: "quiet small" }, "Tap a fish you caught to read about it. See someone else's with !dex @name in chat.")));
 }
 
 // The Field Journal's star: the rarest critter the viewer has (a Glimmer first), moving while the panel shows
@@ -1293,6 +1365,7 @@ function draw() {
   else if (state.tab === "spend") drawSpend(view);
   else if (state.tab === "quotes") drawQuotes(view);
   else if (state.tab === "dex") drawDex(view);
+  else if (state.tab === "fish") drawFish(view);
   else if (state.tab === "walker") drawWalker(view);
   else if (state.tab === "punish") drawPunish(view);
   else if (state.tab === "stream") drawStream(view);
