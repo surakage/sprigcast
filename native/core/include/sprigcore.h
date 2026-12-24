@@ -200,7 +200,8 @@ typedef struct sc_effects {
     int shake_run;
 } sc_effects;
 
-/* The Background filter (segmenter.h): the room behind a person found by a small model on the graphics card. */
+/* The Background filter: the room behind a person found by a small model, on the graphics card on Windows
+   (segmenter.h), on the processor on Macs and Linux (person_finder.h). */
 enum { SC_BACKGROUND_REMOVE = 1, SC_BACKGROUND_BLUR = 2, SC_BACKGROUND_PICTURE = 3 };
 
 /* core/scene.py SceneItem, as drawn: a source (or a sprig's picture) placed on a canvas. */
@@ -237,12 +238,13 @@ typedef struct sc_snapshot {
 enum {
     SC_BACKGROUND_IDLE = 0,      /* no picture used it in the last 3 seconds */
     SC_BACKGROUND_RUNNING = 1,
-    SC_BACKGROUND_NO_CARD = 2,   /* the graphics card has no compute shaders (older than Direct3D 11) */
+    SC_BACKGROUND_NO_CARD = 2,   /* it can't run here: Windows, no compute shaders (older than Direct3D 11) */
     SC_BACKGROUND_TOO_SLOW = 3,  /* it took over 40 ms a mask: pictures are drawn as they are */
 };
 typedef struct sc_background_status {
     int state;               /* SC_BACKGROUND_IDLE ... */
-    float gpu_ms;            /* graphics card time a mask, smoothed; < 0 not measured yet */
+    float gpu_ms;            /* time a mask, smoothed: the graphics card's on Windows, the processor's on Macs and
+                                Linux; < 0 not measured yet */
     float masks_per_second;
 } sc_background_status;
 SC_API int sc_background_info(sc_background_status *out);

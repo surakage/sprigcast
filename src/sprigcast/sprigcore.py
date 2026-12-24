@@ -333,9 +333,8 @@ def dll_path() -> Path:
 
 # Functions only the Direct3D 11 engine has (Windows): libsprigcore's OpenGL engine on macOS and Linux goes without.
 _WINDOWS_ONLY = frozenset({
-    "sc_background_info", "sc_d3d_device_luid", "sc_page_target_create",
-    "sc_page_target_handles", "sc_page_target_begin", "sc_page_target_end", "sc_page_target_read",
-    "sc_page_target_fill", "sc_page_target_destroy",
+    "sc_d3d_device_luid", "sc_page_target_create", "sc_page_target_handles", "sc_page_target_begin",
+    "sc_page_target_end", "sc_page_target_read", "sc_page_target_fill", "sc_page_target_destroy",
 })
 
 
@@ -754,10 +753,11 @@ def drain_log() -> int:
 
 
 def background_status() -> dict | None:
-    """How the Background filter's person finder is doing (state: BACKGROUND_STATES; gpu_ms: graphics card time a
-    mask, None before it's measured; per_second: masks a second). None without the native engine."""
-    lib = _lib()
-    if lib is None or not hasattr(lib, "sc_background_info"):  # (the OpenGL engine has no person finder yet)
+    """How the Background filter's person finder is doing (state: BACKGROUND_STATES; gpu_ms: time a mask, the
+    graphics card's on Windows and the processor's on Macs and Linux, None before it's measured; per_second: masks
+    a second). None without the native engine."""
+    lib = _lib() or _gl_lib()
+    if lib is None or not hasattr(lib, "sc_background_info"):  # (an engine built before it had one)
         return None
     info = BackgroundStatus()
     if lib.sc_background_info(ctypes.byref(info)) != SC_OK:
@@ -843,6 +843,7 @@ def _gl_lib():
                                                 ctypes.POINTER(TransitionSpec), c_float]),
         "sc_canvas_read_nv12": (c_int, [vp, vp, c_int, c_int, c_int]),
         "sc_speed_test_run": (c_int, [c_int, c_int, ctypes.POINTER(SpeedTest)]),
+        "sc_background_info": (c_int, [ctypes.POINTER(BackgroundStatus)]),
     }
     try:
         for name, (restype, argtypes) in sigs.items():

@@ -5,13 +5,14 @@
 // step: change one, change the other (tests/test_native_compositor.py draws the same pictures with both).
 //
 // An item's own shader (the Prism plugin) is drawn here as in compositor.cpp, from the GLSL core/shader_files.py
-// glsl_engine writes. Not here yet: the Background filter, which the Python engine on a Mac or Linux doesn't draw
-// either; such an item is drawn as it is.
+// glsl_engine writes. The Background filter's person is found on the processor (gl_person.h), not in compute shaders;
+// the Python engine doesn't draw that filter.
 #include "compose_math.h"
 #include "memory_cap.h"
 #include "face_finder.h"
 #include "gl_face_snap.h"
 #include "gl_internal.h"
+#include "gl_person.h"
 #include "shader_gl.h"
 
 #include <algorithm>
@@ -130,6 +131,8 @@ void set_compositor_state(sc_device &dev) {
     glUniform1i(p.where("tex"), 0);
     glUniform1i(p.where("lut"), 1);
     glUniform1i(p.where("mask"), 2);
+    glUniform1i(p.where("person_mask"), 3);
+    glUniform1i(p.where("backdrop"), 4);
 }
 
 struct Renderer {
@@ -297,6 +300,17 @@ struct Renderer {
         glUniform1i(p.where("sil"), static_cast<int>(k.p6[0]));
         glUniform1f(p.where("sil_boost"), k.p6[1]);
         glUniform1f(p.where("sil_px"), k.p6[2]);
+        glUniform1i(p.where("bg_mode"), static_cast<int>(k.p7[0]));
+        if (k.p7[0] > 0.5f) {
+            glUniform1f(p.where("bg_edge"), k.p7[1]);
+            glUniform1i(p.where("has_backdrop"), k.p7[2] > 0.5f);
+            glUniform1f(p.where("bg_room_light"), k.p7[3]);
+            glUniform1f(p.where("bg_cut"), k.p8[0]);
+            glUniform1f(p.where("bg_gamma"), k.p8[1]);
+            glUniform1f(p.where("bg_light"), k.p8[2]);
+            glUniform4fv(p.where("seg_map"), 1, k.seg_map);
+            glUniform4fv(p.where("back_map"), 1, k.back_map);
+        }
         glUniform4fv(p.where("sil_map"), 1, k.sil_map);
         glUniform4fv(p.where("uv_rect"), 1, k.uv_rect);
         glUniform2f(p.where("sil_radius"), k.sil_radius4[0], k.sil_radius4[1]);
@@ -556,8 +570,33 @@ struct Renderer {
         return true;
     }
 
-    // compositor.cpp Renderer::draw_piece, but for the Background filter (not drawn here yet, see the top of this
-    // file).
+    // compositor.cpp Renderer::find_person: the person in this picture (the Background filter), a new mask asked for
+    // when one is due. This renderer's target and program are set again after.
+    bool find_person(uint64_t source, const Piece &p, bool room, float blur, float steady, PersonViews &out) {
+        const int pic_w = p.detail > 0 ? p.size_w : (p.planar ? p.pic_w : p.tex_w);
+        const int pic_h = p.detail > 0 ? p.size_h : (p.planar ? p.pic_h : p.tex_h);
+        uint32_t blur_bits = 0;  // the same source with another blur keeps a room of its own
+        std::memcpy(&blur_bits, &blur, sizeof blur_bits);
+        const uint64_t key = source ^ (room ? 0x9E3779B97F4A7C15ull ^ (uint64_t{blur_bits} << 21) : 0);
+        GLint was = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &was);
+        const int was_w = target_w, was_h = target_h;
+        const bool ok = person_find(dev, key, pic_w, pic_h, room, blur, steady,
+                                    [&](GLuint fbo, int w, int h, const float (&map)[4]) {
+                                        set_compositor_state(dev);
+                                        bind_target(fbo, w, h);
+                                        Corner q[4] = {{map[2] * w, map[3] * h, 0, 0},
+                                                       {(map[2] + map[0]) * w, map[3] * h, 1, 0},
+                                                       {map[2] * w, (map[3] + map[1]) * h, 0, 1},
+                                                       {(map[2] + map[0]) * w, (map[3] + map[1]) * h, 1, 1}};
+                                        draw_piece(0, 1.0, p, q, no_effects(), w, h);
+                                    }, out);
+        set_compositor_state(dev);
+        bind_target(static_cast<GLuint>(was), was_w, was_h);
+        return ok;
+    }
+
+    // compositor.cpp Renderer::draw_piece.
     void draw_piece(uint64_t source, double fade, const Piece &given, Corner (&q)[4], const sc_effects &fx,
                     int canvas_w, int canvas_h) {
         auto &comp = dev.comp;
@@ -660,9 +699,39 @@ struct Renderer {
         set4(k.p4, shape, fx.roundness, fx.stretch ? 1 : 0, fx.feather);
         set4(k.border4, fx.border_color[0], fx.border_color[1], fx.border_color[2], fx.border);
         set4(k.p5, mask_luma ? 1 : 0, blur, pixelate, veil_amount);
-        k.p8[3] = static_cast<float>(veil_level);
         set4(k.blur_more, fx.blur_kind, fx.blur_angle * PI / 180.0, fx.blur_area[0], fx.blur_area[5]);
         set4(k.blur_area, fx.blur_area[1], fx.blur_area[2], fx.blur_area[3], fx.blur_area[4]);
+
+        // The Background filter: the person found (gl_person.h), the room blurred or a picture.
+        PersonViews seg;
+        GLuint behind = 0;
+        if (fx.bg_mode >= SC_BACKGROUND_REMOVE && fx.bg_mode <= SC_BACKGROUND_PICTURE &&
+            find_person(source, p, fx.bg_mode == SC_BACKGROUND_BLUR, fx.bg_blur,
+                        std::clamp(fx.bg_steady, 0.0f, 1.0f), seg)) {
+            behind = seg.room;
+            set4(k.back_map, 1, 1, 0, 0);
+            if (fx.bg_mode == SC_BACKGROUND_PICTURE && fx.bg_picture) {
+                auto found = comp.masks.find(fx.bg_picture);
+                if (found != comp.masks.end() && found->second.texture.width > 0 && found->second.texture.height > 0) {
+                    behind = found->second.texture.id;  // the picture fills the quad, cut to fit
+                    const double qa = std::max(1e-3, quad_w) / std::max(1e-3, quad_h);
+                    const double pa = double(found->second.texture.width) / found->second.texture.height;
+                    const double sx = qa < pa ? qa / pa : 1.0, sy = qa < pa ? 1.0 : pa / qa;
+                    set4(k.back_map, sx, sy, (1.0 - sx) / 2, (1.0 - sy) / 2);
+                }
+            }
+            set4(k.seg_map, seg.map[0], seg.map[1], seg.map[2], seg.map[3]);
+            const float g = std::clamp(fx.bg_gamma, -3.0f, 3.0f);  // positive brightens (an exponent under 1)
+            set4(k.p7, fx.bg_mode, std::clamp(fx.bg_edge, 0.0f, 1.0f), behind ? 1 : 0,
+                 std::clamp(fx.bg_room_light, -1.0f, 1.0f));
+            set4(k.p8, 0.5f - 0.4f * std::clamp(fx.bg_edge_size, -1.0f, 1.0f), g >= 0 ? 1.0f / (1.0f + g) : 1.0f - g,
+                 std::clamp(fx.bg_light, -1.0f, 1.0f), 0);
+            glActiveTexture(GL_TEXTURE4);
+            glBindTexture(GL_TEXTURE_2D, behind);
+            glActiveTexture(GL_TEXTURE3);
+            glBindTexture(GL_TEXTURE_2D, seg.mask);
+        }
+        k.p8[3] = static_cast<float>(veil_level);  // (after the Background filter, which sets the rest of p8)
 
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_3D, look);
@@ -985,6 +1054,7 @@ int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint
         glClear(GL_COLOR_BUFFER_BIT);
         return SC_OK;
     }
+    person_rest(dev);   // the Background filter's person finder, once no picture has used it for a while
     face_collect(dev);  // the face finder's copies the card has finished, before drawing new ones
     set_compositor_state(dev);
     Renderer r(dev, *snap, time);
@@ -1088,6 +1158,7 @@ SC_API void sc_device_destroy(sc_device *device) {
     if (device->context) {
         Current current(*device->context);
         if (current.ok()) {
+            person_release(*device);
             drop_program(device->comp.program);
             drop_program(device->comp.transition);
             drop_program(device->comp.nv12);

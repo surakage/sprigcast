@@ -608,6 +608,12 @@ into `src/shader_gl.h` by `native/core/tools/make_gl_shaders.py` (`tests/test_na
 out of date). Khronos' `glcorearb.h` is in `native/third_party/khronos`. The geometry both compositors share is in
 `src/compose_math.h`. `sprigcore.drawing_available()` says whether `Device` and `Canvas` work here.
 
+**The Backdrop filter** (Mac and Linux): the model Windows runs as compute shaders (`segmenter.cpp`) runs on the
+processor (`person_finder.cpp`, `net_rows.h`), because macOS's OpenGL has no compute shaders. The camera's picture is
+drawn at 256 x 144 and read back without waiting (`gl_person.cpp`), one calm thread finds the person, and the mask goes
+back up as a texture. 30 masks a second when one takes about 4 ms or less, else 15; over 40 ms the filter leaves the
+picture as it is. Nothing runs, and nothing is kept, while no picture uses the filter.
+
 **One copy less for each stream picture** (Mac and Linux): a linked writer copies a finished frame straight from the
 pixel buffer it came back in; the engine makes a copy of its own only when Python takes the frame too.
 `SPRIGCAST_COPY_STREAM_PICTURES_TWICE=1` brings the old way back.

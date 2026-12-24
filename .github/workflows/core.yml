@@ -199,8 +199,8 @@ jobs:
           # Mac runner has no graphics card (Apple's software renderer: about 3 s a frame), so there it only reports;
           # the user chose 2026-12-06 to judge the Mac by a run on a real Mac (2018 MacBook Pro: all checks pass).
           if [ "$RUNNER_OS" = "macOS" ]; then
-            SPRIGCAST_ENGINE=native uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_bridge.py tests/test_native_move.py tests/test_native_media.py -rs \
+            SPRIGCAST_ENGINE=native uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_bridge.py tests/test_native_move.py tests/test_native_media.py tests/test_native_background.py -rs \
               || echo "::warning::engine-on checks failed on the Mac runner's software renderer (report only)"
           else
-            SPRIGCAST_ENGINE=native uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_bridge.py tests/test_native_move.py tests/test_native_media.py -rs
+            SPRIGCAST_ENGINE=native uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_bridge.py tests/test_native_move.py tests/test_native_media.py tests/test_native_background.py -rs
           fi
