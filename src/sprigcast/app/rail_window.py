@@ -47,6 +47,36 @@ class _Rule(QWidget):
         painter.end()
 
 
+def edge_page() -> tuple[QWidget, QWidget]:
+    """(0.8 flat) an EDGE_PAGES page: (the scroll to return from page_<key>, the page inside to fill), both clear,
+    no inset, no scroll bar room: its tinted bars and flat rows run to the pane's edges."""
+    from PySide6.QtWidgets import QScrollArea, QVBoxLayout
+
+    page = QWidget()
+    page.setObjectName("edgePage")
+    page.setStyleSheet("#edgePage { background: transparent; }")
+    box = QVBoxLayout(page)
+    box.setContentsMargins(0, 0, 0, 0)
+    box.setSpacing(0)
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    scroll.setStyleSheet("QScrollArea { background: transparent; }")
+    scroll.viewport().setStyleSheet("background: transparent;")
+    scroll.setWidget(page)
+    return scroll, page
+
+
+def bar_note(text: str) -> "QLabel":
+    """A quiet count or note at the right of a flat bar (4 Installed, 2 Paired)."""
+    from PySide6.QtWidgets import QLabel
+
+    note = QLabel(text)
+    note.setStyleSheet(f"color: {theme.MUTED}; font-weight: 700; background: transparent; border: none; padding: 0px;")
+    return note
+
+
 class RailWindow(QDialog):
     TITLE = ""
     ICON = "sprig"

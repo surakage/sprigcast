@@ -6088,5 +6088,6 @@
  "No destinations go live yet.": "Aucune destination ne passe encore en direct.",
  "Add Destination": "Ajouter une Destination",
  "Colors From My Logo": "Couleurs de mon logo",
- "{n} Installed": "{n} installés"
+ "{n} Installed": "{n} installés",
+ "{n} Paired": "{n} associés"
 }
