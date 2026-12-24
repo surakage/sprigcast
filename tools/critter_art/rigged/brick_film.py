@@ -355,6 +355,117 @@ def stand_move(m, i):
     return p, X
 
 
+def chan(keys, t):
+    """Several eased curves at once: {name: [(when, value), ...]} -> {name: value}."""
+    return {k: keyed(v, t) for k, v in keys.items()}
+
+
+def mix(a, b, w):
+    """Part of the way from one pose (or frame-move dict) to another: numbers, tuples and dicts of them; words switch half-way."""
+    if isinstance(a, dict):
+        return {k: (mix(a[k], b[k], w) if k in b else a[k]) for k in a} | {k: b[k] for k in b if k not in a}
+    if isinstance(a, (tuple, list)):
+        return type(a)(mix(x, y, w) for x, y in zip(a, b))
+    if isinstance(a, (int, float)) and not isinstance(a, bool) and isinstance(b, (int, float)):
+        return a + (b - a) * w
+    return a if w < .5 else b
+
+
+SLOTS = dict(spawn=17, call=9, alarm=8, flail=8, burst=17, look=15)  # Critter Catch's own moves and their pictures
+TURNED = -(1.0 + .40)  # from the front view round to the MIRROR of a side move: the game mirrors the run, so the look ends facing screen-left
+
+
+def mirrored(p):
+    """A brick pose seen in a mirror (left and right swapped)."""
+    q = dict(p)
+    if "root" in p:
+        x, y, z, yaw, pitch, roll = p["root"]
+        q["root"] = (-x, y, z, -yaw, pitch, -roll)
+    q["segs"] = [(-a, b, -c) for a, b, c in p["segs"]]
+    a, b, c = p["head"]
+    q["head"] = (-a, b, -c)
+    q["legs"] = {(j, -s): v for (j, s), v in p["legs"].items()}
+    q["ant"] = (-p["ant"][0], p["ant"][1]) if "ant" in p else (0, 0)
+    q["look"] = (-p["look"][0], p["look"][1])
+    return q
+
+
+def own_move(m, a, i):
+    """Critter Catch's moves as Brickling and Chimnipede make them, drawn on the rig (not read off the flat cut-out
+    poses). Each starts from or ends on the rest pose (the standing loop's picture 0) and keeps the game's slots."""
+    n = SLOTS[a]
+    t = i / (n - 1)
+    long, S = m.K["long"], m.n
+    fc = .34 if long else .42
+    R, X = move(m, "idle", 0.0)
+    p = dict(R, legs=stand(m))
+
+    def put(c, eyes="open"):
+        g = c.get
+        up, k = g("up", 0.0), g("arm", 0.0)
+        p1, sg = rear(m, max(0.0, up))
+        p["root"] = (0, 0, 0, 0, p1 + g("rp", 0.0), 0)
+        p["segs"] = [(fc * j + g("sw", 0.0) * math.sin(g("ph", 0.0) - j * .9) * j / (S - 1), sg[j - 1] + g("arch", 0.0) * (j / (S - 1)), 0) for j in range(1, S)]
+        p["head"] = plus(R["head"], (g("hy", 0.0), p1 * .25 + g("hp", 0.0), g("hr", 0.0)))
+        for s in (-1, 1):
+            pad = g("pad", 0.0) * s
+            p["legs"][(0, s)] = (-.25 * k + pad, 1.5 * k + .3 * abs(pad), (-.9 * k if long else 0))
+            if long:
+                p["legs"][(1, s)] = (-.15 * k - pad, .9 * k, -.5 * k)
+        if g("kick", 0.0):
+            for j in range(S):
+                for s in (-1, 1):
+                    q = g("ph", 0.0) + j * 1.1 + (0 if s > 0 else pi)
+                    p["legs"][(j, s)] = plus(p["legs"][(j, s)], (.5 * g("kick") * math.sin(q), .3 * g("kick") * max(0.0, math.cos(q)), 0))
+        p["gap"] = [g("gap", 0.0)] * (S - 1)
+        p["ant"] = (g("ax", 0.0), g("ay", 0.0))
+        p.update(eyes=eyes, mouth="open" if g("mouth", 0) > .5 else "shut", look=(g("lx", 0.0), g("ly", 0.0)), blink=g("blink", 0), smoke=(i / n) % 1.0)
+        X.update(sx=g("sx", 1.0), sy=g("sy", 1.0), tilt=g("tilt", 0.0), turn=g("turn", 0.0))
+        return p, X
+
+    if a == "spawn":  # 0-9 in the air (the game lifts and grows it): front legs thrown up; 10-16 it lands and its bricks settle
+        c = chan({"up": [(0, .40), (.5, .34), (.66, .0), (1, 0)], "arm": [(0, .95), (.5, .85), (.64, .4), (.76, .1), (1, 0)], "arch": [(0, -.10), (.55, -.06), (.68, .05), (.84, -.02), (1, 0)],
+                  "hp": [(0, -.10), (.55, -.05), (.68, .14), (.84, -.03), (1, 0)], "gap": [(0, .03), (.55, .03), (.68, -.03), (.84, .01), (1, 0)], "ay": [(0, .8), (.6, .6), (.7, -.4), (.85, .2), (1, 0)],
+                  "sy": [(0, 1.04), (.55, 1.03), (.68, .91), (.82, 1.03), (.92, .99), (1, 1)], "sx": [(0, .975), (.55, .98), (.68, 1.06), (.82, .985), (.92, 1.005), (1, 1)],
+                  "mouth": [(0, 1), (.7, 1), (.8, 0), (1, 0)], "tilt": [(0, -3), (.6, 2), (.75, 0), (1, 0)]}, t)
+        return put(c, "happy" if t < .62 else "open")
+    if a == "call":  # it rears, throws its head back and hoots, feelers up
+        c = chan({"up": [(0, 0), (.14, -.0), (.42, .62), (.70, .56), (1, 0)], "hp": [(0, 0), (.14, .06), (.42, -.22), (.56, -.14), (.70, -.22), (1, 0)], "arm": [(0, 0), (.42, .30), (.70, .26), (1, 0)],
+                  "ay": [(0, 0), (.42, .8), (.7, .7), (1, 0)], "sy": [(0, 1), (.14, .975), (.42, 1.035), (.7, 1.03), (1, 1)], "sx": [(0, 1), (.14, 1.015), (.42, .98), (.7, .98), (1, 1)],
+                  "mouth": [(0, 0), (.22, 0), (.3, 1), (.76, 1), (.84, 0), (1, 0)]}, t)
+        return put(c, "happy" if .3 <= t <= .8 else "open")
+    if a == "alarm":  # 0-3 it starts up; 4-7 it stares up at the Basket, trembling (a loop)
+        k = ez(cl(i / 3))
+        over = math.sin(pi * cl(i / 3)) * .5
+        sh = math.sin(tau * (i - 4) / 4) if i >= 4 else 0.0
+        return put(dict(up=.50 * k + .10 * over, arm=.45 * k + .12 * over, pad=.05 * sh, hp=-.12 * k, hr=.03 * sh, sw=.05 * sh, ax=.25 * sh, ay=.9 * k, sy=1 + .05 * over, sx=1 - .025 * over,
+                        tilt=-3 * k - 2 * over + .8 * sh, ly=.5 * k, mouth=1.0 * (k > .3)))
+    if a == "flail":  # pulled up in the light: every leg paddles and its bricks swing (a loop)
+        f = tau * i / n
+        return put(dict(up=.30, arm=.35, kick=1.0, ph=f, sw=.22, hr=.10 * math.sin(f), hy=.10 * math.cos(f), hp=-.06, ax=.5 * math.sin(f), ay=.5, gap=.02, tilt=5 * math.sin(f + .4), mouth=1), "hurt")
+    if a == "burst":  # out of the broken Basket: legs flung wide, a landing, a good shake that rattles its bricks, and it stands
+        shake = math.sin(tau * 2 * (t - .46) / .36) * math.sin(pi * (t - .46) / .36) if .46 < t < .82 else 0.0
+        c = chan({"up": [(0, .30), (.12, .55), (.28, .40), (.40, 0), (1, 0)], "arm": [(0, .55), (.12, 1.0), (.26, .85), (.40, .2), (.55, .06), (1, 0)], "hp": [(0, -.05), (.14, -.12), (.40, .14), (.52, 0), (1, 0)],
+                  "gap": [(0, .02), (.14, .04), (.40, -.03), (.52, .01), (1, 0)], "ay": [(0, .5), (.14, .9), (.4, -.3), (.55, .2), (1, 0)],
+                  "sy": [(0, .95), (.12, 1.06), (.28, 1.03), (.40, .92), (.52, 1.02), (.62, 1), (1, 1)], "sx": [(0, 1.03), (.12, .965), (.28, .98), (.40, 1.05), (.52, .99), (.62, 1), (1, 1)],
+                  "mouth": [(0, 1), (.3, 1), (.36, 0), (1, 0)]}, t)
+        c.update(hy=.26 * shake, hr=.20 * shake, sw=.16 * shake, ph=1.5, ax=.8 * shake, tilt=2.5 * shake, blink=1 if abs(shake) > .25 else 0)
+        return put(c, "happy" if t < .3 else "open")
+    # look: 0-7 a quick glance each way; 8-14 it turns to bolt, ending exactly in the run's first picture, mirrored (facing screen-left)
+    if i <= 7:
+        g = keyed([(0, 0), (.30, .40), (.62, -.34), (1, 0)], i / 7)
+        return put(dict(hy=g, hr=.10 * g, lx=cl(g * 2.2, -1, 1), ax=.6 * g, ay=.3 * abs(g), sw=.06 * g, ph=1.0))
+    w = ez((i - 7) / 7)
+    Pr, Xr = move(m, "run", 0)
+    Pr = mirrored(dict(Pr, root=Pr.get("root", (0,) * 6)))
+    R0 = dict(R, root=(0,) * 6, legs=stand(m), gap=[0.0] * (S - 1), neck=0.0, ant=R.get("ant", (0, 0)))
+    p2, X2 = mix(R0, Pr, w), mix(X, Xr, w)
+    p2["look"] = (-.6 * math.sin(pi * w) + Pr["look"][0] * w, 0)  # the eyes go first
+    p2["smoke"] = (i / n) % 1.0
+    X2["turn"] = TURNED * w
+    return p2, X2
+
+
 def stage_move(m, a, i, P):
     """Critter Catch's stage moves, timed by the game's own pose list (the raccoon's stage_poses.json): each signal
     there is read the way this body can show it. Paws up = front end reared and the front legs flung out; tuck = legs
@@ -409,11 +520,12 @@ def eased(run, i, a):
 
 
 STAGE = None
+OWN = bool(os.environ.get("OWN"))  # previews: Critter Catch's moves without the stage poses file
 TOP = 2.72  # the frame's top edge is near 2.9 units up; keep a margin
 
 
 def shape(m, a, i):
-    p, X = stand_move(m, i) if a == "stand" else stage_move(m, a, i, eased(STAGE[a], i, a)) if STAGE else played(move)(m, a, i)
+    p, X = stand_move(m, i) if a == "stand" else own_move(m, a, i) if (a in SLOTS and (STAGE or OWN)) else stage_move(m, a, i, eased(STAGE[a], i, a)) if STAGE else played(move)(m, a, i)
     V, A = C.pose(m, p)
     # nothing may leave the picture: if the top (the chimney smoke, on a rear or a hop) would pass the frame's top edge,
     # the smoke is drawn in first, and only then is the hop made lower

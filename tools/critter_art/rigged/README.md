@@ -12,6 +12,12 @@ studio light. Pilfurr the raccoon is the template.
 - `brick.py`, `brick_film.py`, `brick_fish.py`, `brick_heads.py`: Brickling and Chimnipede, with a rig of their own (a row of
   bricks). `brick_heads.py <frames> <kind>` writes what the packer needs; pack with `POSES=<frames>/<kind>-poses.json`.
 - `seal.py`, `seal_film.py`, `seal_fish.py`, `seal_heads.py`: Frostlet and Glaciseal (belly scoot, flipper slap), packed the same way.
+  In `brick_film.py`, `seal_film.py` and `quad_film.py`: `played()` lays idle, jump, wave and sleep out the way the games play
+  them; `stand_move()` is the 72-picture standing loop and `own_move()` Critter Catch's spawn, call, alarm, flail, burst
+  and look drawn on the rig (the look ends as the mirror of the run's first picture). Run with
+  `POSES=stage_poses.json PX=220 <film>.py <kind> <out> idle,spawn,call,alarm,flail,burst,look,run,stand`.
+- `quad.py`, `quad_film.py`, `quad_fish.py`, `quad_heads.py`: a four-legged rig (paws planted by reach, a jaw that opens) for
+  Kelpup and Kelphound; `misthare.py` + `misthare_film.py` put Mistling and Foghare on it (`QUAD=misthare`: hop, hind-leg kick).
 - `frog.py`, `tadpole.py`, `gstage.py`, `frogfilm.py`, `tadfilm.py`, `frogfish.py`: Glowpole (a tadpole: body, tail, leg buds),
   Lumipad and Lanterntoad (one frog rig: hands and hind legs reach targets, a throat lantern that swells and glows, a
   tongue). `frogfilm.py <kind> <out>` / `tadfilm.py <out>`: the 13 moves; with `STAGE=1 PX=220`: Critter Catch's, laid
