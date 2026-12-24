@@ -209,7 +209,12 @@
     224.8
    ],
    "gap": 157.0,
-   "deep": 0.75
+   "deep": 0.75,
+   "top": [
+    234.8,
+    107.6
+   ],
+   "wide": 333.0
   },
   "glasses": {
    "file": "prop-glasses.webp",
@@ -252,7 +257,12 @@
     336.0
    ],
    "gap": 123.6,
-   "deep": 0.75
+   "deep": 0.75,
+   "top": [
+    292.7,
+    255.2
+   ],
+   "wide": 266.7
   },
   "mask": {
    "file": "prop-mask.webp",
@@ -323,7 +333,12 @@
     320.1
    ],
    "gap": 138.4,
-   "deep": 0.75
+   "deep": 0.75,
+   "top": [
+    192.7,
+    223.0
+   ],
+   "wide": 279.0
   },
   "horns": {
    "file": "prop-horns.webp",
@@ -338,7 +353,12 @@
     306.0
    ],
    "gap": 123.0,
-   "deep": 0.35
+   "deep": 0.35,
+   "top": [
+    215.0,
+    201.5
+   ],
+   "wide": 263.8
   },
   "santa": {
    "file": "prop-santa.webp",
@@ -353,7 +373,12 @@
     356.9
    ],
    "gap": 130.9,
-   "deep": 0.75
+   "deep": 0.75,
+   "top": [
+    196.8,
+    276.8
+   ],
+   "wide": 268.2
   },
   "reindeer": {
    "file": "prop-reindeer.webp",
@@ -368,7 +393,12 @@
     366.8
    ],
    "gap": 115.8,
-   "deep": 0.6
+   "deep": 0.6,
+   "top": [
+    254.0,
+    274.9
+   ],
+   "wide": 259.6
   },
   "witch": {
    "file": "prop-witch.webp",
@@ -383,7 +413,12 @@
     384.9
    ],
    "gap": 111.9,
-   "deep": 0.75
+   "deep": 0.75,
+   "top": [
+    271.9,
+    310.5
+   ],
+   "wide": 237.3
   },
   "lion": {
    "file": "prop-lion.webp",
@@ -398,7 +433,12 @@
     277.3
    ],
    "gap": 119.2,
-   "deep": 0.5
+   "deep": 0.5,
+   "top": [
+    244.1,
+    187.2
+   ],
+   "wide": 239.1
   },
   "reindeer-nose": {
    "file": "prop-reindeer-nose.webp",

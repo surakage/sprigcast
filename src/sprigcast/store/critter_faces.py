@@ -349,6 +349,7 @@ class Look:
             eyes = np.array([m[list(LEFT_EYE), :2].mean(0), m[list(RIGHT_EYE), :2].mean(0)])
             top, chin = m[TOP, :2], m[CHIN, :2]
             width = float(np.linalg.norm(m[RIGHT_SIDE, :2] - m[LEFT_SIDE, :2]))
+            broad = float(np.linalg.norm(m[RIGHT_SIDE] - m[LEFT_SIDE]))  # ...and as wide as the head is, turned or not
             mouth = m[list(LIPS), :2].mean(0)
             a, b = sorted((m[LEFT_SIDE], m[RIGHT_SIDE]), key=lambda p: p[0])  # the far side of a turned head is deeper
             self.yaw = math.degrees(math.atan2(float(b[2] - a[2]), max(1.0, float(np.linalg.norm(b[:2] - a[:2])))))
@@ -367,6 +368,7 @@ class Look:
             eyes = np.array([[lx * w, ly * h], [rx * w, ry * h]])
             yaw = math.radians(max(-60.0, min(60.0, float(face.get("yaw", 0.0)))))
             width = float(np.linalg.norm(top - chin)) * 0.82 * max(0.5, math.cos(yaw))
+            broad = float(np.linalg.norm(top - chin)) * 0.82
         flat = self.points(np.concatenate([eyes.ravel(), top, chin, mouth, [width]]), now)
         eyes, top, chin, mouth, width = flat[:4].reshape(2, 2), flat[4:6], flat[6:8], flat[8:10], float(flat[10])
         up = top - chin
@@ -386,7 +388,8 @@ class Look:
                   "mid": eyes.mean(0), "gap": float(np.linalg.norm(eyes[1] - eyes[0])), "mouth": mouth,
                   "roll": roll, "turn": max(0.55, min(1.0, width / (tall * 0.82))),
                   "open": old_open + (float(face.get("mouth_open", 0.0)) - old_open) * 0.7,
-                  "skin": float(face.get("skin", 0.6))}
+                  "skin": float(face.get("skin", 0.6)),
+                  "broad": broad if not self.v else self.v["broad"] + (broad - self.v["broad"]) * 0.3}
         self.seen = now
 
     def fade(self, now: float) -> float:
@@ -543,18 +546,23 @@ def _ears(d, name: str, look: Look, t: float, size: float, extras: bool) -> None
 
 
 def _prop(d, name: str, look: Look, size: float, info: dict) -> None:
-    """A picture worn on the head. A hat sits round the middle of the head, "deep" eye gaps behind the eyes: it slides the
-    other way when the face turns, rises when it bows, and looks as wide from every side (user 2026-12-24: "the witch
-    hat, crown and Santa hat looks off"). What's worn on the face itself narrows with it."""
+    """A picture worn on the head. What's worn on the face (glasses, a mustache) is put on at the eyes and narrows as
+    the face turns. A hat is put on from the top of the forehead and sized to the head's own width, so it sits flush on
+    every head (user 2026-12-24: "does not sit flush to the head"), and as its middle is "deep" eye gaps behind the
+    forehead it slides the other way when the face turns and rises when it bows."""
     prop = info["props"].get(name)
     if not prop:
         return
-    v, deep = look.v, prop.get("deep", 0.0)
+    v = look.v
     turn = math.cos(math.radians(max(-55.0, min(55.0, look.yaw)))) if look.mesh is not None else max(0.6, v["turn"])
-    gap = (v["gap"] / turn + v["tall"] / TALL_IN_GAPS) / 2 if deep else v["gap"] / turn
-    at = v["mid"] + _round_head(look, deep, gap)
-    _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), at, prop["eyes"], gap * size / prop["gap"],
-              math.degrees(v["roll"]), 1.0 if deep else turn)
+    if "top" in prop:
+        gap = v["gap"] / turn
+        k = v["broad"] / prop["wide"]
+        _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), v["top"] + _round_head(look, prop["deep"] * 0.6, gap),
+                  prop["top"], k * (1 + (size - 1) * 0.5), math.degrees(v["roll"]))
+    else:
+        _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), v["mid"], prop["eyes"],
+                  v["gap"] / turn * size / prop["gap"], math.degrees(v["roll"]), turn)
     if f"{name}-nose" in info["props"]:
         _prop(d, f"{name}-nose", look, size, info)
 

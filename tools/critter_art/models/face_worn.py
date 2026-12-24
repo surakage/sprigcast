@@ -12,7 +12,8 @@ at eye level, upright and level, wearing <thing>. The background is the same fla
 Blue for what has green or gold in it.
 
 Cuts each off its mannequin and says in faces.json where the mannequin's eyes were, which is where the streamer's go:
-    props  "eyes" (their middle) and "gap", and "deep" for what goes round the head: how far behind the eyes, in gaps
+    props  "eyes" (their middle) and "gap"; what goes round the head also has "top" (the top of the forehead), "wide"
+           (the head's width there) and "deep": how far behind the forehead its middle is, in eye gaps
     ears   one picture each side, with the "pivot" they grow from and "size": their height in face heights"""
 import json, os, sys
 import numpy as np
@@ -143,7 +144,8 @@ for name in (*HATS, *FLAT, *EARS):
         info["props"]["reindeer-nose"] = row
     row = save(a, f"prop-{name}.webp")
     row.update(eyes=[round(float(mid[0]) - row["box"][0], 1), round(float(mid[1]) - row["box"][1], 1)], gap=round(gap, 1))
-    if name in HATS:
-        row["deep"] = HATS[name]
+    if name in HATS:  # what goes round the head is put on from the top of the forehead, sized to the head's width
+        row.update(deep=HATS[name], top=[round(float(top[0]) - row["box"][0], 1), round(float(top[1]) - row["box"][1], 1)],
+                   wide=round(float(np.linalg.norm(mesh[454] - mesh[234])), 1))
     info["props"][name] = row
 json.dump(info, open(os.path.join(OUT, "faces.json"), "w"), indent=1)
