@@ -142,7 +142,8 @@ def _card(title: str | None = None) -> tuple[QFrame, QVBoxLayout]:
 # The flat look's shared values (Bramble's PR 2356 adds them to theme; the same mixes until it lands)
 _PANE_FILL = getattr(theme, "PANE_FILL", theme.PANEL)
 _PANE_LINE = getattr(theme, "PANE_LINE", theme.mix(theme.EDGE_STRONG, theme.CARD_EDGE, 0.55))
-_PANE_TITLE = getattr(theme, "PANE_TITLE", theme.mix(theme.PANEL, theme.RAISED, 0.6))
+_PANE_TITLE = getattr(theme, "PANE_TITLE", theme.mix(theme.PANEL, theme.RAISED, 0.6)
+                      if theme.luminance(theme.PANEL) < 0.5 else theme.mix(theme.PANEL, _PANE_LINE, 0.18))
 
 
 def _flat_part(pane: QVBoxLayout, title: str | None = None) -> QVBoxLayout:
