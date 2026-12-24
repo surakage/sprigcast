@@ -80,11 +80,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 76, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 77, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Rarer critters pay more Leaves, Field Journal titles at 25, 50, 100 and 151, Migrations and seasonal critters, and a Stream Recap card."}
+          "new": "Smoother, finer 3D Baskets: real woven wicker, a rope rim, a braided handle and a closed bud that opens into a flower."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
