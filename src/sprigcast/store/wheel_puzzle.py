@@ -6,7 +6,9 @@ start). A game is a few puzzles; each shows its category and blank tiles.
 
 Everyone Plays (the default): the wheel spins, then chat has a few seconds to type one letter. The letter most of
 chat typed is played, and everyone who typed it scores the wedge's value for each time it shows. Anyone can type
-!solve and the whole answer at any time: the first right one wins the Solve Bonus and the round (a wrong solve waits
+!solve and the whole answer at any time: the first right one wins the Solve Bonus and the round. With Lock the Puzzle
+to the Solver on, a bare !solve holds the puzzle for that viewer: the letter clock stands still and only their next
+line counts, as the whole answer (a wrong solve waits
 a little before trying again). The last puzzle is a Speed Round: one spin sets the value, and letters come fast.
 Contestants: up to three viewers who typed !join take turns with !spin, a letter, !buy and a vowel, and !solve.
 Toss-Up Race: no wheel; letters turn over one by one and the first right !solve wins.
@@ -15,8 +17,11 @@ The wheel's wedges: values, Wilt (this round's points wilt away), Nap (no letter
 Acorn (Leaves for everyone who called a right letter). At the end game points turn into Leaves (Chat Bot points):
 1 Leaf for every 10 points, plus a bonus for the top 3. Nobody ever loses Leaves to the wheel.
 
-The puzzles are SprigCast's own pack of everyday phrases, places, foods, animals and things (store/assets/
-wheel_puzzle/puzzles.txt, with its source note). Add your own under Your Puzzles: one a line, "Category | ANSWER".
+The puzzles: real, published sayings from Wiktionary (its English proverbs and idioms lists, CC BY-SA 4.0, credited
+on the card while one is up), fetched in the background one call at least 5 seconds apart and kept on your PC; and
+SprigCast's own pack of everyday phrases, places, foods, animals and things (store/assets/wheel_puzzle/puzzles.txt,
+with its source note), so a game never needs the internet. Sayings with a word unfit for a family stream, or one of
+your blocked chat words, never come up. Add your own under Your Puzzles: one a line, "Category | ANSWER".
 
 Chat: !wheel (how to play), !wheel score, !solve <answer>; moderators: !wheel start, end, skip, pause, resume, spin.
 
@@ -37,6 +42,7 @@ from __future__ import annotations
 
 import logging
 import math
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -55,12 +61,12 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 log = logging.getLogger(__name__)
 
 NAME = "Lucky Leaf Wheel"
-PLUGIN = {"id": "wheel_puzzle", "name": NAME, "version": 71, "adds": "Source",
+PLUGIN = {"id": "wheel_puzzle", "name": NAME, "version": 72, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
                    "viewers earn Leaves.",
-          "new": "New: sounds for the wheel, the letters and a solved puzzle, each with its own volume."}
+          "new": "New: real sayings from Wiktionary join the puzzles, and sounds for the wheel and the letters."}
 
 KIND = "wheel_puzzle"
 CHAT_READERS.add(KIND)
@@ -76,6 +82,7 @@ SOLVED_WORDS = "{who} solved it: {answer}! +{bonus} points."
 OVER_WORDS = "{name} is over! {top}"
 
 GAME = wp.Game()
+SAYINGS = wp.Sayings(community.data_file("wheel_puzzle.json"), community.load_json, community.save_json)
 _STATE: dict[str, Any] = {"seen": None, "version": -1, "settings": {}, "pack": None, "pack_key": None, "played": []}
 
 
@@ -133,22 +140,63 @@ def _title(settings: dict[str, Any]) -> str:
 
 # Puzzles --------------------------------------------------------------------------------------------------------
 
+def _blocked() -> frozenset[str]:
+    """The streamer's own blocked chat words and Auto Mod's: a saying with one never comes up."""
+    out: set[str] = set()
+    try:
+        from sprigcast.chat import word_filter
+
+        out |= {w.rstrip("*").upper() for w in word_filter.load()[0] if w.rstrip("*").isalpha()}
+    except Exception:  # noqa: BLE001 (no settings yet)
+        pass
+    try:
+        from sprigcast.chat import automod
+
+        out |= {str(w).strip().upper() for w in automod.one().get().get("words") or [] if str(w).strip().isalpha()}
+    except Exception:  # noqa: BLE001 (Auto Mod never set up)
+        pass
+    return frozenset(out)
+
+
 def pack(settings: dict[str, Any]) -> list[wp.Puzzle]:
-    """The puzzles in play: the streamer's own (when given), with SprigCast's pack unless Only Mine is on. Read once
-    and kept until the settings for it change."""
+    """The puzzles in play: the streamer's own (when given), then, unless Only Mine is on, Wiktionary's sayings
+    (while Sayings From Wiktionary is on and some have come) and SprigCast's pack. Read once and kept until the
+    settings for it change or more sayings come."""
     own = str(settings.get("own_puzzles") or "")
-    key = (own, bool(settings.get("only_own")))
+    online = bool(settings.get("online_sayings", True))
+    key = (own, bool(settings.get("only_own")), online, SAYINGS.version)
     if _STATE["pack_key"] == key and _STATE["pack"] is not None:
         return _STATE["pack"]
     mine = wp.puzzles_from(own)
     ours: list[wp.Puzzle] = []
+    theirs: list[wp.Puzzle] = []
     if not (mine and settings.get("only_own")):
         try:
             ours = wp.puzzles_from((_art_folder() / "puzzles.txt").read_text(encoding="utf-8"))
         except OSError:
             log.warning("wheel: the puzzle pack is missing")
-    _STATE["pack"], _STATE["pack_key"] = mine + ours, key
+        if online:
+            have = {p.answer for p in mine + ours}
+            theirs = [p for p in SAYINGS.puzzles(_blocked()) if p.answer not in have]
+    _STATE["pack"], _STATE["pack_key"] = mine + theirs + ours, key
     return _STATE["pack"]
+
+
+def _fetch_once() -> None:
+    try:
+        SAYINGS.step()
+    finally:
+        _STATE["fetching"] = False
+
+
+def _top_up(settings: dict[str, Any]) -> None:
+    """One call to Wiktionary on a helper thread, when its sayings are on, a list is short and the last call was
+    long enough ago."""
+    if not settings.get("online_sayings", True) or _STATE.get("fetching") \
+            or time.time() - SAYINGS.last_call < wp.CALL_GAP_S or not SAYINGS.wanted():
+        return
+    _STATE["fetching"] = True
+    threading.Thread(target=_fetch_once, name="wheel-puzzle-sayings", daemon=True).start()
 
 
 # The game's moments ---------------------------------------------------------------------------------------------
@@ -219,6 +267,11 @@ def _happened(events: list[dict] | None, settings: dict[str, Any]) -> None:
             _say(f"{what}: the category is {event['category']}.", settings)
         elif kind == "turn" and event.get("name"):
             _say(f"@{event['name']} it's your turn: !spin, !buy <vowel> or !solve <answer>.", settings)
+        elif kind == "claim":
+            _say(f"@{event['name']} is solving! {event['secs']} seconds to type the whole answer.", settings)
+        elif kind == "wrong_solve" and not event.get("quiet"):
+            _say(f"@{event['name']} ran out of time. The puzzle is open again." if event.get("slow")
+                 else f"Not it, @{event['name']}. The puzzle is open again.", settings)
         elif kind == "solved":
             who = f"@{event['name']}"
             _say(community.words(str(settings.get("solved_words") or SOLVED_WORDS), who=who, answer=event["answer"],
@@ -253,7 +306,10 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
     rest = " ".join(parts[1:])
     here = (platform,)
     if first == "!solve":
-        _happened(GAME.solve(key, name, platform, rest, now, settings), settings)
+        if rest.strip():
+            _happened(GAME.solve(key, name, platform, rest, now, settings), settings)
+        elif settings.get("solve_lock", True):
+            _happened(GAME.claim_solve(key, name, platform, now, settings), settings)
         return "solve"
     if first == "!join":
         return "join" if GAME.join(key, name, platform, settings) else ""
@@ -276,7 +332,7 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
         return "score"
     if not sub:
         _say(f"@{name} {_title(settings)}: when the wheel stops, type one letter. Everyone who typed the letter "
-             "chat picks scores. Know the answer? Type !solve and the whole thing.", settings, here)
+             "chat picks scores. Know the answer? Type !solve, then the whole thing.", settings, here)
         return "help"
     return ""
 
@@ -302,6 +358,9 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             continue
         key = f"{message.platform}:{message.user_id or str(message.user).lower()}"
         name = message.user or "Someone"
+        if GAME.claim is not None and GAME.claim[0] == key and not message.text.startswith("!"):
+            _happened(GAME.answer(key, message.text, now, settings), settings)  # the solver's line is the answer
+            continue
         if message.text.startswith("!"):
             command(message.text, name, key, message.platform, bool(MODS & set(message.badges)), settings, now)
             continue
@@ -316,7 +375,8 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
 
 
 def tick(settings: dict[str, Any], now: float) -> None:
-    """Once a second on the window thread: chat's letters and solves, then the game's clock."""
+    """Once a second on the window thread: sayings topped up, chat's letters and solves, then the game's clock."""
+    _top_up(settings)
     read_chat(settings, now)
     _happened(GAME.tick(now, settings), settings)
 
@@ -461,6 +521,8 @@ def view(now: float) -> dict[str, Any]:
         out["category"] = GAME.puzzle.category
         out["board"] = tuple(GAME.board())
         out["called"] = "".join(GAME.called)
+        if GAME.puzzle.source == "wiktionary":
+            out["credit"] = wp.WIKTIONARY_CREDIT
         if GAME.state == "turning" and GAME.turning and GAME.turning[1]:
             letter, _count, at = GAME.turning
             out["turning"] = (letter, int((now - at) * SPIN_FPS))
@@ -483,6 +545,9 @@ def view(now: float) -> dict[str, Any]:
         else:
             out["tally"] = tuple(GAME.tally()[:5])
             out["needs_spin"] = GAME.spin is None
+    if GAME.claim is not None and not GAME.held:
+        out["claim"] = (GAME.claim[1], int(math.ceil(max(0.0, GAME.claim[3] - now))))
+        out.pop("left", None)
     if GAME.state == "joining":
         out["joined"] = len(GAME.joined)
         out["secs"] = int(math.ceil(max(0.0, GAME.until - now)))
@@ -768,6 +833,9 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
                  QFont.Weight.Black, fit=False)
             x += step
 
+    if v.get("credit"):  # where this saying comes from, small, under the wheel's title
+        text(QRectF(36, 110, 300, 22), str(v["credit"]), 14, alpha(text_color, 130))
+
     # the panel: what's happening, then the scores
     panel = QRectF(right.x() + 14, right.y() + 102, right.width() - 28, right.bottom() - right.y() - 102)
     p.setBrush(QColor(8, 16, 12, 200))
@@ -818,6 +886,10 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
                 "  ·  " + "  ".join(f"{k} {n}" for k, n in tally) if tally else "")
         if v.get("secs") is not None and v.get("ready") is None:
             line += f"  ·  {v['secs']} s"
+    if v.get("claim") and state in ("spinning", "calling", "turning", "tossup"):
+        who, secs = v["claim"]
+        head, hint = f"{who} is solving", f"{secs} s"
+        line = f"Only {who}'s next message counts: the whole answer"
     text(QRectF(inner.x(), inner.y(), inner.width() * 0.62, 40), head, 32, gold, weight=QFont.Weight.Black)
     if hint:
         text(QRectF(inner.x() + inner.width() * 0.62, inner.y(), inner.width() * 0.38, 40), hint, 19,
@@ -867,10 +939,12 @@ class WheelPuzzleSource(Source):
     defaults = {"mode": "everyone", "rounds": 3, "command": "wheel", "speed_final": True, "auto_spin": True,
                 "call_s": wp.CALL_S_DEFAULT, "fair_start_s": wp.FAIR_START_S_DEFAULT,
                 "solve_bonus": wp.SOLVE_BONUS_DEFAULT, "solve_wait_s": wp.SOLVE_WAIT_S_DEFAULT,
+                "solve_lock": True, "solve_lock_s": wp.SOLVE_LOCK_S_DEFAULT,
                 "between_s": wp.BETWEEN_S_DEFAULT, "tossup_value": wp.TOSSUP_VALUE_DEFAULT,
                 "seats": 3, "seat_by": "draw", "join_s": wp.JOIN_S_DEFAULT, "turn_s": wp.TURN_LIMIT_S_DEFAULT,
                 "vowel_cost": wp.VOWEL_COST_DEFAULT,
                 "wedges": ", ".join(str(w) for w in wp.DEFAULT_WEDGES), "own_puzzles": "", "only_own": False,
+                "online_sayings": True,
                 "play_twitch": True, "play_youtube": True, "play_kick": True,
                 "give_leaves": True, "leaf_rate": wp.LEAF_RATE_DEFAULT, "top1_leaves": wp.TOP_LEAVES_DEFAULT[0],
                 "top2_leaves": wp.TOP_LEAVES_DEFAULT[1], "top3_leaves": wp.TOP_LEAVES_DEFAULT[2],
@@ -883,7 +957,7 @@ class WheelPuzzleSource(Source):
     choices = {"mode": [("everyone", "Everyone Plays"), ("contestants", "Contestants"), ("tossup", "Toss-Up Race")],
                "seat_by": [("draw", "A Lucky Draw"), ("first", "First to Join")]}
     ranges = {"rounds": (1, wp.MOST_ROUNDS, 1, ""), "call_s": (5, 120, 1, "s"), "fair_start_s": (0, 15, 1, "s"),
-              "solve_bonus": (0, 100000, 50, ""), "solve_wait_s": (0, 300, 5, "s"), "between_s": (3, 60, 1, "s"),
+              "solve_bonus": (0, 100000, 50, ""), "solve_wait_s": (0, 300, 5, "s"), "solve_lock_s": (5, 60, 1, "s"), "between_s": (3, 60, 1, "s"),
               "tossup_value": (0, 100000, 50, ""), "seats": (1, 6, 1, ""), "join_s": (5, 300, 5, "s"),
               "turn_s": (8, 120, 1, "s"), "vowel_cost": (0, 10000, 50, ""), "leaf_rate": (1, 1000, 1, " points"),
               "top1_leaves": (0, 10000, 5, ""), "top2_leaves": (0, 10000, 5, ""), "top3_leaves": (0, 10000, 5, ""),
@@ -892,10 +966,12 @@ class WheelPuzzleSource(Source):
     labels = {"mode": "How It's Played", "rounds": "Puzzles a Game", "command": "Chat Command",
               "speed_final": "Last Puzzle Is a Speed Round", "auto_spin": "The Wheel Spins on Its Own",
               "call_s": "Time to Call a Letter", "fair_start_s": "Fair Start", "solve_bonus": "Solve Bonus",
-              "solve_wait_s": "Wait After a Wrong Solve", "between_s": "Show the Answer For",
+              "solve_wait_s": "Wait After a Wrong Solve", "solve_lock": "Lock the Puzzle to the Solver",
+              "solve_lock_s": "Time to Type the Answer", "between_s": "Show the Answer For",
               "tossup_value": "Toss-Up Prize", "seats": "Seats", "seat_by": "Seats Go To", "join_s": "Time to Join",
               "turn_s": "Time for Each Move", "vowel_cost": "A Vowel Costs", "wedges": "Wedges",
               "own_puzzles": "Your Puzzles", "only_own": "Only Mine",
+              "online_sayings": "Sayings From Wiktionary",
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "give_leaves": "Give Leaves",
               "leaf_rate": "Points for 1 Leaf", "top1_leaves": "Winner's Bonus", "top2_leaves": "Second Place Bonus",
               "top3_leaves": "Third Place Bonus", "acorn_leaves": "Golden Acorn Leaves",
@@ -906,12 +982,14 @@ class WheelPuzzleSource(Source):
     hints = {"command": "No ! Needed", "fair_start_s": "A Wait So Viewers Behind on the Stream Get a Fair Go",
              "give_leaves": "Chat Bot Points, Never Taken Away",
              "wedges": "24 in Order: Numbers, wilt, nap, free, acorn",
-             "own_puzzles": "One a Line: Category | ANSWER", "auto_spin": "Off: You or a Mod Spin Each Time"}
+             "own_puzzles": "One a Line: Category | ANSWER",
+             "online_sayings": "Real Published Proverbs and Idioms, Credited on the Card", "auto_spin": "Off: You or a Mod Spin Each Time"}
     shows_when = {"seats": ("mode", ("contestants",)), "seat_by": ("mode", ("contestants",)),
                   "join_s": ("mode", ("contestants",)), "turn_s": ("mode", ("contestants",)),
                   "vowel_cost": ("mode", ("contestants",)), "call_s": ("mode", ("everyone",)),
                   "auto_spin": ("mode", ("everyone",)), "speed_final": ("mode", ("everyone", "contestants")),
                   "tossup_value": ("mode", ("tossup",)), "solve_bonus": ("mode", ("everyone", "contestants")),
+                  "solve_lock_s": ("solve_lock", (True,)),
                   "leaf_rate": ("give_leaves", (True,)), "top1_leaves": ("give_leaves", (True,)),
                   "top2_leaves": ("give_leaves", (True,)), "top3_leaves": ("give_leaves", (True,)),
                   "acorn_leaves": ("give_leaves", (True,)), "say_rounds": ("say_in_chat", (True,)),
@@ -923,9 +1001,9 @@ class WheelPuzzleSource(Source):
                  "Chat": "Chat", "Sound": "Sound", "Pick a Look": "Look"}
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command")),
              ("The Game", ("mode", "rounds", "call_s", "fair_start_s", "auto_spin", "speed_final", "solve_bonus",
-                           "solve_wait_s", "between_s", "tossup_value", "seats", "seat_by", "join_s", "turn_s",
+                           "solve_wait_s", "solve_lock", "solve_lock_s", "between_s", "tossup_value", "seats", "seat_by", "join_s", "turn_s",
                            "vowel_cost")),
-             ("Wheel & Puzzles", ("wedges", "own_puzzles", "only_own")),
+             ("Wheel & Puzzles", ("wedges", "online_sayings", "own_puzzles", "only_own")),
              ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves", "acorn_leaves")),
              ("Chat", ("say_in_chat", "say_rounds", "start_words", "solved_words", "over_words")),
              ("Sound", ("sounds", "sound_level", *(f"sound_{n}" for n in wps.NAMES))),

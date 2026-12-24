@@ -8,6 +8,9 @@ Modes (setting "mode"):
   of chat picked is played (a tie goes to the one picked first), and everyone who picked it scores the wedge's value
   for each time it shows. Vowels score nothing but cost nothing. Anyone can type !solve <the whole answer> at any
   time: the first right one wins the Solve Bonus and the round. A wrong solve has to wait Solve Wait.
+  Solve Lock (on unless switched off): a bare !solve holds the puzzle for that viewer for Solve Lock seconds; the
+  letter clock stands still, nobody else can solve or call, and only that viewer's next line counts, as the whole
+  answer. Wrong, or too slow (3 times the wait), and the puzzle opens again.
 - "contestants": three viewers who typed !join take turns: !spin, a letter, !buy <vowel>, !solve. Their round points
   only count once they solve (the round's winner banks them).
 - "tossup": Toss-Up Race: no wheel. A letter turns every few seconds; the first right !solve wins.
@@ -20,12 +23,19 @@ Wedges are our own: values, Wilt (this round's points wilt away), Nap (the wheel
 
 from __future__ import annotations
 
+import json
+import logging
 import random
 import re
+import time
 import unicodedata
-from collections.abc import Iterable
+import urllib.parse
+import urllib.request
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 COLUMNS, ROWS = 15, 4
 VOWELS = frozenset("AEIOU")
@@ -47,6 +57,8 @@ TURN_S = 2.4  # after a letter is called, its tiles turn over this long
 BETWEEN_S_DEFAULT = 8  # the solved puzzle shows this long before the next round
 SOLVE_WAIT_S_DEFAULT = 20  # after a wrong solve, that viewer waits this long
 SOLVE_BONUS_DEFAULT = 1000
+SOLVE_LOCK_S_DEFAULT = 15  # Solve Lock: the solver has this long to type the whole answer
+SLOW_WAIT_TIMES = 3  # a solver who never answered waits this many times the usual wait
 VOWEL_COST_DEFAULT = 250  # Contestants: buying a vowel
 TOSSUP_VALUE_DEFAULT = 1000
 TOSSUP_STEP_S = 2.5  # a toss-up turns a letter this often
@@ -107,6 +119,7 @@ def lay_out(answer: str, columns: int = COLUMNS, rows: int = ROWS) -> list[str] 
 class Puzzle:
     category: str
     answer: str  # as shown: upper case, letters, digits, spaces and a few marks (' - & . ? ,)
+    source: str = ""  # "wiktionary" for a saying fetched from there (the board credits it)
 
     @property
     def needs(self) -> frozenset[str]:
@@ -234,6 +247,9 @@ class Game:
         self.opens_at = 0.0  # calling: letters count from then (Fair Start)
         self.turning: tuple[str, int, float] | None = None  # letter, count, started
         self.solver: str | None = None
+        self.claim: tuple[str, str, str, float] | None = None  # Solve Lock: key, name, platform, until
+        self.claim_seen = 0.0  # the clock was last held still for the claim then
+        self.held_at = 0.0
         self.wrong_until: dict[str, float] = {}
         self.locked: set[str] = set()  # toss-up: wrong solvers sit this one out
         self.contestants: list[str] = []
@@ -449,7 +465,7 @@ class Game:
 
     def vote(self, key: str, name: str, platform: str, letter: str, now: float) -> bool:
         """Everyone Plays / Speed Round: a viewer's letter for this call (their first counts)."""
-        if self.state != "calling" or now < self.opens_at or self.held or key in self.votes:
+        if self.state != "calling" or now < self.opens_at or self.held or key in self.votes or self.claim:
             return False
         if self.mode == "contestants" and self.kind != "speed":
             return False
@@ -556,7 +572,7 @@ class Game:
 
     def move(self, key: str, what: str, arg: str, now: float, settings: dict[str, Any]) -> list[dict] | None:
         """Contestants: the mover's !spin, letter, !buy <vowel> or !solve. None when it isn't theirs to make."""
-        if self.mode != "contestants" or self.kind == "speed" or key != self.mover or self.held:
+        if self.mode != "contestants" or self.kind == "speed" or key != self.mover or self.held or self.claim:
             return None
         if self.state == "calling" and self.spin is None:
             if what == "spin":
@@ -590,23 +606,65 @@ class Game:
 
     # solving
 
-    def solve(self, key: str, name: str, platform: str, guess: str, now: float,
-              settings: dict[str, Any]) -> list[dict]:
+    def _may_solve(self, key: str, now: float) -> bool:
         if self.puzzle is None or self.state not in ("spinning", "calling", "turning", "tossup") or self.held:
-            return []
+            return False
         if self.mode == "contestants" and self.kind == "spin" and key != self.mover:
+            return False
+        return key not in self.locked and self.wrong_until.get(key, 0) <= now
+
+    def claim_solve(self, key: str, name: str, platform: str, now: float, settings: dict[str, Any]) -> list[dict]:
+        """Solve Lock: a bare !solve holds the puzzle for this viewer; only their next line counts (answer())."""
+        if self.claim is not None or not self._may_solve(key, now):
             return []
-        if key in self.locked or self.wrong_until.get(key, 0) > now:
+        secs = _num(settings, "solve_lock_s", SOLVE_LOCK_S_DEFAULT, 5, 60)
+        self.claim, self.claim_seen = (key, name, platform, now + secs), now
+        self.cue("tick")
+        self.changed()
+        return [{"kind": "claim", "name": name, "secs": int(secs)}]
+
+    def _hold(self, now: float) -> None:
+        """While a viewer is solving, the clock for letters stands still (a spinning wheel still comes to rest)."""
+        passed, self.claim_seen = max(0.0, now - self.claim_seen), now
+        if self.state in ("calling", "tossup") and self.until != float("inf"):
+            self.until += passed
+            self.opens_at += passed
+
+    def answer(self, key: str, text: str, now: float, settings: dict[str, Any]) -> list[dict]:
+        """The solver's line while the puzzle is held for them: right wins, wrong opens the puzzle again."""
+        if self.claim is None or self.claim[0] != key or self.held:
             return []
+        _key, name, platform, _until = self.claim
+        self._hold(now)
+        self.claim = None
+        return self.solve(key, name, platform, text, now, settings, claimed=True)
+
+    def _claim_over(self, now: float, settings: dict[str, Any]) -> list[dict]:
+        key, name, platform, _until = self.claim  # type: ignore[misc]
+        self.claim = None
+        return self.solve(key, name, platform, "", now, settings, claimed=True, slow=True)
+
+    def solve(self, key: str, name: str, platform: str, guess: str, now: float,
+              settings: dict[str, Any], claimed: bool = False, slow: bool = False) -> list[dict]:
+        if self.claim is not None:  # the puzzle is held: only the solver's line counts
+            return self.answer(key, guess, now, settings) if self.claim[0] == key and guess.strip() else []
+        if not self._may_solve(key, now):
+            return []
+        assert self.puzzle is not None
         if not is_solve(guess, self.puzzle.answer):
+            told = {"kind": "wrong_solve", "name": name, "quiet": not claimed, "slow": slow}
             if self.kind == "tossup":
                 self.locked.add(key)
             elif self.mode == "contestants" and self.kind == "spin":
                 self.cue("buzz")
-                return [{"kind": "wrong_solve", "name": name}] + self._pass_turn(now, settings, why="solve")
+                return [{**told, "quiet": False}] + self._pass_turn(now, settings, why="solve")
             else:
-                self.wrong_until[key] = now + _num(settings, "solve_wait_s", SOLVE_WAIT_S_DEFAULT, 0, 300)
-            return [{"kind": "wrong_solve", "name": name, "quiet": True}]
+                self.wrong_until[key] = now + _num(settings, "solve_wait_s", SOLVE_WAIT_S_DEFAULT, 0, 300) * (
+                    SLOW_WAIT_TIMES if slow else 1)
+            if claimed:
+                self.cue("buzz")
+                self.changed()
+            return [told]
         p = self.player(key, name, platform)
         bonus = int(_num(settings, "tossup_value" if self.kind == "tossup" else "solve_bonus",
                          TOSSUP_VALUE_DEFAULT if self.kind == "tossup" else SOLVE_BONUS_DEFAULT, 0, 100000))
@@ -636,6 +694,7 @@ class Game:
             p.round = 0
         self.shown = set(self.puzzle.needs)
         self.solver = None
+        self.claim = None
         self.state = "between"
         self.until = now + _num(settings, "between_s", BETWEEN_S_DEFAULT, 3, 60)
         self.cue("buzz")
@@ -647,6 +706,12 @@ class Game:
     def tick(self, now: float, settings: dict[str, Any]) -> list[dict]:
         if self.held or self.state in ("stopped", "over"):
             return []
+        if self.claim is not None:
+            self._hold(now)
+            if now >= self.claim[3]:
+                return self._claim_over(now, settings)
+            if self.state != "spinning":
+                return []
         if now < self.until:
             return []
         if self.state == "joining":
@@ -709,6 +774,7 @@ class Game:
         if self.held or self.state in ("stopped", "over"):
             return
         self.held = True
+        self.held_at = now
         self.held_left = max(0.0, self.until - now) if self.until != float("inf") else float("inf")
         self.changed()
 
@@ -716,6 +782,9 @@ class Game:
         if not self.held:
             return
         self.held = False
+        if self.claim is not None:  # the solver's time stood still too
+            key, name, platform, until = self.claim
+            self.claim, self.claim_seen = (key, name, platform, until + max(0.0, now - self.held_at)), now
         shift = self.held_left
         self.until = now + shift if shift != float("inf") else float("inf")
         if self.state == "calling":
@@ -729,6 +798,8 @@ class Game:
         return self._unsolved(now, settings)
 
     def spin_by_host(self, now: float, settings: dict[str, Any]) -> list[dict]:
+        if self.claim is not None:
+            return []
         if self.state == "calling" and self.spin is None and self.kind == "spin" and self.mode != "contestants":
             return self.spin_now(now, settings, by="host")
         if self.mode == "contestants" and self.state == "calling" and self.spin is None and self.mover:
@@ -737,7 +808,7 @@ class Game:
 
     def call_now(self, now: float, settings: dict[str, Any]) -> list[dict]:
         """Close the letter call early (Everyone Plays)."""
-        if self.state == "calling" and self.spin is not None and self.mode != "contestants":
+        if self.state == "calling" and self.spin is not None and self.mode != "contestants" and not self.claim:
             return self.close_call(now, settings)
         return []
 
@@ -798,3 +869,116 @@ def pick_puzzles(pack: list[Puzzle], count: int, rng: random.Random, played: set
         if len(out) == count:
             break
     return out
+
+
+# Sayings from Wiktionary ------------------------------------------------------------------------------------------
+# Real, published sayings: the page titles of Wiktionary's English proverbs and idioms categories, fetched through its
+# public API. Wiktionary's text is CC BY-SA 4.0; the board credits it while one of its sayings is up. Only titles are
+# read (no definitions), one call at least CALL_GAP_S apart, and what came is kept in a small file on the PC.
+
+WIKTIONARY_API = "https://en.wiktionary.org/w/api.php"
+WIKTIONARY_CREDIT = "Saying from Wiktionary · CC BY-SA 4.0"
+WIKTIONARY_LISTS = (("English proverbs", "Proverb"), ("English idioms", "Saying"))
+CALL_GAP_S = 5.0
+FETCH_EACH = 500  # titles a call (the API's most)
+STOCK_EACH = 400  # usable sayings wanted from each list
+MOST_KEPT = 1500  # sayings kept from each list
+RETRY_S = 6 * 3600  # after a call fails or a list ends, leave it this long
+# Words that keep a saying off a family stream (matched as whole words); the streamer's blocked words are added
+RUDE = frozenset("""ARSE ASS ASSES BALLS BASTARD BITCH BLOODY BOLLOCKS BONER BOOB BOOBS BUGGER BUTT COCK CRAP CUNT DAMN
+DAMNED DEAD DEATH DEVIL DICK DIE DIES DRUNK DYING FART FUCK FUCKING GOD GODS HELL HOOKER JESUS KILL KILLED KILLS
+KNOB LORD MURDER NAKED NUDE NUTS PECKER PISS PISSED PISSING PORN PRICK PUSSY RAPE SATAN SCREW SEX SHAG SHIT SHITS
+SLUT SUICIDE TIT TITS TURD WANK WHORE""".split())
+
+
+def saying_from(title: str, category: str, blocked: frozenset[str] = frozenset()) -> Puzzle | None:
+    """A Wiktionary page title as a puzzle, or None when it doesn't suit: too short or long for the board, a single
+    word, a name with brackets or a placeholder ("one's", "someone"), or a word unfit for a family stream."""
+    title = str(title or "").strip()
+    if ":" in title or "(" in title or "/" in title or any(ch.isdigit() for ch in title):
+        return None
+    answer = clean_answer(title)
+    words = plain(answer).split()
+    if len(words) < 2 or not 8 <= len(letters_of(answer)) <= 40 or lay_out(answer) is None:
+        return None
+    if {"ONE", "ONES", "ONESELF", "SOMEONE", "SOMEONES", "SOMEBODY", "SOMETHING"} & set(plain(answer.replace("'", "")).split()):
+        return None  # dictionary forms ("pull someone's leg") read oddly on the board
+    if (RUDE | {b.upper() for b in blocked}) & set(words):
+        return None
+    return Puzzle(category, answer, "wiktionary")
+
+
+def http_json(url: str, timeout: float = 15.0) -> dict:
+    request = urllib.request.Request(url, headers={"user-agent": "SprigCast (https://sprigcast.slothbloom.com)"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # en.wiktionary.org, https only
+        return json.loads(response.read() or b"{}")
+
+
+class Sayings:
+    """Wiktionary's sayings, kept in a small file and filled one call at a time (step(), on a helper thread)."""
+
+    def __init__(self, path=None, load: Callable = lambda p: {}, save: Callable = lambda p, d: None,
+                 get: Callable[[str], dict] = http_json):
+        self.path, self._save, self._get = path, save, get
+        data = load(path) or {}
+        self.lists: dict[str, list[str]] = {name: [str(t) for t in (data.get("lists") or {}).get(name) or []][:MOST_KEPT]
+                                            for name, _label in WIKTIONARY_LISTS}
+        self.next: dict[str, str] = {str(k): str(v) for k, v in (data.get("next") or {}).items()}
+        self.rest: dict[str, float] = {str(k): float(v) for k, v in (data.get("rest") or {}).items()}
+        self.last_call = 0.0
+        self.error = ""
+        self.version = 0
+
+    def save(self) -> None:
+        self._save(self.path, {"lists": self.lists, "next": self.next, "rest": self.rest})
+
+    def wanted(self, now: float | None = None) -> list[str]:
+        now = time.time() if now is None else now
+        return [name for name, _label in WIKTIONARY_LISTS
+                if len(self.lists.get(name, ())) < STOCK_EACH and (name not in self.rest or now - self.rest[name] >= RETRY_S)]
+
+    def step(self, now: float | None = None) -> bool:
+        """One call to Wiktionary if one is due and a list is short. True when a call was made."""
+        now = time.time() if now is None else now
+        todo = self.wanted(now)
+        if now - self.last_call < CALL_GAP_S or not todo:
+            return False
+        name = todo[0]
+        self.last_call = now
+        query = {"action": "query", "list": "categorymembers", "cmtitle": f"Category:{name}", "cmtype": "page",
+                 "cmnamespace": "0", "cmlimit": str(FETCH_EACH), "format": "json", "maxlag": "5"}
+        if self.next.get(name):
+            query["cmcontinue"] = self.next[name]
+        try:
+            answer = self._get(f"{WIKTIONARY_API}?{urllib.parse.urlencode(query)}")
+            members = answer["query"]["categorymembers"]
+        except Exception as exc:  # noqa: BLE001 (offline, a busy site, an answer in another shape)
+            self.error = "offline"
+            self.rest[name] = now - RETRY_S + 600  # try again in 10 minutes
+            log.info("wheel: sayings not fetched (%s)", type(exc).__name__)
+            return True
+        self.error = ""
+        label = dict(WIKTIONARY_LISTS)[name]
+        have = set(self.lists.setdefault(name, []))
+        for member in members:
+            puzzle = saying_from(member.get("title", ""), label)
+            if puzzle is not None and puzzle.answer not in have and len(have) < MOST_KEPT:
+                have.add(puzzle.answer)
+                self.lists[name].append(puzzle.answer)
+        more = str(((answer.get("continue") or {}).get("cmcontinue")) or "")
+        self.next[name] = more
+        if not more:  # the list's end: nothing more to ask for a while
+            self.rest[name] = now
+        self.version += 1
+        self.save()
+        log.info("wheel: %d sayings kept from Wiktionary's %s", len(self.lists[name]), name)
+        return True
+
+    def puzzles(self, blocked: frozenset[str] = frozenset()) -> list[Puzzle]:
+        out = []
+        for name, label in WIKTIONARY_LISTS:
+            for title in self.lists.get(name, ()):
+                puzzle = saying_from(title, label, blocked)
+                if puzzle is not None:
+                    out.append(puzzle)
+        return out

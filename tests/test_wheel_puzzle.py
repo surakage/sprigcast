@@ -386,3 +386,162 @@ def test_the_leaf_plays_each_moment_once_and_a_spin_peg_by_peg(plugin, monkeypat
     source.settings = {"sounds": False}
     mod.GAME.cue("ding")
     assert not source.read_block(4800).any()
+
+
+# Sayings from Wiktionary ------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("title,ok", [
+    ("a stitch in time saves nine", True), ("the early bird gets the worm", True), ("kick the bucket", True),
+    ("pull someone's leg", False), ("mind one's own business", False), ("proverb", False), ("Appendix:English", False),
+    ("go to hell", False), ("catch-22 situation", False), ("a rolling stone gathers no moss (proverb)", False),
+    ("supercalifragilisticexpialidocious word", False), ("up to", False)])
+def test_only_sayings_that_suit_the_board_and_a_family_stream_are_kept(title, ok):
+    got = wp.saying_from(title, "Proverb")
+    assert (got is not None) == ok, title
+    if ok:
+        assert got.source == "wiktionary" and got.answer == title.upper()
+
+
+def test_the_streamers_blocked_words_keep_a_saying_out():
+    assert wp.saying_from("kick the bucket", "Saying", frozenset({"bucket"})) is None
+
+
+def _site(pages):
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        return pages[len(calls) - 1] if len(calls) <= len(pages) else {"query": {"categorymembers": []}}
+
+    return get, calls
+
+
+def test_sayings_come_one_call_at_a_time_and_are_kept():
+    kept = {}
+    page1 = {"query": {"categorymembers": [{"title": "a stitch in time saves nine"}, {"title": "go to hell"},
+                                           {"title": "haste makes waste"}]}, "continue": {"cmcontinue": "page|2"}}
+    page2 = {"query": {"categorymembers": [{"title": "still waters run deep"}, {"title": "haste makes waste"}]}}
+    get, calls = _site([page1, page2])
+    stock = wp.Sayings("f", lambda p: {}, lambda p, d: kept.update(d), get)
+    assert stock.step(100.0) and len(calls) == 1 and "English+proverbs" in calls[0] and "cmcontinue" not in calls[0]
+    assert not stock.step(102.0)  # too soon: one call every 5 seconds at most
+    assert stock.step(106.0) and "cmcontinue=page%7C2" in calls[1]
+    assert kept["lists"]["English proverbs"] == ["A STITCH IN TIME SAVES NINE", "HASTE MAKES WASTE",
+                                                 "STILL WATERS RUN DEEP"]
+    assert stock.wanted(120.0) == ["English idioms"]  # the proverbs list ended: left alone for now
+    again = wp.Sayings("f", lambda p: kept, lambda p, d: None, get)
+    assert [p.answer for p in again.puzzles()][:1] == ["A STITCH IN TIME SAVES NINE"]
+    assert again.puzzles()[0].category == "Proverb"
+
+
+def test_a_failed_call_waits_and_the_game_still_has_puzzles(plugin):
+    def down(url):
+        raise OSError("offline")
+
+    stock = wp.Sayings("f", get=down)
+    assert stock.step(100.0) and stock.error == "offline" and stock.wanted(110.0) == ["English idioms"]
+    assert "English proverbs" in stock.wanted(100.0 + 601)
+    mod, _said, _paid = plugin
+    assert len(mod.pack(dict(mod.WheelPuzzleSource.defaults))) > 1000
+
+
+def test_wiktionary_sayings_join_the_pack_with_their_credit(plugin, monkeypatch):
+    mod, _said, _paid = plugin
+    stock = wp.Sayings("f")
+    stock.lists["English proverbs"] = ["STILL WATERS RUN DEEP", "BETTER LATE THAN NEVER"]
+    stock.version = 99
+    monkeypatch.setattr(mod, "SAYINGS", stock)
+    s = dict(mod.WheelPuzzleSource.defaults)
+    both = mod.pack(s)
+    theirs = [p for p in both if p.source == "wiktionary"]
+    assert [p.answer for p in theirs] == ["STILL WATERS RUN DEEP"]  # one already in our pack isn't doubled
+    assert not [p for p in mod.pack({**s, "online_sayings": False}) if p.source]
+    mod.GAME.start([theirs[0]], 0.0, {**s, "rounds": 1})
+    assert mod.view(1.0)["credit"] == wp.WIKTIONARY_CREDIT
+
+
+# Solve Lock -------------------------------------------------------------------------------------------------------
+
+def _calling(settings=None):
+    """A game in Everyone Plays with the wheel stopped on a value and letters open."""
+    game = wp.Game(random.Random(3))
+    s = {"rounds": 1, "speed_final": False, "fair_start_s": 0, **(settings or {})}
+    game.start([wp.Puzzle("Phrase", "BETTER LATE THAN NEVER")], 0.0, s)
+    now = 0.0
+    while not (game.state == "calling" and game.spin is not None and game.spin.kind == "value"):
+        now += 0.5
+        game.tick(now, s)
+        assert now < 300
+    return game, s, now
+
+
+def test_a_bare_solve_holds_the_puzzle_for_that_viewer():
+    game, s, now = _calling()
+    until = game.until
+    assert game.claim_solve("t:ann", "Ann", "twitch", now, s) == [{"kind": "claim", "name": "Ann", "secs": 15}]
+    assert not game.vote("t:bob", "Bob", "twitch", "T", now + 1)  # letters wait
+    assert game.solve("t:bob", "Bob", "twitch", "better late than never", now + 1, s) == []  # and so do other solves
+    assert game.claim_solve("t:bob", "Bob", "twitch", now + 1, s) == []
+    assert game.answer("t:bob", "better late than never", now + 2, s) == []
+    assert game.tick(now + 6, s) == [] and game.state == "calling"
+    assert game.until == pytest.approx(until + 6)  # the letter clock stood still
+    got = game.answer("t:ann", "Better late than never!", now + 8, s)
+    assert got[0]["kind"] == "solved" and got[0]["name"] == "Ann" and game.claim is None
+
+
+def test_a_wrong_answer_opens_the_puzzle_again_and_that_viewer_waits():
+    game, s, now = _calling()
+    left = game.until - now
+    game.claim_solve("t:ann", "Ann", "twitch", now, s)
+    got = game.answer("t:ann", "better late than ever", now + 5, s)
+    assert got == [{"kind": "wrong_solve", "name": "Ann", "quiet": False, "slow": False}]
+    assert game.claim is None and game.state == "calling" and game.until - (now + 5) == pytest.approx(left)
+    assert game.claim_solve("t:ann", "Ann", "twitch", now + 10, s) == []  # 20 s wait
+    assert game.vote("t:bob", "Bob", "twitch", "T", now + 6)
+    assert game.claim_solve("t:bob", "Bob", "twitch", now + 6, s)
+
+
+def test_a_solver_who_never_answers_times_out_and_waits_longer():
+    game, s, now = _calling()
+    game.claim_solve("t:ann", "Ann", "twitch", now, s)
+    assert game.tick(now + 14, s) == []
+    got = game.tick(now + 15, s)
+    assert got == [{"kind": "wrong_solve", "name": "Ann", "quiet": False, "slow": True}] and game.claim is None
+    assert game.wrong_until["t:ann"] == pytest.approx(now + 15 + 60)
+
+
+def test_the_wheel_still_comes_to_rest_while_someone_solves_and_a_pause_holds_their_time():
+    game = wp.Game(random.Random(3))
+    s = {"rounds": 1, "speed_final": False}
+    game.start([wp.Puzzle("Phrase", "BETTER LATE THAN NEVER")], 0.0, s)
+    now = 0.0
+    while game.state != "spinning":
+        now += 0.5
+        game.tick(now, s)
+    game.claim_solve("t:ann", "Ann", "twitch", now, s)
+    game.tick(now + wp.SPIN_S + 0.1, s)
+    assert game.state != "spinning" and game.claim is not None
+    game.pause(now + 6)
+    assert game.answer("t:ann", "better late than never", now + 7, s) == []
+    game.resume(now + 30)
+    assert game.tick(now + 31, s) == [] and game.claim is not None  # 6 s used, 9 left
+    assert game.answer("t:ann", "better late than never", now + 32, s)[0]["kind"] == "solved"
+
+
+def test_solve_lock_in_chat_only_the_solvers_next_line_counts(plugin):
+    mod, said, _paid = plugin
+    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "speed_final": False, "fair_start_s": 0}
+    game, _s, now = _calling()
+    mod.GAME.__dict__.update(game.__dict__)
+    assert mod.command("!solve", "Ann", "twitch:ann", "twitch", False, s, now) == "solve"
+    assert mod.GAME.claim[0] == "twitch:ann" and any("Ann is solving" in line for line in said)
+    assert mod.view(now + 1)["claim"] == ("Ann", 14)
+    mod.command("!solve better late than never", "Bob", "twitch:bob", "twitch", False, s, now + 1)
+    assert mod.GAME.state == "calling"
+    mod._happened(mod.GAME.answer("twitch:ann", "better late than never", now + 2, s), s)
+    assert mod.GAME.state == "between" and mod.GAME.players[mod.GAME.solver].name == "Ann"
+    game, _s, now = _calling()
+    mod.GAME.__dict__.update(game.__dict__)
+    mod.command("!solve", "Ann", "twitch:ann", "twitch", False, {**s, "solve_lock": False}, now)
+    assert mod.GAME.claim is None  # switched off: a bare !solve does nothing
+    mod.paint({**mod._sample(), "claim": ("Ann", 9)}, s)
