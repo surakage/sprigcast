@@ -111,7 +111,7 @@ def build(kind="mistling", cache=None):
     A("head", lambda P: ellipsoid(P, nose, np.array([.046, .034, .032]) * hs, I), flat("#e58fa2", .6), k=.012, soft=.002, over=True)
     J = Frame(jp, rot(pitch=OPEN))
     jl = (MC[1] - jp[1]) * .96
-    jc, jr = np.array([0, jl * .62, -.045 * hs]), np.array([.125 * hs, abs(jl) * .60, .050 * hs])
+    jc, jr = np.array([0, jl * .66, -.040 * hs]), np.array([.082 * hs, abs(jl) * .50, .040 * hs])  # a small rabbit chin
 
     def jaw_paint(P):
         q = J.local(P) - jc
@@ -150,6 +150,11 @@ def build(kind="mistling", cache=None):
     # the tail: a white pom of mist
     A("tail1", lambda P: ellipsoid(P, tail0 + np.array([0, .03, .02]), (.085, .085, .085), I), flat(PALE, 0.0), k=.06)
     A("tail2", lambda P: ellipsoid(P, tail1 + np.array([0, .0, -.02]), (.115, .115, .115), I), flat(PALE, 0.0), k=.07)
+    for dx, dy, dz, r in ((.10, .05, .03, .075), (-.09, .07, .05, .068), (0, .12, .10, .06)):  # more puffs: the tail is a little cloud
+        A("tail2", lambda P, c=tail1 + np.array([dx, dy, dz - .02]), r=r: ellipsoid(P, c, (r, r, r), I), flat(PALE, 0.0), k=.05)
+    top = HC + np.array([0, -.10 * hs, HR[2] * .93])  # a curl of mist on the forehead, between the ears
+    for dx, dy, dz, r in ((0, 0, .02, .085), (.085, .02, -.005, .062), (-.08, .03, -.01, .058), (.02, -.07, -.02, .05)):
+        A("head", lambda P, c=top + np.array([dx, dy, dz]) * hs, r=r * hs: ellipsoid(P, c, (r, r, r * .85), I), flat(PALE, 0.0), k=.035)
     if K["mane"]:  # the ruff: a soft collar of fog round the neck and chest
         for j in range(7):
             a = (j - 3) / 3 * 1.9

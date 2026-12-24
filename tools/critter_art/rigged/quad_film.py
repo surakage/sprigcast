@@ -322,16 +322,16 @@ def own_move(m, a, i):
                   "sx": [(0, .975), (.55, .98), (.68, 1.05), (.82, .985), (.92, 1.005), (1, 1)], "jaw": [(0, .6), (.7, .6), (.8, 0), (1, 0)], "tilt": [(0, -3), (.6, 2), (.75, 0), (1, 0)]}, t)
         return put(c, "happy" if t < .62 else "open")
     if a == "call":  # a howl: it dips, then throws its head right back, ears flat, tail up
-        c = chan({"np": [(0, 0), (.14, -.08), (.42, .34), (.70, .30), (1, 0)], "hp": [(0, 0), (.14, -.08), (.42, .52), (.56, .44), (.70, .52), (1, 0)], "cp": [(0, 0), (.42, .06), (.7, .05), (1, 0)],
+        c = chan({"np": [(0, 0), (.14, -.08), (.42, .34), (.70, .30), (1, 0)], "hp": [(0, 0), (.14, -.08), (.42, .30), (.56, .24), (.70, .30), (1, 0)], "cp": [(0, 0), (.42, .06), (.7, .05), (1, 0)],
                   "ea": [(0, 0), (.42, .40), (.70, .36), (1, 0)], "eb": [(0, 0), (.42, .5), (.7, .45), (1, 0)], "tl": [(0, 0), (.5, .55), (.75, .5), (1, 0)], "dz": [(0, 0), (.14, -.02), (.42, .0), (1, 0)],
-                  "sy": [(0, 1), (.14, .975), (.42, 1.035), (.7, 1.03), (1, 1)], "sx": [(0, 1), (.14, 1.015), (.42, .98), (.7, .98), (1, 1)], "jaw": [(0, 0), (.22, 0), (.3, .7), (.76, .7), (.84, 0), (1, 0)]}, t)
+                  "sy": [(0, 1), (.14, .975), (.42, 1.035), (.7, 1.03), (1, 1)], "sx": [(0, 1), (.14, 1.015), (.42, .98), (.7, .98), (1, 1)], "jaw": [(0, 0), (.22, 0), (.3, .38), (.76, .38), (.84, 0), (1, 0)]}, t)
         return put(c, "shut" if .32 <= t <= .78 else "open")
     if a == "alarm":  # 0-3 a start: it shrinks back, ears pricked; 4-7 it stares up at the Basket, trembling, tail tucked (a loop)
         k = ez(cl(i / 3))
         over = math.sin(pi * cl(i / 3)) * .5
         sh = math.sin(tau * (i - 4) / 4) if i >= 4 else 0.0
-        return put(dict(dz=-.03 * k + .03 * over, rp=-.06 * k, np=.22 * k + .06 * over, hp=.26 * k, hr=.03 * sh, ea=-.25 * k, ef=.05 * sh, tl=-.55 * k, ts=.10 * sh, ts2=.3 * sh,
-                        sy=1 + .05 * over, sx=1 - .025 * over, tilt=-3 * k - 2 * over + .8 * sh, ly=.5 * k, jaw=.35 * (k > .3)))
+        return put(dict(dz=-.03 * k + .03 * over, rp=-.06 * k, np=.20 * k + .06 * over, hp=.14 * k, hr=.03 * sh, ea=-.25 * k, ef=.05 * sh, tl=-.55 * k, ts=.10 * sh, ts2=.3 * sh,
+                        sy=1 + .05 * over, sx=1 - .025 * over, tilt=-3 * k - 2 * over + .8 * sh, ly=.5 * k, jaw=.18 * (k > .3)))
     if a == "flail":  # pulled up in the light: all four legs paddle, the tail whips (a loop)
         f = tau * i / n
         return put(dict(up=.42, arm=.5, kick=1.0, ph=f, pad=.05 * math.sin(f), rr=.10 * math.sin(f), hy=.10 * math.cos(f), hr=.10 * math.sin(f), hp=.10, ea=.3, eb=.3 + .2 * math.sin(f),
