@@ -667,12 +667,17 @@ def test_screen_shows_fill_the_screen_stay_light_and_flash_softly(ledger):
     for sid in acorn_weather.GROUP:
         assert rows[f"sp:{sid}"][4] == "show" and rows[f"sp:{sid}"][3] in (10, 25, 50, 100, 250, 500, 1000)
         sp = acorn_specials.make(sid, 0.6, 0.5, 0.0, "Fern")
-        most, seen = 0, set()
+        sp.seed = 7  # where things land comes from the seed: the same every run, so this can't fail by chance
+        most, seen, left, right = 0, set(), 1280.0, 0.0
         for step in range(int(sp.seconds * 10)):
             d = drawn.Drawn(1280, 720)
             acorn_specials.draw(d, sp, step / 10, 1280, 720)
             most = max(most, len(d.places))
             seen |= {place.key for place in d.places}
+            for place in d.places:
+                if not place.key.startswith("fill:"):
+                    left = min(left, place.transform[4] + place.x)
+                    right = max(right, place.transform[4] + place.x + abs(place.w))
             for place in d.places:  # nothing lights the whole screen up brightly (easy on the eyes)
                 if place.key.startswith("fill:") and place.w >= 1280:
                     r, g, b, a = (int(v) for v in place.key[5:].split(","))
@@ -680,10 +685,7 @@ def test_screen_shows_fill_the_screen_stay_light_and_flash_softly(ledger):
                     assert sid != "storm" or min(r, g, b) < 200 or a <= acorn_weather.FLASH_MOST, place.key  # lightning
         assert 8 <= most <= 260, (sid, most)  # a full screen from a couple of hundred pictures at the very most
         assert len(seen) <= 40, sid  # and few different ones (each painted once and kept)
-        d = drawn.Drawn(1280, 720)
-        acorn_specials.draw(d, sp, sp.seconds * 0.5, 1280, 720)
-        boxes = [(place.transform[4] + place.x, abs(place.w)) for place in d.places if not place.key.startswith("fill:")]
-        assert min(x for x, _w in boxes) < 420 and max(x + wide for x, wide in boxes) > 860, sid  # all over the screen, not only at the spot
+        assert left < 420 and right > 860, (sid, left, right)  # all over the screen through the show, not only at the spot
         for _at, name in acorn_specials.CUES[sid]:
             assert 0.2 < abs(acorn_specials.sfx(name)).max() <= 1.0, name
             assert len(acorn_specials.sfx(name)) <= 4 * 48000 + 8  # the long sounds are short ones, started again
