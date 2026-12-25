@@ -353,6 +353,9 @@ class TextLeafDialog(CardDialog):
         row.setSpacing(6)
         card = self.look_chips[0][0].parentWidget() if self.look_chips else None
         for chip, _look in self.look_chips:
+            # (Petal 423) the look the text has now is a pick: the standard picked fill (pearl in Dark, the dark
+            # pill in Light), flat, among the raised chips
+            chip.setStyleSheet(chip.styleSheet() + theme.pick_checked("QPushButton"))
             row.addWidget(chip)
         if card is not None:
             card.hide()

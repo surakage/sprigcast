@@ -280,6 +280,7 @@ class _Tile(QAbstractButton):
         self.setMinimumWidth(size.width())
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setAccessibleName(name)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)  # repainted as the mouse comes and goes
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(self.minimumWidth(), self.height())
@@ -293,9 +294,13 @@ class LookTile(_Tile):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         on = self.isChecked()
-        p.setPen(QPen(QColor(theme.SELECT_EDGE if on else theme.EDGE), 1.5 if on else 1))
-        p.setBrush(lit_fill() if on else QColor(theme.RAISED))
-        p.drawRoundedRect(r, TILE_RADIUS, TILE_RADIUS)
+        # (0.8 flat, Petal 423) as the picked kind in Add a Sound: only the picked look has a box (raised, a 2 px
+        # bright edge); the others lie flat on the pane, lit on hover, ringed green when they have the keyboard
+        if on or self.underMouse() or self.hasFocus():
+            edge = theme.TEXT_BRIGHT if on else theme.ACCENT if self.hasFocus() else theme.PANE_LINE
+            p.setPen(QPen(QColor(edge), 2 if on else 1))
+            p.setBrush(QColor(theme.RAISED))
+            p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), TILE_RADIUS, TILE_RADIUS)
         well = QRectF(r.left() + 9, r.top() + 9, r.width() - 18, self.picture_height)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor("#0e1311"))

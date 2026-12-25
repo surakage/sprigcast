@@ -159,6 +159,49 @@ class _Follow(QObject):
 _follow = _Follow()
 
 
+def _layout_holding(layout, widget):
+    if layout is None:
+        return None
+    if layout.indexOf(widget) >= 0:
+        return layout
+    for i in range(layout.count()):
+        inner = layout.itemAt(i).layout()
+        found = _layout_holding(inner, widget) if inner is not None else None
+        if found is not None:
+            return found
+    return None
+
+
+def units_outside(root: QWidget) -> None:
+    """(Petal 423) the number alone in its box, its unit ("ms", "s", "px", "°") in quiet words just outside it,
+    as the flat look does everywhere. The box keeps its value and range; only the suffix moves."""
+    from PySide6.QtWidgets import QAbstractSpinBox
+
+    for box in root.findChildren(QAbstractSpinBox):
+        unit = box.suffix().strip() if hasattr(box, "suffix") else ""
+        parent = box.parentWidget()
+        layout = _layout_holding(parent.layout() if parent is not None else None, box)
+        if not unit or layout is None:
+            continue
+        box.setSuffix("")
+        holder = QWidget()
+        holder.setStyleSheet("background: transparent;")
+        line = QHBoxLayout(holder)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(8)
+        layout.replaceWidget(box, holder)
+        line.addWidget(box)
+        words = QLabel(unit)
+        words.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+        line.addWidget(words)
+        line.addStretch(1)
+        holder.setVisible(not box.isHidden())
+        box.show()
+        if getattr(box, "visible_row", None) is None:
+            box.visible_row = holder
+            box.installEventFilter(_follow)
+
+
 class _Elided(QLabel):
     """More's list of what it holds, ending in … when the card is too narrow for all of it."""
 
@@ -379,6 +422,7 @@ class LeafShell:
             self._fold(open_now, save=False)
         else:
             self.more.hide()
+        units_outside(self.holder)
         self.left_box.addStretch(1)  # the picture and Name at the top of the well
         self.dialog.body.addWidget(self.holder, 1)
 
