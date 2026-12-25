@@ -17,6 +17,9 @@ W, H = round(4.6 * PX / 4) * 4, round(3.4 * PX / 4) * 4
 tau = math.tau
 NAME = getattr(R, "NAME", "pilfurr")
 TALL = getattr(R, "TALL", 1.78)  # how tall it stands in the app (Pilfurr: 1.78)
+HOVER = getattr(R, "HOVER", 0.0)  # a flyer: how far off the ground it stays (app units), standing included; 0 = it walks
+FLY = getattr(R, "FLY", None)  # None: always in the air (no legs, or a floater). ("run",): it has legs, so it stands and walks, and flies when it runs
+FLAP = getattr(R, "FLAP", 4)  # ... and how many pictures one wingbeat (or one drift up and down) takes
 GAIT = getattr(R, "GAIT", "gallop")  # how it runs: a raccoon bounds on all fours; "upright" hurries along on its feet
 
 
@@ -381,11 +384,33 @@ def frame(m, action, i, run):
         yaw = P["face"]
     if action == "dance" and i >= 16:
         yaw += min(1.0, (i - 16 + .5) / 15) * tau
+    if HOVER and FLY and action in FLY:  # it leans into its flight
+        P = {**P, "lean": P["lean"] + 26}
     tilt = math.radians(P["tilt"])
     M = roty(tilt) @ np.diag([P["sx"], P["sx"], P["sy"]]).astype(np.float32) @ roty(P["lean"] * .0095) @ rotz(yaw) * k
     mid = np.array([0, 0, TALL * .5], np.float32)
     t = np.array([P["along"] * ART, 0, P["lift"] * ART], np.float32) + mid - roty(tilt) @ mid
+    if HOVER and (FLY is None or action in FLY):
+        t[2] += hover(p, action, i, n)
+        if FLY and "leg" in p:  # flying: legs trail behind it, no steps in the air
+            p["leg"] = {1: -.55, -1: -.40}
     return p, M, t
+
+
+def hover(p, action, i, n):
+    """A flyer stays in the air: the picture's ground stays where it is (the games draw the shadow there), and the
+    critter is lifted above it and bobs with its wingbeat. p["flap"] (0..1 through one beat) is for the critter's own
+    pose() to move its wings, or to drift if it has none. Whole beats fit each move, so loops close. Knocked out it
+    drops to the ground (the game turns it to dust there); asleep it settles down."""
+    beats = max(1, round(n / FLAP))
+    p["flap"] = (i * beats / n) % 1.0
+    up = 1.0
+    if action == "ko":
+        up = max(0.0, 1 - i / 4) ** 2
+    elif action == "sleep":
+        up = (.5, .15, 0)[min(i, 2)]
+    p["air"] = up  # 1 = flying, 0 = down: wings can fold as it lands
+    return up * (HOVER + .035 * math.sin(p["flap"] * tau))
 
 
 def main():
@@ -410,7 +435,10 @@ def main():
     for a, i in jobs:
         p, M, t = frame(m, a, i, data[a])
         V, A = R.pose(m, p)
-        st.shot(V @ M.T + t, np.einsum("ij,vjk->vik", M, A), f"{out}/{NAME}-{a}-{i:02d}.png", bg=E("BG") or None)
+        Vw = V @ M.T + t
+        if a == "ko":  # knocked out it lies ON the floor: its lowest point comes down to the ground as it lands
+            Vw[:, 2] -= min(1.0, max(0.0, (i - 3) / 3)) * max(0.0, float(Vw[:, 2].min()) - .01)
+        st.shot(Vw, np.einsum("ij,vjk->vik", M, A), f"{out}/{NAME}-{a}-{i:02d}.png", bg=E("BG") or None)
         print(a, i, round(time.time() - t0), flush=True)
 
 
