@@ -163,6 +163,7 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
     "timersPaused": "boolean",
     "automod": "boolean",
     "games": "boolean",
+    "what": "array",
 }
 
 
@@ -185,6 +186,14 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("tiervote.pick", "tier"): {"type": "string", "values": ["S", "A", "B", "C", "D", "F"]},
     ("tiervote.ask", "topic"): {"type": "string", "accepts": "what the ideas are for"},
     ("tiervote.approve", "item"): {"type": "string", "accepts": "one idea's words; every idea when left out"},
+    ("crittercatch.keepers", "search"): {"type": "string"},
+    ("crittercatch.keepers", "offset"): {"type": "integer", "minimum": 0},
+    ("crittercatch.keepers", "limit"): {"type": "integer", "minimum": 1, "maximum": 50, "default": 50},
+    ("crittercatch.keepers", "sort"): {"type": "string", "values": ["caught", "month", "name"], "default": "caught"},
+    ("crittercatch.keeper", "keeperId"): {"type": "string"},
+    ("crittercatch.critter", "num"): {"type": "integer", "minimum": 1, "maximum": 151},
+    ("crittercatch.picture", "num"): {"type": "integer", "minimum": 1, "maximum": 151},
+    ("crittercatch.picture", "glimmer"): {"type": "boolean"},
     ("chatbot.quotes", "search"): {"type": "string", "accepts": "words, or #n for one quote"},
     ("chatbot.quotes", "offset"): {"type": "integer", "minimum": 0},
     ("chatbot.quotes", "limit"): {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
@@ -362,6 +371,9 @@ EVENTS: dict[str, dict[str, Any]] = {
     "chat.unpinned": {"group": "chat", "about": "The pinned chat line came down (chat.unpin or its seconds ran out).",
                       "fields": ["platform", "id"]},
     # Store plugins' own events (group "plugin").
+    "crittercatch.changed": {"group": "plugin", "plugin": "Critter Catch", "about": "Something to read again, at most "
+                             "once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper "
+                             "and .critter).", "fields": ["what"]},
     "break.started": {"group": "plugin", "plugin": "Break & End Guard", "about": "A break started.",
                       "fields": ["onBreak", "breakLeft", "nextBreakIn", "endIn"]},
     "break.ended": {"group": "plugin", "plugin": "Break & End Guard", "about": "A break ended.",
@@ -586,6 +598,38 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                                             "quote's number, kept for good)")),
                        ("total", "integer", "quotes matching search"), ("all", "integer", "quotes in the book"),
                        ("changed", ["object", "null"], "the quote added or changed; null when none")],
+    "crittercatch.get": [("critter", ["object", "null"], "{name, number, rarity, glimmer, level, secondsLeft, caughtBy, "
+                          "types, health}: health 0 to 1; null when none is on screen"),
+                         ("paused", "boolean", "no visits until resumed"),
+                         ("nextInSeconds", ["integer", "null"], "until the next visit; null when none is planned"),
+                         ("top", "array", "{name, caught}: this month's top three Keepers"),
+                         ("keepers", "integer", "how many Keepers have a Field Journal"),
+                         ("live", "boolean", "visits come by themselves"),
+                         ("visits", "integer", "critters that visited this stream"),
+                         ("caught", "integer", "catches this stream"),
+                         ("glimmers", "integer", "Glimmers caught this stream")],
+    "crittercatch.keepers": [("keepers", "array", "{keeperId, keeper, place, caught, glimmers, month, title, partner}: "
+                              "keeper is the viewer's name, caught and glimmers count different critters, partner is "
+                              "{number, glimmer, level} or null"),
+                             ("total", "integer", "Keepers matching search")],
+    "crittercatch.keeper": [("keeperId", "string", "as asked"), ("keeper", "string", "the viewer's name"),
+                            ("place", "string", "twitch, youtube, kick or tiktok"),
+                            ("caught", "integer", "different critters caught"),
+                            ("glimmers", "integer", "different Glimmers caught"),
+                            ("month", "integer", "catches this month"),
+                            ("title", "string", "their Keeper title (empty: none yet)"),
+                            ("partner", ["object", "null"], "{number, glimmer, level, xp, xpNeeded, growsAt}: growsAt "
+                             "is null when it's full grown; null when they have no partner"),
+                            ("numbers", "array", "the numbers of the critters caught"),
+                            ("glimmerNumbers", "array", "the numbers caught as a Glimmer"),
+                            ("levels", "object", "number: the highest level they caught it at")],
+    "crittercatch.critter": [("number", "integer", "as asked"), ("count", "integer", "how many Keepers have it"),
+                             ("keepers", "array", "the first six, as crittercatch.keepers, with caughtLevel (0: not "
+                              "known)")],
+    "crittercatch.guide": [("critters", "array", "{number, name, rarity, types, stage, entry, kind, home, snack, "
+                            "strong, weak, growsFrom, growsInto, growsAt}, in number order"),
+                           ("pictures", "string", "changes when any crittercatch.picture does")],
+    "crittercatch.picture": [("webp", "string", "the picture in base64")],
     "chatbot.raffle": [("entries", "integer", "how many joined"),
                        ("winner", ["object", "null"], "{user, platform} with draw true; null when nobody joined")],
     "chatbot.unfollows": [("on", "boolean", "tracking unfollows"), ("login", "string", "the Twitch account"),

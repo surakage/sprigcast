@@ -182,6 +182,8 @@ void main() {
       'phone.usb',
       'phone.tally',
       'phone.away',
+      'crittercatch.changed',
+      'plugins.changed',
     ]);
     expect(kept, 'sc_new');
     expect(client.state, Link.connected);

@@ -17,6 +17,7 @@ import '../golive/extra_emotes.dart' show withExtras;
 import '../guest/away.dart';
 import '../log.dart';
 import 'client.dart';
+import 'critters.dart';
 import 'finder.dart';
 import '../i18n.dart';
 import '../ui/form.dart' show deviceCalls;
@@ -321,6 +322,9 @@ class CompanionModel extends ChangeNotifier {
     }
   }
 
+  /// Critter Catch on the PC, for its page in Me.
+  late final critters = CritterCatch(client.ask);
+
   final List<StreamSubscription> _subs = [];
   static const keep = 200;
 
@@ -338,6 +342,8 @@ class CompanionModel extends ChangeNotifier {
     'phone.usb',
     'phone.tally',
     'phone.away',
+    'crittercatch.changed',
+    'plugins.changed',
   ];
 
   Link link = Link.connecting;
@@ -409,6 +415,7 @@ class CompanionModel extends ChangeNotifier {
         loadLights(),
         info.then((_) => _refreshPins()),
         info.then((_) => loadChatBot()),
+        critters.look(),
       ].map((f) => f.catchError((_) {})),
     );
     _watchBattery(link == Link.connected);
@@ -1053,6 +1060,12 @@ class CompanionModel extends ChangeNotifier {
       case 'bloom.shown' || 'blooms.changed':
         loadBlooms().catchError((_) {});
         return;
+      case 'crittercatch.changed':
+        critters.changed(e.data['what']);
+        return;
+      case 'plugins.changed':
+        critters.look().catchError((_) {});
+        return;
       case 'chat.modes.changed':
         loadChatModes().catchError((_) {});
         return;
@@ -1184,6 +1197,7 @@ class CompanionModel extends ChangeNotifier {
     _pinTimer?.cancel();
     _checkAgain?.cancel();
     logs.dispose();
+    critters.dispose();
     for (final slot in _slots.values) {
       slot.dispose();
     }

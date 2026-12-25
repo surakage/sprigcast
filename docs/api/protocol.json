@@ -870,6 +870,18 @@
       }
     },
     {
+      "name": "crittercatch.changed",
+      "group": "plugin",
+      "plugin": "Critter Catch",
+      "about": "Something to read again, at most once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper and .critter).",
+      "fields": [
+        "what"
+      ],
+      "fieldTypes": {
+        "what": "array"
+      }
+    },
+    {
       "name": "custom",
       "group": "custom",
       "about": "Sent by another app with app.broadcast.",
@@ -3803,6 +3815,43 @@
       "plugin": "Countdown"
     },
     {
+      "name": "crittercatch.critter",
+      "group": "crittercatch",
+      "about": "How many Keepers have caught a critter, and the first few of them.",
+      "fields": [
+        {
+          "name": "num",
+          "required": true,
+          "about": "the critter's number, 1 to 151",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 151,
+          "min": 1,
+          "max": 151
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "number",
+          "type": "integer",
+          "about": "as asked"
+        },
+        {
+          "name": "count",
+          "type": "integer",
+          "about": "how many Keepers have it"
+        },
+        {
+          "name": "keepers",
+          "type": "array",
+          "about": "the first six, as crittercatch.keepers, with caughtLevel (0: not known)"
+        }
+      ],
+      "plugin": "Critter Catch"
+    },
+    {
       "name": "crittercatch.end",
       "group": "crittercatch",
       "about": "The critter on screen wanders off.",
@@ -3818,6 +3867,214 @@
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
+      "answers": [
+        {
+          "name": "critter",
+          "type": [
+            "object",
+            "null"
+          ],
+          "about": "{name, number, rarity, glimmer, level, secondsLeft, caughtBy, types, health}: health 0 to 1; null when none is on screen"
+        },
+        {
+          "name": "paused",
+          "type": "boolean",
+          "about": "no visits until resumed"
+        },
+        {
+          "name": "nextInSeconds",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "about": "until the next visit; null when none is planned"
+        },
+        {
+          "name": "top",
+          "type": "array",
+          "about": "{name, caught}: this month's top three Keepers"
+        },
+        {
+          "name": "keepers",
+          "type": "integer",
+          "about": "how many Keepers have a Field Journal"
+        },
+        {
+          "name": "live",
+          "type": "boolean",
+          "about": "visits come by themselves"
+        },
+        {
+          "name": "visits",
+          "type": "integer",
+          "about": "critters that visited this stream"
+        },
+        {
+          "name": "caught",
+          "type": "integer",
+          "about": "catches this stream"
+        },
+        {
+          "name": "glimmers",
+          "type": "integer",
+          "about": "Glimmers caught this stream"
+        }
+      ],
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.guide",
+      "group": "crittercatch",
+      "about": "The critter guide: all 151 with their facts. It never changes while SprigCast is open, so ask once and keep it.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "critters",
+          "type": "array",
+          "about": "{number, name, rarity, types, stage, entry, kind, home, snack, strong, weak, growsFrom, growsInto, growsAt}, in number order"
+        },
+        {
+          "name": "pictures",
+          "type": "string",
+          "about": "changes when any crittercatch.picture does"
+        }
+      ],
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.keeper",
+      "group": "crittercatch",
+      "about": "One Keeper's Field Journal and partner critter.",
+      "fields": [
+        {
+          "name": "keeperId",
+          "required": true,
+          "about": "from crittercatch.keepers",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "keeperId",
+          "type": "string",
+          "about": "as asked"
+        },
+        {
+          "name": "keeper",
+          "type": "string",
+          "about": "the viewer's name"
+        },
+        {
+          "name": "place",
+          "type": "string",
+          "about": "twitch, youtube, kick or tiktok"
+        },
+        {
+          "name": "caught",
+          "type": "integer",
+          "about": "different critters caught"
+        },
+        {
+          "name": "glimmers",
+          "type": "integer",
+          "about": "different Glimmers caught"
+        },
+        {
+          "name": "month",
+          "type": "integer",
+          "about": "catches this month"
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "about": "their Keeper title (empty: none yet)"
+        },
+        {
+          "name": "partner",
+          "type": [
+            "object",
+            "null"
+          ],
+          "about": "{number, glimmer, level, xp, xpNeeded, growsAt}: growsAt is null when it's full grown; null when they have no partner"
+        },
+        {
+          "name": "numbers",
+          "type": "array",
+          "about": "the numbers of the critters caught"
+        },
+        {
+          "name": "glimmerNumbers",
+          "type": "array",
+          "about": "the numbers caught as a Glimmer"
+        },
+        {
+          "name": "levels",
+          "type": "object",
+          "about": "number: the highest level they caught it at"
+        }
+      ],
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.keepers",
+      "group": "crittercatch",
+      "about": "Everyone with a catch or a partner critter, for a list in an app.",
+      "fields": [
+        {
+          "name": "search",
+          "required": false,
+          "about": "part of a name",
+          "type": "string"
+        },
+        {
+          "name": "offset",
+          "required": false,
+          "about": "skip this many (0)",
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "name": "limit",
+          "required": false,
+          "about": "1 to 50 (50)",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 50,
+          "min": 1,
+          "max": 50
+        },
+        {
+          "name": "sort",
+          "required": false,
+          "about": "caught (default), month (only who caught one this month) or name",
+          "type": "string",
+          "values": [
+            "caught",
+            "month",
+            "name"
+          ],
+          "default": "caught"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "keepers",
+          "type": "array",
+          "about": "{keeperId, keeper, place, caught, glimmers, month, title, partner}: keeper is the viewer's name, caught and glimmers count different critters, partner is {number, glimmer, level} or null"
+        },
+        {
+          "name": "total",
+          "type": "integer",
+          "about": "Keepers matching search"
+        }
+      ],
       "plugin": "Critter Catch"
     },
     {
@@ -3827,6 +4084,39 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.picture",
+      "group": "crittercatch",
+      "about": "A critter's picture: WebP, 256 x 256, in base64. Keep it until the guide's pictures mark changes.",
+      "fields": [
+        {
+          "name": "num",
+          "required": true,
+          "about": "the critter's number, 1 to 151",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 151,
+          "min": 1,
+          "max": 151
+        },
+        {
+          "name": "glimmer",
+          "required": false,
+          "about": "true for its Glimmer colors",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "webp",
+          "type": "string",
+          "about": "the picture in base64"
+        }
+      ],
       "plugin": "Critter Catch"
     },
     {

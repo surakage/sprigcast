@@ -70,6 +70,9 @@ class FakeSprigCast {
   final List<Map<String, dynamic>> got = [];
   final Map<String, Map<String, dynamic>> answers = {};
   final Map<String, Map<String, dynamic>> errors = {};
+
+  /// Answers worked out from what was asked (before [answers]).
+  final Map<String, Map<String, dynamic> Function(Map data)> replies = {};
   bool quiet = false; // asks get no answer (a dead link that still looks open)
   String goodCode = '123456';
   FakeSocket? last;
@@ -97,7 +100,11 @@ class FakeSprigCast {
       socket.push(
         error != null
             ? {'id': message['id'], 'ok': false, 'error': error}
-            : {'id': message['id'], 'ok': true, 'result': answers[action] ?? {}},
+            : {
+                'id': message['id'],
+                'ok': true,
+                'result': replies[action]?.call((message['data'] as Map?) ?? const {}) ?? answers[action] ?? {},
+              },
       );
     }
   }
