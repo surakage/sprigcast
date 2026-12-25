@@ -250,6 +250,23 @@ int sc_device::prepare_drawing() {
     return SC_OK;
 }
 
+bool sc_device::can_cut() {
+    if (cuts >= 0) return cuts == 1;
+    cuts = 0;
+    D3D11_FEATURE_DATA_D3D11_OPTIONS has = {};
+    if (FAILED(device->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS, &has, sizeof has)) || !has.ClearView ||
+        FAILED(context.As(&context1)))
+        return false;
+    D3D11_RASTERIZER_DESC rd = {};
+    rd.FillMode = D3D11_FILL_SOLID;
+    rd.CullMode = D3D11_CULL_NONE;
+    rd.DepthClipEnable = TRUE;
+    rd.ScissorEnable = TRUE;
+    if (FAILED(device->CreateRasterizerState(&rd, &raster_cut))) return false;
+    cuts = 1;
+    return true;
+}
+
 namespace sc {
 
 int draw_view(sc_device &dev, ID3D11RenderTargetView *target, int tw, int th, ID3D11ShaderResourceView *picture,
@@ -495,6 +512,7 @@ SC_API int sc_canvas_clear(sc_canvas *canvas, float r, float g, float b, float a
         if (!canvas) return fail(SC_ERR_ARGUMENT, "sc_canvas_clear: no canvas");
         const float colour[4] = {r, g, b, a};
         std::lock_guard<std::mutex> lock(canvas->device->lock);
+        canvas->drawn = CanvasDrawn();
         canvas->device->context->ClearRenderTargetView(canvas->target.Get(), colour);
         return SC_OK;
     });
@@ -511,6 +529,7 @@ SC_API int sc_canvas_draw_bgra(sc_canvas *canvas, const uint8_t *pixels, int wid
         std::lock_guard<std::mutex> lock(dev.lock);
         int ready = dev.prepare_drawing();
         if (ready != SC_OK) return ready;
+        canvas->drawn = CanvasDrawn();
 
         D3D11_TEXTURE2D_DESC td = {};
         td.Width = static_cast<UINT>(width);

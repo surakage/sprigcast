@@ -5,6 +5,7 @@
 #include "card_time.h"
 #include "face_draw.h"
 #include "move.h"
+#include "redraw.h"
 
 #include <d3d11.h>
 #include <d3d11_4.h>
@@ -142,6 +143,8 @@ struct Compositor {
     ComPtr<ID3D11SamplerState> border;                   // past the picture's edge is see-through
     std::unordered_map<uint64_t, ComPtr<ID3D11PixelShader>> shaders;
     std::map<std::pair<uint64_t, uint64_t>, Shaded> shaded;  // (source, shader)
+    bool cuts_said = false;    // and that only what moves is drawn again
+    uint64_t cut_draws = 0;    // canvases drawn only where they changed (sc_debug_frame)
     bool hidden_said = false;  // the log told once that items under a full-screen picture aren't drawn
     // The engine counts its frames here: a picture already drawn through its shader this frame (the same item
     // on a second canvas) is used again. 0 (a device used on its own) = drawn each time.
@@ -229,6 +232,12 @@ struct sc_device {
     ComPtr<ID3D11SamplerState> sampler;
     ComPtr<ID3D11BlendState> over;
     ComPtr<ID3D11RasterizerState> raster;
+    // Drawing a canvas only where it changed (redraw.h): cut to a box, and the clear that takes one (Windows 8's
+    // Direct3D, a driver that has it).
+    ComPtr<ID3D11RasterizerState> raster_cut;
+    ComPtr<ID3D11DeviceContext1> context1;
+    int cuts = -1;  // -1 not looked yet, 0 this card draws whole canvases, 1 it can
+    bool can_cut();
     int prepare_drawing();
 
     sc::Compositor comp;
@@ -268,13 +277,16 @@ struct sc_canvas {
     ComPtr<ID3D11Texture2D> staging;  // made on the first read
     sc::Target outgoing, incoming;    // transitions: the two scenes, let go after a while unused
     double transition_used = 0;
+    sc::CanvasDrawn drawn;                 // what its picture was last drawn from (redraw.h)
     std::vector<sc::MoveDraw> move_draws;  // a Move's pieces this frame, kept so frames don't allocate
 };
 
 namespace sc {
 
-// Draws snapshot scene `scene` (sprigs first) into a target. The device's lock must be held.
-int render_scene(sc_device &dev, ID3D11RenderTargetView *target, int width, int height, uint64_t scene, double time);
+// Draws snapshot scene `scene` (sprigs first) into a target. The device's lock must be held. `last`: what the target's
+// picture was last drawn from, for drawing only where it changed (redraw.h); null: always the whole of it.
+int render_scene(sc_device &dev, ID3D11RenderTargetView *target, int width, int height, uint64_t scene, double time,
+                 CanvasDrawn *last = nullptr);
 // Draws a transition onto the canvas. The device's lock must be held.
 int render_transition(sc_canvas &canvas, uint64_t from, uint64_t to, double time, const sc_transition &how,
                       float progress);
