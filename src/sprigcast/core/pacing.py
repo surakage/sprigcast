@@ -177,6 +177,28 @@ TIDY_EVERY_MS = 10_000
 MINUTE_MS = 60_000  # the rest of the housekeeping (threads, memory, CPU)
 
 
+# A window still open is never put aside: once frozen, its own reference cycles (most have some: a page and its rows
+# hold each other) were never found again after it closed, so each Plugin Store opened for over 10 s kept 1.4 MB,
+# each Voices 0.8 MB, until SprigCast was minimized (Hemlock 2026-12-25). Left open longer than HOLD_MOST_S, it is
+# put aside after all, so a window open for a whole stream doesn't make every tidy longer.
+HOLD_MOST_S = 600.0
+_window_open = [lambda: False]  # main_window sets it: a pop-up is up right now
+_held_since = [0.0]  # when tidy first found one open, 0 while none is
+
+
+def set_window_open(check) -> None:
+    _window_open[0] = check
+
+
+def _may_put_aside(now: float | None = None) -> bool:
+    now = time.monotonic() if now is None else now
+    if not _window_open[0]():
+        _held_since[0] = 0.0
+        return True
+    _held_since[0] = _held_since[0] or now
+    return now - _held_since[0] >= HOLD_MOST_S
+
+
 def tidy() -> tuple[int, float]:
     """Collect what was made since the last tidy, then freeze the survivors. Returns (frozen, ms).
 
@@ -205,8 +227,9 @@ def tidy() -> tuple[int, float]:
         gc.collect()  # saved, not freed: now freed for real (never frozen)
         if ms >= SLOW_GC_MS:
             freed = "; freed " + ", ".join(f"{n} {kind}" for kind, n in counts.most_common(12))
-    _note_kept(gc.get_objects())
-    gc.freeze()
+    if _may_put_aside():
+        _note_kept(gc.get_objects())
+        gc.freeze()
     if ms >= SLOW_GC_MS:
         _say_tidy(ms, freed)
     return gc.get_freeze_count(), ms
