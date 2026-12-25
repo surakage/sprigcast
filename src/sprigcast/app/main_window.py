@@ -1681,7 +1681,7 @@ class MainWindow(QMainWindow):
         # Build's left column: "Inside" with + Add, the list, then a quiet row of tools.
         self.source_list.setObjectName("insideList")
         self.source_list.setStyleSheet(
-            "#insideList { background: transparent; border: none; }"
+            "#insideList { background: transparent; border: none; padding: 0px; }"  # (bands reach the pane's edges)
             "#insideList::item, #insideList::item:hover, #insideList::item:selected { background: transparent; }")
         add = self.add_button = QPushButton()  # (the tour points at it)
         # (V1 mockup 10) the green Add tile, like the one beside Blooms | Sprigs
@@ -1703,6 +1703,10 @@ class MainWindow(QMainWindow):
         # Find a leaf (user 2026-12-16): a search box and kind chips once the list is long, and the stack in words
         self.leaf_finder = leaf_find.LeafFinder()
         self.leaf_finder.changed.connect(self._filter_leaves)
+        # (Petal's lighter column) one Search for both lists: the library's box narrows Leaves too, so the second
+        # box goes (its field stays, hidden, and follows the library's words)
+        self.leaf_finder.field.hide()
+        self.library.search.textChanged.connect(self.leaf_finder.field.setText)
         self.leaf_finder.hide()
         self.build_stage.left.addWidget(self.leaf_finder)
         self.on_top_word = leaf_find.stack_word("On top")
@@ -1717,7 +1721,12 @@ class MainWindow(QMainWindow):
         self.at_back_word = leaf_find.stack_word("At the back")
         self.at_back_word.setToolTip(tr("The last row is drawn behind everything. Drag a row to change the order."))
         self.build_stage.left.addWidget(self.at_back_word)
+        for words in (self.leaf_finder, self.on_top_word, self.no_match, self.at_back_word):
+            words.setContentsMargins(12, 0, 10, 0)  # (Petal's lighter column) the list itself runs edge to edge
         self._leaves_watch = leaf_find.ResizeWatch(self.source_list.parentWidget(), self._stack_words)
+        # rows that wrap onto another line once the list has its width: the words follow its new height
+        self.source_list.verticalScrollBar().rangeChanged.connect(
+            lambda *_: QTimer.singleShot(0, self, self._stack_words))
         from sprigcast.app.empty import EmptyState
 
         self.inside_empty = EmptyState(tr("Add a camera, screen, text or sprig."), tt("Add a Leaf"),
@@ -3187,13 +3196,14 @@ class MainWindow(QMainWindow):
         if rows.isVisible() and row is not None:  # (user 2026-12-03) on its own row in Inside, no pop-up
             from PySide6.QtCore import QRect
 
-            from sprigcast.app.build_stage import EYE_W, ICON, ROW_H
+            from sprigcast.app.build_stage import EYE_W, ICON, row_top_height
             from sprigcast.app.inline_rename import rename_in_place
 
             rows.scrollToItem(row)
             rect = rows.visualItemRect(row)
             if not rect.isEmpty():
-                rename_in_place(rows, QRect(rect.x(), rect.y(), rect.width(), ROW_H), EYE_W + ICON + 10, config.name,
+                high = row_top_height(rect.width(), rows.indexFromItem(row), rows.font())
+                rename_in_place(rows, QRect(rect.x(), rect.y(), rect.width(), high), EYE_W + ICON + 8, config.name,
                                 keep)
                 return
         name, ok = popups.ask_text(self, tr("Rename source"), tr("Name"), config.name, "Rename")
@@ -6808,7 +6818,10 @@ class MainWindow(QMainWindow):
         card = listed.parentWidget()
         if want and card is not None:
             rows_h = sum(listed.sizeHintForRow(i) for i in range(listed.count()) if not listed.item(i).isHidden())
-            rows_h += 2 * listed.spacing() * listed.count() + 2 * listed.frameWidth() + 4  # (the list's gaps too)
+            rows_h += 2 * listed.spacing() * listed.count() + 4  # (the list's gaps too)
+            # and whatever the list keeps around its rows (its frame and margins): the rows' own height was 12 px
+            # short of the list's, so a list that fitted scrolled
+            rows_h += max(2 * listed.frameWidth(), listed.height() - listed.viewport().height())
             words = (self.on_top_word, self.at_back_word)
             others = 0
             shown = 0

@@ -15,7 +15,9 @@ from sprigcast.core.lang import tr
 
 SHOW_FROM = 5  # rows before the search box and chips show: a short list needs no finding
 CHIPS_SHOWN = 3  # kind chips beside All before "More" (fewer when the card is narrow: they never get cut)
-CHIP_STYLE = theme.button_style(13, "3px 10px", extra="font-size: 13px;") + theme.pick_checked("QPushButton")
+# (Petal's lighter column) 24 px chips
+CHIP_STYLE = (theme.button_style(12, "0px 10px", extra="font-size: 13px; min-height: 24px; max-height: 24px;")
+              + theme.pick_checked("QPushButton"))
 # Short words for the chips (the groups' full names are in More and the tooltips)
 SHORT = {"cameras": "Cameras", "screens": "Screens", "pages": "Pages", "pictures": "Pictures", "text": "Text",
          "sprigs": "Sprigs", "sounds": "Sounds", "plugins": "Plugins"}
@@ -46,7 +48,7 @@ class LeafFinder(QWidget):
         self.counts: dict[str, int] = {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        lay.setSpacing(6)
         from sprigcast.app.sound_pickers import search_field
 
         self.field: QLineEdit = search_field(tr("Find a leaf"))

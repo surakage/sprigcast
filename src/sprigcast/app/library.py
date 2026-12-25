@@ -61,9 +61,10 @@ SOUND_ROOT = "~sound"  # the Sound heading: mics, desktop sound and pages with s
 SPRIG_MIME = "application/x-sprigcast-sprig"  # a sprig dragged out of the library: its part id
 
 HEAD_GAP = 20  # room above each heading: the gap between the Blooms and Sprigs cards
-HEADING_H, FOLDER_H, ROW_H = 44 + HEAD_GAP, 34, 42  # (V1 mockup 10: roomy rows, 26 px tiles)
+HEADING_H, FOLDER_H, ROW_H = 44 + HEAD_GAP, 28, 30  # (Petal's lighter column, user 12-25: 30 px rows, 20 px tiles)
 CARD_PAD = 0  # (V1: the list sits in a card that pads it already)
-SWATCH = (34, 20)
+SWATCH = (28, 16)
+TILE = 20  # a sprig's kind tile
 SWATCH_FROM = 210  # rows narrower than this draw no swatch: see swatch_fits
 PLUS = 26  # the round + on a heading
 INDENT = 14
@@ -105,10 +106,64 @@ def name_left(tree, item) -> int:
     x = CARD_PAD + 4 + max(0, depth - 1) * INDENT + 10
     row = item.data(0, ROLE_ROW)
     if row == "folder":
-        return int(x + 16 + 17)
+        return int(x + 16 + 14)
     if row == "bloom":
-        return int(x + (SWATCH[0] + 10 if swatch_fits(tree.viewport().width() - 2 * CARD_PAD) else 0))
-    return int(x + 34)
+        return int(x + (SWATCH[0] + 8 if swatch_fits(tree.viewport().width() - 2 * CARD_PAD) else 0))
+    return int(x + TILE + 8)
+
+
+def _row_font(font: QFont) -> QFont:
+    font = theme.colour_emoji(QFont(font))
+    font.setWeight(QFont.Weight.Bold)
+    return font
+
+
+def _tag_width(index, font: QFont) -> int:
+    """The room at a row's right end: its on-air dot, its mark or quiet words, or a folder's count."""
+    used = 16 if index.data(ROLE_ON_AIR) else 0
+    tag = index.data(ROLE_TAG) or ""
+    if tag == "on Live":
+        used += 22
+    elif tag:
+        small = QFont(font)
+        small.setPixelSize(11)
+        used += QFontMetrics(small).horizontalAdvance(tr(tag)) + 10
+    elif index.data(ROLE_ROW) == "folder":
+        small = QFont(font)
+        small.setPixelSize(12)
+        used += QFontMetrics(small).horizontalAdvance(str(_count(index))) + 10
+    return used
+
+
+def _count(index) -> int:
+    """A folder's count: the rows in it (blooms or sprigs, not its own folders)."""
+    model = index.model()
+    return sum(1 for i in range(model.rowCount(index)) if model.index(i, 0, index).data(ROLE_ROW) != "folder")
+
+
+def _name_x(index, width: float) -> float:
+    depth, parent = 0, index.parent()
+    while parent.isValid():
+        depth, parent = depth + 1, parent.parent()
+    x = CARD_PAD + 4 + max(0, depth - 1) * INDENT + 10
+    row = index.data(ROLE_ROW)
+    if row == "folder":
+        return x + 16 + 14
+    if row == "bloom":
+        return x + (SWATCH[0] + 8 if swatch_fits(width) else 0)
+    return x + TILE + 8
+
+
+def row_height(index, width: float, font: QFont) -> int:
+    """(Petal's lighter column) 30 px, taller only when the name wraps: names are always whole, never "..."."""
+    base = FOLDER_H if index.data(ROLE_ROW) == "folder" else ROW_H
+    name = index.data(ROLE_NAME) or index.data(Qt.ItemDataRole.DisplayRole) or ""
+    metrics = QFontMetrics(_row_font(font))
+    room = int(width - 2 - 10 - _name_x(index, width) - _tag_width(index, font))
+    if room <= 20 or metrics.horizontalAdvance(name) <= room:
+        return base
+    high = metrics.boundingRect(0, 0, room, 10000, int(Qt.TextFlag.TextWordWrap), name).height()
+    return max(base, high + 10)
 
 
 class LibraryDelegate(QStyledItemDelegate):
@@ -120,7 +175,9 @@ class LibraryDelegate(QStyledItemDelegate):
         row = index.data(ROLE_ROW)
         if row == "heading":  # (V1: the Blooms | Sprigs tabs above the list are the headings now)
             return QSize(option.rect.width(), 0)
-        return QSize(option.rect.width(), FOLDER_H if row == "folder" else ROW_H)
+        view = self.parent()
+        width = view.viewport().width() - 2 * CARD_PAD if isinstance(view, QTreeWidget) else option.rect.width()
+        return QSize(option.rect.width(), row_height(index, width, option.font))
 
     @staticmethod
     def _depth(index: QModelIndex) -> int:
@@ -145,53 +202,55 @@ class LibraryDelegate(QStyledItemDelegate):
         if row == "heading":  # (V1: no height, nothing drawn: the tabs above the list stand in for it)
             p.restore()
             return
+        if selected or (hover and row != "folder"):  # (Petal's lighter column) a flat band, edge to edge
+            band = QColor(theme.RAISED)
+            if not selected:
+                band.setAlphaF(0.55)
+            p.fillRect(QRectF(option.rect), band)
+            if selected:  # the picked one's green edge (wider in High contrast)
+                edge = 3 if theme.colors_in_use == "contrast" else 2
+                p.fillRect(QRectF(option.rect.x(), option.rect.y(), edge, option.rect.height()),
+                           QColor(theme.SELECT_EDGE))
         x = full.x() + 4 + max(0, self._depth(index) - 1) * INDENT
-        r = QRectF(x, full.y() + 2, full.right() - x - 2, full.height() - 4)
-        if selected or (hover and row != "folder"):
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.pick_gray() if selected else theme.RAISED))
-            if selected and theme.colors_in_use == "contrast":  # (Petal, High contrast) a 2 px edge in the text colour
-                p.setPen(QPen(QColor(theme.TEXT_BRIGHT), 2))
-                p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 11, 11)
-            else:
-                p.drawRoundedRect(r, 12, 12)
+        r = QRectF(x, full.y(), full.right() - x - 2, full.height())
         x = r.x() + 10
         mid = r.center().y()
         text_colour = QColor(theme.TEXT_BRIGHT if selected else theme.TEXT)
-        if row == "folder":
+        if row == "folder":  # (Petal's lighter column) a quiet line: its arrow, its colour dot, the name, a count
             open_ = bool(option.state & QStyle.StateFlag.State_Open)
-            p.setPen(QColor(theme.MUTED))
-            small = QFont(font)
-            small.setPixelSize(10)
-            p.setFont(small)
-            p.drawText(QRectF(x - 2, r.y(), 12, r.height()), Qt.AlignmentFlag.AlignCenter, "▾" if open_ else "▸")
+            arrow = QRectF(x - 3, mid - 7, 14, 14)
+            if open_:
+                icons.paint_icon(p, arrow, "chevron-down", theme.MUTED, 1.6)
+            else:
+                self._paint_closed(p, arrow)
             x += 16
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(index.data(ROLE_COLOUR) or theme.MUTED))
-            p.drawEllipse(QRectF(x, mid - 4.5, 9, 9))
-            x += 17
-            font.setWeight(QFont.Weight.Bold)
+            p.drawEllipse(QRectF(x, mid - 3.5, 7, 7))  # its colour: a click on it picks another
+            x += 14
+            font.setWeight(QFont.Weight.DemiBold)
+            text_colour = QColor(theme.LABEL if not selected else theme.TEXT_BRIGHT)
         elif row == "bloom":
             if swatch_fits(full.width()):
                 self._paint_swatch(p, QRectF(x, mid - SWATCH[1] / 2, *SWATCH), index.data(ROLE_COLOUR),
                                    index.data(ROLE_THUMB))
-                x += SWATCH[0] + 10
+                x += SWATCH[0] + 8
             if selected:
                 font.setWeight(QFont.Weight.Bold)
         elif row == "sound":
             from sprigcast.app.build_stage import paint_kind_icon
 
-            paint_kind_icon(p, QRectF(x - 2, mid - 13, 26, 26), index.data(ROLE_SOURCE_KIND) or "audio_input",
+            paint_kind_icon(p, QRectF(x, mid - TILE / 2, TILE, TILE), index.data(ROLE_SOURCE_KIND) or "audio_input",
                             selected=selected)
-            x += 34
+            x += TILE + 8
             if selected:
                 font.setWeight(QFont.Weight.Bold)
         else:  # sprig: an icon for what it shows (camera, chat, game...), in sprig green
             from sprigcast.app.build_stage import paint_kind_icon
 
-            paint_kind_icon(p, QRectF(x - 2, mid - 13, 26, 26), index.data(ROLE_SOURCE_KIND) or "scene",
+            paint_kind_icon(p, QRectF(x, mid - TILE / 2, TILE, TILE), index.data(ROLE_SOURCE_KIND) or "scene",
                             index.data(ROLE_COLOUR), selected=selected, sprig=True)
-            x += 34
+            x += TILE + 8
             if selected:
                 font.setWeight(QFont.Weight.Bold)
         right = r.right() - 10
@@ -212,14 +271,32 @@ class LibraryDelegate(QStyledItemDelegate):
             p.setPen(QColor(theme.MUTED))
             p.drawText(QRectF(right - width, r.y(), width, r.height()), Qt.AlignmentFlag.AlignVCenter, tr(tag))
             right -= width + 10
+        elif row == "folder":  # how many it holds, quiet at the end
+            small = QFont(option.font)
+            small.setPixelSize(12)
+            words = str(_count(index))
+            width = QFontMetrics(small).horizontalAdvance(words)
+            p.setFont(small)
+            p.setPen(QColor(theme.MUTED))
+            p.drawText(QRectF(right - width, r.y(), width, r.height()), Qt.AlignmentFlag.AlignVCenter, words)
+            right -= width + 10
         if index.data(ROLE_UNUSED) and not selected:
             text_colour = QColor(theme.MUTED)
         p.setPen(text_colour)
-        # one line at the usual size, ending in "…"; the whole name is in the row's tooltip (Petal 371: shrunk
-        # two-line names read as a different kind of row)
+        # (Petal's lighter column, user 12-25) the whole name, wrapped onto more lines when it's long, never "…"
         p.setFont(font)
-        shown = QFontMetrics(font).elidedText(name, Qt.TextElideMode.ElideRight, int(right - x))
-        p.drawText(QRectF(x, r.y(), right - x, r.height()), Qt.AlignmentFlag.AlignVCenter, shown)
+        p.drawText(QRectF(x, r.y(), right - x, r.height()),
+                   int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft) | int(Qt.TextFlag.TextWordWrap), name)
+        p.restore()
+
+    @staticmethod
+    def _paint_closed(p: QPainter, r: QRectF) -> None:
+        """A folded folder's arrow: the open one's chevron turned to point right."""
+        p.save()
+        p.translate(r.center())
+        p.rotate(-90)
+        p.translate(-r.center())
+        icons.paint_icon(p, r, "chevron-down", theme.MUTED, 1.6)
         p.restore()
 
     @staticmethod
@@ -306,7 +383,7 @@ class LibraryTree(QTreeWidget):
         self.delegate = LibraryDelegate(self)
         self.setItemDelegate(self.delegate)
         self.setStyleSheet(
-            "#library { background: transparent; border: none; outline: none; }"
+            "#library { background: transparent; border: none; outline: none; padding: 0px; }"
             "#library::item, #library::item:hover, #library::item:selected { background: transparent; }"
             "#library::branch { background: transparent; image: none; border: none; }")
         self.itemClicked.connect(self._toggle_folder)
@@ -320,6 +397,11 @@ class LibraryTree(QTreeWidget):
         # while scrolling (user's recording, 2026-12-03): draw the whole view fresh instead
         super().scrollContentsBy(dx, dy)
         self.viewport().update()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        super().resizeEvent(event)
+        if event.oldSize().width() != event.size().width():
+            self.scheduleDelayedItemsLayout()  # a long name wraps onto another line at the new width
 
     def event(self, event) -> bool:  # noqa: D102
         handled = theme.view_activation(self, event)  # no repaint when a pop-up takes the focus
@@ -339,7 +421,7 @@ class LibraryTree(QTreeWidget):
             depth, parent = depth + 1, parent.parent()
         rect = self.visualItemRect(item)
         x = CARD_PAD + 4 + max(0, depth - 1) * INDENT + 10 + 16
-        return QRectF(x - 5, rect.center().y() - 9.5, 19, 19)
+        return QRectF(x - 6, rect.center().y() - 9.5, 19, 19)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         self.holding = event.button() == Qt.MouseButton.LeftButton
@@ -429,10 +511,12 @@ class Library(QFrame):
         self.setObjectName("libraryCard")
         self.setStyleSheet(theme.flat_pane("libraryCard"))  # (0.8) a flat pane: no edge or corners
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 8)
+        layout.setContentsMargins(0, 10, 0, 8)  # (Petal's lighter column) the rows' bands reach the pane's edges
         layout.setSpacing(10)
+        head = self.head = QVBoxLayout()  # the search and the tabs keep their side room
+        head.setSpacing(10)
         self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Search"))  # (Lichen, 1280: "Find a bloom or s…" was cut)
+        self.search.setPlaceholderText(tr("Search"))  # the long words when they fit: see _fit_search_words
         self.search.setClearButtonEnabled(True)
         # Never the window's first focus: Build opened with its caret blinking here, a repaint every 0.5 s all day
         # (Mac idle check 2026-12-06). A click or Ctrl+F still puts you in it.
@@ -442,10 +526,10 @@ class Library(QFrame):
 
         a11y.name_field(self.search, tr("Search Blooms and Sprigs"))
         self.search.setStyleSheet(
-            f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 12px;"
-            f" padding: 8px 10px; color: {theme.TEXT}; }}"
+            f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 10px;"
+            f" padding: 5px 10px; color: {theme.TEXT}; }}"
             f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
-        layout.addWidget(self.search)
+        head.addWidget(self.search)
         row = QHBoxLayout()
         row.setSpacing(10)
         pill = self.tabs_pill = QFrame()
@@ -477,7 +561,8 @@ class Library(QFrame):
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add.clicked.connect(lambda: tree.delegate.plus_clicked.emit(self.tab))
         row.addWidget(self.add)
-        layout.addLayout(row)
+        head.addLayout(row)
+        layout.addLayout(head)
         layout.addWidget(tree, 1)
         tree.currentItemChanged.connect(lambda now, _before: self._follow(now))
         self.set_small(False)
@@ -491,7 +576,9 @@ class Library(QFrame):
             return
         self.small = small
         pad = 4 if small else 10
-        self.layout().setContentsMargins(*((8, 12, 8, 10) if small else (12, 14, 12, 12)))
+        side = 8 if small else 12
+        self.layout().setContentsMargins(0, 12 if small else 12, 0, 8)
+        self.head.setContentsMargins(side, 0, side, 0)
         self.tabs_row.setSpacing(6 if small else 10)
         self.tabs_pill.setStyleSheet(
             f"#libraryTabs {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 14px; }}"
@@ -523,6 +610,16 @@ class Library(QFrame):
         if self.small is not None:
             self.set_small(getattr(self, "asked_small", False))
         self._fit_tab_words()
+        self._fit_search_words()
+
+    def _fit_search_words(self) -> None:
+        """(Petal's lighter column) "Search Blooms and Sprigs" when it fits whole, else "Search" (never cut: Lichen,
+        1280, "Find a bloom or s…")."""
+        long = tr("Search Blooms and Sprigs")
+        room = self.search.width() - 2 * 10 - 30  # its sides and the search icon
+        words = long if QFontMetrics(self.search.font()).horizontalAdvance(long) <= room else tr("Search")
+        if self.search.placeholderText() != words:
+            self.search.setPlaceholderText(words)
 
     def _fit_tab_words(self) -> None:
         """Even the small padding too tight (a desktop's wider type): Blooms | Sprigs a little smaller, down to 70%,
@@ -536,7 +633,7 @@ class Library(QFrame):
         base = own.pointSizeF()
         if base <= 0:
             return
-        margins = self.layout().contentsMargins()
+        margins = self.head.contentsMargins()
         pad = 4 if self.small else 10
         room = (self.width() - margins.left() - margins.right() - self.tabs_row.spacing() - self.add.width()
                 - 3 - 3 - 2 * (len(buttons) - 1) - 2)  # the pill's edges and its tabs' spacing
