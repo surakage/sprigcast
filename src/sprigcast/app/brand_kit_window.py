@@ -277,7 +277,8 @@ class BrandKitWindow(RailWindow):
             widget.setStyleSheet(
                 f"QPushButton#{name} {{ background: transparent; color: {theme.LABEL}; border: none;"
                 f" border-bottom: 1px solid {theme.PANE_LINE};{side} border-radius: 0px; text-align: left;"
-                f" padding: 0px {pad[1]}px 0px {pad[0]}px; font-weight: 700; }}"
+                f" padding: 0px {pad[1]}px 0px {pad[0]}px; font-weight: 700;"
+                f" min-height: {COLOUR_ROW - 1}px; max-height: {COLOUR_ROW - 1}px; }}"  # (Hemlock) a sheet's height beats setFixedHeight
                 f"QPushButton#{name}:hover {{ color: {theme.TEXT_BRIGHT}; background: {theme.SELECT_BG}; }}")
             return
         widget.setStyleSheet(f"#{name} {{ background: transparent; border: none;"
