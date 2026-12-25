@@ -238,6 +238,12 @@ def own(m, action, i, n):
         w = max(0.0, (t - .54) / .46)
         if w > 0:
             w = w * w * (3 - 2 * w)
+            if "run" in getattr(R, "MOVES", {}):  # a critter with its own run (a flyer taking off): turn into that instead
+                run = R.MOVES["run"](m, 0, 16)[0]
+                for k in ("hips", "chest", "head", "leg", "ear"):
+                    p[k] = _mix(p[k], run[k], w)
+                P.update(face=.40 + (-1.0 - .40) * w)
+                return p, P
             run, ext, fly = gallop(m, 0, 16)
             at = {s: tuple(np.asarray(m.arms[s]["S"], float) + np.asarray(p["hand"][s], float)) for s in (-1, 1)}
             paws = {s: DOWN(tuple(v / np.linalg.norm(v) for v in [np.array([0, 0, -1.0]) * (1 - w) + np.asarray(run["paw"][s][0], float) * w])[0]) for s in (-1, 1)}
@@ -290,7 +296,7 @@ def frame(m, action, i, run):
     lead = -1 if side else 1
     beat = P["sway"]
     n = len(run)
-    if action in getattr(R, "MOVES", {}) and not os.environ.get("POSES"):  # this critter's own way of doing it
+    if action in getattr(R, "MOVES", {}) and (not os.environ.get("POSES") or action == "run"):  # (its own run in Critter Catch too)  # this critter's own way of doing it
         p, Pm = R.MOVES[action](m, i, n)
         P = {**P, "up": 0, "lean": 0, "tilt": 0, "sx": 1, "sy": 1, "lift": 0, "along": 0, **Pm}
     elif action == "wave":  # its own wave: elbow first, forearm swinging from the elbow, the paw trailing
@@ -404,6 +410,11 @@ def hover(p, action, i, n):
         up = (.5, .15, 0)[min(i, 2)]
     if FLY is not None and action not in FLY:
         up = 0.0
+        if OWN and action == "look" and "run" in FLY:  # Critter Catch: the look ends in the run's first picture, so it takes off
+            w = max(0.0, (i / max(1, n - 1) - .54) / .46)
+            up = w * w * (3 - 2 * w)
+    if action == "ko":
+        p["flat"] = min(1.0, i / 4)  # lying on its back: wings open flat on the floor, not folded behind (= under) it
     p["air"] = up  # 1 = flying, 0 = down: wings can fold as it lands
     return up * (HOVER + .035 * math.sin(p["flap"] * tau))
 
@@ -430,7 +441,10 @@ def main():
     for a, i in jobs:
         p, M, t = frame(m, a, i, data[a])
         V, A = R.pose(m, p)
-        st.shot(V @ M.T + t, np.einsum("ij,vjk->vik", M, A), f"{out}/{R.NAME}-{a}-{i:02d}.png", bg=E("BG") or None)
+        Vw = V @ M.T + t
+        if a == "ko":  # knocked out it lies ON the floor: its lowest point comes down to the ground as it lands
+            Vw[:, 2] -= min(1.0, max(0.0, (i - 3) / 3)) * max(0.0, float(Vw[:, 2].min()) - .01)
+        st.shot(Vw, np.einsum("ij,vjk->vik", M, A), f"{out}/{R.NAME}-{a}-{i:02d}.png", bg=E("BG") or None)
         print(a, i, round(time.time() - t0), flush=True)
 
 
