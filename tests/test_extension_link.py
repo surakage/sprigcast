@@ -472,9 +472,11 @@ def test_whats_on_goes_off_air_too_but_only_when_it_changes(monkeypatch):
     monkeypatch.setattr(ext, "LINK", link)
     api = types.SimpleNamespace(col=types.SimpleNamespace(sources=[]))
     ext.look(api)
-    assert [path for path, _b in sent] == ["/v1/setup", "/v1/schedule"] and sent[0][1]["parts"]["fan_crown"][0] is False
+    assert [path for path, _b in sent] == ["/v1/setup", "/v1/schedule", "/v1/snapshot"]
+    assert sent[0][1]["parts"]["fan_crown"][0] is False
     assert sent[1][1] == {"next": 0, "slots": [], "label": ""}  # no Next Stream: none (once)
-    sent.pop()
+    assert json.loads(sent[2][1]) == {"on": [], "boards": {}}  # signed off, once: nothing of a stream is left showing
+    del sent[1:]
     for _ in range(4):
         clock[0] += 5
         ext.look(api)
@@ -691,3 +693,57 @@ def test_a_reset_lets_go_of_journals_and_partner_cards_at_the_helper(monkeypatch
     jobs[2][1]()
     assert files[ext.FORGET_FILE] == {"ids": []}
     assert not [j for j in link.jobs({"critter_catch", "chat_walkers"}, {}, True, False) if j[0] == "local:forgotten"]
+
+
+def test_the_stream_s_own_parts_come_off_when_it_ends(monkeypatch, tmp_path):
+    """(user 2026-12-25) Offline, the panel still said "Next stop: <last stream's raid>": going off air sends what
+    viewers see once more without the raid, the break, the catch and the like; the boards stay."""
+    import types
+
+    from sprigcast import plugin_hooks
+    from sprigcast.core import workers
+
+    sent = []
+    monkeypatch.setattr(workers, "run", lambda job, *a, **k: job())
+    monkeypatch.setattr(ext, "_post", lambda path, auth, body=None, method="POST", timeout=10.0: sent.append((path, body)) or {})
+    monkeypatch.setattr(ext.community, "account_file", lambda name: tmp_path / name)
+    monkeypatch.setattr(ext, "live_bot", lambda: None)
+    monkeypatch.setattr(ext, "setup_now", lambda api: {})
+    clock = [100.0]
+    monkeypatch.setattr(ext.time, "monotonic", lambda: clock[0])
+    link = ext.Link()
+    link._auth = "42.key"
+    link._signed_off = True  # (as after an earlier look off air)
+    monkeypatch.setattr(ext, "LINK", link)
+    monkeypatch.setattr(link, "keep_link", lambda live: None)
+    (tmp_path / "fan_crown.json").write_text(json.dumps({"month": "2026-12", "scores": {"twitch:1": {"name": "Ada", "points": 5}}}))
+    live = {"stream": {"step": "raid", "raid": "mazion"}, "punish": {"menu": [], "owed": [], "month": []}}
+    link.tick({"fan_crown", "break_guard"}, {}, now=clock[0], live=live)
+    shown = json.loads([b for p, b in sent if p == "/v1/snapshot"][-1])
+    assert shown["stream"] == {"step": "raid", "raid": "mazion"} and link._signed_off is False
+    monkeypatch.setattr(plugin_hooks, "live_for_viewers", lambda: None)
+    api = types.SimpleNamespace(col=types.SimpleNamespace(sources=[
+        types.SimpleNamespace(kind="fan_crown", settings={}), types.SimpleNamespace(kind="break_guard", settings={})]))
+    sent.clear()
+    clock[0] += 5
+    ext.look(api)
+    off = [json.loads(b) for p, b in sent if p == "/v1/snapshot"]
+    assert len(off) == 1 and "stream" not in off[0] and off[0]["on"] == ["break_guard", "fan_crown"]
+    assert off[0]["boards"] == shown["boards"]  # the boards stay
+    for _ in range(5):
+        clock[0] += 5
+        ext.look(api)
+    assert len([p for p, _b in sent if p == "/v1/snapshot"]) == 1  # once
+
+    def down(path, *_a, **_k):
+        raise OSError("no internet")
+
+    link._signed_off = False
+    link._last_snapshot = ""
+    link._off_at = float("-inf")
+    tries = []
+    monkeypatch.setattr(ext, "_post", lambda path, *a, **k: tries.append(path) or down(path))
+    for _ in range(10):  # 50 s without internet: one try (again SETUP_RETRY_S later), not one every look
+        clock[0] += 5
+        ext.look(api)
+    assert tries.count("/v1/snapshot") == 1
