@@ -9,6 +9,12 @@ studio light. Pilfurr the raccoon is the template.
 - `fish.py <out>` then `fish_flip.py <out> <critter>`: Pond Cast's angler set.
 - `heads.py <frames> <critter>` then `pack_rigged.py <frames> <critter>`: the film and `models.json` entry the app reads,
   with the Glimmer colour pairs from `<critter>-glimmer.json`.
+- `stone.py`, `stone_film.py`: Pebblit, Cairnling and Standstone (rigid stones on floating pebble feet, a rig of their own).
+  `bubble.py`, `bubble_film.py`: Bubblit, Bubblefin and Cloudbreach. The bubble is not sculpted: `bubble_over()` draws it
+  over each finished picture. Bubblit and Cloudbreach are always in the air, and lie on the floor when knocked out or
+  asleep. `own_film.py` is the shared film engine for these small rigs (Critter Catch moves and the standing loop too),
+  `gen_heads.py <film module> <frames> <kind>` writes the heads and poses files for packing, `gen_fish.py` renders their
+  fishing sets, and `cove_shiny.py <frames root> <out.png> <family>` writes the Glimmer pairs and a check picture.
 - `brick.py`, `brick_film.py`, `brick_fish.py`, `brick_heads.py`: Brickling and Chimnipede, with a rig of their own (a row of
   bricks). `brick_heads.py <frames> <kind>` writes what the packer needs; pack with `POSES=<frames>/<kind>-poses.json`.
 - `seal.py`, `seal_film.py`, `seal_fish.py`, `seal_heads.py`: Frostlet and Glaciseal (belly scoot, flipper slap), packed the same way.
