@@ -87,7 +87,8 @@ def test_emotes_and_picking_only_caught_critters(cw):
     cw.step(w, 1.0, 0.1, 1920)
     assert w.state in ("walk", "idle")
     assert cw.heard(crowd, "kick:5", "Moss", "!walker Moplet", 1.0, s) == "not caught"
-    community.save_json(cw.JOURNALS.path, {"keepers": {"kick:5": {"v": format(1 << 1, "x"), "g": ""}}})
+    community.save_json(cw.JOURNALS.path, {"season": community.SEASON,
+                                             "keepers": {"kick:5": {"v": format(1 << 1, "x"), "g": ""}}})
     assert cw.heard(crowd, "kick:5", "Moss", "!walker Moplet", 2.0, s) == "picked"
     assert w.num == 1 and cw.PICKS.rows["kick:5"]["num"] == 1
     assert cw.heard(crowd, "kick:5", "Moss", "!walker Moplet Glimmer", 3.0, s) == "not caught"

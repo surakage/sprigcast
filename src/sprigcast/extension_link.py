@@ -612,6 +612,8 @@ class Link:
                       ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"),
                       ("canopy_quiz", "canopy_quiz-wins.json"),
                       *((kind, f"{kind}.json") for kind in GAME_BOARDS))}
+            if not community.in_season(files["critter_catch"]):  # (user 2026-12-25) all start as new: an older
+                files["critter_catch"] = {}  # file's catches aren't shown (Critter Catch empties it when it loads)
             text = snapshot(on, files, monthly, live)
             if text != self._last_snapshot:
                 self._last_snapshot = text

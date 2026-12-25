@@ -33,7 +33,7 @@ def test_only_twitch_journals():
 
 
 def test_jobs_send_only_what_changed(monkeypatch):
-    files = {"critter-catch.json": {"keepers": {"twitch:1": {"name": "Ann", "v": "2", "g": "", "month": 1}}}}
+    files = {"critter-catch.json": {"season": 2, "keepers": {"twitch:1": {"name": "Ann", "v": "2", "g": "", "month": 1}}}}
     monkeypatch.setattr(ext.community, "account_file", lambda name: name)  # (the signed-in account's file)
     monkeypatch.setattr(ext.community, "load_json", lambda path: files.get(path, {}))
     link = ext.Link()

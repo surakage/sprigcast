@@ -130,7 +130,7 @@ PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishmen
                                             "chat_walkers": ("jump", "wave", "dance", "sleep", "cheer", "run", "guard",
                                                              "dodge", "punch", "wins", "champions", "starter", "critter", "moves",
                                                              "swap", "critters"),
-                                            "critter_catch": ("critters",),
+                                            "critter_catch": ("critters", "starter"),
                                             "video_requests": ("skip",), "tier_vote": ("tier",),
                                             "picture_peek": ("peek",), "letter_race": ("letters", "nope"),
                                             "pond_cast": ("pond", "reel", "fishhelp", "dex", "fishdex",

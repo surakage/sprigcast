@@ -82,6 +82,7 @@ def test_growing_into_a_form_already_owned_keeps_the_higher_level(tmp_path):
 
 def test_old_walker_picks_carry_over_only_when_caught(tmp_path):
     p = fresh(tmp_path)
+    p.carried = False  # (a file from before the fresh start counts as carried: old picks never come back)
     picks = {"twitch:1": {"name": "Fern", "num": 83, "g": False}, "twitch:2": {"name": "Ash", "num": 10, "g": False},
              "house:0": {"name": "Moss", "num": 10, "g": False}}
     moved = p.carry_over(picks, lambda key, num, glimmer: key == "twitch:1")
