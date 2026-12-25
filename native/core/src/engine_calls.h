@@ -68,7 +68,7 @@ SC_API int sc_engine_source_rest(sc_engine *engine, uint64_t id, double after_s)
                     engine->spare.erase(found);
                 }
             }
-            if (last.how.width > 0) sc::still_pack(last.data.data(), last.data.size(), last.packed);
+            if (last.how.width > 0 && last.data.size()) sc::still_pack(last.data.data(), last.data.size(), last.packed);
             std::vector<uint8_t>().swap(last.data);
             last.keep = true;
             const double wait = std::min(after_s, 86400.0) * static_cast<double>(qpf());
@@ -90,8 +90,9 @@ SC_API int sc_engine_source_rest(sc_engine *engine, uint64_t id, double after_s)
         if (!rest.pic.packed.empty()) sc::still_unpack(rest.pic.packed, rest.pic.data);  // (not on the frame thread)
         rest.pic.keep = true;
         std::lock_guard<std::mutex> lock(engine->state);
-        if (!engine->uploads.count(id) && !engine->draws.count(id) && !engine->forgets.count(id))
-            engine->uploads[id] = std::move(rest.pic);
+        if (engine->uploads.count(id) || engine->draws.count(id) || engine->forgets.count(id)) return SC_OK;
+        if (rest.list.count >= 0) engine->draws[id] = std::move(rest.list);
+        else engine->uploads[id] = std::move(rest.pic);
         return SC_OK;
     });
 }

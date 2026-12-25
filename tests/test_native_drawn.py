@@ -214,11 +214,11 @@ def test_a_sleeping_plugin_that_keeps_its_picture_rests_in_the_engine():
 
     bridge = native_bridge.NativeCanvases.__new__(native_bridge.NativeCanvases)
     bridge.engine, bridge.failed = Engine(), False
-    bridge._arts, bridge._last_upload, bridge._media = {}, {"card": 1.0, "gone": 1.0}, {"video": object()}
+    bridge._arts, bridge._last_upload, bridge._media = {"drawn": {}}, {"card": 1.0, "gone": 1.0}, {"video": object()}
     bridge._resting, bridge._media_sizes, bridge._held = set(), {}, set()
-    for source_id in ("card", "gone", "video", "never sent"):
+    for source_id in ("card", "gone", "drawn", "video", "never sent"):
         bridge.rest(source_id)
-    assert calls == [("rest", "card", native_bridge.REST_AFTER_S), ("rest", "gone", native_bridge.REST_AFTER_S)]
+    assert calls == [("rest", source_id, native_bridge.REST_AFTER_S) for source_id in ("card", "gone", "drawn")]
     bridge.forget_gone(["card", "video"])
     del calls[:]
     for source_id in ("card", "gone", "video", "card"):
