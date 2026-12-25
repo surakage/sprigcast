@@ -123,6 +123,8 @@ def main():
     for name, d in todo.items():
         V, A = posed[name]
         m.face.update({k: d["p"].get(k, v) for k, v in dict(look=(0, 0), blink=0, eyes="open", mouth="shut").items()})
+        if kind == "napapotamus" and m.face["eyes"] == "open":  # it sleep-walks, so it fishes asleep too
+            m.face["eyes"] = "shut"
         V2 = ((V - ctr) @ M.T + shift + [0, 0, d['hop']]).astype(np.float32)
         Rh, th_ = d["G"]["head"]
         g = (Rh @ m.mouth_at + th_ + [0, 0, d["dz"]] - ctr) @ M.T + shift + [0, 0, d["hop"]]
