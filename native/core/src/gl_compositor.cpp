@@ -1254,8 +1254,6 @@ int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint
     }
     person_rest(dev);   // the Background filter's person finder, once no picture has used it for a while
     face_art_rest(dev, seconds_steady());
-    for (auto it = dev.comp.shaded.begin(); it != dev.comp.shaded.end();)  // as compositor.cpp trim_staging
-        it = seconds_steady() - it->second.used >= SHADED_KEPT_S ? dev.comp.shaded.erase(it) : std::next(it);
     face_collect(dev);  // the face finder's copies the card has finished, before drawing new ones
     set_compositor_state(dev);
     Renderer r(dev, *snap, time);
