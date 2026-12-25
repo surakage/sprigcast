@@ -1496,7 +1496,7 @@ def _glints(d, side: int, x: float, y: float, r: float, turn: float, size: float
 def _halo(d, key: str, picture, x: float, y: float, floor: float, k: float, seen: float) -> None:
     """A round light about (x, y), k times its size, flattened so it never reaches the picture's bottom edge."""
     wide = picture.width() * k
-    high = min(wide, 2 * (floor + FLOOR - 2 - y))
+    high = min(wide, 2 * (floor + FLOOR - 4 - y))
     if seen <= 0.0 or high <= 0.0:
         return
     d.save()
@@ -1559,7 +1559,7 @@ def _evolve(d, w: Walker, side: int, right: bool, x: float, floor: float, now: f
         _halo(d, f"walker-spark:{side}", _spark_picture(side), x, middle, floor, 1.4 + 1.6 * p, 1 - p)
         ring = _ring_picture(side)
         wide = side * (0.6 + 3.0 * (1 - (1 - p) ** 2))
-        high = min(wide * 0.26, 2 * (FLOOR - 2))  # (flatter as it widens: it stays on the ground, inside the picture)
+        high = min(wide * 0.26, 2 * (FLOOR - 7))  # (flatter as it widens: it stays on the ground, inside the picture)
         d.save()
         d.opacity(1 - p)
         d.image(f"walker-ring:{side}", ring, x - wide / 2, floor - high / 2, wide, high)
