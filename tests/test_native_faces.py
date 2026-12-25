@@ -126,7 +126,11 @@ def test_steady_on_a_still_face(lib, astronaut):
     for i in range(20):
         noisy = astronaut.copy()
         noisy[..., :3] = np.clip(noisy[..., :3] + rng.normal(0, 4, noisy[..., :3].shape), 0, 255).astype(np.uint8)
-        (face,) = native_faces.look(noisy, source=14, at=i / 15, lib=lib)
+        faces = native_faces.look(noisy, source=14, at=i / 15, lib=lib)
+        if i == 0:  # a new face is shown from its second look on, once checked where its mesh is
+            assert faces == []
+            continue
+        (face,) = faces
         if i >= 5:
             eyes.append([*face["eyes"][0], *face["eyes"][1]])
     e = np.array(eyes)
@@ -144,7 +148,10 @@ def test_follows_a_moving_face(lib, astronaut):
     ids = set()
     for i in range(8):
         moved = np.roll(astronaut, i * 4, axis=1)
-        (face,) = native_faces.look(moved, source=16, at=i / 15, lib=lib)
+        faces = native_faces.look(moved, source=16, at=i / 15, lib=lib)
+        if i == 0:
+            continue
+        (face,) = faces
         ids.add(face["id"])
     assert len(ids) == 1, "the same face keeps its number"
     assert face["speed"][0] > 0, "moving right"
@@ -305,3 +312,50 @@ def test_scene_zero_is_the_newest_look(lib, astronaut):
     when = ctypes.c_double()
     assert lib.sc_faces_get(18, 0, 1e9, out, 2, ctypes.byref(when)) == 1
     assert lib.sc_faces_get(18, 12345, 1e9, out, 2, ctypes.byref(when)) == 0  # never looked at on that canvas
+
+
+def test_no_face_hangs_where_one_left(lib, astronaut):
+    """User, 0.7 test build 4: moving off camera left the filter floating where the face was (a "mirage")."""
+    gone = astronaut.copy()
+    gone[20:170, 100:230, :3] = gone[20:170, 100:230, :3].mean(axis=(0, 1)).astype(np.uint8)  # the head covered
+    for i in range(10):
+        assert len(native_faces.look(astronaut, detail=True, source=19, at=i / 15, lib=lib)) == (i > 0)
+    assert native_faces.look(gone, detail=True, source=19, at=10 / 15, lib=lib) == []  # gone on the first look
+
+
+def test_walks_out_of_the_picture(lib, astronaut):
+    h, w = astronaut.shape[:2]
+    seen = []
+    for i in range(30):
+        moved = np.zeros_like(astronaut)
+        dx = i * w // 20
+        moved[:, dx:] = astronaut[:, :w - dx] if dx < w else 0
+        seen.append(len(native_faces.look(moved, detail=True, source=20, at=i / 15, lib=lib)))
+    assert seen[:2] == [0, 1] and seen[-1] == 0 and seen[-12:] == [0] * 12
+
+
+def test_a_far_face_stays_followed(lib, astronaut):
+    """The once-a-second check looks where the mesh is, so a face too small for the whole picture's look stays."""
+    from PIL import Image
+
+    h, w = astronaut.shape[:2]
+    pic = Image.fromarray(astronaut)
+    found = []
+    for i in range(40):
+        z = max(0.45, 1 - i * 0.05)  # her face down to about a tenth of the picture wide
+        small = pic.resize((int(w * z), int(h * z)))
+        frame = Image.new("RGBA", (w, h), (90, 90, 90, 255))
+        frame.paste(small, ((w - small.width) // 2, (h - small.height) // 2))
+        found.append(len(native_faces.look(np.ascontiguousarray(np.asarray(frame)), detail=True, source=21,
+                                           at=i / 15, lib=lib)))
+    assert found == [0] + [1] * 39
+
+
+def test_nothing_shown_until_checked(lib, astronaut):
+    """User, 0.7 test build 4: a filter "attached to my body" walking past. A new face is shown only once the finder
+    has also seen a face where its mesh is, so a passing body, shirt or chair is never shown even for a look."""
+    rng = np.random.default_rng(5)
+    for i in range(20):  # noise the finder may take for a face now and then
+        noise = rng.integers(0, 256, astronaut.shape, dtype=np.uint8)
+        noise[..., 3] = 255
+        assert native_faces.look(noise, detail=True, source=22, at=i / 15, lib=lib) == []
