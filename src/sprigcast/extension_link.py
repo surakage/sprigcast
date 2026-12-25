@@ -20,15 +20,21 @@ Walkers leaf):
     every 10 s  live or not, when it changed: Next Stream's times, so the extension shows them offline too
     every 10 s  live or not, when it changed: which of these are on in SprigCast and the step that turns the others on
                 (setup_now), for the streamer's own Configure page on Twitch. Viewers never get it.
+While live, all of that goes over one link to the helper (a WebSocket that sleeps between messages: user
+2026-12-25 "lets fix it", the calls above took ~9,000 of the free plan's 100,000 a day each 4-hour stream). The
+helper says "waiting" when viewers did something, and only then are their picks and acts taken (and every five
+minutes anyway). Off air, or with an older helper that has no link, the calls go as before.
 The calls run on a helper thread. The key is kept like your other keys (encrypted on Windows). Nothing viewers see is
 sent off air, and nothing else is sent.
 """
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import logging
+import random
 import re
 import threading
 import time
@@ -72,6 +78,15 @@ COMMAND_ROWS = 40
 COMMAND_TEXT = 80
 ACORN_PER_ROUND = 100  # viewers' Acorn Toss parts (Pouch, medals, Stamp Card) in one round (the helper's most)
 RANKS_PER_ROUND = 800  # viewers' points sent in one round at most (the rest go 5 s later)
+# The link (one WebSocket while live, instead of a call every few seconds)
+LINK_POSTS = ("/v1/snapshot", "/v1/journals", "/v1/commands", "/v1/points", "/v1/setup", "/v1/extras",
+              "/v1/schedule", "/v1/pictures", "/v1/told")
+LINK_FIRST_WAIT_S = 2.0
+LINK_MOST_WAIT_S = 300.0
+LINK_PING_S = 50  # keeps home routers from dropping it; answered by the helper without waking it
+LINK_TRIES = 3  # no hello this many times in a row: an older helper without the link, or no internet
+LINK_RECHECK_S = 600.0  # then the calls go as before, and the link is tried again this much later
+PICKS_FALLBACK_S = 300.0  # with the link up, picks and acts are taken when the helper says they wait (and this often)
 
 
 def _post(path: str, auth: str, body: Any = None, method: str = "POST", timeout: float = 10.0) -> dict:
@@ -467,6 +482,11 @@ class Link:
         self._busy = threading.Lock()
         self._missing: set[str] = set()  # helper paths that answered 404 (an older helper): not sent this run
         self.picks: list[dict] = []  # collected, for the plugin to apply (appended on a helper thread)
+        self.link = None  # the LinkSocket while live (made on the UI thread)
+        self.link_up = False  # the helper said hello on it: posts go there (read on the helper thread too)
+        self._waiting = False  # the helper said picks or acts wait
+        self._link_off_until = 0.0  # (monotonic) no link before this: it didn't come up, the calls go as before
+        self._socket_factory = None  # (tests)
 
     def auth(self) -> str:
         if self._auth is None:
@@ -536,8 +556,12 @@ class Link:
         now = time.monotonic() if now is None else now
         send_snapshot = now - self._snapshot_at >= SNAPSHOT_EVERY_S
         acting = bool(on & {*ACTS_KINDS, REQUESTS})
-        take_picks = (("chat_walkers" in on and now - self._picks_at >= PICKS_EVERY_S)
-                      or (acting and now - self._picks_at >= ACTS_EVERY_S))
+        if self.link_up:  # the helper says when something waits: no call every few seconds
+            take_picks = (bool(on & {"chat_walkers", *ACTS_KINDS, REQUESTS})
+                          and (self._waiting or now - self._picks_at >= PICKS_FALLBACK_S))
+        else:
+            take_picks = (("chat_walkers" in on and now - self._picks_at >= PICKS_EVERY_S)
+                          or (acting and now - self._picks_at >= ACTS_EVERY_S))
         if not (send_snapshot or take_picks):
             return
         if not self._busy.acquire(blocking=False):
@@ -546,10 +570,54 @@ class Link:
             self._snapshot_at = now
         if take_picks:
             self._picks_at = now
+            self._waiting = False
         from sprigcast.core import workers
 
         workers.run(lambda: self._round(auth, set(on), dict(monthly), send_snapshot, take_picks, live),
                     name="extension-link")
+
+    # The link -----------------------------------------------------------------------------------------------------
+
+    def keep_link(self, live: bool) -> None:
+        """On the UI thread each round: the link is open while live (and paired, with a helper that has it)."""
+        want = live and bool(self.auth()) and time.monotonic() >= self._link_off_until
+        if want and self.link is None:
+            self.link = LinkSocket(self, self._socket_factory)
+            self.link.start()
+        elif not want and self.link is not None:
+            link, self.link = self.link, None
+            self.link_up = False
+            link.stop()
+
+    def _link_hello(self) -> None:
+        self.link_up = True
+        self._resend_all()  # anything sent while it was going down goes again, once
+        log.info("twitch extension: linked (one connection while live)")
+
+    def _link_down(self, code: int, said_hello: bool) -> None:
+        self.link_up = False
+        if code == 4401:  # unpaired, or the key changed
+            self.status = "not connected: get a new code from the extension's setup page"
+            self._auth = ""
+            self.keep_link(False)
+        elif not said_hello and self.link is not None and self.link.tries >= LINK_TRIES:
+            # an older helper (no /v1/link yet) or no internet: the calls go as before, nothing is lost
+            self._link_off_until = time.monotonic() + LINK_RECHECK_S
+            log.info("twitch extension: the link didn't come up (an older helper, or no internet); calls as before")
+            self.keep_link(False)
+
+    def _link_waiting(self) -> None:
+        """The helper says viewers did something: taken on the next round (look() runs every few seconds)."""
+        self._waiting = True
+
+    def _link_post(self, path: str, body: Any) -> bool:
+        """A post over the link, if it's up (any thread): True when it went that way."""
+        link = self.link
+        if not (self.link_up and link is not None and path in LINK_POSTS):
+            return False
+        text = body.decode() if isinstance(body, bytes) else json.dumps(body, separators=(",", ":"))
+        link.post(path, text)
+        return True
 
     def schedule_due(self, now: float) -> bool:
         return "/v1/schedule" not in self._missing and now - self._schedule_at >= SETUP_EVERY_S
@@ -571,6 +639,8 @@ class Link:
         round)."""
         auth = self.auth()
         if not auth or not told or "/v1/told" in self._missing:
+            return
+        if self._link_post("/v1/told", {"told": dict(list(told.items())[:50])}):
             return
         from sprigcast.core import workers
 
@@ -703,6 +773,12 @@ class Link:
 
     def _sent_nothing(self) -> None:
         """Everything goes again next round (after pairing, or a round that didn't go through)."""
+        self._resend_all()
+        self._setup_at = time.monotonic() + SETUP_RETRY_S - SETUP_EVERY_S  # (off air too, so not every few seconds)
+
+    def _resend_all(self) -> None:
+        """What viewers see goes again next round (the link came up: a post or two may have been lost on the
+        last one as it went down)."""
         self._last_snapshot, self._last_journals, self._last_commands, self._last_ranks = "", {}, "", {}
         self._last_levels, self._last_setup = {}, {}
         self._last_pond = {}
@@ -712,7 +788,6 @@ class Link:
 
         acorn_extras.mark_all()
         self._last_extras, self._last_schedule, self._last_pictures = "", None, ""
-        self._setup_at = time.monotonic() + SETUP_RETRY_S - SETUP_EVERY_S  # (off air too, so not every few seconds)
 
     def _round(self, auth: str, on: set[str], monthly: dict[str, bool], send_snapshot: bool,
                take_picks: bool, live: dict | None = None) -> None:
@@ -723,6 +798,8 @@ class Link:
         try:
             for path, body, method in jobs():
                 if path in self._missing:
+                    continue
+                if method == "POST" and self._link_post(path, body):
                     continue
                 try:
                     answer = _post(path, auth, body, method)
@@ -862,6 +939,141 @@ def pictures_text(pictures: dict[str, str], memes: dict[str, str] | None = None)
             out[into][key] = url
             size += len(key) + len(url) + 8
     return json.dumps(out, separators=(",", ":"))
+
+
+def _link_url(auth: str) -> str:
+    channel = auth.split(".", 1)[0]
+    return EBS.replace("https://", "wss://", 1).replace("http://", "ws://", 1) + f"/v1/link?channel={channel}"
+
+
+class LinkSocket:
+    """The link's one WebSocket (UI thread): key first, then posts; a ping every LINK_PING_S; again with a growing,
+    jittered wait when it drops. Posts may come from the helper thread: they're handed to the UI thread."""
+
+    def __init__(self, owner: Link, factory=None):
+        from PySide6.QtCore import QObject, QTimer, Signal
+
+        class _Relay(QObject):
+            out = Signal(str)
+
+        self.owner = owner
+        self._factory = factory
+        self.socket = None
+        self.tries = 0  # opens in a row without a hello
+        self._hello = False
+        self._wanted = False
+        self._wait = LINK_FIRST_WAIT_S
+        self._up_at = 0.0
+        self._heard_at = 0.0
+        self._relay = _Relay()
+        self._relay.out.connect(self._send_text)  # queued when emitted from another thread
+        self._retry = QTimer(singleShot=True)
+        self._retry.timeout.connect(self._open)
+        self._ping = QTimer(interval=LINK_PING_S * 1000)
+        self._ping.timeout.connect(self._send_ping)
+
+    def start(self) -> None:
+        self._wanted = True
+        self._open()
+
+    def _open(self) -> None:
+        if not self._wanted:
+            return
+        self._drop_socket()
+        if self._factory is not None:
+            socket = self._factory()
+        else:
+            from PySide6.QtWebSockets import QWebSocket
+
+            socket = QWebSocket()
+        from PySide6.QtCore import QUrl
+
+        self.socket = socket
+        self._hello = False
+        self.tries += 1
+        socket.connected.connect(lambda s=socket: self._connected(s))
+        socket.disconnected.connect(lambda s=socket: self._closed(s))
+        socket.textMessageReceived.connect(lambda text, s=socket: self._text(s, text))
+        socket.open(QUrl(_link_url(self.owner.auth())))
+
+    def _connected(self, socket) -> None:
+        if socket is self.socket:
+            key = self.owner.auth().split(".", 1)[-1]
+            socket.sendTextMessage(json.dumps({"type": "key", "key": key}))  # first: never in the URL
+            self._heard_at = time.monotonic()
+            self._ping.start()
+
+    def _text(self, socket, text: str) -> None:
+        if socket is not self.socket:
+            return
+        self._heard_at = time.monotonic()
+        if text == "pong":
+            return
+        try:
+            message = json.loads(text)
+        except ValueError:
+            return
+        kind = message.get("type") if isinstance(message, dict) else None
+        if kind == "hello":
+            self._hello, self.tries, self._up_at = True, 0, time.monotonic()
+            self.owner._link_hello()
+        elif kind == "waiting":
+            self.owner._link_waiting()
+        elif kind == "error":
+            log.info("twitch extension: the helper didn't take %s over the link (%s)",
+                     str(message.get("path") or "the key")[:30], message.get("status") or message.get("error"))
+
+    def _closed(self, socket) -> None:
+        if socket is not self.socket:
+            return
+        code = int(socket.closeCode()) if hasattr(socket, "closeCode") else 0
+        said_hello = self._hello
+        if self._up_at and time.monotonic() - self._up_at >= 2 * LINK_PING_S:
+            self._wait = LINK_FIRST_WAIT_S  # it stayed up a while: the wait starts over
+        self._up_at = 0.0
+        self._drop_socket()
+        self.owner._link_down(code, said_hello)
+        if not self._wanted:
+            return
+        if code == 4409:
+            log.info("twitch extension: another SprigCast with this channel's key took the link")
+            self._wait = LINK_MOST_WAIT_S  # don't fight over it: the other one keeps it, this one asks rarely
+        wait = self._wait * random.uniform(0.8, 1.2)
+        self._wait = min(self._wait * 2, LINK_MOST_WAIT_S)
+        self._retry.start(int(wait * 1000))
+
+    def _send_ping(self) -> None:
+        socket = self.socket
+        if socket is None:
+            return
+        if self._heard_at and time.monotonic() - self._heard_at > 2 * LINK_PING_S + 5:
+            log.info("twitch extension: no answer on the link, connecting again")  # (after sleep or a new network)
+            self._closed(socket)
+            return
+        socket.sendTextMessage("ping")
+
+    def post(self, path: str, text: str) -> None:
+        self._relay.out.emit(json.dumps({"type": "post", "path": path, "body": text}, separators=(",", ":")))
+
+    def _send_text(self, text: str) -> None:
+        if self.socket is not None and self._hello:
+            self.socket.sendTextMessage(text)
+
+    def _drop_socket(self) -> None:
+        self._ping.stop()
+        socket, self.socket = self.socket, None
+        if socket is not None:
+            for signal in (socket.connected, socket.disconnected, socket.textMessageReceived):
+                with contextlib.suppress(RuntimeError, TypeError):  # (none left to let go of)
+                    signal.disconnect()
+            socket.close()
+            if hasattr(socket, "deleteLater"):
+                socket.deleteLater()
+
+    def stop(self) -> None:
+        self._wanted = False
+        self._retry.stop()
+        self._drop_socket()
 
 
 LINK = Link()
@@ -1072,6 +1284,7 @@ def look(api) -> None:
         if "next_stream" in found and (ns := _loaded("next_stream")) is not None:
             times = ns.schedule({**ns.NextStreamSource.defaults, **found["next_stream"]})
         LINK.send_schedule(times, now)
+    LINK.keep_link(live_for_viewers() is not None)
     if live_for_viewers() is None:  # a Test Only stream isn't live for viewers
         acts = LINK.take_acts()
         paid = [a for a in acts if int(a.get("bits") or 0) > 0]
