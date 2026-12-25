@@ -588,11 +588,13 @@ def test_a_paired_app_that_sends_no_name_leaves_under_its_paired_name(caplog, mo
     import time
     from types import SimpleNamespace
 
+    from PySide6.QtWebSockets import QWebSocketProtocol
+
     from sprigcast.app import control_server as cs
 
     class Socket:
         def closeCode(self):
-            return 1000
+            return QWebSocketProtocol.CloseCode(1001)  # the real socket answers with an enum int() refuses
 
         def deleteLater(self):
             pass
@@ -611,6 +613,7 @@ def test_a_paired_app_that_sends_no_name_leaves_under_its_paired_name(caplog, mo
         cs.ControlServer._gone(server, socket)
     line = next(r.getMessage() for r in caplog.records if "disconnected after" in r.getMessage())
     assert line.startswith("control: Streamer.bot (an OBS-style app) disconnected after")
+    assert "(close code 1001)" in line
 
 
 def test_a_place_that_drops_tries_again_and_comes_back_says_so_on_both_doors():
