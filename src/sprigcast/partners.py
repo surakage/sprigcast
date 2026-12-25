@@ -637,6 +637,38 @@ def swap_line(key: str, name: str, text: str) -> str:
     return f"{name}: {PARTNERS.swap(key, out, new)}"
 
 
+GUIDE_URL = "https://sprigcast.slothbloom.com/critters"  # the guide's pages are the critters' names, lower case (Ivy)
+GUIDE = "{name}, every Village Critter is in the critter guide: {link}"
+GUIDE_ONE = "{name}, here's {critter} in the critter guide: {link}"
+GUIDE_UNKNOWN = "{name}, there's no critter by that name. They're all in the critter guide: {link}"
+GUIDE_SAY_S = 10.0
+_GUIDED: dict[str, float] = {}  # key -> when their !critters was answered
+
+
+def guide_link(num: int | None = None) -> str:
+    """The critter guide on the website, or one critter's own page."""
+    row = _row(num) if num else None
+    return f"{GUIDE_URL}/{row[1].lower()}" if row else GUIDE_URL
+
+
+def guide_line(key: str, name: str, wanted: str = "") -> str:
+    """!critters [name or number] (user 2026-12-25: "also link the site to a command and extension"). "" when this
+    viewer was answered in the last GUIDE_SAY_S: Chat Walkers and Critter Catch both hear it, and one answers."""
+    now = time.monotonic()
+    if now - _GUIDED.get(key, -1e9) < GUIDE_SAY_S:
+        return ""
+    if len(_GUIDED) > 500:
+        _GUIDED.clear()
+    _GUIDED[key] = now
+    wanted = str(wanted or "").strip()
+    if not wanted:
+        return community.words(GUIDE, name=name, link=guide_link())
+    num = find(wanted.lower().removesuffix("glimmer"))
+    if num is None:
+        return community.words(GUIDE_UNKNOWN, name=name, link=guide_link())
+    return community.words(GUIDE_ONE, name=name, critter=name_of(num), link=guide_link(num))
+
+
 def _stream_start() -> float | None:
     """When the stream viewers see started, on the wall clock (None off air or on a Test Only stream)."""
     try:
