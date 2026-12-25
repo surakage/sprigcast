@@ -111,6 +111,14 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
 
         return str(walker_arena.extension_move(walker_arena.ARENA, key, str(act.get("round", "")),
                                                str(act.get("move", "")), time.monotonic()))[:60]
+    if kind == "swap":  # a partner's move swapped for one it has unlocked: free, kept with the viewer's partner
+        if "chat_walkers" not in found:
+            return "Chat Walkers isn't on right now."
+        from sprigcast import extension_link, partners
+
+        text = str(partners.swap(key, str(act.get("out", "")), str(act.get("in", ""))))[:60]
+        extension_link.LINK.partners_soon()  # their card shows the new four on the next round
+        return text
     part = PART_OF.get(kind)
     if part is None:
         return ""

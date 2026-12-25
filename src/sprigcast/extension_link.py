@@ -587,6 +587,10 @@ class Link:
         workers.run(lambda: self._round(auth, set(on), dict(monthly), send_snapshot, take_picks, live),
                     name="extension-link")
 
+    def partners_soon(self) -> None:
+        """A viewer's partner just changed by their own tap: it goes with the next round, not in PARTNERS_EVERY_S."""
+        self._partners_at = float("-inf")
+
     def schedule_due(self, now: float) -> bool:
         return "/v1/schedule" not in self._missing and now - self._schedule_at >= SETUP_EVERY_S
 

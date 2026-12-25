@@ -493,6 +493,7 @@ test("a viewer picks one starter critter once, sees their own partner, and trigg
   assert.equal((await pick({ num: 1, starter: true })).status, 409);  // once only
   // its battle side rides along; anything misshapen is left out, never the whole partner
   const battle = { type: "Ember / Stone", stats: [55, 60, 40, 65], moves: [["Tackle", "Plain", "strike", 40], ["Ember Nip", "Ember", "strike", 45]],
+                   learned: [["Tackle", "Plain", "strike", 40], ["Ember Nip", "Ember", "strike", 45], ["Quick Step", "Plain", "swift", 0]],
                    bond: 3, touch: "sparkle" };
   await call(env, "/v1/points", { method: "POST", token: sprig, body: { viewers: {},
     partners: { 7: { ...partner, ...battle, moves: [...battle.moves, ["<i>", "Ember", "strike", 1], "x"] },
@@ -515,6 +516,13 @@ test("a viewer picks one starter critter once, sees their own partner, and trigg
   assert.equal((await call(env, "/v1/act", { method: "POST", token: lark, body: { kind: "move", round: "1234-1", move: "Ember Nip" } })).status, 200);
   assert.deepEqual((await (await call(env, "/v1/picks", { token: sprig })).json()).acts.map((a) => [a.kind, a.round, a.move]),
     [["move", "1234-1", "Ember Nip"]]);
+  // swapping a move is free and needs two different move names
+  const dove = await jwt({ role: "viewer", user_id: "12" });
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: dove, body: { kind: "swap", out: "Tackle", in: "Tackle" } })).status, 409);
+  const crow = await jwt({ role: "viewer", user_id: "13" });
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: crow, body: { kind: "swap", out: "Tackle", in: "Quick Step" } })).status, 200);
+  assert.deepEqual((await (await call(env, "/v1/picks", { token: sprig })).json()).acts.map((a) => [a.kind, a.out, a.in]),
+    [["swap", "Tackle", "Quick Step"]]);
   // Send Partner is free: it goes to SprigCast marked, and Bits can't be spent on it
   const moth = await jwt({ role: "viewer", user_id: "9" });
   assert.equal((await call(env, "/v1/act", { method: "POST", token: moth, body: { kind: "catch", partner: true } })).status, 200);

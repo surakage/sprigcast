@@ -494,6 +494,12 @@ function partnerSide(p) {
   const stats = Array.isArray(p.stats) ? p.stats : [];
   const moves = Array.isArray(p.moves) ? p.moves : [];
   if (!types.length && !stats.length && !moves.length) return "";
+  const using = new Set(moves.map(([name]) => name));
+  const spare = (Array.isArray(p.learned) ? p.learned : []).filter(([name]) => !using.has(name));  // unlocked, not in its four
+  const swapIn = spare.some(([name]) => name === state.swapIn) ? state.swapIn : "";
+  const moveKind = (type, kind, power) => el("span", { class: "move-kind" },
+    type === "Plain" ? el("i", {}) : el("img", { src: `types/${String(type).toLowerCase()}.svg`, alt: type, title: type }),
+    el("small", {}, kind === "strike" ? `${MOVE_KINDS.strike} ${power}` : MOVE_KINDS[kind] || kind));
   return el("div", { class: "partner-side" },
     el("div", { class: "types" }, types.map(typeBadge),
       Number.isInteger(p.bond) ? el("small", { class: "chip bond", title: BOND_TOUCHES[p.touch] || "" }, `Bond ${p.bond}`) : ""),
@@ -501,9 +507,18 @@ function partnerSide(p) {
     stats.length ? el("ul", { class: "stat-row" }, stats.map((value, i) =>
       el("li", {}, el("small", { class: "quiet" }, STAT_NAMES[i]), el("b", {}, `${value}`)))) : "",
     moves.length ? el("ul", { class: "menu moves" }, moves.map(([name, type, kind, power]) => el("li", {},
-      el("span", {}, name),
-      el("span", { class: "move-kind" }, type === "Plain" ? el("i", {}) : el("img", { src: `types/${String(type).toLowerCase()}.svg`, alt: type, title: type }),
-        el("small", {}, kind === "strike" ? `${MOVE_KINDS.strike} ${power}` : MOVE_KINDS[kind] || kind))))) : "");
+      el("span", {}, name), moveKind(type, kind, power)))) : "",
+    // Swap Moves (user 2026-12-25): a move it has unlocked can take the place of one of its four, for free
+    spare.length && !swapIn ? el("div", { class: "swap" }, el("small", { class: "quiet" }, "Learned, Not in Its Four"),
+      el("ul", { class: "menu moves" }, spare.map(([name, type, kind, power]) => el("li", {},
+        el("span", {}, name), moveKind(type, kind, power),
+        el("button", { type: "button", class: "pill swap-in", onclick: () => { state.swapIn = name; draw(); } }, "Swap In"))))) : "",
+    swapIn ? el("div", { class: "swap" }, el("b", {}, `Swap ${swapIn} in for which move?`),
+      el("div", { class: "move-buttons" }, moves.map(([name]) => el("button", { type: "button", class: "primary move", onclick: () => {
+        state.swapIn = "";
+        act({ kind: "swap", out: name, in: swapIn }, `Swapping ${swapIn} in…`);
+      } }, el("b", {}, name)))),
+      el("button", { type: "button", class: "pill quiet-pill", onclick: () => { state.swapIn = ""; draw(); } }, "Cancel")) : "");
 }
 
 function walkerHero() {

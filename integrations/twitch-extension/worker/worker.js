@@ -40,7 +40,7 @@
 //                            points ({"rank", "score", "points"}) and level when they shared their id
 //   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared);
 //                            {"num", "starter": true}: pick their starter critter, one of the snapshot's "starters"
-//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish" | "wheel" | "answer" | "move", ...}: a viewer's act
+//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish" | "wheel" | "answer" | "move" | "swap", ...}: a viewer's act
 //                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
 //                            "drawing" (Doodle Patch) also carries "picture", a data URL of the viewer's drawing (WebP
 //                            or PNG, at most MAX_DRAWING): kept under its own key, never in the act row, and taken
@@ -304,7 +304,7 @@ export class ChannelData {
   // Acorn Toss's part of each viewer (Pouch, medals, Stamp Card, Golden Acorns), one key each: {"p": [[item, n]],
   // "m": [[item, medal, throws]], "s": [in a row, goal, stamped today 0/1, a missed day to buy 0/1], "g": n}; null drops
   // Each viewer's partner critter (Starter Critters): {"key", "num", "glimmer", "level", "xp": [have, need], "next",
-  // "at", "type", "stats": [Health, Power, Guard, Speed], "moves": [[name, type, kind, power]], "bond", "touch"}, one
+  // "at", "type", "stats": [Health, Power, Guard, Speed], "moves": [[name, type, kind, power]], "learned": the same for every move it unlocked, "bond", "touch"}, one
   // key each; null drops it
   async mergePartners(viewers) {
     const puts = {};
@@ -325,6 +325,10 @@ export class ChannelData {
       if (Array.isArray(row.moves)) {
         kept.moves = row.moves.slice(0, 6).filter((m) => Array.isArray(m) && m.length === 4 && word(m[0]) && word(m[1])
                                                          && word(m[2]) && count(m[3]));
+      }
+      if (Array.isArray(row.learned)) {  // every move it has unlocked: the ones outside its four can be swapped in
+        kept.learned = row.learned.slice(0, 16).filter((m) => Array.isArray(m) && m.length === 4 && word(m[0]) && word(m[1])
+                                                              && word(m[2]) && count(m[3]));
       }
       if (count(row.bond)) kept.bond = row.bond;
       if (word(row.touch)) kept.touch = row.touch;
@@ -554,7 +558,7 @@ export class ChannelData {
     const part = kind === "boost" ? (BOOST_PARTS.includes(body.part) ? body.part : "")
       : { punish: "punishments", catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
           guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss", drawing: "doodle_patch",
-          wheel: "wheel_puzzle", answer: "canopy_quiz", move: "chat_walkers" }[kind];
+          wheel: "wheel_puzzle", answer: "canopy_quiz", move: "chat_walkers", swap: "chat_walkers" }[kind];
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
     const last = (await this.storage.get("actAt")) || {};
@@ -652,6 +656,12 @@ export class ChannelData {
       row.round = short(body.round, 24).replace(/[^0-9-]/g, "");
       row.move = short(body.move, 30);
       if (!row.round || !/^[a-z0-9 '_-]{1,30}$/i.test(row.move)) return "pick a move";
+    } else if (kind === "swap") {  // a partner's move swapped for one it has unlocked: free (SprigCast checks both)
+      if (bits) return "that one is free";
+      row.out = short(body.out, 30);
+      row.in = short(body.in, 30);
+      const move = /^[a-z0-9 '_-]{1,30}$/i;
+      if (!move.test(row.out) || !move.test(row.in) || row.out === row.in) return "pick two moves";
     } else if (kind === "guess") {
       row.word = short(body.word, 20).toLowerCase().replace(/[^a-z]/g, "");
       if (!row.word) return "type a word";
