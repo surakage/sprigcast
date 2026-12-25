@@ -224,6 +224,28 @@ def crash_notes_paused(platform: str | None = None):
                 pass
 
 
+def crash_notes_off_for_closing(platform: str | None = None) -> bool:
+    """Windows: no faulthandler notes from here to the end of the run, once the window has started closing.
+
+    Closing with the window's Close button wrote "Windows fatal exception: code 0x8001010d" at main.py's
+    app.exec() on every quit (Dew, 0.7 builds 3 and 4): COM's own handled "can't call out during an input call",
+    raised while UI Automation asks the closing window something (see crash_notes_paused). A normal quit then read
+    as a crash in crash.log and reports. A real crash while closing is still caught by SprigCast.exe's crash guard,
+    which writes the dump. True when the notes were on and are now off."""
+    import faulthandler
+
+    if (platform or sys.platform) != "win32" or not faulthandler.is_enabled():
+        return False
+    faulthandler.disable()
+    if _crash_file is not None:
+        try:
+            _crash_file.write("closing: crash notes off from here (the crash guard still writes a dump)\n")
+            _crash_file.flush()
+        except (OSError, ValueError):
+            pass
+    return True
+
+
 def crash_dumps_all_threads(platform: str | None = None) -> bool:
     """Whether a crash note lists every thread's stack, or only the crashing thread's (Windows).
 

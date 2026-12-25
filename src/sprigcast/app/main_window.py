@@ -4927,6 +4927,7 @@ class MainWindow(QMainWindow):
             (("plug", None), tt("Plugin store…"), self.open_plugin_store),
             (("plugleaf", None), tt("Your Plugins…"), lambda: self.open_plugins("yours"))])
         self._plugin_tool_actions: list = []
+        self._plugin_tools_shown = None  # a new list: its plugins' entries are added again when it opens
         self._plugins_menu.aboutToShow.connect(self._fill_plugin_tools)
         tools.aboutToShow.connect(self._name_plugins_entry)
         self._name_plugins_entry()
@@ -5004,13 +5005,18 @@ class MainWindow(QMainWindow):
     def _fill_plugin_tools(self) -> None:
         """Tools → Plugins: the entries that added plugins bring (register_tool), under Plugin store. Left as they are
         when the plugins' tools haven't changed, so screen readers keep the items they were told about."""
+        import shiboken6
+
         from sprigcast.app.menu_refresh import announce
 
         tools = list(plugin_hooks.tools())
-        if getattr(self, "_plugin_tools_shown", None) == tools:
+        alive = [a for a in self._plugin_tool_actions if shiboken6.isValid(a)]
+        if getattr(self, "_plugin_tools_shown", None) == tools and len(alive) == len(self._plugin_tool_actions):
             return
         self._plugin_tools_shown = tools
-        for action in self._plugin_tool_actions:
+        # (Dew, 0.7 test build 4: "Internal C++ object (QAction) already deleted" right after three plugins were
+        # added from the Store) an entry Qt has already deleted is skipped, so the new plugins' entries still come
+        for action in alive:
             self._plugins_menu.removeAction(action)
             action.deleteLater()
         self._plugin_tool_actions = []
@@ -5430,7 +5436,7 @@ class MainWindow(QMainWindow):
         edited = [(f"next:{c}", self.previews[c]) for c in self.engine.staged] if self.mode == "build" else []
         for key, preview in [*self.previews.items(), *edited]:
             if preview.isVisible():
-                r, dpr = preview.canvas_rect(), preview.devicePixelRatioF()
+                r, dpr = preview.canvas_rect(snap=False), preview.devicePixelRatioF()  # never from the last picture
                 aw, ah = preview.aspect  # zoomed in, never ask for more pixels than the canvas has
                 if _hybrid():  # each preview picture comes back off the card: at most 1280x720 of it
                     dpr *= min(1.0, HYBRID_PREVIEW[0] / max(1.0, r.width() * dpr),
@@ -6123,6 +6129,9 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         log.info("closing: %s", close_reason(user, QApplication.instance()))  # who ended this run, in the log
+        from sprigcast.app import logbook
+
+        logbook.crash_notes_off_for_closing()  # Windows: COM's handled 0x8001010d isn't a crash (Dew, 0.7 build 4)
         if tray is not None:
             tray.remove()
         if not getattr(self, "_forgetting", False):
@@ -13386,6 +13395,9 @@ class MainWindow(QMainWindow):
         # its five places in the summary).
         lines += [f"{line} (switched off {at // 3600}:{at // 60 % 60:02d}:{at % 60:02d} in)"
                   for at, line in getattr(session, "left", [])]
+        from sprigcast.output.stream import end_lines
+
+        lines = end_lines(lines)  # one "never connected" a place (report SC-VCHAVB)
         late = int(getattr(session, "late", 0) or 0)
         if late and seconds:  # (Dew, owner's build 20: "0 dropped" said nothing of 2,432 frames drawn late)
             from sprigcast.core.scene import drawing_fps

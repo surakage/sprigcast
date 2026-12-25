@@ -1193,6 +1193,7 @@ def test_a_practice_round_saves_gives_and_sends_nothing(plugin, monkeypatch):
     settings = {**plugin.WordBloomSource.defaults, "level_s": 30, "idle_pause": False}
     plugin.tick(settings, 0.0)
     assert plugin.GAME.level is None  # Only While Live: nothing plays off air...
+    card_before = plugin.view(0.5)
     plugin.practice(settings, 1.0)  # ...except a practice round
     level = plugin.GAME.level
     assert plugin._practicing() and level.daily == "2026-12-24" and plugin._answer()["practice"]
@@ -1208,7 +1209,8 @@ def test_a_practice_round_saves_gives_and_sends_nothing(plugin, monkeypatch):
     plugin.tick(settings, 40.0)  # time's up: the result shows, the practice's own
     assert plugin.view(40.5)["result"]["practice"] and plugin._practicing()
     plugin.tick(settings, 40.0 + plugin.PRACTICE_SHOW_S + 1)
-    assert not plugin._practicing() and plugin.GAME.state == "stopped" and plugin.GAME.number == 9
+    assert not plugin._practicing() and plugin.GAME.state == "stopped"
+    assert plugin.view(99.0) == card_before  # the card is exactly as it was
     assert not plugin.BOOK.rows and not plugin.BOOK.best and not plugin.BOOK.kept and plugin.BOOK.daily == ""
     assert not sent and not saved and not plugin.given and not chat
     # and a real stream afterwards still gets today's Daily Bloom first
@@ -1284,3 +1286,33 @@ def test_a_letter_for_bits_shows_for_everyone_and_is_kept_when_it_cannot_play(pl
     plugin._STATE["practice"] = True
     assert plugin.extension_boost("twitch:1", "Fern", "hint", 9.0)[0] is False
     plugin._STATE["practice"] = False
+
+
+def test_a_practice_round_plays_by_itself_off_air_and_puts_the_card_back(plugin, monkeypatch):
+    """Dew's PC check (2026-12-25): off air nobody is in chat, so stand-in players find words (no Leaves, nothing
+    saved); the clock is short and never waits for chat; and after it the game is exactly as it was, here a
+    finished game's result still showing."""
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: None)
+    saved = []
+    monkeypatch.setattr(plugin.BOOK, "save", lambda: saved.append(1))
+    monkeypatch.setattr(plugin, "FEED", SimpleNamespace(version=1, snapshot=lambda: (1, [])))
+    settings = {**plugin.WordBloomSource.defaults, "level_s": 600, "idle_pause": True, "idle_s": 5}
+    over = {"number": 4, "stars": 0, "found": 1, "rows": 9, "root": "flower", "top": [], "over": True}
+    plugin.GAME.state, plugin.GAME.result, plugin.GAME.number = "waiting", dict(over), 1
+    before = plugin.view(0.0)
+    plugin.practice(settings, 0.0)
+    level = plugin.GAME.level
+    assert level.ends - level.started == plugin.PRACTICE_S  # not the 10 minutes of the real game
+    now = 0.0
+    while plugin._practicing() and plugin.GAME.state == "playing" and now < 200:
+        now += 1.0
+        plugin.tick(settings, now)
+        assert not plugin.GAME.idle  # quiet chat doesn't hold a practice clock
+    names = {row["name"] for row in level.found.values()}
+    assert names == {name for name, _place in plugin.PRACTICE_PLAYERS}
+    assert level.earned() >= level.goal() and level.root not in level.found and len(level.found) < len(level.rows)
+    assert now == plugin.PRACTICE_S and plugin.view(now)["result"]["practice"]  # it ran out by itself
+    assert plugin.view(now)["result"]["stars"] >= 1
+    plugin.tick(settings, now + plugin.PRACTICE_SHOW_S + 1)
+    assert not plugin._practicing() and plugin.view(0.0) == before
+    assert not plugin.given and not saved and not plugin.said
