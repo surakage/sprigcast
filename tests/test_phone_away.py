@@ -11,6 +11,7 @@ import urllib.error
 
 import pytest
 from PySide6.QtCore import QObject, Signal
+from PySide6.QtWebSockets import QWebSocketProtocol
 from test_control_api import FakeHost, _collection, _qt
 
 from sprigcast.app import phone_away
@@ -78,7 +79,7 @@ class _Socket(QObject):
         pass
 
     def closeCode(self):
-        return self.code
+        return QWebSocketProtocol.CloseCode(self.code)  # as the real socket answers: an enum int() refuses
 
     def drop(self, code):
         self.code = code
