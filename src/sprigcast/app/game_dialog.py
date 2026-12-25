@@ -73,8 +73,10 @@ class GameCaptureDialog(CardDialog):
 
     def __init__(self, settings: dict[str, Any], windows: list, has_sound: bool, parent: QWidget | None = None,
                  list_windows: Callable[[], list] | None = None, grab=None):
-        super().__init__("Game Capture", parent, width=480)
-        self.add_close()  # (V1 mockup 46) the red ×
+        super().__init__("Game", parent, width=600)
+        from sprigcast.app.leaf_shell import LeafShell, leaf_name
+
+        shell = LeafShell(self, "game_capture")  # (0.8 flat, Petal set 11) the one leaf shape
         from sprigcast.app.live_stage import Switch
         from sprigcast.app.starter import BOX_HEIGHT, combo_style
 
@@ -83,7 +85,6 @@ class GameCaptureDialog(CardDialog):
         self.was_mode = str(settings.get("mode", "any"))
         self.show_all = False  # (user 2026-12-16 "recognizing games only") games only until Show All Windows
         self._last_pick = (self.was_mode, str(settings.get("title", "")), str(settings.get("process", "")))
-        pick = self.section(tt("What to Capture"))
         self.capture = WindowCombo(self._reload)
         self.capture.setStyleSheet(combo_style())
         self.capture.setFixedHeight(BOX_HEIGHT)
@@ -91,32 +92,36 @@ class GameCaptureDialog(CardDialog):
         self.capture.setCursor(Qt.CursorShape.PointingHandCursor)
         self.capture.setAccessibleName(tt("What to Capture"))
         self.capture.setMaxVisibleItems(12)
-        pick.addWidget(self.capture)
+        self.capture.setMinimumWidth(250)
+        shell.row(tt("Show"), self.capture)
         self.mode_note = QLabel()
         self.mode_note.setWordWrap(True)
         self.mode_note.setStyleSheet(theme.MUTED_STYLE + "; font-size: 12px;")
-        pick.addWidget(self.mode_note)
+        shell.note(self.mode_note)
         self.hotkey_note = QLabel(tr("Set its key in Settings → Hotkeys."))
         self.hotkey_note.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 12px; font-weight: 700;"
                                        " background: transparent;")
-        pick.addWidget(self.hotkey_note)
+        shell.note(self.hotkey_note)
         self._all_windows = list(windows)
         self._fill(self._all_windows, self._last_pick)
 
         self.sound = Switch()
         self.sound.setChecked(has_sound)
-        options = self.section(tt("Sound and Pointer"))
-        options.addLayout(_row("Game Sound", self.sound,
-                               "Its own sound strip, so you can turn the game down without touching your mic."))
+        self.sound.setToolTip(tr("Its own sound strip, so you can turn the game down without touching your mic."))
+        shell.row(tt("Game Sound"), self.sound)
         self.cursor = Switch()
         self.cursor.setChecked(bool(settings.get("cursor", False)))
-        options.addLayout(_row("Mouse Pointer", self.cursor, "Most games hide it. Turn on for games you play by mouse."))
+        self.cursor.setToolTip(tr("Most games hide it. Turn on for games you play by mouse."))
+        shell.row(tt("Mouse Pointer"), self.cursor)
+        shell.name(leaf_name() or tt("Game"))
+        shell.finish([])
         self.ok = self.add_buttons(tr("Save"))
+        self.foot_edge(16)
         self.capture.currentIndexChanged.connect(lambda *_: self._picked())
         self._mode_changed()
         from sprigcast.app.source_preview import add_preview
 
-        add_preview(self, grab, lambda: {**settings, **self.values()[0]})
+        shell.preview(add_preview(self, grab, lambda: {**settings, **self.values()[0]}))
 
     def _icon(self, w):
         path = getattr(w, "path", "")
@@ -204,7 +209,7 @@ class GameCaptureDialog(CardDialog):
 
     def _mode_changed(self) -> None:
         self.mode_note.setText(tr(MODE_WORDS.get(self.mode(), MODE_WORDS["any"])))
-        self.hotkey_note.setVisible(self.mode() == "hotkey")
+        self.hotkey_note.visible_row.setVisible(self.mode() == "hotkey")
 
     def values(self) -> tuple[dict[str, Any], bool]:
         """(settings changes, game sound on)."""

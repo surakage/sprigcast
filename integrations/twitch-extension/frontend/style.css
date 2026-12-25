@@ -551,3 +551,26 @@ body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
   #tabs { padding: 8px 3px; }
   #tabs button { font-size: 11.5px; padding-left: 7px; padding-right: 7px; }
 }
+
+/* the Field Journal's critter page: type badges, its entry, facts two a row, stat bars and the moves it learns */
+.types { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
+.type { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px 2px 3px; border-radius: 999px; font-size: 12px; font-weight: 800;
+  white-space: nowrap; background: var(--field); border: 1px solid var(--line); color: var(--text); }
+.type img { width: 18px; height: 18px; flex: none; }
+.menu li .types .type, .types .type { flex: none; width: auto; }
+.entry { margin: 10px 0 0; line-height: 1.4; }
+.facts.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; }
+.facts .types { margin-top: 3px; }
+.menu.facts.two li:last-child { border-bottom: 1px solid var(--line); }  /* both cells of the last row keep their line */
+.stats { list-style: none; margin: 0; padding: 0; }
+.stats li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.stats li span { flex: none; width: 52px; font-weight: 800; }
+.stats li .bar { flex: 1 1 auto; margin: 0; }
+.stats li b { flex: none; width: 30px; text-align: right; font-weight: 900; color: var(--bright); }
+.moves li { align-items: flex-start; gap: 8px; }
+.moves .level { flex: none; width: 38px; padding-top: 1px; font-weight: 900; color: var(--accent-text); white-space: nowrap; }
+.moves li > span:not(.move-kind) { flex: 1 1 auto; min-width: 0; }
+.moves li > span small { display: block; font-size: 11px; font-weight: 600; }
+.moves .move-kind { flex: none; display: flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 800; }
+.moves .move-kind { width: 88px; }  /* one column, so the type badges line up down the list */
+.moves .move-kind img, .moves .move-kind i { flex: none; width: 16px; height: 16px; }

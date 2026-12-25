@@ -455,6 +455,7 @@ class SoundCard(QWidget):
             self._empty = EmptyState("", scale=0.7)
             self._overview_col.insertWidget(1, self._empty)
         waiting = self._waiting
+        self._empty.set_title(tt("Nothing on Air") if waiting else tt("No Sounds Yet"))
         self._empty.label.setText(
             tr("No sound on air. Your {count} sounds show here once a bloom they're in is on air.", count=waiting)
             if waiting else tr("No mic or desktop audio yet. Add them in Build with + Add."))
