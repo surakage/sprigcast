@@ -1,5 +1,5 @@
 {
-"amethole":{"size":[246,260],"foot":[120.0,239.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":198.4,"half":81.4},
+"amethole":{"size":[162,188],"foot":[73.5,167.7],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":158.7,"half":53.9},
 
 "ancestree":{"size":[208,228],"foot":[101.7,214.3],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":200.3,"half":89.6},
 
@@ -117,7 +117,7 @@
 
 "gemko":{"size":[294,196],"foot":[144.1,179.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":115.0,"half":97.6},
 
-"geodig":{"size":[228,176],"foot":[110.0,155.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":108.4,"half":74.8},
+"geodig":{"size":[136,148],"foot":[63.5,129.7],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":118.7,"half":43.8},
 
 "glaciseal":{"size":[298,146],"foot":[150.0,136.3],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":123.3,"half":89.7},
 
