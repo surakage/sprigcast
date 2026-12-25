@@ -14,7 +14,7 @@ import math
 
 from PySide6.QtCore import QRectF, QSettings, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import pop_look, theme
 from sprigcast.app.card import CardDialog, field_label
@@ -83,7 +83,9 @@ class LoudnessBar(QWidget):
 class LoudnessPanel(QWidget):
     """The big short-term number, momentary and since-reset beside it, the bar, the target pick and the note."""
 
-    def __init__(self, mixer, parent: QWidget | None = None, meter: LoudnessMeter | None = None):
+    def __init__(self, mixer, parent: QWidget | None = None, meter: LoudnessMeter | None = None, flat: bool = False):
+        """flat: (0.8 flat, Petal pc-08 set 16, the Sound window's page) lined rows edge to edge, the reading on the
+        well shade, the note and the buttons on one foot line."""
         super().__init__(parent)
         self.mixer = mixer
         self.meter = meter or LoudnessMeter()
@@ -91,7 +93,8 @@ class LoudnessPanel(QWidget):
 
         box = self.body = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(14)
+        box.setSpacing(0 if flat else 14)
+        parts = []  # (flat) each part's layout, put on a lined row of its own below
         self.target = Segmented([(key, tr(f"{TARGET_NAMES[key]} {TARGETS[key]:g}")) for key in ("podcast", "youtube")],
                                 target())
         self._key = target()
@@ -101,7 +104,7 @@ class LoudnessPanel(QWidget):
         row.addWidget(field_label("Target"))
         row.addWidget(self.target)
         row.addStretch(1)
-        box.addLayout(row)
+        parts.append(row)
 
         numbers = QHBoxLayout()
         numbers.setSpacing(18)
@@ -121,11 +124,12 @@ class LoudnessPanel(QWidget):
         side.addWidget(self.momentary_label)
         side.addWidget(self.whole_label)
         numbers.addLayout(side)
-        box.addLayout(numbers)
+        parts.append(numbers)
         self.bar = LoudnessBar()
-        box.addWidget(self.bar)
+        parts.append(self.bar)
         self.note = pop_look.text("")
-        box.addWidget(self.note)
+        if not flat:
+            parts.append(self.note)
         self.buttons = QHBoxLayout()
         self.buttons.setSpacing(10)
         self.reset_button = QPushButton(tt("Start Over"))
@@ -134,9 +138,30 @@ class LoudnessPanel(QWidget):
         self.reset_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_button.setAutoDefault(False)
         self.reset_button.clicked.connect(self._reset)
-        self.buttons.addWidget(self.reset_button)
-        self.buttons.addStretch(1)
-        box.addLayout(self.buttons)
+        if flat:  # the note on the left of the foot line, the buttons on its right (Keep Open is put after)
+            self.buttons.addWidget(self.note, 1)
+            self.buttons.addWidget(self.reset_button)
+        else:
+            self.buttons.addWidget(self.reset_button)
+            self.buttons.addStretch(1)
+        parts.append(self.buttons)
+        for at, part in enumerate(parts):
+            if not flat:
+                box.addLayout(part) if not isinstance(part, QWidget) else box.addWidget(part)
+                continue
+            row = QFrame()
+            row.setObjectName("loudRow")
+            well = part is numbers  # the reading on the well shade
+            row.setStyleSheet(f"QFrame#loudRow {{ background: {theme.BG if well else 'transparent'}; border: none;"
+                              f" border-bottom: 1px solid {theme.PANE_LINE};"
+                              + (f" border-top: 1px solid {theme.PANE_LINE};" if at == 0 else "") + " }")
+            line = QVBoxLayout(row)
+            line.setContentsMargins(14, 14 if well else 10, 14, 14 if well else 10)
+            if isinstance(part, QWidget):
+                line.addWidget(part)
+            else:
+                line.addLayout(part)
+            box.addWidget(row)
         self._timer = QTimer(self, interval=READ_MS)
         self._timer.timeout.connect(self.read)
         self.read()
