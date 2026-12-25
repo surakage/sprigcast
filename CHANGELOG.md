@@ -7,9 +7,12 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.7 (not released yet)
 
-Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280).
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540).
 
 Connect Twitch again once in 0.7 test build 3, so SprigCast can reach Hype Train and ad controls (#2223, #2261).
+
+In 0.7 test build 4, Critter Catch and Chat Walkers start fresh once: Field Journals, partners and walker picks
+begin empty, and the old files are kept beside them as "<name>.before-season-2" (#2525).
 
 ### Added
 
@@ -54,6 +57,23 @@ Connect Twitch again once in 0.7 test build 3, so SprigCast can reach Hype Train
   In, and recaps that see chat (#2185, #2186, #2196, #2213).
 - Phone app: a new, simpler design, a tablet layout with Chat beside the page, and Clip and Mark kept in sight on
   short phones (#2225, #2242, #2247, #2255).
+- Critter partners: viewers pick a starter with !starter (Moplet, Cinderpup or Puddlepip), partners level up
+  with types, stats and moves, help catch in Critter Catch, fish in Pond Cast and cheer in the Leaves games; Chat
+  Walkers fights go turn by turn with 1-4 or !moves, plus Team Battles, Tournaments and a wins board (#2328, #2370,
+  #2502, #2504, #2506, #2507, #2508, #2510, #2522, #2523, #2525).
+- New store plugins: Critter Faces (face filters and beauty looks on your webcam), Critter Memes, Critter Bingo,
+  Pond Cast, Tier Vote, Picture Peek, Letter Race and the Points Games Card (#2322, #2327, #2329, #2335, #2348,
+  #2350, #2378, #2379, #2380, #2381).
+- Word Bloom gets Daily Bloom, a Practice Round, a tall card for vertical canvases and a new look (#2325, #2337,
+  #2344, #2355, #2382). Acorn Toss gets prices in Leaves or Bits, Screen Shows and remodelled throwables (#2343,
+  #2357). Critter Catch gets levels, Migrations, seasonal critters, a Stream Recap card and its own window (#2323,
+  #2368, #2527).
+- Tools > Voices: a voice changer with 67 voices and a chat command action (#2396, #2401).
+- One-window rails for Tools > Plugins, Brand Kit, Phone & Guests and Twitch Extension, a rewritten Get Started,
+  Settings with 11 pages, and the flat redesign across the app (#2307, #2310, #2315, #2317, #2319, #2321, #2399,
+  #2405, #2410, #2411, #2413, #2414, #2416, #2536).
+- The Plugin Store shows each plugin's System Requirements (#2363, #2364, #2373).
+- Phone app: a Critter Catch page under Me (#2529).
 
 ### Changed
 
@@ -84,6 +104,14 @@ Connect Twitch again once in 0.7 test build 3, so SprigCast can reach Hype Train
   times smaller (#2205, #2207, #2208, #2209, #2210, #2211, #2231, #2232).
 - Late-frame lines say where a picture's time went and which source it was for (#2197, #2203).
 - Chat Bot opens quicker (#2195). Rewards and Video Requests are tidied (#2270, #2271).
+- The engine redraws only the parts of the picture that changed (off on Apple chip Macs), and SprigCast starts
+  faster with many plugins (#2497, #2498, #2533).
+- Lighter: critter films kept at the size they are drawn and let go when unused, Chat Walkers and Critter Catch
+  ease off on weak PCs, Pond Cast pictures 95 to 36 MB, SprigCast's own pictures as WebP, and Chat and Voices
+  open about 40% faster (#2290, #2306, #2324, #2365, #2495, #2512, #2524, #2532, #2538).
+- On Windows the memory number counts helpers the way Task Manager does; Live Captions rests after 5 minutes when
+  nothing needs it (#2313).
+- Viewer cards and Alerts show each viewer's partner critter, then their profile picture (#2390, #2391).
 
 ### Fixed
 
@@ -115,6 +143,12 @@ Connect Twitch again once in 0.7 test build 3, so SprigCast can reach Hype Train
 - A freeze from a picture read on a worker while a button was measured (#2230); Hemlock's light fixes (#2253).
 - Phone: sixteen bugs in sharing, streaming and chat, Camera From Anywhere from the first switch-on, a steadier
   link, and iPhone Go Live fixes (#2191, #2192, #2199, #2200, #2201, #2202, #2206, #2212, #2237, #2275, #2280).
+- Twitch sign-in no longer goes back to an old key after an update (#2286).
+- Test Only streams no longer count as live for plugins (#2293).
+- The Tools menu keeps its icons, the Lights window follows changes made elsewhere, and Add a Leaf's find field
+  works (#2287, #2288, #2291).
+- A crash when the Seeds helper restarts (#2386); a Chat Bot action that's refused gives the points back (#2402).
+- Camera From Anywhere reconnects after its connection drops (#2537).
 
 ## Beta 0.6.1 (2026-12-20)
 
