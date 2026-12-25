@@ -1213,7 +1213,7 @@ def test_sending_a_partner_needs_one_a_wild_critter_and_the_setting(cc, team):
     assert cc.STATE.visit.health == cc.STATE.visit.health_max
     assert cc.card_now({**s, "partner_help": False}, 401.0)[7:] == ()  # and no health bar is drawn
     assert cc.command("!catch send", "Fern", "twitch:1", False, s, 402.0) in ("helped", "worn")
-    card = cc.card_now(s, 402.5)
+    card = cc.card_now(s, 404.0)  # (once its strike has landed)
     assert 0 < card[7] < 1 and card[8] is True and card[9] == ("Moss",)
     view = cc.extension_view(402.5, 0.0, s)
     assert view["types"] == ["Moss"] and view["health"] == [cc.STATE.visit.health, cc.STATE.visit.health_max]
@@ -1281,23 +1281,87 @@ def test_helping_pays_even_when_someone_elses_basket_lands(cc, team, monkeypatch
     assert caught.endswith(" With help from Fern's Cinderpup.")
 
 
-def test_the_first_attacker_gets_a_few_seconds_in_which_only_they_can_throw(cc, team):
-    """User 2026-12-25: "Yea first attacker gets a few seconds first"."""
+def test_the_first_attacker_throws_first_and_baskets_thrown_meanwhile_wait_in_line(cc, team, monkeypatch):
+    """User 2026-12-25: "Yea first attacker gets a few seconds first", then "check whose throw comes in first and
+    que them if the first fails"."""
     s = cc._SETTINGS
     cc.STATE.live = True
+    settled = []
+    monkeypatch.setattr(community.OwnReward, "settle", lambda self, ref, thrown: settled.append((ref, thrown)))
     visit = cc.spawn(s, 0.0, cc.find("Seedlet"), rng=Rolls())
     visit.ends = 12.0  # about to wander off
     cc.send_partner(s, "twitch:1", "Fern", 10.0, rng=Dice())
-    until = 10.0 + cc._move_length("help", "hit back") + cc.FIRST_S
+    until = 10.0 + cc.HELP_HIT_S + cc.FIRST_S
     assert visit.first == ("twitch:1", "Fern", until) and visit.ends == until  # it waits for them
-    assert said(cc)[-1] == "Fern's Cinderpup struck first! Only Fern can throw for the next 8s."
+    assert said(cc, 10.0 + cc.HELP_HIT_S - 0.01) == [said(cc, 0)[0]]  # said when the strike lands, not before
+    assert said(cc, 10.0 + cc.HELP_HIT_S)[-1] == "Fern's Cinderpup struck first! Only Fern can throw for the next 8s."
     visit.ends = 100.0
     cc.send_partner(s, "twitch:2", "Pal", 11.0, rng=Dice())  # others' partners can still help
     assert visit.first[0] == "twitch:1" and len(visit.helpers) == 2
-    assert cc.throw(s, "twitch:2", "Pal", "jar", 12.0, paid=False, rng=Rolls([0.0])) == "first"
-    assert "Fern struck first and throws first" in said(cc)[-1] and not visit.caught_by
-    event = StreamEvent("redeem", "twitch", user="Pal", user_id="2", reward_id="jar", ref="r1")
-    assert cc.heard(event, now=12.5) == "first" and "Your points are back" in said(cc)[-1]  # a paid one is refunded
-    assert cc.extension_view(12.5, 1000.0, s)["first"] == ["Fern", int(1000.0 + until - 12.5), "1"]
-    assert cc.throw(s, "twitch:1", "Fern", "jar", 13.0, paid=True, rng=Rolls([0.999])) == "missed"  # theirs to try
-    assert cc.throw(s, "twitch:2", "Pal", "jar", until + 0.1, paid=True, rng=Rolls([0.0])) == "caught"  # then anyone
+    # two Baskets come in meanwhile: they wait in line, in that order, and nothing is rolled or settled yet
+    pal = StreamEvent("redeem", "twitch", user="Pal", user_id="2", reward_id="jar", ref="r-pal")
+    wren = StreamEvent("redeem", "twitch", user="Wren", user_id="5", reward_id="honey", ref="r-wren")
+    assert cc.heard(pal, now=12.0) == "queued" and cc.heard(wren, now=12.2) == "queued"
+    assert "Your Basket is in line and goes right after" in said(cc, 12.0)[-2] and settled == []
+    assert [row[2] for row in visit.waiting] == ["Pal", "Wren"] and not any(m[0] == "throw" for m in cc.STATE.moves)
+    again = StreamEvent("redeem", "twitch", user="Pal", user_id="2", reward_id="jar", ref="r-pal2")
+    assert cc.heard(again, now=12.4) == "first" and settled == [("r-pal2", False)]  # one place in line each
+    view = cc.extension_view(12.5, 1000.0, s)
+    assert view["first"] == ["Fern", int(1000.0 + until - 12.5), "1"]
+    # the first attacker's Basket fails: the line goes at once, first come first
+    monkeypatch.setattr(cc.random, "random", lambda: 0.999)
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 13.0, paid=True, rng=Rolls([0.999, 0.999, 0.0])) == "missed"
+    assert visit.waiting == [] and settled[1:] == [("r-pal", True), ("r-wren", True)]
+    throws = [(m[4], m[3]) for m in cc.STATE.moves if m[0] == "throw"]
+    assert throws == [("Fern", "missed"), ("Pal", "missed"), ("Wren", "caught")]  # played in the order they came in
+    assert visit.caught_by == ["Wren"]
+
+
+def test_the_line_also_goes_when_the_first_attackers_time_is_up_and_is_given_back_if_they_catch_it(cc, team, monkeypatch):
+    s = cc._SETTINGS
+    settled = []
+    monkeypatch.setattr(community.OwnReward, "settle", lambda self, ref, thrown: settled.append((ref, thrown)))
+    monkeypatch.setattr(cc, "live_for_viewers", lambda: "twitch")
+    visit = cc.spawn(s, 0.0, cc.find("Seedlet"), rng=Rolls())
+    cc.send_partner(s, "twitch:1", "Fern", 10.0, rng=Dice())
+    pal = StreamEvent("redeem", "twitch", user="Pal", user_id="2", reward_id="jar", ref="r-pal")
+    assert cc.heard(pal, now=11.0) == "queued"
+    monkeypatch.setattr(cc.random, "random", lambda: 0.0)
+    cc.tick(s, visit.first[2] - 0.5)
+    assert visit.waiting and settled == []  # still Fern's time
+    cc.tick(s, visit.first[2] + 0.1)  # Fern never threw: the line goes by itself
+    assert visit.waiting == [] and settled == [("r-pal", True)] and visit.caught_by == ["Pal"]
+    # another visit: the first attacker catches it, so the Basket in line is given back
+    cc.STATE.visit, cc.STATE.moves = None, []
+    del settled[:]
+    visit = cc.spawn(s, 500.0, cc.find("Mushmop"), rng=Rolls())
+    cc.send_partner(s, "twitch:1", "Fern", 510.0, rng=Dice())
+    assert cc.heard(StreamEvent("redeem", "twitch", user="Pal", user_id="2", reward_id="jar", ref="r2"), now=511.0) == "queued"
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 512.0, paid=True, rng=Rolls([0.0])) == "caught"
+    assert settled == [("r2", False)] and any("Your points are back" in line for line in said(cc))
+
+
+def test_health_shows_once_it_has_arrived_and_drops_when_the_strike_lands(cc, team):
+    """User 2026-12-25: "when spawn the life shows before its spawn, and when attack the life goes down before
+    being attack"."""
+    s = cc._SETTINGS
+    for look in ("card", "critter"):
+        cc.STATE.visit, cc.STATE.moves = None, []
+        cc.STATE.look = look
+        visit = cc.spawn(s, 0.0, cc.find("Seedlet"), rng=Rolls())
+        card = cc.card_now(s, 0.0)
+        arriving = cc._move_length("spawn")
+        for i in range(int(arriving * 30)):
+            pose = cc._pose(card, ("spawn", i / 30, "", "", ""), look, 0.0)
+            assert pose.health <= pose.plate, (look, i)  # never before its name plate (none at all while it walks in)
+        assert cc._pose(card, ("spawn", 0.2, "", "", ""), look, 0.0).health == 0.0
+        start = arriving + 1.0
+        cc.moving(start)
+        cc.send_partner(s, "twitch:1", "Fern", start, rng=Dice())
+        took = visit.health_max - visit.health
+        assert took > 0 and cc.health_shown(visit, start) == 1.0  # sent, not landed: the bar is still full
+        assert cc.card_now(s, start + cc.HELP_HIT_S - 0.01)[7:9] == (1.0, False)
+        halfway = cc.health_shown(visit, start + cc.HELP_HIT_S + cc.HEALTH_DROP_S / 2)
+        after = cc.health_shown(visit, start + cc.HELP_HIT_S + cc.HEALTH_DROP_S)
+        assert after == round(visit.health / visit.health_max, 3) < halfway < 1.0  # it slides down as it lands
+        assert cc.card_now(s, start + 5.0)[7:9] == (after, True)
