@@ -11295,7 +11295,22 @@ class MainWindow(QMainWindow):
 
     def _edit_source_settings(self, config: SourceConfig | None = None) -> bool:
         """Double-click or Properties: the leaf's pop-up (config: another leaf's, such as the one inside a
-        plugin's sprig). False when it was cancelled (or there was none)."""
+        plugin's sprig). False when it was cancelled (or there was none). A pop-up in the flat leaf shape
+        (leaf_shell) also saves the leaf's Name, and Shape and Backdrop as its Frame and Backdrop filters."""
+        from sprigcast.app import leaf_shell
+
+        try:
+            saved = self._edit_leaf_now(config)
+            got, leaf = leaf_shell.take(), leaf_shell._editing
+        finally:
+            leaf_shell.editing(None)
+        if got and leaf is not None and leaf_shell.apply(leaf, got):
+            self._changed()
+            self._refresh_all()
+            saved = True
+        return saved
+
+    def _edit_leaf_now(self, config: SourceConfig | None = None) -> bool:
         if not isinstance(config, SourceConfig):  # a button's clicked(bool) or a menu's triggered(bool)
             config = None
         if config is None:
@@ -11317,6 +11332,9 @@ class MainWindow(QMainWindow):
             return False
         blank = config.settings.get("blank") and next((k for k, v in BLANK_NAMES.items() if config.name == k), None)
         before = dict(config.settings)
+        from sprigcast.app import leaf_shell
+
+        leaf_shell.editing(config)  # its pop-up reads the Name and filters from it
         if config.kind == "app_audio":
             self._pick_app_sound_apps(config.id)
             return False
