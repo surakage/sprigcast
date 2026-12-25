@@ -95,7 +95,7 @@ def picture(icon: str, size: int, ratio: float) -> QPixmap | None:
     """A voice's picture at this size for this screen (read once, then kept), or None: it has none."""
     key = (icon, size, ratio)
     if key not in _pictures:
-        image = QImage(str(PICTURES / f"{icon}.png"))
+        image = QImage(str(PICTURES / f"{icon}.webp"))
         if image.isNull():
             return None
         side = round(size * ratio)

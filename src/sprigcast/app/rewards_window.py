@@ -14,12 +14,11 @@ from typing import Callable
 
 import time
 
-from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, QRectF, QSettings, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QDrag, QPen, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPixmap, QPolygonF
+from PySide6.QtCore import QMimeData, QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QDrag, QPen, QFont, QFontMetrics, QIcon, QPainter, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QAbstractButton,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -35,7 +34,7 @@ from PySide6.QtWidgets import (
 from sprigcast import rewards
 from sprigcast.app import icons, platform_logos, reward_folders, theme
 from sprigcast.app.card import FIELD_STYLE, CardDialog, flat_section, screen_room
-from sprigcast.app.leaf_pops import NUMBER_STYLE, ColorPill, _number, field_label
+from sprigcast.app.leaf_pops import ColorPill, _number, field_label
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
 from sprigcast.core.lang import tr, tt
@@ -617,30 +616,6 @@ def _tile_button(icon: str, shade: str, tip: str, name: str) -> QPushButton:
     button.setAutoDefault(False)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     return button
-
-
-def _switch_tile(text: str, tip: str) -> tuple[QFrame, Switch]:
-    """An on/off as a small tile: its name and its switch on one line (more lines can go under it)."""
-    tile = QFrame()
-    tile.setObjectName("switchTile")
-    tile.setStyleSheet(f"#switchTile {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
-                       " border-radius: 12px; }")
-    box = QVBoxLayout(tile)
-    box.setContentsMargins(12, 9, 10, 9)
-    box.setSpacing(8)
-    line = QHBoxLayout()
-    line.setSpacing(8)
-    name = QLabel(tt(text))
-    name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;")
-    name.setToolTip(tr(tip))
-    switch = Switch()
-    switch.setToolTip(tr(tip))
-    switch.setAccessibleName(tt(text))
-    switch.setCursor(Qt.CursorShape.PointingHandCursor)
-    line.addWidget(name, 1)
-    line.addWidget(switch)
-    box.addLayout(line)
-    return tile, switch
 
 
 def _pane(width: int) -> tuple[QFrame, QVBoxLayout]:

@@ -9,7 +9,7 @@ ART = Path(__file__).resolve().parents[1] / "src" / "sprigcast" / "app" / "art"
 BRAND = Path(__file__).resolve().parents[1] / "brand" / "art"
 
 
-@pytest.mark.parametrize("path", sorted(ART.glob("sloth-*.png")) + sorted(BRAND.glob("sloth-*.png")),
+@pytest.mark.parametrize("path", sorted(ART.glob("sloth-*.webp")) + sorted(BRAND.glob("sloth-*.png")),
                          ids=lambda p: f"{p.parent.name}/{p.name}")
 def test_no_white_fringe(path):
     from PIL import Image

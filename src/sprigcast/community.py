@@ -510,10 +510,6 @@ def twitch_reward_choices() -> list[tuple[str, str]]:
     return reward_choices("twitch")
 
 
-def kick_reward_choices() -> list[tuple[str, str]]:
-    return reward_choices("kick")
-
-
 def picked_reward(settings: dict, key: str, reward) -> str:
     """What a reward drop-down shows as picked: the setting, or (never set) the reward this plugin uses now."""
     value = settings.get(key)

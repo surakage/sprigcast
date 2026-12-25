@@ -1,4 +1,4 @@
-"""Friendly empty states: a little sloth napping on a vine branch (art/sloth-napping.png), with a line saying what goes here.
+"""Friendly empty states: a little sloth napping on a vine branch (art/sloth-napping.webp), with a line saying what goes here.
 
 Used wherever a list or panel has nothing in it yet (Inside, the Sound card, Chat, filters, the
 inspector), so an empty spot reads as "ready for you" instead of broken.
@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QPointF, QSize, Qt
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
@@ -28,19 +28,19 @@ WARM_ART = ("welcome", "happy")  # what About, Getting started, the Garden check
 
 
 def _file(name: str) -> Path:
-    """sloth-<name>.png, or a Pip picture by its own name ("pip-hello": 300 px tall, for the tour)."""
-    return ART_FOLDER / (f"{name}.png" if name.startswith("pip-") else f"sloth-{name}.png")
+    """sloth-<name>.webp, or a Pip picture by its own name ("pip-hello": 300 px tall, for the tour)."""
+    return ART_FOLDER / (f"{name}.webp" if name.startswith("pip-") else f"sloth-{name}.webp")
 
 
 def _read(name: str) -> QImage:
     image = QImage(str(_file(name)))
-    if image.width() > ART_MAX:  # 1.6 MB kept instead of the PNG's 4 MB
+    if image.width() > ART_MAX:  # 1.6 MB kept instead of the full picture's 4 MB
         image = image.scaledToWidth(ART_MAX, Qt.TransformationMode.SmoothTransformation)
     return image
 
 
 def warm_art(names=WARM_ART) -> None:
-    """Read the pop-ups' sloth pictures (1024 px PNGs) on a worker, a while after start: read when a pop-up first
+    """Read the pop-ups' sloth pictures (1024 px) on a worker, a while after start: read when a pop-up first
     showed one, it was most of opening About (64 ms) on the PC while live (2026-11-18). Never raises."""
     for name in names:
         if name not in _images:
@@ -58,7 +58,7 @@ _reading: set[str] = set()
 
 
 def _art_size(name: str) -> QSize:
-    """A picture's size from its PNG header alone (no decoding): enough to lay a widget out."""
+    """A picture's size from its file's header alone (no decoding): enough to lay a widget out."""
     if name in _images:
         return _images[name].size()
     if name not in _sizes:

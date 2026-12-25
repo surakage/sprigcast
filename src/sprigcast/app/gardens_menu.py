@@ -549,7 +549,6 @@ class GardenControl:
     # The chip in the header: which garden and path are in use, and a quick way to switch ------
 
     def make_chip(self) -> QToolButton:
-        from sprigcast.app import icons
 
         chip = _GardenChip()
         chip.setObjectName("shelfChip")
@@ -628,23 +627,6 @@ class GardenControl:
         from sprigcast.app import gardens_panel
 
         self.panel = gardens_panel.fill(self, menu)
-
-    def _fill_chip(self, menu: QMenu) -> None:
-        menu.clear()
-        for kind in ("garden", "path"):
-            entries = self.shelf.gardens() if kind == "garden" else self.shelf.paths()
-            current = (self.shelf.garden() if kind == "garden" else self.shelf.path()).id
-            if hasattr(menu, "heading"):
-                menu.heading(cap(WORDS[kind][1]))
-            else:
-                menu.addSection(cap(WORDS[kind][1]))
-            locked = kind == "path" and self.busy()
-            for entry in entries:
-                action = menu.addAction(entry.name.replace("&", "&&"))
-                action.setCheckable(True)
-                action.setChecked(entry.id == current)
-                action.setEnabled(not locked or entry.id == current)
-                action.triggered.connect(lambda _=False, k=kind, e=entry.id: self._pick(k, e))
 
     def _ask_name(self, title: str, text: str = "") -> str | None:
         name, ok = popups.ask_text(self.w, tr(title), tr("Name"), text)
