@@ -1321,6 +1321,15 @@ function drawCatch(view) {
   // while partners can help, the wild critter's health is here: a viewer's partner wears it down, for free
   const health = Array.isArray(c.health) && c.health.length === 2 && c.health.every(Number.isFinite) ? c.health : null;
   const mine = state.partner && state.village.find((v) => v.num === state.partner.num);
+  // the first viewer whose partner struck throws first for a few seconds ("first": [name, until, their Twitch id]):
+  // the others' throw buttons wait, so nobody spends Bits on a throw that can't go yet
+  const first = Array.isArray(c.first) && Number(c.first[1]) * 1000 > Date.now() ? c.first : null;
+  const me = Boolean(first && state.linked && String(first[2] || "") === String(window.Twitch.ext.viewer.id || "-"));
+  const wait = Boolean(first && !me);
+  if (first) {
+    clearTimeout(state.firstTimer);
+    state.firstTimer = setTimeout(draw, Math.max(250, Number(first[1]) * 1000 - Date.now() + 250));
+  }
   view.append(el("div", { class: "card hero live" },
     el("div", { class: "walking" }, critter.num ? portrait(critter, c.glimmer, { alt: "" }, true) : "",
        el("div", {}, el("small", { class: "quiet" }, c.glimmer ? "A Glimmer is out!" : "A wild critter is out!"),
@@ -1331,9 +1340,11 @@ function drawCatch(view) {
     health ? el("div", { class: "health" }, el("small", { class: "quiet" }, "Health"),
       el("div", { class: "bar" }, healthFill(health[0], health[1])),
       el("b", {}, `${health[0]} / ${health[1]}`)) : "",
-    bitsFor(sku) ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
+    first ? el("small", { class: "first-throw" }, me ? "Your partner struck first. "
+      : `${String(first[0] || "Someone").slice(0, 25)} throws first. `, ticking(me ? "Only you can throw for " : "You can throw in ", first[1])) : "",
+    bitsFor(sku) ? el("button", { type: "button", class: "bits-button", disabled: wait ? "" : null, onclick: () => buy(sku, { kind: "catch" }) },
       el("span", {}, `Throw a ${jar}`), el("b", { class: "bits" }, `${bitsFor(sku)}`)) : "",
-    state.saved ? el("button", { type: "button", class: "primary wide", onclick: () => {
+    state.saved ? el("button", { type: "button", class: "primary wide", disabled: wait ? "" : null, onclick: () => {
       state.saved = false;
       act({ kind: "catch" }, "Throwing your saved Basket…");
     } }, "Throw My Saved Basket") : "",

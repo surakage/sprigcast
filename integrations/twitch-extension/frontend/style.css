@@ -607,3 +607,4 @@ body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
 .move-buttons .move .move-kind { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; font-weight: 800; }
 .move-buttons .move .move-kind img { width: 16px; height: 16px; }
 .move-buttons .move.picked { outline: 3px solid var(--bright); outline-offset: -3px; }
+.hero > .first-throw { display: block; margin-top: 8px; font-weight: 800; color: var(--points-text); overflow-wrap: anywhere; }
