@@ -92,6 +92,8 @@ R_M = m = R.build(cache=os.path.dirname(os.path.abspath(__file__)) + f"/{NAME}.n
 M = FL.rotz(YAW).astype(np.float64) * KS
 palm = R.ARM[1]["Wr"] + .055 * R.ARM[1]["d"]
 near = np.nonzero(np.linalg.norm(m.V - palm, axis=1) < .105)[0]
+if len(near) < 8:  # a big or far-set hand: the nearest of its skin instead
+    near = np.argsort(np.linalg.norm(m.V - palm, axis=1))[:40]
 todo = poses()
 only = os.environ.get("ONLY")
 st = None
