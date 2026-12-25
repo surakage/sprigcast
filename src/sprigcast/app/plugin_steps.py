@@ -129,6 +129,16 @@ def _mark_step(dialog, index: int) -> None:
         tick.setVisible(_set_keys(dialog, frame))
 
 
+class _StepLine(QPushButton):
+    """A step's line: as tall as its words need (a long name wraps onto two lines on a narrow column)."""
+
+    def sizeHint(self):  # noqa: N802 (Qt's name)
+        return self.layout().sizeHint() if self.layout() is not None else super().sizeHint()
+
+    def minimumSizeHint(self):  # noqa: N802
+        return self.sizeHint()
+
+
 def _steps_card(dialog, numbered: list[tuple[str, QWidget]], tabs: bool) -> QWidget:
     """(Petal 12-23, the user's 12-06 rule "the Preview and a list of tabs on the left") under the Preview, every
     step: its number, its name and a ✓ once it's set; the one you're on in the grey pick; a click goes there."""
@@ -140,7 +150,7 @@ def _steps_card(dialog, numbered: list[tuple[str, QWidget]], tabs: bool) -> QWid
     dialog.step_lines = []
     n = 0
     for i, (title, step) in enumerate(numbered):
-        line = QPushButton()
+        line = _StepLine()
         line.setCheckable(True)
         line.setAutoDefault(False)
         line.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -168,7 +178,6 @@ def _steps_card(dialog, numbered: list[tuple[str, QWidget]], tabs: bool) -> QWid
         # narrow column instead of losing its last letters; the line grows to hold it
         words.setWordWrap(True)
         line.setMinimumHeight(34)
-        line.minimumSizeHint = line.sizeHint = row.sizeHint  # type: ignore[method-assign]  # the words' height
         row.addWidget(words, 1)
         tick = QLabel("✓")
         tick.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 900; background: transparent;")
