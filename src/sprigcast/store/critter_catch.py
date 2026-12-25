@@ -27,7 +27,9 @@ best strike for that matchup, which takes health off by the shared battle sums (
 one less). The lower its health, the better every Basket works, up to twice the chance at a sliver (5%) of health,
 still under the highest catch chance; viewers can never knock it out. About one move in three the wild critter hits
 back, and a partner that runs out of health sits out the rest of that visit. A viewer's partner can go in every 20 s.
-When it's caught, the others whose partners helped are named after the
+The first viewer of a visit to send a partner in gets 8 s, once the
+move has played, in which only they can throw (others are told to wait; their points come back, Bits Baskets are
+saved). When it's caught, the others whose partners helped are named after the
 caught line and each earn half the catch's Chat Bot Points (helping pays even when someone else's Basket lands).
 A throw works as before and needs no partner. Moves are said in chat only if Say Partner Moves In Chat is on; "worn
 out" is said once.
@@ -181,6 +183,10 @@ HELP_STRONG, HELP_WEAK = " It hit hard!", " It barely stung."
 HIT_BACK_LINE = " {critter} hit back with {move}."
 KNOCKED_OUT = " {partner} is worn out and sits out the rest of this visit."
 WORN_OUT = "{critter} is worn out! Every Basket works twice as well now."
+FIRST_S = 8.0  # (user 2026-12-25 "first attacker gets a few seconds first") after the visit's first partner move
+# lands, only that viewer can throw for this long
+FIRST = "{name}'s {partner} struck first! Only {name} can throw for the next {seconds}s."
+FIRST_WAIT = "{name}, {first} struck first and throws first. You can throw in {seconds}s."
 ASSIST = " With help from {helpers}."  # after the caught line: whose partners wore it down (they earn Leaves too)
 ASSIST_SHARE = 0.5  # of the catch's Chat Bot Points, to each viewer whose partner helped
 ASSIST_NAMED = 3
@@ -471,6 +477,7 @@ class Visit:
     helpers: dict[str, int] = field(default_factory=dict)  # viewer key -> the health their partner took off
     partner_health: dict[str, int] = field(default_factory=dict)  # viewer key -> their partner's health this visit
     helper_names: dict[str, str] = field(default_factory=dict)  # viewer key -> "Fern's Cinderpup"
+    first: tuple = ()  # the first to send a partner in: (viewer key, name, until when only they can throw)
     out: set[str] = field(default_factory=set)  # viewers whose partner was knocked out: it sits out this visit
     last_help: dict[str, float] = field(default_factory=dict)
     worn_said: bool = False
@@ -671,6 +678,11 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
         if not paid:
             say(community.words(ALREADY, name=name, critter=critter.name))
         return "already"
+    if visit.first and visit.first[0] != key and now < visit.first[2]:  # the first attacker's few seconds
+        if not paid:
+            say(community.words(FIRST_WAIT, name=name, first=visit.first[1],
+                                seconds=max(1, int(visit.first[2] - now + 0.999))))
+        return "first"
     keeper = JOURNAL.keepers.get(key) or {}
     have = _has(keeper.get("v", ""), critter.num) and (not visit.glimmer or _has(keeper.get("g", ""), critter.num))
     levels = bool(settings.get("levels", True)) and visit.level > 0
@@ -796,6 +808,11 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
     took = before - visit.health
     visit.helpers[key] = visit.helpers.get(key, 0) + took
     visit.helper_names[key] = f"{name}'s {partner}"
+    struck_first = not visit.first
+    if struck_first:  # theirs to throw at first: from now until FIRST_S after the move has played
+        until = now + _move_length("help", "hit back") + FIRST_S
+        visit.first = (key, name, until)
+        visit.ends = max(visit.ends, until)  # (it never wanders off inside their few seconds)
     how = "strong" if times > 1 else "weak" if times < 1 else "hit"
     text = community.words(HELPED, name=name, partner=partner, move=move or "a bump", critter=wild.name,
                            how=HELP_STRONG if times > 1 else HELP_WEAK if times < 1 else "",
@@ -831,6 +848,9 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
         except Exception:  # noqa: BLE001 (another part's trouble never loses the move)
             log.warning("critter catch: a help hook failed", exc_info=True)
     STATE.card = card_now(settings, now)
+    if struck_first:
+        for where in _places(settings) if STATE.live else ():
+            _say(settings, community.words(FIRST, name=name, partner=partner, seconds=int(FIRST_S)), where)
     is_worn = visit.health <= sliver(visit.health_max)
     out = done("worn" if is_worn else "helped", text, chat=bool(settings.get("say_helps", False)) or "out" in how)
     if is_worn and not visit.worn_said:
@@ -863,12 +883,13 @@ EXTENSION_SAYS = {"caught": "You caught it! It's in your Field Journal.", "misse
                   "fled": "It broke out and ran off!", "none": "No critter is out right now.",
                   "too late": "Too late, it wandered off.", "in a basket": "It's in a Basket right now. Wait a moment.",
                   "already": "You caught this one already.", "have it": "It's already in your Field Journal.",
-                  "cooldown": "Your arm needs a rest. Try again in a few seconds."}
+                  "cooldown": "Your arm needs a rest. Try again in a few seconds.",
+                  "first": "Someone's partner struck first. Throw in a few seconds."}
 
 
 EXTENSION_BITS = (25, 50, 100, 250, 500)  # the extension's catch-<n> products in the developer console
 SAVED_ITEM = "basket"  # Bits Baskets that couldn't be thrown yet wait in the viewer's Pouch (acorn_extras), kept
-NO_THROW = ("none", "too late", "in a basket", "already")
+NO_THROW = ("none", "too late", "in a basket", "already", "first")
 
 
 def extension_throw(settings: dict[str, Any], key: str, name: str, now: float | None = None, bits: int = 0) -> str:
@@ -913,6 +934,8 @@ def extension_view(now: float, wall: float, settings: dict[str, Any] | None = No
     out["types"] = list(critter_types.types_of(visit.critter.type))
     if visit.health_max > 0 and settings.get("partner_help", True):
         out["health"] = [visit.health, visit.health_max]  # the Send Partner button shows while this is here
+        if visit.first and now < visit.first[2]:  # whose few seconds it is, and until when (Unix seconds)
+            out["first"] = [visit.first[1], int(wall + visit.first[2] - now)]
     try:
         bits = int(settings.get("extension_bits", 50))
     except (TypeError, ValueError):
@@ -953,7 +976,8 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
         reason = {"already": "you caught it already",
                   "too late": f"too late, {named} already wandered off",
                   "in a basket": f"{named} is in a Basket right now",
-                  "have it": f"{named} is already in your Field Journal"
+                  "have it": f"{named} is already in your Field Journal",
+                  "first": "someone's partner struck first and they throw first, so try again in a few seconds"
                   }.get(result, "no critter is here right now")
         _say(settings, community.words(REFUNDED, name=name, jar=JARS[jar][0], reason=reason), event.platform)
     return result
