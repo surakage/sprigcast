@@ -165,7 +165,7 @@
 
 "kettlekit":{"size":[238,234],"foot":[102.0,231.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":186.4,"half":77.0},
 
-"keykit":{"size":[232,260],"foot":[102.0,237.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":200.4,"half":63.8},
+"keykit":{"size":[242,260],"foot":[117.4,246.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":200.4,"half":83.2},
 
 "kilnling":{"size":[252,240],"foot":[134.0,229.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":188.4,"half":77.0},
 
