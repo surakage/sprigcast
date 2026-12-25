@@ -11,6 +11,8 @@ Drag it by any empty spot. Esc cancels, Enter presses the main button.
 
 from __future__ import annotations
 
+import contextlib
+
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
@@ -593,7 +595,23 @@ def takes_enter(widget) -> bool:
     return widget.completer() is not None or widget.receivers(SIGNAL("returnPressed()")) > 0
 
 
+_place: list[tuple] = []  # (layout, style): where the next pop-up's card goes instead of its own window
+
+
+@contextlib.contextmanager
+def placed_in(layout, style: str):
+    """The pop-up made in here has its card put in `layout`, wearing `style`, before anything is in it. Qt works out
+    the look of everything in a card again each time the card is styled or moved, so a page of the Chat window that
+    was filled first and moved after was styled three times over."""
+    _place[:] = [(layout, style)]
+    try:
+        yield
+    finally:
+        _place.clear()
+
+
 class CardDialog(QDialog):
+    _placed = False  # its card is a page of another window (placed_in)
     GIVES_BACK = False  # a big one (Rewards) gives its memory back when it closes (pacing.popup_closed)
     def __init__(self, title: str, parent: QWidget | None = None, width: int = 440):
         # (Mikedog151, build 20: the Media pop-up held 1.6-2.8 s while its widgets were made, every time, before
@@ -615,7 +633,14 @@ class CardDialog(QDialog):
         # drop-shadow effect blurred the whole card in software on its first paint and again on every repaint
         # inside it, the text field's blinking caret among them (Gardens > New, 61 ms on the PC, 2026-11-19).
         self._card = card
-        outer.addWidget(card)
+        if _place:
+            layout, style = _place.pop()  # this pop-up's alone: one opened by it is a window of its own
+            self._placed = True
+            card.hide()  # until it's filled
+            card.setStyleSheet(style)
+            layout.addWidget(card, 1)
+        else:
+            outer.addWidget(card)
         holder = QVBoxLayout(card)
         holder.setContentsMargins(0, 14, 4, 14)  # the scroll bar, when there is one, inside the round corners
         self._scroll = FitScroll(14 + 26 + 14 + 14 + 2)
@@ -699,8 +724,9 @@ class CardDialog(QDialog):
         self.layout().setContentsMargins(4, 4, 4, 4)  # (Petal 409) no drawn shadow round a flat pop-up
         self._scroll.chrome = 4 + 4 + 1 + 1 + 2
         holder.setSpacing(0)
-        self._card.setStyleSheet(f"#popCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
-                                 " border-radius: 18px; }" + theme.v1_controls())
+        if not self._placed:
+            self._card.setStyleSheet(f"#popCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
+                                     " border-radius: 18px; }" + theme.v1_controls())
         head = QWidget()
         head.setObjectName("popHead")
         head.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)

@@ -135,3 +135,17 @@ def test_a_new_card_follows_the_calendar_and_older_looks_still_read(qt):
         saved = dict(style.LOOKS[name])
         saved["custom_look"] = "\n".join(l for l in saved["custom_look"].split("\n") if not l.startswith("scene:"))
         assert cards.look_of(saved).scene == _look(name).scene != ""  # saved before the medallion card
+
+
+def test_the_entrance_paints_its_scene_once(qt, monkeypatch):
+    """(Hemlock 2026-12-25, Mike's 4-core PC) the bar's scene is painted once for the whole entrance and kept; each
+    picture shows as much of it as the bar has grown."""
+    monkeypatch.setattr(medal_card, "_KEPT", {})
+    painted = []
+    real = medal_art.scene2
+    monkeypatch.setattr(medal_art, "scene2", lambda *a, **k: (painted.append(1), real(*a, **k)))
+    look = _look("Winter")
+    grown = [_alpha(_alert(look, name="Mossy Fern", said="Hi!", pop=1.0, grow=g, drop=d))
+             for g, d in ((0.3, 0.0), (0.6, 0.0), (1.0, 0.0), (1.0, 0.5))]
+    assert len(painted) == 1
+    assert (grown[0] > 0).sum() < (grown[1] > 0).sum() < (grown[2] > 0).sum() < (grown[3] > 0).sum()  # it still grows

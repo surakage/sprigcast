@@ -126,9 +126,9 @@ class AIWindow(CardDialog):
         self.body.insertWidget(2, self.spec_note)
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
+        self.body.addWidget(self.pages, 1)  # before its pages: put in after, all five were styled once more
         for maker in (self._replies_page, self._bot_page, self._join_page, self._summary_page, self._memory_page):
             self.pages.addWidget(maker())
-        self.body.addWidget(self.pages, 1)
         self.tabs.group.idClicked.connect(self.show_page)
 
         self.note = _words_label()
