@@ -20,6 +20,7 @@ def al(tmp_path, monkeypatch):
 
     board = partners.Partners(tmp_path / "critter-partners.json")
     monkeypatch.setattr(partners, "PARTNERS", board)
+    monkeypatch.setattr(partners, "_BY_NAME", {"version": -1, "names": {}})  # (an earlier test's board had this version)
     board.choose_starter("twitch:42", "Fern", 1)
     monkeypatch.setattr(alerts, "_HELLOS", {"version": -1, "seen_at": None, "day": "", "greeted": set()})
     FEED.clear()

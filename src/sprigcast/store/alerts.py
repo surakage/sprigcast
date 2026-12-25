@@ -808,6 +808,12 @@ def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.
         # (user 2026-12-24 "users with no critters show profile picture, when they have neither then the letter of
         # there username is fine") their partner critter, else their profile picture, else the letter disc
         picture, tag, touch, crowned = a.art or a.photo or None, "", "", False
+        if partner and not a.art:  # (found by their id where their name wasn't)
+            from sprigcast import plugin_store
+
+            still = plugin_store.STORE_DIR / "assets" / "critters" / f"{partner['critter']}.webp"
+            a = replace(a, art=str(still) if still.is_file() else "")
+            picture = a.art or picture
         if partner and a.art:  # (plan part 5) their partner cheers in the medal, its level on a chip at its foot
             if cheer >= 0:
                 picture = cheer_picture(partner["critter"], cheer, round(CHEER_SIDE * detail)) or picture
