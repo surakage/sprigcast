@@ -130,7 +130,6 @@ def move(m, a, i):
         b = math.sin(pi * cl((t - .7) / .3)) * .06
         p["root"] = (0, 0, 0, 0, 1.30 * fall, .5 * fall)
         p["settle"] = fall
-        X["lift"] = 5 * math.sin(pi * cl((t - .7) / .3))
         for j in range(5):
             P[j] = (-.25 * math.sin(pi * fall), 0)
         p["eyes"], p["mouth"] = "out", "open"

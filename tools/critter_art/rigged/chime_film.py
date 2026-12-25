@@ -104,7 +104,6 @@ def move(m, a, i):
         p["root"] = (0, 0, 0, 0, 0, 1.35 * fall)
         p["settle"] = fall
         hang(p, -1.35 * fall * (1 - fall) - .05 * fall, 0, .10 * math.sin(pi * fall))
-        X["lift"] = 5 * math.sin(pi * cl((t - .7) / .3))
         p["eyes"], p["mouth"] = "out", "open"
         X["along"] = -10 * fall
     elif a == "cheer":

@@ -25,6 +25,9 @@ u = np.cross(r, f)
 px = lambda p: (round(FL.W / 2 + float((np.asarray(p, float) - AT) @ r) * FL.PX, 1), round(FL.H / 2 - float((np.asarray(p, float) - AT) @ u) * FL.PX, 1))
 w = float(os.environ.get("CROWN", ".06"))  # CROWN=.38 for a body with a hole in the top (Hollowlog)
 near = np.nonzero((np.abs(m.V[:, 0]) < w) & (np.abs(m.V[:, 1] - m.HC[1]) < w))[0]
+if os.environ.get("BONE"):  # BONE=head: only skin that rides that bone (Wishburst's tail passes over its head)
+    bi = list(m.bones).index(os.environ["BONE"])
+    near = near[m.W[near, bi] > .5]
 crown = int(near[np.argmax(m.V[near, 2])])
 heads, poses = {}, {}
 for a, n in FL.N.items():
