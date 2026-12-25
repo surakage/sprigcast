@@ -100,6 +100,8 @@ Plugins can give Chat Bot points too: First Five claims, Roll Call check-ins, Fa
 
 Chat Walkers has more fights too. **Team Battles** (`!teams`, from you or a mod) split everyone who types `!join` into Team Acorn and Team Dew (or they pick with `!join acorn` / `!join dew`); each round pairs one of each side, and every viewer on the last side standing shares the entries and gets the Win Bonus. **Tournaments** (`!tourney`) draw up to 16 walkers into a bracket and play one match at a time, with the bracket on screen between matches; the champion takes every entry. With **Viewers Can Start One** on, a viewer's own `!royale` opens a Battle Royale for **Cost to Start** points, and nobody can start another for **Wait Between** minutes. Every duel, royale, team and tournament win is counted: `!wins` says a viewer's own (this month and in all), `!champions` this month's top three. Chat moves: `!jump`, `!wave`, `!dance`, `!sleep`, `!cheer`, `!run`, `!guard`, `!dodge` and `!punch`.
 
+Every fight is turn by turn between the two critters, with their levels, stats, moves and types. Each turn the fighters' viewers type a move's number (`1` to `4`) or press it in the Twitch extension; a critter nobody picks for chooses itself after a few seconds. The faster critter moves first, Health bars go down, and the first at 0 is knocked out. `!moves` lists a viewer's four moves. Royales, Team Battles and Tournaments use the same rules with shorter turns.
+
 ## Sound commands, walk-ons and viewers' own commands
 
 - **Sound commands:** give a command **Also Does → Play a Sound** and pick the sound. `!airhorn` then plays it, with the command's own cooldowns.
