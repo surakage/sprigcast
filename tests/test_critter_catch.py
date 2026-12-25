@@ -72,14 +72,14 @@ def cc(tmp_path, monkeypatch):
     assert "critter_catch" not in known_kinds()
 
 
-def plain() -> str:
-    """A critter that still has only the 26 standing pictures (no "stand" loop of its own, so no turn before a bolt).
-    Each rebuilt critter gains one; once all 151 have, the tests that ask for this want the new moves instead."""
-    from sprigcast import critter_stage
+def rebuilt() -> str:
+    """A critter to test with. All 151 are rebuilt now (PR 2491): each has its own "stand" loop, and turns before
+    it bolts."""
+    return "moplet"
 
-    critter_stage.info("-")
-    return next(name for name, known in sorted(critter_stage._INDEX.items())
-                if name != "-" and not name.startswith("basket-") and "stand" not in dict(known["actions"]))
+
+CRITTER_MOVES = {"idle": 26, "spawn": 17, "call": 9, "alarm": 8, "flail": 8, "burst": 17, "look": 15, "run": 16}
+# (every critter's film has these, then its own "stand" loop, as long as that critter's needs)
 
 
 def said(cc, now=float("inf")):
@@ -490,9 +490,10 @@ def test_waiting_it_mostly_breathes_and_once_a_round_looks_about_and_blinks(cc):
 
 def test_a_critter_with_a_standing_film_of_its_own_plays_it_as_one_loop_from_where_its_last_move_ended(cc, monkeypatch):
     # (user 2026-12-24, of eight breathing pictures shown over 2.2 s: "the idle animation, looks robotic")
-    assert cc._stand(plain(), 5.0) is None  # the 26 idle pictures only
-    known = {"actions": [["idle", 26], ["run", 16], ["stand", 72]]}
+    known = {"actions": [["idle", 26], ["run", 16]]}
     monkeypatch.setattr(cc.critter_stage, "info", lambda name: known)
+    assert cc._stand("pilfurr", 5.0) is None  # a film with the 26 idle pictures only
+    known = {"actions": [["idle", 26], ["run", 16], ["stand", 72]]}
     monkeypatch.setattr(cc.STATE, "still", 10.0)
     assert [cc._stand("pilfurr", 10.0 + i / cc.IDLE_FPS + 0.001) for i in (0, 1, 2, 71, 72)] == [0, 1, 2, 71, 0]
     assert cc._stand("pilfurr", 3.0) == 0  # (a clock behind the move's end)
@@ -532,7 +533,7 @@ def test_only_critter_catch_reads_a_films_standing_loop(cc):
 
 def test_every_moment_of_every_move_has_its_picture(cc):
     """Each move, start to end: the film has the picture asked for, and nothing leaves the stage's right edge."""
-    card = (plain(), False, "A wild Moplet", "Uncommon · Moss", "uncommon", 0.5, True)
+    card = (rebuilt(), False, "A wild Moplet", "Uncommon · Moss", "uncommon", 0.5, True)
     critter = dict(cc.critter_stage.info(card[0])["actions"])
     basket = dict(cc.critter_stage.info("basket-jar")["actions"])
     used, baskets = set(), set()
@@ -548,7 +549,11 @@ def test_every_moment_of_every_move_has_its_picture(cc):
                 if pose.basket:
                     assert 0 <= pose.basket[5] < basket[pose.basket[4]], (kind, i, pose.basket)
                     baskets.add(pose.basket[4])
-    assert used == set(critter) and baskets == set(basket)
+    # a rebuilt critter stands in its own loop, so the 26 older standing pictures are no longer drawn for it
+    assert used == set(critter) - {"idle"} and baskets == set(basket)
+    cc.STATE.still = 0.0
+    waiting = {cc._pose(card, (), "critter", i / 60).act for i in range(int(critter["stand"] / cc.IDLE_FPS * 60) + 60)}
+    assert waiting == {("stand", i) for i in range(critter["stand"])}
 
 
 def test_a_film_that_cannot_be_read_leaves_the_still_picture(cc, monkeypatch):
@@ -708,9 +713,10 @@ def test_every_critter_and_basket_has_its_stage_film():
     files = {f.stem: f.stat().st_size for f in critter_stage.FOLDER.glob("*.webm")}
     assert set(files) == set(index)
     moves = {name: dict(known["actions"]) for name, known in index.items()}
+    assert all("stand" in had for name, had in moves.items() if name not in baskets)  # all 151 rebuilt (PR 2491)
     for name, had in moves.items():
         had = {move: count for move, count in had.items() if move != "stand"}  # (a rebuilt critter's own, critter_catch._stand)
-        assert had == moves["basket-jar" if name in baskets else plain()], name
+        assert had == (moves["basket-jar"] if name in baskets else CRITTER_MOVES), name
         assert files[name] < (300 if name in baskets else 240) * 1024, f"{name}'s film is too big"
     assert sum(files.values()) < 20e6
 
@@ -786,7 +792,7 @@ def test_after_a_move_it_never_starts_halfway_through_a_look(cc):
 
 
 def test_the_words_over_the_stage_come_at_their_moment_and_are_never_cut_short(cc):
-    card = (plain(), False, "A wild Moplet", "Common · Moss", "common", 0.5, False)
+    card = (rebuilt(), False, "A wild Moplet", "Common · Moss", "common", 0.5, False)
     cc.STATE.look = "card"
     for result, word in (("caught", "Caught!"), ("missed", "Broke free!"), ("fled", "It ran off!")):
         length = cc._move_length("throw", result)
@@ -795,8 +801,12 @@ def test_the_words_over_the_stage_come_at_their_moment_and_are_never_cut_short(c
         assert {pose.banner[0] for _, pose in shown} == {word}
         assert max(pose.banner[3] / pose.banner[4] for _, pose in shown) > 0.97  # it rises away before the move ends
         if result == "fled":
-            assert shown[0][1].act[0] == "run"
-            assert min(age for _, age in shown[-1][1].dust) > 0.7  # no new dust once it's gone
+            acts = [pose.act for _, pose in shown]  # it turns to go (its look's last pictures), then runs
+            turn = [act for act in acts if act[0] == "look"]
+            assert acts[0] == ("look", 8) and turn[-1] == ("look", 14) and turn == sorted(turn)
+            assert {act[0] for act in acts[len(turn):]} == {"run"}
+            gone = cc.RAN_S - cc.TURN_S - cc.SCURRY_S  # how long the words stay once it has left
+            assert min(age for _, age in shown[-1][1].dust) > gone - 0.05  # no new dust once it's gone
 
 
 def test_a_critter_still_there_never_blinks_out(cc):
