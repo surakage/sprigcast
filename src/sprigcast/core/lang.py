@@ -68,7 +68,23 @@ def catalog(code: str) -> dict[str, str]:
 
 
 def _plain(text: str, code: str) -> str:
-    return catalog(code).get(text, text)  # (no cache of its own: tr() also sees names and numbers, one-offs)
+    found = catalog(code).get(text)  # (no cache of its own: tr() also sees names and numbers, one-offs)
+    if found is None:
+        base = _bare(text)
+        found = catalog(code).get(base, base) if base is not text else text
+    return found
+
+
+_NOTE = re.compile(r"^(.+?)\|\|[a-z][a-z ]*$")
+
+
+def _bare(text: str) -> str:
+    """"Light||theme": one English word with two meanings gets its own line in each language; English shows "Light".
+    Without its own line, a language falls back to the plain word's."""
+    if "||" not in text:
+        return text
+    match = _NOTE.match(text)
+    return match.group(1) if match else text
 
 
 # (user 2026-12-18 "make sure they all use their correct wording") the app's words say "this PC" on Windows;
@@ -89,14 +105,17 @@ def machine_words(text: str, title: bool = False, keys: bool = True) -> str:
     Mac Ctrl+ shortcuts as ⌘; as it is on Windows."""
     if not _machine():
         return text
-    if "PC" in text:
+    # The other languages keep their own word (see _PC_WORDS): swapped first, "Checking Your Computer" would miss its
+    # translation of "Checking Your PC" and show in English (Poppy, es/fr check on Linux 2026-12-24).
+    english = _chosen == ENGLISH or chosen() == ENGLISH
+    if english and "PC" in text:
         word = _machine().capitalize() if title else _machine()
         for old, new in _PC_WORDS:
             if old in text:
                 text = text.replace(old, new.format(word))
         if "PC" in text:  # (Maple, Mac build 21) "a slower PC", "PC name", "YOUR PC CAN GROW TO", "PC room used"
             text = _ANY_PC.sub(lambda m: _pc_word(text, m, title), text)
-    if "raphics" in text:  # (Lichen, Ubuntu build 22) Macs and most Linux computers have no graphics CARD: the GPU
+    if english and "raphics" in text:  # (Lichen, Ubuntu build 22) Macs and most Linux computers have no graphics CARD: the GPU
         text = _GRAPHICS_CARD.sub(lambda m: _GPU_WORDS[m.group(0)], text)
     if keys and _machine() == "Mac":  # Qt's Ctrl shortcuts are Command on a Mac: say so the Mac way
         if "Ctrl+" in text:
@@ -136,7 +155,7 @@ def tr(text: str, /, **values) -> str:
     """text in the chosen language, with {names} filled in from values."""
     if not isinstance(text, str):  # a None or a number shown as it is
         return text
-    out = _plain(text, chosen()) if _chosen != ENGLISH else machine_words(text)
+    out = _plain(text, chosen()) if _chosen != ENGLISH else machine_words(_bare(text))
     if values:
         try:
             return out.format(**values)
@@ -195,7 +214,7 @@ def tt(text: str, /, **values) -> str:
     if not isinstance(text, str):
         return text
     if _chosen == ENGLISH or chosen() == ENGLISH:
-        text = _english_title(text, _machine())
+        text = _english_title(_bare(text), _machine())
         # Our own words ({SHOW} = "bloom") are capitalized like the rest; a user's name keeps its own case.
         values = {k: (title_case(v) if k.isupper() and isinstance(v, str) else v) for k, v in values.items()}
         return tr(text, **values) if values else text

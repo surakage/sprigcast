@@ -68,6 +68,16 @@ UNMATCHED = [("fade", "Fade"), ("scale", "Scale"), ("slide", "Slide")]  # what o
 LIFT = f"background: {theme.pearl_fill(theme.BUTTON)};"  # (user 2026-12-04: no glow on any button)
 PILL_STYLE = theme.button_style(13, "6px 8px")
 CHOICE_STYLE = PILL_STYLE
+# (0.8 flat, Petal set 10, user OK 2026-12-23) the pop-up's kind tiles: picks, so flat (a thin edge), the picked one
+# with a pearl ring; buttons pop, picks don't (user 2026-12-24)
+def kind_flat_style() -> str:
+    light = theme.mode_in_use == "light"
+    return (f"QPushButton {{ background: {theme.PANE_FILL}; color: {theme.TEXT_BRIGHT};"
+            f" border: 1px solid {theme.PANE_LINE}; border-radius: 10px; padding: 5px 8px; font-weight: 700;"
+            " font-size: 13px; }"
+            f"QPushButton:hover {{ background: {theme.RAISED}; }}"
+            f"QPushButton:checked {{ border: 2px solid {theme.TEXT_BRIGHT if light else theme.PEARL};"
+            f" padding: 4px 7px; background: {theme.PANE_TITLE if light else theme.PANE_FILL}; }}")
 
 # Number boxes as soft pills too, the number centred with room on both sides. No arrow buttons (type,
 # scroll or use the arrow keys); setButtonSymbols(NoButtons) can't be used, the app stylesheet then
@@ -768,6 +778,33 @@ class _LengthRead(QObject):
     done = Signal(str, object)
 
 
+class LinedForm(QWidget):
+    """(0.8 flat, Petal set 10) a form's rows with a hairline between each, side to side, and one on top."""
+
+    line_on_top = True
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        form = self.layout()
+        if not isinstance(form, QFormLayout):
+            return
+        rows = []
+        for i in range(form.rowCount()):
+            item = form.itemAt(i, QFormLayout.ItemRole.FieldRole) or form.itemAt(i, QFormLayout.ItemRole.SpanningRole)
+            widget = item.widget() if item is not None else None
+            if widget is not None and widget.isVisible():
+                rows.append(widget.geometry())
+        if not rows:
+            return
+        p = QPainter(self)
+        colour = QColor(theme.PANE_LINE)
+        if self.line_on_top:
+            p.fillRect(QRectF(0, 0, self.width(), 1), colour)
+        gap = form.verticalSpacing() / 2
+        for above in rows[:-1]:
+            p.fillRect(QRectF(0, above.bottom() + gap, self.width(), 1), colour)
+        p.end()
+
+
 class TransitionsPanel(QWidget):
     """Edits `transition` in place; calls changed() after every edit."""
 
@@ -797,23 +834,25 @@ class TransitionsPanel(QWidget):
             # (V1 mockups 17-19) One column; a stinger's clips get a second column at the right, under "Clips".
             columns = QHBoxLayout(self)
             columns.setContentsMargins(0, 0, 0, 0)
-            columns.setSpacing(20)
+            columns.setSpacing(0)  # (0.8 flat, Petal set 10) the Clips column meets the line between them
             root = QVBoxLayout()
             columns.addLayout(root, 1)
             self.side = QWidget()
             side = QHBoxLayout(self.side)
             side.setContentsMargins(0, 0, 0, 0)
-            side.setSpacing(20)
+            side.setSpacing(0)
             rule = QFrame()
             rule.setFixedWidth(1)
-            rule.setStyleSheet(f"background: {theme.EDGE};")
+            rule.setStyleSheet(f"background: {theme.PANE_LINE};")
             side.addWidget(rule)
             self.side_box = QVBoxLayout()
             self.side_box.setContentsMargins(0, 0, 0, 0)
-            self.side_box.setSpacing(12)
-            clips = QLabel(tr("Clips").upper())
-            clips.setStyleSheet(f"color: {theme.LABEL}; font-weight: 900; font-size: 12px; letter-spacing: 1px;"
-                                " background: transparent;")
+            self.side_box.setSpacing(0)
+            clips = QLabel(tt("Clips"))  # (Petal set 10) a tinted title bar, edge to edge
+            clips.setFixedHeight(40)
+            clips.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px; padding: 0 16px;"
+                                f" background: {theme.PANE_TITLE}; border-bottom: 1px solid {theme.PANE_LINE};"
+                                " border-top-right-radius: 15px;")
             self.side_box.addWidget(clips)
             self.side_box.addStretch(1)
             side.addLayout(self.side_box, 1)
@@ -837,8 +876,8 @@ class TransitionsPanel(QWidget):
             button = QPushButton(tt(label))
             button.setCheckable(True)
             button.setToolTip(tr(tip))
-            button.setStyleSheet(CHOICE_STYLE)
-            button.setMinimumHeight(28)
+            button.setStyleSheet(kind_flat_style() if pop else CHOICE_STYLE)
+            button.setMinimumHeight(30 if pop else 28)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             self.kinds.addButton(button)
             self.kind_buttons[kind] = button
@@ -978,15 +1017,18 @@ class TransitionsPanel(QWidget):
         form.addRow(tt("Easing"), self.easing)
         self.unmatched = self._pick_pill(UNMATCHED, "What only one of the two blooms shows", self._set_unmatched)
         others: str | QWidget = tt("Others")
-        if pop:  # what it's about, small under its name
-            others = QWidget()
-            two = QVBoxLayout(others)
+        unmatched_row: QWidget = self.unmatched
+        if pop:  # (Petal set 10) what it's about, quiet beside the pick
+            others = self.others_label = QLabel(tt("Others"))
+            unmatched_row = QWidget()
+            two = QHBoxLayout(unmatched_row)
             two.setContentsMargins(0, 0, 0, 0)
-            two.setSpacing(0)
-            self.others_label = QLabel(tt("Others"))
-            two.addWidget(self.others_label)
+            two.setSpacing(12)
+            two.addWidget(self.unmatched)
             two.addWidget(self._hint(tt("Not in both")))
-        form.addRow(others, self.unmatched)
+            two.addStretch(1)
+        self.unmatched_row = unmatched_row
+        form.addRow(others, unmatched_row)
 
         self.softness = QSlider(Qt.Orientation.Horizontal)
         self.softness.setRange(0, 100)
@@ -1040,7 +1082,7 @@ class TransitionsPanel(QWidget):
         from sprigcast.app.live_stage import LabeledSwitch
 
         # switches, not tick boxes (user 2026-12-03: toggles instead of tick boxes everywhere)
-        self.matte_only = LabeledSwitch(tt("Hide picture"))
+        self.matte_only = LabeledSwitch(tt("Hide picture"), words_first=pop)
         self.matte_only.setToolTip(tr("Swap through the matte without showing the picture half"))
         self.matte_only.toggled.connect(self._edit)
         self.matte_row: QWidget = self.matte
@@ -1053,8 +1095,8 @@ class TransitionsPanel(QWidget):
             matte_layout.setContentsMargins(0, 0, 0, 0)
             matte_layout.setSpacing(10)
             matte_layout.addWidget(self.matte)
-            matte_layout.addWidget(self.matte_only)
             matte_layout.addStretch(1)
+            matte_layout.addWidget(self.matte_only)  # (Petal set 10) at the row's right
             form.addRow(tt("Matte"), self.matte_row)
         else:
             form.addRow(tt("Matte"), self.matte)
@@ -1066,10 +1108,10 @@ class TransitionsPanel(QWidget):
         self.volume.setRange(-40, 6)
         self.volume.setToolTip(tr("Clip volume (dB)"))
         self.volume.valueChanged.connect(self._edit)
-        self.mute = LabeledSwitch(tt("Mute"))
+        self.mute = LabeledSwitch(tt("Mute"), words_first=pop)
         self.mute.toggled.connect(self._edit)
         if pop:  # (mockup) a short slider, its level in dB, then Mute
-            self.volume.setFixedWidth(150)
+            self.volume.setMinimumWidth(150)
             self.volume_db = QLabel("")
             self.volume_db.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.volume_db.setFixedWidth(self.volume_db.fontMetrics().horizontalAdvance("−40 dB") + 6)
@@ -1078,16 +1120,18 @@ class TransitionsPanel(QWidget):
             self.volume.valueChanged.connect(lambda v: self.volume_db.setText(f"{v:+d} dB".replace("-", "−")
                                                                              .replace("+", "") if v else "0 dB"))
             sound_layout.setSpacing(10)
-            sound_layout.addWidget(self.volume)
+            sound_layout.addWidget(self.volume, 1)
             sound_layout.addWidget(self.volume_db)
+            sound_layout.addSpacing(6)
             sound_layout.addWidget(self.mute)
-            sound_layout.addStretch(1)
         else:
             sound_layout.addWidget(self.volume, 1)
             sound_layout.addWidget(self.mute)
         form.addRow(tt("Sound"), sound)
         if pop:
-            self.form_box = QWidget()
+            self.form_box = LinedForm()
+            form.setContentsMargins(*((0, 0, 0, 0) if bare else (16, 10, 16, 10)))
+            form.setVerticalSpacing(20)
             self.form_box.setObjectName("formBox")
             self.form_box.setStyleSheet("#formBox { background: transparent; }")
             self.form_box.setLayout(form)
@@ -1136,7 +1180,8 @@ class TransitionsPanel(QWidget):
             self.rules_gap.setFixedHeight(4)
             if pop:  # a rule between the transition's own settings and the bloom-to-bloom table
                 self.rules_gap.setFixedHeight(1)
-                self.rules_gap.setStyleSheet(f"background: {theme.EDGE};")
+                self.rules_gap.setStyleSheet(f"background: {theme.PANE_LINE};")
+                row.setContentsMargins(16, 10, 12, 10)  # (Petal set 10) the foot row, the line edge to edge
             root.addWidget(self.rules_gap)
             root.addWidget(rules)
             self.rules_row = rules
@@ -1164,6 +1209,18 @@ class TransitionsPanel(QWidget):
                 form.setAlignment(pill, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             if self.rules_button is not None:
                 self.rules_count.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        if pop and not bare:  # (0.8 flat, Petal set 10) the picture and the choices padded; the rows below them
+            # run edge to edge with a line between each
+            root.setSpacing(0)
+            top = QWidget()
+            top_box = QVBoxLayout(top)
+            top_box.setContentsMargins(14, 14, 14, 12)
+            top_box.setSpacing(10)
+            for part in (self.picture, self.choices, self.kind_hint):
+                root.removeWidget(part)
+                top_box.addWidget(part)
+            root.insertWidget(0, top)
+            self._form_at = root.indexOf(self.form_box)
         root.addStretch(1)
         self.load(transition)
 
@@ -1359,7 +1416,7 @@ class TransitionsPanel(QWidget):
             self.length_row: kind in TIMED,
             self.way_row: kind in MOVES and not (kind == "wipe" and self.transition.wipe_image),
             self.softness: kind in SOFT,
-            self.easing: kind == "move" or kind in EASED, self.unmatched: kind == "move",
+            self.easing: kind == "move" or kind in EASED, self.unmatched_row: kind == "move",
             self.wipe_image: kind == "wipe",
             self.clip: stinger, self.tall_clip: stinger, self.cut_at.parentWidget(): stinger,
             self.matte_row: stinger, self.volume.parentWidget(): stinger,
@@ -1395,7 +1452,9 @@ class TransitionsPanel(QWidget):
         else:
             self.side_box.removeWidget(self.form_box)
             self.root_box.insertWidget(self._form_at, self.form_box)
-        self.form_box.layout().setVerticalSpacing(19 if side else 8)  # level with the choices beside it
+        if not self.pop:
+            self.form_box.layout().setVerticalSpacing(19 if side else 8)  # level with the choices beside it
+        self.form_box.line_on_top = not side  # under Clips the bar's own line is there
         self.side.setVisible(side)
         if self.on_shape is not None:
             self.on_shape()
@@ -1687,11 +1746,12 @@ class PopUp(QDialog):
             layout.addLayout(head)
         else:
             self._head = head  # kept (unused), so the tab row it holds stays alive
-            name.setParent(None)
-            close.setParent(None)
+            for unused in (name, close):  # still its children, so they go with it
+                unused.setParent(self)
+                unused.hide()
         self.stack = QStackedWidget()
         layout.addWidget(self.stack, 1)
-        self.done_button = done = QPushButton(tt("Done"))
+        self.done_button = done = QPushButton(tt("Done"), self)
         done.setStyleSheet(theme.PRIMARY_STYLE)
         done.clicked.connect(self.accept)
         if not bare:
@@ -1729,7 +1789,7 @@ class PopUp(QDialog):
         grip.raise_()
 
     def add_tab(self, key: str, label: str, page: QWidget) -> None:
-        button = QPushButton(tt(label))
+        button = QPushButton(tt(label), self)
         button.setCheckable(True)
         button.setStyleSheet(TAB_STYLE)
         button.setCursor(Qt.CursorShape.PointingHandCursor)

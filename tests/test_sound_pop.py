@@ -30,10 +30,10 @@ def test_typing_in_volume_and_balance_moves_them(app):
     pop, changes = _pop(Sound(id="mic", name="Mic", group="Voice", volume_db=-12, balance=-0.02))
     try:
         pop._need_more()  # (Balance is under More)
-        assert pop.values["volume"].text() == "-12 dB" and pop.values["balance"].text() == "-2"
+        assert pop.values["volume"].text() == "-12" and pop.values["balance"].text() == "-2"
         pop.values["volume"].setText("-6")
         pop.values["volume"].editingFinished.emit()
-        assert {"volume_db": -6.0} in changes and pop.values["volume"].text() == "-6 dB"
+        assert {"volume_db": -6.0} in changes and pop.values["volume"].text() == "-6"
         pop.values["balance"].setText("+15")
         pop.values["balance"].editingFinished.emit()
         assert {"balance": 0.15} in changes and pop.values["balance"].text() == "+15"
@@ -42,7 +42,7 @@ def test_typing_in_volume_and_balance_moves_them(app):
         assert pop.values["balance"].text() == "0"
         pop.values["volume"].setText("loud")  # no number: put back as it was
         pop.values["volume"].editingFinished.emit()
-        assert pop.values["volume"].text() == "-6 dB"
+        assert pop.values["volume"].text() == "-6"
     finally:
         pop.deleteLater()
 

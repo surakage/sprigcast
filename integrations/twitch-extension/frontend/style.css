@@ -35,6 +35,15 @@ body.light {
 /* overflow-wrap: a name or word too long for its line breaks, it never runs out of its box */
 body { margin: 0; color: var(--text); background: var(--bg); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 body.overlay { background: transparent; }
+/* in the Twitch app (mobile.html): the same pages, the phone's full width. Typing boxes are 16 px so iOS doesn't zoom
+   the page when one is tapped; the window stops short of the phone's rounded corners and home bar */
+body.mobile { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+body.mobile #app { height: 100vh; height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
+body.mobile input, body.mobile textarea, body.mobile select { font-size: 16px; }
+/* on the video's side bar (component.html): the same pages in Twitch's own box, which sets the size */
+body.component #app { height: 100vh; }
+/* these two come in many widths: a tile is never narrower than in the 318 px panel (its name and price fit) */
+body.mobile .grid, body.component .grid { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
 button { font: inherit; color: inherit; cursor: pointer; }
 .quiet { color: var(--quiet); }
 .small { font-size: 12px; margin: 8px 0 0; }
@@ -469,3 +478,144 @@ p.small + .grid { margin-top: 8px; }
 .primary.gold { background: linear-gradient(#ffd97a, #f2b53a); border-color: #a9741a; color: #2b1d00; }
 .primary.gold:hover { background: linear-gradient(#ffe394, #f7c254); }
 .primary.gold:active { background: #f2b53a; }
+
+/* Lucky Leaf Wheel: the board (up to 4 rows of 15 tiles), what's happening, the letters to tap */
+.wheel-head { align-items: stretch; gap: 4px; padding: 8px 10px; margin-bottom: 6px; text-align: center; }
+.wheel-cat { align-self: center; max-width: 100%; padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 900;
+  letter-spacing: 0.5px; text-transform: uppercase; color: var(--accent-ink); background: var(--accent);
+  overflow-wrap: anywhere; }
+.wheel-board { display: grid; gap: 2px; padding: 5px; margin: 2px 0; border-radius: 8px; background: var(--field);
+  border: 1px solid var(--edge); }
+.wheel-board div { display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 2px; }
+.wheel-board i { height: 21px; border-radius: 3px; font-style: normal; text-align: center; overflow: hidden;
+  font-size: 12px; font-weight: 900; line-height: 21px; color: var(--pearl-text); background: var(--pearl); }
+.wheel-board i.blank { background: var(--pearl-edge); opacity: 0.55; }
+.wheel-board i.none { background: none; }
+.wheel-now { font-size: 16px; line-height: 1.25; color: var(--points-text); overflow-wrap: anywhere; }
+.wheel-head small { display: block; overflow-wrap: anywhere; }
+.wheel-keys { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
+.wheel-keys button { min-width: 0; height: 30px; padding: 0; font-size: 14px; font-weight: 900; line-height: 28px;
+  color: var(--text); border: 1px solid var(--plain-rim); border-radius: 7px;
+  background: linear-gradient(var(--plain-top), var(--plain-bottom));
+  box-shadow: inset 0 1px 0 var(--plain-light), 0 1px 0 var(--foot); }
+.wheel-keys button:active { background: var(--plain-bottom); }
+.wheel-keys button:disabled { opacity: 0.35; cursor: default; box-shadow: none; background: none; }
+.wheel-buy { display: block; margin: 8px 0 4px; }
+.wheel-top { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.wheel-top li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+.wheel-top span { min-width: 0; overflow-wrap: anywhere; }
+.wheel-top b { flex: none; color: var(--points-text); }
+
+/* Canopy Quiz: the board as a small grid (played tiles go dark), team bars in each platform's colour */
+.quiz-clue { font-size: 16px; color: var(--bright); font-weight: 800; }
+.quiz-answer { color: var(--gold); }
+body.light .quiz-answer { color: var(--points-text); }
+.quiz-board li { gap: 8px; padding: 6px 0; }
+.quiz-cat { flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 800; line-height: 1.2; }
+.quiz-tiles { display: flex; gap: 3px; flex: none; }
+.quiz-tile { display: grid; place-items: center; width: 30px; height: 20px; border-radius: 6px; font-style: normal; font-size: 10px; font-weight: 900;
+  color: var(--gold); background: var(--raised); border: 1px solid var(--edge); }
+body.light .quiz-tile { color: var(--points-text); }
+.quiz-tile.taken { background: var(--field); border-color: var(--line); }
+.quiz-teams li { gap: 8px; }
+.quiz-teams .two { flex: 0 0 74px; }
+.quiz-bar { flex: 1 1 auto; height: 8px; border-radius: 999px; background: var(--field); border: 1px solid var(--line); overflow: hidden; }
+.quiz-bar i { display: block; height: 100%; }
+.quiz-bar.twitch i { background: #9146ff; } .quiz-bar.youtube i { background: #ff2d48; } .quiz-bar.kick i { background: #3ccf12; }
+.menu li.quiz-up { margin: 0 -12px; padding: 6px 14px 6px 10px; background: var(--marked); border-left: 4px solid var(--gold); }
+.quiz-send input { flex: 1 1 auto; min-width: 0; width: 0; margin: 0; }
+.quiz-send .pill { padding: 9px 16px; }
+.quiz-send button { flex: 0 0 auto; }
+.quiz-mine b { white-space: nowrap; }
+
+/* phone and component widths vary: a tile's two prices (points, Bits) always sit one above the other, never squeezed
+   side by side against the tile's edges */
+body.mobile .cell small.points, body.mobile .cell small.bits,
+body.component .cell small.points, body.component .cell small.bits { display: table; margin: 2px auto 0; }
+/* on a phone: three bigger tiles a row, and prices big enough to read at arm's length (the whole tile is the
+   button; its prices are labels, the points or Bits choice is the row below the tiles) */
+body.mobile .grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+body.mobile .cell small.points, body.mobile .cell small.bits { font-size: 13px; padding: 3px 9px; margin-top: 5px; }
+body.mobile .cell small.points.big { font-size: 12px; padding: 3px 7px; }
+body.mobile .cell small.points.huge { font-size: 11px; padding: 3px 5px; }
+body.mobile .cell small.points.big::before, body.mobile .cell small.points.huge::before { font-size: 9px; }
+body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
+.quiz-board li .quiz-tiles { flex: none; }  /* the value tiles sit on the right edge at every width */
+/* a price you only read (on a tile: the whole tile is the button) is flat: one colour, no light line, no shading,
+   no darker rim. A price you press stays the raised gold or purple pill */
+.cell small.points { background: #f2b53a; border-color: #f2b53a; box-shadow: none; }
+.cell small.bits { background: #8b4dff; border-color: #8b4dff; box-shadow: none; }
+/* a view narrower than the 318 px panel (a small component, a narrow phone side bar): the six tabs still fit one
+   row without sliding */
+@media (max-width: 317px) {
+  #tabs { padding: 8px 3px; }
+  #tabs button { font-size: 11.5px; padding-left: 7px; padding-right: 7px; }
+}
+
+/* the Field Journal's critter page: type badges, its entry, facts two a row, stat bars and the moves it learns */
+.types { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
+.type { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px 2px 3px; border-radius: 999px; font-size: 12px; font-weight: 800;
+  white-space: nowrap; background: var(--field); border: 1px solid var(--line); color: var(--text); }
+.type img { width: 18px; height: 18px; flex: none; }
+.menu li .types .type, .types .type { flex: none; width: auto; }
+.entry { margin: 10px 0 0; line-height: 1.4; }
+.facts.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; }
+.facts .types { margin-top: 3px; }
+.menu.facts.two li:last-child { border-bottom: 1px solid var(--line); }  /* both cells of the last row keep their line */
+.stats { list-style: none; margin: 0; padding: 0; }
+.stats li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.stats li span { flex: none; width: 52px; font-weight: 800; }
+.stats li .bar { flex: 1 1 auto; margin: 0; }
+.stats li b { flex: none; width: 30px; text-align: right; font-weight: 900; color: var(--bright); }
+.moves li { align-items: flex-start; gap: 8px; }
+.moves .level { flex: none; width: 38px; padding-top: 1px; font-weight: 900; color: var(--accent-text); white-space: nowrap; }
+.moves li > span:not(.move-kind) { flex: 1 1 auto; min-width: 0; }
+.moves li > span small { display: block; font-size: 11px; font-weight: 600; }
+.moves .move-kind { flex: none; display: flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 800; }
+.moves .move-kind { width: 88px; }  /* one column, so the type badges line up down the list */
+.moves .move-kind img, .moves .move-kind i { flex: none; width: 16px; height: 16px; }
+
+/* a partner's battle side on its card, and a wild critter's types and health on the Catch page */
+.partner-side { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.partner-side > small { display: block; margin-top: 4px; }
+.chip.bond { color: var(--accent-text); }
+.stat-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0 2px; padding: 0; list-style: none; }
+.stat-row li { padding: 4px 2px; border: 1px solid var(--line); border-radius: 8px; text-align: center; }
+.stat-row li small { display: block; font-size: 10.5px; font-weight: 800; }
+.partner-side .moves li > span:first-child { flex: 1 1 auto; min-width: 0; }
+.hero > .types { margin-top: 8px; }
+.health { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.health .bar { flex: 1 1 auto; margin: 0; }
+.health b { flex: none; font-size: 12px; white-space: nowrap; }
+.hero .primary + small { display: block; margin-top: 6px; }
+
+/* a critter fight: the two sides with their health, and the viewer's moves as raised buttons (two a row) */
+.fighter { margin-top: 6px; }
+.fighter-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fighter-top span { min-width: 0; }
+.fighter-top span small { display: block; }
+.fighter-top span b { display: block; font-size: 18px; overflow-wrap: anywhere; }
+.fighter-top .chip.level { flex: none; margin: 0; }
+.fighter .types { margin-top: 4px; }
+.hero > .watch { display: block; margin-top: 10px; }
+.versus { margin: 10px 0 0; border-top: 1px solid var(--line); }
+.health .bar i.mid { background: #f2b53a; }
+.health .bar i.low { background: #e5534b; }
+.move-buttons { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.move-buttons .move { display: block; margin: 0; padding: 8px 6px; min-height: 56px; text-align: center; }
+.move-buttons .move b { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.move-buttons .move .move-kind { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; font-weight: 800; }
+.move-buttons .move .move-kind img { width: 16px; height: 16px; }
+.move-buttons .move.picked { outline: 3px solid var(--bright); outline-offset: -3px; }
+.hero > .first-throw { display: block; margin-top: 8px; font-weight: 800; color: var(--points-text); overflow-wrap: anywhere; }
+.swap { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.swap > small, .swap > b { display: block; margin-bottom: 4px; }
+.swap .move-buttons { margin: 6px 0; }
+.swap .move-buttons .move { min-height: 44px; }
+.partner-side .moves li .swap-in { flex: none; padding: 5px 12px; font-size: 12px; white-space: nowrap; }
+.swap .quiet-pill { padding: 6px 16px; font-size: 12px; }
+
+/* a link that leaves Twitch: a plain raised pill with an arrow, and where it goes */
+.off-site { padding: 10px 14px 14px; text-align: center; }
+.off-site a.pill { display: inline-block; text-decoration: none; color: var(--bright); }
+.off-site small { display: block; margin-top: 6px; }

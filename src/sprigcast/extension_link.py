@@ -13,22 +13,30 @@ Walkers leaf):
                 level the same way
     every 10 s  walker picks viewers made in the extension are collected (only with a Chat Walkers leaf)
     every 3 s   what viewers did in the extension (a Catch, a throw, a meme, a request, a Word Bloom guess, a bingo
-                card or call) is collected while one of those is on, with their Twitch ids; names come from the
+                card or call, a Canopy Quiz Final Bloom answer) is collected while one of those is on, with their Twitch ids; names come from the
                 Chat Bot's points or Critter Catch, else Twitch. The answer to each goes back to that viewer only.
                 The lists viewers pick from (Viewer Requests, Acorn Toss, Critter Memes, the Chat Bot's latest
                 quotes) are sent when they change.
     every 10 s  live or not, when it changed: Next Stream's times, so the extension shows them offline too
     every 10 s  live or not, when it changed: which of these are on in SprigCast and the step that turns the others on
                 (setup_now), for the streamer's own Configure page on Twitch. Viewers never get it.
-The calls run on a helper thread. The key is kept like your other keys (encrypted on Windows). Nothing viewers see is
+While live, all of that goes over one link to the helper (a WebSocket that sleeps between messages: user
+2026-12-25 "lets fix it", the calls above took ~9,000 of the free plan's 100,000 a day each 4-hour stream). The
+helper says "waiting" when viewers did something, and only then are their picks and acts taken (and every five
+minutes anyway). Off air, or with an older helper that has no link, the calls go as before.
+The calls run on a helper thread. The key is kept like your other keys (encrypted on Windows). What viewers see is sent only
+while live, and once more as the stream ends without the parts that were only true during it (sign_off), so the
+extension never shows last stream's raid, break or game when you're offline. Nothing else is
 sent off air, and nothing else is sent.
 """
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import logging
+import random
 import re
 import threading
 import time
@@ -46,7 +54,8 @@ SECRET = "chat_walkers/extension"
 SNAPSHOT_EVERY_S = 5.0
 PICKS_EVERY_S = 10.0
 ACTS_EVERY_S = 3.0  # while viewers can do something in the extension: a Catch shouldn't wait long
-ACTS_KINDS = ("critter_catch", "word_bloom", "acorn_toss", "critter_memes", "critter_bingo", "doodle_patch")
+ACTS_KINDS = ("critter_catch", "word_bloom", "acorn_toss", "critter_memes", "critter_bingo", "doodle_patch",
+              "wheel_puzzle", "canopy_quiz")
 REQUESTS = "requests"  # Viewer Requests (not a leaf: on while its list is)
 QUOTES_SENT = 40
 MAX_EXTRAS = 16 * 1024
@@ -58,7 +67,7 @@ MAX_SNAPSHOT = 4096
 BOARD_ROWS = 10
 KINDS = ("critter_catch", "chat_walkers", "fan_crown", "roll_call", "first_five", "punishments", "break_guard",
          "word_bloom", "acorn_toss", "critter_memes", "next_stream", "critter_bingo", "doodle_patch",
-         "tier_vote", "picture_peek", "letter_race", "pond_cast")
+         "tier_vote", "picture_peek", "letter_race", "pond_cast", "wheel_puzzle", "canopy_quiz")
 GAME_BOARDS = ("tier_vote", "picture_peek", "letter_race", "pond_cast")  # stream_games.Board files
 BOT = "chat_points"  # the Chat Bot's points board (not a leaf: on while the bot's points are on for Twitch)
 LEVELS = "levels"  # the Chat Bot's levels board (on while levels are on for Twitch)
@@ -71,6 +80,15 @@ COMMAND_ROWS = 40
 COMMAND_TEXT = 80
 ACORN_PER_ROUND = 100  # viewers' Acorn Toss parts (Pouch, medals, Stamp Card) in one round (the helper's most)
 RANKS_PER_ROUND = 800  # viewers' points sent in one round at most (the rest go 5 s later)
+# The link (one WebSocket while live, instead of a call every few seconds)
+LINK_POSTS = ("/v1/snapshot", "/v1/journals", "/v1/commands", "/v1/points", "/v1/setup", "/v1/extras",
+              "/v1/schedule", "/v1/pictures", "/v1/told")
+LINK_FIRST_WAIT_S = 2.0
+LINK_MOST_WAIT_S = 300.0
+LINK_PING_S = 50  # keeps home routers from dropping it; answered by the helper without waking it
+LINK_TRIES = 3  # no hello this many times in a row: an older helper without the link, or no internet
+LINK_RECHECK_S = 600.0  # then the calls go as before, and the link is tried again this much later
+PICKS_FALLBACK_S = 300.0  # with the link up, picks and acts are taken when the helper says they wait (and this often)
 
 
 def _post(path: str, auth: str, body: Any = None, method: str = "POST", timeout: float = 10.0) -> dict:
@@ -134,6 +152,12 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
         rows = sorted((data.get("rows") or {}).values(), key=lambda r: (-r.get("leaves", 0), r.get("first", 0)))
         board("word_bloom", _rows([(r.get("name", ""), r.get("leaves", 0)) for r in rows]),
               str(data.get("month") or ""))
+    if "canopy_quiz" in on:  # Canopy Quiz: points won this month (never below 0 a game), every platform's players
+        data = files.get("canopy_quiz", {})
+        month = str(data.get("month") or "")
+        rows = [] if month != community.month_of(time.time()) else sorted(
+            (data.get("rows") or {}).values(), key=lambda r: (-int(r.get("points", 0)), r.get("first", 0)))
+        board("canopy_quiz", _rows([(r.get("name", ""), r.get("points", 0)) for r in rows]), month)
     for kind in GAME_BOARDS:
         if kind in on:
             from sprigcast.stream_games import extension_rows
@@ -191,13 +215,18 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
     for key, kind in (("punish", "punishments"), ("stream", "break_guard"), ("catch", "critter_catch"),
                       ("bloom", "word_bloom"), ("storm", "acorn_toss"), ("bingo", "critter_bingo"),
                       ("acorn", "acorn_toss"), ("pond", "pond_cast"), ("starters", "chat_walkers"),
-                      ("draw", "doodle_patch")):
+                      ("fight", "chat_walkers"),
+                      ("draw", "doodle_patch"), ("wheel", "wheel_puzzle"), ("quiz", "canopy_quiz")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
     if live and live.get("subs") and BOT in on:  # the part of their points subscribers get back, by tier
         shown["subs"] = live["subs"]
     text = json.dumps(shown, separators=(",", ":"))
     punish = shown.get("punish") or {}
+    quiz_clue = (shown.get("quiz") or {}).get("clue") or {}
+    if len(text) > MAX_SNAPSHOT and quiz_clue.get("text"):  # the clue's words are on stream anyway
+        quiz_clue["text"] = ""
+        text = json.dumps(shown, separators=(",", ":"))
     while len(text) > MAX_SNAPSHOT and any(punish.get(k) for k in ("menu", "owed", "month")):
         for k in ("month", "owed", "menu"):
             if punish.get(k):
@@ -212,7 +241,61 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
 
 
 POND_PER_ROUND = 200
+PARTNERS_ROUND_BYTES = 48 * 1024  # of partner cards in one call (the helper takes 64 KB; the rest go next round)
 PARTNERS_EVERY_S = 15.0  # a partner's XP moves with every chat line: its bar is sent this often at most
+
+
+FORGET_FILE = "extension-forget.json"  # Twitch ids whose journal and partner card the helper still has to let go of
+FORGET_PER_ROUND = 200
+
+
+def forget_viewers(ids) -> None:
+    """After a reset (Critter Catch's one-time fresh start): these Twitch viewers' journals and partner cards at the
+    helper go too. Kept in a file until the helper has taken it, so it also works off line or before pairing."""
+    path = community.account_file(FORGET_FILE)
+    old = [str(i) for i in (community.load_json(path).get("ids") or [])]
+    new = [str(i) for i in ids if str(i).isdigit()]
+    community.save_json(path, {"ids": sorted({*old, *new})})
+
+
+def _forgotten(ids: list[str]) -> None:
+    path = community.account_file(FORGET_FILE)
+    left = [i for i in (community.load_json(path).get("ids") or []) if str(i) not in set(ids)]
+    community.save_json(path, {"ids": left})
+
+
+FIGHTERS_SHOWN = 60  # at most this many Twitch viewers get move buttons in one fight (a huge royale's rest use chat)
+
+
+def fight_views(now: float) -> dict[str, dict]:
+    """{Twitch id: that viewer's fight (walker_arena.fight_view, only what stays the same for the whole fight: who,
+    against whom, and the moves to pick from)} for each whose critter is fighting. On the UI thread only: the arena
+    isn't thread-safe. Health and turns aren't sent: they change every second or two, the link is seconds behind,
+    and the stream shows them. So a row goes once a fight, and a tap means "my critter's next move"."""
+    from sprigcast import walker_arena
+
+    arena = walker_arena.ARENA
+    out: dict[str, dict] = {}
+    for bout in list(getattr(arena, "bouts", None) or []):
+        for key in (bout.get("a"), bout.get("b")):
+            place, _, uid = str(key or "").partition(":")
+            if place != "twitch" or not uid.isdigit() or uid in out or len(out) >= FIGHTERS_SHOWN:
+                continue
+            view = walker_arena.fight_view(arena, str(key), now)
+            if view is None:
+                continue
+            fight = str(view.get("fight") or str(view.get("round", "")).rsplit("-", 1)[0])[:24]
+            out[uid] = {"fight": fight, "you": _fighter(view.get("you")), "foe": _fighter(view.get("foe")),
+                        "moves": [[str(m.get("name", ""))[:30], str(m.get("type", "Plain"))[:12],
+                                   str(m.get("kind", "strike"))[:12], int(m.get("power") or 0)]
+                                  for m in (view.get("moves") or [])[:4]]}
+    return out
+
+
+def _fighter(side: Any) -> dict:
+    side = side if isinstance(side, dict) else {}
+    return {"name": str(side.get("name", ""))[:25], "level": int(side.get("level") or 0),
+            "types": [str(t)[:12] for t in (side.get("types") or [])[:2]]}
 
 
 def partner_views() -> dict[str, dict]:
@@ -435,8 +518,10 @@ class Link:
         self._last_snapshot = ""
         self._last_journals: dict[str, dict] = {}
         self._last_pond: dict[str, dict] = {}  # each viewer's fish Dex as last sent (Pond Cast)
+        self._last_quiz: dict[str, list[int]] = {}  # each viewer's Canopy Quiz place as last sent
         self._last_partners: dict[str, dict] = {}  # each viewer's partner critter as last sent (Starter Critters)
         self._partners_at = float("-inf")
+        self._last_fights: dict[str, dict] = {}  # each fighting viewer's fight as last sent (move buttons)
         self._last_commands = ""
         self._last_ranks: dict[str, list[int]] = {}
         self._last_levels: dict[str, list[int]] = {}
@@ -447,6 +532,8 @@ class Link:
         self._last_extras = ""
         self._last_pictures = ""
         self._last_schedule: dict | None = None
+        self._signed_off = False  # off air, and the helper was told so (sign_off)
+        self._off_at = float("-inf")
         self._schedule_at = float("-inf")
         self.acts: list[dict] = []  # what viewers did in the extension, with their names (appended on a helper thread)
         self._names: dict[str, str] = {}  # Twitch id -> name, looked up once a run
@@ -455,6 +542,11 @@ class Link:
         self._busy = threading.Lock()
         self._missing: set[str] = set()  # helper paths that answered 404 (an older helper): not sent this run
         self.picks: list[dict] = []  # collected, for the plugin to apply (appended on a helper thread)
+        self.link = None  # the LinkSocket while live (made on the UI thread)
+        self.link_up = False  # the helper said hello on it: posts go there (read on the helper thread too)
+        self._waiting = False  # the helper said picks or acts wait
+        self._link_off_until = 0.0  # (monotonic) no link before this: it didn't come up, the calls go as before
+        self._socket_factory = None  # (tests)
 
     def auth(self) -> str:
         if self._auth is None:
@@ -524,20 +616,79 @@ class Link:
         now = time.monotonic() if now is None else now
         send_snapshot = now - self._snapshot_at >= SNAPSHOT_EVERY_S
         acting = bool(on & {*ACTS_KINDS, REQUESTS})
-        take_picks = (("chat_walkers" in on and now - self._picks_at >= PICKS_EVERY_S)
-                      or (acting and now - self._picks_at >= ACTS_EVERY_S))
+        if self.link_up:  # the helper says when something waits: no call every few seconds
+            take_picks = (bool(on & {"chat_walkers", *ACTS_KINDS, REQUESTS})
+                          and (self._waiting or now - self._picks_at >= PICKS_FALLBACK_S))
+        else:
+            take_picks = (("chat_walkers" in on and now - self._picks_at >= PICKS_EVERY_S)
+                          or (acting and now - self._picks_at >= ACTS_EVERY_S))
         if not (send_snapshot or take_picks):
             return
         if not self._busy.acquire(blocking=False):
             return  # the last round is still going: this one waits for the next tick
         if send_snapshot:
             self._snapshot_at = now
+            self._signed_off = False  # live: the stream's own parts go out, and come off again when it ends
         if take_picks:
             self._picks_at = now
+            self._waiting = False
         from sprigcast.core import workers
 
         workers.run(lambda: self._round(auth, set(on), dict(monthly), send_snapshot, take_picks, live),
                     name="extension-link")
+
+    # The link -----------------------------------------------------------------------------------------------------
+
+    def keep_link(self, live: bool) -> None:
+        """On the UI thread each round: the link is open while live (and paired, with a helper that has it)."""
+        auth = self.auth()
+        paired = isinstance(auth, str) and "." in auth  # "<channel>.<key>"
+        want = live and paired and time.monotonic() >= self._link_off_until
+        if want and self.link is None:
+            self.link = LinkSocket(self, self._socket_factory)
+            self.link.start()
+        elif not want and self.link is not None:
+            link, self.link = self.link, None
+            self.link_up = False
+            link.stop()
+
+    def _link_hello(self) -> None:
+        self.link_up = True
+        self._resend_all()  # anything sent while it was going down goes again, once
+        log.info("twitch extension: linked (one connection while live)")
+
+    def _link_down(self, code: int, said_hello: bool) -> None:
+        self.link_up = False
+        if code == 4401:  # unpaired, or the key changed
+            self.status = "not connected: get a new code from the extension's setup page"
+            self._auth = ""
+            self.keep_link(False)
+        elif not said_hello and self.link is not None and self.link.tries >= LINK_TRIES:
+            # an older helper (no /v1/link yet) or no internet: the calls go as before, nothing is lost
+            self._link_off_until = time.monotonic() + LINK_RECHECK_S
+            log.info("twitch extension: the link didn't come up (an older helper, or no internet); calls as before")
+            self.keep_link(False)
+
+    def _link_waiting(self) -> None:
+        """The helper says viewers did something: taken on the next round (look() runs every few seconds)."""
+        self._waiting = True
+
+    def _link_post(self, path: str, body: Any, into: list | None = None) -> bool:
+        """A post over the link, if it's up (any thread): True when it goes that way. With `into`, it's kept there
+        and the round sends them all in one message."""
+        link = self.link
+        if not (self.link_up and link is not None and path in LINK_POSTS):
+            return False
+        text = body.decode() if isinstance(body, bytes) else json.dumps(body, separators=(",", ":"))
+        if into is None:
+            link.post([(path, text)])
+        else:
+            into.append((path, text))
+        return True
+
+    def partners_soon(self) -> None:
+        """A viewer's partner just changed by their own tap: it goes with the next round, not in PARTNERS_EVERY_S."""
+        self._partners_at = float("-inf")
 
     def schedule_due(self, now: float) -> bool:
         return "/v1/schedule" not in self._missing and now - self._schedule_at >= SETUP_EVERY_S
@@ -559,6 +710,8 @@ class Link:
         round)."""
         auth = self.auth()
         if not auth or not told or "/v1/told" in self._missing:
+            return
+        if self._link_post("/v1/told", {"told": dict(list(told.items())[:50])}):
             return
         from sprigcast.core import workers
 
@@ -589,16 +742,51 @@ class Link:
 
         workers.run(lambda: self._send(auth, lambda: [("/v1/setup", {"parts": parts}, "POST")]), name="extension-setup")
 
+    @staticmethod
+    def _files() -> dict[str, dict]:
+        """The plugins' own files the boards are made from (read on the helper thread)."""
+        files = {kind: community.load_json(community.account_file(name)) for kind, name in
+                 (("critter_catch", "critter-catch.json"), ("fan_crown", "fan_crown.json"),
+                  ("roll_call", "roll_call.json"), ("first_five", "first_five.json"),
+                  ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"),
+                  ("canopy_quiz", "canopy_quiz-wins.json"),
+                  *((kind, f"{kind}.json") for kind in GAME_BOARDS))}
+        if not community.in_season(files["critter_catch"]):  # (user 2026-12-25) all start as new: an older
+            files["critter_catch"] = {}  # file's catches aren't shown (Critter Catch empties it when it loads)
+        return files
+
+    def sign_off_due(self, now: float) -> bool:
+        """Off air, and the helper may still hold the stream's last moments (once after each stream, and once after
+        SprigCast opens, in case it was closed in the middle of one)."""
+        return not self._signed_off and now - self._off_at >= SETUP_RETRY_S
+
+    def sign_off(self, on: set[str], monthly: dict[str, bool], bot: dict | None, now: float) -> None:
+        """(user 2026-12-25: offline, the panel still said "Next stop" with last stream's raid) What viewers see is
+        sent once more without anything that was only true during the stream: the boards stay, the raid, the break
+        and end times, the critter to catch, the game in progress and the like go."""
+        auth = self.auth()
+        if not auth or not self._busy.acquire(blocking=False):
+            return  # a call is going: the next look tries again
+        self._off_at = now
+        self._signed_off = True
+        from sprigcast.core import workers
+
+        def jobs() -> list:
+            text = snapshot(on, self._files(), monthly, {"bot": bot} if bot is not None else None)
+            if text == self._last_snapshot:
+                return []
+            self._last_snapshot = text
+            return [("/v1/snapshot", text.encode(), "POST")]
+
+        workers.run(lambda: self._send(auth, jobs), name="extension-sign-off")
+
     def jobs(self, on: set[str], monthly: dict[str, bool], send_snapshot: bool, take_picks: bool,
              live: dict | None = None) -> list:
         """What this round sends: the plugins' files are read here, on the helper thread."""
         jobs: list = []
         if send_snapshot:
-            files = {kind: community.load_json(community.account_file(name)) for kind, name in
-                     (("critter_catch", "critter-catch.json"), ("fan_crown", "fan_crown.json"),
-                      ("roll_call", "roll_call.json"), ("first_five", "first_five.json"),
-                      ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"),
-                      *((kind, f"{kind}.json") for kind in GAME_BOARDS))}
+            files = self._files()
+            jobs += self._forget_jobs(files["critter_catch"].get("keepers") or {})
             text = snapshot(on, files, monthly, live)
             if text != self._last_snapshot:
                 self._last_snapshot = text
@@ -634,11 +822,29 @@ class Link:
                     views = partner_views()
                 except Exception:  # noqa: BLE001 (the record changed under us: the next round reads it again)
                     views = self._last_partners
-                changed = dict(list((uid, row) for uid, row in views.items()
-                                    if self._last_partners.get(uid) != row)[:POND_PER_ROUND])
+                changed, size = {}, 0  # a card with its moves is up to 800 bytes: a round's rows fit one call
+                for uid, row in views.items():
+                    if self._last_partners.get(uid) == row:
+                        continue
+                    size += len(json.dumps(row, separators=(",", ":"))) + len(uid) + 4
+                    if size > PARTNERS_ROUND_BYTES or len(changed) >= POND_PER_ROUND:
+                        break
+                    changed[uid] = row
                 if changed:
                     self._last_partners = {**self._last_partners, **changed}
                     jobs.append(("/v1/points", {"viewers": {}, "partners": changed}, "POST"))
+            fights = (live or {}).get("fights")
+            if fights is not None:  # each fighting viewer's own fight (move buttons); None once it's over
+                changed = {uid: row for uid, row in fights.items() if self._last_fights.get(uid) != row}
+                changed.update({uid: None for uid in self._last_fights if uid not in fights})
+                if changed:
+                    self._last_fights = dict(fights)
+                    jobs.append(("/v1/points", {"viewers": {}, "fights": changed}, "POST"))
+            quiz = (live or {}).get("quiz_viewers")
+            if quiz is not None:  # Canopy Quiz: each Twitch viewer's own place this game and this month
+                changed = self._changed(quiz, self._last_quiz, [0] * 4, RANKS_PER_ROUND)
+                if changed:
+                    jobs.append(("/v1/points", {"viewers": {}, "quiz": changed}, "POST"))
             extras = (live or {}).get("extras")
             if extras is not None:
                 text = extras_text(extras)
@@ -653,6 +859,30 @@ class Link:
                     jobs.append(("/v1/pictures", text.encode(), "POST"))
         if take_picks:
             jobs.append(("/v1/picks", None, "GET"))
+        return jobs
+
+    def _forget_jobs(self, keepers: dict) -> list:
+        """What a reset wiped (forget_viewers) goes at the helper too: an empty journal and no partner card, for
+        each viewer who hasn't got a new one since. The ids leave the file once the helper took the round."""
+        ids = [str(i) for i in (community.load_json(community.account_file(FORGET_FILE)).get("ids") or [])][:FORGET_PER_ROUND]
+        if not ids:
+            return []
+        try:
+            have_partner = set(partner_views())
+        except Exception:  # noqa: BLE001 (the record changed under us: the next round reads it again)
+            return []
+        have_journal = set(twitch_journals(keepers))
+        jobs: list = []
+        journals = {uid: {"name": "", "v": "", "g": "", "title": ""} for uid in ids if uid not in have_journal}
+        partners_gone = {uid: None for uid in ids if uid not in have_partner}
+        if journals:
+            jobs.append(("/v1/journals", {"keepers": journals}, "POST"))
+        if partners_gone:
+            jobs.append(("/v1/points", {"viewers": {}, "partners": partners_gone}, "POST"))
+        for uid in ids:
+            self._last_journals.pop(uid, None)
+            self._last_partners.pop(uid, None)
+        jobs.append(("local:forgotten", lambda: _forgotten(ids), "CALL"))
         return jobs
 
     def _bot_jobs(self, bot: dict) -> list:
@@ -685,15 +915,23 @@ class Link:
 
     def _sent_nothing(self) -> None:
         """Everything goes again next round (after pairing, or a round that didn't go through)."""
+        self._resend_all()
+        self._signed_off = False  # (tried again SETUP_RETRY_S after the last try)
+        self._setup_at = time.monotonic() + SETUP_RETRY_S - SETUP_EVERY_S  # (off air too, so not every few seconds)
+
+    def _resend_all(self) -> None:
+        """What viewers see goes again next round (the link came up: a post or two may have been lost on the
+        last one as it went down)."""
         self._last_snapshot, self._last_journals, self._last_commands, self._last_ranks = "", {}, "", {}
         self._last_levels, self._last_setup = {}, {}
         self._last_pond = {}
+        self._last_quiz = {}
         self._last_partners, self._partners_at = {}, float("-inf")
+        self._last_fights = {}
         from sprigcast import acorn_extras
 
         acorn_extras.mark_all()
         self._last_extras, self._last_schedule, self._last_pictures = "", None, ""
-        self._setup_at = time.monotonic() + SETUP_RETRY_S - SETUP_EVERY_S  # (off air too, so not every few seconds)
 
     def _round(self, auth: str, on: set[str], monthly: dict[str, bool], send_snapshot: bool,
                take_picks: bool, live: dict | None = None) -> None:
@@ -701,9 +939,19 @@ class Link:
 
     def _send(self, auth: str, jobs) -> None:
         """On the helper thread, holding _busy: jobs() made and sent, and what the helper said kept in `status`."""
+        linked: list[tuple[str, str]] = []  # this round's posts over the link: one message
         try:
-            for path, body, method in jobs():
+            todo = list(jobs())
+            # A round with a CALL (the reset's clean-up) goes by plain calls: the CALL may only run once the helper
+            # really took the posts before it, and over the link they're only queued (Heather, 2026-12-25).
+            by_link = not any(method == "CALL" for _path, _body, method in todo)
+            for path, body, method in todo:
                 if path in self._missing:
+                    continue
+                if method == "CALL":  # (reached only when every call before it went through)
+                    body()
+                    continue
+                if by_link and method == "POST" and self._link_post(path, body, linked):
                     continue
                 try:
                     answer = _post(path, auth, body, method)
@@ -739,6 +987,8 @@ class Link:
                         with self._acts_lock:
                             self.acts.extend(acts)
                             del self.acts[:-300]
+            if linked and self.link is not None:
+                self.link.post(linked)
             self.status = "connected" if not self._missing - {"/v1/setup"} else \
                 "connected (the extension's helper needs an update for the Chat Bot's commands and points)"
         except urllib.error.HTTPError as exc:
@@ -845,6 +1095,148 @@ def pictures_text(pictures: dict[str, str], memes: dict[str, str] | None = None)
     return json.dumps(out, separators=(",", ":"))
 
 
+def _link_url(auth: str) -> str:
+    channel = auth.split(".", 1)[0]
+    return EBS.replace("https://", "wss://", 1).replace("http://", "ws://", 1) + f"/v1/link?channel={channel}"
+
+
+class LinkSocket:
+    """The link's one WebSocket (UI thread): opened with the key in its Authorization header (never the URL), then a
+    round's posts in one message; a ping every LINK_PING_S; again with a growing, jittered wait when it drops. Posts
+    may come from the helper thread: they're handed to the UI thread."""
+
+    def __init__(self, owner: Link, factory=None):
+        from PySide6.QtCore import QObject, QTimer, Signal
+
+        class _Relay(QObject):
+            out = Signal(str)
+
+        self.owner = owner
+        self._factory = factory
+        self.socket = None
+        self.tries = 0  # opens in a row without a hello
+        self._hello = False
+        self._wanted = False
+        self._wait = LINK_FIRST_WAIT_S
+        self._up_at = 0.0
+        self._heard_at = 0.0
+        self._relay = _Relay()
+        self._relay.out.connect(self._send_text)  # queued when emitted from another thread
+        self._retry = QTimer(singleShot=True)
+        self._retry.timeout.connect(self._open)
+        self._ping = QTimer(interval=LINK_PING_S * 1000)
+        self._ping.timeout.connect(self._send_ping)
+
+    def start(self) -> None:
+        self._wanted = True
+        self._open()
+
+    def _open(self) -> None:
+        if not self._wanted:
+            return
+        self._drop_socket()
+        if self._factory is not None:
+            socket = self._factory()
+        else:
+            from PySide6.QtWebSockets import QWebSocket
+
+            socket = QWebSocket()
+        from PySide6.QtCore import QUrl
+        from PySide6.QtNetwork import QNetworkRequest
+
+        self.socket = socket
+        self._hello = False
+        self.tries += 1
+        socket.connected.connect(lambda s=socket: self._connected(s))
+        socket.disconnected.connect(lambda s=socket: self._closed(s))
+        socket.textMessageReceived.connect(lambda text, s=socket: self._text(s, text))
+        auth = self.owner.auth()
+        request = QNetworkRequest(QUrl(_link_url(auth)))
+        request.setRawHeader(b"Authorization", f"Bearer {auth}".encode())
+        request.setRawHeader(b"User-Agent", b"SprigCast")
+        socket.open(request)
+
+    def _connected(self, socket) -> None:
+        if socket is self.socket:
+            self._heard_at = time.monotonic()
+            self._ping.start()
+
+    def _text(self, socket, text: str) -> None:
+        if socket is not self.socket:
+            return
+        self._heard_at = time.monotonic()
+        if text == "pong":
+            return
+        try:
+            message = json.loads(text)
+        except ValueError:
+            return
+        kind = message.get("type") if isinstance(message, dict) else None
+        if kind == "hello":
+            self._hello, self.tries, self._up_at = True, 0, time.monotonic()
+            self.owner._link_hello()
+        elif kind == "waiting":
+            self.owner._link_waiting()
+        elif kind == "error":
+            log.info("twitch extension: the helper didn't take %s over the link (%s)",
+                     str(message.get("path") or "the key")[:30], message.get("status") or message.get("error"))
+
+    def _closed(self, socket) -> None:
+        if socket is not self.socket:
+            return
+        raw = socket.closeCode() if hasattr(socket, "closeCode") else 0
+        code = int(getattr(raw, "value", raw))  # a real QWebSocket gives a CloseCode enum
+        said_hello = self._hello
+        if self._up_at and time.monotonic() - self._up_at >= 2 * LINK_PING_S:
+            self._wait = LINK_FIRST_WAIT_S  # it stayed up a while: the wait starts over
+        self._up_at = 0.0
+        self._drop_socket()
+        self.owner._link_down(code, said_hello)
+        if not self._wanted:
+            return
+        if code == 4409:
+            log.info("twitch extension: another SprigCast with this channel's key took the link")
+            self._wait = LINK_MOST_WAIT_S  # don't fight over it: the other one keeps it, this one asks rarely
+        wait = self._wait * random.uniform(0.8, 1.2)
+        self._wait = min(self._wait * 2, LINK_MOST_WAIT_S)
+        self._retry.start(int(wait * 1000))
+
+    def _send_ping(self) -> None:
+        socket = self.socket
+        if socket is None:
+            return
+        if self._heard_at and time.monotonic() - self._heard_at > 2 * LINK_PING_S + 5:
+            log.info("twitch extension: no answer on the link, connecting again")  # (after sleep or a new network)
+            self._closed(socket)
+            return
+        socket.sendTextMessage("ping")
+
+    def post(self, items: list[tuple[str, str]]) -> None:
+        """(path, body text) pairs, sent in one message (any thread)."""
+        message = {"type": "posts", "items": [{"path": path, "body": text} for path, text in items]}
+        self._relay.out.emit(json.dumps(message, separators=(",", ":")))
+
+    def _send_text(self, text: str) -> None:
+        if self.socket is not None and self._hello:
+            self.socket.sendTextMessage(text)
+
+    def _drop_socket(self) -> None:
+        self._ping.stop()
+        socket, self.socket = self.socket, None
+        if socket is not None:
+            for signal in (socket.connected, socket.disconnected, socket.textMessageReceived):
+                with contextlib.suppress(RuntimeError, TypeError):  # (none left to let go of)
+                    signal.disconnect()
+            socket.close()
+            if hasattr(socket, "deleteLater"):
+                socket.deleteLater()
+
+    def stop(self) -> None:
+        self._wanted = False
+        self._retry.stop()
+        self._drop_socket()
+
+
 LINK = Link()
 
 
@@ -886,6 +1278,15 @@ def live_parts(found: dict[str, dict]) -> dict:
             picks = list(g.picks)
         cost = int(settings.get("raid_pick_cost", 500) or 500) if settings.get("viewer_raid_picks", False) else None
         out["stream"] = stream_view(guard, picks, cost, now_mono, now_wall)
+    if "chat_walkers" in found:  # whose critters are fighting now: their pages show move buttons
+        try:
+            out["fights"] = fight_views(now_mono)
+        except Exception:  # noqa: BLE001 (a fight changed shape under us: the next round reads it again)
+            log.info("twitch extension: the fights couldn't be read", exc_info=True)
+            out["fights"] = {}
+        if out["fights"]:
+            # in the snapshot: only these pages ask for their fight, once each time its id changes
+            out["fight"] = {"id": next(iter(out["fights"].values()))["fight"], "in": sorted(out["fights"])}
     if "critter_catch" in found and (c := _loaded("critter_catch")) is not None:
         settings = {**c.CritterCatchSource.defaults, **found["critter_catch"]}
         if settings.get("extension_button", True) and (view := c.extension_view(now_mono, now_wall, settings)) is not None:
@@ -900,8 +1301,13 @@ def live_parts(found: dict[str, dict]) -> dict:
         out["bingo"] = b.extension_view(now_mono, now_wall)
     if "pond_cast" in found and (pc := _loaded("pond_cast")) is not None and hasattr(pc, "extension_boosts"):
         out["pond"] = {"boosts": pc.extension_boosts({**pc.PondCastSource.defaults, **found["pond_cast"]})}
+    if "wheel_puzzle" in found and (wh := _loaded("wheel_puzzle")) is not None:
+        out["wheel"] = wh.extension_view(now_mono, now_wall)
     if "doodle_patch" in found and (dp := _loaded("doodle_patch")) is not None:  # the Draw page's prices
         out["draw"] = dp.extension_view(found["doodle_patch"])
+    if "canopy_quiz" in found and (cq := _loaded("canopy_quiz")) is not None:  # the Quiz page, and each viewer's place
+        out["quiz"] = cq.extension_view(now_mono, now_wall)
+        out["quiz_viewers"] = cq.extension_viewers()
     if found.get("chat_walkers", {}).get("starters", True) and "chat_walkers" in found:
         from sprigcast import partners  # Starter Critters: the three a viewer picks their first from
 
@@ -941,7 +1347,8 @@ STORE_NAMES = {"break_guard": "Break & End Guard", "punishments": "Streamer Puni
                "first_five": "First Five", "word_bloom": "Word Bloom", "next_stream": "Next Stream",
                "acorn_toss": "Acorn Toss", "critter_memes": "Critter Memes", "critter_bingo": "Critter Bingo",
                "tier_vote": "Tier Vote", "picture_peek": "Picture Peek", "letter_race": "Letter Race",
-               "pond_cast": "Pond Cast", "doodle_patch": "Doodle Patch"}
+               "pond_cast": "Pond Cast", "doodle_patch": "Doodle Patch", "wheel_puzzle": "Lucky Leaf Wheel",
+               "canopy_quiz": "Canopy Quiz"}
 SPENDS = ("acorn_toss", "critter_memes", "doodle_patch", REQUESTS)  # viewers spend Chat Bot points on these
 REDEEMED = ("punishments", "fan_crown", "roll_call", "first_five")  # viewers use these with Twitch channel points only
 
@@ -1047,6 +1454,7 @@ def look(api) -> None:
         if "next_stream" in found and (ns := _loaded("next_stream")) is not None:
             times = ns.schedule({**ns.NextStreamSource.defaults, **found["next_stream"]})
         LINK.send_schedule(times, now)
+    LINK.keep_link(live_for_viewers() is not None)
     if live_for_viewers() is None:  # a Test Only stream isn't live for viewers
         acts = LINK.take_acts()
         paid = [a for a in acts if int(a.get("bits") or 0) > 0]
@@ -1054,6 +1462,10 @@ def look(api) -> None:
             from sprigcast import extension_acts
 
             LINK.tell(extension_acts.kept_all(paid))
+        if LINK.sign_off_due(now):
+            on, bot = _on_and_bot(found)
+            LINK.sign_off(on, {kind: bool(settings.get("monthly_reset", True)) for kind, settings in found.items()},
+                          bot, now)
         return
     if LINK.acts:
         from sprigcast import extension_acts
@@ -1069,6 +1481,14 @@ def look(api) -> None:
         if "critter_memes" in found and (m := _loaded("critter_memes")) is not None:
             live.setdefault("pictures", {})
             live["meme_pictures"] = m.thumbnails(found["critter_memes"])
+    on, bot = _on_and_bot(found)
+    if bot is not None:
+        live["bot"] = bot
+    LINK.tick(on, monthly, live=live)
+
+
+def _on_and_bot(found: dict[str, dict]) -> tuple[set[str], dict | None]:
+    """Which parts are on for viewers, and the Chat Bot's part (its boards and commands) when its points are on."""
     on = set(found)
     from sprigcast import viewer_requests
 
@@ -1080,14 +1500,13 @@ def look(api) -> None:
             names = {row[0] for row in bot.get("commands") or []}
             extra = [row for row in walker_commands(found["chat_walkers"]) if row[0] not in names]
             bot["commands"] = sorted([*(bot.get("commands") or []), *extra], key=lambda r: r[0])[:COMMAND_ROWS]
-        live["bot"] = bot
         if "board" in bot:
             on.add(BOT)
         if "levels" in bot:
             on.add(LEVELS)
         if "games_board" in bot:
             on.add(GAMES)
-    LINK.tick(on, monthly, live=live)
+    return on, bot
 
 
 def _safe_look(api) -> None:

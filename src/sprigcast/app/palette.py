@@ -160,14 +160,14 @@ def rank(commands: list[Command], query: str, recent: list[str] | None = None) -
 
 STYLE = f"""
 QDialog#palette {{ background: transparent; }}
-QFrame#paletteCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};
-                     border-top-color: {theme.HIGHLIGHT}; border-radius: 18px; }}
-QLineEdit#paletteSearch {{ background: {theme.CHROME}; border: 2px solid {theme.EDGE_STRONG};
+QFrame#paletteCard {{ background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE}; border-radius: 14px; }}
+QLineEdit#paletteSearch {{ background: {theme.FIELD}; border: 2px solid {theme.FIELD_EDGE};
                           border-radius: 12px; padding: 9px 12px; font-size: 13pt; color: {theme.TEXT_BRIGHT}; }}
 QLineEdit#paletteSearch:focus {{ border: 2px solid {theme.HEADER_HUES["search"]}; }}
-QListWidget#paletteList {{ background: transparent; border: none; outline: none; }}
-QLabel#paletteHint {{ color: {theme.MUTED}; font-weight: 700; }}
-QFrame#paletteRule {{ background: {theme.EDGE}; }}
+QListWidget#paletteList {{ background: transparent; border: none; outline: none; padding: 0px; margin: 0px; }}
+QListWidget#paletteList::item {{ margin: 0px; padding: 0px; border: none; }}
+QLabel#paletteHint {{ color: {theme.MUTED}; font-weight: 600; }}
+QFrame#paletteRule {{ background: {theme.PANE_LINE}; }}
 {theme.SCROLL_BARS}
 """
 
@@ -203,27 +203,28 @@ class CommandPalette(QDialog):
         outer.setContentsMargins(SHADOW + 2, SHADOW + 2, SHADOW + 2, SHADOW + SHADOW_DROP + 2)
         card = QFrame()
         card.setObjectName("paletteCard")
-        shadow = QGraphicsDropShadowEffect(card)
-        shadow.setBlurRadius(SHADOW)
-        shadow.setOffset(0, SHADOW_DROP)
-        shadow.setColor(QColor(0, 0, 0, 190))
-        card.setGraphicsEffect(shadow)
+        # (0.8 flat, Petal set 15) no drawn shadow, the 1 px edge alone; the rows run edge to edge with hairlines
         outer.addWidget(card)
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(14, 14, 14, 10)
-        layout.setSpacing(6)
+        layout.setContentsMargins(1, 14, 1, 10)
+        layout.setSpacing(10)
         self.search = QLineEdit()
         self.search.setObjectName("paletteSearch")
         self.search.setPlaceholderText(tt("Type a Command, Bloom or Setting…"))
         self.search.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
         self.search.textChanged.connect(self._filter)
         self.search.installEventFilter(self)
-        layout.addWidget(self.search)
+        search_line = QHBoxLayout()
+        search_line.setContentsMargins(14, 0, 14, 0)
+        search_line.addWidget(self.search)
+        layout.addLayout(search_line)
         self.list = QListWidget()
         self.list.setObjectName("paletteList")
         self.list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.list.setItemDelegate(_RowPainter(self.list))
         self.list.setMouseTracking(True)
+        self.list.setFrameShape(QFrame.Shape.NoFrame)
+        self.list.setContentsMargins(0, 0, 0, 0)
         self.list.itemActivated.connect(lambda item: self._run(item))
         self.list.itemClicked.connect(lambda item: self._run(item))
         layout.addWidget(self.list)
@@ -232,7 +233,7 @@ class CommandPalette(QDialog):
         rule.setFixedHeight(1)
         layout.addWidget(rule)
         foot = QHBoxLayout()
-        foot.setContentsMargins(4, 2, 4, 0)
+        foot.setContentsMargins(18, 0, 18, 0)
         self.hint = QLabel(tt("↑↓ Move  ·  Enter Run  ·  Tab Next Group  ·  Esc Close"))
         self.hint.setObjectName("paletteHint")
         self.opens = QLabel(tt("Ctrl+K Opens This"))
@@ -361,7 +362,7 @@ class CommandPalette(QDialog):
         return out
 
     def _heading(self, words: str) -> None:
-        item = QListWidgetItem(tt(words).upper())
+        item = QListWidgetItem(tt(words))  # (0.8 flat) a Title Case heading between hairlines, not small capitals
         item.setData(HEADER_ROLE, True)
         item.setFlags(Qt.ItemFlag.NoItemFlags)
         item.setSizeHint(QSize(0, HEADER_HEIGHT))
@@ -458,23 +459,26 @@ class _RowPainter(QStyledItemDelegate):
     def paint(self, painter: QPainter, option, index) -> None:
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = option.rect.adjusted(2, 1, -2, -1)
+        rect = option.rect  # (0.8 flat) rows run edge to edge, the pick a flat band
         command = index.data(Qt.ItemDataRole.UserRole)
         font = QFont(option.font)
         if index.data(HEADER_ROLE) or index.data(MORE_ROLE):
             small = QFont(font)
             small.setWeight(QFont.Weight.ExtraBold)
-            if index.data(HEADER_ROLE):
-                small.setPointSizeF(max(7.0, font.pointSizeF() * 0.82))
-                small.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.2)
             selected = bool(option.state & QStyle.StateFlag.State_Selected)
             if selected:
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(QColor(theme.pick_gray()))
-                painter.drawRoundedRect(QRectF(rect), 9, 9)
+                painter.drawRect(QRectF(rect))
+            if index.data(HEADER_ROLE):
+                small.setWeight(QFont.Weight.Bold)
+                painter.setPen(QColor(theme.PANE_LINE))
+                if index.row() > 0:
+                    painter.drawLine(rect.left(), rect.top(), rect.right(), rect.top())
+                painter.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
             painter.setFont(small)
-            painter.setPen(QColor(theme.HEADER_HUES["search"] if index.data(MORE_ROLE) else theme.MUTED))
-            painter.drawText(rect.adjusted(14, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, index.data())
+            painter.setPen(QColor(theme.ACCENT if index.data(MORE_ROLE) else theme.TEXT_BRIGHT))
+            painter.drawText(rect.adjusted(18, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, index.data())
             painter.restore()
             return
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
@@ -482,28 +486,25 @@ class _RowPainter(QStyledItemDelegate):
         if selected or hovered:
             painter.setPen(Qt.PenStyle.NoPen)
             # (Dew's sweep 38) the house's gray pick, not green: green is for go and add
-            painter.setBrush(QColor(theme.pick_gray()) if selected else QColor(255, 255, 255, 13))
-            painter.drawRoundedRect(QRectF(rect), 9, 9)
+            painter.setBrush(QColor(theme.pick_gray()) if selected else QColor(theme.RAISED))
+            painter.drawRect(QRectF(rect))
         if command is None:
             painter.setPen(QColor(theme.MUTED))
             painter.drawText(rect.adjusted(14, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, index.data())
             painter.restore()
             return
-        x = rect.left() + 10
+        x = rect.left() + 18
         name, kind = icon_name(command)
         ratio = max(1.0, painter.device().devicePixelRatioF())
         tile = icons.tile_pixmap(name, kind, 26, ratio)
         painter.drawPixmap(QRectF(x, rect.center().y() - 13, 26, 26), tile, QRectF(tile.rect()))
         x += 38
-        right = rect.right() - 10
+        right = rect.right() - 18
         small = QFont(font)
         small.setPointSizeF(max(7.0, font.pointSizeF() * 0.85))
         small.setWeight(QFont.Weight.Bold)
-        if command.shortcut:  # key caps, one per key
-            for key in reversed(command.shortcut.split("+")):
-                right = self._cap(painter, small, key, right, rect) - 5
-        else:
-            words = where_words(command)
+        if True:  # (0.8 flat, as the menus) a shortcut is quiet words ("Ctrl+Shift+D"), no key caps
+            words = command.shortcut or where_words(command)
             painter.setFont(small)
             painter.setPen(QColor(theme.MUTED))
             width = QFontMetrics(small).horizontalAdvance(words)
@@ -527,9 +528,8 @@ class _RowPainter(QStyledItemDelegate):
         metrics = QFontMetrics(title_font)
         shown = metrics.elidedText(tick + title, Qt.TextElideMode.ElideRight, room)
         hits = {i + len(tick) for i in matched(title, str(index.data(SECTION_ROLE) or ""))}
-        ink, lit = QColor(theme.SELECT_TEXT if selected else theme.TEXT_BRIGHT), QColor(theme.HEADER_HUES["search"])
-        if theme.mode_in_use != "light":
-            lit = lit.lighter(135)  # the indigo, light enough to read on the dark card
+        # (Petal set 15) the typed letters in the house green
+        ink, lit = QColor(theme.SELECT_TEXT if selected else theme.TEXT_BRIGHT), QColor(theme.ACCENT)
         at = float(x)
         for i, ch in enumerate(shown):
             painter.setPen(lit if i in hits and not (ch == "…" and i == len(shown) - 1) else ink)

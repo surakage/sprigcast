@@ -121,6 +121,17 @@ TILE = {
     "off": ("#b9bfbc", "#6f7774", "#2f3533"),
 }
 
+def _colour_blind() -> bool:
+    import sys
+
+    theme = sys.modules.get("sprigcast.app.theme")  # (this pack is plain data: theme only when it's loaded)
+    return theme is not None and getattr(theme, "colors_in_use", "") == "colorblind"
+
+
+if _colour_blind():  # (Petal's job set, user "looks good") Add / on blue, Remove orange-red
+    TILE["green"] = ("#86cbf0", "#56b4e9", "#1f5f8a")
+    TILE["red"] = ("#e27a2c", "#c85500", "#6b2d00")
+
 # (user 2026-12-04 "the icons need a make over ... the actual icons for each leaf") Leaf kinds in the pack's own
 # style, so every leaf tile reads as one set: a white body with dark lines, the same weight as the camera and mic.
 LEAF_PATHS = {

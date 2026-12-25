@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QListWidget,
     QListWidgetItem,
@@ -69,6 +70,25 @@ class StatesDialog(CardDialog):
             box.setStyleSheet(LIST_STYLE)
         self.state_list.setFixedHeight(220)
         self.body.addLayout(body, 1)
+        self.go_flat(("live", "rose"))  # (0.8 flat, Hemlock 12-25)
+        # two flat panes: a tinted bar over each list, the lists to the edges, one hairline between them
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        left.setSpacing(0)
+        right.setSpacing(0)
+        row.setContentsMargins(24, 10, 20, 12)
+        bar = (f"QLabel {{ background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT}; font-weight: 800;"
+               f" padding: 8px 24px; border: none; border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        left.itemAt(0).widget().setStyleSheet(bar)
+        self.shows_label.setStyleSheet(bar)
+        flat_list = LIST_STYLE + ("QListWidget { border: none; border-radius: 0px; background: transparent;"
+                                  " padding: 4px 8px 4px 16px; }")
+        for box in (self.state_list, self.item_list):
+            box.setStyleSheet(flat_list)
+        line = QFrame()
+        line.setFixedWidth(1)
+        line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        body.insertWidget(1, line)
         self.ok = self.add_buttons(tr("Save"))
         self._fill_states()
 

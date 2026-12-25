@@ -375,7 +375,7 @@ class StarterDialog(QDialog):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle(tt("Starter kit"))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setMinimumWidth(700)
+        self.setMinimumWidth(732)  # (Hemlock 12-25) 667 px of rows plus a scroll bar on a 768 px tall screen
         self.cameras, self.monitors = cameras, monitors
         self._drag = None
         outer = QVBoxLayout(self)
@@ -554,8 +554,9 @@ class StarterDialog(QDialog):
             name = QLabel(tr(kind.name))
             name.setMinimumWidth(104)
             pick = QComboBox()
-            pick.setStyleSheet(style)
-            pick.setFixedHeight(30)
+            # (Hemlock 12-25) its own sheet sets the height: the app's min-height beat a fixed 30 px, so the list
+            # was laid out 2 px shorter than the boxes and the last row lost its foot
+            pick.setStyleSheet(style + "QComboBox { min-height: 18px; max-height: 18px; }")
             pick.setCursor(Qt.CursorShape.PointingHandCursor)
             pick.setToolTip(tr("Where this sound comes from: an output (like an Elgato Wave Link channel), or with "
                             "Show desktop audio on, the usual apps or one app that's open now."))

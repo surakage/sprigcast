@@ -1514,13 +1514,18 @@ def test_a_cast_from_outside_chat_says_why_not_and_a_quiet_pond_stays_alive(quie
         assert (pc.ANGLER / f"moplet-{pose}.webp").is_file(), pose
     # the default angler has its own full fishing set, with a grip point for every picture (user 2026-12-24: each
     # critter gets its own fishing animation and grip, "so it does not look like its floating")
-    layout = pc.fishing_set(pc.ANGLER_DEFAULT)
     poses = [f"{move}{i}" for move, n in (("stand", 6), ("back", 3), ("throw", 6), ("strike", 2), ("pull", 8), ("cheer", 3),
                                           ("droop", 2)) for i in range(n)]
-    for pose in poses:
-        assert (pc.ANGLER / f"{pc.ANGLER_DEFAULT}-{pose}.webp").is_file(), pose
-        assert len(layout["grip"][pose]) == 2 and pose in layout["over"], pose
-    assert layout["foot"][0] < min(layout["grip"][pose][0] for pose in poses)  # the rod is in the paw on the pond's side
+    critters = sorted(path.name[:-len("-fishing.json")] for path in pc.ANGLER.glob("*-fishing.json"))
+    assert pc.ANGLER_DEFAULT in critters and {"brickling", "chimnipede"} <= set(critters)
+    for critter in critters:  # every critter with a fishing set has the whole of it
+        layout = pc.fishing_set(critter)
+        for pose in poses:
+            assert (pc.ANGLER / f"{critter}-{pose}.webp").is_file(), (critter, pose)
+            assert len(layout["grip"][pose]) == 2 and pose in layout["over"], (critter, pose)
+        # the rod rests on the pond's side of the body, whatever holds it (a rod held on top of the head, like
+        # Cocoonrose's, swings back over the feet in a cast or a pull, so only the resting pictures are held to it)
+        assert layout["foot"][0] < min(layout["grip"][f"stand{i}"][0] for i in range(6)), critter
     assert all((pc.LURES / f"{look}.webp").is_file() for look in pc.ROD_LURES.values())
     # a viewer with no critter chosen fishes without one: the rod stands in a holder, in every view
     assert pc.angler_of("twitch:nobody-has-this-key") == ""
@@ -1604,3 +1609,82 @@ def test_pond_cast_is_heard_each_sound_once_and_lets_its_sounds_go(monkeypatch, 
     source._playing = []
     source.read_block(480)
     assert not pond_sounds._SFX
+
+
+class _Partnered:
+    """Stands in for the partners record: these viewers have that critter (number) at level 5."""
+
+    def __init__(self, who: dict):
+        self.who = who
+
+    def partner(self, key: str):
+        num = self.who.get(key)
+        return None if num is None else (num, False, 5)
+
+
+def test_a_brook_partner_reels_a_little_and_other_partners_dont(monkeypatch):
+    from sprigcast import partners
+    from sprigcast import pond_game as pg
+    from sprigcast.store import pond_cast as pc
+
+    # Puddlepip (7) is Brook, Moplet (1) is Moss, twitch:9 has no partner
+    monkeypatch.setattr(partners, "PARTNERS", _Partnered({"twitch:1": 7, "twitch:2": 1}))
+    assert partners.type_of(7) == "Brook" and "Brook" not in partners.type_of(1)
+    assert pc._partner_ease("twitch:1") == pg.PARTNER_PULL
+    assert pc._partner_ease("twitch:2") == 0.0 and pc._partner_ease("twitch:9") == 0.0
+    rare = {"rarity": "rare"}
+    plain = pg.Fight(rare, "twig", 0.0, random.Random(1), {"snaps": False}, "twitch:2")
+    brook = pg.Fight(rare, "twig", 0.0, random.Random(1), {"snaps": False}, "twitch:1", pg.PARTNER_PULL)
+    assert plain.need == brook.need and plain.length == brook.length  # the same fight, only the pull back is less
+    assert 0 < brook.pull < plain.pull and round(plain.pull - brook.pull, 6) == pg.PARTNER_PULL
+    for fight in (plain, brook):
+        for second in range(3):
+            fight.reel("kick:5", "Ivy", float(second))
+    assert brook.progress(10.0) > plain.progress(10.0)  # the same three pulls bring the fish in further
+
+
+def test_a_cast_goes_out_with_its_partners_help_and_a_caught_fish_is_partner_experience(monkeypatch, quiet):
+    from sprigcast import partners
+    from sprigcast.store import pond_cast as pc
+
+    feed = Feed()
+    _fresh(pc, monkeypatch, feed)
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(2)))
+    monkeypatch.setattr(partners, "PARTNERS", _Partnered({"twitch:1": 7}))
+    earned = []
+
+    def earn(key, why, level=0, say=None):
+        earned.append((key, why, level))
+        say("Fern's Puddlepip reached Lv 6!")
+        return 5
+
+    monkeypatch.setattr(partners, "earn", earn)
+    settings = {**pc.PondCastSource.defaults, "spot": "garden", "snaps": False}
+    pc.tick(settings, 0.0)
+    monkeypatch.setattr(pc.pg, "catch", _hook(pc, "rare", 1.0, settings))
+    going = {"key": "twitch:1", "name": "Fern", "place": "twitch", "bait": ""}
+    assert pc._send_out(going, settings) == ("twig", "") and going["ease"] == pc.pg.PARTNER_PULL
+    pc.POND.now["ease"] = going["ease"]
+    pc.tick(settings, 1.0)
+    fight = pc.POND.now["fight"]
+    assert fight.ease == pc.pg.PARTNER_PULL and any("Brook partner is reeling too" in s for s in quiet.said)
+    assert not earned  # nothing for a fish still on the line
+    for second, who in enumerate((("Ivy", "2"), ("Oak", "3"), ("Moss", "4"), ("Ash", "5"), ("Elm", "6"))):
+        feed.say(_message("!reel", "kick", *who))
+        pc.tick(settings, 2.0 + second * 0.2)
+    assert "caught" in pc.POND.now
+    assert earned == [("twitch:1", "fish", 0)] and any("reached Lv 6" in s for s in quiet.said)
+
+
+def test_a_curio_is_no_partner_experience(monkeypatch, quiet):
+    from sprigcast import partners
+    from sprigcast.store import pond_cast as pc
+
+    _fresh(pc, monkeypatch, Feed())
+    earned = []
+    monkeypatch.setattr(partners, "earn", lambda *a, **k: earned.append(a) or 5)
+    curio = next(r for r in pc.pg.ROWS if r["curio"])
+    cast = {"key": "twitch:1", "name": "Fern", "place": "twitch", "rod": "twig", "bait": "",
+            "caught": {**curio, "leaves": 3, "cm": 0, "kg": 0.0, "stars": 0}}
+    pc._landed(cast, {**pc.PondCastSource.defaults})
+    assert not earned

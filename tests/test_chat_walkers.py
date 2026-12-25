@@ -1,11 +1,11 @@
 """Chat Walkers store plugin (user 2026-12-05): chatters walk the bottom of the stream as Village Critters."""
 
+import json
 import random
-
-import numpy as np
 import sys
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from sprigcast import community, plugin_hooks, plugin_store
@@ -22,14 +22,21 @@ def cw(tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
+    from sprigcast.app import lowend
+
+    monkeypatch.setattr(lowend, "weak_now", list)  # (a 4-thread test runner would count as weak)
     plugin = next(p for p in plugin_store.catalog() if p.id == "chat_walkers")
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     module = sys.modules["sprigcast_plugin_chat_walkers"]
     module.PICKS = module.Picks(tmp_path / "walkers.json")
     module.JOURNALS = module.Journals(tmp_path / "critter-catch.json")
-    from sprigcast import partners
+    from sprigcast import ignored, partners
 
     monkeypatch.setattr(partners, "PARTNERS", partners.Partners(tmp_path / "critter-partners.json"))
+    monkeypatch.setattr(partners, "_TAKING", {})
+    monkeypatch.setattr(partners, "_INVITED", {"stream": None, "keys": set()})
+    monkeypatch.setattr(ignored, "_path", lambda: tmp_path / "ignored.json")  # a Hidden Accounts name moves to the
+    monkeypatch.setitem(ignored._CACHE, "data", None)  # Ignore List: never into the next test file's
     said = []
     monkeypatch.setattr(community, "say", said.append)
     monkeypatch.setattr(module, "_chat_live", lambda: True)  # chat lines go out only while live
@@ -85,7 +92,8 @@ def test_emotes_and_picking_only_caught_critters(cw):
     cw.step(w, 1.0, 0.1, 1920)
     assert w.state in ("walk", "idle")
     assert cw.heard(crowd, "kick:5", "Moss", "!walker Moplet", 1.0, s) == "not caught"
-    community.save_json(cw.JOURNALS.path, {"keepers": {"kick:5": {"v": format(1 << 1, "x"), "g": ""}}})
+    community.save_json(cw.JOURNALS.path, {"season": community.SEASON,
+                                             "keepers": {"kick:5": {"v": format(1 << 1, "x"), "g": ""}}})
     assert cw.heard(crowd, "kick:5", "Moss", "!walker Moplet", 2.0, s) == "picked"
     assert w.num == 1 and cw.PICKS.rows["kick:5"]["num"] == 1
     assert cw.heard(crowd, "kick:5", "Moss", "!walker Moplet Glimmer", 3.0, s) == "not caught"
@@ -142,9 +150,13 @@ def test_duels_are_off_unless_turned_on_and_need_an_accept(cw, arena):
     assert cw.heard(crowd, "twitch:2", "Moss", "!accept", 102.0, on) == "fight"
     state = cw.arena(102.5)
     assert state["mode"] == "duel" and state["phase"] == "fight" and state["pairs"] == [["twitch:1", "twitch:2"]]
-    planned = state["bouts"][0]["loser"]
-    cw.settle_arena(crowd, on, 102.0 + walker_arena.DUEL_S, random.Random(3))
-    state = cw.arena(102.0 + walker_arena.DUEL_S + 1)
+    assert "Fern (Lv " in cw.said[-2] and "1 " in cw.said[-2] and "Type a number" in cw.said[-1]  # their moves
+    now, rnd, planned = 102.0, random.Random(3), ""
+    while cw.arena(now)["phase"] == "fight":  # turn by turn, until one is knocked out
+        planned = cw.arena(now)["bouts"][0]["loser"] or planned
+        now += 0.25
+        cw.settle_arena(crowd, on, now, rnd)
+    state = cw.arena(now)
     winner, loser = state["winner"], state["out"][0]
     assert loser == planned  # the one the picture showed going down
     assert state["phase"] == "done" and {winner, loser} == {"twitch:1", "twitch:2"}
@@ -154,8 +166,8 @@ def test_duels_are_off_unless_turned_on_and_need_an_accept(cw, arena):
     assert {c["key"]: c["amount"] for c in state["changes"]} == {winner: win, loser: -20}
     assert "wins the duel" in cw.said[-1] and f"gets {win} Leaves" in cw.said[-1]
     assert crowd.walkers[winner].state == "jump" and crowd.walkers[loser].state == "sleep"
-    cw.settle_arena(crowd, on, 120.0)
-    assert cw.arena(120.0)["mode"] == ""
+    cw.settle_arena(crowd, on, now + walker_arena.DONE_S)
+    assert cw.arena(now + walker_arena.DONE_S)["mode"] == ""
     assert cw.heard(crowd, "twitch:1", "Fern", "!duel @Ivy", 130.0, on) == "too soon"  # a minute between
 
 
@@ -465,49 +477,97 @@ def test_a_duel_is_drawn_with_its_banner_spark_and_points(cw, monkeypatch):
     assert hearts["twitch:1"]["hearts"] == 2 and hearts["twitch:2"]["hearts"] == 1
 
 
+def _fought(seed: int, a=(1, 12), b=(1, 12), mode: str = "duel", picks=()):
+    """A whole turn-by-turn fight between critter a and b ((number, level)), nobody picking unless `picks`."""
+    from sprigcast import walker_arena, walker_battle
+
+    walker_battle.CRITTER_OF[0] = {"a": a, "b": b}.get
+    rnd = random.Random(seed)
+    bout = walker_arena._bout("a", "b", mode, rnd)
+    t = 0.0
+    while not bout["loser"] and t < 900:
+        for key, number in picks:
+            walker_battle.pick(bout, key, number)
+        walker_battle.step(bout, t, rnd)
+        t += 0.1
+    return bout
+
+
 def test_the_defeated_is_dust_before_the_fight_is_over_and_the_winner_winds_up_first():
     """(streamer 2026-12-22: the defeated dissolve, "the finishing move to win should be cooler to know they about to
-    win")"""
-    from sprigcast import walker_arena, walker_fight
+    win"), now at the end of a turn-by-turn fight (user 2026-12-25)"""
+    from sprigcast import walker_fight
 
     seen = set()
-    for seed in range(60):
-        for hearts, seconds, early in ((3, walker_arena.DUEL_S, 0), (2, walker_arena.FIGHT_S, walker_arena.APART_S)):
-            bout = walker_arena._bout("a", "b", hearts, seconds, random.Random(seed), early)
-            end, loser = bout["blows"][-1][0], bout["loser"]
-            winner = "b" if loser == "a" else "a"
-            seen.add(bout["finish"])
-            assert bout["blows"][-2][0] < end - walker_fight.CHARGE_S  # the last trade is done before the wind-up
-            assert walker_fight.dust_at(bout, end + 0.3) is None and walker_fight.dust_at(bout, seconds) == 1
-            wind_up = walker_fight.moves(winner, bout, end - 0.7, 5.0)
-            assert wind_up["glow"] > 0.4 and walker_fight.moves(loser, bout, end - 0.7, 5.0)["dizzy"]
-            last = None
-            for i in range(int(seconds * 60)):  # nobody jumps from one place to another between two pictures
-                at = [walker_fight.moves(k, bout, i / 60, i / 60) for k in "ab"]
-                if last is not None:
-                    assert all(abs(x["dx"] - y["dx"]) < 0.3 and abs(x["lift"] - y["lift"]) < 0.32
-                               for x, y in zip(at, last, strict=True)), (seed, bout["finish"], i / 60 - end)
-                last = at
-            over = walker_fight.moves(winner, bout, seconds, seconds)
-            assert over["do"] == "cheer" and over["dx"] == over["lift"] == 0
+    for seed in range(40):
+        bout = _fought(seed)
+        end, loser = bout["blows"][-1][0], bout["loser"]
+        winner = "b" if loser == "a" else "a"
+        seen.add(bout["finish"])
+        assert bout["end"] == end and bout["blows"][-2][0] <= end - walker_fight.CHARGE_S  # done before the wind-up
+        assert walker_fight.dust_at(bout, end + 0.3) is None and walker_fight.dust_at(bout, end + 2.5) == 1
+        wind_up = walker_fight.moves(winner, bout, end - 0.7, 5.0)
+        assert wind_up["glow"] > 0.4 and walker_fight.moves(loser, bout, end - 0.7, 5.0)["dizzy"]
+        last = None
+        for i in range(int((end + 2.5) * 60)):  # nobody jumps from one place to another between two pictures
+            at = [walker_fight.moves(k, bout, i / 60, i / 60) for k in "ab"]
+            if last is not None:
+                assert all(abs(x["dx"] - y["dx"]) < 0.3 and abs(x["lift"] - y["lift"]) < 0.32
+                           for x, y in zip(at, last, strict=True)), (seed, bout["finish"], i / 60 - end)
+            last = at
+        over = walker_fight.moves(winner, bout, end + 2.5, end + 2.5)
+        assert over["do"] == "cheer" and over["dx"] == over["lift"] == 0
     assert seen == set(walker_fight.FINISHES)
 
 
-def test_a_fight_is_settled_as_it_starts_and_ends_on_the_knock_out():
-    from sprigcast import walker_arena
+def test_a_fight_goes_turn_by_turn_with_levels_moves_and_types():
+    """(user 2026-12-25 battle plan) Health goes down hit by hit to the knock-out; the same critter at the same level
+    is an even fight, a much higher level nearly always wins, and a viewer's pick is the move used."""
+    from sprigcast import walker_arena, walker_battle
 
     lost = 0
-    for seed in range(300):
-        for hearts, seconds in ((3, walker_arena.DUEL_S), (2, walker_arena.FIGHT_S)):
-            bout = walker_arena._bout("a", "b", hearts, seconds, random.Random(seed))
-            hits = {k: sum(1 for _at, who, how in bout["blows"] if how == "hit" and who != k) for k in ("a", "b")}
-            winner = "b" if bout["loser"] == "a" else "a"
-            assert hits[bout["loser"]] == hearts and hits[winner] < hearts
-            whens = [at for at, _who, _how in bout["blows"]]
-            assert whens == sorted(whens) and whens[0] >= walker_arena.RUN_S and bout["blows"][-1][1:] == [winner, "hit"]
-            assert whens[-1] <= seconds - 1  # time to fall down and to cheer
-            lost += bout["loser"] == "a"
-    assert 230 < lost < 370  # an even chance
+    for seed in range(120):
+        bout = _fought(seed)
+        whens = [blow[0] for blow in bout["blows"]]
+        assert whens == sorted(whens) and whens[0] >= walker_arena.RUN_S
+        winner = "b" if bout["loser"] == "a" else "a"
+        assert bout["blows"][-1][1:3] == [winner, "hit"] and bout["fighters"][bout["loser"]]["hp"] == 0
+        assert walker_battle.hp_at(bout, bout["loser"], bout["end"]) == (0, bout["fighters"][bout["loser"]]["most"])
+        assert walker_battle.hp_at(bout, bout["loser"], 0.0)[0] == bout["fighters"][bout["loser"]]["most"]
+        assert bout["turn"] >= 1
+        lost += bout["loser"] == "a"
+    assert 35 < lost < 85  # an even chance
+    strong = sum(_fought(seed, a=(1, 40), b=(1, 10))["loser"] == "b" for seed in range(40))
+    assert strong >= 38
+    bout = _fought(1, picks=(("a", 1),))
+    first = bout["fighters"]["a"]["moves"][0]
+    assert set(bout["fighters"]["a"]["used"]) == {first}  # every turn the move it was told
+    assert bout["fighters"]["a"]["level"] == 12 and bout["fighters"]["a"]["types"] == "Moss"
+    house = _fought(2, a=(1, 0), b=(4, 20))  # no level: it fights at the other's
+    assert house["fighters"]["a"]["level"] == 20 and house["fighters"]["a"]["auto"] is False
+
+
+def test_a_fighter_picks_a_move_by_typing_its_number_and_moves_lists_them(cw, arena):
+    walker_arena, _bank = arena
+    crowd = cw.Crowd()
+    on = settings(cw, duels=True)
+    for key, name in (("twitch:1", "Fern"), ("twitch:2", "Moss")):
+        cw.heard(crowd, key, name, "hi", 0.0, on)
+    assert cw.heard(crowd, "twitch:1", "Fern", "!moves", 1.0, on) == "moves"
+    assert "Fern's" in cw.said[-1] and "(Lv " in cw.said[-1] and "1 " in cw.said[-1]
+    assert cw.heard(crowd, "twitch:1", "Fern", "!moves", 2.0, on) == "too soon"
+    assert cw.heard(crowd, "twitch:1", "Fern", "2", 3.0, on) == "chat"  # no fight: just chat
+    cw.heard(crowd, "twitch:1", "Fern", "!duel @Moss", 4.0, on)
+    cw.heard(crowd, "twitch:2", "Moss", "!accept", 5.0, on)
+    cw.settle_arena(crowd, on, 5.5)
+    assert cw.heard(crowd, "twitch:1", "Fern", "2", 6.0, on) == "move"
+    bout = walker_arena.ARENA.bouts[0]
+    assert bout["picks"]["twitch:1"] == bout["fighters"]["twitch:1"]["moves"][1]
+    assert cw.heard(crowd, "twitch:1", "Fern", "9", 6.1, on) == "chat"  # no such move
+    state = cw.arena(6.2)
+    words = cw._banner_words(state, "Leaves")
+    assert words[0] == "Duel"
+    cw.draw_walkers(list(crowd.walkers.values()), on, 6.2, 1920, 1080, fight=state)  # the moves panel and the bars
 
 
 def test_preview_simulate_walk_in_changes_the_sample(cw):
@@ -718,12 +778,12 @@ def test_a_team_battle_splits_chat_and_the_last_side_standing_shares_the_pot(cw,
     sides = [sum(1 for t in state["teams"].values() if t == i) for i in range(2)]
     assert sorted(sides) == [2, 3]  # moved over so it's a fair fight
     assert all(state["teams"][a] != state["teams"][b] for a, b in state["pairs"])
-    assert "Team Acorn" in cw.said[-1]
+    assert "Team Acorn" in cw.said[-2]
     words = cw._banner_words(state, "Leaves")
     assert words[0] == "Team Battle" and "Acorn" in words[2] and "Dew" in words[2]
     rnd = random.Random(5)
     while cw.arena(now)["phase"] != "done":
-        now += walker_arena.FIGHT_S
+        now += 0.5
         cw.settle_arena(crowd, on, now, rnd)
     state = cw.arena(now)
     won = state["teams"][state["winners"][0]]
@@ -751,15 +811,17 @@ def test_a_tournament_plays_a_bracket_one_match_at_a_time_with_byes(cw, arena, m
     now, rnd, matches = 21.0, random.Random(9), 0
     cw.settle_arena(crowd, on, now, rnd)
     state = cw.arena(now)
-    assert state["phase"] == "next" and len(state["bracket"][0]) == 5 and "First up" in cw.said[-1]
+    assert state["phase"] == "next" and len(state["bracket"][0]) == 5 and "First up" in cw.said[-2]
     tag, picture = cw._bracket_picture(state, 14)
     assert picture.width() > 50 and tag.startswith("walker-bracket:")
     cw.draw_walkers(list(crowd.walkers.values()), on, now, 1920, 1080, fight=state)
+    seen = 0
     while cw.arena(now)["phase"] != "done":
-        now += max(walker_arena.NEXT_S, walker_arena.CUP_FIGHT_S)
+        now += 0.5
         cw.settle_arena(crowd, on, now, rnd)
         state = cw.arena(now)
-        if state["phase"] == "fight":
+        if state["phase"] == "fight" and state["round"] != seen:
+            seen = state["round"]
             matches += 1
             assert len(state["pairs"]) == 1 and "·" in cw._banner_words(state, "Leaves")[2]
             cw.draw_walkers(list(crowd.walkers.values()), on, now, 1920, 1080, fight=state)
@@ -810,7 +872,9 @@ def test_a_viewer_walks_only_once_they_pick_a_starter_and_is_told_once(cw):
     crowd = cw.Crowd()
     on = settings(cw, starters=True)
     assert cw.heard(crowd, "twitch:1", "Fern", "hello", 0.0, on) == "no partner"
-    assert not crowd.walkers and "!starter" in cw.said[-1] and "Moplet, Cinderpup, Puddlepip" in cw.said[-1]
+    assert not crowd.walkers and not cw.said  # the Chat Bot's welcome may say it: a moment first
+    cw.say_asks(on, cw.ASK_WAIT_S)
+    assert "!starter" in cw.said[-1] and "Moplet, Cinderpup, Puddlepip" in cw.said[-1]
     told = len(cw.said)
     cw.heard(crowd, "twitch:1", "Fern", "hello again", 1.0, on)
     assert len(cw.said) == told  # once a stream, not every line
@@ -841,8 +905,14 @@ def test_a_partner_that_grows_changes_its_walker_with_a_sparkle(cw):
     assert w.num == 1 and not cw.growing(w, 1.0)
     partners.PARTNERS.feed("twitch:1", partners.xp_for(partners.grows_at(1)))
     crowd.follow_partners(on, 2.0)
-    assert w.num == 2 and w.level >= partners.grows_at(1) and cw.growing(w, 2.5) and not cw.growing(w, 4.0)
-    assert cw._still_key([w], {}, 2.5) is None  # the hill draws while it sparkles
+    assert w.num == 2 and w.level >= partners.grows_at(1) and cw.growing(w, 2.5) and not cw.growing(w, 2.0 + cw.GROW_S + 0.1)
+    assert w.grew_from == 1
+    assert cw._still_key([w], {}, 2.5) is None  # the hill draws while it evolves
+    x = w.x
+    cw.step(w, 3.0, 0.5, 1920)
+    assert w.x == x  # and it stands where it is
+    for at in (2.1, 2.0 + cw.GROW_AT[0] + 0.3, 2.0 + cw.GROW_AT[1] + 0.1, 2.0 + cw.GROW_AT[2] + 0.2, 2.0 + cw.GROW_S + 0.5):
+        assert cw.draw_walkers([w], on, at, 640, 360) is not None  # every part of the evolution draws
 
 
 def test_walker_switches_to_a_journal_critter_at_its_caught_level(cw, tmp_path):
@@ -868,3 +938,117 @@ def test_a_mod_with_no_starter_still_opens_a_royale_and_anyone_can_ask_wins(cw):
     cw._WINS_ASKED.clear()
     assert cw.heard(crowd, "twitch:8", "Fern", "!wins", 1.0, on) == "wins"
     assert cw.heard(crowd, "twitch:8", "Fern", "!wins", 2.0, on) == "too soon"
+
+
+def test_the_twitch_extension_sees_a_fighters_turn_and_can_pick_a_move(cw, arena):
+    walker_arena, _bank = arena
+    crowd = cw.Crowd()
+    on = settings(cw, duels=True)
+    for key, name in (("twitch:1", "Fern"), ("twitch:2", "Moss")):
+        cw.heard(crowd, key, name, "hi", 0.0, on)
+    assert walker_arena.fight_view(walker_arena.ARENA, "twitch:1", 1.0) is None
+    cw.heard(crowd, "twitch:1", "Fern", "!duel @Moss", 1.0, on)
+    cw.heard(crowd, "twitch:2", "Moss", "!accept", 2.0, on)
+    cw.settle_arena(crowd, on, 2.1)
+    view = walker_arena.fight_view(walker_arena.ARENA, "twitch:1", 4.0)
+    assert view["you"]["name"] == "Fern" and view["foe"]["name"] == "Moss" and view["pick_s"] > 0
+    assert len(view["moves"]) >= 1 and view["moves"][0]["number"] == 1 and view["picked"] == ""
+    assert len(json.dumps(view)) < 1000
+    move = view["moves"][0]["name"]
+    assert walker_arena.extension_move(walker_arena.ARENA, "twitch:1", "old", move, 4.0) == "That fight is over."
+    line = walker_arena.extension_move(walker_arena.ARENA, "twitch:1", view["fight"], move, 4.0)
+    assert line == f"{move} it is!" and len(line) <= 60
+    assert walker_arena.fight_view(walker_arena.ARENA, "twitch:1", 4.0)["picked"] == move
+    assert "know" in walker_arena.extension_move(walker_arena.ARENA, "twitch:1", view["fight"], "Nope", 4.0)
+    now, rnd = 4.0, random.Random(1)
+    while walker_arena.fight_view(walker_arena.ARENA, "twitch:1", now)["pick_s"] > 0:  # the turn plays
+        now += 0.1
+        cw.settle_arena(crowd, on, now, rnd)
+    view = walker_arena.fight_view(walker_arena.ARENA, "twitch:1", now)
+    last = view["moves"][-1]["name"]
+    assert walker_arena.extension_move(walker_arena.ARENA, "twitch:1", view["fight"], last, now) == f"{last} is next!"
+    assert walker_arena.fight_view(walker_arena.ARENA, "twitch:1", now)["next"] == last
+    while walker_arena.fight_view(walker_arena.ARENA, "twitch:1", now)["pick_s"] == 0:  # the next turn opens
+        now += 0.1
+        cw.settle_arena(crowd, on, now, rnd)
+    view = walker_arena.fight_view(walker_arena.ARENA, "twitch:1", now)
+    assert view["picked"] == last and view["next"] == ""  # used once, for that turn
+
+
+def test_swap_changes_the_moves_a_fight_and_the_moves_line_use(cw):
+    """(user 2026-12-25) "allow them to be able to swap moves if they have unlocked any": !swap, no walker needed."""
+    from sprigcast import partners
+
+    crowd, s = cw.Crowd(), settings(cw, starters=True)
+    assert cw.heard(crowd, "twitch:1", "Fern", "!swap", 0.0, s, random.Random(1)) == "swap"
+    assert "!starter" in cw.said[-1]
+    partners.PARTNERS.give("twitch:1", "Fern", 2, False, 22)
+    partners.PARTNERS.switch("twitch:1", "Fern", 2, False)
+    assert cw.heard(crowd, "twitch:1", "Fern", "!swap 1 leaf swipe", 60.0, s, random.Random(1)) == "swap"
+    assert cw.said[-1] == "Fern: Leaf Swipe is in for Quick Step!"
+    cw.heard(crowd, "twitch:1", "Fern", "!moves", 120.0, s, random.Random(1))
+    assert "1 Leaf Swipe" in cw.said[-1]
+    said = len(cw.said)
+    for i, move in enumerate(("scratch", "quick step", "leaf swipe")):  # swapping fast: one line, every swap counts
+        cw.heard(crowd, "twitch:1", "Fern", f"!swap 1 {move}", 130.0 + i, s, random.Random(1))
+    assert len(cw.said) == said + 1 and partners.moves_of("twitch:1", 2, 22)[0] == "Leaf Swipe"
+    quiet = settings(cw, starters=True, chat_replies=False)
+    before = len(cw.said)
+    cw.heard(crowd, "twitch:1", "Fern", "!swap 1 scratch", 180.0, quiet, random.Random(1))
+    assert len(cw.said) == before and partners.moves_of("twitch:1", 2, 22)[0] == "Scratch"
+
+
+def test_critters_links_the_guide_without_a_walker(cw, monkeypatch):
+    from sprigcast import chat_bot, partners
+
+    monkeypatch.setattr(partners, "_GUIDED", {})
+    elsewhere = []
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=(): elsewhere.append((text, places)))
+    crowd, s = cw.Crowd(), settings(cw, starters=True)
+    assert cw.heard(crowd, "twitch:1", "Fern", "!critters Moplet", 0.0, s) == "critters"
+    assert cw.said[-1].endswith("/critters/moplet") and not crowd.walkers
+    cw.heard(crowd, "youtube:2", "Moss", "!critters", 0.0, s)
+    assert elsewhere[-1][1] == ("youtube",) and len(cw.said) == 1
+    monkeypatch.setattr(cw, "_chat_live", lambda: False)
+    cw.heard(crowd, "twitch:3", "Pal", "!critters", 0.0, s)
+    assert len(cw.said) == 1  # off air: nothing in chat
+
+
+def test_a_weak_pc_starts_with_fewer_walkers_at_15_pictures_a_second(cw, monkeypatch):
+    assert cw.ChatWalkersSource.defaults["most_walkers"] == 25 and cw.frame_rate(True) == 30 and cw.frame_rate(False) == 20
+    from sprigcast.app import lowend
+
+    monkeypatch.setattr(lowend, "weak_now", lambda: ["4 CPU threads"])
+    assert cw.weak_pc()
+    monkeypatch.setattr(cw, "WEAK", [True])
+    assert cw.frame_rate(True) == cw.frame_rate(False) == cw.WEAK_FPS == 15
+    crowd, rnd = cw.Crowd(), random.Random(1)
+    for i in range(14):
+        crowd.come(f"t:{i}", f"V{i}", float(i), {"starters": False}, rnd)  # (no Most Walkers saved: a weak PC's own default)
+    assert len(crowd.walkers) == cw.WEAK_MOST == 10
+    for i in range(14, 20):
+        crowd.come(f"t:{i}", f"V{i}", float(i), {"starters": False, "most_walkers": 25}, rnd)  # the streamer raised it
+    assert len(crowd.walkers) == 16
+
+
+def test_the_starter_line_is_left_to_the_chat_bots_welcome(cw):
+    """(user 2026-12-25) "send them a message along with there welcome message to pick a starter critter": one of the
+    two says it, once."""
+    from sprigcast import partners
+
+    cw._ASKED_STARTER.clear()
+    cw._ASK_SOON.clear()
+    crowd, on = cw.Crowd(), settings(cw, starters=True)
+    partners.takes_starters("chat_walkers")
+    cw.heard(crowd, "twitch:1", "Fern", "hello", 0.0, on)
+    assert "!starter Moplet, !starter Cinderpup or !starter Puddlepip" in partners.invite("twitch:1", "hello")
+    cw.say_asks(on, 60.0)
+    assert not cw.said  # the welcome told them
+    cw.heard(crowd, "twitch:2", "Moss", "hello", 60.0, on)
+    cw.heard(crowd, "twitch:2", "Moss", "!starter moplet", 61.0, on)
+    said = len(cw.said)
+    cw.say_asks(on, 120.0)
+    assert len(cw.said) == said  # picked meanwhile
+    cw.heard(crowd, "twitch:3", "Pal", "!join", 120.0, on)
+    cw.say_asks(on, 180.0)
+    assert len(cw.said) == said + 1 and partners.invite("twitch:3", "hi") == ""  # Chat Walkers told them

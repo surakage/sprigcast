@@ -570,7 +570,17 @@ class NativeApi:
         name = ACTION_ALIASES.get(name, name)
         found = self.actions.get(name)
         if found is None and name in _PLUGIN_ACTIONS:
-            return _PLUGIN_ACTIONS[name].run(self, data)
+            # (user 2026-12-25) a plugin's action in the log: which one ran and, on a crash, why (not its data)
+            if not name.endswith((".get", ".list", ".state", ".status")):  # reads (apps ask often) stay out
+                log.info(f"plugin action {name}")  # its own message: one busy action never holds back another
+            try:
+                return _PLUGIN_ACTIONS[name].run(self, data)
+            except ApiError as exc:
+                log.info("plugin action %s: %s", name, exc)
+                raise
+            except Exception:
+                log.exception("plugin action %s failed", name)
+                raise
         if found is None:
             plugin = _store_action_plugins().get(name)
             if plugin is not None:  # a store plugin's action, but that plugin isn't added
@@ -4200,6 +4210,8 @@ _OWN_EVENT_HEADS = {
 # (control_server soon). An app reconnecting 23 times a minute to ask record.status started a full look
 # (every source's settings written out as JSON) each time (PC native run, 2026-11-17).
 LOOKING_SUFFIXES = (".list", ".get", ".status", ".info", ".actions", ".stats", ".current", ".kinds", ".protocol")
+LOOKING = frozenset({"crittercatch.keepers", "crittercatch.keeper", "crittercatch.critter", "crittercatch.guide",
+                     "crittercatch.picture"})  # the phone asks for a picture of each of the 151 the first time
 
 
 def actions_in(message: Any) -> list[str]:
@@ -4221,7 +4233,7 @@ def may_change(message: Any) -> bool:
     name = message.get("do")
     if name is None:
         return False
-    return not (isinstance(name, str) and name.endswith(LOOKING_SUFFIXES))
+    return not (isinstance(name, str) and (name.endswith(LOOKING_SUFFIXES) or name in LOOKING))
 
 
 @dataclass

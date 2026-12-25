@@ -271,7 +271,7 @@ def tint(color: str, look: dict[str, tuple[float, float] | None]) -> str:
     return out
 
 
-MODES = {"dark": "Dark", "light": "Light"}  # Appearance's switch: each mode has its own themes, never shared
+MODES = {"dark": "Dark", "light": "Light||theme"}  # ("||theme": its own word in es/fr, apart from Light = lighter) Appearance's switch: each mode has its own themes, never shared
 LIGHT_KEEPS = ("LIVE", "LIVE_HOVER", "LIVE_EDGE",  # Live's pink is the same in every theme and mode
                "V1_KNOB")  # and the slider knob stays pale, as the mockups draw it in Light too
 
@@ -391,6 +391,10 @@ def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str
     out["SELECT_TEXT"] = out["TEXT_BRIGHT"]
     # the tint behind a chat line that mentions you: the same gray in Dark, a paler one in Light
     out["SELECT_SOFT"] = out["SELECT_BG"] if mode_of(theme_name) != "light" else _gray_off(out["PANEL"], 0.11, 0.05)
+    if preset == "contrast":  # (Petal, High contrast in Dark and Light) field edges at 4.5:1, a picked row's edge in
+        for name in ("FIELD_EDGE", "BUTTON_EDGE"):  # the text colour
+            out[name] = reach(out[name], out["PANEL"], 4.5)
+        out["SELECT_EDGE"] = out["TEXT_BRIGHT"]
     return _distinct(out)
 
 
@@ -461,6 +465,21 @@ def deepened(color: str, on: str, least: float) -> str:
         if contrast(color, on) >= least or light <= 0.02:
             break
         light = max(0.0, light - 0.01)
+        color = "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, sat))
+    return color
+
+
+def reach(color: str, on: str, least: float) -> str:
+    """`color` moved away from `on` (lighter on a dark `on`, darker on a light one), hue kept, until the two read
+    apart at `least` contrast (High contrast's lines, bars and edges)."""
+    import colorsys
+
+    hue, light, sat = colorsys.rgb_to_hls(*_rgb(color))
+    up = luminance(on) < 0.18
+    for _ in range(100):
+        if contrast(color, on) >= least or not 0.0 < light < 1.0:
+            break
+        light = min(1.0, light + 0.01) if up else max(0.0, light - 0.01)
         color = "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, sat))
     return color
 
@@ -659,7 +678,30 @@ PANE_TITLE = mix(PANEL, RAISED, 0.6) if luminance(PANEL) < 0.5 else mix(PANEL, P
 HEADER_HUES = {"search": "#5560e8", "menu": "#8a55d6", "settings": "#e8702e"}
 # "Where you are" (the picked side of Live | Build): silver in Dark, charcoal in Light, never a job colour.
 PICK_FILL = "#e3ebe6" if mode_in_use != "light" else "#3c4a44"
+
+
+def _in_theme_hue(color: str, like: str) -> str:
+    """`color` with `like`'s hue (its own lightness and saturation): the pick pill in each theme's own tint
+    (Petal, themes in the flat look) instead of one grey-green in all ten. A grey `like` leaves it as it is."""
+    import colorsys
+
+    try:
+        hue, _l, sat = colorsys.rgb_to_hls(*_rgb(like))
+        _h, light, own_sat = colorsys.rgb_to_hls(*_rgb(color))
+    except (TypeError, ValueError):
+        return color
+    if sat < 0.04:
+        return color
+    return "#%02x%02x%02x" % tuple(round(c * 255) for c in colorsys.hls_to_rgb(hue, light, own_sat))
+
+
+PICK_FILL = _in_theme_hue(PICK_FILL, PANE_TITLE if isinstance(globals().get("PANE_TITLE"), str) else BG)
 PICK_TEXT = "#14201a" if mode_in_use != "light" else "#fffffb"  # (a hair off white: see _own)
+# (user 2026-12-24 "along with the accessibility", Petal, user "looks good") High contrast in Dark and Light: the line
+# between areas at 3.5:1 on the pane, a section's bar at 1.28:1 (the other preset changes text and edges in palette()).
+if colors_in_use == "contrast":
+    PANE_LINE = reach(PANE_LINE, PANE_FILL, 3.5)
+    PANE_TITLE = reach(PANE_TITLE, PANE_FILL, 1.28)
 
 
 def pick_fill() -> str:
@@ -729,7 +771,16 @@ _RIM_AT = re.compile(r"(border: 1px solid (#[0-9a-fA-F]{6});)")
 def raise_up(style: str) -> str:
     """(user 2026-12-24) the button's shadow: its foot edge a deeper shade of its rim, the same 1 px width, so the
     button sits up off the surface without a stripe and without changing size."""
-    return _RIM_AT.sub(lambda m: f"{m.group(1)} border-bottom-color: {foot_edge(m.group(2))};", style)
+    style = _RIM_AT.sub(lambda m: f"{m.group(1)} border-bottom-color: {foot_edge(m.group(2))};", style)
+    if mode_in_use == "dark":  # (Hemlock 12-25) an off job button's dark words vanished on its faded fill on a dark pane
+        style = _OFF_INK.sub(r"\1rgba(255, 255, 255, 0.72)", style)
+    else:  # and in light themes they read at 2.7 to 1: the ink a little stronger
+        style = _OFF_DARK_INK.sub(r"\g<1>0.82)", style)
+    return style
+
+
+_OFF_INK = re.compile(r"(:disabled \{[^}]*?color: )rgba\([^)]*\)")
+_OFF_DARK_INK = re.compile(r"(:disabled \{[^}]*?color: rgba\(\s*\d+,\s*\d+,\s*\d+,\s*)0\.6\)")
 
 
 def foot_edge(rim_colour: str) -> str:
@@ -747,6 +798,8 @@ def _lit(c: str, toward: str, depth: float, line_end: float, ledge_at: float, st
     then a smooth shade from a touch lighter down to a touch darker at the foot; the shadow is the darker foot edge
     (raise_up), not a stripe inside the button."""
     line = 0.14 if luminance(c) < 0.2 else 0.4  # (Petal) a softer light line on the dark plain button
+    if colors_in_use == "contrast":  # (Petal, High contrast) the inner line firmer, beside the 4.5:1 rim
+        line = min(0.7, line + 0.2)
     lit = mix(c, '#ffffff', line)
     head = f"stop:0 {mix(c, '#ffffff', 0.12)}, stop:{start} {lit}," if start else f"stop:0 {lit},"
     return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, {head}"
@@ -789,6 +842,8 @@ def pearl_mute_disc(size: int, selector: str = "QPushButton") -> str:
 
 MUTE_ON_INK = "#17a85a"  # a sound playing: its speaker green on the pearl
 MUTE_OFF_INK = "#e0303e"  # muted: red
+if colors_in_use == "colorblind":  # (Petal's job set) playing = blue, muted = orange-red, the slashed speaker
+    MUTE_ON_INK, MUTE_OFF_INK = "#2f7fb0", "#c85500"
 
 
 def job_style(colour: str, radius: int, padding: str, selector: str = "QPushButton", extra: str = "") -> str:
@@ -841,6 +896,8 @@ def disc_style(size: int = 38, selector: str = "QPushButton", extra: str = "", r
 
 CLOSE_RED = "#ec3b48"  # every × (Close, Cancel, Remove, Clear): a red disc with a white cross (user 2026-12-02)
 ON_GREEN = "#1fc469"  # a round on/off button while on (a sound's Mute while it plays); off is CLOSE_RED
+if colors_in_use == "colorblind":  # (Petal's job set) on = blue, off / Close = orange-red
+    CLOSE_RED, ON_GREEN = "#c85500", "#56b4e9"
 
 
 def color_disc(size: int, base: str, selector: str = "QPushButton", extra: str = "", checked: str | None = None) -> str:
@@ -907,6 +964,8 @@ _FILL_HOVER = tint("#e6ede9", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else _
 _FILL_PRESSED = tint("#cbd6d0", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else _own(BUTTON_PRESSED, 8)
 _RIM = tint("#6f867a", THEME_LOOKS[theme_in_use]) if _LIGHT_BUTTON else rim(BUTTON)
 BUTTON_FILL, BUTTON_RIM = _FILL, _RIM  # for pills that draw themselves (the header's status pill)
+if colors_in_use == "contrast":  # (Petal, High contrast) a firmer rim: 1 px, 4.5:1 on the pane (its inner line: _lit)
+    _RIM = BUTTON_RIM = reach(_RIM, PANE_FILL, 4.5)
 
 
 def flat_pane(name: str, fill: str | None = None) -> str:
@@ -1053,6 +1112,43 @@ INFO_COLORS = raise_up(INFO_COLORS)  # (user 2026-12-24) a darker foot edge: its
 TEST_COLORS = raise_up(TEST_COLORS)  # (user 2026-12-24) a darker foot edge: its shadow
 
 
+def _job(top: str, bottom: str, edge: str, ink: str) -> str:
+    """A job button's colours (as SAVE_COLORS) from Petal's [top, bottom, rim] and its words' colour."""
+    body = mix(top, bottom, 0.5)
+    r, g, b = (round(c * 255) for c in _rgb(bottom))
+    ir, ig, ib = (round(c * 255) for c in _rgb(ink))
+    er, eg, eb = (round(c * 255) for c in _rgb(edge))
+    return raise_up(
+        "QPushButton:enabled { background: " + pearl_fill(body, 0.45) + ";"
+        f" color: {ink}; border: 1px solid {edge}; }}"
+        "QPushButton:enabled:hover { background: " + pearl_fill(mix(body, "#ffffff", 0.12), 0.5) + ";"
+        f" border-color: {edge}; }}"
+        f"QPushButton:enabled:pressed {{ background: {shade(bottom, -0.04)}; }}"
+        f"QPushButton:disabled {{ background: rgba({r}, {g}, {b}, 0.35); color: rgba({ir}, {ig}, {ib}, 0.6);"
+        f" border: 1px solid rgba({er}, {eg}, {eb}, 0.5); }}")
+
+
+# (user 2026-12-24 "along with the accessibility and color blind mode", Petal's job set, user "looks good") Color-Blind
+# friendly: no green beside red. Save / Go Live / Add / on = blue, Apply / Test = pink-purple, Remove / No / off =
+# orange-red with white words, Defaults = yellow; Cancel's slate and Live's pink stay. The Okabe-Ito colours, told
+# apart with red-green and blue-yellow colour blindness.
+CB_JOBS = {"save": ("#86cbf0", "#56b4e9", "#2f7fb0"), "apply": ("#e0a6c6", "#cc79a7", "#93486f"),
+           "remove": ("#e27a2c", "#c85500", "#8f3c00"), "defaults": ("#f6ec74", "#f0e442", "#a89e1c")}
+if colors_in_use == "colorblind":
+    SAVE_COLORS = _job(*CB_JOBS["save"], "#06121a")
+    APPLY_COLORS = TEST_COLORS = _job(*CB_JOBS["apply"], "#2a0d1e")
+    RESET_COLORS = _job(*CB_JOBS["defaults"], "#2b2703")
+    _top, _bottom, _edge = CB_JOBS["remove"]
+    REMOVE_PILL = raise_up(
+        "QPushButton { background: " + pearl_fill(mix(_top, _bottom, 0.5)) + ";"
+        f" color: #ffffff; border: 1px solid {_edge}; border-radius: 15px; padding: 5px 16px;"
+        " min-height: 20px; font-weight: 800; }"
+        "QPushButton:hover { background: " + pearl_fill(_top) + "; }"
+        f"QPushButton:pressed {{ background: {shade(_bottom, -0.04)}; }}"
+        "QPushButton:disabled { background: rgba(200, 85, 0, 0.35); color: rgba(255, 255, 255, 0.7);"
+        " border-color: rgba(143, 60, 0, 0.45); }")
+
+
 def make_cross(button, size: int = 30, styled: bool = True, extra: str = "", red: bool = False):
     """Turn `button` into the app's one × button: a true circle of `size` with the drawn cross in its
     middle. styled=False leaves the look to a style sheet further up (set its radius to size // 2 - 1).
@@ -1146,6 +1242,11 @@ CLEAR_SCROLL = ("QScrollArea { background: transparent; } QScrollArea > #qt_scro
                 " QScrollArea > #qt_scrollarea_viewport > QWidget { background: transparent; }" + SCROLL_BARS)
 
 
+# (Petal, High contrast) an empty meter or slider track wears a 1 px edge that reads, as the switch track does
+TRACK_EDGE = f" border: 1px solid {FIELD_EDGE};" if colors_in_use == "contrast" else ""
+# (Petal, High contrast) a picked row wears a clear 2 px edge in the text colour
+PICKED_EDGE = ("\nQListWidget::item:selected, QTreeWidget::item:selected, QComboBox QAbstractItemView::item:selected"
+               f" {{ border: 2px solid {SELECT_EDGE}; }}") if colors_in_use == "contrast" else ""
 STYLESHEET = f"""
 QWidget {{ selection-background-color: {pick_gray()}; selection-color: {TEXT_BRIGHT}; }}
 QMainWindow::separator {{ background: {BG}; width: 6px; height: 6px; }}
@@ -1206,7 +1307,7 @@ QListWidget, QTreeWidget, QListView, QTreeView, QTableView {{
 QListWidget::item, QTreeWidget::item {{ padding: 3px 6px; border-radius: 7px; }}
 QTreeView {{ show-decoration-selected: 0; }}
 QListWidget::item:hover, QTreeWidget::item:hover {{ background: {RAISED}; }}
-QListWidget::item:selected, QTreeWidget::item:selected {{ background: {SELECT_BG}; color: {SELECT_TEXT}; }}
+QListWidget::item:selected, QTreeWidget::item:selected {{ background: {SELECT_BG}; color: {SELECT_TEXT}; }}{PICKED_EDGE}
 QListWidget::indicator {{ width: 12px; height: 12px; border: 1px solid {EDGE_STRONG}; border-radius: 3px; background: {CHROME}; }}
 QListWidget::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; }}
 QHeaderView::section {{ background: {CHROME}; color: {MUTED}; border: none; border-bottom: 1px solid {EDGE}; padding: 4px; }}
@@ -1225,7 +1326,7 @@ QMenu::right-arrow {{ width: 8px; height: 8px; margin-right: 6px; }}
 QMenu::item:selected {{ background: {SELECT_BG}; color: {SELECT_TEXT}; }}
 QMenu::item:disabled {{ color: {MUTED}; }}
 QMenu::separator {{ height: 1px; background: {EDGE}; margin: 4px 8px; }}
-QSlider::groove:horizontal {{ height: 6px; background: {EDGE if mode_in_use == 'light' else FIELD}; border-radius: 3px; }}
+QSlider::groove:horizontal {{ height: 6px; background: {EDGE if mode_in_use == 'light' else FIELD}; border-radius: 3px;{TRACK_EDGE} }}
 QSlider::handle:horizontal {{
     background: {TEXT_BRIGHT}; border: 2px solid {ACCENT}; width: 10px; margin: -6px 0; border-radius: 7px;
 }}

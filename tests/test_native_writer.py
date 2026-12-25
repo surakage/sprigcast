@@ -910,6 +910,8 @@ def test_the_video_encoder_switches_mid_recording_and_nothing_drops(player_lib, 
     writer = sprigcore.Writer(str(path), "libx264", W, H, fps=30, video_kbps=500, keyframe_frames=30,
                               video_options={"preset": "ultrafast"}, audio_tracks=0, queue_frames=120)
     try:
+        # refused from the start too, before the writer's own thread has opened its encoder
+        assert writer.switch_encoder("libvpx-vp9") is False
         for n in range(30):
             assert writer.video(nv12(16 + 3 * n), n) == sprigcore.SC_OK
         assert writer.switch_encoder("no_such_encoder") is False

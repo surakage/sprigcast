@@ -53,6 +53,8 @@ PARTS = {
     "critter_bingo": ("Free bingo cards that mark themselves", "Play › Bingo"),
     "critter_memes": ("Viewers caption a critter picture", "Spend › Memes"),
     "doodle_patch": ("Viewers draw a picture; you say yes first", "Play › Draw"),
+    "wheel_puzzle": ("Viewers tap a letter and send the answer, free", "Play › Wheel"),
+    "canopy_quiz": ("The board, scores and private Final Bloom answers", "Play › Quiz"),
     "next_stream": ("Countdown and week schedule, shown while you're offline", "Home"),
     "punishments": ("The list, the one counting down and what's owed", "Stream › Punish"),
     "break_guard": ("The next break, the end and the raid", "Stream › Now"),
@@ -67,7 +69,7 @@ ICONS = {"critter_catch": "target", "chat_walkers": "walkers", "fan_crown": "sta
          "break_guard": "hourglass", "Commands": "chat", "points": "star", "tier_vote": "bars", "picture_peek": "picture",
          "letter_race": "type", "pond_cast": "drop", "chat_games": "cup",
          "critter_bingo": "target", "critter_memes": "picture", "next_stream": "calendar",
-         "doodle_patch": "picture"}
+         "doodle_patch": "picture", "wheel_puzzle": "gamepad", "canopy_quiz": "info"}
 TAB_ORDER = ("Home", "Stream", "Play", "Spend", "You", "Boards")
 
 
@@ -356,7 +358,7 @@ class ExtensionWindow(RailWindow):
     TITLE = "Twitch Extension"
     ICON = "people"
     SIZE = (1180, 720)
-    EDGE_PAGES = frozenset({"link"})
+    EDGE_PAGES = frozenset({"link", "requests", "earnings", "waiting", "perks"})  # (0.8 flat) bars to the edges
 
     def __init__(self, window, page: str = "", parent: QWidget | None = None):
         extras = tuple((key, name, icon) for key, name, icon, cls in EXTRA_PAGES
@@ -364,6 +366,7 @@ class ExtensionWindow(RailWindow):
         self.PAGES = (("link", "Connect", "link"), *extras)
         self.window_ = window
         self.extras = {key: cls for key, _n, _i, cls in EXTRA_PAGES if hasattr(extension_card, cls)}
+        self._saves: dict[str, QWidget] = {}  # each extra page's Save, in the foot bar
         super().__init__(page, parent if parent is not None else window)
         from sprigcast.app import platform_logos
 
@@ -389,15 +392,32 @@ class ExtensionWindow(RailWindow):
             from sprigcast.app.settings_window import _page, _scrolled
 
             made = getattr(extension_card, self.extras[key])()
-            # (Petal 416) each page's card sits on a pane of its own, not bare on the window
+            # (0.8 flat, Hemlock 12-25) each page's card flat on the window's pane, as Settings' pages are: its title
+            # over a hairline, no rounded box round it
             pane = QFrame()
             pane.setObjectName("extPane")
-            pane.setStyleSheet(f"#extPane {{ background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
-                               " border-radius: 14px; }")
+            pane.setStyleSheet("#extPane { background: transparent; border: none; }")
             inside = QVBoxLayout(pane)
-            inside.setContentsMargins(18, 12, 18, 16)
+            inside.setContentsMargins(0, 0, 0, 16)
+            inside.setSpacing(0)
+            inside.addWidget(self._flat_head(made))
+            made.setTitle("")
+            made.setStyleSheet("QGroupBox { background: transparent; border: none; margin: 0px; padding: 0px; }")
+            made.layout().setContentsMargins(24, 12, 20, 0)
             inside.addWidget(made)
-            return _scrolled(_page(pane))
+            save = getattr(made, "save_button", None)
+            if save is not None:  # (Petal 12-25) Save in the foot bar beside Done, shown with its own page
+                save.setParent(None)
+                self.foot.insertWidget(self.foot.indexOf(self.done_button), save)
+                self._saves[key] = save
+            self._show_save(key)
+            scrolled = _scrolled(_page(pane))
+            from PySide6.QtWidgets import QScrollArea
+
+            for area in [scrolled, *scrolled.findChildren(QScrollArea)]:  # (Petal) the app's thin scroll bar
+                if isinstance(area, QScrollArea):
+                    area.setStyleSheet(area.styleSheet() + theme.SCROLL_BARS)
+            return scrolled
         return super().make_page(key)
 
     # Connect ---------------------------------------------------------------------------------------------------
@@ -552,7 +572,8 @@ class ExtensionWindow(RailWindow):
             note = QLabel(tr("Nothing yet. Add Critter Catch, Chat Walkers, Fan Crown, Streamer Punishments or Break"
                              " Guard to a bloom, or turn on Chat Bot points for Twitch, and its tab shows."))
             note.setWordWrap(True)
-            note.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+            note.setContentsMargins(24, 12, 20, 12)  # (on the rows' left edge, never against the pane's line)
+            note.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
             box.addWidget(note)
         self.shows.setVisible(paired)
         self.preview.fill(paired, parts, top_points() if paired else [])
@@ -580,7 +601,27 @@ class ExtensionWindow(RailWindow):
         self.card.refresh()
         self._shown()
 
+    def _flat_head(self, made) -> QWidget:
+        """(0.8 flat, Petal 12-25) the card's title on a tinted bar, as Settings' pages have, its status words at
+        the bar's right end."""
+        from sprigcast.app import card as card_parts
+
+        frame, _box = card_parts.flat_section(made.title(), spacing=0, margins=(0, 0, 0, 0))
+        frame.bar.setStyleSheet(frame.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
+        line = card_parts.flat_bar_row(frame)
+        line.addStretch(1)
+        made._place = lambda: None  # the status rides in the bar now, not over the card's title line
+        made.badge.setParent(None)
+        line.addWidget(made.badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        return frame
+
+    def _show_save(self, key: str) -> None:
+        for page, save in self._saves.items():
+            save.setVisible(page == key)
+
     def page_shown(self, key: str) -> None:
+        if hasattr(self, "_saves"):
+            self._show_save(key)
         if key == "link":
             self.card.refresh()
             self._shown()

@@ -42,9 +42,13 @@ def moves(key: str, bout: dict, t: float, now: float, reach: float = 1.5) -> dic
     do, frame: its action and how far through; dx, lift: where it is, in walkers toward the other one and up;
     thin, flip: spinning; glow: 0..1 as it gathers itself; dizzy; trail: how strong the pictures it leaves behind."""
     loses, end = key == bout["loser"], bout["blows"][-1][0]
-    hearts = bout["hearts"] - sum(1 for at, who, how in bout["blows"] if how == "hit" and who != key and at <= t)
-    act = {"do": "guard", "frame": (now * 8 + (0 if key == bout["a"] else 2)) % 4, "hearts": max(0, hearts),
-           "of": bout["hearts"], "dx": 0.0, "lift": 0.0, "thin": 1.0, "flip": False, "glow": 0.0, "dizzy": False,
+    if "hp" in bout:  # a turn-by-turn fight (walker_battle): a Health bar, not hearts
+        hearts, of, hp = None, 0, _hp(bout, key, t)
+    else:
+        of, hp = bout["hearts"], None
+        hearts = max(0, of - sum(1 for at, who, how, *_ in bout["blows"] if how == "hit" and who != key and at <= t))
+    act = {"do": "guard", "frame": (now * 8 + (0 if key == bout["a"] else 2)) % 4, "hearts": hearts,
+           "of": of, "hp": hp, "dx": 0.0, "lift": 0.0, "thin": 1.0, "flip": False, "glow": 0.0, "dizzy": False,
            "trail": 0.0}
     d = t - end
     finish = bout.get("finish") or FINISHES[0]
@@ -56,16 +60,23 @@ def moves(key: str, bout: dict, t: float, now: float, reach: float = 1.5) -> dic
         if loses:
             act.update(do="hit", frame=0.8 + 0.6 * math.sin(now * 5), dx=0.05 * math.sin(now * 5), dizzy=True)
         else:
-            act.update(_finisher(finish, d, now, reach), hearts=act["hearts"] if d < 0 else None)
+            act.update(_finisher(finish, d, now, reach), hearts=act["hearts"] if d < 0 else None,
+                       hp=act["hp"] if d < 0 else None)
     else:
         _trade(act, key, bout, t)
     return act
 
 
 def _trade(act: dict, key: str, bout: dict, t: float) -> None:
-    """The blows before the last: a step in with each punch, a jolt back from each hit, a hop away from a miss."""
-    for at, who, how in bout["blows"][:-1]:
+    """The blows before the last: a step in with each punch, a jolt back from each hit, a hop away from a miss, and a
+    move that isn't a strike played with the walker's own move for it (a guard, a cheer, a dodge, a wave, a nap)."""
+    for at, who, how, *more in bout["blows"][:-1]:
         d = t - at
+        if how == "help":
+            if who == key and -0.1 <= d < HELP_S:
+                plays = _plays(str(more[0]) if more else "")
+                act.update(do=plays, frame=min(7.9, (d + 0.1) / HELP_S * 8), glow=0.5 * math.sin(math.pi * max(0.0, d) / HELP_S))
+            continue
         if who == key and -0.34 <= d < 0.34:
             act.update(do="punch", frame=0 if d < -0.12 else 1 if d < -0.02 else 2 if d < 0.10 else 3 if d < 0.2 else 4,
                        dx=0.36 * _ease((d + 0.24) / 0.22) * (1 - _ease((d - 0.08) / 0.24)))
@@ -74,6 +85,23 @@ def _trade(act: dict, key: str, bout: dict, t: float) -> None:
         elif who != key and how == "miss" and -0.12 <= d < 0.36:
             p = (d + 0.12) / 0.48
             act.update(do="dodge", frame=min(2.9, p * 3), dx=-0.34 * math.sin(math.pi * p), lift=0.16 * _hop(p / 0.6))
+
+
+HELP_S = 1.0  # a move that isn't a strike, on screen
+
+
+def _plays(move: str) -> str:
+    """The walker's own move a battle move shows with (moves.json "plays")."""
+    from sprigcast import critter_battle
+
+    plays = (critter_battle.moves().get(move) or {}).get("plays", "cheer")
+    return plays if plays in ("guard", "cheer", "dodge", "wave", "sleep") else "cheer"
+
+
+def _hp(bout: dict, key: str, t: float) -> tuple[int, int]:
+    from sprigcast import walker_battle
+
+    return walker_battle.hp_at(bout, key, t)
 
 
 def _finisher(finish: str, d: float, now: float, reach: float) -> dict[str, Any]:

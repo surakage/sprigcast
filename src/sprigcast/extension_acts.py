@@ -15,6 +15,8 @@ to each viewer alone.
     punish   Streamer Punishments: a line off the Punish page, for the Chat Bot's points
     drawing  Doodle Patch: a viewer's drawing (its picture fetched from the helper by extension_link), for the
              streamer's yes: Small Corner for points, Big Card or Spotlight for Bits (a no keeps a turn)
+    wheel    Lucky Leaf Wheel: a letter, an answer or a contestant's move, played as if typed in Twitch chat (free)
+    answer   Canopy Quiz: a Final Bloom wager or answer, played as if typed in Twitch chat (nobody else sees it)
     boost    a game's named boost, for Bits (extension_perks): a hint, a cast. Never lost: one that can't be
              played now waits in the viewer's Pouch
 
@@ -24,15 +26,19 @@ A subscriber gets part of the points an act took back (extension_perks, the tier
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 log = logging.getLogger(__name__)
 
 PART_OF = {"punish": "punishments", "catch": "critter_catch", "throw": "acorn_toss", "meme": "critter_memes", "guess": "word_bloom",
-           "bingo": "critter_bingo", "stamp": "acorn_toss", "drawing": "doodle_patch"}
+           "bingo": "critter_bingo", "stamp": "acorn_toss", "drawing": "doodle_patch", "wheel": "wheel_puzzle",
+           "answer": "canopy_quiz"}
 NOT_ON = {"punishments": "Streamer Punishments isn't on right now.", "critter_catch": "Critter Catch isn't on right now.", "acorn_toss": "Acorn Toss isn't on right now.",
           "critter_memes": "Critter Memes isn't on right now.", "word_bloom": "Word Bloom isn't on right now.",
-          "critter_bingo": "Critter Bingo isn't on right now.", "doodle_patch": "Doodle Patch isn't on right now."}
+          "critter_bingo": "Critter Bingo isn't on right now.", "doodle_patch": "Doodle Patch isn't on right now.",
+          "wheel_puzzle": "Lucky Leaf Wheel isn't on right now.",
+          "canopy_quiz": "Canopy Quiz isn't on right now."}
 
 
 def _loaded(kind: str):
@@ -98,6 +104,21 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
         return viewer_requests.request(key, name, str(act.get("id", "")), str(act.get("note", "")))
     if kind == "boost":
         return boost(act, found, key, name)
+    if kind == "move":  # a move button in a critter fight: free, the same as typing the move's number in chat
+        if "chat_walkers" not in found:
+            return "Chat Walkers isn't on right now."
+        from sprigcast import walker_arena
+
+        return str(walker_arena.extension_move(walker_arena.ARENA, key, str(act.get("round", "")),
+                                               str(act.get("move", "")), time.monotonic()))[:60]
+    if kind == "swap":  # a partner's move swapped for one it has unlocked: free, kept with the viewer's partner
+        if "chat_walkers" not in found:
+            return "Chat Walkers isn't on right now."
+        from sprigcast import extension_link, partners
+
+        text = str(partners.swap(key, str(act.get("out", "")), str(act.get("in", ""))))[:60]
+        extension_link.LINK.partners_soon()  # their card shows the new four on the next round
+        return text
     part = PART_OF.get(kind)
     if part is None:
         return ""
@@ -110,6 +131,8 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
         return module.extension_buy(key, name, int(act.get("id") or 0), int(act.get("cost") or 0))
     if kind == "catch":
         settings = {**module.CritterCatchSource.defaults, **found[part]}
+        if act.get("partner") is True:  # Send Partner: free, the viewer's partner uses one move on the wild critter
+            return module.extension_help(settings, key, name)
         return module.extension_throw(settings, key, name, bits=bits)
     if kind == "throw":
         return module.from_viewer(key, name, str(act.get("id", "")), float(act.get("x") or 0), float(act.get("y") or 0),
@@ -126,6 +149,13 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
                                   saved=act.get("saved") is True)
     if kind == "guess":
         return module.extension_guess(key, name, str(act.get("word", "")))
+    if kind == "wheel":
+        return module.from_viewer(key, name, str(act.get("do", "")), str(act.get("value", "")), str(act.get("round", "")))
+    if kind == "answer":
+        wager = act.get("wager")
+        return module.extension_answer(key, name, str(act.get("round", "")), str(act.get("text", "")),
+                                       wager if isinstance(wager, int) and not isinstance(wager, bool) else None,
+                                       act.get("all") is True)
     return module.from_viewer(key, name, str(act.get("round", "")))
 
 

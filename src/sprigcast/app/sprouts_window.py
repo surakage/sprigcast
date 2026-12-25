@@ -16,7 +16,7 @@ import logging
 from typing import Any
 
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -46,6 +46,7 @@ from sprigcast.core.lang import tr, tt
 log = logging.getLogger(__name__)
 
 SIZE = (1240, 900)  # (a 1080p screen shows a whole Sprout; smaller ones get what fits)
+SHORT_CHIPS_BELOW = 1180  # (Petal set 7) under this the Chat Command chip leaves out its points (its tooltip has all)
 COMPACT_BELOW = 1000  # the left column folds to icon tiles (user 2026-12-19: small screens swap words for icons)
 WATCH_MS = 700  # how often an open window looks at sprouts.version (one int: nothing else runs)
 ROW_H = 52
@@ -293,37 +294,50 @@ class Picker(QFrame):
         super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
         self.setObjectName("sproutPicker")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        # (0.8 flat, Petal set 15) one panel and its edge: the title over a hairline, each group a column between
+        # hairlines, its Title Case name over one more; the kinds lie flat, lit on hover
         self.setStyleSheet(
-            f"#sproutPicker {{ background: {theme.SECTION}; border: 1px solid {theme.EDGE_STRONG};"
-            " border-radius: 18px; }"
+            f"#sproutPicker {{ background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
+            " border-radius: 14px; }"
             f"#sproutPicker QLabel#pickTitle {{ color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 900;"
-            " background: transparent; }"
-            f"#sproutPicker QLabel#pickGroup {{ color: {theme.LABEL}; font-size: 12px; font-weight: 900;"
-            " letter-spacing: 1px; background: transparent; }"
+            f" background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE};"
+            " padding: 14px 20px 12px 20px; }"
+            f"#sproutPicker QLabel#pickGroup {{ color: {theme.TEXT_BRIGHT}; font-size: 13px; font-weight: 800;"
+            f" background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE};"
+            " padding: 10px 16px 8px 16px; }"
+            f"#sproutPicker QWidget#pickColumn {{ background: transparent; border: none;"
+            f" border-right: 1px solid {theme.PANE_LINE}; }}"
+            f"#sproutPicker QWidget#pickColumnLast {{ background: transparent; border: none; }}"
             f"#sproutPicker QPushButton {{ text-align: left; color: {theme.TEXT_BRIGHT}; font-size: 15px;"
-            " font-weight: 700; background: transparent; border: 1px solid transparent; border-radius: 10px;"
+            " font-weight: 700; background: transparent; border: none; border-radius: 10px;"
             " padding: 6px 10px 6px 6px; }"
-            f"#sproutPicker QPushButton:hover {{ background: {theme.RAISED}; border-color: {theme.SECTION_EDGE}; }}")
+            f"#sproutPicker QPushButton:hover {{ background: {theme.RAISED}; }}")
         box = QVBoxLayout(self)
-        box.setContentsMargins(20, 16, 20, 18)
-        box.setSpacing(12)
+        box.setContentsMargins(1, 1, 1, 1)  # the column lines run to the panel's edge
+        box.setSpacing(0)
         heading = QLabel(tt(title))
         heading.setObjectName("pickTitle")
         box.addWidget(heading)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(18)
-        grid.setVerticalSpacing(2)
-        box.addLayout(grid)
+        columns = QHBoxLayout()
+        columns.setSpacing(0)
+        box.addLayout(columns)
         self.buttons: dict[str, QPushButton] = {}
         groups: list[str] = []
         for kind, (_label, group, _fields) in table.items():
             if group not in groups:
                 groups.append(group)
         for column, group in enumerate(groups):
-            name = QLabel(tr(GROUP_WORDS[group]).upper())
+            holder = QWidget()
+            holder.setObjectName("pickColumnLast" if column == len(groups) - 1 else "pickColumn")
+            holder.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            grid = QVBoxLayout(holder)
+            grid.setContentsMargins(0, 0, 1, 0)
+            grid.setSpacing(2)
+            columns.addWidget(holder, 1)
+            name = QLabel(tt(GROUP_WORDS[group]))
             name.setObjectName("pickGroup")
-            grid.addWidget(name, 0, column)
-            row = 1
+            grid.addWidget(name)
+            grid.addSpacing(6)
             for kind, (label, in_group, _fields) in table.items():
                 if in_group != group or kind in hide:
                     continue
@@ -333,10 +347,13 @@ class Picker(QFrame):
                 button.setIconSize(QSize(26, 26))
                 button.setCursor(Qt.CursorShape.PointingHandCursor)
                 button.clicked.connect(lambda _c=False, k=kind: self._pick(k))
-                grid.addWidget(button, row, column)
+                line = QHBoxLayout()
+                line.setContentsMargins(10, 0, 10, 0)
+                line.addWidget(button)
+                grid.addLayout(line)
                 self.buttons[kind] = button
-                row += 1
-            grid.setRowStretch(row, 1)
+            grid.addStretch(1)
+            grid.addSpacing(8)  # the same room under the last row as over the first
 
     def _pick(self, kind: str) -> None:
         self.close()
@@ -357,6 +374,29 @@ class Picker(QFrame):
 
 # One When or step's settings, in a pop-up -----------------------------------------------------------------------
 
+class _LinedForm(QWidget):
+    """(0.8 flat) a form whose rows sit between hairlines that run edge to edge."""
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        layout = self.layout()
+        if not isinstance(layout, QFormLayout):
+            return
+        bottoms = []
+        for r in range(layout.rowCount()):
+            if not layout.isRowVisible(r):
+                continue
+            item = layout.itemAt(r, QFormLayout.ItemRole.FieldRole) or layout.itemAt(
+                r, QFormLayout.ItemRole.SpanningRole)
+            if item is not None:
+                bottoms.append(item.geometry().bottom())
+        p = QPainter(self)
+        p.setPen(QColor(theme.PANE_LINE))
+        half = layout.verticalSpacing() // 2
+        for y in bottoms[:-1]:
+            p.drawLine(0, y + half + 1, self.width(), y + half + 1)
+        p.end()
+
+
 class EditCard(CardDialog):
     """A When's or a step's own boxes, made from its fields (sprouts.WHENS / STEPS). values() after Save."""
 
@@ -365,24 +405,20 @@ class EditCard(CardDialog):
         table = sprouts.STEPS if step else sprouts.WHENS
         label, _group, fields = table[row["kind"]]
         super().__init__(label, parent, width=520)
-        # (Petal 12-23) its own coloured tile before the title, as its row has; no ✕: Cancel is there
-        tile = QLabel()
-        tile.setPixmap(_tile(*(STEP_ICONS if step else WHEN_ICONS).get(row["kind"], ("sprig", "green")), 30)
-                       .pixmap(QSize(30, 30)))
-        tile.setStyleSheet("background: transparent;")
-        top = QHBoxLayout()
-        top.setSpacing(12)
-        self.body.removeWidget(self.heading)
-        top.addWidget(tile)
-        top.addWidget(self.heading, 1)
-        self.body.insertLayout(0, top)
+        # (Petal 12-23) its own coloured tile before the title, as its row has; no ✕: Cancel is there.
+        # (0.8 flat, Petal set 15) the head bar over a hairline, the boxes as lined rows, the foot bar
+        self.flat_shell((STEP_ICONS if step else WHEN_ICONS).get(row["kind"], ("sprig", "green")))
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
         self.row, self.garden, self.step, self.removed = copy.deepcopy(row), garden, step, False
         self.reads: dict[str, Any] = {}  # field -> a function that reads its box
-        form = self.form = QFormLayout()
-        form.setHorizontalSpacing(16)
-        form.setVerticalSpacing(10)
+        lined = _LinedForm()
+        form = self.form = QFormLayout(lined)
+        form.setContentsMargins(20, 10, 20, 10)
+        form.setHorizontalSpacing(24)
+        form.setVerticalSpacing(20)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        self.body.addLayout(form)
+        self.body.addWidget(lined)
         if row["kind"] == "lights":
             self._lights_boxes()
         else:
@@ -394,29 +430,27 @@ class EditCard(CardDialog):
         if note:
             hint = QLabel(note)
             hint.setWordWrap(True)
-            hint.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+            hint.setStyleSheet(f"color: {theme.LABEL}; background: transparent; border: none;"
+                               f" border-top: 1px solid {theme.PANE_LINE}; padding: 10px 20px 12px 20px;")
             self.body.addWidget(hint)
         self._amount_row()
-        foot = QHBoxLayout()
-        foot.setSpacing(10)
-        if not new:
+        self.save_button = self.add_buttons("Add" if new else "Save")
+        if not new:  # Remove at the foot bar's left, Cancel and Save at its right
             remove = QPushButton(tt("Remove"))
-            remove.setStyleSheet(theme.PILL_STYLE + theme.REMOVE_PILL)
+            from sprigcast.app.message import DANGER_PILL
+
+            remove.setStyleSheet(DANGER_PILL)  # the foot bar's pill size, red
             remove.setCursor(Qt.CursorShape.PointingHandCursor)
+            remove.setAutoDefault(False)
             remove.clicked.connect(self._remove)
-            foot.addWidget(remove)
-        foot.addStretch(1)
-        cancel = QPushButton(tt("Cancel"))
-        cancel.setStyleSheet(theme.PILL_STYLE + theme.CANCEL_COLORS)
-        cancel.clicked.connect(self.reject)
-        save = self.save_button = QPushButton(tt("Add") if new else tt("Save"))
-        save.setStyleSheet(theme.PILL_STYLE + theme.SAVE_COLORS)
-        save.setDefault(True)
-        save.clicked.connect(self.accept)
-        for button in (cancel, save):
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            foot.addWidget(button)
-        self.body.addLayout(foot)
+            self.button_row.insertWidget(0, remove)
+        self.foot_edge(20)
+        for r in range(form.rowCount()):  # each name level with the middle of its box, not its top
+            name = form.itemAt(r, QFormLayout.ItemRole.LabelRole)
+            field = form.itemAt(r, QFormLayout.ItemRole.FieldRole)
+            if name is not None and field is not None and isinstance(name.widget(), QLabel):
+                name.widget().setMinimumHeight(field.sizeHint().height())
+                name.widget().setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
     def _note(self) -> str:
         kind = self.row["kind"]
@@ -681,7 +715,7 @@ class StepRow(QFrame):
         self.setMinimumHeight(ROW_H)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         line = QHBoxLayout(self)
-        line.setContentsMargins(8, 6, 10, 6)
+        line.setContentsMargins(12, 6, 14, 6)
         line.setSpacing(12)
         grip = self.grip = QLabel()
         grip.setPixmap(icons.icon("grip", theme.LABEL, 18).pixmap(18, 18))
@@ -709,8 +743,11 @@ class StepRow(QFrame):
                             f" border: none; }} QLabel#stepWords[missing=\"true\"] {{ color: {theme.LABEL}; }}")
         line.addWidget(words, 1)
         if needs:
+            from sprigcast.app import card
+
             add = QPushButton(tt("Add Plugin"))
-            add.setStyleSheet(theme.SMALL_PILL_STYLE + theme.SAVE_COLORS)
+            add.setStyleSheet(card.BAR_BUTTON + theme.SAVE_COLORS)
+            add.setFixedHeight(28)
             add.setCursor(Qt.CursorShape.PointingHandCursor)
             add.clicked.connect(lambda: self.add_plugin.emit(needs))
             line.addWidget(add)
@@ -754,25 +791,37 @@ class StepRow(QFrame):
 
 
 class Card(QFrame):
-    """A titled card like Settings' (its title on the left, a button at the right of the title's line)."""
+    """(0.8 flat, Petal set 7) a section with no card: its title on a tinted bar edge to edge, a short hint and its
+    button riding in the bar, its contents under it. With no title: a plain band on the pane."""
 
-    def __init__(self, title: str = "", button: QPushButton | None = None):
+    def __init__(self, title: str = "", button: QPushButton | None = None, hint: str = "",
+                 margins: tuple = (20, 12, 20, 14)):
+        from sprigcast.app import card
+
         super().__init__()
         self.setObjectName("sproutCard")
-        self.box = QVBoxLayout(self)
-        self.box.setContentsMargins(18, 14, 18, 16)
-        self.box.setSpacing(10)
-        if title or button:
-            top = QHBoxLayout()
-            top.setSpacing(10)
-            if title:
-                self.title = QLabel(tt(title))
-                self.title.setObjectName("sproutCardTitle")
-                top.addWidget(self.title)
-            top.addStretch(1)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        if title:
+            frame, self.box = card.flat_section(title, 10, margins)
+            self.bar = frame.bar
+            row = card.flat_bar_row(frame)
+            if hint:
+                note = self.hint = QLabel(tr(hint))
+                note.setObjectName("sproutHint")
+                row.addWidget(note)
+            row.addStretch(1)
             if button is not None:
-                top.addWidget(button)
-            self.box.addLayout(top)
+                button.setStyleSheet(card.BAR_BUTTON + theme.SAVE_COLORS)
+                button.setFixedHeight(28)
+                row.addWidget(button)
+            outer.addWidget(frame)
+        else:
+            self.box = QVBoxLayout()
+            self.box.setContentsMargins(*margins)
+            self.box.setSpacing(10)
+            outer.addLayout(self.box)
 
 
 def _green(words: str) -> QPushButton:
@@ -812,32 +861,38 @@ class SproutsWindow(QDialog):
         mark.setStyleSheet("background: transparent;")
         top = QHBoxLayout()
         top.setSpacing(12)
+        top.addWidget(mark)  # (0.8 flat, Petal pc-08) the window's tile, then its name, as every flat head
         top.addWidget(title)
-        top.addWidget(mark)
         top.addStretch(1)
 
-        # Left: Your Sprouts + New, Waiting · N, Ready-Made
+        # Left: Your Sprouts + New on a tinted bar, then Stream, Viewers, Waiting · N, Ready-Made as flat rows
+        from sprigcast.app import card
+
         self.side = QFrame()
         self.side.setObjectName("settingsSide")
         side = QVBoxLayout(self.side)
-        side.setContentsMargins(12, 14, 12, 14)
-        side.setSpacing(6)
-        head = QHBoxLayout()
-        self.yours = QLabel(tt("Your Sprouts"))
-        self.yours.setObjectName("sideTitle")
+        side.setContentsMargins(0, 0, 0, 0)
+        side.setSpacing(0)
+        yours, _box = card.flat_section("Your Sprouts", 0, (0, 0, 0, 0))
+        yours.bar.setStyleSheet(yours.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
+        self.yours = yours.bar
         self.new_button = _green("New")
+        self.new_button.setStyleSheet(card.BAR_BUTTON + theme.SAVE_COLORS)
+        self.new_button.setFixedHeight(28)
         self.new_button.setToolTip(tr("A new Sprout"))
         self.new_button.clicked.connect(lambda: self.make_new())
-        head.addWidget(self.yours)
-        head.addStretch(1)
-        head.addWidget(self.new_button)
-        side.addLayout(head)
+        self._yours_row = card.flat_bar_row(yours)
+        self._yours_row.addStretch(1)
+        self._yours_row.addWidget(self.new_button)
+        self._yours_row.setContentsMargins(0, 0, 0, 0)  # (the words are the bar's own text: the button sits right)
+        self._yours_words = yours.bar.text()
+        side.addWidget(yours)
         self.side_scroll = QScrollArea()
         self.side_scroll.setWidgetResizable(True)
         self.side_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         holder = QWidget()
         self.side_list = QVBoxLayout(holder)
-        self.side_list.setContentsMargins(0, 4, 0, 0)
+        self.side_list.setContentsMargins(8, 4, 8, 8)
         self.side_list.setSpacing(2)
         self.side_scroll.setWidget(holder)
         side.addWidget(self.side_scroll, 1)
@@ -850,33 +905,53 @@ class SproutsWindow(QDialog):
         self.right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         right = QWidget()
         self.right = QVBoxLayout(right)
-        self.right.setContentsMargins(0, 0, 14, 0)
-        self.right.setSpacing(14)
+        self.right.setContentsMargins(0, 0, 0, 0)
+        self.right.setSpacing(0)
         self.right_scroll.setWidget(right)
         self._make_cards()
 
-        middle = QHBoxLayout()
-        middle.setSpacing(16)
-        middle.addWidget(self.side)
-        middle.addWidget(self.right_scroll, 1)
-
-        foot = QHBoxLayout()
-        foot.setContentsMargins(0, 0, 14, 0)
-        foot.addStretch(1)
+        self.foot = QHBoxLayout()
+        self.foot.addStretch(1)
         self.done_button = QPushButton(tt("Done"))
         self.done_button.setStyleSheet(theme.REMOVE_PILL + theme.CANCEL_COLORS + sw.FOOT_STYLE)
         self.done_button.setMinimumWidth(104)
         self.done_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.done_button.setAutoDefault(False)
         self.done_button.clicked.connect(self.accept)
-        foot.addWidget(self.done_button)
+        self.foot.addWidget(self.done_button)
+
+        # (0.8 flat, Petal set 7) the head, the list, the open Sprout and the foot are flat panes to the window's
+        # edge, one hairline between them: the window's own fill is the line's colour and shows in the 1 px gaps
+        edge, high = (18, 8) if self._short else (24, 12)
+        head_bar, body, foot_bar = QWidget(), QWidget(), QWidget()
+        for bar, name in ((head_bar, "settingsBar"), (body, "sproutPage"), (foot_bar, "settingsBar")):
+            bar.setObjectName(name)
+            bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        top.setContentsMargins(edge, high, edge, high)
+        head_bar.setLayout(top)
+        self.foot.setContentsMargins(edge, high, edge, high)
+        foot_bar.setLayout(self.foot)
+        inside = QVBoxLayout(body)
+        inside.setContentsMargins(0, 0, 0, 0)
+        inside.addWidget(self.right_scroll)
+        for scroll in (self.side_scroll, self.right_scroll):
+            scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+            scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+            scroll.viewport().setStyleSheet("background: transparent;")
+        right.setObjectName("sproutRight")
+        right.setStyleSheet("#sproutRight { background: transparent; }")
+
+        middle = QHBoxLayout()
+        middle.setSpacing(1)
+        middle.addWidget(self.side)
+        middle.addWidget(body, 1)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(*((18, 12, 18, 12) if self._short else (24, 20, 24, 18)))
-        root.setSpacing(10 if self._short else 16)
-        root.addLayout(top)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(1)
+        root.addWidget(head_bar)
         root.addLayout(middle, 1)
-        root.addLayout(foot)
+        root.addWidget(foot_bar)
 
         self.watch = QTimer(self)
         self.watch.setInterval(WATCH_MS)
@@ -888,36 +963,37 @@ class SproutsWindow(QDialog):
     @staticmethod
     def _style() -> str:
         t = theme
-        return (f"#settingsWindow QFrame#sproutCard {{ background: {t.SECTION}; border: 1px solid {t.SECTION_EDGE};"
-                " border-radius: 20px; }"
-                f"#settingsWindow QLabel#sproutCardTitle, #settingsWindow QLabel#sideTitle {{ color: {t.TEXT_BRIGHT};"
-                " font-size: 17px; font-weight: 800; background: transparent; }"
+        return (f"#settingsWindow QFrame#sproutCard {{ background: transparent; border: none; }}"
+                f"#settingsWindow #sproutPage {{ background: {t.PANE_FILL}; border: none; }}"
+                f"#settingsWindow QLabel#sproutHint {{ color: {t.MUTED}; font-size: 12px; font-weight: 600;"
+                " background: transparent; border: none; padding: 0px; }"
                 f"#settingsWindow QLabel#sideGroup {{ color: {t.LABEL}; font-size: 12px; font-weight: 900;"
-                " letter-spacing: 1px; background: transparent; padding: 12px 6px 4px 6px; }"
+                " letter-spacing: 1px; background: transparent; padding: 12px 8px 4px 8px; }"
                 f"#settingsWindow QPushButton#sproutPick {{ text-align: left; color: {t.TEXT_BRIGHT};"
-                " font-size: 15px; font-weight: 700; background: transparent; border: none; border-radius: 12px;"
-                " padding: 8px 10px; }"
-                f"#settingsWindow QPushButton#sproutPick:hover {{ background: {t.PANEL}; }}"
-                f"#settingsWindow QPushButton#sproutPick:checked {{ background: {t.SELECT_BG};"
-                f" color: {t.SELECT_TEXT}; }}"
+                " font-size: 14px; font-weight: 700; background: transparent; border: none; border-radius: 8px;"
+                " padding: 7px 8px; }"
+                f"#settingsWindow QPushButton#sproutPick:hover {{ background: {t.PANE_TITLE}; }}"
+                f"#settingsWindow QPushButton#sproutPick:checked {{ background: {t.RAISED};"
+                f" color: {t.TEXT_BRIGHT}; }}"
                 f"#settingsWindow QPushButton#sproutPick[off=\"true\"] {{ color: {t.LABEL}; }}"
                 f"#settingsWindow QFrame#waitRow {{ background: transparent; border: none; }}"
-                f"#settingsWindow QFrame#sideRule {{ background: {t.SECTION_EDGE}; border: none; }}"
-                f"#settingsWindow QPushButton#waitTile {{ background: {t.RAISED}; border: 1px solid {t.SECTION_EDGE};"
-                f" border-radius: 12px; color: {t.TEXT_BRIGHT}; font-weight: 900; padding: 6px 8px; }}"
+                f"#settingsWindow QFrame#sideRule {{ background: {t.PANE_LINE}; border: none; }}"
+                f"#settingsWindow QPushButton#waitTile {{ background: {t.RAISED}; border: 1px solid {t.PANE_LINE};"
+                f" border-radius: 8px; color: {t.TEXT_BRIGHT}; font-weight: 900; padding: 6px 8px; }}"
                 f"#settingsWindow QPushButton#waitTile:hover {{ background: {t.RAISED_HOVER}; }}"
                 f"#settingsWindow QFrame#waitRow QLabel {{ color: {t.TEXT}; font-weight: 600;"
                 " background: transparent; }"
                 f"#settingsWindow QLineEdit#sproutName {{ background: transparent; border: 1px solid transparent;"
-                f" font-size: 22px; font-weight: 900; color: {t.TEXT_BRIGHT}; padding: 2px 6px; }}"
+                f" font-size: 20px; font-weight: 900; color: {t.TEXT_BRIGHT}; padding: 2px 6px; }}"
                 f"#settingsWindow QLineEdit#sproutName:hover {{ border-color: {t.FIELD_EDGE}; }}"
                 f"#settingsWindow QLineEdit#sproutName:focus {{ background: {t.FIELD}; border-color: {t.ACCENT}; }}"
                 f"#settingsWindow QLabel#sproutNote {{ color: {t.WARN};"
                 " font-weight: 700; background: transparent; }"
-                f"#settingsWindow QPushButton#whenChip {{ background: {t.RAISED}; border: 1px solid {t.SECTION_EDGE};"
-                f" border-radius: 12px; padding: 8px 14px 8px 8px; color: {t.TEXT_BRIGHT}; font-size: 15px;"
+                # (0.8 flat) a When is a thin-edged chip on the pane, as every flat chip
+                f"#settingsWindow QPushButton#whenChip {{ background: transparent; border: 1px solid {t.PANE_LINE};"
+                f" border-radius: 10px; padding: 5px 12px 5px 6px; color: {t.TEXT_BRIGHT}; font-size: 13px;"
                 " font-weight: 700; text-align: left; }"
-                f"#settingsWindow QPushButton#whenChip:hover {{ background: {t.RAISED_HOVER}; }}"
+                f"#settingsWindow QPushButton#whenChip:hover {{ background: {t.PANE_TITLE}; }}"
                 f"#settingsWindow QPushButton#whenChip[missing=\"true\"] {{ color: {t.LABEL}; }}"
                 f"#settingsWindow QLabel#emptyWords {{ color: {t.LABEL}; font-weight: 600; background: transparent; }}")
 
@@ -950,13 +1026,15 @@ class SproutsWindow(QDialog):
         self.name_box.setAccessibleName(tr("Sprout name"))
         self.name_box.editingFinished.connect(self._renamed)
         self.try_button = QPushButton(tt("Try It"))
-        self.try_button.setStyleSheet(theme.PILL_STYLE + theme.APPLY_COLORS)  # (Petal 12-23) sky blue
+        from sprigcast.app import card
+
+        self.try_button.setStyleSheet(card.BAR_BUTTON + theme.APPLY_COLORS)  # (Petal 12-23) sky blue
         self.try_button.setToolTip(tr("Runs the steps as they are now, for a made-up viewer. Nothing goes to chat, "
                                       "and going live, recording, chat modes, clips, shoutouts and punishments "
                                       "are left out."))
         self.try_button.clicked.connect(self._try)
         self.stop_button = QPushButton(tt("Stop"))
-        self.stop_button.setStyleSheet(theme.PILL_STYLE + theme.REMOVE_PILL)
+        self.stop_button.setStyleSheet(theme.REMOVE_PILL + card.BAR_BUTTON)
         self.stop_button.setToolTip(tr("Stop it now: what it changed goes back at once"))
         self.stop_button.clicked.connect(self._stop)
         self.on_switch = Switch()
@@ -971,6 +1049,7 @@ class SproutsWindow(QDialog):
         self.head_more.clicked.connect(self._head_menu)
         for button in (self.try_button, self.stop_button):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setFixedHeight(30)
         line.addWidget(self.icon_button)
         line.addWidget(self.name_box, 1)
         line.addWidget(self.try_button)
@@ -987,7 +1066,7 @@ class SproutsWindow(QDialog):
         self.add_when = _green("Add")
         self.add_when.setToolTip(tr("Add a When"))
         self.add_when.clicked.connect(self._pick_when)
-        self.when_card = Card("When", self.add_when)
+        self.when_card = Card("When", self.add_when, "Any of These Starts It")
         self.chips_holder = QWidget()
         self.chips = _FlowBox(self.chips_holder)
         self.when_card.box.addWidget(self.chips_holder)
@@ -995,23 +1074,29 @@ class SproutsWindow(QDialog):
 
         self.add_step = _green("Add Step")
         self.add_step.clicked.connect(self._pick_step)
-        self.do_card = Card("Do", self.add_step)
+        self.do_card = Card("Do", self.add_step, "Top to Bottom", margins=(0, 0, 0, 12))
+        self.do_card.box.setSpacing(0)
         self.steps_box = QVBoxLayout()
-        self.steps_box.setSpacing(8)
+        self.steps_box.setSpacing(0)  # (0.8 flat) rows edge to edge, a hairline under each
         self.do_card.box.addLayout(self.steps_box)
         self.no_steps = QLabel(tr("No steps yet. Add Step picks what happens, in order."))
         self.no_steps.setObjectName("emptyWords")
+        self.no_steps.setContentsMargins(20, 12, 20, 0)
         self.do_card.box.addWidget(self.no_steps)
         self.pace = QWidget()
         pace = QHBoxLayout(self.pace)
-        pace.setContentsMargins(4, 6, 4, 0)
+        pace.setContentsMargins(20, 12, 20, 0)
         pace.setSpacing(10)
         self.wait_box = QSpinBox()
         self.wait_box.setRange(0, 86_400)
         self.wait_box.setGroupSeparatorShown(False)
-        self.wait_box.setSuffix(f" {tr('sec')}")
         self.wait_box.setSpecialValueText(tr("No Wait"))
-        self.wait_box.setFixedWidth(120)
+        self.wait_box.setFixedWidth(96)  # (Petal 422) the number alone in the box, "sec" outside it
+        self.wait_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.wait_box.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+        self.wait_unit = QLabel(tr("sec"))
+        self.wait_unit.setObjectName("setRowName")
+        self.wait_box.valueChanged.connect(lambda v: self.wait_unit.setVisible(v > 0))
         self.wait_box.setToolTip(tr("How long one viewer waits before they can set it off again"))
         self.wait_box.editingFinished.connect(self._pace_changed)
         self.one_switch = Switch()
@@ -1022,6 +1107,7 @@ class SproutsWindow(QDialog):
             label.setObjectName("setRowName")
         pace.addWidget(waits)
         pace.addWidget(self.wait_box)
+        pace.addWidget(self.wait_unit)
         pace.addSpacing(18)
         pace.addWidget(one)
         pace.addWidget(self.one_switch)
@@ -1032,8 +1118,8 @@ class SproutsWindow(QDialog):
         self.empty = Card()
         from sprigcast.app.empty import EmptyState
 
-        nap = EmptyState("No Sprouts yet. Press + New, or start from a Ready-Made one on the left.",
-                         "+ New Sprout", lambda: self.make_new(), green=True)
+        nap = EmptyState("Press + New, or start from a Ready-Made one on the left.",
+                         "+ New Sprout", lambda: self.make_new(), green=True, title="No Sprouts Yet")
         self.empty_words = nap.label
         self.empty.box.addStretch(1)
         self.empty.box.addWidget(nap)
@@ -1140,7 +1226,7 @@ class SproutsWindow(QDialog):
             words.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             words.setToolTip(words.text())
             out = QPushButton()
-            theme.make_cross(out, 22, red=True)
+            theme.make_cross(out, 22)  # (Petal set 7) a plain x skips: the red x only closes windows
             out.setToolTip(tr("Take them out of the line: their points go back"))
             out.clicked.connect(lambda _c=False, i=row["id"]: (sprouts.drop(i), self._look(force=True)))
             line.addWidget(logo)
@@ -1218,6 +1304,7 @@ class SproutsWindow(QDialog):
         self.wait_box.blockSignals(True)
         self.wait_box.setValue(int(sprout["viewer_wait_s"]))
         self.wait_box.blockSignals(False)
+        self.wait_unit.setVisible(self.wait_box.value() > 0)
         self.one_switch.blockSignals(True)
         self.one_switch.setChecked(sprout["one_at_a_time"])
         self.one_switch.blockSignals(False)
@@ -1353,7 +1440,10 @@ class SproutsWindow(QDialog):
     def _fill_whens(self) -> None:
         self.chips.clear()
         for n, when in enumerate(self.current["when"]):
-            said, missing = summary(when, self.garden, step=False)
+            shown = when
+            if when["kind"] == "command" and self.width() < SHORT_CHIPS_BELOW:  # (Petal set 7) points drop first
+                shown = {**when, "cost": 0}
+            said, missing = summary(shown, self.garden, step=False)
             label = tr(sprouts.WHENS[when["kind"]][0])
             chip = QPushButton(f"{label} · {said}" if said else label)
             chip.setObjectName("whenChip")
@@ -1363,10 +1453,10 @@ class SproutsWindow(QDialog):
             if when["kind"] == "gift":
                 platform = "tiktok"
             if platform:
-                chip.setIcon(QIcon(platform_logos.tile(platform, 26)))
+                chip.setIcon(QIcon(platform_logos.tile(platform, 22)))
             else:
-                chip.setIcon(_tile(*WHEN_ICONS.get(when["kind"], ("sprig", "green")), 26))
-            chip.setIconSize(QSize(26, 26))
+                chip.setIcon(_tile(*WHEN_ICONS.get(when["kind"], ("sprig", "green")), 22))
+            chip.setIconSize(QSize(22, 22))
             needs = sprouts.when_needs(when)
             chip.setToolTip(tr(needs) if needs else tr("Change it"))
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1598,6 +1688,11 @@ class SproutsWindow(QDialog):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._set_compact(event.size().width() < COMPACT_BELOW)
+        narrow = event.size().width() < SHORT_CHIPS_BELOW
+        if narrow != getattr(self, "_short_chips", None):
+            self._short_chips = narrow
+            if self.current is not None:
+                self._fill_whens()
 
     def _set_compact(self, compact: bool) -> None:
         from sprigcast.app import settings_window as sw
@@ -1605,8 +1700,8 @@ class SproutsWindow(QDialog):
         if compact == self._compact:
             return
         self._compact = compact
-        self.side.setFixedWidth(sw.SIDE_COMPACT if compact else 280)
-        self.yours.setVisible(not compact)
+        self.side.setFixedWidth(sw.SIDE_COMPACT if compact else 260)
+        self.yours.setText("" if compact else self._yours_words)  # (its New button stays in the bar)
         self.new_button.setText("+" if compact else "+ " + tt("New"))
         names = {s["id"]: s["name"] for s in self.items}
         for sprout_id, button in self.pick_buttons.items():

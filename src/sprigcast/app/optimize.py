@@ -200,7 +200,7 @@ def _check_memory(p: PcProfile) -> str:
         free = memory.available / 2**30
     except Exception:
         return "Couldn't tell"
-    return f"{round(p.memory_gb)} GB · {round(free)} GB Free"
+    return tr("{total} GB · {free} GB Free", total=round(p.memory_gb), free=round(free))
 
 
 def _check_graphics(p: PcProfile) -> str:
@@ -219,8 +219,8 @@ def _check_graphics(p: PcProfile) -> str:
         if software_drawing(compositor.RENDERER):
             from sprigcast.render import software_gl
 
-            what = "Graphics without OpenGL 3.3" if software_gl.ACTIVE else "No graphics driver"
-            return f"{what}: the CPU draws the picture ({software_drawing(compositor.RENDERER)})"
+            what = tr("Graphics without OpenGL 3.3") if software_gl.ACTIVE else tr("No graphics driver")
+            return tr("{what}: the CPU draws the picture ({how})", what=what, how=software_drawing(compositor.RENDERER))
     except Exception:
         pass
     return found

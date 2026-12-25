@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import platform_logos, theme
+from sprigcast.app import icons, platform_logos, theme
 from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog, combo, screen_room, section
 from sprigcast.app.leaf_pops import _number, field_label
 from sprigcast.app.live_stage import Switch
@@ -132,7 +132,8 @@ SNUG_EDIT_W = 422
 
 def _widths(parent: QWidget | None) -> tuple[int, int]:
     room = screen_room(parent)
-    if room is not None and room.width() < WIDTH + 2 * 24:
+    # (One Chat) inside the Chat window its rail takes HOST_SIDE px of the screen's width too
+    if room is not None and room.width() - getattr(parent, "HOST_SIDE", 0) < WIDTH + 2 * 24:
         return SNUG_W, SNUG_EDIT_W
     return LIST_W, EDIT_W
 NOTE_CSS = "background: transparent; font-weight: 700;"
@@ -241,7 +242,6 @@ class RepliesDialog(CardDialog):
         heading = tr("Timed Message") if timed else (tr("Replies for !{name}", name=name) if name
                                                        else tr("Replies"))
         super().__init__(heading, parent, width=640)
-        self.add_close()
         self.name, self.timed = name or "command", timed
         on = [p for p, _ in SAY_PLACES if p in (places or ())] or ["twitch"]
         self.places = on
@@ -266,6 +266,7 @@ class RepliesDialog(CardDialog):
         self.previews: dict[str, QLabel] = {}
         for place in on:
             self._place_box(place, texts.get(place, ""))
+        self.go_flat(("reply", "teal"))  # (0.8 flat, Hemlock 12-25)
         self.done_button = self.add_buttons("Done")
         self._refresh()
 
@@ -438,11 +439,10 @@ class GroupHeader(QPushButton):
         self.setFixedHeight(30)
         self.setAccessibleName(tr("{group}, {count} in it", group=name, count=count))
         self.setStyleSheet("QPushButton { background: transparent; border: none; text-align: left;"
-                           f" padding: 0 4px; color: {theme.TEXT_BRIGHT}; font-size: 13px; font-weight: 900;"
-                           " letter-spacing: 0.5px; }"
+                           f" padding: 0 4px; color: {theme.TEXT_BRIGHT}; font-size: 13px; font-weight: 800; }}"
                            f"QPushButton:hover {{ color: {theme.ACCENT}; }}"
                            f"QPushButton:focus {{ color: {theme.ACCENT}; }}")
-        self.setText(f"{name.upper()}  ·  {count}")
+        self.setText(f"{name}  ·  {count}")  # (Petal, One Chat) Title Case as the folder is named, as in search and menus
         self.setIconSize(QSize(16, 16))
         self._show()
         self.clicked.connect(self._toggle)
@@ -484,7 +484,6 @@ class PresetsDialog(CardDialog):
         from PySide6.QtWidgets import QCheckBox
 
         super().__init__(tr("Ready-Made Commands"), parent, width=600)
-        self.add_close()
         hint = QLabel(tr("Commands any streamer can use as they are. Tick the ones you want: they join your list, "
                          "where you can change their words, places and waits."))
         hint.setWordWrap(True)
@@ -540,6 +539,7 @@ class PresetsDialog(CardDialog):
                     how.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL}; padding-left: 28px;")
                     box.addWidget(how)
                 self.ticks[name] = tick
+        self.go_flat(("chat", "green"))  # (0.8 flat, Hemlock 12-25)
         self.add_button = self.add_buttons("Add")
         for tick in self.ticks.values():
             tick.toggled.connect(self._count)
@@ -771,8 +771,11 @@ def _step(body: QVBoxLayout, number: str, title: str) -> QVBoxLayout:
 def rows_style() -> str:
     """One sheet on the command list for every row (Dew, build 15: Chat Bot froze 1.0-1.2 s opening, most of it six
     style sheets per command row, set as each row was made and again as the first one was picked)."""
-    return (f"#commandRow {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 10px; }}"
-            f"#commandRow[picked=\"true\"] {{ background: {theme.pick_gray()}; border-color: {theme.SECTION_EDGE}; }}"
+    # (0.8 flat, Petal One Chat) flat rows on 1 px lines, like the Messages table; the picked one is raised
+    return (f"#commandRow {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE};"
+            " border-radius: 0px; }"
+            f"#commandRow[picked=\"true\"] {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE_STRONG};"
+            " border-radius: 6px; }"
             f"#commandRow QWidget, #commandRow QLabel {{ background: transparent; }}"
             f"#commandRow QLabel#cmdName {{ color: {theme.ACCENT}; font-size: 14px; font-weight: 800; }}"
             f"#commandRow QLabel#cmdCell {{ color: {theme.TEXT_BRIGHT}; font-weight: 700; }}")
@@ -1039,11 +1042,15 @@ class ChatBotWindow(CardDialog):
             self._cross.hide()
         self.button_row.insertWidget(0, self.note, 1)
         # (user 2026-12-16, Chat Bot upgrades) what sets it apart, said once at the bottom: no account, no cloud
-        self.own_pc = QLabel("🔒  " + tr("Runs on your PC. No account, no cloud."))
+        self.own_pc = QLabel(tr("Runs on your PC. No account, no cloud."))  # (Petal, One Chat) the app's lock, no emoji
         self.own_pc.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};")
         self.own_pc.setToolTip(tr("Your commands, Saps and keys stay on this computer. Nothing goes through a "
                                   "SlothBloom server."))
         self.button_row.insertWidget(0, self.own_pc)
+        self.own_pc_icon = QLabel()
+        self.own_pc_icon.setPixmap(icons.pixmap("lock", theme.LABEL, 14))
+        self.own_pc_icon.setStyleSheet("background: transparent;")
+        self.button_row.insertWidget(0, self.own_pc_icon)
 
         self._poll = QTimer(self)
         self._poll.setSingleShot(True)
@@ -1273,10 +1280,11 @@ class ChatBotWindow(CardDialog):
         While a sign-in waits: Open Page (the browser again) and, for YouTube and Kick, Cancel."""
         card = QFrame()
         card.setObjectName("botRow")
-        card.setStyleSheet(f"#botRow {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
-                           " border-radius: 14px; }")
+        # (0.8 flat, Petal One Chat) a flat row on a 1 px line, not a box
+        card.setStyleSheet(f"#botRow {{ background: transparent; border: none;"
+                           f" border-bottom: 1px solid {theme.PANE_LINE}; border-radius: 0px; }}")
         line = QHBoxLayout(card)
-        line.setContentsMargins(12, 10, 12, 10)
+        line.setContentsMargins(0, 6, 0, 10)
         line.setSpacing(10)
         mark = QLabel()
         mark.setPixmap(platform_logos.tile(platform, 32))
@@ -1486,6 +1494,9 @@ class ChatBotWindow(CardDialog):
         row.setSpacing(16)
 
         frame, box = section("", 10)
+        frame.setObjectName("cmdList")  # (Petal, One Chat) no card: the list starts at the page's left edge
+        frame.setStyleSheet("#cmdList { background: transparent; border: none; }")
+        box.setContentsMargins(0, 4, 0, 0)
         frame.setFixedWidth(self.list_w)
         row.addWidget(frame)
         top = QHBoxLayout()
@@ -1511,7 +1522,7 @@ class ChatBotWindow(CardDialog):
         inner.setStyleSheet(rows_style())
         self.command_rows = QVBoxLayout(inner)
         self.command_rows.setContentsMargins(0, 0, 0, 0)
-        self.command_rows.setSpacing(6)
+        self.command_rows.setSpacing(0)
         box.addWidget(_scroller(inner), 1)
         box.addWidget(self._stats_card())
         self.no_commands = QLabel(tr("No commands yet. Press + to make your first, like !discord, or Ready-Made "
@@ -1579,7 +1590,7 @@ class ChatBotWindow(CardDialog):
         self.says_wait.setToolTip(tr("Seconds before a phrase can answer again"))
         self.says_wait_col = QWidget()
         self.says_wait_col.setStyleSheet("background: transparent;")
-        wait_col = _column("Phrases Wait", self.says_wait, unit="sec")
+        wait_col = _column("Phrases Wait", self.says_wait, unit="s")
         wait_col.setContentsMargins(0, 0, 0, 0)
         self.says_wait_col.setLayout(wait_col)
         says.addWidget(self.says_wait_col)
@@ -1660,7 +1671,7 @@ class ChatBotWindow(CardDialog):
         five.setSpacing(12)
         self.action_wait = _number(0, 0, 3600)
         self.action_wait.setToolTip(tr("Seconds before Also Does can happen again (the reply still answers)"))
-        five.addLayout(_column("Action Waits", self.action_wait, unit="sec"))
+        five.addLayout(_column("Action Waits", self.action_wait, unit="s"))
         self.action_for = combo(7)
         for value, words in WHO:
             self.action_for.addItem(tr(words), value)
@@ -1679,7 +1690,7 @@ class ChatBotWindow(CardDialog):
         back_line.setSpacing(10)
         back_line.addWidget(field_label("Go Back After"))
         back_line.addWidget(self.go_back)
-        back_line.addWidget(_unit("sec"))
+        back_line.addWidget(_unit("s"))
         back_note = QLabel(tr("0 keeps it"))
         back_note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         back_line.addWidget(back_note)
@@ -1737,10 +1748,10 @@ class ChatBotWindow(CardDialog):
         waits.setSpacing(12)
         self.wait_all = _number(30, 0, 3600)
         self.wait_all.setToolTip(tr("Seconds before anyone can use it again"))
-        waits.addLayout(_column("Everyone Waits", self.wait_all, unit="sec"))
+        waits.addLayout(_column("Everyone Waits", self.wait_all, unit="s"))
         self.wait_one = _number(5, 0, 3600)
         self.wait_one.setToolTip(tr("Seconds before the same viewer can use it again"))
-        waits.addLayout(_column("Viewer Waits", self.wait_one, unit="sec"))
+        waits.addLayout(_column("Viewer Waits", self.wait_one, unit="s"))
         self.cost = _number(0, 0, 100000)
         self.cost.setToolTip(tr("Points a viewer spends to use it (0: free)"))
         self.cost_unit = _unit("points")
@@ -1815,7 +1826,7 @@ class ChatBotWindow(CardDialog):
 
     def _more_summary(self) -> None:
         """What More holds, in a few words: "Everyone · Waits 30 sec · Every Bloom"."""
-        self.more_words.setText("  ·  ".join((self.who.currentText(), tr("Waits {n} sec", n=self.wait_all.value()),
+        self.more_words.setText("  ·  ".join((self.who.currentText(), tr("Waits {n} s", n=self.wait_all.value()),
                                              self.works_in.currentText())))
 
     def _turn_picked(self, on: bool) -> None:
@@ -1936,6 +1947,10 @@ class ChatBotWindow(CardDialog):
         self.top_count = _number(5, 1, 10)
         self.top_count.valueChanged.connect(self._settings_changed)
         box.addLayout(_column("Top List Shows", self.top_count, unit="viewers"))
+        numbers = (self.amount, self.give_every, self.active, self.per_message, self.top_count)
+        even = max(max(b.minimumWidth(), b.minimumSizeHint().width(), b.sizeHint().width()) for b in numbers)
+        for number in numbers:  # (Petal, One Chat) the page's number boxes one width
+            number.setFixedWidth(even)
         tip = QLabel(tr("Give to Someone is for moderators."))
         tip.setStyleSheet(QUIET)
         box.addWidget(tip)

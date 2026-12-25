@@ -149,13 +149,13 @@ def build(cache=None):
     return m.build(m.box, cache=cache)
 
 
-def _eye(m, hb, s, a, b, rx, rz):
+def _eye(m, hb, s, a, b, rx, rz, lid_col=None, iris=("#2a150b", "#9a5f2a")):
     """A big dark eye set in the head: a warm brown iris, a wide pupil, one clear highlight and a small second one."""
     E = hb.frame(s * a, b, k=.985, face=.5)
     ry = rx * .6
     f = m.face
     m.sc.short.append((E.to_world((0, 0, 0)), rz * 1.5))
-    top, bot, lid = hexc("#2a150b"), hexc("#9a5f2a"), hexc(D_)
+    top, bot, lid = hexc(iris[0]), hexc(iris[1]), hexc(lid_col or D_)
 
     def paint(P):
         q = E.local(P)

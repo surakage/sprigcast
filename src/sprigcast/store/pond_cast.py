@@ -59,7 +59,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 87, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 102, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
@@ -133,6 +133,34 @@ def _pay_gear(cast: dict, settings: dict[str, Any]) -> tuple[str, str]:
     return rod, bait
 
 
+def _partner_ease(key: str) -> float:
+    """Pulls a second the angler's partner adds in a fight: a Brook partner reels a little (pg.PARTNER_PULL), any
+    other partner, or none, adds nothing. A dict look-up; 0.0 in a build without partners."""
+    try:
+        from sprigcast import partners
+
+        got = partners.PARTNERS.partner(key)
+        return pg.PARTNER_PULL if got is not None and "Brook" in partners.type_of(got[0]) else 0.0
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def _send_out(cast: dict, settings: dict[str, Any]) -> tuple[str, str]:
+    """What the cast goes out with: the rod and bait it could pay for, and its partner's help on the reel."""
+    cast["ease"] = _partner_ease(cast["key"])
+    return _pay_gear(cast, settings)
+
+
+def _partner_xp(cast: dict, settings: dict[str, Any]) -> None:
+    """A caught fish (not a curio) is experience for the angler's partner; a grow or a new move is said in chat."""
+    try:
+        from sprigcast import partners
+
+        partners.earn(cast["key"], "fish", 0, lambda text: sg.say(text, settings, (cast["place"],)))
+    except Exception:
+        log.info("pond cast: no partner experience given", exc_info=True)
+
+
 def _landed(cast: dict, settings: dict[str, Any]) -> None:
     caught = cast["caught"]
     sg.turn_month(BOARD, settings, "Pond Cast", time.time())
@@ -173,6 +201,8 @@ def _landed(cast: dict, settings: dict[str, Any]) -> None:
         else:
             sg.say(f"{cast['name']} caught {pg.an(caught['name'])} ({caught['cm']} cm, {caught['rarity']})! "
                    f"+{caught['leaves']}.{extra}", settings, (cast["place"],))
+    if not caught.get("curio"):
+        _partner_xp(cast, settings)
 
 
 def _thank_helpers(cast: dict, settings: dict[str, Any]) -> str:
@@ -200,8 +230,9 @@ def _hooked(cast: dict, settings: dict[str, Any]) -> None:
     fight = cast["fight"]
     if settings.get("say_catches", True) and fight.need:
         rarity = cast["hooked"]["rarity"]
+        partner = " Their Brook partner is reeling too." if fight.ease else ""
         sg.say(f"{cast['name']} hooked something {rarity}! Everyone else type !{_reel_word(settings)} to help reel "
-               f"it in: {fight.need} pulls in {int(fight.length)} seconds, and it pulls back!", settings)
+               f"it in: {fight.need} pulls in {int(fight.length)} seconds, and it pulls back!{partner}", settings)
 
 
 def _lost(cast: dict, settings: dict[str, Any]) -> None:
@@ -832,11 +863,11 @@ def tick(settings: dict[str, Any], now: float) -> None:
     _frenzy_clock(settings, now)
     _boost(settings, now)
     _later(now, settings)
-    POND.next_cast(now, lambda cast: _pay_gear(cast, settings))
+    POND.next_cast(now, lambda cast: _send_out(cast, settings))
     done = POND.tick(now, settings)
     if done is None:
         if POND.now is None:  # the last cast just ended: the next in line goes out now, not a second later
-            POND.next_cast(now, lambda cast: _pay_gear(cast, settings))
+            POND.next_cast(now, lambda cast: _send_out(cast, settings))
         return
     if "caught" in done:
         _landed(done, settings)

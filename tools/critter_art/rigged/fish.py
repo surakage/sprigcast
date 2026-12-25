@@ -4,13 +4,15 @@ the rod is held in every picture, which way it points, and whether it goes in fr
 import json, math, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import raccoon as R
 import film as FL
+R = FL.R  # CRITTER=<module> picks the critter
 from stage import Stage
 
-NAME = "pilfurr"
-W, H, UNIT, SS = 360, 380, 150, int(os.environ.get("SS", 2))
-AT, FRM = np.array([0, 0, 1.0]), np.array([0, -10, 2.1])
+NAME = FL.NAME
+W, H, SS = 360, 380, int(os.environ.get("SS", 2))
+# a tall critter (a sprout, long ears) asks for a smaller UNIT and a higher ATZ so nothing leaves the picture's top
+UNIT, ATZ = float(os.environ.get("UNIT", 150)), float(os.environ.get("ATZ", 1.0))
+AT, FRM = np.array([0, 0, ATZ]), np.array([0, -10, ATZ + 1.1])
 YAW = math.radians(212)
 ez = lambda x: x * x * (3 - 2 * x)
 mix = lambda a, b, t: tuple(np.asarray(a, float) * (1 - t) + np.asarray(b, float) * t)
@@ -84,10 +86,12 @@ def px(pt):
 
 out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
-R_M = m = R.build(cache=os.path.dirname(os.path.abspath(__file__)) + "/pilfurr.npz")
+R_M = m = R.build(cache=os.path.dirname(os.path.abspath(__file__)) + f"/{NAME}.npz")
 M = FL.rotz(YAW).astype(np.float64)
 palm = R.ARM[1]["Wr"] + .055 * R.ARM[1]["d"]
 near = np.nonzero(np.linalg.norm(m.V - palm, axis=1) < .105)[0]
+if len(near) < 12:  # a big-fisted critter has no skin that close to the palm point: take the nearest patch
+    near = np.argsort(np.linalg.norm(m.V - palm, axis=1))[:60]
 todo = poses()
 only = os.environ.get("ONLY")
 st = None

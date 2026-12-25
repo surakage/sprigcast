@@ -271,9 +271,18 @@ class TikFinityWindow(CardDialog):
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(tt("TikFinity"), parent, width=580)
-        self.add_close()
+        # (0.8 flat, Hemlock 12-25) head bar and foot bar, Done only; the card a flat section whose switch sits on
+        # its title's line (it sat on the old rounded card's corner)
+        self.flat_shell(("chat", "teal"))
         self.card = TikFinityCard()
+        self.card.setObjectName("tikCard")
+        self.card.setStyleSheet(
+            f"QGroupBox#tikCard {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE};"
+            " border-radius: 0px; margin-top: 27px; padding: 0px 0px 12px 0px; font-weight: 800; }"
+            "QGroupBox#tikCard::title { subcontrol-origin: margin; subcontrol-position: top left; left: 0px;"
+            f" top: 4px; padding: 0px; color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent; }}")
         self.body.addWidget(self.card)
+        self.done_button = self.add_buttons("Done", cancel=None, close=True)
 
 
 def open_tikfinity(window) -> TikFinityWindow:

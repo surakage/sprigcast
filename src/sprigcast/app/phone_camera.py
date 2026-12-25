@@ -11,7 +11,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, combo, field_label, section
@@ -373,7 +373,16 @@ class PhoneDialog(CardDialog):
     def __init__(self, settings: dict[str, Any], parent: QWidget | None = None, source_id: str = "",
                  grab=None):
         super().__init__(leaf_name(settings), parent, width=760)
-        self.add_close()
+        # (0.8 flat, Petal set 11) the leaf shape's title bar with the Phone tile and the foot bar; its pairing
+        # sections stay, flat (a phone's camera, screen and USB are three leaf kinds, so no Show / Connect picks here)
+        self.flat_shell(None)
+        from sprigcast.app.add_leaf import _kind_pixmap
+
+        mark = QLabel()
+        mark.setPixmap(_kind_pixmap("phone", 28))
+        mark.setFixedSize(28, 28)
+        mark.setStyleSheet("background: transparent;")
+        self._head.layout().insertWidget(0, mark)
         self.settings_in = dict(settings)
         self.code = str(settings.get("phone", ""))
         srv = server()
@@ -569,6 +578,13 @@ class PhoneDialog(CardDialog):
             self.address.setText(tr("Connect this PC to your home network (Wi-Fi or a cable) to use a phone."))
 
         self.add_buttons(tr("Done"))
+        self.foot_edge(24)
+        from sprigcast.app.card import SECTION_NAME
+
+        for frame in self.findChildren(QFrame):
+            if frame.objectName() == SECTION_NAME:  # flat: a title over its rows on the well shade, a 1 px edge
+                frame.setStyleSheet(f"#{SECTION_NAME} {{ background: {theme.BG}; border: 1px solid {theme.PANE_LINE};"
+                                    " border-radius: 12px; }")
         self._show_browser(False)
         self._look()
         self._timer = QTimer(self, interval=1000)
@@ -656,7 +672,9 @@ class PhoneDialog(CardDialog):
         on = srv.connected(self.code) or far
         self._fill_app(on)
         colour = theme.ACCENT if on else theme.MUTED
-        self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
+        from sprigcast.app import status_mark
+
+        status_mark.show(self.dot, "on" if on else "off", colour, 12)
         battery = srv.battery_words(self.code) if on else ""  # (phone.update from the companion app)
         words = tr("Waiting for your phone") if not on else tr("Sending from anywhere") if far \
             else tr("Connected, camera paused on the phone") if srv.paused(self.code) else tr("Connected and sending")

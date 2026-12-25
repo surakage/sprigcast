@@ -119,8 +119,22 @@ WINDOWS = {
     "report": "w.report_problem()",
     "ducking": "w._open_ducking()",
     "stream-details": "w.open_stream_details()",
+    "help": "w.open_help()",
+    "phone-guests-add": "w.open_phone_guests('add')",
+    "phone-guests-guest": "w.open_phone_guests('guest')",
+    "ext-requests": "w.open_twitch_extension().open_page('requests')",
+    "ext-earnings": "w.open_twitch_extension().open_page('earnings')",
+    "ext-waiting": "w.open_twitch_extension().open_page('waiting')",
+    "ext-perks": "w.open_twitch_extension().open_page('perks')",
+    "sound-types": "w._edit_sound_type()",
+    "live-states": "w._edit_states(col.scenes[0].id)",
+    "guest-link": "w.open_guest_link()",
+    "co-stream": "__import__('sprigcast.app.co_stream_card', fromlist=['x']).ask_co_stream(w)",
     "place-twitch": "w._open_place(col.outputs[0].id)",
     "sound-pop": "w._open_sound_pop(first_sound(col))",
+    "sound-pop-more": "__import__('PySide6.QtCore', fromlist=['x']).QTimer.singleShot(0, lambda: w._sound_pop._turn(1)); w._open_sound_pop(first_sound(col))",
+    "sound-pop-file": "w._open_sound_pop(sound_file(col))",
+    "sound-pop-file-more": "__import__('PySide6.QtCore', fromlist=['x']).QTimer.singleShot(0, lambda: w._sound_pop._turn(1)); w._open_sound_pop(sound_file(col))",
     "filters": "w._open_filters(first_sound(col))",
     "palette": "w._open_palette()",
 }
@@ -371,6 +385,8 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
     QCoreApplication.setApplicationName(screen_name)
     QSettings().clear()
     QSettings().setValue("tour/offered", True)
+    if os.environ.get("SIZECHECK_THEME"):  # a picture run in another theme, e.g. "morning" for Light
+        QSettings().setValue("general/theme", os.environ["SIZECHECK_THEME"])
     real_free = QScreen.availableGeometry
     QScreen.availableGeometry = lambda self: _free(screen_name, self.geometry())  # the bars taken off
     from sprigcast.app import theme
@@ -441,6 +457,14 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         pill = getattr(dialog, "step_pill", None)
         if step and pill is not None and pill.group.button(step - 1) is not None:
             pill.group.button(step - 1).click()
+            settle(SETTLE)
+        if current["name"] == "chat-bot" and hasattr(dialog, "keys"):
+            # (Hemlock 12-25) the Chat window grew taller than the screen after Setup, then any page: walk them all,
+            # so a page that asks for more height than the screen has shows here
+            for key in dialog.keys:
+                dialog.open_page(key)
+                settle(0.2)
+            dialog.open_page(dialog.keys[0])
             settle(SETTLE)
         try:
             record(dialog)
@@ -564,6 +588,13 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         return next(s.id for s in collection.sources if s.kind in ("audio_input", "audio_output", "wasapi_input",
                                                                      "wasapi_output") or "audio" in s.kind)
 
+    def sound_file(collection) -> str:  # a sound file leaf, made for the check
+        made = SourceConfig(id="sizecheck-sound-file", kind="media", name="Lofi Night Loop",
+                            settings={"only": "sound"})
+        if not any(s.id == made.id for s in collection.sources):
+            collection.sources.append(made)
+        return made.id
+
     windows = dict(WINDOWS)
     for kind in _leaf_kinds():
         windows[f"leaf-{kind}"] = f"leaf_settings(w, col, {kind!r})"
@@ -585,7 +616,7 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         faulthandler.dump_traceback_later(180, exit=True, file=sys.stderr)
         before = {id(x) for x in QApplication.topLevelWidgets() if x.isVisible()}
         try:
-            exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound, "live_sounds": live_sounds, "long_names": long_names, "ad_break_card": ad_break_card,
+            exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound, "sound_file": sound_file, "live_sounds": live_sounds, "long_names": long_names, "ad_break_card": ad_break_card,
                                    "word_bloom_card": word_bloom_card, "plugin_card": plugin_card,
                                  "two_lights": two_lights,
                                  "leaf_settings": leaf_settings, "QTimer": QTimer})

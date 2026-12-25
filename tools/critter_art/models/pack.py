@@ -86,6 +86,13 @@ def pack(name: str, folder: Path, poses: dict) -> dict:
             "half": round(said["half"] * smaller, 1), "actions": actions, "heads": heads}
 
 
+def write_index(index: Path, made: dict) -> None:
+    """models.json and stage.json, a critter to a line with an empty line between: two branches that each pack
+    different critters then merge with no clash (as one long line, every such pair clashed)."""
+    lines = [f"{json.dumps(k)}:{json.dumps(made[k], separators=(',', ':'))}" for k in sorted(made)]
+    index.write_text("{\n" + ",\n\n".join(lines) + "\n}\n", encoding="utf-8")
+
+
 def main() -> None:
     folder = Path(sys.argv[1])
     poses = json.loads((HERE / "poses.json").read_text())
@@ -94,8 +101,12 @@ def main() -> None:
     names = sys.argv[2:] or sorted({f.name.split(".")[0] for f in folder.glob("*.json")})
     for name in names:
         made[name] = pack(name, folder, poses[name]["actions"])
-    index.write_text(json.dumps({k: made[k] for k in sorted(made)}, separators=(",", ":")))
+    write_index(index, made)
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--tidy"]:  # write both index files again as they are, a critter to a line
+        for file in (OUT / "models.json", OUT.parent / "stage" / "stage.json"):
+            write_index(file, json.loads(file.read_text(encoding="utf-8")))
+    else:
+        main()
