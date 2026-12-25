@@ -2,7 +2,8 @@
 // in Me. Nothing is asked until the page opens, except once per link whether this PC has Critter Catch added.
 //
 // The guide is asked once; each picture once, then kept on the phone until SprigCast's art changes. Viewers' names
-// stay in memory and out of the log.
+// stay in memory and out of the log. (The pictures are in the cache folder: the phone may clear it, then they're asked
+// again, and they stay out of an iPhone's backup.)
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -116,7 +117,7 @@ class CatchGame {
 }
 
 class CritterCatch extends ChangeNotifier {
-  CritterCatch(this._ask, {Future<Directory> Function()? folder}) : _folder = folder ?? getApplicationSupportDirectory;
+  CritterCatch(this._ask, {Future<Directory> Function()? folder}) : _folder = folder ?? getApplicationCacheDirectory;
   final Ask _ask;
   final Future<Directory> Function() _folder;
 

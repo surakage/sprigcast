@@ -20,23 +20,7 @@ Future<void> openCritters(BuildContext context, CompanionModel model) => openPag
 // Words ----------------------------------------------------------------------------------------------------------------
 
 /// SprigCast sends the game's words in English: the ones it sorts critters by are said in the phone's language.
-/// (Critters' names, and titles like Forest Keeper, are names: they stay as the chat says them.)
-String typeWord(String type) => switch (type) {
-  'Moss' => t('Moss'),
-  // not through t(): a bloom is one of SprigCast's own words there
-  'Bloom' => switch (appLang.value) {
-    'es' => 'Flor',
-    'fr' => 'Fleur',
-    _ => 'Bloom',
-  },
-  'Brook' => t('Brook'),
-  'Ember' => t('Ember'),
-  'Stone' => t('Stone'),
-  'Night' => t('Night'),
-  'Spirit' => t('Spirit'),
-  _ => type,
-};
-
+/// (Critters, their types and titles like Forest Keeper stay as the chat and the guide's website say them.)
 const rarities = ['common', 'uncommon', 'rare', 'guardian'];
 String rarityWord(String rarity) => switch (rarity) {
   'common' => t('Common'),
@@ -151,7 +135,7 @@ class TypeChip extends StatelessWidget {
         ),
         const SizedBox(width: 5),
         Text(
-          typeWord(type),
+          type,
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Canopy.bright),
         ),
       ],
@@ -212,6 +196,7 @@ class _KeeperRow extends StatelessWidget {
           ? SizedBox(width: 42, child: Center(child: PlaceLogo(keeper.place, size: 30)))
           : CritterArt(c, partner.num, 42, glimmer: partner.glimmer),
       title: keeper.name,
+      titleLines: 2,
       sub: month
           ? null
           : [
@@ -480,7 +465,7 @@ class _Now extends StatelessWidget {
                     for (final k in c.top.take(
                       !tight
                           ? 5
-                          : MediaQuery.sizeOf(context).height < 640
+                          : v != null && MediaQuery.sizeOf(context).height < 640
                           ? 2
                           : 3,
                     ))
@@ -795,7 +780,7 @@ class _GuideState extends State<_Guide> {
     return w.isEmpty ||
         c.name.toLowerCase().contains(w) ||
         int.tryParse(w) == c.number ||
-        c.types.any((x) => x.toLowerCase().startsWith(w) || typeWord(x).toLowerCase().startsWith(w));
+        c.types.any((x) => x.toLowerCase().startsWith(w));
   }
 
   Future<void> _pick() async {
@@ -1116,7 +1101,7 @@ class _CritterPageState extends State<CritterPage> with _Watching {
               );
       }
 
-      String types(List<String> all) => all.isEmpty ? t('None') : all.map(typeWord).join(', ');
+      String types(List<String> all) => all.isEmpty ? t('None') : all.join(', ');
       final from = c.growsFrom == null ? null : critters.critter(c.growsFrom!);
       final into = c.growsInto == null ? null : critters.critter(c.growsInto!);
       return KitPage(

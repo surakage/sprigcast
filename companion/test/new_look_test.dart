@@ -468,10 +468,11 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
           await shot(tester, '$shots/$label.png');
         }
-        // a long bloom name may end in "…" on its tile and in the Home header; nothing else may
+        // a long bloom name may end in "…" on its tile and in the Home header, and a viewer's name of 25 wide letters
+        // after two lines; nothing else may
         final close = [
           for (final c in crowded(tester))
-            if (!RegExp('^cut short: "(Gaming With|Just Chatting With|Art Stream:)').hasMatch(c)) c,
+            if (!RegExp('^cut short: "(Gaming With|Just Chatting With|Art Stream:|WWWW)').hasMatch(c)) c,
         ];
         if (text == 1) expect(close, isEmpty);
         if (kind == 'homebar') {
