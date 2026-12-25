@@ -280,7 +280,7 @@ class CritterCatch extends ChangeNotifier {
         } finally {
           _next();
         }
-        if (file != null) await _keep(file, bytes);
+        if (file != null) await _keep(file, bytes, art);
       }
       if (art == _art) _kept[name] = bytes;
       return bytes;
@@ -318,15 +318,24 @@ class CritterCatch extends ChangeNotifier {
     }
   }
 
-  /// Saved beside the others of the same art; older art goes.
-  Future<void> _keep(File file, Uint8List bytes) async {
+  String _tidied = '';
+
+  /// Saved beside the others of the same art; older art goes, once. (Four save at the same time: none may clear the
+  /// folder another has just written in.)
+  Future<void> _keep(File file, Uint8List bytes, String art) async {
+    if (art != _art) return;
     try {
       final folder = file.parent;
-      if (!await folder.exists()) {
+      if (_tidied != art) {
+        _tidied = art;
         final all = folder.parent;
-        if (await all.exists()) await all.delete(recursive: true);
-        await folder.create(recursive: true);
+        if (all.existsSync()) {
+          for (final old in all.listSync()) {
+            if (old.path != folder.path) old.deleteSync(recursive: true);
+          }
+        }
       }
+      await folder.create(recursive: true); // each time: the phone may clear its cache while the app is open
       final part = File('${file.path}.part');
       await part.writeAsBytes(bytes);
       await part.rename(file.path); // never half a picture
