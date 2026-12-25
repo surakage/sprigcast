@@ -142,6 +142,12 @@ DEEP_BELOW = 0.5          # the finder's "skin" (cheek lightness) below this tak
 HOLD_S, FADE_S = 0.15, 0.2  # a lost face: the filter stays for a look the finder missed, then fades. Short: the finder
 # hands out only faces it sees now, so one that stops coming is gone (the user, 2026-12-25: "leaves a ghost ... a mirage")
 MOST_FACES = 2
+# Following a face: how much each look is steadied (One Euro: slowest cut-off in Hz, how much faster it lets go as
+# the face speeds up, the speed's own cut-off), and how far the face is led on by its speed: this share of the time
+# since the camera saw it, at most LEAD_MOST seconds
+STEADY = (3.0, 0.08, 2.5)
+LEAD, LEAD_MOST = 0.8, 0.1
+TURN_MOST = {"banana": 20, "carrot": 35}  # degrees a fruit turns at most, where it has no room for a face further round
 FRUIT_SWAP_S = 0.09  # a fruit's next turn or nod comes in over the one shown, this fast
 MODS = {"moderator", "broadcaster", "owner"}
 
@@ -375,13 +381,16 @@ class Look:
     its mesh when there is one, how open the mouth is, blinks, and how light the skin is."""
 
     def __init__(self):
-        self.points = OneEuro()
-        self.mesh_f = OneEuro()
+        self.points = OneEuro(*STEADY)
+        self.mesh_f = OneEuro(*STEADY)
         self.mesh: np.ndarray | None = None
         self.v: dict[str, Any] = {}
         self.seen = float("-inf")
         self.fruit: tuple | None = None  # the fruit picture shown: (fruit, nod, turn, file, the file before, since)
         self.started = 0.0
+        self.when = 0.0  # when the face last taken was seen by the camera (its "time"), and when it reached here
+        self.looked = 0.0
+        self.plain: tuple = (1.0, np.zeros(2))  # without a mesh: the head's width and how far back its middle is
         self.blink_at = float("-inf")
         self.roll_speed = 0.0
         self.ear_lag = 0.0
@@ -390,13 +399,25 @@ class Look:
         self.bow = 0.0  # degrees, the head bent forward
 
     def follow(self, face: dict, now: float, w: int, h: int) -> None:
+        """Take a face from the finder. Called every frame; the finder looks 10 to 30 times a second, so the same face
+        comes several times. Each look is steadied once, and between looks (and to make up for the time the finder
+        took) the face is led on by its own speed, so the filter doesn't trail a moving head (the user on a real
+        webcam, 2026-12-25: "the filters do not sit on my face right like it struggles to align")."""
         fresh = not self.v or now - self.seen > HOLD_S + FADE_S
         if fresh:
-            self.points, self.mesh_f, self.started = OneEuro(), OneEuro(), now
+            self.points, self.mesh_f, self.started = OneEuro(*STEADY), OneEuro(*STEADY), now
+        new = fresh or face is not self.face
         self.face = face
         mesh = face.get("mesh")
-        if mesh and len(mesh) == 468:
-            m = self.mesh_f(np.array([(p[0] * w, p[1] * h, p[2] * w) for p in mesh], np.float32), now)
+        meshed = bool(mesh) and len(mesh) == 468
+        if new:
+            stamp = face.get("time")
+            self.when = float(stamp) if isinstance(stamp, (int, float)) and 0 <= now - stamp < 0.5 else now
+            if meshed:
+                self.mesh_f(np.array([(p[0] * w, p[1] * h, p[2] * w) for p in mesh], np.float32), self.when)
+        lead = max(0.0, min(LEAD_MOST, now - self.when)) * LEAD
+        if meshed:
+            m = self.mesh_f.x + self.mesh_f.dx * lead
             self.mesh = m
             eyes = np.array([m[list(LEFT_EYE), :2].mean(0), m[list(RIGHT_EYE), :2].mean(0)])
             top, chin = m[TOP, :2], m[CHIN, :2]
@@ -420,22 +441,26 @@ class Look:
             flat = np.array([math.cos(level), math.sin(level)])
             aside = flat * float(((a + b)[:2] / 2 - top) @ flat) / max(1.0, broad)
             back = aside + rise * float((-ahead[:2] - rise * math.sin(math.radians(LEVEL))) @ rise) * 0.35
+            flat = np.concatenate([eyes.ravel(), top, chin, mouth, [width]])  # (steadied already, as the mesh)
         else:
             self.mesh = None
-            raw = [face["eyes"][0], face["eyes"][1], face.get("top"), face.get("chin"), face.get("mouth")]
-            (lx, ly), (rx, ry) = raw[0], raw[1]
-            gap = math.hypot((rx - lx) * w, (ry - ly) * h)
-            mid = np.array([(lx + rx) / 2 * w, (ly + ry) / 2 * h])
-            up0 = np.array([(ry - ly) * h, -(rx - lx) * w]) / max(1e-6, gap)  # 90° from the eye line
-            top = np.array(raw[2]) * (w, h) if raw[2] else mid + up0 * gap * 0.95
-            chin = np.array(raw[3]) * (w, h) if raw[3] else mid - up0 * gap * 1.75
-            mouth = np.array(raw[4]) * (w, h) if raw[4] else mid - up0 * gap * 0.95
-            eyes = np.array([[lx * w, ly * h], [rx * w, ry * h]])
-            yaw = math.radians(max(-60.0, min(60.0, float(face.get("yaw", 0.0)))))
-            width = float(np.linalg.norm(top - chin)) * 0.82 * max(0.5, math.cos(yaw))
-            broad = float(np.linalg.norm(top - chin)) * 0.82
-            level, back = None, np.array([-math.sin(yaw) * 0.3, 0.0])
-        flat = self.points(np.concatenate([eyes.ravel(), top, chin, mouth, [width]]), now)
+            if new:
+                raw = [face["eyes"][0], face["eyes"][1], face.get("top"), face.get("chin"), face.get("mouth")]
+                (lx, ly), (rx, ry) = raw[0], raw[1]
+                gap = math.hypot((rx - lx) * w, (ry - ly) * h)
+                mid = np.array([(lx + rx) / 2 * w, (ly + ry) / 2 * h])
+                up0 = np.array([(ry - ly) * h, -(rx - lx) * w]) / max(1e-6, gap)  # 90° from the eye line
+                top = np.array(raw[2]) * (w, h) if raw[2] else mid + up0 * gap * 0.95
+                chin = np.array(raw[3]) * (w, h) if raw[3] else mid - up0 * gap * 1.75
+                mouth = np.array(raw[4]) * (w, h) if raw[4] else mid - up0 * gap * 0.95
+                eyes = np.array([[lx * w, ly * h], [rx * w, ry * h]])
+                yaw = math.radians(max(-60.0, min(60.0, float(face.get("yaw", 0.0)))))
+                width = float(np.linalg.norm(top - chin)) * 0.82 * max(0.5, math.cos(yaw))
+                self.plain = (float(np.linalg.norm(top - chin)) * 0.82, np.array([-math.sin(yaw) * 0.3, 0.0]))
+                self.points(np.concatenate([eyes.ravel(), top, chin, mouth, [width]]), self.when)
+            broad, back = self.plain
+            level = None
+            flat = self.points.x + self.points.dx * lead
         eyes, top, chin, mouth, width = flat[:4].reshape(2, 2), flat[4:6], flat[6:8], flat[8:10], float(flat[10])
         up = top - chin
         tall = float(np.linalg.norm(up)) or 1.0
@@ -446,11 +471,13 @@ class Look:
         roll = math.atan2(right[1], right[0])
         if level is None:
             level = roll
-        elif self.v:  # steadied like the rest
-            level = self.v["level"] + (level - self.v["level"]) * 0.5
-            back = self.v["back"] + (back - self.v["back"]) * 0.5
-        if self.v:
-            self.roll_speed = (roll - self.v["roll"]) / max(1e-3, now - self.seen)
+        elif self.v:  # steadied like the rest, once a look
+            level = self.v["level"] + (level - self.v["level"]) * (0.5 if new else 0.0)
+            back = self.v["back"] + (back - self.v["back"]) * (0.5 if new else 0.0)
+        if self.v and new:
+            self.roll_speed = (roll - self.v["roll"]) / max(1e-3, now - self.looked)
+        if new:
+            self.looked = now
         eo = face.get("eye_open") or (1.0, 1.0)
         if min(eo) < 0.3 and now - self.blink_at > 0.6:
             self.blink_at = now
@@ -458,9 +485,9 @@ class Look:
         self.v = {"top": top, "chin": chin, "up": up, "right": right, "tall": tall, "wide": width, "eyes": eyes,
                   "mid": eyes.mean(0), "gap": float(np.linalg.norm(eyes[1] - eyes[0])), "mouth": mouth,
                   "roll": roll, "turn": max(0.55, min(1.0, width / (tall * 0.82))),
-                  "open": old_open + (float(face.get("mouth_open", 0.0)) - old_open) * 0.7,
+                  "open": old_open + (float(face.get("mouth_open", 0.0)) - old_open) * (0.7 if new else 0.0),
                   "skin": float(face.get("skin", 0.6)), "level": level, "back": back,
-                  "broad": broad if not self.v else self.v["broad"] + (broad - self.v["broad"]) * 0.3}
+                  "broad": broad if not self.v else self.v["broad"] + (broad - self.v["broad"]) * (0.3 if new else 0.0)}
         self.seen = now
 
     def fade(self, now: float) -> float:
@@ -750,9 +777,13 @@ def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview:
         nod = side[0]
     elif nod and (not side or nod != side[0] or abs(bow) < abs(nod) * 0.4):
         nod = 0
-    files = fruit["nods"][str(nod)] if nod else fruit["turns"]
+    # (a head bent forward shows its crown: the row is the one made with the fruit's top towards the camera. The rows
+    # were the other way round until the user's "check each fruit", 2026-12-25: a nod brought the snowman's scarf up
+    # over the mouth and a look up put the hat over the eyes)
+    files = fruit["nods"][str(-nod)] if nod else fruit["turns"]
     turns = sorted(int(a) for a in files)
-    yaw = max(turns[0], min(turns[-1], look.yaw))
+    most = TURN_MOST.get(name, 90)  # (a thin fruit seen from the side has no room for a face)
+    yaw = max(turns[0], -most, min(turns[-1], most, look.yaw))
     near = min(turns, key=lambda a: abs(a - yaw))
     step = (turns[1] - turns[0]) if len(turns) > 1 else 1
     turn_held = held[2] if held and held[1] == nod and held[2] in turns else near
@@ -773,8 +804,10 @@ def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview:
     yaw, bow = float(turn_held), float(nod)  # the face sits where the picture shown has it
     # the face goes round the fruit with the turn and the nod, and sits on it the size the fruit has room for
     turn = math.radians(yaw)
-    dx = (fruit["face"][0] + math.sin(turn) * fruit["body"] * 0.36 - pivot[0]) * k
-    dy = (fruit["face"][1] + math.sin(math.radians(bow)) * fruit["body"] * 0.36 - pivot[1]) * k
+    # (not as far as the surface goes: at the rim the face hung off a thin fruit, and a nod put the mouth on a scarf or
+    # the brows on a stalk)
+    dx = (fruit["face"][0] + math.sin(turn) * min(fruit["body"], bw) * 0.24 - pivot[0]) * k
+    dy = (fruit["face"][1] + math.sin(math.radians(bow)) * fruit["body"] * 0.2 - pivot[1]) * k
     spot = at + v["right"] * dx - v["up"] * dy
     s = fruit["fit"] * fruit["body"] * k / (v["gap"] / max(0.6, math.cos(turn)) * 1.75)
     if preview:
@@ -1256,10 +1289,11 @@ class CritterFacesSource(Source):
             return self._empty()
         kind = kind_of(name)
         label = " and ".join(n for n in (NAMES.get(name), dict(BEAUTY).get(beauty)) if n)
-        # the finder looks at the camera only while a filter is on, with the face mesh for paint, fruit and beauty
-        guest_on = str(settings.get("guest") or "")
-        faces.want(1.5, now, detail=kind != "props" or bool(beauty) or name in REACTIONS + SHAPES
-                   or (guest_on in NAMES and (kind_of(guest_on) != "props" or guest_on in REACTIONS + SHAPES)))
+        # the finder looks at the camera only while a filter is on. Always with the face mesh, 30 times a second: hats
+        # and glasses sat by six rough points 10 times a second, which trailed a moving head and placed them by a
+        # different rule from the Preview's (the user on a real webcam, 2026-12-25: "struggles to align properly
+        # compared to how it looks on the preview")
+        faces.want(1.5, now, detail=True)
         for key, face in _match(self._looks, faces.latest(now=now, tall=bool(self.follows)), w, h):
             self._looks.setdefault(key, Look()).follow(face, now, w, h)
         for key in [k for k, look in self._looks.items() if now - look.seen > HOLD_S + FADE_S]:

@@ -181,7 +181,7 @@ def test_the_fruit_turns_with_the_head(cf, monkeypatch, turn):
 
 def test_the_fruit_nods_with_the_head(cf, monkeypatch):
     """user 2026-12-24: "model every fruit for more freedom": a picture of it bent the way the head is comes in."""
-    for bow, row in ((cf.LEVEL + 24, "-25"), (cf.LEVEL - 24, "+25"), (cf.LEVEL, None)):
+    for bow, row in ((cf.LEVEL + 24, "+25"), (cf.LEVEL - 24, "-25"), (cf.LEVEL, None)):
         monkeypatch.setattr(drawn, "ENGINE", True)
         monkeypatch.setattr(drawn, "FACES", True)
         look = cf.Look()
@@ -493,18 +493,38 @@ def test_the_fruit_is_one_picture_at_a_time(cf, monkeypatch):
         now = 1.0 + i * 0.1
         look.follow(meshed(), now, cf.W, cf.H)
         look.yaw, look.bow = float(yaw), cf.LEVEL
-        cf.draw_filter(drawn.Drawn(cf.W, cf.H), "banana", look, now, extras=False)  # (it may change here)
+        cf.draw_filter(drawn.Drawn(cf.W, cf.H), "lemon", look, now, extras=False)  # (it may change here)
         now += 0.095
         d = drawn.Drawn(cf.W, cf.H)
-        cf.draw_filter(d, "banana", look, now, extras=False)
-        fruit = [p.key for p in d.places if "fruit-banana" in p.key]
+        cf.draw_filter(d, "lemon", look, now, extras=False)
+        fruit = [p.key for p in d.places if "fruit-lemon" in p.key]
         assert len(fruit) == 1, (yaw, fruit)  # settled: one banana, whole
         shown.append(fruit[0])
     assert shown[0] == shown[1] == shown[2] and shown[3] != shown[2], shown  # held past halfway (7.5), then the next
     assert shown[6] == shown[7] == shown[5]  # ...and not flicking back and forth near a halfway mark (22.5)
     look.yaw, look.bow = 60.0, cf.LEVEL
-    cf.draw_filter(drawn.Drawn(cf.W, cf.H), "banana", look, now + 0.01, extras=False)
+    cf.draw_filter(drawn.Drawn(cf.W, cf.H), "lemon", look, now + 0.01, extras=False)
     d = drawn.Drawn(cf.W, cf.H)
-    cf.draw_filter(d, "banana", look, now + 0.05, extras=False)  # while it changes: the old one whole, under
-    old, new = [p for p in d.places if "fruit-banana" in p.key]
+    cf.draw_filter(d, "lemon", look, now + 0.05, extras=False)  # while it changes: the old one whole, under
+    old, new = [p for p in d.places if "fruit-lemon" in p.key]
     assert old.key == shown[-1] and old.opacity == pytest.approx(1.0) and new.opacity < 1.0
+
+
+def test_a_face_is_led_on_between_the_finders_looks(cf):
+    # (the user on a real webcam, 2026-12-25: "the filters do not sit on my face right like it struggles to align")
+    look, speed = cf.Look(), 0.15  # of the canvas a second, to the right
+    for i in range(30):
+        seen = 1.0 + i / 30
+        look.follow(face(x=0.3 + speed * (seen - 1.0), time=seen), seen + 0.045, cf.W, cf.H)  # it arrives 45 ms late
+    now = seen + 0.045
+    where = (0.3 + speed * (now - 1.0)) * cf.W  # where the head is by now
+    assert abs(look.v["mid"][0] - where) < 4  # (it trailed by 20 pixels and more before)
+    one = dict(look.face)
+    look.follow(one, now, cf.W, cf.H)
+    at = look.v["mid"][0]
+    look.follow(one, now + 1 / 60, cf.W, cf.H)  # the same look, a frame later: carried on, not held
+    assert look.v["mid"][0] - at == pytest.approx(speed * cf.W / 60 * cf.LEAD, rel=0.35)
+    still = cf.Look()
+    for i in range(30):
+        still.follow(face(x=0.5, time=1.0 + i / 30), 1.045 + i / 30, cf.W, cf.H)
+    assert still.v["mid"][0] == pytest.approx(0.5 * cf.W, abs=0.5)  # a still head stays still
