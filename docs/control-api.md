@@ -659,6 +659,13 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `wordcount.get` | Chat word counter | `{"count", "word"}`. | |
 | `wordcount.add` | Chat word counter | More (or fewer, negative). | `amount` (optional, default 1) |
 | `wordcount.reset` | Chat word counter | Back to 0. | |
+| `wheel.get` | Lucky Leaf Wheel | `{"state", "mode", "round", "rounds", "scores"}`, and while a puzzle is up `category`, `board` (4 rows of 15: a space where there is no tile, `_` for a hidden letter), `called` and `wedge`. `state`: `stopped`, `joining`, `spinning`, `calling`, `turning`, `tossup`, `between`, `over` or `paused`. | |
+| `wheel.start` | Lucky Leaf Wheel | Start a new game (a paused one carries on). | |
+| `wheel.end` | Lucky Leaf Wheel | End the game now; Leaves are paid for the scores so far. | |
+| `wheel.spin` | Lucky Leaf Wheel | Spin the wheel, when it waits for a spin. | |
+| `wheel.call` | Lucky Leaf Wheel | Play chat's letter now, without waiting for the clock. | |
+| `wheel.skip` | Lucky Leaf Wheel | Show this puzzle's answer and go to the next one. | |
+| `wheel.pause` / `wheel.resume` | Lucky Leaf Wheel | Pause the game (the clock stops), and carry on. | |
 | `wordbloom.get` | Word Bloom | `{"state", "level", "letters", "found", "words", "goal", "earned", "secondsLeft", "month", "best"}` (the level's parts only while one plays). `state`: `playing`, `between`, `waiting`, `stopped`, `paused`, `over` (a level wasn't passed: game over) or `ended` (ended by hand: waits for `wordbloom.start`). | |
 | `wordbloom.start` | Word Bloom | Start a game (a new one from level 1 after one ended; a paused one carries on). | |
 | `wordbloom.end` | Word Bloom | End the game now (its finds count); nothing starts until `wordbloom.start`. | |
@@ -669,6 +676,30 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `wordbloom.pause` | Word Bloom | Pause the game (the card waits). | |
 | `wordbloom.resume` | Word Bloom | Carry on after a pause. | |
 | `wordbloom.practice` | Word Bloom | A practice round while not live (nothing is saved or said in chat). | |
+| `pondcast.get` | Pond Cast | `{"paused", "waiting", "spot", "season", "time", "weather", "frenzy", "casting", "caught", "lost", "fight", "tournament", "month"}`. `weather`: `clear`, `rain`, `fog`, `storm` or `snow`; `frenzy`: true during a feeding frenzy. `season`: `winter`, `spring`, `summer` or `fall`; `time`: `day` or `night`. `fight` (null when none): `{"reels", "need", "helpers", "secondsLeft"}`. `lost`: `snapped` or `away` after a lost fish. `tournament` (null when none): `{"secondsLeft", "score", "top"}`. | |
+| `pondcast.book` | Pond Cast | `{"viewer", "what"}` (both optional). A viewer's Fishing Book (`fish`: each with `cm`, `kg`, `stars`, `n`, `at`, `spot`, `helped`) and the boards `longest`, `heaviest` and `helpers`; `what` keeps the boards to one type or one fish. | |
+| `pondcast.skip` | Pond Cast | End the cast on the pond now. | |
+| `pondcast.clear` | Pond Cast | Empty the line of waiting casts. | |
+| `pondcast.pause` | Pond Cast | Pause the pond. | |
+| `pondcast.resume` | Pond Cast | Carry on after a pause. | |
+| `pondcast.move` | Pond Cast | Move to the next fishing spot. | |
+| `pondcast.tournament` | Pond Cast | Start a tournament, or end the one on now. | |
+| `tiervote.get` | Tier Vote | `{"state", "topic", "tiers", "month", "skipped", "picks", "ideas"}`, and `item`, `votes`, `pick`, `secondsLeft` while chat votes. `ideas` is `{"topic", "open", "in", "waiting": [{"item", "by"}]}`. | |
+| `tiervote.start` | Tier Vote | The next list now, or the one named. | `list`? (its topic, or its number) |
+| `tiervote.next` | Tier Vote | Place this item now. | |
+| `tiervote.stop` | Tier Vote | Stop (the card waits). | |
+| `tiervote.pick` | Tier Vote | Your own tier for this item, beside chat's (hidden until it lands). | `tier` (S, A, B, C, D or F) |
+| `tiervote.ask` | Tier Vote | Ask chat for ideas for a list. | `topic`? |
+| `tiervote.approve` | Tier Vote | Let one of chat's ideas in, or all of them. | `item`? |
+| `picturepeek.get` | Picture Peek | `{"state", "month"}`, and `secondsLeft` while chat guesses, or `name` and `winner` once it shows. | |
+| `picturepeek.start` | Picture Peek | Start a round now, also before you go live. | |
+| `picturepeek.next` | Picture Peek | The next picture now. | |
+| `picturepeek.reveal` | Picture Peek | Show the answer now. | |
+| `picturepeek.stop` | Picture Peek | Stop (the card waits). | |
+| `letterrace.get` | Letter Race | `{"state", "letter", "category", "answers", "month", "mode", "round", "winners"}` (`mode`: `classic`, `fastest`, `many` or `longest`; `winners`: this game's best three as `{"name", "leaves"}`), and `secondsLeft` while answering or in review. | |
+| `letterrace.start` | Letter Race | Start a round now, also before you go live. | |
+| `letterrace.next` | Letter Race | Score this round now and start the next. | |
+| `letterrace.stop` | Letter Race | Stop (the card waits). | |
 | `emotes.burst` | Emote wall | Send a shower of one emote across the Emote wall. | `emote` (an https picture link), `count` (optional, default 40) |
 | `emotes.clear` | Emote wall | Take every emote off the Emote wall. | |
 | `firstfive.resetMonth` | First Five | Start this month's First Five scores again (no winner is said). | |

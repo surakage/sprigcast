@@ -287,6 +287,7 @@ def plugin_leaf_name(kind: str, fallback: str = "") -> str:
 SAMPLE_BUDGET_MS = 12  # plugin samples painted per engine poll at most this long (the rest next poll)
 MEDIA_KEY_PREFIX = "media:"  # app/hotkeys.MEDIA_PREFIX: "media:<source id>:<toggle|restart|stop>"
 SIDE_SOUND_W = 250  # Sound's width beside a tall canvas in a short window (_sound_side)
+STACKED_INSPECTOR = 980  # (0.8) a window this tall shows Place, Crop and Look at once, no tabs
 SHORT_CANVAS = 860  # a window this short gets Build's short look (shorter Sound strips, tighter gaps): the canvas was under ~390 px
 SHORT_WINDOW = 800  # a window this short gets the header's tight gaps whatever its width (U1 size check)
 THUMB_KEY = "sprigcast-bloom"  # a bloom picture's note of what the bloom held when it was taken (_bloom_key)
@@ -600,7 +601,9 @@ def aspect_mark(width: int, height: int) -> str:
 def shape_tabs_style(padding: int = 16) -> str:
     """The look of Build's shape tabs; the padding beside the words is the first thing a tight header gives up."""
     return ("#shapeTabs { background: transparent; }"
-            f"#shapeTabs::tab {{ padding: 0px {padding}px; margin: 4px 2px; height: 28px;"
+            # (user 2026-12-24 "make sure they stay flush") no margin round a tab: the pill's own even inset
+            # holds the pick, the same gap above, below and at both ends
+            f"#shapeTabs::tab {{ padding: 0px {padding}px; margin: 0px; height: 28px;"
             f" border: 1px solid transparent; border-radius: 15px; background: transparent; color: {theme.SEG_TEXT};"
             " font-weight: 700; }"
             f"#shapeTabs::tab:hover {{ color: {theme.TEXT}; }}"
@@ -1075,6 +1078,9 @@ class MainWindow(QMainWindow):
 
         self.tray = Tray(self)  # Settings → General → Startup; the icon only while that is on
         self.tray.sync()
+        from sprigcast.app import needs_you_alert
+
+        needs_you_alert.attach(self)  # Needs You: a card + chime when a viewer sends something for your yes or no
         self.camera = None  # SprigCast Camera (Settings → Video → Virtual camera), see _sync_camera
         self._camera_timer = QTimer(self, interval=1000)
         self._camera_timer.timeout.connect(self._poll_camera)
@@ -1402,6 +1408,9 @@ class MainWindow(QMainWindow):
 
             register_actions()
             quick_looks.register_actions()  # look.flash, look.shake, look.blur, look.tint (Sprouts)
+            from sprigcast import voice_actions
+
+            voice_actions.register_actions()  # voice.set, voice.stop, voice.list
             twitch_auth.account_events().changed.connect(lambda _login: self._events_wanted())
         login = twitch_auth.remembered_login()
         if login is None:  # older installs never recorded it
@@ -1675,7 +1684,7 @@ class MainWindow(QMainWindow):
             "#insideList::item, #insideList::item:hover, #insideList::item:selected { background: transparent; }")
         add = self.add_button = QPushButton()  # (the tour points at it)
         # (V1 mockup 10) the green Add tile, like the one beside Blooms | Sprigs
-        add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        add.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], 26))
         add.setIconSize(QSize(26, 26))
         add.setFixedSize(30, 30)
         add.setAccessibleName(tr("Add"))
@@ -1987,7 +1996,7 @@ class MainWindow(QMainWindow):
             sub.setToolTipsVisible(True)
             sub.menuAction().setToolTip(BLANK_TIPS.get(label, ""))
             if kind is None:
-                sub.setIcon(icons.tile_icon("copy", "slate", 24))
+                sub.setIcon(icons.press_tile_icon("copy", "slate", 24))
                 sub.aboutToShow.connect(lambda s=sub: (s.clear(), mirrors(s)))
             else:
                 sub.setIcon(kind_icon(ADD_ICON_KINDS.get(kind, kind), 24))
@@ -3503,7 +3512,7 @@ class MainWindow(QMainWindow):
             chip.setStyleSheet(chip_style)
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
         # Filters (looks, shapes, keys...) leads Look, on its own tile (V1 mockup 12).
-        self.prop_filters.setIcon(icons.tile_icon("filters", "green", 22))
+        self.prop_filters.setIcon(icons.press_tile_icon("filters", "green", 22))
         self.prop_filters.setIconSize(QSize(22, 22))
         for chip in (self.prop_filters, self.prop_fit, self.prop_uncrop):
             chips.addWidget(chip)
@@ -3725,7 +3734,7 @@ class MainWindow(QMainWindow):
         self._reach_poll.timeout.connect(self._reach_done)
         self._apply_features()  # Settings → General → Startup: hide what's switched off
         QTimer.singleShot(4000, self, self._sync_phones)  # a garden with a Phone Camera: its page server starts
-        self.live_side.garden.clicked.connect(lambda: self._open_garden_check())
+        self.live_side.garden.clicked.connect(self._open_status_drop)  # (0.8, Petal set 6) the quick view first
         self.live_stage = LiveStage(self.live_side)
         self.live_stage.card.anchor = self._stage_anchor
         def narrow_live(narrow: bool) -> None:
@@ -3740,7 +3749,9 @@ class MainWindow(QMainWindow):
         self.live_tiles.setStyleSheet(theme.CLEAR_SCROLL)
         self.live_tiles.setWidget(self.live_panel)
         self.live_stage.tiles_slot.addWidget(self.live_tiles, 1)
-        # Version 1: the transition is the chip in Blooms' title; its settings open from the chip's menu.
+        # Version 1: the transition is a chip; its settings open from the chip's pop-up. (0.8 flat layout) The chip sits
+        # beside the shapes in the slim row over the pictures, not in Blooms' title.
+        self.live_side.view_slot.addWidget(self.live_panel.transition_chip, 0, Qt.AlignmentFlag.AlignVCenter)
         self._build_live_transitions()
         self._hold_blooms_width()
         self.modes.addWidget(self.live_stage)  # page 1
@@ -4136,7 +4147,8 @@ class MainWindow(QMainWindow):
         bar = QToolBar("Mode")
         bar.setObjectName("modeBar")
         bar.setMovable(False)
-        bar.setStyleSheet(f"QToolBar#modeBar {{ background: {theme.CHROME}; border: none; padding: 10px 18px; spacing: 18px; }}")
+        # (0.8 flat layout) the header is a pane too: the pane colour, flush with the window; the hairline under it is Live's
+        bar.setStyleSheet(f"QToolBar#modeBar {{ background: {theme.PANEL}; border: none; padding: 8px 14px; spacing: 12px; }}")
         brand = QWidget()
         brand_row = QHBoxLayout(brand)
         brand_row.setContentsMargins(0, 0, 0, 0)
@@ -4198,6 +4210,9 @@ class MainWindow(QMainWindow):
             self.mode_buttons = getattr(self, "mode_buttons", {})
             self.mode_buttons[mode] = button
         self.mode_actions["build"].setChecked(True)
+        from sprigcast.app.segmented import same_width
+
+        same_width(self.mode_buttons.values())  # (user 2026-12-24) Live and Build halves the same: the pick sits flush
         from sprigcast.app import restyle
 
         restyle.on_new_look(self._paint_mode_icons)  # (a new theme on Apply: the icons' inks follow)
@@ -4209,9 +4224,9 @@ class MainWindow(QMainWindow):
         shapes.setObjectName("shapePill")
         shapes.setStyleSheet(f"#shapePill {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
                              " border-radius: 19px; }")
-        shapes.setFixedHeight(38)  # tabs 30 high + 4 each side: the highlight sits evenly inside the pill
+        shapes.setFixedHeight(38)  # tabs 30 high + the edge + 3 each side: the highlight sits evenly inside the pill
         shapes_row = QHBoxLayout(shapes)
-        shapes_row.setContentsMargins(2, 0, 2, 0)
+        shapes_row.setContentsMargins(3, 3, 3, 3)
         shapes_row.addWidget(self.canvas_tabs)
         # (V1) The shape tabs and the canvas tools sit over Build's canvas, not in the top bar; the top bar keeps
         # the status pill in Build too.
@@ -4853,7 +4868,7 @@ class MainWindow(QMainWindow):
                 # (Dew) a submenu is kept as itself: its entry is asked for now, not held from when Tools was made
                 action = entry.menuAction() if isinstance(entry, QMenu) and shiboken6.isValid(entry) else entry
                 if shiboken6.isValid(action):
-                    action.setIcon(icons.tile_icon(icon, colour, 24))
+                    action.setIcon(icons.press_tile_icon(icon, colour, 24))
                 else:
                     log.info("Tools: an entry was gone before its tile was drawn (tile %s)", icon)
             tiles.clear()
@@ -4905,6 +4920,7 @@ class MainWindow(QMainWindow):
             (("bulb", None), tt("Lights…"), self.open_lights)])
         # (0.7) one Sound window holds devices, App Split and the loudness meter (#2234): one entry, no list
         one(("mixer", None), tt("Sound"), self.open_sound)
+        one(("mic", "teal"), tt("Voices"), self.open_voices)  # (0.8) the voice changer
         self._plugins_menu = several(("plug", None), tt("Plugins"), tt("Store · Yours"), [
             (("plug", None), tt("Plugin store…"), self.open_plugin_store),
             (("plugleaf", None), tt("Your Plugins…"), lambda: self.open_plugins("yours"))])
@@ -4925,6 +4941,7 @@ class MainWindow(QMainWindow):
 
         popup = top_list(self)
         theme.rounded_menus(popup)
+        alert = getattr(self, "needs_you", None)
         for action in self.menuBar().actions():
             menu = action.menu()
             if menu is None:
@@ -4933,7 +4950,9 @@ class MainWindow(QMainWindow):
             entry = popup.addMenu(menu)
             entry.setText(name)
             icon, colour = self.MENU_ICONS.get(name, ("shapes", "slate"))
-            entry.setIcon(icons.tile_icon(icon, colour, 24))
+            entry.setIcon(icons.press_tile_icon(icon, colour, 24))
+        if alert is not None:
+            alert.menu_entry(popup)  # "Waiting for You (3)" first, while viewers' things wait for your yes
         return popup
 
     def _open_menus(self) -> None:
@@ -6758,30 +6777,11 @@ class MainWindow(QMainWindow):
             room -= layout.itemAt(0).sizeHint().height() if layout.itemAt(0).widget() is None else 0  # the title row
             want = rows_h <= room
             listed.setMaximumHeight(rows_h if want else 16777215)  # the words sit right under the last row
-            self._hug_leaves(card, rows_h, card.height() - room)
         else:
             listed.setMaximumHeight(16777215)
         for word in (self.on_top_word, self.at_back_word):
             if word.isHidden() == want:
                 word.setVisible(want)
-
-    def _hug_leaves(self, card: QWidget, rows_h: int, chrome: int) -> None:
-        """(Petal, Build screen check: a short list left the Sprigs card half empty while the inspector under it was
-        cut) until you drag the gap yourself, the list's card is as tall as its rows (at least three) and the
-        inspector gets the rest."""
-        split = self.build_stage.right_panel
-        if QSettings().value("build/leaves_split2") is not None or split.count() != 2:
-            return
-        listed = self.source_list
-        row = max((listed.sizeHintForRow(i) for i in range(min(listed.count(), 1))), default=0) or 44
-        need = chrome + max(rows_h, 3 * (row + 2 * listed.spacing()) + 2 * listed.frameWidth() + 4)
-        sizes = split.sizes()
-        total = sum(sizes)
-        if sizes[0] < need:  # growing for its rows: at most half, the inspector keeps the rest
-            need = min(need, total // 2)  # (shrinking stops at its rows, so On Top / At the Back still fit)
-        need = max(card.minimumSizeHint().height(), need)
-        if total > 0 and abs(sizes[0] - need) > 4:
-            split.setSizes([need, total - need])
 
     def _refresh_sprig_icons(self) -> None:
         """The Sprigs list's icons say what each sprig holds: kept right as leaves come and go (user's PC,
@@ -7425,7 +7425,7 @@ class MainWindow(QMainWindow):
             from sprigcast.app.build_stage import kind_tile
 
             pack, shade = kind_tile(config.kind) or (None, "slate")
-            self.prop_extra.setIcon(icons.tile_icon(pack or "gear", shade, 22))
+            self.prop_extra.setIcon(icons.press_tile_icon(pack or "gear", shade, 22))
             self.prop_extra.setIconSize(QSize(22, 22))
             self._show_also(item)
             self.prop_status.setText(self._status_text(item.source))
@@ -8082,6 +8082,9 @@ class MainWindow(QMainWindow):
         if action == "lock":
             self._toggle_lock_row(row)
             return
+        if action == "more":  # (0.8) a narrow row's More: the same three in a menu
+            self._row_more_menu(row)
+            return
         self.source_list.setCurrentRow(row)
         if action == "settings":
             item, scene = self._item(), self._scene()
@@ -8093,6 +8096,28 @@ class MainWindow(QMainWindow):
             self._edit_source_settings(inner)
         elif action == "remove":
             self._remove_item()
+
+    def _row_more_menu(self, row: int) -> None:
+        """A narrow Leaves row folds Lock, Settings and Remove into More (Petal pc-08): they open here, under it."""
+        from sprigcast.app.menu_look import V1Menu, line_icon
+
+        scene = self._scene()
+        if scene is None or not 0 <= row < len(scene.items):
+            return
+        self.source_list.setCurrentRow(row)
+        item = list(reversed(scene.items))[row]
+        listed = self.source_list.item(row)
+        opens = bool(listed.data(ROLE_OPENS)) if listed is not None else False
+        menu = V1Menu("", self)
+        theme.rounded_menus(menu)
+        menu.addAction(line_icon("unlock" if item.locked else "lock"), tt("Unlock") if item.locked else tt("Lock")
+                       ).triggered.connect(lambda: self._row_action(row, "lock"))
+        menu.addAction(line_icon("sprig" if opens else "gear"), tt("Open Sprig") if opens else tt("Settings")
+                       ).triggered.connect(lambda: self._row_action(row, "settings"))
+        menu.addSeparator()
+        menu.addAction(line_icon("trash"), tt("Remove")).triggered.connect(lambda: self._row_action(row, "remove"))
+        rect = self.source_list.visualItemRect(listed) if listed is not None else self.source_list.rect()
+        menu.exec(self.source_list.viewport().mapToGlobal(rect.bottomRight()) - QPoint(menu.sizeHint().width(), 0))
 
     def _toggle_lock_row(self, row: int) -> None:
         """The lock at the end of a Leaves row: locked leaves can't be moved or picked on the canvas."""
@@ -12640,17 +12665,17 @@ class MainWindow(QMainWindow):
         try:
             for level in range(11):
                 self._header_level = level
-                self.live_side.set_header_bare(level >= 10)  # a half-screen window: Record as its dot
+                self.live_side.set_header_bare(level >= 7)  # (0.8) a small window: Record and Go Live as their icons
                 small = getattr(self, "_small_state", (False, False))[0]
                 self.live_side.garden.set_compact(max(min(level, 6) - 1, 1 if small else -1))
                 # Then tighter gaps, then the logo without its name.
                 # (a toolbar's spacing is also the room above and below its items: on a short window, 18 kept the
                 # header 16 px taller than Live's, and Build ran off a 1024x768 screen: U1 size check, 2026-12-09)
-                spacing = 10 if level >= 4 or self.height() < SHORT_WINDOW else 18
-                if getattr(self, "_bar_spacing", 18) != spacing:
+                spacing = 8 if level >= 4 or self.height() < SHORT_WINDOW else 12
+                if getattr(self, "_bar_spacing", 12) != spacing:
                     self._bar_spacing = spacing
-                    bar.setStyleSheet(f"QToolBar#modeBar {{ background: {theme.CHROME}; border: none;"
-                                      f" padding: 10px {spacing}px; spacing: {spacing}px; }}")
+                    bar.setStyleSheet(f"QToolBar#modeBar {{ background: {theme.PANEL}; border: none;"
+                                      f" padding: 8px {spacing + 2}px; spacing: {spacing}px; }}")
                     bar.ensurePolished()
                 self.brand_name.setVisible(level < 5)
                 self._round_buttons(32 if level >= 6 else 38)
@@ -12708,6 +12733,9 @@ class MainWindow(QMainWindow):
             strips.set_short(short)
             self.build_stage.set_short(short)
             self._sound_side()
+        tabs = getattr(self, "inspector_tabs", None)
+        if tabs is not None:  # (0.8, Petal pc-08) a tall window: Place, Crop and Look one under another, no tabs
+            tabs.set_stacked(self.height() >= STACKED_INSPECTOR)
 
     def _small_saves(self) -> None:
         """(user 2026-12-22 "the more we can save the better the experience on smaller screens") under SMALL_SCREEN
@@ -12823,18 +12851,55 @@ class MainWindow(QMainWindow):
     def _on_live_clicked(self) -> None:
         from sprigcast.app.settings_window import CONFIRM_GO_LIVE
 
+        shared: list = []
         if self.streaming is None and QSettings().value(CONFIRM_GO_LIVE, False, type=bool):
-            answer = msgbox.question(self, tr("SprigCast"), tr("Go live now?"))
-            if answer != QMessageBox.StandardButton.Yes:
+            # (Petal Batch 3, user OK 2026-12-22) the Go Live sheet is the "ask me first": title once for every
+            # place, the Ready Check, where it goes and what starts with it
+            from sprigcast.app.go_live_sheet import START_IN, GoLiveSheet
+
+            sheet = GoLiveSheet(self)
+            if modal(sheet) != sheet.DialogCode.Accepted:
                 return
+            shared = sheet.shared()
+            self.collection.save(self.scenes_path)  # (Record's switch)
+            start_in = QSettings().value(START_IN, "", type=str)
+            if start_in and any(s.id == start_in for s in self.collection.scenes):
+                self._switch_to_scene(start_in)
         if self.streaming is not None and confirm_enabled(CONFIRM_STREAM):
             card = getattr(self, "_end_card", None) or self._make_end_card()
             self._end_card = card
             if msgbox.ask(card) != QMessageBox.StandardButton.Yes:
                 return
         self._toggle_streaming()
+        if shared and self.streaming is not None:
+            self._send_shared_details(shared)
         if self.streaming is not None and confirm_enabled(CONFIRM_STREAM):  # built while the stream settles: asking
             QTimer.singleShot(5000, self._ready_end_card)  # later makes no window (a PC paging took 21 s: SC-LYWWRD)
+
+    def _send_shared_details(self, shared: list) -> None:
+        """The Go Live sheet's title, category and tags to each place that shares them, on a worker (never the
+        window's thread: each is a web call or two). A place that says no is told in the status bar; the stream
+        carries on either way."""
+        from sprigcast.app import go_live_sheet
+        from sprigcast.app.stream_details_dialog import Jobs
+        from sprigcast.output import stream_details as sd
+
+        jobs = getattr(self, "_golive_jobs", None)
+        if jobs is None:
+            jobs = self._golive_jobs = Jobs(self)
+
+        def told(service: str, sent, error) -> None:
+            label = sd.LABELS.get(service, service)
+            if error is not None:
+                log.warning("go live sheet: %s didn't take the title: %s", service, error)
+                self.statusBar().showMessage(tr("Live, but {place} didn't take the title: {why}", place=label,
+                                                why=str(error)), 10000)
+            else:
+                log.info("go live sheet: %s %s", service, "title sent" if sent else "already had it")
+
+        for service, title, category, tags, key_ref in shared:
+            jobs.run(go_live_sheet.apply_shared, service, title, category, tags, key_ref,
+                     done=lambda sent, error, s=service: told(s, sent, error))
 
     def _make_end_card(self):
         return msgbox.prepare_confirm(self, "End the Stream?", "You'll go offline everywhere you're live.",
@@ -13668,6 +13733,15 @@ class MainWindow(QMainWindow):
         from sprigcast.app.ai_window import open_ai
 
         open_ai(self, page=page)
+
+    def open_voices(self, page: str = "store") -> None:
+        """Tools → Voices (0.8): the voice store, your voices and your own."""
+        from sprigcast.app.voices_window import open_voices
+        from sprigcast.core import workers
+
+        if workers.when_free(lambda: self.open_voices(page)):
+            return
+        open_voices(self, page)
 
     def open_sound(self, page: str = "devices", parent: QWidget | None = None) -> None:
         """Tools → Sound (0.7): devices, App Split, the loudness meter, all sounds, ducking and tracks."""
@@ -14678,6 +14752,92 @@ class MainWindow(QMainWindow):
         self.live_side.garden.set_numbers("  ·  ".join(parts), level, sample.get("cpu"))
         QTimer.singleShot(0, self, self._fit_header)
 
+    def _open_status_drop(self) -> None:
+        """The status pill: the drop-down under it (app/status_drop.py), with Open Garden Check for everything."""
+        from sprigcast.app.status_drop import StatusDrop
+
+        drop = getattr(self, "_status_drop", None)
+        if drop is not None and drop.isVisible():
+            drop.hide()
+            return
+        if drop is None:
+            drop = self._status_drop = StatusDrop(self._status_now, self._open_place, self._open_garden_check, self)
+        drop.open_under(self.live_side.garden)
+
+    def _status_now(self) -> dict:
+        """What the status drop-down shows this second, all from what the window already measures: the status word
+        and its why (health_word), the times, each switched-on place and this computer's four numbers."""
+        import shutil
+
+        from sprigcast.app import status_drop
+        from sprigcast.app.resources import memory_tip
+
+        judge = getattr(self, "_judge", None)
+        parts = getattr(self, "_side_parts", None) or {}
+        clock = []
+        for kind, word in (("live", "Live"), ("rec", "Recording")):
+            if kind in parts:
+                top = parts[kind][0]
+                clock.append(f"{tt(word)} {top // 3600}:{top // 60 % 60:02d}:{top % 60:02d}")
+        watch = getattr(self, "_place_watch", None) or status_drop.PlaceWatch()
+        self._place_watch = watch
+        sending = {}
+        if self.streaming is not None:
+            for _, st in self.streaming.streamers:
+                sending[getattr(st, "output_id", st.name)] = st
+        places = []
+        for target in self._reach_targets():
+            output = next((o for o in self.collection.outputs if o.id == target.output_id), None)
+            st = sending.get(target.output_id)
+            if st is None:
+                places.append(status_drop.place_line(target.name, getattr(output, "service", None), None,
+                                                      output_id=target.output_id))
+                continue
+            try:
+                stats = st.stats()
+            except Exception:  # noqa: BLE001 (a place that just ended)
+                continue
+            kbps = target_kbps = None
+            pilot = getattr(st, "autopilot", None)
+            if pilot is not None:
+                kbps, target_kbps = pilot.current_kbps, pilot.target_kbps
+            else:
+                try:
+                    kbps = st.measure_kbps()
+                except Exception:  # noqa: BLE001 (an output without its own measure)
+                    kbps = None
+            places.append(status_drop.place_line(
+                target.name, getattr(output, "service", None), stats, kbps, target_kbps,
+                watch.dropping(target.output_id, int(stats.get("dropped") or 0)), target.output_id))
+        sample = getattr(self, "last_resources", None) or {}
+        pc = {}
+        try:
+            import psutil
+
+            pc["CPU"] = (f"{psutil.cpu_percent():.0f}%", tr("The whole computer, every app"))
+        except Exception:  # noqa: BLE001 (no psutil)
+            pc["CPU"] = ("—", "")
+        gpu = sample.get("gpu")
+        pc["Graphics"] = (f"{gpu:.0f}%" if gpu is not None else "—", tr("The whole graphics card, every app"))
+        ram = sample.get("ram_mb")
+        pc["Memory"] = ((f"{ram / 1024:.1f} GB" if ram >= 1024 else f"{ram:.0f} MB") if ram else "—", memory_tip(sample))
+        try:
+            folder = self._recordings_folder()
+            folder = folder if folder.exists() else Path(folder.anchor or Path.home())
+            free = shutil.disk_usage(folder).free / 2**30
+            pc["Disk"] = (tr("{free} GB Free", free=format(free, ".0f" if free >= 10 else ".1f")), str(folder))
+        except (OSError, ValueError):
+            pc["Disk"] = ("—", "")
+        # (Petal 421) the head says what the pill says at that moment: its dot is the pill's colour; offline its
+        # word is the pill's own words ("Ready to go live"), on air the status word the pill is coloured by
+        word = getattr(self, "_render_word", "") or getattr(judge, "word", "") or "Smooth"
+        if not clock:
+            offline = (getattr(self, "_offline_clock", "") or "").split("  ·  ")[0]
+            word = tr(offline) if offline else word
+        return {"word": word, "cause": getattr(judge, "cause", "") or "", "level": self.live_side.garden.level,
+                "on_air": self.live_side.garden.on_air,
+                "clock": " · ".join(clock), "places": places, "pc": pc}
+
     def _open_garden_check(self, tab: str = "now"):
         """How SprigCast and the streams are doing (tiles, stream health, quick checks), and the last streams."""
         from sprigcast.app.garden_check import garden_check_popup
@@ -14687,7 +14847,7 @@ class MainWindow(QMainWindow):
         theme.ui_burst()
         pop = garden_check_popup(self._garden_snapshot, self._health_records(), self, self._open_logs,
                                  "health" if tab == "health" else "now", make_lighter=self._make_encoding_lighter,
-                                 copies=self._shareable_copies, share=self._share_copy)
+                                 copies=self._shareable_copies, share=self._share_copy, gather=self._checkup)
         pop.open()
         return pop
 
@@ -15533,7 +15693,9 @@ class MainWindow(QMainWindow):
         return False
 
     def _open_doctor(self) -> None:
-        modal(doctor.DoctorDialog(self._checkup, self))
+        """(0.8, Petal set 14) Stream Doctor and Garden Check are one window: the doctor's findings and their
+        one-click fixes are its "Needs a Look" rows."""
+        self._open_garden_check()
 
     def _refresh_stats_panel(self) -> None:
         """All the Numbers (Ctrl+Shift+S): only while it is open (once a second, with the engine's numbers)."""

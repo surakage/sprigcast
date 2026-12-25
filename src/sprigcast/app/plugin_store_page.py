@@ -33,8 +33,10 @@ HOLD_ON_AIR = "plugins/hold_on_air"
 CATEGORIES = (("all", "All"), ("overlays", "Overlays"), ("community", "Chat && Community"), ("clips", "Clips"),
               ("effects", "Effects"), ("added", "Added"))
 COMMUNITY = {"acorn_toss", "alerts", "chat_walkers", "critter_catch", "emote_wall", "fan_crown", "first_five",
-             "roll_call", "punishments", "pinned", "points_games", "word_count", "video_requests", "text_to_speech", "live_count"}
+             "roll_call", "punishments", "pinned", "points_games", "word_count", "video_requests", "text_to_speech", "live_count",
+             "wheel_puzzle"}
 CLIPS = {"instant_replay", "clip_player", "snap"}
+NARROW_WINDOW = 1180  # (Petal set 5) under it the Chat & Community pick says "Chat"
 # (a few the store shows first in its banner, one a day; an update waiting always goes first)
 FEATURED = ("alerts", "chat_walkers", "critter_catch", "goal_tracker", "live_captions", "video_requests",
             "text_to_speech", "first_five")
@@ -166,7 +168,10 @@ def _flat_part(pane: QVBoxLayout, title: str | None = None) -> QVBoxLayout:
 
 PAGE_STYLE = (
     SECTION_STYLE.replace("sectionCard", "storeCard")
-    + f"#storeRow {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 16px; }}"
+    # (0.8 flat, Petal set 5) a plugin is a flat cell of a grid split by lines, not a card
+    + f"#storeRow {{ background: transparent; border: none; border-bottom: 1px solid {_PANE_LINE};"
+    f" border-radius: 0px; }}"
+    f'#storeRow[edge="right"] {{ border-right: 1px solid {_PANE_LINE}; }}'
     f"#storeHint {{ {pop_look.NOTE} }}"
     f"#storeName {{ {pop_look.NAME} }}"
     f"#storeTag {{ {pop_look.TAG} }}"
@@ -177,13 +182,14 @@ PAGE_STYLE = (
     f'#storeRow[dim="true"] #storeName, #storeRow[dim="true"] #storeHint, #storeRow[dim="true"] #storeWorks'
     f' {{ color: {theme.MUTED}; }}'
     f'#storeNote[tone="sign"] {{ color: {theme.WARN}; }}'
-    + f"#storeRow:hover {{ border-color: {theme.ACCENT}; }}"
+    + f"#storeRow:hover {{ background: {theme.SELECT_BG}; }}"
     f"#storeBadge {{ color: {theme.SELECT_TEXT}; background: {theme.SELECT_BG}; border: 1px solid {theme.SELECT_EDGE};"
     f" border-radius: 9px; padding: 1px 8px; font-size: 12px; font-weight: 800; }}"
-    f"#storeBanner {{ border-radius: 20px; border: 1px solid {theme.EDGE_STRONG};"
-    f" background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {theme.PANEL}, stop:1 {theme.CARD}); }}"
+    f"#storeBanner {{ border-radius: 0px; border: none; border-bottom: 1px solid {_PANE_LINE};"
+    f" background: transparent; }}"  # (0.8 flat) Featured is one flat strip
+    f"#storeTop {{ background: transparent; border: none; border-bottom: 1px solid {_PANE_LINE}; }}"
     f"#storeEyebrow {{ color: {theme.ACCENT}; font-size: 12px; font-weight: 800; letter-spacing: 1px; }}"
-    f"#storeBig {{ color: {theme.TEXT_BRIGHT}; font-size: 24px; font-weight: 800; }}"
+    f"#storeBig {{ color: {theme.TEXT_BRIGHT}; font-size: 19px; font-weight: 800; }}"
     f"#storeSection {{ color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800; }}"
     f"#storeBody {{ color: {theme.TEXT}; font-size: {pop_look.BODY_PX}px; font-weight: 600; }}"
     f"#storeNeedLabel {{ color: {theme.TEXT_BRIGHT}; font-size: {pop_look.BODY_PX}px; font-weight: 800; }}"
@@ -204,6 +210,10 @@ PAGE_STYLE = (
     + theme.APPLY_COLORS.replace("QPushButton", 'QPushButton#storePill[apply="true"]')
     + f"#storeAdded {{ color: {theme.ACCENT}; background: transparent; border: 1px solid {theme.SECTION_EDGE};"
     f" border-radius: 13px; padding: 4px 12px; font-size: {pop_look.NOTE_PX}px; font-weight: 800; }}"
+    # (Petal set 5) a grid cell's pill is the small one (28 px), its Added chip to match
+    + "#storeRow QPushButton#storePill { border-radius: 14px; padding: 0px 16px; font-size: 13px;"
+    " min-height: 26px; max-height: 26px; }"
+    "#storeRow #storeAdded { padding: 2px 10px; border-radius: 12px; }"
     f"#storeKind {{ color: {theme.LABEL}; font-size: {pop_look.NOTE_PX}px; font-weight: 700; }}"
     # (user 2026-12-02: Remove buttons are red)
     + theme.REMOVE_PILL.replace("border-radius: 15px; padding: 5px 16px;", "").replace("min-height: 20px;", "")
@@ -248,12 +258,12 @@ class StoreRow(QFrame):
 
         a11y.clickable(self, tt(plugin.name), lambda: self.page.show_details(self.plugin))
         col = QVBoxLayout(self)
-        col.setContentsMargins(16, 16, 16, 16)
-        col.setSpacing(10)
+        col.setContentsMargins(20, 12, 16, 12)
+        col.setSpacing(6)
         # (Petal pc-07 store) compact: its tile beside its name and shelf, one line about it, one pill
         top = QHBoxLayout()
-        top.setSpacing(12)
-        self.picture = small_tile(plugin, 48)
+        top.setSpacing(10)
+        self.picture = small_tile(plugin, 36)
         top.addWidget(self.picture, 0, Qt.AlignmentFlag.AlignTop)
         names = QVBoxLayout()
         names.setSpacing(1)
@@ -593,11 +603,14 @@ class PluginStorePage(QWidget):
         from sprigcast.app import icons
         from sprigcast.app.segmented import Segmented
 
-        top = QHBoxLayout()
+        self.top_bar = QFrame(self)  # (0.8 flat) the search and picks over a hairline
+        self.top_bar.setObjectName("storeTop")
+        top = self._top_box = QHBoxLayout(self.top_bar)
+        top.setContentsMargins(20, 10, 20, 10)
         top.setSpacing(12)
         self.search = QLineEdit()
         self.search.setObjectName("storeSearch")
-        self.search.setPlaceholderText(tr("Search plugins"))
+        self.search.setPlaceholderText(tt("Search Plugins"))
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("search", theme.LABEL, 16), QLineEdit.ActionPosition.LeadingPosition)
         self.search.setMinimumWidth(200)
@@ -622,22 +635,35 @@ class PluginStorePage(QWidget):
             self.banner = self._banner(pick, eyebrow)
 
         # The shelf: cards in 3 or 4 columns, as the window's width allows
-        store, sbox = _card(None)
+        # (0.8 flat, Petal set 5) "45 Plugins" as a tinted bar, the cards a flat grid split by lines
+        store = QFrame(self)
+        store.setObjectName("storeShelf")
+        store.setStyleSheet("#storeShelf { background: transparent; border: none; }")
+        sbox = QVBoxLayout(store)
+        sbox.setContentsMargins(0, 0, 0, 12)
+        sbox.setSpacing(0)
+        shelf_bar = QFrame()
+        shelf_bar.setObjectName("storeShelfBar")
+        shelf_bar.setFixedHeight(40)
+        shelf_bar.setStyleSheet(f"#storeShelfBar {{ background: {_PANE_TITLE}; border: none;"
+                                f" border-bottom: 1px solid {_PANE_LINE}; }}")
+        head = QHBoxLayout(shelf_bar)
+        head.setContentsMargins(20, 0, 20, 0)
         self.count = QLabel()
         self.count.setObjectName("storeSection")
-        head = QHBoxLayout()
         head.addWidget(self.count)
         head.addStretch(1)
         quiet = _hint(tr("Nothing here runs until you add it."))
         quiet.setWordWrap(False)
         head.addWidget(quiet)
-        sbox.addLayout(head)
+        sbox.addWidget(shelf_bar)
         self.grid = QGridLayout()
-        self.grid.setHorizontalSpacing(16)
-        self.grid.setVerticalSpacing(16)
+        self.grid.setHorizontalSpacing(0)
+        self.grid.setVerticalSpacing(0)
         self.columns = 3
         sbox.addLayout(self.grid)
         self.empty = _hint(tr("No plugins match. Try another word or category."))
+        self.empty.setContentsMargins(20, 12, 20, 0)
         self.empty.hide()
         sbox.addWidget(self.empty)
         self._sbox = sbox
@@ -653,8 +679,9 @@ class PluginStorePage(QWidget):
             sbox.addWidget(_hint(tr("Nothing in the store yet.")))
         hold_row, self.hold = pop_look.switch_row("Hold updates while live or recording", hold_on_air())
         self.hold.toggled.connect(lambda on: QSettings().setValue(HOLD_ON_AIR, on))
-        sbox.addSpacing(4)
+        sbox.addSpacing(8)
         self._hold_row = hold_row
+        hold_row.setContentsMargins(20, 0, 20, 0)
         sbox.addLayout(hold_row)
         self._count()
         if self._rows_waiting:
@@ -682,11 +709,12 @@ class PluginStorePage(QWidget):
         self.browse = QWidget()
         layout = QVBoxLayout(self.browse)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(20)
-        layout.addLayout(top)
+        layout.setSpacing(0)
+        layout.addWidget(self.top_bar)
         if self.banner is not None:
             layout.addWidget(self.banner)
         layout.addWidget(store)
+        mine.setContentsMargins(20, 12, 20, 0)
         layout.addWidget(mine)
         layout.addStretch(1)
         self.details = StoreDetails(self)
@@ -700,6 +728,7 @@ class PluginStorePage(QWidget):
     ROWS_FIRST = 1  # cards made with the page itself (it's put in its scroll in the same go)
     ROWS_PER_STEP = 2  # then this many a tick: 4 a tick were 147 ms over the fill on the PC while live (2026-11-18)
     ROW_GAP_MS = 15
+    CARD_NARROW = 230  # 3 columns only while each card keeps this much, else 2
     CARD_LEAST = 260  # 4 columns only while each card keeps this much (Petal 12-23: names and shelves on one line)
     EDGES = 100  # the shelf card's own padding, the scroll bar and the page's margins, around the grid
 
@@ -707,13 +736,13 @@ class PluginStorePage(QWidget):
         banner = QFrame(self)  # (with a parent from the start: never a window of its own, see StoreRow)
         banner.setObjectName("storeBanner")
         row = QHBoxLayout(banner)
-        row.setContentsMargins(20, 18, 24, 18)
-        row.setSpacing(22)
-        pic = picture(plugin, 150, 96)
-        pic.setFixedWidth(240)
+        row.setContentsMargins(20, 12, 20, 12)
+        row.setSpacing(18)
+        pic = picture(plugin, 80, 52)
+        pic.setFixedWidth(128)
         row.addWidget(pic)
         text = QVBoxLayout()
-        text.setSpacing(6)
+        text.setSpacing(2)
         text.addStretch(1)
         top = QLabel(tt(eyebrow).upper())
         top.setObjectName("storeEyebrow")
@@ -725,16 +754,12 @@ class PluginStorePage(QWidget):
         about.setObjectName("storeBody")
         about.setWordWrap(True)
         text.addWidget(about)
-        pills = QHBoxLayout()
-        pills.setSpacing(10)
-        more = _pill(tr("See More"), primary=True)
+        more = _pill(tr("See More"), primary=True)  # (Petal set 5) at the strip's right
+        more.setMinimumWidth(0)
         more.clicked.connect(lambda: self.show_details(plugin))
-        pills.addWidget(more)
-        pills.addStretch(1)
-        text.addSpacing(6)
-        text.addLayout(pills)
         text.addStretch(1)
         row.addLayout(text, 1)
+        row.addWidget(more, 0, Qt.AlignmentFlag.AlignVCenter)
         banner.plugin = plugin
         return banner
 
@@ -756,6 +781,8 @@ class PluginStorePage(QWidget):
         # Into the grid first, then shown: a card is in its place inside the page before it's drawn
         for n, row in enumerate(shown[start:], start):
             self.grid.addWidget(row, n // self.columns, n % self.columns)
+        for n, row in enumerate(shown):  # (0.8 flat) a line between columns, none at the pane's edge
+            _restyle(row, "edge", "right" if n % self.columns < self.columns - 1 else "none")
         keep = set(map(id, shown))
         for row in self.rows.values():
             if (id(row) in keep) != row.isVisibleTo(self):
@@ -777,11 +804,46 @@ class PluginStorePage(QWidget):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        room = self.width() - self.EDGES - 3 * self.grid.horizontalSpacing()
-        columns = 4 if room >= 4 * self.CARD_LEAST else 3
+        chat = self.shelves.buttons.get("community")
+        if chat is not None:  # (Petal set 5) a narrow window: the pick says "Chat"
+            narrow = self.window().width() < NARROW_WINDOW
+            words = tt("Chat") if narrow else tt("Chat && Community")
+            if chat.text() != words:
+                chat.setText(words)
+                self._even_picks(narrow)
+        # (Poppy, 1024 check) where the search and the picks don't fit on one line, the picks go under the search;
+        # the room is the scroll's view, not the page (a page is never narrower than its own first line)
+        from PySide6.QtWidgets import QBoxLayout, QScrollArea
+
+        view, scroll = self.width(), self.parentWidget()
+        while scroll is not None and not isinstance(scroll, QScrollArea):
+            scroll = scroll.parentWidget()
+        if scroll is not None:
+            view = scroll.viewport().width()
+        need = self.search.minimumWidth() + self.shelves.sizeHint().width() + 12 + 40
+        direction = QBoxLayout.Direction.TopToBottom if view < need else QBoxLayout.Direction.LeftToRight
+        if self._top_box.direction() != direction:
+            self._top_box.setDirection(direction)
+        room = min(self.width(), view) - self.EDGES - 3 * self.grid.horizontalSpacing()
+        # (Poppy, 1024 check: a narrow window ran the third column off the pane) 2 columns where 3 don't fit
+        columns = 4 if room >= 4 * self.CARD_LEAST else 3 if room >= 3 * self.CARD_NARROW else 2
         if columns != self.columns:
             self.columns = columns
             self._apply_filter()
+
+    def _even_picks(self, even: bool) -> None:
+        """(Petal 420) narrow: every pick as wide as the widest, its words centred, so the gaps are even; wide: each
+        as wide as its words (six even ones there would be far too wide)."""
+        from sprigcast.app.segmented import room_for_bold
+
+        buttons = list(self.shelves.buttons.values())
+        for button in buttons:
+            room_for_bold(button)
+        if even:
+            widest = max(b.minimumWidth() for b in buttons)
+            for button in buttons:
+                button.setMinimumWidth(widest)
+        self.shelves.adjustSize()
 
     def show_details(self, plugin) -> None:
         """One plugin's page, over the shelf (Back returns to it where it was)."""

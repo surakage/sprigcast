@@ -586,8 +586,10 @@ def fps_too_high(fps: int, cpu_encodes_it: bool, weak: list[str] | None = None) 
     weak = weak_now() if weak is None else weak
     if fps <= LIGHT_FPS or not cpu_encodes_it or not weak:
         return ""
-    return (f"{fps} fps is more than this PC can encode smoothly ({', '.join(weak)}, and the CPU encodes): "
-            f"{LIGHT_FPS} fps streams smoother")
+    from sprigcast.core.lang import tr
+
+    return tr("{fps} fps is more than this PC can encode smoothly ({why}, and the CPU encodes): {light} fps streams "
+              "smoother", fps=fps, why=", ".join(weak), light=LIGHT_FPS)
 
 
 def tier(facts: PcFacts) -> str:

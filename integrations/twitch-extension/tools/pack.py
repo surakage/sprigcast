@@ -131,16 +131,56 @@ def throwables() -> list[tuple[str, bytes]]:
     return files
 
 
+def fish() -> tuple[bytes, bytes, list[tuple[str, bytes]]]:
+    """Pond Cast's Dex for the You tab: fish.json ([number, name, type, rarity, real 1/0, usual cm] in number order),
+    fish-facts.json ({number: [species, lives, eats, note]} for the real fish, read only when one is opened) and each
+    fish's picture at 96 px (fish/<number>.webp, loaded only when its row is on screen)."""
+    from PySide6.QtCore import QBuffer, QIODevice, Qt
+    from PySide6.QtGui import QImage
+
+    if str(ROOT / "src") not in sys.path:
+        sys.path.insert(0, str(ROOT / "src"))
+    from sprigcast import pond_game
+
+    art = ROOT / "src" / "sprigcast" / "store" / "assets" / "pond_cast" / "fish"
+    rows, facts, files = [], {}, []
+    for number, kind, name, kind_type, rarity, real in pond_game.dex_list():
+        rows.append([number, name, kind_type, rarity, real, round(pond_game.usual_cm(kind))])
+        known = pond_game.facts_of(kind)
+        if known:
+            facts[number] = [known.get(k, "") for k in ("species", "lives", "eats", "note")]
+        image = QImage(str(art / f"{kind}.webp"))
+        if image.isNull():
+            continue  # the panel shows the fish's number in its place
+        image = image.scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, "WEBP", 80)
+        files.append((f"{number}.webp", bytes(buffer.data())))
+    dump = lambda data: json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode()  # noqa: E731
+    return dump(rows), dump(facts), files
+
+
 def pack(out: Path) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     rows = json.loads((CRITTERS / "village.json").read_text("utf-8"))
     village = [{"num": int(r[0]), "name": str(r[1]), "rarity": str(r[2])} for r in rows]
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for name in ("panel.html", "video_overlay.html", "config.html", "app.js", "config.js", "style.css"):
+        for name in ("panel.html", "component.html", "mobile.html", "video_overlay.html", "config.html", "app.js", "config.js", "style.css"):
             z.write(HERE / "frontend" / name, name)
         z.writestr("village.json", json.dumps(village, separators=(",", ":")))
+        fish_rows, fish_facts, fish_pictures = fish()
+        z.writestr("fish.json", fish_rows)
+        z.writestr("fish-facts.json", fish_facts)
+        for name, data in fish_pictures:
+            z.writestr(f"fish/{name}", data)
         for name, data in throwables():
             z.writestr(f"throws/{name}", data)
+        templates = ROOT / "src" / "sprigcast" / "store" / "assets" / "critter_memes" / "templates"
+        for row in json.loads((templates / "templates.json").read_text("utf-8")).get("templates") or []:
+            z.write(templates / row["file"], f"templates/{row['id']}.webp")  # Critter Memes' free templates (CC0)
+            if row.get("moves"):  # a film clip, only loaded once it's picked
+                z.write(templates / row["moves"], f"templates/{row['id']}-alive.webp")
         for font in ("Nunito-Regular.ttf", "Nunito-SemiBold.ttf", "Nunito-Bold.ttf", "Nunito-ExtraBold.ttf", "Nunito-Black.ttf",
                      "Nunito-OFL.txt"):  # SprigCast's font, in the weights style.css uses
             z.write(ROOT / "src" / "sprigcast" / "data" / "fonts" / font, f"fonts/{font}")

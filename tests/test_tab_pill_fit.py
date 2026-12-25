@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 
 
-def test_alerts_tabs_stay_inside_their_column(monkeypatch):
+def test_alerts_settings_stay_inside_their_column(monkeypatch):
     import keyring
     from PySide6.QtCore import QCoreApplication
     from PySide6.QtWidgets import QApplication
@@ -17,7 +17,8 @@ def test_alerts_tabs_stay_inside_their_column(monkeypatch):
     app = QApplication.instance() or QApplication([])
     monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
     QCoreApplication.setOrganizationName("SprigCastTests")
-    from sprigcast.app.settings_dialog import SettingsDialog, _FitTabs
+    from sprigcast.app import alert_list
+    from sprigcast.app.settings_dialog import SettingsDialog
     from sprigcast.app.source_preview import SampleGrab
     from sprigcast.core.source import Source
     from sprigcast.store import alerts
@@ -30,10 +31,13 @@ def test_alerts_tabs_stay_inside_their_column(monkeypatch):
         app.processEvents()
     d._steady_size()
     try:
-        tabs = d.tabs
-        assert tabs.width() <= tabs.maximumWidth()
-        for inner in [tabs, *tabs.findChildren(_FitTabs)]:
-            for i in range(inner.count()):
-                assert inner.widget(i).minimumSizeHint().width() <= tabs.maximumWidth(), inner.tabText(i)
+        # (0.8 flat) Alerts is one list now: every alert's settings fit the middle pane, never wider than it
+        assert d.tabs is None
+        for key in d._list_rows:
+            alert_list.pick(d, key)
+            for _ in range(3):
+                app.processEvents()
+            room = d._list_scroll.viewport().width()
+            assert d._list_pages[key].minimumSizeHint().width() <= room, key
     finally:
         d.close()

@@ -75,7 +75,17 @@ def test_it_shows_only_what_is_really_sent(monkeypatch):
     from sprigcast.app.extension_window import shown_parts, top_points
 
     tabs = [p[2] for p in shown_parts(_main(("chat_walkers", "text", "chat_walkers", "break_guard")).collection)]
-    assert tabs == ["Walker", "Stream", "Commands", "Boards"]  # each plugin once; a text leaf has no tab
+    # each plugin once; a text leaf has no tab; (Heather PR 2347) six groups, Walker Wins beside the walkers
+    assert tabs == ["You › Walker", "Boards", "Stream › Now", "Stream › Commands", "Boards"]
+    from sprigcast.app import extension_window
+
+    assert [extension_window.group_of(t) for t in tabs] == ["You", "Boards", "Stream", "Stream", "Boards"]
+    assert "PerksCard" in [cls for *_rest, cls in extension_window.EXTRA_PAGES]
+    # (Heather 12-24) a group with one page on takes the page's name; Break Guard alone stays "Stream"
+    words = extension_window.tab_words
+    assert words([("", "", "You › Dex", ""), ("", "", "Stream › Now", "")]) == [("Home", "Home"), ("Stream", "Stream"), ("You", "Dex")]
+    assert words([("", "", "You › Dex", ""), ("", "", "You › Walker", ""), ("", "", "Stream › Punish", "")]) == \
+        [("Home", "Home"), ("Stream", "Punish"), ("You", "You")]
     assert top_points() == [("CozyFern", 12480)]
     _bot(monkeypatch)
     assert shown_parts(_main().collection) == [] and top_points() == []  # points off: no board, nothing made up
@@ -113,3 +123,24 @@ def test_new_kinds_get_their_rows(monkeypatch):
     data["games"] = {"enabled": True}
     assert ("Biggest Wins", "This month's biggest points-game wins, by name", "Boards", "cup") in \
         extension_window.shown_parts(_main().collection)
+
+
+def test_fishing_book_row_and_memes_only_with_pictures(monkeypatch):
+    """(Heather PR 2383) Pond Cast's Fish page under You; Critter Memes' row only when the extension shows its tab."""
+    import types
+
+    _app()
+    _bot(monkeypatch)
+    from sprigcast.app import extension_window
+
+    monkeypatch.setattr(ext, "KINDS", (*ext.KINDS, "pond_cast", "critter_memes"))
+    menus = {"pics": []}
+    fake = types.SimpleNamespace(menu=lambda s: {"cam": False, "templates": [], "critters": False, **menus})
+    monkeypatch.setattr(ext, "_loaded", lambda kind: fake if kind == "critter_memes" else None)
+    parts = extension_window.shown_parts(_main(("pond_cast", "critter_memes")).collection)
+    assert [p[2] for p in parts] == ["Boards", "You › Fish"] and parts[1][0] == "Fishing Book"
+    menus["pics"] = [["my:1", "Me"]]
+    parts = extension_window.shown_parts(_main(("pond_cast", "critter_memes")).collection)
+    assert [p[2] for p in parts] == ["Boards", "You › Fish", "Spend › Memes"]
+    assert extension_window.tab_words(parts) == [("Home", "Home"), ("Spend", "Memes"), ("You", "Fish"),
+                                                 ("Boards", "Boards")]

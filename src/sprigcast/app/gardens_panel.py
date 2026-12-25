@@ -8,7 +8,7 @@ gardens and paths in one drop-down, two columns.
     + New Garden…                            | ⚡ Set Up for This PC
     ↓ Import      File · OBS · Streamlabs ›  | + New Path…
     ⌕ Missing Files…             All There   | ↓ Import or Export ›
-                                             |   Paths Lock While You're Live
+                                             |   Paths lock while you're live.
 
 A row's ✎ renames it where it is, its ⋯ opens Duplicate, Export, Earlier Versions, Show File and Remove beside the panel.
 The ≡ menu bar's Gardens and Paths menus stay as they are. Every change goes through GardenControl, as before."""
@@ -28,16 +28,20 @@ from sprigcast.app.terms import COLLECTION, COLLECTIONS, PROFILE, PROFILES, cap
 if TYPE_CHECKING:
     from sprigcast.app.gardens_menu import GardenControl
 
-ROW_TALL = 40
+ROW_TALL = 34  # (0.8 flat, Petal pc-08 set 2) flat menu rows
 COLUMN_WIDE = 330
+BAR_TALL = 36  # a column's tinted title bar
+EDGE_LEFT = 14  # the bar's words and the foot rows' icons: one left edge
+NAME_LEFT = 38  # names, after the foot rows' icon column
 
 
 class _Missing(QObject):
     done = Signal(int)
 
 
-def _menu_row_style(name: str) -> str:
-    return (f"#{name} {{ background: transparent; border-radius: 10px; }}"
+def _menu_row_style(name: str, current: bool = False) -> str:
+    """(0.8 flat) a flat line edge to edge: the one in use raised, the one under the mouse in the gray pick."""
+    return (f"#{name} {{ background: {theme.RAISED if current else 'transparent'}; border: none; border-radius: 0px; }}"
             f"#{name}:hover {{ background: {theme.SELECT_BG}; }}")
 
 
@@ -48,17 +52,17 @@ class GardenRow(QFrame):
         super().__init__()
         self.panel, self.kind, self.entry, self.current = panel, kind, entry, current
         self.setObjectName("gardenRow")
-        self.setStyleSheet(_menu_row_style("gardenRow"))
+        self.setStyleSheet(_menu_row_style("gardenRow", current))
         self.setFixedHeight(ROW_TALL)
         self.setEnabled(not locked or current)
         if not locked or current:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
         row = QHBoxLayout(self)
-        row.setContentsMargins(38, 0, 8, 0)
+        row.setContentsMargins(NAME_LEFT, 0, 8, 0)
         row.setSpacing(10)
         self.name = QLabel(entry.name)
-        weight = 800 if current else 600
-        self.name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: {weight}; font-size: 15px; background: transparent;")
+        weight = 700 if current else 600
+        self.name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: {weight}; font-size: 14px; background: transparent;")
         self.name.setMinimumWidth(40)
         row.addWidget(self.name, 1)
         self.edit = QLineEdit(entry.name)
@@ -78,7 +82,7 @@ class GardenRow(QFrame):
         self.tick = QLabel("✓" if current else "")
         self.tick.setFixedSize(30, 30)
         self.tick.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.tick.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 900; font-size: 15px; background: transparent;")
+        self.tick.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 900; font-size: 14px; background: transparent;")
         row.addWidget(self.tick)
         self._hover(False)
 
@@ -89,7 +93,7 @@ class GardenRow(QFrame):
         button.setToolTip(tt(tip))
         button.setAccessibleName(f"{tt(tip)} {self.entry.name}")
         if tile:  # (Petal) a yellow tile, like Rename everywhere else
-            button.setIcon(icons.tile_icon(icon, "yellow", 26))
+            button.setIcon(icons.press_tile_icon(icon, "yellow", 26))
             button.setIconSize(button.size() - button.size() / 8)
             button.setStyleSheet(theme.BARE_ICON_STYLE)
         else:  # ⋯, drawn as words: crisp at every scale
@@ -159,21 +163,21 @@ class FootRow(QFrame):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.act = None
         row = QHBoxLayout(self)
-        row.setContentsMargins(12, 0, 12, 0)
-        row.setSpacing(10)
+        row.setContentsMargins(EDGE_LEFT, 0, EDGE_LEFT, 0)
+        row.setSpacing(NAME_LEFT - EDGE_LEFT - 18)
         mark = QLabel()
         ink = colour or theme.MUTED
         from sprigcast.app import icon_pack
 
-        mark.setPixmap(icons.icon(f"pack:{icon}" if icon in icon_pack.PATHS else icon, ink, 17).pixmap(17, 17))
+        mark.setPixmap(icons.icon(f"pack:{icon}" if icon in icon_pack.PATHS else icon, ink, 16).pixmap(16, 16))
         mark.setStyleSheet("background: transparent;")
         mark.setFixedWidth(18)
         row.addWidget(mark)
         self.words = QLabel(tt(words))
-        self.words.setStyleSheet(f"color: {colour or theme.TEXT_BRIGHT}; font-weight: 700; font-size: 15px; background: transparent;")
+        self.words.setStyleSheet(f"color: {colour or theme.TEXT_BRIGHT}; font-weight: 600; font-size: 14px; background: transparent;")
         row.addWidget(self.words, 1)
         self.note = QLabel(tt(note) if note else "")
-        self.note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 13px; background: transparent;")
+        self.note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 12px; background: transparent;")
         row.addWidget(self.note)
         if more:
             arrow = QLabel("›")
@@ -187,23 +191,19 @@ class FootRow(QFrame):
 
 
 class _Line(QWidget):
-    """A hairline between the rows and the foot (and between the columns, standing)."""
+    """(0.8 flat) a 1 px line edge to edge between the rows and the foot (and between the columns, standing)."""
 
     def __init__(self, standing: bool = False):
         super().__init__()
         self.standing = standing
         if standing:
-            self.setFixedWidth(9)
+            self.setFixedWidth(1)
         else:
-            self.setFixedHeight(9)
+            self.setFixedHeight(1)
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
-        p.setPen(QColor(theme.EDGE))
-        if self.standing:
-            p.drawLine(4, 0, 4, self.height())
-        else:
-            p.drawLine(6, 4, self.width() - 6, 4)
+        p.fillRect(self.rect(), QColor(theme.PANE_LINE))
         p.end()
 
 
@@ -219,8 +219,8 @@ class GardensPanel(QWidget):
         self.rows: dict[str, list[GardenRow]] = {"garden": [], "path": []}
         self.foots: dict[str, FootRow] = {}
         both = QHBoxLayout(self)
-        both.setContentsMargins(6, 6, 6, 6)
-        both.setSpacing(4)
+        both.setContentsMargins(0, 0, 0, 0)  # (0.8 flat) bars and lines reach the panel's edge
+        both.setSpacing(0)
         both.addWidget(self._column("garden"))
         both.addWidget(_Line(standing=True))
         both.addWidget(self._column("path"))
@@ -234,29 +234,25 @@ class GardensPanel(QWidget):
         column.setFixedWidth(COLUMN_WIDE)
         col = QVBoxLayout(column)
         col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(2)
-        head = QHBoxLayout()
-        head.setContentsMargins(12, 6, 12, 6)
+        col.setSpacing(0)
+        # (0.8 flat, Petal pc-08 set 2) a tinted title bar: the name, then what it holds, over a line
+        bar = QFrame()
+        bar.setObjectName("gardensBar")
+        corner = "top-left" if kind == "garden" else "top-right"  # the menu's own round corner
+        bar.setStyleSheet(f"#gardensBar {{ background: {theme.PANE_TITLE}; border: none; border-bottom: 1px solid"
+                          f" {theme.PANE_LINE}; border-{corner}-radius: 11px; }}")
+        bar.setFixedHeight(BAR_TALL)
+        head = QHBoxLayout(bar)
+        head.setContentsMargins(EDGE_LEFT, 0, EDGE_LEFT, 0)
         head.setSpacing(8)
-        mark = QLabel()
-        if kind == "garden":
-            from sprigcast.app.gardens_menu import herb_icon
-
-            mark.setPixmap(herb_icon(15, 20).pixmap(20, 20))
-        else:
-            from sprigcast.app.gardens_menu import path_icon
-
-            mark.setPixmap(path_icon(20).pixmap(20, 20))
-        mark.setStyleSheet("background: transparent;")
-        head.addWidget(mark)
-        title = QLabel(cap(COLLECTIONS if kind == "garden" else PROFILES).upper())
-        title.setStyleSheet(f"color: {theme.LABEL}; font-weight: 800; font-size: 13px; letter-spacing: 1.5px; background: transparent;")
+        title = QLabel(cap(COLLECTIONS if kind == "garden" else PROFILES))
+        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px; background: transparent;")
         head.addWidget(title)
-        head.addStretch(1)
         what = QLabel(tt("Your Blooms and Sprigs" if kind == "garden" else "Places and Quality"))
-        what.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 13px; background: transparent;")
+        what.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 12px; background: transparent;")
         head.addWidget(what)
-        col.addLayout(head)
+        head.addStretch(1)
+        col.addWidget(bar)
         entries = shelf.gardens() if kind == "garden" else shelf.paths()
         current = (shelf.garden() if kind == "garden" else shelf.path()).id
         locked = kind == "path" and self.control.busy()
@@ -279,11 +275,12 @@ class GardensPanel(QWidget):
             self._foot(col, "new_path", "add", tr("New {value}…", value=cap(PROFILE)), lambda _r: self._later(
                 lambda: self.control._ask_new("path", copy=False)))
             self._foot(col, "path_io", "in", "Import or Export", self._path_io, more=True)
-            note = QLabel(tt("{value} Lock While You're Live", value=cap(PROFILES)))
-            note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 13px; background: transparent;"
-                               " padding: 6px 12px 4px 12px;")
+            note = QLabel(tr("{value} lock while you're live.", value=cap(PROFILES)))  # (Petal) hints are sentences
+            note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 12px; background: transparent;"
+                               f" padding: 8px {EDGE_LEFT}px 6px {EDGE_LEFT}px;")
             col.addWidget(note)
         col.addStretch(1)
+        col.addSpacing(6)  # the last row's pick stays clear of the menu's round bottom corners
         return column
 
     def _foot(self, col, key: str, icon: str, words: str, act, note: str = "", more: bool = False,
@@ -433,6 +430,10 @@ class GardensPanel(QWidget):
 def fill(control: GardenControl, menu) -> GardensPanel:
     """The chip's menu holds the panel alone."""
     menu.clear()
+    # (0.8 flat, Petal's flat menu rule) one panel with one edge, radius 12: no padding, so the bars reach its edge
+    flat = "QMenu { padding: 0px; border-radius: 12px; }"
+    if flat not in menu.styleSheet():
+        menu.setStyleSheet(menu.styleSheet() + flat)
     panel = GardensPanel(control, menu)
     action = QWidgetAction(menu)
     action.setDefaultWidget(panel)

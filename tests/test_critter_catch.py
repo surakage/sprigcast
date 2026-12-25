@@ -54,6 +54,7 @@ def cc(tmp_path, monkeypatch):
     module._SETTINGS.clear()
     module._SETTINGS.update(module.CritterCatchSource.defaults)
     module._SETTINGS["migrations"] = False  # (a random Migration would change the waits; its own test turns it on)
+    module._SETTINGS["levels"] = False  # (a rolled level would change the lines and the odds; its own tests turn it on)
     module._SEEN[:] = [-1, None]
     FEED.clear()
     calls = []
@@ -69,6 +70,16 @@ def cc(tmp_path, monkeypatch):
     FEED.clear()
     plugin_store.remove(tmp_path / "plugins", "critter_catch")
     assert "critter_catch" not in known_kinds()
+
+
+def plain() -> str:
+    """A critter that still has only the 26 standing pictures (no "stand" loop of its own, so no turn before a bolt).
+    Each rebuilt critter gains one; once all 151 have, the tests that ask for this want the new moves instead."""
+    from sprigcast import critter_stage
+
+    critter_stage.info("-")
+    return next(name for name, known in sorted(critter_stage._INDEX.items())
+                if name != "-" and not name.startswith("basket-") and "stand" not in dict(known["actions"]))
 
 
 def said(cc, now=float("inf")):
@@ -451,6 +462,7 @@ def test_just_the_critter_breathes_blinks_and_calls(cc, monkeypatch):
     clock = [70.0]
     monkeypatch.setattr(cc.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(cc, "_standing", lambda now: int(now))
+    monkeypatch.setattr(cc, "_stand", lambda art, now: None)  # (its own standing loop has its own test below)
     source = create_source("critter_catch", "cc-1", dict(s))
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
     cc.STATE.moves = []
@@ -476,10 +488,52 @@ def test_waiting_it_mostly_breathes_and_once_a_round_looks_about_and_blinks(cc):
     assert film.count("idle") == 26
 
 
+def test_a_critter_with_a_standing_film_of_its_own_plays_it_as_one_loop_from_where_its_last_move_ended(cc, monkeypatch):
+    # (user 2026-12-24, of eight breathing pictures shown over 2.2 s: "the idle animation, looks robotic")
+    assert cc._stand(plain(), 5.0) is None  # the 26 idle pictures only
+    known = {"actions": [["idle", 26], ["run", 16], ["stand", 72]]}
+    monkeypatch.setattr(cc.critter_stage, "info", lambda name: known)
+    monkeypatch.setattr(cc.STATE, "still", 10.0)
+    assert [cc._stand("pilfurr", 10.0 + i / cc.IDLE_FPS + 0.001) for i in (0, 1, 2, 71, 72)] == [0, 1, 2, 71, 0]
+    assert cc._stand("pilfurr", 3.0) == 0  # (a clock behind the move's end)
+    assert cc._pose(("pilfurr",), (), now=10.51).act == ("stand", 6)
+    monkeypatch.setattr(cc.motion, "_light", [True])  # Light plug-in motion: every other picture
+    assert [cc._stand("pilfurr", 10.0 + i / cc.IDLE_FPS + 0.001) for i in range(5)] == [0, 0, 2, 2, 4]
+
+
+def test_a_rebuilt_critter_that_bolts_from_standing_turns_first(cc):
+    # (user 2026-12-24: "update the running, escape and other animation for critter catch")
+    pose = cc._Pose()
+    cc._scurry(pose, 0.0, True)
+    assert pose.act == ("look", 8) and pose.critter[0] == 0
+    cc._scurry(pose, cc.TURN_S - 0.001, True)
+    assert pose.act == ("look", 14)
+    cc._scurry(pose, cc.TURN_S, True)
+    assert pose.act == ("run", 0)
+    cc._scurry(pose, 0.0)
+    assert pose.act == ("run", 0)  # a flat one's look doesn't end turned: it just runs
+
+
+def test_only_critter_catch_reads_a_films_standing_loop(cc):
+    """(Violet 2026-12-24) Acorn Toss holds five films at once and draws no "stand": it mustn't pay for it."""
+    import time
+
+    stage = cc.critter_stage
+    if not any(move == "stand" for move, _n in stage.info("pilfurr")["actions"]):
+        return
+    plain, whole = stage.film("pilfurr"), stage.film("pilfurr", stand=True)
+    assert plain is not whole and "stand" not in plain.first and whole.count("stand") == 72
+    until = time.monotonic() + 20
+    while not (plain.done and whole.done) and time.monotonic() < until:
+        time.sleep(0.05)
+    assert len(plain.pictures) == 116 and len(whole.pictures) == 188 and plain.bytes < whole.bytes * 0.7
+    stage.rest()
+
+
 def test_every_moment_of_every_move_has_its_picture(cc):
     """Each move, start to end: the film has the picture asked for, and nothing leaves the stage's right edge."""
-    card = ("moplet", False, "A wild Moplet", "Uncommon · Moss", "uncommon", 0.5, True)
-    critter = dict(cc.critter_stage.info("moplet")["actions"])
+    card = (plain(), False, "A wild Moplet", "Uncommon · Moss", "uncommon", 0.5, True)
+    critter = dict(cc.critter_stage.info(card[0])["actions"])
     basket = dict(cc.critter_stage.info("basket-jar")["actions"])
     used, baskets = set(), set()
     for look in ("critter", "card"):
@@ -655,7 +709,8 @@ def test_every_critter_and_basket_has_its_stage_film():
     assert set(files) == set(index)
     moves = {name: dict(known["actions"]) for name, known in index.items()}
     for name, had in moves.items():
-        assert had == moves["basket-jar" if name in baskets else "moplet"], name
+        had = {move: count for move, count in had.items() if move != "stand"}  # (a rebuilt critter's own, critter_catch._stand)
+        assert had == moves["basket-jar" if name in baskets else plain()], name
         assert files[name] < (300 if name in baskets else 240) * 1024, f"{name}'s film is too big"
     assert sum(files.values()) < 20e6
 
@@ -731,7 +786,7 @@ def test_after_a_move_it_never_starts_halfway_through_a_look(cc):
 
 
 def test_the_words_over_the_stage_come_at_their_moment_and_are_never_cut_short(cc):
-    card = ("moplet", False, "A wild Moplet", "Common · Moss", "common", 0.5, False)
+    card = (plain(), False, "A wild Moplet", "Common · Moss", "common", 0.5, False)
     cc.STATE.look = "card"
     for result, word in (("caught", "Caught!"), ("missed", "Broke free!"), ("fled", "It ran off!")):
         length = cc._move_length("throw", result)
@@ -935,7 +990,8 @@ def test_films_nobody_draws_are_let_go_by_themselves(monkeypatch):
 
     from sprigcast import critter_stage
 
-    critter_stage.rest()
+    critter_stage.rest()  # (every film: an earlier test's pretend clock can leave one "used" in the future)
+    assert critter_stage.held() == 0
     for t in critter_stage._WATCH:
         t.cancel()
     critter_stage._WATCH.clear()
@@ -951,6 +1007,86 @@ def test_films_nobody_draws_are_let_go_by_themselves(monkeypatch):
     end = time.monotonic() + 5
     while critter_stage.held() and time.monotonic() < end:
         time.sleep(0.05)
-    assert critter_stage.held() == 0
+    assert critter_stage.held() == 0, [(k, f.done, time.monotonic() - f.used) for k, f in critter_stage._FILMS.items()] + [critter_stage._WATCH, critter_stage.QUIET_S]
     time.sleep(0.5)
     assert not (critter_stage._WATCH and critter_stage._WATCH[0].is_alive())  # nothing kept, nothing ticking
+
+
+def test_critters_turn_up_at_levels_by_how_grown_they_are(cc):
+    """(user 2026-12-24) "caught at different levels not just level 1": Sprouts low, Elders high, a Guardian 50."""
+    rng = random.Random(3)
+    for critter in cc.village():
+        low, high = cc.level_range(critter)
+        rolls = [cc.roll_level(critter, rng) for _ in range(40)]
+        assert low <= min(rolls) and max(rolls) <= high
+    sprout, elder = cc.find("Moplet"), next(c for c in cc.village() if c.stage == "Elder")
+    # ("each as different levels to evolve not set one specific level") Moplet grows at 16, Mosslow at 36
+    assert cc.level_range(sprout) == (2, 15) and cc.level_range(cc.find("Mosslow")) == (16, 35)
+    assert cc.level_range(elder) == (36, 48) and elder.name == "Grandbough"
+    assert cc.level_range(cc.find("Dandelet")) == (2, 11) and cc.level_range(cc.find("Puffpaw")) == (12, 32)
+    from sprigcast import critter_growth
+
+    by_num = {c.num: c for c in cc.village()}
+    for num, at in critter_growth.GROWS.items():  # a wild one is never past its own growing, nor under the last
+        grown = by_num[num + 1]
+        assert cc.level_range(by_num[num])[1] == at - 1 and cc.level_range(grown)[0] == at
+        assert (by_num[num].stage, grown.stage) in (("Sprout", "Bloomed"), ("Bloomed", "Elder"))
+    assert all(low <= high for low, high in map(cc.level_range, cc.village()))
+    assert cc.level_range(next(c for c in cc.village() if c.rarity == "guardian")) == (50, 50)
+    many = [cc.roll_level(elder, rng) for _ in range(2000)]
+    assert sum(v < 43 for v in many) > sum(v >= 43 for v in many) * 2  # high levels are the finds
+    s = {**cc._SETTINGS, "levels": True}
+    cc.STATE.live = True
+    visit = cc.spawn(s, 0.0, sprout, rng=random.Random(2))
+    assert 2 <= visit.level <= 15
+    assert cc.card_now(s, 1.0)[3].endswith(f" · Lv {visit.level}")
+    assert f"(Uncommon, Lv {visit.level})" in said(cc)[-1]
+    assert cc.extension_view(1.0, 1000.0, s)["level"] == visit.level
+    assert "levels" not in cc.CritterCatchSource.defaults  # (user 2026-12-24 "Levels should be set n can't change")
+    shown = [k for _title, keys in cc.CritterCatchSource.cards + cc.CritterCatchSource.steps for k in keys]
+    assert "levels" not in shown
+
+
+def test_a_higher_level_is_harder_and_a_better_basket_helps(cc):
+    """"some are easier to catch with the basic, while other are harder ... not impossible but harder and would
+    need to use a better basket": each level over a Basket's comfort takes 3% off, never under a quarter."""
+    s = {**cc._SETTINGS, "levels": True}
+    elder = next(c for c in cc.village() if c.stage == "Elder")  # rate 15
+    assert cc.chance(elder, "jar", False, s, 15) == 15.0  # at its comfort: as before
+    assert cc.chance(elder, "jar", False, s, 30) == pytest.approx(15 * 0.55, abs=0.06)
+    assert cc.chance(elder, "jar", False, s, 45) == pytest.approx(15 * 0.25, abs=0.06)  # the floor: never impossible
+    assert cc.chance(elder, "honey", False, s, 30) == 22.5  # the Honey Basket holds 30 with no trouble
+    assert cc.chance(elder, "honey", False, s, 45) == pytest.approx(22.5 * 0.55, abs=0.06)
+    assert cc.chance(elder, "moon", False, s, 45) == 37.5  # the Moon Basket holds any
+    assert cc.chance(elder, "jar", False, s, 45) < cc.chance(elder, "honey", False, s, 45) < cc.chance(elder, "moon", False, s, 45)
+    assert cc.chance(elder, "jar", False, {**s, "levels": False}, 45) == 15.0  # off: today's odds
+    guardian = next(c for c in cc.village() if c.rarity == "guardian")
+    assert cc.chance(guardian, "jar", False, s, 50) >= 1.0
+    sprout = cc.find("Moplet")
+    assert cc.chance(sprout, "jar", False, s, 15) == cc.chance(sprout, "jar", False, s, 2) == 35.0  # Moplet is always easy
+
+
+def test_a_catch_keeps_its_level_and_a_stronger_one_can_be_caught_again(cc):
+    s = {**cc._SETTINGS, "levels": True}
+    heard = []
+    cc.ON_CATCH.append(lambda *a: heard.append(a))
+    cc.ON_CATCH.append(lambda *a: 1 / 0)  # another part's trouble never loses the catch
+    try:
+        moplet = cc.find("Moplet")
+        cc.spawn(s, 0.0, moplet).level = 5
+        assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=True, rng=Rolls([0.0])) == "caught"
+        assert "Fern caught Moplet Lv 5 with a Basket!" in " ".join(said(cc))
+        assert cc.kept_level(cc.JOURNAL.keepers["twitch:1"], moplet.num) == 5
+        assert heard == [("twitch:1", "Fern", moplet, False, 5)]
+        cc.STATE = cc.State()
+        cc.spawn(s, 100.0, moplet).level = 4  # no stronger than theirs: it's in their Field Journal
+        assert cc.throw(s, "twitch:1", "Fern", "jar", 101.0, paid=True, rng=Rolls([0.0])) == "have it"
+        cc.STATE = cc.State()
+        cc.spawn(s, 200.0, moplet).level = 9  # a stronger one: worth a Basket, the count stays
+        assert cc.throw(s, "twitch:1", "Fern", "jar", 201.0, paid=True, rng=Rolls([0.0])) == "caught"
+        keeper = cc.JOURNAL.keepers["twitch:1"]
+        assert cc.kept_level(keeper, moplet.num) == 9 and cc.JOURNAL.count(keeper) == 1
+        assert heard[-1][-1] == 9
+        assert cc.Journal(cc.JOURNAL.path).keepers["twitch:1"]["lv"] == {str(moplet.num): 9}  # saved
+    finally:
+        cc.ON_CATCH.clear()

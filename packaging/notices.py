@@ -46,11 +46,19 @@ EXTRA = [
      "Word Bloom's words come from SCOWL 2020.12.07 (Copyright 2000-2018 by Kevin Atkinson and others). The "
      "full notice is NOTICE.txt beside the word list in the plugin store's assets/word_bloom folder. Source: "
      "http://wordlist.aspell.net/"),
+    ("Free meme templates (Critter Memes plugin)", "CC0 or public domain",
+     "Old paintings, prints and photos from Wikimedia Commons, cut and made smaller. Each one's artist, licence and "
+     "source is in NOTICE.txt beside them, in the plugin store's assets/critter_memes/templates folder. "
+     "https://commons.wikimedia.org/"),
     ("Open Trivia Database questions (Canopy Quiz plugin)", "CC BY-SA 4.0",
      "Not shipped with SprigCast: Canopy Quiz fetches its questions from the Open Trivia Database "
      "(https://opentdb.com) while it runs and keeps them on your PC. The questions are by the database's "
      "contributors, used under Creative Commons Attribution-ShareAlike 4.0 "
      "(https://creativecommons.org/licenses/by-sa/4.0/), and credited on the quiz board."),
+    ("WordNet 3.0 (Letter Race plugin)", "WordNet license (permissive, keep the notice)",
+     "Letter Race's lists of right answers are made from WordNet 3.0 (Copyright 2006 by Princeton University. All "
+     "rights reserved). The full notice is NOTICE.txt beside the lists in the plugin store's assets/letter_race "
+     "folder. Source: https://wordnet.princeton.edu/"),
     ("adb (Android platform-tools)", "Apache 2.0 / Android SDK terms",
      "Not shipped with SprigCast: downloaded from Google on request, for Android Screen, into SprigCast's app "
      "data with Google's NOTICE.txt beside it. It runs as a separate program. Terms: "

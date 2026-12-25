@@ -295,7 +295,7 @@ class BetweenBloomsDialog(CardDialog):
         foot.setSpacing(8)
         # Icon only, the green tile alone (user 2026-12-02: saves room); its words are the tooltip
         add = self.add_button = QPushButton()
-        add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 32))
+        add.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], 32))
         add.setIconSize(QSize(32, 32))
         add.setFixedSize(36, 36)
         add.setStyleSheet(theme.BARE_ICON_STYLE)

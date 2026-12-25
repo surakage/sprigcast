@@ -17,9 +17,10 @@ from sprigcast.word_bloom_sound import RATE, _hiss, _note, _stereo
 
 log = logging.getLogger(__name__)
 
-NAMES = ("pick", "open", "tick", "right", "nobody", "round", "over")
+NAMES = ("pick", "open", "tick", "right", "nobody", "round", "over", "acorn", "final", "buzz", "wrong")
 LABELS = {"pick": "Tile Picked", "open": "Answers Open", "tick": "Last 5 Seconds", "right": "Somebody Got It",
-          "nobody": "Nobody Got It", "round": "New Round", "over": "Game Over"}
+          "nobody": "Nobody Got It", "round": "New Round", "over": "Game Over", "acorn": "Golden Acorn",
+          "final": "Final Bloom", "buzz": "Buzzed In", "wrong": "Wrong Answer"}
 
 _LOCK = threading.Lock()
 _SFX: dict[str, np.ndarray] = {}
@@ -63,6 +64,28 @@ def make(name: str) -> np.ndarray:
         _note(buf, G4 / 2, 0.0, 1.2, 0.14, shape="round")
         for at, f in ((0.25, C5), (0.42, E5), (0.6, G5), (0.78, C6)):
             _note(buf, f, at, 0.6, 0.15)
+    elif name == "acorn":  # a Golden Acorn: a sparkling run down and back up, bell-like
+        buf = room(1.4)
+        for i, f in enumerate((C6, G5, E5, C5, E5, G5, C6, E6)):
+            _note(buf, f, i * 0.07, 0.45, 0.13, shape="keys")
+        _note(buf, C4, 0.0, 1.1, 0.12, shape="round")
+    elif name == "final":  # Final Bloom: slow, low and wide, two long chords
+        buf = room(2.0)
+        for f in (C4 / 2, G4 / 2):
+            _note(buf, f, 0.0, 1.9, 0.16, shape="round")
+        for f in (C5, E5, G5):
+            _note(buf, f, 0.1, 0.9, 0.09, shape="keys")
+        for f in (D5, F5, A5):
+            _note(buf, f, 0.8, 1.15, 0.09, shape="keys")
+    elif name == "buzz":  # Contestants: someone buzzed in, a bright woody double knock
+        buf = room(0.45)
+        _note(buf, 220.0, 0.0, 0.12, 0.2, shape="round")
+        _note(buf, A5, 0.0, 0.16, 0.12)
+        _note(buf, E6, 0.08, 0.3, 0.1)
+    elif name == "wrong":  # a contestant's wrong answer: one low, soft thud and a falling note
+        buf = room(0.6)
+        _note(buf, 147.0, 0.0, 0.3, 0.2, shape="round")
+        _note(buf, E4, 0.05, 0.45, 0.1, shape="keys")
     else:  # "over": a little fanfare
         buf = room(2.0)
         for at, f in ((0.0, C5), (0.13, E5), (0.26, G5), (0.42, C6)):

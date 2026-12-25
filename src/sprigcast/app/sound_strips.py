@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
+from sprigcast.app.level_box import LevelBox
 from sprigcast.app.sound_card import (  # the garden's sound types: these change in place
     GROUP_COLOURS,
     GROUPS,
@@ -52,7 +53,11 @@ LOW, HIGH = -60.0, 12.0  # the fader's range, as on the Tune page
 NAME_PX, NAME_LEAST_PX = 12, 10  # a strip's name, and as small as it goes before "…"
 STRIP_W, STRIP_H = 116, 220  # (Dew's sweep 44) wide enough for most names whole
 STRIP_WIDE = 164  # as wide as a strip grows for a long name, or to share the card's room
-ROW_W, ROW_GAP, ROW_MOST = 210, 8, 110  # Rows: a column's least width, the gap, and as tall as a lone row grows
+# Rows (0.8 flat, Petal pc-08: "a low pane of fader rows"): one line per sound, a column's least width, the gap
+# between lines, and as tall as a line grows; ROWS_SHOWN lines are the pane's least height
+ROW_W, ROW_GAP, ROW_MOST, ROW_LINE, ROWS_SHOWN = 330, 4, 36, 32, 3
+COLUMN_GAP = 25  # between columns of lines, a hairline in its middle
+ROW_NAME_W = 132  # a line's name column: most names whole, the rest end in "…"
 STRIP_SIDE = 6  # a strip's left and right inner edge (8 cut "Desktop audio" to "Desktop a…")
 MEDIA_TICK_MS, MEDIA_READ_S, MEDIA_IDLE_S = 250, 1.5, 3.0  # a sound file's line: moved, read playing, read idle
 # (user 2026-12-16 "scaled for smaller screen ... so that everything is visible") a short window: the same strips with
@@ -63,8 +68,10 @@ STRIPS_AT_ONCE = 4  # new strips made in one turn of the event loop (a garden sw
 PAUSE_INK = "#e0901c"  # Live's paused amber (live_stage.PAUSED_INK): a sound file's Pause
 BUTTON_PX, ICON_PX = 28, 16  # the round mute and gear buttons, and their icons
 FOLD_KEY = "build/sound_strips_open"
+PANE_MARGINS, SHORT_MARGINS = (14, 7, 12, 10), (12, 5, 10, 8)  # round the pane's rows; its title sits in the tinted bar
 SHOW_KEY = "build/sound_strips_show"  # "all" or "here" (this bloom): the chip you last picked
 LOOK_KEY = "build/sound_look"  # "faders" (upright strips) or "rows" (a grid of lying ones)
+DEFAULT_LOOK = "rows"  # (0.8, Petal pc-08) a low pane of fader lines until you pick Faders
 QUIET_KEY = "build/sound_quiet"  # muted sounds and ones turned all the way down show too
 TYPE_KEY = "build/sound_strips_type"  # "" (all types) or a group: the type you last picked
 
@@ -73,6 +80,8 @@ def group_colour(group: str) -> str:
     """The same colour a type has on Live's Sound card."""
     return theme.ink_on(GROUP_COLOURS.get(group, theme.MUTED), theme.RAISED, theme.INK_DOT)  # light: its darker twin
 
+
+KIND_ICON_W = 9 + 31 + 9 + 2  # the type pill as an icon: its padding, the icon with its chevron, its edges
 
 class Fader(QWidget):
     """An upright level bar with a round knob for the volume: drag it (or click the bar) to set it,
@@ -362,9 +371,9 @@ class Strip(QFrame):
         col.addWidget(self.tag)
         # (user 2026-12-04 "place the db up the slider to show instead of being bare") the level in a small chip
         # over the slider
-        self.db = QLabel()
-        self.db.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.db.setStyleSheet(_db_chip(False))
+        # (0.8 flat, Petal pc-08) the level is a number box with dB outside, as on the Sound window: type it in
+        self.db = LevelBox(sound.volume_db, small=True)
+        self.db.valueChanged.connect(self._typed)
         chip_row = self.chip_row = QHBoxLayout()
         chip_row.setContentsMargins(0, 2, 0, 0)
         chip_row.addStretch(1)
@@ -402,7 +411,7 @@ class Strip(QFrame):
         self.filters.clicked.connect(lambda: (self.on_filters or self.on_open)(self.sound_id))
         more = self.more = QPushButton()
         # Settings' own orange gear tile, as on Live's Sound card (one colour per job)
-        more.setIcon(icons.tile_icon("gear", theme.TOOL_TILES["settings"], BUTTON_PX - 2))
+        more.setIcon(icons.press_tile_icon("gear", theme.TOOL_TILES["settings"], BUTTON_PX - 2))
         more.setIconSize(QSize(BUTTON_PX - 2, BUTTON_PX - 2))
         more.setFixedSize(BUTTON_PX, BUTTON_PX)
         more.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -431,6 +440,15 @@ class Strip(QFrame):
         if getattr(self, "_selected", None) == on:
             return  # a new stylesheet re-polishes the whole strip: only when the ring really changes
         self._selected = on
+        self._style()
+
+    def _style(self) -> None:
+        on = bool(getattr(self, "_selected", False))
+        if getattr(self, "in_grid", False):  # (0.8) a flat line: no card, the pick raised with its edge
+            self.setStyleSheet(f"#soundStrip {{ background: {theme.SELECT_BG if on else 'transparent'};"
+                               f" border: 1px solid {theme.ACCENT if on else 'transparent'}; border-radius: 6px; }}"
+                               f"#soundStrip:hover {{ background: {theme.SELECT_BG if on else theme.RAISED}; }}")
+            return
         edge = theme.ACCENT if on else theme.CARD_EDGE
         # (V1 mockup 10) one even edge; the type's colour is on the name's icon
         self.setStyleSheet(f"#soundStrip {{ background: {theme.SELECT_BG if on else theme.RAISED};"
@@ -569,7 +587,27 @@ class Strip(QFrame):
             self.col.takeAt(0)
         media = getattr(self, "media_row", None)
         play = getattr(self, "play", None)
-        if on:
+        if on and grid:  # (0.8) one flat line: name, slider, level, mute (play) and settings
+            self.chip_row.setContentsMargins(0, 0, 0, 0)
+            self.chip_row.setSpacing(8)
+            self.name.setFixedWidth(ROW_NAME_W)
+            self.chip_row.addWidget(self.name)
+            self.chip_row.addWidget(self.fader, 1)
+            self.db.set_small(True)  # (1024 px) the slider keeps its length beside the box
+            self.chip_row.addWidget(self.db, 0, Qt.AlignmentFlag.AlignVCenter)
+            for button in (self.mute, play, self.more):
+                if button is not None:
+                    self.chip_row.addWidget(button)
+            self.col.addLayout(self.chip_row)
+            if media is not None:
+                self.col.addLayout(media)
+            self.col.setContentsMargins(6, 2, 4, 2)
+            self.col.setSpacing(0)
+            self.tag.hide()
+        elif on:
+            self.db.set_small(False)
+            self.name.setMinimumWidth(0)
+            self.name.setMaximumWidth(16777215)
             self.chip_row.setContentsMargins(0, 0, 0, 0)
             self.chip_row.setSpacing(6)
             self.chip_row.addWidget(self.name, 1)
@@ -591,6 +629,9 @@ class Strip(QFrame):
             self.col.setSpacing(2)
             self.tag.hide()
         else:
+            self.db.set_small(True)
+            self.name.setMinimumWidth(0)
+            self.name.setMaximumWidth(16777215)
             self.chip_row.setContentsMargins(0, 0 if self.compact else 2, 0, 0)
             self.chip_row.addStretch(1)
             self.chip_row.addWidget(self.db)
@@ -613,9 +654,8 @@ class Strip(QFrame):
             self.col.setContentsMargins(STRIP_SIDE, 6 if self.compact else 10, STRIP_SIDE, 6 if self.compact else 10)
             self.col.setSpacing(2 if self.compact else 4)
             self.tag.setVisible(not self.compact and getattr(self, "tag_room", True))
-        # by its slider the level keeps one width, so every slider in the grid is as long as the next
-        self.db.setMinimumWidth(QFontMetrics(_bold(self.db.font(), 11)).horizontalAdvance("+12 dB0") + 18 if grid else 0)
         self.fader.set_across(on)
+        self._style()
         self.name.set_align("left" if on else "center")
         self._size()
         self._name_tip()
@@ -689,7 +729,13 @@ class Strip(QFrame):
             self.on_rename(self.sound_id, name)
 
     def _volume(self, db: float) -> None:
-        self.db.setText((tr("{db} dB", db=format(db, '+.0f')) if db else tr("0 dB")))
+        self.db.set_db(db)
+        self.on_change(self.sound_id, {"volume_db": db})
+
+    def _typed(self, db: float) -> None:
+        """A level typed in its box: the fader follows, then the sound."""
+        self.fader.db = db
+        self.fader.update()
         self.on_change(self.sound_id, {"volume_db": db})
 
     def show_sound(self, sound) -> None:
@@ -708,15 +754,16 @@ class Strip(QFrame):
             self.fader.db = sound.volume_db
         self.fader.muted = sound.muted
         self.fader.update()
-        self.db.setText((tr("Muted") if sound.muted else (tr("{volume_db} dB", volume_db=format(sound.volume_db, '+.0f')) if sound.volume_db else tr("0 dB"))))
+        self.db.set_db(sound.volume_db)
         if self.mute.isChecked() != sound.muted:
             self.mute.blockSignals(True)  # showing the state, not changing it
             self.mute.setChecked(sound.muted)
             self.mute.blockSignals(False)
         self.mute.setIcon(icons.icon("volume-off", theme.MUTE_OFF_INK, ICON_PX) if sound.muted
                           else icons.icon("volume-on", theme.MUTE_ON_INK, ICON_PX))
-        # Muted: the words in amber (V1 mockup 10); the button is the pearl, its speaker red (user 2026-12-04)
-        self.db.setStyleSheet(_db_chip(sound.muted))
+        # Muted: the level stays (what it comes back at), faint; the button is the pearl, its speaker red (user 12-04)
+        self.db.set_muted(sound.muted)
+        self.db.box.setAccessibleName(tr("Volume of {name} in dB", name=sound.name))
         has = bool(getattr(sound, "filters", None))
         self.filters.setIcon(icons.icon("filters", theme.MUTE_ON_INK if has else theme.PEARL_INK, ICON_PX))
         self.filters.setToolTip(tr("Filters: {names}", names=", ".join(sound.filters)) if has else tr("Filters"))
@@ -732,11 +779,24 @@ def _empty(layout) -> None:
         layout.takeAt(0)
 
 
-def _db_chip(muted: bool) -> str:
-    """The level over the slider in a small chip; muted, its words amber (V1 mockup 10)."""
-    return (f"QLabel {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 9px;"
-            f" padding: 1px 8px; color: {theme.WARN if muted else theme.TEXT_BRIGHT}; font-size: 11px;"
-            " font-weight: 700; }")
+CHEVRON_ICON_W = 16 + 5 + 10  # the type's icon, a gap, the chevron
+
+
+def _with_chevron(icon):
+    """The type pill as an icon: its icon and the menu's chevron in one picture, drawn at each screen's sharpness."""
+    from PySide6.QtGui import QIcon, QPixmap
+
+    made = QIcon()
+    for ratio in (1.0, 2.0):
+        pix = QPixmap(round(CHEVRON_ICON_W * ratio), round(16 * ratio))
+        pix.setDevicePixelRatio(ratio)
+        pix.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pix)
+        p.drawPixmap(0, 0, icon.pixmap(QSize(16, 16), ratio))
+        p.drawPixmap(16 + 5, 3, icons.icon("chevron-down", theme.LABEL, 10).pixmap(QSize(10, 10), ratio))
+        p.end()
+        made.addPixmap(pix)
+    return made
 
 
 def _dot(colour: str):
@@ -782,12 +842,27 @@ class _Fade(QWidget):
         p.end()
 
 
+class _Holder(QWidget):
+    """The strips' holder: in the Rows look it draws the hairline between columns (0.8 flat)."""
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        row = self.layout()
+        if not isinstance(row, _StripRow) or not row.grid or not row.lines_x:
+            return
+        p = QPainter(self)
+        colour = QColor(theme.PANE_LINE)
+        for x in row.lines_x:
+            p.fillRect(x, 4, 1, max(0, self.height() - 8), colour)
+        p.end()
+
+
 class _StripRow(QHBoxLayout):
     """The strips' layout: one line of them, or with `grid` on even columns that wrap down (the Rows look). A few
     sounds take fewer, wider columns so they fill the card; many keep columns about ROW_W wide and scroll."""
 
     grid = False
     room = 0  # the scroll area's height, which a few rows share
+    lines_x: list = []
 
     def _shown(self) -> list:
         items = (self.itemAt(i) for i in range(self.count()))
@@ -799,11 +874,14 @@ class _StripRow(QHBoxLayout):
         if not shown:
             return 1, 0
         least = max(item.widget().minimumHeight() for item in shown)
-        most = max(1, (width + ROW_GAP) // (ROW_W + ROW_GAP))
-        fit = max(1, (self.room + ROW_GAP) // (least + ROW_GAP))
+        most = max(1, (width + COLUMN_GAP) // (ROW_W + COLUMN_GAP))
+        room = self.room or ROWS_SHOWN * (least + ROW_GAP)  # (not laid out yet: the pane's least)
+        fit = max(1, (room + ROW_GAP) // (least + ROW_GAP))
         columns = min(most, -(-len(shown) // fit))  # the fewest that need no scrolling
         lines = -(-len(shown) // columns)
-        share = (self.room - ROW_GAP * (lines - 1)) // lines
+        if lines > fit:  # (0.8, Petal: no half line) more than fit: the ones in view fill it exactly, the rest scroll
+            return columns, max(least, (room - ROW_GAP * (fit - 1)) // fit)
+        share = (room - ROW_GAP * (lines - 1)) // lines
         return columns, max(least, min(share, ROW_MOST))
 
     def hasHeightForWidth(self) -> bool:  # noqa: N802
@@ -830,14 +908,19 @@ class _StripRow(QHBoxLayout):
         shown = self._shown()
         columns, high = self.cells(rect.width())
         lines = -(-len(shown) // columns)
-        top = rect.y() + max(0, (rect.height() - lines * (high + ROW_GAP) + ROW_GAP) // 2)  # a lone row in the middle
-        over = len(shown) % columns if lines * (high + ROW_GAP) - ROW_GAP <= self.room else 0
+        top = rect.y()  # (0.8) a list: its lines start at the top, more room shows more of them
+        self.lines_x = []  # (0.8) a hairline between columns, drawn by the holder
+        across = columns
+        room = rect.width() - COLUMN_GAP * (across - 1)
+        for column in range(1, across):
+            self.lines_x.append(rect.x() + room * column // across + COLUMN_GAP * column - COLUMN_GAP // 2)
         for i, item in enumerate(shown):
-            column, line = i % columns, i // columns
-            across = over if over and line == lines - 1 else columns  # with room for all, the last line fills the card
-            room = rect.width() - ROW_GAP * (across - 1)
+            column, line = i // lines, i % lines  # (0.8) down each column, then the next, as Live's Sound
             left, right = room * column // across, room * (column + 1) // across
-            item.setGeometry(QRect(rect.x() + left + ROW_GAP * column, top + line * (high + ROW_GAP), right - left, high))
+            item.setGeometry(QRect(rect.x() + left + COLUMN_GAP * column, top + line * (high + ROW_GAP), right - left, high))
+        parent = self.parentWidget()
+        if parent is not None:
+            parent.update()
 
 
 class SoundStrips(QFrame):
@@ -856,7 +939,7 @@ class SoundStrips(QFrame):
         self.on_filters = on_filters  # a strip's Filters button
         self.on_types = on_types or (lambda _name: None)  # opens Types on that type (None: the first)
         self.setObjectName("soundCard")
-        self.setStyleSheet(f"#soundCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 24px; }}")
+        self.setStyleSheet(theme.flat_pane("soundCard"))  # (0.8) a flat pane, its title on a tinted bar (paintEvent)
         # As wide as the canvas above, never wider: its heading fits itself to that (_fit_head).
         self.setSizePolicy(QSizePolicy.Policy.Ignored, self.sizePolicy().verticalPolicy())
         self.on_change, self.on_open = on_change, on_open
@@ -873,7 +956,7 @@ class SoundStrips(QFrame):
         self._media_read = 0.0
         self._shape: tuple = ()
         col = QVBoxLayout(self)
-        col.setContentsMargins(17, 11, 13, 13)  # with the card's 1 px edge: 18, 12, 14, 14 as before
+        col.setContentsMargins(*PANE_MARGINS)
         col.setSpacing(10)
         self.toggle = QPushButton()
         self.toggle.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -903,7 +986,7 @@ class SoundStrips(QFrame):
         head.addWidget(self.rest)
         head.addStretch(1)
         self.add = QPushButton()
-        self.add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
+        self.add.setIcon(icons.press_tile_icon("add", theme.TOOL_TILES["add"], 26))
         self.add.setIconSize(QSize(26, 26))
         self.add.setFixedSize(30, 30)
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -960,7 +1043,9 @@ class SoundStrips(QFrame):
         pill.setStyleSheet(
             f"#soundShow {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 15px; }}"
             f"#soundShow QPushButton {{ background: transparent; border: none; border-radius: 12px; padding: 0 10px;"
-            f" min-height: 24px; max-height: 24px; color: {theme.SEG_TEXT}; font-weight: 700; font-size: 12px;"
+            # (user 2026-12-24 "white is not flushed") 22 + the 1 px edge each side = 24: in the 30 px pill with its
+            # edge and 2 px inset, the same gap above, below and at both ends
+            f" min-height: 22px; max-height: 22px; color: {theme.SEG_TEXT}; font-weight: 700; font-size: 12px;"
             " border: 1px solid transparent; }"
             f"#soundShow QPushButton:hover {{ color: {theme.TEXT}; }}"
             # (user 2026-12-04) the same silver pick as Live | Build
@@ -983,8 +1068,7 @@ class SoundStrips(QFrame):
         self.kind.setFixedHeight(30)
         self.kind.setCursor(Qt.CursorShape.PointingHandCursor)
         self.kind.setToolTip(tr("Show one type"))
-        self.kind.setStyleSheet(theme.button_style(15, "0px 12px", extra="font-size: 12px; font-weight: 600;")
-                                + theme.menu_arrow_style())
+        self.kind.setStyleSheet(self._kind_style(False))
         from sprigcast.app.menu_look import V1Menu
 
         self.kind_menu = V1Menu("", self.kind)  # (V1 mockup 40)
@@ -1012,7 +1096,7 @@ class SoundStrips(QFrame):
         self.scroller.setFixedHeight(STRIP_H + 6 + theme.SCROLL_GAP + 3)  # (the bar's own bottom margin, less 1 px, so a
         # 1024 x 768 screen still fits Build: test_live_layout)
         self.scroller.setStyleSheet(theme.CLEAR_SCROLL)
-        holder = QWidget()
+        holder = _Holder()
         self.row = _StripRow(holder)
         self.row.setContentsMargins(0, 0, 0, 0)
         self.row.setSpacing(10)
@@ -1066,10 +1150,28 @@ class SoundStrips(QFrame):
             bar.rangeChanged.connect(lambda *_: self._rest_timer.start())
         self.scroller.viewport().installEventFilter(self)
         self.quiet = QSettings().value(QUIET_KEY, True, type=bool)
-        self.look = "rows" if QSettings().value(LOOK_KEY, "faders") == "rows" else "faders"
+        # (0.8) Rows first: a low pane of fader lines; Faders (upright strips) stays the other choice, remembered
+        look = str(QSettings().value(LOOK_KEY, DEFAULT_LOOK))
+        self.look = look if look in ("rows", "faders") else DEFAULT_LOOK
         self._lay()
+        if self.look == "rows":
+            self._heights()  # (the upright strips keep their fixed room until the window sizes them)
         self.is_open = QSettings().value(FOLD_KEY, True, type=bool)
         self.set_open(self.is_open)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        """(0.8 flat) the title row on a plain tinted bar with a line under it, as every pane."""
+        super().paintEvent(event)
+        if self.side:
+            return
+        top = self.layout().contentsMargins().top()
+        bar = top + max(self.toggle.height(), self.add.height()) + top
+        if self.wrapped:
+            bar += self.layout().spacing() + max((w.height() for w in (self.finder,) if not w.isHidden()), default=0)
+        p = QPainter(self)
+        p.fillRect(0, 0, self.width(), bar, QColor(theme.PANE_TITLE))
+        p.fillRect(0, bar, self.width(), 1, QColor(theme.PANE_LINE))
+        p.end()
 
     def set_where(self, bloom: str, sprig: bool = False) -> None:
         """"Plays in <bloom>": whose sound you're hearing while you build. sprig: a sprig is open, so the chip is
@@ -1128,6 +1230,7 @@ class SoundStrips(QFrame):
             self.look = look
             QSettings().setValue(LOOK_KEY, look)
             self._lay()
+            self._heights()
             self._place_fade()
 
     def set_quiet(self, on: bool) -> None:
@@ -1139,6 +1242,9 @@ class SoundStrips(QFrame):
         """Upright strips share one width: enough for the longest name shown, and more (up to STRIP_WIDE) when they
         all fit with room over; a few of them stand in the middle of the card."""
         self.row.room = self.scroller.viewport().height()
+        if self.row.grid and self.scroller.viewport().width() > 0:  # a wheel step is one whole line
+            _columns, high = self.row.cells(self.scroller.viewport().width())
+            self.scroller.verticalScrollBar().setSingleStep(max(1, high + ROW_GAP))
         if self.side or self.row.grid:
             self.row.invalidate()
             self.scroller.widget().updateGeometry()
@@ -1245,6 +1351,13 @@ class SoundStrips(QFrame):
             # (Petal, Build screen check) at least a strip's height; taller when the canvas above leaves room, so
             # the faders fill the card instead of the canvas card keeping empty bands (BuildStage._cap_card)
             high = SHORT_STRIP_H if self.short else STRIP_H
+            if self.look == "rows":  # a low pane: ROWS_SHOWN lines, more scroll
+                high = ROWS_SHOWN * ROW_LINE + (ROWS_SHOWN - 1) * ROW_GAP
+                self.scroller.setMinimumHeight(high)  # taller when the picture above leaves room: more lines show
+                self.scroller.setMaximumHeight(16777215)
+                self.empty.setMinimumHeight(high)
+                self.empty.setMaximumHeight(high)
+                return
             self.scroller.setMinimumHeight(high + 6 + theme.SCROLL_GAP + 3)
             self.scroller.setMaximumHeight(16777215)
             self.empty.setMinimumHeight(high)
@@ -1313,7 +1426,7 @@ class SoundStrips(QFrame):
     def _fit_head_now(self, room: int) -> None:
         words = "" if getattr(self, "brief", False) else self.where.text()
         self.toggle.setToolTip(self.where.text() if getattr(self, "brief", False) else "")
-        for button in (*self.chips.values(), self.kind):  # the pills keep their words whole (never "s Blo")
+        for button in (*self.chips.values(), *(() if self.icons else (self.kind,))):  # words whole (never "s Blo")
             want = button.sizeHint().width()
             if button.minimumWidth() != want:
                 button.setMinimumWidth(want)
@@ -1421,7 +1534,7 @@ class SoundStrips(QFrame):
         if on == self.short:
             return
         self.short = on
-        self.layout().setContentsMargins(*((13, 7, 11, 9) if on else (17, 11, 13, 13)))
+        self.layout().setContentsMargins(*(SHORT_MARGINS if on else PANE_MARGINS))
         self._spacing()
         self._heights()
         for strip in self.strips.values():
@@ -1476,15 +1589,30 @@ class SoundStrips(QFrame):
         self.kind.setText(tr(self.type_shown) if self.type_shown else tt("All Types"))
         self._kind_words()
 
+    @staticmethod
+    def _kind_style(icon: bool) -> str:  # noqa: D102
+        """(user 2026-12-24 "using a lot of space for that small icon") as an icon the pill hugs it and its chevron."""
+        if icon:  # the chevron is drawn into the icon (with_chevron): Qt's indicator kept room for words
+            return (theme.button_style(15, "0px 9px", extra="font-size: 12px; font-weight: 600;")
+                    + "QPushButton::menu-indicator { image: none; width: 0px; }")
+        return (theme.button_style(15, "0px 12px", extra="font-size: 12px; font-weight: 600;")
+                + theme.menu_arrow_style(pad=12))
+
     def _kind_words(self) -> None:
         """Beside a tall canvas the type pill is an icon: the type's own dot when one is shown, else the sliders;
         its words go in the tooltip."""
         words = tr(self.type_shown) if self.type_shown else tt("All Types")
+        self.kind.setStyleSheet(self._kind_style(self.icons))
+        if self.icons:  # the icon, a little air, the chevron: Qt's own hint keeps room for words it no longer has
+            self.kind.setFixedWidth(KIND_ICON_W)
+        else:
+            self.kind.setMinimumWidth(0)  # measured again from the new look (_fit_head)
+            self.kind.setMaximumWidth(16777215)
         if self.icons:
             self.kind.setText("")
-            self.kind.setIcon(_dot(group_colour(self.type_shown)) if self.type_shown
-                              else icons.icon("sliders", theme.TEXT, 16))
-            self.kind.setIconSize(QSize(16, 16))
+            self.kind.setIcon(_with_chevron(_dot(group_colour(self.type_shown)) if self.type_shown
+                                            else icons.icon("sliders", theme.TEXT, 16)))
+            self.kind.setIconSize(QSize(CHEVRON_ICON_W, 16))
             self.kind.setToolTip(tr("Showing {value}: pick one type", value=words))
         else:
             self.kind.setIcon(QIcon())

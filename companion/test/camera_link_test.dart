@@ -94,6 +94,69 @@ void main() {
     });
   });
 
+  group('the first try fails at once', () {
+    /// A PC that drops the first [drops] connections, then answers.
+    Future<(ServerSocket, CameraSignal, List<int>)> pc(int drops) async {
+      final seen = <int>[];
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((s) {
+        seen.add(seen.length);
+        if (seen.length <= drops) return s.destroy();
+        s.listen((_) {
+          s.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}');
+          s.close();
+        }, onError: (_) {});
+      });
+      final link = CameraLink(url: Uri.parse('http://127.0.0.1:${server.port}/phone/abcdefgh'), key: 'phonekey');
+      return (server, CameraSignal(link), seen);
+    }
+
+    final unreachable = throwsA(
+      isA<CameraError>()
+          .having((e) => e.kind, 'kind', 'unreachable')
+          .having((e) => e.message, 'message', "SprigCast didn't answer. Is it open, on the same Wi-Fi?"),
+    );
+
+    test('and the next one works: the share goes on', () async {
+      final (server, s, seen) = await pc(1);
+      await s.check();
+      expect(seen, hasLength(2));
+      s.close();
+      await server.close();
+    });
+
+    test('and so do the others: three tries, then the same words', () async {
+      final (server, s, seen) = await pc(99);
+      await expectLater(s.check(), unreachable);
+      expect(seen, hasLength(3));
+      s.close();
+      await server.close();
+    });
+
+    test('and the share was stopped meanwhile: no more tries', () async {
+      final (server, s, seen) = await pc(99);
+      await expectLater(s.check(wanted: () => false), unreachable);
+      expect(seen, hasLength(1));
+      s.close();
+      await server.close();
+    });
+  });
+
+  test('a PC that takes the call and never answers is asked once', () async {
+    var asked = 0;
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((s) {
+      asked++;
+      s.listen((_) {}, onError: (_) {});
+    });
+    final link = CameraLink(url: Uri.parse('http://127.0.0.1:${server.port}/phone/abcdefgh'), key: 'phonekey');
+    final s = CameraSignal(link);
+    await expectLater(s.check(), throwsA(isA<CameraError>().having((e) => e.kind, 'kind', 'unreachable')));
+    expect(asked, 1);
+    s.close();
+    await server.close();
+  });
+
   test('a QR with the PC fingerprint pins it from the start', () {
     final fp = 'ab' * 32;
     final link = CameraLink.fromQr('https://192.168.1.20:47821/phone/Ab3dEf9h#fp=$fp')!;

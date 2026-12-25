@@ -54,10 +54,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "countdown", "name": "Countdown", "version": 70, "adds": "Source",
+PLUGIN = {"id": "countdown", "name": "Countdown", "version": 71, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A countdown on a SprigCast card, for a Starting soon bloom or a break.",
-          "new": "A simpler settings page in steps: how long, what it says, what happens at zero, then Pick a Look."}
+          "new": "The new medallion card: the plugin's mark in a ring that follows the season, the words beside "
+                 "it."}
 
 # "countdown" was the plugins-folder example's kind: owning it, a countdown made from the example becomes this card
 # (its minutes carry on). The example is "example_countdown" now (plugins.py). Version 1 called it countdown_timer.
@@ -65,7 +66,7 @@ KIND = "countdown"
 OLD_KIND = "countdown_timer"
 KINDS = (KIND, OLD_KIND)
 H = cards.H
-W = 569  # how wide the card starts (the overlay family card, 440 x 170 drawn 220 tall): it never changes size
+W = 592  # how wide the card starts (the medallion card with its words: cards.card_width)
 MOST_MINUTES = 24 * 60
 MOST_SECONDS = MOST_MINUTES * 60
 RESTART_WAIT = 0.5  # seconds a countdown coming on screen waits to be started over before it draws anyway
@@ -372,7 +373,7 @@ class CountdownSource(Source):
     sleeps = True  # off screen it does nothing; back on screen it draws the time as it is then
     keeps_picture = True  # (only if the time changed meanwhile: its texture stays while it sleeps)
     sharp = True  # drawn at the size it's shown
-    own_sprig = (round(H * 440 / 170), H)  # the family card's own shape (440 x 170), drawn H tall
+    own_sprig = (W, H)  # the card as it first draws
     own_sprig_corner = "top_left"
     card_box = (W, "left")  # main_window keeps the card where it was when its box grows or shrinks
     own_sprig_height = CARD_START  # (user 2026-12-08) starts 480 wide on 1080p, height by its shape

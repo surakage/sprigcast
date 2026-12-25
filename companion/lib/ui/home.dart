@@ -24,7 +24,7 @@ import 'chat_tab.dart';
 import 'deck_chat.dart' show DeckChatSize, deckChat;
 import 'deck_tab.dart';
 import 'home_tab.dart';
-import 'kit.dart' show SmallButton, small;
+import 'kit.dart' show headHigh, SmallButton, small;
 import 'me_tab.dart';
 import 'panes.dart';
 import 'tab_bar.dart';
@@ -296,8 +296,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     // Home and Share have their own top (the bloom, the timer, the places; the picture); every other tab its name in big words
     return at == 0 || at == 2
         ? const SizedBox.shrink()
-        : Padding(
-            padding: EdgeInsets.fromLTRB(slim ? 14 : 18, slim ? 4 : 10, slim ? 10 : 14, slim ? 2 : 6),
+        : Container(
+            constraints: headHigh(context),
+            padding: EdgeInsets.fromLTRB(slim ? 14 : 18, slim ? 4 : 10, slim ? 10 : 14, slim ? 4 : 10),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: Canopy.edge)),
+            ),
             child: Row(
               children: [
                 Expanded(
@@ -582,7 +586,7 @@ class _LinkBar extends StatelessWidget {
     final bar = Container(
       key: const Key('linkBar'),
       width: double.infinity,
-      color: calm ? Canopy.chrome : Canopy.selectSoft,
+      color: calm ? Canopy.band : Canopy.selectSoft,
       padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
         children: [

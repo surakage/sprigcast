@@ -377,7 +377,7 @@ def test_the_upload_can_be_tested_again_by_hand_and_shows_in_a_rounded_field(mon
         w.test_again.click()  # offline now: what was measured stays
         assert w.profile.upload_kbps == 24300 and "Couldn't measure" in w.upload_label.text()
         w.upload.setValue(30.0)
-        assert w.upload_label.text() == "Typed in"
+        assert w.upload_label.text() == "Typed in."
         # The changes, stages and gauges never squeeze into each other.
         QApplication.processEvents()
         assert all(b.height() == 108 for b in w.stages) and w.pc_gauge.height() == w.pc_gauge.H

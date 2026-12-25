@@ -4,7 +4,7 @@ Settings → Sound: a card for each page of the Sound window (Tools → Sound), 
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGroupBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, theme
 from sprigcast.core.lang import tr, tt
@@ -53,27 +53,35 @@ class AppCard(QFrame):
     def __init__(self, key: str, name: str, icon: str, parent: QWidget | None = None):
         super().__init__(parent)
         self.key, self.app = key, name
-        self.setObjectName("placeCard")
+        # (0.8 flat, Petal set12, user OK 12-24) a flat row split from the next by a hairline, not a card
+        self.setObjectName("appRow")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(f"QFrame#appRow {{ background: transparent; border: none;"
+                           f" border-bottom: 1px solid {theme.PANE_LINE}; border-radius: 0px; }}"
+                           f"QFrame#appRow:hover {{ background: {theme.RAISED}; }}"
+                           f"QFrame#appRow:focus {{ border-bottom: 1px solid {theme.TEXT_BRIGHT}; }}")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         row = QHBoxLayout(self)
-        row.setContentsMargins(14, 11, 14, 11)
+        row.setContentsMargins(2, 8, 4, 8)
         row.setSpacing(12)
         tile = QLabel()
         if icon == "tiktok":
             from sprigcast.app import platform_logos
 
-            tile.setPixmap(platform_logos.tile("tiktok", 38))
+            tile.setPixmap(platform_logos.tile("tiktok", 28))
         else:
-            tile.setPixmap(icons.tile_icon(icon, size=38).pixmap(QSize(38, 38)))
-        tile.setFixedSize(38, 38)
+            tile.setPixmap(icons.tile_icon(icon, size=28).pixmap(QSize(28, 28)))
+        tile.setFixedSize(28, 28)
         row.addWidget(tile)
         words = QVBoxLayout()
         words.setSpacing(0)
         title, self.state = QLabel(name), QLabel()
-        title.setObjectName("tileName")
+        title.setObjectName("setRowName")
         self.state.setObjectName("tileNote")
         self.state.setWordWrap(True)
+        self.state.setStyleSheet(f"QLabel {{ color: {theme.LABEL}; font-size: 12px; font-weight: 600;"
+                                 f" background: transparent; }} QLabel[good=\"true\"] {{ color: {theme.ACCENT}; }}")
         words.addWidget(title)
         words.addWidget(self.state)
         row.addLayout(words, 1)
@@ -111,25 +119,39 @@ class AppCards(QWidget):
 
         super().__init__(parent)
         self.server = server
-        from sprigcast.app.card import section_title
         from sprigcast.app.extension_card import ExtensionCard
 
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(10)
-        # (Settings 0.8, user OK 12-23) two groups: the apps on this computer, and what your viewers get
-        col.addWidget(section_title("Apps on This Computer"))
+        col.setSpacing(0)
+        # (Settings 0.8, user OK 12-23) two groups: the apps on this computer, and what your viewers get; (0.8 flat)
+        # each a section title over flat rows, side by side when there's room
         grid = CardColumns()
+        apps = QGroupBox(tt("Apps on This Computer"))
+        rows = QVBoxLayout(apps)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(0)
         self.cards = [AppCard(*app) for app in known_apps()]
         for card in self.cards:
             card.clicked.connect(self.opened)
-            grid.add(card)
-        col.addWidget(grid)
-        col.addSpacing(8)
-        col.addWidget(section_title("For Your Viewers"))
+            rows.addWidget(card)
+        apps.setProperty("pinColumn", 0)
+        grid.add(apps)
+        viewers = QGroupBox(tt("For Your Viewers"))
+        under = QVBoxLayout(viewers)
+        under.setContentsMargins(0, 0, 0, 0)
         self.extension_card = ExtensionCard()  # moved here from Remote Control: it pairs, it controls nothing
         self.extension_card.setTitle(tt("Twitch Extension"))
-        col.addWidget(self.extension_card)
+        # (0.8 flat, Petal 408) a row under For Your Viewers, not a second section title: its name left, its state
+        # quiet at the right, the hint and code below
+        self.extension_card.setObjectName("extensionRow")
+        self.extension_card.setStyleSheet(
+            "QGroupBox#extensionRow { border: none; margin-top: 30px; }"
+            f"QGroupBox#extensionRow::title {{ top: 8px; font-size: 13px; font-weight: 800; color: {theme.TEXT_BRIGHT}; }}")
+        under.addWidget(self.extension_card)
+        viewers.setProperty("pinColumn", 1)
+        grid.add(viewers)
+        col.addWidget(grid)
         col.addStretch(1)
         self._timer = QTimer(self, interval=LOOK_MS)
         self._timer.timeout.connect(self.refresh)
@@ -169,10 +191,17 @@ class SoundCards(QWidget):
         col.setContentsMargins(0, 0, 0, 0)
         grid = CardColumns()
         self.cards = {}
-        for key, name, icon, holds in SOUND_PAGES:
+        halves = [QWidget(), QWidget()]  # (0.8 flat) the pages as flat rows, in two columns when there's room
+        for at, half in enumerate(halves):
+            QVBoxLayout(half).setContentsMargins(0, 0, 0, 0)
+            half.layout().setSpacing(0)
+            half.setProperty("pinColumn", at)
+        for n, (key, name, icon, holds) in enumerate(SOUND_PAGES):
             card = self.cards[key] = AppCard(key, tt(name), icon)
             card.show_state(False, holds)
             card.clicked.connect(self.opened)
-            grid.add(card)
+            halves[n * 2 // len(SOUND_PAGES)].layout().addWidget(card)
+        for half in halves:
+            grid.add(half)
         col.addWidget(grid)
         col.addStretch(1)

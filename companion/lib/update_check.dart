@@ -22,6 +22,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'feel.dart';
 import 'golive/phone_live.dart' show phoneLive;
 import 'log.dart';
+import 'ui/raised.dart';
 import 'ui/theme.dart';
 import 'ui/tip.dart' show store;
 import 'whats_new.dart' show appVersion;
@@ -113,17 +114,22 @@ Future<UpdateOffer?> Function()? _lookFor(TargetPlatform? platform, String store
       : null;
 }
 
-/// Looks once: ok false when the store couldn't be reached.
-Future<({bool ok, UpdateOffer? offer})> _look(Future<UpdateOffer?> Function() look) async {
+/// Play's answer for a copy it didn't install (Install Error(-10): "The app is not owned by any user on this device").
+bool _notFromPlay(Object e) =>
+    e is PlatformException && RegExp(r'\(-10\)|not owned').hasMatch('${e.message} ${e.details}');
+
+/// Looks once: ok false when the store couldn't be reached, stranger when the store didn't install this copy.
+Future<({bool ok, bool stranger, UpdateOffer? offer})> _look(Future<UpdateOffer?> Function() look) async {
   UpdateOffer? offer;
   try {
     offer = await look();
   } catch (e) {
-    PhoneLog.add('update check: could not look: $e');
-    return (ok: false, offer: null);
+    final stranger = _notFromPlay(e);
+    PhoneLog.add(stranger ? 'update check: this copy is not from Google Play' : 'update check: could not look: $e');
+    return (ok: false, stranger: stranger, offer: null);
   }
   PhoneLog.add('update check: ${offer == null ? 'up to date' : 'found ${offer.version}'}');
-  return (ok: true, offer: offer);
+  return (ok: true, stranger: false, offer: offer);
 }
 
 /// Menu > Updates: looks right away and answers in words, or shows the pop-up (then answers null).
@@ -142,6 +148,7 @@ Future<String?> checkForUpdateNow(
         : t("This Is A Test Copy, So Google Play Can't Update It.");
   }
   final found = await _look(look);
+  if (found.stranger) return t("This Copy Isn't From Google Play. Install It From There To Get Updates.");
   if (!found.ok) {
     return p == TargetPlatform.iOS
         ? t("Couldn't Reach The App Store. Try Again Later.")
@@ -157,7 +164,7 @@ Future<String?> showUpdateOffer(BuildContext context, UpdateOffer offer) => show
   context: context,
   isScrollControlled: true,
   backgroundColor: Colors.transparent,
-  builder: (context) => SafeArea(top: false, child: _UpdateSheet(offer: offer)),
+  builder: (context) => _UpdateSheet(offer: offer),
 );
 
 class _UpdateSheet extends StatefulWidget {
@@ -197,61 +204,59 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     return Container(
       key: const Key('updateSheet'),
       constraints: const BoxConstraints(maxWidth: 560),
-      margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-      decoration: BoxDecoration(
-        color: Canopy.chrome,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.system_update_rounded, color: Canopy.apply.fill, size: 26),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  t('Update Ready'),
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: Canopy.bright),
+      decoration: ShapeDecoration(color: Canopy.panel, shape: sheetShape),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.system_update_rounded, color: Canopy.apply.fill, size: 26),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    t('Update Ready'),
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: Canopy.bright),
+                  ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              t('{0} of SprigCast Companion is out. {1}', [
+                widget.offer.version,
+                ios ? t('Update Now opens the App Store.') : t('Update Now downloads it and reopens the app.'),
+              ]),
+              style: TextStyle(color: Canopy.text, fontSize: 15),
+            ),
+            if (problem != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                problem!,
+                style: TextStyle(color: Canopy.bad, fontSize: 14, fontWeight: FontWeight.w600),
               ),
             ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            t('{0} of SprigCast Companion is out. {1}', [
-              widget.offer.version,
-              ios ? t('Update Now opens the App Store.') : t('Update Now downloads it and reopens the app.'),
-            ]),
-            style: TextStyle(color: Canopy.text, fontSize: 15),
-          ),
-          if (problem != null) ...[
+            const SizedBox(height: 14),
+            CanopyButton.job(
+              Canopy.apply,
+              key: const Key('updateNow'),
+              label: going ? t('Starting…') : t('Update Now'),
+              onTap: going ? null : _go,
+            ),
             const SizedBox(height: 8),
-            Text(
-              problem!,
-              style: TextStyle(color: Canopy.bad, fontSize: 14, fontWeight: FontWeight.w600),
+            CanopyButton(
+              key: const Key('updateLater'),
+              label: t('Later'),
+              onTap: () {
+                PhoneLog.add('update check: Later');
+                Navigator.pop(context, 'later');
+              },
             ),
           ],
-          const SizedBox(height: 14),
-          CanopyButton.job(
-            Canopy.apply,
-            key: const Key('updateNow'),
-            label: going ? t('Starting…') : t('Update Now'),
-            onTap: going ? null : _go,
-          ),
-          const SizedBox(height: 8),
-          CanopyButton(
-            key: const Key('updateLater'),
-            label: t('Later'),
-            onTap: () {
-              PhoneLog.add('update check: Later');
-              Navigator.pop(context, 'later');
-            },
-          ),
-        ],
+        ),
       ),
     );
   }

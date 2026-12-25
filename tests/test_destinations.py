@@ -733,7 +733,7 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
                             "Show File"]
         assert texts(4) == ["Optimize", "New…", "Duplicate…", "Rename…", "Remove", "Import…", "Export…"]
         assert texts(5) == ["Get Started", "Stream Doctor", "Chat", "Sprouts", "Twitch Extension", "Phone && Guests", "Brand Kit", "Sound",
-                            "Plugins"]
+                            "Voices", "Plugins"]
         inside = {a.text(): [b.text() for b in a.menu().actions()] for a in w._tools_menu.actions() if a.menu()}
         assert inside == {
             "Chat": ["Chat Bot…", "AI…", "Rewards…",
@@ -1310,7 +1310,7 @@ def test_a_places_window_opens_on_details_and_sends_only_what_changed(app, monke
     pane = dialog.panes["twitch"]
     assert dialog.tab == "details" and pane.isVisible() and not dialog.stream_page.isVisible()
     assert "Fern" in dialog.account.text() and pane.title.text() == "Cozy" and pane.tags.count.text() == "1 / 10"
-    assert dialog.note.text() == "Saves Straight to Twitch"
+    assert dialog.note.text() == "Saves straight to Twitch."
     dialog.show_tab("stream")
     assert dialog.page.video_box.isVisible() and not pane.isVisible()
     dialog.page.bitrate.setValue(5500)

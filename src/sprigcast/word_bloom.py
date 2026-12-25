@@ -335,6 +335,23 @@ class Level:
         self.hints[word] = {"key": key, "name": name, "shown": sorted(shown), "until": now + max(5.0, lock_s)}
         return {"word": word, "shown": sorted(shown), "new": new}
 
+    def open_letter(self, now: float, rng: random.Random) -> dict | None:
+        """One more letter shows in a word still to find, for everyone (nobody holds the word): a word with letters
+        showing already gets the next, else any free word (never the bloom word, nor one a viewer holds). Always
+        leaves a letter hidden. {"word", "shown"} or None when there's nothing to show."""
+        if not hasattr(self, "hints"):
+            self.hints = {}
+        free = [w for w in self.rows if w not in self.found and w != self.root and self.hint_of(w, now) is None
+                and len((self.hints.get(w) or {}).get("shown") or ()) < len(w) - 1]
+        if not free:
+            return None
+        begun = [w for w in free if (self.hints.get(w) or {}).get("shown")]
+        word = rng.choice(begun or free)
+        shown = list((self.hints.get(word) or {}).get("shown") or [])
+        shown.append(rng.choice([i for i in range(len(word)) if i not in shown]))
+        self.hints[word] = {"key": "", "name": "", "shown": sorted(shown), "until": now}
+        return {"word": word, "shown": sorted(shown)}
+
     @property
     def hidden(self) -> int:
         """The next petal to open (index in letters), -1 once all are open."""

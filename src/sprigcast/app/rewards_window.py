@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast import rewards
 from sprigcast.app import icons, platform_logos, reward_folders, theme
-from sprigcast.app.card import FIELD_STYLE, CardDialog, screen_room, section, section_title
+from sprigcast.app.card import FIELD_STYLE, CardDialog, flat_section, screen_room
 from sprigcast.app.leaf_pops import NUMBER_STYLE, ColorPill, _number, field_label
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
@@ -54,7 +54,7 @@ SNUG_W = (252, 438, 190)
 FOLDED_W = (270, 500, 0)
 # the gaps between the cards (2 x 16), the pop-up's own edges (48) and the body's margins (24 + 20): 40 for the
 # margins left the body 4 px past its scroll at 1024x768 on Windows (Oak's CI, 2026-12-10: 960 of 964)
-EXTRA_W = 2 * 16 + 48 + 24 + 20
+EXTRA_W = 2 * 1 + 2 + 8  # (0.8 flat) two hairlines between the panes, the card's edge, the window's margins
 
 
 def _widths(parent: QWidget | None) -> tuple[int, int, int]:
@@ -63,7 +63,7 @@ def _widths(parent: QWidget | None) -> tuple[int, int, int]:
         return FOLDED_W
     return LIST_W, FORM_W, CARD_W
 COST_MOST = 1_000_000  # points
-LIMITS = (("max_per_stream", "Stream", "times", 9_999), ("max_per_viewer", "Viewer", "each", 9_999),
+LIMITS = (("max_per_stream", "Limit per Stream", "times", 9_999), ("max_per_viewer", "Limit per Viewer", "each", 9_999),
           ("cooldown_s", "Cooldown", "sec", 604_800))  # "Limits" heads them: per stream, per viewer, a wait  # Twitch only; a week of seconds at most
 TEXT_BOX = (f"QPlainTextEdit {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; font-weight: 700;"
             f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 6px 8px; }}"
@@ -204,12 +204,12 @@ class ViewerCard(QFrame):
     def __init__(self):
         super().__init__()
         self.setObjectName("viewerCard")
-        self.setStyleSheet(f"#viewerCard {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
-                           " border-radius: 18px; }")
+        # (0.8 flat, Petal pc-08) the card sits on the pane itself: no box round it
+        self.setStyleSheet("#viewerCard { background: transparent; border: none; }")
         box = QVBoxLayout(self)
-        box.setContentsMargins(16, 16, 16, 16)
-        box.setSpacing(10)
-        self.tile = RewardTile(120)
+        box.setContentsMargins(14, 14, 14, 12)
+        box.setSpacing(8)
+        self.tile = RewardTile(84)
         box.addWidget(self.tile, 0, Qt.AlignmentFlag.AlignHCenter)
         self.cost = QLabel()
         self.cost.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -279,32 +279,38 @@ class SessionList(QWidget):
         super().__init__()
         self.setStyleSheet("background: transparent;")
         box = QVBoxLayout(self)
-        box.setContentsMargins(2, 6, 2, 0)
-        box.setSpacing(4)
-        head = QHBoxLayout()
-        head.setSpacing(8)
-        title = QLabel(tt("This Session"))
-        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(0)
+        # (0.8 flat) This Session on its own tinted bar, who redeemed it as flat rows under it
+        bar, head, title = _pane_bar("This Session", top_line=True)
         self.count = QLabel("")
         self.count.setStyleSheet(f"color: {theme.MUTED}; font-weight: 700; background: transparent;")
-        head.addWidget(title)
         head.addWidget(self.count)
         head.addStretch(1)
-        box.addLayout(head)
+        box.addWidget(bar)
         self.lines: list[tuple[QLabel, QLabel]] = []
+        self.line_rows: list[QFrame] = []
         for _ in range(self.SHOWN):
-            line = QHBoxLayout()
+            frame = QFrame()
+            frame.setObjectName("sessionRow")
+            frame.setStyleSheet(f"#sessionRow {{ background: transparent; border: none;"
+                                f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+            frame.setFixedHeight(SESSION_ROW)
+            line = QHBoxLayout(frame)
+            line.setContentsMargins(14, 0, 14, 0)
             who, when = QLabel(), QLabel()
             who.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
             when.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; background: transparent;")
             who.setMinimumWidth(1)  # a long name is cut with …, never the card
             line.addWidget(who, 1)
             line.addWidget(when)
-            box.addLayout(line)
+            box.addWidget(frame)
             self.lines.append((who, when))
+            self.line_rows.append(frame)
         self.note = QLabel()
         self.note.setWordWrap(True)
-        self.note.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; background: transparent;")
+        self.note.setContentsMargins(14, 8, 14, 8)
+        self.note.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; font-weight: 600; background: transparent;")
         box.addWidget(self.note)
         self.show_for(None)
 
@@ -315,26 +321,56 @@ class SessionList(QWidget):
         found = community.session_redeems(reward.platform, reward.id) if reward is not None and reward.id else []
         self.count.setText(tr("{value} Redeemed", value=f"{len(found):,}") if found else "")
         now = time.monotonic()
-        for (who, when), hit in zip(self.lines, found + [None] * self.SHOWN):
-            who.setVisible(hit is not None)
-            when.setVisible(hit is not None)
+        for frame, (who, when), hit in zip(self.line_rows, self.lines, found + [None] * self.SHOWN):
+            frame.setVisible(hit is not None)
             if hit is not None:
                 name = hit["user"] or tr("Someone")
                 who.setText(who.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, 130))
                 who.setToolTip(name)
                 when.setText(_ago(now - hit["at"]))
         if not live:
-            self.note.setText(tt("Shows Who Redeemed It While You're Live"))
+            self.note.setText(tr("Shows who redeemed it while you're live."))  # (Petal: hints are sentences)
         elif not found:
-            self.note.setText(tt("No One Yet This Stream · Clears When the Stream Ends"))
+            self.note.setText(tr("No one yet this stream. Clears when the stream ends."))
         else:
-            self.note.setText(tt("Newest First · Clears When the Stream Ends"))
+            self.note.setText(tr("Newest first. Clears when the stream ends."))
+
+
+BAR_TALL = 42  # (0.8 flat) a pane's tinted title bar
+FORM_ROW = 46  # a row of the reward's form
+SESSION_ROW = 32
+
+
+def _pane_bar(text: str, top_line: bool = False) -> tuple[QFrame, QHBoxLayout, QLabel]:
+    """(0.8 flat, Petal pc-08) a pane's title bar: tinted, a hairline under it, its words at the pane's left edge
+    (tools after them ride in the bar). Returns (the bar, its line, the words)."""
+    bar = QFrame()
+    bar.setObjectName("paneBar")
+    top = f" border-top: 1px solid {theme.PANE_LINE};" if top_line else ""
+    bar.setStyleSheet(f"#paneBar {{ background: {theme.PANE_TITLE}; border: none;{top}"
+                      f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+    bar.setFixedHeight(BAR_TALL + (1 if top_line else 0))
+    line = QHBoxLayout(bar)
+    line.setContentsMargins(14, 0, 10, 0)
+    line.setSpacing(8)
+    words = QLabel(tt(text) if text else "")
+    words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;")
+    line.addWidget(words)
+    return bar, line, words
+
+
+def _split_line() -> QFrame:
+    """The hairline between two panes, top to bottom."""
+    line = QFrame()
+    line.setFixedWidth(1)
+    line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+    return line
 
 
 class RewardRow(QAbstractButton):
     """One reward in the list: its tile, name and cost; another app's greyed with who made it."""
 
-    H = 58
+    H = 48  # (0.8 flat) rows split by hairlines, edge to edge
     INDENT = 18  # a reward inside a folder sits this far in
 
     def __init__(self, reward: rewards.Reward, indent: bool = False, move_to: Callable | None = None):
@@ -354,23 +390,20 @@ class RewardRow(QAbstractButton):
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(1 + (self.INDENT if self.indent else 0), 1, -1, -1)
-        if self.isChecked() or self.underMouse():
-            p.setPen(QColor(theme.SELECT_EDGE) if self.isChecked() and theme.mode_in_use == "light"
-                     else Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.pick_gray() if self.isChecked() else theme.RAISED))
-            p.drawRoundedRect(r, 12, 12)
+        # (0.8 flat, Petal pc-08) a flat row over a hairline, edge to edge; the picked one raised
+        _paint_flat_row(p, self, self.isChecked())
+        r = QRectF(self.rect()).adjusted(4 + (self.INDENT if self.indent else 0), 0, -4, -1)
         faded = not self.reward.ours
-        side = 38
+        side = 32
         tile = QRectF(r.x() + 10, r.center().y() - side / 2, side, side)
         colour = _colour(self.reward)
         if faded or not self.reward.enabled:
             colour.setAlphaF(0.45)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(colour)
-        p.drawRoundedRect(tile, 9, 9)
+        p.drawRoundedRect(tile, 8, 8)
         ratio = max(1.0, self.devicePixelRatioF())
-        art = _art(self.reward, 22, ratio)
+        art = _art(self.reward, 19, ratio)
         p.setOpacity(0.55 if faded else 1.0)
         p.drawPixmap(round(tile.center().x() - art.width() / ratio / 2),
                      round(tile.center().y() - art.height() / ratio / 2), art)
@@ -382,7 +415,8 @@ class RewardRow(QAbstractButton):
         metrics = QFontMetrics(name)
         width = int(r.right() - x - 12)
         title = self.reward.title or tr("New reward")
-        p.drawText(QRectF(x, r.y() + 9, width, metrics.height()), Qt.AlignmentFlag.AlignLeft,
+        top = r.center().y() - (metrics.height() + 18) / 2
+        p.drawText(QRectF(x, top, width, metrics.height()), Qt.AlignmentFlag.AlignLeft,
                    metrics.elidedText(title, Qt.TextElideMode.ElideRight, width))
         small = QFont(self.font())
         small.setPixelSize(12)
@@ -396,7 +430,7 @@ class RewardRow(QAbstractButton):
             bits.append(tr("Off"))
         elif self.reward.paused:
             bits.append(tr("Paused"))
-        p.drawText(QRectF(x, r.y() + 11 + metrics.height(), width, 18), Qt.AlignmentFlag.AlignLeft,
+        p.drawText(QRectF(x, top + metrics.height(), width, 18), Qt.AlignmentFlag.AlignLeft,
                    "  ·  ".join(bits))
         p.setOpacity(1.0)
 
@@ -445,11 +479,22 @@ class RewardRow(QAbstractButton):
 REWARD_MIME = "application/x-sprigcast-reward"
 
 
+def _paint_flat_row(p: QPainter, row: QWidget, picked: bool) -> None:
+    """(0.8 flat) a list row: no card, a hairline under it; the picked row raised, the one under the pointer lit."""
+    r = QRectF(row.rect())
+    p.setPen(Qt.PenStyle.NoPen)
+    if picked or row.underMouse():
+        p.setBrush(QColor(theme.RAISED if picked else theme.SELECT_BG))
+        p.drawRect(r.adjusted(0, 0, 0, -1))
+    p.setBrush(QColor(theme.PANE_LINE))
+    p.drawRect(QRectF(r.x(), r.bottom() - 1, r.width(), 1))
+
+
 class FolderRow(QAbstractButton):
     """(user 2026-12-06) A folder in Your Rewards: its arrow, folder tile, name and how many; a click opens or shuts
     it. Your own take rewards dropped on them; right-click renames or deletes. Other Apps is automatic."""
 
-    H = 38
+    H = 40
 
     def __init__(self, name: str, count: int, open_: bool, own: bool, window: "RewardsWindow"):
         super().__init__()
@@ -468,11 +513,12 @@ class FolderRow(QAbstractButton):
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        if self.underMouse() or self._dropping:
-            p.setPen(QPen(QColor(theme.ACCENT), 1.5) if self._dropping else Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.RAISED))
-            p.drawRoundedRect(r, 10, 10)
+        _paint_flat_row(p, self, False)
+        if self._dropping:
+            p.setPen(QPen(QColor(theme.ACCENT), 1.5))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(QRectF(self.rect()).adjusted(1, 1, -1, -2))
+        r = QRectF(self.rect()).adjusted(4, 0, -4, -1)
         # the arrow: right when shut, down when open
         c = QPointF(r.x() + 14, r.center().y())
         arrow = (QPolygonF([c + QPointF(-4, -3), c + QPointF(4, -3), c + QPointF(0, 3)]) if self.open
@@ -497,9 +543,7 @@ class FolderRow(QAbstractButton):
         p.setPen(QColor(theme.TEXT_BRIGHT))
         p.drawText(QRectF(x, r.y(), width, r.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    metrics.elidedText(tr(self.name), Qt.TextElideMode.ElideRight, width))
-        pill = QRectF(r.right() - count_w - 6, r.center().y() - 10, count_w, 20)
-        p.setBrush(QColor(theme.CHROME if theme.mode_in_use != "light" else theme.EDGE))
-        p.drawRoundedRect(pill, 10, 10)
+        pill = QRectF(r.right() - count_w - 6, r.center().y() - 10, count_w, 20)  # (flat) the plain number
         p.setFont(small)
         p.setPen(QColor(theme.LABEL))
         p.drawText(pill, Qt.AlignmentFlag.AlignCenter, count)
@@ -564,7 +608,7 @@ def _switch_row(box: QVBoxLayout, text: str, tip: str = "") -> Switch:
 def _tile_button(icon: str, shade: str, tip: str, name: str) -> QPushButton:
     """An icon-only button: its V1 tile alone (Add's green, Refresh's slate)."""
     button = QPushButton()
-    button.setIcon(icons.tile_icon(icon, shade, 28))
+    button.setIcon(icons.press_tile_icon(icon, shade, 28))
     button.setIconSize(QSize(28, 28))
     button.setFixedSize(32, 32)
     button.setStyleSheet(theme.bare_icon_style(28))
@@ -597,6 +641,33 @@ def _switch_tile(text: str, tip: str) -> tuple[QFrame, Switch]:
     line.addWidget(switch)
     box.addLayout(line)
     return tile, switch
+
+
+def _pane(width: int) -> tuple[QFrame, QVBoxLayout]:
+    """(0.8 flat) one of the window's three panes: no card, a fixed width, its rows edge to edge."""
+    frame = QFrame()
+    frame.setObjectName("rewardsPane")
+    frame.setStyleSheet("#rewardsPane { background: transparent; border: none; }")
+    frame.setFixedWidth(width)
+    box = QVBoxLayout(frame)
+    box.setContentsMargins(0, 0, 0, 0)
+    box.setSpacing(0)
+    return frame, box
+
+
+def _count_label(widest: str) -> QLabel:
+    """A box's letters count ("12 / 45") at the row's right, as wide as its widest so the box keeps its size."""
+    count = QLabel()
+    count.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; font-weight: 700; background: transparent;")
+    count.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    count.setFixedWidth(count.fontMetrics().horizontalAdvance(widest) + 4)
+    return count
+
+
+def _unit_label(words: str) -> QLabel:
+    unit = QLabel(tr(words))
+    unit.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px; font-weight: 700; background: transparent;")
+    return unit
 
 
 def _counted(text: str) -> tuple[QHBoxLayout, QLabel]:
@@ -653,7 +724,10 @@ class RewardsWindow(CardDialog):
     def __init__(self, parent: QWidget | None = None, run: Callable | None = None):
         self.list_w, self.form_w, self.card_w = _widths(parent)
         super().__init__("Rewards", parent, width=self.list_w + self.form_w + self.card_w + EXTRA_W)
-        self.add_close("pack:star", theme.ACCENT)
+        # (0.8 flat, Petal pc-08) the head bar: the star tile, the title, then Rewards | Queues and the place
+        self.flat_shell(("star", "green"))
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
         self.run = run or _Runner(self)
         self.place = "twitch"
         self.lists: dict[str, list[rewards.Reward]] = {}
@@ -675,9 +749,10 @@ class RewardsWindow(CardDialog):
             chip.setIcon(QIcon(platform_logos.tile(place, 18)))
             chip.setIconSize(QSize(18, 18))
         self.places.group.idClicked.connect(lambda i: self.show_place(list(PLACE_NAMES)[i]))
-        # on the title's line, after the star: one line less, so all of it fits a 1280 x 800 screen (Lichen)
-        title = self.body.itemAt(0).layout()
-        title.insertSpacing(2, 14)
+        # on the title's line: one line less, so all of it fits a 1280 x 800 screen (Lichen)
+        title = self._head.layout()
+        title.setStretchFactor(self.heading, 0)
+        title.addSpacing(6)
         # (user 2026-12-08, layout sheet 176) Rewards | Queues first, then the place (Rewards only)
         self.views = Choice((("rewards", "Rewards"), ("queues", "Queues")), "rewards", pill=True, stretch=False)
         self.views.setStyleSheet(self.places.styleSheet())
@@ -685,9 +760,14 @@ class RewardsWindow(CardDialog):
         for chip in self.views.group.buttons():
             chip.setMinimumHeight(30)
         self.views.group.idClicked.connect(lambda i: self.show_view(("rewards", "queues")[i]))
-        title.insertWidget(3, self.views)
-        title.insertSpacing(4, 10)
-        title.insertWidget(5, self.places)
+        from sprigcast.app.segmented import same_width
+
+        same_width(self.places.group.buttons())  # (user 2026-12-24 "make sure they stay flush") in their own look
+        same_width(self.views.group.buttons())
+        title.addWidget(self.views)
+        title.addSpacing(6)
+        title.addWidget(self.places)
+        title.addStretch(1)
 
         self.note = QLabel()
         self.note.setWordWrap(True)
@@ -705,15 +785,16 @@ class RewardsWindow(CardDialog):
         self.main.setStyleSheet("background: transparent;")
         row = QHBoxLayout(self.main)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(16)
-        row.addWidget(self._list_card())  # as tall as the editor beside it: the cards line up (Lichen, 1280x800)
-        # (Lichen, Ubuntu V1 build 11: the cards still floated) all three cards as tall as the row, their
-        # contents at the top
+        row.setSpacing(0)
+        # (0.8 flat, Petal pc-08) three panes split by hairlines, each as tall as the row, contents at the top
+        row.addWidget(self._list_card())
+        row.addWidget(_split_line())
         row.addWidget(self._form_card())
         self.folded = self.card_w == 0
-        card_frame, card_box = section(tt("What Viewers See"), 10)
-        card_frame.setFixedWidth(self.card_w or CARD_W)
+        card_frame, card_box = _pane(self.card_w or CARD_W)
         self.viewer_frame = card_frame
+        bar, _line, _words = _pane_bar("What Viewers See")
+        card_box.addWidget(bar)
         self.viewer = ViewerCard()
         card_box.addWidget(self.viewer)
         self.session = SessionList()
@@ -724,17 +805,19 @@ class RewardsWindow(CardDialog):
             self.viewer_pop = QFrame(self, Qt.WindowType.Popup)
             self.viewer_pop.setObjectName("viewerPop")
             self.viewer_pop.setStyleSheet(f"#viewerPop {{ background: {theme.PANEL}; border: 1px solid "
-                                          f"{theme.EDGE_STRONG}; border-radius: 20px; }}")
+                                          f"{theme.EDGE_STRONG}; border-radius: 12px; }}")
             pop_box = QVBoxLayout(self.viewer_pop)
-            pop_box.setContentsMargins(10, 10, 10, 10)
+            pop_box.setContentsMargins(1, 1, 1, 8)
             pop_box.addWidget(card_frame)
         else:
+            row.addWidget(_split_line())
             row.addWidget(card_frame)
         self.body.addWidget(self.main)
         from sprigcast.app.reward_queues import QueuesPage
 
         self.queues = QueuesPage(self._say)
         self.queues.setMinimumHeight(420)
+        self.queues.setContentsMargins(20, 14, 20, 14)  # (flat body has no margins of its own)
         self.queues.hide()
         self.body.addWidget(self.queues)
         # (user 2026-12-06) Cancel and Save along the bottom, as every V1 pop-up: Cancel closes (so no red ×),
@@ -756,7 +839,8 @@ class RewardsWindow(CardDialog):
     # Building ---------------------------------------------------------------------------------------------
 
     def _kick_card(self) -> QFrame:
-        frame, box = section(tt("Kick Rewards"), 10)
+        frame, box = flat_section("Kick Rewards", 10, (14, 12, 14, 16))
+        frame.bar.setStyleSheet(frame.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
         words = QLabel(tr("Turn this on to see and make your Kick rewards here. Then sign in to Kick again once "
                           "(Settings › Going Live › Destinations), so Kick lets SprigCast manage them."))
         words.setWordWrap(True)
@@ -768,7 +852,8 @@ class RewardsWindow(CardDialog):
 
     def _twitch_out_card(self) -> QFrame:
         """(user 2026-12-16) rewards belong to the Twitch account that made them: signed out, there are none to show."""
-        frame, box = section(tt("Twitch Rewards"), 10)
+        frame, box = flat_section("Twitch Rewards", 10, (14, 12, 14, 16))
+        frame.bar.setStyleSheet(frame.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
         words = QLabel(tr("Sign in to Twitch to see your rewards (Settings › Going Live › Destinations). Each Twitch account keeps its own "
                           "rewards: sign in with the account that made them and they come back just as you left them."))
         words.setWordWrap(True)
@@ -778,13 +863,10 @@ class RewardsWindow(CardDialog):
         return frame
 
     def _list_card(self) -> QFrame:
-        frame, box = section("", 8)
-        frame.setFixedWidth(self.list_w)
+        frame, box = _pane(self.list_w)
         # (user 2026-12-06 "refresh just need to be an icon only and move them in the rewards area") the list's
-        # own tools beside its title: Refresh and Add as tiles
-        head = QHBoxLayout()
-        head.setSpacing(6)
-        head.addWidget(section_title(tt("Your Rewards")))
+        # own tools beside its title: Refresh and Add as tiles, riding in the pane's title bar (0.8 flat)
+        bar, head, _words = _pane_bar("Your Rewards")
         head.addStretch(1)
         self.refresh_button = _tile_button("refresh", "slate", tr("Read your rewards again"), tt("Refresh"))
         self.refresh_button.clicked.connect(lambda: self.load(self.place))
@@ -795,8 +877,14 @@ class RewardsWindow(CardDialog):
         self.add = _tile_button("add", theme.TOOL_TILES["add"], tr("Make a new reward"), tt("Add"))
         self.add.clicked.connect(self.new_reward)
         head.addWidget(self.add)
-        box.addLayout(head)
+        box.addWidget(bar)
         # (petal/pc-07 README s18) Find a Reward: only the rewards whose name has the words, in their folders
+        find_row = QFrame()
+        find_row.setObjectName("findRow")
+        find_row.setStyleSheet(f"#findRow {{ background: transparent; border: none;"
+                               f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        find_box = QVBoxLayout(find_row)
+        find_box.setContentsMargins(12, 8, 12, 8)
         self.find = QLineEdit()
         self.find.setStyleSheet(FIELD_STYLE)
         self.find.setMinimumHeight(34)
@@ -804,145 +892,171 @@ class RewardsWindow(CardDialog):
         self.find.setClearButtonEnabled(True)
         self.find.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
         self.find.textChanged.connect(self._filter)
-        box.addWidget(self.find)
+        find_box.addWidget(self.find)
+        box.addWidget(find_row)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setStyleSheet(theme.CLEAR_SCROLL)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setMinimumHeight(RewardRow.H * 4 + 3 * 4)  # grows with the editor's height
+        scroll.setMinimumHeight(RewardRow.H * 4)  # grows with the editor's height
         holder = QWidget()
         holder.setStyleSheet("background: transparent;")
         self.rows_box = QVBoxLayout(holder)
         self.rows_box.setContentsMargins(0, 0, 0, 0)
-        self.rows_box.setSpacing(4)
+        self.rows_box.setSpacing(0)  # (flat) the rows' own hairlines split them
         self.rows_box.addStretch(1)
         scroll.setWidget(holder)
         self.empty = QLabel()  # under the title, where the rows would start (not at the card's foot)
         self.empty.setWordWrap(True)
+        self.empty.setContentsMargins(14, 10, 14, 0)
         self.empty.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
         box.addWidget(self.empty)
-        box.addWidget(scroll)
+        box.addWidget(scroll, 1)
         self.list_scroll = scroll
         return frame
 
+    def _form_row(self, fields: QVBoxLayout, name: str = "") -> tuple[QFrame, QHBoxLayout]:
+        """(0.8 flat, Petal pc-08) one of the form's rows: its name at the left, its box after it, a hairline
+        under it, edge to edge."""
+        frame = QFrame()
+        frame.setObjectName("formRow")
+        frame.setStyleSheet(f"#formRow {{ background: transparent; border: none;"
+                            f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        frame.setFixedHeight(self.row_tall)  # one height for every row: a two-line note stays inside its row
+        outer = QVBoxLayout(frame)
+        outer.setContentsMargins(14, 5, 14, 5)
+        outer.setSpacing(4)
+        line = QHBoxLayout()
+        line.setSpacing(10)
+        if name:
+            label = field_label(name)
+            label.setFixedWidth(self.label_w)
+            line.addWidget(label)
+        outer.addLayout(line)
+        fields.addWidget(frame)
+        return frame, line
+
     def _form_card(self) -> QFrame:
-        frame, box = section("", 10)
-        frame.setFixedWidth(self.form_w)
+        frame, box = _pane(self.form_w)
         self.form_frame = frame
-        self.form_title = QLabel()
-        self.form_title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 900;"
-                                      " background: transparent;")
-        box.addWidget(self.form_title)
+        bar, _line, self.form_title = _pane_bar("")
+        self.form_title.setMinimumWidth(1)
+        box.addWidget(bar)
+        notes = QVBoxLayout()
+        notes.setContentsMargins(14, 0, 14, 0)
+        notes.setSpacing(0)
         self.owner = QLabel(tr("Made by another app, so only that app can change it. SprigCast shows it here so "
                                "you can see all your rewards in one place."))
-        self.owner.setWordWrap(True)
-        self.owner.setStyleSheet(f"color: {theme.WARN}; font-weight: 700; background: transparent;")
-        box.addWidget(self.owner)
+        self.owner.setWordWrap(True)  # (0.8 flat) at the pane's foot, where Delete and Apply would be: one height
+        self.owner.setStyleSheet(f"color: {theme.WARN}; font-size: 12px; font-weight: 700; background: transparent;")
         # (Lichen, 0.6 test build 2: with no rewards the form card hid and the other two floated apart) with
         # nothing picked the card stays, at its full size, with a line on what to do
         self.form_none = QLabel()
         self.form_none.setWordWrap(True)
+        self.form_none.setContentsMargins(0, 10, 0, 10)
         self.form_none.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
         self.form_none.hide()
-        box.addWidget(self.form_none)
+        notes.addWidget(self.form_none)
+        box.addLayout(notes)
+        # (Petal, 1024x768) a short screen: the rows a little shorter, so Limits shows whole
+        room = screen_room(self)
+        self.short = room is not None and room.height() < 860
+        self.row_tall = FORM_ROW  # (the boxes are 36 high: a shorter row crowds them)
+        self.label_w = max(field_label(words).sizeHint().width() for words in ("Name", "Description", "Cost",
+                                                                              "Show In")) + 6
         self.fields = QWidget()
         self.fields.setStyleSheet("background: transparent;")
         fields = QVBoxLayout(self.fields)
         fields.setContentsMargins(0, 0, 0, 0)
-        fields.setSpacing(8)
-        name_row, self.name_count = _counted("Name")
-        fields.addLayout(name_row)
+        fields.setSpacing(0)
+        _row, line = self._form_row(fields, "Name")
         self.name = QLineEdit()
         self.name.setStyleSheet(FIELD_STYLE)
-        self.name.setMinimumHeight(36)
+        self.name.setMinimumHeight(34)
         self.name.setPlaceholderText(tr("Hydrate!"))
         self.name.textChanged.connect(self._changed)
-        fields.addWidget(self.name)
-        prompt_row, self.prompt_count = _counted("Description")
-        fields.addLayout(prompt_row)
+        line.addWidget(self.name, 1)
+        self.name_count = _count_label("200 / 200")  # (both counts one width: the two boxes line up)
+        line.addWidget(self.name_count)
+        _row, line = self._form_row(fields, "Description")
         self.prompt = QPlainTextEdit()
         self.prompt.setStyleSheet(TEXT_BOX)
-        self.prompt.setFixedHeight(54)  # (two lines: 64 left the window too tall for Ubuntu at 1280x800)
-        # (Petal, 1024x768) a short screen: one line, two once the words need them, so Limits shows whole
-        room = screen_room(self)
-        self.short = room is not None and room.height() < 860
-        if self.short:
-            self.prompt.setFixedHeight(PROMPT_ONE)
-            self.prompt.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # two lines at most
-            fields.setSpacing(6)
+        # (0.8 flat) one line in the row, as the drawing; longer words scroll inside it
+        self.prompt.setFixedHeight(PROMPT_ONE)
+        self.prompt.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.prompt.setPlaceholderText(tr("What viewers get, in a sentence"))
         self.prompt.textChanged.connect(self._prompt_changed)
-        fields.addWidget(self.prompt)
-        # (user 2026-12-06 "shrink the boxes to match the max amount and organize it a bit more so it does not
-        # look like a list") Cost and Color side by side, the on/offs as a 2 x 2 of tiles, the limits as 3 tiles
-        pair = QHBoxLayout()
-        pair.setSpacing(16)
-        cost_col = QVBoxLayout()
-        cost_col.setSpacing(6)
-        cost_col.addWidget(field_label("Cost"))
-        cost_row = QHBoxLayout()
-        cost_row.setSpacing(8)
+        line.addWidget(self.prompt, 1)
+        self.prompt_count = _count_label("200 / 200")
+        line.addWidget(self.prompt_count)
+        # (user 2026-12-06 "shrink the boxes to match the max amount") Cost and Color on one row
+        _row, line = self._form_row(fields, "Cost")
         self.cost = _number(100, 1, COST_MOST)
         # no thousands comma in the box (user 2026-12-06, the input bug: a comma got in the way of typing)
         self.cost.valueChanged.connect(self._changed)
-        cost_row.addWidget(self.cost)
-        unit = QLabel(tr("points"))
-        unit.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
-        cost_row.addWidget(unit)
+        line.addWidget(self.cost)
+        line.addWidget(_unit_label("points"))
         self.eye = None
         if self.card_w == 0:  # small screen: What Viewers See folded away, a click away here
             self.eye = _tile_button("eye", "blue", tr("What viewers see, and who redeemed it this stream"),
                                     tt("What Viewers See"))
             self.eye.clicked.connect(self.show_viewer_card)
-            cost_row.addWidget(self.eye)
-        cost_col.addLayout(cost_row)
-        pair.addLayout(cost_col)
-        pair.addStretch(1)
-        colour_col = QVBoxLayout()
-        colour_col.setSpacing(6)
-        colour_col.addWidget(field_label("Color"))
+            line.addWidget(self.eye)
+        line.addStretch(1)
+        line.addWidget(field_label("Color"))
         self.colour = ColorPill(DEFAULT_COLOR["twitch"], on_change=self._changed, alpha=False)
         self.colour.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.colour.setFixedWidth(150)
-        colour_col.addWidget(self.colour)
-        pair.addLayout(colour_col)
-        fields.addLayout(pair)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(8)
+        self.colour.setFixedWidth(128)
+        line.addWidget(self.colour)
+        # the on/offs two to a row (Petal: On | Paused, Type a Message | Skip the Queue)
         tiles = (("On", "Off: viewers don't see it"), ("Paused", "Viewers see it but can't redeem it for now"),
                  ("Type a Message", "Viewers must write something to redeem it"),
                  ("Skip the Queue", "Redemptions are marked done right away"))
         made = []
-        for n, (words, tip) in enumerate(tiles):
-            tile, switch = _switch_tile(words, tip)
-            grid.addWidget(tile, n // 2, n % 2)
-            made.append(switch)
+        for n in range(0, len(tiles), 2):
+            _row, line = self._form_row(fields)
+            line.setSpacing(0)
+            for k, (words, tip) in enumerate(tiles[n:n + 2]):
+                if k:
+                    line.addSpacing(24)
+                half = QHBoxLayout()
+                half.setSpacing(8)
+                name = field_label(words)
+                name.setToolTip(tr(tip))
+                switch = Switch()
+                switch.setToolTip(tr(tip))
+                switch.setAccessibleName(tt(words))
+                switch.setCursor(Qt.CursorShape.PointingHandCursor)
+                half.addWidget(name, 1)
+                half.addWidget(switch)
+                line.addLayout(half, 1)
+                made.append(switch)
         self.on, self.paused, self.ask, self.skip = made
         for switch in made:
             switch.toggled.connect(self._changed)
-        fields.addLayout(grid)
         # (user 2026-12-12 "turns off rewards in certain scenes and show them in the ones you want in the rewards
         # area") Show In: the blooms this reward is on in; off, hidden from viewers, in every other bloom
-        blooms_row = QHBoxLayout()
-        blooms_row.setSpacing(10)
-        blooms_row.addWidget(field_label("Show In"))
+        _row, line = self._form_row(fields, "Show In")
         self.blooms_button = QPushButton(tt("Every Bloom"))
-        self.blooms_button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.menu_arrow_style())
+        # (Petal 419) a pick: the field look of the other drop-downs, not a raised button
+        self.blooms_button.setStyleSheet(
+            f"QPushButton {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; border: 1px solid {theme.FIELD_EDGE};"
+            " border-radius: 9px; padding: 0px 14px; min-height: 32px; max-height: 32px; font-weight: 700; }"
+            f"QPushButton:hover, QPushButton:focus {{ border-color: {theme.ACCENT}; }}" + theme.menu_arrow_style(pad=12))
         self.blooms_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.blooms_button.setAutoDefault(False)
         self.blooms_menu = _stay_menu(self)
         self.blooms_menu.aboutToShow.connect(self._fill_blooms_menu)
         self.blooms_button.setMenu(self.blooms_menu)
-        blooms_row.addWidget(self.blooms_button)
-        blooms_row.addStretch(1)
-        fields.addLayout(blooms_row)
-        self.blooms_note = QLabel()
+        line.addWidget(self.blooms_button)
+        line.addSpacing(4)
+        self.blooms_note = QLabel()  # (0.8 flat) on the row, after the pick: the row keeps its height
         self.blooms_note.setWordWrap(True)
         self.blooms_note.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; background: transparent;")
         self.blooms_note.hide()
-        fields.addWidget(self.blooms_note)
+        line.addWidget(self.blooms_note, 1)
+        line.addStretch(0)
         self.limits = QWidget()
         self.limits.setStyleSheet("background: transparent;")
         # (Dew's sweep 26) Twitch's Limits keep their room on the other places, so the window keeps one height
@@ -951,34 +1065,30 @@ class RewardsWindow(CardDialog):
         kept.setRetainSizeWhenHidden(True)
         self.limits.setSizePolicy(kept)
         limits = QVBoxLayout(self.limits)
-        limits.setContentsMargins(0, 4, 0, 0)
-        limits.setSpacing(6)
-        limits.addWidget(field_label("Limits"))
-        row = QGridLayout()
-        row.setSpacing(8)
-        # (Dew's build 7 check, 1024x768) the snug editor can't hold three Limits side by side: the third goes
-        # under the first two instead of running under the card's edge
-        across = len(LIMITS) if self.form_w >= FORM_W else 2
+        limits.setContentsMargins(0, 0, 0, 0)
+        limits.setSpacing(0)
+        # (0.8 flat, Petal pc-08: the ONE change) the three Limits are three flat rows: name, value, unit, switch
+        unit_w = max(_unit_label(words).sizeHint().width() for _k, _w, words, _m in LIMITS)
         self.limit_boxes = {}
-        for n, (key, words, unit_words, most) in enumerate(LIMITS):
-            tile, switch = _switch_tile(words, "")
+        box_w = max(_number(1, 1, most).minimumWidth() for _k, _w, _u, most in LIMITS)  # one column of boxes
+        for key, words, unit_words, most in LIMITS:
+            _row, line = self._form_row(limits)
+            name = field_label(words)
+            line.addWidget(name, 1)
             number = _number(1, 1, most)  # as wide as its biggest value
+            number.setFixedWidth(box_w)
             number.valueChanged.connect(self._changed)
-            line = QHBoxLayout()
-            line.setSpacing(6)
             line.addWidget(number)
-            unit = QLabel(tr(unit_words))
-            unit.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+            unit = _unit_label(unit_words)
+            unit.setFixedWidth(unit_w)
             line.addWidget(unit)
-            line.addStretch(1)
-            tile.layout().addLayout(line)
+            switch = Switch()
+            switch.setAccessibleName(tt(words))
+            switch.setCursor(Qt.CursorShape.PointingHandCursor)
+            line.addWidget(switch)
             switch.toggled.connect(number.setEnabled)
             switch.toggled.connect(self._changed)
-            row.addWidget(tile, n // across, n % across)
             self.limit_boxes[key] = (switch, number)
-        for column in range(across):
-            row.setColumnStretch(column, 1)
-        limits.addLayout(row)
         fields.addWidget(self.limits)
         # (Lichen, 0.6 test build 5: on Ubuntu at 1280x800 the bottom of the three cards was under the screen's
         # edge) the fields scroll when a short screen can't hold them; Delete and Apply stay at the card's foot
@@ -986,32 +1096,37 @@ class RewardsWindow(CardDialog):
         box.addWidget(self.fields_scroll)
         # the scroll bar, when there is one, beside the fields and not over their right edge: the card grows by it
         self.fields_scroll.verticalScrollBar().rangeChanged.connect(self._room_for_bar)
+        buttons = QHBoxLayout()
+        buttons.setContentsMargins(14, 10, 14, 12)
+        buttons.setSpacing(10)
+        # (0.8 flat) what's wrong rides between Delete and Apply, so the pane never grows a line under the pointer
         self.problem = QLabel()
         self.problem.setWordWrap(True)
-        self.problem.setStyleSheet(NOTE_CSS + f"color: {theme.WARN};")
-        box.addWidget(self.problem)
-        box.addStretch(1)  # Delete and Apply at the card's foot when the card is taller than its fields
-        buttons = QHBoxLayout()
-        buttons.setSpacing(8)
+        self.problem.setStyleSheet(NOTE_CSS + f"color: {theme.WARN}; font-size: 12px;")
         self.delete_button = QPushButton(tt("Delete"))
-        self.delete_button.setStyleSheet(theme.REMOVE_PILL)
+        from sprigcast.app.card import BAR_BUTTON
+
+        self.delete_button.setStyleSheet(theme.REMOVE_PILL + BAR_BUTTON)  # (Petal 419) both foot buttons 28 px
         self.delete_button.setAutoDefault(False)
         self.delete_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.delete_button.clicked.connect(self._delete)
         buttons.addWidget(self.delete_button)
-        buttons.addStretch(1)
+        buttons.addWidget(self.owner, 1)
+        buttons.addWidget(self.problem, 1)
+        buttons.addStretch(0)
         from sprigcast.app.card import PRIMARY_PILL
 
         # (user 2026-12-06 "instead of save apply ... next to delete ... leave done by itself") Apply's sky blue:
         # it sends the change to the platform and the window stays open; Done alone closes
         self.save_button = QPushButton(tt("Apply"))
-        self.save_button.setStyleSheet(PRIMARY_PILL + theme.APPLY_COLORS)
+        self.save_button.setStyleSheet(PRIMARY_PILL + theme.APPLY_COLORS + BAR_BUTTON)
         self.save_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_button.setToolTip(tr("Send this reward to the platform. The window stays open."))
         self.save_button.clicked.connect(self._save)
         buttons.addWidget(self.save_button)
         box.addLayout(buttons)
-        for kept in (self.fields, self.delete_button, self.save_button):
+        box.addStretch(1)  # the rows and their buttons at the top when the pane is taller than them
+        for kept in (self.fields, self.save_button):
             policy = kept.sizePolicy()
             policy.setRetainSizeWhenHidden(True)
             kept.setSizePolicy(policy)
@@ -1021,6 +1136,12 @@ class RewardsWindow(CardDialog):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        # (0.8 flat) the Limits' boxes one column: each as wide as the widest once fitted to this PC's fonts
+        # (Petal 419) Cost's box too: one number-box width in the form
+        boxes = [number for _switch, number in self.limit_boxes.values()] + [self.cost]
+        widest = max(number.width() for number in boxes)
+        for number in boxes:
+            number.setFixedWidth(widest)
         QTimer.singleShot(0, self, self._fit_screen)
         if getattr(self, "_session_timer", None) is None:  # This Session's "2 min ago": only while open
             self._session_timer = QTimer(self)

@@ -1,0 +1,194 @@
+{
+ "foot": [
+  180.0,
+  328.4
+ ],
+ "tall": 380,
+ "hold": "right paw, out to its side",
+ "grip": {
+  "stand0": [
+   271.3,
+   230.4
+  ],
+  "stand1": [
+   271.3,
+   229.7
+  ],
+  "stand2": [
+   271.3,
+   229.7
+  ],
+  "stand3": [
+   271.3,
+   230.4
+  ],
+  "stand4": [
+   271.3,
+   231.0
+  ],
+  "stand5": [
+   271.3,
+   231.0
+  ],
+  "back0": [
+   259.0,
+   205.5
+  ],
+  "back1": [
+   245.4,
+   196.5
+  ],
+  "back2": [
+   231.5,
+   196.9
+  ],
+  "throw0": [
+   258.9,
+   188.0
+  ],
+  "throw1": [
+   273.5,
+   199.8
+  ],
+  "throw2": [
+   275.3,
+   223.3
+  ],
+  "throw3": [
+   273.8,
+   226.4
+  ],
+  "throw4": [
+   273.1,
+   229.3
+  ],
+  "throw5": [
+   271.3,
+   229.6
+  ],
+  "strike0": [
+   233.7,
+   202.2
+  ],
+  "strike1": [
+   229.7,
+   188.1
+  ],
+  "pull0": [
+   230.7,
+   209.8
+  ],
+  "pull1": [
+   227.1,
+   207.4
+  ],
+  "pull2": [
+   217.8,
+   202.5
+  ],
+  "pull3": [
+   207.9,
+   198.8
+  ],
+  "pull4": [
+   203.7,
+   197.7
+  ],
+  "pull5": [
+   207.9,
+   198.8
+  ],
+  "pull6": [
+   217.8,
+   202.5
+  ],
+  "pull7": [
+   227.1,
+   207.4
+  ],
+  "cheer0": [
+   258.9,
+   191.0
+  ],
+  "cheer1": [
+   258.9,
+   172.9
+  ],
+  "cheer2": [
+   258.9,
+   181.0
+  ],
+  "droop0": [
+   262.0,
+   256.0
+  ],
+  "droop1": [
+   261.6,
+   260.5
+  ]
+ },
+ "aim": {
+  "stand0": 57.7,
+  "stand1": 58.7,
+  "stand2": 58.7,
+  "stand3": 57.7,
+  "stand4": 56.7,
+  "stand5": 56.7,
+  "back0": 98.7,
+  "back1": 102.6,
+  "back2": 106.4,
+  "throw0": 93.1,
+  "throw1": 64.0,
+  "throw2": 33.8,
+  "throw3": 45.3,
+  "throw4": 52.9,
+  "throw5": 57.7,
+  "strike0": 75.7,
+  "strike1": 78.7,
+  "pull0": 69.5,
+  "pull1": 70.3,
+  "pull2": 72.1,
+  "pull3": 73.8,
+  "pull4": 74.5,
+  "pull5": 73.8,
+  "pull6": 72.1,
+  "pull7": 70.3,
+  "cheer0": 87.0,
+  "cheer1": 87.0,
+  "cheer2": 87.0,
+  "droop0": 31.4,
+  "droop1": 31.4
+ },
+ "over": {
+  "stand0": false,
+  "stand1": false,
+  "stand2": false,
+  "stand3": false,
+  "stand4": false,
+  "stand5": false,
+  "back0": true,
+  "back1": true,
+  "back2": true,
+  "throw0": true,
+  "throw1": false,
+  "throw2": false,
+  "throw3": false,
+  "throw4": false,
+  "throw5": false,
+  "strike0": false,
+  "strike1": false,
+  "pull0": false,
+  "pull1": false,
+  "pull2": false,
+  "pull3": false,
+  "pull4": false,
+  "pull5": false,
+  "pull6": false,
+  "pull7": false,
+  "cheer0": false,
+  "cheer1": false,
+  "cheer2": false,
+  "droop0": false,
+  "droop1": false
+ }
+}

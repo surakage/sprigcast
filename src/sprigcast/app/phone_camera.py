@@ -252,6 +252,8 @@ class LiveView(QWidget):
         self.image: QImage | None = None
         self._waiting = False
         self.dark_stage = False  # (Petal) a plugin's step page keeps its stage dark in Light themes too
+        self.stage_fill: str | None = None  # (0.8 flat) on a well: the well's own shade, so no box shows in it
+        self.faded = False  # the picture drawn faint (Alerts: the picked alert is switched off)
         self.setFixedHeight(self.HEIGHT)
         self.setAccessibleName(tr("What SprigCast shows"))
         self.bridge = _Grabbed()
@@ -328,9 +330,11 @@ class LiveView(QWidget):
         clip = QPainterPath()
         clip.addRoundedRect(box, 14, 14)
         p.setClipPath(clip)
-        p.fillRect(box, QColor(DARK_STAGE if self.dark_stage else theme.CHROME))
+        p.fillRect(box, QColor(self.stage_fill or (DARK_STAGE if self.dark_stage else theme.CHROME)))
         image = self.image
         if image is not None and not image.isNull():
+            if self.faded:
+                p.setOpacity(0.4)
             k = min(box.width() / image.width(), box.height() / image.height())
             w, h = image.width() * k, image.height() * k
             p.drawImage(QRectF(box.center().x() - w / 2, box.center().y() - h / 2, w, h), image)
@@ -652,7 +656,9 @@ class PhoneDialog(CardDialog):
         on = srv.connected(self.code) or far
         self._fill_app(on)
         colour = theme.ACCENT if on else theme.MUTED
-        self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
+        from sprigcast.app import status_mark
+
+        status_mark.show(self.dot, "on" if on else "off", colour, 12)
         battery = srv.battery_words(self.code) if on else ""  # (phone.update from the companion app)
         words = tr("Waiting for your phone") if not on else tr("Sending from anywhere") if far \
             else tr("Connected, camera paused on the phone") if srv.paused(self.code) else tr("Connected and sending")

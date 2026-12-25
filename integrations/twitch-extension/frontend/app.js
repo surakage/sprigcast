@@ -1,6 +1,6 @@
 "use strict";
-// The SprigCast extension: Play (the Catch button, Acorn Toss, Word Bloom, Critter Bingo), Spend (Requests, Critter
-// Memes), Critter Dex, Walker, Commands, Leaderboards and Quotes tabs, and Next Stream on Home (offline too), in the panel and behind the video
+// The SprigCast extension: Play (the Catch button, Acorn Toss, Word Bloom, Critter Bingo, Canopy Quiz), Spend (Requests, Critter
+// Memes), Critter Dex, Walker, Commands, Leaderboards and Quotes tabs, and Next Stream on Home (offline too), in the panel, the component, the Twitch app (mobile.html) and behind the video
 // button. Data comes from SprigCast through the SprigCast extension helper (worker/worker.js): once when it opens,
 // then as Twitch's extension messages while the streamer is live. A tab shows only while its plugin is on in
 // SprigCast (Commands: while the streamer's Chat Bot has commands viewers can use; the Chat Bot's points board:
@@ -9,12 +9,18 @@
 
 const EBS = "https://extension.slothbloom.com";
 const RARITIES = ["common", "uncommon", "rare", "guardian"];
+const POINT_BOARDS = new Set(["picture_peek", "letter_race", "pond_cast"]);  // counted in the streamer's own points
 const BOARDS = [
   ["critter_catch", "Critter Keepers", "caught"],
   ["fan_crown", "Fan Crown", "points"],
   ["roll_call", "Roll Call", "check-ins"],
   ["first_five", "First Five", "points"],
   ["word_bloom", "Word Bloom", "letters"],
+  ["canopy_quiz", "Canopy Quiz", "points"],
+  ["picture_peek", "Picture Peek", "points"],
+  ["letter_race", "Letter Race", "points"],
+  ["pond_cast", "Pond Cast", "points"],
+  ["tier_vote", "Tier Vote", "matches"],
   ["chat_walkers", "Walker Wins", "wins"],  // Chat Walkers: duels, royales, team battles and cups won this month
   ["chat_games", "Biggest Wins", "points"],  // the points games' biggest win this month, in the streamer's points
   ["chat_points", "Chat Points", "points"],  // the Chat Bot's: its title and unit are the streamer's own name for them
@@ -26,7 +32,8 @@ const state = { token: "", linked: false, snapshot: {}, journal: null, walker: n
                 note: "", commands: [], points: null, level: null, loadedAt: 0, schedule: null, requests: [], throws: [],
                 memes: null, quotes: [], play: "", spend: "", item: "", meme: "", bitsOn: false, products: {},
                 productsAsked: false, pending: null, pay: "", saved: false, acorn: null, many: 1, fromPouch: "",
-                pictures: {}, picturesAsked: "", opened: {},
+                pictures: {}, picturesAsked: "", opened: {}, memePictures: {}, memeMood: "random", memeFind: "",
+                memeCredit: true,
                 message: "" };
 
 const $ = (id) => document.getElementById(id);
@@ -110,6 +117,7 @@ function tabsOn() {
   if (spendParts().length) tabs.push(["spend", "Spend"]);
   if (state.commands.length) tabs.push(["commands", "Commands"]);
   if (on.has("critter_catch")) tabs.push(["dex", "Dex"]);
+  if (on.has("pond_cast")) tabs.push(["fish", "Fish"]);
   if (BOARDS.some(([id]) => on.has(id))) tabs.push(["boards", "Boards"]);
   if ((state.quotes || []).length) tabs.push(["quotes", "Quotes"]);
   return tabs;
@@ -122,7 +130,7 @@ const TAB_GROUPS = [
   ["live", "Stream", ["stream", "punish", "commands", "quotes"]],
   ["play", "Play", ["play"]],
   ["spend", "Spend", ["spend"]],
-  ["mine", "You", ["walker", "dex"]],
+  ["mine", "You", ["walker", "dex", "fish"]],
   ["boards", "Boards", ["boards"]],
 ];
 const PAGE_NAMES = { stream: "Now" };
@@ -150,15 +158,18 @@ async function load(keepNote = false) {
     state.snapshot = body.snapshot || {};
     state.journal = body.journal || null;
     state.walker = body.walker || null;
+    state.partner = body.partner || null;  // Starter Critters: the critter that walks with them, and its level
     state.commands = Array.isArray(body.commands) ? body.commands : [];
     state.points = body.points || null;
     state.level = body.level || null;
+    state.quiz = body.quiz || null;  // Canopy Quiz: the viewer's own place this game and this month
     state.schedule = body.schedule || null;
     state.requests = Array.isArray(body.requests) ? body.requests : [];
     state.throws = Array.isArray(body.throws) ? body.throws : [];
-    state.memes = body.memes && Array.isArray(body.memes.pics) ? body.memes : null;
+    state.memes = body.memes && Array.isArray(body.memes.pics) ? body.memes : null;  // pics: the streamer's own; critters: all of ours
     state.quotes = Array.isArray(body.quotes) ? body.quotes : [];
     state.acorn = body.acorn || null;
+    state.pond = body.pond || null;  // the viewer's own fish Dex (Pond Cast)
     state.saved = pouchOf("basket") > 0;
     loadPictures();
     state.loadedAt = Date.now();
@@ -172,15 +183,21 @@ async function load(keepNote = false) {
 // (user 2026-12-23 "why is there nothing for tomato") small pictures of the streamer's own throwables, asked for
 // once, and again only when one shows up that isn't here yet
 async function loadPictures() {
+  // (Critter Memes) the streamer's own meme pictures come in the same answer, under "memes"
   const wanted = state.throws.map(([id]) => id).filter((id) => id.startsWith("my:"));
-  const missing = wanted.filter((id) => !(id in state.pictures)).sort().join("|");
+  const memesWanted = ((state.memes && state.memes.pics) || []).map(([id]) => id).filter((id) => id.startsWith("my:"));
+  const missing = [...wanted.filter((id) => !(id in state.pictures)).map((id) => `t${id}`),
+                   ...memesWanted.filter((id) => !(id in state.memePictures)).map((id) => `m${id}`)].sort().join("|");
   if (!missing || missing === state.picturesAsked) return;
   state.picturesAsked = missing;
   try {
     const body = await ask("/v1/pictures");
     for (const id of wanted) state.pictures[id] = "";
-    for (const [id, url] of Object.entries((body && body.throws) || {})) {
-      if (/^data:image\/(webp|png|jpeg);base64,/.test(url)) state.pictures[id] = url;
+    for (const id of memesWanted) state.memePictures[id] = "";
+    for (const [key, into] of [["throws", state.pictures], ["memes", state.memePictures]]) {
+      for (const [id, url] of Object.entries((body && body[key]) || {})) {
+        if (/^data:image\/(webp|png|jpeg);base64,/.test(url)) into[id] = url;
+      }
     }
     draw();
   } catch {
@@ -230,6 +247,76 @@ function drawDex(view) {
   view.append(section("Field Journal", grid));
 }
 
+// Pond Cast's Dex (user 2026-12-24: "allow viewers to view there dex in the twitch extension"): the viewer's own
+// catches. The list of fish and their small pictures come with the extension (fish.json, fish/<number>.webp), read
+// the first time this page opens; a picture loads only when its row is on screen. Other viewers' are by chat command.
+const FISH_TYPES = { fish: "Fish", crustacean: "Crustacean", shellfish: "Shellfish", ray: "Ray", shark: "Shark", squid: "Squid" };
+const FISH_GRADES = [[1.25, "Trophy"], [1.1, "Memorable"], [0.95, "Quality"], [0.8, "Keeper"], [0, "Small"]];
+
+function loadFish() {
+  if (state.fish || state.fishAsked) return;
+  state.fishAsked = true;
+  fetch("fish.json").then((r) => r.json()).then((rows) => { state.fish = Array.isArray(rows) ? rows : []; draw(); })
+    .catch(() => { state.fish = []; draw(); });
+  fetch("fish-facts.json").then((r) => r.json()).then((facts) => { state.fishFacts = facts || {}; if (state.fishOpen) draw(); })
+    .catch(() => {});
+}
+
+function fishPicture(number, name, mine) {
+  const image = el("img", { src: `fish/${number}.webp`, alt: mine ? name : "Not caught yet", loading: "lazy" });
+  image.addEventListener("error", () => image.replaceWith(el("b", { class: "no-picture" }, `#${number}`)));
+  return image;
+}
+
+function fishGrade(row, cm) {
+  const share = cm / (row[5] || 1);
+  return FISH_GRADES.find(([least]) => share >= least)[1];
+}
+
+function drawFish(view) {
+  drawBoosts(view, "pond_cast", (state.snapshot.pond || {}).boosts);
+  if (!state.linked) return view.append(shareButton("Share your Twitch ID to see the fish you caught."));
+  loadFish();
+  if (!state.fish) return view.append(el("p", { class: "quiet" }, "Opening your Dex…"));
+  const mine = state.pond || { v: "", n: 0, best: [] };
+  const all = state.fish.length;
+  const caught = state.fish.filter(([n]) => has(mine.v, n - 1));
+  const best = mine.best && mine.best.length === 2 && state.fish.find(([n]) => n === mine.best[0]);
+  view.append(el("div", { class: "card hero" },
+    el("div", { class: "walking" }, best ? fishPicture(best[0], best[1], true) : "",
+      el("div", {}, el("b", { class: "big" }, `${caught.length}`, el("small", {}, ` of ${all} caught`)),
+        best ? el("small", { class: "title" }, `Longest: ${best[1]}, ${mine.best[1]} cm · ${fishGrade(best, mine.best[1])}`) : "")),
+    el("div", { class: "bar" }, el("i", { style: `width:${all ? Math.round((caught.length / all) * 100) : 0}%` }))));
+  const open = state.fishOpen && state.fish.find(([n]) => n === state.fishOpen && has(mine.v, n - 1));
+  if (open) {
+    const [n, name, type, rarity, real] = open;
+    const facts = (state.fishFacts || {})[n] || [];
+    view.append(section(name, el("div", { class: "fish-card" }, fishPicture(n, name, true),
+      el("div", {}, el("div", { class: "chips" }, el("span", { class: "chip" }, `No. ${n}`),
+          el("span", { class: `chip ${rarity}` }, rarity), el("span", { class: "chip" }, FISH_TYPES[type] || "Fish")),
+        facts[0] ? el("p", { class: "small species" }, facts[0]) : "",
+        real ? "" : el("p", { class: "quiet small" }, "A Pond Cast original."))),
+      facts.length ? el("ul", { class: "menu facts" },
+        [["Lives", facts[1]], ["Eats", facts[2]], ["Did You Know", facts[3]]].filter(([, text]) => text).map(([label, text]) =>
+          el("li", {}, el("small", { class: "quiet" }, label), el("span", {}, text)))) : ""));
+  }
+  const grid = el("ul", { class: "grid" });
+  for (const [n, name, , rarity] of state.fish) {
+    const have = has(mine.v, n - 1);
+    const cell = el("li", { class: `cell ${have ? "caught" : "unknown"} ${rarity}${state.fishOpen === n && have ? " chosen" : ""}`,
+                            title: have ? `No. ${n} ${name}` : `No. ${n} ???` });
+    if (have) {
+      cell.append(el("button", { type: "button", "aria-pressed": state.fishOpen === n ? "true" : "false",
+        onclick: () => { state.fishOpen = state.fishOpen === n ? 0 : n; draw(); document.getElementById("view").scrollTop = 0; } },
+        fishPicture(n, name, true), el("span", {}, name)));
+    } else {
+      cell.append(fishPicture(n, name, false), el("span", {}, `#${n}`));
+    }
+    grid.append(cell);
+  }
+  view.append(section("Fishing Book", grid, el("p", { class: "quiet small" }, "Tap a fish you caught to read about it. See someone else's with !dex @name in chat.")));
+}
+
 // The Field Journal's star: the rarest critter the viewer has (a Glimmer first), moving while the panel shows
 function dexStar(caught, journal) {
   const order = { guardian: 0, rare: 1, uncommon: 2, common: 3 };
@@ -268,8 +355,12 @@ async function pick(critter, glimmer) {
 function drawWalker(view) {
   if (!state.linked) return view.append(shareButton("Share your Twitch ID to pick the critter you walk as."));
   const journal = state.journal || { v: "", g: "" };
-  const now = state.walker && state.village.find((c) => c.num === state.walker.num);
-  view.append(walkerHero());
+  // Starter Critters (user 2026-12-24): nobody walks until they pick one of the three starters; then their partner
+  // critter shows with its level, and the grid below switches among the critters they caught
+  const starters = state.snapshot.starters;
+  const starting = Array.isArray(starters) && starters.length > 0;
+  if (starting && !state.partner) return drawStarters(view, starters);
+  view.append(starting ? partnerCard() : walkerHero());
   const mine = state.village.filter((c) => has(journal.v, c.num));
   if (!mine.length) {
     view.append(el("p", { class: "quiet" }, "Catch critters in Critter Catch (!catch) to walk as them."));
@@ -288,6 +379,56 @@ function drawWalker(view) {
   view.append(section("Pick Your Walker", grid));
 }
 
+function drawStarters(view, starters) {
+  const three = starters.map((num) => state.village.find((c) => c.num === num)).filter(Boolean);
+  const chosen = three.find((c) => c.num === state.starter);
+  if (state.starterSent) {
+    const sent = three.find((c) => c.num === state.starterSent);
+    view.append(el("div", { class: "card hero" }, el("div", { class: "walking" }, sent ? portrait(sent, false, { alt: "" }, true) : "",
+      el("div", {}, el("b", { class: "big" }, sent ? `You picked ${sent.name}!` : "Picked!"),
+        el("small", { class: "quiet" }, "It shows up here in a few seconds.")))));
+    return;
+  }
+  const grid = el("ul", { class: "grid starters" }, three.map((critter) => wakes(el("li", {
+    class: `cell caught ${critter.rarity}${chosen === critter ? " chosen" : ""}` },
+    el("button", { type: "button", "aria-pressed": chosen === critter ? "true" : "false",
+                   onclick: () => { state.starter = critter.num; draw(); } },
+      portrait(critter, false, { alt: "" }), el("span", {}, critter.name))))));
+  view.append(section("Pick Your Starter",
+    el("p", { class: "quiet small" }, "Your first critter walks with you on stream and grows as you chat. You pick once."),
+    grid,
+    el("button", { type: "button", class: "primary wide", ...(chosen ? {} : { disabled: "" }), onclick: () => pickStarter(chosen) },
+      chosen ? `Pick ${chosen.name}` : "Pick One Above")));
+}
+
+async function pickStarter(critter) {
+  if (!critter) return;
+  state.note = "…";
+  draw();
+  try {
+    await ask("/v1/pick", { method: "POST", body: JSON.stringify({ num: critter.num, starter: true }) });
+    state.starterSent = critter.num;
+    state.note = "";
+  } catch (error) {
+    state.note = error.message;
+  }
+  draw();
+}
+
+function partnerCard() {
+  const p = state.partner;
+  const critter = state.village.find((c) => c.num === p.num) || { num: p.num, name: p.key, rarity: "common" };
+  const next = p.next && state.village.find((c) => c.name.toLowerCase() === p.next);
+  const [have, need] = p.xp || [0, 0];
+  return el("div", { class: "card hero" },
+    el("div", { class: "walking" }, portrait(critter, p.glimmer, { alt: "" }, true),
+      el("div", {}, el("small", { class: "quiet" }, "Your Partner"),
+        el("b", { class: "big" }, `${critter.name}${p.glimmer ? "\u00a0✦" : ""}`),
+        el("small", { class: "chip level" }, `Lv ${p.level}`))),
+    el("div", { class: "bar" }, el("i", { style: `width:${need ? Math.min(100, Math.round((have / need) * 100)) : 100}%` })),
+    el("small", { class: "quiet" }, next && p.at ? `Grows into ${next.name} at Lv ${p.at}` : "Fully grown"));
+}
+
 function walkerHero() {
   const now = state.walker && state.village.find((c) => c.num === state.walker.num);
   return el("div", { class: "card hero" }, now
@@ -304,7 +445,8 @@ function boardsOn() {
   return BOARDS.filter(([id]) => on.has(id)).map(([id, title, unit]) => {
     const named = id === "chat_points" && (boards[id] || {}).unit;
     if (id === "chat_games" && (boards[id] || {}).unit) return [id, title, boards[id].unit.toLowerCase()];
-    return named ? [id, named, named.toLowerCase()] : [id, title, unit];
+    if (named) return [id, named, named.toLowerCase()];
+    return [id, title, POINT_BOARDS.has(id) ? pointsUnit().toLowerCase() : unit];
   });
 }
 
@@ -393,11 +535,16 @@ function myLevel(mine) {
   ];
 }
 
+// A long name breaks after an underscore before it breaks mid-word
+function soft(name) {
+  return String(name).split(/(?<=_)/).flatMap((part, i) => (i ? [document.createElement("wbr"), part] : [part]));
+}
+
 function boardList(rows, unit, most, mine = 0) {
   if (!rows.length) return el("p", { class: "quiet" }, "Nobody yet this month.");
   return el("ol", { class: "board" }, rows.slice(0, most).map(([name, value], i) => el("li", {
     class: `${i < 3 ? `top${i + 1}` : ""}${i + 1 === mine ? " me" : ""}` },
-    el("i", { class: "rank" }, `${i + 1}`), el("span", {}, name),
+    el("i", { class: "rank" }, `${i + 1}`), el("span", {}, soft(name)),
     el("b", {}, `${Number(value).toLocaleString()}`, el("small", {}, ` ${unit}`)))));
 }
 
@@ -441,21 +588,31 @@ function drawPunish(view) {
       : card(`${what} now!`, `from ${p.now.viewer}`, "live"));
   }
   const menu = p.menu || [];
-  view.append(section("Spend Your Points", menu.length
-    ? el("ul", { class: "menu" }, menu.map(([name, cost, kind]) => el("li", {},
-        el("span", { class: "two" }, name, el("small", { class: "quiet" }, kind === "effect" ? "Screen effect" : "Exercise")),
-        el("b", { class: "points" }, `${cost.toLocaleString()}`))))
-    : el("p", { class: "quiet" }, "Nothing to buy yet."),
-    menu.length ? el("p", { class: "quiet small" }, "Redeem with channel points under the chat.") : ""));
+  // (user 2026-12-24) a line can be triggered here for the Chat Bot's points when the streamer turned that on;
+  // SprigCast's own punishments also for Bits (the Use Bits rows below)
+  const unit = pointsUnit();
+  const any = menu.some((row) => row[3]);  // some lines can be triggered here for points
+  view.append(section(any ? `Use Your ${unit.replace(/^./, (c) => c.toUpperCase())}` : "Spend Your Points", menu.length
+    ? el("ul", { class: "menu" }, menu.map(([name, cost, kind, here], id) => el("li", {},
+        el("span", { class: "two" }, name, el("small", { class: "quiet" }, kind === "effect" ? "Screen Effect" : "Exercise")),
+        here ? el("button", { type: "button", class: "points points-button", "aria-label": `${name}: use ${cost.toLocaleString()} ${unit}`,
+                              onclick: () => act({ kind: "punish", id, cost }, "Sending…") }, `${cost.toLocaleString()}`)
+             : el("b", { class: "points" }, `${cost.toLocaleString()}`))))
+    : el("p", { class: "quiet" }, "Nothing to trigger yet."),
+    menu.length ? el("p", { class: "quiet small" }, any
+      ? (state.linked ? `Tap a raised price to use your ${unit}, or redeem with channel points under the chat.`
+                      : `Share your Twitch ID to use your ${unit} here, or redeem with channel points under the chat.`)
+      : "Redeem with channel points under the chat.") : "", any ? subLine() : ""));
+  drawBoosts(view, "punishments", p.boosts);
   const owed = p.owed || [];
   view.append(section(`Owed · ${owed.length}`, owed.length
     ? el("ul", { class: "menu" }, owed.map(([reps, name, viewer]) => el("li", {}, el("span", {}, `${reps} ${name}`),
-                                                                       el("small", { class: "quiet" }, viewer))))
+                                                                       el("small", { class: "quiet who" }, viewer))))
     : el("p", { class: "quiet" }, "All paid up.")));
   const month = p.month || [];
   if (month.length) {
     view.append(section("This Month", el("ul", { class: "menu" }, month.map(([name, reps]) => el("li", {},
-      el("span", {}, name), el("b", {}, `${reps}`))))));
+      el("span", {}, name), el("b", {}, `${Number(reps).toLocaleString()}`))))));
   }
 }
 
@@ -495,6 +652,8 @@ function drawHome(view, tabs) {
       el("span", { class: "quiet" }, "Tap to throw a Basket")));
   } else if (state.snapshot.bingo && !state.snapshot.bingo.over && has_.has("play")) {
     view.append(snippet("play", "Critter Bingo", el("span", { class: "quiet" }, "A game is on. Get your free card")));
+  } else if (state.snapshot.wheel && has_.has("play")) {
+    view.append(snippet("play", "Lucky Leaf Wheel", el("span", { class: "quiet" }, "A puzzle is up. Tap a letter or solve it")));
   }
   const st = state.snapshot.stream || {};
   const p = state.snapshot.punish || {};
@@ -617,7 +776,7 @@ function nextStreamCard() {
     el("p", { class: "quiet small" }, "Shown in your own time."));
 }
 
-// Play: the Catch button, Acorn Toss, Word Bloom and Critter Bingo
+// Play: the Catch button, Acorn Toss, Word Bloom, Critter Bingo and Doodle Patch
 function playParts() {
   const on = new Set(state.snapshot.on || []);
   const parts = [];
@@ -625,6 +784,9 @@ function playParts() {
   if (on.has("acorn_toss") && (state.throws || []).length) parts.push(["throw", "Throw"]);
   if (on.has("word_bloom") && state.snapshot.bloom) parts.push(["bloom", "Words"]);
   if (on.has("critter_bingo") && state.snapshot.bingo) parts.push(["bingo", "Bingo"]);
+  if (on.has("doodle_patch") && state.snapshot.draw) parts.push(["draw", "Draw"]);
+  if (on.has("wheel_puzzle") && state.snapshot.wheel) parts.push(["wheel", "Wheel"]);
+  if (on.has("canopy_quiz") && state.snapshot.quiz) parts.push(["quiz", "Quiz"]);
   return parts;
 }
 
@@ -632,7 +794,7 @@ function drawPlay(view) {
   const parts = playParts();
   if (!parts.some(([id]) => id === state.play)) state.play = parts.length ? parts[0][0] : "";
   if (parts.length > 1) {
-    view.append(el("nav", { class: "subtabs", role: "tablist" }, parts.map(([id, title]) => el("button", {
+    view.append(el("nav", { class: parts.length >= 5 ? "subtabs many" : "subtabs", role: "tablist" }, parts.map(([id, title]) => el("button", {
       type: "button", role: "tab", "aria-selected": id === state.play ? "true" : "false",
       onclick: () => { state.play = id; draw(); },
     }, title))));
@@ -642,6 +804,350 @@ function drawPlay(view) {
   else if (state.play === "throw") drawThrow(view);
   else if (state.play === "bloom") drawBloom(view);
   else if (state.play === "bingo") drawBingo(view);
+  else if (state.play === "draw") drawDoodle(view);
+  else if (state.play === "wheel") drawWheel(view);
+  else if (state.play === "quiz") drawQuiz(view);
+}
+
+// Lucky Leaf Wheel (store/wheel_puzzle.py extension_view): the board, and a viewer's taps played as if typed in Twitch
+// chat. Everything here is free: no points and no Bits. An answer is only compared with the puzzle in SprigCast; it
+// is never shown to anyone. Turn ends come as times, so the page counts down by itself.
+const WHEEL_KINDS = { tossup: "Toss-Up", speed: "Speed Round", bonus: "Bonus Round" };
+
+function wheelNow(w) {
+  const turn = w.ends ? ticking("  ·  ", w.ends) : "";
+  if (w.state === "paused") return ["Paused", "Back in a moment"];
+  if (w.state === "joining") return ["Take a Seat", el("span", {}, `${w.joined || 0} in the draw`, turn)];
+  if (w.solving) return [`${w.solving} Is Solving`, el("span", {}, "Only their answer counts", turn)];
+  if (w.state === "spinning") return ["Spinning…", "Get your letter ready"];
+  if (w.state === "tossup") return ["Toss-Up", "Letters are turning: the first right answer wins"];
+  if (w.state === "turning") return [w.wedge || "", "The tiles are turning"];
+  if (w.state === "between") return [w.solver ? `${w.solver} Solved It!` : "Nobody Solved It", w.kind === "bonus" ? "That's the game" : "Next puzzle in a moment"];
+  if (w.state === "bonus_pick") return [`${w.bonus}'s Bonus Round`, el("span", {}, "They pick 3 consonants and a vowel", turn)];
+  if (w.state === "bonus_solve") return [`${w.bonus}'s Bonus Round`, el("span", {}, "They type the answer", turn)];
+  if (w.mover) return [`${w.mover}'s Turn`, el("span", {}, w.spun ? `${w.wedge}: they call a consonant` : "They spin, buy a vowel or solve", turn)];
+  if (!w.spun && w.kind !== "speed") return ["Waiting for a Spin", "The host spins the wheel"];
+  if (w.opens && w.opens > Date.now() / 1000) return [w.wedge || "", ticking("Letters open in ", w.opens)];
+  return [w.wedge || "", el("span", {}, "Tap one letter", turn)];
+}
+
+function drawWheel(view) {
+  const w = state.snapshot.wheel;
+  const send = (doing, value, waiting) => act({ kind: "wheel", do: doing, value: value || "", round: w.id || "" }, waiting);
+  const [head, line] = wheelNow(w);
+  const rows = (w.board || []).filter((row) => /[^#]/.test(row));
+  view.append(el("div", { class: "card wheel-head" },
+    el("small", { class: "quiet" }, w.state === "joining" ? "A New Game" : WHEEL_KINDS[w.kind] || `Puzzle ${w.round} of ${w.rounds}`),
+    w.cat ? el("b", { class: "wheel-cat" }, w.cat) : "",
+    rows.length ? el("div", { class: "wheel-board", role: "img", "aria-label": `The puzzle: ${rows.map((row) => row.replace(/#/g, " ").replace(/_/g, "blank ").trim()).join(", ")}` },
+      rows.map((row) => el("div", {}, [...row].map((ch) => el("i", { class: ch === "#" ? "none" : ch === "_" ? "blank" : "" }, ch === "#" || ch === "_" ? "" : ch))))) : "",
+    el("b", { class: "wheel-now" }, head), el("small", { class: "quiet" }, line)));
+  if (state.linked) {
+    const used = new Set(w.used || "");
+    const turns = w.mode === "contestants" && w.kind === "spin";
+    const letters = (list, doing, waiting) => el("div", { class: "wheel-keys" }, [...list].map((ch) => el("button", {
+      type: "button", disabled: used.has(ch) ? "" : null, "aria-label": used.has(ch) ? `${ch}, used` : ch,
+      onclick: () => send(doing, ch, waiting(ch)) }, ch)));
+    if (w.state === "joining") {
+      view.append(section("Take a Seat", el("p", { class: "quiet small" }, "Seats go by lucky draw. It's free."),
+        el("button", { type: "button", class: "primary wide", onclick: () => send("join", "", "Putting your name in…") }, "Join the Draw")));
+    } else if (w.state === "bonus_pick") {
+      const picks = el("input", { type: "text", maxlength: "12", autocomplete: "off", placeholder: "C D M A", "aria-label": "3 consonants and a vowel" });
+      const go = () => { if (picks.value.trim()) send("pick", picks.value, "Sending your letters…"); };
+      picks.addEventListener("keydown", (event) => { if (event.key === "Enter") go(); });
+      view.append(section("Bonus Round Letters", el("p", { class: "quiet small" }, "Only the Bonus Round player: 3 new consonants and 1 new vowel."),
+        el("div", { class: "row" }, picks, el("button", { type: "button", class: "primary", onclick: go }, "Send"))));
+    } else if (w.state === "calling" && turns) {
+      view.append(section("For the Contestant at the Wheel",
+        w.spun ? "" : el("button", { type: "button", class: "primary wide", onclick: () => send("spin", "", "Spinning…") }, "Spin the Wheel"),
+        w.spun ? letters("BCDFGHJKLMNPQRSTVWXYZ", "letter", (ch) => `Calling ${ch}…`) : "",
+        w.spun ? "" : el("small", { class: "quiet wheel-buy" }, `Buy a Vowel · ${Number(w.vowel || 0).toLocaleString()} Game Points`),
+        w.spun ? "" : letters("AEIOU", "buy", (ch) => `Buying ${ch}…`)));
+    } else if (w.state === "calling" && (w.spun || w.kind === "speed") && !w.solving) {
+      view.append(section("Tap One Letter", letters("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "letter", (ch) => `Sending ${ch}…`)));
+    }
+    if (["spinning", "calling", "turning", "tossup", "bonus_solve"].includes(w.state)) {
+      const input = el("input", { type: "text", maxlength: "60", autocomplete: "off", placeholder: "Type the whole answer", "aria-label": "Your answer" });
+      const solve = () => { if (input.value.trim()) send("solve", input.value, "Checking…"); };
+      input.addEventListener("keydown", (event) => { if (event.key === "Enter") solve(); });
+      view.append(section("Know It?", el("div", { class: "row" }, input,
+        el("button", { type: "button", class: "primary", onclick: solve }, "Solve"))));
+    }
+  }
+  if ((w.top || []).length) {
+    view.append(section("Top Scores", el("ol", { class: "wheel-top" }, w.top.map(([name, score]) => el("li", {},
+      el("span", {}, name), el("b", {}, Number(score).toLocaleString()))))));
+  }
+}
+
+
+// Canopy Quiz: the board and the scores for everyone; the viewer's own place (from /v1/state); and a private Final
+// Bloom box, which plays the wager or answer as if typed in Twitch chat. Clue words come only once answers are open
+// on stream (the page never shows a clue before the video does). Wagers are game points only, never Bits or the
+// streamer's points; nobody ever sees another viewer's answer here.
+const QUIZ_MODES = { everyone: "Everyone Plays", contestants: "Contestants", teams: "Platform Teams" };
+const QUIZ_PLACES = { twitch: "Twitch", youtube: "YouTube", kick: "Kick" };
+
+function quizLine(q) {
+  const clue = q.clue || {};
+  if (q.state === "paused") return "Paused for a moment.";
+  if (q.state === "joining") {
+    return el("span", {}, `Contestants wanted: type !join in chat. ${q.join.n} joined · `, ticking("picked in ", q.join.ends));
+  }
+  if (q.state === "board") return q.picker ? `${q.picker} picks the next clue.` : "The next clue is coming up.";
+  if (q.state === "reading") return "A clue is on stream now. Answers open in a moment.";
+  if (q.state === "buzzed") return "Someone buzzed in!";
+  if (q.state === "answering") return `${clue.who || "A contestant"} buzzed in and is answering.`;
+  if (q.state === "wager") return q.final ? "Final Bloom: everyone with points wagers." : "Golden Acorn: the picker is wagering.";
+  if (q.state === "between") return "Round two is next. The values double!";
+  if (q.state === "over") return "The game is over.";
+  if (q.state === "reveal") return "";
+  return "";
+}
+
+function drawQuiz(view) {
+  const q = state.snapshot.quiz;
+  const clue = q.clue;
+  view.append(el("div", { class: "card hero quiz-head" + (clue && !clue.answer ? " live" : "") },
+    el("small", { class: "title" }, `${QUIZ_MODES[q.mode] || "Canopy Quiz"}${q.r ? ` · Round ${q.r}` : ""}`),
+    clue ? el("small", { class: "quiet" }, [clue.special, clue.cat, clue.special ? "" : `${Number(clue.val).toLocaleString()}`]
+      .filter(Boolean).join(" · ")) : "",
+    clue && clue.text ? el("b", { class: "quiz-clue" }, clue.text) : "",
+    clue && clue.answer ? el("b", { class: "big quiz-answer" }, clue.answer) : "",
+    clue && clue.answer ? el("small", { class: "quiet" }, clue.got ? `${clue.got} got it` : "Nobody got it") : "",
+    clue && clue.ends && !clue.answer ? el("small", { class: "quiet" },
+      q.final ? "Answer in chat, or privately below · " : q.mode === "contestants" && !clue.special
+        ? "Contestants buzz with !buzz in chat. Everyone else, answer in chat to play along · "
+        : "Answer in chat · ", ticking("", clue.ends)) : "",
+    !clue || clue.answer || !clue.ends ? el("span", { class: "quiet" }, quizLine(q)) : ""));
+  if (q.final) drawFinalBloom(view, q.final);
+  if (q.cats && q.cats.length) {
+    // one row per category: its name, then a small tile per value (played tiles go dark), so long names never break
+    view.append(section("Board", el("ul", { class: "menu quiz-board" }, q.cats.map((name, col) => el("li", {},
+      el("span", { class: "quiz-cat" }, name),
+      el("span", { class: "quiz-tiles" }, q.vals.map((value, row) => {
+        const taken = ((q.taken || [])[col] >> row) & 1;
+        return el("i", { class: taken ? "quiz-tile taken" : "quiz-tile", title: taken ? "Played" : `${value}` },
+          taken ? "" : `${value}`);
+      })))))));
+  }
+  if (q.teams) {
+    const best = Math.max(1, ...q.teams.map(([, score]) => Math.abs(score)));
+    view.append(section("Teams", el("ul", { class: "menu quiz-teams" }, q.teams.map(([place, score, players]) => el("li", {},
+      el("span", { class: "two" }, QUIZ_PLACES[place] || place, el("small", { class: "quiet" }, `${players} playing`)),
+      el("i", { class: `quiz-bar ${place}` }, el("i", { style: `width: ${Math.max(0, Math.round(100 * score / best))}%` })),
+      el("b", {}, `${Number(score).toLocaleString()}`))))));
+  } else if (q.seats) {
+    view.append(section("Contestants", el("ul", { class: "menu" }, q.seats.map(([name, score, place, status]) => el("li", {
+      class: status === "answering" ? "quiz-up" : "" },
+      el("span", { class: "two" }, soft(name), el("small", { class: "quiet" }, status === "answering" ? "Answering" : QUIZ_PLACES[place] || "")),
+      el("b", {}, `${Number(score).toLocaleString()}`))))));
+  } else if (q.top || q.results) {
+    const rows = q.results || q.top;
+    view.append(section(q.results ? "Final Scores" : "Scores", rows.length
+      ? el("ol", { class: "board" }, rows.map(([name, score], i) => el("li", { class: i < 3 ? `top${i + 1}` : "" },
+        el("i", { class: "rank" }, `${i + 1}`), el("span", {}, soft(name)),
+        el("b", {}, `${Number(score).toLocaleString()}`, el("small", {}, " points")))))
+      : el("p", { class: "quiet" }, "Answer a clue in chat to get on the board.")));
+  }
+  const mine = state.quiz;
+  if (mine && (mine.rank || mine.monthRank)) {
+    view.append(section("You", el("ul", { class: "menu quiz-mine" },
+      mine.rank ? el("li", {}, el("span", {}, "This game"), el("b", {}, `#${mine.rank} · ${Number(mine.score).toLocaleString()} points`)) : "",
+      mine.monthRank ? el("li", {}, el("span", {}, "This month"), el("b", {}, `#${mine.monthRank} · ${Number(mine.month).toLocaleString()} points`)) : "")));
+  }
+  view.append(el("p", { class: "quiet small" }, "Questions: Open Trivia Database (opentdb.com), CC BY-SA 4.0"));
+}
+
+// Final Bloom, privately: a wager in game points (never Bits), then one answer. Only the viewer sees what they sent.
+function drawFinalBloom(view, final) {
+  if (final.step === "wager") {
+    const input = el("input", { type: "text", maxlength: "10", inputmode: "numeric", autocomplete: "off", placeholder: "Points",
+                                "aria-label": "Your wager in game points" });
+    const send = () => {
+      const wager = Number(input.value.replace(/[^0-9]/g, "") || NaN);
+      if (Number.isInteger(wager) && wager >= 0) act({ kind: "answer", round: final.id, wager }, "Sending your wager…");
+    };
+    input.addEventListener("keydown", (event) => { if (event.key === "Enter") send(); });
+    view.append(section("Final Bloom", el("p", { class: "quiet small" }, `Category: ${final.cat}. Wager some or all of this game's points · `,
+      ticking("", final.ends)),
+      el("div", { class: "row quiz-send" }, input,
+        el("button", { type: "button", class: "primary", onclick: send }, "Wager"),
+        el("button", { type: "button", class: "pill", onclick: () => act({ kind: "answer", round: final.id, all: true }, "Sending your wager…") }, "All")),
+      el("p", { class: "quiet small" }, "Game points only. Only players with points this game can wager.")));
+    return;
+  }
+  const input = el("input", { type: "text", maxlength: "60", autocomplete: "off", placeholder: "Your answer",
+                              "aria-label": "Your Final Bloom answer" });
+  const send = () => {
+    const text = input.value.trim();
+    if (text) act({ kind: "answer", round: final.id, text }, "Sending your answer…");
+  };
+  input.addEventListener("keydown", (event) => { if (event.key === "Enter") send(); });
+  view.append(section("Final Bloom", el("p", { class: "quiet small" }, "Answer here, privately. One answer each, and nobody else sees yours."),
+    el("div", { class: "row quiz-send" }, input, el("button", { type: "button", class: "primary", onclick: send }, "Send"))));
+}
+
+// Doodle Patch (user 2026-12-24): viewers draw on a small pad and pick how it shows. Small Corner is for points;
+// Big Card and Spotlight are for Bits (draw-<n> products), which pay for that showing, never for the picture itself
+// (Twitch's rule 6.2.8). Every drawing waits for the streamer's yes (rule 7.2); nobody else sees it before then. The
+// pad is one canvas kept across redraws (an update every few seconds never wipes it); each stroke is one step, so
+// Undo and Redo are exact.
+const PAD_W = 480, PAD_H = 270, PAD_STEPS = 60;
+const PAD_COLORS = ["#1b1b1b", "#e8467c", "#f08a24", "#ffd24a", "#3aa35a", "#3473e0", "#8a6a4a"];
+const PAD_SIZES = [4, 9, 18];
+const DRAWING_MOST = 32 * 1024;  // the helper's limit for one drawing
+const STYLE_NAMES = { corner: ["Small Corner", "10 seconds in a corner"], card: ["Big Card", "20 seconds, bigger, with a chime"],
+                      spotlight: ["Spotlight", "30 seconds in the middle of the screen"] };
+
+function doodlePad() {
+  if (state.doodle) return state.doodle;
+  const canvas = el("canvas", { class: "pad", width: PAD_W, height: PAD_H, "aria-label": "Drawing pad" });
+  const pad = { canvas, strokes: [], undone: [], color: PAD_COLORS[1], size: 1, eraser: false, now: null };
+  const point = (event) => {
+    const box = canvas.getBoundingClientRect();
+    return [Math.round((event.clientX - box.left) * PAD_W / box.width), Math.round((event.clientY - box.top) * PAD_H / box.height)];
+  };
+  canvas.addEventListener("pointerdown", (event) => {
+    if (pad.strokes.length >= PAD_STEPS) return;
+    canvas.setPointerCapture(event.pointerId);
+    pad.now = { color: pad.eraser ? "#ffffff" : pad.color, size: PAD_SIZES[pad.size] * (pad.eraser ? 2 : 1), points: [point(event)] };
+    pad.strokes.push(pad.now);
+    pad.undone = [];
+    paintPad(pad);
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!pad.now) return;
+    const [x, y] = point(event);
+    const last = pad.now.points[pad.now.points.length - 1];
+    if (Math.abs(x - last[0]) + Math.abs(y - last[1]) >= 2 && pad.now.points.length < 2000) {
+      pad.now.points.push([x, y]);
+      paintPad(pad);
+    }
+  });
+  const end = () => {
+    if (pad.now) {
+      pad.now = null;
+      draw();  // the step count and Undo
+    }
+  };
+  canvas.addEventListener("pointerup", end);
+  canvas.addEventListener("pointercancel", end);
+  state.doodle = pad;
+  paintPad(pad);
+  return pad;
+}
+
+function paintPad(pad) {
+  const g = pad.canvas.getContext("2d");
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, PAD_W, PAD_H);
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  for (const stroke of pad.strokes) {
+    g.strokeStyle = stroke.color;
+    g.fillStyle = stroke.color;
+    g.lineWidth = stroke.size;
+    const [first, ...rest] = stroke.points;
+    if (!rest.length) {
+      g.beginPath();
+      g.arc(first[0], first[1], stroke.size / 2, 0, Math.PI * 2);
+      g.fill();
+      continue;
+    }
+    g.beginPath();
+    g.moveTo(first[0], first[1]);
+    for (let i = 0; i < rest.length - 1; i += 1) {  // smooth: through the midpoints
+      g.quadraticCurveTo(rest[i][0], rest[i][1], (rest[i][0] + rest[i + 1][0]) / 2, (rest[i][1] + rest[i + 1][1]) / 2);
+    }
+    const last = rest[rest.length - 1];
+    g.lineTo(last[0], last[1]);
+    g.stroke();
+  }
+}
+
+// The drawing as a small picture for the helper: WebP where the browser makes it, else PNG; smaller until it fits
+function padPicture(pad) {
+  for (const [scale, kind, quality] of [[1, "image/webp", 0.85], [1, "image/webp", 0.6], [1, "image/png"], [0.67, "image/webp", 0.7],
+                                         [0.67, "image/png"]]) {
+    let canvas = pad.canvas;
+    if (scale !== 1) {
+      canvas = el("canvas", { width: Math.round(PAD_W * scale), height: Math.round(PAD_H * scale) });
+      canvas.getContext("2d").drawImage(pad.canvas, 0, 0, canvas.width, canvas.height);
+    }
+    const url = canvas.toDataURL(kind, quality);
+    if (url.startsWith(`data:${kind};`) && url.length <= DRAWING_MOST) return url;
+  }
+  return "";
+}
+
+function padButton(label, icon, onclick, { on = false, off = false } = {}) {
+  return el("button", { type: "button", class: `pill tool${on ? " on" : ""}`, disabled: off, "aria-pressed": on ? "true" : "false",
+                        onclick }, el("span", { class: "icon", "aria-hidden": "true" }, icon), label);
+}
+
+function drawDoodle(view) {
+  const prices = state.snapshot.draw || {};
+  const pad = doodlePad();
+  const steps = pad.strokes.length;
+  const swatches = el("div", { class: "swatches", role: "radiogroup", "aria-label": "Colour" }, PAD_COLORS.map((color) =>
+    el("button", { type: "button", class: !pad.eraser && color === pad.color ? "on" : "", style: `background:${color}`,
+                   "aria-label": color, "aria-pressed": !pad.eraser && color === pad.color ? "true" : "false",
+                   onclick: () => { pad.color = color; pad.eraser = false; draw(); } })));
+  const sizes = el("div", { class: "sizes", role: "radiogroup", "aria-label": "Brush size" }, PAD_SIZES.map((size, i) =>
+    el("button", { type: "button", class: i === pad.size ? "on" : "", "aria-label": ["Thin", "Medium", "Thick"][i],
+                   "aria-pressed": i === pad.size ? "true" : "false", onclick: () => { pad.size = i; draw(); } },
+       el("i", { style: `width:${4 + i * 4}px;height:${4 + i * 4}px` }))));
+  const tools = el("div", { class: "toolrow" },
+    padButton("Undo", "↶", () => { if (pad.strokes.length) pad.undone.push(pad.strokes.pop()); paintPad(pad); draw(); }, { off: !steps }),
+    padButton("Redo", "↷", () => { if (pad.undone.length) pad.strokes.push(pad.undone.pop()); paintPad(pad); draw(); }, { off: !pad.undone.length }),
+    padButton("Eraser", "⌫", () => { pad.eraser = !pad.eraser; draw(); }, { on: pad.eraser }),
+    padButton("Clear", "✕", () => { pad.undone = pad.strokes.reverse(); pad.strokes = []; paintPad(pad); draw(); }, { off: !steps }));
+  view.append(el("section", { class: "section" },
+    el("h2", {}, "Your Drawing", el("span", { class: "counter" }, `${steps} / ${PAD_STEPS} steps`)),
+    el("div", { class: "doodle" }, el("div", { class: "pickers" }, swatches, sizes), pad.canvas, tools)));
+  const send = (style, extra) => {
+    if (!pad.strokes.length) {
+      state.note = "Draw something first.";
+      draw();
+      return null;
+    }
+    const picture = padPicture(pad);
+    if (!picture) {
+      state.note = "That drawing is too detailed to send. Try fewer strokes.";
+      draw();
+      return null;
+    }
+    return { kind: "drawing", style, picture, ...extra };
+  };
+  const rows = [];
+  if (prices.corner) {
+    rows.push(el("li", {}, el("span", {}, STYLE_NAMES.corner[0], el("small", { class: "quiet" }, STYLE_NAMES.corner[1])),
+      el("button", { type: "button", class: "points points-button",
+                     "aria-label": `Use ${prices.corner.toLocaleString()} ${pointsUnit()} for a Small Corner`,
+                     onclick: () => { const body = send("corner"); if (body) act(body, "Sending your drawing…"); } },
+         prices.corner.toLocaleString())));
+  }
+  for (const style of ["card", "spotlight"]) {
+    const sku = `draw-${prices[style] || 0}`;
+    const saved = pouchOf(`draw:${style}`);
+    const [title, words] = STYLE_NAMES[style];
+    if (saved) {
+      rows.push(el("li", {}, el("span", {}, title, el("small", { class: "quiet" }, `${words} · ${saved} saved`)),
+        el("button", { type: "button", class: "primary small", onclick: () => { const body = send(style, { saved: true });
+          if (body) act(body, "Sending your drawing…"); } }, "Use Saved")));
+    } else if (prices[style] && bitsFor(sku)) {
+      rows.push(el("li", {}, el("span", {}, title, el("small", { class: "quiet" }, words)),
+        el("button", { type: "button", class: "bits-button small", "aria-label": `Use ${bitsFor(sku)} Bits for a ${title}`,
+                       onclick: () => { const body = send(style); if (body) buy(sku, body); } },
+           el("b", { class: "bits" }, `${bitsFor(sku)}`))));
+    }
+  }
+  view.append(section("Show It on Stream", rows.length ? el("ul", { class: "menu prices" }, rows)
+      : el("p", { class: "quiet" }, "The streamer hasn't set a way to show drawings yet."),
+    el("p", { class: "quiet small" }, "The streamer looks at every drawing first. If a Big Card or Spotlight "
+      + "isn't shown, your turn is saved for your next drawing." + (prices.corner && prices.wait
+      ? ` You can send a Small Corner every ${prices.wait} s.` : ""))));
 }
 
 function drawCatch(view) {
@@ -652,7 +1158,8 @@ function drawCatch(view) {
   view.append(el("div", { class: "card hero live" },
     el("div", { class: "walking" }, critter.num ? portrait(critter, c.glimmer, { alt: "" }, true) : "",
        el("div", {}, el("small", { class: "quiet" }, c.glimmer ? "A Glimmer is out!" : "A wild critter is out!"),
-          el("b", { class: "big" }, `${c.name}${c.glimmer ? " ✦" : ""}`),
+          el("b", { class: "big" }, `${c.name}${c.glimmer ? "\u00a0✦" : ""}`),
+          Number.isInteger(c.level) ? el("small", { class: "chip level" }, `Lv ${c.level}`) : "",  // Critters Have Levels
           c.until ? el("small", { class: "quiet" }, ticking("Runs off in ", c.until)) : "")),
     bitsFor(sku) ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
       el("span", {}, `Throw a ${jar}`), el("b", { class: "bits" }, `${bitsFor(sku)}`)) : "",
@@ -672,7 +1179,7 @@ function drawCatch(view) {
 }
 
 // Bits (user 2026-12-23): only where Twitch says this channel takes Bits in extensions, for the products set up in the
-// developer console (catch-<n>, throw-<n>). Twitch shows its own box to confirm; its receipt goes to the helper,
+// developer console (catch-<n>, throw-<n>, snap-<n>). Twitch shows its own box to confirm; its receipt goes to the helper,
 // which checks it before SprigCast plays the act.
 function bitsFor(sku) {
   return state.bitsOn ? state.products[sku] || 0 : 0;
@@ -790,6 +1297,7 @@ function drawThrow(view) {
       type: "button", role: "tab", "aria-selected": id === state.pay ? "true" : "false",
       onclick: () => { state.pay = id; draw(); } }, id === "pouch" ? `From ${label}` : `Use ${label}`))));
   }
+  if (state.pay === "points" && chosen[2] > 0) view.append(subLine());
   if (state.pay === "points" && extras.bundles && chosen[2] > 0) {  // bundles: into the Pouch, a little cheaper
     const [off10, off25] = extras.bundles;
     const price = (n, off) => Math.round((chosen[2] * n * (100 - off)) / 100);
@@ -836,7 +1344,8 @@ function aimWords(tag) {
 }
 
 function drawPouch(view) {
-  const rows = ((state.acorn || {}).p || []).filter(([id]) => id !== "basket");
+  const rows = ((state.acorn || {}).p || []).filter(([id]) => !["basket", "snap", "snap_bits"].includes(id)
+    && !id.startsWith("boost:") && !id.startsWith("draw:"));  // (Doodle Patch turns show on its own page)
   if (!rows.length) return;
   view.append(section("Your Pouch", el("ul", { class: "menu" }, rows.map(([id, n]) => el("li", {},
     el("button", { type: "button", class: "link", onclick: () => { state.item = id; state.pay = "pouch"; draw(); } },
@@ -917,6 +1426,40 @@ function drawBloom(view) {
   input.addEventListener("keydown", (event) => { if (event.key === "Enter") send(); });
   view.append(section("Your Guess", el("div", { class: "row" }, input,
     el("button", { type: "button", class: "primary", onclick: send }, "Send"))));
+  drawBoosts(view, "word_bloom", b.boosts);
+}
+
+// A game's boosts (user 2026-12-24, Bits in applicable places): a named thing that happens now, for Bits. Twitch's
+// rules: never a bet, a prize draw or better odds. One SprigCast couldn't play is saved for the viewer (their Pouch,
+// "boost:<game>:<id>") and used from here with no more Bits.
+function drawBoosts(view, part, boosts) {
+  const rows = (boosts || []).map(([id, label, bits]) => {
+    const sku = `boost-${bits}`;
+    const saved = pouchOf(`boost:${part}:${id}`);
+    const body = { kind: "boost", part, id };
+    if (!saved && !bitsFor(sku)) return null;
+    return el("li", {}, el("span", {}, label, saved ? el("small", { class: "quiet" }, ` ${saved} saved`) : ""),
+      saved ? el("button", { type: "button", class: "primary", onclick: () => act({ ...body, saved: true }, "Using your saved one…") }, "Use")
+        : el("button", { type: "button", class: "bits-button small", "aria-label": `${label}: use ${bitsFor(sku)} Bits`,
+                         onclick: () => buy(sku, body) }, el("b", { class: "bits" }, `${bitsFor(sku)}`)));
+  }).filter(Boolean);
+  if (rows.length) view.append(section("Use Bits", el("ul", { class: "menu boosts" }, rows)));
+}
+
+// Subscribers get part of the points they use here back (SprigCast asks Twitch who is subscribed; what Twitch
+// tells this page only words the line)
+function subLine() {
+  const back = state.snapshot.subs;
+  if (!Array.isArray(back) || !back.some((n) => n > 0)) return "";
+  const unit = pointsUnit();
+  const sub = (window.Twitch.ext.viewer || {}).subscriptionStatus;
+  const tier = sub && { 1000: 1, 2000: 2, 3000: 3 }[sub.tier];
+  if (tier && back[tier - 1] > 0) {
+    return el("p", { class: "quiet small sub-line" }, el("b", { class: "sub-mark" }, "Subscriber"),
+      ` You get ${back[tier - 1]}% of the ${unit} you use back.`);
+  }
+  const tiers = back.map((n, i) => (n > 0 ? `${n}% Tier ${i + 1}` : "")).filter(Boolean).join(", ");
+  return el("p", { class: "quiet small sub-line" }, `Subscribers get ${unit} back: ${tiers}.`);
 }
 
 // Critter Bingo: every viewer's card is made from the game and their Twitch id, the same way SprigCast makes it
@@ -1066,7 +1609,7 @@ function spendParts() {
   const on = new Set(state.snapshot.on || []);
   const parts = [];
   if ((state.requests || []).length) parts.push(["requests", "Requests"]);
-  if (on.has("critter_memes") && state.memes && (state.memes.pics || []).length) parts.push(["memes", "Memes"]);
+  if (on.has("critter_memes") && memePicks().length) parts.push(["memes", "Memes"]);
   return parts;
 }
 
@@ -1082,6 +1625,7 @@ function drawSpend(view) {
   if (!state.linked) view.append(shareButton(`Share your Twitch ID to spend your ${pointsUnit()}.`));
   else if (state.points) view.append(el("p", { class: "quiet small" },
     `You have ${Number(state.points.points || 0).toLocaleString()} ${pointsUnit()}.`));
+  if (state.linked) view.append(subLine());
   if (state.spend === "requests") drawRequests(view);
   else if (state.spend === "memes") drawMemes(view);
 }
@@ -1090,25 +1634,55 @@ function drawRequests(view) {
   const note = el("input", { type: "text", maxlength: "100", placeholder: "A note (optional)", "aria-label": "A note" });
   view.append(section("Request", el("ul", { class: "menu" }, (state.requests || []).map(([id, name, cost]) => el("li", {},
     el("span", {}, name),
-    el("button", { type: "button", class: "pill", onclick: () => act({ kind: "request", id, note: note.value.trim() },
+    el("button", { type: "button", class: cost ? "points points-button" : "pill", onclick: () => act({ kind: "request", id, note: note.value.trim() },
       "Sending your request…") }, cost ? `${cost.toLocaleString()}` : "Free")))), note,
     el("p", { class: "quiet small" }, `The streamer says yes or no. A no gives your ${pointsUnit()} back.`)));
 }
 
+// Critter Memes (user 2026-12-23): every critter (their art is in this zip), the streamer's own pictures, and their
+// webcam when they let viewers snap it, as a grid of small pictures; a mood picks the critter's pose and funny face
+const CAMERA_ICON = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
+  '<rect x="6" y="18" width="52" height="36" rx="8" fill="#8fd46b" stroke="#0b100d" stroke-width="3"/>' +
+  '<rect x="22" y="10" width="20" height="12" rx="4" fill="#8fd46b" stroke="#0b100d" stroke-width="3"/>' +
+  '<circle cx="32" cy="36" r="11" fill="#151c19" stroke="#0b100d" stroke-width="3"/>' +
+  '<circle cx="36" cy="32" r="3" fill="#fff"/></svg>');
+
+function memePicks() {
+  const memes = state.memes;
+  if (!memes) return [];
+  const out = memes.cam ? [["cam", "Snap the Streamer"]] : [];
+  out.push(...(memes.templates || []));  // free pictures that ship with it (before the 151 critters, to be seen)
+  if (memes.critters) for (const c of state.village) out.push([`c:${c.name.toLowerCase()}`, c.name]);
+  return out.concat(memes.pics || []);
+}
+
 function memePicture(id) {
+  if (id === "cam") return CAMERA_ICON;
+  if (id.startsWith("my:")) return state.memePictures[id] || "throws/custom.png";
+  if (id.startsWith("t:")) return `templates/${id.slice(2).replace(/[^a-z0-9_-]/gi, "")}.webp`;
   const critter = id.startsWith("c:") && state.village.find((c) => c.name.toLowerCase() === id.slice(2));
   return critter ? art(critter) : "throws/custom.png";
 }
 
 function drawMemes(view) {
   const memes = state.memes;
-  if (!memes.pics.some(([id]) => id === state.meme)) state.meme = memes.pics[0][0];
+  const picks = memePicks();
+  if (!picks.some(([id]) => id === state.meme)) state.meme = picks[0][0];
   const top = el("input", { type: "text", maxlength: "60", placeholder: "Top line", "aria-label": "Top line",
                             value: state.memeTop || "" });
   const bottom = el("input", { type: "text", maxlength: "60", placeholder: "Bottom line", "aria-label": "Bottom line",
                                value: state.memeBottom || "" });
-  const preview = el("div", { class: "meme" }, el("img", { src: memePicture(state.meme), alt: "" }),
-    el("b", { class: "top" }, state.memeTop || ""), el("b", { class: "bottom" }, state.memeBottom || ""));
+  const moods = memes.moods || [];
+  const moodName = (moods.find(([id]) => id === state.memeMood) || [, ""])[1];
+  const preview = el("div", { class: state.meme.startsWith("t:") ? "meme photo" : "meme" }, el("img", { src: memePicture(state.meme), alt: "" }),
+    el("b", { class: "top" }, state.memeTop || ""), el("b", { class: "bottom" }, state.memeBottom || ""),
+    state.meme.startsWith("c:") && moodName ? el("i", { class: "mood" }, moodName) : "");
+  if (!CALM && (picks.find(([id]) => id === state.meme) || [])[2]) {  // a film clip: moves here once picked, never in the grid
+    const film = preview.querySelector("img");
+    film.dataset.always = "1";
+    if (document.hidden || panelHidden) film.classList.add("resting");
+    else comeAlive(film, true);
+  }
   const keep = () => {
     state.memeTop = top.value;
     state.memeBottom = bottom.value;
@@ -1117,13 +1691,60 @@ function drawMemes(view) {
   };
   top.addEventListener("input", keep);
   bottom.addEventListener("input", keep);
-  const picker = el("select", { "aria-label": "Picture", onchange: (event) => { state.meme = event.target.value; draw(); } },
-    memes.pics.map(([id, name]) => el("option", { value: id, selected: id === state.meme }, name)));
-  view.append(section("Make a Meme", preview, picker, top, bottom,
-    el("button", { type: "button", class: "primary wide", onclick: () => act({ kind: "meme", id: state.meme,
-      top: top.value.trim(), bottom: bottom.value.trim() }, "Sending your meme…") },
-      memes.cost ? `Send · ${memes.cost.toLocaleString()} ${pointsUnit()}` : "Send"),
-    el("p", { class: "quiet small" }, memes.ask ? "It shows on stream once the streamer says yes." : "It shows on stream in turn.")));
+  // a grid of small pictures, found by name; pictures load only as they scroll into view
+  const find = el("input", { type: "search", placeholder: "Find a picture", "aria-label": "Find a picture",
+                             value: state.memeFind || "" });
+  const shown = () => picks.filter(([id, name]) => !state.memeFind || id === "cam"
+    || name.toLowerCase().includes(state.memeFind.toLowerCase()));
+  const grid = el("ul", { class: "pics", role: "listbox", "aria-label": "Picture" });
+  const fill = () => {
+    grid.replaceChildren(...shown().map(([id, name]) => el("li", {},
+      el("button", { type: "button", class: id === state.meme ? "on" : "", title: name, "aria-label": name,
+                     "aria-selected": id === state.meme ? "true" : "false",
+                     onclick: () => { state.meme = id; draw(); } },
+        el("img", { src: memePicture(id), alt: "", loading: "lazy" })))));
+  };
+  find.addEventListener("input", () => { state.memeFind = find.value; fill(); });
+  fill();
+  const parts = [preview, find, grid];
+  if (state.meme.startsWith("c:") && moods.length) {
+    parts.push(el("div", { class: "chips", role: "radiogroup", "aria-label": "Mood" }, moods.map(([id, name]) =>
+      el("button", { type: "button", class: `pill${id === state.memeMood ? " on" : ""}`, "aria-pressed": id === state.memeMood ? "true" : "false",
+                     onclick: () => { state.memeMood = id; draw(); } }, name))));
+  }
+  const cam = state.meme === "cam";
+  const snapSku = `snap-${memes.snap_bits || 0}`;
+  const snapBits = cam && memes.snap_bits ? bitsFor(snapSku) : 0;  // Snap the Streamer takes Bits on Twitch
+  const savedSnaps = cam ? pouchOf("snap") : 0;  // a snap the streamer said no to (or that couldn't show) is kept
+  let note = cam ? "A picture of the streamer's webcam is taken as you send it. The streamer sees it first."
+    : memes.ask ? "It shows on stream once the streamer says yes." : "It shows on stream in turn.";
+  if (snapBits || savedSnaps) note += " If it isn't shown, your snap is saved for next time.";
+  const body = () => ({ kind: "meme", id: state.meme, mood: state.meme.startsWith("c:") ? state.memeMood : "",
+                        top: top.value.trim(), bottom: bottom.value.trim(), credit: state.memeCredit });
+  let send;
+  if (savedSnaps) {
+    send = el("button", { type: "button", class: "primary wide", onclick: () => act({ ...body(), saved: true },
+      "Sending your meme…") }, `Send · Use a saved snap (${savedSnaps})`);
+  } else if (snapBits) {
+    send = el("button", { type: "button", class: "bits-button", onclick: () => buy(snapSku, body()) },
+      `Send · ${snapBits.toLocaleString()} Bits`);
+  } else if (cam && memes.snap_bits) {  // the streamer set a Bits price, but Bits aren't on for this channel here
+    send = el("button", { type: "button", class: "primary wide", disabled: true }, "Snap the Streamer needs Bits");
+  } else {
+    send = el("button", { type: "button", class: memes.cost ? "primary wide gold" : "primary wide",
+                          onclick: () => act(body(), "Sending your meme…") },
+      memes.cost ? `Send · ◆ ${memes.cost.toLocaleString()}` : "Send");
+  }
+  const credit = el("input", { type: "checkbox", class: "switch", role: "switch", checked: state.memeCredit,
+                              "aria-checked": state.memeCredit ? "true" : "false" });
+  credit.addEventListener("change", () => {
+    state.memeCredit = credit.checked;
+    credit.setAttribute("aria-checked", credit.checked ? "true" : "false");
+  });
+  parts.push(top, bottom,
+    el("label", { class: "check" }, credit, "Show My Name on the Meme"), send,
+    el("p", { class: "quiet small" }, note + (memes.wait && !snapBits ? ` You can send one every ${memes.wait} s.` : "")));
+  view.append(section("Make a Meme", el("div", { class: "meme-form" }, ...parts)));
 }
 
 // Quotes: the Chat Bot's latest
@@ -1166,6 +1787,7 @@ function draw() {
   else if (state.tab === "spend") drawSpend(view);
   else if (state.tab === "quotes") drawQuotes(view);
   else if (state.tab === "dex") drawDex(view);
+  else if (state.tab === "fish") drawFish(view);
   else if (state.tab === "walker") drawWalker(view);
   else if (state.tab === "punish") drawPunish(view);
   else if (state.tab === "stream") drawStream(view);

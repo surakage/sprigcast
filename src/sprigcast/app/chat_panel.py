@@ -162,8 +162,8 @@ FIELD_STYLE = (
     f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}"
 )
 # ...and the messages sit in a card of their own, a step off the panel with its edge, so the chat reads as one place
-WELL_STYLE = (f"QStackedWidget#chatWell {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE};"
-              " border-radius: 14px; }")
+# (0.8 flat layout) the chat lines sit on the pane itself: no well, no card in the card
+WELL_STYLE = "QStackedWidget#chatWell { background: transparent; border: none; }"
 
 
 class _EmptyChatPage(QWidget):
@@ -225,7 +225,7 @@ class _EmptyChatPage(QWidget):
         for button in self.row._shown():
             words, name, kind = button.property("words"), button.property("icon_name"), button.property("ink")
             button.setText("" if on else words)
-            button.setIcon(icons.tile_icon(name, kind, TILE_PX) if on else QIcon())
+            button.setIcon(icons.press_tile_icon(name, kind, TILE_PX) if on else QIcon())
             button.setIconSize(QSize(TILE_PX, TILE_PX))
             button.setToolTip(words if on else "")
             button.setAccessibleName(words)
@@ -1144,8 +1144,9 @@ class ChatPanel(QWidget):
         # platform's logo (logos only, its channel in the tooltip), Mod and ⋯ at the right.
         strip = self.source_strip = QFrame()
         strip.setObjectName("chatSource")
-        strip.setStyleSheet(f"#chatSource {{ background: {theme.CHROME}; border: 1px solid {theme.CARD_EDGE};"
-                            f" border-radius: 14px; }}")
+        # (0.8 flat layout) a flat line of its own, with the line under it
+        strip.setStyleSheet(f"#chatSource {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE};"
+                            f" border-radius: 0px; }}")
         top = QHBoxLayout(strip)
         top.setContentsMargins(12, 5, 6, 5)
         top.setSpacing(6)
@@ -1359,7 +1360,7 @@ class ChatPanel(QWidget):
         _icon_only(self.clear_button, icon_only, self._mod_chip)
         if icon_only:
             self.clear_button.setText("")
-            self.clear_button.setIcon(icons.tile_icon("trash", "red", TILE_PX))
+            self.clear_button.setIcon(icons.press_tile_icon("trash", "red", TILE_PX))
             self.clear_button.setIconSize(QSize(TILE_PX, TILE_PX))
         else:
             self.clear_button.setIcon(QIcon())

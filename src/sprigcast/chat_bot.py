@@ -120,21 +120,29 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
     "chat_walkers": ("command", "walker"),
     "text_to_speech": ("chat_command", "tts"),
     "word_bloom": ("command", "bloom"),
+    "pond_cast": ("command", "cast"),
     "canopy_quiz": ("command", "quiz"),
+    "wheel_puzzle": ("command", "wheel"),
 }
 # A plugin's words that can't be renamed. Chat Walkers' !jump !wave !dance !sleep were missing, so typo help
 # answered "!wave" with "Did you mean !wake?" on the 24/7 stream (user 2026-12-20).
 PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done"),
                                             "chat_walkers": ("jump", "wave", "dance", "sleep", "cheer", "run", "guard",
-                                                             "dodge", "punch", "wins", "champions"),
-                                            "video_requests": ("skip",)}
+                                                             "dodge", "punch", "wins", "champions", "starter", "critter"),
+                                            "video_requests": ("skip",), "tier_vote": ("tier",),
+                                            "picture_peek": ("peek",), "letter_race": ("letters", "nope"),
+                                            "pond_cast": ("pond", "reel", "fishhelp", "dex", "fishdex",
+                                                          "fishtop", "fishstats"),
+                                            "wheel_puzzle": ("solve", "join", "spin", "buy")}
 # Words a plugin lets you rename, kept as "!word" or "word" under this settings key (default), and the setting that
 # must be on for chat to use it ("" = always).
 PLUGIN_ASKS: dict[str, tuple[str, str, str]] = {"video_requests": ("chat_command", "vr", ""),
                                                 "instant_replay": ("chat_command", "replay", "chat_on")}
 PLUGIN_NAMES = {"critter_catch": "Critter Catch", "chat_walkers": "Chat Walkers", "text_to_speech": "Text to Speech",
-                "punishments": "Punishments", "word_bloom": "Word Bloom", "canopy_quiz": "Canopy Quiz", "video_requests": "Video Requests",
-                "instant_replay": "Instant Replay"}
+                "punishments": "Punishments", "word_bloom": "Word Bloom", "canopy_quiz": "Canopy Quiz",
+                "video_requests": "Video Requests", "instant_replay": "Instant Replay", "tier_vote": "Tier Vote",
+                "picture_peek": "Picture Peek", "letter_race": "Letter Race", "pond_cast": "Pond Cast",
+                "wheel_puzzle": "Lucky Leaf Wheel"}
 
 # Groups (user 2026-12-13 "ability to organize by type and ability to minimize and maximize type along with
 # organizing them in alphabetical order"): a command's or timed message's "group"; "" shows as NO_GROUP
@@ -149,15 +157,16 @@ ACTION_NAMES = {"": "Nothing Else", "shoutout": "Shout-Out", "clip": "Save a Cli
 ACTION_RUNNERS: dict[str, Callable] = {}
 # Also Does (user 2026-12-16): any number of things a command does, each with its own cooldown and level. Those in
 # TARGET_KINDS name what they act on (a sound or media leaf, a card leaf, a bloom), handed to the runner as target=.
-ALSO_KINDS = ("clip", "marker", "sound", "card", "bloom", "filter", "shoutout", "timeout", "ban")
-TARGET_KINDS = ("sound", "card", "bloom", "filter")  # filter: "<source> / <filter>" (chat_actions.FILTER_SPLIT)
+ALSO_KINDS = ("clip", "marker", "sound", "card", "bloom", "filter", "voice", "shoutout", "timeout", "ban")
+TARGET_KINDS = ("sound", "card", "bloom", "filter", "voice")  # filter: "<source> / <filter>" (chat_actions.FILTER_SPLIT)
+# voice: a voice's id or "surprise" (voice_actions.py), for back_s seconds
 # Go Back After (Maple 2026-12-19, 24/7 stream): a bloom comes back off air, a card hides again, after back_s seconds
-BACK_KINDS = ("card", "bloom", "filter")
+BACK_KINDS = ("card", "bloom", "filter", "voice")
 BACK_MAX_S = 3600
 ALSO_MAX = 5
 ALSO_WORDS = {"clip": "Saves a clip", "marker": "Adds a stream marker", "sound": "Plays {target}",
               "card": "Shows {target} on screen", "bloom": "Switches to the {target} bloom",
-              "filter": "Turns on {target}",
+              "filter": "Turns on {target}", "voice": "Changes your voice to {target}",
               "shoutout": "Gives a shout-out", "timeout": "Times them out everywhere", "ban": "Bans them everywhere"}
 STREAK_TEXT = "Welcome back {user}, {streak} streams in a row! 🔥"
 # Feels responsive to chat (user 2026-12-19, 24/7 stream "begin"): each off until you turn it on.
@@ -1668,15 +1677,27 @@ def level_of(key: str, data: dict | None = None) -> int:
     return chat_levels.level_of(xp_of(key), setting) if setting["enabled"] else 0
 
 
+def _feed_partner(key: str, amount: int, platform: str) -> None:
+    """(user 2026-12-24) The viewer's partner critter levels with the XP they earn, and says once when it grows.
+    Quick: a dict change, the file written later on a timer; never raises into the chat bot."""
+    try:
+        from sprigcast import partners
+
+        partners.feed(key, amount, lambda words: _say_own("partners", words, platform, viewer=key))
+    except Exception:  # noqa: BLE001
+        log.info("chat bot: partner critter XP not given", exc_info=True)
+
+
 def add_xp(key: str, amount: int, name: str = "", why: str = "chat", data: dict | None = None) -> int:
     """Give XP (levels on, their place counted, not a bot or you). Says a level-up in their chat, and (Twitch) makes
     them a VIP at vip_level once. The level now (0 for none given)."""
     data = load() if data is None else data
     setting = data["levels"]
     platform = key.split(":", 1)[0]
-    if amount <= 0 or not setting["enabled"] or platform not in setting["places"] or not _owned(key):
+    if amount <= 0 or not _owned(key) or _not_a_viewer(key) or _TRYING.on:
         return 0
-    if _not_a_viewer(key) or _TRYING.on:
+    _feed_partner(key, amount, platform)  # their partner critter earns it too, Levels on or off (partners.py)
+    if not setting["enabled"] or platform not in setting["places"]:
         return 0
     with _LEDGER_LOCK:
         row = _ledger()["viewers"].setdefault(key, {"name": name or key.split(":", 1)[-1], "points": 0, "earned": 0,
@@ -2642,12 +2663,12 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
             if said:
                 _send_now(said, (reply_place(message),), as_bot, f"command:{name}")
 
-        if not _act(command, message, args, as_bot, then=later):
+        if not _act(command, message, args, as_bot, then=later, paid=cost):
             workers.run(later, name="chat-bot")
         return fill(reply, message, args, command["count"], command["name"])
     answer = fill(reply, message, args, command["count"], command["name"])
     what = f"command:{command['name']}"
-    if not _act(command, message, args, as_bot,
+    if not _act(command, message, args, as_bot, paid=cost,
                 then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (reply_place(message),), as_bot, what)):
         say(answer, (reply_place(message),), as_bot=as_bot, what=what)
     return answer
@@ -2705,11 +2726,13 @@ def _seconds_words(seconds: int) -> str:
     return f"{seconds} s" if seconds < 60 or seconds % 60 else f"{seconds // 60} min"
 
 
-def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: float | None = None) -> bool:
+def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: float | None = None,
+         paid: int = 0) -> bool:
     """The command's Also Does (ALSO_KINDS), in order, on a helper thread. The reply (then) is said only once they
     worked, so "!ban x" never says "x is banned everywhere" when the ban was refused; a refusal is said instead (and
     the rest aren't done), and a line a runner gives back is said after the reply. False when there's nothing to do
-    (the caller says the reply)."""
+    (the caller says the reply). paid: the points this use cost, given back when the first thing it does is refused
+    (nothing happened for them); once one worked, the points stay spent."""
     items = _also_now(command, message, time.monotonic() if now is None else now)
     if not items:
         return False
@@ -2735,6 +2758,9 @@ def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: 
                 said = str(exc) if isinstance(exc, ValueError) or type(exc).__name__ == "ActionError" else ""
                 if said:
                     _send_now(said[:REPLY_MAX], (reply_place(message),), as_bot)
+                if paid and item is runners[0][0]:
+                    refund(viewer_key(message), paid, message.user)
+                    log.info("chat bot: !%s's points given back", command["name"])
                 return
             if extra:
                 extras.append(str(extra))

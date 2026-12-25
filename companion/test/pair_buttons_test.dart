@@ -59,12 +59,17 @@ void main() {
     (true, Size(320, 568), 'en'),
     (false, Size(320, 568), 'es'),
     (true, Size(320, 568), 'fr'),
+    // an iPhone SE: every way in is in sight without scrolling
+    (true, Size(375, 667), 'en'),
+    (false, Size(375, 667), 'es'),
+    (true, Size(375, 667), 'fr'),
     (true, Size(800, 1280), 'en'),
   ]) {
     final name = '${dark ? 'dark' : 'light'}-${size.width.round()}-$lang';
     testWidgets('setup asks one thing per screen, $name', (tester) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
+      if (size.width == 375) tester.view.padding = const FakeViewPadding(top: 20);
       appLang.value = lang;
       GoSetup.testAndroid = true;
       addTearDown(() {
@@ -103,6 +108,7 @@ void main() {
       }
 
       await look('1how');
+      expect(tester.getRect(find.byKey(const Key('joinAsGuest'))).bottom, lessThanOrEqualTo(size.height));
       await tester.tap(find.byKey(const Key('joinAsGuest')));
       expect(guest, 1);
 

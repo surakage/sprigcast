@@ -32,6 +32,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "hotkey": {"type": "string", "accepts": "hotkey action id"},
     "audio": {"type": "string", "values": ["stream", "vod"]},
     "queue": {"type": "string", "accepts": "queue name"},
+    "face": {"type": "string", "accepts": "a Critter Faces filter (faces.wear)"},
     "name": {"type": "string"},
     "answer": {"type": "string", "accepts": "what a viewer typed (Canopy Quiz)"},
     "column": {"type": "integer", "accepts": "1 = the first column"},
@@ -179,6 +180,11 @@ def _snake(name: str) -> str:
 # Where one action uses a field name differently from the rest.
 ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("sprouts.stop", "waiting"): {"type": "boolean"},
+    ("pondcast.book", "what"): {"type": "string", "accepts": "a type of fish or a fish's name"},
+    ("tiervote.start", "list"): {"type": "string", "accepts": "a list's topic, or its number"},
+    ("tiervote.pick", "tier"): {"type": "string", "values": ["S", "A", "B", "C", "D", "F"]},
+    ("tiervote.ask", "topic"): {"type": "string", "accepts": "what the ideas are for"},
+    ("tiervote.approve", "item"): {"type": "string", "accepts": "one idea's words; every idea when left out"},
     ("chatbot.quotes", "search"): {"type": "string", "accepts": "words, or #n for one quote"},
     ("chatbot.quotes", "offset"): {"type": "integer", "minimum": 0},
     ("chatbot.quotes", "limit"): {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
@@ -205,9 +211,14 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     **{("media.set", f): {"type": "number"} for f in ("fadeIn", "fadeOut", "crossfade")},
     ("media.set", "loopList"): {"type": "boolean"},
     ("look.flash", "soft"): {"type": "boolean", "default": True},
+    ("voice.set", "voice"): {"type": "string"},
+    ("voice.set", "seconds"): {"type": "number", "default": 30},
     ("look.shake", "strength"): {"type": "string", "values": ["light", "medium", "strong"], "default": "medium"},
     ("look.tint", "strength"): {"type": "integer", "default": 100},
     ("look.stop", "look"): {"type": "string", "values": ["flash", "shake", "blur", "tint"]},
+    ("memes.show", "mood"): {"type": "string", "values": ["random", "shocked", "angry", "crying", "dizzy", "hyped",
+                                                    "love", "sleepy", "confused", "dancing", "nervous"]},
+    ("memes.show", "look"): {"type": "string", "values": ["classic", "bubble", "polaroid"]},
 
 }
 
@@ -684,6 +695,8 @@ from sprigcast import quick_looks
 from sprigcast.events import register_actions
 register_actions()
 quick_looks.register_actions()
+from sprigcast import voice_actions
+voice_actions.register_actions()
 names = native._store_action_plugins()
 json.dump([[a.name, a.about, a.fields, names.get(a.name) or a.module.rsplit(".", 1)[-1]]
            for a in native._PLUGIN_ACTIONS.values()], sys.stdout)

@@ -126,7 +126,9 @@ class CameraSignal {
     } on CameraError {
       rethrow;
     } catch (e) {
-      debugPrint('CameraSignal: $method $what failed: ${e.runtimeType}');
+      // the system's error number tells refused, no route and a dropped connection apart (never the address)
+      final code = e is SocketException ? e.osError?.errorCode : null;
+      debugPrint('CameraSignal: $method $what failed: ${e.runtimeType}${code == null ? '' : ' $code'}');
       if (_certificateChanged) {
         throw CameraError(
           'changedCertificate',
@@ -174,8 +176,21 @@ class CameraSignal {
 
   /// Before capturing anything: is the leaf still there and does it know this phone? Throws [CameraError] ('gone',
   /// 'unpaired', 'changedCertificate', 'unreachable'). Every SprigCast with phone leaves takes /state.
-  Future<void> check() async {
-    await _call('POST', 'state', body: 'starting');
+  ///
+  /// The first connection after the app opens can fail at once and the next one work (an iPhone's log, 2026-12-24),
+  /// so a quick failure is tried twice more while [wanted]. A PC that never answers isn't: that wait is long already.
+  Future<void> check({bool Function()? wanted}) async {
+    for (final pause in const [Duration(milliseconds: 500), Duration(milliseconds: 1500), null]) {
+      final took = Stopwatch()..start();
+      try {
+        await _call('POST', 'state', body: 'starting');
+        return;
+      } on CameraError catch (e) {
+        if (e.kind != 'unreachable' || pause == null || took.elapsed > const Duration(seconds: 2)) rethrow;
+        await Future<void>.delayed(pause);
+        if (wanted?.call() == false) rethrow;
+      }
+    }
   }
 
   Future<void> state(String state) => _call('POST', 'state', body: state).then((_) {}, onError: (_) {});

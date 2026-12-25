@@ -106,6 +106,72 @@ class FlowLayout(QLayout):
         return y + line - rect.y()
 
 
+class ColumnsLayout(QLayout):
+    """(0.8 flat layout) Tiles in equal columns, read left to right then down: two across while each column has
+    `least` px, else one. Every tile in a row is as tall as the tallest there (a long name on two lines)."""
+
+    def __init__(self, parent: QWidget | None = None, spacing: int = 6, least: int = 110, most: int = 2):
+        super().__init__(parent)
+        self._items: list = []
+        self._spacing, self.least, self.most = spacing, least, most
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item) -> None:  # noqa: N802
+        self._items.append(item)
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, i):  # noqa: N802
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i):  # noqa: N802
+        return self._items.pop(i) if 0 <= i < len(self._items) else None
+
+    def spacing(self) -> int:
+        return self._spacing
+
+    def expandingDirections(self):  # noqa: N802
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return True
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        return self._place(QRect(0, 0, width, 0), move=False)
+
+    def setGeometry(self, rect) -> None:  # noqa: N802
+        super().setGeometry(rect)
+        self._place(rect, move=True)
+
+    def sizeHint(self):  # noqa: N802
+        # as tall as at the width it has now (two across), not at its least (one long column)
+        width = self.geometry().width() or (2 * self.least + self._spacing)
+        return QSize(self.least, self.heightForWidth(width))
+
+    def minimumSize(self):  # noqa: N802
+        least = max((i.minimumSize().width() for i in self._items), default=0)
+        return QSize(least, 0)
+
+    def columns(self, width: int) -> int:
+        return max(1, min(self.most, (width + self._spacing) // (self.least + self._spacing)))
+
+    def _place(self, rect, move: bool) -> int:
+        shown = [i for i in self._items if not (i.widget() is not None and i.widget().isHidden())]
+        cols = self.columns(rect.width())
+        width = (rect.width() - self._spacing * (cols - 1)) / cols
+        y = rect.y()
+        for start in range(0, len(shown), cols):
+            row = shown[start:start + cols]
+            tall = max(max(i.sizeHint().height(), i.minimumSize().height()) for i in row)
+            if move:
+                for n, item in enumerate(row):
+                    x = rect.x() + round(n * (width + self._spacing))
+                    item.setGeometry(QRect(x, y, round((n + 1) * (width + self._spacing)) - round(n * (width + self._spacing)) - self._spacing, tall))
+            y += tall + self._spacing
+        return max(0, y - self._spacing - rect.y())
+
+
 def _compact(button: QPushButton, text: str) -> QPushButton:
     """A small button sized to its name (long names are shortened, the full name is in the tooltip)."""
     metrics = QFontMetrics(button.font())
@@ -127,7 +193,7 @@ class BloomTile(QPushButton):
 
     streaming = False  # on air right now: the showing bloom wears pink (LivePanel.set_streaming)
 
-    HEIGHT = 38
+    HEIGHT = 36  # (0.8 flat layout: name tiles two across)
     TALL = 54  # two lines of name, for a list too narrow for it on one
     MEASURED = 400  # letters of a name ever measured: far more than two lines hold
 
@@ -213,7 +279,7 @@ class BloomTile(QPushButton):
 
     NARROW = 112  # a wrapping tile under this width gives the name the room at its edges
 
-    ROOMY = 150  # from this width a row shows its number on the left and a small picture (Version 1)
+    ROOMY = 120  # from this width a row is a soft name tile (0.8: no little picture, the name has the room)
     NUMBER_W, PIC_W, PIC_H = 22, 30, 20
 
     def _roomy(self) -> bool:
@@ -233,7 +299,7 @@ class BloomTile(QPushButton):
 
     def _text_left(self) -> float:
         if self._roomy():
-            return self._pic_left() + self.PIC_W + 10
+            return 12 + self._number_w()  # (0.8) the name alone: no little picture on Live's tiles
         return 28 if self.wrap and self.width() < self.NARROW else 32
 
     def _text_width(self) -> float:
@@ -265,7 +331,7 @@ class BloomTile(QPushButton):
 
     def sizeHint(self) -> QSize:  # noqa: N802
         text = QFontMetrics(self.font()).horizontalAdvance(self.text())
-        return QSize(min(240, text + 50 + self._key_width() + self.PIC_W), self.HEIGHT)
+        return QSize(min(240, text + 30 + self._key_width()), self.HEIGHT)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return QSize(60, self.HEIGHT)
@@ -387,24 +453,27 @@ class BloomTile(QPushButton):
         outer = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         # A roomy row is a soft rounded box (the Version 1 list); a narrow tile keeps the pill's round ends.
         radius = 10 if self._roomy() else min(outer.height(), self.HEIGHT - 2) / 2
-        if self._roomy():  # (V1 mockup: a list row is a soft raised strip with no edge; only the showing one is ringed)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.RAISED_HOVER if hover else theme.RAISED))
-            p.drawRoundedRect(outer, radius, radius)
+        on_air = self.isChecked()
+        picked = on_air and self._roomy()
+        if self._roomy():
+            # (0.8 flat layout) a name tile: a raised fill with a faint edge; the showing one is the pearl pick (the
+            # same pick as every switch in the app), with a pink ring only while you're live
+            p.setPen(Qt.PenStyle.NoPen if picked else QPen(QColor(theme.EDGE_STRONG), 1))
+            p.setBrush(QColor(theme.PICK_FILL if picked else (theme.RAISED_HOVER if hover else theme.RAISED)))
+            p.drawRoundedRect(outer.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
         else:
             theme.paint_button(p, outer, radius, hover)
         p.setPen(Qt.PenStyle.NoPen)
-        on_air = self.isChecked()
         # Version 1: the showing bloom wears green; pink only while you are actually live (pink is for Live alone).
         ring = theme.LIVE if BloomTile.streaming else theme.SELECT_EDGE
-        if on_air and not BloomTile.streaming:
+        if on_air and not BloomTile.streaming and not picked:
             p.setBrush(QColor(theme.SELECT_BG))
             p.drawRoundedRect(outer.adjusted(1, 1, -1, -1), radius - 1, radius - 1)
         dot = QColor(ring if on_air else (self.colour or theme.LEAF_OFF))
         if not on_air and self.colour:
             dot = dot.lighter(260)  # folder colours arrive darkened for the old picture tiles
         p.setBrush(dot)
-        if self._roomy():  # Version 1: its number, then a little picture of it (its folder colour until it has one)
+        if self._roomy():  # its number (when it has a key chip off); (0.8) no little picture
             if self.key:
                 p.save()
                 light_pick = on_air and not BloomTile.streaming and theme.mode_in_use == "light"
@@ -413,30 +482,12 @@ class BloomTile(QPushButton):
                 p.drawText(QRectF(10, 0, self._number_w(), self.height()), Qt.AlignmentFlag.AlignCenter,
                            QFontMetrics(self._small_font()).elidedText(self.key, Qt.TextElideMode.ElideRight, self._number_w()))
                 p.restore()
-            box = QRectF(self._pic_left(), outer.center().y() - self.PIC_H / 2, self.PIC_W, self.PIC_H)
-            pic = self._pic(device.devicePixelRatio())
-            clip = QPainterPath()
-            clip.addRoundedRect(box, 4, 4)
-            if pic is not None:
-                p.save()
-                p.setClipPath(clip)
-                p.drawImage(box.topLeft() + QPointF((box.width() - pic.width() / pic.devicePixelRatio()) / 2,
-                                                    (box.height() - pic.height() / pic.devicePixelRatio()) / 2), pic)
-                p.restore()
-            else:
-                shade = QColor(self.colour).lighter(160) if self.colour else QColor(theme.STAGE_EMPTY)
-                p.setBrush(shade)
-                p.drawPath(clip)
-            if on_air:
-                p.setPen(QPen(QColor(ring), 1.5))
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.drawPath(clip)
-                p.setPen(Qt.PenStyle.NoPen)
         else:
             p.drawEllipse(QRectF(16, outer.center().y() - 4, 8, 8))
         # On Light's deep green pick the words go white (user 2026-12-02: the pick matches Light's greens)
         picked_ink = on_air and not BloomTile.streaming and theme.mode_in_use == "light"
-        p.setPen(QColor(theme.SELECT_TEXT if picked_ink else theme.TEXT_BRIGHT if self.isEnabled() else theme.MUTED))
+        ink = theme.SELECT_TEXT if picked_ink else theme.TEXT_BRIGHT if self.isEnabled() else theme.MUTED
+        p.setPen(QColor(theme.PICK_TEXT if picked else ink))  # (0.8) dark words on the pearl pick
         p.setFont(self.font())
         key_w = self._key_width()
         if key_w:
@@ -454,7 +505,7 @@ class BloomTile(QPushButton):
         p.setFont(self._name_font(text_rect.width()))
         p.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    self._shown_text(text_rect.width()))
-        if on_air:
+        if on_air and (not picked or BloomTile.streaming):  # (0.8) the pearl pick needs no ring; live: pink
             p.setPen(QPen(QColor(ring), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(outer.adjusted(1, 1, -1, -1), radius - 1, radius - 1)
@@ -540,7 +591,7 @@ class LivePanel(QWidget):
         self.view = "both"  # which canvases Live's stage shows; the list follows it
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(10)
+        root.setSpacing(16)  # (0.8: clear of the title bar's line)
         # The on-air clock and REC line live in the window's header and Live's side column now;
         # these stay (hidden) so older callers and plugins can still set them.
         self.clock = QLabel(tr("Offline"))
@@ -764,9 +815,7 @@ class LivePanel(QWidget):
         box = QWidget()  # one list: Edit drags a bloom within it
         box.setAcceptDrops(True)
         box.installEventFilter(self)
-        rows = QVBoxLayout(box)
-        rows.setContentsMargins(0, 0, 0, 0)
-        rows.setSpacing(6)
+        rows = ColumnsLayout(box, spacing=6)  # (0.8) name tiles two across when there's room
         line = QFrame(box)  # where a dragged bloom lands
         line.setObjectName("dropLine")
         line.setStyleSheet(f"background: {theme.ACCENT}; border-radius: 1px;")
@@ -866,7 +915,7 @@ class LivePanel(QWidget):
                 if line is not None:
                     line.hide()
                 return True
-            index = self.drop_index(box, event.position().y())
+            index = self.drop_index(box, event.position().y(), event.position().x())
             if kind == QEvent.Type.Drop:
                 if line is not None:
                     line.hide()
@@ -885,17 +934,29 @@ class LivePanel(QWidget):
         rows = box.layout()
         return [rows.itemAt(i).widget() for i in range(rows.count()) if rows.itemAt(i).widget() is not None]
 
-    def drop_index(self, box: QWidget, y: float) -> int:
-        """Where a bloom dropped at height y in this list goes: 0 is the top."""
-        return sum(1 for tile in self._rows(box) if y > tile.geometry().center().y())
+    def drop_index(self, box: QWidget, y: float, x: float | None = None) -> int:
+        """Where a bloom dropped at (x, y) in this list goes, in reading order: 0 is the first. (0.8) Tiles sit two
+        across: a tile counts as before the drop when its row is above, or it's in the drop's row and left of x."""
+        count = 0
+        for tile in self._rows(box):
+            g = tile.geometry()
+            if y > g.bottom() + 3 or (x is not None and g.top() - 3 <= y <= g.bottom() + 3 and x > g.center().x()) or \
+                    (x is None and y > g.center().y()):
+                count += 1
+        return count
 
     def _show_drop(self, box: QWidget, line: QFrame, index: int) -> None:
         tiles = self._rows(box)
         if not tiles:
             return
         gap = box.layout().spacing() // 2 + 1
-        y = tiles[index].geometry().top() - gap if index < len(tiles) else tiles[-1].geometry().bottom() + gap
-        line.setGeometry(0, max(0, min(y, box.height() - 2)), box.width(), 2)
+        if box.layout().columns(box.width()) > 1:  # (0.8) two across: an upright line before the tile it goes in front of
+            g = tiles[index].geometry() if index < len(tiles) else tiles[-1].geometry()
+            x = g.left() - gap if index < len(tiles) else g.right() + gap
+            line.setGeometry(max(0, min(x, box.width() - 2)), g.top(), 2, g.height())
+        else:
+            y = tiles[index].geometry().top() - gap if index < len(tiles) else tiles[-1].geometry().bottom() + gap
+            line.setGeometry(0, max(0, min(y, box.height() - 2)), box.width(), 2)
         line.show()
         line.raise_()
 

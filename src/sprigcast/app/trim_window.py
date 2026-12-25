@@ -30,6 +30,9 @@ log = logging.getLogger(__name__)
 PICTURE = (640, 360)  # (Petal's Build pop-ups s16) the big picture; Vertical draws its boxes on it
 SMALL_PICTURE = (560, 315)  # on a screen under 1240 px wide (Play Clip and Whole Recording turn to icons)
 SIDE = 300  # the Shape and Layout column
+EDGE = 14  # (0.8 flat) the panes' left edge: bars, rows and the stage
+BAR_TALL = 40  # a pane's tinted title bar
+LAYOUT_ROW = 40
 STRIP_FRAMES = 12  # pictures along the film strip, read once on a worker
 STRIP_TALL = 54
 HANDLE_YELLOW = "#f2c230"  # the start and end handles, bright on both themes (theme.WARN is brown in Light)
@@ -241,39 +244,47 @@ class LayoutTile(QAbstractButton):
         self.words = words
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumHeight(56)
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)  # spread over the phone's height
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.setFixedHeight(LAYOUT_ROW)  # (0.8 flat, Petal pc-08) a flat row over a hairline
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.setAccessibleName(words)
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         on, enabled = self.isChecked(), self.isEnabled()
-        box = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        p.setPen(QPen(QColor(theme.TEXT_BRIGHT if on and enabled else theme.SECTION_EDGE), 2 if on and enabled else 1))
-        p.setBrush(QColor(theme.RAISED if enabled else theme.SECTION))
-        p.drawRoundedRect(box, 12, 12)
-        phone = QRectF(0, 0, 20, 36)
-        phone.moveCenter(QPointF(box.left() + 20, box.center().y()))
+        full = QRectF(self.rect())
         p.setPen(Qt.PenStyle.NoPen)
+        if enabled and (on or self.underMouse()):  # the picked row raised, the one under the pointer lit
+            p.setBrush(QColor(theme.RAISED if on else theme.SELECT_BG))
+            p.drawRect(full.adjusted(0, 0, 0, -1))
+        p.setBrush(QColor(theme.PANE_LINE))
+        p.drawRect(QRectF(full.x(), full.bottom() - 1, full.width(), 1))
+        box = full.adjusted(EDGE - 2, 0, -EDGE, -1)
+        phone = QRectF(0, 0, 14, 24)
+        phone.moveCenter(QPointF(box.left() + 9, box.center().y()))
         game = QColor("#4b5a8c" if enabled else theme.BUTTON_OFF_EDGE)
         cam = QColor(theme.ACCENT if enabled else theme.MUTED)
         p.setBrush(game)
-        p.drawRoundedRect(phone, 5, 5)
+        p.drawRoundedRect(phone, 3, 3)
         if self.kind == "round":
             p.setBrush(cam)
-            p.drawEllipse(QPointF(phone.center().x(), phone.top() + 9), 6, 6)
+            p.drawEllipse(QPointF(phone.center().x(), phone.top() + 6), 4, 4)
         elif self.kind == "square":
             p.setBrush(cam)
-            p.drawRoundedRect(QRectF(phone.left() + 3, phone.top() + 3, 14, 12), 3, 3)
+            p.drawRoundedRect(QRectF(phone.left() + 2, phone.top() + 2, 10, 8), 2, 2)
         p.setPen(QColor(theme.TEXT_BRIGHT if enabled else theme.MUTED))
         font = self.font()
         font.setPixelSize(13)
         font.setBold(True)
         p.setFont(font)
-        words = QRectF(box.left() + 38, box.top(), box.width() - 42, box.height())
+        words = QRectF(box.left() + 30, box.top(), box.width() - 52, box.height())
         p.drawText(words, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    p.fontMetrics().elidedText(self.words, Qt.TextElideMode.ElideRight, int(words.width())))
+        if on and enabled:  # (Petal pc-08) the picked row's ✓ at the right
+            p.setPen(QColor(theme.ACCENT))
+            p.drawText(QRectF(box.right() - 18, box.top(), 18, box.height()),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, "✓")
         p.end()
 
 
@@ -311,6 +322,34 @@ class ShapeTile(QAbstractButton):
         p.end()
 
 
+def _pane_section(title: str, top_line: bool = False, margins=(EDGE, 10, EDGE, 12)):
+    """(0.8 flat, Petal pc-08) a part of the side pane: a tinted title bar over a hairline, its contents under it.
+    Returns (the part, the layout under the bar, the bar)."""
+    frame = QWidget()
+    frame.setStyleSheet("background: transparent;")
+    outer = QVBoxLayout(frame)
+    outer.setContentsMargins(0, 0, 0, 0)
+    outer.setSpacing(0)
+    bar = QFrame()
+    bar.setObjectName("trimBar")
+    top = f" border-top: 1px solid {theme.PANE_LINE};" if top_line else ""
+    bar.setStyleSheet(f"#trimBar {{ background: {theme.PANE_TITLE}; border: none;{top}"
+                      f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+    bar.setFixedHeight(BAR_TALL + (1 if top_line else 0))
+    line = QHBoxLayout(bar)
+    line.setContentsMargins(EDGE, 0, EDGE, 0)
+    line.setSpacing(8)
+    words = QLabel(tt(title))
+    words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;")
+    line.addWidget(words)
+    outer.addWidget(bar)
+    box = QVBoxLayout()
+    box.setContentsMargins(*margins)
+    box.setSpacing(10)
+    outer.addLayout(box)
+    return frame, box, bar
+
+
 class _Frames(QObject):
     strip = Signal(int, object)  # film strip picture i
     played = Signal(float, object)  # Play Clip: (seconds, picture), or (-1, None) when it ends
@@ -337,8 +376,11 @@ class TrimWindow(CardDialog):
         room = screen_room(parent) if parent is not None else None
         self.small = room is not None and room.width() < 1240
         self.big = SMALL_PICTURE if self.small else PICTURE
-        super().__init__(tt("Trim and Export"), parent, width=self.big[0] + 36 + 16 + SIDE + 44 + 40 + 4)
-        self.add_close()
+        super().__init__(tt("Trim and Export"), parent, width=self.big[0] + 2 * EDGE + 1 + SIDE + 12)
+        # (0.8 flat, Petal pc-08) the head bar: the trim mark, the title, the file's name on a tag; Cancel closes
+        self.flat_shell(("film", "yellow"))
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
         self.src = Path(src)
         self.length = trim.duration(self.src) if length is None else float(length)
         self._job = None
@@ -350,27 +392,22 @@ class TrimWindow(CardDialog):
         self._frames = _Frames(self)
         self._frames.strip.connect(self._strip_picture, Qt.ConnectionType.QueuedConnection)
         self._frames.played.connect(self._played, Qt.ConnectionType.QueuedConnection)
-        # The title line: the trim mark, Trim and Export, then the file's name on a tag
-        top = QHBoxLayout()
-        top.setSpacing(10)
-        self.body.removeWidget(self.heading)
-        self.heading.setWordWrap(False)
-        mark = QLabel()
-        mark.setPixmap(icons.tile_icon("film", "yellow", 26).pixmap(26, 26))
-        mark.setStyleSheet("background: transparent;")
-        top.addWidget(mark)
-        top.addWidget(self.heading)
+        top = self._head.layout()
+        top.setStretchFactor(self.heading, 0)
         name = QLabel(self.src.name)
         name.setStyleSheet(pop_look.TAG + "QLabel { padding: 3px 10px; font-weight: 800; }")
         name.setToolTip(str(self.src))
         top.addWidget(name)
         top.addStretch(1)
-        self.body.insertLayout(0, top)
 
         columns = QHBoxLayout()
-        columns.setSpacing(16)
-        left_card, left = section()
-        left.setSpacing(12)
+        columns.setContentsMargins(0, 0, 0, 0)
+        columns.setSpacing(0)
+        left_card = QWidget()
+        left_card.setStyleSheet("background: transparent;")
+        left = QVBoxLayout(left_card)
+        left.setContentsMargins(EDGE, EDGE, EDGE, 12)
+        left.setSpacing(10)
         self.layout_editor = LayoutEditor(own_kind_row=False, source_size=self.big, place_pictures=False,
                                           phone_size=(112, 199))
         # the stage: black, as a player's, with the picture (or the boxes, for Vertical) in the middle
@@ -434,11 +471,15 @@ class TrimWindow(CardDialog):
         for slider in (self.start_slider, self.end_slider):
             slider.valueChanged.connect(self._times_changed)
         columns.addWidget(left_card, 1)
+        split = QFrame()
+        split.setFixedWidth(1)
+        split.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        columns.addWidget(split)
 
         right = QVBoxLayout()
-        right.setSpacing(16)
+        right.setSpacing(0)
         right.setContentsMargins(0, 0, 0, 0)
-        shape_card, shape_box = section("Shape", 10)
+        shape_card, shape_box, _bar = _pane_section("Shape")
         self.shape = Segmented([("horizontal", tr("As Recorded")), ("vertical", tr("Vertical 9:16"))], "horizontal")
         self.shape.hide()  # the one place the pick lives; the tiles show it
         tiles = QHBoxLayout()
@@ -452,36 +493,47 @@ class TrimWindow(CardDialog):
         shape_box.addLayout(tiles)
         shape_box.addWidget(self.shape)
         self.shape_note = pop_look.text("", pop_look.NOTE)
-        self.shape_note.setFixedWidth(SIDE - 36)
+        self.shape_note.setFixedWidth(SIDE - 2 * EDGE)
         shape_box.addWidget(self.shape_note)
         self.shape.picked.connect(self._shape_picked)
         right.addWidget(shape_card)
-        layout_card, layout_box = section("Layout", 10)
+        layout_card, layout_box, layout_bar = _pane_section("Layout", top_line=True, margins=(0, 0, 0, 0))
         self.layout_label = layout_card
-        row = QHBoxLayout()
-        row.setSpacing(12)
+        self.vertical_only_tag = QLabel(tt("Vertical Only"))  # in the bar, after Layout
+        self.vertical_only_tag.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; font-weight: 700;"
+                                             " background: transparent;")
+        layout_bar.layout().addWidget(self.vertical_only_tag)
+        layout_bar.layout().addStretch(1)
+        # (Petal pc-08) the phone shows only while Vertical 9:16 is picked: As Recorded makes no phone picture
+        phone_row = QHBoxLayout()
+        phone_row.setContentsMargins(EDGE, 10, EDGE, 10)
         self.layout_editor.phone.setToolTip(tr("On the phone: drag the cam, or pull its dot to resize it"))
-        row.addWidget(self.layout_editor.phone, 0, Qt.AlignmentFlag.AlignVCenter)
+        phone_row.addWidget(self.layout_editor.phone, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.phone_holder = QWidget()
+        self.phone_holder.setStyleSheet("background: transparent;")
+        self.phone_holder.setLayout(phone_row)
+        layout_box.addWidget(self.phone_holder)
         kinds = QVBoxLayout()
-        kinds.setSpacing(10)
+        kinds.setSpacing(0)
         self.layout_tiles = {}
         for key, words in KINDS:
             tile = LayoutTile(key, tr(words))
             tile.clicked.connect(lambda _=False, k=key: self.layout_editor.set_kind(k))
             self.layout_tiles[key] = tile
-            kinds.addWidget(tile, 1)
-        row.addLayout(kinds, 1)
-        layout_box.addLayout(row, 1)
+            kinds.addWidget(tile)
+        layout_box.addLayout(kinds)
         self.layout_editor.kind.hide()
         self.layout_editor.changed.connect(lambda: self._kind_shown(self.layout_editor.state.get("kind", "full")))
         layout_box.addWidget(self.layout_editor.kind)
         self.layout_editor.hint.hide()
-        self.vertical_only = pop_look.text(tr("Vertical Only: Pick Vertical 9:16 Above"), pop_look.NOTE)
+        self.vertical_only = pop_look.text(tr("Pick Vertical 9:16 above to use these."), pop_look.NOTE)
+        self.vertical_only.setContentsMargins(EDGE, 10, EDGE, 0)
         layout_box.addWidget(self.vertical_only)
         layout_box.addWidget(self.layout_editor)  # holds nothing of its own now: it shows with Vertical
         self.layout_editor.setFixedHeight(0)
         self._phone_parts = (self.layout_editor.phone,)
-        right.addWidget(layout_card, 1)
+        right.addWidget(layout_card)
+        right.addStretch(1)
         side = QWidget()
         side.setFixedWidth(SIDE)
         side.setLayout(right)
@@ -498,8 +550,9 @@ class TrimWindow(CardDialog):
         self.export_button.clicked.connect(self._export_or_stop)
         self.export_button.setText(tt("Export Clip"))
         self._go_style = self.export_button.styleSheet()
-        foot = pop_look.text(tr("Saves Beside the Recording as an MP4"), pop_look.NOTE, wrap=False)
+        foot = pop_look.text(tr("Saves beside the recording as an MP4."), pop_look.NOTE, wrap=False)
         self.button_row.insertWidget(0, foot)
+        self.foot_edge(EDGE)  # (Petal, set 3) the foot sentence starts on the stage's edge
         self._poll = QTimer(self, interval=POLL_MS)
         self._poll.timeout.connect(self._check_job)
         self.layout_editor.set_kind("full")
@@ -675,6 +728,8 @@ class TrimWindow(CardDialog):
             tile.setEnabled(vertical)
             tile.setToolTip("" if vertical else tr("Vertical Only"))
         self.vertical_only.setVisible(not vertical)
+        self.vertical_only_tag.setVisible(not vertical)
+        self.phone_holder.setVisible(vertical)
         self.picture.setVisible(not vertical)
         self._place_hint()
         self.shape_note.setText(tr("Made at 720x1280 for Shorts, Reels and TikTok. Takes about as long as the clip.")

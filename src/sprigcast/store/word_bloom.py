@@ -55,12 +55,15 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 76, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 78, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
+          "needs": ("The Chat Bot with Points on, for Leaves and hints (optional)",
+                    "The SprigCast Twitch extension, for viewers to play from the panel (optional)",
+                    "The internet, for the Global Board (optional)"),
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "Practice Round (right-click): try the game before going live; nothing is saved or said in chat. Viewers can play from the SprigCast Twitch extension too."}
+          "new": "Viewers can show one letter for everyone with Bits in the SprigCast Twitch extension (Show One Letter for Bits). The card has a new look with a real flower and wooden letter tiles."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -85,6 +88,7 @@ MUSIC_FADE_S = 1.5  # the lofi loop fades in and out over about this long
 PRACTICE = "#d3dbd7"  # a practice round's tag: plain, so nobody takes it for a real round
 DAILY = "#ffb38a"  # the Daily Bloom's tag (not gold: the boss level; not blue: a hint)
 HINT = "#6ec5ff"  # a bought hint: its letters, and the edge of the word while it's one viewer's alone
+MISSED_TILE = "#cfa9dc"  # the cream tile in this light is a missed word's tile
 MISSED = "#c8a0d6"  # a word nobody found, shown when time runs out (not green: that is a find)
 REVEAL_S, REVEAL_FILL_S = 5.0, 1.6  # time's up: the missed words fill in over this long and show before the result
 WOBBLE_S, BURST_S = 0.6, 1.5  # a near miss shakes the flower this long; a passed level's stars fly in this long
@@ -767,7 +771,36 @@ def extension_view(now: float, wall: float) -> dict | None:
     out = {"level": level.number, "letters": "".join(level.shown_letters()).upper(), "rows": rows[:24]}
     if level.ends is not None:
         out["ends"] = int(wall + level.ends - now)
+    if (_STATE.get("settings") or {}).get("bits_hint", True) and not _practicing():
+        out["boosts"] = [list(b) for b in BOOSTS]
     return out
+
+
+BOOSTS = (("hint", "Show One Letter", 50),)  # what the extension offers for Bits here: (id, label, Bits)
+
+
+def extension_boost(key: str, name: str, boost: str, now: float | None = None) -> tuple[bool, str]:
+    """A viewer used Bits in the Twitch extension for `boost`: (played, words for the viewer). "hint" shows one more
+    letter of a word still to find, for everyone: nobody holds the word and no Leaves change hands. When it can't
+    be played (no level on, nothing left to show) the extension keeps it for them to use later with no more Bits."""
+    settings = _STATE.get("settings")
+    if boost != "hint" or not (settings or {}).get("bits_hint", True):
+        return False, "Word Bloom doesn't have that."
+    level = GAME.level
+    if not settings or GAME.state != "playing" or _STATE["held"] or level is None or _practicing():
+        return False, "No level is being played right now."
+    now = time.monotonic() if now is None else now
+    hint = level.open_letter(now, GAME.rng)
+    if hint is None:
+        return False, "There's no letter left to show right now."
+    GAME.active_at = now
+    GAME.cue("bud")
+    GAME.note("hint", f"{name} showed a letter")
+    _keep_level(now)
+    log.info("word bloom: a letter was shown for Bits (%d showing in that word)", len(hint["shown"]))
+    _say(f"{name} showed a letter for everyone: look for the {len(hint['word'])}-letter word with a letter in it.",
+         settings, ("twitch",))
+    return True, f"A letter is showing in a {len(hint['word'])}-letter word, for everyone."
 
 
 # The controls: right-click, hotkeys, the Stream Deck, the phone ------------------------------------------------
@@ -1104,7 +1137,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0, shap
     """The card, wide (W x H) or, for a vertical canvas's twin, tall (TALL_W x TALL_H): the flower and this round's
     top finders above the word rows."""
     from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPen, QRadialGradient
+    from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainterPath, QPen, QRadialGradient
 
     from sprigcast.core.style import qcolor
 
@@ -1145,15 +1178,23 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0, shap
     card = QPainterPath()
     card.addRoundedRect(QRectF(4, 4, w - 8, h - 8), 44, 44)
     p.fillPath(card, qcolor(str(settings.get("card_color") or "#151c19e8")))
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QColor(accent.red(), accent.green(), accent.blue(), 70), 3))
-    p.drawPath(card)
-    p.save()  # a soft light behind the flower and leaves in the corners, so the card isn't a flat slab
+    p.save()  # light falls from the upper left, pools behind the flower and fades toward the corners
     p.setClipPath(card)
-    glow = QRadialGradient(FLOWER_AT, 420)
-    glow.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 46))
+    sheen = QLinearGradient(0, 0, w * 0.55, h)
+    sheen.setColorAt(0.0, QColor(255, 255, 255, 26))
+    sheen.setColorAt(0.45, QColor(255, 255, 255, 0))
+    sheen.setColorAt(1.0, QColor(0, 0, 0, 70))
+    p.fillRect(QRectF(0, 0, w, h), sheen)
+    glow = QRadialGradient(FLOWER_AT, 460)
+    glow.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 64))
+    glow.setColorAt(0.55, QColor(accent.red(), accent.green(), accent.blue(), 20))
     glow.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 0))
     p.fillRect(QRectF(0, 0, w, h), glow)
+    rest = QRadialGradient(QPointF(FLOWER_AT.x() + 10, FLOWER_AT.y() + 26), 250)  # the flower rests on the card
+    rest.setColorAt(0.0, QColor(0, 0, 0, 120))
+    rest.setColorAt(0.7, QColor(0, 0, 0, 40))
+    rest.setColorAt(1.0, QColor(0, 0, 0, 0))
+    p.fillRect(QRectF(0, 0, w, h), rest)
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(accent.red(), accent.green(), accent.blue(), 16))
     for x, y, turn, long in ((w - 30, 40, 200, 230), (w - 120, 0, 150, 170), (20, h - 10, 20, 250), (150, h + 10, -30, 180)):
@@ -1163,11 +1204,20 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0, shap
         p.drawPath(_leaf(long, long * 0.42))
         p.restore()
     p.restore()
+    p.setBrush(Qt.BrushStyle.NoBrush)  # the card's edge: a dark line, the look's colour, and a lit inner line
+    p.setPen(QPen(QColor(0, 0, 0, 90), 6))
+    p.drawPath(card)
+    rim = QLinearGradient(0, 0, 0, h)
+    rim.setColorAt(0.0, QColor(accent.lighter(135).red(), accent.lighter(135).green(), accent.lighter(135).blue(), 150))
+    rim.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 60))
+    p.setPen(QPen(rim, 3))
+    p.drawPath(card)
 
     title = str(settings.get("title") or "Word Bloom")
     from PySide6.QtGui import QFontMetricsF
 
     size = fitted(title, 52, 440, QFont.Weight.Black)
+    text(QRectF(48, 33, 460, 70), title, size, QColor(0, 0, 0, 110), weight=QFont.Weight.Black)
     text(QRectF(48, 30, 460, 70), title, size, accent, weight=QFont.Weight.Black)
     if v.get("level"):
         after = 48 + QFontMetricsF(font(size, QFont.Weight.Black)).horizontalAdvance(title) + 22
@@ -1176,8 +1226,17 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0, shap
             wide = QFontMetricsF(font(24, QFont.Weight.Black)).horizontalAdvance(tag) + 32
             pill = QRectF(after, 50, wide, 40)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(PRACTICE) if v.get("practice") else QColor(DAILY) if v.get("daily") else gold)
+            p.setBrush(QColor(0, 0, 0, 80))
+            p.drawRoundedRect(pill.translated(0, 3), 20, 20)
+            tone = QColor(PRACTICE) if v.get("practice") else QColor(DAILY) if v.get("daily") else gold
+            enamel = QLinearGradient(pill.topLeft(), pill.bottomLeft())  # an enamel badge: lit above, deeper below
+            enamel.setColorAt(0.0, tone.lighter(118))
+            enamel.setColorAt(0.5, tone)
+            enamel.setColorAt(1.0, tone.darker(125))
+            p.setBrush(enamel)
             p.drawRoundedRect(pill, 20, 20)
+            p.setBrush(QColor(255, 255, 255, 70))
+            p.drawRoundedRect(QRectF(pill.x() + 10, pill.y() + 4, pill.width() - 20, 9), 4.5, 4.5)
             text(pill, tag, 24, QColor("#2b2108"), Qt.AlignmentFlag.AlignCenter, weight=QFont.Weight.Black)
         else:
             text(QRectF(after, 40, 200, 60), f"Level {v['level']}", 30,
@@ -1198,15 +1257,34 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0, shap
 
         # the goal bar: the share of Leaves found, a mark at the goal
         bar = QRectF(48, 150 if tall else 112, w - 96, 16)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 255, 255, 30))
+        groove = QLinearGradient(bar.topLeft(), bar.bottomLeft())  # a groove cut into the card
+        groove.setColorAt(0.0, QColor(0, 0, 0, 130))
+        groove.setColorAt(1.0, QColor(0, 0, 0, 60))
+        p.setPen(QPen(QColor(255, 255, 255, 26), 1.5))
+        p.setBrush(groove)
         p.drawRoundedRect(bar, 8, 8)
+        p.setPen(Qt.PenStyle.NoPen)
         share = min(1.0, v["earned"] / max(1, v["total"]))
         if share > 0:
-            p.setBrush(accent if v["earned"] < v["goal"] else gold)
-            p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(16, bar.width() * share), bar.height()), 8, 8)
+            tone = accent if v["earned"] < v["goal"] else gold
+            filled = QRectF(bar.x() + 2, bar.y() + 2, max(14, bar.width() * share - 4), bar.height() - 4)
+            sap = QLinearGradient(filled.topLeft(), filled.bottomLeft())  # filled like a glass tube of sap
+            sap.setColorAt(0.0, tone.lighter(130))
+            sap.setColorAt(0.5, tone)
+            sap.setColorAt(1.0, tone.darker(140))
+            p.setBrush(sap)
+            p.drawRoundedRect(filled, 6, 6)
+            p.setBrush(QColor(255, 255, 255, 90))
+            p.drawRoundedRect(QRectF(filled.x() + 5, filled.y() + 2, filled.width() - 10, 3), 1.5, 1.5)
         mark = bar.x() + bar.width() * v["goal"] / max(1, v["total"])
-        p.setBrush(gold)
+        p.setBrush(QColor(0, 0, 0, 90))
+        p.drawEllipse(QPointF(mark + 1, bar.center().y() + 3), 14, 14)
+        coin = QRadialGradient(QPointF(mark - 4, bar.center().y() - 5), 20)  # the goal: a gold coin on the bar
+        coin.setColorAt(0.0, gold.lighter(140))
+        coin.setColorAt(0.6, gold)
+        coin.setColorAt(1.0, gold.darker(150))
+        p.setPen(QPen(gold.darker(170), 1.5))
+        p.setBrush(coin)
         p.drawEllipse(QPointF(mark, bar.center().y()), 13, 13)
         text(QRectF(mark - 13, bar.center().y() - 13, 26, 26), "★", 17, QColor("#1b1b12"), Qt.AlignmentFlag.AlignCenter)
 
@@ -1348,46 +1426,41 @@ def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color,
                 if pop != 1.0:
                     grow = size * (pop - 1) / 2
                     box = box.adjusted(-grow, -grow, grow, grow)
-                edge = gold if shiny or step is not None else (accent if found else QColor(255, 255, 255, 30))
-                if missed:
-                    edge = QColor(MISSED)
-                elif hint and hint[1]:
-                    edge = QColor(HINT)
-                p.setPen(QPen(edge, 3.5 if step is not None else 2.5))
-                if found:
-                    fill = QLinearGradient(box.topLeft(), box.bottomLeft())
-                    fill.setColorAt(0.0, QColor("#b8862a") if shiny else QColor("#3d8a4b"))
-                    fill.setColorAt(1.0, QColor("#8a6118") if shiny else QColor("#2a5f34"))
-                    p.setBrush(fill)
-                elif missed:
-                    fill = QLinearGradient(box.topLeft(), box.bottomLeft())
-                    fill.setColorAt(0.0, QColor("#5b3f63"))
-                    fill.setColorAt(1.0, QColor("#3c2a44"))
-                    p.setBrush(fill)
-                elif golden:  # the golden word glows before it's found
-                    fill = QLinearGradient(box.topLeft(), box.bottomLeft())
-                    fill.setColorAt(0.0, QColor(214, 166, 60, 70))
-                    fill.setColorAt(1.0, QColor(138, 97, 24, 40))
-                    p.setBrush(fill)
-                else:
-                    p.setBrush(box_dark)
-                p.drawRoundedRect(box, size * 0.2, size * 0.2)
-                if found:
-                    p.setPen(Qt.PenStyle.NoPen)
-                    p.setBrush(QColor(255, 255, 255, 26))  # a glint along the top
-                    p.drawRoundedRect(QRectF(box.x() + 4, box.y() + 4, box.width() - 8, box.height() * 0.3), size * 0.12,
-                                      size * 0.12)
-                    text(box, letter.upper(), size * 0.6 * pop, QColor("#f2f7f3"), Qt.AlignmentFlag.AlignCenter,
-                         weight=QFont.Weight.Black)
-                elif missed:
-                    text(box, letter.upper(), size * 0.6, QColor("#ecd9f2"), Qt.AlignmentFlag.AlignCenter,
-                         weight=QFont.Weight.Black)
-                elif hint and j in hint[0]:  # a bought hint's letter
-                    text(box, letter.upper(), size * 0.6, QColor(HINT), Qt.AlignmentFlag.AlignCenter,
-                         weight=QFont.Weight.Black)
-                elif tips and j == 0:
-                    text(box, letter.upper(), size * 0.55, QColor(text_color.red(), text_color.green(), text_color.blue(), 120),
+                held = box.adjusted(-box.width() * 0.1, -box.height() * 0.1, box.width() * 0.1, box.height() * 0.1)
+                if found:  # a real tile dropped into its hollow: cream wood, gold for the bloom and golden words
+                    _draw_art(p, "tile-gold" if shiny else "tile", held)
+                    text(box.translated(0, 1), letter.upper(), size * 0.6 * pop, QColor(255, 255, 255, 120),
                          Qt.AlignmentFlag.AlignCenter, weight=QFont.Weight.Black)
+                    text(box, letter.upper(), size * 0.6 * pop, QColor("#3a2606") if shiny else QColor("#1f3324"),
+                         Qt.AlignmentFlag.AlignCenter, weight=QFont.Weight.Black)
+                elif missed:
+                    _draw_art(p, "tile", held, MISSED_TILE)
+                    text(box, letter.upper(), size * 0.6, QColor("#33203c"), Qt.AlignmentFlag.AlignCenter,
+                         weight=QFont.Weight.Black)
+                else:
+                    r = size * 0.2  # an empty hollow: dark inside, shaded under its top edge, lit along the bottom
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(QColor(255, 255, 255, 46))
+                    p.drawRoundedRect(box.translated(0, 2), r, r)
+                    hollow = QLinearGradient(box.topLeft(), box.bottomLeft())
+                    hollow.setColorAt(0.0, QColor(14, 20, 17, 255))
+                    hollow.setColorAt(0.3, QColor(40, 53, 46, 255))
+                    hollow.setColorAt(1.0, QColor(60, 78, 68, 255))
+                    p.setPen(QPen(QColor(255, 255, 255, 38), 1.5))
+                    p.setBrush(hollow)
+                    p.drawRoundedRect(box, r, r)
+                    if hint and j in hint[0]:  # a bought hint's letter
+                        text(box, letter.upper(), size * 0.6, QColor(HINT), Qt.AlignmentFlag.AlignCenter,
+                             weight=QFont.Weight.Black)
+                    elif tips and j == 0:
+                        text(box, letter.upper(), size * 0.55,
+                             QColor(text_color.red(), text_color.green(), text_color.blue(), 120),
+                             Qt.AlignmentFlag.AlignCenter, weight=QFont.Weight.Black)
+                edge = gold if step is not None or (shiny and not found) else QColor(HINT) if hint and hint[1] else None
+                if edge is not None:  # just found, still to find and golden, or one viewer's alone for now
+                    p.setPen(QPen(edge, 3.5 if step is not None else 2.5))
+                    p.setBrush(Qt.BrushStyle.NoBrush)
+                    p.drawRoundedRect(box.adjusted(1, 1, -1, -1), size * 0.2, size * 0.2)
             after = x + len(word) * (size + 6) + 4
             if found and name:
                 p.setPen(Qt.PenStyle.NoPen)
@@ -1423,92 +1496,191 @@ def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color,
         x += width + 20
 
 
+ART = word_bloom.WORDS_FILE.parent  # petal, bud, leaf, core and tile pictures (tools/word_bloom_art renders them)
+ART_MARGIN = 0.06  # see-through room round the petal, bud and leaf pictures, as a share of their length
+_ART: dict[tuple, Any] = {}  # (name, tint, width in pixels) -> QImage
+_ART_MOST = 120
+
+
+def _art(name: str, tint: str = "", width: int = 0):
+    """The picture `name` (rendered with real light, near white where a look colours it), multiplied by `tint`
+    and scaled to `width` pixels. Each is made once and kept, so a paint only copies pixels."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QImage
+
+    key = (name, tint, width)
+    image = _ART.get(key)
+    if image is not None:
+        return image
+    if width:
+        full = _art(name, tint)
+        image = full.scaled(width, max(1, round(full.height() * width / full.width())),
+                            Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    else:
+        image = QImage(str(ART / f"{name}.webp")).convertToFormat(QImage.Format.Format_RGBA8888)
+        if image.isNull():  # the picture is missing: nothing is drawn rather than a crash mid-stream
+            image = QImage(8, 8, QImage.Format.Format_RGBA8888)
+            image.fill(Qt.GlobalColor.transparent)
+        if tint:
+            c = QColor(tint)
+            pixels = np.frombuffer(image.bits(), np.uint8).reshape(image.height(), image.bytesPerLine())
+            rgba = pixels[:, :image.width() * 4].reshape(image.height(), image.width(), 4)
+            for i, share in enumerate((c.red(), c.green(), c.blue())):
+                rgba[..., i] = (rgba[..., i].astype(np.uint16) * share // 255).astype(np.uint8)
+        image = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    while len(_ART) >= _ART_MOST:
+        _ART.pop(next(iter(_ART)))
+    _ART[key] = image
+    return image
+
+
+def _draw_art(p, name: str, rect, tint: str = "") -> None:
+    """Draw a picture into rect at the painter's real size (to the nearest 8 pixels, so a pop reuses pictures)."""
+    from PySide6.QtCore import QRectF
+
+    t = p.worldTransform()
+    most = _art(name, tint).width()
+    width = min(most, max(8, math.ceil(rect.width() * math.hypot(t.m11(), t.m12()) / 8) * 8))
+    image = _art(name, tint, 0 if width >= most else width)
+    p.drawImage(rect, image, QRectF(0, 0, image.width(), image.height()))
+
+
+def _petal_half(u: float) -> float:
+    """Half a petal's width (0-1) at u along it; tools/word_bloom_art/render.py shapes the picture the same way."""
+    return math.sin(math.pi * u ** 1.35) ** 0.6 if 0 < u < 1 else 0.0
+
+
+def _bud_half(u: float) -> float:
+    return math.sin(math.pi * u ** 1.5) ** 0.75 if 0 < u < 1 else 0.0
+
+
+def _outline(half, long: float, wide: float):
+    """The outline of a petal picture lying along x from 0 to `long`: for its shadow and a gold rim."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QPainterPath, QPolygonF
+
+    top = [(long * i / 28, half(i / 28) * wide / 2) for i in range(29)]
+    path = QPainterPath()
+    path.addPolygon(QPolygonF([QPointF(x, -y) for x, y in top] + [QPointF(x, y) for x, y in reversed(top)]))
+    path.closeSubpath()
+    return path
+
+
+def _lying(long: float, wide: float):
+    """Where a petal-like picture goes for a shape `long` by `wide` along x (the picture has room round it)."""
+    from PySide6.QtCore import QRectF
+
+    m = ART_MARGIN * long
+    return QRectF(-m, -wide / 2 - m, long + 2 * m, wide + 2 * m)
+
+
+def _shade(color, share: float) -> str:
+    """color with its light scaled by share, as #rrggbb (a tint for _art)."""
+    return "#%02x%02x%02x" % tuple(max(0, min(255, round(v * share))) for v in (color.red(), color.green(), color.blue()))
+
+
 def _paint_flower(p, v, centre, text, petal, gold, box_dark, accent, lit=frozenset()) -> None:
     """The bloom: a petal for each letter round a golden middle, green leaves between them, and the hidden petal
-    as a closed bud. Petals whose letters were just used (`lit`) swell and brighten."""
+    as a closed bud. Petals whose letters were just used (`lit`) swell and brighten. The petals, leaves and middle
+    are pictures with real light on them, coloured to the look."""
     from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QPen, QRadialGradient
+    from PySide6.QtGui import QColor, QPen
 
     letters = v.get("letters") or []
     count = max(1, len(letters))
     inner, long = 44.0, 172.0
     wide = min(150.0, 2 * (inner + long * 0.55) * math.sin(math.pi / count) * 0.94)
     p.setPen(Qt.PenStyle.NoPen)
+    turned = p.worldTransform()
+    spin = math.degrees(math.atan2(turned.m12(), turned.m11()))  # a swaying flower's shadows still fall down-right
+
+    def shadow(shape, turn: float, reach: float = 7.0) -> None:
+        fall = math.radians(55 - turn - spin)
+        for k, alpha in ((1.0, 26), (0.62, 30), (0.3, 34)):  # three soft steps, darkest nearest the petal
+            p.setBrush(QColor(0, 0, 0, alpha))
+            p.drawPath(shape.translated(reach * k * math.cos(fall), reach * k * math.sin(fall)))
+
+    leaf_long, leaf_wide = inner + long * 0.98, wide * 0.5
+    leaf_tint = _shade(accent, 0.92)
     for i in range(count):  # the leaves peeping out between the petals
+        turn = -90 + (i + 0.5) * 360 / count
         p.save()
         p.translate(centre)
-        p.rotate(-90 + (i + 0.5) * 360 / count)
-        p.setBrush(QColor(accent.red(), accent.green(), accent.blue(), 150))
-        p.drawPath(_leaf(inner + long * 0.86, wide * 0.42))
+        p.rotate(turn)
+        _draw_art(p, "leaf", _lying(leaf_long, leaf_wide), leaf_tint)
         p.restore()
     for i, letter in enumerate(letters):
         hidden = letter == "?"
         glowing = not hidden and letter in lit
+        turn = -90 + i * 360 / count
         p.save()
         p.translate(centre)
-        p.rotate(-90 + i * 360 / count)
+        p.rotate(turn)
         p.translate(inner * 0.4, 0)
         if glowing:
             p.scale(1.07, 1.07)
-        shape = _leaf(long, wide)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(0, 0, 0, 50))
-        p.drawPath(shape.translated(3, 5))
         if hidden:
-            p.setPen(QPen(accent, 3, Qt.PenStyle.DashLine))
-            p.setBrush(box_dark)
+            across = wide * 0.74
+            shadow(_outline(_bud_half, long * 0.96, across), turn)
+            _draw_art(p, "bud", _lying(long * 0.96, across), _shade(accent, 0.46))
         else:
-            base = petal.lighter(118) if glowing else petal
-            fill = QRadialGradient(QPointF(long * 0.62, 0), long * 0.75)
-            fill.setColorAt(0.0, base.lighter(112))
-            fill.setColorAt(0.7, base)
-            fill.setColorAt(1.0, base.darker(122))
-            p.setPen(QPen(gold if glowing or v.get("boss") else petal.darker(135),
-                          3.5 if glowing else 3 if v.get("boss") else 2))
-            p.setBrush(fill)
-        p.drawPath(shape)
-        if not hidden:  # the petal's vein
-            p.setPen(QPen(QColor(petal.darker(125).red(), petal.darker(125).green(), petal.darker(125).blue(), 110), 2))
-            p.drawLine(QPointF(long * 0.12, 0), QPointF(long * 0.42, 0))
+            shape = _outline(_petal_half, long, wide)
+            shadow(shape, turn)
+            _draw_art(p, "petal", _lying(long, wide), _shade(petal, 1.0) if not glowing else _shade(petal.lighter(112), 1.0))
+            if glowing or v.get("boss"):
+                p.setPen(QPen(gold, 3.5 if glowing else 2.5))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawPath(shape)
         p.restore()
         angle = -math.pi / 2 + i * 2 * math.pi / count
         reach = inner * 0.4 + long * 0.62
         at = QPointF(centre.x() + reach * math.cos(angle), centre.y() + reach * math.sin(angle))
         size = min(64.0, wide * 0.5)
-        text(QRectF(at.x() - 60, at.y() - 50, 120, 100), "?" if hidden else letter.upper(), size,
-             accent if hidden else QColor("#3a1622"), Qt.AlignmentFlag.AlignCenter)
+        ink = QColor(petal.darker(420))  # the letter in the petal's own deep shade
+        ink.setHsv(max(0, ink.hue()), min(255, ink.saturation() + 60), min(ink.value(), 70))
+        box = QRectF(at.x() - 60, at.y() - 50, 120, 100)
+        if hidden:
+            text(box, "?", size, accent.lighter(125), Qt.AlignmentFlag.AlignCenter)
+        else:
+            text(box.translated(0, 1.5), letter.upper(), size, QColor(255, 255, 255, 110), Qt.AlignmentFlag.AlignCenter)
+            text(box, letter.upper(), size, ink, Qt.AlignmentFlag.AlignCenter)
     core = QRectF(centre.x() - 72, centre.y() - 72, 144, 144)
-    middle = QRadialGradient(QPointF(centre.x() - 18, centre.y() - 22), 120)
-    middle.setColorAt(0.0, gold.lighter(125))
-    middle.setColorAt(1.0, gold.darker(118))
-    p.setPen(QPen(gold.darker(140), 3))
-    p.setBrush(middle)
-    p.drawEllipse(core)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(90, 60, 10, 70))
-    for k in range(16):  # seeds round the rim
-        turn = k * math.pi / 8
-        p.drawEllipse(QPointF(centre.x() + 62 * math.cos(turn), centre.y() + 62 * math.sin(turn)), 3.2, 3.2)
-    text(QRectF(core.x(), core.y() + 24, core.width(), 30), "Goal", 22, QColor("#2b2108"), Qt.AlignmentFlag.AlignCenter)
-    text(QRectF(core.x(), core.y() + 52, core.width(), 40), f"{v.get('earned', 0)}/{v.get('goal', 0)}", 32,
-         QColor("#2b2108"), Qt.AlignmentFlag.AlignCenter)
-    text(QRectF(core.x(), core.y() + 90, core.width(), 28), "Leaves", 19, QColor("#2b2108"),
-         Qt.AlignmentFlag.AlignCenter)
+    _draw_art(p, "core", QRectF(centre.x() - 90, centre.y() - 90, 180, 180))  # the dome is 0.8 of its picture
+    ink = QColor("#3a2606")
+    text(QRectF(core.x(), core.y() + 26, core.width(), 30), "Goal", 21, ink, Qt.AlignmentFlag.AlignCenter)
+    text(QRectF(core.x(), core.y() + 52, core.width(), 40), f"{v.get('earned', 0)}/{v.get('goal', 0)}", 31,
+         ink, Qt.AlignmentFlag.AlignCenter)
+    text(QRectF(core.x(), core.y() + 88, core.width(), 28), "Leaves", 18, ink, Qt.AlignmentFlag.AlignCenter)
 
 
 def _paint_result(p, v, text, fitted, accent, gold, text_color, shape: tuple[int, int] = (W, H)) -> None:
     """Between levels (or paused): a panel over the board with how the level went and what's next."""
     from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QFontMetricsF, QPainterPath, QPen
+    from PySide6.QtGui import QColor, QFontMetricsF, QLinearGradient, QPainterPath, QPen
 
     w, h = shape
     panel = QRectF(60, (h - 400) / 2, w - 120, 400) if h > w else QRectF(240, 170, w - 480, 400)
     path = QPainterPath()
     path.addRoundedRect(panel, 36, 36)
-    p.fillPath(path, QColor(16, 22, 19, 244))
+    p.setPen(Qt.PenStyle.NoPen)
+    for grow, alpha in ((18, 22), (11, 34), (5, 48)):  # the panel's soft shadow on the board
+        p.setBrush(QColor(0, 0, 0, alpha))
+        p.drawRoundedRect(panel.adjusted(-grow, -grow + 8, grow, grow + 8), 36 + grow, 36 + grow)
+    lacquer = QLinearGradient(panel.topLeft(), panel.bottomLeft())  # dark lacquer, lit from above
+    lacquer.setColorAt(0.0, QColor(38, 50, 44, 250))
+    lacquer.setColorAt(0.5, QColor(20, 28, 24, 250))
+    lacquer.setColorAt(1.0, QColor(12, 17, 15, 250))
+    p.fillPath(path, lacquer)
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(gold, 3))
+    trim = QLinearGradient(panel.topLeft(), panel.bottomRight())  # a gold trim that catches the light
+    trim.setColorAt(0.0, gold.lighter(135))
+    trim.setColorAt(0.5, gold.darker(120))
+    trim.setColorAt(1.0, gold.lighter(110))
+    p.setPen(QPen(trim, 4))
     p.drawPath(path)
+    p.setPen(QPen(QColor(gold.red(), gold.green(), gold.blue(), 70), 1.5))
+    p.drawRoundedRect(panel.adjusted(9, 9, -9, -9), 28, 28)
     result = v.get("result")
     if result is None:
         paused = v.get("state") == "paused"
@@ -1533,15 +1705,13 @@ def _paint_result(p, v, text, fitted, accent, gold, text_color, shape: tuple[int
             side = bits.random() < 0.5
             x = panel.x() + (bits.uniform(0, 0.13) if side else bits.uniform(0.87, 1.0)) * panel.width()
             y = panel.y() + bits.random() * panel.height()
-            color = QColor(bits.choice(("#f5c6d6", "#f2b84b", "#8fd16a", "#6bc5f2", "#b18cf2")))
-            color.setAlpha(210)
+            color = bits.choice(("#f5c6d6", "#f2b84b", "#8fd16a", "#6bc5f2", "#b18cf2"))
             turn = bits.uniform(0, 360)
-            p.setBrush(color)
             p.save()
             p.translate(middle.x() + (x - middle.x()) * spread, middle.y() + (y - middle.y()) * spread)
             p.rotate(turn + (1 - spread) * 220)
             p.scale(0.4 + 0.6 * spread, 0.4 + 0.6 * spread)
-            p.drawPath(_leaf(26, 13))
+            _draw_art(p, "petal", _lying(30, 20), color)  # real petals, small
             p.restore()
         p.restore()
     boss = bool(result.get("boss"))
@@ -1580,16 +1750,12 @@ def _paint_result(p, v, text, fitted, accent, gold, text_color, shape: tuple[int
             size = fitted(line, 38, panel.width() - 220)
             wide = QFontMetricsF(_font_of(p, size)).horizontalAdvance(line)
             left = panel.x() + (panel.width() - wide) / 2
-            p.save()  # a gold leaf either side of the name
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(gold)
-            for at, turn in ((left - 18, 200), (left + wide + 18, -20)):
+            for at, turn in ((left - 16, 200), (left + wide + 16, -20)):  # a gold leaf either side of the name
                 p.save()
                 p.translate(at, y + 26)
                 p.rotate(turn)
-                p.drawPath(_leaf(30, 15))
+                _draw_art(p, "leaf", _lying(36, 17), "#f2b84b")
                 p.restore()
-            p.restore()
             text(QRectF(panel.x(), y, panel.width(), 50), line, size, gold, Qt.AlignmentFlag.AlignCenter)
             y += 52
         else:
@@ -1639,7 +1805,7 @@ class WordBloomSource(Source):
                 "music_track": "rotate", "idle_pause": True, "idle_s": word_bloom.IDLE_S_DEFAULT,
                 "when_failed": "over", "pass_bonus": word_bloom.PASS_BONUS_DEFAULT,
                 "duels": True, "duel_s": word_bloom.DUEL_S_DEFAULT, "duel_most": word_bloom.DUEL_MOST_DEFAULT,
-                "buy_hints": True, "hint_cost": word_bloom.HINT_COST_DEFAULT,
+                "buy_hints": True, "bits_hint": True, "hint_cost": word_bloom.HINT_COST_DEFAULT,
                 "hint_lock_s": word_bloom.HINT_LOCK_S_DEFAULT,
                 "new_viewer_tip": True, "say_milestones": True, "theme": "own",
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
@@ -1663,7 +1829,7 @@ class WordBloomSource(Source):
               "idle_pause": "Pause the Clock While Chat Is Quiet",
               "when_failed": "When a Level Isn't Passed",
               "duels": "Word Duels in Chat", "duel_s": "Duel Time", "duel_most": "Most Points to Put Up",
-              "buy_hints": "Hints for Points", "hint_cost": "Hint Cost",
+              "buy_hints": "Hints for Points", "bits_hint": "Show One Letter for Bits", "hint_cost": "Hint Cost",
               "hint_lock_s": "Word Is Theirs For",
               "pass_bonus": "Pass Bonus", "idle_s": "Quiet For",
               "new_viewer_tip": "Show New Viewers How to Play", "say_milestones": "Say Milestones", "theme": "Look", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
@@ -1680,7 +1846,7 @@ class WordBloomSource(Source):
                   "next_s": ("auto_restart", (True,)), "level_words": ("say_levels", (True,)),
                   "done_words": ("say_levels", (True,)), "winner_words": ("say_winner", (True,))}
     cards = (
-        ("Game", ("level_s", "find_wait_s", "first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "daily_bloom", "buy_hints", "hint_cost", "hint_lock_s", "duels", "duel_s", "duel_most",
+        ("Game", ("level_s", "find_wait_s", "first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "daily_bloom", "buy_hints", "hint_cost", "hint_lock_s", "bits_hint", "duels", "duel_s", "duel_most",
                   "idle_pause", "idle_s", "when_failed", "pass_bonus", "new_viewer_tip", "auto_restart", "next_s", "stars_skip", "only_live")),
         ("Chat", ("play_twitch", "play_youtube", "play_kick", "command", "give_leaves", "say_levels", "level_words",
                   "done_words", "say_finds", "say_milestones")),
@@ -1695,7 +1861,7 @@ class WordBloomSource(Source):
              ("The Game", ("level_s", "find_wait_s", "when_failed", "pass_bonus", "auto_restart", "next_s",
                            "stars_skip", "idle_pause", "idle_s")),
              ("Extras", ("first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "daily_bloom", "buy_hints",
-                         "hint_cost", "hint_lock_s", "duels", "duel_s", "duel_most")),
+                         "hint_cost", "hint_lock_s", "bits_hint", "duels", "duel_s", "duel_most")),
              ("Chat and the Board", ("new_viewer_tip", "say_levels", "level_words", "done_words", "say_finds",
                                      "say_milestones", "global_board", "monthly_reset", "say_winner", "winner_words")),
              ("Sound", ("sounds", "sound_level", "music", "music_track", "music_level")),
@@ -1703,7 +1869,7 @@ class WordBloomSource(Source):
                               "font")))
     long_text = ("level_words", "done_words", "winner_words")
     hints = {"level_s": "0 Means No Clock", "command": "No ! Needed",
-             "golden_word": "Triple Leaves", "daily_bloom": "Same Letters on Every Stream, Once a Day", "streaks": "Bonus for 3 Finds", "bonus_words": "1 Leaf", "duels": "Chat Starts One With !bloom Duel", "buy_hints": "Chat Asks With !bloom Hint", "pass_bonus": "Leaves for Each Word Found", "give_leaves": "Chat Bot Points"}  # (Petal) a label's brackets as its grey line
+             "golden_word": "Triple Leaves", "daily_bloom": "Same Letters on Every Stream, Once a Day", "streaks": "Bonus for 3 Finds", "bonus_words": "1 Leaf", "duels": "Chat Starts One With !bloom Duel", "buy_hints": "Chat Asks With !bloom Hint", "bits_hint": "50 Bits in the Twitch Extension, for Everyone", "pass_bonus": "Leaves for Each Word Found", "give_leaves": "Chat Bot Points"}  # (Petal) a label's brackets as its grey line
     sleeps = True
     keeps_picture = True
     sharp = True

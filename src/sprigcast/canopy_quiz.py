@@ -38,6 +38,20 @@ FAIR_START_S_DEFAULT = 3
 YOUTUBE_EXTRA_S_DEFAULT = 3  # YouTube chat reaches SprigCast a few seconds after Twitch's and Kick's
 REVEAL_S_DEFAULT = 8
 PICK_S_DEFAULT = 12
+WAGER_S_DEFAULT = 15  # a Golden Acorn's wager: the picker's time to say how much
+FINAL_WAGER_S_DEFAULT = 30  # Final Bloom: everyone with points says how much, after seeing the category
+FINAL_ANSWER_S_DEFAULT = 30
+LEAST_WAGER = 5
+# Ways to play: Everyone Plays (all of chat answers each clue), Contestants (a few viewers buzz in, as on the show),
+# Platform Teams (Everyone Plays, but each right answer also scores for the viewer's platform)
+MODES = ("everyone", "contestants", "teams")
+PLACES = ("twitch", "youtube", "kick")
+CONTESTANTS_DEFAULT = 3
+JOIN_S_DEFAULT = 30  # Contestants: chat's time to !join before the game
+BUZZ_S_DEFAULT = 10  # Contestants: time to buzz in once the light shows (the clock stops while someone answers)
+BUZZ_GATHER_S = 1.5  # buzzes this long after the first are weighed together, so stream delay doesn't decide
+EARLY_LOCK_S = 1.0  # buzzing before the light locks that contestant out this long
+CONTEST_ANSWER_S_DEFAULT = 10  # Contestants: the one who buzzed has this long to type the answer
 ROUND_BREAK_S = 10
 LEAF_RATE_DEFAULT = 10  # game points for 1 Leaf
 TOP_LEAVES_DEFAULT = (50, 30, 20)
@@ -215,6 +229,7 @@ class Column:
 class Board:
     round: int
     columns: list[Column]
+    acorns: set = field(default_factory=set)  # the hidden Golden Acorn tiles, (column, row)
 
     @property
     def values(self) -> tuple[int, ...]:
@@ -459,9 +474,42 @@ class Game:
         self.held = False
         self.held_left: float | None = None
         self.started = 0.0
+        self.game_id = ""
         self.opened_at = self.revealed_at = -99.0  # when the clue on now came up, and when its answer showed
         self.gains: dict[str, int] = {}  # what the clue just revealed gave (or took from) each player
         self.rulings: list[tuple[str, bool, str]] = []  # (answer, what it was before, clue id): for Undo
+        # Golden Acorn, Final Bloom and the tiebreaker: "special" says which one the clue on now is ("" for none)
+        self.special = ""
+        self.wagers: dict[str, int] = {}
+        self.wager_until = 0.0
+        self.final_clue: Clue | None = None
+        self.tie_clue: Clue | None = None
+        self.finalists: list[str] = []
+        self.tied: list[str] = []
+        self.tie_winner = ""
+        # the way to play; Contestants' seats and buzzers; Platform Teams' scores
+        self.mode = "everyone"
+        self.places: tuple[str, ...] = PLACES  # the platforms playing (the teams)
+        self.team_average = False
+        self.team_winner = ""
+        self.team_results: list[dict] | None = None
+        self.seats = CONTESTANTS_DEFAULT
+        self.contestants: list[str] = []
+        self.joined: dict[str, tuple[str, str]] = {}  # key: (name, platform), in the order they joined
+        self.heard: dict[str, tuple[str, str]] = {}  # anyone who talked while joining: the random fill
+        self.join_until = 0.0
+        self.buzzes: list[tuple[float, str]] = []  # (when it was pressed, allowing for its platform's delay, key)
+        self.gather_until = 0.0
+        self.buzz_left = 0.0  # the buzz clock while it's stopped
+        self.answerer = ""
+        self.answer_until = 0.0
+        self.answer_span = float(CONTEST_ANSWER_S_DEFAULT)
+        self.locked: dict[str, float] = {}  # an early buzz: that contestant can't buzz again before this
+        self.tried: set[str] = set()  # contestants who've had their go at the clue on now
+        self.along: dict[str, Player] = {}  # Contestants: the rest of chat playing along, for fun points
+        self.along_answers: dict[str, Answer] = {}
+        self.before: dict[str, int] = {}  # scores when the clue opened (what it gave shows at the reveal)
+        self.reveal_due = False
         self.cues: list[tuple[int, str]] = []  # the moments' sounds: (number, name), newest last
         self._cue = 0
 
@@ -479,12 +527,118 @@ class Game:
 
     # Starting and moving on
 
-    def start(self, boards: list[Board], now: float) -> None:
+    def start(self, boards: list[Board], now: float, final: Clue | None = None, tie: Clue | None = None,
+              settings: dict[str, Any] | None = None, places: tuple[str, ...] = PLACES) -> None:
+        settings = settings or {}
+        mode = str(settings.get("mode") or "everyone")
+        self.mode = mode if mode in MODES else "everyone"
+        self.places = tuple(places) or PLACES
+        self.team_average = str(settings.get("team_score") or "total") == "average"
+        self.team_winner, self.team_results = "", None
+        self.seats = int(_num(settings, "contestants", CONTESTANTS_DEFAULT, 1, 4))
+        self.answer_span = _num(settings, "contest_answer_s", CONTEST_ANSWER_S_DEFAULT, 5, 30)
+        self.contestants, self.joined, self.heard, self.along, self.along_answers = [], {}, {}, {}, {}
+        self._clear_buzz()
         self.boards, self.round = list(boards), 1
+        self.final_clue = final if settings.get("final_bloom", True) else None
+        self.tie_clue = tie if settings.get("tiebreaker", True) else None
+        self.special, self.wagers, self.finalists, self.tied, self.tie_winner = "", {}, [], [], ""
+        for board in self.boards:  # one Golden Acorn in round one, two in round two (never on the top row)
+            board.acorns = set()
+            if settings.get("golden_acorns", True):
+                spots = [(c, r) for c in range(len(board.columns)) for r in range(1, len(board.columns[c].clues))]
+                board.acorns = set(self.rng.sample(spots, min(len(spots), 1 if board.round == 1 else 2)))
         self.players, self.answers, self.last, self.results = {}, {}, None, None
         self.picker, self.tile, self.clue = "", None, None
         self.held, self.held_left, self.started = False, None, now
+        self.game_id = f"{self.rng.getrandbits(32):08x}"  # the Twitch extension's Final Bloom answers name it
+        if self.mode == "contestants":  # chat joins first, then the seats are filled
+            self.state = "joining"
+            self.join_until = now + _num(settings, "join_s", JOIN_S_DEFAULT, 10, 120)
+            self.changed()
+            return
         self._to_board(now)
+
+    # Contestants: joining, seats, buzzing
+
+    def _clear_buzz(self) -> None:
+        self.buzzes, self.answerer, self.locked, self.tried, self.reveal_due = [], "", {}, set(), False
+
+    def contest(self) -> bool:
+        """The clue on now is buzzed for (Contestants mode, and not a Golden Acorn, Final Bloom or tiebreaker)."""
+        return self.mode == "contestants" and not self.special
+
+    def join(self, key: str, name: str, platform: str) -> bool:
+        if self.state != "joining" or self.held or key in self.joined:
+            return False
+        self.joined[key] = (name, platform)
+        self.changed()
+        return True
+
+    def hear(self, key: str, name: str, platform: str) -> None:
+        """Someone talked while chat was joining: if too few join, the empty seats go to talkers at random."""
+        if self.state == "joining" and key not in self.heard:
+            self.heard[key] = (name, platform)
+
+    def seat(self, now: float, settings: dict[str, Any]) -> dict:
+        """The joining time is up: the seats are filled from who joined (at random when more did), then from who
+        talked. Nobody at all: the game is played Everyone Plays instead."""
+        joined = list(self.joined)
+        self.rng.shuffle(joined)
+        picked = joined[:self.seats]
+        talkers = [k for k in self.heard if k not in self.joined]
+        self.rng.shuffle(talkers)
+        picked += talkers[:self.seats - len(picked)]
+        if not picked:
+            self.mode = "everyone"
+            self._to_board(now, _num(settings, "pick_s", PICK_S_DEFAULT, 3, 60))
+            return {"kind": "no_contestants"}
+        self.contestants = picked
+        for key in picked:
+            name, platform = self.joined.get(key) or self.heard[key]
+            self.players[key] = Player(key, name, platform)
+        self.picker = picked[0]
+        self._to_board(now, _num(settings, "pick_s", PICK_S_DEFAULT, 3, 60))
+        return {"kind": "seated", "names": [(self.players[k].name, self.players[k].platform) for k in picked],
+                "picker": self.players[self.picker].name}
+
+    def delay(self, platform: str, settings: dict[str, Any]) -> float:
+        """How much later a platform's chat reaches SprigCast (YouTube's comes a few seconds after the others)."""
+        return _num(settings, "youtube_extra_s", YOUTUBE_EXTRA_S_DEFAULT, 0, 15) if platform == "youtube" else 0.0
+
+    def buzz(self, key: str, platform: str, now: float, settings: dict[str, Any]) -> str:
+        """A contestant's !buzz: "in" (it counts), "early" (before the light: locked out a moment) or ""."""
+        if not self.contest() or key not in self.contestants or key in self.tried or self.held:
+            return ""
+        pressed = now - self.delay(platform, settings)  # when they pressed it, as near as we can tell
+        if self.state == "reading" or self.state == "open" and pressed < self.open_at:
+            self.locked[key] = max(self.locked.get(key, 0.0), pressed + EARLY_LOCK_S)
+            return "early"
+        if self.state not in ("open", "buzzed") or pressed < self.locked.get(key, -1e9) \
+                or any(k == key for _t, k in self.buzzes) or now > self.close_time(platform, settings):
+            return ""
+        self.buzzes.append((pressed, key))
+        if self.state == "open":  # the first buzz: the clock stops while the others' buzzes catch up
+            self.state = "buzzed"
+            self.buzz_left = max(0.0, self.close_at - now)
+            wait = BUZZ_GATHER_S
+            if platform != "youtube" and any(self.players[k].platform == "youtube" for k in self.contestants
+                                             if k != key and k not in self.tried):
+                wait += self.delay("youtube", settings)  # a YouTube contestant's buzz arrives later
+            self.gather_until = now + wait
+            self.cue("buzz")
+        self.changed()
+        return "in"
+
+    def _go_on(self, now: float, settings: dict[str, Any]) -> list[dict]:
+        """After a contestant's wrong answer (or none): the others may buzz with the time left, else the answer."""
+        left = [k for k in self.contestants if k not in self.tried]
+        if not left or self.buzz_left <= 0.2:
+            return [self.reveal(now, settings)]
+        self.state, self.answerer, self.buzzes = "open", "", []
+        self.close_at = now + self.buzz_left
+        self.changed()
+        return []
 
     def _to_board(self, now: float, pick_s: float = PICK_S_DEFAULT) -> None:
         self.state, self.tile, self.clue, self.answers = "board", None, None, {}
@@ -499,14 +653,57 @@ class Game:
         board.columns[column].used.add(row)
         self.tile, self.clue, self.value = (column, row), board.columns[column].clues[row], board.values[row]
         self.answers = {}
+        self.special = ""
+        if (column, row) in board.acorns and self.picker in self.players:
+            # A Golden Acorn: only the picker plays it, for as many of their points as they dare
+            self.special, self.wagers, self.state = "acorn", {}, "wager"
+            self.opened_at = now
+            self.wager_until = now + _num(settings, "wager_s", WAGER_S_DEFAULT, 5, 60)
+            self.cue("acorn")
+            self.changed()
+            return True
+        self.cue("pick")
+        self._read(now, settings)
+        return True
+
+    def _read(self, now: float, settings: dict[str, Any]) -> None:
+        """The clue shows: time to read it, Fair Start, then answers open."""
         self.state = "reading"
         self.opened_at = now
-        self.cue("pick")
         read = min(10.0, 2.0 + len(self.clue.text) * 0.045)  # long enough to read it out loud
         self.open_at = now + read + _num(settings, "fair_start_s", FAIR_START_S_DEFAULT, 0, 15)
-        self.close_at = self.open_at + _num(settings, "answer_s", ANSWER_S_DEFAULT, 5, 120)
+        long = _num(settings, "final_answer_s", FINAL_ANSWER_S_DEFAULT, 10, 120) if self.special == "final" \
+            else _num(settings, "buzz_s", BUZZ_S_DEFAULT, 5, 30) if self.contest() \
+            else _num(settings, "answer_s", ANSWER_S_DEFAULT, 5, 120)
+        self.close_at = self.open_at + long
+        self._clear_buzz()
+        self.along_answers = {}
+        self.before = {k: p.score for k, p in self.players.items()}
         self.changed()
-        return True
+
+    def most_wager(self, key: str) -> int:
+        """The most a player may wager now: a Golden Acorn lets them go up to the board's top value even with
+        fewer points (as on the show); Final Bloom only up to what they have."""
+        player = self.players.get(key)
+        score = player.score if player else 0
+        if self.special == "acorn":
+            board = self.board
+            return max(score, board.values[-1] if board else 0)
+        return max(0, score)
+
+    def wager(self, key: str, amount: int, now: float, settings: dict[str, Any]) -> int | None:
+        """A player's wager (clamped to what's allowed), or None when they can't wager now."""
+        if self.state != "wager" or self.held:
+            return None
+        if self.special == "acorn" and key != self.picker or self.special == "final" and key not in self.finalists:
+            return None
+        least = LEAST_WAGER if self.special == "acorn" else 0
+        amount = max(least, min(int(amount), self.most_wager(key)))
+        self.wagers[key] = amount
+        self.changed()
+        if self.special == "acorn" or all(k in self.wagers for k in self.finalists):
+            self._read(now, settings)  # everyone's in: the clue shows now
+        return amount
 
     def pick_any(self, now: float, settings: dict[str, Any]) -> bool:
         """SprigCast picks: the cheapest tile left in a random category (the show's usual way down a column)."""
@@ -532,8 +729,13 @@ class Game:
     def answer(self, key: str, name: str, platform: str, text: str, now: float,
                settings: dict[str, Any]) -> Answer | None:
         """A chat line while answers are open: the viewer's first answer for this clue counts, the rest are talk."""
+        if self.contest():
+            return self._contest_answer(key, name, platform, text, now, settings)
         if self.state != "open" or self.clue is None or key in self.answers or self.held:
             return None
+        if (self.special == "acorn" and key != self.picker or self.special == "final" and key not in self.wagers
+                or self.special == "tie" and key not in self.tied):
+            return None  # this clue is only theirs
         if now > self.close_time(platform, settings):
             return None
         text = answer_of(text)
@@ -549,10 +751,36 @@ class Game:
         self.changed()
         return got
 
+    def _contest_answer(self, key: str, name: str, platform: str, text: str, now: float,
+                        settings: dict[str, Any]) -> Answer | None:
+        """Contestants: the one who buzzed answers; the rest of chat may play along (not the other contestants)."""
+        if self.clue is None or self.held or self.state not in ("open", "buzzed", "answering"):
+            return None
+        if key in self.contestants:
+            if self.state != "answering" or key != self.answerer or key in self.answers:
+                return None
+        elif not settings.get("play_along", True) or key in self.along_answers:
+            return None
+        text = answer_of(text)
+        if not text:
+            return None
+        got = Answer(key, name, platform, text, normalise(text), now, is_right(text, self.clue.answers()))
+        if key in self.contestants:
+            self.answers[key] = got
+        else:
+            self.along_answers[key] = got
+            fan = self.along.get(key)
+            if fan is None:
+                fan = self.along[key] = Player(key, name, platform)
+            fan.name = name or fan.name
+        self.changed()
+        return got
+
     def score_clue(self, settings: dict[str, Any]) -> None:
         """Every answer's points for the clue on now (again after a ruling changes one)."""
         cost = WRONG_COST.get(str(settings.get("wrong_cost") or "half"), 0.5)
-        bonus = bool(settings.get("speed_bonus", True))
+        bonus = bool(settings.get("speed_bonus", True)) and not self.special and self.mode != "contestants"
+        wagered = self.special in ("acorn", "final")
         placed: dict[str, int] = {}
         for got in sorted(self.answers.values(), key=lambda a: a.at):
             player = self.players.get(got.key)
@@ -563,7 +791,15 @@ class Game:
                 player.right -= 1
             elif got.points < 0:
                 player.wrong -= 1
-            if got.right:
+            if self.special == "tie":
+                got.points = 0  # the tiebreaker changes no score: it only says who's first
+            elif wagered:
+                got.points = self.wagers.get(got.key, 0) * (1 if got.right else -1)
+                if got.right:
+                    player.right += 1
+                elif got.points:
+                    player.wrong += 1
+            elif got.right:
                 n = placed.get(got.platform, 0)
                 placed[got.platform] = n + 1
                 got.points = self.value + (round(self.value * SPEED_BONUS[n]) if bonus and n < len(SPEED_BONUS) else 0)
@@ -576,7 +812,8 @@ class Game:
 
     def _ruled(self) -> dict[str, Answer]:
         """The answers a ruling changes: the clue being shown, or the last one once the board is back."""
-        return self.answers if self.state in ("open", "reveal") else (self.last or {}).get("answers") or {}
+        return self.answers if self.state in ("open", "buzzed", "answering", "reveal") \
+            else (self.last or {}).get("answers") or {}
 
     def tally(self) -> list[dict]:
         """Every different answer to the clue on now (or the last one), most typed first: what the host rules on."""
@@ -621,6 +858,9 @@ class Game:
                 self.answers, self.value, self.clue = keep
             else:
                 self.score_clue(settings)
+                if self.contest() and self.state in ("open", "buzzed", "answering") \
+                        and any(a.right for a in self.answers.values()):
+                    self.reveal_due = True  # a contestant's answer was right after all: show it
             self.changed()
         return changed
 
@@ -629,7 +869,40 @@ class Game:
         if self.held or self.state in ("stopped", "over"):
             return []
         out: list[dict] = []
-        if self.state == "reading" and now >= self.open_at:
+        if self.reveal_due and self.state in ("open", "buzzed", "answering"):
+            out.append(self.reveal(now, settings))
+        elif self.state == "joining" and now >= self.join_until:
+            out.append(self.seat(now, settings))
+        elif self.state == "buzzed" and now >= self.gather_until:
+            pressed, key = min(self.buzzes)  # the earliest press, allowing for each platform's delay
+            self.state, self.answerer, self.buzzes = "answering", key, []
+            self.tried.add(key)
+            self.answer_until = now + self.answer_span
+            self.changed()
+            out.append({"kind": "buzzed", "name": self.players[key].name})
+        elif self.state == "answering" and (self.answerer in self.answers or now >= self.answer_until):
+            got = self.answers.get(self.answerer)
+            if got is not None and got.right:
+                out.append(self.reveal(now, settings))
+            else:
+                player = self.players[self.answerer]
+                if got is None:  # no answer in time: it costs the same as a wrong one
+                    self.answers[self.answerer] = Answer(player.key, player.name, player.platform, "", "", now, False)
+                self.score_clue(settings)
+                self.cue("wrong")
+                out.append({"kind": "miss", "name": player.name, "late": got is None,
+                            "lost": -self.answers[self.answerer].points})
+                out.extend(self._go_on(now, settings))
+        elif self.state == "wager" and now >= self.wager_until:
+            if self.special == "acorn":  # the picker said nothing: the tile's own value
+                self.wagers.setdefault(self.picker, min(self.value, self.most_wager(self.picker)))
+            for key in self.finalists:
+                self.wagers.setdefault(key, 0)  # no wager: they play for nothing
+            self._read(now, settings)
+            out.append({"kind": "wagers_in"})
+        elif self.state == "open" and self.special == "tie" and any(a.right for a in self.answers.values()):
+            out.append(self.reveal(now, settings))  # the first right answer wins it at once
+        elif self.state == "reading" and now >= self.open_at:
             self.state = "open"
             self.cue("open")
             self.changed()
@@ -637,6 +910,8 @@ class Game:
         elif self.state == "open" and 0 < self.close_at - now <= 5.0:
             self.cue("tick")  # the last 5 seconds (Twitch's and Kick's window)
         elif self.state == "open" and now >= self.close_time("youtube", settings):
+            out.append(self.reveal(now, settings))
+        elif self.state == "open" and self.contest() and all(k in self.tried for k in self.contestants):
             out.append(self.reveal(now, settings))
         elif self.state == "reveal" and now >= self.next_at:
             out.extend(self.after_reveal(now, settings))
@@ -655,34 +930,90 @@ class Game:
         return out
 
     def reveal(self, now: float, settings: dict[str, Any]) -> dict:
-        before = {k: p.score for k, p in self.players.items()}
+        if self.special == "final":  # a finalist who didn't answer loses their wager, as a wrong answer would
+            for key in self.finalists:
+                player = self.players.get(key)
+                if key not in self.answers and player is not None and self.wagers.get(key):
+                    self.answers[key] = Answer(key, player.name, player.platform, "", "", now, False)
+        before = dict(self.before) if self.contest() else {k: p.score for k, p in self.players.items()}
         self.score_clue(settings)
+        self.reveal_due = False
+        if self.contest():  # chat playing along: fun points for a right answer, nothing lost for a wrong one
+            for got in self.along_answers.values():
+                fan = self.along.get(got.key)
+                if fan is not None and got.right:
+                    got.points = self.value
+                    fan.score += self.value
+                    fan.right += 1
         self.gains = {k: p.score - before.get(k, 0) for k, p in self.players.items() if p.score != before.get(k, 0)}
         self.state = "reveal"
         self.revealed_at = now
         self.next_at = now + _num(settings, "reveal_s", REVEAL_S_DEFAULT, 3, 30)
         right = sorted((a for a in self.answers.values() if a.right), key=lambda a: a.at)
         self.cue("right" if right else "nobody")
-        if right:
+        if self.special == "tie" and right:
+            self.tie_winner = right[0].key
+        elif right and self.special != "final":
             self.picker = right[0].key
         self.last = {"clue": self.clue, "value": self.value, "answers": self.answers}
+        contest = self.contest()
+        self.answerer, self.buzzes = "", []
         self.changed()
         return {"kind": "reveal", "answer": self.clue.answer if self.clue else "", "right": len(right),
-                "answered": len(self.answers), "first": [a.name for a in right[:3]]}
+                "answered": len(self.answers), "first": [a.name for a in right[:3]], "special": self.special,
+                "wager": self.wagers.get(self.picker, 0) if self.special == "acorn" else 0, "contest": contest,
+                "along": sum(1 for a in self.along_answers.values() if a.right) if contest else 0}
 
     def after_reveal(self, now: float, settings: dict[str, Any]) -> list[dict]:
+        special, self.special = self.special, ""
+        if special == "final":
+            return self._after_final(now, settings)
+        if special == "tie":
+            return [self.finish(now)]
         board = self.board
         if board is not None and not board.done():
             self._to_board(now, _num(settings, "pick_s", PICK_S_DEFAULT, 3, 60))
             return [{"kind": "board", "picker": self.players[self.picker].name if self.picker in self.players else ""}]
-        return self.end_round(now)
+        return self.end_round(now, settings)
 
-    def end_round(self, now: float) -> list[dict]:
+    def end_round(self, now: float, settings: dict[str, Any] | None = None) -> list[dict]:
+        settings = settings or {}
         if self.round < len(self.boards):
             self.state, self.next_at, self.tile, self.clue = "between", now + ROUND_BREAK_S, None, None
             self.cue("round")
             self.changed()
             return [{"kind": "between", "round": self.round + 1}]
+        finalists = [p.key for p in self.ranked() if p.score > 0]
+        if self.final_clue is not None and finalists:
+            # Final Bloom: the category shows, everyone with points wagers, then one clue and one answer each
+            self.special, self.state, self.tile, self.answers = "final", "wager", None, {}
+            self.clue, self.value, self.final_clue = self.final_clue, 0, None
+            self.finalists, self.wagers = finalists, {}
+            self.opened_at = now
+            self.wager_until = now + _num(settings, "final_wager_s", FINAL_WAGER_S_DEFAULT, 10, 120)
+            self.cue("final")
+            self.changed()
+            return [{"kind": "final", "category": self.clue.category, "players": len(finalists)}]
+        return self._after_final(now, settings)
+
+    def _after_final(self, now: float, settings: dict[str, Any]) -> list[dict]:
+        """A tie at the top: one sudden-death clue between them (first right answer wins), else the end."""
+        top = self.ranked()
+        tied = [p.key for p in top if top and p.score == top[0].score] if top and top[0].score > 0 else []
+        if self.mode == "teams":  # teams tied at the top: everyone on them plays the tiebreaker for their team
+            teams = self.team_scores()
+            best = [t["place"] for t in teams if teams and t["score"] == teams[0]["score"]] \
+                if teams and teams[0]["score"] > 0 else []
+            tied = [p.key for p in top if p.platform in best] if len(best) > 1 else []
+        if self.tie_clue is not None and len(tied) > 1:
+            self.special, self.tied, self.tile, self.answers, self.value = "tie", tied, None, {}, 0
+            self.clue, self.tie_clue = self.tie_clue, None
+            self.cue("round")
+            self._read(now, settings)
+            names = [self.places_named(t["place"]) for t in self.team_scores() if any(
+                self.players[k].platform == t["place"] for k in tied)] if self.mode == "teams" \
+                else [self.players[k].name for k in tied]
+            return [{"kind": "tie", "names": names, **({"teams": True} if self.mode == "teams" else {})}]
         return [self.finish(now)]
 
     def finish(self, now: float) -> dict:
@@ -691,13 +1022,21 @@ class Game:
         self.state, self.tile, self.clue = "over", None, None
         self.results = [{"key": p.key, "name": p.name, "platform": p.platform, "score": p.score, "right": p.right,
                          "wrong": p.wrong} for p in self.ranked()]
+        if self.mode == "teams" and self.tie_winner in self.players:
+            self.team_winner = self.players[self.tie_winner].platform
+        self.team_results = self.team_scores() if self.mode == "teams" else None
+        along = sorted(self.along.values(), key=lambda p: (-p.score, p.name.lower()))
         self.changed()
-        return {"kind": "over", "results": self.results}
+        return {"kind": "over", "results": self.results, "teams": self.team_results,
+                "along": [{"name": p.name, "platform": p.platform, "score": p.score} for p in along[:3] if p.score > 0]}
 
     def skip(self, now: float, settings: dict[str, Any]) -> list[dict]:
         """The clue on now is dropped (nobody scores) and the board comes back."""
-        if self.state in ("reading", "open"):
+        if self.state in ("reading", "open", "buzzed", "answering", "wager"):
             self.answers = {}
+            for key, score in self.before.items():  # a contestant's miss on a dropped clue doesn't count
+                if key in self.players and self.contest():
+                    self.players[key].score = score
             self.last = None
             return self.after_reveal(now, settings)
         return []
@@ -707,16 +1046,23 @@ class Game:
             self.state, self.next_at = "between", now
             return self.tick(now, settings)
         if self.state in ("board", "reveal"):
-            return [self.finish(now)]
+            self.special = ""
+            return self.end_round(now, settings)  # the last round: on to Final Bloom (or the end)
         return []
 
     def close_now(self, now: float, settings: dict[str, Any]) -> dict | None:
+        if self.state == "wager":
+            self.wager_until = now
+            events = self.tick(now, settings)
+            return events[0] if events else None
+        if self.state == "joining":
+            return self.seat(now, settings)
         if self.state == "reading":
             self.open_at = now
             self.state = "open"
             self.changed()
             return {"kind": "open"}
-        if self.state == "open":
+        if self.state in ("open", "buzzed", "answering"):
             return self.reveal(now, settings)
         return None
 
@@ -732,6 +1078,10 @@ class Game:
             self.open_at += gone
             self.close_at += gone
             self.next_at += gone
+            self.wager_until += gone
+            self.join_until += gone
+            self.gather_until += gone
+            self.answer_until += gone
             if self.pick_until is not None:
                 self.pick_until += gone
             self.held = False
@@ -739,8 +1089,24 @@ class Game:
 
     # Reading it
 
+    def team_scores(self) -> list[dict]:
+        """Platform Teams: each team's score (the sum of its players', or their average), best first."""
+        out = []
+        for place in self.places:
+            players = [p for p in self.players.values() if p.platform == place]
+            total = sum(p.score for p in players)
+            score = round(total / len(players)) if self.team_average and players else total
+            out.append({"place": place, "score": score, "players": len(players)})
+        order = {p: i for i, p in enumerate(self.places)}
+        return sorted(out, key=lambda t: (-t["score"], t["place"] != self.team_winner, order[t["place"]]))
+
+    @staticmethod
+    def places_named(place: str) -> str:
+        return {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}.get(place, place.title())
+
     def ranked(self) -> list[Player]:
-        return sorted(self.players.values(), key=lambda p: (-p.score, -p.right, p.name.lower()))
+        return sorted(self.players.values(), key=lambda p: (-p.score, p.key != self.tie_winner, -p.right,
+                                                            p.name.lower()))
 
     def _lowest(self) -> str:
         """Round two starts with the lowest scorer who has played picking, as on the show."""

@@ -89,14 +89,17 @@ def machine_words(text: str, title: bool = False, keys: bool = True) -> str:
     Mac Ctrl+ shortcuts as ⌘; as it is on Windows."""
     if not _machine():
         return text
-    if "PC" in text:
+    # The other languages keep their own word (see _PC_WORDS): swapped first, "Checking Your Computer" would miss its
+    # translation of "Checking Your PC" and show in English (Poppy, es/fr check on Linux 2026-12-24).
+    english = _chosen == ENGLISH or chosen() == ENGLISH
+    if english and "PC" in text:
         word = _machine().capitalize() if title else _machine()
         for old, new in _PC_WORDS:
             if old in text:
                 text = text.replace(old, new.format(word))
         if "PC" in text:  # (Maple, Mac build 21) "a slower PC", "PC name", "YOUR PC CAN GROW TO", "PC room used"
             text = _ANY_PC.sub(lambda m: _pc_word(text, m, title), text)
-    if "raphics" in text:  # (Lichen, Ubuntu build 22) Macs and most Linux computers have no graphics CARD: the GPU
+    if english and "raphics" in text:  # (Lichen, Ubuntu build 22) Macs and most Linux computers have no graphics CARD: the GPU
         text = _GRAPHICS_CARD.sub(lambda m: _GPU_WORDS[m.group(0)], text)
     if keys and _machine() == "Mac":  # Qt's Ctrl shortcuts are Command on a Mac: say so the Mac way
         if "Ctrl+" in text:

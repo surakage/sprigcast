@@ -803,8 +803,8 @@ def _paint_alert(a: Alert, kind: str, height: float, detail: float):
     p.setPen(QPen(_q("#d8b24c" if serif else acc), 3))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawEllipse(QRectF(px + 1.5, py + 1.5, side - 3, side - 3))
-    picture = _art(a.art) if a.art and a.photo is None else None
-    if a.photo is not None:  # their profile picture, round, in the circle (it grows in as the critter would jump)
+    picture = _art(a.art) if a.art else None  # their partner critter first (user 2026-12-24)
+    if a.photo is not None and picture is None:  # else their profile picture, round, in the circle (it grows in as the critter would jump)
         from PySide6.QtGui import QPainterPath
 
         p.save()

@@ -6,6 +6,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 
 
+@pytest.fixture(autouse=True)
+def _upright_strips(monkeypatch):
+    """(0.8) Rows is the first look now; most of these check the upright Faders, picked by hand as before."""
+    from sprigcast.app import sound_strips
+
+    monkeypatch.setattr(sound_strips, "DEFAULT_LOOK", "faders")
+
+
 def test_build_shows_sound_strips_under_the_canvas(tmp_path, monkeypatch):
     import keyring
     from PySide6.QtCore import QCoreApplication, QSettings
@@ -32,9 +40,13 @@ def test_build_shows_sound_strips_under_the_canvas(tmp_path, monkeypatch):
         assert list(strips) == ["desk", "mic"]  # A to Z
         strips["mic"].fader._set_from(strips["mic"].fader._y(-12.0))
         assert col.source("mic").settings["volume_db"] == pytest.approx(-12.0, abs=1.5)
+        assert strips["mic"].db.value() == pytest.approx(-12.0, abs=1.5)  # (0.8) its number box follows the fader
+        strips["mic"].db.box.setValue(-7.5)  # a level typed in the box
+        assert col.source("mic").settings["volume_db"] == -7.5 and strips["mic"].fader.db == -7.5
+        assert strips["mic"].db.unit.text() == "dB"
         strips["mic"].mute.click()
         assert col.source("mic").settings["muted"] is True
-        assert w.sound_strips.strips["mic"].db.text() == "Muted"
+        assert w.sound_strips.strips["mic"].db.muted
         strips["mic"].mute.toggle()  # how Windows accessibility (UIA Toggle) presses it: no click
         assert col.source("mic").settings["muted"] is False and not strips["mic"].mute.isChecked()
         strips["mic"].mute.toggle()
@@ -110,7 +122,7 @@ def test_a_sound_change_updates_in_place_and_refreshes_once(tmp_path, monkeypatc
         QTest.qWait(200)  # and no second one follows
         assert refreshes == [1]  # then once
         assert w.sound_strips.strips == strips and card.rows == rows  # the same widgets, updated in place
-        assert w.sound_strips.strips["mic"].db.text() == "Muted"
+        assert w.sound_strips.strips["mic"].db.muted
         assert card.notes["mic"].text() == "muted" and card.meters["mic"].muted
     finally:
         w.close()
@@ -262,7 +274,9 @@ def test_a_half_screen_card_moves_the_type_up_and_never_squashes_the_pills(monke
     assert strips.head.indexOf(strips.kind) >= 0 and strips.kind.isVisible()
     for chip in strips.chips.values():
         assert chip.width() >= chip.sizeHint().width()  # "This Bloom" whole
-    assert strips.finder.width() <= strips.width() - 30
+    from sprigcast.app.sound_strips import PANE_MARGINS
+
+    assert strips.finder.width() <= strips.width() - PANE_MARGINS[0] - PANE_MARGINS[2]
     strips.setFixedSize(900, 320)
     QApplication.processEvents()
     assert not strips.wrapped and strips.finder.layout().indexOf(strips.kind) >= 0  # and back
@@ -280,6 +294,7 @@ def test_the_card_holds_its_height_whatever_shows(monkeypatch):
 
     QSettings().setValue(SHOW_KEY, "all")
     QSettings().setValue(TYPE_KEY, "")
+    QSettings().remove("build/sound_look")  # the upright strips (the fixture's first look)
     strips = SoundStrips(lambda *a: None, lambda *a: None)
     strips.resize(800, 300)
     strips.show()
@@ -507,7 +522,8 @@ def test_rows_and_faders_by_right_click_and_the_sounds_out_of_view(tmp_path, mon
     settle()
     assert QSettings().value(LOOK_KEY) == "rows"
     first, second, third = (strips.strips[f"s{i}"].geometry() for i in range(3))
-    assert first.top() == second.top() and third.top() > first.bottom() and first.width() == second.width()
+    # (0.8) lines run down each column, then the next; each as wide as the next
+    assert first.left() == second.left() and second.top() > first.bottom() and first.width() == second.width()
     strips.set_quiet(False)  # the muted one waits under +N
     settle()
     assert strips.strips["s0"].isHidden()
@@ -532,3 +548,35 @@ def test_an_empty_card_has_a_green_add_a_sound():
     assert card.empty_words.text().startswith("No Sounds Yet")
     card.empty_add.click()
     assert asked == [None]  # the same sheet as the + beside Sound
+
+
+def test_rows_come_first_as_flat_lines_down_each_column(monkeypatch):
+    """(0.8, Petal pc-08) a garden that never picked a look gets the low pane of fader lines: one line per sound,
+    down each column then the next, every line as wide as the next, with a hairline between columns."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import sound_strips
+
+    monkeypatch.setattr(sound_strips, "DEFAULT_LOOK", "rows")
+    app = QApplication.instance() or QApplication([])
+    QSettings().clear()
+    strips = sound_strips.SoundStrips(lambda *_: None, lambda *_: None)
+    sounds = [SimpleNamespace(id=f"s{i}", name=f"Sound {i}", volume_db=0.0, muted=False, group="Game", filters=[])
+              for i in range(9)]
+    strips.resize(1200, 200)
+    strips.show()
+    strips.show_sound(sounds, {})
+    strips._pick("all")
+    for _ in range(12):
+        app.processEvents()
+    assert strips.look == "rows"
+    boxes = [strips.strips[f"s{i}"].geometry() for i in range(9)]
+    assert boxes[1].left() == boxes[0].left() and boxes[1].top() > boxes[0].bottom()  # down the column
+    columns = len({b.left() for b in boxes})
+    assert max(b.width() for b in boxes) - min(b.width() for b in boxes) <= 1 and columns >= 2
+    assert all(b.height() <= sound_strips.ROW_MOST for b in boxes)
+    assert len(strips.row.lines_x) == columns - 1
+    strips.close()

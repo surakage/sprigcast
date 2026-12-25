@@ -45,8 +45,9 @@ WAIT_SECONDS = 300
 DEFAULTS = {
     "youtube/client_id": "497399863565-mmjhhrvqkdqvhvucg38orn04sa0cnobp.apps.googleusercontent.com",
     "kick/client_id": "01M7JQPKVG11WQPN9YZDNZV8KW",
-    # TikTok's sandbox client key, for the Login Kit demo; swap for the production one once TikTok approves it.
-    "tiktok/client_id": "sbawt54wjm8n6ozbud",
+    # TikTok's production client key (the "SlothBloom" app, approved 2026-12-23). The helper's TIKTOK_CLIENT_SECRET
+    # must be this app's production secret: a sandbox secret with this key can't sign anyone in.
+    "tiktok/client_id": "awy8zwh15qauwcaq",
 }
 HELPER_URL = "https://signin.slothbloom.com/v1/token"  # SPRIGCAST_SIGNIN_URL overrides it for testing
 
@@ -139,8 +140,8 @@ def setting(name: str) -> str:
     return value or DEFAULTS.get(name, "")
 
 
-# TikTok's sign-in stays hidden everywhere until TikTok approves the app (user 2026-11-30). Set True then.
-TIKTOK_APPROVED = False
+# TikTok's sign-in was hidden everywhere until TikTok approved the app (user 2026-11-30). Approved 2026-12-23.
+TIKTOK_APPROVED = True
 
 
 def available(service: str) -> bool:

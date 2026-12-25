@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import worker, { Channel, ChannelData, Pairing, code, signJwt, verifyJwt, without } from "../worker.js";
+import worker, { Channel, ChannelData, Pairing, code, signJwt, verifyJwt, without, MAX_PICTURES, DRAWING_KEEP_MS } from "../worker.js";
 
 const SECRET = btoa("a test extension secret, 32 bytes");
 
@@ -15,6 +15,7 @@ class Storage {
   async delete(k) { for (const key of Array.isArray(k) ? k : [k]) this.map.delete(key); }
   async deleteAll() { this.map.clear(); }
   async setAlarm(when) { this.alarm = when; }
+  async getAlarm() { return this.alarm ?? null; }
 }
 
 function namespace(Kind, env) {
@@ -215,6 +216,39 @@ test("each viewer sees only their own level", async () => {
   assert.equal((await seen("7")).level, undefined);
 });
 
+test("Canopy Quiz: each viewer sees only their own place, and Final Bloom answers are checked and private", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const app = `42.${key}`;
+  const send = (quiz) => call(env, "/v1/points", { method: "POST", token: app, body: { viewers: {}, quiz } });
+  const seen = async (user_id) => (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id }) })).json();
+  await send({ 7: [3, -150, 12, 900], 8: [1, 2], 9: [1, 1.5, 0, 0] });
+  assert.deepEqual((await seen("7")).quiz, { rank: 3, score: -150, monthRank: 12, month: 900 });
+  assert.equal((await seen("8")).quiz, undefined);
+  assert.equal((await seen("9")).quiz, undefined);
+  const act = async (user_id, body) => call(env, "/v1/act", { method: "POST", body,
+                                                               token: await jwt({ role: "viewer", user_id }) });
+  assert.equal((await act("7", { kind: "answer", text: "Mars" })).status, 409);  // no round named
+  assert.equal((await act("7", { kind: "answer", round: "ab12f", text: "  wh\u0000at is Mars".padEnd(90, "s") })).status, 200);
+  assert.equal((await act("8", { kind: "answer", round: "ab12f", wager: 300 })).status, 200);
+  assert.equal((await act("9", { kind: "answer", round: "ab12f", wager: -5 })).status, 409);  // not a wager, no text
+  const { acts } = await (await call(env, "/v1/picks", { token: app })).json();
+  assert.deepEqual(acts.map(({ at, ...row }) => row), [
+    { user: "7", kind: "answer", round: "ab12f", text: "wh at is Mars".padEnd(60, "s") },
+    { user: "8", kind: "answer", round: "ab12f", wager: 300 }]);
+  await call(env, "/v1/snapshot", { method: "POST", token: app, body: { on: ["canopy_quiz"], quiz: { id: "ab12" } } });
+  assert.equal(JSON.stringify(await seen("9")).includes("Mars"), false);  // nobody else ever sees an answer
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["canopy_quiz"] } });
+  assert.equal((await seen("7")).quiz, undefined);
+  assert.equal((await seen("7")).snapshot.quiz, undefined);
+  assert.equal((await act("9", { kind: "answer", round: "ab12f", text: "Mars" })).status, 409);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: [] } });
+  await send({ 7: [0, 0, 0, 0] });
+  assert.equal((await seen("7")).quiz, undefined);
+});
+
 test("the setup page hears what's on in SprigCast, and viewers don't", async () => {
   const env = makeEnv();
   const owner = await jwt({ role: "broadcaster" });
@@ -302,6 +336,53 @@ test("a Bits purchase plays once, only with Twitch's receipt for that viewer and
   assert.equal((await act({ kind: "throw", id: "mud", receipt: await receipt("throw-50", 50) })).status, 409);  // used
   const { acts } = await (await call(env, "/v1/picks", { token: `42.${key}` })).json();
   assert.deepEqual(acts.map((a) => a.bits), [undefined, 50]);
+  // Snap the Streamer: snap-<n> pays for a webcam meme only
+  assert.equal((await act({ kind: "meme", id: "c:moplet", top: "a", receipt: await receipt("snap-100", 100, "tx-2") })).status, 409);
+  assert.equal((await act({ kind: "meme", id: "cam", top: "a", receipt: await receipt("throw-100", 100, "tx-3") })).status, 409);
+  assert.equal((await act({ kind: "meme", id: "cam", top: "a", receipt: await receipt("snap-100", 100, "tx-4") })).status, 200);
+  const other = await jwt({ role: "viewer", user_id: "9" });  // (a free act waits a moment after one's last)
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: other,
+    body: { kind: "meme", id: "cam", top: "a", saved: true } })).status, 200);
+  const snaps = (await (await call(env, "/v1/picks", { token: `42.${key}` })).json()).acts;
+  assert.deepEqual(snaps.map((a) => [a.id, a.bits, a.saved]), [["cam", 100, undefined], ["cam", undefined, true]]);
+});
+
+test("a game's boost goes through for Bits or as one SprigCast saved, for a game that has boosts", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const viewer = await jwt({ role: "viewer", user_id: "7" });
+  const act = (body) => call(env, "/v1/act", { method: "POST", token: viewer, body });
+  const receipt = (sku, amount, tx) => signJwt({ topic: "bits_transaction_receipt",
+    exp: Math.floor(Date.now() / 1000) + 60, data: { transactionId: tx, userId: "7",
+      product: { sku, cost: { amount, type: "bits" } } } }, SECRET);
+  assert.equal((await act({ kind: "boost", part: "word_bloom", id: "hint" })).status, 409);  // for Bits
+  assert.equal((await act({ kind: "boost", part: "roulette", id: "spin", receipt: await receipt("boost-50", 50, "b0") })).status, 409);
+  assert.equal((await act({ kind: "boost", part: "word_bloom", id: "hint", receipt: await receipt("throw-50", 50, "b1") })).status, 409);
+  assert.equal((await act({ kind: "boost", part: "word_bloom", id: "Hint!", receipt: await receipt("boost-50", 50, "b2") })).status, 200);
+  const other = await jwt({ role: "viewer", user_id: "8" });  // (a viewer's own acts without Bits are 2 s apart)
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: other,
+    body: { kind: "boost", part: "pond_cast", id: "cast", saved: true, bits: 999 } })).status, 200);
+  const { acts } = await (await call(env, "/v1/picks", { token: `42.${key}` })).json();
+  assert.deepEqual(acts.map((a) => [a.kind, a.part, a.id, a.bits, a.saved]),
+    [["boost", "word_bloom", "hint", 50, undefined], ["boost", "pond_cast", "cast", undefined, true]]);
+});
+
+test("each viewer sees only their own fish Dex, unless Pond Cast is hidden", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const pond = { 7: { v: "1f", n: 5, of: 263, best: [3, 41] }, 8: { v: "not hex", n: 1, of: 263, best: [] },
+                 9: { v: "1", n: 1, of: 263, best: ["x", 2], more: "dropped" } };
+  assert.equal((await call(env, "/v1/points", { method: "POST", token: `42.${key}`, body: { viewers: {}, pond } })).status, 200);
+  const state = async (id) => (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id: id }) })).json();
+  assert.deepEqual((await state("7")).pond, { v: "1f", n: 5, of: 263, best: [3, 41] });
+  assert.equal((await state("8")).pond, undefined);
+  assert.deepEqual((await state("9")).pond, { v: "1", n: 1, of: 263, best: [] });
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["pond_cast"] } });
+  assert.equal((await state("7")).pond, undefined);
 });
 
 test("each viewer sees only their own Pouch, medals and Stamp Card, and a stamp can be bought", async () => {
@@ -316,6 +397,10 @@ test("each viewer sees only their own Pouch, medals and Stamp Card, and a stamp 
   assert.deepEqual((await seen("7")).acorn, { p: [["acorn", 9], ["sp:owl", 1]], m: [["acorn", "gold", 17]], s: [3, 5, 0, 1], g: 1 });
   assert.equal((await seen("8")).acorn, undefined);
   await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["acorn_toss"] } });
+  assert.equal((await seen("7")).acorn, undefined);
+  await send({ 7: { p: [["acorn", 9], ["snap", 2]], m: [], s: [0, 5, 0, 0], g: 0 } });  // a saved Snap the Streamer
+  assert.deepEqual((await seen("7")).acorn, { p: [["snap", 2]] });  // still seen with only Acorn Toss hidden
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["acorn_toss", "critter_memes"] } });
   assert.equal((await seen("7")).acorn, undefined);
   await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: [] } });
   await send({ 7: null });
@@ -343,9 +428,178 @@ test("the streamer's own throwables' small pictures reach viewers, pictures only
                            acorn: good } };
   assert.equal((await call(env, "/v1/pictures", { method: "POST", token: app, body })).status, 200);
   const seen = async () => (await call(env, "/v1/pictures", { token: await jwt({ role: "viewer" }) })).json();
-  assert.deepEqual(await seen(), { throws: { "my:Tomato": good } });
+  assert.deepEqual(await seen(), { throws: { "my:Tomato": good }, memes: {} });
   assert.equal((await call(env, "/v1/pictures", {})).status, 401);
   assert.equal((await call(env, "/v1/pictures", { method: "POST", token: "42.wrong", body })).status, 401);
   await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["acorn_toss"] } });
-  assert.deepEqual(await seen(), { throws: {} });
+  assert.deepEqual(await seen(), { throws: {}, memes: {} });
+});
+
+test("Critter Memes' own pictures come with Acorn Toss's, inside the same limit, unless Critter Memes is hidden", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const app = `42.${key}`;
+  const good = "data:image/webp;base64,UklGRg==";
+  const body = { throws: { "my:Tomato": good }, memes: { "my:Cat": good, "my:Bad": "javascript:alert(1)", cam: good } };
+  assert.equal((await call(env, "/v1/pictures", { method: "POST", token: app, body })).status, 200);
+  const seen = async () => (await call(env, "/v1/pictures", { token: await jwt({ role: "viewer" }) })).json();
+  assert.deepEqual(await seen(), { throws: { "my:Tomato": good }, memes: { "my:Cat": good } });
+  // both lists count toward one body limit: a body past MAX_PICTURES is turned away whole
+  const big = `data:image/webp;base64,${"A".repeat(11000)}`;
+  const many = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`my:P${i}`, big]));
+  const tooBig = { throws: many(6), memes: many(6) };
+  assert.ok(JSON.stringify(tooBig).length > MAX_PICTURES);
+  assert.equal((await call(env, "/v1/pictures", { method: "POST", token: app, body: tooBig })).status, 413);
+  assert.deepEqual(await seen(), { throws: { "my:Tomato": good }, memes: { "my:Cat": good } });
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["critter_memes"] } });
+  assert.deepEqual(await seen(), { throws: { "my:Tomato": good }, memes: {} });
+});
+
+test("a meme act keeps its mood, letters only", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const viewer = await jwt({ role: "viewer", user_id: "7" });
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: viewer,
+    body: { kind: "meme", id: "c:moplet", mood: "Shocked!<b>", top: "hi" } })).status, 200);
+  const { acts } = await (await call(env, "/v1/picks", { token: `42.${key}` })).json();
+  assert.deepEqual(acts.map((a) => [a.kind, a.id, a.mood, a.top]), [["meme", "c:moplet", "shockedb", "hi"]]);
+});
+
+test("a viewer picks one starter critter once, sees their own partner, and triggers a punishment for points", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const sprig = `42.${key}`;
+  const fern = await jwt({ role: "viewer", user_id: "7" });
+  await call(env, "/v1/snapshot", { method: "POST", token: sprig, body: { starters: [1, 4, 7], on: ["chat_walkers", "punishments"],
+    punish: { menu: [["Blackout", 500, "effect"]], pts: 1 } } });
+  const pick = (body) => call(env, "/v1/pick", { method: "POST", token: fern, body });
+  assert.equal((await pick({ num: 2, starter: true })).status, 409);  // not one of the three
+  assert.equal((await pick({ num: 4, starter: true, glimmer: true })).status, 409);
+  assert.equal((await pick({ num: 4, starter: true })).status, 200);
+  assert.deepEqual((await (await call(env, "/v1/picks", { token: sprig })).json()).picks,
+    [{ user: "7", name: "", num: 4, glimmer: false, starter: true }]);
+  const partner = { key: "cinderpup", num: 4, glimmer: false, level: 3, xp: [20, 90], next: "bellowhound", at: 16 };
+  await call(env, "/v1/points", { method: "POST", token: sprig, body: { viewers: {},
+    partners: { 7: { ...partner, more: "dropped" }, 8: { key: "<b>", num: 1, level: 1, xp: [0, 1] } } } });
+  const state = async (id) => (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id: id }) })).json();
+  assert.deepEqual((await state("7")).partner, partner);
+  assert.equal((await state("8")).partner, undefined);
+  assert.equal((await pick({ num: 1, starter: true })).status, 409);  // once only
+  // a punishment for points: the row and its cost go to SprigCast; Bits can't pay for a streamer's own line
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: fern, body: { kind: "punish", id: "x", cost: 500 } })).status, 409);
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: fern, body: { kind: "punish", id: 0, cost: 500 } })).status, 200);
+  const { acts } = await (await call(env, "/v1/picks", { token: sprig })).json();
+  assert.deepEqual(acts.map((a) => [a.kind, a.id, a.cost]), [["punish", 0, 500]]);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["chat_walkers"] } });
+  const hidden = await state("7");
+  assert.equal(hidden.partner, undefined);
+  assert.equal(hidden.snapshot.starters, undefined);
+});
+
+test("a drawing waits apart from the acts, is taken once by SprigCast, and Bits pay only for a Big Card or Spotlight", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const sprig = `42.${key}`;
+  const viewer = (id) => jwt({ role: "viewer", user_id: id });
+  const act = async (id, body) => call(env, "/v1/act", { method: "POST", token: await viewer(id), body });
+  const receipt = (sku, amount, tx, userId) => signJwt({ topic: "bits_transaction_receipt",
+    exp: Math.floor(Date.now() / 1000) + 60, data: { transactionId: tx, userId,
+      product: { sku, cost: { amount, type: "bits" } } } }, SECRET);
+  const picture = `data:image/webp;base64,${"A".repeat(20000)}`;
+  assert.equal((await act("1", { kind: "drawing", style: "corner", picture })).status, 200);  // points
+  assert.equal((await act("2", { kind: "drawing", style: "card", picture })).status, 409);  // Bits only
+  assert.equal((await act("3", { kind: "drawing", style: "corner", picture,
+    receipt: await receipt("draw-250", 250, "d1", "3") })).status, 200);  // Bits on a Small Corner: a Big Card
+  assert.equal((await act("4", { kind: "drawing", style: "spotlight", picture,
+    receipt: await receipt("snap-500", 500, "d2", "4") })).status, 409);  // another kind of product
+  assert.equal((await act("5", { kind: "drawing", style: "spotlight", picture,
+    receipt: await receipt("draw-500", 500, "d3", "5") })).status, 200);
+  assert.equal((await act("6", { kind: "drawing", style: "card", picture, saved: true })).status, 200);  // a saved turn
+  assert.equal((await act("7", { kind: "drawing", style: "corner", picture: "javascript:alert(1)" })).status, 409);
+  assert.equal((await act("8", { kind: "drawing", style: "corner", picture: `data:image/webp;base64,${"A".repeat(40000)}` })).status, 413);
+  assert.equal((await act("9", { kind: "meme", id: "cam", top: "x".repeat(5000) })).status, 413);  // only a drawing is big
+  // Bits already used are never lost at the helper: a bad, too big or unstyled paid drawing still makes a row
+  // (no picture), so SprigCast saves the turn
+  assert.equal((await act("10", { kind: "drawing", style: "card", picture: "javascript:alert(1)",
+    receipt: await receipt("draw-250", 250, "d4", "10") })).status, 200);
+  assert.equal((await act("11", { kind: "drawing", style: "spotlight", picture: `data:image/webp;base64,${"A".repeat(60000)}`,
+    receipt: await receipt("draw-500", 500, "d5", "11") })).status, 200);
+  assert.equal((await act("12", { kind: "drawing", style: "huge", picture,
+    receipt: await receipt("draw-250", 250, "d6", "12") })).status, 200);
+  const { acts: all } = await (await call(env, "/v1/picks", { token: sprig })).json();
+  assert.deepEqual(all.map((a) => [a.user, a.style, a.bits, a.saved, a.id ? "kept" : ""]),
+    [["1", "corner", undefined, undefined, "kept"], ["3", "card", 250, undefined, "kept"],
+     ["5", "spotlight", 500, undefined, "kept"], ["6", "card", undefined, true, "kept"],
+     ["10", "card", 250, undefined, ""], ["11", "spotlight", 500, undefined, ""], ["12", "card", 250, undefined, "kept"]]);
+  assert.ok(all.every((a) => a.picture === undefined));  // never in the act row
+  const acts = all.filter((a) => a.id && a.user !== "3" && a.user !== "12");
+  assert.ok(acts.every((a) => /^[A-Za-z0-9_-]{16}$/.test(a.id)));
+  const take = (id, token = sprig) => call(env, `/v1/drawing?id=${id}`, { token });
+  assert.equal((await take(acts[0].id, await viewer("1"))).status, 401);  // only the paired SprigCast
+  assert.deepEqual(await (await take(acts[0].id)).json(), { picture });
+  assert.equal((await take(acts[0].id)).status, 404);  // taken once: gone from the helper
+  // a drawing nobody took goes after ten minutes
+  const data = env.CHANNELS.get("42").obj.data;
+  await data.keepDrawing(picture, Date.now() + 11 * 60 * 1000);
+  assert.equal(await data.storage.get(`drawing:${acts[1].id}`), undefined);
+  assert.equal((await data.storage.get("drawings")).length, 1);
+});
+
+test("a lone drawing nobody takes is gone after ten minutes, with no other drawing coming", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const picture = `data:image/webp;base64,${"A".repeat(2000)}`;
+  const start = Date.now();
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: await jwt({ role: "viewer", user_id: "1" }),
+    body: { kind: "drawing", style: "corner", picture } })).status, 200);
+  const obj = env.CHANNELS.get("42").obj;
+  const storage = obj.state.storage;
+  const [[id]] = await storage.get("drawings");
+  assert.ok(storage.alarm <= start + DRAWING_KEEP_MS + 1000);  // the alarm comes by the time it's due
+  const realNow = Date.now;
+  try {
+    Date.now = () => start + DRAWING_KEEP_MS + 1000;
+    await obj.alarm();
+  } finally {
+    Date.now = realNow;
+  }
+  assert.equal(await storage.get(`drawing:${id}`), undefined);
+  assert.deepEqual(await storage.get("drawings"), []);
+  assert.ok(storage.alarm > start + 29 * 24 * 3600 * 1000);  // back to the 30 day forget
+});
+
+test("Lucky Leaf Wheel acts are free and checked for shape", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const app = `42.${key}`;
+  const act = (id, body) => jwt({ role: "viewer", user_id: id }).then((token) => call(env, "/v1/act", { method: "POST", token, body }));
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: await jwt({ role: "viewer" }), body: { kind: "wheel", do: "letter", value: "T", round: "ab1" } })).status, 403);
+  assert.equal((await act("1", { kind: "wheel", do: "letter", value: "T" })).status, 409);  // no puzzle named
+  assert.equal((await act("2", { kind: "wheel", do: "letter", value: "t", round: "ab1" })).status, 409);
+  assert.equal((await act("3", { kind: "wheel", do: "hack", value: "T", round: "ab1" })).status, 409);
+  assert.equal((await act("4", { kind: "wheel", do: "buy", value: "T", round: "ab1" })).status, 409);
+  assert.equal((await act("5", { kind: "wheel", do: "solve", value: "  ", round: "ab1" })).status, 409);
+  assert.equal((await act("6", { kind: "wheel", do: "pick", value: "C D M", round: "ab1" })).status, 409);
+  assert.equal((await act("7", { kind: "wheel", do: "letter", value: "T", round: "ab1" })).status, 200);
+  assert.equal((await act("8", { kind: "wheel", do: "solve", value: "  a stitch\u0007 in time " + "x".repeat(90), round: "ab1" })).status, 200);
+  assert.equal((await act("9", { kind: "wheel", do: "pick", value: "c, d, m, a", round: "ab1" })).status, 200);
+  assert.equal((await act("10", { kind: "wheel", do: "join" })).status, 200);
+  const { acts } = await (await call(env, "/v1/picks", { token: app })).json();
+  assert.deepEqual(acts.map((a) => [a.user, a.kind, a.do, a.value, a.round]), [
+    ["7", "wheel", "letter", "T", "ab1"], ["8", "wheel", "solve", ("a stitch  in time " + "x".repeat(90)).slice(0, 60), "ab1"],
+    ["9", "wheel", "pick", "CDMA", "ab1"], ["10", "wheel", "join", undefined, ""]]);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["wheel_puzzle"] } });
+  assert.equal((await act("11", { kind: "wheel", do: "letter", value: "T", round: "ab1" })).status, 409);
 });

@@ -56,8 +56,10 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Critter Bingo](#critter-bingo)**: [`bingo.call`](#bingocall), [`bingo.get`](#bingoget), [`bingo.mark`](#bingomark), [`bingo.start`](#bingostart), [`bingo.stop`](#bingostop)
   - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.recap`](#crittercatchrecap), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
+  - **[Critter Faces](#critter-faces)**: [`faces.off`](#facesoff), [`faces.wear`](#faceswear)
   - **[Critter Memes](#critter-memes)**: [`memes.show`](#memesshow), [`memes.skip`](#memesskip)
   - **[Death Count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
+  - **[Doodle Patch](#doodle-patch)**: [`doodles.take_down`](#doodlestake_down)
   - **[Emote Wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
   - **[First Five](#first-five)**: [`firstfive.get`](#firstfiveget), [`firstfive.reset`](#firstfivereset), [`firstfive.resetMonth`](#firstfiveresetmonth)
@@ -67,23 +69,29 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Hide It](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
   - **[Hydration](#hydration)**: [`hydrate.get`](#hydrateget), [`hydrate.show`](#hydrateshow), [`hydrate.snooze`](#hydratesnooze)
   - **[Instant Replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.save`](#replaysave), [`replay.status`](#replaystatus), [`replay.stop`](#replaystop)
+  - **[Letter Race](#letter-race)**: [`letterrace.get`](#letterraceget), [`letterrace.next`](#letterracenext), [`letterrace.start`](#letterracestart), [`letterrace.stop`](#letterracestop)
   - **[Live Count](#live-count)**: [`livecount.get`](#livecountget), [`livecount.set`](#livecountset)
   - **[Move](#move)**: [`move.camera`](#movecamera), [`move.play`](#moveplay), [`move.toggle`](#movetoggle), [`move.value`](#movevalue)
   - **[Name Tag](#name-tag)**: [`nametag.show`](#nametagshow)
   - **[News Ticker](#news-ticker)**: [`ticker.add`](#tickeradd), [`ticker.get`](#tickerget), [`ticker.hide`](#tickerhide), [`ticker.remove`](#tickerremove), [`ticker.set`](#tickerset), [`ticker.show`](#tickershow), [`ticker.toggle`](#tickertoggle)
   - **[PNGtuber](#pngtuber)**: [`pngtuber.expression`](#pngtuberexpression), [`pngtuber.expressions`](#pngtuberexpressions), [`pngtuber.next`](#pngtubernext), [`pngtuber.outfit`](#pngtuberoutfit), [`pngtuber.outfits`](#pngtuberoutfits), [`pngtuber.react`](#pngtuberreact), [`pngtuber.reset`](#pngtuberreset)
+  - **[Picture Peek](#picture-peek)**: [`picturepeek.get`](#picturepeekget), [`picturepeek.next`](#picturepeeknext), [`picturepeek.reveal`](#picturepeekreveal), [`picturepeek.start`](#picturepeekstart), [`picturepeek.stop`](#picturepeekstop)
   - **[Pinned Message](#pinned-message)**: [`pin.clear`](#pinclear), [`pin.get`](#pinget), [`pin.set`](#pinset)
+  - **[Pond Cast](#pond-cast)**: [`pondcast.book`](#pondcastbook), [`pondcast.clear`](#pondcastclear), [`pondcast.get`](#pondcastget), [`pondcast.move`](#pondcastmove), [`pondcast.pause`](#pondcastpause), [`pondcast.resume`](#pondcastresume), [`pondcast.skip`](#pondcastskip), [`pondcast.tournament`](#pondcasttournament)
   - **[Random Clip Player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
   - **[Roll Call](#roll-call)**: [`rollcall.get`](#rollcallget), [`rollcall.resetMonth`](#rollcallresetmonth)
   - **[Stream Timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
   - **[Streamer Punishments](#streamer-punishments)**: [`punish.add`](#punishadd), [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
+  - **[Tier Vote](#tier-vote)**: [`tiervote.approve`](#tiervoteapprove), [`tiervote.ask`](#tiervoteask), [`tiervote.get`](#tiervoteget), [`tiervote.next`](#tiervotenext), [`tiervote.pick`](#tiervotepick), [`tiervote.start`](#tiervotestart), [`tiervote.stop`](#tiervotestop)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
   - **[Word Bloom](#word-bloom)**: [`wordbloom.end`](#wordbloomend), [`wordbloom.get`](#wordbloomget), [`wordbloom.next`](#wordbloomnext), [`wordbloom.pause`](#wordbloompause), [`wordbloom.practice`](#wordbloompractice), [`wordbloom.restart`](#wordbloomrestart), [`wordbloom.resume`](#wordbloomresume), [`wordbloom.shuffle`](#wordbloomshuffle), [`wordbloom.start`](#wordbloomstart), [`wordbloom.startOver`](#wordbloomstartover)
   - **[community](#community)**: [`ignore.add`](#ignoreadd), [`ignore.get`](#ignoreget), [`ignore.remove`](#ignoreremove), [`ignore.set`](#ignoreset), [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
   - **[events](#events)**: [`events.test`](#eventstest)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
   - **[quick_looks](#quick_looks)**: [`look.blur`](#lookblur), [`look.flash`](#lookflash), [`look.shake`](#lookshake), [`look.stop`](#lookstop), [`look.tint`](#looktint)
+  - **[voice_actions](#voice_actions)**: [`voice.list`](#voicelist), [`voice.set`](#voiceset), [`voice.stop`](#voicestop)
+  - **[wheel_puzzle](#wheel_puzzle)**: [`wheel.call`](#wheelcall), [`wheel.end`](#wheelend), [`wheel.get`](#wheelget), [`wheel.pause`](#wheelpause), [`wheel.resume`](#wheelresume), [`wheel.skip`](#wheelskip), [`wheel.spin`](#wheelspin), [`wheel.start`](#wheelstart)
 - [Other names](#other-names)
 - [Events](#events)
   - [every app](#every-app-events)
@@ -3266,6 +3274,30 @@ Send a critter now (a random one, or the one named).
 {"id": "1", "do": "crittercatch.spawn"}
 ```
 
+### Critter Faces
+
+#### `faces.off`
+
+Take a viewer's Critter Faces pick off now (your own filter comes back).
+
+```json
+{"id": "1", "do": "faces.off"}
+```
+
+#### `faces.wear`
+
+Put on a Critter Faces filter for a while.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `face` | yes | string | a face (sloth, bunny, bear, fox, cat, lion, skull, butterfly, love, sparkle, shades, glasses, hearts, stache, crown, flowers, horns, mask, beard, wigpink, wigcurly, astronaut, santa, reindeer, witch, mushroom, banana, apple, lemon, lime, pear, pomegranate, kiwi, onion, tomato, strawberry, carrot, broccoli, pineapple, bigeyes, tiny, grin, rainbow, sparks, blinks, pumpkin, snowman, potato, egg) (a Critter Faces filter (faces.wear)) |
+| `seconds` | no | number | how long (30) |
+| `name` | no | string | who picked it |
+
+```json
+{"id": "1", "do": "faces.wear", "face": "Name"}
+```
+
 ### Critter Memes
 
 #### `memes.show`
@@ -3278,6 +3310,8 @@ Show a meme with Critter Memes.
 | `top` | no | string | top line |
 | `bottom` | no | string | bottom line |
 | `name` | no | string | who made it |
+| `mood` | no | `random` \| `shocked` \| `angry` \| `crying` \| `dizzy` \| `hyped` \| `love` \| `sleepy` \| `confused` \| `dancing` \| `nervous` | random, shocked, angry, crying, dizzy, hyped, love, sleepy, confused, dancing or nervous |
+| `look` | no | `classic` \| `bubble` \| `polaroid` | classic, bubble or polaroid |
 
 ```json
 {"id": "1", "do": "memes.show"}
@@ -3366,6 +3400,16 @@ Pop the gravestone up with the count as it is.
 
 ```json
 {"id": "1", "do": "deaths.show"}
+```
+
+### Doodle Patch
+
+#### `doodles.take_down`
+
+Take the viewer's drawing on screen off now (Doodle Patch).
+
+```json
+{"id": "1", "do": "doodles.take_down"}
 ```
 
 ### Emote Wall
@@ -3716,6 +3760,40 @@ End a replay that's playing (it wipes out).
 {"id": "1", "do": "replay.stop"}
 ```
 
+### Letter Race
+
+#### `letterrace.get`
+
+Letter Race: the round on now and this month's board. *(looks only)*
+
+```json
+{"id": "1", "do": "letterrace.get"}
+```
+
+#### `letterrace.next`
+
+Letter Race: score this round now and start the next.
+
+```json
+{"id": "1", "do": "letterrace.next"}
+```
+
+#### `letterrace.start`
+
+Letter Race: start a round now, also before you go live.
+
+```json
+{"id": "1", "do": "letterrace.start"}
+```
+
+#### `letterrace.stop`
+
+Letter Race: stop (the card waits).
+
+```json
+{"id": "1", "do": "letterrace.stop"}
+```
+
 ### Live Count
 
 #### `livecount.get`
@@ -3997,6 +4075,48 @@ Back to the PNGtuber's default expression.
 {"id": "1", "do": "pngtuber.reset"}
 ```
 
+### Picture Peek
+
+#### `picturepeek.get`
+
+Picture Peek: the round on now and this month's board. *(looks only)*
+
+```json
+{"id": "1", "do": "picturepeek.get"}
+```
+
+#### `picturepeek.next`
+
+Picture Peek: the next picture now.
+
+```json
+{"id": "1", "do": "picturepeek.next"}
+```
+
+#### `picturepeek.reveal`
+
+Picture Peek: show the answer now.
+
+```json
+{"id": "1", "do": "picturepeek.reveal"}
+```
+
+#### `picturepeek.start`
+
+Picture Peek: start a round now, also before you go live.
+
+```json
+{"id": "1", "do": "picturepeek.start"}
+```
+
+#### `picturepeek.stop`
+
+Picture Peek: stop (the card waits).
+
+```json
+{"id": "1", "do": "picturepeek.stop"}
+```
+
 ### Pinned Message
 
 #### `pin.clear`
@@ -4026,6 +4146,77 @@ Pin a message on stream (Pinned message).
 
 ```json
 {"id": "1", "do": "pin.set", "text": "Name"}
+```
+
+### Pond Cast
+
+#### `pondcast.book`
+
+Pond Cast: a viewer's Fishing Book, and the size boards.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `viewer` | no | string | the viewer's name (left out: only the boards). |
+| `what` | no | string | a type (shark, ray, crustacean, shellfish, squid, fish) or a fish's name, for the boards. (a type of fish or a fish's name) |
+
+```json
+{"id": "1", "do": "pondcast.book"}
+```
+
+#### `pondcast.clear`
+
+Pond Cast: empty the line of waiting casts.
+
+```json
+{"id": "1", "do": "pondcast.clear"}
+```
+
+#### `pondcast.get`
+
+Pond Cast: who's casting, the line, the spot, the tournament and this month's board. *(looks only)*
+
+```json
+{"id": "1", "do": "pondcast.get"}
+```
+
+#### `pondcast.move`
+
+Pond Cast: move to the next fishing spot.
+
+```json
+{"id": "1", "do": "pondcast.move"}
+```
+
+#### `pondcast.pause`
+
+Pond Cast: pause the pond.
+
+```json
+{"id": "1", "do": "pondcast.pause"}
+```
+
+#### `pondcast.resume`
+
+Pond Cast: carry on after a pause.
+
+```json
+{"id": "1", "do": "pondcast.resume"}
+```
+
+#### `pondcast.skip`
+
+Pond Cast: end the cast on the pond now.
+
+```json
+{"id": "1", "do": "pondcast.skip"}
+```
+
+#### `pondcast.tournament`
+
+Pond Cast: start a tournament, or end the one on now.
+
+```json
+{"id": "1", "do": "pondcast.tournament"}
 ```
 
 ### Random Clip Player
@@ -4247,6 +4438,80 @@ Stop the line being said now.
 
 ```json
 {"id": "1", "do": "tts.skip"}
+```
+
+### Tier Vote
+
+#### `tiervote.approve`
+
+Tier Vote: let one of chat's ideas in, or all of them with no item.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `item` | yes | string | str? (one idea's words; every idea when left out) |
+
+```json
+{"id": "1", "do": "tiervote.approve", "item": "Name"}
+```
+
+#### `tiervote.ask`
+
+Tier Vote: ask chat for ideas for a list on this topic.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `topic` | yes | string | str? (what the ideas are for) |
+
+```json
+{"id": "1", "do": "tiervote.ask", "topic": "Name"}
+```
+
+#### `tiervote.get`
+
+Tier Vote: the list, the item being voted on, the votes so far and chat's ideas. *(looks only)*
+
+```json
+{"id": "1", "do": "tiervote.get"}
+```
+
+#### `tiervote.next`
+
+Tier Vote: place this item now.
+
+```json
+{"id": "1", "do": "tiervote.next"}
+```
+
+#### `tiervote.pick`
+
+Tier Vote: your own tier for this item (S, A, B, C, D or F), beside chat's.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `tier` | yes | `S` \| `A` \| `B` \| `C` \| `D` \| `F` | str |
+
+```json
+{"id": "1", "do": "tiervote.pick", "tier": "S"}
+```
+
+#### `tiervote.start`
+
+Tier Vote: the next list now, or the one named.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `list` | yes | string | str? (a list's topic, or its number) |
+
+```json
+{"id": "1", "do": "tiervote.start", "list": "Name"}
+```
+
+#### `tiervote.stop`
+
+Tier Vote: stop (the card waits).
+
+```json
+{"id": "1", "do": "tiervote.stop"}
 ```
 
 ### Video Requests
@@ -4610,6 +4875,108 @@ Color something for a while.
 
 ```json
 {"id": "1", "do": "look.tint"}
+```
+
+### voice_actions
+
+#### `voice.list`
+
+The voices voice.set knows. *(looks only)*
+
+```json
+{"id": "1", "do": "voice.list"}
+```
+
+#### `voice.set`
+
+Change the streamer's voice for a while. One at a time: one asked for while another plays waits its turn (startsIn).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `voice` | yes | string | a voice's id or name, or Surprise |
+| `seconds` | no | number, 3.0 to 600.0, default `30` | 3 to 600 (30) |
+| `source` | no | string | a sound's name or id (without it: the mics) |
+
+```json
+{"id": "1", "do": "voice.set", "voice": "Name"}
+```
+
+#### `voice.stop`
+
+Back to the normal voice now, and none waiting.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | a sound's name or id (without it: every one) |
+
+```json
+{"id": "1", "do": "voice.stop"}
+```
+
+### wheel_puzzle
+
+#### `wheel.call`
+
+Lucky Leaf Wheel: play chat's letter now, without waiting for the clock.
+
+```json
+{"id": "1", "do": "wheel.call"}
+```
+
+#### `wheel.end`
+
+Lucky Leaf Wheel: end the game now; Leaves are paid for the scores so far.
+
+```json
+{"id": "1", "do": "wheel.end"}
+```
+
+#### `wheel.get`
+
+Lucky Leaf Wheel: the game on now, its board, the letters called and the scores. *(looks only)*
+
+```json
+{"id": "1", "do": "wheel.get"}
+```
+
+#### `wheel.pause`
+
+Lucky Leaf Wheel: pause the game (the clock stops).
+
+```json
+{"id": "1", "do": "wheel.pause"}
+```
+
+#### `wheel.resume`
+
+Lucky Leaf Wheel: carry on after a pause.
+
+```json
+{"id": "1", "do": "wheel.resume"}
+```
+
+#### `wheel.skip`
+
+Lucky Leaf Wheel: show this puzzle's answer and go to the next one.
+
+```json
+{"id": "1", "do": "wheel.skip"}
+```
+
+#### `wheel.spin`
+
+Lucky Leaf Wheel: spin the wheel (when it waits for a spin).
+
+```json
+{"id": "1", "do": "wheel.spin"}
+```
+
+#### `wheel.start`
+
+Lucky Leaf Wheel: start a new game (a paused one carries on).
+
+```json
+{"id": "1", "do": "wheel.start"}
 ```
 
 ## Other names

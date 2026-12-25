@@ -14,7 +14,9 @@ Tabs, most wanted first (each shows only while its plugin is added):
 - **Play**: the Catch button (a free Basket at the critter out now, as !catch), Acorn Toss (pick a throwable, tap
   where it lands in the aim box, or on the video itself behind the video button; the Acorn Storm bar), Words (play
   Word Bloom: the petals, the words found, a guess box) and Critter Bingo (the viewer's own free card, marked as
-  SprigCast calls critters, and a BINGO! button). Each sub-tab only while its plugin is on.
+  SprigCast calls critters, and a BINGO! button) and Wheel (Lucky Leaf Wheel: the puzzle board, a letter to tap
+  while letters are open, an answer box, and in Contestants mode Join, Spin and Buy a Vowel for game points; all
+  free, no points or Bits). Each sub-tab only while its plugin is on.
 - **Spend**: Requests (the streamer's list, for Chat Bot points, with a note; the streamer says yes or no in Tools →
   Twitch Extension, and a no gives the points back) and Critter Memes (pick a critter, write a top and bottom line,
   see it as it'll show).
@@ -61,7 +63,9 @@ tools/      pack.py: makes dist/sprigcast-extension.zip to upload to Twitch (run
    SprigCast collects the queue every 3 s, looks up each viewer's name itself (so nobody can pass as someone else),
    plays it as the plugin's chat command would (cooldowns, points) and sends each viewer their own answer, which
    their page asks for a few times (GET /v1/told). Critter Bingo keeps no cards: each card is made from the game and
-   the viewer's Twitch id, the same way in the page and in SprigCast.
+   the viewer's Twitch id, the same way in the page and in SprigCast. Lucky Leaf Wheel's acts (kind "wheel") carry
+   the puzzle's id, what was done and one short value (a letter, or an answer of 60 characters at most); an answer
+   is only compared with the puzzle in SprigCast and is never shown, said in chat or kept.
 
 ## Setting it up (once, by the SlothBloom account)
 
@@ -69,8 +73,13 @@ tools/      pack.py: makes dist/sprigcast-extension.zip to upload to Twitch (run
 
 At https://dev.twitch.tv/console/extensions → Create Extension, named **SprigCast**:
 
-- Types: **Panel** and **Video - Fullscreen**. Panel height 500.
-- Asset hosting: Panel `panel.html`, Video overlay `video_overlay.html`, Config `config.html`, Live config empty.
+- Types: **Panel**, **Video - Component** and **Mobile**. Panel height 500. A streamer puts the extension in one
+  spot (a panel below the video, or a component that opens from the video's side bar); the Mobile view comes with
+  either, in the Twitch app. Component sizing: aspect ratio 3 wide by 4 tall, target height as tall as Twitch allows,
+  autoscale off (the pages are fluid from 280 px wide).
+- Asset hosting: Panel `panel.html`, Video - Component `component.html`, Mobile `mobile.html`, Config `config.html`,
+  Live config empty. `video_overlay.html` (Video - Fullscreen) still ships in the zip but is no longer set: a channel
+  can run only one overlay, and everything it did (tap to aim on the Throw page too) works in the other three.
 - Capabilities: **Request Identity Link** on. Allowlist for URL Fetching Domains: `https://extension.slothbloom.com`.
 - Configuration Service: none (the helper holds everything).
 
@@ -124,8 +133,40 @@ Turn it on in the developer console (once):
    `catch-25` 25, `catch-50` 50, `catch-100` 100, `catch-250` 250, `catch-500` 500,
    `throw-10` 10, `throw-25` 25, `throw-50` 50, `throw-100` 100, `throw-250` 250, `throw-500` 500,
    `throw-1000` 1000. The throw products also pay for Acorn Toss's specials and a missed stamp on the Stamp Card.
+   `snap-25` 25, `snap-50` 50, `snap-100` 100, `snap-250` 250, `snap-500` 500 pay for Critter Memes' Snap the
+   Streamer (its Snap Price On Twitch setting picks one). A snap that isn't shown is saved for the viewer.
+
+   For games' boosts (below): `boost-25` 25, `boost-50` 50, `boost-100` 100, `boost-250` 250, `boost-500` 500.
 
 Buying on your own channel while testing spends no Bits.
+
+### Boosts (Bits in games)
+
+A game can offer named boosts for Bits (a hint in Word Bloom, a cast in Pond Cast). Twitch's rules for Bits in
+extensions decide what a boost may be: a known, named thing that happens now. Never a bet, a prize draw, better
+odds, or something the streamer or a viewer wrote. Buttons say "Use Bits", never buy, pay or spend.
+
+A game's part: list its boosts in its extension view, `"boosts": [[id, label, Bits]]` (Bits one of 25, 50, 100, 250,
+500), and play them in `extension_boost(key, name, id) -> (played, what to tell the viewer)`. The panel sends
+`{"kind": "boost", "part": "<the game's kind>", "id"}`; the game's kind must be in `BOOST_PARTS` (worker.js and
+`sprigcast.extension_perks`). A boost that can't be played (returns `False`, the game isn't on, SprigCast isn't
+live) is saved in the viewer's Pouch as `boost:<kind>:<id>` and used later from the same row with no more Bits.
+
+## Fish Dex (Pond Cast)
+
+You > Fish shows the viewer's own Fishing Book: which of Pond Cast's fish they caught and their longest catch.
+`tools/pack.py` puts the list (`fish.json`), the real fish's facts (`fish-facts.json`) and a 96 px picture of each
+(`fish/<number>.webp`) in the zip; SprigCast sends each Twitch viewer's own Dex to the helper (about 110 bytes: the
+caught numbers as hex, how many, their longest), which shows it to that viewer only. Other viewers' books are by
+chat command (`!dex @name`).
+
+## Subscribers
+
+Subscribers get part of the Chat Bot points they use in the extension back: 10%, 20% or 30% by tier (Tools >
+Twitch Extension > Subscriber Perks). SprigCast asks Twitch who is subscribed with the streamer's own sign-in
+(`channel:read:subscriptions`), once per viewer every ten minutes and only for viewers who just did something; the
+panel is never trusted with it. For the panel to word its line for a subscriber, turn on "Subscriber support
+enabled" under Version settings > Monetization (optional: without it every viewer reads the general line).
 
 ## Tests
 

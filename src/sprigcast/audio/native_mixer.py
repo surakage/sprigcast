@@ -544,6 +544,10 @@ def engine_filters(chain, engine_ids: dict) -> tuple | None:
             follow = engine_ids.get(str(s["sound_id"]), 0) if s["sound_id"] else 0
             out.append((sprigcore.FILTER_DUCKING, follow, tuple(_number(s, k) for k in (
                 "amount_db", "threshold_db", "attack_ms", "hold_ms", "release_ms"))))
+        elif isinstance(proc, f.VoiceFilter) and sprigcore.sound_filters_ready() and _has_voice_filter():
+            # A voice (core/voices.py): pitch and formant, its blocks, the original mixed back in, one step.
+            shifts, text = proc.engine_step()
+            out.append((sprigcore.FILTER_VOICE, 0, shifts, text))
         elif isinstance(proc, f.FFmpegAudioFilter) and sprigcore.sound_filters_ready():
             # FFmpeg's filters (equalizer, RNNoise, low cut, ...) in the engine too: a mic with one of these was
             # pulled through Python a block at a time, and ran dry on a busy PC (2026-11-21).
@@ -551,6 +555,15 @@ def engine_filters(chain, engine_ids: dict) -> tuple | None:
         else:
             return None
     return tuple(out)
+
+
+def _has_voice_filter() -> bool:
+    """The engine has the voice step (FILTER_VOICE); an older one runs a voice's blocks as a plain graph."""
+    has = getattr(sprigcore, "has_voice_filter", None)
+    try:
+        return bool(has()) if callable(has) else False
+    except Exception:  # an engine that can't say: the plain graph
+        return False
 
 
 def _python_only(source) -> list[str]:

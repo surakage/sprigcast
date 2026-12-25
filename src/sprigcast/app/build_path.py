@@ -67,7 +67,9 @@ class PathBar(QWidget):
         self.crumbs: tuple[Crumb, ...] = ()
         self.buttons: list[QPushButton] = []
         self.short = False
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)  # never makes the window wider
+        # never makes the window wider: it asks for every name, and gives way down to tiles (_fit)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.setMinimumWidth(0)
         self.setFixedHeight(HIGH)
         self.row = QHBoxLayout(self)
         self.row.setContentsMargins(0, 0, 0, 0)
@@ -105,7 +107,7 @@ class PathBar(QWidget):
             if crumb.kind == "back":
                 button.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT))
             elif crumb.tile is not None and crumb.kind != "next":  # ("next" is words until there's no room for them)
-                button.setIcon(icons.tile_icon(*crumb.tile, size))
+                button.setIcon(icons.press_tile_icon(*crumb.tile, size))
             button.setIconSize(QSize(size, size))
             button.setAccessibleName(crumb.name)
             tip = crumb.tip if crumb.name in crumb.tip or not crumb.tip else f"{crumb.name}: {crumb.tip}"
@@ -118,9 +120,22 @@ class PathBar(QWidget):
             self.row.addWidget(button)
             self.buttons.append(button)
         self.row.addStretch(1)
+        self.updateGeometry()
         self._fit()
         if had_focus is not None and self.buttons:
             self.buttons[min(had_focus, len(self.buttons) - 1)].setFocus()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """Every level with its name: what it asks for beside the tools on the row over the picture (0.8)."""
+        side = 2 * (8 if self.short else 10) + 4
+        need = 0
+        for button, crumb in zip(self.buttons, self.crumbs):
+            icon = button.iconSize().width()
+            need += QFontMetrics(button.font()).horizontalAdvance(crumb.name) + side
+            need += icon + 6 if crumb.kind == "back" or (crumb.tile is not None and crumb.kind != "next") else 0
+        arrows = sum(w.sizeHint().width() for w in self.findChildren(QLabel) if not w.isHidden())
+        need += arrows + self.row.spacing() * max(0, self.row.count() - 1)
+        return QSize(need, self.height())
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
