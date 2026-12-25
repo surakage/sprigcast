@@ -18,7 +18,9 @@ from sprigcast import critter_types
 STATS = ("Health", "Power", "Guard", "Speed")
 KNOWS = 4  # the newest moves it has reached
 OWN_TYPE_TIMES = 1.2  # a move of the critter's own type
-LUCK = 0.1  # a hit lands this much harder or softer at most
+LUCK = 0.35  # a hit lands this much harder or softer at most
+LUCKY_ODDS, LUCKY_TIMES = 1 / 6, 1.75  # a lucky hit: how often, and how much harder
+POWER_CURVE = 0.3  # how much Power over Guard counts
 
 _MOVES: dict[str, dict[str, Any]] = {}
 _CRITTERS: dict[int, dict[str, Any]] = {}
@@ -64,27 +66,35 @@ def base_stats(num: int) -> tuple[int, int, int, int]:
 
 
 def stats_at(num: int, level: int) -> tuple[int, int, int, int]:
-    """Its stats at a level. Health starts higher and grows a little slower, so fights last a few turns at any level."""
+    """Its stats at a level. They grow gently (about twice from level 1 to 100), so a few levels are an edge and
+    not a wall, and a fight lasts about as many turns at level 5 as at level 90."""
     level = max(1, min(100, int(level)))
     health, power, guard, speed = base_stats(num)
-    grow = 1 + level / 25
-    return (round(20 + level + health * (1 + level / 40)), round(power * grow / 2 + 5), round(guard * grow / 2 + 5),
+    grow = 1 + level / 40
+    return (round(40 + health * (1 + level / 50)), round(power * grow / 2 + 5), round(guard * grow / 2 + 5),
             round(speed * grow / 2 + 5))
 
 
-def damage(move: str, level: int, power: int, guard: int, own: str, foe: str, luck: float = 0.0) -> int:
-    """What one strike takes off: the move's power, the attacker's level and Power against the foe's Guard, x1.2 for
-    a move of the attacker's own type, the type matchup, and `luck` from -1 to 1 (at most LUCK either way). A move
-    that isn't a strike does none. `own` and `foe` are the two critters' types as village.json words them."""
+def damage(move: str, level: int, power: int, guard: int, own: str, foe: str, luck: float = 0.0,
+           lucky: bool = False) -> int:
+    """What one strike takes off: the move's power, the attacker's level, its Power against the foe's Guard (softly:
+    twice the Power is not twice the hit), x1.2 for a move of the attacker's own type, the type matchup, `luck` from
+    -1 to 1 (at most LUCK either way) and LUCKY_TIMES for a lucky hit (the caller rolls LUCKY_ODDS). A move that
+    isn't a strike does none. `own` and `foe` are the two critters' types as village.json words them.
+
+    Tuned by playing thousands of fights (2026-12-25): about 5 to 10 turns at every level; the same critter four
+    levels lower wins about one fight in five, ten levels lower hardly ever, unless its type has the upper hand,
+    when it is close to even; at equal levels the type with the upper hand nearly always wins."""
     _read()
     known = _MOVES.get(move)
     if not known or known["kind"] != "strike":
         return 0
-    hit = (2 * max(1, level) / 5 + 2) * known["power"] * max(1, power) / max(1, guard) / 22 + 2
+    hit = known["power"] / 40 * (max(1, power) / max(1, guard)) ** POWER_CURVE * (80 + 0.8 * max(1, level)) / 10
     if known["type"] in critter_types.types_of(own):
         hit *= OWN_TYPE_TIMES
     hit *= critter_types.times(known["type"], foe)
-    return max(1, round(hit * (1 + LUCK * max(-1.0, min(1.0, luck)))))
+    hit *= 1 + LUCK * max(-1.0, min(1.0, luck))
+    return max(1, round(hit * (LUCKY_TIMES if lucky else 1.0)))
 
 
 # What the moves that aren't strikes do, the same in every game (Chat Walkers fights, Critter Catch).
