@@ -39,6 +39,33 @@ RECORDING_KBPS = {1080: 12000, 720: 8000, 480: 4000, 360: 2500}
 # Seed (Ubuntu test PC, build 33: 480p ultrafast still lost 74%, row 175).
 RECORDING_RUNGS = (720, 480, 360)
 DONE = "general/optimized"  # QSettings: the wizard was offered at first start
+LAST_CHECK = "optimize/last_check"  # QSettings: what the last Optimize check found (My Setup's This Computer bar)
+
+
+def save_last_check(profile: "PcProfile", settings=None) -> None:
+    """What the check found, kept small, so My Setup can say it without checking again."""
+    import json
+
+    from PySide6.QtCore import QSettings
+
+    from sprigcast.app.lowend import short_gpu
+
+    found = {"when": time.time(), "cpu": profile.cpu_name, "threads": profile.threads,
+             "memory_gb": round(profile.memory_gb, 1), "codec": profile.codec,
+             "gpus": [short_gpu(g) for g in profile.extra.get("gpus") or ()], "upload_kbps": profile.upload_kbps}
+    (settings or QSettings()).setValue(LAST_CHECK, json.dumps(found))
+
+
+def last_check(settings=None) -> dict | None:
+    import json
+
+    from PySide6.QtCore import QSettings
+
+    try:
+        found = json.loads(str((settings or QSettings()).value(LAST_CHECK, "") or ""))
+    except (TypeError, ValueError):
+        return None
+    return found if isinstance(found, dict) and found.get("when") else None
 
 
 @dataclass

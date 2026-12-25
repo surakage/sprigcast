@@ -93,6 +93,8 @@ class SimplePages:
 
         self.setup_page = SetupPage(self.collection, recordings_folder(self.collection), control)
         self.setup_page.opened.connect(self.open_tab)
+        if hasattr(self, "_optimize"):  # This Computer's Optimize Again (it opens once Settings closes)
+            self.setup_page.optimize.connect(self._optimize)
         return self.setup_page
 
     # General -----------------------------------------------------------------------
