@@ -371,7 +371,7 @@ def test_reset_each_month_and_by_hand(cc):
     assert cc.JOURNAL.keepers["1"]["month"] == 0 and cc.JOURNAL.keepers["1"]["v"] == "1"  # journal kept
     added = []
     cc._menu(None, SimpleNamespace(kind="critter_catch"), lambda label, job: added.append(label))
-    assert added == ["Show Recap", "Reset This Month"]
+    assert added == ["Open Critter Catch…", "Show Recap", "Reset This Month"]
     assert cc._hotkeys(SimpleNamespace(sources=[SimpleNamespace(kind="critter_catch")])) == [
         ("critter_catch:recap", "Critter Catch: Show Recap"),
         ("critter_catch:reset_month", "Critter Catch: Reset This Month")]
