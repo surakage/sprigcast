@@ -1,4 +1,5 @@
 {
+ "{name} ({value}): click for its controls, double-click to rename": "{name} ({value}) : cliquez pour ses réglages, double-cliquez pour le renommer",
  "{place} refused the last one: {why}": "{place} a refusé le dernier : {why}",
  "Kick doesn't let a bot that isn't a moderator post links, so Kick gets this without the link. Make the bot a Kick moderator to keep it.": "Kick ne laisse pas un bot qui n'est pas modérateur publier des liens, donc Kick reçoit ceci sans le lien. Faites du bot un modérateur Kick pour le garder.",
  "Kick doesn't let a bot that isn't a moderator post links, so Kick gets this without the link. Add Kick wording, or make the bot a Kick moderator.": "Kick ne laisse pas un bot qui n'est pas modérateur publier des liens, donc Kick reçoit ceci sans le lien. Ajoutez un texte pour Kick, ou faites du bot un modérateur Kick.",
@@ -6075,6 +6076,7 @@
  "Record your screen, the last recording, another recording and the folder": "Enregistrer votre écran, le dernier enregistrement, un autre enregistrement et le dossier",
  "After the recording stops": "Après l'arrêt de l'enregistrement",
  "+ Add a Destination": "+ Ajouter une Destination",
+ "Add a Destination": "Ajouter une Destination",
  "No Tray on This Desktop": "Pas de Zone de Notification sur Ce Bureau",
  "Not Connected": "Non Connecté",
  "{days} Days": "{days} Jours",
@@ -7281,7 +7283,7 @@
  "Say Each Level": "Annoncer chaque niveau",
  "Say Each List": "Annoncer chaque liste",
  "Say Each Meme In Chat": "Annoncer chaque mème dans le chat",
- "Say Each Pick In Chat": "Annoncer chaque choix dans le chat",
+ "Say Each Pick in Chat": "Annoncer chaque choix dans le chat",
  "Say Each Puzzle's Category": "Annoncer la catégorie de chaque énigme",
  "Say Each Round": "Annoncer chaque manche",
  "Say Each Throw in Chat": "Annoncer chaque lancer dans le chat",
