@@ -378,6 +378,70 @@ def test_the_engines_first_device_has_its_shaders_made_ready(caplog):
 
 
 @needs_engine
+@pytest.mark.parametrize("keep", [True, False], ids=["still", "stream"])
+def test_a_resting_picture_leaves_the_card_and_comes_back_the_same(keep):
+    """Hemlock, 2026-12-25: 47 plugins off screen kept about 180 MB, their pictures and the engine's spare copies."""
+    pic = np.zeros((360, 640, 4), np.uint8)  # a plugin's card: mostly see-through, so it packs
+    pic[40:200, 60:400] = (30, 90, 200, 255)
+    pic[80:90, 100:300] = (120, 120, 60, 128)
+    scene = Scene(id="b", name="b", canvas="h", items=[SceneItem(source="a", align="top_left")])
+    built = native_snapshot.build([native_snapshot.SceneDraw("b", scene, (640, 360))], {})
+
+    def note_until(words):
+        deadline = time.monotonic() + 10
+        while words not in (note := eng.memory_note()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert words in note, note
+
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.upload("a", pic, keep=keep)
+        eng.set_snapshot(built.struct)
+        eng.set_canvas(0, 640, 360)
+        eng.show(0, "b")
+        want = eng.read_bgra(0)
+        assert any(want)
+        eng.rest("a", 3600)  # off screen for a moment: nothing changes
+        assert eng.read_bgra(0) == want
+        eng.shown_again("a")
+        assert eng.read_bgra(0) == want
+        eng.upload("a", pic, keep=keep)
+        assert eng.read_bgra(0) == want
+        eng.rest("a", 0)
+        note_until("0 sources ")
+        eng.shown_again("a")
+        assert eng.read_bgra(0) == want
+        note_until("1 sources ")
+        # A new picture while it rests: that one shows, not the one it had.
+        eng.rest("a", 0)
+        note_until("0 sources ")
+        eng.upload("a", pic[::-1].copy(), keep=keep)
+        eng.shown_again("a")
+        turned = eng.read_bgra(0)
+        assert turned != want and any(turned)
+        assert eng.stats()["rebuilds"] == 0
+
+
+@needs_engine
+def test_a_resting_photo_stays_on_the_card():
+    """A picture that doesn't pack and that nothing else keeps can't come back from memory, so it isn't let go."""
+    photo = np.random.default_rng(1).integers(0, 255, (300, 300, 4), np.uint8)
+    photo[..., 3] = 255
+    scene = Scene(id="b", name="b", canvas="h", items=[SceneItem(source="a", align="top_left")])
+    built = native_snapshot.build([native_snapshot.SceneDraw("b", scene, (300, 300))], {})
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.upload("a", photo)
+        eng.set_snapshot(built.struct)
+        eng.set_canvas(0, 300, 300)
+        eng.show(0, "b")
+        want = eng.read_bgra(0)
+        eng.rest("a", 0)
+        for _ in range(3):
+            assert eng.read_bgra(0) == want
+        eng.shown_again("a")
+        assert eng.read_bgra(0) == want
+
+
+@needs_engine
 def test_the_engine_rebuilds_after_faults_and_its_kept_pictures_come_back(device):
     pic = nc.picture(16, 16)
     scene = Scene(id="b", name="b", canvas="h", items=[SceneItem(source="a", align="top_left")])

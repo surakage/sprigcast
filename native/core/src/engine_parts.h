@@ -17,6 +17,20 @@ struct Pic {
     size_t held() const { return data.capacity() + packed.capacity() * 4; }
 };
 
+// A buffer to use again that doesn't hold the picture shown (`how` stays empty).
+Pic only_bytes(std::vector<uint8_t> &&data) {
+    Pic pic;
+    pic.data = std::move(data);
+    return pic;
+}
+
+// A source off screen that comes back with the picture it had (sc_engine_source_rest).
+struct Rest {
+    int64_t until = 0;  // when its picture leaves the card
+    bool gone = false;  // it has: `pic` is what comes back
+    Pic pic;            // its last picture, when the engine kept no other copy of it
+};
+
 // A kept still put on a new device.
 int still_back(sc_device *dev, uint64_t id, const Pic &pic) {
     if (pic.packed.empty()) return sc_source_upload(dev, id, pic.data.data(), &pic.how);

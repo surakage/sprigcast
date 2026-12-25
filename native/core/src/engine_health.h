@@ -16,6 +16,7 @@ void give_up(sc_engine &e, const std::string &why) {
         e.stats.faulted = 1;
         e.uploads.clear();
         e.spare.clear();
+        e.rests.clear();
         e.looks.clear();
         e.masks.clear();
         e.shaders.clear();
