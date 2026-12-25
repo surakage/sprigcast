@@ -421,3 +421,49 @@ def test_text_from_the_api_starts_a_little_in_like_the_plus_menu():
     col.starting_place(tall, "text", col.scene("v"))
     assert (wide.x, wide.y, wide.scale) == (96, 54, 1.0)
     assert (tall.x, tall.y) == (54, 230.4)
+
+
+def test_a_new_camera_read_smaller_than_the_canvas_is_asked_for_a_sharper_size(tmp_path, monkeypatch):
+    """User 2026-12-25: "make sure when resizing it does not blur or lose the quality". A capture card read at 1280x720
+    and fitted to a 1920x1080 canvas would be blown up 1.5x: it's asked for 1920x1080 and fitted again when that
+    comes (or the device's own answer, after a few seconds). A webcam only on a computer with room to spare."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.sources import camera
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("SharpCameraTest")
+    QSettings().clear()
+    from sprigcast.app.main_window import MainWindow
+
+    col = SceneCollection(canvases=[Canvas(id=H, width=1920, height=1080)], scenes=[Scene(id="b", name="Main", canvas=H)])
+    w = MainWindow(col, tmp_path / "scenes.json")
+    try:
+        w._pick_bloom("b")
+        w._add_item(SourceConfig(id="card", kind="camera", name="Card", settings={"name": "Elgato HD60 X"}))
+        w._place_new_sources({"card": (1280, 720)})
+        card = col.source("card")
+        assert (card.settings["width"], card.settings["height"]) == (1920, 1080)
+        assert "card" in w._start_sizes  # waits for the new picture
+        w._place_new_sources({"card": (1280, 720)})  # the old picture still: not fitted again yet
+        assert "card" in w._start_sizes
+        w._place_new_sources({"card": (1920, 1080)})
+        item = next(i for s in col.scenes for i in s.items if i.source == "card")
+        assert (round(1920 * item.scale), item.x, item.y) == (1920, 0, 0) and not w._start_sizes
+    finally:
+        w.close()
+        QSettings().clear()
+    canvas = Canvas(id=H, width=1920, height=1080)
+    webcam = SourceConfig(id="w", kind="camera", name="Webcam", settings={"name": "USB Camera"})
+    assert camera.sharp_read_size(webcam, canvas, roomy=False) is None  # a light PC keeps the light size
+    assert camera.sharp_read_size(webcam, canvas, roomy=True) == (1920, 1080)
+    custom = SourceConfig(id="c", kind="camera", name="C", settings={"name": "USB Camera", "capture_mode": "custom"})
+    assert camera.sharp_read_size(custom, canvas, roomy=True) is None  # a device mode set by hand stays
+    small = Canvas(id=H, width=1280, height=720)
+    assert camera.sharp_read_size(webcam, small, roomy=True) is None  # already covers the canvas
+    tall = Canvas(id=V, width=1080, height=1920)
+    assert camera.sharp_read_size(webcam, tall, roomy=True) is None  # 1280 wide covers a 1080-wide tall canvas
