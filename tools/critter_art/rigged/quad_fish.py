@@ -8,7 +8,8 @@ import json, math, os, sys
 import numpy as np
 sys.path.insert(0, "/tmp/jk")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import quad as C
+import importlib
+C = importlib.import_module(os.environ.get("QUAD", "quad"))  # misthare, goat...
 import quad_film as BF
 from stage import Stage
 
@@ -16,7 +17,8 @@ kind, out = sys.argv[1], sys.argv[2]
 W, H, UNIT, SS = 360, 380, 150, int(os.environ.get("SS", 2))
 AT, FRM = np.array([0, 0, 1.0]), np.array([0, -10, 2.1])
 YAW = math.radians(212)
-SCALE = {"kelpup": 1.15, "kelphound": .85}[kind]
+SCALE = {"kelpup": 1.15, "kelphound": .85, "mistling": .94, "foghare": .78, "cragkid": 1.12, "summitgoat": .80, "gemko": 1.0, "prismander": .85, "tickcub": 1.0, "hourbear": .80}[kind]
+PAWS = os.environ.get("HOLD") == "paws"  # sat up on its haunches, the rod held in both front paws (hares)
 L = 1  # its left side (+x): the rod side
 tau = math.tau
 TURN = float(os.environ.get("TURN", ".85"))  # the head turned to its left
@@ -27,14 +29,24 @@ def poses(m):
     big = 1 + m.K["up"] * 1.6
 
     def add(name, sitk, rod, over=False, yaw=0.0, neck=(0, 0, 0), head=(0, 0, 0), paws=0.0, tail=(0, 0), hop=0.0, jaw=.30, ears=(0, 0), **face):
+        at = None
+        if PAWS:  # where the paws hold the rod, from the chest: lifted for the swing back, low for the droop, hugged in to pull
+            pre = name.rstrip("0123456789")
+            k = int(name[len(pre):])
+            at = {"stand": (0, 0, 0), "back": (0, .05 * (k + 1), .09 * (k + 1)), "throw": [(0, .10, .22), (0, -.08, .02), (0, -.12, -.10), (0, -.10, -.06), (0, -.05, -.02), (0, 0, 0)][min(k, 5)],
+                  "strike": (0, .06, .10), "pull": (0, .05 + .03 * paws, .06 + .06 * (paws - .75) * 4), "cheer": (0, 0, .16), "droop": (0, -.04, -.14)}[pre]
+            paws, jaw, turn = max(paws, .75), (.45 if pre == "cheer" else .0), .35
+            neck, head = (neck[0] * .5, neck[1] * .5, neck[2]), (head[0] * .5, head[1] * .5, head[2])
+        else:
+            turn = TURN
         th = .50 * sitk + .35 * paws
         p = {"root": (0, *BF.sit(m, th)[1:3], yaw, -th, 0), "feet": {("h", s): (s * .05, -.10 * sitk * big, 0, 0) for s in (-1, 1)},
-             "neck": (TURN * .45 + neck[0], -.20 * sitk - .25 * paws + neck[1], neck[2]), "head": (TURN * .55 + head[0], -.22 * sitk - .15 * paws + head[1], head[2]),
+             "neck": (turn * .45 + neck[0], -.20 * sitk - .25 * paws + neck[1], neck[2]), "head": (turn * .55 + head[0], -.22 * sitk - .15 * paws + head[1], head[2]),
              "jaw": jaw, "tail": tail, "ears": {s: ears for s in (-1, 1)}, **face}
         if paws > 0:  # both front paws come up onto the rod
             p["free"] = [("f", s) for s in (-1, 1)]
             p["feet"].update({("f", s): (s * .02 + .10 * paws, -.22 * paws, .30 * paws * big, -.9 * paws) for s in (-1, 1)})
-        out[name] = dict(p=p, rod=rod, over=over, both=paws > 0, hop=hop)
+        out[name] = dict(p=p, rod=rod, over=over, both=paws > 0, hop=hop, at=at)
     for i in range(6):  # stand: sat, the rod in its mouth, tail sweeping
         b = math.sin(i / 6 * tau)
         add(f"stand{i}", 1, (0, -.80, .60 + .03 * b), head=(0, .03 * b, 0), tail=(.5 * b, .1))
@@ -78,13 +90,21 @@ def main():
     M = (BF.rotz(YAW) * SCALE).astype(np.float64)
     ctr = np.array([0, m.CC[1], 0])  # the ground point under its chest
     st = None
-    info = {"foot": px((0, 0, 0)), "tall": H, "hold": "mouth, head turned to its left; both front paws on the rod as well for strike and pull", "grip": {}, "aim": {}, "over": {}}
+    info = {"foot": px((0, 0, 0)), "tall": H, "hold": "both front paws, sat up on its haunches" if PAWS else "mouth, head turned to its left; both front paws on the rod as well for strike and pull", "grip": {}, "aim": {}, "over": {}}
     only = os.environ.get("ONLY")
     todo = poses(m)
     posed = {}
     for name, d in todo.items():
         posed[name] = C.pose(m, d["p"])
-        if d["both"] and name[:5] != "cheer":  # both front paws close on the rod just under its jaws
+        if d["at"] is not None:  # both front paws hold the rod out in front of the chest, on its left
+            Rc, tc = m.G["chest"]
+            rod = np.asarray(d["rod"], float) / np.linalg.norm(d["rod"])
+            d["hold"] = Rc @ (m.CC + np.array([.13, -.30, .02]) + np.asarray(d["at"], float) * (1 + m.K["up"])) + tc
+            d["p"]["paw_at"] = {("f", s): d["hold"] + rod * .045 * s for s in (-1, 1)}
+            posed[name] = C.pose(m, d["p"])
+            Sh = [m.G[f"fl{s}"][0] @ m.legs[("f", s)][2] + m.G[f"fl{s}"][1] for s in (-1, 1)]  # where the paws really got to
+            d["hold"] = (Sh[0] + Sh[1]) / 2
+        elif d["both"] and name[:5] != "cheer":  # both front paws close on the rod just under its jaws
             Rh, th_ = m.G["head"]
             rod = np.asarray(d["rod"], float) / np.linalg.norm(d["rod"])
             side = np.cross(rod, [0, 0, 1.0])
@@ -106,6 +126,8 @@ def main():
         V2 = ((V - ctr) @ M.T + shift + [0, 0, d['hop']]).astype(np.float32)
         Rh, th_ = d["G"]["head"]
         g = (Rh @ m.mouth_at + th_ + [0, 0, d["dz"]] - ctr) @ M.T + shift + [0, 0, d["hop"]]
+        if d.get("hold") is not None:
+            g = (d["hold"] + [0, 0, d["dz"]] - ctr) @ M.T + shift + [0, 0, d["hop"]]
         info["grip"][name] = px(g)
         a, b = px(g), px(g + M @ np.asarray(d["rod"], float))
         info["aim"][name] = round(math.degrees(math.atan2(-(b[1] - a[1]), b[0] - a[0])), 1)
