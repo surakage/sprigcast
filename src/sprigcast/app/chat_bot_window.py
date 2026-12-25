@@ -1929,9 +1929,6 @@ class ChatBotWindow(CardDialog):
         self.per_message = _number(1, 0, 1000)
         self.per_message.valueChanged.connect(self._settings_changed)
         box.addLayout(_column("Per Message", self.per_message, unit="each"))
-        even = max(b.minimumWidth() for b in (self.amount, self.give_every, self.active, self.per_message))
-        for number in (self.amount, self.give_every, self.active, self.per_message):  # (Petal, One Chat) one width
-            number.setFixedWidth(even)
         box.addStretch(1)
         row.addWidget(frame, 1)
 
@@ -1949,6 +1946,10 @@ class ChatBotWindow(CardDialog):
         self.top_count = _number(5, 1, 10)
         self.top_count.valueChanged.connect(self._settings_changed)
         box.addLayout(_column("Top List Shows", self.top_count, unit="viewers"))
+        numbers = (self.amount, self.give_every, self.active, self.per_message, self.top_count)
+        even = max(max(b.minimumWidth(), b.minimumSizeHint().width(), b.sizeHint().width()) for b in numbers)
+        for number in numbers:  # (Petal, One Chat) the page's number boxes one width
+            number.setFixedWidth(even)
         tip = QLabel(tr("Give to Someone is for moderators."))
         tip.setStyleSheet(QUIET)
         box.addWidget(tip)
