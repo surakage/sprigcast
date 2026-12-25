@@ -11,6 +11,7 @@ go, so the window keeps answering meanwhile.
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import threading
 import time
@@ -57,32 +58,33 @@ def other_files(names: tuple[str, ...] = OTHERS) -> list[Path]:
 
 def files_to_warm(package: Path, loaded: set[str]) -> list[Path]:
     """The package's code files whose module isn't loaded yet (compiled .pyc beside them too), app/ first."""
-    def module_of(path: Path) -> str:
-        rel = path.relative_to(package.parent).with_suffix("")
-        parts = [p for p in rel.parts if p != "__pycache__"]
-        if path.suffix == ".pyc":
-            parts[-1] = parts[-1].split(".")[0]  # name.cpython-312.pyc
-        if parts[-1] == "__init__":
-            parts = parts[:-1]
-        return ".".join(parts)
-
-    found = [p for p in package.rglob("*") if p.suffix in (".py", ".pyc") and module_of(p) not in loaded]
+    # In plain text, one folder at a time: with a Path worked out for each of 1,300 files this thread kept Python busy
+    # for 135 ms in the cloud (18 ms this way), taken from the window being made at the same time (2026-12-25).
+    found: list[tuple[tuple, str]] = []
+    rank = {name: i for i, name in enumerate(FIRST)}
+    top = str(package)
+    for folder, _folders, names in os.walk(top):
+        inside = folder[len(top) + 1:].replace(os.sep, "/")
+        compiled_here = inside.endswith("__pycache__")
+        home = inside[:-len("__pycache__")].rstrip("/") if compiled_here else inside  # the folder of its source
+        module = ".".join([package.name, *filter(None, home.split("/"))])
+        for name in names:
+            if not name.endswith((".py", ".pyc")):
+                continue
+            stem = name.split(".")[0] if compiled_here else name.rsplit(".", 1)[0]
+            if (module if stem == "__init__" else f"{module}.{stem}") in loaded:
+                continue
+            path = f"{folder}{os.sep}{name}"
+            first = inside.split("/")[0] or name
+            found.append(((0 if f"{home}/{stem}" in SOONEST else 1, rank.get(first, len(FIRST)), path), path))
     # A source whose compiled file is there is never opened by an import (the builds compile unchecked, and PySide's
     # own source read is skipped: core/pyside_reads.py), so only the compiled file is read ahead: half the files the
     # PC's virus scanner looks at on a cold start.
-    found = compiled_only(found)
-    rank = {name: i for i, name in enumerate(FIRST)}
-
-    def order(path: Path) -> tuple:
-        rel = path.relative_to(package).parts
-        stem = "/".join(p for p in rel[:-1] if p != "__pycache__") + "/" + rel[-1].split(".")[0]
-        return (0 if stem in SOONEST else 1), rank.get(rel[0], len(FIRST)), str(path)
-
-    return sorted(found, key=order)
+    return compiled_only([Path(path) for _order, path in sorted(found)])
 
 
 def _stem(package: Path, path: Path) -> str:
-    rel = path.relative_to(package).parts
+    rel = str(path)[len(str(package)) + 1:].replace(os.sep, "/").split("/")
     return "/".join(p for p in rel[:-1] if p != "__pycache__") + "/" + rel[-1].split(".")[0]
 
 
