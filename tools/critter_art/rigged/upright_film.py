@@ -151,6 +151,7 @@ def stand(m, i, n):
 
 
 OWN = os.environ.get("OWN", "") == "1"  # Critter Catch's moves played by the rig itself, not read off the flat poses
+OWNREST = os.environ.get("OWNREST", "") == "1"
 REST = dict(z=0, lean=0, hyaw=0, cy=0, cp=0, cr=0, yaw=0, nod=0, tilt=0, kL=0, kR=0, swL=0, swR=0, legL=0, legR=0, ts=-.2, tl=.12, earL=0, earR=0,
             lx=0, ly=0, blink=0, sx=1, sy=1, gl=0, gt=0, face=.40, mouth=0, op=.45)
 
@@ -166,6 +167,9 @@ def _act(m, c, eyes="open"):
     for s, k, sw in ((1, c["kL"], c["swL"]), (-1, c["kR"], c["swR"])):
         k = max(0.0, min(1.0, k))
         hands[s], poles[s] = raised(m, s, k, sw)
+        if OWNREST:  # a lowered arm rests exactly where the standing loop holds it, so a move joins the loop with no jump
+            hands[s] = tuple(np.asarray(hands[s], float) + (1 - k) ** 2 * (np.array([s * .22, -.07, -.37]) - np.asarray(raised(m, s, 0.0)[0], float)))
+            poles[s] = tuple(np.asarray(poles[s], float) + (1 - k) ** 2 * (np.array([s * .9, .5, -.3]) - np.asarray(poles[s], float)))  # and the elbow, or the forearm (and what hangs from it) turns
         opens[s] = c["op"] + (1 - c["op"]) * k
         rolls[s] = -s * math.pi * k
     p = {"hips": (0, 0, c["z"], c["hyaw"], c["lean"]), "chest": (c["cy"], c["cp"], c["cr"]), "head": (c["yaw"], c["nod"], c["tilt"]), "hand": hands, "pole": poles,
@@ -400,7 +404,7 @@ def frame(m, action, i, run):
         elif action == "sleep":  # it settles down to sleep
             P["lift"] = P["lift"] + hv * (1 - e(i / 2))
         else:
-            P["lift"] = P["lift"] + hv + (0.0 if action in getattr(R, "MOVES", {}) else 2.0 * math.sin(tau * i / 8) * (i < 24 or action != "idle"))
+            P["lift"] = P["lift"] + hv + (0.0 if action in getattr(R, "MOVES", {}) else 2.0 * math.sin(tau * i / 8) * (i < 24 or action != "idle" or STAND > 0))
     tilt = math.radians(P["tilt"])
     M = roty(tilt) @ np.diag([P["sx"], P["sx"], P["sy"]]).astype(np.float32) @ roty(P["lean"] * .0095) @ rotz(yaw) * k
     mid = np.array([0, 0, TALL * .5], np.float32)
