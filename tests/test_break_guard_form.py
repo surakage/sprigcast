@@ -35,8 +35,10 @@ def test_break_guard_opens_on_numbered_steps(store_imports_undone):
     values = dialog.values()
     assert values["break_bloom"] == "NC Be Right Back" and values["end_bloom"] == "Gone Bloom"  # a gone one is kept
     assert values["back_to"] == "" and values["every"] == 60
-    assert not dialog.rows["raid_pick_cost"].isVisible()  # only with Viewer Raid Picks on
+    row = dialog.rows["raid_pick_cost"]
+    card = next(f for f in dialog.step_cards.values() if "raid_pick_cost" in f.step_keys)  # (its own tab)
+    assert not row.isVisibleTo(card)  # only with Viewer Raid Picks on
     dialog.fields["viewer_raid_picks"].setChecked(True)
     app.processEvents()
-    assert dialog.rows["raid_pick_cost"].isVisible()
+    assert row.isVisibleTo(card)
     dialog.close()

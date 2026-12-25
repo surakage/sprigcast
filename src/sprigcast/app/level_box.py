@@ -93,6 +93,12 @@ class LevelBox(QWidget):
             self.box.setFixedWidth(SMALL_W if on else BOX_W)
             self.restyle()
 
+    def set_centred(self, on: bool) -> None:
+        """(user 12-25 "the inside is offset") an upright fader's box on the strip's middle line, its "dB" hanging
+        at its right: the same room left empty on its left, so the box, not box and unit, is centred."""
+        room = (self.unit.sizeHint().width() + GAP) if on else 0
+        self.layout().setContentsMargins(room, 0, 0, 0)
+
     def set_muted(self, on: bool) -> None:
         if on != self.muted:
             self.muted = on
