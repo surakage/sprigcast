@@ -234,7 +234,7 @@ def pose(m, p):
     if KIND != 2:
         return RC.pose(m, p)
     beat, air = math.sin(p.get("flap", .25) * 2 * math.pi), p.get("air", 1.0)
-    extra = {f"wing{s}": rot(yaw=s * (air * (.35 + .40 * beat) + (1 - air) * (FOLD + .06 * beat))) for s in (-1, 1)}
+    extra = {f"wing{s}": rot(yaw=s * (air * (.35 + .40 * beat) + (1 - air) * (FOLD * (1 - p.get('flat', 0)) + .06 * beat * (1 - p.get('flat', 0))))) for s in (-1, 1)}
     fk = m.fk
     m.fk = lambda local, root=(np.eye(3), np.zeros(3)): fk({**local, **extra}, root)
     try:

@@ -5,14 +5,15 @@ Pups: a lilac coat, a rose flower. Rose family: aqua petals, a lilac caterpillar
 import json, sys
 import numpy as np
 from PIL import Image
-sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[3] / "src"))
+sys.path.insert(0, str(__import__("pathlib").Path("/home/user/sprigcast/src")))
 from sprigcast import critter_models as CM
 root, out = sys.argv[1], sys.argv[2]
 EYES = [["#141018", "#141018"], ["#4a3a36", "#4a3a36"], ["#ffffff", "#ffffff"], ["#14100e", "#14100e"]]
 DEER = [["#c08247", "#f1e6d2"], ["#8f5a2b", "#cfbe9f"], ["#d9a066", "#fbf4e6"], ["#cf9a56", "#f3ead8"], ["#a87536", "#d6c7ac"], ["#e3b877", "#fcf6ea"],
         ["#7c5230", "#e9dcc4"], ["#573620", "#bfad8e"], ["#99693f", "#f6eedd"], ["#f8e8cc", "#fffaf0"],
-        ["#7fc14e", "#f6a6c4"], ["#4f9438", "#d9709a"], ["#a6dc6a", "#fbc8dc"], ["#93602f", "#b0705a"], ["#6b411d", "#834a3c"],
-        ["#7d5733", "#8a6a78"], ["#5a3b20", "#63485a"], ["#4a2f1a", "#4a2f3a"], ["#d9974e", "#f2c84a"], ["#f2a0ae", "#f2a0ae"], ["#f0bfc4", "#f6ead8"], ["#3a2418", "#3a2418"]]
+        ["#543c24", "#bfae90"], ["#3c2424", "#a39378"], ["#6c543c", "#d4c5a8"], ["#84543c", "#e0d2b6"], ["#9c6c3c", "#ecdfc6"], ["#b48454", "#f6ecd8"], ["#6c3c24", "#cbb99a"], ["#cc8454", "#fbf3e4"],
+        ["#7fc14e", "#f6a6c4"], ["#4f9438", "#d9709a"], ["#a6dc6a", "#fbc8dc"], ["#54843c", "#d9709a"], ["#9ccc6c", "#fbc0d8"], ["#84b454", "#f6a6c4"], ["#6c9c3c", "#e88cb0"],
+        ["#93602f", "#e8c9c0"], ["#6b411d", "#c9a39c"], ["#7d5733", "#d9cbb2"], ["#5a3b20", "#c2b092"], ["#4a2f1a", "#8a7460"], ["#d9974e", "#f2c84a"], ["#f2a0ae", "#f2a0ae"], ["#f0bfc4", "#f6ead8"], ["#3a2418", "#3a2418"], ["#9c9c84", "#f2ece0"], ["#b4b49c", "#fbf6ec"], ["#ccb49c", "#fffaf2"], ["#242424", "#242424"], ["#3c3c3c", "#3c3c3c"]]
 SHROOM = [["#dc4a3c", "#3f7fe0"], ["#b5332d", "#2a56b0"], ["#e2742c", "#35a6d6"], ["#b9521c", "#1f7bb0"], ["#7446ad", "#e6b63c"], ["#4a2a80", "#b3862a"],
           ["#9ff3e3", "#ffd2e6"], ["#49d8c2", "#ff7fb6"], ["#f7ecd9", "#f7ecd9"], ["#e6d3b6", "#e6d3b6"], ["#fff6e4", "#fff6e4"], ["#f3dcc4", "#dfe8f6"], ["#d9b99c", "#b4c3dc"],
           ["#ee6c5c", "#5c94ee"], ["#e45f52", "#4f8ae8"], ["#f08878", "#7fb0f4"], ["#f4a090", "#9cc4f6"], ["#fc9c6c", "#5cbfe8"], ["#fcb484", "#84d0f0"], ["#fccdb4", "#b4e2f6"], ["#8a5cc0", "#f0c85a"], ["#f4a3a6", "#f4a3a6"], ["#4a2f2a", "#4a2f2a"], ["#fbf3e6", "#fbf3e6"], ["#0d3a3a", "#4a1030"], ["#39c6b4", "#f070a8"], ["#2a150b", "#2a150b"], ["#8a5326", "#8a5326"]]

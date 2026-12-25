@@ -1,6 +1,6 @@
-"""forgemaw: see pup.py (the ember dog family)."""
-import pup
-from pup import pose, SHAPES  # noqa: F401
+"""forgemaw: see emberpup.py (the ember dog family)."""
+import emberpup as pup
+from emberpup import pose, SHAPES  # noqa: F401
 HALF = .95
 NAME, GAIT = "forgemaw", "gallop"
 _c = pup.spec(NAME)

@@ -169,6 +169,8 @@ def move(m, a, i):
         p["shell"] = (0, .08 * air, .05 * over)
         p["lamp"] = 1 - over
         X["along"], X["lift"], X["tilt"] = -10 * over, 10 * air, -2 * air
+    if a in ("wave", "cheer", "jump", "hit", "ko", "dance"):  # in crab.pose a positive raise turns the claw DOWN (found by Lupine): these go up
+        p["claws"] = {s: (-r, sw, op) for s, (r, sw, op) in p["claws"].items()}
     return p, X
 
 
@@ -207,7 +209,8 @@ def put(m, p, c, eyes):
     up = g("brow", 0.0)
     p["root"] = (g("shim", 0.0) * 1.5, 0, 0, g("yaw", 0.0), g("rp", 0.0), g("rr", 0.0))
     p["legs"] = {(s, k): (.25 * kk * math.sin(ph + s + k * pi), .7 * air + .35 * kk * (.5 + .5 * math.cos(ph + s + k * pi))) for s, k in legs(m)}
-    p["claws"] = {s: (1.2 * up + .4 * air + .3 * kk * math.sin(ph + s), .3 * up + .3 * kk * math.cos(ph + s), max(up, kk * (.5 + .5 * math.sin(ph * 2 + s)))) for s in (-1, 1)}
+    # the rig lowers a claw for a positive "raise" (crab.pose), so a claw that goes UP takes a negative one
+    p["claws"] = {s: (-(1.2 * up + .4 * air + .3 * kk * math.sin(ph + s)), .3 * up + .3 * kk * math.cos(ph + s), max(up, kk * (.5 + .5 * math.sin(ph * 2 + s)))) for s in (-1, 1)}
     p["shell"] = (g("tw", 0.0) + 3 * g("shim", 0.0), -1.5 * g("apart", 0.0) + g("lean", 0.0), g("side", 0.0) * math.sin(ph) + 2 * g("shim", 0.0))
     p.update(eyes=eyes, mouth="open" if g("mouth", 0) > .5 else "shut", look=(g("lx", 0.0), g("ly", 0.0)), blink=g("blink", 0), lamp=g("glow", 1.0))
 

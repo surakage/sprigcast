@@ -17,7 +17,7 @@ kind, out = sys.argv[1], sys.argv[2]
 W, H, UNIT, SS = 360, 380, 150, int(os.environ.get("SS", 2))
 AT, FRM = np.array([0, 0, 1.0]), np.array([0, -10, 2.1])
 YAW = math.radians(212)
-SCALE = {"kelpup": 1.15, "kelphound": .85, "mistling": .94, "foghare": .78, "cragkid": 1.12, "summitgoat": .80}[kind]
+SCALE = {"kelpup": 1.15, "kelphound": .85, "mistling": .94, "foghare": .78, "cragkid": 1.12, "summitgoat": .80, "gemko": 1.0, "prismander": .85, "tickcub": 1.0, "hourbear": .80}[kind]
 PAWS = os.environ.get("HOLD") == "paws"  # sat up on its haunches, the rod held in both front paws (hares)
 L = 1  # its left side (+x): the rod side
 tau = math.tau

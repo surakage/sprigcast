@@ -81,7 +81,7 @@ def bubble_pose(m, lean, up, heave, face):
 
 
 def crab_pose(m, lean, up, heave, face):
-    p = {"root": (0, 0, 0, .30, -.26 * lean, .03 * heave), "shell": (0, .10 * lean, .04 * heave), "claws": {L: (.35 + .95 * up, .15 - .25 * lean, 0), -L: (.9 * heave + .1, -.5 * heave, .3 * (1 - heave))},
+    p = {"root": (0, 0, 0, .30, -.26 * lean, .03 * heave), "shell": (0, .10 * lean, .04 * heave), "claws": {L: (-(.35 + .95 * up), .15 - .25 * lean, 0), -L: (-(.9 * heave + .1), -.5 * heave, .3 * (1 - heave))},
          "legs": {(s, k): (0, .25 * max(0.0, lean) * (k == 0)) for s in (-1, 1) for k in range(m.K["legs"] // 2)}, "ground": True, "lamp": .6 + .4 * up, **face}
     return p, f"arm{L}", tip(m, f"arm{L}", m.arms[L])
 
