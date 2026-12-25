@@ -85,3 +85,37 @@ def damage(move: str, level: int, power: int, guard: int, own: str, foe: str, lu
         hit *= OWN_TYPE_TIMES
     hit *= critter_types.times(known["type"], foe)
     return max(1, round(hit * (1 + LUCK * max(-1.0, min(1.0, luck)))))
+
+
+# What the moves that aren't strikes do, the same in every game (Chat Walkers fights, Critter Catch).
+GUARD_TIMES = 0.5  # guard: the next hit on it does this much
+BOOST_TIMES = 1.3  # boost: its Power, each use
+SWIFT_TIMES = 1.3  # swift: its Speed, each use
+WEAKEN_TIMES = 0.75  # weaken: the foe's Guard, each use
+MOST_USES = 2  # a boost, swift or weaken counts at most this often in one fight
+HEAL_SHARE = 0.3  # heal: this much of its full Health back
+
+
+def pick(known: list[str], own: str, foe: str, health: float = 1.0, used: tuple[str, ...] = (), roll: float = 0.5) -> str:
+    """The move a critter picks for itself: mostly its hardest-hitting strike against this foe; it heals when it is
+    hurt (health = what is left, 0 to 1), and now and then opens with a helping move it hasn't used up. `roll` is
+    0 to 1 from the caller's own dice, so a fight can be played again the same way."""
+    _read()
+    known = [name for name in known if name in _MOVES]
+    if not known:
+        return ""
+
+    def worth(name: str) -> float:
+        move = _MOVES[name]
+        return move["power"] * critter_types.times(move["type"], foe) * (
+            OWN_TYPE_TIMES if move["type"] in critter_types.types_of(own) else 1.0)
+
+    strikes = sorted((name for name in known if _MOVES[name]["kind"] == "strike"), key=worth, reverse=True)
+    heals = [name for name in known if _MOVES[name]["kind"] == "heal"]
+    helps = [name for name in known if _MOVES[name]["kind"] in ("guard", "boost", "swift", "weaken")
+             and used.count(name) < (1 if _MOVES[name]["kind"] == "guard" else MOST_USES)]
+    if heals and health < 0.35 and roll < 0.6 and used.count(heals[0]) < MOST_USES:
+        return heals[0]
+    if helps and health > 0.5 and roll > 0.75:
+        return helps[int(roll * 97) % len(helps)]
+    return strikes[0] if strikes else known[0]

@@ -53,3 +53,13 @@ def test_damage_follows_level_type_and_luck():
     health, power, guard, _ = cb.stats_at(1, 20)
     hits = health / cb.damage("Vine Whip", 20, cb.stats_at(1, 20)[1], guard, "Moss", "Moss")
     assert 3 <= hits <= 9, hits
+
+
+def test_a_critter_picks_a_sensible_move_for_itself():
+    known = ["Splash", "Ripple Guard", "Water Jet", "Catnap"]
+    assert cb.pick(known, "Brook", "Ember") == "Water Jet"  # its hardest strike
+    assert cb.pick(known, "Brook", "Ember", health=0.2, roll=0.1) == "Catnap"  # hurt: it rests
+    assert cb.pick(known, "Brook", "Ember", health=0.2, roll=0.1, used=("Catnap", "Catnap")) == "Water Jet"
+    assert cb.pick(known, "Brook", "Ember", roll=0.9) == "Ripple Guard" and cb.pick(known, "Brook", "Ember", roll=0.9, used=("Ripple Guard",)) == "Water Jet"
+    assert cb.pick(["Headbutt", "Spark"], "Ember", "Brook") == "Headbutt" and cb.pick(["Headbutt", "Spark"], "Ember", "Moss") == "Spark"
+    assert cb.pick([], "Ember", "Moss") == ""
