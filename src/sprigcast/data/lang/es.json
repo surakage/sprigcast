@@ -8634,5 +8634,16 @@
  "Say Partner Moves In Chat": "Anunciar ataques del compañero en el chat",
  "Partner Hello": "Saludo del compañero",
  "{name} says hi!": "¡{name} saluda!",
- "Stopped by with {critter}": "Pasó con {critter}"
+ "Stopped by with {critter}": "Pasó con {critter}",
+ "Add a camera, screen, text or sprig.": "Añade una cámara, una pantalla, un texto o un sprig.",
+ "Add a sprig to this bloom.": "Añade un sprig a este bloom.",
+ "No Sounds Yet": "Aún no hay sonidos",
+ "No Sprouts Yet": "Aún no hay Sprouts",
+ "Nothing on Air": "Nada al aire",
+ "Press + New, or start from a Ready-Made one on the left.": "Pulsa + Nuevo, o empieza con uno predefinido de la izquierda.",
+ "{done} of {all}": "{done} de {all}",
+ "Press + to put an app or a device in {name}": "Pulsa + para poner una app o un dispositivo en {name}",
+ "{label} volume in dB": "Volumen de {label} en dB",
+ "Goes To": "Va a",
+ "Channel||sound": "Canal"
 }
