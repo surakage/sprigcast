@@ -126,6 +126,9 @@ WINDOWS = {
     "co-stream": "__import__('sprigcast.app.co_stream_card', fromlist=['x']).ask_co_stream(w)",
     "place-twitch": "w._open_place(col.outputs[0].id)",
     "sound-pop": "w._open_sound_pop(first_sound(col))",
+    "sound-pop-more": "__import__('PySide6.QtCore', fromlist=['x']).QTimer.singleShot(0, lambda: w._sound_pop._turn(1)); w._open_sound_pop(first_sound(col))",
+    "sound-pop-file": "w._open_sound_pop(sound_file(col))",
+    "sound-pop-file-more": "__import__('PySide6.QtCore', fromlist=['x']).QTimer.singleShot(0, lambda: w._sound_pop._turn(1)); w._open_sound_pop(sound_file(col))",
     "filters": "w._open_filters(first_sound(col))",
     "palette": "w._open_palette()",
 }
@@ -577,6 +580,13 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         return next(s.id for s in collection.sources if s.kind in ("audio_input", "audio_output", "wasapi_input",
                                                                      "wasapi_output") or "audio" in s.kind)
 
+    def sound_file(collection) -> str:  # a sound file leaf, made for the check
+        made = SourceConfig(id="sizecheck-sound-file", kind="media", name="Lofi Night Loop",
+                            settings={"only": "sound"})
+        if not any(s.id == made.id for s in collection.sources):
+            collection.sources.append(made)
+        return made.id
+
     windows = dict(WINDOWS)
     for kind in _leaf_kinds():
         windows[f"leaf-{kind}"] = f"leaf_settings(w, col, {kind!r})"
@@ -598,7 +608,7 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         faulthandler.dump_traceback_later(180, exit=True, file=sys.stderr)
         before = {id(x) for x in QApplication.topLevelWidgets() if x.isVisible()}
         try:
-            exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound, "live_sounds": live_sounds, "long_names": long_names, "ad_break_card": ad_break_card,
+            exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound, "sound_file": sound_file, "live_sounds": live_sounds, "long_names": long_names, "ad_break_card": ad_break_card,
                                    "word_bloom_card": word_bloom_card, "plugin_card": plugin_card,
                                  "two_lights": two_lights,
                                  "leaf_settings": leaf_settings, "QTimer": QTimer})

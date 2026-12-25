@@ -187,7 +187,7 @@ def flatten_section(frame: QFrame, line_on_top: bool = True, edge: bool = False)
     else:  # no title: a flat block over a hairline
         frame.setStyleSheet(f"#{frame.objectName() or SECTION_NAME} {{ background: transparent; border: none;"
                             f" border-bottom: 1px solid {theme.PANE_LINE}; border-radius: 0px; }}")
-        box.setContentsMargins(20, 12, 20, 14)
+        box.setContentsMargins(*((0, 0, 0, 0) if edge else (20, 12, 20, 14)))
     return frame
 
 

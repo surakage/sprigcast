@@ -183,8 +183,9 @@ FILE_COLOUR = "#e8702e"  # a sound file's own, as its tile
 ROW_NAME_W = 92  # names on the first page: every box and slider starts on one line
 
 
-ROW_STYLE = (f"#soundLine {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
-             " border-radius: 12px; }")
+# (0.8 flat, Hemlock 12-25) a setting is a flat row on the pane over one hairline
+ROW_STYLE = (f"#soundLine {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE};"
+             " border-radius: 0px; }")
 
 
 class Row(QFrame):
@@ -197,7 +198,7 @@ class Row(QFrame):
         self.setObjectName("soundLine")
         self.setStyleSheet(ROW_STYLE)
         self.under = QVBoxLayout(self)
-        self.under.setContentsMargins(14, 6, 12, 6)
+        self.under.setContentsMargins(20, 6, 20, 6)
         self.under.setSpacing(6)
         self.name = _label(name, None)
         if not wide:
@@ -214,7 +215,7 @@ def _as_row(holder: QWidget) -> QWidget:
     holder.setObjectName("soundLine")
     holder.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     holder.setStyleSheet(ROW_STYLE)
-    holder.layout().setContentsMargins(15, 7, 13, 7)  # Row's 14 6 12 6 and its edge (a frame adds that itself)
+    holder.layout().setContentsMargins(20, 6, 20, 6)  # Row's
     for name in holder.findChildren(QLabel):  # its names as bold as Row's
         look = _label("", None)
         name.setStyleSheet(look.styleSheet())
@@ -233,6 +234,37 @@ def _fill(box: QVBoxLayout) -> None:
             if row.layout().sizeHint().height() > 50:  # two lines tall: never less than both
                 row.setMinimumHeight(0)
             box.setStretch(i, 1)
+
+
+def _pad_loose(root: QWidget) -> None:
+    """(0.8 flat) in each flat card the rows run edge to edge; anything else in it (words, chips, buttons, a
+    picture) sits on the rows' 20 px edge."""
+    for frame in root.findChildren(QFrame, card.SECTION_NAME):
+        box = frame.layout()
+        if box is None or frame.property("loosePadded"):
+            continue
+        frame.setProperty("loosePadded", True)
+        if frame.property("padBox"):  # a picture and its buttons: the whole card on the edge
+            m = box.contentsMargins()
+            box.setContentsMargins(20, m.top(), 20, 14)
+            continue
+        for at in range(box.count()):
+            item = box.itemAt(at)
+            widget, inner = item.widget(), item.layout()
+            if widget is not None and widget.objectName() not in ("soundLine",) and not isinstance(widget, QStackedWidget):
+                if not isinstance(widget, QFrame) or widget.objectName() != card.SECTION_NAME:
+                    m = widget.contentsMargins()
+                    widget.setContentsMargins(max(m.left(), 20), m.top() + 4, max(m.right(), 20), m.bottom() + 4)
+            elif inner is not None:
+                inner.setContentsMargins(20, 6, 20, 8)
+
+
+def _upright_line() -> QFrame:
+    """(0.8 flat) the hairline between two columns."""
+    line = QFrame()
+    line.setFixedWidth(1)
+    line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+    return line
 
 
 class MoreBar(QAbstractButton):
@@ -260,19 +292,22 @@ class MoreBar(QAbstractButton):
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setBrush(QColor(theme.RAISED_HOVER if self.underMouse() else theme.SECTION))
-        p.setPen(QPen(QColor(theme.ACCENT if self.hasFocus() else theme.SECTION_EDGE), 1))
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 18, 18)
+        # (0.8 flat) a tinted bar, edge to edge, with a hairline under it
+        p.fillRect(self.rect(), QColor(theme.RAISED_HOVER if self.underMouse() else theme.PANE_TITLE))
+        p.fillRect(0, self.height() - 1, self.width(), 1, QColor(theme.PANE_LINE))
+        if self.hasFocus():
+            p.setPen(QPen(QColor(theme.ACCENT), 1))
+            p.drawRect(QRectF(self.rect()).adjusted(0.5, 0.5, -1.5, -1.5))
         font = p.font()
         font.setPixelSize(16)
         font.setWeight(font.Weight.ExtraBold)
         p.setFont(font)
         p.setPen(QColor(theme.TEXT_BRIGHT))
         words = tt("Back") if self.isChecked() else self.text()
-        p.drawText(QRectF(18, 0, self.width(), self.height()), Qt.AlignmentFlag.AlignVCenter, words)
-        left = 18 + p.fontMetrics().horizontalAdvance(words) + 14
+        p.drawText(QRectF(20, 0, self.width(), self.height()), Qt.AlignmentFlag.AlignVCenter, words)
+        left = 20 + p.fontMetrics().horizontalAdvance(words) + 14
         icon = icons.icon("chevron-up" if self.isChecked() else "chevron-down", theme.TEXT, 16)
-        icon.paint(p, self.width() - 18 - 16, (self.height() - 16) // 2, 16, 16)
+        icon.paint(p, self.width() - 20 - 16, (self.height() - 16) // 2, 16, 16)
         if self.isChecked():
             return
         font.setPixelSize(13)
@@ -377,6 +412,7 @@ class SoundPop(CardDialog):
         close.clicked.connect(self.accept)
         head.addWidget(close)
         self.body.addLayout(head)
+        self._head_row, self._close_disc = head, close
 
     def _show_kind(self, group: str) -> None:
         """A mic or a speaker in its type's color, as on its strip."""
@@ -387,7 +423,7 @@ class SoundPop(CardDialog):
         page = QWidget()
         page.setStyleSheet("background: transparent;")
         right = QVBoxLayout()
-        right.setSpacing(12)
+        right.setSpacing(0)
         if self.file_parts is None:  # a mic or an app: its meters in one line over its settings, no empty column
             right.setContentsMargins(0, 0, 0, 0)
             page.setLayout(right)
@@ -395,10 +431,11 @@ class SoundPop(CardDialog):
         else:
             halves = QHBoxLayout(page)
             halves.setContentsMargins(0, 0, 0, 0)
-            halves.setSpacing(14)
+            halves.setSpacing(0)
             halves.addWidget(self._preview_card(), 32)
-        card_, rows = card.section("", spacing=8)
-        rows.setContentsMargins(14, 14, 14, 14)
+            halves.addWidget(_upright_line())
+        card_, rows = card.section("", spacing=0)
+        rows.setContentsMargins(0, 0, 0, 0)
         right.addWidget(card_, 1)
         if self.file_parts is not None:
             halves.addLayout(right, 68)
@@ -469,6 +506,9 @@ class SoundPop(CardDialog):
             return
         self._more_made = True
         self._more_page(self._on_filters)
+        if self._flat:
+            card.flatten_all(self.pages, edge=True)
+            _pad_loose(self.pages)
         if self.isVisible():  # (made after the window: it shows what the sound has now)
             self._show_more(self.sound)
             self._show_value("balance", force=True)
@@ -487,8 +527,8 @@ class SoundPop(CardDialog):
         if to:
             self.pages.setFixedHeight(self.pages.height())
         else:
-            self.pages.setMinimumHeight(self._tall)
-            self.pages.setMaximumHeight(16777215)
+            # back as tall as it was: the hidden More's wrapped words would ask for more, and the window never grows
+            self.pages.setFixedHeight(max(self._tall, self.pages.height()))
         self.pages.setCurrentIndex(to)
         self.more.setChecked(False)
         self.back.setChecked(True)
@@ -530,6 +570,7 @@ class SoundPop(CardDialog):
             line.addWidget(half, 1)
         box.addLayout(line)
         self.wave = None
+        self._hear_frame = frame
         return frame
 
     def _preview_card(self) -> QFrame:
@@ -539,6 +580,7 @@ class SoundPop(CardDialog):
         parts = self.file_parts
         self.before = self.after = None
         frame, box = card.section("Preview", spacing=10)
+        frame.setProperty("padBox", True)
         self.wave = Waveform(FILE_COLOUR, self._seek)
         box.addWidget(self.wave, 1)
         words = QHBoxLayout()
@@ -701,7 +743,7 @@ class SoundPop(CardDialog):
         page.setStyleSheet("background: transparent;")
         col = QVBoxLayout(page)
         col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(12)
+        col.setSpacing(0)
         self.back = MoreBar()
         self.back.setChecked(True)
         self.back.clicked.connect(lambda: self._turn(0))
@@ -726,7 +768,10 @@ class SoundPop(CardDialog):
                 both_looks.addPixmap(icons.icon(icon, colour, 16).pixmap(16, 16), QIcon.Mode.Normal, state)
             chip.setIcon(both_looks)
             chip.setIconSize(QSize(16, 16))
-        col.addWidget(self.page_pick)
+        pick_row = QHBoxLayout()
+        pick_row.setContentsMargins(20, 10, 20, 10)  # (0.8 flat) on the rows' edge, under Back
+        pick_row.addWidget(self.page_pick)
+        col.addLayout(pick_row)
         halves = self.more_pages = QStackedWidget()
         halves.setObjectName("soundHalves")
         halves.setStyleSheet("#soundHalves { background: transparent; }")
@@ -750,7 +795,7 @@ class SoundPop(CardDialog):
         page.setStyleSheet("background: transparent;")
         col = QVBoxLayout(page)
         col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(12)
+        col.setSpacing(0)
         parts.rows["plays"][0].hide()
         when = Row("Plays", parts.plays, stretch_at=0)
         parts.row_boxes["plays"].hide()
@@ -776,18 +821,20 @@ class SoundPop(CardDialog):
         page.setStyleSheet("background: transparent;")
         halves = QHBoxLayout(page)
         halves.setContentsMargins(0, 0, 0, 0)
-        halves.setSpacing(14)
+        halves.setSpacing(0)
         columns = QVBoxLayout(), QVBoxLayout()
-        for column in columns:
-            column.setSpacing(12)
+        for at, column in enumerate(columns):
+            column.setSpacing(0)
+            if at:
+                halves.addWidget(_upright_line())
             halves.addLayout(column, 1)
         return page, halves, columns
 
     @staticmethod
     def _titled(title: str, column: QVBoxLayout, hug: bool = False) -> QVBoxLayout:
-        frame, box = card.section(title, spacing=8)
-        box.setContentsMargins(14, 14, 14, 14)
+        frame, box = card.section(title, spacing=0)
         column.addWidget(frame, 0 if hug else 1)
+        card.flatten_section(frame, line_on_top=False, edge=True)
         return box
 
     def _sound_page(self) -> QWidget:
@@ -900,9 +947,26 @@ class SoundPop(CardDialog):
 
             self.remove.clicked.connect(take_away)
             foot.addWidget(self.remove)
-        foot.addStretch(1)
+        # (0.8 flat, Hemlock 12-25) the name, tile and chip in the head bar; the foot bar has Remove and Done (the
+        # window keeps each change as it's made, so no Cancel)
+        row = self._head_row
+        self.body.removeItem(row)
+        self.flat_shell(None)
+        bar = self._head.layout()
+        bar.removeWidget(self.heading)
+        bar.addLayout(row, 1)
+        self._close_disc.hide()
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
+        card.flatten_all(self.pages, edge=True)
+        _pad_loose(self.pages)
+        bar.setContentsMargins(20, 14, 20, 12)  # the head on the rows' edge
+        hear = getattr(self, "_hear_frame", None)
+        if hear is not None:
+            hear.layout().setContentsMargins(20, 12, 20, 14)
+        self.done_button = self.add_buttons("Done", None, close=True)
         if self.remove is not None:
-            self.body.addLayout(foot)
+            self.button_row.insertWidget(0, self.remove)
 
     # How loud it is ---------------------------------------------------------------------------------------------
 
