@@ -58,7 +58,10 @@ int render_transition(sc_canvas &canvas, uint64_t from, uint64_t to, double time
                       float progress) {
     sc_device &dev = *canvas.device;
     const int w = canvas.width, h = canvas.height;
-    if (progress >= 1.0f || !has_scene(dev, from)) return render_scene(dev, canvas.target.fbo, w, h, to, time);
+    if (progress >= 1.0f || !has_scene(dev, from)) {
+        return render_scene(dev, canvas.target.fbo, w, h, to, time, &canvas.drawn);
+    }
+    canvas.drawn = sc::CanvasDrawn();  // two blooms mixed: nothing the next frame can build on
     int ready = dev.prepare_outputs();
     if (ready != SC_OK) return ready;
     for (Target *t : {&canvas.outgoing, &canvas.incoming}) {

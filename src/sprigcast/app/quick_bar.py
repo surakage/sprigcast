@@ -140,13 +140,10 @@ def paint(p: QPainter, pill: QRectF, words: bool, hover: str | None, locked: boo
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     radius = 14.0
-    p.setPen(Qt.PenStyle.NoPen)
-    for spread, alpha in ((6, 18), (4, 28), (2, 40)):  # a soft shadow, so it floats over any picture
-        p.setBrush(QColor(0, 0, 0, alpha))
-        p.drawRoundedRect(pill.adjusted(-spread, -spread + 3, spread, spread + 3), radius + spread, radius + spread)
+    # (0.8 flat, Petal set 11) one panel, one 1 px edge, no drawn shadow; the tool that's on sits raised in it
     p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
-    p.setBrush(QColor(theme.PANEL))
-    p.drawRoundedRect(pill, radius, radius)
+    p.setBrush(QColor(theme.PANE_FILL))
+    p.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
     rects = cells(pill, words)
     small = QFont(font)
     small.setPixelSize(11)
@@ -156,10 +153,12 @@ def paint(p: QPainter, pill: QRectF, words: bool, hover: str | None, locked: boo
         rect = rects[key]
         on = (key == "lock" and locked) or (key == "crop" and cropping and not locked)
         off = locked and key != "lock"
-        if key == hover and not off:
+        if on:
+            _raised(p, rect.adjusted(2, 2, -2, -2))
+        elif key == hover and not off:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(theme.RAISED))
-            p.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 10, 10)
+            p.drawRoundedRect(rect.adjusted(2, 2, -2, -2), 10, 10)
         colour = QColor(theme.ACCENT if on else theme.MUTED)
         if off:  # locked: the others wait, dimmed but still readable
             colour.setAlpha(110)
@@ -182,6 +181,29 @@ def paint(p: QPainter, pill: QRectF, words: bool, hover: str | None, locked: boo
             p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
             p.drawLine(QPointF(x, rect.top() + 10), QPointF(x, rect.bottom() - 10))
     p.restore()
+
+
+def _raised(p: QPainter, rect: QRectF) -> None:
+    """A tool that's on (Lock, Crop): the raised-button look painted (light line, a touch lighter at the top, rim
+    with a deeper foot edge), so it reads as pressed in to stay on, like the app's buttons."""
+    from PySide6.QtGui import QLinearGradient
+
+    base = QColor(theme.RAISED)
+    fill = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+    fill.setColorAt(0.0, QColor(theme.shade(theme.RAISED, 0.1)))
+    fill.setColorAt(1.0, QColor(theme.shade(theme.RAISED, -0.06)))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(theme.foot_edge(theme.EDGE_STRONG)))
+    p.drawRoundedRect(rect, 10, 10)
+    p.setBrush(QColor(theme.EDGE_STRONG))
+    p.drawRoundedRect(rect.adjusted(0, 0, 0, -1), 10, 10)
+    p.setBrush(fill)
+    inner = rect.adjusted(1, 1, -1, -1)
+    p.drawRoundedRect(inner, 9, 9)
+    light = QColor(theme.mix(base.name(), "#ffffff", 0.3))
+    light.setAlpha(150)
+    p.setPen(QPen(light, 1))
+    p.drawLine(QPointF(inner.left() + 8, inner.top() + 0.5), QPointF(inner.right() - 8, inner.top() + 0.5))
 
 
 class AlignPop(QFrame):

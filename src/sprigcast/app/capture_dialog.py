@@ -62,14 +62,15 @@ class DisplayCaptureDialog(CardDialog):
 
     def __init__(self, settings: dict[str, Any], monitors: list, parent: QWidget | None = None, grab=None):
         """grab: the Preview card's pictures (app/source_preview.py DraftGrab), None for no preview."""
-        super().__init__("Screen capture", parent, width=480)
-        self.add_close()  # (V1 mockup 46) the red ×
+        super().__init__("Screen", parent, width=600)
+        from sprigcast.app.leaf_shell import LeafShell, leaf_name
+
+        shell = LeafShell(self, "display_capture")  # (0.8 flat, Petal set 11) the one leaf shape
         from sprigcast.app.icons import icon
         from sprigcast.app.live_stage import Switch
         from sprigcast.app.pick_rows import ComboRows
 
         self.monitors = list(monitors)
-        pick = self.section(tt("Screen"))
         self.screen = _combo(QComboBox())
         current = int(settings.get("monitor", 1))
         screen_icon = icon("monitor", theme.TEXT, 16)
@@ -82,27 +83,32 @@ class DisplayCaptureDialog(CardDialog):
             sizes[current] = tr("Not plugged in")
         self.screen.setCurrentIndex(max(0, self.screen.findData(current)))
         self.screen.setAccessibleName(tr("Screen"))
-        pick.addWidget(self.screen)
         # (mockup 46) each screen as a tile, two side by side: its number, and its size under it
         self.screen_tiles = ComboRows(self.screen, lambda i: (tr("Monitor {current}", current=self.screen.itemData(i)),
                                                               sizes.get(self.screen.itemData(i), "")), columns=2)
-        pick.addWidget(self.screen_tiles)
+        tiles = shell.note(self.screen_tiles)  # the screens first, edge to edge in the rows
+        tiles.layout().addWidget(self.screen)  # (hidden: the tiles stand for it)
+        tiles.layout().setContentsMargins(14, 10, 14, 10)
         self.cursor = Switch()
         self.cursor.setChecked(bool(settings.get("cursor", True)))
         self.cursor.setAccessibleName(tr("Mouse pointer"))
-        options = self.section(tt("Options"))
-        options.addLayout(_row(tr("Mouse pointer"), self.cursor))
+        shell.row(tt("Mouse pointer"), self.cursor)
         self.show_own = Switch()
         self.show_own.setChecked(bool(settings.get("sprigcast", False)))
         self.show_own.setAccessibleName(tr("Show SprigCast"))
+        more = []
         if sys.platform == "win32":  # only Windows can keep SprigCast out of a screen capture (Privacy)
-            options.addLayout(_row(tr("Show SprigCast"), tr(self.show_own)))
+            shell.more_row(tt("Show SprigCast"), self.show_own)
+            more.append("Show SprigCast")
         else:
             self.show_own.hide()
+        shell.name(leaf_name() or tt("Screen"))
+        shell.finish(more)
         self.ok = self.add_buttons(tr("Save"))
+        self.foot_edge(16)
         from sprigcast.app.source_preview import add_preview
 
-        add_preview(self, grab, lambda: {**settings, **self.values()})
+        shell.preview(add_preview(self, grab, lambda: {**settings, **self.values()}))
 
     def values(self) -> dict[str, Any]:
         return {"monitor": int(self.screen.currentData() or 1), "cursor": self.cursor.isChecked(),
@@ -137,8 +143,10 @@ class WindowCaptureDialog(CardDialog):
     def __init__(self, settings: dict[str, Any], windows: list, has_sound: bool, parent: QWidget | None = None,
                  list_windows: Callable[[], list] | None = None, list_own: Callable[[], list] | None = None,
                  grab=None):
-        super().__init__("Window capture", parent, width=480)
-        self.add_close()  # (V1 mockup 46) the red ×
+        super().__init__("Window", parent, width=600)
+        from sprigcast.app.leaf_shell import LeafShell, leaf_name
+
+        shell = LeafShell(self, "window_capture")  # (0.8 flat, Petal set 11) the one leaf shape
         from sprigcast.app.live_stage import Switch
         from sprigcast.app.pick_rows import ComboRows, ComboSegments
         from sprigcast.app.window_list import APP_ROLE, DETAIL_ROLE, label
@@ -148,10 +156,8 @@ class WindowCaptureDialog(CardDialog):
         self.show_own = Switch()
         self.show_own.setChecked(bool(settings.get("sprigcast", False)))
         self._icons = QFileIconProvider()
-        pick = self.section(tt("Window"))
         self.window = _combo(WindowCombo(self._reload))
         self.window.setAccessibleName(tr("Window"))
-        pick.addWidget(self.window)
         if self.show_own.isChecked() and list_own is not None:
             windows = list_own()  # SprigCast's own windows too
         self._fill(list(windows), (str(settings.get("title", "")), str(settings.get("process", ""))))
@@ -162,48 +168,43 @@ class WindowCaptureDialog(CardDialog):
             box, lambda i: (label(box.itemData(i, APP_ROLE) or "", box.itemData(i, DETAIL_ROLE) or ""),
                             str((box.itemData(i) or ("", ""))[1])),
             find="Find a window", visible=3, on_look=self._reload)
-        pick.addWidget(self.window_rows)
+        rows = shell.note(self.window_rows)  # Find a window and its rows, edge to edge
+        rows.layout().addWidget(self.window)  # (hidden: the rows stand for it)
 
         self.match = _combo(QComboBox())
         for name, key in MATCHES:
             self.match.addItem(tr(name), key)
         self.match.setCurrentIndex(max(0, self.match.findData(str(settings.get("match", "app")))))
         self.match.setAccessibleName(tr("Find it again"))
-        pick.addWidget(self.match)
-        again = QHBoxLayout()  # (mockup 46) Find it again: Exact Title | Same App on its row
-        again.addWidget(field_label(tr("Find it again")))
-        again.addStretch(1)
-        again.addWidget(ComboSegments(self.match))
-        pick.addLayout(again)
+        rows.layout().addWidget(self.match)
 
         self.cursor = Switch()
         self.cursor.setChecked(bool(settings.get("cursor", True)))
         self.cursor.setAccessibleName(tr("Mouse pointer"))
-        options = self.section(tt("Options"))
-        options.addLayout(_row(tr("Mouse pointer"), self.cursor))
+        self.sound = Switch()
+        self.sound.setChecked(has_sound)
+        self.sound.setAccessibleName(tr("Window sound"))
+        shell.row(tt("Window sound"), self.sound)
+        shell.row(tt("Mouse pointer"), self.cursor)
+        shell.more_row(tt("Find it again"), ComboSegments(self.match))  # (mockup 46) Exact Title | Same App
         self.show_own.setAccessibleName(tr("Show SprigCast"))
-        options.addLayout(_row(tr("Show SprigCast"), tr(self.show_own)))
         self.show_own.toggled.connect(lambda *_: self._reload())  # SprigCast's windows join or leave the list
         self.popups = Switch()
         self.popups.setChecked(bool(settings.get("popups", True)))
         self.popups.setAccessibleName(tr("Menus and pop-ups"))
-        self.popups_row = QWidget()
-        popups_layout = _row(tr("Menus and pop-ups"), self.popups)
-        popups_layout.setContentsMargins(2, 0, 2, 0)
-        self.popups_row.setLayout(popups_layout)
-        options.addWidget(self.popups_row)
+        self.popups_row = shell.more_row(tt("Menus and pop-ups"), self.popups)
+        shell.more_row(tt("Show SprigCast"), self.show_own)
         self.window.currentIndexChanged.connect(lambda *_: self._show_popups_row())
         self.show_own.toggled.connect(lambda *_: self._show_popups_row())
-        self.sound = Switch()
-        self.sound.setChecked(has_sound)
-        self.sound.setAccessibleName(tr("Window sound"))
-        options.addLayout(_row(tr("Window sound"), self.sound))
+        shell.name(leaf_name() or tt("Window"))
+        shell.finish(["Find It Again", "Show SprigCast"])
         self.ok = self.add_buttons(tr("Save"))
+        self.foot_edge(16)
         self.ok.setEnabled(self.window.count() > 0)
         self._show_popups_row()
         from sprigcast.app.source_preview import add_preview
 
-        add_preview(self, grab, lambda: {**settings, **self.values()[0]} if self.window.count() else None)
+        shell.preview(add_preview(self, grab, lambda: {**settings, **self.values()[0]} if self.window.count() else None))
 
     def picked_own(self) -> bool:
         """The picked window is one of SprigCast's own."""

@@ -415,10 +415,28 @@ class PictureCard:
 
     def __new__(cls, kind: str, title: str, settings: dict[str, Any], blooms: list[tuple[str, str]],
                 parent: QWidget | None = None):
-        dialog = CardDialog(tr(title), parent, width=460)
-        # (V1 mockups 45, 48) the red × at the top right; an image's title has its little picture mark
-        dialog.add_close(*(title_icon("image") if kind == "image" else ()))
-        main, box = section((tr("Color") if kind == "color" else tr("Default")))
+        from sprigcast.app.leaf_shell import LeafShell, leaf_name
+
+        dialog = CardDialog(tt("Color") if kind == "color" else tt("Picture"), parent, width=600)
+        # (0.8 flat, Petal set 11) the one leaf shape: what it shows in the well, its rows, the per-bloom ones in More
+        shell = LeafShell(dialog, kind)
+        look = QLabel()
+        look.setFixedHeight(104)
+        look.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        look.setAccessibleName(tr("Preview"))
+        shell.picture(look)
+
+        def show_look(value: str) -> None:
+            if kind == "color":
+                look.setStyleSheet(f"background: {value[:7] if len(value) >= 7 else value}; border-radius: 8px;")
+                return
+            from PySide6.QtGui import QPixmap
+
+            pic = QPixmap(value) if value else QPixmap()
+            look.setStyleSheet(f"background: {theme.PANE_FILL}; border-radius: 8px;")
+            look.setPixmap(pic.scaled(186, 100, Qt.AspectRatioMode.KeepAspectRatio,
+                                      Qt.TransformationMode.SmoothTransformation) if not pic.isNull() else QPixmap())
+
         row = QHBoxLayout()
         row.setSpacing(8)
         if kind == "color":
@@ -432,9 +450,12 @@ class PictureCard:
                 if picked:
                     held[0] = picked
                     swatch.setStyleSheet(swatch_style(picked))
+                    show_look(picked)
 
             swatch.clicked.connect(choose)
-            row.addWidget(swatch, 1)
+            swatch.setFixedWidth(160)
+            row.addWidget(swatch)
+            show_look(held[0])
             read = lambda: {"color": held[0]}  # noqa: E731
         else:
             path = dialog.line_edit("Pick an image")
@@ -454,14 +475,41 @@ class PictureCard:
 
             button.clicked.connect(choose)
             button.hide()
-            row.addWidget(path, 1)
-            row.addWidget(FileTile(path, "image", choose), 1)  # (mockup 48) the file as a tile with Change
+            path.hide()
+            row.addWidget(path)
+            # (Petal set 11) the file's name and Change; the picture itself is in the well
+            import os
+
+            file_name = QLabel()
+            file_name.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
+            file_name.setMaximumWidth(220)
+
+            def show_name(value: str) -> None:
+                words = os.path.basename(value) if value else tr("No picture yet")
+                file_name.setText(file_name.fontMetrics().elidedText(words, Qt.TextElideMode.ElideMiddle, 220))
+                file_name.setToolTip(value)
+
+            row.addWidget(file_name)
+            button.setText(tt("Change") if path.text().strip() else tt("Choose…"))
+            button.show()
+            row.addWidget(button)
+            path.textChanged.connect(show_name)
+            path.textChanged.connect(lambda *_: button.setText(tt("Change")))
+            show_name(path.text())
+            path.textChanged.connect(show_look)
+            show_look(path.text())
             read = lambda: {"path": path.text().strip()}  # noqa: E731
-        box.addLayout(row)
-        dialog.body.addWidget(main)
+        shell.row(tt("Color") if kind == "color" else tt("File"), row)
+        if kind == "image":
+            shell.filter_rows(backdrop=False)  # Shape: the picture's Frame filter
         per = ByBloom(kind, blooms, settings)
-        dialog.body.addWidget(per)
+        per.setStyleSheet(f"#{per.objectName()} {{ background: transparent; border: none; }}")  # flat under More
+        per.layout().setContentsMargins(0, 0, 0, 0)
+        shell.more_layout().addWidget(per)
+        shell.name(leaf_name() or (tt("Color") if kind == "color" else tt("Picture")))
+        shell.finish(["Another Color in Some Blooms" if kind == "color" else "Another Picture in Some Blooms"])
         dialog.yes = dialog.add_buttons(tr("Save"))
+        dialog.foot_edge(16)
         dialog.values = lambda: {**read(), **per.values()}
         dialog.by_bloom = per
         return dialog

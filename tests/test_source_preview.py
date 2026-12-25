@@ -161,7 +161,7 @@ def test_the_pop_ups_get_a_preview_card_that_follows_their_choices():
         for _ in range(5):
             app.processEvents()
         assert dialog.preview.accessibleName() == "Preview"
-        assert dialog.body.itemAt(1).widget() is not None or dialog.body.itemAt(1).layout() is not None
+        assert dialog.preview.parentWidget() is dialog.leaf_shell.left  # (0.8 flat) at the top of the leaf's well
         assert grab.shown and key in grab.shown[-1], type(dialog).__name__
         dialog.close()
     plain = WindowCaptureDialog({"title": "Notes", "process": "notes.exe"}, windows, False)
@@ -177,10 +177,10 @@ def test_the_pop_ups_get_a_preview_card_that_follows_their_choices():
     dialog.close()
 
 
-def test_the_camera_pop_up_stands_in_two_columns_when_the_screen_has_room(monkeypatch):
-    """(mockup 47) Picture and Device Mode left, Preview and Options right; one column on a narrow screen."""
+def test_the_camera_pop_up_is_the_flat_leaf_shape():
+    """(0.8 flat, Petal set 11) one shape for every leaf: the Preview and Name in the well, rows at the right, the rest
+    under More (it replaced mockup 47's two columns)."""
     app = _app()
-    from sprigcast.app import camera_dialog
     from sprigcast.app.camera_dialog import CameraDialog
     from sprigcast.sources.camera import CameraDevice
 
@@ -196,18 +196,14 @@ def test_the_camera_pop_up_stands_in_two_columns_when_the_screen_has_room(monkey
         def stop(self):
             pass
 
-    def height(roomy):
-        monkeypatch.setattr(camera_dialog, "_roomy", lambda parent: roomy)
-        dialog = CameraDialog([CameraDevice(index=0, name="Facecam", path="p1")], {}, grab=Grab())
-        dialog.show()
-        for _ in range(5):
-            app.processEvents()
-        size = dialog._card.width(), dialog._card.sizeHint().height()
-        dialog.close()
-        return size
-
-    stacked, beside = height(False), height(True)
-    assert beside[0] > stacked[0] and beside[1] < stacked[1] - 150
+    dialog = CameraDialog([CameraDevice(index=0, name="Facecam", path="p1")], {}, grab=Grab())
+    dialog.show()
+    for _ in range(5):
+        app.processEvents()
+    shell = dialog.leaf_shell
+    assert dialog.preview.parentWidget() is shell.left and shell.name_box is not None
+    assert shell.more_bar is not None and dialog.size.parentWidget() is not None
+    dialog.close()
 
 
 def test_the_pop_up_never_previews_a_camera_another_app_makes_a_virtual_camera_from():

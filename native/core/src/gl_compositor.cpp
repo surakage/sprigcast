@@ -149,6 +149,10 @@ struct Renderer {
     double lean_x = 0, lean_y = 0, lean_size = 0;
     // The face finder (gl_face_snap.h): the live bloom being drawn, and the sprig or bloom drawn into now.
     uint64_t face_scene = 0, face_parent = 0;
+    // Drawing only where the canvas changed (redraw.h): the boxes, and the canvas they are for (never what is drawn
+    // on the way there: a sprig's picture, a look's, the person finder's).
+    const std::vector<sc::Cut> *cuts = nullptr;
+    GLuint cut_fbo = 0, target_fbo = 0;
 
     Renderer(sc_device &d, const Snapshot &s, double t) : dev(d), snap(s), time(t) {}
 
@@ -320,7 +324,17 @@ struct Renderer {
         glUniform1f(p.where("blur_angle"), k.blur_more[1]);
         glUniform2f(p.where("blur_edge"), k.blur_more[2], k.blur_more[3]);
         glUniform4fv(p.where("blur_area"), 1, k.blur_area);
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        if (!cuts || target_fbo != cut_fbo) {
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            return;
+        }
+        glEnable(GL_SCISSOR_TEST);
+        for (const sc::Cut &cut : *cuts) {
+            if (!lean && !sc::cut_meets(cut, k.corners)) continue;
+            glScissor(cut.x0, cut.y0, cut.x1 - cut.x0, cut.y1 - cut.y0);  // (a canvas's top row is OpenGL's bottom one)
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
+        glDisable(GL_SCISSOR_TEST);
     }
 
     void draw_item(const sc_item &it, int canvas_w, int canvas_h) {
@@ -792,6 +806,7 @@ struct Renderer {
     void bind_target(GLuint fbo, int width, int height) {
         target_w = width;
         target_h = height;
+        target_fbo = fbo;
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glViewport(0, 0, width, height);
     }
@@ -950,7 +965,16 @@ struct Renderer {
                     const std::vector<sc_face_draw> *faces = nullptr) {
         bind_target(fbo, width, height);
         glClearColor(0, 0, 0, 0);
-        glClear(GL_COLOR_BUFFER_BIT);
+        if (cuts && fbo == cut_fbo) {
+            glEnable(GL_SCISSOR_TEST);
+            for (const sc::Cut &cut : *cuts) {
+                glScissor(cut.x0, cut.y0, cut.x1 - cut.x0, cut.y1 - cut.y0);
+                glClear(GL_COLOR_BUFFER_BIT);
+            }
+            glDisable(GL_SCISSOR_TEST);
+        } else {
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
         int i = first_shown(items, count, width, height);
         for (; i < count; ++i) {
             if (faces) draw_faces(*faces, i, width, height);
@@ -1175,7 +1199,10 @@ sc_device::~sc_device() {
     }
 }
 
-int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene_id, double time) {
+int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene_id, double time,
+                         sc::CanvasDrawn *last) {
+    const sc::CanvasDrawn was = last ? *last : sc::CanvasDrawn();
+    if (last) *last = sc::CanvasDrawn();  // nothing to build on until this drawing is done
     int ready = dev.prepare_compositor();
     if (ready != SC_OK) return ready;
     std::shared_ptr<const Snapshot> snap = dev.comp.snapshot;
@@ -1198,8 +1225,22 @@ int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint
     if (code != SC_OK) return code;
     code = r.draw_parts(scene, width, height, done, open, 0);
     if (code != SC_OK) return code;
+    sc::CanvasDrawn now = was;
+    std::vector<sc::Cut> cuts;
+    if (last && sc::cuts_since<Piece>(r, scene_id, scene, width, height, dev.comp.changed_at, dev.comp.all_changed_at,
+                                      dev.comp.frame, time, now, cuts)) {
+        r.cuts = &cuts;
+        r.cut_fbo = fbo;
+        ++dev.comp.cut_draws;
+        if (!dev.comp.cuts_said) {
+            dev.comp.cuts_said = true;
+            sc::log_line(SC_LOG_INFO, "engine: a canvas is drawn again only where something on it moves "
+                                      "(SPRIGCAST_WHOLE_REDRAWS=1 draws all of it)");
+        }
+    }
     r.draw_scene(scene, fbo, width, height);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (last) *last = now;
     return SC_OK;
 }
 
@@ -1228,6 +1269,7 @@ int sc::gl::render_move(sc_canvas &canvas, const sc::MovePlan &plan, double time
     static const Snapshot empty;
     std::shared_ptr<const Snapshot> snap = dev.comp.snapshot;
     set_compositor_state(dev);
+    canvas.drawn = sc::CanvasDrawn();
     Renderer r(dev, snap ? *snap : empty, time);
     int code = r.draw_lists();
     if (code != SC_OK) return code;
@@ -1357,6 +1399,7 @@ SC_API void sc_canvas_destroy(sc_canvas *canvas) {
 
 SC_API int sc_canvas_clear(sc_canvas *canvas, float r, float g, float b, float a) {
     return device_call(canvas ? canvas->device : nullptr, "sc_canvas_clear", [&]() -> int {
+        canvas->drawn = sc::CanvasDrawn();
         glBindFramebuffer(GL_FRAMEBUFFER, canvas->target.fbo);
         glViewport(0, 0, canvas->width, canvas->height);
         glClearColor(r, g, b, a);
@@ -1384,6 +1427,7 @@ SC_API int sc_canvas_draw_bgra(sc_canvas *canvas, const uint8_t *pixels, int wid
         static const Snapshot empty;
         set_compositor_state(dev);
         Renderer r(dev, empty, 0.0);
+        canvas->drawn = sc::CanvasDrawn();
         r.bind_target(canvas->target.fbo, canvas->width, canvas->height);
         Piece p;
         p.texture = picture.id;
@@ -1663,7 +1707,8 @@ SC_API int sc_snapshot_set(sc_device *device, const sc_snapshot *snapshot) {
 
 SC_API int sc_canvas_render(sc_canvas *canvas, uint64_t scene_id, double time) {
     return device_call(canvas ? canvas->device : nullptr, "sc_canvas_render", [&]() -> int {
-        return render_scene(*canvas->device, canvas->target.fbo, canvas->width, canvas->height, scene_id, time);
+        return render_scene(*canvas->device, canvas->target.fbo, canvas->width, canvas->height, scene_id, time,
+                            &canvas->drawn);
     });
 }
 
@@ -1675,6 +1720,18 @@ SC_API int sc_canvas_render_move(sc_canvas *canvas, const sc_move *move, double 
         if (!sc::move_plan(*move, plan, why))
             return fail(SC_ERR_ARGUMENT, std::string("sc_canvas_render_move: ") + why);
         return render_move(*canvas, plan, time, progress);
+    });
+}
+
+SC_API int sc_debug_frame(sc_device *device, const uint64_t *changed, int count, int all, uint64_t *cut_draws) {
+    return device_call(device, "sc_debug_frame", [&]() -> int {
+        if (count < 0 || (count > 0 && !changed)) return fail(SC_ERR_ARGUMENT, "sc_debug_frame: no ids");
+        auto &comp = device->comp;
+        ++comp.frame;
+        const std::vector<uint64_t> ids(changed, changed + count);
+        sc::note_changes(comp.changed_at, comp.all_changed_at, comp.frame, ids, all != 0);
+        if (cut_draws) *cut_draws = comp.cut_draws;
+        return SC_OK;
     });
 }
 

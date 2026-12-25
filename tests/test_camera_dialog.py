@@ -70,7 +70,7 @@ def test_dialog_keeps_a_cameras_own_choices(qapp):
                                  "mirror": True, "pause_off_screen": False})
     s = dialog.settings()
     assert (s["name"], s["width"], s["fps"], s["mirror"], s["pause_off_screen"]) == ("B", 1920, 60, True, False)
-    assert dialog.lighter.isVisibleTo(dialog)
+    assert not dialog.lighter.isHidden()  # (under More, folded or not)
     dialog.deleteLater()
 
 
