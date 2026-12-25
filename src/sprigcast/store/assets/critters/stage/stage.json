@@ -51,7 +51,7 @@
 
 "chandelord":{"size":[204,254],"foot":[96.0,267.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":220.4,"half":85.8},
 
-"chilipip":{"size":[244,256],"foot":[128.0,241.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":199.4,"half":57.2},
+"chilipip":{"size":[152,190],"foot":[74.3,170.6],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":159.6,"half":47.6},
 
 "chimecaller":{"size":[216,276],"foot":[112.0,263.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":217.4,"half":85.8},
 
@@ -239,11 +239,11 @@
 
 "rillnewt":{"size":[236,160],"foot":[120.0,177.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":137.4,"half":81.4},
 
-"salsalamander":{"size":[234,162],"foot":[118.0,145.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":114.4,"half":94.6},
+"salsalamander":{"size":[196,200],"foot":[82.3,178.6],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":164.6,"half":64.9},
 
 "saplimb":{"size":[226,294],"foot":[120.0,267.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":221.4,"half":68.2},
 
-"scovillisk":{"size":[260,268],"foot":[134.0,253.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":213.4,"half":72.6},
+"scovillisk":{"size":[232,254],"foot":[98.3,228.6],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":213.6,"half":73.3},
 
 "scriptula":{"size":[240,218],"foot":[108.0,201.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":154.4,"half":92.4},
 
