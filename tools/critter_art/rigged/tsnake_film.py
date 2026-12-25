@@ -217,6 +217,7 @@ def own_move(m, a, i):
         w = ez((i - 7) / 7)
         Pr, Xr = move(m, "run", 0)
         p, X = mix(p, Pr, w), mix(X, Xr, w)
+        X["along"] = -Xr["along"] * w  # the game mirrors the run, so its shift along the picture is mirrored too
         p["side"] = 1
         p["look"] = (-.6 * math.sin(pi * w) + Pr["look"][0] * w, 0)
         p["mouth"] = "open" if w > .6 else "shut"
