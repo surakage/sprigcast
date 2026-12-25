@@ -171,6 +171,7 @@ async function load(keepNote = false) {
     state.acorn = body.acorn || null;
     state.pond = body.pond || null;  // the viewer's own fish Dex (Pond Cast)
     state.saved = pouchOf("basket") > 0;
+    watchFight();
     loadPictures();
     state.loadedAt = Date.now();
     if (!keepNote) state.note = "";
@@ -723,6 +724,10 @@ function snippet(tab, title, ...children) {
 function drawHome(view, tabs) {
   const has_ = new Set(tabs.map(([id]) => id));
   if (state.schedule && state.schedule.next && !(state.snapshot.on || []).length) view.append(nextStreamCard());
+  if (inFight()) {
+    view.append(el("button", { type: "button", class: "section snippet", onclick: () => { state.play = "fight"; openTab("play"); } },
+      el("h2", {}, "Your Critter Is Fighting!", el("span", { class: "more" }, "›")), el("span", { class: "quiet" }, "Tap to pick its moves")));
+  }
   if (state.snapshot.catch) {
     view.append(snippet("play", "A Critter Is Out!", el("b", { class: "big" }, state.snapshot.catch.name),
       el("span", { class: "quiet" }, "Tap to throw a Basket")));
@@ -856,6 +861,7 @@ function nextStreamCard() {
 function playParts() {
   const on = new Set(state.snapshot.on || []);
   const parts = [];
+  if (inFight()) parts.push(["fight", "Fight"]);
   if (state.snapshot.catch) parts.push(["catch", "Catch"]);
   if (on.has("acorn_toss") && (state.throws || []).length) parts.push(["throw", "Throw"]);
   if (on.has("word_bloom") && state.snapshot.bloom) parts.push(["bloom", "Words"]);
@@ -864,6 +870,71 @@ function playParts() {
   if (on.has("wheel_puzzle") && state.snapshot.wheel) parts.push(["wheel", "Wheel"]);
   if (on.has("canopy_quiz") && state.snapshot.quiz) parts.push(["quiz", "Quiz"]);
   return parts;
+}
+
+// Critter fights (Chat Walkers): the snapshot names the Twitch viewers whose critters are fighting ("fight": {"in"});
+// only their pages ask for their own fight (GET /v1/fight), every few seconds while it lasts. SprigCast is a few
+// seconds away from this page, so a move button means "my critter's next move": it's used on this turn if the turn
+// is still open, or kept for the next one.
+
+const FIGHT_EVERY_MS = 4000;
+
+function inFight() {
+  const ids = (state.snapshot.fight || {}).in;
+  return Boolean(state.linked && Array.isArray(ids) && ids.includes(String(window.Twitch.ext.viewer.id || "")));
+}
+
+function watchFight() {
+  if (!inFight()) {
+    if (state.fight) { state.fight = null; state.fightMove = ""; }
+    return;
+  }
+  if (state.fightTimer) return;
+  const look = async () => {
+    state.fightTimer = 0;
+    if (!inFight()) { state.fight = null; state.fightMove = ""; draw(); return; }
+    try {
+      const fight = (await ask("/v1/fight")).fight || null;
+      if (!fight || !state.fight || fight.fight !== state.fight.fight || fight.turn !== state.fight.turn) state.fightMove = "";
+      const changed = JSON.stringify(fight) !== JSON.stringify(state.fight);
+      state.fight = fight;
+      if (changed) draw();
+    } catch { /* the next look tries again */ }
+    state.fightTimer = setTimeout(look, FIGHT_EVERY_MS);
+  };
+  state.fightTimer = setTimeout(look, 0);
+}
+
+function fighter(side, title) {
+  const hp = Math.max(0, Math.min(side.hp, side.most));
+  return el("div", { class: "fighter" },
+    el("div", { class: "fighter-top" }, el("span", {}, el("small", { class: "quiet" }, title), el("b", {}, side.name || "A critter")),
+      el("small", { class: "chip level" }, `Lv ${side.level}`)),
+    (side.types || []).length ? el("div", { class: "types" }, side.types.map(typeBadge)) : "",
+    el("div", { class: "health" }, el("div", { class: "bar" }, el("i", { style: `width:${Math.round((hp / Math.max(1, side.most)) * 100)}%` })),
+      el("b", {}, `${hp} / ${side.most}`)));
+}
+
+function drawFight(view) {
+  const f = state.fight;
+  if (!f) {
+    view.append(el("p", { class: "quiet" }, "Your critter is in a fight. Its moves show here in a moment."));
+    return;
+  }
+  const chosen = state.fightMove || f.picked || f.next;
+  view.append(section("Pick Its Next Move", el("div", { class: "move-buttons" }, f.moves.map(([name, type, kind, power]) =>
+    el("button", { type: "button", class: name === chosen ? "primary move picked" : "primary move", "aria-pressed": name === chosen ? "true" : "false",
+      onclick: () => {
+        state.fightMove = name;
+        act({ kind: "move", round: f.fight, move: name }, `${name}…`);
+      } },
+      el("b", {}, name),
+      el("span", { class: "move-kind" }, type === "Plain" ? "" : el("img", { src: `types/${String(type).toLowerCase()}.svg`, alt: type, title: type }),
+        el("small", {}, kind === "strike" ? `${MOVE_KINDS.strike} ${power}` : MOVE_KINDS[kind] || kind))))),
+    el("p", { class: "quiet small" }, chosen ? `${chosen} is picked. Tap another to change it.`
+      : "Free. It's used this turn if there's still time, or on the next one. Pick none and your critter chooses.")));
+  view.append(el("div", { class: "card hero live" }, el("small", { class: "title" }, `Turn ${f.turn}`),
+    fighter(f.you, "Your Critter"), el("div", { class: "versus" }, "against"), fighter(f.foe, "Its Foe")));
 }
 
 function drawPlay(view) {
@@ -876,7 +947,8 @@ function drawPlay(view) {
     }, title))));
   }
   if (!state.linked) view.append(shareButton("Share your Twitch ID to play along."));
-  if (state.play === "catch") drawCatch(view);
+  if (state.play === "fight") drawFight(view);
+  else if (state.play === "catch") drawCatch(view);
   else if (state.play === "throw") drawThrow(view);
   else if (state.play === "bloom") drawBloom(view);
   else if (state.play === "bingo") drawBingo(view);
@@ -1975,6 +2047,7 @@ async function start() {
   window.Twitch.ext.listen("broadcast", (_target, _type, message) => {
     try {
       state.snapshot = JSON.parse(message);
+      watchFight();
       draw();
     } catch {
       /* not one of ours */

@@ -26,6 +26,7 @@ A subscriber gets part of the points an act took back (extension_perks, the tier
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -103,6 +104,13 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
         return viewer_requests.request(key, name, str(act.get("id", "")), str(act.get("note", "")))
     if kind == "boost":
         return boost(act, found, key, name)
+    if kind == "move":  # a move button in a critter fight: free, the same as typing the move's number in chat
+        if "chat_walkers" not in found:
+            return "Chat Walkers isn't on right now."
+        from sprigcast import walker_arena
+
+        return str(walker_arena.extension_move(walker_arena.ARENA, key, str(act.get("round", "")),
+                                               str(act.get("move", "")), time.monotonic()))[:60]
     part = PART_OF.get(kind)
     if part is None:
         return ""

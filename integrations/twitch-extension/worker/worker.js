@@ -40,12 +40,13 @@
 //                            points ({"rank", "score", "points"}) and level when they shared their id
 //   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared);
 //                            {"num", "starter": true}: pick their starter critter, one of the snapshot's "starters"
-//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish" | "wheel" | "answer", ...}: a viewer's act
+//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish" | "wheel" | "answer" | "move", ...}: a viewer's act
 //                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
 //                            "drawing" (Doodle Patch) also carries "picture", a data URL of the viewer's drawing (WebP
 //                            or PNG, at most MAX_DRAWING): kept under its own key, never in the act row, and taken
 //                            by SprigCast with GET /v1/drawing (or let go after DRAWING_KEEP_MS)
 //   GET  /v1/told            the answer to the viewer's last act ({"text", "at"} or null)
+//   GET  /v1/fight           the viewer's own critter fight now, for the move buttons ({"fight": {...} or null})
 //   GET  /v1/pictures        the streamer's own throwables' small pictures ({"throws": {...}}), unless Acorn Toss is hidden
 //
 // Kept per channel (one Durable Object each): the snapshot, what the streamer hides, what's on in their SprigCast, viewers' Twitch ids + names + caught critters,
@@ -55,6 +56,7 @@
 // Secrets: EXT_SECRET (the extension's base64 secret), EXT_CLIENT_ID, EXT_OWNER_ID (the developer's Twitch id).
 
 export const MAX_SNAPSHOT = 4096;
+export const FIGHT_FRESH_MS = 30000;  // a viewer's fight row older than this is over (SprigCast closed, or went off line)
 export const MAX_KEEPERS = 5000;
 export const MAX_PICKS = 200;
 export const MAX_COMMANDS = 4096;
@@ -202,7 +204,7 @@ export function without(text, hide) {
   if (hide.includes("wheel_puzzle")) delete shown.wheel;
   if (hide.includes("pond_cast")) delete shown.pond;
   if (hide.includes("canopy_quiz")) delete shown.quiz;
-  if (hide.includes("chat_walkers")) delete shown.starters;
+  if (hide.includes("chat_walkers")) { delete shown.starters; delete shown.fight; }
   return JSON.stringify(shown);
 }
 
@@ -329,6 +331,46 @@ export class ChannelData {
     }
     if (drops.length) await this.storage.delete(drops);
     if (Object.keys(puts).length) await this.storage.put(puts);
+  }
+
+  // A viewer's critter fight (Chat Walkers' move buttons), one key each, with when it came: {"fight", "turn", "you" and
+  // "foe": {name, level, types, hp, most}, "picked", "next", "moves": [[name, type, kind, power]]}; null drops it
+  async mergeFights(viewers, now = Date.now()) {
+    const puts = {};
+    const drops = [];
+    const count = (n) => Number.isInteger(n) && n >= 0 && n <= 1e9;
+    const word = (w) => typeof w === "string" && /^[a-z0-9 '_-]{1,30}$/i.test(w);
+    const name = (w) => String(w || "").replace(/[\u0000-\u001f<>]/g, " ").trim().slice(0, 25);
+    const side = (f) => (f && typeof f === "object" && count(f.level) && count(f.hp) && count(f.most)
+      ? { name: name(f.name), level: f.level, types: (Array.isArray(f.types) ? f.types : []).filter(word).slice(0, 2),
+          hp: f.hp, most: Math.max(1, f.most) } : null);
+    for (const [id, row] of Object.entries(viewers || {}).slice(0, 200)) {
+      if (!/^\d{1,20}$/.test(id)) continue;
+      if (row === null) { drops.push(`fight:${id}`); continue; }
+      if (!row || typeof row !== "object" || !/^[0-9-]{1,24}$/.test(String(row.fight))) continue;
+      const you = side(row.you);
+      const foe = side(row.foe);
+      const moves = (Array.isArray(row.moves) ? row.moves : []).slice(0, 4)
+        .filter((m) => Array.isArray(m) && m.length === 4 && word(m[0]) && word(m[1]) && word(m[2]) && count(m[3]));
+      if (!you || !foe || !moves.length) continue;
+      puts[`fight:${id}`] = { fight: String(row.fight), turn: count(row.turn) ? row.turn : 0, you, foe, moves,
+                              picked: word(row.picked) ? row.picked : "", next: word(row.next) ? row.next : "", at: now };
+    }
+    if (drops.length) await this.storage.delete(drops);
+    if (Object.keys(puts).length) await this.storage.put(puts);
+  }
+
+  // The viewer's fight, while it is fresh (SprigCast sends it every few seconds; one it stopped sending is over)
+  async fight(userId, now = Date.now()) {
+    if ((await this.hidden()).includes("chat_walkers")) return null;
+    const row = await this.storage.get(`fight:${userId}`);
+    if (!row) return null;
+    if (now - row.at > FIGHT_FRESH_MS) {
+      await this.storage.delete(`fight:${userId}`);
+      return null;
+    }
+    const { at, ...shown } = row;
+    return shown;
   }
 
   // Pond Cast's part of each viewer, one key each: their fish Dex {"v": caught numbers as hex, "n", "of", "best": [number, cm]}
@@ -513,7 +555,7 @@ export class ChannelData {
     const part = kind === "boost" ? (BOOST_PARTS.includes(body.part) ? body.part : "")
       : { punish: "punishments", catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
           guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss", drawing: "doodle_patch",
-          wheel: "wheel_puzzle", answer: "canopy_quiz" }[kind];
+          wheel: "wheel_puzzle", answer: "canopy_quiz", move: "chat_walkers" }[kind];
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
     const last = (await this.storage.get("actAt")) || {};
@@ -606,6 +648,11 @@ export class ChannelData {
         row.text = short(body.text, 60);
         if (!row.text) return "type your answer";
       }
+    } else if (kind === "move") {  // a move button in a critter fight: free (SprigCast checks the fight and the move)
+      if (bits) return "that one is free";
+      row.round = short(body.round, 24).replace(/[^0-9-]/g, "");
+      row.move = short(body.move, 30);
+      if (!row.round || !/^[a-z0-9 '_-]{1,30}$/i.test(row.move)) return "pick a move";
     } else if (kind === "guess") {
       row.word = short(body.word, 20).toLowerCase().replace(/[^a-z]/g, "");
       if (!row.word) return "type a word";
@@ -774,6 +821,7 @@ export class Channel {
       await this.data.mergeAcorn(body.acorn);
       await this.data.mergePond(body.pond);
       await this.data.mergePartners(body.partners);
+      await this.data.mergeFights(body.fights, now);
       await this.data.mergeQuiz(body.quiz);
       return reply({ ok: true });
     }
@@ -797,6 +845,7 @@ export class Channel {
       await this.forgetLater(now);
       return reply({ ok: true });
     }
+    if (op === "fight") return reply({ fight: await this.data.fight(body.user, now) });
     if (op === "told") {
       if (body.user) return reply({ told: await this.data.told(body.user) });
       await this.data.setTold(body.told, now);
@@ -954,7 +1003,8 @@ export default {
       if (path === "/v1/schedule") return ask(who.stub, "schedule", { schedule: body });
       if (path === "/v1/points") return ask(who.stub, "points", { viewers: body.viewers || {}, levels: body.levels || {},
                                                                      acorn: body.acorn || {}, pond: body.pond || {},
-                                                                     partners: body.partners || {}, quiz: body.quiz || {} });
+                                                                     partners: body.partners || {}, quiz: body.quiz || {},
+                                                                     fights: body.fights || {} });
       return ask(who.stub, "journals", { keepers: body.keepers || {} });
     }
 
@@ -971,12 +1021,13 @@ export default {
       }
       return ask(who.stub, "told", { told: body.told || {} });
     }
-    if (path === "/v1/act" || path === "/v1/told") {
+    if (path === "/v1/act" || path === "/v1/told" || path === "/v1/fight") {
       const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
       if (!claims) return reply({ error: "not signed by Twitch" }, 401);
       if (!claims.user_id) return reply({ error: "share your Twitch ID first" }, 403);
       const stub = channelStub(env, claims.channel_id);
       if (path === "/v1/told") return ask(stub, "told", { user: claims.user_id });
+      if (path === "/v1/fight") return ask(stub, "fight", { user: claims.user_id });
       const text = await request.text();
       // never read past MAX_ACT_READ (the extension never sends that); a drawing too big for MAX_DRAWING goes
       // on to act(), so Bits already used for it end as a saved turn and are never lost here

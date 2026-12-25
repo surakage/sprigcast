@@ -198,6 +198,7 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
     for key, kind in (("punish", "punishments"), ("stream", "break_guard"), ("catch", "critter_catch"),
                       ("bloom", "word_bloom"), ("storm", "acorn_toss"), ("bingo", "critter_bingo"),
                       ("acorn", "acorn_toss"), ("pond", "pond_cast"), ("starters", "chat_walkers"),
+                      ("fight", "chat_walkers"),
                       ("draw", "doodle_patch"), ("wheel", "wheel_puzzle"), ("quiz", "canopy_quiz")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
@@ -224,6 +225,42 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
 
 POND_PER_ROUND = 200
 PARTNERS_EVERY_S = 15.0  # a partner's XP moves with every chat line: its bar is sent this often at most
+
+
+FIGHTERS_SHOWN = 60  # at most this many Twitch viewers get move buttons in one fight (a huge royale's rest use chat)
+
+
+def fight_views(now: float) -> dict[str, dict]:
+    """{Twitch id: that viewer's fight now (walker_arena.fight_view, trimmed)} for each whose critter is fighting.
+    On the UI thread only: the arena isn't thread-safe. The link is seconds behind the arena, so the page treats a
+    tap as "my critter's next move" and the turn's seconds as a hint."""
+    from sprigcast import walker_arena
+
+    arena = walker_arena.ARENA
+    out: dict[str, dict] = {}
+    for bout in list(getattr(arena, "bouts", None) or []):
+        for key in (bout.get("a"), bout.get("b")):
+            place, _, uid = str(key or "").partition(":")
+            if place != "twitch" or not uid.isdigit() or uid in out or len(out) >= FIGHTERS_SHOWN:
+                continue
+            view = walker_arena.fight_view(arena, str(key), now)
+            if view is None:
+                continue
+            fight = str(view.get("fight") or str(view.get("round", "")).rsplit("-", 1)[0])[:24]
+            out[uid] = {"fight": fight, "turn": int(view.get("turn") or 0),
+                        "you": _fighter(view.get("you")), "foe": _fighter(view.get("foe")),
+                        "picked": str(view.get("picked") or "")[:30], "next": str(view.get("next") or "")[:30],
+                        "moves": [[str(m.get("name", ""))[:30], str(m.get("type", "Plain"))[:12],
+                                   str(m.get("kind", "strike"))[:12], int(m.get("power") or 0)]
+                                  for m in (view.get("moves") or [])[:4]]}
+    return out
+
+
+def _fighter(side: Any) -> dict:
+    side = side if isinstance(side, dict) else {}
+    return {"name": str(side.get("name", ""))[:25], "level": int(side.get("level") or 0),
+            "types": [str(t)[:12] for t in (side.get("types") or [])[:2]],
+            "hp": max(0, int(side.get("hp") or 0)), "most": max(1, int(side.get("most") or 1))}
 
 
 def partner_views() -> dict[str, dict]:
@@ -449,6 +486,7 @@ class Link:
         self._last_quiz: dict[str, list[int]] = {}  # each viewer's Canopy Quiz place as last sent
         self._last_partners: dict[str, dict] = {}  # each viewer's partner critter as last sent (Starter Critters)
         self._partners_at = float("-inf")
+        self._last_fights: dict[str, dict] = {}  # each fighting viewer's fight as last sent (move buttons)
         self._last_commands = ""
         self._last_ranks: dict[str, list[int]] = {}
         self._last_levels: dict[str, list[int]] = {}
@@ -652,6 +690,13 @@ class Link:
                 if changed:
                     self._last_partners = {**self._last_partners, **changed}
                     jobs.append(("/v1/points", {"viewers": {}, "partners": changed}, "POST"))
+            fights = (live or {}).get("fights")
+            if fights is not None:  # each fighting viewer's own fight (move buttons); None once it's over
+                changed = {uid: row for uid, row in fights.items() if self._last_fights.get(uid) != row}
+                changed.update({uid: None for uid in self._last_fights if uid not in fights})
+                if changed:
+                    self._last_fights = dict(fights)
+                    jobs.append(("/v1/points", {"viewers": {}, "fights": changed}, "POST"))
             quiz = (live or {}).get("quiz_viewers")
             if quiz is not None:  # Canopy Quiz: each Twitch viewer's own place this game and this month
                 changed = self._changed(quiz, self._last_quiz, [0] * 4, RANKS_PER_ROUND)
@@ -708,6 +753,7 @@ class Link:
         self._last_pond = {}
         self._last_quiz = {}
         self._last_partners, self._partners_at = {}, float("-inf")
+        self._last_fights = {}
         from sprigcast import acorn_extras
 
         acorn_extras.mark_all()
@@ -905,6 +951,14 @@ def live_parts(found: dict[str, dict]) -> dict:
             picks = list(g.picks)
         cost = int(settings.get("raid_pick_cost", 500) or 500) if settings.get("viewer_raid_picks", False) else None
         out["stream"] = stream_view(guard, picks, cost, now_mono, now_wall)
+    if "chat_walkers" in found:  # whose critters are fighting now: their pages show move buttons
+        try:
+            out["fights"] = fight_views(now_mono)
+        except Exception:  # noqa: BLE001 (a fight changed shape under us: the next round reads it again)
+            log.info("twitch extension: the fights couldn't be read", exc_info=True)
+            out["fights"] = {}
+        if out["fights"]:
+            out["fight"] = {"in": sorted(out["fights"])}  # (in the snapshot: only these pages ask for their fight)
     if "critter_catch" in found and (c := _loaded("critter_catch")) is not None:
         settings = {**c.CritterCatchSource.defaults, **found["critter_catch"]}
         if settings.get("extension_button", True) and (view := c.extension_view(now_mono, now_wall, settings)) is not None:

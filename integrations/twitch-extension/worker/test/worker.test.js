@@ -499,6 +499,22 @@ test("a viewer picks one starter critter once, sees their own partner, and trigg
                 8: { ...partner, type: "<b>", stats: [1, 2], bond: -1, touch: 5 } } } });
   assert.deepEqual((await state("7")).partner, { ...partner, ...battle });
   assert.deepEqual((await state("8")).partner, partner);
+  // a fighting viewer's own fight: asked for alone, dropped when SprigCast says it's over, and a move goes on free
+  const fight = { fight: "1234-1", turn: 2, you: { name: "fern", level: 12, types: ["Ember"], hp: 30, most: 55 },
+                  foe: { name: "<b>moth", level: 14, types: ["Moss", "Stone"], hp: 41, most: 60 }, picked: "", next: "Tackle",
+                  moves: [["Tackle", "Plain", "strike", 40], ["Ember Nip", "Ember", "strike", 45]] };
+  await call(env, "/v1/points", { method: "POST", token: sprig, body: { viewers: {}, fights: { 7: fight, 8: { fight: "x" } } } });
+  const fightOf = async (id) => (await (await call(env, "/v1/fight", { token: await jwt({ role: "viewer", user_id: id }) })).json()).fight;
+  assert.deepEqual(await fightOf("7"), { ...fight, foe: { ...fight.foe, name: "b moth" } });
+  assert.equal(await fightOf("8"), null);
+  const wren = await jwt({ role: "viewer", user_id: "10" });
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: wren, body: { kind: "move", round: "1234-1", move: "<i>" } })).status, 409);
+  await call(env, "/v1/points", { method: "POST", token: sprig, body: { viewers: {}, fights: { 7: null } } });
+  assert.equal(await fightOf("7"), null);
+  const lark = await jwt({ role: "viewer", user_id: "11" });
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: lark, body: { kind: "move", round: "1234-1", move: "Ember Nip" } })).status, 200);
+  assert.deepEqual((await (await call(env, "/v1/picks", { token: sprig })).json()).acts.map((a) => [a.kind, a.round, a.move]),
+    [["move", "1234-1", "Ember Nip"]]);
   // Send Partner is free: it goes to SprigCast marked, and Bits can't be spent on it
   const moth = await jwt({ role: "viewer", user_id: "9" });
   assert.equal((await call(env, "/v1/act", { method: "POST", token: moth, body: { kind: "catch", partner: true } })).status, 200);

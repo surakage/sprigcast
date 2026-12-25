@@ -607,3 +607,35 @@ def test_walker_words_list_only_what_is_on():
     assert rows["royale"][3] == 50 and "duel" in rows and "critter" in rows and "walker" not in rows
     assert "royale" not in {r[0] for r in ext.walker_commands({"royale": False, "viewer_royale": True})}
     assert "wins" not in {r[0] for r in ext.walker_commands({"chat_replies": False})}
+
+
+def test_fighting_viewers_get_their_own_fight_and_a_move_button_plays_as_chat(monkeypatch):
+    from sprigcast import extension_acts, walker_arena
+
+    view = {"round": "1234-1-3", "fight": "1234-1", "turn": 4, "pick_s": 2.0, "picked": "", "next": "Tackle",
+            "you": {"name": "fern", "level": 12, "types": ["Ember"], "hp": 30, "most": 55},
+            "foe": {"name": "moth", "level": 14, "types": ["Moss", "Stone"], "hp": 41, "most": 60},
+            "moves": [{"number": 1, "name": "Tackle", "type": "Plain", "kind": "strike", "power": 40}]}
+    monkeypatch.setattr(walker_arena.ARENA, "bouts", [{"a": "twitch:7", "b": "kick:9"}, {"a": "twitch:x", "b": "twitch:8"}])
+    monkeypatch.setattr(walker_arena, "fight_view", lambda arena, key, now: view if key == "twitch:7" else None)
+    fights = ext.fight_views(0.0)
+    assert fights == {"7": {"fight": "1234-1", "turn": 4, "you": view["you"], "foe": view["foe"], "picked": "",
+                            "next": "Tackle", "moves": [["Tackle", "Plain", "strike", 40]]}}
+    monkeypatch.setattr(ext.community, "account_file", lambda name: name)
+    monkeypatch.setattr(ext.community, "load_json", lambda path: {})
+    monkeypatch.setattr(ext, "partner_views", dict)
+    link = ext.Link()
+    live = {"fights": fights, "fight": {"in": ["7"]}}
+    assert json.loads(ext.snapshot({"chat_walkers"}, {}, {}, live))["fight"] == {"in": ["7"]}
+    sent = [job for job in link.jobs({"chat_walkers"}, {}, True, False, live) if job[0] == "/v1/points" and "fights" in job[1]]
+    assert sent[0][1]["fights"] == fights
+    assert not [j for j in link.jobs({"chat_walkers"}, {}, True, False, live) if j[0] == "/v1/points" and "fights" in j[1]]
+    over = [j for j in link.jobs({"chat_walkers"}, {}, True, False, {"fights": {}}) if j[0] == "/v1/points" and "fights" in j[1]]
+    assert over[0][1]["fights"] == {"7": None}  # the fight ended: the helper drops the row
+    seen = []
+    monkeypatch.setattr(walker_arena, "extension_move",
+                        lambda arena, key, fight, move, now: seen.append((key, fight, move)) or f"{move} is next!")
+    act = {"user": "7", "name": "fern", "kind": "move", "round": "1234-1", "move": "Tackle"}
+    assert extension_acts.handle([act], {"chat_walkers": {}}) == {"7": "Tackle is next!"}
+    assert seen == [("twitch:7", "1234-1", "Tackle")]
+    assert extension_acts.handle([act], {}) == {"7": "Chat Walkers isn't on right now."}

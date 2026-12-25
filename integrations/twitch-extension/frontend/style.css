@@ -588,3 +588,20 @@ body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
 .health .bar { flex: 1 1 auto; margin: 0; }
 .health b { flex: none; font-size: 12px; white-space: nowrap; }
 .hero .primary + small { display: block; margin-top: 6px; }
+
+/* a critter fight: the two sides with their health, and the viewer's moves as raised buttons (two a row) */
+.fighter { margin-top: 6px; }
+.fighter-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fighter-top span { min-width: 0; }
+.fighter-top span small { display: block; }
+.fighter-top span b { display: block; font-size: 18px; overflow-wrap: anywhere; }
+.fighter-top .chip.level { flex: none; margin: 0; }
+.fighter .types { margin-top: 4px; }
+.fighter .health { margin-top: 6px; }
+.versus { margin: 8px 0 0; padding-top: 6px; border-top: 1px solid var(--line); font-size: 11px; font-weight: 800; color: var(--quiet); text-transform: uppercase; letter-spacing: 0.4px; }
+.move-buttons { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.move-buttons .move { display: block; margin: 0; padding: 8px 6px; min-height: 56px; text-align: center; }
+.move-buttons .move b { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.move-buttons .move .move-kind { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; font-weight: 800; }
+.move-buttons .move .move-kind img { width: 16px; height: 16px; }
+.move-buttons .move.picked { outline: 3px solid var(--bright); outline-offset: -3px; }
