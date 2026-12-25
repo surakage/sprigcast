@@ -26,6 +26,8 @@ class Person:
     place: str = ""  # "1st", "2nd"...
     crown: bool = False
     open: bool = False  # a place not taken yet
+    tag: str = ""  # (plan part 5, user 2026-12-25) a small chip over the medal's foot: a partner critter's "Lv 23"
+    touch: str = ""  # the partner's bond touch on that chip: "sparkle", "trail" or "glow" (partners.BOND_TOUCHES)
 
 
 def partner_picture(name: str, place: str = "twitch") -> str:
