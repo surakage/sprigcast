@@ -19,7 +19,7 @@ pop-up opens, no timers of its own; More's rows are made with the rest but stay 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import settings_parts, theme
 from sprigcast.app.card import section
@@ -350,6 +350,10 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     column.setSpacing(14)
     dialog.step_cards = {}
     tab_names = dict(getattr(cls, "step_tabs", None) or {})  # (user 2026-12-23 "Tabs for long pages only")
+    if not tab_names and sum(1 for title, _m in steps if title != MORE_TITLE) >= 2:
+        # (user 2026-12-25 "when it is numbered only show that section ... use the numbers as tabs so that the
+        # plugin settings is not long") every numbered pop-up: the Steps list picks the one step shown
+        tab_names = {title: title for title, _m in steps if title != MORE_TITLE}
     tabbed: list[tuple[str, QWidget]] = []
     n = 0
     for title, members in steps:
@@ -377,6 +381,12 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             inner.addWidget(_row(dialog, key, made[key], _label))
         if colours:
             inner.addWidget(_colour_row(dialog, colours, made, _label))
+        # (Petal 12-25) a step's drop-downs share one width (Beauty and Behind the Fruit were narrower than Filter)
+        picks = [made[k] for k in members if isinstance(made.get(k), QComboBox) and k not in grouped]
+        if len(picks) > 1:
+            widest = max(pick.sizeHint().width() for pick in picks)
+            for pick in picks:
+                pick.setMinimumWidth(widest)
         if more:
             if dialog.extras is not None:  # Font File: a card plugin's own font from a file
                 from PySide6.QtWidgets import QFrame
@@ -514,13 +524,13 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     _logo(row, key)
     hint = (getattr(dialog._cls, "hints", None) or {}).get(key)
     if hint:  # (Petal) a short grey line under a box that needs one: inside a stacked row, else just under it
-        words = QLabel(tt(hint))
+        words = QLabel(tr(hint))  # (Petal 12-25) a hint is a sentence: sentence case, not Title Case
         words.setWordWrap(True)
         words.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; background: transparent;")
         if isinstance(row.layout(), QVBoxLayout):
             row.layout().addWidget(words)
         else:
-            words.setContentsMargins(14, 0, 12, 0)
+            words.setContentsMargins(2, 0, 12, 0)  # (Petal 12-25) on the labels' left edge
             holder = QWidget()
             stack = QVBoxLayout(holder)
             stack.setContentsMargins(0, 0, 0, 0)

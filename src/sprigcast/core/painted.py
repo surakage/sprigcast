@@ -14,9 +14,13 @@ recording's encoder into dropping frames. So:
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 _FONTS_LOADED: list[str] = []
 
@@ -86,10 +90,25 @@ def art(path: Path, width: float, height: float):
     return image
 
 
+_AT_REST: dict[str, Callable[[], None]] = {}
+
+
+def at_rest(name: str, let_go: Callable[[], None]) -> None:
+    """let_go() is called with forget_art: a cache of pictures that are made again when they're needed. One for each
+    name, so a plugin that is loaded again takes its old one's place. Called on the window's thread."""
+    _AT_REST[name] = let_go
+
+
 def forget_art() -> None:
-    """Let the cached art go (when the show ends); it's drawn again the next time it's needed."""
+    """Let the cached art go (when the show ends, a minute after a bloom switch with nothing going out); it's drawn
+    again the next time it's needed."""
     _ART.clear()
     _SVG.clear()
+    for name, let_go in list(_AT_REST.items()):
+        try:
+            let_go()
+        except Exception as exc:  # noqa: BLE001 (a plugin's: the others still let go of theirs)
+            log.warning("%s couldn't let go of its pictures: %s", name, exc)
 
 
 def draw(p, path: Path, rect, sharp_at: float = 1.0) -> None:

@@ -133,13 +133,42 @@ void take_videos(sc_engine &e, const std::vector<std::pair<uint64_t, std::shared
     }
 }
 
+// Sources that have rested long enough for their picture to leave the card (sc_engine_source_rest); their copy waits in
+// e.rests. One with no copy (a photo doesn't pack) or drawn some other way keeps its picture. Under e.state.
+std::vector<uint64_t> rested_long(sc_engine &e, int64_t now) {
+    std::vector<uint64_t> out;
+    for (auto found = e.rests.begin(); found != e.rests.end();) {
+        const uint64_t id = found->first;
+        Rest &rest = found->second;
+        if (rest.gone || now < rest.until) {
+            ++found;
+            continue;
+        }
+        const auto kept = e.kept_sources.find(id);
+        const bool other = e.uploads.count(id) || e.draws.count(id) || e.kept_draws.count(id) || e.medias.count(id) ||
+                           e.visuals.count(id) || e.shareds.count(id);
+        if (other || (kept == e.kept_sources.end() && !rest.pic.held())) {
+            found = e.rests.erase(found);
+            continue;
+        }
+        if (kept != e.kept_sources.end()) {
+            rest.pic = std::move(kept->second);
+            e.kept_sources.erase(kept);
+        }
+        rest.gone = true;
+        out.push_back(id);
+        ++found;
+    }
+    return out;
+}
+
 // Pictures and drawing lists from Python, marquees that slid on, and new looks and masks. `used` gets the pictures'
 // memory back, for Python's next ones.
 void take_pictures(sc_engine &e, std::unordered_map<uint64_t, Pic> &uploads,
                    std::unordered_map<uint64_t, DrawList> &draws,
                    std::unordered_map<uint64_t, LookData> &looks, std::unordered_map<uint64_t, MaskData> &masks,
                    int64_t now, std::unordered_set<uint64_t> &changed,
-                   std::vector<std::pair<uint64_t, std::vector<uint8_t>>> &used) {
+                   std::vector<std::pair<uint64_t, Pic>> &used) {
     for (auto &[id, pic] : uploads) {
         at_source(e, "uploading a picture from Python", id);
         check(sc_source_upload(e.dev, id, pic.data.data(), &pic.how));
@@ -150,7 +179,7 @@ void take_pictures(sc_engine &e, std::unordered_map<uint64_t, Pic> &uploads,
             e.kept_sources[id] = std::move(pic);
         } else {
             e.kept_sources.erase(id);
-            used.emplace_back(id, std::move(pic.data));
+            used.emplace_back(id, std::move(pic));
         }
     }
     // Sources drawn from a list (after the pictures above, which the lists use).

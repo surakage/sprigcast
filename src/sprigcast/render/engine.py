@@ -2295,6 +2295,8 @@ class Engine:
                     if source.kind == "camera":
                         self._camera_back(source_id, now)
                     self._failing.pop(source_id, None)  # asked for a picture straight away
+                    if self._native is not None:
+                        self._native.shown_again(source_id)  # the picture it had (_sleep_now), before any new one
                     self._safely(source_id, source, "wake", source.wake)
                     self._woke += 1
                     waking_spent += time.perf_counter() - began
@@ -2316,14 +2318,19 @@ class Engine:
         if source.kind == "camera":
             self._slept_at[source_id] = time.perf_counter() if now is None else now
         self._safely(source_id, source, "sleep", source.sleep)
-        if not getattr(source, "keeps_picture", False):
+        native = self._native
+        if native is not None and os.environ.get("SPRIGCAST_KEEP_ASLEEP_PICTURES") == "1":
+            native = None
+        if getattr(source, "keeps_picture", False):
+            if native is not None:
+                native.rest(source_id)
+        else:
             if source_id in getattr(compositor, "textures", {}):
                 self._had_picture.add(source_id)
             else:
                 self._had_picture.discard(source_id)
             compositor.forget(source_id)
-            native = self._native
-            if native is not None and os.environ.get("SPRIGCAST_KEEP_ASLEEP_PICTURES") != "1":
+            if native is not None:
                 native.forget_asleep(source_id)
 
     # Lifecycle safety ---------------------------------------------------------------------------------
