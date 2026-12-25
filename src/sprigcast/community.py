@@ -101,13 +101,21 @@ def keep_copy(path: Path | None) -> bool:
     if path is None:
         return True
     try:
-        copy = path.with_name(f"{path.name}.before-season-{SEASON}")
-        if path.exists() and not copy.exists():
-            raw = path.read_bytes()
-            tmp = copy.with_name(copy.name + ".tmp")
-            tmp.write_bytes(raw)
-            tmp.replace(copy)
-        return not path.exists() or copy.stat().st_size == path.stat().st_size
+        if not path.exists():
+            return True
+        raw = path.read_bytes()
+        for mark in ("", "-b", "-c", "-d", "-e"):
+            # (a copy is there already with other bytes: someone went back to an older build, played, and updated
+            # again; this one goes beside it under the next free name)
+            copy = path.with_name(f"{path.name}.before-season-{SEASON}{mark}")
+            if not copy.exists():
+                tmp = copy.with_name(copy.name + ".tmp")
+                tmp.write_bytes(raw)
+                tmp.replace(copy)  # (swapped in whole: a copy that exists is complete)
+                return True
+            if copy.read_bytes() == raw:
+                return True
+        return True  # five copies already: the first ones hold what mattered
     except OSError:
         log.warning("community plugin: a copy of a file starting over couldn't be kept; it is left as it is for now")
         return False

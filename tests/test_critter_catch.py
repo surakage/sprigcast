@@ -1482,3 +1482,12 @@ def test_no_copy_no_wipe(cc, tmp_path, monkeypatch):
     assert "twitch:12" in json.loads(mates.read_text("utf-8"))["viewers"] and "season" not in mates.read_text("utf-8")
     monkeypatch.undo()
     assert cc.Journal(path).keepers == {} and (tmp_path / "critter-catch.json.before-season-2").exists()
+
+    # back on an older build for a while (it saves without "season"), then updated again: a second copy beside the first
+    again = {"keepers": {"twitch:11": {"name": "Fern", "v": "e", "g": "", "catches": 3, "month": 3}}}
+    community.save_json(path, again)
+    journal = cc.Journal(path)
+    assert journal.keepers == {} and journal.path == path
+    assert json.loads((tmp_path / "critter-catch.json.before-season-2").read_text("utf-8")) == old
+    assert json.loads((tmp_path / "critter-catch.json.before-season-2-b").read_text("utf-8")) == again
+    assert json.loads(path.read_text("utf-8"))["season"] == community.SEASON
