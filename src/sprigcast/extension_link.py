@@ -224,6 +224,7 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
 
 
 POND_PER_ROUND = 200
+PARTNERS_ROUND_BYTES = 48 * 1024  # of partner cards in one call (the helper takes 64 KB; the rest go next round)
 PARTNERS_EVERY_S = 15.0  # a partner's XP moves with every chat line: its bar is sent this often at most
 
 
@@ -687,8 +688,14 @@ class Link:
                     views = partner_views()
                 except Exception:  # noqa: BLE001 (the record changed under us: the next round reads it again)
                     views = self._last_partners
-                changed = dict(list((uid, row) for uid, row in views.items()
-                                    if self._last_partners.get(uid) != row)[:POND_PER_ROUND])
+                changed, size = {}, 0  # a card with its moves is up to 800 bytes: a round's rows fit one call
+                for uid, row in views.items():
+                    if self._last_partners.get(uid) == row:
+                        continue
+                    size += len(json.dumps(row, separators=(",", ":"))) + len(uid) + 4
+                    if size > PARTNERS_ROUND_BYTES or len(changed) >= POND_PER_ROUND:
+                        break
+                    changed[uid] = row
                 if changed:
                     self._last_partners = {**self._last_partners, **changed}
                     jobs.append(("/v1/points", {"viewers": {}, "partners": changed}, "POST"))

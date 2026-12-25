@@ -640,3 +640,33 @@ def test_fighting_viewers_get_their_own_fight_and_a_move_button_plays_as_chat(mo
     assert extension_acts.handle([act], {"chat_walkers": {}}) == {"7": "Tackle is next!"}
     assert seen == [("twitch:7", "1234-1", "Tackle")]
     assert extension_acts.handle([act], {}) == {"7": "Chat Walkers isn't on right now."}
+
+
+def test_swapping_a_partners_move_from_the_extension_is_checked_by_sprigcast(monkeypatch):
+    from sprigcast import extension_acts, partners
+
+    seen = []
+    monkeypatch.setattr(partners, "swap", lambda key, out, new: seen.append((key, out, new)) or "Vine Whip is in for Tackle!")
+    ext.LINK._partners_at = 123.0
+    act = {"user": "7", "name": "fern", "kind": "swap", "out": "Tackle", "in": "Vine Whip"}
+    assert extension_acts.handle([act], {"chat_walkers": {}}) == {"7": "Vine Whip is in for Tackle!"}
+    assert seen == [("twitch:7", "Tackle", "Vine Whip")]
+    assert ext.LINK._partners_at == float("-inf")  # their card goes again with the next round
+    assert extension_acts.handle([act], {}) == {"7": "Chat Walkers isn't on right now."}
+
+
+def test_partner_cards_never_overfill_one_call(monkeypatch):
+    monkeypatch.setattr(ext.community, "account_file", lambda name: name)
+    monkeypatch.setattr(ext.community, "load_json", lambda path: {})
+    views = {str(i): {"key": "moplet", "num": 1, "level": 5, "xp": [1, 2], "learned": [["Leaf Swipe", "Moss", "strike", 45]] * 20}
+             for i in range(150)}
+    monkeypatch.setattr(ext, "partner_views", lambda: views)
+    link = ext.Link()
+    sent: dict = {}
+    for _ in range(4):
+        link._partners_at = float("-inf")
+        for path, body, _method in link.jobs({"chat_walkers"}, {}, True, False):
+            if path == "/v1/points" and "partners" in body:
+                assert len(json.dumps(body, separators=(",", ":"))) < 64 * 1024
+                sent.update(body["partners"])
+    assert sent == views
