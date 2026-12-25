@@ -13386,6 +13386,9 @@ class MainWindow(QMainWindow):
         # its five places in the summary).
         lines += [f"{line} (switched off {at // 3600}:{at // 60 % 60:02d}:{at % 60:02d} in)"
                   for at, line in getattr(session, "left", [])]
+        from sprigcast.output.stream import end_lines
+
+        lines = end_lines(lines)  # one "never connected" a place (report SC-VCHAVB)
         late = int(getattr(session, "late", 0) or 0)
         if late and seconds:  # (Dew, owner's build 20: "0 dropped" said nothing of 2,432 frames drawn late)
             from sprigcast.core.scene import drawing_fps

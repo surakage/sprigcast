@@ -334,6 +334,29 @@ def refused_status(st, message: str, delay: float) -> str:
             f"key, or whether the stream ended there; trying again in {_wait(delay)}")
 
 
+def end_lines(lines: list[str]) -> list[str]:
+    """The end-of-stream summary with one "never connected" line a place (Mike, report SC-VCHAVB: "YouTube
+    (horizontal): never connected" printed 5 times, once "(stopped)" and 4 times with the error). A place with real
+    numbers in another line needs none; otherwise the one saying why is kept (the last error, not "stopped")."""
+    never = ": never connected ("
+    names = {line.split(": ", 1)[0] for line in lines if never not in line and ": " in line}
+    picked: dict[str, str] = {}
+    for line in lines:
+        if never in line:
+            name, why = line.split(never, 1)
+            if name in names:
+                continue
+            if name not in picked or not why.startswith(("stopped", "connecting")):
+                picked[name] = line
+    out = []
+    for line in lines:
+        if never not in line:
+            out.append(line)
+        elif (name := line.split(never, 1)[0]) in picked:
+            out.append(picked.pop(name))  # where it first came, with the best reason
+    return out
+
+
 def _wait(seconds: float) -> str:
     return f"{seconds / 60:.0f} min" if seconds >= 90 else f"{seconds:.0f} s"
 
