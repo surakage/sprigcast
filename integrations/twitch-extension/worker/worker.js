@@ -56,6 +56,7 @@
 // Secrets: EXT_SECRET (the extension's base64 secret), EXT_CLIENT_ID, EXT_OWNER_ID (the developer's Twitch id).
 
 export const MAX_SNAPSHOT = 4096;
+export const MOVES_A_FIGHT = 40;  // move taps kept from one viewer in one fight
 export const FIGHT_KEPT_MS = 3600000;  // a viewer's fight row older than this is gone (no fight lasts an hour)
 export const MAX_KEEPERS = 5000;
 export const MAX_PICKS = 200;
@@ -656,6 +657,13 @@ export class ChannelData {
       row.round = short(body.round, 24).replace(/[^0-9-]/g, "");
       row.move = short(body.move, 30);
       if (!row.round || !/^[a-z0-9 '_-]{1,30}$/i.test(row.move)) return "pick a move";
+      // a fight has a few dozen turns: more taps than MOVES_A_FIGHT from one viewer aren't kept (calls are counted)
+      const taps = (await this.storage.get("moveTaps")) || {};
+      const [fight, n] = taps[userId] || ["", 0];
+      if (fight === row.round && n >= MOVES_A_FIGHT) return "that's plenty of moves for one fight: your critter picks the rest";
+      taps[userId] = [row.round, fight === row.round ? n + 1 : 1];
+      for (const id of Object.keys(taps).slice(0, -300)) delete taps[id];
+      await this.storage.put("moveTaps", taps);
     } else if (kind === "swap") {  // a partner's move swapped for one it has unlocked: free (SprigCast checks both)
       if (bits) return "that one is free";
       row.out = short(body.out, 30);

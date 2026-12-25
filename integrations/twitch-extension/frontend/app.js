@@ -894,6 +894,7 @@ function playParts() {
 // them, and SprigCast is a few seconds away from this page. So a move button means "my critter's next move": it's
 // used on this turn if the turn is still open, or kept for the next one.
 
+const FIGHT_TAP_MS = 5000;  // between two move taps (about a turn)
 const FIGHT_RING_MS = 12000;  // about a turn: how long a tapped move keeps its ring
 const FIGHT_ASK_MS = [1500, 6000];  // after the snapshot named the fight (the viewer's row follows it by a moment)
 
@@ -950,9 +951,15 @@ function drawFight(view) {
     return;
   }
   const chosen = state.fightMove;
+  const resting = Date.now() - (state.fightTapAt || 0) < FIGHT_TAP_MS;
   view.append(section("Pick Its Next Move", el("div", { class: "move-buttons" }, f.moves.map(([name, type, kind, power]) =>
     el("button", { type: "button", class: name === chosen ? "primary move picked" : "primary move", "aria-pressed": name === chosen ? "true" : "false",
+      disabled: resting ? "" : null,
       onclick: () => {
+        // the helper's calls are counted: a move already sent isn't sent again, and taps rest a few seconds between
+        if (name === state.fightMove || Date.now() - (state.fightTapAt || 0) < FIGHT_TAP_MS) return;
+        state.fightTapAt = Date.now();
+        setTimeout(draw, FIGHT_TAP_MS + 50);
         state.fightMove = name;  // the ring shows the tap landed; a move is used once, so the ring goes after a turn's time
         clearTimeout(state.fightRing);
         state.fightRing = setTimeout(() => { state.fightMove = ""; draw(); }, FIGHT_RING_MS);
