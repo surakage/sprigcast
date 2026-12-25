@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -33,6 +34,85 @@ from sprigcast.core.lang import label_case, tr, tt
 LOOK_MS = 1000  # who's connected, each switch, the battery: looked at once a second while Your Phones shows
 TILE = 40
 SMALL_QR = 150  # the guest link's QR code on a short screen
+
+
+WIDE_FROM = 1100  # (Petal big-guest, user OK 12-25) the window's width that takes Guest Link's two panes
+STEPS = (("Send the Link", "They open it on a phone or a computer. No account, nothing to install."),
+         ("They Ask to Join", "Their name shows up here with Let In and Turn Away."),
+         ("You Let Them In", "Their camera and mic arrive as a Guest leaf you can place in any bloom."))
+
+
+class CoStreamPicture(QWidget):
+    """(Petal big-guest) the Co-Stream bloom's layout, drawn on the well shade: both screens on top, both cameras
+    below. Painted from plain fills, nothing loaded."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setMinimumSize(280, 180)
+        self.setAccessibleName(tr("Co-Stream layout: both screens on top, both cameras below"))
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QFont, QPainter, QPen
+
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        well = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setPen(QPen(QColor(theme.PANE_LINE), 1))
+        p.setBrush(QColor(theme.BG))
+        p.drawRoundedRect(well, 12, 12)
+        inside = well.adjusted(14, 14, -14, -14)
+        gap = 10
+        w = (inside.width() - gap) / 2
+        top_h = (inside.height() - gap) * 0.56
+        font = QFont(self.font())
+        font.setWeight(QFont.Weight.Bold)
+        p.setFont(font)
+        boxes = ((0, 0, top_h, "Your Screen", theme.RAISED), (1, 0, top_h, "Guest's Screen", theme.RAISED),
+                 (0, top_h + gap, inside.height() - top_h - gap, "Your Camera", theme.PANEL),
+                 (1, top_h + gap, inside.height() - top_h - gap, "Guest's Camera", theme.PANEL))
+        for col, y, h, words, fill in boxes:
+            box = QRectF(inside.x() + col * (w + gap), inside.y() + y, w, h)
+            p.setPen(QPen(QColor(theme.PANE_LINE), 1))
+            p.setBrush(QColor(fill))
+            p.drawRoundedRect(box, 8, 8)
+            p.setPen(QColor(theme.TEXT_BRIGHT))
+            p.drawText(box, int(Qt.AlignmentFlag.AlignCenter) | int(Qt.TextFlag.TextWordWrap), tt(words))
+        p.end()
+
+
+def _steps(parent: QWidget) -> QWidget:
+    """Your Guest while nobody is on the link: the three steps, numbered, sharing the height."""
+    box = QWidget(parent)
+    col = QVBoxLayout(box)
+    col.setContentsMargins(0, 0, 0, 0)
+    col.setSpacing(0)
+    for at, (title, words) in enumerate(STEPS, 1):
+        line = QFrame(box)
+        line.setObjectName("guestStep")
+        line.setStyleSheet(f"QFrame#guestStep {{ background: transparent; border: none;"
+                           f" border-top: 1px solid {theme.PANE_LINE}; }} QLabel {{ background: transparent; }}")
+        row = QHBoxLayout(line)
+        row.setContentsMargins(0, 10, 0, 10)
+        row.setSpacing(14)
+        number = QLabel(str(at), line)
+        number.setFixedSize(28, 28)
+        number.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        number.setStyleSheet(f"color: {theme.ACCENT}; border: 2px solid {theme.ACCENT}; border-radius: 14px;"
+                             " font-weight: 800; background: transparent;")
+        words_col = QVBoxLayout()
+        words_col.setSpacing(2)
+        head = QLabel(tt(title), line)
+        head.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 15px; font-weight: 800;")
+        note = QLabel(tr(words), line)
+        note.setWordWrap(True)
+        note.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px;")
+        words_col.addWidget(head)
+        words_col.addWidget(note)
+        row.addWidget(number, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addLayout(words_col, 1)
+        col.addWidget(line, 1)
+    return box
 
 
 def _lent(inner: QWidget) -> QWidget:
@@ -338,7 +418,88 @@ class PhoneGuestsWindow(RailWindow):
         card.heading.hide()
         if getattr(card, "_cross", None) is not None:
             card._cross.hide()
+        if self.width() >= WIDE_FROM:
+            return _scrolled(_page(self._two_panes(card, _lent(inner)), stretch=False))
         return _scrolled(_page(_lent(inner), stretch=True))
+
+    def _two_panes(self, card, inner: QWidget) -> QWidget:
+        """(Petal big-guest, user OK 12-25 "looks good") a wide window: Send This Link (the code beside the link) and
+        Your Guest (the three steps while nobody is on it) on the left, Co-Stream with its layout on the right."""
+        body = inner.layout()
+        co = card.co_box.parentWidget()
+        self._wide = {"co_at": body.indexOf(co)}
+        body.removeWidget(co)
+        send = card.send_box
+        for widget in (card.send_note, card.link, card.qr):
+            send.removeWidget(widget)
+        send.removeItem(card.send_row)
+        side = QHBoxLayout()
+        side.setSpacing(20)
+        side.addWidget(card.qr, 0, Qt.AlignmentFlag.AlignTop)
+        words = QVBoxLayout()
+        words.setSpacing(10)
+        words.addWidget(card.send_note)
+        words.addWidget(card.link)
+        words.addLayout(card.send_row)
+        words.addStretch(1)
+        side.addLayout(words, 1)
+        send.addLayout(side)
+        steps = _steps(inner)
+        card.yours_box.insertWidget(1, steps, 12)
+        card.yours_box.addStretch(1)  # with the steps put away (a guest asking), the room goes under the buttons
+        body.setStretch(body.indexOf(card.yours_box.parentWidget()), 1)
+        yours = card.yours_box.parentWidget()
+        yours.setSizePolicy(yours.sizePolicy().horizontalPolicy(), QSizePolicy.Policy.Expanding)  # the steps share it
+        picture = CoStreamPicture(co)
+        card.co_box.insertWidget(card.co_box.count() - 1, picture, 1)  # under its words, over Make Co-Stream Bloom
+        self._wide.update(side=side, words=words, steps=steps, picture=picture)
+
+        def told(now: str) -> None:
+            steps.setVisible(now in ("", "waiting", "off", "unknown"))  # nobody on the link yet
+        card.state_said = told
+        told(card.last_state)
+        pane = QWidget()
+        row = QHBoxLayout(pane)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(inner, 1)
+        line = QFrame(pane)
+        line.setFixedWidth(1)
+        line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        row.addWidget(line)
+        right = QWidget(pane)
+        right_col = QVBoxLayout(right)
+        right_col.setContentsMargins(0, 0, 0, 0)
+        right_col.addWidget(co, 1)
+        row.addWidget(right, 1)
+        return pane
+
+    def _narrow_again(self, card, inner: QWidget) -> None:
+        """Give the card its own one-column shape back (it shows as a pop-up later)."""
+        wide = getattr(self, "_wide", None)
+        if not wide:
+            return
+        self._wide = None
+        card.state_said = None
+        side, words = wide["side"], wide["words"]
+        for widget in (card.qr, card.send_note, card.link):
+            side.removeWidget(widget)
+            words.removeWidget(widget)
+        words.removeItem(card.send_row)
+        card.send_box.removeItem(side)
+        card.send_box.addWidget(card.send_note)
+        card.send_box.addWidget(card.link)
+        card.send_box.addLayout(card.send_row)
+        card.send_box.addWidget(card.qr, 0, Qt.AlignmentFlag.AlignHCenter)
+        last = card.yours_box.itemAt(card.yours_box.count() - 1)
+        if last is not None and last.spacerItem() is not None:
+            card.yours_box.removeItem(last)
+        for extra in (wide["steps"], wide["picture"]):
+            extra.hide()
+            extra.deleteLater()
+        inner.layout().setStretch(inner.layout().indexOf(card.yours_box.parentWidget()), 0)
+        co = card.co_box.parentWidget()
+        inner.layout().insertWidget(max(0, wide["co_at"]), co)
 
     def _short_screen(self) -> bool:
         screen = self.screen()
@@ -358,6 +519,7 @@ class PhoneGuestsWindow(RailWindow):
             card.qr.setFixedSize(QR_SIZE, QR_SIZE)
             card._draw_qr(getattr(card, "_qr_text", ""))
         if inner is not None and isValid(inner):
+            self._narrow_again(card, inner)
             inner.layout().setContentsMargins(*self._guest_margins)
             card._scroll.setWidget(inner)
         card.heading.show()
