@@ -137,9 +137,9 @@ def test_a_capture_card_is_called_one(tmp_path, monkeypatch):
 
 
 def test_new_sources_start_at_their_own_size_but_text(tmp_path, monkeypatch):
-    """A new window or camera starts 1280 x 720 in the middle of a 1080p canvas, kept inside a vertical one; text
-    keeps the size its words make (user, 2026-11-19). Since 2026-12-22 every leaf comes in at its own size, shrunk
-    only to fit (as OBS: no made-up size)."""
+    """Text keeps the size its words make (user, 2026-11-19). Since 2026-12-22 a leaf comes in at its own size,
+    shrunk only to fit (as OBS: no made-up size); since 2026-12-25 live video (cameras, captures, screens) comes in
+    as big as fits the canvas, on either canvas."""
     import keyring
     from PySide6.QtCore import QCoreApplication, QSettings
     from PySide6.QtWidgets import QApplication
@@ -170,8 +170,9 @@ def test_new_sources_start_at_their_own_size_but_text(tmp_path, monkeypatch):
         w._place_new_sources({"window": (800, 600), "screen": (2560, 1440), "page": (1280, 1024),
                               "small": (640, 360), "cam": (3840, 2160), "alert": (640, 260)})
         at = {i.source: i for s in col.scenes for i in s.items}
-        # (user 2026-12-22, after OBS) every leaf at its real size, centred, shrunk only when bigger than the canvas
-        assert (at["window"].x, at["window"].y, at["window"].scale) == (560, 240, 1.0)  # an 800x600 window stays so
+        # (user 2026-12-22, after OBS) every leaf at its real size, centred, shrunk only when bigger than the canvas;
+        # (user 2026-12-25) live video (cameras, captures, screens) as big as fits the canvas, its shape kept
+        assert (at["window"].x, at["window"].y, at["window"].scale) == (240, 0, 1.8)  # an 800x600 window fits
         assert (at["screen"].x, at["screen"].y, round(2560 * at["screen"].scale)) == (0, 0, 1920)  # too big: fitted
         assert (at["page"].scale, at["page"].x, at["page"].y) == (1.0, 320, 28)  # the Width and Height it was given
         assert (round(640 * at["small"].scale), at["small"].x, at["small"].y) == (640, 640, 360)  # its own size
@@ -187,6 +188,13 @@ def test_new_sources_start_at_their_own_size_but_text(tmp_path, monkeypatch):
         w._place_new_sources({"pic": (1920, 1080)})
         pic = next(i for s in col.scenes for i in s.items if i.source == "pic")
         assert round(1920 * pic.scale) == 1080 and pic.x == 0  # as wide as the tall canvas, not past it
+        # a small webcam and a 720p capture card come in as big as fits, on the tall canvas too
+        w._add_item(SourceConfig(id="webcam", kind="camera", name="Webcam", settings={"name": "USB Camera"}))
+        w._add_item(SourceConfig(id="card", kind="camera", name="Card", settings={"name": "HD60 X"}))
+        w._place_new_sources({"webcam": (640, 480), "card": (1280, 720)})
+        at = {i.source: i for s in col.scenes for i in s.items}
+        assert (round(640 * at["webcam"].scale), at["webcam"].x, at["webcam"].y) == (1080, 0, 555)
+        assert (round(1280 * at["card"].scale), at["card"].x, round(at["card"].y)) == (1080, 0, 656)
     finally:
         w.close()
         QSettings().clear()

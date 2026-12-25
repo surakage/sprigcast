@@ -9483,7 +9483,7 @@ class MainWindow(QMainWindow):
         else:
             how = self._start_place(config, w, h, width, height)
             self.collection.fit_start(item, scene, (w, h), None if how == "own" else
-                                      1.0 if how == "fill" else self.START_SHARE)
+                                      1.0 if how in ("fill", "fit") else self.START_SHARE)
         self._changed()
         if self._item() is item:
             self._refresh_properties()
@@ -9491,7 +9491,8 @@ class MainWindow(QMainWindow):
     def _start_place(self, config, w: float, h: float, width: float, height: float) -> str:
         """How a new leaf starts (user 2026-12-22, after OBS: "show the size it supposed to or what you set it, do not
         let it auto set to size anymore"): "own", its real size (a web page's Width and Height), centred and shrunk
-        only to fit the canvas; "fill" only for slide shows and plugins drawn for the canvas."""
+        only to fit the canvas; "fill" only for slide shows and plugins drawn for the canvas; "fit" for live video
+        (cameras, captures, screens: as big as fits, user 2026-12-25)."""
         how = start_how(config.kind, config.settings) if config is not None else None
         if how is not None:
             return how
