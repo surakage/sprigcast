@@ -1,0 +1,223 @@
+"""Raised buttons lifted off the screen (user 2026-12-25: "i like the flat but the buttons should feel like its
+elevated off the screen"; Petal's lift recipe, user "looks better").
+
+A raised button (one whose style went through theme.raise_up) casts a hard, fading shadow under its foot: copies of
+its rounded shape, each 1 px lower and fainter (Dark black 80, 55, 32, 14 %; Light warm brown 34, 20, 11, 5 %). Bar
+buttons and small discs (28 px or less) take two steps (the first and third strengths) so their words keep room.
+No blur and no QGraphicsEffect: the shadow is painted by the button's parent, after its own paint, in the 4 px under
+the button, so no button changes size and nothing moves. Pressed, off and picked (checked) buttons cast none.
+
+Lightweight on purpose: only buttons given a raised style sheet are watched (theme hooks setStyleSheet), and only
+their parents' paint events come through here; the shapes are cached per size and corner.
+"""
+
+from __future__ import annotations
+
+import re
+
+import shiboken6
+
+from PySide6.QtCore import QEvent, QObject, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPainterPath
+
+MARK = "/*lift*/"  # theme.raise_up puts it in a raised style sheet
+_RADIUS = re.compile(r"border-radius:\s*(\d+)px")
+_WATCH = {QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.EnabledChange,
+          QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease}
+SMALL = 28  # buttons this tall or less: two steps
+
+
+def steps(mode: str, high: int) -> tuple[tuple[int, int, int, int], ...]:
+    """(r, g, b, alpha) per step, nearest first."""
+    if mode == "light":
+        rgb, alphas = (60, 45, 10), (0.34, 0.20, 0.11, 0.05)
+    else:
+        rgb, alphas = (0, 0, 0), (0.80, 0.55, 0.32, 0.14)
+    if high <= SMALL:
+        alphas = (alphas[0], alphas[2])
+    return tuple((*rgb, round(255 * a)) for a in alphas)
+
+
+_PATHS: dict[tuple[int, int, float, int], tuple[QPainterPath, ...]] = {}
+
+
+def _bands(w: int, h: int, radius: float, count: int) -> tuple[QPainterPath, ...]:
+    """The shadow's bands under a w x h button: band i is its shape i+1 px lower, less the shape above it."""
+    key = (w, h, radius, count)
+    if key not in _PATHS:
+        if len(_PATHS) > 400:
+            _PATHS.clear()
+
+        def shape(dy: int) -> QPainterPath:
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(0.5, 0.5 + dy, w - 1, h - 1), radius, radius)
+            return path
+
+        bands, above = [], shape(0)
+        for i in range(1, count + 1):
+            this = shape(i)
+            bands.append(this.subtracted(above))
+            above = above.united(this)
+        _PATHS[key] = tuple(bands)
+    return _PATHS[key]
+
+
+def _lifted(button) -> bool:
+    return (button.isVisible() and button.isEnabled() and not button.isDown()
+            and not button.isCheckable() and button.property("liftRadius") is not None)  # a pick stays flat
+
+
+class _Lifter(QObject):
+    """Paints each lifted button's shadow in its host: the nearest of its parents with room under it for the shadow
+    (a row of buttons is often exactly their height; the row's parent shows the shadow through it)."""
+
+    def __init__(self):
+        super().__init__()
+        self.hosts: dict[int, list] = {}  # host id -> its lifted buttons
+        self.host_of: dict[int, object] = {}  # button id -> its host
+
+    def watch(self, button, sheet: str) -> None:
+        if MARK not in sheet:
+            if button.property("liftRadius") is not None:
+                button.setProperty("liftRadius", None)
+                self._redraw(button)
+            return
+        found = _RADIUS.search(sheet)
+        button.setProperty("liftRadius", int(found.group(1)) if found else 0)
+        if not button.property("liftWatched"):
+            button.setProperty("liftWatched", True)
+            button.installEventFilter(self)
+            button.destroyed.connect(lambda *_a, k=id(button): self._forget(k))
+        self._place(button)
+
+    def _forget(self, key: int) -> None:
+        host = self.host_of.pop(key, None)
+        if host is not None:
+            kept = [b for b in self.hosts.get(id(host), []) if id(b) != key]
+            self.hosts[id(host)] = kept
+
+    def _host(self, button):
+        parent, depth = button.parentWidget(), 0
+        if parent is None:
+            return None
+        bottom = button.geometry().bottom() + 1 + 4
+        while parent is not None and depth < 4:
+            if bottom <= parent.height() or parent.isWindow():
+                return parent
+            nxt = parent.parentWidget()
+            if nxt is None:
+                return parent
+            bottom = parent.mapTo(nxt, parent.rect().topLeft()).y() + bottom
+            parent, depth = nxt, depth + 1
+        return parent or button.parentWidget()
+
+    def _place(self, button) -> None:
+        host = self._host(button)
+        if host is None:
+            return
+        old = self.host_of.get(id(button))
+        if old is host:
+            return
+        if old is not None:
+            self.hosts[id(old)] = [b for b in self.hosts.get(id(old), []) if b is not button]
+            if shiboken6.isValid(old):
+                old.update()
+        self.host_of[id(button)] = host
+        if id(host) not in self.hosts:
+            self.hosts[id(host)] = []
+            host.installEventFilter(self)
+            host.destroyed.connect(lambda *_a, k=id(host): self.hosts.pop(k, None))
+        self.hosts[id(host)].append(button)
+
+    def _redraw(self, button) -> None:
+        host = self.host_of.get(id(button))
+        if host is not None and not shiboken6.isValid(host):
+            self.host_of.pop(id(button), None)
+            host = None
+        if host is not None:
+            spot = button.geometry().adjusted(-1, 0, 1, 5)
+            parent = button.parentWidget()
+            if parent is None or not (parent is host or host.isAncestorOf(parent)):
+                self._place(button)
+                return
+            if parent is not host:
+                spot.moveTopLeft(parent.mapTo(host, spot.topLeft()))
+            host.update(spot)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        try:
+            return self._filter(watched, event)
+        except (RuntimeError, AttributeError, TypeError):  # a widget gone or moved mid-event: never in the way
+            return False
+
+    def _filter(self, watched, event) -> bool:
+        kind = event.type()
+        if kind == QEvent.Type.Paint and id(watched) in self.hosts:
+            if self.hosts[id(watched)]:
+                type(watched).paintEvent(watched, event)  # the host's own paint first, then the shadows on it
+                self._paint(watched, self.hosts[id(watched)])
+                return True
+            return False
+        if watched.property("liftWatched"):
+            if kind in (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.ParentChange):
+                self._place(watched)
+                host = self.host_of.get(id(watched))
+                if host is not None:
+                    host.update()  # its old place and its new one
+            elif kind in _WATCH:
+                self._redraw(watched)
+        return False
+
+    def _paint(self, host, buttons) -> None:
+        from sprigcast.app import theme
+
+        painter = None
+        for child in buttons:
+            if not _lifted(child):
+                continue
+            g = child.geometry()
+            if g.width() < 8 or g.height() < 8:
+                continue
+            parent = child.parentWidget()
+            if parent is None or not (parent is host or host.isAncestorOf(parent)):
+                continue  # moved to another place since: its new host draws it
+            if parent is not host:
+                g.moveTopLeft(parent.mapTo(host, g.topLeft()))
+            radius = min(float(child.property("liftRadius") or 0), g.height() / 2, g.width() / 2)
+            colours = steps(theme.mode_in_use, g.height())
+            if painter is None:
+                painter = QPainter(host)
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                painter.setPen(Qt.PenStyle.NoPen)
+            painter.save()
+            painter.translate(g.x(), g.y())
+            for band, rgba in zip(_bands(g.width(), g.height(), radius, len(colours)), colours):
+                painter.fillPath(band, QColor(*rgba))
+            painter.restore()
+        if painter is not None:
+            painter.end()
+
+
+LIFTER: _Lifter | None = None
+
+
+def hook(mode: str) -> None:
+    """Once: every QPushButton / QToolButton given a raised style sheet is lifted."""
+    global LIFTER
+    if LIFTER is not None:
+        LIFTER.mode = mode
+        return
+    from PySide6.QtWidgets import QPushButton, QToolButton
+
+    LIFTER = _Lifter()
+    LIFTER.mode = mode
+    for cls in (QPushButton, QToolButton):
+        given = cls.setStyleSheet
+
+        def set_style_sheet(self, sheet, _given=given):
+            _given(self, sheet)
+            try:
+                LIFTER.watch(self, sheet or "")
+            except (RuntimeError, AttributeError, TypeError):  # never in the way of a style
+                pass
+        cls.setStyleSheet = set_style_sheet

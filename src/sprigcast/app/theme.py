@@ -771,7 +771,9 @@ _RIM_AT = re.compile(r"(border: 1px solid (#[0-9a-fA-F]{6});)")
 def raise_up(style: str) -> str:
     """(user 2026-12-24) the button's shadow: its foot edge a deeper shade of its rim, the same 1 px width, so the
     button sits up off the surface without a stripe and without changing size."""
-    style = _RIM_AT.sub(lambda m: f"{m.group(1)} border-bottom-color: {foot_edge(m.group(2))};", style)
+    # (user 12-25 "the buttons should feel like its elevated off the screen", Petal's lift) an even rim; the shadow
+    # is a fading one under the button, painted by app/lift.py for a style marked here
+    style = style + ("" if "/*lift*/" in style else "/*lift*/")
     if mode_in_use == "dark":  # (Hemlock 12-25) an off job button's dark words vanished on its faded fill on a dark pane
         style = _OFF_INK.sub(r"\1rgba(255, 255, 255, 0.72)", style)
     else:  # and in light themes they read at 2.7 to 1: the ink a little stronger
@@ -797,13 +799,9 @@ def _lit(c: str, toward: str, depth: float, line_end: float, ledge_at: float, st
     """(user 2026-12-24 "The shadow at the bottom makes it look weird": no hard band) the light line at the top,
     then a smooth shade from a touch lighter down to a touch darker at the foot; the shadow is the darker foot edge
     (raise_up), not a stripe inside the button."""
-    line = 0.14 if luminance(c) < 0.2 else 0.4  # (Petal) a softer light line on the dark plain button
-    if colors_in_use == "contrast":  # (Petal, High contrast) the inner line firmer, beside the 4.5:1 rim
-        line = min(0.7, line + 0.2)
-    lit = mix(c, '#ffffff', line)
-    head = f"stop:0 {mix(c, '#ffffff', 0.12)}, stop:{start} {lit}," if start else f"stop:0 {lit},"
-    return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, {head}"
-            f" stop:{line_end} {lit}, stop:{line_end + 0.01:.2f} {mix(c, '#ffffff', 0.14)},"
+    # (user 12-25, Petal's lift) no light line along the top, on buttons and discs alike: the two-stop fill alone, a
+    # touch lighter at the top to a touch darker at the foot; the lift is the shadow under it (app/lift.py)
+    return (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {mix(c, '#ffffff', 0.14)},"
             f" stop:0.55 {c}, stop:1 {mix(c, toward, 0.16 * depth)})")
 
 
@@ -1529,7 +1527,9 @@ def fit_widgets() -> None:
     from PySide6.QtWidgets import (QAbstractSpinBox, QComboBox, QDoubleSpinBox, QMenu, QMenuBar, QPushButton,
                                    QSpinBox, QSystemTrayIcon, QToolButton)
 
-    from sprigcast.app import wheel_guard
+    from sprigcast.app import lift, wheel_guard
+
+    lift.hook(mode_in_use)
 
     for cls in (QComboBox, QSpinBox, QDoubleSpinBox):
         made = cls.__init__
