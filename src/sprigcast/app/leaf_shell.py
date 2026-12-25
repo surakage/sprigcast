@@ -21,7 +21,7 @@ from __future__ import annotations
 import sys
 from typing import Any
 
-from PySide6.QtCore import QSettings, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QSettings, Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -143,6 +143,20 @@ class _Lined(QWidget):
             if w is not None and w.isVisible():
                 p.fillRect(0, w.geometry().bottom(), self.width(), 1, QColor(theme.PANE_LINE))
         p.end()
+
+
+class _Follow(QObject):
+    """A note's row shown and hidden with the note itself."""
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() in (QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.ShowToParent, QEvent.Type.HideToParent):
+            row = getattr(watched, "visible_row", None)
+            if row is not None:
+                row.setVisible(not watched.isHidden())
+        return False
+
+
+_follow = _Follow()
 
 
 class _Elided(QLabel):
@@ -279,6 +293,8 @@ class LeafShell:
         box.addWidget(label)
         self.rows_box.addWidget(row)
         label.visible_row = row
+        label.installEventFilter(_follow)  # the row comes and goes with its line
+        row.setVisible(not label.isHidden())
         return row
 
     # the right column ----------------------------------------------------------------------------------------
