@@ -7435,6 +7435,16 @@ class MainWindow(QMainWindow):
         return status_summary(status, self.source_sizes.get(source_id), config.kind if config else "")
 
     def _refresh_properties(self) -> None:
+        self._refresh_properties_now()
+        # (the inspector's rows settle in this call, not a turn of the loop later: the right column was measured
+        # with the old rows' width, 350 for 310, test_lichen_06_5_layout)
+        from PySide6.QtCore import QEvent
+
+        panel = self.prop_scroll.widget() if getattr(self, "prop_scroll", None) is not None else None
+        if panel is not None:
+            QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+
+    def _refresh_properties_now(self) -> None:
         item = self._item()
         self._refresh_path()
         enabled = item is not None

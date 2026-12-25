@@ -220,4 +220,4 @@ def hook(mode: str) -> None:
                 LIFTER.watch(self, sheet or "")
             except (RuntimeError, AttributeError, TypeError):  # never in the way of a style
                 pass
-        cls.setStyleSheet = set_style_sheet
+        setattr(cls, "setStyleSheet", set_style_sheet)  # (a hook on the Qt method, on purpose)
