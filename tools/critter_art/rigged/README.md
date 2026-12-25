@@ -27,6 +27,14 @@ studio light. Pilfurr the raccoon is the template.
   raccoon's rig. `family_film.py`, `family_fish.py`, `family_heads.py` are `film.py`, `fish.py`, `heads.py` taking the critter file from
   `CRITTER=<module>` (its NAME, TALL, TAIL_RUN and its own MOVES, such as the hare's hop and hind-leg kick).
   `family_stills.py <frames root> <names> --write`: the Field Journal pictures, plain and Glimmer.
+- `owl.py` + `owlfilm.py`: Hootlet, Moonhoot and Eclipsowl (one owl rig: the wings are its arms, each pose says where the wrist
+  is, which way the flight feathers point and which way the wing's inner face looks; taloned feet, a beak that opens, ear
+  tufts, down). A table of sizes per stage changes the build itself (legs, body, head, wings, tail, a heart face, a
+  corona). `owlfilm.py <kind> <out>`: the 13 moves (`PX=112`); with `STAGE=1 PX=165`: Critter Catch's and the standing
+  loop. Its `fly()` is the rule for anything with legs and wings: it walks, and is in the air only for the run.
+  `bat.py` + `batfilm.py` put Dozebat, Lullaflap and Dreamwing on the same bones and film. `fam_heads.py <kind> <frames>
+  <film module>` then `pack_rigged.py` (`POSES=<frames>/<kind>-poses.json`) pack them; `famfish.py` (`RIG=owl|bat`) makes
+  the Pond Cast pictures; `owl_shiny.py` and `fam_shiny.py` write the Glimmer colour pairs.
 - `ko_dust.py`: dust ending for preview clips only (the game makes its own). `record_game.py <out.mp4>`: the real
   plugin drawing two Pilfurrs, plain and Glimmer, walking, running and duelling.
 
