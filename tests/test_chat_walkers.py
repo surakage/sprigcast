@@ -980,6 +980,10 @@ def test_swap_changes_the_moves_a_fight_and_the_moves_line_use(cw):
     assert cw.said[-1] == "Fern: Leaf Swipe is in for Quick Step!"
     cw.heard(crowd, "twitch:1", "Fern", "!moves", 120.0, s, random.Random(1))
     assert "1 Leaf Swipe" in cw.said[-1]
+    said = len(cw.said)
+    for i, move in enumerate(("scratch", "quick step", "leaf swipe")):  # swapping fast: one line, every swap counts
+        cw.heard(crowd, "twitch:1", "Fern", f"!swap 1 {move}", 130.0 + i, s, random.Random(1))
+    assert len(cw.said) == said + 1 and partners.moves_of("twitch:1", 2, 22)[0] == "Leaf Swipe"
     quiet = settings(cw, starters=True, chat_replies=False)
     before = len(cw.said)
     cw.heard(crowd, "twitch:1", "Fern", "!swap 1 scratch", 180.0, quiet, random.Random(1))
