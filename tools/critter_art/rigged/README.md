@@ -9,6 +9,12 @@ studio light. Pilfurr the raccoon is the template.
 - `fish.py <out>` then `fish_flip.py <out> <critter>`: Pond Cast's angler set.
 - `heads.py <frames> <critter>` then `pack_rigged.py <frames> <critter>`: the film and `models.json` entry the app reads,
   with the Glimmer colour pairs from `<critter>-glimmer.json`.
+- `stone.py`, `stone_film.py`: Pebblit, Cairnling and Standstone (rigid stones on floating pebble feet, a rig of their own).
+  `bubble.py`, `bubble_film.py`: Bubblit, Bubblefin and Cloudbreach. The bubble is not sculpted: `bubble_over()` draws it
+  over each finished picture. Bubblit and Cloudbreach are always in the air, and lie on the floor when knocked out or
+  asleep. `own_film.py` is the shared film engine for these small rigs (Critter Catch moves and the standing loop too),
+  `gen_heads.py <film module> <frames> <kind>` writes the heads and poses files for packing, `gen_fish.py` renders their
+  fishing sets, and `cove_shiny.py <frames root> <out.png> <family>` writes the Glimmer pairs and a check picture.
 - `brick.py`, `brick_film.py`, `brick_fish.py`, `brick_heads.py`: Brickling and Chimnipede, with a rig of their own (a row of
   bricks). `brick_heads.py <frames> <kind>` writes what the packer needs; pack with `POSES=<frames>/<kind>-poses.json`.
 - `seal.py`, `seal_film.py`, `seal_fish.py`, `seal_heads.py`: Frostlet and Glaciseal (belly scoot, flipper slap), packed the same way.
@@ -27,7 +33,26 @@ studio light. Pilfurr the raccoon is the template.
   raccoon's rig. `family_film.py`, `family_fish.py`, `family_heads.py` are `film.py`, `fish.py`, `heads.py` taking the critter file from
   `CRITTER=<module>` (its NAME, TALL, TAIL_RUN and its own MOVES, such as the hare's hop and hind-leg kick).
   `family_stills.py <frames root> <names> --write`: the Field Journal pictures, plain and Glimmer.
+- `rose.py`, `rose_film.py`, `rose_fish.py`: Inchrose, Cocoonrose and Monarose, three small rigs of their own that keep one rosebud
+  face (a caterpillar laid along a curve that inches along, a cocoon with a stem and a leaf, a butterfly that walks on its feet and
+  flies in the run). Moves are channel dicts (`chans()`); `STAGE=1 PX=165` gives Critter Catch's moves and the standing loop.
+  `shroom.py` (`CRITTER=shroom SHROOM=mushmop|capstool|myceliath`): the mushrooms on the raccoon's rig, each stage with its own build
+  and a cap-bash attack, rendered with `film_l.py` (`film.py` plus a `MOVES` hook) and `fish.py` (`UNIT`, `ATZ` for the tall ones).
+  To pack: `lheads.py <frames> <kind>` (rose family; also copies ko-06 over ko-07..13) or `heads_l.py <frames> <name>` (mushrooms),
+  `lshiny.py <frames root> <check.png> [names]` (Glimmer pairs, with the lit shades of each colour so nothing goes blotchy),
+  `pack_rigged.py`, then `stagejson.py <stage frames> <name> [px]` and `stage_pack.py`.
 - `ko_dust.py`: dust ending for preview clips only (the game makes its own). `record_game.py <out.mp4>`: the real
   plugin drawing two Pilfurrs, plain and Glimmer, walking, running and duelling.
 
 Needs Python 3.13 with `bpy==5.3.1`, `scikit-image`, `scipy`, `numpy`, `pillow`; packing needs ffmpeg with SVT-AV1.
+- `tquad.py`, `tquad_film.py`, `tquad_fish.py`: the four-legged critters of Field Journal 136 to 151 on the quad rig
+  (`QUAD=tquad`): Umbrellama, Napapotamus, Thimbleshrew, Pumpkit, Anvilope, Yarnling, Keykit, Wispurr. One `KINDS` row
+  each (proportions, ear, tail and foot style, coat, props) and its own attack (head butt, paw swat or bite).
+  `tbird.py`, `tbird_film.py`, `tbird_fish.py`: Letterwing, Wayfinch and Pyrelark on the owl rig (`owl.py`, `owlfilm.py`);
+  they walk on their feet and the run is flight. `tmonk.py`: Steamacaque on the raccoon rig (`CRITTER=tmonk film.py`).
+  `tweed.py`, `tweed_film.py`: Grumbleweed, a ball of twigs that rolls. `tfilm.py`: a small `Film` class for a rig of its
+  own (give it `move()`, `stand_move()`, `own_move()`), used by `tfloat.py` + `tfloat_film.py` (Auroray and Lunatide:
+  always in the air, on the floor to sleep and when knocked out) and `tsnake.py` + `tsnake_film.py` (Sylvaroot: coiled at
+  rest, stretched out to slither). `theads.py <frames> <kind> <film module> [stage]` writes what the packer needs for
+  all of these; pack with `POSES=<frames>/<kind>-poses.json`. They expect the newest `quad.py` / `quad_film.py` and the
+  owl files beside them.
