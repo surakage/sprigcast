@@ -907,8 +907,12 @@ class SettingsDialog(CardDialog):
         self.preview_focus: str | None = None  # the open tab's made-up event (Alerts' Follow tab: "twitch:follow")
         from sprigcast.app import alert_list
 
+        from sprigcast.app import plugin_steps as _steps
+
         self.listed = alert_list.wanted(cls) and _store_plugin(cls)
-        if self.listed:  # (0.8 flat, Petal pc-08 set 14) one list of alerts, flat: head and foot bars, no red x
+        # (0.8 flat, Hemlock 12-25) a store plugin's page of steps is flat too
+        if self.listed or (_store_plugin(cls) and _steps.wanted(cls)):
+            # (0.8 flat, Petal pc-08 set 14) one list of alerts, flat: head and foot bars, no red x
             from sprigcast.app.build_stage import KIND_TILES, PLUGIN_TILE
 
             self.flat_shell(KIND_TILES.get(str(getattr(cls, "kind", "") or ""), PLUGIN_TILE))

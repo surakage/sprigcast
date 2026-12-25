@@ -172,10 +172,14 @@ def flatten_section(frame: QFrame, line_on_top: bool = True, edge: bool = False)
     box = frame.layout()
     title = box.itemAt(0).widget() if box.count() else None
     first = box.itemAt(0).layout() if box.count() else None
-    if title is None and first is not None and first.count() and isinstance(first.itemAt(0).widget(), _Label):
-        # (Hemlock 12-25) a title row: the title with a button beside it (Your AI's Setup Guide) rides in the bar
-        title = first.itemAt(0).widget()
-        frame.flat_row = first
+    if title is None and first is not None and first.count():
+        # (Hemlock 12-25) a title row: the title with a button beside it (Your AI's Setup Guide), or a step's number
+        # before it, rides in the bar
+        named = [first.itemAt(i).widget() for i in range(first.count())]
+        named = [w for w in named if isinstance(w, _Label) and w.objectName() == "sectionTitle"]
+        if isinstance(first.itemAt(0).widget(), _Label) or named:
+            title = named[0] if named else first.itemAt(0).widget()
+            frame.flat_row = first
     if isinstance(title, _Label) and title.objectName() == "sectionTitle":
         title.setStyleSheet(title.styleSheet() + f" font-size: {theme.SECTION_TITLE_PX - 1}px;"
                             + (" padding-left: 20px; padding-right: 20px;" if edge else ""))
