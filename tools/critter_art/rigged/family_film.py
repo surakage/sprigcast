@@ -17,6 +17,7 @@ W, H = round(4.6 * PX / 4) * 4, round(3.4 * PX / 4) * 4
 tau = math.tau
 TALL = getattr(R, "TALL", 1.78)
 HOVER = getattr(R, "HOVER", 0.0)  # a flyer: how far off the ground it stays (app units), standing included; 0 = it walks
+FLY = getattr(R, "FLY", None)  # a critter with legs AND wings: the moves it flies in (it walks the rest); None = always in the air
 FLAP = getattr(R, "FLAP", 4)  # ... and how many pictures one wingbeat (or one drift up and down) takes
 
 
@@ -401,6 +402,8 @@ def hover(p, action, i, n):
         up = max(0.0, 1 - i / 4) ** 2
     elif action == "sleep":
         up = (.5, .15, 0)[min(i, 2)]
+    if FLY is not None and action not in FLY:
+        up = 0.0
     p["air"] = up  # 1 = flying, 0 = down: wings can fold as it lands
     return up * (HOVER + .035 * math.sin(p["flap"] * tau))
 

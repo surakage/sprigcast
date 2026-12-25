@@ -1,3 +1,4 @@
+import os
 """The ember grub family, on the raccoon's rig: Glowgrub (a plump grub that glows softly), Ashcoon (a charred cocoon,
 glowing through its cracks), Embermoth (a furry moth, wings edged with little flames).
 Grub: soft, ringed, creamy. Cocoon: matt charcoal with ember-orange cracks. Moth: plush fur, a pale ruff, feathered antennae."""
@@ -224,13 +225,16 @@ def _eye(m, hb, s, a, b, rx, rz):
     m.HA("head", lambda P: ellipsoid(P, (0, ry * .5, 0), (rx, ry, rz), E), paint, k=.006, soft=.002, over=True)
 
 
+FOLD = float(os.environ.get('FOLD', '.5'))
+
+
 def pose(m, p):
     """The raccoon's pose, plus the moth's wings: they beat forward and back through p["flap"], and fold when it is down."""
     p = p or {}
     if KIND != 2:
         return RC.pose(m, p)
     beat, air = math.sin(p.get("flap", .25) * 2 * math.pi), p.get("air", 1.0)
-    extra = {f"wing{s}": rot(yaw=s * (air * (.35 + .40 * beat) - (1 - air) * .9)) for s in (-1, 1)}
+    extra = {f"wing{s}": rot(yaw=s * (air * (.35 + .40 * beat) + (1 - air) * (FOLD + .06 * beat))) for s in (-1, 1)}
     fk = m.fk
     m.fk = lambda local, root=(np.eye(3), np.zeros(3)): fk({**local, **extra}, root)
     try:
@@ -249,7 +253,8 @@ def _glide(lean, kick):
 
 if KIND == 2:  # it flies: hovering on beating wings, leaning into the air to go somewhere
     HOVER, FLAP = .38, 4
-    MOVES = {"walk": _glide(.12, .06), "run": _glide(.30, .10)}
+    FLY = {"run"}  # legs and wings: it walks, and takes off to run
+    MOVES = {"run": _glide(.30, .10)}
 
 FUR = {"length": .030, "count": 20000, "kids": 14, "width": .0045} if KIND == 2 else None
 

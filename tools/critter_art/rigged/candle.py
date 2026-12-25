@@ -1,3 +1,4 @@
+import os
 """The candle family, on the raccoon's rig: Wickling (a little candle, its flame a tuft of hair), Lanternkin (wears a
 lantern that shields its flame), Chandelord (a chandelier: brass arms, little candles, crystal drops).
 Wax: creamy, soft sheen, a melted rim with drips running down; the flame rides the ear bones so it flickers."""
@@ -17,7 +18,7 @@ ARM = {s: dict(S=np.array([s * .31, -.02, .74]), d=np.array([s * .766, 0, -.643]
 NAME = STAGE
 ELDER = STAGE == "chandelord"
 HS = {"wickling": 1.0, "lanternkin": .93, "chandelord": .95}[STAGE]  # the head grows less than the body
-TALL = {"wickling": 1.35, "lanternkin": 1.72, "chandelord": 2.05}[STAGE]
+TALL = {"wickling": 1.35, "lanternkin": 1.72, "chandelord": 1.85}[STAGE]
 NECK = np.array([0, 0, .92], np.float32)
 MID = STAGE == "lanternkin"
 
@@ -229,5 +230,5 @@ def _drift(lean):
 
 
 if K >= 1:  # the lantern and the chandelier float: a slow drift up and down, the flame trailing
-    HOVER, FLAP = (.0, .30, .34)[K], 8
+    HOVER, FLAP = float(os.environ.get("HOV", (.0, .30, .24)[K])), 8
     MOVES = {"walk": _drift(.08), "run": _drift(.24)}
