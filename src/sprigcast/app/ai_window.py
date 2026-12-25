@@ -313,7 +313,8 @@ class AIWindow(CardDialog):
         mark.setFixedSize(24, 24)
         mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
         words = QLabel()
-        words.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT_BRIGHT};")
+        words.setStyleSheet(f"QLabel {{ {NOTE_CSS} color: {theme.TEXT_BRIGHT}; }}"
+                            f" QLabel:disabled {{ color: {theme.LABEL}; }}")
         row.addWidget(mark)
         column = QVBoxLayout()
         column.setSpacing(5)
@@ -1054,17 +1055,11 @@ class AIWindow(CardDialog):
     def _show_blocked(self) -> None:
         """(Lichen, 0.7 build 1: the steps kept their colours and Test stayed lit) a free part that can't run is
         faded as a whole, and Test waits for My Own Account."""
-        from PySide6.QtWidgets import QGraphicsOpacityEffect
-
         blocked = self._blocked()
+        # (Hemlock 12-25) off as every off part is, by its own off colours: a fade on top of them made Get Ollama
+        # unreadable (1.6 to 1), and an opacity effect redraws the whole part off screen
         for part in (self.steps, self.model):  # (the address stays: another computer can run it)
             part.setEnabled(not blocked)
-            if blocked and not isinstance(part.graphicsEffect(), QGraphicsOpacityEffect):
-                fade = QGraphicsOpacityEffect(part)
-                fade.setOpacity(0.45)
-                part.setGraphicsEffect(fade)
-            elif not blocked and part.graphicsEffect() is not None:
-                part.setGraphicsEffect(None)
         self.test_button.setEnabled(self._can_test())
         self.test_button.setToolTip(tr("This computer can't run a free model. Pick My Own Account to test one.")
                                     if blocked else tr("The bot asks the model to say hi. Nothing goes to chat."))

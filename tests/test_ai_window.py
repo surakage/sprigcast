@@ -59,8 +59,10 @@ def test_a_computer_that_cant_run_a_model_greys_only_the_free_part(window):
     window._spec_known({"ok": False, "why": "AI replies need at least 8 GB of memory.", "notes": []}, None)
     assert "8 GB" in window.spec_note.text() and not window.spec_note.isHidden()
     assert not window.steps.isEnabled() and window.url.isEnabled() and window.own_box.isEnabled() and window.pages.isEnabled()
-    # (Lichen, 0.7 build 1) the free part looks faded and Test waits, until My Own Account is picked
-    assert window.steps.graphicsEffect() is not None and not window.test_button.isEnabled()
+    # (Lichen, 0.7 build 1) the free part looks off and Test waits, until My Own Account is picked; (Hemlock
+    # 12-25) off by its own off colours, no fade on top that made Get Ollama unreadable
+    assert window.steps.graphicsEffect() is None and not window.test_button.isEnabled()
+    assert all(":disabled" in words.styleSheet() for words in window.step_words)
     window.use.group.button(1).click()
     assert window.test_button.isEnabled()
     window.use.group.button(0).click()

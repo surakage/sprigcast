@@ -375,7 +375,7 @@ class StarterDialog(QDialog):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle(tt("Starter kit"))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setMinimumWidth(700)
+        self.setMinimumWidth(732)  # (Hemlock 12-25) 667 px of rows plus a scroll bar on a 768 px tall screen
         self.cameras, self.monitors = cameras, monitors
         self._drag = None
         outer = QVBoxLayout(self)
