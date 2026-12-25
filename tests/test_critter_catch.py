@@ -1298,6 +1298,6 @@ def test_the_first_attacker_gets_a_few_seconds_in_which_only_they_can_throw(cc, 
     assert "Fern struck first and throws first" in said(cc)[-1] and not visit.caught_by
     event = StreamEvent("redeem", "twitch", user="Pal", user_id="2", reward_id="jar", ref="r1")
     assert cc.heard(event, now=12.5) == "first" and "Your points are back" in said(cc)[-1]  # a paid one is refunded
-    assert cc.extension_view(12.5, 1000.0, s)["first"] == ["Fern", int(1000.0 + until - 12.5)]
+    assert cc.extension_view(12.5, 1000.0, s)["first"] == ["Fern", int(1000.0 + until - 12.5), "1"]
     assert cc.throw(s, "twitch:1", "Fern", "jar", 13.0, paid=True, rng=Rolls([0.999])) == "missed"  # theirs to try
     assert cc.throw(s, "twitch:2", "Pal", "jar", until + 0.1, paid=True, rng=Rolls([0.0])) == "caught"  # then anyone
