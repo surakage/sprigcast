@@ -307,33 +307,38 @@ def judge(memory_gb: float, threads: int, cpu: str, gpus: tuple[str, ...] | list
     why: the plain reason it can't, worded for this system."""
     from sprigcast.app import lowend
 
-    have = f"{memory_gb:.0f} GB of memory, {threads} processor threads"
+    import sys
+
+    from sprigcast.core.lang import tr
+
+    # (Poppy 12-25) whole tr() templates, so Spanish and French show them too; tr() also says Mac or computer for PC
     card = "" if intel_mac else next((g for g in gpus if lowend.CARD_GPU.search(g)), "")
     out: dict[str, Any] = {"ok": False, "why": "", "how": "", "notes": [], "memory_gb": round(memory_gb, 1),
                            "threads": threads, "graphics": card or ("Apple chip" if apple_chip else "")}
+    memory = f"{memory_gb:.0f}"
     if memory_gb < MIN_MEMORY_GB - 0.5:  # "8 GB" PCs report a little under 8
-        out["why"] = (f"AI replies need at least {MIN_MEMORY_GB} GB of memory to run a model next to SprigCast. "
-                      f"This PC has {memory_gb:.0f} GB.")
+        out["why"] = tr("AI replies need at least {gb} GB of memory to run a model next to SprigCast. "
+                        "This PC has {memory} GB.", gb=MIN_MEMORY_GB, memory=memory)
     elif apple_chip or card:
         out.update(ok=True, how="graphics")
         if memory_gb < CPU_MEMORY_GB - 0.5:
-            out["notes"].append("Keep to a small model (1B to 3B): this PC has "
-                                f"{memory_gb:.0f} GB of memory.")
+            out["notes"].append(tr("Keep to a small model (1B to 3B): this PC has {memory} GB of memory.",
+                                   memory=memory))
     elif threads >= CPU_THREADS and memory_gb >= CPU_MEMORY_GB - 0.5 and not lowend.older_cpu(cpu):
         out.update(ok=True, how="processor")
-        out["notes"].append("No graphics card the runner can use, so the processor runs the model: keep the "
-                            f"smallest model ({SMALL_MODEL}) and expect a few seconds a reply.")
+        out["notes"].append(tr("No graphics card the runner can use, so the processor runs the model: keep the "
+                               "smallest model ({model}) and expect a few seconds a reply.", model=SMALL_MODEL))
     else:
-        import sys
-
-        apple = " (or an Apple chip)" if sys.platform == "darwin" else ""  # (Lichen b4) Mac words only on a Mac
-        out["why"] = (f"AI replies need a graphics card{apple}, or a newer processor with "
-                      f"{CPU_THREADS} or more threads and {CPU_MEMORY_GB} GB of memory. This PC has {have}"
-                      + (" and no graphics card the runner can use." if not card else "."))
-    from sprigcast.core.lang import machine_words
-
-    out["why"] = machine_words(out["why"])
-    out["notes"] = [machine_words(n) for n in out["notes"]]
+        # (Lichen b4) "an Apple chip" only on a Mac
+        need = (tr("AI replies need a graphics card (or an Apple chip), or a newer processor with {threads} or more "
+                   "threads and {gb} GB of memory.", threads=CPU_THREADS, gb=CPU_MEMORY_GB) if sys.platform == "darwin"
+                else tr("AI replies need a graphics card, or a newer processor with {threads} or more threads and "
+                        "{gb} GB of memory.", threads=CPU_THREADS, gb=CPU_MEMORY_GB))
+        have = (tr("This PC has {memory} GB of memory and {threads} processor threads.", memory=memory,
+                   threads=threads) if card
+                else tr("This PC has {memory} GB of memory, {threads} processor threads and no graphics card the "
+                        "runner can use.", memory=memory, threads=threads))
+        out["why"] = f"{need} {have}"
     return out
 
 
