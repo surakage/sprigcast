@@ -681,7 +681,7 @@ def test_a_reset_lets_go_of_journals_and_partner_cards_at_the_helper(monkeypatch
     ext.forget_viewers(["7", "8", "x"])
     ext.forget_viewers(["9"])
     assert files[ext.FORGET_FILE] == {"ids": ["7", "8", "9"]}
-    files["critter-catch.json"] = {"keepers": {"twitch:9": {"name": "Wren", "v": "2", "g": "", "month": 1}}}
+    files["critter-catch.json"] = {"season": 2, "keepers": {"twitch:9": {"name": "Wren", "v": "2", "g": "", "month": 1}}}
     link = ext.Link()
     jobs = link.jobs({"critter_catch", "chat_walkers"}, {}, True, False)
     empty = {"name": "", "v": "", "g": "", "title": ""}
