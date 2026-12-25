@@ -24,7 +24,9 @@ While live, all of that goes over one link to the helper (a WebSocket that sleep
 2026-12-25 "lets fix it", the calls above took ~9,000 of the free plan's 100,000 a day each 4-hour stream). The
 helper says "waiting" when viewers did something, and only then are their picks and acts taken (and every five
 minutes anyway). Off air, or with an older helper that has no link, the calls go as before.
-The calls run on a helper thread. The key is kept like your other keys (encrypted on Windows). Nothing viewers see is
+The calls run on a helper thread. The key is kept like your other keys (encrypted on Windows). What viewers see is sent only
+while live, and once more as the stream ends without the parts that were only true during it (sign_off), so the
+extension never shows last stream's raid, break or game when you're offline. Nothing else is
 sent off air, and nothing else is sent.
 """
 
@@ -530,6 +532,8 @@ class Link:
         self._last_extras = ""
         self._last_pictures = ""
         self._last_schedule: dict | None = None
+        self._signed_off = False  # off air, and the helper was told so (sign_off)
+        self._off_at = float("-inf")
         self._schedule_at = float("-inf")
         self.acts: list[dict] = []  # what viewers did in the extension, with their names (appended on a helper thread)
         self._names: dict[str, str] = {}  # Twitch id -> name, looked up once a run
@@ -624,6 +628,7 @@ class Link:
             return  # the last round is still going: this one waits for the next tick
         if send_snapshot:
             self._snapshot_at = now
+            self._signed_off = False  # live: the stream's own parts go out, and come off again when it ends
         if take_picks:
             self._picks_at = now
             self._waiting = False
@@ -737,19 +742,50 @@ class Link:
 
         workers.run(lambda: self._send(auth, lambda: [("/v1/setup", {"parts": parts}, "POST")]), name="extension-setup")
 
+    @staticmethod
+    def _files() -> dict[str, dict]:
+        """The plugins' own files the boards are made from (read on the helper thread)."""
+        files = {kind: community.load_json(community.account_file(name)) for kind, name in
+                 (("critter_catch", "critter-catch.json"), ("fan_crown", "fan_crown.json"),
+                  ("roll_call", "roll_call.json"), ("first_five", "first_five.json"),
+                  ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"),
+                  ("canopy_quiz", "canopy_quiz-wins.json"),
+                  *((kind, f"{kind}.json") for kind in GAME_BOARDS))}
+        if not community.in_season(files["critter_catch"]):  # (user 2026-12-25) all start as new: an older
+            files["critter_catch"] = {}  # file's catches aren't shown (Critter Catch empties it when it loads)
+        return files
+
+    def sign_off_due(self, now: float) -> bool:
+        """Off air, and the helper may still hold the stream's last moments (once after each stream, and once after
+        SprigCast opens, in case it was closed in the middle of one)."""
+        return not self._signed_off and now - self._off_at >= SETUP_RETRY_S
+
+    def sign_off(self, on: set[str], monthly: dict[str, bool], bot: dict | None, now: float) -> None:
+        """(user 2026-12-25: offline, the panel still said "Next stop" with last stream's raid) What viewers see is
+        sent once more without anything that was only true during the stream: the boards stay, the raid, the break
+        and end times, the critter to catch, the game in progress and the like go."""
+        auth = self.auth()
+        if not auth or not self._busy.acquire(blocking=False):
+            return  # a call is going: the next look tries again
+        self._off_at = now
+        self._signed_off = True
+        from sprigcast.core import workers
+
+        def jobs() -> list:
+            text = snapshot(on, self._files(), monthly, {"bot": bot} if bot is not None else None)
+            if text == self._last_snapshot:
+                return []
+            self._last_snapshot = text
+            return [("/v1/snapshot", text.encode(), "POST")]
+
+        workers.run(lambda: self._send(auth, jobs), name="extension-sign-off")
+
     def jobs(self, on: set[str], monthly: dict[str, bool], send_snapshot: bool, take_picks: bool,
              live: dict | None = None) -> list:
         """What this round sends: the plugins' files are read here, on the helper thread."""
         jobs: list = []
         if send_snapshot:
-            files = {kind: community.load_json(community.account_file(name)) for kind, name in
-                     (("critter_catch", "critter-catch.json"), ("fan_crown", "fan_crown.json"),
-                      ("roll_call", "roll_call.json"), ("first_five", "first_five.json"),
-                      ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"),
-                      ("canopy_quiz", "canopy_quiz-wins.json"),
-                      *((kind, f"{kind}.json") for kind in GAME_BOARDS))}
-            if not community.in_season(files["critter_catch"]):  # (user 2026-12-25) all start as new: an older
-                files["critter_catch"] = {}  # file's catches aren't shown (Critter Catch empties it when it loads)
+            files = self._files()
             jobs += self._forget_jobs(files["critter_catch"].get("keepers") or {})
             text = snapshot(on, files, monthly, live)
             if text != self._last_snapshot:
@@ -880,6 +916,7 @@ class Link:
     def _sent_nothing(self) -> None:
         """Everything goes again next round (after pairing, or a round that didn't go through)."""
         self._resend_all()
+        self._signed_off = False  # (tried again SETUP_RETRY_S after the last try)
         self._setup_at = time.monotonic() + SETUP_RETRY_S - SETUP_EVERY_S  # (off air too, so not every few seconds)
 
     def _resend_all(self) -> None:
@@ -1425,6 +1462,10 @@ def look(api) -> None:
             from sprigcast import extension_acts
 
             LINK.tell(extension_acts.kept_all(paid))
+        if LINK.sign_off_due(now):
+            on, bot = _on_and_bot(found)
+            LINK.sign_off(on, {kind: bool(settings.get("monthly_reset", True)) for kind, settings in found.items()},
+                          bot, now)
         return
     if LINK.acts:
         from sprigcast import extension_acts
@@ -1440,6 +1481,14 @@ def look(api) -> None:
         if "critter_memes" in found and (m := _loaded("critter_memes")) is not None:
             live.setdefault("pictures", {})
             live["meme_pictures"] = m.thumbnails(found["critter_memes"])
+    on, bot = _on_and_bot(found)
+    if bot is not None:
+        live["bot"] = bot
+    LINK.tick(on, monthly, live=live)
+
+
+def _on_and_bot(found: dict[str, dict]) -> tuple[set[str], dict | None]:
+    """Which parts are on for viewers, and the Chat Bot's part (its boards and commands) when its points are on."""
     on = set(found)
     from sprigcast import viewer_requests
 
@@ -1451,14 +1500,13 @@ def look(api) -> None:
             names = {row[0] for row in bot.get("commands") or []}
             extra = [row for row in walker_commands(found["chat_walkers"]) if row[0] not in names]
             bot["commands"] = sorted([*(bot.get("commands") or []), *extra], key=lambda r: r[0])[:COMMAND_ROWS]
-        live["bot"] = bot
         if "board" in bot:
             on.add(BOT)
         if "levels" in bot:
             on.add(LEVELS)
         if "games_board" in bot:
             on.add(GAMES)
-    LINK.tick(on, monthly, live=live)
+    return on, bot
 
 
 def _safe_look(api) -> None:
