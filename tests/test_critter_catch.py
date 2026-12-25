@@ -1190,7 +1190,7 @@ def test_the_wild_critter_hits_back_and_a_knocked_out_partner_sits_out_that_visi
     visit.partner_health["twitch:2"] = 1  # (its last bit of health, whatever the shared numbers are)
     result, text = cc.send_partner(s, "twitch:2", "Pal", 1.0, rng=Dice(back=True))
     assert result == "helped" and "hit back with" in text and "sits out the rest of this visit" in text
-    assert visit.out == {"twitch:2"} and said(cc)[-1] == text  # a knock-out is always said
+    assert visit.out == {"twitch:2"} and text in said(cc)  # a knock-out is always said
     assert cc.send_partner(s, "twitch:2", "Pal", 40.0, rng=Dice())[0] == "out"
     assert "sits out this visit" in said(cc)[-1]
     assert cc.send_partner(s, "twitch:1", "Fern", 40.0, rng=Dice())[0] == "helped"  # someone else's still can

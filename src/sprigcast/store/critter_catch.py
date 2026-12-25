@@ -848,11 +848,11 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
         except Exception:  # noqa: BLE001 (another part's trouble never loses the move)
             log.warning("critter catch: a help hook failed", exc_info=True)
     STATE.card = card_now(settings, now)
+    is_worn = visit.health <= sliver(visit.health_max)
+    out = done("worn" if is_worn else "helped", text, chat=bool(settings.get("say_helps", False)) or "out" in how)
     if struck_first:
         for where in _places(settings) if STATE.live else ():
             _say(settings, community.words(FIRST, name=name, partner=partner, seconds=int(FIRST_S)), where)
-    is_worn = visit.health <= sliver(visit.health_max)
-    out = done("worn" if is_worn else "helped", text, chat=bool(settings.get("say_helps", False)) or "out" in how)
     if is_worn and not visit.worn_said:
         visit.worn_said = True
         for where in _places(settings) if STATE.live else ():
