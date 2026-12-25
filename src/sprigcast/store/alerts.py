@@ -53,17 +53,18 @@ from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import alert_stage, avatars, cards, family, painted
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
+from sprigcast.plugin_hooks import live_for_viewers
 from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent, sample
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 76, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 77, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "The new alert card: the viewer's picture pops in as a medallion, the card grows out of it, and their "
-                 "own message slides down under it. Each season and holiday has its own ring and background."}
+          "new": "A viewer's partner critter cheers in their alert's medallion with its level, and a new Partner Hello "
+                 "card greets a viewer with a partner on their first chat line of the day."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -72,7 +73,8 @@ W = 760  # (user 2026-12-24 "it does not have to look that long")
 KINDS = ("follow", "sub", "resub", "gift", "cheer", "raid", "redeem")
 WORDS = {"follow": "{name} followed!", "sub": "{name} subscribed!", "resub": "{name} subscribed for {months}!",
          "gift": "{name} gifted {subs}!", "cheer": "{name} cheered {bits}!", "raid": "{name} is raiding with {viewers}!",
-         "redeem": "{name} redeemed {reward}", "share": "{name} shared the LIVE!", "likes": "{amount} likes!"}
+         "redeem": "{name} redeemed {reward}", "share": "{name} shared the LIVE!", "likes": "{amount} likes!",
+         "hello": "{name} says hi!"}
 SUB_WORDS = "{message}"  # the small line under them: what the viewer wrote, if they did
 SOUND_LATE_S = 2.0  # a sound still being read when its alert comes on may start this late
 PLACE_S = 0.35  # an alert's new box is known this long before it shows: its places move first
@@ -98,11 +100,15 @@ TEXT_AT = (("top", "Top"), ("middle", "Middle"), ("bottom", "Bottom"))
 # prefix (youtube_follow_on), so saved Twitch alerts carry over as they are.
 # (#1286) YouTube: new subscribers, members, milestones, gifted memberships, Super Chats and Stickers; Kick: follows,
 # subs, resubs, gifts and Kicks. Kick sends no host event, so it has no Host alert.
-PLACE_KINDS = {"twitch": KINDS, "youtube": ("follow", "sub", "resub", "gift", "cheer"),
-               "kick": ("follow", "sub", "resub", "gift", "cheer"),
+# (plan part 5, user 2026-12-25 "a true partner critter that supports you through sprigcast") Partner Hello: a viewer
+# who has a partner critter gets a card with it on their first chat line of the day (read from chat, never sent to
+# the event bus). Viewers without a partner get none. It has no sound until one is picked.
+HELLO = "hello"
+PLACE_KINDS = {"twitch": (*KINDS, HELLO), "youtube": ("follow", "sub", "resub", "gift", "cheer", HELLO),
+               "kick": ("follow", "sub", "resub", "gift", "cheer", HELLO),
                # (user 2026-12-16) TikTok through the TikFinity app: a gift is a "cheer" worth coins, shares count
                # once a viewer a session, likes only at each milestone (chat/tikfinity.py)
-               "tiktok": ("follow", "sub", "resub", "cheer", "share", "likes")}
+               "tiktok": ("follow", "sub", "resub", "cheer", "share", "likes", HELLO)}
 PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
 WRAP_LINES = 3  # the alert's line under the name wraps onto up to this many lines, smaller, before anything is cut
 SAY_MOST = 200  # letters of a viewer's message kept for the card (3 small lines hold about this many)
@@ -529,6 +535,8 @@ class Showing:
     box: tuple[int, int] | None = None  # how big it will show (alert_box, worked out on a helper), for its places
     asked: tuple | None = None  # what `box` was worked out for
     extra: list[str] = field(default_factory=list)
+    partner: dict | None = None  # (plan part 5) the viewer's partner critter (partner_of), looked up once
+    partnered: bool = False
 
 
 _WALLS: weakref.WeakSet = weakref.WeakSet()  # the Alerts leaves on air
@@ -544,6 +552,45 @@ def _heard(event: StreamEvent) -> None:
 
 
 EVENTS.listen(_heard)
+
+_HELLOS: dict[str, Any] = {"version": -1, "seen_at": None, "day": "", "greeted": set()}
+HELLO_SAY_MOST = 120  # letters of their first line kept for the card
+
+
+def hellos(live: bool) -> list[StreamEvent]:
+    """(plan part 5) Partner Hellos: each viewer's first chat line of the day, while live for viewers, when they have
+    a partner critter. A plain look at the chat feed when it moved (render thread); nothing while chat is quiet."""
+    from sprigcast.chat.feed import FEED
+
+    if FEED.version == _HELLOS["version"]:
+        return []
+    _HELLOS["version"], lines = FEED.snapshot()
+    if _HELLOS["seen_at"] is None:  # what chat said before Alerts came on air brings no hellos now
+        _HELLOS["seen_at"] = max((line.at for line in lines), default=0.0)
+        return []
+    day = time.strftime("%Y-%m-%d")
+    if day != _HELLOS["day"]:
+        _HELLOS["day"], _HELLOS["greeted"] = day, set()
+    out, newest = [], _HELLOS["seen_at"]
+    for line in lines:
+        if line.at <= _HELLOS["seen_at"]:
+            continue
+        newest = max(newest, line.at)
+        m = line.message
+        if not live or m.notice or not m.user or getattr(m, "ignored", "") or "broadcaster" in (m.badges or ()):
+            continue
+        place = m.platform or "twitch"
+        key = f"{place}:{m.user_id or m.user.lower()}"
+        if key in _HELLOS["greeted"]:
+            continue
+        event = StreamEvent(kind=HELLO, platform=place, user=m.user, user_id=m.user_id, text=m.text[:HELLO_SAY_MOST],
+                            picture=getattr(m, "picture", "") or "")
+        if partner_of(event) is None:  # no partner (yet: a !starter today still gets its hello on their next line)
+            continue
+        _HELLOS["greeted"].add(key)
+        out.append(event)
+    _HELLOS["seen_at"] = newest
+    return out
 
 
 PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
@@ -594,27 +641,30 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 # a colour per kind (the same on every place; the pill says the place), the top line, the critter, the name, what
 # they did, a big number, their message and the time left. Own Look colours still win when picked; the old untouched
 # purple (every alert's saved own look on the user's PC) counts as not picked.
+HELLO_LINE = "Stopped by with their partner"
 KIND_COLOURS = {"follow": family.LEAF, "sub": family.TWITCH, "resub": "#c39bff", "gift": family.GOLD,
                 "cheer": family.SKY, "raid": family.CORAL, "redeem": "#3fd6c6", "share": "#8fd3ff",
-                "likes": "#ff8fb1"}
+                "likes": "#ff8fb1", HELLO: "#9be37a"}
 OLD_PURPLE = ("", "#a970ff", "#a970ffff")
 TOPS = {"twitch": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub", "gift": "Gifted Subs", "cheer": "Bits",
-                   "raid": "New Raid", "redeem": "Redeemed"},
+                   "raid": "New Raid", "redeem": "Redeemed", HELLO: "Partner Hello"},
         "youtube": {"follow": "New Subscriber", "sub": "New Member", "resub": "Member Milestone",
-                    "gift": "Gifted Members", "cheer": "Super Chat"},
-        "kick": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub", "gift": "Gifted Subs", "cheer": "Kicks"},
+                    "gift": "Gifted Members", "cheer": "Super Chat", HELLO: "Partner Hello"},
+        "kick": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub", "gift": "Gifted Subs", "cheer": "Kicks",
+                 HELLO: "Partner Hello"},
         "tiktok": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub", "cheer": "Gift", "share": "Shared",
-                   "likes": "Likes"}}
+                   "likes": "Likes", HELLO: "Partner Hello"}}
 LINES = {"twitch": {"follow": "Just followed. Welcome to the canopy!", "sub": "Subscribed", "resub": "Subscribed again",
                     "gift": "Gifted subs to the community", "cheer": "Cheered Bits",
-                    "raid": "Is raiding with their whole crew!", "redeem": "{reward}"},
+                    "raid": "Is raiding with their whole crew!", "redeem": "{reward}", HELLO: HELLO_LINE},
          "youtube": {"follow": "Subscribed on YouTube", "sub": "Joined as a member", "resub": "Has been a member a while",
-                     "gift": "Gifted memberships to chat", "cheer": "Sent a Super Chat"},
+                     "gift": "Gifted memberships to chat", "cheer": "Sent a Super Chat", HELLO: HELLO_LINE},
          "kick": {"follow": "Just followed. Welcome to the canopy!", "sub": "Subscribed on Kick",
-                  "resub": "Subscribed again", "gift": "Gifted subs to the community", "cheer": "Sent Kicks"},
+                  "resub": "Subscribed again", "gift": "Gifted subs to the community", "cheer": "Sent Kicks",
+                  HELLO: HELLO_LINE},
          "tiktok": {"follow": "Just followed. Welcome to the canopy!", "sub": "Subscribed on TikTok",
                     "resub": "Subscribed again", "cheer": "Sent {reward}", "share": "Shared your LIVE",
-                    "likes": "Tapped your LIVE past a milestone"}}
+                    "likes": "Tapped your LIVE past a milestone", HELLO: HELLO_LINE}}
 BIG = {"raid": (50, "Big Raid"), "gift": (10, "Gift Bomb"), "cheer": (1000, "Big Cheer")}  # a big moment: from N
 # (user 2026-12-24 "starts with the picture medallion then animates out to show the card and if there is a message
 # it animates like a slide down after", "animation is perfect") the medal pops in, the bar grows out of it, then
@@ -637,6 +687,55 @@ def entrance(enter: float) -> tuple[float, float, float]:
     return (1 + (c1 + 1) * pop ** 3 + c1 * pop ** 2, *out)
 
 
+CHEER_FPS = 12  # (plan part 5, user 2026-12-25) the viewer's partner cheers in the medal as their alert comes in
+CHEER_S = 2.7  # ...two rounds of its cheer (16 pictures each), then it stands as its picture for the rest
+CHEER_TALL = 0.8  # the cheering critter's height, of the medal's width (its feet at the medal's edge, room for its hops)
+CHEER_SIDE = 150  # the medal's picture, box units (medal_card's radius at the alert's height, and a little more)
+
+
+def partner_of(event: StreamEvent) -> dict[str, Any] | None:
+    """(plan part 5) the viewer's partner for their alert, partners.cheer(): {"critter", "move", "level", "touch"};
+    None when they have none, and the card shows no critter (never a random one)."""
+    if not event.user:
+        return None
+    try:
+        from sprigcast import partners
+
+        place = event.platform or "twitch"
+        got = partners.cheer(f"{place}:{event.user_id}") if event.user_id else None
+        if got is None and partners.critter_by_name(place, event.user):  # (a platform that sent no id)
+            key = partners._BY_NAME["names"].get(f"{place}:{event.user.strip().lstrip('@').lower()}")
+            got = partners.cheer(key) if key else None
+        return got
+    except Exception:  # noqa: BLE001 (no partner data: no critter)
+        log.debug("alerts: partner not read", exc_info=True)
+        return None
+
+
+def cheer_picture(critter: str, frame: int, side: int):
+    """One picture of the partner's cheer as a square picture `side` pixels wide, its feet low in the middle (the
+    medal's crop shows the square whole). None when the critter has no rig: its still picture stays."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QImage, QPainter
+
+    from sprigcast import critter_rig
+
+    name, glimmer = critter.removesuffix("-glimmer"), critter.endswith("-glimmer")
+    strip = critter_rig.strip(name, glimmer, max(24, round(side * CHEER_TALL)), True, "cheer")
+    if strip is None:
+        return None
+    image = QImage(side, side, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    x, y, w, h = strip.crop(frame)
+    k = strip.grow
+    p.drawImage(QRectF(side / 2 - strip.ax * k, side * 0.98 - strip.ay * k, w * k, h * k), strip.image,
+                QRectF(x, y, w, h))
+    p.end()
+    return image
+
+
 def alert_card(event: StreamEvent, settings: dict[str, Any], left: float = 1.0, enter: float = 1.0):
     """The family alert card (family.Alert) for one event in these settings (event_settings already applied)."""
     place = event.platform or "twitch"
@@ -651,6 +750,10 @@ def alert_card(event: StreamEvent, settings: dict[str, Any], left: float = 1.0, 
     else:
         line = LINES.get(place, {}).get(kind, "").format(reward=event.reward or ("a gift" if place == "tiktok"
                                                                                   else "a reward"))
+    if kind == HELLO and line == HELLO_LINE:  # "Stopped by with Mosslow"
+        partner = partner_of(event)
+        if partner:
+            line = f"Stopped by with {partner['critter'].removesuffix('-glimmer').title()}"
     money = str(getattr(event, "money", "") or "")
     amount = int(event.amount or 0)
     num, unit = "", ""
@@ -687,7 +790,7 @@ def alert_card(event: StreamEvent, settings: dict[str, Any], left: float = 1.0, 
 
 
 def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.0, left: float = 1.0,
-                enter: float = 1.0):
+                enter: float = 1.0, cheer: int = -1, partner: dict[str, Any] | None = None):
     """The alert's card: the family card in Night Canopy, Village Post and Pixel; the old words card in other looks."""
     look = cards.look_of(settings)
     if family.alert_wanted(look):
@@ -704,7 +807,15 @@ def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.
         shown = cards.Words(cards.marked(a.name), eyebrow=a.flag or a.top, chip=a.place)
         # (user 2026-12-24 "users with no critters show profile picture, when they have neither then the letter of
         # there username is fine") their partner critter, else their profile picture, else the letter disc
-        return paint_spotlight(W, shown, Person(a.name, a.art or a.photo or None), line, look, detail, height=H,
+        picture, tag, touch, crowned = a.art or a.photo or None, "", "", False
+        if partner and a.art:  # (plan part 5) their partner cheers in the medal, its level on a chip at its foot
+            if cheer >= 0:
+                picture = cheer_picture(partner["critter"], cheer, round(CHEER_SIDE * detail)) or picture
+            tag = f"Lv {partner['level']}" if partner.get("level") else ""
+            touch = str(partner.get("touch") or "")
+            crowned = touch == "crown"  # (the 50-stream bond touch: the crown Fan Crown wears)
+        return paint_spotlight(W, shown, Person(a.name, picture, crown=crowned, tag=tag, touch=touch), line, look,
+                               detail, height=H,
                                wrap=WRAP_LINES, quote=a.say if medal else "",  # (user 2026-12-10) never cut
                                **dict(zip(("pop", "grow", "drop"), entrance(enter))))
     big, small = words(event, settings, mark=True)
@@ -717,12 +828,13 @@ def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.
 # then that alert's Alert | Media | Sound | Style; what all alerts share (their look, the overall volume) under All
 # Alerts. An alert's Style is All Alerts' look until its "Own Look" is on.
 ALERT_NAMES = {"twitch": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift", "cheer": "Bits",
-                          "raid": "Raid", "redeem": "Points"},
+                          "raid": "Raid", "redeem": "Points", HELLO: "Partner Hello"},
                "youtube": {"follow": "Subscriber", "sub": "Member", "resub": "Milestone", "gift": "Gift",
-                           "cheer": "Super Chat"},
-               "kick": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift", "cheer": "Kicks"},
+                           "cheer": "Super Chat", HELLO: "Partner Hello"},
+               "kick": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift", "cheer": "Kicks",
+                        HELLO: "Partner Hello"},
                "tiktok": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "cheer": "Gift", "share": "Share",
-                          "likes": "Likes"}}
+                          "likes": "Likes", HELLO: "Partner Hello"}}
 _ALL = [(p, k) for p, ks in PLACE_KINDS.items() for k in ks]
 _EXTRA = {"cheer": ("min_bits",), "raid": ("min_raid",)}
 OWN_LOOK = ("text_color", "card_color", "accent_color")
@@ -1119,7 +1231,7 @@ class AlertsSource(Source):
 
         s = {**cls.defaults, **settings}
         out = []
-        for sim in simulations_for((*KINDS, "share", "likes"), tuple(PLACE_KINDS)):
+        for sim in simulations_for((*KINDS, "share", "likes", HELLO), tuple(PLACE_KINDS)):
             kind = sim[0].split(":")[1]
             if kind not in PLACE_KINDS.get(sim[2], ()) or not s.get(place_key(sim[2], kind, "on"), True):
                 continue
@@ -1214,6 +1326,11 @@ class AlertsSource(Source):
     def _want_box(self, showing: Showing) -> None:
         from sprigcast.core import workers
 
+        if not showing.partnered:  # (plan part 5) their partner's cheer is painted ahead, on a helper (~0.3 s)
+            showing.partnered, showing.partner = True, partner_of(showing.event)
+            if showing.partner:
+                workers.run(cheer_picture, showing.partner["critter"], 0, round(CHEER_SIDE * self.detail),
+                            name="alert-partner")
         settings = event_settings(self.settings, showing.event)
         asked = (showing.media, _tall(settings), repr(stage_setup(settings)), words(showing.event, settings))
         if asked == showing.asked:
@@ -1346,6 +1463,10 @@ class AlertsSource(Source):
 
     def video_frame(self) -> np.ndarray | None:
         settings = self.settings
+        for event in hellos(live_for_viewers() is not None):  # (each Alerts leaf on air gets them)
+            log.info(f"alerts: partner hello for a {event.platform} viewer")
+            for wall in list(_WALLS):
+                wall.offer(event)
         showing = self._next(time.monotonic())
         if showing is None and on_screen.EDITING and not (self._readying is not None and self._box_said):  # Build, nothing going out: the sample shows where it sits
             self._hidden_key = None
@@ -1384,8 +1505,12 @@ class AlertsSource(Source):
         enter = min(ENTER_STEPS, int(gone / ENTER_S * ENTER_STEPS) + 1) / ENTER_STEPS
         left = 1 - min(LINE_STEPS, int(gone / lasts * LINE_STEPS)) / LINE_STEPS
         photo = avatars.ready(showing.event)  # (arrives a moment after the alert at the latest: drawn again then)
-        key = (big, small, cards.look_of(settings).key, self.detail, tag, enter, left, photo is not None)
-        frame = self._card.picture(key, paint_alert, showing.event, dict(settings), self.detail, left, enter)
+        if not showing.partnered:
+            showing.partnered, showing.partner = True, partner_of(showing.event)
+        cheer = int(gone * CHEER_FPS) if showing.partner and gone < CHEER_S else -1
+        key = (big, small, cards.look_of(settings).key, self.detail, tag, enter, left, photo is not None, cheer)
+        frame = self._card.picture(key, paint_alert, showing.event, dict(settings), self.detail, left, enter, cheer,
+                                   showing.partner)
         if not showing.media:
             if frame is not None:
                 self._w, self._h = self._card.width(frame), H

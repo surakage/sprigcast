@@ -164,6 +164,9 @@ SIMULATED = {
     "tiktok:cheer": ("Gift", "cheer", {"amount": 5, "money": "5 coins", "reward": "Rose ×5"}),
     "tiktok:share": ("Share", "share", {}),
     "tiktok:likes": ("Likes", "likes", {"amount": 1000}),
+    # (plan part 5, user 2026-12-25) Alerts' Partner Hello: a viewer's first chat line of the day, with their partner
+    **{f"{place}:hello": ("Partner Hello", "hello", {"text": "Hi everyone, we made it!"})
+       for place in ("twitch", "youtube", "kick", "tiktok")},
 }
 SIMULATED_USER = "SprigTester"
 
