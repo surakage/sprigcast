@@ -122,7 +122,8 @@ def _pick_from(options, picked, name: str, wide: int):
         box.addItem(tt(words), value)
     box.setAccessibleName(tt(name))
     if wide:
-        box.setFixedWidth(wide)
+        box.setMinimumWidth(wide)
+        box.setMaximumWidth(wide + 36)  # (room for a longer language when the row has it)
     box.currentIndexChanged.connect(lambda _i: picked())
     return box
 
@@ -162,7 +163,7 @@ class TypeBadge(QWidget):
             mark.setPixmap(QIcon(str(critter_types.icon(kind))).pixmap(QSize(20, 20)))
             mark.setStyleSheet("background: transparent;")
             row.addWidget(mark)
-        row.addWidget(_words(tt(kind), 13, 700, theme.TEXT_BRIGHT))
+        row.addWidget(_words(tt(f"{kind}||type"), 13, 700, theme.TEXT_BRIGHT))
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
 
@@ -452,9 +453,9 @@ class CritterPage(QScrollArea):
 
         low, high = extra["wild"]
         facts = [("Found Wild", tr("Lv {low} to {high}", low=low, high=high) if low != high else level_words(low)),
-                 ("Kind", row["kind"]), ("Height", tr("{n} cm", n=row["height"]) if row["height"] else ""),
-                 ("Weight", tr("{n} kg", n=row["weight"]) if row["weight"] else ""),
-                 ("Home", row["home"]), ("Snack", row["snack"])]
+                 ("Kind", row["kind"]), ("Height||critter", tr("{n} cm", n=row["height"]) if row["height"] else ""),
+                 ("Weight||critter", tr("{n} kg", n=row["weight"]) if row["weight"] else ""),
+                 ("Home||critter", row["home"]), ("Snack", row["snack"])]
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(5)
@@ -634,7 +635,7 @@ class CritterWindow(RailWindow):
         tools.setSpacing(10)
         self.guide_search = _search("Name, number or type", self.fill_guide)
         self.guide_rarity = _pick_from((("", "Any Rarity"), *critter_book.RARITIES), self.fill_guide, "Rarity", 138)
-        self.guide_type = _pick_from((("", "Any Type"), *((t, t) for t in critter_types.TYPES)), self.fill_guide, "Type",
+        self.guide_type = _pick_from((("", "Any Type"), *((t, f"{t}||type") for t in critter_types.TYPES)), self.fill_guide, "Type",
                                      124)
         tools.addWidget(self.guide_search, 1)
         both = QHBoxLayout()

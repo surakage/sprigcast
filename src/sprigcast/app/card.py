@@ -125,6 +125,7 @@ def flat_section(title: str = "", spacing: int = 10, margins=(24, 12, 20, 12)) -
         bar.setStyleSheet(f"#flatBar {{ background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT}; font-weight: 800;"
                           f" font-size: {theme.SECTION_TITLE_PX - 1}px; padding: 8px 20px 8px 20px;"  # (Petal 411) one left edge with the labels
                           f" border: none; border-top: 1px solid {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        bar.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)  # (Hemlock) never a tall bar
         outer.addWidget(bar)
         frame.bar = bar
     box = QVBoxLayout()
