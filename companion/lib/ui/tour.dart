@@ -155,7 +155,7 @@ List<TourStop> tourStops({
       'streaming',
       'hello',
       t('Make It Yours'),
-      // (Briar 2026-12-25) Critter Catch has its row under Me > Streaming once the PC has the plugin
+      // Critter Catch has its row under Me > Streaming once the PC has the plugin
       critters
           ? t('Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.')
           : t('Your own Stand By and Privacy cards, picture quality, and friends to stream with.'),
