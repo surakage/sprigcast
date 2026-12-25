@@ -945,8 +945,21 @@ def test_the_twitch_extension_sees_a_fighters_turn_and_can_pick_a_move(cw, arena
     assert len(view["moves"]) >= 1 and view["moves"][0]["number"] == 1 and view["picked"] == ""
     assert len(json.dumps(view)) < 1000
     move = view["moves"][0]["name"]
-    assert walker_arena.extension_move(walker_arena.ARENA, "twitch:1", "old", move, 4.0) == "That turn is over. Pick again!"
-    line = walker_arena.extension_move(walker_arena.ARENA, "twitch:1", view["round"], move, 4.0)
+    assert walker_arena.extension_move(walker_arena.ARENA, "twitch:1", "old", move, 4.0) == "That fight is over."
+    line = walker_arena.extension_move(walker_arena.ARENA, "twitch:1", view["fight"], move, 4.0)
     assert line == f"{move} it is!" and len(line) <= 60
     assert walker_arena.fight_view(walker_arena.ARENA, "twitch:1", 4.0)["picked"] == move
-    assert "know" in walker_arena.extension_move(walker_arena.ARENA, "twitch:1", view["round"], "Nope", 4.0)
+    assert "know" in walker_arena.extension_move(walker_arena.ARENA, "twitch:1", view["fight"], "Nope", 4.0)
+    now, rnd = 4.0, random.Random(1)
+    while walker_arena.fight_view(walker_arena.ARENA, "twitch:1", now)["pick_s"] > 0:  # the turn plays
+        now += 0.1
+        cw.settle_arena(crowd, on, now, rnd)
+    view = walker_arena.fight_view(walker_arena.ARENA, "twitch:1", now)
+    last = view["moves"][-1]["name"]
+    assert walker_arena.extension_move(walker_arena.ARENA, "twitch:1", view["fight"], last, now) == f"{last} is next!"
+    assert walker_arena.fight_view(walker_arena.ARENA, "twitch:1", now)["next"] == last
+    while walker_arena.fight_view(walker_arena.ARENA, "twitch:1", now)["pick_s"] == 0:  # the next turn opens
+        now += 0.1
+        cw.settle_arena(crowd, on, now, rnd)
+    view = walker_arena.fight_view(walker_arena.ARENA, "twitch:1", now)
+    assert view["picked"] == last and view["next"] == ""  # used once, for that turn
