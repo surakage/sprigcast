@@ -834,6 +834,7 @@ class RewardsWindow(CardDialog):
         words.setWordWrap(True)
         words.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
         box.addWidget(words)
+        box.addStretch(1)  # (Hemlock) the words under the bar, the room below
         frame.hide()
         return frame
 
