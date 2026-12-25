@@ -6123,6 +6123,9 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         log.info("closing: %s", close_reason(user, QApplication.instance()))  # who ended this run, in the log
+        from sprigcast.app import logbook
+
+        logbook.crash_notes_off_for_closing()  # Windows: COM's handled 0x8001010d isn't a crash (Dew, 0.7 build 4)
         if tray is not None:
             tray.remove()
         if not getattr(self, "_forgetting", False):
