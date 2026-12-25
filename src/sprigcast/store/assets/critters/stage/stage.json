@@ -73,7 +73,7 @@
 
 "cocoonrose":{"size":[146,208],"foot":[70.0,200.1],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":160.1,"half":43.8},
 
-"conifurr":{"size":[286,270],"foot":[148.0,245.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":202.4,"half":79.2},
+"conifurr":{"size":[262,242],"foot":[120.8,218.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":203.0,"half":85.6},
 
 "cragkid":{"size":[228,222],"foot":[111.3,211.9],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":167.9,"half":85.7},
 
@@ -289,9 +289,9 @@
 
 "trinketking":{"size":[280,268],"foot":[109.3,242.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":222.0,"half":93.5},
 
-"tuliploft":{"size":[152,242],"foot":[74.0,249.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":211.4,"half":50.6},
+"tuliploft":{"size":[144,204],"foot":[65.3,226.5],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":212.5,"half":50.7},
 
-"tulipuff":{"size":[146,230],"foot":[72.0,221.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":177.4,"half":57.2},
+"tulipuff":{"size":[134,244],"foot":[63.5,233.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":177.4,"half":44.3},
 
 "umbrellama":{"size":[196,276],"foot":[88.0,271.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":223.4,"half":72.6},
 
