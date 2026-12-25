@@ -248,8 +248,11 @@ class VoicesWindow(RailWindow):
     # Voice Store ---------------------------------------------------------------------------------------------
 
     def page_store(self) -> QWidget:
+        # Put together from the outside in: Qt works out the look of everything in a box again each time the box is
+        # placed, so 60-odd voices filled first and placed after took half a second
         page = QFrame()
         page.setObjectName("voicePage")
+        self._holders["store"].layout().addWidget(page)
         box = QVBoxLayout(page)
         box.setContentsMargins(1, 1, 1, 1)
         box.setSpacing(0)
@@ -273,7 +276,8 @@ class VoicesWindow(RailWindow):
         self.group.currentIndexChanged.connect(lambda _i: self._filter())
         self.surprise = _button(tt("Surprise Me"), theme.INFO_COLORS, tr("Tries a voice picked at random."))
         self.surprise.clicked.connect(self._surprise)
-        self.surprise.setVisible(self._try is not None)
+        if self._try is None:
+            self.surprise.hide()
         row.addWidget(self.search, 1)
         row.addWidget(self.group)
         row.addWidget(self.surprise)
@@ -284,8 +288,8 @@ class VoicesWindow(RailWindow):
         if pick is not None:
             band = QFrame()
             band.setObjectName("voicePick")
-            self.pick_cell = _Cell(self, pick, band, big=True)
             box.addWidget(band)
+            self.pick_cell = _Cell(self, pick, band, big=True)
 
         bar = QFrame()
         bar.setObjectName("voiceBar")
@@ -297,31 +301,31 @@ class VoicesWindow(RailWindow):
         row.addWidget(_label(tr("Nothing runs until you turn one on."), "voiceQuiet"))
         box.addWidget(bar)
 
+        self.scroll = QScrollArea()
+        self.scroll.setObjectName("voiceScroll")
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        box.addWidget(self.scroll, 1)
+        inside = QWidget()
+        self.scroll.setWidget(inside)
+        inner = QVBoxLayout(inside)
+        inner.setContentsMargins(0, 0, 0, 0)
         self.grid_holder = QWidget()
+        inner.addWidget(self.grid_holder)
+        inner.addStretch(1)
         self.grid_holder.setObjectName("voiceGrid")
         self.grid_holder.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.grid = QGridLayout(self.grid_holder)
         self.grid.setContentsMargins(0, 0, 0, 1)
         self.grid.setSpacing(1)
         for voice in sorted(voices.BUILT_IN, key=lambda v: v.name):
-            frame = QFrame()
+            frame = QFrame(self.grid_holder)
             frame.setObjectName("voiceCell")
             self.cells[voice.id] = _Cell(self, voice, frame)
-        self._fills = [QFrame() for _ in range(4)]  # the empty places of the last line
+        self._fills = [QFrame(self.grid_holder) for _ in range(4)]  # the empty places of the last line
         for fill in self._fills:
             fill.setObjectName("voiceFill")
-        inside = QWidget()
-        inner = QVBoxLayout(inside)
-        inner.setContentsMargins(0, 0, 0, 0)
-        inner.addWidget(self.grid_holder)
-        inner.addStretch(1)
-        self.scroll = QScrollArea()
-        self.scroll.setObjectName("voiceScroll")
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setWidget(inside)
-        box.addWidget(self.scroll, 1)
         self._columns = 0
         self._filter()
         return page
@@ -525,7 +529,8 @@ class VoicesWindow(RailWindow):
         foot.setSpacing(10)
         self.make_try = _button(tt("Try"), theme.INFO_COLORS, self._try_tip())
         self.make_try.clicked.connect(lambda: self.try_out(self._mine))
-        self.make_try.setVisible(self._try is not None)
+        if self._try is None:
+            self.make_try.hide()
         self.make_use = _button(tt("Turn On"), theme.SAVE_COLORS)
         self.make_use.clicked.connect(lambda: self.use(self._mine))
         self.copy = _button(tt("Copy Recipe"), "", tr("Copies your voice as text, to share or keep."))
@@ -612,7 +617,8 @@ class _Cell:
         frame.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.try_it = _button(tt("Try"), theme.INFO_COLORS, window._try_tip())
         self.try_it.clicked.connect(lambda: window.try_out(voice))
-        self.try_it.setVisible(window._try is not None)
+        if window._try is None:  # (never shown here: a button in nothing yet comes up as a window of its own)
+            self.try_it.hide()
         self.add = _button(tt("Add"), theme.SAVE_COLORS, tr("Puts it in Your Voices."))
         self.add.clicked.connect(lambda: window.add(voice.id))
         self.added = _label(tr("Added"), "voiceAdded")

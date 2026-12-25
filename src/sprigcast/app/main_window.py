@@ -15491,6 +15491,7 @@ class MainWindow(QMainWindow):
     def _open_palette(self) -> CommandPalette:
         theme.ui_burst()  # (as modal() does)
         palette = CommandPalette(self._palette_commands(), self)
+        palette.finished.connect(palette.deleteLater)  # every closed one used to stay, hidden, until SprigCast closed
         palette.open()
         log.info("command search opened")
         return palette
