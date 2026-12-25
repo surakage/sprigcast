@@ -133,6 +133,7 @@ def test_art_goes_to_the_card_once(monkeypatch):
     bridge = native_bridge.NativeCanvases.__new__(native_bridge.NativeCanvases)
     bridge.engine, bridge.failed = Engine(), False
     bridge._arts, bridge._last_upload, bridge._media, bridge._lists = {}, {}, {}, 0
+    bridge._resting = set()
     bridge._media_sizes = {}
     bridge._held = set()
     card = _picture(60, 40)
@@ -196,6 +197,35 @@ def test_a_source_put_to_sleep_lets_go_of_its_pictures_on_the_card():
     assert ("upload", "walkers/art/card") in calls
 
 
+def test_a_sleeping_plugin_that_keeps_its_picture_rests_in_the_engine():
+    from sprigcast.render import native_bridge
+
+    calls = []
+
+    class Engine:
+        def rest(self, source_id, after_s):
+            calls.append(("rest", source_id, after_s))
+
+        def shown_again(self, source_id):
+            calls.append(("shown", source_id))
+
+        def forget(self, source_id):
+            calls.append(("forget", source_id))
+
+    bridge = native_bridge.NativeCanvases.__new__(native_bridge.NativeCanvases)
+    bridge.engine, bridge.failed = Engine(), False
+    bridge._arts, bridge._last_upload, bridge._media = {}, {"card": 1.0, "gone": 1.0}, {"video": object()}
+    bridge._resting, bridge._media_sizes, bridge._held = set(), {}, set()
+    for source_id in ("card", "gone", "video", "never sent"):
+        bridge.rest(source_id)
+    assert calls == [("rest", "card", native_bridge.REST_AFTER_S), ("rest", "gone", native_bridge.REST_AFTER_S)]
+    bridge.forget_gone(["card", "video"])
+    del calls[:]
+    for source_id in ("card", "gone", "video", "card"):
+        bridge.shown_again(source_id)
+    assert calls == [("shown", "card")]
+
+
 def test_a_sliding_list_goes_to_the_engine_once_to_slide_itself(monkeypatch):
     """Hemlock idea 2 (2026-12-10): a Marquee goes to Engine.source_marquee (Oak PR 1595), still places first."""
     from sprigcast.render import native_bridge
@@ -215,6 +245,7 @@ def test_a_sliding_list_goes_to_the_engine_once_to_slide_itself(monkeypatch):
     bridge = native_bridge.NativeCanvases.__new__(native_bridge.NativeCanvases)
     bridge.engine, bridge.failed = Engine(), False
     bridge._arts, bridge._last_upload, bridge._media, bridge._lists = {}, {}, {}, 0
+    bridge._resting = set()
     d = drawn.Marquee(400, 40)
     d.image("bar", _picture(400, 40), 0, 0, 400, 40)
     d.start_sliding(30.0, 50.0, 390.0, 220.0, 12.5)
