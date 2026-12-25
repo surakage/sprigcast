@@ -23,7 +23,7 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from sprigcast.app import pop_look, theme
 from sprigcast.app.card import CardDialog, combo, field_label, snug_combo
@@ -131,9 +131,10 @@ class GuestLinkCard(CardDialog):
         self.quiet = None  # guest.Quiet: this side's clock for a link nobody is on
         self.last_state = ""
 
-        send = self.section("Send This Link")
-        send.addWidget(pop_look.text(tr("Send your guest this link, or let them scan the code with their phone. "
-                                        "They ask to join, and you let them in here."), pop_look.NOTE))
+        send = self.send_box = self.section("Send This Link")
+        self.send_note = pop_look.text(tr("Send your guest this link, or let them scan the code with their phone. "
+                                          "They ask to join, and you let them in here."), pop_look.NOTE)
+        send.addWidget(self.send_note)
         self.link = QLineEdit()
         self.link.setReadOnly(True)
         self.link.setMinimumHeight(34)
@@ -152,6 +153,7 @@ class GuestLinkCard(CardDialog):
             row.addWidget(button)
         row.addStretch(1)
         send.addLayout(row)
+        self.send_row = row
         self.qr = QLabel()
         self.qr.setObjectName("guestQr")
         self.qr.setStyleSheet("QLabel#guestQr { background: #ffffff; border-radius: 12px; padding: 6px; }")
@@ -166,13 +168,19 @@ class GuestLinkCard(CardDialog):
         self._qr_in = _Code()
         self._qr_in.done.connect(self._qr_ready, Qt.ConnectionType.QueuedConnection)
 
-        yours = self.section("Your Guest")
+        yours = self.yours_box = self.section("Your Guest")
+        self.state_said: Callable[[str], None] | None = None  # (Phone & Guests' wide page) told each new state
         status = QHBoxLayout()
         status.setSpacing(8)
         self.dot = QLabel()
         self.dot.setFixedSize(10, 10)
-        status.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
         self.status = pop_look.text("", pop_look.BODY)
+        # (Petal) the dot centred on the words' first line, not on their top
+        dot_box = QVBoxLayout()
+        dot_box.setContentsMargins(0, max(0, (self.status.fontMetrics().height() - 10) // 2 + 1), 0, 0)
+        dot_box.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignHCenter)
+        dot_box.addStretch(1)
+        status.addLayout(dot_box)
         status.addWidget(self.status, 1)
         yours.addLayout(status)
         self.idle_note = pop_look.text("", pop_look.NOTE)
@@ -215,7 +223,7 @@ class GuestLinkCard(CardDialog):
         self._doer = _Doer()
         self._doer.done.connect(self._answered, Qt.ConnectionType.QueuedConnection)
 
-        co = self.section("Co-Stream")
+        co = self.co_box = self.section("Co-Stream")
         co.addWidget(pop_look.text(tr("One bloom with both screens on top and both cameras below. Uses your camera "
                                       "and screen already in this garden."), pop_look.NOTE))
         make = pop_look.button("Make Co-Stream Bloom", pop_look.GO_PILL)
@@ -511,6 +519,8 @@ class GuestLinkCard(CardDialog):
             self.show()
             self.raise_()
         self._show_idle()
+        if self.state_said is not None:
+            self.state_said(now)
 
     def _show_idle(self) -> None:
         left = self.quiet.left(self.clock()) if self.session is not None and self.quiet is not None else None
