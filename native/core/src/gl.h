@@ -25,6 +25,7 @@ namespace sc::gl {
     X(glBlendFuncSeparate, PFNGLBLENDFUNCSEPARATEPROC)                       \
     X(glBlendEquation, PFNGLBLENDEQUATIONPROC)                               \
     X(glViewport, PFNGLVIEWPORTPROC)                                         \
+    X(glScissor, PFNGLSCISSORPROC)                                           \
     X(glClearColor, PFNGLCLEARCOLORPROC)                                     \
     X(glClear, PFNGLCLEARPROC)                                               \
     X(glFlush, PFNGLFLUSHPROC)                                               \

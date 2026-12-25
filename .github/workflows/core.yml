@@ -20,7 +20,7 @@ on:
             "src/sprigcast/sources/capture.py", "tests/test_native_screen_capture.py",
             "src/sprigcast/sources/camera.py", "tests/test_native_camera.py", "tests/test_native_camera_reader.py",
             "native/camera/**",
-            "src/sprigcast/render/move.py", "tests/test_native_move.py", "tests/test_native_background.py", "tests/test_native_face_draw.py",
+            "src/sprigcast/render/move.py", "tests/test_native_move.py", "tests/test_native_background.py", "tests/test_native_face_draw.py", "tests/test_native_cuts.py",
             "src/sprigcast/core/shader_files.py", "src/sprigcast/core/shaders/**",
             "packaging/unix/mac_screen.m"]
   pull_request:
@@ -38,7 +38,7 @@ on:
             "src/sprigcast/sources/capture.py", "tests/test_native_screen_capture.py",
             "src/sprigcast/sources/camera.py", "tests/test_native_camera.py", "tests/test_native_camera_reader.py",
             "native/camera/**",
-            "src/sprigcast/render/move.py", "tests/test_native_move.py", "tests/test_native_background.py", "tests/test_native_face_draw.py",
+            "src/sprigcast/render/move.py", "tests/test_native_move.py", "tests/test_native_background.py", "tests/test_native_face_draw.py", "tests/test_native_cuts.py",
             "src/sprigcast/core/shader_files.py", "src/sprigcast/core/shaders/**",
             "packaging/unix/mac_screen.m"]
 
@@ -77,7 +77,7 @@ jobs:
           $env:SPRIGCAST_CORE_DLL = (Resolve-Path "build/core/Release/sprigcore.dll").Path
           $env:PYTHONPATH = "src"
           uv run --frozen python -c "from sprigcast import sprigcore; assert sprigcore.available(), 'not loaded'; print(sprigcore.adapters())"
-          uv run --frozen pytest -q tests/test_sprigcore.py tests/test_native_compositor.py tests/test_native_bridge.py tests/test_native_shared.py tests/test_native_page_texture.py tests/test_native_drawn.py tests/test_native_now_playing.py tests/test_native_pngtuber.py tests/test_native_screen_capture.py tests/test_native_move.py tests/test_native_background.py tests/test_native_faces.py tests/test_native_face_draw.py tests/test_processes.py tests/test_nvenc_d3d11.py -rs 2>&1 | Tee-Object -FilePath pytest.txt
+          uv run --frozen pytest -q tests/test_sprigcore.py tests/test_native_compositor.py tests/test_native_bridge.py tests/test_native_shared.py tests/test_native_page_texture.py tests/test_native_drawn.py tests/test_native_now_playing.py tests/test_native_pngtuber.py tests/test_native_screen_capture.py tests/test_native_move.py tests/test_native_background.py tests/test_native_faces.py tests/test_native_face_draw.py tests/test_native_cuts.py tests/test_processes.py tests/test_nvenc_d3d11.py -rs 2>&1 | Tee-Object -FilePath pytest.txt
           if ($LASTEXITCODE -ne 0) { throw "pixel checks failed" }
           if (Select-String -Path pytest.txt -Pattern "isn't built here" -Quiet) { throw "engine checks were skipped though the DLL is built" }
       - name: Video, GIF and sound files played by the engine
@@ -199,8 +199,8 @@ jobs:
           # Mac runner has no graphics card (Apple's software renderer: about 3 s a frame), so there it only reports;
           # the user chose 2026-12-06 to judge the Mac by a run on a real Mac (2018 MacBook Pro: all checks pass).
           if [ "$RUNNER_OS" = "macOS" ]; then
-            SPRIGCAST_ENGINE=native uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_bridge.py tests/test_native_move.py tests/test_native_media.py tests/test_native_background.py tests/test_native_face_draw.py -rs \
+            SPRIGCAST_ENGINE=native uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_bridge.py tests/test_native_move.py tests/test_native_media.py tests/test_native_background.py tests/test_native_face_draw.py tests/test_native_cuts.py -rs \
               || echo "::warning::engine-on checks failed on the Mac runner's software renderer (report only)"
           else
-            SPRIGCAST_ENGINE=native uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_bridge.py tests/test_native_move.py tests/test_native_media.py tests/test_native_background.py tests/test_native_face_draw.py -rs
+            SPRIGCAST_ENGINE=native uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_bridge.py tests/test_native_move.py tests/test_native_media.py tests/test_native_background.py tests/test_native_face_draw.py tests/test_native_cuts.py -rs
           fi

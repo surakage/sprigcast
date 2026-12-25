@@ -1086,7 +1086,7 @@ int render_move_on(sc_canvas *c, uint64_t from, uint64_t to, const sc::MovePlan 
     return sc::gl::device_call(c->device, "Move", [&]() -> int {
         const auto &snap = c->device->comp.snapshot;
         if (!snap || !snap->by_id.count(from))
-            return sc::gl::render_scene(*c->device, c->target.fbo, c->width, c->height, to, seconds);
+            return sc::gl::render_scene(*c->device, c->target.fbo, c->width, c->height, to, seconds, &c->drawn);
         return sc::gl::render_move(*c, plan, seconds, progress);
     });
 }
