@@ -381,6 +381,9 @@ def frame(m, action, i, run):
         p = {"hips": (0, 0, bob, hyaw, 0), "chest": (croll, 0, 0), "head": (yaw_h, nod, htilt), "hand": hands, "open": opens, "roll": rolls, "pole": poles, "paw": paws,
              "leg": legs, "tail": (.9 * beat, .35 * abs(beat)), "ear": {1: .07 * beat, -1: -.07 * beat},
              "look": (max(-1, min(1, P["turn"])) * .4 if not side else .25, 0), "eyes": how, "mouth": "open" if laugh else "shut"}
+        if action == "ko" and getattr(R, "KO_TAIL", None):  # a stiff tail that would stick down through the floor: laid along it instead
+            kk = min(1.0, i / 4)
+            p["tail"] = (R.KO_TAIL[0] * kk, R.KO_TAIL[1] * kk)
     k = TALL / m.tall
     yaw = 1.0 if side else .40
     if OWN and action in STAGE:

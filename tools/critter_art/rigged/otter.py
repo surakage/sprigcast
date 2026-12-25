@@ -250,3 +250,5 @@ def FISH_TAIL(name, sw, lf):
     if name[:4] == "pull":
         return (1.9 + .25 * sw, 3.0 + .3 * lf) if ELDER else (.6 + .25 * sw, 6.0 + .3 * lf)
     return (1.3 + .25 * sw, (.35 if low else -.5) + .3 * lf)
+
+KO_TAIL = (0.0, float(os.environ.get("KOT", "-3.6"))) if ELDER else None  # the paddle lies flat on the floor when it is knocked out
