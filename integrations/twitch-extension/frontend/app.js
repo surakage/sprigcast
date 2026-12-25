@@ -518,6 +518,7 @@ function partnerSide(p) {
         state.swapIn = "";
         act({ kind: "swap", out: name, in: swapIn }, `Swapping ${swapIn} in…`);
       } }, el("b", {}, name)))),
+      inFight() ? el("small", { class: "quiet" }, "Your critter is fighting now: the swap counts from its next fight.") : "",
       el("button", { type: "button", class: "pill quiet-pill", onclick: () => { state.swapIn = ""; draw(); } }, "Cancel")) : "");
 }
 
