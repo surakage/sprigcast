@@ -49,5 +49,5 @@ if g.exists():
 index = PK.OUT / "models.json"
 made = json.loads(index.read_text())
 made[name] = entry
-index.write_text(json.dumps({k: made[k] for k in sorted(made)}, separators=(",", ":")))
+PK.write_index(index, made)
 print(name, f"{wide}x{high}", len(whole), file.stat().st_size // 1024, "KB", "tall", entry["tall"], "foot", entry["foot"])

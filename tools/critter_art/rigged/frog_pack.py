@@ -11,5 +11,7 @@ if kind == "lanterntoad":
     made = json.loads(index.read_text())
     e = made[kind]
     e["tall"] = round(e["heads"][0][1] * 1.053, 1)  # (the eyes stand a little above the crown, as on Lumipad)
-    index.write_text(json.dumps({k: made[k] for k in sorted(made)}, separators=(",", ":")))
+    sys.path.insert(0, str(here.parents[0] / "models"))
+    from pack import write_index
+    write_index(index, made)
     print(kind, "tall", e["tall"])

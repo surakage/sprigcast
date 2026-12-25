@@ -14,7 +14,7 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[2] / "src")]
 
-from pack import film  # noqa: E402
+from pack import film, write_index  # noqa: E402
 
 from sprigcast import critter_models, critter_rig  # noqa: E402
 
@@ -88,7 +88,7 @@ def main() -> None:
     done = {n: pack(n, folder) for n in names}
     made = json.loads(index.read_text()) if index.exists() else {}
     made.update({(f"basket-{n}" if n in ("jar", "honey", "moon") else n): v for n, v in done.items()})
-    index.write_text(json.dumps({k: made[k] for k in sorted(made)}, separators=(",", ":")))
+    write_index(index, made)
 
 
 if __name__ == "__main__":
