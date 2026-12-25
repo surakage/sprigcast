@@ -19,6 +19,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QLabel, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
+from sprigcast.app.card import placed_in
 from sprigcast.app.rail_window import RailWindow, heading
 from sprigcast.core.lang import tr
 
@@ -102,27 +103,30 @@ class ChatWindow(RailWindow):
 
     HOST_SIDE = 236 + 24  # the rail and its gap: the Chat Bot pages pick their narrow widths by the room left
 
-    def host(self, name: str) -> QDialog:
+    def host(self, name: str, spot: QVBoxLayout) -> QDialog:
+        """spot: where its card goes if it's made now."""
         made = self._hosts.get(name)
         if made is not None:
             return made
-        if name == "bot":
-            from sprigcast.app.chat_bot_window import ChatBotWindow
+        look = "#popCard { background: transparent; border: none; }" + theme.v1_controls()
+        with placed_in(spot, look):  # in its place from the start: styled once, not once more as it's moved here
+            if name == "bot":
+                from sprigcast.app.chat_bot_window import ChatBotWindow
 
-            made = ChatBotWindow(self, run=self._run, page="commands")
-            made.tab_rows.hide()  # the rail picks its pages now
-        elif name == "ai":
-            from sprigcast.app.ai_window import AIWindow
+                made = ChatBotWindow(self, run=self._run, page="commands")
+                made.tab_rows.hide()  # the rail picks its pages now
+            elif name == "ai":
+                from sprigcast.app.ai_window import AIWindow
 
-            made = AIWindow(self, run=self._run)
-            made.tabs.hide()
-        else:
-            from sprigcast.app.rewards_window import RewardsWindow
+                made = AIWindow(self, run=self._run)
+                made.tabs.hide()
+            else:
+                from sprigcast.app.rewards_window import RewardsWindow
 
-            made = RewardsWindow(self, run=self._run)
+                made = RewardsWindow(self, run=self._run)
         from PySide6.QtWidgets import QLayout
 
-        line = next((lay for lay in made.findChildren(QLayout) if lay.indexOf(made.heading) >= 0), None)
+        line = next((lay for lay in made._card.findChildren(QLayout) if lay.indexOf(made.heading) >= 0), None)
         for at in range(line.count() if line is not None else 0):  # its name and tile: the rail names it now
             item = line.itemAt(at).widget()
             if isinstance(item, QLabel) and (item is made.heading or item.pixmap() is not None
@@ -141,7 +145,6 @@ class ChatWindow(RailWindow):
             card.layout().setContentsMargins(0, 0, 0, 0)
         card.setMinimumWidth(0)
         card.setMaximumWidth(16777215)
-        card.setStyleSheet("#popCard { background: transparent; border: none; }" + theme.v1_controls())
         self._hosts[name] = made
         return made
 
@@ -193,14 +196,14 @@ class ChatWindow(RailWindow):
     def _put(self, key: str) -> None:
         """The page's window card here, turned to the page's part."""
         name, parts = HOSTED[key]
-        made = self.host(name)
-        card = made._card
         spot = self._spots.get(key)
         if spot is None:
             return
+        made = self.host(name, spot)
+        card = made._card
         if spot.indexOf(card) < 0:
             spot.addWidget(card, 1)
-            card.show()
+        card.show()
         if not parts:
             return
         sub = self._subs.get(key)

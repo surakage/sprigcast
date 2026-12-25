@@ -227,7 +227,7 @@ class EmptyState(QWidget):
         col.setSpacing(14)
         self.sloth = NappingSloth(scale)
         col.addWidget(self.sloth, 0, Qt.AlignmentFlag.AlignHCenter)
-        self.title = QLabel(tt(title) if title else "")
+        self.title = QLabel(tt(title) if title else "", self)
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title.setWordWrap(True)
         self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-size: 16px;"
