@@ -527,7 +527,19 @@ class FitScroll(QScrollArea):
         if self.widgetResizable():
             self.setWidgetResizable(False)
         room = self.viewport().size()
-        inner.resize(room.width(), max(room.height(), inner.minimumSizeHint().height()))
+        least = inner.minimumSizeHint().height()
+        # as a resizable scroll area does it (its height-for-width, at least the room), except below
+        need = inner.heightForWidth(room.width()) if inner.hasHeightForWidth() else least
+        if need > room.height():
+            # a part that scrolls inside itself (Commands' editor) gives up what it can shrink by; nothing else does,
+            # so wrapped words keep their whole height and this one scrolls (Ignore List's chips, Hemlock)
+            give = sum(max(0, area.height() - max(60, area.minimumSizeHint().height()))
+                       for area in inner.findChildren(QScrollArea)
+                       if area.isVisibleTo(inner) and area.widget() is not None
+                       and area.verticalScrollBarPolicy() != Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+                       and area.widget().sizeHint().height() > area.viewport().height())  # it scrolls already
+            need = max(room.height(), need - give)
+        inner.resize(room.width(), max(room.height(), need, least))
 
     def viewportEvent(self, event) -> bool:  # noqa: N802
         if self.hosted and event.type() == QEvent.Type.Resize:  # a scroll bar coming or going changes the width
