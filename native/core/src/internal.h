@@ -113,6 +113,7 @@ struct Drawn {
     std::vector<sc_face_draw> faces;  // drawn among them (sc_source_draws_faces)
     bool dirty = true;
     Target target;
+    ListDrawn last;  // what `target` was drawn from
 };
 
 struct Snapshot {

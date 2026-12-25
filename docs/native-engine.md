@@ -104,6 +104,10 @@ transition, and once a second all the same. On Windows the graphics driver must 
 (Windows 8 on). Apple chip Macs always draw all of it: a cut picture came out wrong on Apple's renderer
 (`cuts_right_here`; `SPRIGCAST_WHOLE_REDRAWS=0` cuts there too, to measure it). `SPRIGCAST_WHOLE_REDRAWS=1` always
 draws all of it.
+A plugin's picture drawn from a list of pieces (`core/drawn.py`), often as big as the canvas (Chat Walkers), counts only
+where its pieces changed: each list is compared with the one drawn before it (`compose_math.h` `sc::list_cuts`), its own
+picture is drawn again only there, and so are the canvases that show it with no filters on it. A list that draws on
+faces counts whole. `SPRIGCAST_WHOLE_LISTS=1` counts every new list whole.
 Each frame a writer takes comes with where the canvas changed since its last one (`sc::canvas_moved`, boxes around
 items with a new picture or that move by themselves, `sc::writer_regions`): x264, x265, NVENC and Quick Sync spend
 their bits there. A switch, a transition, a new snapshot, a spin or tilt, or more than 32 boxes gives no hint.
