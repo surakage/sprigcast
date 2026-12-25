@@ -89,7 +89,7 @@ from sprigcast.plugin_hooks import register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 70, "adds": "Source",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 71, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "A webcam (SprigCast's face finder)",
           "needs": ("A webcam", "SprigCast's new engine",
