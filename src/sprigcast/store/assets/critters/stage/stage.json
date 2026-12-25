@@ -33,7 +33,7 @@
 
 "bubblit":{"size":[160,186],"foot":[78.0,231.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":191.4,"half":61.6},
 
-"budling":{"size":[246,224],"foot":[116.0,217.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":177.4,"half":72.6},
+"budling":{"size":[162,184],"foot":[67.3,180.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":166.0,"half":72.6},
 
 "burrbit":{"size":[252,252],"foot":[130.0,231.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":189.4,"half":81.4},
 
@@ -99,7 +99,7 @@
 
 "fernbeetle":{"size":[244,218],"foot":[116.0,199.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":166.4,"half":70.4},
 
-"florabelle":{"size":[218,244],"foot":[102.0,225.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":182.4,"half":90.2},
+"florabelle":{"size":[226,260],"foot":[115.3,256.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":208.0,"half":72.6},
 
 "foghare":{"size":[174,214],"foot":[70.0,197.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":159.4,"half":94.6},
 
@@ -215,7 +215,7 @@
 
 "pebblotter":{"size":[230,252],"foot":[116.0,231.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":189.4,"half":63.8},
 
-"petalskirt":{"size":[140,260],"foot":[66.0,253.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":209.4,"half":57.2},
+"petalskirt":{"size":[204,214],"foot":[103.3,210.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":199.0,"half":72.6},
 
 "pilfurr":{"size":[228,264],"foot":[108.1,237.2],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":225.2,"half":72.6},
 

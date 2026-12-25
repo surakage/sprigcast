@@ -27,6 +27,14 @@ studio light. Pilfurr the raccoon is the template.
   raccoon's rig. `family_film.py`, `family_fish.py`, `family_heads.py` are `film.py`, `fish.py`, `heads.py` taking the critter file from
   `CRITTER=<module>` (its NAME, TALL, TAIL_RUN and its own MOVES, such as the hare's hop and hind-leg kick).
   `family_stills.py <frames root> <names> --write`: the Field Journal pictures, plain and Glimmer.
+- `snail.py` (Lichenail, Terrashell, Greenhaven; `SNAIL=<name>`), `ferret.py` (Bramblet, Thornferret, Hedgewyrm; `FERRET=<name>`), `flower.py`
+  (Budling, Petalskirt, Florabelle; `FLOWER=<name>`) and `bee.py` (Pollipuff, Hummbud, Hiveheart; `BEE=<name>`): four more families on the
+  raccoon's rig. `film_s.py`, `fish_s.py`, `heads_s.py` are the family tools plus hooks a critter file may define: `MOVES` and
+  `STAGE_MOVES` (its own moves by name, each returning a pose and its lift, lean and facing), `stand`, and `after` (a last touch on
+  every picture, such as wings that beat). The snail has no limbs (its shell rides one bone, its feelers the ear bones) and fishes with the rod
+  in its mouth (`snail_fish.py`). Critters with legs and wings (the bees, Hedgewyrm, Florabelle) walk, and fly only in the run.
+  `grow.py`: `grow(model, dz, z0, z1, wide)` lengthens or broadens a built model (bones, arms and paint follow), which is how each
+  stage of these families gets its own build. Delete `<name>.npz` after changing a sculpt.
 - `ko_dust.py`: dust ending for preview clips only (the game makes its own). `record_game.py <out.mp4>`: the real
   plugin drawing two Pilfurrs, plain and Glimmer, walking, running and duelling.
 
