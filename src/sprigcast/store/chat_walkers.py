@@ -12,6 +12,7 @@ critter is their partner (sprigcast/partners.py): it levels with the chat XP the
 With Starter Critters off, a new chatter gets a Common critter of their own (the same one every stream). Chat:
     !starter Moplet       pick your starter (once); !starter alone lists the three
     !critter              your partner, its level and how far it is from growing
+    !swap                 the moves it has learned; !swap 1 Vine Whip puts one in place of move 1
     !jump                 a hop
     !wave, !dance, !sleep a wave, a dance with a spin, a nap
     !cheer, !run          a cheer, a dash along the hill
@@ -82,7 +83,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 77, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 78, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -577,6 +578,15 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
             crowd.follow_partners(settings, now)
             crowd.come(key, name, now, settings, rnd)
         return command
+    if command == "swap" and settings.get("starters", True):  # (user 2026-12-25) swap in a move they have unlocked
+        mark = f"swap:{key}"
+        if settings.get("chat_replies", True) and (len(words) > 1
+                                                   or now - _WINS_ASKED.get(mark, -1e9) >= walker_arena.WINS_SAY_S):
+            _WINS_ASKED[mark] = now
+            _say(settings, partners.swap_line(key, name, " ".join(words[1:])))
+        elif len(words) > 1:
+            partners.swap_line(key, name, " ".join(words[1:]))
+        return command
     w = crowd.come(key, name, now, settings, rnd)
     if w is None:  # no partner yet: what needs no walker still works; a game they asked to join says how to pick one
         game = BOSS_GAMES.get(command)
@@ -649,7 +659,7 @@ def _moves(w: Walker, now: float, settings: dict[str, Any]) -> str:
     level = w.level or walker_battle.DEFAULT_LEVEL
     known = critter_battle.moves()
     listed = ", ".join(f"{i} {m} ({(known.get(m) or {}).get('type', 'Plain')})"
-                       for i, m in enumerate(critter_battle.moves_at(w.num, level), 1))
+                       for i, m in enumerate(partners.moves_of(w.key, w.num, level), 1))
     kind = find(str(w.num))
     _say(settings, community.words(MOVES, name=w.name, critter=kind.name if kind else "critter", level=level,
                                    kind=walker_battle.type_of(w.num) or "Plain", moves=listed or "Tackle"))

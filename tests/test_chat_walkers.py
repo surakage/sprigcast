@@ -27,9 +27,11 @@ def cw(tmp_path, monkeypatch):
     module = sys.modules["sprigcast_plugin_chat_walkers"]
     module.PICKS = module.Picks(tmp_path / "walkers.json")
     module.JOURNALS = module.Journals(tmp_path / "critter-catch.json")
-    from sprigcast import partners
+    from sprigcast import ignored, partners
 
     monkeypatch.setattr(partners, "PARTNERS", partners.Partners(tmp_path / "critter-partners.json"))
+    monkeypatch.setattr(ignored, "_path", lambda: tmp_path / "ignored.json")  # a Hidden Accounts name moves to the
+    monkeypatch.setitem(ignored._CACHE, "data", None)  # Ignore List: never into the next test file's
     said = []
     monkeypatch.setattr(community, "say", said.append)
     monkeypatch.setattr(module, "_chat_live", lambda: True)  # chat lines go out only while live
@@ -963,3 +965,22 @@ def test_the_twitch_extension_sees_a_fighters_turn_and_can_pick_a_move(cw, arena
         cw.settle_arena(crowd, on, now, rnd)
     view = walker_arena.fight_view(walker_arena.ARENA, "twitch:1", now)
     assert view["picked"] == last and view["next"] == ""  # used once, for that turn
+
+
+def test_swap_changes_the_moves_a_fight_and_the_moves_line_use(cw):
+    """(user 2026-12-25) "allow them to be able to swap moves if they have unlocked any": !swap, no walker needed."""
+    from sprigcast import partners
+
+    crowd, s = cw.Crowd(), settings(cw, starters=True)
+    assert cw.heard(crowd, "twitch:1", "Fern", "!swap", 0.0, s, random.Random(1)) == "swap"
+    assert "!starter" in cw.said[-1]
+    partners.PARTNERS.give("twitch:1", "Fern", 2, False, 22)
+    partners.PARTNERS.switch("twitch:1", "Fern", 2, False)
+    assert cw.heard(crowd, "twitch:1", "Fern", "!swap 1 leaf swipe", 60.0, s, random.Random(1)) == "swap"
+    assert cw.said[-1] == "Fern: Leaf Swipe is in for Quick Step!"
+    cw.heard(crowd, "twitch:1", "Fern", "!moves", 120.0, s, random.Random(1))
+    assert "1 Leaf Swipe" in cw.said[-1]
+    quiet = settings(cw, starters=True, chat_replies=False)
+    before = len(cw.said)
+    cw.heard(crowd, "twitch:1", "Fern", "!swap 1 scratch", 180.0, quiet, random.Random(1))
+    assert len(cw.said) == before and partners.moves_of("twitch:1", 2, 22)[0] == "Scratch"
