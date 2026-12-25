@@ -18,6 +18,6 @@
   "Night": {"Bloom": "Flowers close at night.", "Ember": "The cold of night smothers embers."},
   "Spirit": {"Night": "Spirits rule the dark hours.", "Brook": "A haunting chills still water."}
  },
- "times": {"strong": 1.5, "weak": 0.75},
- "two_types": "A critter with two types is strong against everything either type beats. It is weak to what beats either type, unless its other type beats that type. An attack counts once: the attacker's best type."
+ "times": {"strong": 1.3, "weak": 0.8},
+ "two_types": "A critter with two types is strong against everything either type beats. It is weak to what beats either type, unless its other type beats that type. It is always neutral to its own types. An attack counts once: the attacker's best type."
 }
