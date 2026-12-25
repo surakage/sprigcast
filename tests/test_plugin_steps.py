@@ -103,7 +103,9 @@ def test_a_long_page_shows_its_steps_as_tabs_and_saves_every_tab():
     d.close()
     short = _plugin("ad_break").AdBreakSource
     d = SettingsDialog("Ad Break Countdown", dict(short.defaults), dict(short.defaults), None, cls=short)
-    assert getattr(d, "step_pill", None) is None  # a short page stays one page
+    # (user 2026-12-25 "when it is numbered only show that section") a short numbered page is tabbed too: its
+    # Steps list picks the one step shown
+    assert len(d.step_stack._pages) == len([t for t in d.step_cards if t != "More"]) >= 2
     d.close()
 
 

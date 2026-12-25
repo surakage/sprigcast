@@ -790,8 +790,8 @@ def foot_edge(rim_colour: str) -> str:
 
 
 def disc_fill(c: str, toward: str = "#000000", depth: float = 1.0) -> str:
-    """lit_fill for a round button: its light line and ledge sit further in, where the circle is wide enough to
-    show them (Petal 415: on the header discs they were clipped away by the round edge)."""
+    """lit_fill for a round button. (user 12-25 "a weird light at the top") Petal's lift: no light line on discs
+    either, the same two-stop fill as the buttons, the lift being the shadow under it (app/lift.py)."""
     return _lit(c, toward, depth, 0.16, 0.78, start=0.08)
 
 

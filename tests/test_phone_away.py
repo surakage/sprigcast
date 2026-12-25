@@ -374,3 +374,29 @@ def test_the_window_points_the_leaf_at_the_call_and_back(tmp_path, monkeypatch):
         away.close()
         w.close()
         QSettings().clear()
+
+
+def test_an_answer_for_a_watch_thats_gone_is_dropped():
+    """Hemlock, 2026-12-25: Python crashed emitting Watch._made from the "phone-away-room" thread, the Watch freed
+    meanwhile (a phone removed, SprigCast closing). The thread holds only a weak reference now: an answer for a
+    Watch that's gone is dropped on the window's thread."""
+    import gc
+    import threading
+
+    _qt()
+    got = []
+
+    class Owner(QObject):
+        def answer(self, value):
+            got.append(value)
+
+    kept, gone = Owner(), Owner()
+    to_kept, to_gone = phone_away._hand_back(kept, "answer"), phone_away._hand_back(gone, "answer")
+    del gone
+    gc.collect()
+    threads = [threading.Thread(target=to_kept, args=("ready",)), threading.Thread(target=to_gone, args=("lost",))]
+    for thread in threads:
+        thread.start()
+        thread.join()
+    _until(lambda: got)
+    assert got == ["ready"]

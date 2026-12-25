@@ -3792,6 +3792,8 @@ class MainWindow(QMainWindow):
         self.live_tiles.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.live_tiles.setStyleSheet(theme.CLEAR_SCROLL)
         self.live_tiles.setWidget(self.live_panel)
+        self.live_stage.tiles_slot.addWidget(self.live_panel.head)  # the title above the scroll, not in it
+        self.live_stage.tiles_slot.addSpacing(2)  # (0.8: clear of the title bar's line, as before)
         self.live_stage.tiles_slot.addWidget(self.live_tiles, 1)
         # Version 1: the transition is a chip; its settings open from the chip's pop-up. (0.8 flat layout) The chip sits
         # beside the shapes in the slim row over the pictures, not in Blooms' title.
@@ -7446,6 +7448,16 @@ class MainWindow(QMainWindow):
         return status_summary(status, self.source_sizes.get(source_id), config.kind if config else "")
 
     def _refresh_properties(self) -> None:
+        self._refresh_properties_now()
+        # (the inspector's rows settle in this call, not a turn of the loop later: the right column was measured
+        # with the old rows' width, 350 for 310, test_lichen_06_5_layout)
+        from PySide6.QtCore import QEvent
+
+        panel = self.prop_scroll.widget() if getattr(self, "prop_scroll", None) is not None else None
+        if panel is not None:
+            QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+
+    def _refresh_properties_now(self) -> None:
         item = self._item()
         self._refresh_path()
         enabled = item is not None

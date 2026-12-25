@@ -872,6 +872,13 @@ struct Renderer {
         draw_items(snap.items.data() + scene.first_item, scene.item_count, to, width, height);
     }
 
+    // Where the list source `id` is drawn from changed after frame `since` (compose_math.h moved_boxes). False: all of
+    // its picture counts, or it isn't drawn from a list.
+    bool list_moved(uint64_t id, uint64_t since, std::vector<Cut> &out) const {
+        auto found = dev.comp.drawn.find(id);
+        return found != dev.comp.drawn.end() && !found->second.dirty && found->second.last.moved(since, out);
+    }
+
     // Sources drawn from a list whose list changed: drawn again, once, before any canvas uses them.
     int draw_lists() {
         for (auto &[id, d] : dev.comp.drawn) {
@@ -882,7 +889,16 @@ struct Renderer {
                 if (code != SC_OK) return code;
             }
             in_drawn = true;
+            std::vector<Cut> changed;  // (no canvas is being cut yet)
+            const auto &comp = dev.comp;
+            if (list_cuts<Piece>(*this, d.items, !d.faces.empty(), d.width, d.height, comp.changed_at,
+                                 comp.all_changed_at, comp.frame, time, d.last, changed) && dev.can_cut()) {
+                cuts = &changed;
+                cut_target = t.target.Get();
+            }
             draw_items(d.items.data(), static_cast<int>(d.items.size()), t.target.Get(), t.width, t.height, &d.faces);
+            cuts = nullptr;
+            cut_target = nullptr;
             in_drawn = false;
             d.dirty = false;
             (void)id;
