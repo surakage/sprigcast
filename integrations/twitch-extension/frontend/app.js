@@ -819,7 +819,7 @@ function drawHome(view, tabs) {
 
 const TOLD_TRIES_MS = [3500, 7000, 12000, 20000];
 
-async function act(body, waiting = "Sent…") {
+async function act(body, waiting = "Sent…", sure = "") {
   if (!state.linked) {
     window.Twitch.ext.actions.requestIdShare();
     return;
@@ -831,6 +831,11 @@ async function act(body, waiting = "Sent…") {
     await ask("/v1/act", { method: "POST", body: JSON.stringify(body) });
   } catch (error) {
     state.note = error.message;
+    draw();
+    return;
+  }
+  if (sure) {  // a fight move: its ring and the stream show how it went, so SprigCast's answer isn't asked for
+    state.note = sure;
     draw();
     return;
   }
@@ -963,7 +968,7 @@ function drawFight(view) {
         state.fightMove = name;  // the ring shows the tap landed; a move is used once, so the ring goes after a turn's time
         clearTimeout(state.fightRing);
         state.fightRing = setTimeout(() => { state.fightMove = ""; draw(); }, FIGHT_RING_MS);
-        act({ kind: "move", round: f.fight, move: name }, `${name}…`);
+        act({ kind: "move", round: f.fight, move: name }, `${name}…`, `${name} is sent. Watch the stream!`);
       } },
       el("b", {}, name),
       el("span", { class: "move-kind" }, type === "Plain" ? "" : el("img", { src: `types/${String(type).toLowerCase()}.svg`, alt: type, title: type }),
