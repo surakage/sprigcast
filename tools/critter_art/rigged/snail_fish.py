@@ -69,6 +69,7 @@ os.makedirs(out, exist_ok=True)
 m = R.build(cache=os.path.dirname(os.path.abspath(__file__)) + f"/{NAME}.npz")
 M = rotz(YAW) * K
 mouth = R.NECK + (np.array([0, -.46 - .49, 1.13 - .21]) - R.NECK) * R.HS  # just in front of its mouth
+mouth = mouth + np.array([0, 0, getattr(m, "head_dz", 0.0)])  # a grown neck carries the head higher
 near = np.nonzero(np.linalg.norm(m.V - mouth, axis=1) < .10)[0]
 mid = np.array([0, .35, 0])  # the game's foot point: the middle of the body
 only = os.environ.get("ONLY")
