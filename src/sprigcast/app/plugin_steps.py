@@ -18,7 +18,7 @@ pop-up opens, no timers of its own; More's rows are made with the rest but stay 
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import settings_parts, theme
@@ -264,6 +264,12 @@ class _ShownStack(QWidget):
     def currentWidget(self) -> QWidget | None:  # noqa: N802
         return self.widget(self._at)
 
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        dialog = getattr(self, "dialog", None)
+        if dialog is not None and getattr(dialog, "_tallest_tab", None) is None:
+            QTimer.singleShot(0, self, lambda: _fit_height(dialog))  # (its tallest tab's height from the start)
+
     def setCurrentIndex(self, index: int) -> None:  # noqa: N802
         if index == self._at or not 0 <= index < len(self._pages):
             return
@@ -282,6 +288,26 @@ def _fit_height(dialog) -> None:
     top_left = dialog.pos()
     if dialog.layout() is not None:
         dialog.layout().activate()
+    stack = getattr(dialog, "step_stack", None)
+    if stack is not None and getattr(dialog, "_tallest_tab", None) is None:
+        # (Lichen b4: Chat Walkers went 929, 668, 347 and 505 px, and moved, tab by tab) the pop-up takes its
+        # tallest tab's height once, up to the screen, so changing tabs never resizes or moves it
+        dialog._tallest_tab = 0
+        at, tallest = stack.currentIndex(), 0
+        stack.blockSignals(True)
+        try:
+            for index in range(stack.count()):
+                stack.setCurrentIndex(index)
+                dialog.layout().activate()
+                tallest = max(tallest, dialog.sizeHint().height())
+            stack.setCurrentIndex(at)
+        finally:
+            stack.blockSignals(False)
+        screen = dialog.screen()
+        if screen is not None:
+            tallest = min(tallest, screen.availableGeometry().height() - 40)
+        dialog._tallest_tab = tallest
+        dialog.setMinimumHeight(tallest)
     dialog.adjustSize()
     dialog.move(top_left)
     keep_on_screen(dialog)
@@ -301,6 +327,7 @@ def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     # follows the taller column (often the Steps card). It grows and shrinks downward from where its top sits,
     # so the Steps list (the tab list) never moves under the pointer (Lichen, 0.7-3: Chat Walkers' tab bar jumped)
     stack = _ShownStack()
+    stack.dialog = dialog
     stack.setStyleSheet("background: transparent;")
     at = column.indexOf(tabbed[0][1])
     for _t, frame in tabbed:
