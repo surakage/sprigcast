@@ -7,7 +7,7 @@
 
 "ashcoon":{"size":[164,200],"foot":[78.0,182.1],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":169.1,"half":54.0},
 
-"auroray":{"size":[312,156],"foot":[160.0,163.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":107.4,"half":99.0},
+"auroray":{"size":[282,250],"foot":[142.2,247.3],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":161.3,"half":123.4},
 
 "basket-honey":{"size":[454,414],"foot":[322.8,328.4],"actions":[["fall",14],["open",6],["hover",8],["shut",8],["land",8],["rock1",14],["rock2",14],["rock3",14],["caught",16],["sit",12],["struggle",14],["burst",26]]},
 
@@ -183,7 +183,7 @@
 
 "lumipad":{"size":[280,244],"foot":[169.0,232.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":142.4,"half":92.5},
 
-"lunatide":{"size":[246,226],"foot":[120.0,231.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":187.4,"half":72.6},
+"lunatide":{"size":[210,212],"foot":[98.0,215.9],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":187.9,"half":70.6},
 
 "masquelet":{"size":[110,146],"foot":[54.7,175.6],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":155.6,"half":35.7},
 
@@ -261,7 +261,7 @@
 
 "starmite":{"size":[174,218],"foot":[86.4,245.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":211.4,"half":76.3},
 
-"steamacaque":{"size":[206,238],"foot":[104.0,221.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":181.4,"half":63.8},
+"steamacaque":{"size":[200,220],"foot":[91.6,197.7],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":181.7,"half":69.8},
 
 "steamtabby":{"size":[214,236],"foot":[103.4,213.2],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":202.2,"half":61.1},
 
@@ -271,7 +271,7 @@
 
 "summitgoat":{"size":[242,274],"foot":[117.8,264.6],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":217.6,"half":89.5},
 
-"sylvaroot":{"size":[210,260],"foot":[106.0,245.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":195.4,"half":72.6},
+"sylvaroot":{"size":[350,240],"foot":[170.3,233.2],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":195.2,"half":103.0},
 
 "tempestram":{"size":[198,196],"foot":[82.0,183.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":149.4,"half":90.2},
 
