@@ -1,0 +1,23 @@
+{
+ "about": "Village Critter types. A critter's own types are in village.json, field 4 (\"Moss\" or \"Brook / Night\"). \"strong\" is written by hand; weak to is always worked out from it.",
+ "types": [
+  {"name": "Moss", "color": "#5fae4e", "icon": "types/moss.svg", "about": "Leaves, roots, moss and wood: the green things of the forest floor."},
+  {"name": "Bloom", "color": "#ef7fae", "icon": "types/bloom.svg", "about": "Flowers, pollen, seeds and sweet things."},
+  {"name": "Brook", "color": "#3d9be9", "icon": "types/brook.svg", "about": "Rain, rivers, ponds, mist and the sea."},
+  {"name": "Ember", "color": "#f0703a", "icon": "types/ember.svg", "about": "Flame, coals, spice and warm ovens."},
+  {"name": "Stone", "color": "#9a8f80", "icon": "types/stone.svg", "about": "Rock, clay, crystal and brick."},
+  {"name": "Night", "color": "#4b57a6", "icon": "types/night.svg", "about": "Moonlight, stars, shadows and dusk."},
+  {"name": "Spirit", "color": "#9d7be8", "icon": "types/spirit.svg", "about": "Ghosts, masks, paper, music and old magic."}
+ ],
+ "strong": {
+  "Moss": {"Stone": "Roots split rock.", "Night": "Green things grow toward the light."},
+  "Bloom": {"Brook": "Flowers drink the brook dry.", "Moss": "Blossoms crowd out the green."},
+  "Brook": {"Ember": "Water puts out fire.", "Stone": "Water wears stone away."},
+  "Ember": {"Moss": "Fire burns leaves and wood.", "Spirit": "Firelight drives off ghosts."},
+  "Stone": {"Spirit": "Standing stones bind spirits.", "Bloom": "Rock crushes petals."},
+  "Night": {"Bloom": "Flowers close at night.", "Ember": "The cold of night smothers embers."},
+  "Spirit": {"Night": "Spirits rule the dark hours.", "Brook": "A haunting chills still water."}
+ },
+ "times": {"strong": 1.5, "weak": 0.75},
+ "two_types": "A critter with two types is strong against everything either type beats. It is weak to what beats either type, unless its other type beats that type. An attack counts once: the attacker's best type."
+}
