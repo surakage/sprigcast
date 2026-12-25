@@ -346,7 +346,16 @@ class RailWindow(QDialog):
         if compact == self._compact:
             return
         self._compact = compact
-        self._side.setFixedWidth(self._sw.SIDE_COMPACT if compact else max(self._sw.SIDE_WIDTH, self._widest_row()))
+        side = self._sw.SIDE_COMPACT if compact else max(self._sw.SIDE_WIDTH, self._widest_row())
+        self._side.setFixedWidth(side)
+        extra = side - self._sw.SIDE_WIDTH
+        if extra > 0 and not getattr(self, "_widened", False):
+            # the window grows by what the wider rail takes, so its pages keep the width they were made for
+            self._widened = True
+            screen = self.screen()
+            most = screen.availableGeometry().width() - 40 if screen is not None else self.width() + extra
+            if self.width() + extra <= most:
+                self.resize(self.width() + extra, self.height())
         self._side_box.setContentsMargins(*((10, 12, 10, 14) if compact else (12, 12, 12, 14)))
         # icons only: the groups' names go, and (Petal, One Chat) a short line parts each group from the next
         for at, row in enumerate(self._headings):
