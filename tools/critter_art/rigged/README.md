@@ -15,6 +15,10 @@ studio light. Pilfurr the raccoon is the template.
   asleep. `own_film.py` is the shared film engine for these small rigs (Critter Catch moves and the standing loop too),
   `gen_heads.py <film module> <frames> <kind>` writes the heads and poses files for packing, `gen_fish.py` renders their
   fishing sets, and `cove_shiny.py <frames root> <out.png> <family>` writes the Glimmer pairs and a check picture.
+- `crab.py`, `crab_film.py`: Dewclaw, Shellskip and Beaconclaw (4, 6 and 8 stiff legs, two claws, a home on the back; they
+  scuttle sideways and pinch), on `own_film.py`. `tort.py`, `tort_film.py` (Cobbletort, Bridgetort, Castletort: a rigid
+  shell on the hips, pose key `tuck`) and `sheep.py`, `sheep_film.py` (the cloud sheep) are modules for the four-legged
+  rig of `quad.py`, run with `QUAD=tort` or `QUAD=sheep`; `quadm_fish.py` renders their fishing sets.
 - `brick.py`, `brick_film.py`, `brick_fish.py`, `brick_heads.py`: Brickling and Chimnipede, with a rig of their own (a row of
   bricks). `brick_heads.py <frames> <kind>` writes what the packer needs; pack with `POSES=<frames>/<kind>-poses.json`.
 - `seal.py`, `seal_film.py`, `seal_fish.py`, `seal_heads.py`: Frostlet and Glaciseal (belly scoot, flipper slap), packed the same way.
