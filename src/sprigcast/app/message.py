@@ -13,6 +13,8 @@ own buttons: add_button() returns the button, clicked is the one pressed (None f
 
 from __future__ import annotations
 
+import re
+
 import logging
 import time
 
@@ -51,6 +53,8 @@ class MessageCard(CardDialog):
             plain_title = False
         if width == 440 and not rich:  # a short message gets a small card (user 2026-12-03: "way too big")
             width = snug_width(title, text)
+        # (Petal set 15) a quoted name stays whole: it may move to the next line, never split inside
+        title = re.sub(r'"[^"]+"', lambda m: m.group(0).replace(" ", "\u00a0"), title or "")
         super().__init__(title, parent, width)
         self.clicked: QPushButton | None = None
         self._buttons: list[QPushButton] = []
@@ -60,13 +64,12 @@ class MessageCard(CardDialog):
         from sprigcast.app import notice
 
         self.mark = notice.disc({"ask": "ask", "warn": "warn", "bad": "bad"}.get(kind, "info"), 28)
-        top = QHBoxLayout()
-        top.setSpacing(12)
-        index = self.body.indexOf(self.heading)
-        self.body.removeWidget(self.heading)
-        top.addWidget(self.mark, 0, Qt.AlignmentFlag.AlignTop)
-        top.addWidget(self.heading, 1)
-        self.body.insertLayout(max(0, index), top)
+        # (0.8 flat, Petal set 15 "a yes or no pop-up") the disc and title in the head bar over a hairline, the
+        # words on the pop-up, the buttons in the foot bar over another; no drawn shadow
+        self.flat_shell(None)
+        self.heading.setWordWrap(True)
+        self._head.layout().insertWidget(0, self.mark, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._head.setVisible(not plain_title)
         self.heading.setVisible(not plain_title)
         self.mark.setVisible(not plain_title)
         self.label = QLabel(tr(text))
@@ -80,8 +83,16 @@ class MessageCard(CardDialog):
         self._row = QHBoxLayout()
         self._row.setSpacing(8)
         self._row.addStretch(1)
-        self.body.addSpacing(4)
-        self.body.addLayout(self._row)
+        bar = QWidget()
+        bar.setObjectName("popCardButtons")
+        bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        bar.setStyleSheet(f"#popCardButtons {{ background: transparent; border: none;"
+                          f" border-top: 1px solid {theme.PANE_LINE}; }}")
+        self._row.setContentsMargins(24, 12, 20, 14)
+        bar.setLayout(self._row)
+        self._card.layout().addWidget(bar)
+        self._scroll.below.append((bar, 0))
+        self.button_row = self._row
 
     def add_widget(self, widget: QWidget) -> None:
         """Something between the message and the buttons, such as a tick box."""
@@ -147,7 +158,8 @@ def snug_width(title: str, text: str) -> int:
     font.setWeight(QFont.Weight.DemiBold)
     longest = max((QFontMetrics(font).horizontalAdvance(line) for line in tr(text).splitlines()), default=0)
     want = max(heading + 80, min(longest, 420)) + 2 * 24 + 40 + 8
-    return max(360, min(480, want))
+    # (Petal set 15) a long title (a bloom's whole name) gets a wider card before it wraps
+    return max(360, min(600 if heading + 80 > 420 else 480, want))
 
 
 def confirm(parent: QWidget | None, title: str, text: str, go: str, stay: str, danger: bool = True,

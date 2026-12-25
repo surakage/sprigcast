@@ -1719,8 +1719,9 @@ class MainWindow(QMainWindow):
         self._leaves_watch = leaf_find.ResizeWatch(self.source_list.parentWidget(), self._stack_words)
         from sprigcast.app.empty import EmptyState
 
-        self.inside_empty = EmptyState(tt("Nothing Here Yet · Add a Camera, Screen, Text or Sprig"), tt("Add a Leaf"),
-                                       lambda: self.add_source_menu.exec(QCursor.pos()), scale=0.8, green=True)
+        self.inside_empty = EmptyState(tr("Add a camera, screen, text or sprig."), tt("Add a Leaf"),
+                                       lambda: self.add_source_menu.exec(QCursor.pos()), scale=0.8, green=True,
+                                       title=tt("Nothing Here Yet"))
         self.inside_empty.hide()
         # Stretches around the empty note: with the list hidden nothing else took the spare height, so it was
         # shared out and the Leaves title sat a third of the way down the card (user's Mac, 2026-12-02). They
@@ -6530,8 +6531,8 @@ class MainWindow(QMainWindow):
         self.leaf_finder.field.setPlaceholderText(tr("Find a sprig") if bloom else tr("Find a leaf"))
         self.no_match.setText(tr("No sprig here matches. Clear the search to see them all.") if bloom else
                               tr("No leaf here matches. Clear the search to see them all."))
-        self.inside_empty.set_text(tt("Nothing Here Yet") if bloom else
-                                   tt("Nothing Here Yet · Add a Camera, Screen, Text or Sprig"),
+        self.inside_empty.set_text(tr("Add a sprig to this bloom.") if bloom else
+                                   tr("Add a camera, screen, text or sprig."),
                                    tt("Add a Sprig") if bloom else tt("Add a Leaf"))
         self.prop_empty.set_text(tr("Click something on the canvas or in Sprigs to move it, change its look, or see "
                                     "which shapes show it.") if bloom else
