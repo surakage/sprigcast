@@ -155,6 +155,8 @@ def test_a_wrong_code_finds_nothing(server):
     assert err.value.code == 404
     with pytest.raises(urllib.error.HTTPError):
         _get(f"http://127.0.0.1:{server.view_port}/phone/code1")  # the view port serves only the view
+    # The page helper asks for an icon at each start: no 404 in chromium.log for it (Dew, 0.7 build 4)
+    assert _get(f"http://127.0.0.1:{server.view_port}/favicon.ico") == (204, b"")
 
 
 def test_the_server_runs_only_while_a_leaf_needs_it(tmp_path, monkeypatch):
