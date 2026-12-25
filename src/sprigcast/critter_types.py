@@ -35,16 +35,18 @@ def types_of(kind: str) -> tuple[str, ...]:
 
 
 def strong_against(kind: str) -> tuple[str, ...]:
-    """Every type this critter beats (either of its types beats it), in chart order."""
+    """Every type this critter beats (either of its types beats it), in chart order. Never one of its own types:
+    a Moss / Stone critter is even with Moss and with Stone, though Moss beats Stone."""
     mine = types_of(kind)
-    return tuple(t for t in TYPES if any(t in STRONG[m] for m in mine))
+    return tuple(t for t in TYPES if t not in mine and any(t in STRONG[m] for m in mine))
 
 
 def weak_to(kind: str) -> tuple[str, ...]:
     """Every type that beats this critter, in chart order. A second type covers a weakness when it beats that type
     itself (a Brook / Night critter is not weak to Bloom: its Night half beats Bloom)."""
     mine = types_of(kind)
-    return tuple(t for t in TYPES if any(t in WEAK[m] for m in mine) and not any(t in STRONG[m] for m in mine))
+    return tuple(t for t in TYPES if t not in mine and any(t in WEAK[m] for m in mine)
+                 and not any(t in STRONG[m] for m in mine))
 
 
 def neutral_to(kind: str) -> tuple[str, ...]:
@@ -58,7 +60,9 @@ def times(attacker: str, defender: str) -> float:
     The attacker's best type counts."""
     theirs, best = types_of(defender), 0.0
     for mine in types_of(attacker) or ("",):
-        if any(t in STRONG.get(mine, ()) for t in theirs) and not any(mine in STRONG[t] for t in theirs):
+        if mine in theirs:  # a type the defender is itself: even
+            got = 1.0
+        elif any(t in STRONG.get(mine, ()) for t in theirs) and not any(mine in STRONG[t] for t in theirs):
             got = STRONG_TIMES
         elif any(mine in STRONG[t] for t in theirs) and not any(t in STRONG.get(mine, ()) for t in theirs):
             got = WEAK_TIMES

@@ -380,7 +380,7 @@ _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 
 # Functions an older library may lack: only what they are for is missing then (core/drawn.py FACES).
 _MAY_LACK = frozenset({"sc_source_draws_faces", "sc_engine_source_draws_faces", "sc_face_draw_kinds",
-                       "sc_mixer_source_filters_latency"})
+                       "sc_mixer_source_filters_latency", "sc_debug_frame"})
 
 
 def shader_cache_folder() -> Path | None:
@@ -459,6 +459,8 @@ def _lib():
         "sc_snapshot_set": (c_int, [vp, ctypes.POINTER(Snapshot)]),
         "sc_canvas_render": (c_int, [vp, ctypes.c_uint64, ctypes.c_double]),
         "sc_debug_fault": (c_int, [vp, c_int]),
+        "sc_debug_frame": (c_int, [vp, ctypes.POINTER(ctypes.c_uint64), c_int, c_int,
+                                   ctypes.POINTER(ctypes.c_uint64)]),
         "sc_canvas_render_transition": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_double,
                                                 ctypes.POINTER(TransitionSpec), c_float]),
         "sc_engine_canvas_transition": (c_int, [vp, c_int, ctypes.c_uint64, ctypes.POINTER(TransitionSpec)]),
@@ -851,8 +853,8 @@ class SpeedTest(ctypes.Structure):
 _GL_DRAWING = ("sc_adapter_count", "sc_device_create", "sc_device_destroy", "sc_device_info", "sc_canvas_create",
                "sc_canvas_destroy", "sc_canvas_clear", "sc_canvas_draw_bgra", "sc_canvas_read_bgra",
                "sc_source_upload", "sc_source_forget", "sc_source_hold", "sc_source_draws", "sc_look_set",
-               "sc_mask_set", "sc_shader_set", "sc_snapshot_set", "sc_canvas_render", "sc_debug_fault", "sc_canvas_render_transition",
-               "sc_canvas_read_nv12", "sc_speed_test_run")
+               "sc_mask_set", "sc_shader_set", "sc_snapshot_set", "sc_canvas_render", "sc_debug_fault", "sc_debug_frame",
+               "sc_canvas_render_transition", "sc_canvas_read_nv12", "sc_speed_test_run")
 
 
 @functools.cache
@@ -890,6 +892,8 @@ def _gl_lib():
         "sc_snapshot_set": (c_int, [vp, ctypes.POINTER(Snapshot)]),
         "sc_canvas_render": (c_int, [vp, ctypes.c_uint64, ctypes.c_double]),
         "sc_debug_fault": (c_int, [vp, c_int]),
+        "sc_debug_frame": (c_int, [vp, ctypes.POINTER(ctypes.c_uint64), c_int, c_int,
+                                   ctypes.POINTER(ctypes.c_uint64)]),
         "sc_canvas_render_transition": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_double,
                                                 ctypes.POINTER(TransitionSpec), c_float]),
         "sc_canvas_read_nv12": (c_int, [vp, vp, c_int, c_int, c_int]),
@@ -1118,6 +1122,15 @@ class Device:
     def set_snapshot(self, snapshot: Snapshot) -> None:
         """What to draw from now on (render/native_snapshot.py builds it). The engine keeps its own copy."""
         _check(_draw_lib().sc_snapshot_set(self.handle, ctypes.byref(snapshot)))
+
+    def frame(self, changed=(), everything: bool = False) -> int:
+        """The next frame begins, as the engine counts them (tests only): ``changed`` sources got a new picture since
+        the last one, or ``everything`` did (a new snapshot). How many canvas drawings were cut to where something
+        changed so far."""
+        ids = (ctypes.c_uint64 * max(1, len(changed)))(*[key(s) for s in changed])
+        cut = ctypes.c_uint64()
+        _check(_draw_lib().sc_debug_frame(self.handle, ids, len(changed), int(everything), ctypes.byref(cut)))
+        return cut.value
 
     def close(self) -> None:
         """Closes the device and every canvas still open on it (a canvas must never outlive its device)."""

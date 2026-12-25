@@ -23,6 +23,9 @@ def test_two_types_share_strengths_and_cover_weaknesses():
     assert ct.strong_against("Brook / Night") == ("Bloom", "Ember", "Stone")
     assert ct.neutral_to("Moss") == ("Moss", "Brook", "Spirit") and ct.neutral_to("Brook / Night") == ("Brook", "Night")
     assert ct.weak_to("Brook / Night") == ("Moss", "Spirit")  # Night beats Bloom, so Bloom is no weakness
+    # never strong against or weak to a type it is itself (Moss beats Stone, yet a Moss / Stone critter is even with both)
+    assert ct.strong_against("Moss / Stone") == ("Bloom", "Night", "Spirit") and ct.weak_to("Moss / Stone") == ("Brook", "Ember")
+    assert ct.neutral_to("Moss / Stone") == ("Moss", "Stone") and ct.times("Moss", "Moss / Stone") == 1.0
     assert ct.times("Brook", "Ember") == ct.STRONG_TIMES and ct.times("Ember", "Brook") == ct.WEAK_TIMES
     assert ct.times("Moss", "Brook") == 1.0 and ct.times("", "Brook") == 1.0 and ct.types_of("Sky") == ()
 

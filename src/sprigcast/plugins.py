@@ -62,11 +62,37 @@ def load_plugins(folder: Path | None) -> PluginReport:
     return report
 
 
+def _keep_compiled(path: Path) -> None:
+    """Where Python is told not to write compiled files, one beside this plugin all the same.
+
+    The Mac app tells it so (packaging/unix/macos_launcher.c: nothing may be written into the signed app), which also
+    left every plugin in your own plugins folder to be compiled again at every start. Never for a file inside
+    SprigCast itself."""
+    if not sys.dont_write_bytecode or Path(__file__).resolve().parent in path.resolve().parents:
+        return
+    try:
+        about = path.stat()
+        compiled = Path(importlib.util.cache_from_source(str(path)))
+        head = importlib.util.MAGIC_NUMBER + b"".join(
+            (int(n) & 0xFFFFFFFF).to_bytes(4, "little") for n in (0, about.st_mtime, about.st_size))
+        if compiled.exists():
+            with open(compiled, "rb") as f:
+                if f.read(len(head)) == head:
+                    return
+        import py_compile
+
+        py_compile.compile(str(path), str(compiled), doraise=True,
+                           invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+    except Exception as exc:  # noqa: BLE001 (a plugin that doesn't compile, a folder that can't be written)
+        log.debug("plugin %s: no compiled file kept: %s", path.name, exc)
+
+
 def load_plugin_file(path: Path) -> str | None:
     """Import one plugin file (again, if it was loaded before). Returns the error, or None."""
     import sprigcast.sources  # noqa: F401
 
     name = f"sprigcast_plugin_{path.stem}"
+    _keep_compiled(path)
     try:
         spec = importlib.util.spec_from_file_location(name, path)
         module = importlib.util.module_from_spec(spec)

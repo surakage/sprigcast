@@ -455,16 +455,22 @@ def critter_id(key: str) -> str | None:
 _BY_NAME: dict = {"version": -1, "names": {}}  # "place:lower name" -> key, made again only when the record changed
 
 
-def critter_by_name(place: str, name: str) -> str | None:
-    """critter_id() for a game that only has the viewer's place and name (an alert, a card): None when they have no
-    partner. The rule for every game (user 2026-12-24): a viewer with no partner still plays everything, and the
-    game shows no critter for them (never a random one)."""
+def key_by_name(place: str, name: str) -> str | None:
+    """The viewer's key from their place and name, for a game or an alert with no user id: None when nobody by that
+    name has a partner."""
     if _BY_NAME["version"] != PARTNERS.version:
         with PARTNERS.lock:
             _BY_NAME["names"] = {f"{k.split(':', 1)[0]}:{str(r.get('name') or '').lower()}": k
                                  for k, r in PARTNERS.viewers.items() if r.get("now")}
             _BY_NAME["version"] = PARTNERS.version
-    key = _BY_NAME["names"].get(f"{place}:{str(name or '').strip().lstrip('@').lower()}")
+    return _BY_NAME["names"].get(f"{place}:{str(name or '').strip().lstrip('@').lower()}")
+
+
+def critter_by_name(place: str, name: str) -> str | None:
+    """critter_id() for a game that only has the viewer's place and name (an alert, a card): None when they have no
+    partner. The rule for every game (user 2026-12-24): a viewer with no partner still plays everything, and the
+    game shows no critter for them (never a random one)."""
+    key = key_by_name(place, name)
     return critter_id(key) if key else None
 
 
