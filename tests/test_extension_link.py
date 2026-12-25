@@ -33,7 +33,7 @@ def test_only_twitch_journals():
 
 
 def test_jobs_send_only_what_changed(monkeypatch):
-    files = {"critter-catch.json": {"keepers": {"twitch:1": {"name": "Ann", "v": "2", "g": "", "month": 1}}}}
+    files = {"critter-catch.json": {"season": 2, "keepers": {"twitch:1": {"name": "Ann", "v": "2", "g": "", "month": 1}}}}
     monkeypatch.setattr(ext.community, "account_file", lambda name: name)  # (the signed-in account's file)
     monkeypatch.setattr(ext.community, "load_json", lambda path: files.get(path, {}))
     link = ext.Link()
@@ -681,7 +681,7 @@ def test_a_reset_lets_go_of_journals_and_partner_cards_at_the_helper(monkeypatch
     ext.forget_viewers(["7", "8", "x"])
     ext.forget_viewers(["9"])
     assert files[ext.FORGET_FILE] == {"ids": ["7", "8", "9"]}
-    files["critter-catch.json"] = {"keepers": {"twitch:9": {"name": "Wren", "v": "2", "g": "", "month": 1}}}
+    files["critter-catch.json"] = {"season": 2, "keepers": {"twitch:9": {"name": "Wren", "v": "2", "g": "", "month": 1}}}
     link = ext.Link()
     jobs = link.jobs({"critter_catch", "chat_walkers"}, {}, True, False)
     empty = {"name": "", "v": "", "g": "", "title": ""}

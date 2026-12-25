@@ -244,18 +244,35 @@ class Partners:
     def __init__(self, path: Path | None = None):
         self.path = path
         self.lock = threading.RLock()
-        data = community.load_json(path)
+        data = self._read(path)
+        if data.get("unsaved"):  # no copy of the old file could be kept: nothing is saved over it this run
+            self.path = None
         self.viewers: dict[str, dict] = dict(data.get("viewers") or {})
         self.carried = bool(data.get("carried"))  # Chat Walkers' old picks were looked at once
         self.version = 0  # goes up with every change: Chat Walkers looks only then
         self.saved_at = 0.0
         self._timer: threading.Timer | None = None
 
+    @staticmethod
+    def _read(path: Path | None) -> dict:
+        """The file, or nothing when it is from before this season (community.SEASON: everyone starts as new, once;
+        a copy is kept). Old Chat Walkers picks never become partners again ("carried")."""
+        data = community.load_json(path)
+        if community.in_season(data):
+            return data
+        if data.get("viewers"):
+            if not community.keep_copy(path):
+                return {"carried": True, "unsaved": True}
+            community.forget_at_extension(path, data["viewers"])
+            community.save_json(path, {"viewers": {}, "carried": True, "season": community.SEASON})
+            log.info("partners: everyone starts as new this season (a copy of the old file is kept)")
+        return {"carried": True}
+
     def reload(self, path: Path | None) -> None:
         self.flush()
         with self.lock:
-            self.path = path
-            data = community.load_json(path)
+            data = self._read(path)
+            self.path = None if data.get("unsaved") else path
             self.viewers = dict(data.get("viewers") or {})
             self.carried = bool(data.get("carried"))
             self.version += 1
@@ -282,7 +299,8 @@ class Partners:
 
     def _write(self) -> None:
         self.saved_at = time.monotonic()
-        community.save_json(self.path, {"viewers": self.viewers, "carried": self.carried})
+        community.save_json(self.path, {"viewers": self.viewers, "carried": self.carried,
+                                        "season": community.SEASON})
 
     def _row(self, key: str, name: str = "") -> dict:
         row = self.viewers.get(key)
@@ -562,8 +580,19 @@ def ask_line(name: str, settings: dict[str, Any] | None = None) -> str:
     return community.words(ASK, name=name, choices=_choices(settings))
 
 
+STARTER_SAY_S = 2.0
+_STARTED: dict[tuple, float] = {}  # (key, what they typed) -> when their !starter was last answered
+
+
 def starter(key: str, name: str, wanted: str, settings: dict[str, Any] | None = None) -> str:
-    """!starter [name]: the words to say."""
+    """!starter [name]: the words to say. "" when this viewer was answered a moment ago: Chat Walkers and Critter
+    Catch both hear it, and one answers."""
+    now, mark = time.monotonic(), (key, wanted.strip().lower())
+    if now - _STARTED.get(mark, -1e9) < STARTER_SAY_S:
+        return ""
+    if len(_STARTED) > 500:
+        _STARTED.clear()
+    _STARTED[mark] = now
     if PARTNERS.partner(key) is not None:
         return community.words(HAS_ONE, name=name)
     if not wanted.strip():

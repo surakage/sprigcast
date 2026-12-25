@@ -91,7 +91,7 @@ PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 81, "adds": "
                     "Critter Catch, for picking critters from your Field Journal (optional)",
                     "The SprigCast Twitch extension, for viewers to pick a critter or starter (optional)",),
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Turn-by-turn fights: critters battle with their levels, stats, moves and types. Viewers pick a move "
+          "new": "Everyone starts as new once with this update: old picks and catches no longer count. Turn-by-turn fights: critters battle with their levels, stats, moves and types. Viewers pick a move "
                  "with 1 to 4 (or the Twitch extension), and !moves lists theirs."}
 
 KIND = "chat_walkers"
@@ -221,7 +221,8 @@ class Journals:
                 stamp = 0.0
             if stamp != self._stamp:
                 self._stamp = stamp
-                self.keepers = dict(community.load_json(path).get("keepers") or {})
+                data = community.load_json(path)  # (a file from before this season counts as empty)
+                self.keepers = dict(data.get("keepers") or {}) if community.in_season(data) else {}
         return self.keepers.get(key) or {}
 
     def caught(self, key: str, kind: Kind, glimmer: bool = False) -> bool:
@@ -240,10 +241,15 @@ class Picks:
 
     def __init__(self, path=None):
         self.path = path
-        self.rows: dict[str, dict] = dict(community.load_json(path).get("picks") or {})
+        data = community.load_json(path)
+        if not community.in_season(data) and data.get("picks"):  # everyone starts as new, once (a copy is kept)
+            if not community.keep_copy(path):  # no copy, no wipe: left alone and tried again next start
+                self.path = None
+            data = {}
+        self.rows: dict[str, dict] = dict(data.get("picks") or {})
 
     def save(self) -> None:
-        community.save_json(self.path, {"picks": self.rows})
+        community.save_json(self.path, {"picks": self.rows, "season": community.SEASON})
 
     def of(self, key: str, name: str, rnd=random) -> tuple[int, bool]:
         row = self.rows.get(key)
@@ -611,8 +617,10 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
         return command
     if command in ("starter", "critter") and settings.get("starters", True):
         if settings.get("chat_replies", True):
-            _say(settings, partners.starter(key, name, " ".join(words[1:])) if command == "starter"
-                 else partners.show(key, name))
+            line = (partners.starter(key, name, " ".join(words[1:])) if command == "starter"
+                    else partners.show(key, name))
+            if line:  # ("": Critter Catch answered their !starter just now)
+                _say(settings, line)
         if command == "starter":
             crowd.follow_partners(settings, now)
             crowd.come(key, name, now, settings, rnd)

@@ -48,6 +48,9 @@ def cc(tmp_path, monkeypatch):
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     module = sys.modules["sprigcast_plugin_critter_catch"]
     module.JOURNAL = module.Journal(tmp_path / "cc.json")
+    real = module.no_starter  # (the starter-first tests put it back: everyone else here has picked theirs)
+    monkeypatch.setattr(module, "no_starter", lambda key: False)
+    monkeypatch.setattr(module, "starter_needed", real, raising=False)
     module.STATE = module.State()
     module.REWARDS.clear()
     module.KICK_REWARDS.clear()
@@ -1380,3 +1383,111 @@ def test_critters_links_the_guide_once_even_with_chat_walkers_on(cc, monkeypatch
     assert cc.command("!critters moplet", "Fern", "twitch:1", False, s, 0.0) == "guide"
     assert said(cc)[-1].endswith("/critters/moplet")
     assert cc.command("!critters moplet", "Fern", "twitch:1", False, s, 0.0) == ""  # the other leaf's turn: said once
+
+
+def test_a_viewer_picks_a_starter_before_they_can_catch(cc, monkeypatch, tmp_path):
+    """(user 2026-12-25) "they have to pick there starters first before they can start catching": no Basket is
+    thrown and nothing is spent until then; !starter is answered here too, so it works without Chat Walkers."""
+    from sprigcast import acorn_extras, partners
+
+    monkeypatch.setattr(cc, "no_starter", cc.starter_needed)
+    monkeypatch.setattr(partners, "PARTNERS", partners.Partners(tmp_path / "partners.json"))
+    monkeypatch.setattr(acorn_extras, "_file", lambda: tmp_path / "pouch.json")
+    monkeypatch.setattr(acorn_extras, "_DATA", {})
+    said = []
+    monkeypatch.setattr(cc, "_say", lambda settings, text, place="twitch": said.append(text))
+    settings = dict(cc._SETTINGS)
+    cc.STATE.live = True
+    cc.spawn(settings, 0.0)
+    assert cc.throw(settings, "twitch:1", "Fern", "jar", 1.0, False) == "no starter"
+    assert "pick your starter critter before you catch: Moplet, Cinderpup, Puddlepip" in said[-1]
+    assert cc.STATE.visit.status == "wild" and "twitch:1" not in cc.STATE.visit.keys
+    assert not [move for move in cc.STATE.moves if move[0] == "throw"]
+    # Bits can't be given back: that Basket waits in their Pouch, and is thrown once they have a starter
+    assert cc.extension_throw(settings, "twitch:1", "Fern", 2.0, bits=50).startswith("Your Basket is saved. Pick your")
+    assert acorn_extras.pouch("twitch:1").get(cc.SAVED_ITEM) == 1
+    assert cc.extension_throw(settings, "twitch:1", "Fern", 2.5) == "Pick your starter critter first, then catch."
+    assert acorn_extras.pouch("twitch:1").get(cc.SAVED_ITEM) == 1
+    assert len(cc.EXTENSION_SAYS["no starter"]) <= 60 and "no starter" in cc.NO_THROW
+    assert cc.extension_view(3.0, 1000.0, settings)["starter"] is True
+    assert cc.throw(settings, "test:1", "Streamer", "jar", 3.0, False) != "no starter"  # the streamer's own test throw
+
+    cc.STATE = cc.State()
+    cc.STATE.live = True
+    cc.spawn(settings, 100.0)
+    assert cc.command("!starter", "Fern", "twitch:1", False, settings, 100.0) == "starter"
+    assert "Moplet, Cinderpup, Puddlepip" in said[-1]
+    assert cc.command("!starter cinderpup", "Fern", "twitch:1", False, settings, 101.0) == "starter"
+    assert "picked Cinderpup" in said[-1] and partners.PARTNERS.partner("twitch:1")[0] == 4
+    assert cc.command("!starter cinderpup", "Fern", "twitch:1", False, settings, 101.5) == ""  # (Chat Walkers heard it too)
+    assert cc.throw(settings, "twitch:1", "Fern", "jar", 102.0, False) in ("caught", "missed", "fled")
+
+
+def test_everyone_starts_as_new_once_and_a_copy_is_kept(cc, tmp_path):
+    """(user 2026-12-25) "reset all captures for the new update as well so they all start as new", "so all my viewers
+    reset to none caught": once per file; what is caught afterwards stays."""
+    import json
+
+    from sprigcast import partners
+
+    old = {"month": "2026-12", "keepers": {"twitch:11": {"name": "Fern", "v": "6", "g": "2", "catches": 3, "month": 3},
+                                           "youtube:UCx": {"name": "Bo", "v": "2", "g": "", "catches": 1, "month": 1}},
+           "guardians": 2, "hall": [{"month": "2026-11", "name": "Fern", "catches": 9}]}
+    path = tmp_path / "accounts" / "critter-catch.json"
+    community.save_json(path, old)
+    journal = cc.Journal(path)
+    assert journal.keepers == {} and journal.guardians == 0 and journal.hall == old["hall"]
+    assert json.loads((path.parent / "critter-catch.json.before-season-2").read_text("utf-8")) == old
+    assert json.loads(path.read_text("utf-8"))["season"] == community.SEASON
+    assert json.loads((path.parent / "extension-forget.json").read_text("utf-8")) == {"ids": ["11"]}
+
+    journal.keepers["twitch:11"] = {"name": "Fern", "v": "2", "g": "", "catches": 1, "month": 1}
+    journal.save()
+    assert cc.Journal(path).keepers["twitch:11"]["v"] == "2"  # never again: what is caught now stays
+
+    mates = tmp_path / "accounts" / "critter-partners.json"
+    community.save_json(mates, {"viewers": {"twitch:12": {"name": "Ash", "now": "4", "own": {"4": 900}}}, "carried": False})
+    book = partners.Partners(mates)
+    assert book.partner("twitch:12") is None and book.carried  # old walker picks never come back as partners either
+    assert (mates.parent / "critter-partners.json.before-season-2").exists()
+    assert json.loads((mates.parent / "extension-forget.json").read_text("utf-8")) == {"ids": ["11", "12"]}
+    book.choose_starter("twitch:12", "Ash", 1)
+    again = partners.Partners(mates)
+    assert again.partner("twitch:12")[0] == 1
+    again.reload(mates)
+    assert again.partner("twitch:12")[0] == 1
+
+
+def test_no_copy_no_wipe(cc, tmp_path, monkeypatch):
+    """(Fennel) When the copy of an old file can't be made, the file is left as it is: everyone still starts as new
+    on screen, nothing is saved over it, and the next start tries again."""
+    import json
+
+    from sprigcast import partners
+
+    old = {"keepers": {"twitch:11": {"name": "Fern", "v": "6", "g": "", "catches": 2, "month": 2}}}
+    path = tmp_path / "critter-catch.json"
+    community.save_json(path, old)
+    mates = tmp_path / "critter-partners.json"
+    community.save_json(mates, {"viewers": {"twitch:12": {"name": "Ash", "now": "4", "own": {"4": 900}}}})
+    monkeypatch.setattr(community, "keep_copy", lambda path: False)
+    journal = cc.Journal(path)
+    journal.keepers["twitch:11"] = {"name": "Fern", "v": "2", "g": "", "catches": 1, "month": 1}
+    journal.save()
+    book = partners.Partners(mates)
+    assert book.partner("twitch:12") is None
+    book.choose_starter("twitch:12", "Ash", 1)
+    book.flush()
+    assert json.loads(path.read_text("utf-8")) == old and not (tmp_path / "extension-forget.json").exists()
+    assert "twitch:12" in json.loads(mates.read_text("utf-8"))["viewers"] and "season" not in mates.read_text("utf-8")
+    monkeypatch.undo()
+    assert cc.Journal(path).keepers == {} and (tmp_path / "critter-catch.json.before-season-2").exists()
+
+    # back on an older build for a while (it saves without "season"), then updated again: a second copy beside the first
+    again = {"keepers": {"twitch:11": {"name": "Fern", "v": "e", "g": "", "catches": 3, "month": 3}}}
+    community.save_json(path, again)
+    journal = cc.Journal(path)
+    assert journal.keepers == {} and journal.path == path
+    assert json.loads((tmp_path / "critter-catch.json.before-season-2").read_text("utf-8")) == old
+    assert json.loads((tmp_path / "critter-catch.json.before-season-2-b").read_text("utf-8")) == again
+    assert json.loads(path.read_text("utf-8"))["season"] == community.SEASON

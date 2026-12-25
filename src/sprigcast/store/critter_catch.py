@@ -107,7 +107,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 88, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 89, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -115,7 +115,8 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 88, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
+          "new": "Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
+                 "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
                  "Each catch can walk with its viewer as their partner at the level it was caught."}
 
@@ -195,6 +196,7 @@ IN_LINE_ALREADY = "{name}, your Basket is already in line behind {first}."
 ASSIST = " With help from {helpers}."  # after the caught line: whose partners wore it down (they earn Leaves too)
 ASSIST_SHARE = 0.5  # of the catch's Chat Bot Points, to each viewer whose partner helped
 ASSIST_NAMED = 3
+NEED_STARTER = "{name}, pick your starter critter before you catch: {choices}. Type !starter <name>."
 HELP_NO_PARTNER = "{name}, you need a partner critter to send in. Pick one with !starter."
 HELP_OUT = "{name}, {partner} is worn out and sits out this visit. It's back for the next critter."
 HELP_WAIT = "{name}, {partner} is catching its breath. Send it in again in {seconds}s."
@@ -413,14 +415,27 @@ class Journal:
     def __init__(self, path=None):
         self.path = path
         data = community.load_json(path)
+        fresh = not community.in_season(data) and bool(data.get("keepers"))
+        if not community.in_season(data):
+            # (user 2026-12-25 "reset all captures for the new update as well so they all start as new") once: every
+            # Field Journal starts empty (a copy of the old file is kept beside it), and the Twitch extension's
+            # helper is told to forget the copies it holds (Heather: extension-forget.json, worked off by her side)
+            if fresh and not community.keep_copy(path):  # (Fennel) no copy, no wipe: the old file is left alone,
+                self.path, fresh = None, False  # nothing is saved over it this run, and the next start tries again
+            elif fresh:
+                community.forget_at_extension(path, data.get("keepers") or {})
+            data = {"hall": data.get("hall")}
         self.month = str(data.get("month") or "")
         self.keepers: dict[str, dict] = dict(data.get("keepers") or {})  # key -> {name, v, g, catches, month, at}
         self.guardians = int(data.get("guardians") or 0)  # Guardian visits this month
         self.hall: list[dict] = list(data.get("hall") or [])[-12:]  # [{month, name, catches}]
+        if fresh:
+            self.save()
+            log.info("critter catch: every Field Journal starts as new this season (a copy of the old file is kept)")
 
     def save(self) -> None:
         community.save_json(self.path, {"month": self.month, "keepers": self.keepers, "guardians": self.guardians,
-                                        "hall": self.hall[-12:]})
+                                        "hall": self.hall[-12:], "season": community.SEASON})
 
     def turn_month(self, now: float) -> None:
         month = community.month_of(now)
@@ -668,6 +683,15 @@ def end(settings: dict[str, Any], now: float, status: str = "left", announce: bo
             _say(settings, community.words(LEFT, critter=visit.critter.name), place)
 
 
+def no_starter(key: str) -> bool:
+    """A viewer who hasn't picked their starter critter yet can't catch (test: keys are the streamer's own tests)."""
+    return not key.startswith("test:") and partners.PARTNERS.partner(key) is None
+
+
+def starter_line(name: str) -> str:
+    return community.words(NEED_STARTER, name=name, choices=", ".join(partners.name_of(n) for n in partners.starters()))
+
+
 def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, paid: bool,
           rng: random.Random | None = None, after: Any = None) -> str:
     """One Jar: "caught", "missed" or "fled" when it was thrown, else why not ("none", "too late", "already",
@@ -731,6 +755,13 @@ def _throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, 
             say(community.words(NONE_HERE, name=name))
         return "none"
     critter = visit.critter
+    if no_starter(key):  # (user 2026-12-25) "they have to pick there starters first before they can start catching"
+        if not paid:  # (a reward's Basket is given back with the same words: heard)
+            say(starter_line(name))
+        claim = getattr(partners, "claim_invite", None)  # (Fennel) told how to pick: the welcome doesn't repeat it
+        if claim is not None:
+            claim(key)
+        return "no starter"
     if key in visit.keys:
         if not paid:
             say(community.words(ALREADY, name=name, critter=critter.name))
@@ -945,12 +976,13 @@ EXTENSION_SAYS = {"caught": "You caught it! It's in your Field Journal.", "misse
                   "already": "You caught this one already.", "have it": "It's already in your Field Journal.",
                   "cooldown": "Your arm needs a rest. Try again in a few seconds.",
                   "first": "Your Basket is already in line.",
+                  "no starter": "Pick your starter critter first, then catch.",
                   "queued": "You're in line. Your Basket goes right after theirs."}
 
 
 EXTENSION_BITS = (25, 50, 100, 250, 500)  # the extension's catch-<n> products in the developer console
 SAVED_ITEM = "basket"  # Bits Baskets that couldn't be thrown yet wait in the viewer's Pouch (acorn_extras), kept
-NO_THROW = ("none", "too late", "in a basket", "already", "first")
+NO_THROW = ("none", "too late", "in a basket", "already", "first", "no starter")
 
 
 def extension_throw(settings: dict[str, Any], key: str, name: str, now: float | None = None, bits: int = 0) -> str:
@@ -980,6 +1012,8 @@ def extension_throw(settings: dict[str, Any], key: str, name: str, now: float | 
         if bits > 0:
             acorn_extras.pouch_add(key, SAVED_ITEM, 1, name)
             log.info("critter catch: a Bits Basket was saved for the next critter")
+            if result == "no starter":
+                return "Your Basket is saved. Pick your starter critter first, then press Catch."
             return "No critter to throw at right now, so your Basket is saved. Press Catch when the next one is out."
         return EXTENSION_SAYS.get(result, "Something went wrong. Try again.")
     if bits <= 0:
@@ -1001,6 +1035,7 @@ def extension_view(now: float, wall: float, settings: dict[str, Any] | None = No
     if settings.get("levels", True) and visit.level:
         out["level"] = visit.level
     out["types"] = list(critter_types.types_of(visit.critter.type))
+    out["starter"] = True  # (Heather) catching needs a starter: the page asks a viewer without one to pick first
     if visit.health_max > 0 and settings.get("partner_help", True):
         out["health"] = [visit.health, visit.health_max]  # the Send Partner button shows while this is here
         if visit.first and now < visit.first[2]:  # whose few seconds it is, and until when (Unix seconds)
@@ -1057,7 +1092,8 @@ def _refund_line(settings: dict[str, Any], result: str, name: str, jar: str, pla
               "too late": f"too late, {named} already wandered off",
               "in a basket": f"{named} is in a Basket right now",
               "have it": f"{named} is already in your Field Journal",
-              "first": "your other Basket is already in line"
+              "first": "your other Basket is already in line",
+              "no starter": "pick your starter critter first with !starter"
               }.get(result, "no critter is here right now")
     _say(settings, community.words(REFUNDED, name=name, jar=JARS[jar][0], reason=reason), place)
 
@@ -1133,6 +1169,12 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
         if line:
             say(line)
         return "guide" if line else ""
+    if words and words[0].lower() == "!starter" and word != "!starter":
+        # picking a starter comes before catching, so it works here too (Chat Walkers hears it as well; one answers)
+        line = partners.starter(key, name, " ".join(words[1:]), settings) if STATE.live else ""
+        if line:
+            say(line)
+        return "starter" if line else ""
     if not words or words[0].lower() != word:
         return ""
     sub = words[1].lower() if len(words) > 1 else ""
@@ -1207,6 +1249,10 @@ def boss_command(sub: str, rest: str, settings: dict[str, Any], now: float) -> s
 
 
 def read_chat(settings: dict[str, Any], now: float) -> None:
+    if STATE.live:  # (Fennel) !starter is answered here when Chat Walkers doesn't: the Chat Bot's hello may tell
+        takes, taken = getattr(partners, "takes_starters", None), getattr(partners, "starters_taken_by", None)
+        if takes is not None and not (taken is not None and taken("chat_walkers")):  # viewers how to pick
+            takes("critter_catch")
     version = FEED.version
     if version == _SEEN[0]:
         return
