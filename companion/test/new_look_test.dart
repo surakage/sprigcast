@@ -606,7 +606,7 @@ void main() {
     });
   }
 
-  for (final size in const [Size(412, 892), Size(320, 568), Size(1280, 800)]) {
+  for (final size in const [Size(412, 892), Size(320, 568), Size(344, 882), Size(800, 1280), Size(1280, 800)]) {
     testWidgets('Pip\'s tour: a hello and every stop, ${size.width.round()} wide', (tester) async {
       await phoneSetup();
       final model = await openHome(tester, gardenPc(live: size.width < 400), size: size);
@@ -615,19 +615,25 @@ void main() {
       expect(find.text("Hi, I'm Pip!"), findsOneWidget);
       if (shots != null) await shot(tester, '$shots/tour-${size.width.round()}-0.png');
       await tester.tap(find.byKey(const Key('tourStart')));
-      for (final (i, stop) in tourStops(live: size.width < 400).indexed) {
+      final stops = tourStops(live: size.width < 400, bot: model.chatBot != null, critters: model.critters.here);
+      expect(model.critters.here, isTrue, reason: 'the garden PC has Critter Catch');
+      expect(stops.any((s) => s.text.contains('Critter Catch')), isTrue, reason: 'Make It Yours names its row');
+      // wide screens put two pages side by side, beside the tab rail
+      final column = size.width < Shape.wideFrom ? size.width : (size.width - 140) / 2;
+      for (final (i, stop) in stops.indexed) {
         await settle(tester);
         expect(find.text(stop.title), findsOneWidget);
+        expect(find.text(stop.text), findsOneWidget, reason: '${stop.title}: the words for this PC');
+        if (shots != null) await shot(tester, '$shots/tour-${size.width.round()}-${i + 1}.png');
         final light = tester.state<TourState>(find.byType(Tour)).spot;
         expect(
           light?.width,
-          greaterThan(const {'air', 'places', 'nav'}.contains(stop.at) ? 80 : min(size.width, 500) * 0.8),
+          greaterThan(const {'air', 'places', 'nav'}.contains(stop.at) ? 80 : min(column, 500) * 0.8),
           reason: '${stop.title}: the light is on the whole part',
         );
         final bubble = tester.getRect(find.byKey(const Key('tourBubble')));
         expect(bubble.top, greaterThanOrEqualTo(0), reason: stop.title);
         expect(bubble.bottom, lessThanOrEqualTo(size.height), reason: stop.title);
-        if (shots != null) await shot(tester, '$shots/tour-${size.width.round()}-${i + 1}.png');
         expect(tester.takeException(), isNull, reason: stop.title);
         await tester.tap(find.byKey(const Key('tourNext')));
       }

@@ -61,7 +61,13 @@ class TourStop {
 
 /// The stops for how this phone is used: [phone] streams by itself (its Home has a source, places and a check instead of
 /// blooms and mutes); without [tabs] there's no PC linked, so only that Home and Me are there.
-List<TourStop> tourStops({bool live = false, bool phone = false, bool tabs = true, bool bot = false}) => [
+List<TourStop> tourStops({
+  bool live = false,
+  bool phone = false,
+  bool tabs = true,
+  bool bot = false,
+  bool critters = false,
+}) => [
   if (phone) ...[
     TourStop(
       0,
@@ -149,7 +155,10 @@ List<TourStop> tourStops({bool live = false, bool phone = false, bool tabs = tru
       'streaming',
       'hello',
       t('Make It Yours'),
-      t('Your own Stand By and Privacy cards, picture quality, and friends to stream with.'),
+      // Critter Catch has its row under Me > Streaming once the PC has the plugin
+      critters
+          ? t('Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.')
+          : t('Your own Stand By and Privacy cards, picture quality, and friends to stream with.'),
     ),
     TourStop(6, 'nav', 'with-sloth', t('Need Me Again?'), t('Replay the tour any time from Me, then Help And Logs.')),
   ] else ...[
@@ -178,6 +187,7 @@ class Tour extends StatefulWidget {
     this.phone = false,
     this.tabs = true,
     this.bot = false,
+    this.critters = false,
     required this.onTab,
     required this.onDone,
   });
@@ -187,6 +197,9 @@ class Tour extends StatefulWidget {
 
   /// How this phone is used (see [tourStops]).
   final bool phone, tabs, bot;
+
+  /// The PC has Critter Catch: Me shows its row.
+  final bool critters;
   final ValueChanged<int> onTab;
   final VoidCallback onDone;
 
@@ -203,6 +216,7 @@ class TourState extends State<Tour> {
     phone: widget.phone,
     tabs: widget.tabs,
     bot: widget.bot,
+    critters: widget.critters,
   );
 
   /// Tests: where the light is.
@@ -462,13 +476,17 @@ class _Bubble extends StatelessWidget {
                   ),
                 ),
               Expanded(
-                child: tight
-                    ? Text(
-                        t('{0} of {1}', [at + 1, count]),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Canopy.muted),
-                      )
-                    : Dots(count: count, at: at),
+                // longer Skip and Next words (Spanish Siguiente) can leave too little room for the dots
+                child: LayoutBuilder(
+                  builder: (context, room) => tight || room.maxWidth < 13.0 * count + 13
+                      ? Text(
+                          t('{0} of {1}', [at + 1, count]),
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Canopy.muted),
+                        )
+                      : Dots(count: count, at: at),
+                ),
               ),
               SmallButton(
                 key: const Key('tourNext'),
