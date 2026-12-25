@@ -88,10 +88,13 @@ def _keys(keys: str) -> QWidget:
 class ShortcutsWindow(CardDialog):
     def __init__(self, lines: list[tuple[str, str]], parent: QWidget | None = None):
         super().__init__("Keyboard shortcuts", parent, width=600)
-        self.add_close()
+        # (0.8 flat) head bar, a tinted bar per group, Done in the foot: a window, so Done only and no ×
+        self.flat_shell(("keyboard", "slate"))
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
         caps = []
         for title, rows in grouped(lines):
-            box = self.section(title, 8)
+            box = self.flat_section(title, 8, (24, 12, 20, 14))
             grid = QGridLayout()
             grid.setHorizontalSpacing(16)
             grid.setVerticalSpacing(8)
@@ -106,4 +109,4 @@ class ShortcutsWindow(CardDialog):
         widest = max((cap.sizeHint().width() for cap in caps), default=0)
         for cap in caps:  # one key column down every section, so the names line up
             cap.setMinimumWidth(widest)
-        self.done_button = self.add_buttons("Done", None)
+        self.done_button = self.add_buttons("Done", None, close=True)

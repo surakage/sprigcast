@@ -80,6 +80,7 @@ def _step_card(n: int | None, title: str):
     if n is not None:
         head.addWidget(_number(n))
     words = QLabel(tt(title))
+    words.setObjectName("sectionTitle")  # (0.8 flat) the bar's title
     words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
                         " background: transparent;")
     head.addWidget(words, 1)
@@ -443,6 +444,47 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     if tabbed:  # the Steps card is the tab list now
         dialog.step_pill.hide()
     left.addStretch(1)
+    if getattr(dialog, "_flat", False):
+        _go_flat(dialog, row, left, column, holder)
+
+
+def _go_flat(dialog, row: QHBoxLayout, left: QVBoxLayout, column: QVBoxLayout, holder: QWidget) -> None:
+    """(0.8 flat, Hemlock 12-25) the Preview and the Steps list one pane at the left, the steps a pane at the right,
+    one hairline between; each card a tinted bar over its rows; the step you're on a flat pick, side to side."""
+    from PySide6.QtWidgets import QFrame
+
+    from sprigcast.app.card import flatten_all
+
+    dialog.body.setContentsMargins(0, 0, 0, 0)
+    dialog.body.setSpacing(0)
+    row.setSpacing(0)
+    line = QFrame()
+    line.setFixedWidth(1)
+    line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+    row.insertWidget(1, line)
+    left.setSpacing(0)
+    left.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(0)
+    column.setContentsMargins(0, 0, 0, 0)
+    page = dialog.step_page
+    page.setFixedWidth(page.maximumWidth() + 16 + 48 - 1)  # the card's old gaps and side margins go to the steps
+    flatten_all(holder, edge=True)
+    flatten_all(dialog.step_page)
+    for line_, _tick, _frame in getattr(dialog, "step_lines", []):
+        line_.setStyleSheet(
+            "QPushButton#stepLine { background: transparent; border: none; border-radius: 0px; padding: 0px;"
+            " min-height: 38px; text-align: left; }"
+            f"QPushButton#stepLine:hover {{ background: {theme.RAISED}; }}"
+            f"QPushButton#stepLine:checked {{ background: {theme.pick_fill()}; }}")
+        line_.layout().setContentsMargins(20, 6, 20, 6)
+        words = [w for w in line_.findChildren(QLabel) if w.text() not in ("✓", "…") and not w.text().isdigit()]
+
+        def ink(on: bool, words=words) -> None:  # the picked step's words dark on its light pick
+            for w in words:
+                w.setStyleSheet(f"color: {theme.PICK_TEXT if on else theme.TEXT_BRIGHT}; font-weight: 700;"
+                                " background: transparent;")
+        line_.toggled.connect(ink)
+        ink(line_.isChecked())
 
 
 def _row(dialog, key: str, widget: QWidget, label) -> QWidget:

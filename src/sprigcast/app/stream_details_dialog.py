@@ -584,18 +584,9 @@ class StreamDetailsDialog(CardDialog):
                 self.places[place.id] = place
         order = list(self.places)
 
-        # V1: the heading row ends in a round ×, and the places are one tab bar of official logos (a place's
-        # name joins its logo only when two places share a platform: "YouTube Vertical").
-        self.body.removeWidget(self.heading)
-        top = QHBoxLayout()
-        top.addWidget(self.heading, 1)
-        x = theme.make_cross(QPushButton(), 32, red=True)
-        x.setToolTip(tt("Close"))
-        x.setAccessibleName(tt("Close"))
-        x.setCursor(Qt.CursorShape.PointingHandCursor)
-        x.clicked.connect(self.reject)
-        top.addWidget(x, 0, Qt.AlignmentFlag.AlignTop)
-        self.body.insertLayout(0, top)
+        # (0.8 flat) head bar with its tile; the places' tab bar, then the pane's flat sections; Cancel and Save in
+        # the foot bar (Cancel does what the round × did)
+        self.flat_shell(("broadcast", "rose"))
 
         strip = QFrame()
         strip.setObjectName("detailTabs")
@@ -627,18 +618,12 @@ class StreamDetailsDialog(CardDialog):
         self.pane_box = QVBoxLayout()
         self.body.addLayout(self.pane_box)
 
-        bottom = QHBoxLayout()
-        bottom.setSpacing(8)
-        self.note = _quiet()
-        bottom.addWidget(self.note, 1)
-        self.save_button = QPushButton(tt("Save"))
-        self.save_button.setStyleSheet(PRIMARY_PILL + theme.SAVE_COLORS)
+        self.save_button = self.add_buttons("Save", "Close")  # Save keeps it open, so the other button is Close
+        self.save_button.clicked.disconnect()
         self.save_button.clicked.connect(self._save)
-        for button in (self.save_button,):
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            bottom.addWidget(button, 0, Qt.AlignmentFlag.AlignBottom)
-        self.body.addSpacing(4)
-        self.body.addLayout(bottom)
+        self.save_button.setDefault(False)
+        self.note = _quiet()
+        self.button_row.insertWidget(0, self.note, 1)
         self.current = ""
         self._saving = False
         if order:
@@ -661,6 +646,9 @@ class StreamDetailsDialog(CardDialog):
             pane = self.panes[pid] = Pane(place.service, self, place.key_ref, place.vertical_key_ref)
             self.pane_box.addWidget(pane)
             pane.load()
+            from sprigcast.app.card import flatten_all
+
+            flatten_all(pane)  # (0.8 flat) its cards as tinted bars
         pane.setVisible(True)
         self.refresh_save()
 

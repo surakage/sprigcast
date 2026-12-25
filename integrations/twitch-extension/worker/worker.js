@@ -33,6 +33,15 @@
 //   POST /v1/extras          body {"requests", "throws", "memes", "quotes"}: lists viewers pick from, at most 16 KB
 //   POST /v1/pictures        body {"throws": {"my:<name>": "data:image/...;base64,..."}}: small pictures of the
 //                            streamer's own Acorn Toss throwables (96 px, each at most 12 KB), at most 120 KB
+//   GET  /v1/link?channel=   (WebSocket, Authorization as above: checked before it's opened) SprigCast's one link
+//                            while it's live, instead of a call every few seconds (user 2026-12-25 "lets fix it":
+//                            polling took ~9,000 Worker calls a 4-hour stream). It hears {"type": "hello"}. Then
+//                            {"type": "posts", "items": [{"path": "/v1/snapshot" | any POST above, "body": <the same
+//                            body>}]} (one message a round) does what those calls do ({"type": "post", "path", "body"}
+//                            for one); an error comes back as {"type": "error", "path", "error"};
+//                            the room says {"type": "waiting"} when picks or acts wait, and SprigCast takes them
+//                            with GET /v1/picks. A "ping" is answered "pong" without waking the room. One link per
+//                            channel: a new one closes the old (4409); unpairing or pairing again closes it (4401).
 // and live or not, when it changed:
 //   POST /v1/schedule        body {"next": <unix s>, "slots": [<unix s>], "label"}: Next Stream's times
 // From the extension (Authorization: Bearer <the viewer's extension JWT>, checked with the extension secret):
@@ -56,6 +65,8 @@
 // Secrets: EXT_SECRET (the extension's base64 secret), EXT_CLIENT_ID, EXT_OWNER_ID (the developer's Twitch id).
 
 export const MAX_SNAPSHOT = 4096;
+export const MAX_LINK_MESSAGE = 512 * 1024;  // one round's posts (pictures 120 KB, points 64 KB, ...) as JSON text
+export const MAX_LINK_ITEMS = 16;
 export const MOVES_A_FIGHT = 40;  // move taps kept from one viewer in one fight
 export const FIGHT_KEPT_MS = 3600000;  // a viewer's fight row older than this is gone (no fight lasts an hour)
 export const MAX_KEEPERS = 5000;
@@ -775,6 +786,50 @@ export async function broadcast(env, channel, message, fetcher = fetch) {
   return response.ok;
 }
 
+// What SprigCast sends: the same checks whether it comes as a call or over the link ----------------------------
+
+export const APP_POSTS = ["/v1/snapshot", "/v1/journals", "/v1/commands", "/v1/points", "/v1/setup", "/v1/extras",
+                          "/v1/schedule", "/v1/pictures", "/v1/told"];
+
+/** One of SprigCast's posts as the room's op and body, or {error, status}. */
+export function appBody(path, text, channel) {
+  if (!APP_POSTS.includes(path)) return { error: "not found", status: 404 };
+  if (path === "/v1/snapshot") {
+    if (text.length > MAX_SNAPSHOT) return { error: "snapshot too big", status: 413 };
+    return { op: "snapshot", body: { channel, text } };
+  }
+  const most = { "/v1/commands": MAX_COMMANDS, "/v1/points": MAX_POINTS, "/v1/setup": MAX_SNAPSHOT,
+                 "/v1/extras": MAX_EXTRAS, "/v1/schedule": MAX_SNAPSHOT, "/v1/pictures": MAX_PICTURES,
+                 "/v1/told": MAX_SNAPSHOT }[path];
+  if (most && text.length > most) return { error: "too big", status: 413 };
+  let body = {};
+  try {
+    body = JSON.parse(text) || {};
+  } catch {
+    return { error: "not JSON", status: 400 };
+  }
+  if (path === "/v1/commands") return { op: "commands", body: { commands: body.commands || [] } };
+  if (path === "/v1/setup") return { op: "setup", body: { parts: body.parts } };
+  if (path === "/v1/extras") return { op: "extras", body: { extras: body } };
+  if (path === "/v1/pictures") return { op: "pictures", body: { pictures: body } };
+  if (path === "/v1/schedule") return { op: "schedule", body: { schedule: body } };
+  if (path === "/v1/told") return { op: "told", body: { told: body.told || {} } };
+  if (path === "/v1/points") {
+    return { op: "points", body: { viewers: body.viewers || {}, levels: body.levels || {}, acorn: body.acorn || {},
+                                   pond: body.pond || {}, partners: body.partners || {}, quiz: body.quiz || {},
+                                   fights: body.fights || {} } };
+  }
+  return { op: "journals", body: { keepers: body.keepers || {} } };
+}
+
+function sendTo(socket, data) {
+  try {
+    socket.send(JSON.stringify(data));
+  } catch {
+    // one that just went away
+  }
+}
+
 // The Durable Objects ---------------------------------------------------------------------------------------------
 
 export class Channel {
@@ -783,14 +838,23 @@ export class Channel {
     this.env = env;
     this.data = new ChannelData(state.storage);
     this.lastSent = 0;
+    this.nudged = false;  // "waiting" said and nothing taken since (forgotten when the room sleeps: said again then)
+    if (typeof WebSocketRequestResponsePair !== "undefined" && state.setWebSocketAutoResponse) {
+      state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));  // keep-alive, no wake
+    }
   }
 
   async fetch(request) {
     const url = new URL(request.url);
     const op = url.pathname.split("/").pop();
+    if (op === "link") return this.link(url);  // (the front door checked the key)
     const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
-    const now = Date.now();
+    return this.handle(op, body, Date.now());
+  }
+
+  async handle(op, body, now) {
     if (op === "set-key") {
+      for (const socket of this.links()) socket.close(4401, "paired again");  // the old key's link goes
       await this.data.setKey(body.key, now);
       await this.data.touch(now);
       await this.forgetLater(now);
@@ -799,6 +863,7 @@ export class Channel {
     if (op === "pairing") return reply(await this.data.pairing());
     if (op === "forget-key") {
       await this.data.forgetKey();
+      for (const socket of this.links()) socket.close(4401, "unpaired");
       return reply({ ok: true });
     }
     if (op === "check-key") return reply({ ok: await this.data.keyMatches(body.key || "") });
@@ -842,7 +907,10 @@ export class Channel {
       await this.data.mergeQuiz(body.quiz);
       return reply({ ok: true });
     }
-    if (op === "picks") return reply({ picks: await this.data.takePicks(), acts: await this.data.takeActs() });
+    if (op === "picks") {
+      this.nudged = false;
+      return reply({ picks: await this.data.takePicks(), acts: await this.data.takeActs() });
+    }
     if (op === "pictures") {
       await this.data.setPictures(body.pictures);
       return reply({ ok: true });
@@ -870,14 +938,94 @@ export class Channel {
     }
     if (op === "act") {
       const why = await this.data.act(body.user, body.act, now);
+      if (!why) this.nudge();
       return why ? reply({ error: why }, 409) : reply({ ok: true });
     }
     if (op === "state") return reply(await this.data.state(body.user || ""));
     if (op === "pick") {
       const why = await this.data.pick(body.user, body.num, body.glimmer, body.starter === true);
+      if (!why) this.nudge();
       return why ? reply({ error: why }, 409) : reply({ ok: true });
     }
     return reply({ error: "not found" }, 404);
+  }
+
+  // SprigCast's link: one sleeping socket (hibernation), so a live stream isn't a call every few seconds -----------
+
+  // Only the front door comes here, once it checked SprigCast's key (no socket is ever taken without it)
+  async link(url) {
+    for (const old of this.links()) old.close(4409, "replaced");  // SprigCast came back (a restart, a new network)
+    const [client, server] = Object.values(new WebSocketPair());
+    this.state.acceptWebSocket(server, ["pc"]);
+    server.serializeAttachment({ channel: url.searchParams.get("channel") || "", ok: true });
+    sendTo(server, { type: "hello" });
+    const now = Date.now();
+    await this.data.touch(now);
+    await this.forgetLater(now);
+    this.nudged = false;
+    const picks = (await this.state.storage.get("picks")) || [];
+    const acts = (await this.state.storage.get("acts")) || [];
+    if (picks.length || acts.length) this.nudge();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  links() {
+    if (!this.state.getWebSockets) return [];  // (tests without sockets)
+    return this.state.getWebSockets("pc").filter((s) => (s.deserializeAttachment() || {}).ok);
+  }
+
+  /** Picks or acts wait: SprigCast hears it once (until it takes them), and takes them with GET /v1/picks. */
+  nudge() {
+    if (this.nudged) return;
+    const links = this.links();
+    if (!links.length) return;
+    this.nudged = true;
+    for (const socket of links) sendTo(socket, { type: "waiting" });
+  }
+
+  async webSocketMessage(socket, text) {
+    if (typeof text !== "string" || text.length > MAX_LINK_MESSAGE) {
+      socket.close(1009, "too big");
+      return;
+    }
+    let message;
+    try {
+      message = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (!message || typeof message !== "object") return;
+    const me = socket.deserializeAttachment() || {};
+    if (!me.ok) {
+      socket.close(4401, "not paired");
+      return;
+    }
+    const items = message.type === "posts" && Array.isArray(message.items) ? message.items.slice(0, MAX_LINK_ITEMS)
+      : message.type === "post" ? [message] : [];
+    for (const item of items) {
+      if (!item || typeof item !== "object") continue;
+      const path = String(item.path || "");
+      const body = typeof item.body === "string" ? item.body : JSON.stringify(item.body ?? {});
+      const asked = appBody(path, body, me.channel);
+      if (asked.error) {
+        sendTo(socket, { type: "error", path, error: asked.error, status: asked.status });
+        continue;
+      }
+      const answer = await this.handle(asked.op, asked.body, Date.now());
+      if (!answer.ok) sendTo(socket, { type: "error", path, status: answer.status });
+    }
+  }
+
+  async webSocketClose(socket) {
+    try {
+      socket.close(1000, "bye");
+    } catch {
+      // already closed
+    }
+  }
+
+  async webSocketError(socket) {
+    await this.webSocketClose(socket);
   }
 
   // The 30 day forget moves on, but a sooner alarm (a drawing due to go) stays
@@ -983,6 +1131,12 @@ export default {
       return reply({ channel, key });
     }
 
+    if (path === "/v1/link") {  // SprigCast's link (WebSocket), with its key in the Authorization header
+      if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return reply({ error: "websocket only" }, 426);
+      const who = await fromSprigCast(request, env);  // before anything is opened: no socket without the key
+      if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
+      return who.stub.fetch(`https://do/link?channel=${who.channel}`, { headers: request.headers });
+    }
     const fromApp = ["/v1/snapshot", "/v1/journals", "/v1/picks", "/v1/commands", "/v1/points", "/v1/setup",
                      "/v1/extras", "/v1/schedule", "/v1/pictures"];
     if (path === "/v1/pictures" && request.method === "GET") {  // a viewer's extension
@@ -999,44 +1153,15 @@ export default {
       const who = await fromSprigCast(request, env);
       if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
       if (path === "/v1/picks") return ask(who.stub, "picks");
-      const text = await request.text();
-      if (path === "/v1/snapshot") {
-        if (text.length > MAX_SNAPSHOT) return reply({ error: "snapshot too big" }, 413);
-        return ask(who.stub, "snapshot", { channel: who.channel, text });
-      }
-      const most = { "/v1/commands": MAX_COMMANDS, "/v1/points": MAX_POINTS, "/v1/setup": MAX_SNAPSHOT,
-                     "/v1/extras": MAX_EXTRAS, "/v1/schedule": MAX_SNAPSHOT, "/v1/pictures": MAX_PICTURES }[path];
-      if (most && text.length > most) return reply({ error: "too big" }, 413);
-      let body = {};
-      try {
-        body = JSON.parse(text) || {};
-      } catch {
-        return reply({ error: "not JSON" }, 400);
-      }
-      if (path === "/v1/commands") return ask(who.stub, "commands", { commands: body.commands || [] });
-      if (path === "/v1/setup") return ask(who.stub, "setup", { parts: body.parts });
-      if (path === "/v1/extras") return ask(who.stub, "extras", { extras: body });
-      if (path === "/v1/pictures") return ask(who.stub, "pictures", { pictures: body });
-      if (path === "/v1/schedule") return ask(who.stub, "schedule", { schedule: body });
-      if (path === "/v1/points") return ask(who.stub, "points", { viewers: body.viewers || {}, levels: body.levels || {},
-                                                                     acorn: body.acorn || {}, pond: body.pond || {},
-                                                                     partners: body.partners || {}, quiz: body.quiz || {},
-                                                                     fights: body.fights || {} });
-      return ask(who.stub, "journals", { keepers: body.keepers || {} });
+      const asked = appBody(path, await request.text(), who.channel);
+      return asked.error ? reply({ error: asked.error }, asked.status) : ask(who.stub, asked.op, asked.body);
     }
 
     if (path === "/v1/told" && request.method === "POST") {
       const who = await fromSprigCast(request, env);
       if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
-      const text = await request.text();
-      if (text.length > MAX_SNAPSHOT) return reply({ error: "too big" }, 413);
-      let body = {};
-      try {
-        body = JSON.parse(text) || {};
-      } catch {
-        return reply({ error: "not JSON" }, 400);
-      }
-      return ask(who.stub, "told", { told: body.told || {} });
+      const asked = appBody(path, await request.text(), who.channel);
+      return asked.error ? reply({ error: asked.error }, asked.status) : ask(who.stub, asked.op, asked.body);
     }
     if (path === "/v1/act" || path === "/v1/told" || path === "/v1/fight") {
       const claims = await verifyJwt(bearer(request), env.EXT_SECRET);

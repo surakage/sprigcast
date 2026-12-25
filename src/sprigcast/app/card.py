@@ -174,10 +174,14 @@ def flatten_section(frame: QFrame, line_on_top: bool = True, edge: bool = False)
     box = frame.layout()
     title = box.itemAt(0).widget() if box.count() else None
     first = box.itemAt(0).layout() if box.count() else None
-    if title is None and first is not None and first.count() and isinstance(first.itemAt(0).widget(), _Label):
-        # (Hemlock 12-25) a title row: the title with a button beside it (Your AI's Setup Guide) rides in the bar
-        title = first.itemAt(0).widget()
-        frame.flat_row = first
+    if title is None and first is not None and first.count():
+        # (Hemlock 12-25) a title row: the title with a button beside it (Your AI's Setup Guide), or a step's number
+        # before it, rides in the bar
+        named = [first.itemAt(i).widget() for i in range(first.count())]
+        named = [w for w in named if isinstance(w, _Label) and w.objectName() == "sectionTitle"]
+        if isinstance(first.itemAt(0).widget(), _Label) or named:
+            title = named[0] if named else first.itemAt(0).widget()
+            frame.flat_row = first
     if isinstance(title, _Label) and title.objectName() == "sectionTitle":
         title.setStyleSheet(title.styleSheet() + f" font-size: {theme.SECTION_TITLE_PX - 1}px;"
                             + (" padding-left: 20px; padding-right: 20px;" if edge else ""))
@@ -186,9 +190,20 @@ def flatten_section(frame: QFrame, line_on_top: bool = True, edge: bool = False)
         box.setContentsMargins(*((0, 9, 0, 0) if edge else (20, 9, 20, 14)))
         box.insertSpacing(1, max(0, (10 if edge else 20) - box.spacing()))  # the contents under the bar
         frame.installEventFilter(_flat_bar_painter)
-    else:
-        box.setContentsMargins(20, 12, 20, 14)
+    else:  # no title: a flat block over a hairline
+        frame.setStyleSheet(f"#{frame.objectName() or SECTION_NAME} {{ background: transparent; border: none;"
+                            f" border-bottom: 1px solid {theme.PANE_LINE}; border-radius: 0px; }}")
+        box.setContentsMargins(*((0, 0, 0, 0) if edge else (20, 12, 20, 14)))
     return frame
+
+
+def flatten_all(root: QWidget, edge: bool = False) -> None:
+    """(0.8 flat) every rounded section() card under root made flat in place (flatten_section), once each. For a
+    pop-up that builds its cards with section(): call it after they're made."""
+    for frame in root.findChildren(QFrame, SECTION_NAME):
+        if not frame.property("flatDone"):
+            frame.setProperty("flatDone", True)
+            flatten_section(frame, edge=edge)
 
 
 def flat_bar_row(frame: QFrame) -> QHBoxLayout:
@@ -485,6 +500,8 @@ class FitScroll(QScrollArea):
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if watched is self.widget() and event.type() in (QEvent.Type.LayoutRequest, QEvent.Type.Resize):
             self._needed = None  # what's in it changed: measured again when next asked
+            if self.hosted and event.type() == QEvent.Type.LayoutRequest:
+                QTimer.singleShot(0, self, self._fit_hosted)
             self.updateGeometry()
             if not self._refit_queued:
                 self._refit_queued = True
@@ -497,6 +514,37 @@ class FitScroll(QScrollArea):
     def resizeEvent(self, event) -> None:  # noqa: N802
         self._needed = None
         super().resizeEvent(event)
+        if self.hosted:
+            self._fit_hosted()
+
+    def _fit_hosted(self) -> None:
+        """(Hemlock 12-25) hosted in a page: what's in it fills the room and scrolls only below its true minimum.
+        A resizable scroll area lays its widget out at the widget's height-for-width (its wrapped words at their
+        tallest), so Chat > Commands scrolled 33 px with room to spare and its editor had two scroll bars."""
+        inner = self.widget()
+        if inner is None:
+            return
+        if self.widgetResizable():
+            self.setWidgetResizable(False)
+        room = self.viewport().size()
+        least = inner.minimumSizeHint().height()
+        # as a resizable scroll area does it (its height-for-width, at least the room), except below
+        need = inner.heightForWidth(room.width()) if inner.hasHeightForWidth() else least
+        if need > room.height():
+            # a part that scrolls inside itself (Commands' editor) gives up what it can shrink by; nothing else does,
+            # so wrapped words keep their whole height and this one scrolls (Ignore List's chips, Hemlock)
+            give = sum(max(0, area.height() - max(60, area.minimumSizeHint().height()))
+                       for area in inner.findChildren(QScrollArea)
+                       if area.isVisibleTo(inner) and area.widget() is not None
+                       and area.verticalScrollBarPolicy() != Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+                       and area.widget().sizeHint().height() > area.viewport().height())  # it scrolls already
+            need = max(room.height(), need - give)
+        inner.resize(room.width(), max(room.height(), need, least))
+
+    def viewportEvent(self, event) -> bool:  # noqa: N802
+        if self.hosted and event.type() == QEvent.Type.Resize:  # a scroll bar coming or going changes the width
+            QTimer.singleShot(0, self, self._fit_hosted)
+        return super().viewportEvent(event)
 
     def _need(self) -> int:
         """The height that shows everything at the width the pop-up has (no scroll bar taking any of it). Kept
@@ -780,6 +828,22 @@ class CardDialog(QDialog):
         # part, Cancel and Save cut off at the bottom (Android Screen, PC 2026-11-26): it's kept on screen again.
         if self.isVisible() and event.oldSize().isValid() and event.size().height() > event.oldSize().height():
             QTimer.singleShot(0, self, lambda: keep_on_screen(self))
+
+    def go_flat(self, tile: tuple[str, str] | None = None) -> None:
+        """(0.8 flat) for an older pop-up built with section() cards: call it after its body is filled and before
+        add_buttons. The head and foot bars (flat_shell), the body edge to edge, its cards made flat bars, and the
+        loose words and rows between them on the content edge."""
+        self.flat_shell(tile)
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
+        for at in range(self.body.count()):
+            item = self.body.itemAt(at)
+            widget = item.widget()
+            if widget is not None and widget.objectName() not in (SECTION_NAME, "flatBar", "flatSection"):
+                widget.setContentsMargins(24, 8, 20, 8)
+            elif item.layout() is not None:
+                item.layout().setContentsMargins(24, 10, 20, 10)
+        flatten_all(self._card)
 
     def flat_section(self, title: str = "", spacing: int = 10, margins=(24, 12, 20, 12)) -> QVBoxLayout:
         """A flat section (title bar over its contents) added to a flat_shell body; returns its layout."""

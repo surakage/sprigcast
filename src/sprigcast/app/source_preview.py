@@ -495,6 +495,10 @@ def add_preview(dialog, grab, settings: Callable[[], dict | None], beside: bool 
     else:
         dialog.body.insertWidget(1, frame)  # under the heading
     dialog.preview = view
+    if getattr(dialog, "_flat", False):  # (0.8 flat) a flat pop-up's Preview is a tinted bar over its picture too
+        from sprigcast.app.card import flatten_all
+
+        flatten_all(frame.parentWidget() or frame)
 
     def look() -> None:
         if not dialog.isVisible():
