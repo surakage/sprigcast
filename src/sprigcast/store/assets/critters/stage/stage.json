@@ -77,7 +77,7 @@
 
 "cragkid":{"size":[168,218],"foot":[68.0,205.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":167.4,"half":77.0},
 
-"crumbun":{"size":[186,246],"foot":[92.0,227.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":193.4,"half":72.6},
+"crumbun":{"size":[170,232],"foot":[83.1,205.5],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":193.5,"half":72.6},
 
 "dandelet":{"size":[242,256],"foot":[120.0,233.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":198.4,"half":61.6},
 
@@ -135,7 +135,7 @@
 
 "harmonicrane":{"size":[220,252],"foot":[94.0,237.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":193.4,"half":81.4},
 
-"hearthare":{"size":[222,290],"foot":[108.0,271.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":223.4,"half":68.2},
+"hearthare":{"size":[186,268],"foot":[84.8,238.7],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":223.7,"half":72.6},
 
 "hearthaunt":{"size":[270,234],"foot":[142.0,223.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":180.4,"half":79.2},
 
@@ -177,7 +177,7 @@
 
 "lichenail":{"size":[290,250],"foot":[136.0,233.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":200.4,"half":79.2},
 
-"loafhare":{"size":[198,284],"foot":[98.0,267.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":219.4,"half":55.0},
+"loafhare":{"size":[186,262],"foot":[86.8,233.6],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":219.6,"half":72.6},
 
 "lullaflap":{"size":[286,202],"foot":[154.0,229.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":176.4,"half":90.2},
 
