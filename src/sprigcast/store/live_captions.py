@@ -48,7 +48,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 75, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 76, "adds": "Source",
           "works_with": "Your mic",
           "needs": ("A microphone",),
           "download": "Speech model, 32 MB, the first time captions go on air (60 MB for Sharper)",
@@ -302,21 +302,29 @@ class Ear:
     thread: it only notes whether the sound is muted and keeps a copy (well under a millisecond)."""
 
     MOST = 12 * MIX_RATE // 1024  # about 12 seconds of blocks; older ones are dropped if the helper falls behind
+    MUTED_AFTER = 2 * MIX_RATE // 1024  # about 2 seconds of exact zeros in a row: muted, not a pause
 
     def __init__(self):
         self.blocks: collections.deque = collections.deque(maxlen=self.MOST)
         self.muted = False
+        self._zeros = 0
         self.dropped = 0
         self.ready = threading.Event()
 
     def on_block(self, block: np.ndarray) -> None:
-        silent = not block.size or not np.any(block)  # muted (volume 0, or the mute button): exact zeros
-        self.muted = silent
-        if not silent:
-            if len(self.blocks) == self.blocks.maxlen:
-                self.dropped += 1  # the listening thread fell behind: the oldest sound is lost (logged)
-            self.blocks.append(np.array(block, dtype=np.float32, copy=True))
-            self.ready.set()
+        # Muted (volume 0, or the mute button) is exact zeros for a while. A short run of exact zeros is the gap
+        # between words from a mic that cleans its own sound (NVIDIA Broadcast, Krisp, a noise gate): the user's PC,
+        # 2026-12-25. Those zeros were taken as "muted", so each pause cut the line off mid-sentence and short pieces
+        # were dropped. Now they are kept as quiet, and only MUTED_AFTER of them in a row means muted.
+        silent = not block.size or not np.any(block)
+        self._zeros = self._zeros + 1 if silent else 0
+        self.muted = self._zeros >= self.MUTED_AFTER
+        if self.muted:
+            return
+        if len(self.blocks) == self.blocks.maxlen:
+            self.dropped += 1  # the listening thread fell behind: the oldest sound is lost (logged)
+        self.blocks.append(np.array(block, dtype=np.float32, copy=True))
+        self.ready.set()
 
     def take(self) -> np.ndarray | None:
         parts = []
