@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import worker, { Channel, ChannelData, Pairing, code, signJwt, verifyJwt, without, MAX_PICTURES, DRAWING_KEEP_MS } from "../worker.js";
+import worker, { Channel, ChannelData, Pairing, code, signJwt, verifyJwt, without, MAX_PICTURES, DRAWING_KEEP_MS, MOVES_A_FIGHT } from "../worker.js";
 
 const SECRET = btoa("a test extension secret, 32 bytes");
 
@@ -638,4 +638,12 @@ test("Lucky Leaf Wheel acts are free and checked for shape", async () => {
     ["9", "wheel", "pick", "CDMA", "ab1"], ["10", "wheel", "join", undefined, ""]]);
   await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["wheel_puzzle"] } });
   assert.equal((await act("11", { kind: "wheel", do: "letter", value: "T", round: "ab1" })).status, 409);
+});
+
+test("one viewer's move taps in one fight stop at MOVES_A_FIGHT; a new fight starts over", async () => {
+  const data = new ChannelData(new Storage());
+  const tap = (i, round) => data.act("7", { kind: "move", round, move: "Tackle" }, 1000000 + i * 5000);
+  for (let i = 0; i < MOVES_A_FIGHT; i += 1) assert.equal(await tap(i, "1234-1"), "");
+  assert.match(await tap(MOVES_A_FIGHT, "1234-1"), /plenty of moves/);
+  assert.equal(await tap(MOVES_A_FIGHT + 1, "1234-2"), "");
 });
