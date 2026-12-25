@@ -329,6 +329,27 @@ def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     dialog.step_stack = stack
 
 
+SHORT_SCREEN = 900  # below this tall, the rows sit closer together
+
+
+def _short_screen_rows(dialog, page: QWidget) -> None:
+    """(user 12-25 "so that we dont have a long scrolling issue") on a short screen (1280x800, 1366x768) the rows
+    are 8 px shorter, so a step a little taller than the screen fits without scrolling."""
+    from PySide6.QtGui import QGuiApplication
+
+    parent = dialog.parentWidget()
+    screen = (parent.screen() if parent is not None else None) or QGuiApplication.primaryScreen()
+    if screen is None or screen.availableGeometry().height() >= SHORT_SCREEN:
+        return
+    for row in page.findChildren(settings_parts.SetRow):
+        box = row.layout()
+        if box is None:
+            continue
+        m = box.contentsMargins()
+        box.setContentsMargins(m.left(), max(0, m.top() - 4), m.right(), max(0, m.bottom() - 4))
+        row.setMinimumHeight(settings_parts.ROW_H - 8)
+
+
 def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     """Lay out the pop-up as steps. made: key -> the field's widget as _field gave it (in the pop-up's own order)."""
     from sprigcast.app.settings_dialog import TAB_LEFT, TAB_RIGHT, _label
@@ -421,6 +442,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     if tabbed:
         _step_tabs(dialog, column, tabbed, tab_names)
     column.addStretch(1)
+    _short_screen_rows(dialog, page)
 
     page.setFixedWidth(TAB_RIGHT + TAB_LEFT - side)  # the pop-up's own scroll takes a page taller than the screen
 
