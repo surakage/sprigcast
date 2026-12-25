@@ -25,7 +25,7 @@ INNER = "#f0c2cf"
 KINDS = {
     # up: how far the body is lifted on longer legs; long: body length; head, muzzle sizes; mane; drawn size
     "mistling": dict(up=0.0, long=.30, head=1.20, muz=.55, thin=1.0, mane=False, neck=.0, ear=.62, tail=.16, scale=1.22, fur={"length": .034, "count": 16000, "kids": 16}),
-    "foghare": dict(up=.24, long=.50, head=.95, muz=.75, thin=.92, mane=True, neck=.16, ear=1.05, tail=.20, scale=1.0, fur={"length": .026, "count": 16000, "kids": 14}),
+    "foghare": dict(up=.26, long=.54, head=.88, muz=.95, thin=.90, mane=True, neck=.18, ear=1.25, tail=.50, scale=1.0, fur={"length": .026, "count": 16000, "kids": 14}),
 }
 GAIT = "hare"
 OPEN = .50  # how far the mouth is open as sculpted
@@ -144,12 +144,22 @@ def build(kind="mistling", cache=None):
     for s in (-1, 1):  # long ears, standing a little apart
         er = HC + np.array([s * HR[0] * .42, .06 * hs, HR[2] * .80])
         e1, e2 = er + np.array([s * .07, .03, .40]) * el, er + np.array([s * .13, .08, .86]) * el
+        if K["mane"]:  # the grown hare's ears sweep back and trail like streamers
+            e1, e2 = er + np.array([s * .10, .22, .34]) * el, er + np.array([s * .20, .66, .52]) * el
         B(f"ear{s}", "head", er)
-        A(f"ear{s}", lambda P, pts=(er, e1, e2): tube(P, pts, [.075, .115, .055], .03, (1, .45, 1)), ear_paint(er, e2, s), k=.05)
+        A(f"ear{s}", lambda P, pts=(er, e1, e2): tube(P, pts, [.075, .115, .055], .03, (1, .8, .8) if K["mane"] else (1, .45, 1)), ear_paint(er, e2, s), k=.05)
         m.ears[s] = (er, e2)
     # the tail: a white pom of mist
     A("tail1", lambda P: ellipsoid(P, tail0 + np.array([0, .03, .02]), (.085, .085, .085), I), flat(PALE, 0.0), k=.06)
     A("tail2", lambda P: ellipsoid(P, tail1 + np.array([0, .0, -.02]), (.115, .115, .115), I), flat(PALE, 0.0), k=.07)
+    if K["mane"]:  # a long plume of fog streaming up behind, a fog bank along its back, and cuffs of fog at the ankles
+        for q in (.3, .6, .9):
+            A("tail1", lambda P, c=tail0 + (tail1 - tail0) * q: ellipsoid(P, c, (.10, .10, .10), I), flat(PALE, 0.0), k=.07)
+        for q, r in ((.35, .13), (.7, .11), (1.0, .085)):
+            A("tail2", lambda P, c=tail1 + (tail2 - tail1) * q + np.array([0, .05 * q, 0]), r=r: ellipsoid(P, c, (r, r, r), I), flat(PALE, 0.0), k=.06)
+        for q in np.linspace(0, 1, 5):
+            c = CC + (RC - CC) * q + np.array([0, .02, CR[2] * (.92 - .06 * q)])
+            A("chest" if q < .5 else "hips", lambda P, c=c, r=.125 - .03 * abs(q - .4): ellipsoid(P, c, (r * 1.15, r * 1.2, r), I), flat(PALE, 0.0), k=.06)
     for dx, dy, dz, r in ((.10, .05, .03, .075), (-.09, .07, .05, .068), (0, .12, .10, .06)):  # more puffs: the tail is a little cloud
         A("tail2", lambda P, c=tail1 + np.array([dx, dy, dz - .02]), r=r: ellipsoid(P, c, (r, r, r), I), flat(PALE, 0.0), k=.05)
     top = HC + np.array([0, -.10 * hs, HR[2] * .93])  # a curl of mist on the forehead, between the ears
@@ -187,6 +197,10 @@ def build(kind="mistling", cache=None):
         B(n2, n1, E)
         B(n3, n2, Wp)
         lp = leg_paint(S)
+        if K["mane"]:
+            for a in range(4):
+                c = Wp + np.array([.07 * math.cos(a * 1.57 + .8), .07 * math.sin(a * 1.57 + .8), .10])
+                A(n2, lambda P, c=c: ellipsoid(P, c, (.068, .068, .062), I), flat(PALE, 0.0), k=.04)
         A(n1, lambda P, S=S, E=E, ra=ra: cone(P, S, E, ra[0], ra[1]), lp, k=joint(S, .10, .15, .03))
         A(n2, lambda P, E=E, Wp=Wp, ra=ra: cone(P, E, Wp, ra[1], ra[2]), lp, k=.05)
         pc = Wp + np.array([0, -.052, -.012])
@@ -197,7 +211,7 @@ def build(kind="mistling", cache=None):
             A(n3, lambda P, pc=pc: ellipsoid(P, pc, np.array([.082, .11, .062]) * [lw, 1, 1], I), flat(PALE, 0.0), k=.035)
         m.legs[(g, s)] = (S, E, Wp, float(np.linalg.norm(E - S)), float(np.linalg.norm(Wp - E)))
     lo = np.array([-.80, HC[1] - HR[1] - MR[1] * 2 - .30, -.03])
-    hi = np.array([.85, tail2[1] + .30, max(HC[2] + HR[2] + .95 * K["ear"] + .12, tail2[2] + .2)])
+    hi = np.array([.85, tail2[1] + .40, max(HC[2] + HR[2] + .95 * K["ear"] + .12, tail2[2] + .3)])
     m.box = (lo, hi)
     m.build(m.box, h=.010, cache=cache)
     m.floor = float(m.V[:, 2].min())
