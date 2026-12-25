@@ -1092,7 +1092,8 @@ class LinkSocket:
     def _closed(self, socket) -> None:
         if socket is not self.socket:
             return
-        code = int(socket.closeCode()) if hasattr(socket, "closeCode") else 0
+        raw = socket.closeCode() if hasattr(socket, "closeCode") else 0
+        code = int(getattr(raw, "value", raw))  # a real QWebSocket gives a CloseCode enum
         said_hello = self._hello
         if self._up_at and time.monotonic() - self._up_at >= 2 * LINK_PING_S:
             self._wait = LINK_FIRST_WAIT_S  # it stayed up a while: the wait starts over

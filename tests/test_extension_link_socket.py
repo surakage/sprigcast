@@ -8,13 +8,14 @@ import pytest
 pytest.importorskip("PySide6.QtWebSockets")
 
 from PySide6.QtCore import QCoreApplication, QObject, Signal
+from PySide6.QtWidgets import QApplication
 
 from sprigcast import extension_link as ext
 
 
 @pytest.fixture(scope="module", autouse=True)
 def app():
-    return QCoreApplication.instance() or QCoreApplication([])
+    return QApplication.instance() or QApplication([])
 
 
 class FakeSocket(QObject):
