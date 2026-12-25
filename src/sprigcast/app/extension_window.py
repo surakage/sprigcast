@@ -391,13 +391,13 @@ class ExtensionWindow(RailWindow):
             from sprigcast.app.settings_window import _page, _scrolled
 
             made = getattr(extension_card, self.extras[key])()
-            # (Petal 416) each page's card sits on a pane of its own, not bare on the window
+            # (0.8 flat, Hemlock 12-25) each page's card flat on the window's pane, as Settings' pages are: its title
+            # over a hairline, no rounded box round it
             pane = QFrame()
             pane.setObjectName("extPane")
-            pane.setStyleSheet(f"#extPane {{ background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
-                               " border-radius: 14px; }")
+            pane.setStyleSheet("#extPane { background: transparent; border: none; }")
             inside = QVBoxLayout(pane)
-            inside.setContentsMargins(18, 12, 18, 16)
+            inside.setContentsMargins(6, 4, 6, 16)
             inside.addWidget(made)
             scrolled = _scrolled(_page(pane))
             from PySide6.QtWidgets import QScrollArea
