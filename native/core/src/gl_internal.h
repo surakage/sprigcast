@@ -212,7 +212,8 @@ struct sc_canvas {
     sc_device *device = nullptr;
     int width = 0, height = 0;
     sc::gl::Target target;
-    sc::gl::Target outgoing, incoming;  // a transition's two blooms, made on its first frame
+    sc::gl::Target outgoing, incoming;  // a transition's two blooms, made on its first frame, let go after a while
+    double transition_used = 0;
     sc::gl::Target y_plane, uv_plane;   // sc_canvas_read_nv12's planes, at the last size asked for
     sc::CanvasDrawn drawn;                 // what its picture was last drawn from (redraw.h)
     std::vector<sc::MoveDraw> move_draws;  // a Move's pieces this frame (kept: no allocation each frame)

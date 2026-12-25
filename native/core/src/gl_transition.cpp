@@ -68,6 +68,7 @@ int render_transition(sc_canvas &canvas, uint64_t from, uint64_t to, double time
         int made = fit(*t, w, h);
         if (made != SC_OK) return made;
     }
+    canvas.transition_used = time;
     int code = render_scene(dev, canvas.outgoing.fbo, w, h, from, time);
     if (code != SC_OK) return code;
     code = render_scene(dev, canvas.incoming.fbo, w, h, to, time);

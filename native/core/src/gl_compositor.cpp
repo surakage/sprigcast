@@ -45,6 +45,8 @@ void main() {
 }
 )GLSL";
 
+constexpr double SHADED_KEPT_S = 30.0;  // a picture through an item's shader (two whole ones) no item shows stays this long
+
 double seconds_steady() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
@@ -1241,6 +1243,8 @@ int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint
     }
     person_rest(dev);   // the Background filter's person finder, once no picture has used it for a while
     face_art_rest(dev, seconds_steady());
+    for (auto it = dev.comp.shaded.begin(); it != dev.comp.shaded.end();)  // as compositor.cpp trim_staging
+        it = seconds_steady() - it->second.used >= SHADED_KEPT_S ? dev.comp.shaded.erase(it) : std::next(it);
     face_collect(dev);  // the face finder's copies the card has finished, before drawing new ones
     set_compositor_state(dev);
     Renderer r(dev, *snap, time);
@@ -1734,6 +1738,10 @@ SC_API int sc_snapshot_set(sc_device *device, const sc_snapshot *snapshot) {
 
 SC_API int sc_canvas_render(sc_canvas *canvas, uint64_t scene_id, double time) {
     return device_call(canvas ? canvas->device : nullptr, "sc_canvas_render", [&]() -> int {
+        if (canvas->outgoing.fbo && time - canvas->transition_used > 30.0) {
+            canvas->outgoing.reset();  // no transition for a while: let go of its two pictures (as compositor.cpp)
+            canvas->incoming.reset();
+        }
         return render_scene(*canvas->device, canvas->target.fbo, canvas->width, canvas->height, scene_id, time,
                             &canvas->drawn);
     });

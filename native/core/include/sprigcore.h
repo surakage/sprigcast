@@ -486,7 +486,7 @@ SC_API int sc_engine_source_upload(sc_engine *engine, uint64_t id, const uint8_t
 SC_API int sc_engine_source_forget(sc_engine *engine, uint64_t id);
 /* A source nothing shows, that comes back with the picture it had: the engine's spare copies of its pictures go at
  * once, and after `after_s` seconds its picture leaves the card too, kept packed. A picture that doesn't pack (a photo)
- * stays, and so does one the engine takes itself or draws from a list. after_s < 0: it is shown again, and its picture
+ * stays, and so does one the engine takes itself. A list's drawing goes, its pictures stay. after_s < 0: it is shown again, and its picture
  * is back from the next frame on. A new picture or list ends the rest as well. */
 SC_API int sc_engine_source_rest(sc_engine *engine, uint64_t id, double after_s);
 /* As sc_source_hold, on the frame thread: the copy is made on the next frame that has a picture to copy, before
