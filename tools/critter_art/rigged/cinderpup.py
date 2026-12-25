@@ -1,0 +1,19 @@
+"""cinderpup: see pup.py (the ember dog family)."""
+import pup
+from pup import pose, SHAPES  # noqa: F401
+HALF = .62
+NAME, GAIT = "cinderpup", "gallop"
+_c = pup.spec(NAME)
+TALL = _c["tall"]
+HC, HR = (0, -.02, .81 + _c["dz"] + _c["head"][2]), _c["head"]
+FUR = {"length": _c["furlen"], "count": 16000, "kids": 16}
+
+
+ARM = None  # filled in when it is built (anim_lib reads the arms from here)
+
+
+def build(cache=None):
+    global ARM
+    m = pup.make(NAME, cache)
+    ARM = m.arms
+    return m

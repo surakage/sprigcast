@@ -61,7 +61,7 @@
 
 "chorusparrow":{"size":[242,240],"foot":[126.0,229.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":190.4,"half":72.6},
 
-"cinderpup":{"size":[256,250],"foot":[120.0,225.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":184.4,"half":77.0},
+"cinderpup":{"size":[200,216],"foot":[101.3,192.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":176.0,"half":68.2},
 
 "claypip":{"size":[202,188],"foot":[106.0,179.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":144.4,"half":61.6},
 
@@ -225,7 +225,7 @@
 
 "prismander":{"size":[228,152],"foot":[132.0,141.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":110.4,"half":94.6},
 
-"puddlepip":{"size":[230,248],"foot":[116.0,241.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":196.4,"half":63.8},
+"puddlepip":{"size":[154,208],"foot":[81.3,200.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":186.0,"half":55.0},
 
 "puffpaw":{"size":[220,260],"foot":[90.0,245.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":207.4,"half":88.0},
 
