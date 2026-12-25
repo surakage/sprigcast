@@ -463,7 +463,8 @@ class BrandKitWindow(RailWindow):
         from sprigcast.app.rail_window import edge_page
 
         # (0.8 flat, Petal set 15-b) each part under its own tinted bar, flat on the pane, edge to edge
-        flatten_section(lights.lights_frame, line_on_top=False)
+        flatten_section(lights.lights_frame, line_on_top=False, edge=True)  # its rows bring their own edge
+        lights.empty.setStyleSheet(lights.empty.styleSheet() + " padding: 10px 20px 12px 20px;")
         for frame in (lights.add_frame, lights.rules_frame, lights.viewers_frame):
             flatten_section(frame)
         left = QVBoxLayout()

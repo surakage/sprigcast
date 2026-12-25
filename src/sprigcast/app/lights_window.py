@@ -73,7 +73,7 @@ class LightRow(QWidget):
         super().__init__()
         self.light_id, self.lights_window = light.id, window
         box = QVBoxLayout(self)
-        box.setContentsMargins(0, 0, 0, 0)
+        box.setContentsMargins(20, 12, 20, 14)  # (0.8 flat) a lined row edge to edge, as the Seeds rows
         box.setSpacing(8)
         top = QHBoxLayout()
         top.setSpacing(10)
@@ -90,12 +90,10 @@ class LightRow(QWidget):
         self.note = pop_look.text("", pop_look.NOTE, wrap=False)
         top.addWidget(self.note)
         top.addStretch(1)
-        more = QPushButton("⋯")
-        more.setToolTip(tr("Rename or remove this light"))
+        from sprigcast.app.card_style import menu_button
+
+        more = menu_button(tr("Rename or remove this light"))  # the violet More disc, white dots (colour sheet)
         more.setAccessibleName(tr("More for {name}", name=light.name))
-        more.setStyleSheet(theme.SMALL_PILL_STYLE)
-        more.setCursor(Qt.CursorShape.PointingHandCursor)
-        more.setAutoDefault(False)
         more.clicked.connect(lambda: self._more(more))
         top.addWidget(more)
         box.addLayout(top)
@@ -121,6 +119,14 @@ class LightRow(QWidget):
         self.brightness.valueChanged.connect(self._brightness_moved)
         self._filling = False
         self.show_state()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        from PySide6.QtGui import QColor, QPainter
+
+        p = QPainter(self)
+        p.setPen(QColor(theme.PANE_LINE))
+        p.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
+        p.end()
 
     def _slider(self, box: QVBoxLayout, words: str, low: int, high: int, left: str, right: str) -> QSlider:
         row = QHBoxLayout()
@@ -310,7 +316,7 @@ class LightsWindow(CardDialog):
         self.empty = pop_look.text(tr("No lights yet. Find Lights looks on your Wi-Fi for them. Lights show "
                                       "around SprigCast only once you add one."), pop_look.NOTE)
         self.list_box = QVBoxLayout()
-        self.list_box.setSpacing(18)
+        self.list_box.setSpacing(0)
         self.lights_box.addLayout(self.list_box)
 
         self.lights_frame = self.lights_box.parentWidget()

@@ -690,9 +690,10 @@ class OptimizeWizard(CardWindow):
         self.progress.setStyleSheet(f"QProgressBar {{ background: {theme.PANE_LINE}; border: none; border-radius: 0px; }}"
                                     f"QProgressBar::chunk {{ background: {theme.ACCENT}; border-radius: 0px; }}")
         self.progress.valueChanged.connect(lambda _v: self._say_count())
-        inner.addWidget(self.progress)
         box.addWidget(checking)
         box.addStretch(1)
+        # (Petal 15-b) the bar of progress sits on the foot bar's line, so the page reads as one filled panel
+        box.addWidget(self.progress)
         return page
 
     def _say_count(self) -> None:
