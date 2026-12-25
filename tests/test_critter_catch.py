@@ -1186,6 +1186,7 @@ def test_the_wild_critter_hits_back_and_a_knocked_out_partner_sits_out_that_visi
     cc.STATE.live = True
     strong = next(c for c in cc.village() if c.rarity == "guardian")
     visit = cc.spawn(s, 0.0, strong, rng=Rolls())
+    visit.partner_health["twitch:2"] = 1  # (its last bit of health, whatever the shared numbers are)
     result, text = cc.send_partner(s, "twitch:2", "Pal", 1.0, rng=Dice(back=True))
     assert result == "helped" and "hit back with" in text and "sits out the rest of this visit" in text
     assert visit.out == {"twitch:2"} and said(cc)[-1] == text  # a knock-out is always said
