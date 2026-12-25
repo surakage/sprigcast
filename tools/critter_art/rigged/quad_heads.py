@@ -7,8 +7,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 from PIL import Image
 import importlib
-C = importlib.import_module(os.environ.get("QUAD", "quad"))
-import quad_film as FL
+if os.environ.get("FILM"):  # FILM=stump_film (or star_film, ink_film, chime_film): the small rigs built on solo_film
+    FL = importlib.import_module(os.environ["FILM"])
+    C = FL.C
+    for k in ("W", "H", "PX"):
+        setattr(FL, k, getattr(FL.F, k))
+else:
+    C = importlib.import_module(os.environ.get("QUAD", "quad"))
+    import quad_film as FL
 
 out, kind = sys.argv[1], sys.argv[2]
 m = C.build(kind, cache=f"/tmp/jk/{kind}.npz")
@@ -17,7 +23,8 @@ f = (AT - FRM) / np.linalg.norm(AT - FRM)
 r = np.cross(f, [0, 0, 1.0]); r /= np.linalg.norm(r)
 u = np.cross(r, f)
 px = lambda p: (round(FL.W / 2 + float((np.asarray(p, float) - AT) @ r) * FL.PX, 1), round(FL.H / 2 - float((np.asarray(p, float) - AT) @ u) * FL.PX, 1))
-near = np.nonzero((np.abs(m.V[:, 0]) < .06) & (np.abs(m.V[:, 1] - m.HC[1]) < .06))[0]
+w = float(os.environ.get("CROWN", ".06"))  # CROWN=.38 for a body with a hole in the top (Hollowlog)
+near = np.nonzero((np.abs(m.V[:, 0]) < w) & (np.abs(m.V[:, 1] - m.HC[1]) < w))[0]
 crown = int(near[np.argmax(m.V[near, 2])])
 heads, poses = {}, {}
 for a, n in FL.N.items():
