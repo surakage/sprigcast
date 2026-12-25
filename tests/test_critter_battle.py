@@ -49,7 +49,18 @@ def test_damage_follows_level_type_and_luck():
     assert cb.damage("Splash", 40, 50, 50, "Brook", "Moss") > plain > cb.damage("Splash", 20, 50, 50, "Night", "Moss")
     assert cb.damage("Splash", 20, 50, 50, "Brook", "Moss", 1.0) >= plain >= cb.damage("Splash", 20, 50, 50, "Brook", "Moss", -1.0)
     assert cb.damage("Ripple Guard", 20, 50, 50, "Brook", "Moss") == 0 and cb.damage("Nope", 20, 50, 50, "Brook", "Moss") == 0
-    # an even fight between two level 20 starters lasts a few turns, not one and not twenty
-    health, power, guard, _ = cb.stats_at(1, 20)
-    hits = health / cb.damage("Vine Whip", 20, cb.stats_at(1, 20)[1], guard, "Moss", "Moss")
-    assert 3 <= hits <= 9, hits
+    assert cb.damage("Splash", 20, 50, 50, "Brook", "Moss", 0.0, True) > plain  # a lucky hit
+    # an even fight lasts a handful of turns at any level, not one and not twenty
+    for num, level in ((1, 5), (1, 20), (3, 60), (3, 100), (6, 40)):
+        health, power, guard, _ = cb.stats_at(num, level)
+        best = max(cb.damage(move, level, power, guard, "Moss", "Brook") for move in cb.moves_at(num, level))
+        assert 3 <= health / best <= 10, (num, level, health / best)
+
+def test_a_critter_picks_a_sensible_move_for_itself():
+    known = ["Splash", "Ripple Guard", "Water Jet", "Catnap"]
+    assert cb.pick(known, "Brook", "Ember") == "Water Jet"  # its hardest strike
+    assert cb.pick(known, "Brook", "Ember", health=0.2, roll=0.1) == "Catnap"  # hurt: it rests
+    assert cb.pick(known, "Brook", "Ember", health=0.2, roll=0.1, used=("Catnap", "Catnap")) == "Water Jet"
+    assert cb.pick(known, "Brook", "Ember", roll=0.9) == "Ripple Guard" and cb.pick(known, "Brook", "Ember", roll=0.9, used=("Ripple Guard",)) == "Water Jet"
+    assert cb.pick(["Headbutt", "Spark"], "Ember", "Brook") == "Headbutt" and cb.pick(["Headbutt", "Spark"], "Ember", "Moss") == "Spark"
+    assert cb.pick([], "Ember", "Moss") == ""
