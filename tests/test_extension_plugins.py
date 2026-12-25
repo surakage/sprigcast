@@ -469,7 +469,7 @@ def test_the_catch_button_throws_for_bits_and_saves_a_basket_it_cant_throw(monke
 
     monkeypatch.setattr(community, "say", lambda text: None)
     thrown = []
-    monkeypatch.setattr(catch, "throw", lambda s, key, name, jar, now, paid: thrown.append((jar, paid)) or results.pop(0))
+    monkeypatch.setattr(catch, "throw", lambda s, key, name, jar, now, paid, after=None: thrown.append((jar, paid)) or results.pop(0))
     from sprigcast import acorn_extras
 
     acorn_extras.forget()

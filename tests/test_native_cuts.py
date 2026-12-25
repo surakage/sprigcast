@@ -83,6 +83,17 @@ def _shown(canvas) -> np.ndarray:
     return np.frombuffer(canvas.read_bgra(), dtype=np.uint8).reshape(H, W, 4)
 
 
+def _apart(device, got: np.ndarray, want: np.ndarray) -> str:
+    """What sets two drawings apart, "" for nothing. Apple's software renderer (the Mac runners; no real Mac draws
+    with it) rounds a cut picture its own way: up to 1 of 255 on some pixels, measured 2026-12-25. Everything else
+    must be exact."""
+    off = np.abs(got.astype(np.int16) - want.astype(np.int16)).max(axis=-1)
+    if off.max() <= (1 if device.info()["name"] == "Apple Software Renderer" else 0):
+        return ""
+    ys, xs = np.nonzero(off)
+    return f"{len(ys)} pixels differ by up to {off.max()}, in x {xs.min()}-{xs.max()} y {ys.min()}-{ys.max()}"
+
+
 @pytest.fixture
 def counted(device):  # noqa: F811
     yield device
@@ -126,7 +137,8 @@ def test_a_canvas_drawn_only_where_it_changed_is_the_whole_picture(counted, seed
                 fresh.render("main", n / 60)
                 want = _shown(fresh)
             got = _shown(kept)
-            assert np.array_equal(got, want), f"frame {n}: {int((got != want).any(axis=-1).sum())} pixels differ"
+            apart = _apart(counted, got, want)
+            assert not apart, f"frame {n}: {apart}"
     assert counted.frame() - before > 20  # and it really was cut most of the time
 
 

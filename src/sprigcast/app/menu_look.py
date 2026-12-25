@@ -31,10 +31,12 @@ MIN_WIDE = 160  # a short menu (one Clear row) stays snug (Dew, V1 build 9: 200 
 MENU_STYLE = (
     # (Dew, V1 build 9 on Windows: the Simulate menu was see-through, the panels' menus flat near-black with thin
     # text) the menu's own panel, edge and words set here, never left to the app's sheet or Windows' own style
-    f"QMenu {{ padding: 6px; border-radius: 16px; background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
-    f" color: {theme.TEXT}; }}"
-    # rows: the mockup's bold words; the right room is where the key caps or the › go
-    f"QMenu::item {{ padding: 6px 29px 6px {PAD_LEFT - 1}px; border: 1px solid transparent; border-radius: 10px;"
+    # (0.8 flat, Petal pc-08 menus set 9/10, user OK 2026-12-23: "one panel one edge (radius 12), 1 px line
+    # between groups") every menu is flat: rows and lines reach the panel's sides, a heading is a tinted bar
+    f"QMenu {{ padding: 4px 0px 4px 0px; border-radius: 12px; background: {theme.PANEL};"
+    f" border: 1px solid {theme.EDGE_STRONG}; color: {theme.TEXT}; }}"
+    # rows: bold words; the right room is where the shortcut or the › go
+    f"QMenu::item {{ padding: 7px 29px 7px {PAD_LEFT + 3}px; border: 1px solid transparent; border-radius: 0px;"
     " font-weight: 700; }"
     # the picked row: the shared highlight and, as in the mockup's Light, its edge
     f"QMenu::item:selected {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; border-color:"
@@ -44,7 +46,7 @@ MENU_STYLE = (
     "QMenu::right-arrow { image: none; width: 0px; height: 0px; }"
     # a picked choice gets the mockup's ✓ at the right (drawn in paintEvent), not Qt's box at the left
     "QMenu::indicator { width: 0px; height: 0px; }"
-    f"QMenu::separator {{ height: 1px; background: {theme.EDGE}; margin: 5px 8px; }}"
+    f"QMenu::separator {{ height: 1px; background: {theme.PANE_LINE}; margin: 4px 0px; }}"
 )
 
 
@@ -52,13 +54,12 @@ FLAT_RADIUS = 12
 
 
 def flat_style() -> str:
-    """Added to a flat menu's sheet (built when used: the theme's colours change on Apply)."""
-    return ("QMenu { padding: 0px 0px 6px 0px; border-radius: 12px; }"
-            f"QMenu::item {{ border-radius: 0px; padding-top: 7px; padding-bottom: 7px; }}"
-            f"QMenu::separator {{ height: 1px; background: {theme.PANE_LINE}; margin: 0px; }}")
+    """Kept for callers: every menu's sheet (MENU_STYLE) is the flat one now."""
+    return ""
 
 
-COMPACT_STYLE = f"QMenu::item {{ padding: 3px 29px 3px {PAD_LEFT - 1}px; }} QMenu::separator {{ margin: 3px 8px; }}"
+COMPACT_STYLE = (f"QMenu::item {{ padding-top: 3px; padding-bottom: 3px; }}"
+                 " QMenu::separator { margin: 2px 0px; }")
 
 
 class _BigIcons(QProxyStyle):
@@ -173,7 +174,7 @@ class V1Menu(QMenu):
     """A menu that draws group headings, key caps and the submenu ›, as the V1 mockup."""
 
     heading_left = PAD_LEFT
-    flat = False  # (0.8 flat, Petal pc-08 menus) set_flat: one edge, radius 12, headings as tinted bars
+    flat = True  # (0.8 flat, Petal pc-08 menus) every menu: one edge, radius 12, headings as tinted bars
 
     def __init__(self, title: str = "", parent: QWidget | None = None):
         super().__init__(title, parent)
@@ -206,10 +207,7 @@ class V1Menu(QMenu):
     def set_flat(self) -> None:
         """(0.8 flat, Petal pc-08: "one panel one edge (radius 12), 1 px line between groups, picked row raised +
         tick right") rows and lines reach the menu's edge; a heading is a tinted title bar in Title Case."""
-        if self.flat:
-            return
-        self.flat = True
-        self.setStyleSheet(self.styleSheet() + flat_style())
+        self.flat = True  # every V1Menu is flat now (MENU_STYLE); kept so older callers still work
 
     def heading(self, text: str, before: QAction | None = None) -> QAction:
         """A small group heading (RECORDINGS, SETTINGS…): not an entry, it can't be picked."""
@@ -228,7 +226,15 @@ class V1Menu(QMenu):
         font.setWeight(QFont.Weight.ExtraBold)
         return font
 
+    def _keys_font(self) -> QFont:
+        font = QFont(self.font())
+        font.setPixelSize(12)
+        font.setWeight(QFont.Weight.DemiBold)
+        return font
+
     def _caps_width(self, caps: list[str]) -> int:
+        if self.flat:
+            return QFontMetrics(self._keys_font()).horizontalAdvance("+".join(caps)) + 4
         metrics = QFontMetrics(self._cap_font())
         return sum(metrics.horizontalAdvance(c) + 2 * CAP_PAD + 2 for c in caps) + CAP_GAP * (len(caps) - 1)
 
@@ -254,7 +260,7 @@ class V1Menu(QMenu):
             if caps:
                 action.setShortcutVisibleInContextMenu(False)
             note = action.property(NOTE)
-            width = (PAD_LEFT + icon + 12 + metrics.horizontalAdvance(plain_words(action.text()))
+            width = (PAD_LEFT + 4 + icon + 12 + metrics.horizontalAdvance(plain_words(action.text()))
                      + (CAPS_LEFT + self._caps_width(caps) if caps else 0) + 30 + 12
                      + (CAPS_LEFT + self._note_width(note) if note else 0))
             need = max(need, width)
@@ -429,7 +435,7 @@ class V1Menu(QMenu):
         something first."""
         icon = self.style().pixelMetric(QStyle.PixelMetric.PM_SmallIconSize, None, self)
         # the words start where Qt put them: the row's left padding, the icon and its gap
-        left = r.left() + PAD_LEFT + icon + 4
+        left = r.left() + PAD_LEFT + 4 + icon + 4
         cover = QRectF(left - 1, r.top() + 2, r.right() - left - 8, r.height() - 4)
         p.fillRect(cover, QColor(theme.SELECT_BG if picked else theme.PANEL))
         bold = QFont(self.font())
@@ -463,6 +469,9 @@ class V1Menu(QMenu):
         edge = QPainterPath()
         edge.addRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), FLAT_RADIUS - 1, FLAT_RADIUS - 1)
         p.setClipPath(edge)
+        if r.top() <= 6:  # the first row: the bar reaches the panel's top edge, over the menu's top padding
+            r = QRectF(r.left(), 1, r.width(), r.bottom() - 1)
+        r = QRectF(1, r.top(), self.width() - 2, r.height())  # side to side
         p.fillRect(r, QColor(theme.PANEL))
         p.fillRect(r, QColor(theme.PANE_TITLE))
         p.fillRect(QRectF(r.left(), r.bottom() - 0.0, r.width(), 1), QColor(theme.PANE_LINE))
@@ -474,10 +483,16 @@ class V1Menu(QMenu):
         font.setWeight(QFont.Weight.ExtraBold)
         p.setFont(font)
         p.setPen(QColor(theme.TEXT_BRIGHT))
-        p.drawText(r.adjusted(PAD_LEFT + 2, 0, -PAD_RIGHT, 0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+        p.drawText(r.adjusted(PAD_LEFT - 3, 0, -PAD_RIGHT, 0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    plain_words(text))
 
     def _paint_caps(self, p: QPainter, r: QRectF, caps: list[str]) -> None:
+        if self.flat:  # (Petal pc-08 flat menus: "shortcuts quiet text") Ctrl+Shift+E in quiet words at the right
+            p.setFont(self._keys_font())
+            p.setPen(QColor(theme.MUTED))
+            p.drawText(r.adjusted(0, 0, -PAD_RIGHT - 4, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                       "+".join(caps))
+            return
         font = self._cap_font()
         metrics = QFontMetrics(font)
         p.setFont(font)
@@ -509,7 +524,7 @@ def tiled(menu: V1Menu) -> V1Menu:
     style = _BigIcons(24)
     style.setParent(menu)
     menu.setStyle(style)
-    menu.setStyleSheet(MENU_STYLE + "QMenu::item { padding: 7px 29px 7px 7px; } QMenu::icon { padding-left: 8px; }")
+    menu.setStyleSheet(MENU_STYLE + "QMenu::item { padding: 7px 29px 7px 9px; } QMenu::icon { padding-left: 14px; }")
     return menu
 
 
