@@ -274,7 +274,8 @@ function critterPage(critter, shiny) {
         el("span", {}, name, el("small", { class: "quiet" }, about)),
         el("span", { class: "move-kind" }, type === "Plain" ? el("i", {}) : el("img", { src: `types/${type.toLowerCase()}.svg`, alt: type, title: type }),
           el("small", {}, kind === "strike" ? `${MOVE_KINDS.strike} ${power}` : MOVE_KINDS[kind] || kind)));
-    })), el("p", { class: "quiet small" }, "It knows the newest four it has reached.")) : ""];
+    })), el("p", { class: "quiet small" }, "A partner uses four of these at a time. Swap them on its card under You, Walker.")) : "",
+    /^[a-z]+$/i.test(critter.name) ? guideLink(`/${critter.name.toLowerCase()}`, `More About ${critter.name}`) : ""];
 }
 
 function drawDex(view) {
@@ -300,7 +301,19 @@ function drawDex(view) {
     }
     grid.append(cell);
   }
-  view.append(section("Field Journal", grid, el("p", { class: "quiet small" }, "Tap a critter you caught to read its page.")));
+  view.append(section("Field Journal", GUIDE_URL ? guideLink() : "", grid,
+    el("p", { class: "quiet small" }, "Tap a critter you caught to read its page.")));
+}
+
+// The Critter Guide on our website (user 2026-12-25: "link the site to a command and extension"). Twitch's rules for
+// a link that leaves Twitch: it says so (4.6.2), and opens in a new tab (in the phone app, Twitch's own browser).
+const GUIDE_URL = "https://sprigcast.slothbloom.com/critters";
+const GUIDE_HOST = GUIDE_URL ? new URL(GUIDE_URL).host : "";
+
+function guideLink(path = "", words = "Open the Critter Guide") {
+  return el("div", { class: "off-site" },
+    el("a", { class: "pill", href: GUIDE_URL + path, target: "_blank", rel: "noopener noreferrer" }, `${words} ↗`),
+    el("small", { class: "quiet" }, `Leaves Twitch: opens ${GUIDE_HOST} in a new tab.`));
 }
 
 // Pond Cast's Dex (user 2026-12-24: "allow viewers to view there dex in the twitch extension"): the viewer's own
