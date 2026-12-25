@@ -227,7 +227,7 @@
 
 "puddlepip":{"size":[230,248],"foot":[116.0,241.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":196.4,"half":63.8},
 
-"puffpaw":{"size":[220,260],"foot":[90.0,245.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":207.4,"half":88.0},
+"puffpaw":{"size":[302,248],"foot":[164.0,232.1],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":203.1,"half":72.0},
 
 "pumpkit":{"size":[196,236],"foot":[94.0,229.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":186.4,"half":83.6},
 
