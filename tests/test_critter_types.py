@@ -39,13 +39,13 @@ def test_every_critter_has_known_types_and_a_journal_entry_of_its_own():
         assert entry.startswith(name) and entry.endswith(".") and 60 <= len(entry) <= 200, (num, len(entry))
 
 
-def test_the_guide_facts_cover_every_critter_but_the_guardians_and_families_grow():
+def test_the_guide_facts_cover_every_critter_and_families_grow():
     """facts.json (Ivy's, for the guide website): a kind, a size, a home and a snack; each form bigger than the last."""
     from sprigcast import critter_growth
 
     facts = json.loads((VILLAGE.parent / "facts.json").read_text("utf-8"))
     rows = json.loads(VILLAGE.read_text("utf-8"))
-    assert {int(num) for num in facts} == {row[0] for row in rows if row[2] != "guardian"}
+    assert {int(num) for num in facts} == {row[0] for row in rows}
     for num, fact in facts.items():
         assert fact["kind"].endswith(" Critter") and fact["home"] and fact["snack"], num
         assert fact["height_cm"] > 0 and fact["weight_kg"] > 0, num

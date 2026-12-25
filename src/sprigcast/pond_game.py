@@ -218,6 +218,7 @@ FIGHT_S = {"junk": 0, "treasure": 0, "common": 0, "uncommon": 10, "rare": 12, "e
 # to keep reeling, and a small stream with a good rod still lands its big ones. Pulls a second, by rarity and rod.
 FISH_PULL = {"uncommon": 0.05, "rare": 0.08, "epic": 0.12, "legendary": 0.16}
 ROD_PULL = {"twig": 0.0, "bamboo": 0.06, "willow": 0.12, "moon": 0.2}
+PARTNER_PULL = 0.04  # a Brook partner on the rod reels a little as well: about a bamboo rod's worth less
 
 
 class Fight:
@@ -225,7 +226,7 @@ class Fight:
     less the fish's, must reach `need` before the time runs out; a line can snap at a moment picked at the bite."""
 
     def __init__(self, caught: dict, rod: str, now: float, rng: random.Random, settings: dict[str, Any],
-                 angler: str = ""):
+                 angler: str = "", ease: float = 0.0):
         rarity = caught["rarity"]
         scale = max(0, int(settings.get("fight_reels", 100) or 0)) / 100
         self.need = round(REELS.get(rarity, 0) * scale)
@@ -234,7 +235,8 @@ class Fight:
         self.until = now + self.length
         self.reels = 0
         self.angler = angler  # the one who cast can't help: the others reel it in for them
-        self.pull = FISH_PULL.get(rarity, 0.0) * scale - ROD_PULL.get(rod, 0.0) * scale
+        self.ease = max(0.0, float(ease))  # pulls a second the angler's partner adds (a Brook partner: PARTNER_PULL)
+        self.pull = (FISH_PULL.get(rarity, 0.0) - ROD_PULL.get(rod, 0.0) - self.ease) * scale
         self.helpers: dict[str, float] = {}  # key -> when they last counted
         self.names: list[str] = []
         self.named: dict[str, str] = {}  # key -> shown name
@@ -405,8 +407,8 @@ class Pond:
                                    self.time, self.boost, self.weather)
             self.version += 1
             cast["hooked_at"] = now
-            fight = Fight(cast["hooked"], cast.get("rod", "twig"), now, self.rng, settings, cast["key"]) \
-                if settings.get("fights", True) else None
+            fight = Fight(cast["hooked"], cast.get("rod", "twig"), now, self.rng, settings, cast["key"],
+                          float(cast.get("ease", 0.0) or 0.0)) if settings.get("fights", True) else None
             if fight is not None and (fight.need > 0 or fight.snap_at is not None):
                 cast["fight"] = fight
                 return cast  # hooked: the fight starts (no "caught" or "lost" yet)

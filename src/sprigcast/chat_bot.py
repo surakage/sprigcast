@@ -128,7 +128,7 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
 # answered "!wave" with "Did you mean !wake?" on the 24/7 stream (user 2026-12-20).
 PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done"),
                                             "chat_walkers": ("jump", "wave", "dance", "sleep", "cheer", "run", "guard",
-                                                             "dodge", "punch", "wins", "champions", "starter", "critter"),
+                                                             "dodge", "punch", "wins", "champions", "starter", "critter", "moves"),
                                             "video_requests": ("skip",), "tier_vote": ("tier",),
                                             "picture_peek": ("peek",), "letter_race": ("letters", "nope"),
                                             "pond_cast": ("pond", "reel", "fishhelp", "dex", "fishdex",
@@ -1952,7 +1952,18 @@ def _bank() -> "chat_games.Bank":
         return add_points(key, amount, name, earned=False)  # a win isn't earned: the boards stay fair
 
     return chat_games.Bank(points_of, move, save_points, load()["points"]["name"], games_record,
-                           lambda key: games_board(key, chat_games.BOARD_NAMES))
+                           lambda key: games_board(key, chat_games.BOARD_NAMES), _partner_cheer)
+
+
+def _partner_cheer(key: str, won: bool) -> dict | None:
+    """The viewer's partner critter cheering their win or drooping at their loss (partners.cheer), None without one
+    (the games show no critter then)."""
+    try:
+        from sprigcast import partners
+
+        return partners.cheer(key, won)
+    except Exception:  # noqa: BLE001 (no partner data: no critter)
+        return None
 
 
 def _games_command(word: str, args: list[str], message, data: dict, now: float,

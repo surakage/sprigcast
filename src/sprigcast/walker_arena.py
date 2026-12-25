@@ -18,6 +18,11 @@ start another for Wait Between minutes.
 Wins (user 2026-12-23): every duel, royale, team and cup win is counted per viewer (this month and ever), kept in
 chat-walkers-wins.json beside the account's other boards: !wins says yours, !champions the month's top three.
 
+Fights (user 2026-12-25, battle plan part 3): every pair's fight is turn by turn between their critters, with
+their levels, stats, moves and types (walker_battle): each turn the fighters' viewers may type a move's number, the
+faster critter moves first, Health bars go down, and the first at 0 is knocked out. Royales, Team Battles and
+Tournaments use the same rules with shorter turns. A fight phase lasts until every pair's fight is over.
+
 Nothing is held back while it runs: points move only at the end of a duel (loser to winner) and as each walker is
 knocked out (to the pot, paid to the winner), so a viewer who leaves never loses more than they had, and nothing
 needs refunding. Points won from other viewers (stakes, entries) don't count as earned on the monthly board (Tansy, PR 2322); the
@@ -30,16 +35,18 @@ chat there); chat lines go out through community.say on a helper thread.
 
 from __future__ import annotations
 
+import logging
 import random
 import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from sprigcast import community, walker_fight
+from sprigcast import community, walker_battle, walker_fight
 
 DUEL_ASK_S = 30.0  # the challenged walker has this long to !accept
-FIGHT_S = 7.2  # one royale round: run in, trade a few blows, one goes down
-DUEL_S = 9.4  # a duel: the same, longer
+FIGHT_S = 7.2  # (before turn-by-turn fights: one royale round; kept for anything still asking)
+DUEL_S = 9.4  # (a duel, the same)
+LONGEST_S = 600.0  # a fight phase ends when its fights do; this is only a backstop
 RUN_S = 0.9  # of each, running up to each other
 DOWN_S = 2.1  # of each, after the last blow: down, and gone in a cloud of dust (walker_fight)
 DONE_S = 6.0  # the winner's banner stays this long
@@ -51,7 +58,7 @@ JOIN_DEFAULT = 60  # Join Time, seconds
 BONUS_DEFAULT = 50  # Win Bonus (user 2026-12-17: duel and royale winners get rewarded points), from the house
 MOST_FIGHTERS = 32
 CUP_MOST = 16  # a bracket of at most 16 (four rounds): it stays watchable, one match at a time
-CUP_FIGHT_S = 8.4  # one cup match: a duel's three hearts, a little quicker
+CUP_FIGHT_S = 8.4  # (before turn-by-turn fights: one cup match)
 NEXT_S = 3.2  # between cup matches: the bracket shows who's next
 TEAMS = (("Acorn", "#f4b860"), ("Dew", "#6fd3e8"))  # (name, colour of its name tags and banner)
 VIEWER_COST_DEFAULT = 200  # Cost to Start, for a viewer's own Battle Royale
@@ -81,6 +88,7 @@ WINS = "{name}: {month} win{ms} this month, {all} in all ({duels} duel, {royales
 NO_WINS = "{name}, no wins yet. Try !duel, or !join the next Battle Royale!"
 CHAMPS = "This month's champions: {rows}."
 NO_CHAMPS = "No wins this month yet. Be the first!"
+PICK_MOVES = "Type a move's number (1 to 4) to pick your critter's move each turn, or let it choose. !moves lists yours."
 
 
 def _bank():
@@ -304,9 +312,12 @@ def accept(arena: Arena, key: str, now: float, say) -> str:
     if arena.stake and bank is not None and bank.points_of(key) < arena.stake:
         say(SHORT.format(name=arena.names[key], stake=arena.stake, points=_points_word()))
         return "short"
-    arena._phase("fight", now, DUEL_S)
+    arena._phase("fight", now, LONGEST_S)
     arena.pairs = [(arena.fighters[0], arena.fighters[1])]
-    arena.bouts = [_bout(arena.fighters[0], arena.fighters[1], 3, DUEL_S, random)]
+    arena.bouts = [_bout(arena.fighters[0], arena.fighters[1], "duel", random)]
+    for key in arena.fighters:  # each viewer sees their own critter's moves
+        if not key.startswith(walker_battle.AUTO):
+            say(walker_battle.moves_line(arena.bouts[0], key, arena.names[key]) + ". Type a number to pick!")
     return "fight"
 
 
@@ -399,7 +410,10 @@ def house_join(arena: Arena, house: list[tuple[str, str]], now: float) -> int:
 
 
 def tick(arena: Arena, now: float, say, rnd=random, quiet_start: bool = False) -> None:
-    """Move it on when a phase's time is up (each frame the walkers are drawn)."""
+    """Move it on when a phase's time is up (each frame the walkers are drawn): a fight's turns as they come, and the
+    next phase once every pair's fight is over."""
+    if arena.busy() and arena.phase == "fight":
+        _turns(arena, now, rnd)
     if not arena.busy() or now < arena.ends_at:
         return
     bank = _bank()
@@ -410,7 +424,9 @@ def tick(arena: Arena, now: float, say, rnd=random, quiet_start: bool = False) -
         say(NO_ANSWER.format(a=arena.names[a], b=arena.names[b]))
         arena.reset()
     elif arena.mode == "duel":  # the fight is over
-        loser = arena.bouts[0]["loser"] if arena.bouts else rnd.choice(arena.fighters)
+        loser = _loser(arena.bouts[0], rnd) if arena.bouts else rnd.choice(arena.fighters)
+        if arena.bouts:
+            _earn(arena.bouts[0], loser, say)
         winner = next(k for k in arena.fighters if k != loser)
         took = _take(bank, loser, arena.stake)
         won = _pay(bank, winner, arena.names[winner], took, arena.bonus)
@@ -432,22 +448,26 @@ def tick(arena: Arena, now: float, say, rnd=random, quiet_start: bool = False) -
         if arena.mode == "teams":
             _balance(arena, rnd)
             say(TEAMS_START.format(a=_side(arena, 0), b=_side(arena, 1)))
+            _say_pick(arena, say)
             _next_round(arena, now, rnd)
         elif arena.mode == "cup":
             order = list(arena.fighters)
             rnd.shuffle(order)
             arena.bracket, arena.match, arena.ahead = [order], 0, []
             say(CUP_START.format(count=len(order), a=arena.names[order[0]], b=arena.names[order[1]]))
+            _say_pick(arena, say)
             arena._phase("next", now, NEXT_S)
         else:
             if not quiet_start:
                 say(ROYALE_START.format(count=len(arena.fighters)))
+                _say_pick(arena, say)
             _next_round(arena, now, rnd)
     elif arena.mode == "cup":
         _cup_tick(arena, now, say, rnd, bank)
     else:  # a royale round is over: one of each pair is out
         for bout in arena.bouts:
-            loser = bout["loser"]
+            loser = _loser(bout, rnd)
+            _earn(bout, loser, say)
             arena.fighters.remove(loser)
             arena.out.append(loser)
             took = _take(bank, loser, arena.stake)
@@ -476,11 +496,125 @@ def tick(arena: Arena, now: float, say, rnd=random, quiet_start: bool = False) -
                               took=f" and {won} {_points_word()}" if won else ""))
 
 
-def _bout(a: str, b: str, hearts: int, seconds: float, rnd, early: float = 0.0) -> dict[str, Any]:
-    """How a pair's fight goes, settled as it starts (an even chance each) so the picture can play it: `blows` are
-    [when, who swings, "hit" or "miss"], and `loser` is out of hearts at the last one,
-    the winner's `finish`ing move, `early` seconds before
-    there'd be no more time for it."""
+def _turns(arena: Arena, now: float, rnd) -> None:
+    """Each pair's next turn when it's due; the fight phase ends DOWN_S after the last knock-out."""
+    t = now - arena.started
+    for bout in arena.bouts:
+        if "fighters" in bout:
+            walker_battle.step(bout, t, rnd)
+    if arena.bouts and all(b.get("loser") for b in arena.bouts):
+        arena.ends_at = min(arena.ends_at, arena.started + max(b["blows"][-1][0] for b in arena.bouts) + DOWN_S)
+
+
+def _loser(bout: dict, rnd) -> str:
+    """Who lost a pair's fight. A fight still going at the backstop: the one with less Health left."""
+    if bout.get("loser"):
+        return bout["loser"]
+    if "fighters" in bout:
+        share = {k: f["hp"] / max(1, f["most"]) for k, f in bout["fighters"].items()}
+        bout["loser"] = min((bout["a"], bout["b"]), key=lambda k: (share[k], rnd.random()))
+    else:
+        bout["loser"] = rnd.choice((bout["a"], bout["b"]))
+    return bout["loser"]
+
+
+def _earn(bout: dict, loser: str, say) -> None:
+    """The winner's partner critter earns experience for the fight (Fennel's partners.earn: capped per hour, says a
+    growth or a new move itself). House walkers and walkers with no partner earn nothing."""
+    winner = bout["b"] if loser == bout["a"] else bout["a"]
+    foe = (bout.get("fighters") or {}).get(loser)
+    if foe is None or winner.startswith(walker_battle.AUTO):
+        return
+    from sprigcast import partners
+
+    earn = getattr(partners, "earn", None)  # (PR 2504)
+    if earn is not None:
+        try:
+            earn(winner, "win", int(foe["level"]), say)
+        except Exception:  # noqa: BLE001 (a fight never stops over experience)
+            logging.getLogger(__name__).info("chat walkers: no experience for %s", winner, exc_info=True)
+
+
+def _say_pick(arena: Arena, say) -> None:
+    if any(not k.startswith(walker_battle.AUTO) for k in arena.fighters):
+        say(PICK_MOVES)
+
+
+def pick(arena: Arena, key: str, number: int) -> str:
+    """A fighter's viewer typed a move's number. The move's name, or "" when there's nothing to pick now."""
+    if arena.phase != "fight":
+        return ""
+    bout = next((b for b in arena.bouts if key in (b["a"], b["b"]) and "fighters" in b), None)
+    return walker_battle.pick(bout, key, number) if bout is not None else ""
+
+
+def fight_view(arena: Arena, key: str, now: float) -> dict[str, Any] | None:
+    """For the Twitch extension's move buttons (Heather): this viewer's fight while their critter is in one, else
+    None. round: changes every turn (send it back with the move); pick_s: seconds left to pick (0 while a turn
+    plays); you / foe: name, level, types, Health; moves: what they can pick, numbered as chat's 1 to 4."""
+    if arena.phase != "fight":
+        return None
+    bout = next((b for b in arena.bouts if key in (b["a"], b["b"]) and "fighters" in b), None)
+    if bout is None or bout["loser"]:
+        return None
+    t = now - arena.started
+    foe = bout["b"] if key == bout["a"] else bout["a"]
+
+    def side(k: str) -> dict[str, Any]:
+        f = bout["fighters"][k]
+        hp, most = walker_battle.hp_at(bout, k, t)
+        return {"name": arena.names.get(k, "")[:25], "level": f["level"], "types": f["types"], "hp": hp, "most": most}
+
+    known = walker_battle.critter_battle.moves()
+    mine = bout["fighters"][key]
+    return {"round": _round_id(arena, bout), "fight": _fight_id(arena), "next": (bout.get("queued") or {}).get(key, ""),
+            "turn": bout["turn"] + 1, "pick_s": round(walker_battle.waiting(bout, t), 1),
+            "you": side(key), "foe": side(foe), "picked": bout["picks"].get(key, ""),
+            "moves": [{"number": i, "name": m, "type": (known.get(m) or {}).get("type", "Plain"),
+                       "kind": (known.get(m) or {}).get("kind", "strike"), "power": (known.get(m) or {}).get("power", 0)}
+                      for i, m in enumerate(mine["moves"], 1)]}
+
+
+def _fight_id(arena: Arena) -> str:
+    """The same for the whole of one fight (a royale's round), whatever turn it's on."""
+    return f"{int(arena.started * 10) % 100000}-{arena.round}"
+
+
+def _round_id(arena: Arena, bout: dict) -> str:
+    return f"{_fight_id(arena)}-{bout['turn']}"
+
+
+def extension_move(arena: Arena, key: str, fight: str, move: str, now: float) -> str:
+    """A move button in the Twitch extension (Heather): "my critter's next move". Its taps arrive 3 to 8 s late, so
+    `fight` is the fight's id (fight_view "fight"; a turn's "round" id works too): picked now while this turn's
+    moves are being picked, else kept for the next turn. One short line back."""
+    view = fight_view(arena, key, now)
+    if view is None:
+        return "Your critter isn't in a fight right now."
+    if str(fight) not in (view["fight"], view["round"]):
+        return "That fight is over."
+    number = next((m["number"] for m in view["moves"] if m["name"] == move), 0)
+    if not number:
+        return "Your critter doesn't know that move."
+    bout = next(b for b in arena.bouts if key in (b["a"], b["b"]) and "fighters" in b)
+    if view["pick_s"] > 0 and pick(arena, key, number):
+        return f"{move} it is!"[:60]
+    walker_battle.queue(bout, key, move)
+    return f"{move} is next!"[:60]
+
+
+def _bout(a: str, b: str, mode: str, rnd, early: float = 0.0, hint: int | None = None) -> dict[str, Any]:
+    """A pair's fight, turn by turn (walker_battle): its first turn opens once they've run up to each other, `early`
+    seconds later so a round's fights don't all move at once."""
+    if hint is None:
+        hint = walker_battle.average_level((a, b))
+    return walker_battle.new_bout(a, b, mode, RUN_S + 0.5 + early, hint)
+
+
+def _settled_bout(a: str, b: str, hearts: int, seconds: float, rnd, early: float = 0.0) -> dict[str, Any]:
+    """(Before turn-by-turn fights) how a pair's fight went, settled as it started (an even chance each): `blows` are
+    [when, who swings, "hit" or "miss"], and `loser` is out of hearts at the last one, the winner's `finish`ing move,
+    `early` seconds before there'd be no more time for it."""
     loser = a if rnd.random() < 0.5 else b
     winner = b if loser == a else a
     swings = [[winner, "hit"]] * (hearts - 1) + [[loser, "hit"]] * rnd.randrange(hearts)
@@ -506,9 +640,10 @@ def _next_round(arena: Arena, now: float, rnd) -> None:
         rnd.shuffle(order)
         arena.pairs = [(order[i], order[i + 1]) for i in range(0, len(order) - 1, 2)]  # an odd one out waits a round
     apart = APART_S / max(1, len(arena.pairs) - 1)
-    arena.bouts = [_bout(a, b, 2, FIGHT_S, rnd, apart * i) for i, (a, b) in enumerate(arena.pairs)]
+    hint = walker_battle.average_level(arena.fighters)
+    arena.bouts = [_bout(a, b, arena.mode, rnd, apart * i, hint) for i, (a, b) in enumerate(arena.pairs)]
     arena.round += 1
-    arena._phase("fight", now, FIGHT_S)
+    arena._phase("fight", now, LONGEST_S)
 
 
 def _side(arena: Arena, team: int) -> int:
@@ -560,7 +695,8 @@ def _cup_tick(arena: Arena, now: float, say, rnd, bank) -> None:
     """A Tournament: after the bracket shows (next), the next match; after a match (fight), its loser is out."""
     if arena.phase == "fight":
         bout = arena.bouts[0]
-        loser = bout["loser"]
+        loser = _loser(bout, rnd)
+        _earn(bout, loser, say)
         winner = bout["a"] if loser == bout["b"] else bout["b"]
         arena.fighters.remove(loser)
         arena.out.append(loser)
@@ -594,6 +730,6 @@ def _cup_tick(arena: Arena, now: float, say, rnd, bank) -> None:
         pair = _cup_pair(arena)
     a, b = pair
     arena.pairs = [(a, b)]
-    arena.bouts = [_bout(a, b, 3, CUP_FIGHT_S, rnd)]
+    arena.bouts = [_bout(a, b, "cup", rnd, 0.0, walker_battle.average_level(arena.fighters))]
     arena.round += 1
-    arena._phase("fight", now, CUP_FIGHT_S)
+    arena._phase("fight", now, LONGEST_S)

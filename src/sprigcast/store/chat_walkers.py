@@ -61,26 +61,36 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, critter_models, critter_rig, extension_link, partners, walker_arena, walker_fight
+from sprigcast import (
+    community,
+    critter_battle,
+    critter_models,
+    critter_rig,
+    critter_types,
+    extension_link,
+    partners,
+    walker_arena,
+    walker_battle,
+    walker_fight,
+)
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import drawn, painted
-from sprigcast.core import motion
+from sprigcast.core import drawn, motion, painted
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 76, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 77, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
                     "Critter Catch, for picking critters from your Field Journal (optional)",
                     "The SprigCast Twitch extension, for viewers to pick a critter or starter (optional)",),
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Starter Critters: viewers pick one of three starters with !starter to walk, and their critter levels "
-                 "up from chat and grows into its next form."}
+          "new": "Turn-by-turn fights: critters battle with their levels, stats, moves and types. Viewers pick a move "
+                 "with 1 to 4 (or the Twitch extension), and !moves lists theirs."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -578,6 +588,9 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
         if command in ("duel", "accept", "join", "royale", "walker", *EMOTES):
             ask_starter(key, name, settings, again=command in ("duel", "accept", "join", "royale"))
         return "no partner"
+    if text in ("1", "2", "3", "4") and walker_arena.ARENA.phase == "fight":  # a fighter's viewer picks a move
+        if walker_arena.pick(walker_arena.ARENA, w.key, int(text)):
+            return "move"
     if not text.startswith("!"):
         limit = int(number(settings, "bubble_letters", 40, 5, 200))
         if settings.get("bubbles", True) and len(text) <= limit:  # longer lines walk quietly (user 2026-12-08)
@@ -616,7 +629,31 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
         return walker_arena.join(arena, w.key, w.name, say, words[1] if len(words) > 1 else "")
     if command in ("wins", "champions"):
         return _wins(w.key, w.name, command, now, settings)
+    if command == "moves":
+        return _moves(w, now, settings)
     return "chat"
+
+
+MOVES = "{name}'s {critter} (Lv {level}, {kind}): {moves}."
+
+
+def _moves(w: Walker, now: float, settings: dict[str, Any]) -> str:
+    """!moves: the four moves their critter knows now, numbered as a fight picks them (user 2026-12-25 battle plan:
+    "one command shows the partner's level, stats and moves"); once every WINS_SAY_S a viewer."""
+    if not settings.get("chat_replies", True):
+        return "chat"
+    mark = f"moves:{w.key}"
+    if now - _WINS_ASKED.get(mark, -1e9) < walker_arena.WINS_SAY_S:
+        return "too soon"
+    _WINS_ASKED[mark] = now
+    level = w.level or walker_battle.DEFAULT_LEVEL
+    known = critter_battle.moves()
+    listed = ", ".join(f"{i} {m} ({(known.get(m) or {}).get('type', 'Plain')})"
+                       for i, m in enumerate(critter_battle.moves_at(w.num, level), 1))
+    kind = find(str(w.num))
+    _say(settings, community.words(MOVES, name=w.name, critter=kind.name if kind else "critter", level=level,
+                                   kind=walker_battle.type_of(w.num) or "Plain", moves=listed or "Tackle"))
+    return "moves"
 
 
 def _wins(key: str, name: str, command: str, now: float, settings: dict[str, Any]) -> str:
@@ -651,6 +688,8 @@ def arena(now: float | None = None) -> dict[str, Any]:
 def settle_arena(crowd: Crowd, settings: dict[str, Any], now: float, rnd=random) -> None:
     """Move the duel or Battle Royale on, and pose its walkers: the winner hops, the knocked out rest."""
     a = walker_arena.ARENA
+    walkers = crowd.walkers  # what each fighter is: its critter and its partner's level (walker_battle)
+    walker_battle.CRITTER_OF[0] = lambda key: (walkers[key].num, walkers[key].level) if key in walkers else None
     before = (a.phase, a.round)
     lying = _lying({"mode": a.mode, "out": a.out, "winner": a.winner, "winners": a.winners})
     winners = {a.winner, *a.winners}
@@ -980,11 +1019,10 @@ class ChatWalkersSource(Source):
             a, b = (Walker(f"sample:{n}", n, find(n).num, False, 0.0, 1.0, now, "idle", now + 9, now - 9)
                     for n in SAMPLE_NAMES[:2])
             walkers = [a, b]
-            bout = {"a": a.key, "b": b.key, "loser": b.key, "hearts": 3, "finish": "slam",
-                    "blows": [[1.4, b.key, "hit"], [2.4, a.key, "hit"], [3.4, a.key, "hit"], [6.0, a.key, "hit"]]}
+            bout = _sample_bout(a, b)
             fight = {"mode": "duel", "phase": "fight", "fighters": [a.key, b.key], "pairs": [[a.key, b.key]],
                      "names": {a.key: a.name, b.key: b.name}, "bouts": [bout], "out": [], "round": 0,
-                     "phase_s": 6.0 - walker_fight.CHARGE_S * 0.4}
+                     "phase_s": bout["end"] - walker_fight.CHARGE_S * 0.4}
             reach = side * (GAP + _half(a.num) + _half(b.num))
             a.x, b.x, b.heading = W / 2 - reach / 2, W / 2 + reach / 2, -1.0
             wide = side * 6
@@ -1339,6 +1377,7 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
     xs = _places(walkers, fight, squeeze)
     teams = (fight or {}).get("teams") or {}
     fighting = set((fight or {}).get("fighters") or ())
+    battle = {k: f for b in (fight or {}).get("bouts") or () for k, f in (b.get("fighters") or {}).items()}
     up = [w for w in walkers if w.key not in knocked and acts.get(w.key, {}).get("do") != "ko"]
     rows = _name_rows(up, settings, side, colours, xs) if settings.get("names", True) else {}
     # the latest chatter on top, whoever is fighting in front, a finishing move before all of them
@@ -1384,12 +1423,16 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
         y = floor - lift - (side * 0.75 if down else tall + (side * 0.22 if action == "cheer" else 0.0))  # names keep still while their critters bob
         if act is not None and act["hearts"] is not None and not down:
             y -= _hearts(d, side, x, y, act["hearts"], act["of"])
+        elif act is not None and act.get("hp") is not None and w.key in battle and not down:
+            y -= _health(d, side, x, y, *act["hp"], battle[w.key]["types"])
         elif wears_crown(w, holder) and not down:
             y -= _crown_picture(side).height() * 0.55
         if settings.get("names", True) and not down:
             team = teams.get(w.key)  # a Team Battle: each side's names in its own colour
             shade = colours if team is None else (walker_arena.TEAMS[team][1], colours[1])
             words = w.tag(settings)
+            if w.key in battle and act is not None:  # in a fight its level always shows (user 2026-12-25 plan)
+                words = f"{w.name[:25]} Lv {battle[w.key]['level']}"
             tag = PICTURES.label(words, max(12, side // 5), False, shade)
             y -= tag.height() * (1 + rows.get(w.key, 0))  # a row up when a neighbour's is in the way
             d.image(f"walker-name:{words}:{side}:{shade}", tag, x - tag.width() / 2, y, tag.width(), tag.height())
@@ -1728,6 +1771,22 @@ def _watch(w: Walker, held: set[str], crowd: Crowd, now: float, rnd=random) -> N
         w.state, w.started, w.until = "jump", now, now + EMOTE_S["jump"]
 
 
+def _sample_bout(a: Walker, b: Walker) -> dict:
+    """The Preview's duel: a turn-by-turn fight, the same every time, a moment before its finishing move."""
+    was = walker_battle.CRITTER_OF[0]
+    walker_battle.CRITTER_OF[0] = {a.key: (a.num, 18), b.key: (b.num, 16)}.get
+    try:
+        rnd = random.Random(4)
+        bout = walker_battle.new_bout(a.key, b.key, "duel", 1.0, 18)
+        t = 0.0
+        while not bout["loser"] and t < 300:
+            walker_battle.step(bout, t, rnd)
+            t += 0.5
+    finally:
+        walker_battle.CRITTER_OF[0] = was
+    return bout
+
+
 def _fight_moves(fight: dict, walkers: list, now: float) -> tuple[dict, set]:
     """({key: what each fighter is doing}, {who's knocked out}) for this frame."""
     acts: dict[str, dict[str, Any]] = {}
@@ -1763,13 +1822,114 @@ def _hearts(d, side: int, x: float, y: float, left: int, of: int) -> float:
     return size * 1.15
 
 
-def _word_picture(text: str, size: int):
-    """A comic word for a blow: thick, tilted, gold with a dark edge."""
-    key = ("word", text, size)
+def _health(d, side: int, x: float, y: float, hp: int, most: int, kinds: str) -> float:
+    """A fighter's Health bar over its head, its type badges at the left end (user 2026-12-25 battle plan: "name,
+    level, type icons and a health bar"). Plain fills and one kept badge a type: no picture is made per frame.
+    How tall the row is."""
+    wide, tall = max(40.0, side * 0.95), max(5.0, side * 0.075)
+    share = max(0.0, min(1.0, hp / max(1, most)))
+    colour = (79, 216, 143, 255) if share > 0.5 else (244, 204, 99, 255) if share > 0.2 else (255, 107, 91, 255)
+    badge = max(12, int(tall * 2.6))
+    kinds_ = critter_types.types_of(kinds)
+    left = x - (wide + (badge + 2) * len(kinds_)) / 2 + (badge + 2) * len(kinds_)
+    top = y - tall - badge * 0.3
+    d.fill((12, 18, 15, 225), left - 2, top - 2, wide + 4, tall + 4)
+    d.fill(colour, left, top, wide * share, tall)
+    for i, kind in enumerate(kinds_):
+        icon = _type_picture(kind, badge)
+        d.image(f"walker-type:{kind}:{badge}", icon, left - (badge + 2) * (len(kinds_) - i), top + tall / 2 - badge / 2,
+                badge, badge)
+    return badge * 1.05 + 2
+
+
+def _type_picture(kind: str, size: int):
+    """A type's round badge (critter_types.icon, an SVG), drawn once a size."""
+    key = ("type", kind, size)
+    made = _FIGHT_PICTURES.get(key)
+    if made is None:
+        from PySide6.QtCore import QRectF, Qt
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from PySide6.QtSvg import QSvgRenderer
+
+        made = QImage(size, size, QImage.Format.Format_RGBA8888_Premultiplied)
+        made.fill(Qt.GlobalColor.transparent)
+        p = QPainter(made)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        try:
+            QSvgRenderer(str(critter_types.icon(kind))).render(p, QRectF(0, 0, size, size))
+        except Exception:  # noqa: BLE001 (no icon: a dot in the type's colour)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(critter_types.COLORS.get(kind, "#9aa59f")))
+            p.drawEllipse(QRectF(0, 0, size, size))
+        p.end()
+        _FIGHT_PICTURES[key] = made
+    return made
+
+
+def _move_colour(move: str) -> str:
+    kind = (critter_battle.moves().get(move) or {}).get("type", "Plain")
+    return critter_types.COLORS.get(kind, "#f2f7f3")
+
+
+def _moves_picture(rows: tuple, size: int):
+    """The moves to pick from while a duel or a Tournament match waits for them: a row a fighter, "Fern  1 Scratch
+    2 Leaf Swipe ...", each move in its type's colour, and a tick once it's picked. rows: ((name, (moves), picked))."""
+    key = ("moves", rows, size)
+    made = _FIGHT_PICTURES.get(key)
+    if made is not None:
+        return made
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen
+
+    font = QFont()
+    font.setPixelSize(size)
+    font.setWeight(QFont.Weight.Bold)
+    metrics = QFontMetricsF(font)
+    gap, pad, line = size * 0.9, size * 0.8, size * 1.7
+    parts = []
+    for name, known, picked in rows:
+        row = [(name + (" \u2713" if picked else ""), "#f2f7f3")]
+        row += [(f"{i} {m}", _move_colour(m)) for i, m in enumerate(known, 1)]
+        parts.append(row)
+    wide = max(sum(metrics.horizontalAdvance(t) for t, _ in row) + gap * (len(row) - 1) for row in parts)
+    image = QImage(int(wide + pad * 2), int(line * len(parts) + pad), QImage.Format.Format_RGBA8888_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+    p.setPen(QPen(QColor(255, 255, 255, 40), 1.5))
+    p.setBrush(QColor(18, 26, 22, 225))
+    p.drawRoundedRect(QRectF(1, 1, image.width() - 2, image.height() - 2), size * 0.6, size * 0.6)
+    p.setFont(font)
+    for r, row in enumerate(parts):
+        x = pad
+        for text, colour in row:
+            tw = metrics.horizontalAdvance(text)
+            p.setPen(QColor(colour))
+            p.drawText(QRectF(x, pad / 2 + line * r, tw + 2, line), Qt.AlignmentFlag.AlignVCenter, text)
+            x += tw + gap
+    p.end()
+    if len(_FIGHT_PICTURES) > 60:
+        _FIGHT_PICTURES.clear()
+    _FIGHT_PICTURES[key] = image
+    return image
+
+
+def _word_picture(text: str, size: int, fill: str = "#ffd84a"):
+    """A comic word for a blow: thick, tilted, gold (or a move's type colour) with a dark edge."""
+    key = ("word", text, size, fill)
     made = _FIGHT_PICTURES.get(key)
     if made is None:
         from PySide6.QtCore import Qt
-        from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
+        from PySide6.QtGui import (
+            QColor,
+            QFont,
+            QFontMetricsF,
+            QImage,
+            QPainter,
+            QPainterPath,
+            QPen,
+        )
 
         font = QFont()
         font.setPixelSize(size)
@@ -1784,8 +1944,11 @@ def _word_picture(text: str, size: int):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.strokePath(shape, QPen(QColor("#3a1a08"), size * 0.32, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
                                  Qt.PenJoinStyle.RoundJoin))
-        p.fillPath(shape, QColor("#ffd84a"))
+        p.fillPath(shape, QColor(fill))
         p.end()
+        if len(_FIGHT_PICTURES) > 90:  # (each hit's number is its own word)
+            for k in [k for k in _FIGHT_PICTURES if k[0] == "word"]:
+                del _FIGHT_PICTURES[k]
         _FIGHT_PICTURES[key] = made
     return made
 
@@ -1847,10 +2010,23 @@ def _paint_fight(d, fight: dict, walkers: list, xs: dict, spots: dict, side: int
                 y - label.height() - 6 - rise * side * 0.6, label.width(), label.height())
         d.restore()
     words = _banner_words(fight, word)
+    bouts = [b for b in fight.get("bouts") or () if "fighters" in b] if fight.get("phase") == "fight" else []
+    picking = walker_battle.waiting(bouts[0], t) if bouts else 0.0
+    if picking > 0 and any(not f["auto"] for b in bouts for f in b["fighters"].values()):
+        words = (*words[:3], f"Turn {bouts[0]['turn'] + 1} · Pick a move · {int(math.ceil(picking))} s")
     banner = _banner_picture(*words, max(14, side // 5))
     top = max(8.0, floor - side * 2.75 - banner.height())  # over the names, still while they leap about
     d.image(f"walker-banner:{'|'.join(words)}:{side}", banner, (width - banner.width()) / 2, top, banner.width(),
             banner.height())
+    if picking > 0 and len(bouts) == 1:  # a duel or a Tournament match: the moves to pick from, over the banner
+        bout = bouts[0]
+        names = fight.get("names") or {}
+        rows = tuple((names.get(k, "")[:20], tuple(bout["fighters"][k]["moves"]), k in bout["picks"])
+                     for k in (bout["a"], bout["b"]) if not bout["fighters"][k]["auto"])
+        if rows:
+            panel = _moves_picture(rows, max(11, side // 6))
+            d.image(f"walker-moves:{rows}:{side}", panel, (width - panel.width()) / 2,
+                    max(2.0, top - panel.height() - 6), panel.width(), panel.height())
     if fight.get("mode") == "cup" and fight.get("phase") == "next":  # between matches: the bracket, over the banner
         tag, bracket = _bracket_picture(fight, max(12, side // 6))
         y = max(4.0, top - bracket.height() - 8)
@@ -1862,17 +2038,44 @@ def _paint_blows(d, bout: dict, a: Walker, b: Walker, xs: dict, t: float, side: 
                  big: bool = True) -> None:
     """big: few enough fights at once for the words to have room."""
     last = bout["blows"][-1][0]
-    for i, (at, who, how) in enumerate(bout["blows"][:-1]):
+    battle = "fighters" in bout
+    for i, (at, who, how, *more) in enumerate(bout["blows"][:-1] if not battle or bout["loser"] else bout["blows"]):
         age = t - at
-        if not 0 <= age < 0.55:
+        if battle and big and more and -0.35 <= age < 0.75:  # the move's name, in its type's colour, over its user
+            user = a if who == a.key else b
+            _shout(d, f"{more[0]}!", max(13, int(side * 0.22)), xs[user.key], floor - side * 2.25, 0.0, age + 0.35,
+                   1.1, _move_colour(more[0]))
+        if not 0 <= age < (0.9 if battle else 0.55) or at >= walker_battle.FAR:
             continue
         hitter, other = (a, b) if who == a.key else (b, a)
         way = 1 if other.x > hitter.x else -1
         x = xs[other.key] - way * side * _half(other.num) * 0.8
+        if how == "help":  # a guard, a boost, a heal: its word over the one it changed
+            note = str(more[2]) if len(more) > 2 else ""
+            on = other if note == "Guard down!" else hitter
+            _shout(d, note, max(13, int(side * 0.24)), xs[on.key], floor - side * 1.85 - age * side * 0.3, 0.0, age, 0.9,
+                   "#4fd88f" if note.startswith("+") else _move_colour(more[0]) if note != "No effect" else "#c9d1cc")
+            continue
         if how == "hit" and age < 0.22:
             _burst(d, f"walker-spark:{side}", _spark_picture(side), x, floor - side * 0.5, 0.8 + 2.2 * age, 1 - age / 0.24)
-        text = "MISS!" if how == "miss" else WORDS[(i * 5 + len(a.name) + len(b.name)) % len(WORDS)]
-        _shout(d, text, max(14, int(side * 0.28)), x, floor - side * 0.95 - age * side * 0.35, -9 * way, age, 0.55)
+            if battle and more:  # the move's type colour on the hit
+                kind = (critter_battle.moves().get(more[0]) or {}).get("type", "Plain")
+                rgb = tuple(int(critter_types.COLORS.get(kind, "#ffffff")[j:j + 2], 16) for j in (1, 3, 5))
+                _burst(d, f"walker-glow:{side}:{rgb}", _glow_picture(side, rgb), x, floor - side * 0.5,
+                       0.7 + 1.4 * age, 0.8 * (1 - age / 0.22))
+        if battle and how == "hit" and len(more) > 2:  # how much it took, and whether the type made it count
+            times = float(more[2] or 1.0)
+            text = f"-{more[1]}" + (" Super!" if times > 1 else " Weak..." if times < 1 else "")
+            if len(more) > 3 and more[3]:  # a lucky hit
+                _shout(d, "Lucky hit!", max(12, int(side * 0.2)), xs[other.key], floor - side * 2.2 - age * side * 0.35,
+                       0.0, age, 0.9, "#b99cff")
+        else:
+            text = "MISS!" if how == "miss" else WORDS[(i * 5 + len(a.name) + len(b.name)) % len(WORDS)]
+        high = 1.85 if battle else 0.95  # (a battle's words go over the Health bars, not on them)
+        _shout(d, text, max(14, int(side * 0.28)), xs[other.key] if battle else x,
+               floor - side * high - age * side * 0.35, -9 * way, age, 0.9 if battle else 0.55)
+    if battle and not bout["loser"]:
+        return
     loser, winner = (a, b) if bout["loser"] == a.key else (b, a)
     way = 1 if loser.x > winner.x else -1
     age = t - last
@@ -1912,15 +2115,16 @@ def _burst(d, key: str, picture, x: float, y: float, k: float, seen: float) -> N
     d.restore()
 
 
-def _shout(d, text: str, size: int, x: float, y: float, tilt: float, age: float, lasts: float) -> None:
+def _shout(d, text: str, size: int, x: float, y: float, tilt: float, age: float, lasts: float,
+           fill: str = "#ffd84a") -> None:
     """A comic word that pops up, stays, and fades."""
-    word = _word_picture(text, size)
+    word = _word_picture(text, size, fill)
     k = 0.5 + 0.5 * min(1.0, age / 0.1) + 0.18 * max(0.0, 1 - abs(age - 0.12) / 0.07)
     d.save()
     d.opacity(min(1.0, max(0.0, (lasts - age) / 0.18)))
     d.translate(x, y)
     d.rotate(tilt)
-    d.image(f"walker-word:{text}:{size}", word, -word.width() * k / 2, -word.height() * k / 2, word.width() * k,
+    d.image(f"walker-word:{text}:{size}:{fill}", word, -word.width() * k / 2, -word.height() * k / 2, word.width() * k,
             word.height() * k)
     d.restore()
 
