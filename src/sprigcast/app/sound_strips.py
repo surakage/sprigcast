@@ -50,14 +50,14 @@ from sprigcast.app.sound_card import (  # the garden's sound types: these change
 from sprigcast.core.lang import tr, tt
 
 LOW, HIGH = -60.0, 12.0  # the fader's range, as on the Tune page
-NAME_PX, NAME_LEAST_PX = 12, 10  # a strip's name, and as small as it goes before "…"
-STRIP_W, STRIP_H = 116, 220  # (Dew's sweep 44) wide enough for most names whole
-STRIP_WIDE = 164  # as wide as a strip grows for a long name, or to share the card's room
+NAME_PX, NAME_LEAST_PX = 14, 13  # a strip's name, and as small as it goes before "…" (user 12-25: "really small")
+STRIP_W, STRIP_H = 116, 220  # (Dew's sweep 44) wide enough for most names whole (long ones on two lines)
+STRIP_WIDE = 136  # as wide as a strip grows for a long name's longer half
 # Rows (0.8 flat, Petal pc-08: "a low pane of fader rows"): one line per sound, a column's least width, the gap
 # between lines, and as tall as a line grows; ROWS_SHOWN lines are the pane's least height
 ROW_W, ROW_GAP, ROW_MOST, ROW_LINE, ROWS_SHOWN = 330, 4, 36, 32, 3
 COLUMN_GAP = 25  # between columns of lines, a hairline in its middle
-ROW_NAME_W = 132  # a line's name column: most names whole, the rest end in "…"
+ROW_NAME_W = 176  # a line's name column: most names whole, the rest end in "…"
 STRIP_SIDE = 6  # a strip's left and right inner edge (8 cut "Desktop audio" to "Desktop a…")
 MEDIA_TICK_MS, MEDIA_READ_S, MEDIA_IDLE_S = 250, 1.5, 3.0  # a sound file's line: moved, read playing, read idle
 # (user 2026-12-16 "scaled for smaller screen ... so that everything is visible") a short window: the same strips with
@@ -204,6 +204,9 @@ class _NameButton(QPushButton):
     _sheet = None
 
     align = "center"
+    two_lines = False  # an upright strip's long name wraps onto a second line instead of widening the strip
+    lines = 1  # the lines its name takes now
+    share_lines = 1  # the lines every upright name in the card takes, so their boxes line up
 
     def set_sheet(self, sheet) -> None:
         """sheet(px, align) -> the button's style at that text size: a long name gets a step or two smaller first."""
@@ -236,6 +239,25 @@ class _NameButton(QPushButton):
             self.setStyleSheet(self._sheet(px, self.align))
         metrics = QFontMetrics(_bold(self.font(), px))
         text = metrics.elidedText(self.full, Qt.TextElideMode.ElideRight, max(1, room))
+        if self.two_lines and text != self.full and " " in self.full:
+            # (user 2026-12-25 "when vertical the cards are way too wide") an upright strip stays narrow: a long
+            # name goes onto two lines, broken at the last space that fits, the second cut with "…" if need be
+            words = self.full.split(" ")
+            first = words[0]
+            for k in range(1, len(words)):
+                if metrics.horizontalAdvance(" ".join(words[:k + 1])) > room:
+                    break
+                first = " ".join(words[:k + 1])
+            rest = self.full[len(first):].strip()
+            if metrics.horizontalAdvance(first) <= room and rest:
+                text = first + "\n" + metrics.elidedText(rest, Qt.TextElideMode.ElideRight, max(1, room))
+        self.lines = text.count("\n") + 1
+        # every upright strip in the card gives its name the same lines (SoundStrips._widths), so the level boxes
+        # and faders line up across them
+        line = QFontMetrics(_bold(self.font(), NAME_PX)).lineSpacing()  # (one size for all: the boxes line up)
+        high = line * max(self.lines, self.share_lines if self.two_lines else 1) + 4
+        if self.height() != high or self.minimumHeight() != high:
+            self.setFixedHeight(high)
         if text != self.text():
             self.setText(text)
 
@@ -571,8 +593,14 @@ class Strip(QFrame):
 
     def name_need(self) -> int:
         """The width an upright strip needs to show its name whole."""
-        return (QFontMetrics(_bold(self.name.font(), NAME_PX)).horizontalAdvance(self.full_name)
-                + self.name.iconSize().width() + 10 + 2 * STRIP_SIDE + 2)
+        metrics = QFontMetrics(_bold(self.name.font(), NAME_PX))
+        # upright, a long name takes two lines: the strip needs its longer half, not the whole name on one line
+        words = self.full_name.split(" ")
+        need = min([max(metrics.horizontalAdvance(a), metrics.horizontalAdvance(b)) for a, b in
+                    [(" ".join(words[:k]), " ".join(words[k:])) for k in range(1, len(words))]]
+                   or [metrics.horizontalAdvance(self.full_name)])
+        need = min(need, metrics.horizontalAdvance(self.full_name))
+        return need + self.name.iconSize().width() + 10 + 2 * STRIP_SIDE + 2
 
     def set_row(self, on: bool, grid: bool = False) -> None:
         """(user 2026-12-19 "instead of vertical it would run horizontal") beside a tall canvas Sound is a tall,
@@ -656,7 +684,9 @@ class Strip(QFrame):
             self.tag.setVisible(not self.compact and getattr(self, "tag_room", True))
         self.fader.set_across(on)
         self._style()
+        self.name.two_lines = not on  # (upright: a long name on two lines, the strip stays narrow)
         self.name.set_align("left" if on else "center")
+        self.name._fit()
         self._size()
         self._name_tip()
 
@@ -1254,11 +1284,17 @@ class SoundStrips(QFrame):
         left = 0
         if shown and room > 0:
             gaps = 10 * (len(shown) - 1)
+            # (user 2026-12-25 "when vertical the cards are way too wide") as wide as the longest name needs, up
+            # to STRIP_WIDE, never stretched to fill the card: a longer name ends in "…" (its tooltip has it)
             wide = max(STRIP_W, min(STRIP_WIDE, max(strip.name_need() for strip in shown)))
-            wide = max(wide, min(STRIP_WIDE, (room - gaps) // len(shown)))
             left = max(0, (room - gaps - wide * len(shown)) // 2)
             for strip in self.strips.values():
                 strip.set_wide(wide)
+            lines = max(strip.name.lines for strip in shown)
+            for strip in self.strips.values():
+                if strip.name.share_lines != lines:
+                    strip.name.share_lines = lines
+                    strip.name._fit()
         self.row.setContentsMargins(left, 0, 0, 0)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802

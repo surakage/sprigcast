@@ -30,7 +30,8 @@ NAME_AT = 13  # the name starts this far after its dot
 # (0.8 flat layout) lines, not boxes: a line ROW_H tall (ROW_H_SMALL on a small screen), ROW_GAP between, columns at
 # least COLUMN_LEAST wide with a hairline between them, filled top to bottom then the next column.
 ROW_H, ROW_H_SMALL, ROW_GAP, COLUMN_LEAST, MOST_COLUMNS = 32, 26, 4, 180, 3
-LINE_NAME_W = 118  # the names' column, so the bars line up
+LINE_NAME_W = 150  # the names' column, so the bars line up (user 12-25 "the sound text are really small": wider)
+NAME_PX = 14  # (user 2026-12-25) a sound's name; one long name takes them all down one px at most, then "…"
 METER_LEAST = 48  # a line's level bar is never shorter (Petal: themes in the flat look, Large text + Roomy)
 
 
@@ -41,7 +42,7 @@ class SoundTile(QPushButton):
         super().__init__(tiles)
         self.sid, self.name, self.colour = "", "", theme.MUTED
         self.lit = self.muted = False
-        self.strip, self.px = False, 13  # one look for every tile (SoundTiles._lay_out)
+        self.strip, self.px = False, NAME_PX  # one look for every tile (SoundTiles._lay_out)
         self.meter = ThinMeter(self)
         self.meter.banded = True
         self.meter.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -243,10 +244,9 @@ class SoundTiles(QWidget):
         line = self.row_h()
         font = QFont(self.font())
         font.setWeight(QFont.Weight.Bold)
-        font.setPixelSize(13)
+        font.setPixelSize(NAME_PX)
         for sid in self.shown:
-            self.tiles[sid].set_look(False, 13)
-        font.setPixelSize(13)
+            self.tiles[sid].set_look(False, NAME_PX)
         need = max((QFontMetrics(font).horizontalAdvance(self.tiles[sid].name) for sid in self.shown), default=0) + 2
         for sid in self.shown:
             self.tiles[sid].names_need = need
@@ -271,8 +271,8 @@ class SoundTiles(QWidget):
         # one long name takes every name down a point or two, so they all match (then "…", the tooltip has it)
         if self.shown:
             room = self.tiles[self.shown[0]]._name_w()
-            px = 13
-            while px > 11:
+            px = NAME_PX
+            while px > NAME_PX - 1:
                 font.setPixelSize(px)
                 if all(QFontMetrics(font).horizontalAdvance(self.tiles[sid].name) <= room for sid in self.shown):
                     break

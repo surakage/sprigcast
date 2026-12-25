@@ -1812,7 +1812,8 @@ class LiveSide(QWidget):
         for label in (name, note):  # a long name or note is cut at the card's edge, never the switch
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             label.setMinimumWidth(40)
-        name.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 700;")  # (mockup: heavy)
+        # (mockup: heavy) (user 2026-12-25 "destination text seem small") 14 px, as Sound's names
+        name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-weight: 700; font-size: 14px;")
         for label in (tile, name):  # (not the note: its hover tells the whole problem)
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         words = QVBoxLayout()
