@@ -303,7 +303,7 @@
 
 "wishburst":{"size":[272,258],"foot":[142.0,247.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":203.4,"half":81.4},
 
-"wispurr":{"size":[214,210],"foot":[124.0,209.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":177.4,"half":68.2},
+"wispurr":{"size":[230,238],"foot":[125.8,225.7],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":177.7,"half":59.9},
 
 "yarnling":{"size":[250,256],"foot":[123.4,245.8],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":201.8,"half":85.0}
 }
