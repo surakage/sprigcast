@@ -408,6 +408,11 @@ SC_API int sc_canvas_read_nv12(sc_canvas *canvas, uint8_t *out, int width, int h
  * writes through a null pointer (an access violation). Either way the call answers SC_ERR_INTERNAL and the
  * device is shut off (SC_ERR_FAULTED from then on); the app goes on. */
 SC_API int sc_debug_fault(sc_device *device, int kind);
+/* The engine's frame count on a device used on its own (tests only): the next frame begins, `changed` (count ids) being
+ * the sources that got a new picture since the last, or everything (all != 0). From the first call on, canvases are
+ * drawn as the engine draws them: again only where something changed. `cut_draws`, when given, gets how many canvas
+ * drawings were cut that way so far. */
+SC_API int sc_debug_frame(sc_device *device, const uint64_t *changed, int count, int all, uint64_t *cut_draws);
 
 /* ---- The engine (phase 2) ------------------------------------------------------------------------------------
  *

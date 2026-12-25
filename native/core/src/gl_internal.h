@@ -6,6 +6,7 @@
 #include "face_draw.h"
 #include "gl.h"
 #include "move.h"
+#include "redraw.h"
 
 #include <atomic>
 #include <map>
@@ -162,6 +163,8 @@ struct Compositor {
     Program program;
     std::unordered_map<uint64_t, ItemShader> shaders;   // sc_shader_set, by id
     std::map<std::pair<uint64_t, uint64_t>, Shaded> shaded;  // (source, shader)
+    bool cuts_said = false;    // and that only what moves is drawn again
+    uint64_t cut_draws = 0;    // canvases drawn only where they changed (sc_debug_frame)
     bool hidden_said = false;  // the log told once that items under a full-screen picture aren't drawn
     // As the Direct3D compositor's (internal.h): the engine's frame count, the frame each source last changed in,
     // and the last frame everything changed. 0 frames (a device used on its own): pictures are shaded every time.
@@ -210,6 +213,7 @@ struct sc_canvas {
     sc::gl::Target target;
     sc::gl::Target outgoing, incoming;  // a transition's two blooms, made on its first frame
     sc::gl::Target y_plane, uv_plane;   // sc_canvas_read_nv12's planes, at the last size asked for
+    sc::CanvasDrawn drawn;                 // what its picture was last drawn from (redraw.h)
     std::vector<sc::MoveDraw> move_draws;  // a Move's pieces this frame (kept: no allocation each frame)
 };
 
@@ -219,8 +223,9 @@ namespace sc::gl {
 // scaled the way scale_mode says (SC_SCALE_*). The context must be current. (gl_transition.cpp)
 int draw_nv12(sc_canvas &canvas, Target &y, Target &uv, int width, int height, int scale_mode);
 
-// Draws snapshot scene `scene` (sprigs first) into a framebuffer. The context must be current.
-int render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene, double time);
+// Draws snapshot scene `scene` (sprigs first) into a framebuffer. The context must be current. `last`: internal.h.
+int render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene, double time,
+                 sc::CanvasDrawn *last = nullptr);
 
 // compositor.cpp sc::canvas_moved: where scene `scene` changed since engine frame `since`, for the encoder. On the
 // frame thread; makes no GL calls.
