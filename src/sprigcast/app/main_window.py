@@ -3508,7 +3508,9 @@ class MainWindow(QMainWindow):
         self.bounds_grid = PinGrid(lambda align: self._on_pin_picked("bounds_align", align), compact=True, bare=True)
         self.bounds_grid.setToolTip(tr("Where it sits in its box"))
         self.bounds_box = self.bounds_grid  # just the dots, like Pin Point (user 2026-12-08)
-        pin_row = lined(row_label("Pin Point"), self.pin_grid, None, row_label("Bounds"))
+        # (size check, Windows 1024x768: the 38 px dots ran 2 px out of a 40 px row) this row is as tall as its dots
+        pin_row = lined(row_label("Pin Point"), self.pin_grid, None, row_label("Bounds"), high=46)
+        pin_row.line.setContentsMargins(12, 2, 12, 2)
         pin_row.line.addWidget(self.bounds_mode, 1)
         pin_row.line.addWidget(self.bounds_box, 0, Qt.AlignmentFlag.AlignVCenter)
         bounds.addWidget(pin_row)
