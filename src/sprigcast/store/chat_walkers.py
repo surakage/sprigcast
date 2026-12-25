@@ -13,6 +13,7 @@ With Starter Critters off, a new chatter gets a Common critter of their own (the
     !starter Moplet       pick your starter (once); !starter alone lists the three
     !critter              your partner, its level and how far it is from growing
     !swap                 the moves it has learned; !swap 1 Vine Whip puts one in place of move 1
+    !critters [name]      the critter guide on the website, or that critter's page in it
     !jump                 a hop
     !wave, !dance, !sleep a wave, a dance with a spin, a nap
     !cheer, !run          a cheer, a dash along the hill
@@ -83,7 +84,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 78, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 79, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -570,6 +571,17 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
     text = text.strip()
     words = text[1:].split() if text.startswith("!") else []
     command = words[0].lower() if words else ""
+    if command == "critters":  # the critter guide on the website; answered in the chat it was typed in
+        if settings.get("chat_replies", True) and _chat_live():
+            line = partners.guide_line(key, name, " ".join(words[1:]))
+            place = key.partition(":")[0]
+            if line and place in ("youtube", "kick"):
+                from sprigcast import chat_bot
+
+                chat_bot.say(line, (place,))
+            elif line:
+                community.say(line)
+        return command
     if command in ("starter", "critter") and settings.get("starters", True):
         if settings.get("chat_replies", True):
             _say(settings, partners.starter(key, name, " ".join(words[1:])) if command == "starter"

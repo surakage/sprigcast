@@ -329,3 +329,18 @@ def test_a_fight_uses_the_chosen_four(tmp_path, monkeypatch):
     partners.swap("twitch:1", "Quick Step", "Scratch")
     assert walker_battle.fighter("twitch:1", 1)["moves"] == ["Scratch", "Root Hold", "Vine Whip", "Headbutt"]
     assert walker_battle.fighter("twitch:2", 1)["moves"] == partners.moves(2, 22)
+
+
+def test_the_guide_command_links_the_site_or_one_critters_page(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(partners.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(partners, "_GUIDED", {})
+    assert partners.guide_line("twitch:1", "Fern").endswith("https://sprigcast.slothbloom.com/critters")
+    assert partners.guide_line("twitch:1", "Fern", "moplet") == ""  # answered a moment ago (or by the other leaf)
+    for i, wanted in enumerate(("Moplet", "#1", "1", "moplet glimmer")):
+        assert partners.guide_line(f"twitch:{i + 2}", "Moss", wanted).endswith("/critters/moplet")
+    line = partners.guide_line("twitch:9", "Moss", "http://bad.example")
+    assert "no critter by that name" in line and "bad" not in line  # never says back what was typed
+    clock[0] += partners.GUIDE_SAY_S
+    assert partners.guide_line("twitch:1", "Fern", "151")
+    assert all(name.isalpha() and name.isascii() for _n, name, _s in partners.rows())  # each name is a plain address

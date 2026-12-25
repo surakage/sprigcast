@@ -988,3 +988,19 @@ def test_swap_changes_the_moves_a_fight_and_the_moves_line_use(cw):
     before = len(cw.said)
     cw.heard(crowd, "twitch:1", "Fern", "!swap 1 scratch", 180.0, quiet, random.Random(1))
     assert len(cw.said) == before and partners.moves_of("twitch:1", 2, 22)[0] == "Scratch"
+
+
+def test_critters_links_the_guide_without_a_walker(cw, monkeypatch):
+    from sprigcast import chat_bot, partners
+
+    monkeypatch.setattr(partners, "_GUIDED", {})
+    elsewhere = []
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=(): elsewhere.append((text, places)))
+    crowd, s = cw.Crowd(), settings(cw, starters=True)
+    assert cw.heard(crowd, "twitch:1", "Fern", "!critters Moplet", 0.0, s) == "critters"
+    assert cw.said[-1].endswith("/critters/moplet") and not crowd.walkers
+    cw.heard(crowd, "youtube:2", "Moss", "!critters", 0.0, s)
+    assert elsewhere[-1][1] == ("youtube",) and len(cw.said) == 1
+    monkeypatch.setattr(cw, "_chat_live", lambda: False)
+    cw.heard(crowd, "twitch:3", "Pal", "!critters", 0.0, s)
+    assert len(cw.said) == 1  # off air: nothing in chat
