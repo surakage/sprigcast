@@ -30,6 +30,8 @@ def cw(tmp_path, monkeypatch):
     from sprigcast import ignored, partners
 
     monkeypatch.setattr(partners, "PARTNERS", partners.Partners(tmp_path / "critter-partners.json"))
+    monkeypatch.setattr(partners, "_TAKING", {})
+    monkeypatch.setattr(partners, "_INVITED", {"stream": None, "keys": set()})
     monkeypatch.setattr(ignored, "_path", lambda: tmp_path / "ignored.json")  # a Hidden Accounts name moves to the
     monkeypatch.setitem(ignored._CACHE, "data", None)  # Ignore List: never into the next test file's
     said = []
@@ -867,7 +869,9 @@ def test_a_viewer_walks_only_once_they_pick_a_starter_and_is_told_once(cw):
     crowd = cw.Crowd()
     on = settings(cw, starters=True)
     assert cw.heard(crowd, "twitch:1", "Fern", "hello", 0.0, on) == "no partner"
-    assert not crowd.walkers and "!starter" in cw.said[-1] and "Moplet, Cinderpup, Puddlepip" in cw.said[-1]
+    assert not crowd.walkers and not cw.said  # the Chat Bot's welcome may say it: a moment first
+    cw.say_asks(on, cw.ASK_WAIT_S)
+    assert "!starter" in cw.said[-1] and "Moplet, Cinderpup, Puddlepip" in cw.said[-1]
     told = len(cw.said)
     cw.heard(crowd, "twitch:1", "Fern", "hello again", 1.0, on)
     assert len(cw.said) == told  # once a stream, not every line
@@ -1005,3 +1009,26 @@ def test_critters_links_the_guide_without_a_walker(cw, monkeypatch):
     monkeypatch.setattr(cw, "_chat_live", lambda: False)
     cw.heard(crowd, "twitch:3", "Pal", "!critters", 0.0, s)
     assert len(cw.said) == 1  # off air: nothing in chat
+
+
+def test_the_starter_line_is_left_to_the_chat_bots_welcome(cw):
+    """(user 2026-12-25) "send them a message along with there welcome message to pick a starter critter": one of the
+    two says it, once."""
+    from sprigcast import partners
+
+    cw._ASKED_STARTER.clear()
+    cw._ASK_SOON.clear()
+    crowd, on = cw.Crowd(), settings(cw, starters=True)
+    partners.takes_starters("chat_walkers")
+    cw.heard(crowd, "twitch:1", "Fern", "hello", 0.0, on)
+    assert "!starter Moplet, !starter Cinderpup or !starter Puddlepip" in partners.invite("twitch:1", "hello")
+    cw.say_asks(on, 60.0)
+    assert not cw.said  # the welcome told them
+    cw.heard(crowd, "twitch:2", "Moss", "hello", 60.0, on)
+    cw.heard(crowd, "twitch:2", "Moss", "!starter moplet", 61.0, on)
+    said = len(cw.said)
+    cw.say_asks(on, 120.0)
+    assert len(cw.said) == said  # picked meanwhile
+    cw.heard(crowd, "twitch:3", "Pal", "!join", 120.0, on)
+    cw.say_asks(on, 180.0)
+    assert len(cw.said) == said + 1 and partners.invite("twitch:3", "hi") == ""  # Chat Walkers told them

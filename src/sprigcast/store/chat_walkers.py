@@ -84,7 +84,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 80, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 81, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -405,7 +405,7 @@ class Crowd:
             if needs_partner(key, settings):
                 got = partners.PARTNERS.partner(key)
                 if got is None:
-                    ask_starter(key, name, settings)
+                    ask_starter(key, name, settings, now)
                     return None
                 num, glimmer, level = got
             else:
@@ -618,7 +618,7 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
         if command in ("wins", "champions"):
             return _wins(key, name, command, now, settings)
         if command in ("duel", "accept", "join", "royale", "walker", *EMOTES):
-            ask_starter(key, name, settings, again=command in ("duel", "accept", "join", "royale"))
+            ask_starter(key, name, settings, now, again=command in ("duel", "accept", "join", "royale"))
         return "no partner"
     if text in ("1", "2", "3", "4") and walker_arena.ARENA.phase == "fight":  # a fighter's viewer picks a move
         if walker_arena.pick(walker_arena.ARENA, w.key, int(text)):
@@ -784,6 +784,8 @@ def pick(w: Walker, wanted: str, settings: dict[str, Any]) -> str:
 
 
 _ASKED_STARTER: set[str] = set()  # viewers told how to pick a starter this stream (cleared at stream start)
+_ASK_SOON: dict[str, tuple[str, float]] = {}  # key -> (name, when): waits for the Chat Bot's welcome, which may say it
+ASK_WAIT_S = 4.0
 _ASKED_FOR: list = [None]  # the stream they were told in (live_for_viewers()'s start time)
 
 
@@ -812,18 +814,33 @@ def needs_partner(key: str, settings: dict[str, Any]) -> bool:
     return bool(settings.get("starters", True)) and not key.startswith((HOUSE, "test:"))
 
 
-def ask_starter(key: str, name: str, settings: dict[str, Any], again: bool = False) -> None:
+def ask_starter(key: str, name: str, settings: dict[str, Any], now: float, again: bool = False) -> None:
     """Tell a viewer with no partner how to pick a starter: once a stream (again: a game they tried to join
-    asks once more, still at most twice)."""
+    asks once more, still at most twice). The first one waits ASK_WAIT_S, since the Chat Bot's welcome says it when
+    there is one (user 2026-12-25: "along with there welcome message"); say_asks() says it otherwise."""
     since = live_for_viewers()
     if since != _ASKED_FOR[0]:
         _ASKED_FOR[0] = since
         _ASKED_STARTER.clear()
+        _ASK_SOON.clear()
     mark = f"{key}#again" if again and key in _ASKED_STARTER else key
     if mark in _ASKED_STARTER or len(_ASKED_STARTER) > 5000:
         return
     _ASKED_STARTER.add(mark)
+    if not again:
+        _ASK_SOON[key] = (name, now + ASK_WAIT_S)
+        return
+    _ASK_SOON.pop(key, None)
+    partners.claim_invite(key)
     _say(settings, partners.ask_line(name))
+
+
+def say_asks(settings: dict[str, Any], now: float) -> None:
+    """The waiting starter lines whose time is up, for viewers no welcome told and who still have no partner."""
+    for key in [k for k, (_name, at) in _ASK_SOON.items() if now >= at]:
+        name, _at = _ASK_SOON.pop(key)
+        if partners.PARTNERS.partner(key) is None and partners.claim_invite(key):
+            _say(settings, partners.ask_line(name))
 
 
 def journal_level(key: str, num: int) -> int:
@@ -1211,7 +1228,11 @@ class ChatWalkersSource(Source):
         self._extension_picks(now)
         self.crowd.follow_partners(settings, now)
         live = live_for_viewers() is not None
+        if live and settings.get("starters", True):
+            partners.takes_starters("chat_walkers")
         self.crowd.read_chat(settings, now, live)
+        if _ASK_SOON:
+            say_asks(settings, now)
         asked = _HOUSE[0]
         self.crowd.keep_house(int(number(settings, "house_walkers", 0, 0, HOUSE_MOST)) if asked is None else asked,
                               now, settings)

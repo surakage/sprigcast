@@ -54,7 +54,7 @@ The preview under each box shows the reply as if a viewer typed it.
 These three are off until you turn them on.
 
 - **Says:** a command can also answer a plain line, with no "!". For example, give !free the phrases "is it free" and "how much". When someone types "wait, is it free?", the bot answers with !free's reply. Phrases match whole words, ignoring capitals and punctuation. Each command's Says has its own cooldown (60 seconds unless you change it). The bot never answers bots, accounts on the Ignore List or your own lines this way.
-- **First-time hello:** a viewer's very first line in your chat gets one hello, such as "Welcome to the stream, {user}!". Each viewer gets it once ever for each account you're signed in with, and only while you're live.
+- **First-time hello:** a viewer's very first line in your chat gets one hello, such as "Welcome to the stream, {user}!". Each viewer gets it once ever for each account you're signed in with, and only while you're live. While Chat Walkers is on with **Starter Critters**, the hello (and a welcome back) also tells viewers with no partner critter how to pick one with `!starter`; once they have one, they get only your words.
 - **Thank-yous:** follows, subs, resubs, gifts, raids and cheers each get a thank-you line with words you choose. Leave a kind empty to skip it. You can use {user}, {amount} (gifts, months, raiders) and {what} (a cheer's bits, Kicks or Super Chat). During a burst of follows, it thanks once every few seconds instead of for every one.
 
 ## Raffles
