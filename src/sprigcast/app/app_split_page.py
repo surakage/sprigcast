@@ -136,9 +136,20 @@ class Strip(QFrame):
         self.setObjectName("splitStrip")
         self.setStyleSheet(f"QFrame#splitStrip {{ background: transparent; border: none;"
                            f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
-        row = self.row = QHBoxLayout(self)
-        row.setContentsMargins(ROW_EDGE, 9, ROW_EDGE, 9)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(ROW_EDGE, 9, ROW_EDGE, 9)
+        outer.setSpacing(8)
+        row = self.row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(ROW_GAP)
+        outer.addLayout(row)
+        # (Poppy, 796 px: Me was cut off) a narrow page puts the two levels on a line of their own under the rest
+        self.under = QHBoxLayout()
+        self.under.setContentsMargins(NAME_W + ROW_GAP, 0, 0, 0)
+        self.under.setSpacing(ROW_GAP)
+        self.under.addStretch(1)
+        outer.addLayout(self.under)
+        self._stacked = False
 
         self.name_col = QLabel(f'<span style="color:{group_dot_colour(channel.name)}">●</span>&nbsp; {tt(channel.name)}')
         self.name_col.setObjectName("stripName")
@@ -245,6 +256,10 @@ class Strip(QFrame):
         line = QHBoxLayout(col)
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(8)
+        col.tag = QLabel(tr(label))  # its name, shown when the levels sit under the row (no column head above)
+        col.tag.setObjectName("splitHead")
+        col.tag.hide()
+        line.addWidget(col.tag)
         slider = QSlider(Qt.Orientation.Horizontal)
         slider.setObjectName("splitSlider")
         slider.setRange(*span)
@@ -340,8 +355,21 @@ class Strip(QFrame):
             line.addWidget(out)
         return row
 
-    def set_widths(self, level: int, low: bool) -> None:
-        """The page's column widths (the same in every row and in the column bar)."""
+    def set_widths(self, level: int, low: bool, stacked: bool = False) -> None:
+        """The page's column widths (the same in every row and in the column bar). stacked: the levels on a line
+        of their own under the rest."""
+        if stacked != self._stacked:
+            self._stacked = stacked
+            moving = (self.stream_col, self.link, self.ears_col, self.low_col)
+            for widget in moving:
+                (self.row if stacked else self.under).removeWidget(widget)
+            for widget in moving:
+                if stacked:
+                    self.under.insertWidget(self.under.count() - 1, widget, 0, Qt.AlignmentFlag.AlignVCenter)
+                else:
+                    self.row.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
+            for col in (self.stream_col, self.ears_col):
+                col.tag.setVisible(stacked)
         self.stream_col.setFixedWidth(level)
         self.ears_col.setFixedWidth(level)
         self.low_col.setVisible(low)
@@ -521,10 +549,25 @@ class AppSplitPage(QWidget):
         self._even()
         self._note()
 
+    def _where_width(self) -> int:
+        return max((s.where.sizeHint().width() for s in self.strips.values()), default=170)
+
+    def _stacked(self, width: int) -> bool:
+        """Too narrow for one line per channel (the levels go under it)."""
+        return width < self._one_line()
+
+    def _one_line(self) -> int:
+        low = self._low_delay()
+        return (NAME_W + APPS_LEAST + self._where_width() + 2 * LEVEL_LEAST + LINK_W + (LOW_W if low else 0)
+                + ROW_GAP * (6 if low else 5) + 2 * ROW_EDGE)
+
     def _level_width(self, width: int) -> int:
         """Stream's and Me's width: what's left after the other columns, the apps keeping their least."""
         low = self._low_delay()
-        where = max((s.where.sizeHint().width() for s in self.strips.values()), default=170)
+        where = self._where_width()
+        if self._stacked(width):  # under the row: the line from the apps' edge to the right, shared by two
+            room = width - 2 * ROW_EDGE - NAME_W - LINK_W - (LOW_W if low else 0) - ROW_GAP * (4 if low else 3)
+            return max(110, min(LEVEL_MOST + 40, room // 2))
         fixed = NAME_W + where + LINK_W + (LOW_W if low else 0) + APPS_WANT
         gaps = ROW_GAP * (6 if low else 5) + 2 * ROW_EDGE
         return max(LEVEL_LEAST, min(LEVEL_MOST, (width - fixed - gaps) // 2))
@@ -534,24 +577,23 @@ class AppSplitPage(QWidget):
 
     def _widths(self) -> None:
         level, low = self._level_width(self.width()), self._low_delay()
-        where = max((s.where.sizeHint().width() for s in self.strips.values()), default=170)
+        where, stacked = self._where_width(), self._stacked(self.width())
         for strip in self.strips.values():
-            strip.set_widths(level, low)
+            strip.set_widths(level, low, stacked)
             strip.where.setFixedWidth(where)
         self._head["stream"].setFixedWidth(level)
         self._head["me"].setFixedWidth(level)
         self._head["where"].setFixedWidth(where)
-        self._head["low"].setVisible(low)
+        for key in ("stream", "link", "me"):
+            self._head[key].setVisible(not stacked)
+        self._head["low"].setVisible(low and not stacked)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._widths()
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 (the columns at their least)
-        low = self._low_delay()
-        where = max((s.where.sizeHint().width() for s in self.strips.values()), default=170)
-        least = (NAME_W + APPS_LEAST + where + 2 * LEVEL_LEAST + LINK_W + (LOW_W if low else 0)
-                 + ROW_GAP * (6 if low else 5) + 2 * ROW_EDGE)
+        least = NAME_W + APPS_LEAST + self._where_width() + 2 * ROW_GAP + 2 * ROW_EDGE  # (the levels under it)
         return QSize(least, super().minimumSizeHint().height())
 
     def refill(self) -> None:
