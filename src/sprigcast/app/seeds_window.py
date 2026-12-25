@@ -68,10 +68,13 @@ class SeedRow(QFrame):
         self.setObjectName("seedRow")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet(
-            f"#seedRow {{ background: {theme.SELECT_BG if picked else theme.PANEL}; border: 1px solid"
-            f" {theme.SELECT_EDGE if picked else theme.EDGE_STRONG}; border-radius: 14px; }}")
+            # (0.8 flat, Petal set 15-b) a lined row edge to edge, the picked one a flat band
+            f"#seedRow {{ background: {theme.SELECT_BG if picked else 'transparent'}; border: none;"
+            f" border-bottom: 1px solid {theme.PANE_LINE}; border-radius: 0px; }}"
+            f"#seedRow:hover {{ background: {theme.SELECT_BG if picked else theme.RAISED}; }}")
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         row = QHBoxLayout(self)
-        row.setContentsMargins(14, 10, 14, 10)
+        row.setContentsMargins(20, 10, 20, 10)
         row.setSpacing(12)
         growing, wilted = entry.state == "growing", entry.state == "wilted"
         leaf = QLabel()
@@ -135,10 +138,10 @@ class SeedsWindow(CardDialog):
 
         box = self.section(tt("Your Seeds"), 8)
         self.list_box = QVBoxLayout()
-        self.list_box.setSpacing(8)
+        self.list_box.setSpacing(0)
         box.addLayout(self.list_box)
         self.none = QLabel(tr("Nothing planted yet. Plant one to start."))
-        self.none.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+        self.none.setStyleSheet(f"color: {theme.LABEL}; background: transparent; padding: 10px 20px;")
         box.addWidget(self.none)
         tools = QHBoxLayout()
         tools.setSpacing(8)
@@ -150,11 +153,13 @@ class SeedsWindow(CardDialog):
         self.folder = QPushButton(tt("Open Folder"))
         self.folder.clicked.connect(self._open_folder)
         for button in (self.plant, self.reload, self.folder):  # (V1 pass) Plant adds, so it's the green one
-            button.setStyleSheet(pop_look.GO_PILL if button is self.plant else pop_look.PLAIN_PILL)
+            # (0.8 flat) the list's own small buttons (32 px), raised; Plant adds, so it's green
+            button.setStyleSheet(theme.button_style(15, "6px 16px") + "QPushButton { font-weight: 800; }"
+                                 + (theme.SAVE_COLORS if button is self.plant else ""))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             tools.addWidget(button)
         tools.addStretch(1)
-        box.addSpacing(4)
+        tools.setContentsMargins(20, 12, 20, 14)
         box.addLayout(tools)
 
         self.fields_card, self.fields_box = self._hidden_section()
@@ -162,8 +167,8 @@ class SeedsWindow(CardDialog):
         self.notes = QLabel("")
         self.notes.setWordWrap(True)
         self.notes.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.notes.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px; font-weight: 600; background: {theme.FIELD};"
-                                 f" border: 1px solid {theme.EDGE_STRONG}; border-radius: 12px; padding: 10px 12px;")
+        self.notes.setStyleSheet(f"color: {theme.TEXT}; font-size: 13px; font-weight: 600; background: transparent;"
+                                 " border: none; padding: 0px;")  # (0.8 flat) plain lines on the pane
         notes_box.addWidget(self.notes)
         row = QHBoxLayout()
         row.addStretch(1)
@@ -226,7 +231,11 @@ class SeedsWindow(CardDialog):
             return
         from sprigcast.app.card import section_title
 
-        self.fields_box.addWidget(section_title(entry.title))
+        title = section_title(entry.title)
+        self.fields_box.addWidget(title)
+        if hasattr(self.fields_card, "flat_title"):  # (0.8 flat) the seed's name on the tinted bar
+            self.fields_card.flat_title = title
+            self.fields_box.addSpacing(max(0, 20 - self.fields_box.spacing()))
         for f in fields:
             row = QHBoxLayout()
             row.setSpacing(12)
