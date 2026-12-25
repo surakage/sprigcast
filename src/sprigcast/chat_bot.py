@@ -1952,7 +1952,18 @@ def _bank() -> "chat_games.Bank":
         return add_points(key, amount, name, earned=False)  # a win isn't earned: the boards stay fair
 
     return chat_games.Bank(points_of, move, save_points, load()["points"]["name"], games_record,
-                           lambda key: games_board(key, chat_games.BOARD_NAMES))
+                           lambda key: games_board(key, chat_games.BOARD_NAMES), _partner_cheer)
+
+
+def _partner_cheer(key: str, won: bool) -> dict | None:
+    """The viewer's partner critter cheering their win or drooping at their loss (partners.cheer), None without one
+    (the games show no critter then)."""
+    try:
+        from sprigcast import partners
+
+        return partners.cheer(key, won)
+    except Exception:  # noqa: BLE001 (no partner data: no critter)
+        return None
 
 
 def _games_command(word: str, args: list[str], message, data: dict, now: float,
