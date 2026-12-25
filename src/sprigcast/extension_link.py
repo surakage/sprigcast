@@ -636,7 +636,9 @@ class Link:
 
     def keep_link(self, live: bool) -> None:
         """On the UI thread each round: the link is open while live (and paired, with a helper that has it)."""
-        want = live and bool(self.auth()) and time.monotonic() >= self._link_off_until
+        auth = self.auth()
+        paired = isinstance(auth, str) and "." in auth  # "<channel>.<key>"
+        want = live and paired and time.monotonic() >= self._link_off_until
         if want and self.link is None:
             self.link = LinkSocket(self, self._socket_factory)
             self.link.start()
