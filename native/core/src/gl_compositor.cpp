@@ -137,6 +137,15 @@ void set_compositor_state(sc_device &dev) {
     glUniform1i(p.where("backdrop"), 4);
 }
 
+// Apple's own OpenGL (an Apple chip, or its software renderer) doesn't draw a cut picture as it draws a whole one: the
+// Apple chip runner had pixels wrong by up to 255 (2026-12-25), so canvases are drawn whole there. Macs with Intel, AMD
+// or NVIDIA graphics name those. SPRIGCAST_WHOLE_REDRAWS=0 cuts on Apple's too, to measure it.
+bool cuts_right_here(const sc_device &dev) {
+    if (!dev.context || dev.context->renderer.rfind("Apple", 0) != 0) return true;
+    const char *said = std::getenv("SPRIGCAST_WHOLE_REDRAWS");
+    return said && *said == '0';
+}
+
 struct Renderer {
     sc_device &dev;
     const Snapshot &snap;
@@ -988,6 +997,13 @@ struct Renderer {
         draw_items(snap.items.data() + scene.first_item, scene.item_count, fbo, width, height);
     }
 
+    // Where the list source `id` is drawn from changed after frame `since` (compose_math.h moved_boxes). False: all of
+    // its picture counts, or it isn't drawn from a list.
+    bool list_moved(uint64_t id, uint64_t since, std::vector<sc::Cut> &out) const {
+        auto found = dev.comp.drawn.find(id);
+        return found != dev.comp.drawn.end() && !found->second.dirty && found->second.last.moved(since, out);
+    }
+
     // Sources drawn from a list whose list changed: drawn again, once, before any canvas uses them.
     int draw_lists() {
         for (auto &[id, d] : dev.comp.drawn) {
@@ -998,7 +1014,16 @@ struct Renderer {
                 if (code != SC_OK) return code;
             }
             in_drawn = true;
+            std::vector<sc::Cut> changed;  // (no canvas is being cut yet)
+            const auto &comp = dev.comp;
+            if (sc::list_cuts<Piece>(*this, d.items, !d.faces.empty(), d.width, d.height, comp.changed_at,
+                                     comp.all_changed_at, comp.frame, time, d.last, changed) && cuts_right_here(dev)) {
+                cuts = &changed;
+                cut_fbo = t.fbo;
+            }
             draw_items(d.items.data(), static_cast<int>(d.items.size()), t.fbo, t.width(), t.height(), &d.faces);
+            cuts = nullptr;
+            cut_fbo = 0;
             in_drawn = false;
             d.dirty = false;
             (void)id;
@@ -1198,15 +1223,6 @@ sc_device::~sc_device() {
     if (current.ok()) {  // everything on the card goes with its context; the context then goes too
         comp = sc::gl::Compositor();
     }
-}
-
-// Apple's own OpenGL (an Apple chip, or its software renderer) doesn't draw a cut picture as it draws a whole one: the
-// Apple chip runner had pixels wrong by up to 255 (2026-12-25), so canvases are drawn whole there. Macs with Intel, AMD
-// or NVIDIA graphics name those. SPRIGCAST_WHOLE_REDRAWS=0 cuts on Apple's too, to measure it.
-static bool cuts_right_here(const sc_device &dev) {
-    if (!dev.context || dev.context->renderer.rfind("Apple", 0) != 0) return true;
-    const char *said = std::getenv("SPRIGCAST_WHOLE_REDRAWS");
-    return said && *said == '0';
 }
 
 int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene_id, double time,

@@ -39,6 +39,13 @@ struct R {
         return true;
     }
     int first_shown(const sc_item *, int, int, int) { return 0; }
+    std::map<uint64_t, std::vector<sc::Cut>> lists;  // a source drawn from a list -> where the list changed
+    bool list_moved(uint64_t id, uint64_t, std::vector<sc::Cut> &out) const {
+        auto found = lists.find(id);
+        if (found == lists.end()) return false;
+        out = found->second;
+        return true;
+    }
 };
 
 sc_item item(uint64_t source, uint64_t part, float x, float y, int effects = -1) {
@@ -71,7 +78,7 @@ int main() {
     snap.scenes.push_back(sc_scene{100, 640, 360, 3, 1});
     snap.by_id[1] = 0;
     snap.by_id[100] = 1;
-    R r{snap, {{10, {640, 360}}, {11, {640, 360}}, {12, {640, 360}}, {100, {640, 360}}}};
+    R r{snap, {{10, {640, 360}}, {11, {640, 360}}, {12, {640, 360}}, {100, {640, 360}}}, {}};
     std::unordered_map<uint64_t, uint64_t> changed_at;
     std::vector<float> out;
     auto run = [&](const char *name, uint64_t since) {
@@ -82,6 +89,11 @@ int main() {
     changed_at[10] = 5;
     run("camera", 4);    // the camera had a new picture after frame 4
     run("nothing", 5);   // nothing after frame 5
+    r.lists[10] = {sc::Cut{64, 180, 128, 216}, sc::Cut{600, 0, 640, 36}};
+    run("list", 4);      // drawn from a list: only where that changed
+    r.lists[10].clear();
+    run("same_list", 4); // the list came again as it was
+    r.lists.clear();
     changed_at[12] = 6;
     run("clock", 5);     // the clock inside the sprig, after frame 5
     run("both", 4);
@@ -153,6 +165,10 @@ def test_the_encoder_is_told_only_where_the_canvas_changed(tmp_path):
 
     assert got["camera"][:2] == ["1", "1"] and same(_boxes(got["camera"]), [camera])
     assert got["nothing"] == ["1", "0"]  # still: no boxes (the encoder is told nothing moved)
+    assert got["list"][:2] == ["1", "2"] and same(_boxes(got["list"]), [
+        (64 / 1920 - pad_x, 180 / 1080 - pad_y, 128 / 1920 + pad_x, 216 / 1080 + pad_y),
+        (600 / 1920 - pad_x, 0.0, 640 / 1920 + pad_x, 36 / 1080 + pad_y)])
+    assert got["same_list"] == ["1", "0"]
     assert got["clock"][:2] == ["1", "1"] and same(_boxes(got["clock"]), [clock])  # found inside its sprig
     assert same(_boxes(got["both"]), [camera, clock])
     assert got["scroll"][:2] == ["1", "1"] and same(_boxes(got["scroll"]), [corner])
