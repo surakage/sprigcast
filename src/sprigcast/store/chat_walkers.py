@@ -579,13 +579,15 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
             crowd.come(key, name, now, settings, rnd)
         return command
     if command == "swap" and settings.get("starters", True):  # (user 2026-12-25) swap in a move they have unlocked
-        mark = f"swap:{key}"
-        if settings.get("chat_replies", True) and (len(words) > 1
-                                                   or now - _WINS_ASKED.get(mark, -1e9) >= walker_arena.WINS_SAY_S):
-            _WINS_ASKED[mark] = now
-            _say(settings, partners.swap_line(key, name, " ".join(words[1:])))
-        elif len(words) > 1:
-            partners.swap_line(key, name, " ".join(words[1:]))
+        asked = len(words) > 1
+        mark = f"swapped:{key}" if asked else f"swap:{key}"
+        answer = (settings.get("chat_replies", True) and now - _WINS_ASKED.get(mark, -1e9) >= (
+            SWAP_SAY_S if asked else walker_arena.WINS_SAY_S))
+        if asked or answer:  # the swap itself always happens; only the reply waits
+            line = partners.swap_line(key, name, " ".join(words[1:]))
+            if answer:
+                _WINS_ASKED[mark] = now
+                _say(settings, line)
         return command
     w = crowd.come(key, name, now, settings, rnd)
     if w is None:  # no partner yet: what needs no walker still works; a game they asked to join says how to pick one
@@ -687,6 +689,7 @@ def _open(mode: str, entry: int, now: float, settings: dict[str, Any], say) -> s
 
 # what you or a mod types -> (walker_arena mode, the setting that must be on)
 BOSS_GAMES = {"royale": ("royale", "royale"), "teams": ("teams", "teams"), "tourney": ("cup", "tourney")}
+SWAP_SAY_S = 5.0  # a viewer's "!swap 1 Vine Whip" is answered at most this often (Rosemary)
 _WINS_ASKED: dict[str, float] = {}  # walker key -> when they last asked !wins / !champions
 
 
