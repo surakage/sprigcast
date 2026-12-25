@@ -5555,7 +5555,7 @@
  "no internet here, trying again": "pas d'internet ici, nouvel essai",
  "another SprigCast is using it": "un autre SprigCast l'utilise",
  "switch it off and on again": "désactivez-la puis réactivez-la",
- "No Apps Yet": "Aucune app pour l'instant",
+ "No Apps Yet": "Aucune appli",
  "Set Up": "Configuration",
  "{ready} of {all} Ready": "{ready} sur {all} prêts",
  "No Places Yet": "Aucune plateforme pour l'instant",
@@ -8618,5 +8618,16 @@
  "Say Partner Moves In Chat": "Annoncer les attaques du partenaire dans le chat",
  "Partner Hello": "Salut du partenaire",
  "{name} says hi!": "{name} dit bonjour !",
- "Stopped by with {critter}": "Passé avec {critter}"
+ "Stopped by with {critter}": "Passé avec {critter}",
+ "Add a camera, screen, text or sprig.": "Ajoutez une caméra, un écran, un texte ou un sprig.",
+ "Add a sprig to this bloom.": "Ajoutez un sprig à ce bloom.",
+ "No Sounds Yet": "Pas encore de sons",
+ "No Sprouts Yet": "Pas encore de Sprouts",
+ "Nothing on Air": "Rien à l'antenne",
+ "Press + New, or start from a Ready-Made one on the left.": "Appuyez sur + Nouveau, ou partez d'un modèle tout prêt à gauche.",
+ "{done} of {all}": "{done} sur {all}",
+ "Press + to put an app or a device in {name}": "Appuyez sur + pour mettre une app ou un appareil dans {name}",
+ "{label} volume in dB": "Volume de {label} en dB",
+ "Goes To": "Va vers",
+ "Channel||sound": "Canal"
 }
