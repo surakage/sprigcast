@@ -525,10 +525,12 @@ class ChatBoxDialog(CardDialog):
     def __init__(self, title: str, settings: dict[str, Any], parent: QWidget | None = None, primary: str = "Save"):
         from sprigcast.sources.chat import DEFAULTS, LOOKS
 
-        super().__init__(title, parent, width=500)  # three look tiles a row, whole names
-        from sprigcast.app.by_bloom import title_icon
+        super().__init__(title, parent, width=640)  # three look tiles a row, whole names
+        from sprigcast.app.leaf_shell import LeafShell, leaf_name
 
-        self.add_close(*title_icon("chat"))
+        # (0.8 flat, Petal set 11) the leaf shape's bar, well and Name; the user's Look tiles (2026-12-08) and the
+        # Settings | Style pages stay as they are, on the right
+        shell = self.leaf_shell_parts = LeafShell(self, "chat")
         s = {**DEFAULTS, **{k: v for k, v in settings.items() if k in DEFAULTS}}
         self._opened_with = dict(s)
         self.defaults = dict(DEFAULTS)
@@ -539,12 +541,26 @@ class ChatBoxDialog(CardDialog):
         for chip in self.page_picker.group.buttons():
             chip.setMinimumHeight(30)
         self.page_picker.group.idClicked.connect(self._show_page)
-        self.body.addWidget(self.page_picker)
         self.pages = QStackedWidget()
-        self.body.addWidget(self.pages)
         self.pages.addWidget(self._settings_page(s))
         self.pages.addWidget(self._style_page(s))
+        right = QWidget()
+        inside = QVBoxLayout(right)
+        inside.setContentsMargins(16, 12, 16, 12)
+        inside.setSpacing(12)
+        inside.addWidget(self.page_picker)
+        inside.addWidget(self.pages)
+        shell.rows_box.addWidget(right)
+        from sprigcast.app.card import SECTION_NAME
+
+        for frame in self.pages.findChildren(QFrame):
+            if frame.objectName() == SECTION_NAME:  # flat: titles over the rows, no card round them
+                frame.setStyleSheet(f"#{SECTION_NAME} {{ background: transparent; border: none; }}")
+                frame.layout().setContentsMargins(0, 4, 0, 4)
+        shell.name(leaf_name() or tt("Chat"))
+        shell.finish([])
         self.ok = self.add_buttons(tr(primary))
+        self.foot_edge(16)
         self._show_page(0, fit=False)
 
     @staticmethod
