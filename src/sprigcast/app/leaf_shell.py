@@ -261,6 +261,26 @@ class LeafShell:
         """The Preview (or the leaf's picture) at the top of the well."""
         self.left_box.insertWidget(0, widget)
 
+    def preview(self, view: QWidget | None, tall: int = 104) -> None:
+        """add_preview's Preview moved to the top of the well (its card dropped)."""
+        if view is None:
+            return
+        frame = view.parentWidget()
+        self.dialog.body.removeWidget(frame)
+        view.setFixedHeight(tall)
+        self.picture(view)
+        frame.deleteLater()
+
+    def note(self, label: QWidget) -> QWidget:
+        """A line that says what the pick above does, under the rows (padded to their edge); shown with its row."""
+        row = QWidget()
+        box = QVBoxLayout(row)
+        box.setContentsMargins(16, 8, 16, 8)
+        box.addWidget(label)
+        self.rows_box.addWidget(row)
+        label.visible_row = row
+        return row
+
     # the right column ----------------------------------------------------------------------------------------
     def row(self, label: str, widget: QWidget | QLayout | None = None, at: int | None = None) -> QWidget:
         """One everyday setting: its name at the left, the control at the right, a line under it."""
