@@ -598,7 +598,9 @@ body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
 .fighter-top .chip.level { flex: none; margin: 0; }
 .fighter .types { margin-top: 4px; }
 .fighter .health { margin-top: 6px; }
-.versus { margin: 8px 0 0; padding-top: 6px; border-top: 1px solid var(--line); font-size: 11px; font-weight: 800; color: var(--quiet); text-transform: uppercase; letter-spacing: 0.4px; }
+.versus { margin: 10px 0 0; border-top: 1px solid var(--line); }
+.health .bar i.mid { background: #f2b53a; }
+.health .bar i.low { background: #e5534b; }
 .move-buttons { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .move-buttons .move { display: block; margin: 0; padding: 8px 6px; min-height: 56px; text-align: center; }
 .move-buttons .move b { display: block; font-size: 14px; overflow-wrap: anywhere; }

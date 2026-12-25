@@ -905,13 +905,19 @@ function watchFight() {
   state.fightTimer = setTimeout(look, 0);
 }
 
+// A health bar's fill: green, amber under half, red under a fifth (the numbers beside it say the same)
+function healthFill(now, most) {
+  const share = Math.max(0, Math.min(1, now / Math.max(1, most)));
+  return el("i", { class: share < 0.2 ? "low" : share < 0.5 ? "mid" : "", style: `width:${Math.round(share * 100)}%` });
+}
+
 function fighter(side, title) {
   const hp = Math.max(0, Math.min(side.hp, side.most));
   return el("div", { class: "fighter" },
     el("div", { class: "fighter-top" }, el("span", {}, el("small", { class: "quiet" }, title), el("b", {}, side.name || "A critter")),
       el("small", { class: "chip level" }, `Lv ${side.level}`)),
     (side.types || []).length ? el("div", { class: "types" }, side.types.map(typeBadge)) : "",
-    el("div", { class: "health" }, el("div", { class: "bar" }, el("i", { style: `width:${Math.round((hp / Math.max(1, side.most)) * 100)}%` })),
+    el("div", { class: "health" }, el("div", { class: "bar" }, healthFill(hp, side.most)),
       el("b", {}, `${hp} / ${side.most}`)));
 }
 
@@ -934,7 +940,7 @@ function drawFight(view) {
     el("p", { class: "quiet small" }, chosen ? `${chosen} is picked. Tap another to change it.`
       : "Free. It's used this turn if there's still time, or on the next one. Pick none and your critter chooses.")));
   view.append(el("div", { class: "card hero live" }, el("small", { class: "title" }, `Turn ${f.turn}`),
-    fighter(f.you, "Your Critter"), el("div", { class: "versus" }, "against"), fighter(f.foe, "Its Foe")));
+    fighter(f.you, "Your Critter"), el("div", { class: "versus" }), fighter(f.foe, "Its Foe")));
 }
 
 function drawPlay(view) {
@@ -1314,7 +1320,7 @@ function drawCatch(view) {
           c.until ? el("small", { class: "quiet" }, ticking("Runs off in ", c.until)) : "")),
     Array.isArray(c.types) && c.types.length ? el("div", { class: "types" }, c.types.map(typeBadge)) : "",
     health ? el("div", { class: "health" }, el("small", { class: "quiet" }, "Health"),
-      el("div", { class: "bar" }, el("i", { style: `width:${Math.min(100, Math.round((health[0] / Math.max(1, health[1])) * 100))}%` })),
+      el("div", { class: "bar" }, healthFill(health[0], health[1])),
       el("b", {}, `${health[0]} / ${health[1]}`)) : "",
     bitsFor(sku) ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
       el("span", {}, `Throw a ${jar}`), el("b", { class: "bits" }, `${bitsFor(sku)}`)) : "",
