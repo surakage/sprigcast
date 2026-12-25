@@ -574,3 +574,17 @@ body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
 .moves .move-kind { flex: none; display: flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 800; }
 .moves .move-kind { width: 88px; }  /* one column, so the type badges line up down the list */
 .moves .move-kind img, .moves .move-kind i { flex: none; width: 16px; height: 16px; }
+
+/* a partner's battle side on its card, and a wild critter's types and health on the Catch page */
+.partner-side { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.partner-side > small { display: block; margin-top: 4px; }
+.chip.bond { color: var(--accent-text); }
+.stat-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0 2px; padding: 0; list-style: none; }
+.stat-row li { padding: 4px 2px; border: 1px solid var(--line); border-radius: 8px; text-align: center; }
+.stat-row li small { display: block; font-size: 10.5px; font-weight: 800; }
+.partner-side .moves li > span:first-child { flex: 1 1 auto; min-width: 0; }
+.hero > .types { margin-top: 8px; }
+.health { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.health .bar { flex: 1 1 auto; margin: 0; }
+.health b { flex: none; font-size: 12px; white-space: nowrap; }
+.hero .primary + small { display: block; margin-top: 6px; }

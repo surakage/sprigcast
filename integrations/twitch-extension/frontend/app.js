@@ -481,7 +481,28 @@ function partnerCard() {
         el("b", { class: "big" }, `${critter.name}${p.glimmer ? "\u00a0✦" : ""}`),
         el("small", { class: "chip level" }, `Lv ${p.level}`))),
     el("div", { class: "bar" }, el("i", { style: `width:${need ? Math.min(100, Math.round((have / need) * 100)) : 100}%` })),
-    el("small", { class: "quiet" }, next && p.at ? `Grows into ${next.name} at Lv ${p.at}` : "Fully grown"));
+    el("small", { class: "quiet" }, next && p.at ? `Grows into ${next.name} at Lv ${p.at}` : "Fully grown"),
+    partnerSide(p));
+}
+
+const BOND_TOUCHES = { sparkle: "A Sparkle by Its Name", trail: "A Little Trail of Leaves", glow: "A Soft Glow", crown: "A Flower Crown" };
+
+// A partner's battle side (Critter Battles): its types, bond, the four stats at its level and the moves it knows now
+function partnerSide(p) {
+  const types = typeof p.type === "string" ? p.type.split(" / ") : [];
+  const stats = Array.isArray(p.stats) ? p.stats : [];
+  const moves = Array.isArray(p.moves) ? p.moves : [];
+  if (!types.length && !stats.length && !moves.length) return "";
+  return el("div", { class: "partner-side" },
+    el("div", { class: "types" }, types.map(typeBadge),
+      Number.isInteger(p.bond) ? el("small", { class: "chip bond", title: BOND_TOUCHES[p.touch] || "" }, `Bond ${p.bond}`) : ""),
+    BOND_TOUCHES[p.touch] ? el("small", { class: "quiet" }, `Bond gift: ${BOND_TOUCHES[p.touch]}`) : "",
+    stats.length ? el("ul", { class: "stat-row" }, stats.map((value, i) =>
+      el("li", {}, el("small", { class: "quiet" }, STAT_NAMES[i]), el("b", {}, `${value}`)))) : "",
+    moves.length ? el("ul", { class: "menu moves" }, moves.map(([name, type, kind, power]) => el("li", {},
+      el("span", {}, name),
+      el("span", { class: "move-kind" }, type === "Plain" ? el("i", {}) : el("img", { src: `types/${String(type).toLowerCase()}.svg`, alt: type, title: type }),
+        el("small", {}, kind === "strike" ? `${MOVE_KINDS.strike} ${power}` : MOVE_KINDS[kind] || kind))))) : "");
 }
 
 function walkerHero() {
@@ -1210,18 +1231,29 @@ function drawCatch(view) {
   const critter = state.village.find((v) => v.name === c.name) || { name: c.name };
   const sku = `catch-${c.bits}`;
   const jar = c.jar || "Basket";
+  // while partners can help, the wild critter's health is here: a viewer's partner wears it down, for free
+  const health = Array.isArray(c.health) && c.health.length === 2 && c.health.every(Number.isFinite) ? c.health : null;
+  const mine = state.partner && state.village.find((v) => v.num === state.partner.num);
   view.append(el("div", { class: "card hero live" },
     el("div", { class: "walking" }, critter.num ? portrait(critter, c.glimmer, { alt: "" }, true) : "",
        el("div", {}, el("small", { class: "quiet" }, c.glimmer ? "A Glimmer is out!" : "A wild critter is out!"),
           el("b", { class: "big" }, `${c.name}${c.glimmer ? "\u00a0✦" : ""}`),
           Number.isInteger(c.level) ? el("small", { class: "chip level" }, `Lv ${c.level}`) : "",  // Critters Have Levels
           c.until ? el("small", { class: "quiet" }, ticking("Runs off in ", c.until)) : "")),
+    Array.isArray(c.types) && c.types.length ? el("div", { class: "types" }, c.types.map(typeBadge)) : "",
+    health ? el("div", { class: "health" }, el("small", { class: "quiet" }, "Health"),
+      el("div", { class: "bar" }, el("i", { style: `width:${Math.min(100, Math.round((health[0] / Math.max(1, health[1])) * 100))}%` })),
+      el("b", {}, `${health[0]} / ${health[1]}`)) : "",
     bitsFor(sku) ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
       el("span", {}, `Throw a ${jar}`), el("b", { class: "bits" }, `${bitsFor(sku)}`)) : "",
     state.saved ? el("button", { type: "button", class: "primary wide", onclick: () => {
       state.saved = false;
       act({ kind: "catch" }, "Throwing your saved Basket…");
-    } }, "Throw My Saved Basket") : ""));
+    } }, "Throw My Saved Basket") : "",
+    health ? el("button", { type: "button", class: "primary wide", onclick: () =>
+      act({ kind: "catch", partner: true }, mine ? `${mine.name} goes in…` : "Sending your partner in…") },
+      mine ? `Send ${mine.name} In` : "Send Partner In") : "",
+    health ? el("small", { class: "quiet" }, "Free. The lower its health, the better every Basket works.") : ""));
   const rewards = c.rewards || [];
   if (rewards.length) {
     view.append(section("With Channel Points", el("ul", { class: "menu" }, rewards.map(([title, cost]) => el("li", {},

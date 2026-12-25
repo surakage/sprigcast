@@ -491,6 +491,18 @@ test("a viewer picks one starter critter once, sees their own partner, and trigg
   assert.deepEqual((await state("7")).partner, partner);
   assert.equal((await state("8")).partner, undefined);
   assert.equal((await pick({ num: 1, starter: true })).status, 409);  // once only
+  // its battle side rides along; anything misshapen is left out, never the whole partner
+  const battle = { type: "Ember / Stone", stats: [55, 60, 40, 65], moves: [["Tackle", "Plain", "strike", 40], ["Ember Nip", "Ember", "strike", 45]],
+                   bond: 3, touch: "sparkle" };
+  await call(env, "/v1/points", { method: "POST", token: sprig, body: { viewers: {},
+    partners: { 7: { ...partner, ...battle, moves: [...battle.moves, ["<i>", "Ember", "strike", 1], "x"] },
+                8: { ...partner, type: "<b>", stats: [1, 2], bond: -1, touch: 5 } } } });
+  assert.deepEqual((await state("7")).partner, { ...partner, ...battle });
+  assert.deepEqual((await state("8")).partner, partner);
+  // Send Partner is free: it goes to SprigCast marked, and Bits can't be spent on it
+  const moth = await jwt({ role: "viewer", user_id: "9" });
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: moth, body: { kind: "catch", partner: true } })).status, 200);
+  assert.deepEqual((await (await call(env, "/v1/picks", { token: sprig })).json()).acts.map((a) => [a.kind, a.partner]), [["catch", true]]);
   // a punishment for points: the row and its cost go to SprigCast; Bits can't pay for a streamer's own line
   assert.equal((await call(env, "/v1/act", { method: "POST", token: fern, body: { kind: "punish", id: "x", cost: 500 } })).status, 409);
   assert.equal((await call(env, "/v1/act", { method: "POST", token: fern, body: { kind: "punish", id: 0, cost: 500 } })).status, 200);

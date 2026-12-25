@@ -302,7 +302,8 @@ export class ChannelData {
   // Acorn Toss's part of each viewer (Pouch, medals, Stamp Card, Golden Acorns), one key each: {"p": [[item, n]],
   // "m": [[item, medal, throws]], "s": [in a row, goal, stamped today 0/1, a missed day to buy 0/1], "g": n}; null drops
   // Each viewer's partner critter (Starter Critters): {"key", "num", "glimmer", "level", "xp": [have, need], "next",
-  // "at"}, one key each; null drops it
+  // "at", "type", "stats": [Health, Power, Guard, Speed], "moves": [[name, type, kind, power]], "bond", "touch"}, one
+  // key each; null drops it
   async mergePartners(viewers) {
     const puts = {};
     const drops = [];
@@ -315,6 +316,16 @@ export class ChannelData {
       if (!Array.isArray(row.xp) || row.xp.length !== 2 || !row.xp.every(count)) continue;
       puts[`partner:${id}`] = { key: row.key, num: row.num, glimmer: row.glimmer === true, level: row.level, xp: row.xp,
                                 next: word(row.next) ? row.next : null, at: count(row.at) ? row.at : null };
+      // its battle side (type, stats, the moves it knows, bond): only what has the right shape is kept
+      const kept = puts[`partner:${id}`];
+      if (typeof row.type === "string" && /^[A-Za-z]{1,12}( \/ [A-Za-z]{1,12})?$/.test(row.type)) kept.type = row.type;
+      if (Array.isArray(row.stats) && row.stats.length === 4 && row.stats.every(count)) kept.stats = row.stats;
+      if (Array.isArray(row.moves)) {
+        kept.moves = row.moves.slice(0, 6).filter((m) => Array.isArray(m) && m.length === 4 && word(m[0]) && word(m[1])
+                                                         && word(m[2]) && count(m[3]));
+      }
+      if (count(row.bond)) kept.bond = row.bond;
+      if (word(row.touch)) kept.touch = row.touch;
     }
     if (drops.length) await this.storage.delete(drops);
     if (Object.keys(puts).length) await this.storage.put(puts);
@@ -526,6 +537,9 @@ export class ChannelData {
         if (body.pouch === true) row.pouch = true;  // thrown from the Pouch
         if (body.note) row.note = short(body.note, 100);  // what Chimeling Says says
       }
+    } else if (kind === "catch" && body.partner === true) {  // Send Partner: their partner wears the wild critter down
+      if (bits) return "that one is free";
+      row.partner = true;
     } else if (kind === "punish") {  // a line off the Punish page for points (SprigCast checks the cost still fits)
       if (bits) return "that one is for points";
       row.id = Number(body.id);
