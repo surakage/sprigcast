@@ -1572,7 +1572,7 @@ class ChatBotWindow(CardDialog):
         pair.setSpacing(12)
         self.name = _line("discord")
         self.name.setMaxLength(25)
-        self.aliases = _line("dc, invite")
+        self.aliases = _line("e.g. dc, invite")  # (Dew, build 4) an example, not a saved value
         self.aliases.setToolTip(tr("Other names for the same command, split by commas"))
         self.group = _group_box(())
         pair.addLayout(_column("Command", self.name, fill=True), 1)
@@ -1581,7 +1581,7 @@ class ChatBotWindow(CardDialog):
         # (24/7 stream, Fir's Says) the command also answers plain chat lines holding one of these phrases
         says = QHBoxLayout()
         says.setSpacing(12)
-        self.says = _line("what game is this, which game")
+        self.says = _line("e.g. what game is this, which game")
         self.says.setToolTip(tr("Phrases split by commas (up to {count}). A chat line holding one gets this "
                                 "command's reply, without the !command.").format(count=_bot().SAYS_MAX))
         self.says.textEdited.connect(lambda _text: self._says_changed())

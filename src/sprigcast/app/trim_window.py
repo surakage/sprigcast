@@ -50,7 +50,7 @@ def clock(seconds: float) -> str:
 
 
 def frame_at(src: Path, seconds: float, size: tuple[int, int] = PICTURE) -> QImage | None:
-    """The picture at `seconds` (the first frame from the keyframe before it), fitted into size. None if unreadable.
+    """The picture at `seconds` (decoded on from the keyframe before it), fitted into size. None if unreadable.
     Run on a worker: it opens and decodes the file."""
     import av
 
@@ -60,7 +60,12 @@ def frame_at(src: Path, seconds: float, size: tuple[int, int] = PICTURE) -> QIma
             if video is None:
                 return None
             f.seek(int(max(0.0, seconds) * 1_000_000), any_frame=False, backward=True)
-            for frame in f.decode(video):
+            for count, frame in enumerate(f.decode(video)):
+                # (Dew, 0.7 test build 4: the Record menu's Last Recording was black) the keyframe before
+                # `seconds` can be the file's first frame, black before the garden draws: decode on to the time
+                # asked for (a keyframe's gap at most, ~300 frames)
+                if frame.time is not None and frame.time + 0.02 < seconds and count < 300:
+                    continue
                 import numpy as np
 
                 # (Lichen, 0.7-3) at 854 wide the decoder's rows are padded: the array isn't C-contiguous and
