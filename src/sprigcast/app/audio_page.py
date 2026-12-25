@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import time
 
-from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QLineEdit,
     QPushButton,
     QSizePolicy,
@@ -364,16 +365,86 @@ class KeyBox(QLineEdit):
         self.setPlaceholderText(tr("Press a key"))
         event.accept()
 
+class _Flow(QLayout):
+    """Chips left to right, onto the next line when the room runs out (Ducking's lists on the Sound window)."""
+
+    def __init__(self, parent: QWidget | None = None, gap: int = 6):
+        super().__init__(parent)
+        self._items: list = []
+        self._gap = gap
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item) -> None:  # noqa: N802
+        self._items.append(item)
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, i: int):  # noqa: N802
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i: int):  # noqa: N802
+        return self._items.pop(i) if 0 <= i < len(self._items) else None
+
+    def spacing(self) -> int:
+        return self._gap
+
+    def expandingDirections(self):  # noqa: N802
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return True
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        return self._place(QRect(0, 0, width, 0), move=False)
+
+    def setGeometry(self, rect) -> None:  # noqa: N802
+        super().setGeometry(rect)
+        self._place(rect, move=True)
+
+    def sizeHint(self):  # noqa: N802
+        return self.minimumSize()
+
+    def minimumSize(self):  # noqa: N802
+        from PySide6.QtCore import QSize
+
+        size = QSize()
+        for item in self._items:
+            size = size.expandedTo(item.minimumSize())
+        return size
+
+    def _place(self, rect, move: bool) -> int:
+        x, y, line = rect.x(), rect.y(), 0
+        for item in self._items:
+            if item.isEmpty():
+                continue
+            hint = item.sizeHint()
+            if x > rect.x() and x + hint.width() > rect.right() + 1:
+                x, y, line = rect.x(), y + line + self._gap, 0
+            if move:
+                item.setGeometry(QRect(x, y, hint.width(), hint.height()))
+            x += hint.width() + self._gap
+            line = max(line, hint.height())
+        return y + line - rect.y()
+
+
 class ChipRow(QWidget):
     """A track's sound chips (Tracks → What's on it): as many as fit the room, the rest in "+N more", so a small
     screen never cuts a chip off or widens the window (user rule: every window fits small and snapped screens)."""
 
-    def __init__(self, parent: QWidget | None = None):
+    def __init__(self, parent: QWidget | None = None, wrap: bool = False):
+        """wrap: (Sound window, Ducking) every chip shown, onto more lines as needed, none in "+N more"."""
         super().__init__(parent)
-        self.row = QHBoxLayout(self)
-        self.row.setContentsMargins(0, 0, 0, 0)
-        self.row.setSpacing(6)
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.wrap = wrap
+        if wrap:
+            self.row = _Flow(self)
+        else:
+            self.row = QHBoxLayout(self)
+            self.row.setContentsMargins(0, 0, 0, 0)
+            self.row.setSpacing(6)
+        policy = QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        policy.setHeightForWidth(wrap)
+        self.setSizePolicy(policy)
 
     def count(self) -> int:
         return self.row.count()
@@ -388,7 +459,8 @@ class ChipRow(QWidget):
         self.row.addWidget(widget)
 
     def addStretch(self, n: int = 0) -> None:  # noqa: N802
-        self.row.addStretch(n)
+        if not self.wrap:
+            self.row.addStretch(n)
         self.fit()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
@@ -396,6 +468,10 @@ class ChipRow(QWidget):
         self.fit()
 
     def fit(self) -> None:
+        if self.wrap:
+            self.row.invalidate()
+            self.updateGeometry()
+            return
         widgets = [self.row.itemAt(i).widget() for i in range(self.row.count())]
         chips = [w for w in widgets if w is not None and w.objectName() == "audioChip"]
         more = next((w for w in widgets if w is not None and w.objectName() == "chipMore"), None)
@@ -836,7 +912,9 @@ class AudioPage(QWidget):
             if bar is not None:
                 box.addLayout(bar)
             box.addWidget(card)
-            if self.only:
+            if self.only and name == "Ducking":  # (Petal set 16) its two panes, and the line between, to the foot
+                card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+            elif self.only:
                 from sprigcast.app.settings_window import fill_down
 
                 fill_down(card)
@@ -959,7 +1037,7 @@ class AudioPage(QWidget):
                                                  ("down", "Turn Down", "These go quieter while a Priority sound talks"))):
             name = QLabel(tt(label))
             name.setToolTip(tr(tip))
-            chips = ChipRow()
+            chips = ChipRow(wrap=self.only)
             self.duck_lists[role] = chips
             lists.addWidget(name, first + 1 + at, 0)
             lists.addWidget(chips, first + 1 + at, 1)
@@ -999,6 +1077,8 @@ class AudioPage(QWidget):
         grid.setHorizontalSpacing(20)
         grid.setColumnStretch(1, 1)
         if self.only:
+            grid.setRowStretch(grid.rowCount(), 1)  # the rows at the top, the panes to the foot
+            lists.setRowStretch(lists.rowCount(), 1)
             flat_rows(left)
             flat_rows(right)
         self.duck_by = self.duck_picks["duck_amount_db"]
@@ -1449,10 +1529,11 @@ class AudioPage(QWidget):
         self.track_chips: list[ChipRow] = []
         for n in range(1, len(AUDIO_TRACKS) + 1):
             line = _line()
-            if self.only:  # drawn by the table, under the bar and each track
+            if self.only:  # drawn by the table, under each track (the bar has its own foot line)
                 line.setObjectName("soundLine")
                 lines.append(line)
-            grid.addWidget(line, 2 * n - 1, 0, 1, 4)
+            if not (self.only and n == 1):  # (Petal) the first track as tall as the rest under the bar
+                grid.addWidget(line, 2 * n - 1, 0, 1, 4)
             number = QLabel(str(n))
             number.setObjectName("audioName")
             number.setMinimumWidth(14)
@@ -1480,7 +1561,7 @@ class AudioPage(QWidget):
             last = _line()
             last.setObjectName("soundLine")
             grid.addWidget(last, 2 * len(AUDIO_TRACKS) + 1, 0, 1, 4)
-            table.lines = lines[1:] + [last]  # (the first is the bar's own foot)
+            table.lines = lines[1:] + [last]  # (the first is left out: the bar's own foot line)
         self._kept_loaded = [n for n, keep in enumerate(self.track_kept, 1) if keep.isChecked()]
         self._follow(*self.track_names, *self.track_kept)
         grid.setColumnStretch(2, 1)
