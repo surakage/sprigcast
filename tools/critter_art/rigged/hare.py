@@ -18,11 +18,12 @@ DEEP = ("#cf9450", "#b46a28", "#9c5722")[K]   # where it browned most
 TOAST = ("#c98a48", "#a8622a", "#8f4f20")[K]  # paws and feet
 CRUMB, PINK, NOSE = "#fff3d6", "#f0a58f", "#7a3f2a"
 FUR_ = GOLD
-HS = (1.0, .93, .86)[K]
-TALL = (1.50, 1.72, 1.92)[K]
-EARL = (.44, .58, .66)[K]
+HS = (1.0, .86, .76)[K]
+TALL = (1.38, 1.72, 2.02)[K]
+BW = (1.0, .95, 1.30)[K]  # how broad the body is
+EARL = (.34, .66, .84)[K]
 NECK = np.array([0, 0, .92], np.float32)
-HC, HR = (0, -.02, 1.33), (.59, .55, .53)
+HC, HR = (0, -.02, 1.33), ((.59, .55, .53), (.70, .54, .46), (.58, .56, .56))[K]  # a round bun, a wide tin loaf, a tall cottage loaf
 ARM = {s: dict(S=np.array([s * .31, -.02, .74]), d=np.array([s * .766, 0, -.643]), L1=.25, L2=.24) for s in (-1, 1)}
 GL = .05  # just glossy enough that no fur grows: a dry baked crust
 
@@ -50,7 +51,7 @@ def build(cache=None):
     B("head", "chest", (0, 0, .92))
     hp = lambda p: tuple(NECK + (np.asarray(p, np.float32) - NECK) * HS)
     hx = lambda P: (P - NECK) / HS + NECK
-    EB = {s: np.array([s * .25, .04, 1.78]) for s in (-1, 1)}
+    EB = {s: np.array([s * (.25, .50, .24)[K], .04, (1.78, 1.66, 1.82)[K]]) for s in (-1, 1)}
     for s in (-1, 1):
         a = ARM[s]
         a["E"] = a["S"] + a["L1"] * a["d"]
@@ -109,8 +110,8 @@ def build(cache=None):
     def HA(bone, fn, paint, **kw):
         m.add(bone, lambda P: fn(hx(P)) * HS, lambda P: paint(hx(P)), **kw)
     m.HA = HA
-    A("hips", lambda P: ellipsoid(P, (0, -.01, .42), (.40, .36, .32), I), body_paint)
-    A("chest", lambda P: ellipsoid(P, (0, 0, .64), (.31, .28, .32), I), body_paint, k=.16)
+    A("hips", lambda P: ellipsoid(P, (0, -.01, .42), (.40 * BW, .36 * BW, .32), I), body_paint)
+    A("chest", lambda P: ellipsoid(P, (0, 0, .64), (.31 * BW, .28 * BW, .32 + .04 * K), I), body_paint, k=.16)
     tr = np.interp(np.linspace(0, 1, 13), [0, .5, 1], [.10, .125, .115])
 
     def tail_w(P):
@@ -126,7 +127,7 @@ def build(cache=None):
     for s in (-1, 1):
         _eye(m, hb, s, .27, .04, .130, .155)
         # a long loaf of an ear, leaning out a little, a pale hollow down its front
-        ear = Frame(EB[s], rot(roll=s * .20, pitch=.10))
+        ear = Frame(EB[s], rot(roll=s * (.20, 2.25, .10)[K], pitch=(.10, .0, .16)[K]))  # the middle one is a lop: its ears hang
 
         def ear_paint(P, ear=ear):
             q = ear.local(P)

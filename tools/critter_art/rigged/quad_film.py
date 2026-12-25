@@ -345,7 +345,7 @@ def own_move(m, a, i):
     def put(c, eyes="open"):
         g = c.get
         th, arm = g("up", 0.0), g("arm", 0.0)
-        low = m.K["up"] if HARE and a in ("spawn", "burst") else 0.0  # a tall hare rears less and lays its ears back, or they leave the picture
+        low = (m.K["up"] + (.12 if m.K["ear"] > 1.1 else 0.0)) if HARE and a in ("spawn", "burst") else 0.0  # a tall hare rears less and lays its ears back, or they leave the picture
         th *= 1 - 1.7 * low
         x, y, z, yaw, pitch, roll = rear(m, .78 * th)
         p["root"] = (x, y, z + g("dz", 0.0), yaw, pitch + g("rp", 0.0), g("rr", 0.0))
