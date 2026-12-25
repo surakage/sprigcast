@@ -21,6 +21,9 @@ you through sprigcast"; plan doc "Village Critters: battle and partner plan", pa
 * XP also comes from a won fight, a hand in a catch and a fish caught: the game calls earn(key, why, level, say).
 * A partner knows the moves critter_battle.moves_at() gives for its level and stats from stats_at(). When a level or a
   grow brings a new move, chat hears it once ("learned Vine Whip").
+* A viewer can swap any move their partner has unlocked into its four (user 2026-12-25: "allow them to be able to
+  swap moves if they have unlocked any"): swap(), kept per critter as "picks". Until they swap, the newest four it has
+  reached are its moves. Games read moves_of(key, num, level), never critter_battle.moves_at, for a viewer's critter.
 * Bond: +1 for each stream the viewer turns up in (earns chat XP while live). At BOND_TOUCHES it gets a cosmetic
   touch (a sparkle by its name...). Bond never changes stats, moves or who wins.
 * cheer(key, won) is the one call an alert or a points game needs to show the partner cheering or drooping.
@@ -66,7 +69,17 @@ SHOW_BATTLE = " {critter} has {stats}. Moves: {moves}."
 SHOW_BOND = " Bond {bond}."
 LEARNED = "{name}'s {critter} learned {move}!"
 LEARNED_MANY = "{name}'s {critter} learned {moves}!"
-LEARNED_FORGOT = "{name}'s {critter} learned {move} and forgot {old}."
+LEARNED_FORGOT = "{name}'s {critter} learned {move}! It takes {old}'s place."
+LEARNED_KEPT = "{name}'s {critter} learned {move}! Type !swap to use it."
+# swap()'s answers: the Twitch extension shows them on one line, so 60 letters at most
+SWAPPED = "{new} is in for {old}!"
+SWAP_NO_PARTNER = "Pick a starter critter first."
+SWAP_NOT_LEARNED = "Your partner hasn't learned that move."
+SWAP_NOT_ACTIVE = "Your partner isn't using that move."
+SWAP_ALREADY = "Your partner already uses that move."
+SWAP_NO_STRIKE = "Keep at least one move that hits."
+SWAP_LIST = "{name}, {critter} uses {moves}. Also learned: {spare}. Type !swap <number> <new move>."
+SWAP_NONE = "{name}, {critter} uses every move it has learned: {moves}. New ones come as it levels."
 BONDED = "💛 {name} and {critter} have shared {bond} streams. {critter} got {touch}!"
 
 # XP from the games (earn()): (XP, plus this for each level of the foe or wild critter). Chat gives 5 a line at most
@@ -186,6 +199,15 @@ def moves(num: int, level: int) -> list[str]:
     except Exception:  # noqa: BLE001 (a move missing from moves.json never breaks chat)
         log.info("partners: moves not read", exc_info=True)
         return []
+
+
+def unlocked(num: int, level: int) -> list[str]:
+    """Every move it has reached at a level, oldest first: what a viewer can swap between."""
+    return list(dict.fromkeys(move for at, move in critter_battle.learns(num) if at <= max(1, int(level))))
+
+
+def _strikes(names: list[str]) -> bool:
+    return any((critter_battle.moves().get(m) or {}).get("kind") == "strike" for m in names)
 
 
 def touch_of(bond: int) -> tuple[str, str] | None:
@@ -323,6 +345,52 @@ class Partners:
                 self.save()
         return True
 
+    def moves_of(self, key: str, num: int, level: int) -> list[str]:
+        """The moves this viewer's `num` uses at `level`: the ones they swapped in, else the newest four."""
+        plain = moves(num, level)
+        row = self.viewers.get(key) or {}
+        own = str(row.get("now") or "")
+        picks = (row.get("picks") or {}).get(own)
+        if not picks or _split(own)[0] != num:
+            return plain
+        have = unlocked(num, level)
+        chosen = [m for m in picks if m in have][:critter_battle.KNOWS]
+        for move in reversed(have):  # a place left open (a move this form doesn't learn): its newest other one
+            if len(chosen) >= min(critter_battle.KNOWS, len(have)):
+                break
+            if move not in chosen:
+                chosen.append(move)
+        return chosen if _strikes(chosen) else plain
+
+    def swap(self, key: str, out_move: str, in_move: str) -> str:
+        """Put `in_move` where `out_move` is, for the critter that is their partner now. One short line back. A fight
+        already going keeps the moves it started with."""
+        with self.lock:
+            got = self.partner(key)
+            if got is None:
+                return SWAP_NO_PARTNER
+            num, _glimmer, level = got
+            have = {m.lower(): m for m in unlocked(num, level)}
+            old, new = (have.get(str(m or "").strip().lower()) for m in (out_move, in_move))
+            now = self.moves_of(key, num, level)
+            if new is None:
+                return SWAP_NOT_LEARNED
+            if old not in now:
+                return SWAP_NOT_ACTIVE
+            if new in now:
+                return SWAP_ALREADY
+            chosen = [new if m == old else m for m in now]
+            if not _strikes(chosen):
+                return SWAP_NO_STRIKE
+            row = self.viewers[key]
+            picks = row.setdefault("picks", {})
+            if set(chosen) == set(moves(num, level)):  # back to the newest four: new moves come in by themselves again
+                picks.pop(row["now"], None)
+            else:
+                picks[row["now"]] = chosen
+            self.save()
+        return community.words(SWAPPED, new=new, old=old)
+
     def feed(self, key: str, amount: int, settings: dict[str, Any] | None = None) -> list[tuple[str, dict]]:
         """XP for the partner. Grows it (again and again while its level allows). What happened, for the words:
         [("grew", {...}), ...] or [("level", {...})]; [] for nothing new."""
@@ -336,7 +404,7 @@ class Partners:
             own = row["now"]
             before = level_of(int(row["own"].get(own, 0)))
             first = _split(own)[0]
-            knew = moves(first, before)
+            knew, had = moves(first, before), unlocked(first, before)
             xp = int(row["own"].get(own, 0)) + int(amount)
             row["own"][own] = xp
             level = level_of(xp)
@@ -348,6 +416,9 @@ class Partners:
                 new = _own_key(after, glimmer)
                 row["own"].pop(own, None)
                 row["own"][new] = max(xp, int(row["own"].get(new, 0)))  # owned already: the higher one stays
+                picks = row.get("picks") or {}
+                if own in picks:  # its swapped moves grow with it
+                    picks.setdefault(new, picks.pop(own))
                 xp = row["own"][new]
                 level = level_of(xp)
                 happened.append(("grew", {"name": row["name"], "old": name_of(num, glimmer),
@@ -358,13 +429,16 @@ class Partners:
             if not happened and level > before:
                 happened.append(("level", {"name": row["name"], "critter": name_of(num, glimmer), "level": level}))
             if level > before or num != first:
+                kept = own in (row.get("picks") or {})  # they chose its four: a new move waits for !swap
                 knows = moves(num, level)
-                gone = [m for m in knew if m not in knows]
-                new = [m for m in knows if m not in knew]
+                fresh = [m for m in unlocked(num, level) if m not in had]
+                gone = [] if kept else [m for m in knew if m not in knows]
+                new = fresh if kept else [m for m in knows if m in fresh]
                 skip = len(new) - len(gone)  # the last ones learned took the old moves' places
                 for i, move in enumerate(new):
                     happened.append(("learned", {"name": row["name"], "critter": name_of(num, glimmer),
-                                                 "move": move, "old": gone[i - skip] if i >= skip else ""}))
+                                                 "move": move, "kept": kept,
+                                                 "old": gone[i - skip] if 0 <= i - skip < len(gone) else ""}))
             self.save(soon=True)
         return happened
 
@@ -390,8 +464,9 @@ class Partners:
 
     def view(self, key: str, settings: dict[str, Any] | None = None) -> dict | None:
         """The extension's partner card: {"key", "num", "glimmer", "level", "xp": [have, need], "next", "at",
-        "type", "stats": [Health, Power, Guard, Speed], "moves": [[name, type, kind, power], ...], "bond", "touch"}.
-        (moves are oldest first; "touch" is BOND_TOUCHES' word or None.)"""
+        "type", "stats": [Health, Power, Guard, Speed], "moves": [[name, type, kind, power], ...], "learned": every
+        move it has unlocked, as "moves", "bond", "touch"}. ("moves" are the four it uses, in their places 1 to 4;
+        "touch" is BOND_TOUCHES' word or None.)"""
         got = self.partner(key)
         if got is None:
             return None
@@ -399,14 +474,17 @@ class Partners:
         row = self.viewers[key]
         after = next_form(num)
         known = critter_battle.moves()
+
+        def listed(names: list[str]) -> list[list]:
+            return [[m, known[m]["type"], known[m]["kind"], known[m]["power"]] for m in names if m in known]
+
         bond = int(row.get("bond", 0))
         touch = touch_of(bond)
         return {"key": name_of(num).lower(), "num": num, "glimmer": glimmer, "level": level,
                 "xp": list(bar(int(row["own"].get(row["now"], 0)))),
                 "next": name_of(after).lower() if after else None, "at": grows_at(num, settings),
                 "type": type_of(num), "stats": list(critter_battle.stats_at(num, level)),
-                "moves": [[m, known[m]["type"], known[m]["kind"], known[m]["power"]] for m in moves(num, level)
-                          if m in known],
+                "moves": listed(self.moves_of(key, num, level)), "learned": listed(unlocked(num, level)),
                 "bond": bond, "touch": touch[0] if touch else None}
 
     def carry_over(self, picks: dict[str, dict], caught: Callable[[str, int, bool], bool]) -> int:
@@ -510,11 +588,85 @@ def show(key: str, name: str, settings: dict[str, Any] | None = None) -> str:
     try:
         numbers = ", ".join(f"{word} {value}" for word, value in zip(STAT_WORDS, critter_battle.stats_at(num, level)))
         line += community.words(SHOW_BATTLE, critter=name_of(num, glimmer), stats=numbers,
-                                moves=", ".join(moves(num, level)) or "none yet")
+                                moves=", ".join(PARTNERS.moves_of(key, num, level)) or "none yet")
     except Exception:  # noqa: BLE001 (the battle data missing: the short line still goes out)
         log.info("partners: battle numbers not shown", exc_info=True)
     bond = PARTNERS.bond(key)
     return line + (community.words(SHOW_BOND, bond=bond) if bond else "")
+
+
+def moves_of(key: str, num: int, level: int) -> list[str]:
+    """What every game uses for a viewer's critter: the four they chose, else its newest four."""
+    return PARTNERS.moves_of(key, int(num), int(level))
+
+
+def swap(key: str, out_move: str, in_move: str) -> str:
+    """The Twitch extension's swap: one line of 60 letters at most."""
+    return PARTNERS.swap(key, out_move, in_move)
+
+
+def swap_line(key: str, name: str, text: str) -> str:
+    """!swap: alone it lists the moves; "!swap 1 Vine Whip" or "!swap Tackle Vine Whip" swaps (the one in use may
+    come first or last)."""
+    got = PARTNERS.partner(key)
+    if got is None:
+        return community.words(NO_PARTNER, name=name)
+    num, glimmer, level = got
+    now = PARTNERS.moves_of(key, num, level)
+    spare = [m for m in unlocked(num, level) if m not in now]
+    wanted = " ".join(str(text or "").lower().replace(",", " ").split())
+    numbered = ", ".join(f"{i} {m}" for i, m in enumerate(now, 1))
+    if not spare:
+        return community.words(SWAP_NONE, name=name, critter=name_of(num, glimmer), moves=numbered)
+    if not wanted:
+        return community.words(SWAP_LIST, name=name, critter=name_of(num, glimmer), moves=numbered,
+                               spare=", ".join(spare))
+    first, _, rest = wanted.partition(" ")
+    named = sorted((m for m in critter_battle.moves() if f" {m.lower()} " in f" {wanted} "),
+                   key=lambda m: f" {wanted} ".index(f" {m.lower()} "))
+    if first.isdigit():
+        out = now[int(first) - 1] if 1 <= int(first) <= len(now) else ""
+        new = rest
+    elif len(named) >= 2:
+        out, new = named[:2]
+        if out not in now and new in now:
+            out, new = new, out
+    else:
+        return community.words(SWAP_LIST, name=name, critter=name_of(num, glimmer), moves=numbered,
+                               spare=", ".join(spare))
+    return f"{name}: {PARTNERS.swap(key, out, new)}"
+
+
+GUIDE_URL = "https://sprigcast.slothbloom.com/critters"  # the guide's pages are the critters' names, lower case (Ivy)
+GUIDE = "{name}, every Village Critter is in the critter guide: {link}"
+GUIDE_ONE = "{name}, here's {critter} in the critter guide: {link}"
+GUIDE_UNKNOWN = "{name}, there's no critter by that name. They're all in the critter guide: {link}"
+GUIDE_SAY_S = 10.0
+_GUIDED: dict[str, float] = {}  # key -> when their !critters was answered
+
+
+def guide_link(num: int | None = None) -> str:
+    """The critter guide on the website, or one critter's own page."""
+    row = _row(num) if num else None
+    return f"{GUIDE_URL}/{row[1].lower()}" if row else GUIDE_URL
+
+
+def guide_line(key: str, name: str, wanted: str = "") -> str:
+    """!critters [name or number] (user 2026-12-25: "also link the site to a command and extension"). "" when this
+    viewer was answered in the last GUIDE_SAY_S: Chat Walkers and Critter Catch both hear it, and one answers."""
+    now = time.monotonic()
+    if now - _GUIDED.get(key, -1e9) < GUIDE_SAY_S:
+        return ""
+    if len(_GUIDED) > 500:
+        _GUIDED.clear()
+    _GUIDED[key] = now
+    wanted = str(wanted or "").strip()
+    if not wanted:
+        return community.words(GUIDE, name=name, link=guide_link())
+    num = find(wanted.lower().removesuffix("glimmer"))
+    if num is None:
+        return community.words(GUIDE_UNKNOWN, name=name, link=guide_link())
+    return community.words(GUIDE_ONE, name=name, critter=name_of(num), link=guide_link(num))
 
 
 def _stream_start() -> float | None:
@@ -530,7 +682,8 @@ def _stream_start() -> float | None:
 
 def _words(what: str, fill: dict) -> str:
     if what == "learned":
-        return community.words(LEARNED_FORGOT if fill.get("old") else LEARNED, **fill)
+        line = LEARNED_KEPT if fill.get("kept") else LEARNED_FORGOT if fill.get("old") else LEARNED
+        return community.words(line, **{k: v for k, v in fill.items() if k != "kept"})
     if what == "bonded":
         return community.words(BONDED, **fill)
     return community.words(GREW if what == "grew" else LEVEL_UP, **{k: v for k, v in fill.items()

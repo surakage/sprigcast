@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from sprigcast import critter_battle, critter_types
+from sprigcast import critter_battle, critter_types, partners
 
 FAR = 1e6  # the placeholder last blow, until somebody is knocked out
 PICK_S = {"duel": 6.0, "cup": 5.0, "royale": 3.5, "teams": 3.5}  # each turn's time to type a move's number
@@ -62,7 +62,7 @@ def fighter(key: str, hint: int) -> dict[str, Any]:
     num, level = int(got[0] or 1), int(got[1] or 0) or max(1, int(hint))
     health, power, guard, speed = critter_battle.stats_at(num, level)
     return {"num": num, "level": level, "types": type_of(num), "hp": health, "most": health, "power": power,
-            "guard": guard, "speed": speed, "moves": critter_battle.moves_at(num, level) or ["Tackle"], "used": [],
+            "guard": guard, "speed": speed, "moves": partners.moves_of(key, num, level) or ["Tackle"], "used": [],
             "braced": False, "boost": 0, "swift": 0, "weak": 0, "auto": key.startswith(AUTO)}
 
 

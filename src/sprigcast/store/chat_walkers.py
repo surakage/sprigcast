@@ -12,6 +12,8 @@ critter is their partner (sprigcast/partners.py): it levels with the chat XP the
 With Starter Critters off, a new chatter gets a Common critter of their own (the same one every stream). Chat:
     !starter Moplet       pick your starter (once); !starter alone lists the three
     !critter              your partner, its level and how far it is from growing
+    !swap                 the moves it has learned; !swap 1 Vine Whip puts one in place of move 1
+    !critters [name]      the critter guide on the website, or that critter's page in it
     !jump                 a hop
     !wave, !dance, !sleep a wave, a dance with a spin, a nap
     !cheer, !run          a cheer, a dash along the hill
@@ -82,7 +84,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 77, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 79, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -569,6 +571,17 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
     text = text.strip()
     words = text[1:].split() if text.startswith("!") else []
     command = words[0].lower() if words else ""
+    if command == "critters":  # the critter guide on the website; answered in the chat it was typed in
+        if settings.get("chat_replies", True) and _chat_live():
+            line = partners.guide_line(key, name, " ".join(words[1:]))
+            place = key.partition(":")[0]
+            if line and place in ("youtube", "kick"):
+                from sprigcast import chat_bot
+
+                chat_bot.say(line, (place,))
+            elif line:
+                community.say(line)
+        return command
     if command in ("starter", "critter") and settings.get("starters", True):
         if settings.get("chat_replies", True):
             _say(settings, partners.starter(key, name, " ".join(words[1:])) if command == "starter"
@@ -576,6 +589,17 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
         if command == "starter":
             crowd.follow_partners(settings, now)
             crowd.come(key, name, now, settings, rnd)
+        return command
+    if command == "swap" and settings.get("starters", True):  # (user 2026-12-25) swap in a move they have unlocked
+        asked = len(words) > 1
+        mark = f"swapped:{key}" if asked else f"swap:{key}"
+        answer = (settings.get("chat_replies", True) and now - _WINS_ASKED.get(mark, -1e9) >= (
+            SWAP_SAY_S if asked else walker_arena.WINS_SAY_S))
+        if asked or answer:  # the swap itself always happens; only the reply waits
+            line = partners.swap_line(key, name, " ".join(words[1:]))
+            if answer:
+                _WINS_ASKED[mark] = now
+                _say(settings, line)
         return command
     w = crowd.come(key, name, now, settings, rnd)
     if w is None:  # no partner yet: what needs no walker still works; a game they asked to join says how to pick one
@@ -649,7 +673,7 @@ def _moves(w: Walker, now: float, settings: dict[str, Any]) -> str:
     level = w.level or walker_battle.DEFAULT_LEVEL
     known = critter_battle.moves()
     listed = ", ".join(f"{i} {m} ({(known.get(m) or {}).get('type', 'Plain')})"
-                       for i, m in enumerate(critter_battle.moves_at(w.num, level), 1))
+                       for i, m in enumerate(partners.moves_of(w.key, w.num, level), 1))
     kind = find(str(w.num))
     _say(settings, community.words(MOVES, name=w.name, critter=kind.name if kind else "critter", level=level,
                                    kind=walker_battle.type_of(w.num) or "Plain", moves=listed or "Tackle"))
@@ -677,6 +701,7 @@ def _open(mode: str, entry: int, now: float, settings: dict[str, Any], say) -> s
 
 # what you or a mod types -> (walker_arena mode, the setting that must be on)
 BOSS_GAMES = {"royale": ("royale", "royale"), "teams": ("teams", "teams"), "tourney": ("cup", "tourney")}
+SWAP_SAY_S = 5.0  # a viewer's "!swap 1 Vine Whip" is answered at most this often (Rosemary)
 _WINS_ASKED: dict[str, float] = {}  # walker key -> when they last asked !wins / !champions
 
 
