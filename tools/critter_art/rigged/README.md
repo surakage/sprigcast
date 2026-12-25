@@ -15,6 +15,10 @@ studio light. Pilfurr the raccoon is the template.
   asleep. `own_film.py` is the shared film engine for these small rigs (Critter Catch moves and the standing loop too),
   `gen_heads.py <film module> <frames> <kind>` writes the heads and poses files for packing, `gen_fish.py` renders their
   fishing sets, and `cove_shiny.py <frames root> <out.png> <family>` writes the Glimmer pairs and a check picture.
+- `crab.py`, `crab_film.py`: Dewclaw, Shellskip and Beaconclaw (4, 6 and 8 stiff legs, two claws, a home on the back; they
+  scuttle sideways and pinch), on `own_film.py`. `tort.py`, `tort_film.py` (Cobbletort, Bridgetort, Castletort: a rigid
+  shell on the hips, pose key `tuck`) and `sheep.py`, `sheep_film.py` (the cloud sheep) are modules for the four-legged
+  rig of `quad.py`, run with `QUAD=tort` or `QUAD=sheep`; `quadm_fish.py` renders their fishing sets.
 - `brick.py`, `brick_film.py`, `brick_fish.py`, `brick_heads.py`: Brickling and Chimnipede, with a rig of their own (a row of
   bricks). `brick_heads.py <frames> <kind>` writes what the packer needs; pack with `POSES=<frames>/<kind>-poses.json`.
 - `seal.py`, `seal_film.py`, `seal_fish.py`, `seal_heads.py`: Frostlet and Glaciseal (belly scoot, flipper slap), packed the same way.
@@ -41,15 +45,15 @@ studio light. Pilfurr the raccoon is the template.
   To pack: `lheads.py <frames> <kind>` (rose family; also copies ko-06 over ko-07..13) or `heads_l.py <frames> <name>` (mushrooms),
   `lshiny.py <frames root> <check.png> [names]` (Glimmer pairs, with the lit shades of each colour so nothing goes blotchy),
   `pack_rigged.py`, then `stagejson.py <stage frames> <name> [px]` and `stage_pack.py`.
-
-- `owl.py` + `owlfilm.py`: Hootlet, Moonhoot and Eclipsowl (one owl rig: the wings are its arms, each pose says where the wrist
-  is, which way the flight feathers point and which way the wing's inner face looks; taloned feet, a beak that opens, ear
-  tufts, down). A table of sizes per stage changes the build itself (legs, body, head, wings, tail, a heart face, a
-  corona). `owlfilm.py <kind> <out>`: the 13 moves (`PX=112`); with `STAGE=1 PX=165`: Critter Catch's and the standing
-  loop. Its `fly()` is the rule for anything with legs and wings: it walks, and is in the air only for the run.
-  `bat.py` + `batfilm.py` put Dozebat, Lullaflap and Dreamwing on the same bones and film. `fam_heads.py <kind> <frames>
-  <film module>` then `pack_rigged.py` (`POSES=<frames>/<kind>-poses.json`) pack them; `famfish.py` (`RIG=owl|bat`) makes
-  the Pond Cast pictures; `owl_shiny.py` and `fam_shiny.py` write the Glimmer colour pairs.
+- `camellia/` (critters 100 to 113; run with this folder and its parent on `PYTHONPATH`): `ckit.py` = shared parts on the
+  raccoon's rig; `cat.py` (Kettlekit, Steamtabby), `mouse.py` (Cloverbit, Fortunouse), `bear.py` (Pinecub, Conifurr),
+  `tulip.py` (Tulipuff hops; Tuliploft floats under its tulip, on the floor when knocked out or asleep), `jam.py` (Jamling,
+  Jamboree) take `CRITTER=<module> KIND=<name>` with `cfilm.py <out> [moves]` (`film.py` plus the module's FRAME / TWEAK
+  hooks) and `cfish.py`. `beetle.py` + `beetle_film.py` (Fernbeetle, Frondrhino: a six-legged rig of their own) and
+  `cricket.py` (Sparket, Bonfiricket; `BUG=cricket`) run as `CRITTER=beetle_film BUG=<module> KIND=<name> cfilm.py`;
+  `bug_fish.py` is their angler set (rod in a front foot). `cship.sh <module> <kind> <frames> [bug]`: tidy, head points
+  (`cheads.py`), Glimmer pairs (`cshiny.py`) and `pack_rigged.py`. `clook.py`, `csheet.py`, `bsheet.py`, `cclip.py`: look
+  sheets, contact sheets and preview clips.
 - `ko_dust.py`: dust ending for preview clips only (the game makes its own). `record_game.py <out.mp4>`: the real
   plugin drawing two Pilfurrs, plain and Glimmer, walking, running and duelling.
 
