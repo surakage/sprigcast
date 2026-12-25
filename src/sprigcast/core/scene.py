@@ -1722,6 +1722,44 @@ class SceneCollection(BaseModel):
         _BY_ID.pop(id(self), None)
         return list(holders)
 
+    def tall_twins(self, kinds: dict[str, tuple[int, int]]) -> list[str]:
+        """A plugin that gained a vertical twin (tall_twin) after gardens already held it: on each vertical canvas
+        its wide leaf is swapped for a twin that follows it, filling what shows, as + Add makes one now (own_sprig).
+        kinds: plugin kind -> its twin's size. A garden made before the twin kept the wide leaf on the vertical
+        canvas, where Critter Faces sat off the face (Dew, 0.7 test build 4). Returns the twins' names."""
+        tall = {c.id for c in self.canvases if c.height > c.width}
+        by_id = {s.id: s for s in self.sources}
+        if not tall or not any(s.kind in kinds and not s.settings.get("follows") for s in self.sources):
+            return []
+        for scene in list(self.scenes):  # a sprig with no layout of its own for a vertical canvas that shows it
+            for item in scene.items if scene.canvas in tall else ():
+                config = by_id.get(item.source)
+                part = self.part_of(config) if config is not None else None
+                if part is None or part.canvas in tall or any(s.canvas == scene.canvas for s in self.shapes(part)):
+                    continue
+                if any(by_id[i.source].kind in kinds for i in part.items if i.source in by_id):
+                    self.add_shape(part, scene.canvas, self.new_id("part"))
+        made: list[str] = []
+        for shape in self.scenes:
+            if shape.kind != "part" or shape.canvas not in tall:
+                continue
+            for at, item in enumerate(shape.items):
+                config = by_id.get(item.source)
+                if config is None or config.kind not in kinds or config.settings.get("follows"):
+                    continue
+                twin = next((s for s in self.sources if s.kind == config.kind
+                             and s.settings.get("follows") == config.id), None)
+                if twin is None:  # with its leader's settings: one whose leader no bloom shows goes by its own
+                    twin = SourceConfig(id=self.new_source_id(config.kind), kind=config.kind,
+                                        name=f"{config.name} (vertical)",
+                                        settings={**config.settings, "follows": config.id})
+                    self.sources.append(twin)
+                place = self.readable_place(kinds[config.kind], None, None, None, shape, twin.id)
+                place.visible, place.locked = item.visible, item.locked
+                shape.items[at] = place
+                made.append(twin.name)
+        return made
+
     def wrap_blooms(self) -> list[Scene]:
         """Blooms hold sprigs only. A bloom with anything else in it gets one sprig named after it, holding
         everything it had, placed full canvas, so nothing changes on air. A bloom's vertical twin (linked_to)

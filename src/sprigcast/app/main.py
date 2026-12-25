@@ -52,6 +52,10 @@ def _from_backup(path: Path) -> SceneCollection | None:
     return None
 
 
+# plugins that gained a vertical twin after gardens already held them (kind -> the twin's size): see scene.tall_twins
+TALL_TWINS = {"critter_faces": (1080, 1920)}
+
+
 def load_collection(path: Path) -> SceneCollection:
     """Load the user's scene collection, or start from the bundled example on first run. If it can't be
     read, it's moved aside and its newest readable backup opens instead; with none, it starts fresh."""
@@ -83,6 +87,13 @@ def load_collection(path: Path) -> SceneCollection:
                 collection.save(path)
                 logging.info("garden: %d sound file%s moved out of Leaves (they play with the same blooms)",
                              len(moved), "" if len(moved) == 1 else "s")
+            twins = collection.tall_twins(TALL_TWINS)
+            if twins:
+                backup = path.with_suffix(".before-vertical-twins.json")
+                if not backup.exists():
+                    backup.write_bytes(path.read_bytes())
+                collection.save(path)
+                logging.info("garden: on a vertical canvas, swapped for a vertical twin: %s", ", ".join(twins))
             return collection
     text = resources.files("sprigcast.data").joinpath("default_scenes.json").read_text(encoding="utf-8")
     collection = SceneCollection.from_json(text)

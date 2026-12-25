@@ -397,3 +397,67 @@ def test_face_shapes_move_the_face_and_take_the_touch_up_with_them(cf, monkeypat
     before = np.linalg.norm(points[list(cf.LEFT_EYE), :2] - middle, axis=1)
     after = np.linalg.norm(grown[list(cf.LEFT_EYE), :2] - middle, axis=1)
     assert (after > before * 1.3).all() and (grown[0] == points[0]).all()
+
+
+def test_each_canvas_keeps_its_own_faces():
+    # (Dew, 0.7 test build 4) the camera sits elsewhere on the vertical canvas, so its faces are its own
+    faces.forget()
+    faces.publish([face(x=0.5)], now=10.0, canvas="main")
+    faces.publish([face(x=0.2)], now=10.0, canvas="tall", tall=True)
+    assert faces.latest(now=10.1, canvas="main")[0]["mouth"][0] == pytest.approx(0.5)
+    assert faces.latest(now=10.1, canvas="tall")[0]["mouth"][0] == pytest.approx(0.2)
+    assert faces.latest(now=10.1, tall=True)[0]["mouth"][0] == pytest.approx(0.2)
+    assert faces.latest(now=10.1, tall=False)[0]["mouth"][0] == pytest.approx(0.5)
+    assert faces.latest(now=10.1)[0]["mouth"][0] == pytest.approx(0.5)  # asked plainly: the main canvas first
+    faces.publish([], now=10.2, canvas="main")  # nobody on the main canvas: the first canvas that shows a face
+    assert faces.latest(now=10.3)[0]["mouth"][0] == pytest.approx(0.2)
+    assert faces.latest(now=10.3, canvas="main") == [] and faces.latest(now=11.0, canvas="tall") == []
+    faces.publish([face()], now=13.0, canvas="main")  # the vertical canvas stopped being published: dropped
+    assert faces.latest(now=13.0, tall=True) == [] and "tall" not in faces._CANVASES
+    faces.forget()
+    faces.publish([face(x=0.4)], now=20.0)  # an engine that names no canvas
+    assert faces.latest(now=20.1)[0]["mouth"][0] == pytest.approx(0.4)
+    assert faces.latest(now=20.1, tall=False)[0]["mouth"][0] == pytest.approx(0.4)
+    faces.forget()
+
+
+def test_a_vertical_twin_sits_on_the_vertical_canvass_face(cf, monkeypatch):
+    import time
+
+    now = time.monotonic()
+    leader = cf.CritterFacesSource("faces-1", {"filter": "shades"})
+    twin = cf.CritterFacesSource("faces-2", {"follows": "faces-1"})
+    assert cf.CritterFacesSource.tall_twin == (1080, 1920) and twin.size == (1080, 1920) and leader.size == (1920, 1080)
+    cf._SETTINGS.update(filter="shades")
+    faces.publish([face(x=0.5, y=0.4)], now=now, canvas="main")
+    faces.publish([face(x=0.3, y=0.2)], now=now, canvas="tall", tall=True)
+    wide, tall = leader.video_frame(), twin.video_frame()
+    wide = wide if isinstance(wide, drawn.Drawn) else None
+    for d, (w, h), (x, y) in ((leader, (1920, 1080), (0.5, 0.4)), (twin, (1080, 1920), (0.3, 0.2))):
+        look = next(iter(d._looks.values()))
+        assert look.v["mid"][0] == pytest.approx(x * w, abs=w * 0.03)
+        assert look.v["mid"][1] == pytest.approx(y * h, abs=h * 0.06)
+    assert twin.status == leader.status == "showing Sunset Shades"
+    lone = cf.CritterFacesSource("faces-9", {"follows": "gone", "filter": "shades"})  # its leader is on no bloom
+    lone.video_frame()
+    assert lone._looks and lone.size == (1080, 1920)
+    assert cf.CritterFacesSource.sample({"follows": "faces-1"}).size().width() == 1080
+
+
+def test_gardens_from_before_the_twin_get_one_on_the_vertical_canvas():
+    from sprigcast.app.main import TALL_TWINS
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+
+    c = SceneCollection(canvases=[Canvas(id="main", width=1920, height=1080), Canvas(id="tall", width=1080, height=1920)])
+    c.sources.append(SourceConfig(id="faces-1", kind="critter_faces", name="Critter Faces", settings={"filter": "fox"}))
+    part = Scene(id="part-1", name="Critter Faces", canvas="main", kind="part", items=[SceneItem(source="faces-1")])
+    shape = Scene(id="part-2", name="Critter Faces", canvas="tall", kind="part", shape_of="part-1",
+                  items=[SceneItem(source="faces-1", scale=0.5625, y=656.0)])
+    c.scenes += [part, shape]
+    assert c.tall_twins(TALL_TWINS) == ["Critter Faces (vertical)"]
+    twin = next(s for s in c.sources if s.settings.get("follows") == "faces-1")
+    assert twin.kind == "critter_faces" and twin.settings["filter"] == "fox"
+    assert part.items[0].source == "faces-1"
+    item = shape.items[0]
+    assert item.source == twin.id and (item.x, item.y, item.scale) == (0.0, 0.0, 1.0)  # fills the vertical canvas
+    assert c.tall_twins(TALL_TWINS) == [] and len(c.sources) == 2  # once

@@ -238,6 +238,7 @@ class _Lib:
 class _Reader:
     def __init__(self, per_canvas):
         self.got = []
+        self.tall = {}
         if per_canvas:
             self.publish = self._publish_canvas
 
@@ -247,8 +248,9 @@ class _Reader:
     def publish(self, faces, now=None):
         self.got.append((None, faces))
 
-    def _publish_canvas(self, faces, now=None, canvas=None):
+    def _publish_canvas(self, faces, now=None, canvas=None, tall=False):
         self.got.append((canvas, faces))
+        self.tall[canvas] = tall
 
 
 def _two_canvases(per_canvas):
@@ -258,7 +260,8 @@ def _two_canvases(per_canvas):
     from sprigcast.render.native_bridge import canvas_key
 
     collection = SimpleNamespace(
-        canvases=[SimpleNamespace(id="horizontal", enabled=True), SimpleNamespace(id="vertical", enabled=True)],
+        canvases=[SimpleNamespace(id="horizontal", enabled=True, width=1920, height=1080),
+                  SimpleNamespace(id="vertical", enabled=True, width=1080, height=1920)],
         sources=[SimpleNamespace(id="cam", kind="camera", name="Facecam", settings={"name": "Facecam"})])
     wide, tall = (sprigcore.key(canvas_key(c)) for c in ("horizontal", "vertical"))
     lib = _Lib(sprigcore.key("cam"), {wide: (0.5, 0.0, 1.0, 0.0, 0.5, 0.5, 1.0, 0.5),
@@ -280,6 +283,7 @@ def test_one_camera_on_two_canvases():
     assert wide["nose"] == pytest.approx((0.75, 0.25))  # the camera in the wide canvas's top right quarter
     assert tall["nose"] == pytest.approx((0.5, 0.75))   # and across the tall one's bottom half
     assert wide["source"] == tall["source"] == "cam"
+    assert reader.tall == {"horizontal": False, "vertical": True}  # a plugin's vertical twin reads the tall one's
 
 
 def test_one_canvas_reader_gets_the_main_canvas():

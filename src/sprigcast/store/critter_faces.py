@@ -74,6 +74,7 @@ import math
 import random
 import threading
 import time
+import weakref
 from pathlib import Path
 from typing import Any
 
@@ -89,16 +90,18 @@ from sprigcast.plugin_hooks import register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 70, "adds": "Source",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 71, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "A webcam (SprigCast's face finder)",
           "needs": ("A webcam", "SprigCast's new engine",
                     "Channel points or the Chat Bot's Leaves for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
-          "new": "New: Critter Faces, with a gallery to pick from, beauty looks, and chat and channel point picks."}
+          "new": "The filter now sits on your face on a vertical canvas too."}
 
 KIND = "critter_faces"
 W, H = 1920, 1080
+TALL_W, TALL_H = 1080, 1920  # a vertical canvas's own twin (tall_twin): the camera sits elsewhere there
+_LEADERS: weakref.WeakValueDictionary = weakref.WeakValueDictionary()  # source id -> its leaf (twins follow it)
 GALLERY = (
     ("Critters", (("sloth", "Sloth Face"), ("bunny", "Bunny"), ("bear", "Bear Cub"), ("fox", "Fox"), ("cat", "Kitty"),
                   ("lion", "Lion"))),
@@ -1153,6 +1156,9 @@ class CritterFacesSource(Source):
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # picked from Tools → Rewards
     sleeps = True
     own_sprig = (W, H)
+    # on a vertical canvas: a twin following this one. The camera sits, and is cropped, differently on each canvas, and
+    # a leaf has one picture, so one leaf can't sit on the face on both (Dew, 0.7 test build 4, the user's PC)
+    tall_twin = (TALL_W, TALL_H)
     channel_order = painted.Frame.channel_order
 
     @classmethod
@@ -1162,6 +1168,17 @@ class CritterFacesSource(Source):
         beauty, amount = beauty_of(s)
         if simulation == "twitch:redeem":
             name = "apple"
+        if s.get("follows"):  # a vertical twin: the same picture, its middle, as tall as the canvas
+            from PySide6.QtCore import QRectF
+
+            wide = cls.sample({k: v for k, v in settings.items() if k != "follows"}, detail, simulation)
+            image, p = painted.canvas(TALL_W, TALL_H, detail)
+            try:
+                across = W * TALL_H / H
+                p.drawImage(QRectF((TALL_W - across) / 2, 0, across, TALL_H), wide)
+            finally:
+                p.end()
+            return image
         image, p = painted.canvas(W, H, detail)
         try:
             d = drawn.Drawn(W, H)
@@ -1196,16 +1213,28 @@ class CritterFacesSource(Source):
         self._looks: dict[Any, Look] = {}
         self._empty_sent = False
         self.status = "no filter on"
+        if not self.follows:
+            _LEADERS[source_id] = self
+
+    @property
+    def follows(self) -> str:
+        """The leaf this vertical twin follows ('' for a leaf of its own)."""
+        return str(self.settings.get("follows") or "")
 
     @property
     def size(self) -> tuple[int, int]:
-        return W, H
+        return (TALL_W, TALL_H) if self.follows else (W, H)
 
     def video_frame(self) -> np.ndarray | drawn.Drawn | None:
         from sprigcast.core import faces
 
         now = time.monotonic()
-        settings = {**self.defaults, **self.settings}
+        # a vertical twin wears what its leader wears, on its own canvas's faces. One whose leader is on no bloom
+        # (the plugin added only to a vertical bloom) goes by its own settings.
+        leader = _LEADERS.get(self.follows) if self.follows else None
+        own = self.settings if leader is None else leader.settings
+        settings = {**self.defaults, **own}
+        w, h = self.size
         name = on_now(settings, now)
         beauty, amount = beauty_of(settings)
         SEEN["at"] = now
@@ -1219,8 +1248,8 @@ class CritterFacesSource(Source):
         guest_on = str(settings.get("guest") or "")
         faces.want(1.5, now, detail=kind != "props" or bool(beauty) or name in REACTIONS + SHAPES
                    or (guest_on in NAMES and (kind_of(guest_on) != "props" or guest_on in REACTIONS + SHAPES)))
-        for key, face in _match(self._looks, faces.latest(now=now), W, H):
-            self._looks.setdefault(key, Look()).follow(face, now, W, H)
+        for key, face in _match(self._looks, faces.latest(now=now, tall=bool(self.follows)), w, h):
+            self._looks.setdefault(key, Look()).follow(face, now, w, h)
         for key in [k for k, look in self._looks.items() if now - look.seen > HOLD_S + FADE_S]:
             del self._looks[key]
         if not self._looks:
@@ -1237,11 +1266,11 @@ class CritterFacesSource(Source):
             self.status += f" ({dict(BEAUTY)[beauty]} needs a newer SprigCast engine)"
         self._empty_sent = False
         ARTWORK.tidy()
-        size = _n(self.settings, "size", 100, 60, 160) / 100
-        extras = bool(self.settings.get("extras", True))
-        d = drawn.Drawn(W, H)
+        size = _n(settings, "size", 100, 60, 160) / 100
+        extras = bool(settings.get("extras", True))
+        d = drawn.Drawn(w, h)
         if kind == "fruit":
-            behind_fruit(d, self._looks.values(), now, str(self.settings.get("background", "black")))
+            behind_fruit(d, self._looks.values(), now, str(settings.get("background", "black")))
         # a second face in view is a guest, and can wear a filter of their own (user 2026-12-24: "the more filters"). The
         # biggest face is the streamer's. Fruit covers the whole camera, so with fruit on everybody is fruit.
         guest = str(settings.get("guest") or "")
@@ -1255,7 +1284,7 @@ class CritterFacesSource(Source):
         if self._empty_sent:
             return None
         self._empty_sent = True
-        return painted.clear_frame(W, H)
+        return painted.clear_frame(*self.size)
 
 
 # Apps --------------------------------------------------------------------------------------------------------------
