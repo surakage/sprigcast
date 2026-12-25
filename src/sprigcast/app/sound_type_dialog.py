@@ -274,7 +274,6 @@ class SoundTypeDialog(CardDialog):
     def __init__(self, types: list[dict], sounds: list[tuple], current: str | None = None,
                  parent: QWidget | None = None, homes: dict[str, str] | None = None, add: bool = False):
         super().__init__("Types", parent, width=940)
-        self.add_close()
         self.types = [dict(t) for t in types]
         self.sounds = [(s[0], s[1], s[2], s[3] if len(s) > 3 else "") for s in sounds]
         self.was = {sid: kind for sid, _n, kind, _k in self.sounds}
@@ -387,6 +386,7 @@ class SoundTypeDialog(CardDialog):
             pill.clicked.connect(lambda on, sid=sid: self._tick(sid, on))
             self.ticks[sid] = pill
 
+        self.go_flat(("sound", "orange"))  # (0.8 flat, Hemlock 12-25)
         self.ok = self.add_buttons(tr("Save"))
         self.remove = QPushButton()
         self.remove.setStyleSheet(theme.REMOVE_PILL + PILL_SHAPE)

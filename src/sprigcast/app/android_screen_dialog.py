@@ -8,7 +8,7 @@ import time
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, combo
@@ -53,6 +53,7 @@ class AdbDownloadCard(CardDialog):
         self.progress.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding: 2px 4px;")
         self.progress.hide()
         box.addWidget(self.progress)
+        self.go_flat(("phone", "slate"))  # (0.8 flat, Hemlock 12-25)
         self.go = self.add_buttons(tr("Download"))
         self.go.clicked.disconnect()
         self.go.clicked.connect(self.start)
@@ -126,7 +127,6 @@ def download_adb(progress=None, cancelled=lambda: False) -> str:
 class AndroidScreenDialog(CardDialog):
     def __init__(self, settings: dict[str, Any], parent: QWidget | None = None, lister=None, grab=None):
         super().__init__(tr("Phone Screen"), parent, width=760)
-        self.add_close()
         from sprigcast.app.card import section
         from sprigcast.app.icons import icon
         from sprigcast.app.pick_rows import ComboRows, ComboSegments
@@ -220,6 +220,17 @@ class AndroidScreenDialog(CardDialog):
         left.addWidget(self.note)
         left.addStretch(1)
         right.addStretch(1)
+        self.go_flat(("phone", "green"))  # (0.8 flat, Hemlock 12-25)
+        # the two columns meet at one hairline; the how-to is plain words on the pane
+        columns.setContentsMargins(0, 0, 0, 0)
+        columns.setSpacing(0)
+        left.setSpacing(0)
+        right.setSpacing(0)
+        line = QFrame()
+        line.setFixedWidth(1)
+        line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        columns.insertWidget(1, line)
+        self.note.setStyleSheet(f"color: {theme.LABEL}; background: transparent; padding: 12px 20px 12px 24px;")
         self.add_buttons(tr("Save"))
         self._poll = QTimer(self, interval=150)
         self._poll.timeout.connect(self._fill)

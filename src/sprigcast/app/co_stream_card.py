@@ -123,7 +123,6 @@ class GuestLinkCard(CardDialog):
 
     def __init__(self, window, parent: QWidget | None = None, clock: Callable[[], float] = time.monotonic):
         super().__init__(tt("Guest Link"), parent or window, width=460)
-        self.add_close()
         self.window_ = window
         self.session = None
         self.reader: _Reader | None = None
@@ -225,6 +224,8 @@ class GuestLinkCard(CardDialog):
         line.addWidget(make)
         line.addStretch(1)
         co.addLayout(line)
+        self.go_flat(("people", "violet"))  # (0.8 flat, Hemlock 12-25)
+        self.add_buttons("Done", None, close=True)
 
         self._timer = QTimer(self)
         from sprigcast.app import guest
@@ -657,6 +658,7 @@ class CoStreamCard(CardDialog):
         self.error.setStyleSheet(pop_look.NOTE.replace(f"color: {theme.LABEL}", "color: #e5484d"))
         self.error.hide()
         self.body.addWidget(self.error)
+        self.go_flat(("people", "teal"))  # (0.8 flat, Hemlock 12-25)
         self.make = self.add_buttons("Make")
         self.make.clicked.disconnect()
         self.make.clicked.connect(self._make)

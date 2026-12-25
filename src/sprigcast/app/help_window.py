@@ -32,7 +32,6 @@ class HelpWindow(CardDialog):
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(tt("Search Help"), parent, width=860)
-        self.add_close()
         self.setModal(False)
         from sprigcast.app.sound_pickers import search_field
 
@@ -81,6 +80,27 @@ class HelpWindow(CardDialog):
         self.none.setWordWrap(True)
         self.none.hide()
         page.insertWidget(0, self.none)
+        # (0.8 flat, Hemlock 12-25) search under the head bar, results list on the left edge, the page on the pane
+        self.go_flat(("search", "blue"))
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        self.results.setStyleSheet(
+            f"QListWidget {{ background: transparent; border: none; border-right: 1px solid {theme.PANE_LINE};"
+            f" border-top: 1px solid {theme.PANE_LINE}; border-radius: 0px; padding: 0px; color: {theme.TEXT_BRIGHT}; }}"
+            f"QListWidget::item {{ border: none; border-bottom: 1px solid {theme.PANE_LINE}; border-radius: 0px;"
+            " padding: 10px 14px 10px 24px; margin: 0px; }"
+            f"QListWidget::item:hover {{ background: {theme.RAISED}; }}"
+            f"QListWidget::item:selected {{ background: {theme.pick_fill()}; color: {theme.PICK_TEXT}; }}" + theme.SCROLL_BARS)
+        frame.setStyleSheet(f"#{frame.objectName()} {{ background: transparent; border: none;"
+                            f" border-top: 1px solid {theme.PANE_LINE}; border-radius: 0px; }}")
+        self.search.setContentsMargins(0, 0, 0, 0)
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.removeWidget(self.search)
+        holder = QHBoxLayout()
+        holder.setContentsMargins(24, 12, 20, 12)
+        holder.addWidget(self.search)
+        self.body.insertLayout(0, holder)
+        self.add_buttons("Done", None, close=True)
         self._find()
         self.search.setFocus()
 
