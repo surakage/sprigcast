@@ -574,3 +574,43 @@ body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
 .moves .move-kind { flex: none; display: flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 800; }
 .moves .move-kind { width: 88px; }  /* one column, so the type badges line up down the list */
 .moves .move-kind img, .moves .move-kind i { flex: none; width: 16px; height: 16px; }
+
+/* a partner's battle side on its card, and a wild critter's types and health on the Catch page */
+.partner-side { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.partner-side > small { display: block; margin-top: 4px; }
+.chip.bond { color: var(--accent-text); }
+.stat-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0 2px; padding: 0; list-style: none; }
+.stat-row li { padding: 4px 2px; border: 1px solid var(--line); border-radius: 8px; text-align: center; }
+.stat-row li small { display: block; font-size: 10.5px; font-weight: 800; }
+.partner-side .moves li > span:first-child { flex: 1 1 auto; min-width: 0; }
+.hero > .types { margin-top: 8px; }
+.health { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.health .bar { flex: 1 1 auto; margin: 0; }
+.health b { flex: none; font-size: 12px; white-space: nowrap; }
+.hero .primary + small { display: block; margin-top: 6px; }
+
+/* a critter fight: the two sides with their health, and the viewer's moves as raised buttons (two a row) */
+.fighter { margin-top: 6px; }
+.fighter-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fighter-top span { min-width: 0; }
+.fighter-top span small { display: block; }
+.fighter-top span b { display: block; font-size: 18px; overflow-wrap: anywhere; }
+.fighter-top .chip.level { flex: none; margin: 0; }
+.fighter .types { margin-top: 4px; }
+.hero > .watch { display: block; margin-top: 10px; }
+.versus { margin: 10px 0 0; border-top: 1px solid var(--line); }
+.health .bar i.mid { background: #f2b53a; }
+.health .bar i.low { background: #e5534b; }
+.move-buttons { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.move-buttons .move { display: block; margin: 0; padding: 8px 6px; min-height: 56px; text-align: center; }
+.move-buttons .move b { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.move-buttons .move .move-kind { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; font-weight: 800; }
+.move-buttons .move .move-kind img { width: 16px; height: 16px; }
+.move-buttons .move.picked { outline: 3px solid var(--bright); outline-offset: -3px; }
+.hero > .first-throw { display: block; margin-top: 8px; font-weight: 800; color: var(--points-text); overflow-wrap: anywhere; }
+.swap { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.swap > small, .swap > b { display: block; margin-bottom: 4px; }
+.swap .move-buttons { margin: 6px 0; }
+.swap .move-buttons .move { min-height: 44px; }
+.partner-side .moves li .swap-in { flex: none; padding: 5px 12px; font-size: 12px; white-space: nowrap; }
+.swap .quiet-pill { padding: 6px 16px; font-size: 12px; }

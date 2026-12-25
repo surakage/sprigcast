@@ -33,14 +33,15 @@
 //   POST /v1/extras          body {"requests", "throws", "memes", "quotes"}: lists viewers pick from, at most 16 KB
 //   POST /v1/pictures        body {"throws": {"my:<name>": "data:image/...;base64,..."}}: small pictures of the
 //                            streamer's own Acorn Toss throwables (96 px, each at most 12 KB), at most 120 KB
-//   GET  /v1/link?channel=   (WebSocket) SprigCast's one link while it's live, instead of a call every few seconds
-//                            (user 2026-12-25 "lets fix it": polling took ~9,000 Worker calls a 4-hour stream).
-//                            First message {"type": "key", "key"} (never in the URL) -> {"type": "hello"}. Then
-//                            {"type": "post", "path": "/v1/snapshot" | any POST above, "body": <the same body>}
-//                            does what that call does (an error comes back as {"type": "error", "path", "error"});
+//   GET  /v1/link?channel=   (WebSocket, Authorization as above: checked before it's opened) SprigCast's one link
+//                            while it's live, instead of a call every few seconds (user 2026-12-25 "lets fix it":
+//                            polling took ~9,000 Worker calls a 4-hour stream). It hears {"type": "hello"}. Then
+//                            {"type": "posts", "items": [{"path": "/v1/snapshot" | any POST above, "body": <the same
+//                            body>}]} (one message a round) does what those calls do ({"type": "post", "path", "body"}
+//                            for one); an error comes back as {"type": "error", "path", "error"};
 //                            the room says {"type": "waiting"} when picks or acts wait, and SprigCast takes them
 //                            with GET /v1/picks. A "ping" is answered "pong" without waking the room. One link per
-//                            channel: a new one closes the old (4409); a wrong key closes it (4401).
+//                            channel: a new one closes the old (4409); unpairing or pairing again closes it (4401).
 // and live or not, when it changed:
 //   POST /v1/schedule        body {"next": <unix s>, "slots": [<unix s>], "label"}: Next Stream's times
 // From the extension (Authorization: Bearer <the viewer's extension JWT>, checked with the extension secret):
@@ -48,12 +49,13 @@
 //                            points ({"rank", "score", "points"}) and level when they shared their id
 //   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared);
 //                            {"num", "starter": true}: pick their starter critter, one of the snapshot's "starters"
-//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish" | "wheel" | "answer", ...}: a viewer's act
+//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish" | "wheel" | "answer" | "move" | "swap", ...}: a viewer's act
 //                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
 //                            "drawing" (Doodle Patch) also carries "picture", a data URL of the viewer's drawing (WebP
 //                            or PNG, at most MAX_DRAWING): kept under its own key, never in the act row, and taken
 //                            by SprigCast with GET /v1/drawing (or let go after DRAWING_KEEP_MS)
 //   GET  /v1/told            the answer to the viewer's last act ({"text", "at"} or null)
+//   GET  /v1/fight           the viewer's own critter fight now, for the move buttons ({"fight": {...} or null})
 //   GET  /v1/pictures        the streamer's own throwables' small pictures ({"throws": {...}}), unless Acorn Toss is hidden
 //
 // Kept per channel (one Durable Object each): the snapshot, what the streamer hides, what's on in their SprigCast, viewers' Twitch ids + names + caught critters,
@@ -63,7 +65,10 @@
 // Secrets: EXT_SECRET (the extension's base64 secret), EXT_CLIENT_ID, EXT_OWNER_ID (the developer's Twitch id).
 
 export const MAX_SNAPSHOT = 4096;
-export const MAX_LINK_MESSAGE = 192 * 1024;  // the biggest post (pictures, 120 KB) as JSON text, and some room
+export const MAX_LINK_MESSAGE = 512 * 1024;  // one round's posts (pictures 120 KB, points 64 KB, ...) as JSON text
+export const MAX_LINK_ITEMS = 16;
+export const MOVES_A_FIGHT = 40;  // move taps kept from one viewer in one fight
+export const FIGHT_KEPT_MS = 3600000;  // a viewer's fight row older than this is gone (no fight lasts an hour)
 export const MAX_KEEPERS = 5000;
 export const MAX_PICKS = 200;
 export const MAX_COMMANDS = 4096;
@@ -211,7 +216,7 @@ export function without(text, hide) {
   if (hide.includes("wheel_puzzle")) delete shown.wheel;
   if (hide.includes("pond_cast")) delete shown.pond;
   if (hide.includes("canopy_quiz")) delete shown.quiz;
-  if (hide.includes("chat_walkers")) delete shown.starters;
+  if (hide.includes("chat_walkers")) { delete shown.starters; delete shown.fight; }
   return JSON.stringify(shown);
 }
 
@@ -311,7 +316,8 @@ export class ChannelData {
   // Acorn Toss's part of each viewer (Pouch, medals, Stamp Card, Golden Acorns), one key each: {"p": [[item, n]],
   // "m": [[item, medal, throws]], "s": [in a row, goal, stamped today 0/1, a missed day to buy 0/1], "g": n}; null drops
   // Each viewer's partner critter (Starter Critters): {"key", "num", "glimmer", "level", "xp": [have, need], "next",
-  // "at"}, one key each; null drops it
+  // "at", "type", "stats": [Health, Power, Guard, Speed], "moves": [[name, type, kind, power]], "learned": the same for every move it unlocked, "bond", "touch"}, one
+  // key each; null drops it
   async mergePartners(viewers) {
     const puts = {};
     const drops = [];
@@ -324,9 +330,62 @@ export class ChannelData {
       if (!Array.isArray(row.xp) || row.xp.length !== 2 || !row.xp.every(count)) continue;
       puts[`partner:${id}`] = { key: row.key, num: row.num, glimmer: row.glimmer === true, level: row.level, xp: row.xp,
                                 next: word(row.next) ? row.next : null, at: count(row.at) ? row.at : null };
+      // its battle side (type, stats, the moves it knows, bond): only what has the right shape is kept
+      const kept = puts[`partner:${id}`];
+      if (typeof row.type === "string" && /^[A-Za-z]{1,12}( \/ [A-Za-z]{1,12})?$/.test(row.type)) kept.type = row.type;
+      if (Array.isArray(row.stats) && row.stats.length === 4 && row.stats.every(count)) kept.stats = row.stats;
+      if (Array.isArray(row.moves)) {
+        kept.moves = row.moves.slice(0, 6).filter((m) => Array.isArray(m) && m.length === 4 && word(m[0]) && word(m[1])
+                                                         && word(m[2]) && count(m[3]));
+      }
+      if (Array.isArray(row.learned)) {  // every move it has unlocked: the ones outside its four can be swapped in
+        kept.learned = row.learned.slice(0, 16).filter((m) => Array.isArray(m) && m.length === 4 && word(m[0]) && word(m[1])
+                                                              && word(m[2]) && count(m[3]));
+      }
+      if (count(row.bond)) kept.bond = row.bond;
+      if (word(row.touch)) kept.touch = row.touch;
     }
     if (drops.length) await this.storage.delete(drops);
     if (Object.keys(puts).length) await this.storage.put(puts);
+  }
+
+  // A viewer's critter fight (Chat Walkers' move buttons), one key each, with when it came: {"fight", "you" and "foe":
+  // {name, level, types}, "moves": [[name, type, kind, power]]}; null drops it. It's sent once a fight (no health, no
+  // turns: the stream shows those), and the page asks for it once a fight.
+  async mergeFights(viewers, now = Date.now()) {
+    const puts = {};
+    const drops = [];
+    const count = (n) => Number.isInteger(n) && n >= 0 && n <= 1e9;
+    const word = (w) => typeof w === "string" && /^[a-z0-9 '_-]{1,30}$/i.test(w);
+    const name = (w) => String(w || "").replace(/[\u0000-\u001f<>]/g, " ").trim().slice(0, 25);
+    const side = (f) => (f && typeof f === "object" && count(f.level)
+      ? { name: name(f.name), level: f.level, types: (Array.isArray(f.types) ? f.types : []).filter(word).slice(0, 2) } : null);
+    for (const [id, row] of Object.entries(viewers || {}).slice(0, 200)) {
+      if (!/^\d{1,20}$/.test(id)) continue;
+      if (row === null) { drops.push(`fight:${id}`); continue; }
+      if (!row || typeof row !== "object" || !/^[0-9-]{1,24}$/.test(String(row.fight))) continue;
+      const you = side(row.you);
+      const foe = side(row.foe);
+      const moves = (Array.isArray(row.moves) ? row.moves : []).slice(0, 4)
+        .filter((m) => Array.isArray(m) && m.length === 4 && word(m[0]) && word(m[1]) && word(m[2]) && count(m[3]));
+      if (!you || !foe || !moves.length) continue;
+      puts[`fight:${id}`] = { fight: String(row.fight), you, foe, moves, at: now };
+    }
+    if (drops.length) await this.storage.delete(drops);
+    if (Object.keys(puts).length) await this.storage.put(puts);
+  }
+
+  // The viewer's fight (one SprigCast never said was over, because it closed, goes after FIGHT_KEPT_MS)
+  async fight(userId, now = Date.now()) {
+    if ((await this.hidden()).includes("chat_walkers")) return null;
+    const row = await this.storage.get(`fight:${userId}`);
+    if (!row) return null;
+    if (now - row.at > FIGHT_KEPT_MS) {
+      await this.storage.delete(`fight:${userId}`);
+      return null;
+    }
+    const { at, ...shown } = row;
+    return shown;
   }
 
   // Pond Cast's part of each viewer, one key each: their fish Dex {"v": caught numbers as hex, "n", "of", "best": [number, cm]}
@@ -511,7 +570,7 @@ export class ChannelData {
     const part = kind === "boost" ? (BOOST_PARTS.includes(body.part) ? body.part : "")
       : { punish: "punishments", catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
           guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss", drawing: "doodle_patch",
-          wheel: "wheel_puzzle", answer: "canopy_quiz" }[kind];
+          wheel: "wheel_puzzle", answer: "canopy_quiz", move: "chat_walkers", swap: "chat_walkers" }[kind];
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
     const last = (await this.storage.get("actAt")) || {};
@@ -535,6 +594,9 @@ export class ChannelData {
         if (body.pouch === true) row.pouch = true;  // thrown from the Pouch
         if (body.note) row.note = short(body.note, 100);  // what Chimeling Says says
       }
+    } else if (kind === "catch" && body.partner === true) {  // Send Partner: their partner wears the wild critter down
+      if (bits) return "that one is free";
+      row.partner = true;
     } else if (kind === "punish") {  // a line off the Punish page for points (SprigCast checks the cost still fits)
       if (bits) return "that one is for points";
       row.id = Number(body.id);
@@ -601,6 +663,24 @@ export class ChannelData {
         row.text = short(body.text, 60);
         if (!row.text) return "type your answer";
       }
+    } else if (kind === "move") {  // a move button in a critter fight: free (SprigCast checks the fight and the move)
+      if (bits) return "that one is free";
+      row.round = short(body.round, 24).replace(/[^0-9-]/g, "");
+      row.move = short(body.move, 30);
+      if (!row.round || !/^[a-z0-9 '_-]{1,30}$/i.test(row.move)) return "pick a move";
+      // a fight has a few dozen turns: more taps than MOVES_A_FIGHT from one viewer aren't kept (calls are counted)
+      const taps = (await this.storage.get("moveTaps")) || {};
+      const [fight, n] = taps[userId] || ["", 0];
+      if (fight === row.round && n >= MOVES_A_FIGHT) return "that's plenty of moves for one fight: your critter picks the rest";
+      taps[userId] = [row.round, fight === row.round ? n + 1 : 1];
+      for (const id of Object.keys(taps).slice(0, -300)) delete taps[id];
+      await this.storage.put("moveTaps", taps);
+    } else if (kind === "swap") {  // a partner's move swapped for one it has unlocked: free (SprigCast checks both)
+      if (bits) return "that one is free";
+      row.out = short(body.out, 30);
+      row.in = short(body.in, 30);
+      const move = /^[a-z0-9 '_-]{1,30}$/i;
+      if (!move.test(row.out) || !move.test(row.in) || row.out === row.in) return "pick two moves";
     } else if (kind === "guess") {
       row.word = short(body.word, 20).toLowerCase().replace(/[^a-z]/g, "");
       if (!row.word) return "type a word";
@@ -736,7 +816,8 @@ export function appBody(path, text, channel) {
   if (path === "/v1/told") return { op: "told", body: { told: body.told || {} } };
   if (path === "/v1/points") {
     return { op: "points", body: { viewers: body.viewers || {}, levels: body.levels || {}, acorn: body.acorn || {},
-                                   pond: body.pond || {}, partners: body.partners || {}, quiz: body.quiz || {} } };
+                                   pond: body.pond || {}, partners: body.partners || {}, quiz: body.quiz || {},
+                                   fights: body.fights || {} } };
   }
   return { op: "journals", body: { keepers: body.keepers || {} } };
 }
@@ -766,13 +847,14 @@ export class Channel {
   async fetch(request) {
     const url = new URL(request.url);
     const op = url.pathname.split("/").pop();
-    if (op === "link") return this.link(url);
+    if (op === "link") return this.link(url);  // (the front door checked the key)
     const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
     return this.handle(op, body, Date.now());
   }
 
   async handle(op, body, now) {
     if (op === "set-key") {
+      for (const socket of this.links()) socket.close(4401, "paired again");  // the old key's link goes
       await this.data.setKey(body.key, now);
       await this.data.touch(now);
       await this.forgetLater(now);
@@ -821,6 +903,7 @@ export class Channel {
       await this.data.mergeAcorn(body.acorn);
       await this.data.mergePond(body.pond);
       await this.data.mergePartners(body.partners);
+      await this.data.mergeFights(body.fights, now);
       await this.data.mergeQuiz(body.quiz);
       return reply({ ok: true });
     }
@@ -847,6 +930,7 @@ export class Channel {
       await this.forgetLater(now);
       return reply({ ok: true });
     }
+    if (op === "fight") return reply({ fight: await this.data.fight(body.user, now) });
     if (op === "told") {
       if (body.user) return reply({ told: await this.data.told(body.user) });
       await this.data.setTold(body.told, now);
@@ -868,10 +952,20 @@ export class Channel {
 
   // SprigCast's link: one sleeping socket (hibernation), so a live stream isn't a call every few seconds -----------
 
-  link(url) {
+  // Only the front door comes here, once it checked SprigCast's key (no socket is ever taken without it)
+  async link(url) {
+    for (const old of this.links()) old.close(4409, "replaced");  // SprigCast came back (a restart, a new network)
     const [client, server] = Object.values(new WebSocketPair());
     this.state.acceptWebSocket(server, ["pc"]);
-    server.serializeAttachment({ channel: url.searchParams.get("channel") || "", ok: false });
+    server.serializeAttachment({ channel: url.searchParams.get("channel") || "", ok: true });
+    sendTo(server, { type: "hello" });
+    const now = Date.now();
+    await this.data.touch(now);
+    await this.forgetLater(now);
+    this.nudged = false;
+    const picks = (await this.state.storage.get("picks")) || [];
+    const acts = (await this.state.storage.get("acts")) || [];
+    if (picks.length || acts.length) this.nudge();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -903,35 +997,23 @@ export class Channel {
     if (!message || typeof message !== "object") return;
     const me = socket.deserializeAttachment() || {};
     if (!me.ok) {
-      if (message.type === "key" && await this.data.keyMatches(String(message.key || ""))) {
-        for (const old of this.links()) {  // SprigCast came back (a restart, a new network): the old link goes
-          if (old !== socket) old.close(4409, "replaced");
-        }
-        socket.serializeAttachment({ ...me, ok: true });
-        sendTo(socket, { type: "hello" });
-        const now = Date.now();
-        await this.data.touch(now);
-        await this.forgetLater(now);
-        this.nudged = false;
-        const picks = (await this.state.storage.get("picks")) || [];
-        const acts = (await this.state.storage.get("acts")) || [];
-        if (picks.length || acts.length) this.nudge();
-      } else {
-        sendTo(socket, { type: "error", error: "pair SprigCast with the extension again" });
-        socket.close(4401, "wrong key");
+      socket.close(4401, "not paired");
+      return;
+    }
+    const items = message.type === "posts" && Array.isArray(message.items) ? message.items.slice(0, MAX_LINK_ITEMS)
+      : message.type === "post" ? [message] : [];
+    for (const item of items) {
+      if (!item || typeof item !== "object") continue;
+      const path = String(item.path || "");
+      const body = typeof item.body === "string" ? item.body : JSON.stringify(item.body ?? {});
+      const asked = appBody(path, body, me.channel);
+      if (asked.error) {
+        sendTo(socket, { type: "error", path, error: asked.error, status: asked.status });
+        continue;
       }
-      return;
+      const answer = await this.handle(asked.op, asked.body, Date.now());
+      if (!answer.ok) sendTo(socket, { type: "error", path, status: answer.status });
     }
-    if (message.type !== "post") return;
-    const path = String(message.path || "");
-    const body = typeof message.body === "string" ? message.body : JSON.stringify(message.body ?? {});
-    const asked = appBody(path, body, me.channel);
-    if (asked.error) {
-      sendTo(socket, { type: "error", path, error: asked.error, status: asked.status });
-      return;
-    }
-    const answer = await this.handle(asked.op, asked.body, Date.now());
-    if (!answer.ok) sendTo(socket, { type: "error", path, status: answer.status });
   }
 
   async webSocketClose(socket) {
@@ -1049,11 +1131,11 @@ export default {
       return reply({ channel, key });
     }
 
-    if (path === "/v1/link") {  // SprigCast's link (WebSocket): its key comes in the first message
+    if (path === "/v1/link") {  // SprigCast's link (WebSocket), with its key in the Authorization header
       if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return reply({ error: "websocket only" }, 426);
-      const channel = new URL(request.url).searchParams.get("channel") || "";
-      if (!/^\d{1,20}$/.test(channel)) return reply({ error: "say which channel" }, 400);
-      return channelStub(env, channel).fetch(`https://do/link?channel=${channel}`, { headers: request.headers });
+      const who = await fromSprigCast(request, env);  // before anything is opened: no socket without the key
+      if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
+      return who.stub.fetch(`https://do/link?channel=${who.channel}`, { headers: request.headers });
     }
     const fromApp = ["/v1/snapshot", "/v1/journals", "/v1/picks", "/v1/commands", "/v1/points", "/v1/setup",
                      "/v1/extras", "/v1/schedule", "/v1/pictures"];
@@ -1081,12 +1163,13 @@ export default {
       const asked = appBody(path, await request.text(), who.channel);
       return asked.error ? reply({ error: asked.error }, asked.status) : ask(who.stub, asked.op, asked.body);
     }
-    if (path === "/v1/act" || path === "/v1/told") {
+    if (path === "/v1/act" || path === "/v1/told" || path === "/v1/fight") {
       const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
       if (!claims) return reply({ error: "not signed by Twitch" }, 401);
       if (!claims.user_id) return reply({ error: "share your Twitch ID first" }, 403);
       const stub = channelStub(env, claims.channel_id);
       if (path === "/v1/told") return ask(stub, "told", { user: claims.user_id });
+      if (path === "/v1/fight") return ask(stub, "fight", { user: claims.user_id });
       const text = await request.text();
       // never read past MAX_ACT_READ (the extension never sends that); a drawing too big for MAX_DRAWING goes
       // on to act(), so Bits already used for it end as a saved turn and are never lost here

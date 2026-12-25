@@ -82,17 +82,15 @@ async function paired() {
 }
 
 async function link(env, room, key) {
-  const answer = await call(env, "/v1/link?channel=42", { headers: { upgrade: "websocket" } });
-  assert.equal(answer.status, 101);
-  const socket = room.state.sockets[room.state.sockets.length - 1];
-  if (key !== undefined) await room.webSocketMessage(socket, JSON.stringify({ type: "key", key }));
-  return socket;
+  const answer = await call(env, "/v1/link?channel=42", { token: `42.${key}`, headers: { upgrade: "websocket" } });
+  if (answer.status !== 101) return answer;
+  return room.state.sockets[room.state.sockets.length - 1];
 }
 
 const post = (room, socket, path, body) =>
   room.webSocketMessage(socket, JSON.stringify({ type: "post", path, body }));
 
-test("the link proves its key first, then posts do what the calls do", async () => {
+test("the link is opened only with the key, then posts do what the calls do", async () => {
   const { env, key, room } = await paired();
   const socket = await link(env, room, key);
   assert.equal(socket.last().type, "hello");
@@ -104,36 +102,40 @@ test("the link proves its key first, then posts do what the calls do", async () 
   assert.equal(seen.snapshot.on[0], "critter_catch");
   await post(room, socket, "/v1/told", { told: { 7: "Your acorn flew!" } });
   assert.equal((await (await call(env, "/v1/told", { token: viewer })).json()).told.text, "Your acorn flew!");
+  await room.webSocketMessage(socket, JSON.stringify({ type: "posts", items: [
+    { path: "/v1/schedule", body: JSON.stringify({ next: 5, slots: [], label: "" }) },
+    { path: "/v1/points", body: JSON.stringify({ viewers: { 7: [1, 10, 10] } }) },
+  ] }));  // one message a round
+  assert.equal((await room.state.storage.get("schedule")).next, 5);
 });
 
 test("a wrong key, a big message and an unknown path are refused", async () => {
   const { env, room } = await paired();
-  const bad = await link(env, room, "nope");
-  assert.equal(bad.closed.code, 4401);
-  const { key } = await paired().then(async (p) => p);  // another channel's key never fits this one
-  const other = await link(env, room, key);
-  assert.equal(other.closed.code, 4401);
+  assert.equal((await link(env, room, "nope")).status, 401);
+  const { key } = await paired();  // another pairing's key never fits this one
+  assert.equal((await link(env, room, key)).status, 401);
+  assert.equal(room.state.sockets.length, 0);  // nothing was opened
   const fresh = await paired();
   const socket = await link(fresh.env, fresh.room, fresh.key);
   await post(fresh.room, socket, "/v1/snapshot", "x".repeat(MAX_SNAPSHOT + 1));
   assert.equal(socket.last().status, 413);
   await post(fresh.room, socket, "/v1/pair/finish", {});
   assert.equal(socket.last().status, 404);
-  await fresh.room.webSocketMessage(socket, "y".repeat(300 * 1024));
+  await fresh.room.webSocketMessage(socket, "y".repeat(600 * 1024));
   assert.equal(socket.closed.code, 1009);
   assert.equal((await call(fresh.env, "/v1/link?channel=42")).status, 426);
-  assert.equal((await call(fresh.env, "/v1/link?channel=abc", { headers: { upgrade: "websocket" } })).status, 400);
+  assert.equal((await call(fresh.env, "/v1/link", { headers: { upgrade: "websocket" } })).status, 401);
 });
 
-test("an unproven link can't post, and a new link replaces the old", async () => {
+test("a new link replaces the old, and pairing again closes it", async () => {
   const { env, key, room } = await paired();
-  const quiet = await link(env, room);
-  await post(room, quiet, "/v1/snapshot", "{}");
-  assert.equal(await room.state.storage.get("snapshot"), undefined);
   const first = await link(env, room, key);
   const second = await link(env, room, key);
   assert.equal(first.closed.code, 4409);
   assert.equal(second.closed, null);
+  assert.equal(second.sent[0].type, "hello");
+  await room.handle("set-key", { key: "a-new-key" }, Date.now());
+  assert.equal(second.closed.code, 4401);
 });
 
 test("a viewer's act says waiting once until SprigCast takes it; waiting acts are said on connect", async () => {

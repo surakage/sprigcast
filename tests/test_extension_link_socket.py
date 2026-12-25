@@ -25,11 +25,14 @@ class FakeSocket(QObject):
     def __init__(self):
         super().__init__()
         self.url = ""
+        self.headers = {}
         self.sent: list[str] = []
         self.code = 1000
 
-    def open(self, url):
-        self.url = url.toString()
+    def open(self, request):
+        self.url = request.url().toString()
+        names = [bytes(h.data()).decode() for h in request.rawHeaderList()]
+        self.headers = {name: bytes(request.rawHeader(name).data()).decode() for name in names}
 
     def sendTextMessage(self, text):
         self.sent.append(text)
@@ -79,13 +82,14 @@ def up(link):
     return socket
 
 
-def test_the_key_goes_in_the_first_message_never_the_url(link):
+def test_the_key_goes_in_the_header_never_the_url(link):
     link.keep_link(True)
     socket = link.made[-1]
     assert socket.url == "wss://extension.slothbloom.com/v1/link?channel=42"
     assert "secretkey" not in socket.url
+    assert socket.headers["authorization"] == "Bearer 42.secretkey"
     socket.connected.emit()
-    assert json.loads(socket.sent[0]) == {"type": "key", "key": "secretkey"}
+    assert socket.sent == []
     assert not link.link_up
     socket.say({"type": "hello"})
     assert link.link_up
@@ -97,14 +101,16 @@ def test_posts_go_over_the_link_and_nothing_is_called(link):
     link._send("42.secretkey", lambda: [("/v1/snapshot", b'{"on":[]}', "POST"),
                                         ("/v1/points", {"viewers": {"1": [1, 2, 3]}}, "POST")])
     QCoreApplication.processEvents()
-    posts = [json.loads(t) for t in socket.sent if t.startswith("{") and '"post"' in t]
+    sent = [json.loads(t) for t in socket.sent if t.startswith("{")]
+    assert len(sent) == 1 and sent[0]["type"] == "posts"  # one message for the round
+    posts = sent[0]["items"]
     assert [p["path"] for p in posts] == ["/v1/snapshot", "/v1/points"]
     assert posts[0]["body"] == '{"on":[]}'
     assert json.loads(posts[1]["body"]) == {"viewers": {"1": [1, 2, 3]}}
     assert link.calls == []
     link.tell({"7": "Your acorn flew!"})
     QCoreApplication.processEvents()
-    assert json.loads(socket.sent[-1])["path"] == "/v1/told"
+    assert json.loads(socket.sent[-1])["items"][0]["path"] == "/v1/told"
     assert link.calls == []
 
 

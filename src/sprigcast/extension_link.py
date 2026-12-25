@@ -213,6 +213,7 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
     for key, kind in (("punish", "punishments"), ("stream", "break_guard"), ("catch", "critter_catch"),
                       ("bloom", "word_bloom"), ("storm", "acorn_toss"), ("bingo", "critter_bingo"),
                       ("acorn", "acorn_toss"), ("pond", "pond_cast"), ("starters", "chat_walkers"),
+                      ("fight", "chat_walkers"),
                       ("draw", "doodle_patch"), ("wheel", "wheel_puzzle"), ("quiz", "canopy_quiz")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
@@ -238,7 +239,42 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
 
 
 POND_PER_ROUND = 200
+PARTNERS_ROUND_BYTES = 48 * 1024  # of partner cards in one call (the helper takes 64 KB; the rest go next round)
 PARTNERS_EVERY_S = 15.0  # a partner's XP moves with every chat line: its bar is sent this often at most
+
+
+FIGHTERS_SHOWN = 60  # at most this many Twitch viewers get move buttons in one fight (a huge royale's rest use chat)
+
+
+def fight_views(now: float) -> dict[str, dict]:
+    """{Twitch id: that viewer's fight (walker_arena.fight_view, only what stays the same for the whole fight: who,
+    against whom, and the moves to pick from)} for each whose critter is fighting. On the UI thread only: the arena
+    isn't thread-safe. Health and turns aren't sent: they change every second or two, the link is seconds behind,
+    and the stream shows them. So a row goes once a fight, and a tap means "my critter's next move"."""
+    from sprigcast import walker_arena
+
+    arena = walker_arena.ARENA
+    out: dict[str, dict] = {}
+    for bout in list(getattr(arena, "bouts", None) or []):
+        for key in (bout.get("a"), bout.get("b")):
+            place, _, uid = str(key or "").partition(":")
+            if place != "twitch" or not uid.isdigit() or uid in out or len(out) >= FIGHTERS_SHOWN:
+                continue
+            view = walker_arena.fight_view(arena, str(key), now)
+            if view is None:
+                continue
+            fight = str(view.get("fight") or str(view.get("round", "")).rsplit("-", 1)[0])[:24]
+            out[uid] = {"fight": fight, "you": _fighter(view.get("you")), "foe": _fighter(view.get("foe")),
+                        "moves": [[str(m.get("name", ""))[:30], str(m.get("type", "Plain"))[:12],
+                                   str(m.get("kind", "strike"))[:12], int(m.get("power") or 0)]
+                                  for m in (view.get("moves") or [])[:4]]}
+    return out
+
+
+def _fighter(side: Any) -> dict:
+    side = side if isinstance(side, dict) else {}
+    return {"name": str(side.get("name", ""))[:25], "level": int(side.get("level") or 0),
+            "types": [str(t)[:12] for t in (side.get("types") or [])[:2]]}
 
 
 def partner_views() -> dict[str, dict]:
@@ -464,6 +500,7 @@ class Link:
         self._last_quiz: dict[str, list[int]] = {}  # each viewer's Canopy Quiz place as last sent
         self._last_partners: dict[str, dict] = {}  # each viewer's partner critter as last sent (Starter Critters)
         self._partners_at = float("-inf")
+        self._last_fights: dict[str, dict] = {}  # each fighting viewer's fight as last sent (move buttons)
         self._last_commands = ""
         self._last_ranks: dict[str, list[int]] = {}
         self._last_levels: dict[str, list[int]] = {}
@@ -610,14 +647,22 @@ class Link:
         """The helper says viewers did something: taken on the next round (look() runs every few seconds)."""
         self._waiting = True
 
-    def _link_post(self, path: str, body: Any) -> bool:
-        """A post over the link, if it's up (any thread): True when it went that way."""
+    def _link_post(self, path: str, body: Any, into: list | None = None) -> bool:
+        """A post over the link, if it's up (any thread): True when it goes that way. With `into`, it's kept there
+        and the round sends them all in one message."""
         link = self.link
         if not (self.link_up and link is not None and path in LINK_POSTS):
             return False
         text = body.decode() if isinstance(body, bytes) else json.dumps(body, separators=(",", ":"))
-        link.post(path, text)
+        if into is None:
+            link.post([(path, text)])
+        else:
+            into.append((path, text))
         return True
+
+    def partners_soon(self) -> None:
+        """A viewer's partner just changed by their own tap: it goes with the next round, not in PARTNERS_EVERY_S."""
+        self._partners_at = float("-inf")
 
     def schedule_due(self, now: float) -> bool:
         return "/v1/schedule" not in self._missing and now - self._schedule_at >= SETUP_EVERY_S
@@ -717,11 +762,24 @@ class Link:
                     views = partner_views()
                 except Exception:  # noqa: BLE001 (the record changed under us: the next round reads it again)
                     views = self._last_partners
-                changed = dict(list((uid, row) for uid, row in views.items()
-                                    if self._last_partners.get(uid) != row)[:POND_PER_ROUND])
+                changed, size = {}, 0  # a card with its moves is up to 800 bytes: a round's rows fit one call
+                for uid, row in views.items():
+                    if self._last_partners.get(uid) == row:
+                        continue
+                    size += len(json.dumps(row, separators=(",", ":"))) + len(uid) + 4
+                    if size > PARTNERS_ROUND_BYTES or len(changed) >= POND_PER_ROUND:
+                        break
+                    changed[uid] = row
                 if changed:
                     self._last_partners = {**self._last_partners, **changed}
                     jobs.append(("/v1/points", {"viewers": {}, "partners": changed}, "POST"))
+            fights = (live or {}).get("fights")
+            if fights is not None:  # each fighting viewer's own fight (move buttons); None once it's over
+                changed = {uid: row for uid, row in fights.items() if self._last_fights.get(uid) != row}
+                changed.update({uid: None for uid in self._last_fights if uid not in fights})
+                if changed:
+                    self._last_fights = dict(fights)
+                    jobs.append(("/v1/points", {"viewers": {}, "fights": changed}, "POST"))
             quiz = (live or {}).get("quiz_viewers")
             if quiz is not None:  # Canopy Quiz: each Twitch viewer's own place this game and this month
                 changed = self._changed(quiz, self._last_quiz, [0] * 4, RANKS_PER_ROUND)
@@ -784,6 +842,7 @@ class Link:
         self._last_pond = {}
         self._last_quiz = {}
         self._last_partners, self._partners_at = {}, float("-inf")
+        self._last_fights = {}
         from sprigcast import acorn_extras
 
         acorn_extras.mark_all()
@@ -795,11 +854,12 @@ class Link:
 
     def _send(self, auth: str, jobs) -> None:
         """On the helper thread, holding _busy: jobs() made and sent, and what the helper said kept in `status`."""
+        linked: list[tuple[str, str]] = []  # this round's posts over the link: one message
         try:
             for path, body, method in jobs():
                 if path in self._missing:
                     continue
-                if method == "POST" and self._link_post(path, body):
+                if method == "POST" and self._link_post(path, body, linked):
                     continue
                 try:
                     answer = _post(path, auth, body, method)
@@ -835,6 +895,8 @@ class Link:
                         with self._acts_lock:
                             self.acts.extend(acts)
                             del self.acts[:-300]
+            if linked and self.link is not None:
+                self.link.post(linked)
             self.status = "connected" if not self._missing - {"/v1/setup"} else \
                 "connected (the extension's helper needs an update for the Chat Bot's commands and points)"
         except urllib.error.HTTPError as exc:
@@ -947,8 +1009,9 @@ def _link_url(auth: str) -> str:
 
 
 class LinkSocket:
-    """The link's one WebSocket (UI thread): key first, then posts; a ping every LINK_PING_S; again with a growing,
-    jittered wait when it drops. Posts may come from the helper thread: they're handed to the UI thread."""
+    """The link's one WebSocket (UI thread): opened with the key in its Authorization header (never the URL), then a
+    round's posts in one message; a ping every LINK_PING_S; again with a growing, jittered wait when it drops. Posts
+    may come from the helper thread: they're handed to the UI thread."""
 
     def __init__(self, owner: Link, factory=None):
         from PySide6.QtCore import QObject, QTimer, Signal
@@ -987,6 +1050,7 @@ class LinkSocket:
 
             socket = QWebSocket()
         from PySide6.QtCore import QUrl
+        from PySide6.QtNetwork import QNetworkRequest
 
         self.socket = socket
         self._hello = False
@@ -994,12 +1058,14 @@ class LinkSocket:
         socket.connected.connect(lambda s=socket: self._connected(s))
         socket.disconnected.connect(lambda s=socket: self._closed(s))
         socket.textMessageReceived.connect(lambda text, s=socket: self._text(s, text))
-        socket.open(QUrl(_link_url(self.owner.auth())))
+        auth = self.owner.auth()
+        request = QNetworkRequest(QUrl(_link_url(auth)))
+        request.setRawHeader(b"Authorization", f"Bearer {auth}".encode())
+        request.setRawHeader(b"User-Agent", b"SprigCast")
+        socket.open(request)
 
     def _connected(self, socket) -> None:
         if socket is self.socket:
-            key = self.owner.auth().split(".", 1)[-1]
-            socket.sendTextMessage(json.dumps({"type": "key", "key": key}))  # first: never in the URL
             self._heard_at = time.monotonic()
             self._ping.start()
 
@@ -1052,8 +1118,10 @@ class LinkSocket:
             return
         socket.sendTextMessage("ping")
 
-    def post(self, path: str, text: str) -> None:
-        self._relay.out.emit(json.dumps({"type": "post", "path": path, "body": text}, separators=(",", ":")))
+    def post(self, items: list[tuple[str, str]]) -> None:
+        """(path, body text) pairs, sent in one message (any thread)."""
+        message = {"type": "posts", "items": [{"path": path, "body": text} for path, text in items]}
+        self._relay.out.emit(json.dumps(message, separators=(",", ":")))
 
     def _send_text(self, text: str) -> None:
         if self.socket is not None and self._hello:
@@ -1117,6 +1185,15 @@ def live_parts(found: dict[str, dict]) -> dict:
             picks = list(g.picks)
         cost = int(settings.get("raid_pick_cost", 500) or 500) if settings.get("viewer_raid_picks", False) else None
         out["stream"] = stream_view(guard, picks, cost, now_mono, now_wall)
+    if "chat_walkers" in found:  # whose critters are fighting now: their pages show move buttons
+        try:
+            out["fights"] = fight_views(now_mono)
+        except Exception:  # noqa: BLE001 (a fight changed shape under us: the next round reads it again)
+            log.info("twitch extension: the fights couldn't be read", exc_info=True)
+            out["fights"] = {}
+        if out["fights"]:
+            # in the snapshot: only these pages ask for their fight, once each time its id changes
+            out["fight"] = {"id": next(iter(out["fights"].values()))["fight"], "in": sorted(out["fights"])}
     if "critter_catch" in found and (c := _loaded("critter_catch")) is not None:
         settings = {**c.CritterCatchSource.defaults, **found["critter_catch"]}
         if settings.get("extension_button", True) and (view := c.extension_view(now_mono, now_wall, settings)) is not None:
