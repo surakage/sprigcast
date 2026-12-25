@@ -500,6 +500,8 @@ class FitScroll(QScrollArea):
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if watched is self.widget() and event.type() in (QEvent.Type.LayoutRequest, QEvent.Type.Resize):
             self._needed = None  # what's in it changed: measured again when next asked
+            if self.hosted and event.type() == QEvent.Type.LayoutRequest:
+                QTimer.singleShot(0, self, self._fit_hosted)
             self.updateGeometry()
             if not self._refit_queued:
                 self._refit_queued = True
@@ -512,6 +514,25 @@ class FitScroll(QScrollArea):
     def resizeEvent(self, event) -> None:  # noqa: N802
         self._needed = None
         super().resizeEvent(event)
+        if self.hosted:
+            self._fit_hosted()
+
+    def _fit_hosted(self) -> None:
+        """(Hemlock 12-25) hosted in a page: what's in it fills the room and scrolls only below its true minimum.
+        A resizable scroll area lays its widget out at the widget's height-for-width (its wrapped words at their
+        tallest), so Chat > Commands scrolled 33 px with room to spare and its editor had two scroll bars."""
+        inner = self.widget()
+        if inner is None:
+            return
+        if self.widgetResizable():
+            self.setWidgetResizable(False)
+        room = self.viewport().size()
+        inner.resize(room.width(), max(room.height(), inner.minimumSizeHint().height()))
+
+    def viewportEvent(self, event) -> bool:  # noqa: N802
+        if self.hosted and event.type() == QEvent.Type.Resize:  # a scroll bar coming or going changes the width
+            QTimer.singleShot(0, self, self._fit_hosted)
+        return super().viewportEvent(event)
 
     def _need(self) -> int:
         """The height that shows everything at the width the pop-up has (no scroll bar taking any of it). Kept
