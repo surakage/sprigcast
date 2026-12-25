@@ -2044,6 +2044,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         _draw_health(p, min(cx, W - ART / 2), min(TALL - ART * 0.98 + lift, top - ART * 0.02) - health_h, health_h,
                      min(1.0, float(card[7]) + pose.health_more), card[9] if len(card) > 9 else (), pose.health)
     # The name plate above the critter (Name and Timer): its name, a chip (rarity and type), the time left
+    plate_left = float(W)  # a partner's pill keeps to the left of the name plate
     if pose.plate > 0.01:
         p.save()
         p.setOpacity(pose.plate)
@@ -2060,7 +2061,8 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         name_base = chip_top - gap - nm.descent()
         _shadowed(p, mid - nm.horizontalAdvance(name) / 2, name_base, name, name_font, "#ffffff", 2)
         cw = cm.horizontalAdvance(chip_text) + 22
-        box = QRectF(mid - cw / 2, chip_top, cw, chip_h)
+        box = QRectF(min(mid - cw / 2, W - 4 - cw), chip_top, cw, chip_h)  # a long one (two types, a level) stays in
+        plate_left = min(box.left(), mid - nm.horizontalAdvance(name) / 2)
         p.setPen(QPen(QColor(255, 255, 255, 46), 1))
         p.setBrush(QColor(10, 18, 13, 209))
         p.drawRoundedRect(box, chip_h / 2, chip_h / 2)
@@ -2090,6 +2092,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
             if health_h and pose.health > 0.01:
                 badges = len(card[9]) if len(card) > 9 else 0
                 edge = min(cx, W - ART / 2) - (ART * 0.6 + badges * (health_h * 2.2 + 4)) / 2 - 10
+            edge = min(edge, plate_left - 10)
             box.moveTo(max(W - FIELD_W, min(edge - kw, pose.keeper_over[0] - kw / 2)),
                        max(2.0, pose.keeper_over[1] - _KEEPER_H))
         p.setPen(QPen(QColor(255, 255, 255, 46), 1))
