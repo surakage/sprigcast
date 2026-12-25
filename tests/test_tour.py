@@ -306,3 +306,84 @@ def test_the_card_keeps_off_a_tall_plugins_list(window):
     assert t.opened and not any(card.intersects(m.geometry()) for m in t.opened)
     assert t.card.width() >= t.card.least_width()
     t.end()
+
+
+def test_every_stop_still_finds_what_it_points_at(window):
+    """(user 2026-12-25 "automatically update pip to match anything that changes and locations") a UI change that
+    moves, renames or takes away what a stop lights up, the menus it draws open, the entries it rings, the Settings
+    page or the Tools window page it is said on fails here, so the tour is updated in the same change and ships
+    right with every build. A stop that only finds its spot once something is set up is set up first."""
+    from sprigcast.app import tour
+    from sprigcast.app.chat_window import PAGES as CHAT_PAGES
+    from sprigcast.app.settings_window import TABS
+    from sprigcast.app.sound_window import SoundWindow
+
+    pages = {"chat_bot": {p[0] for p in CHAT_PAGES if isinstance(p, tuple)}, "rewards": {""},
+             "sound": {p[0] for p in SoundWindow.PAGES if isinstance(p, tuple)}}
+    stops = tour.stops()
+    t = tour.Tour(window, stops)
+    missing = []
+    for at, stop in enumerate(stops):
+        name = f"{at + 1} {stop.title}"
+        if stop.settings is not None:
+            if stop.settings.partition("/")[0] not in TABS:
+                missing.append(f"{name}: no Settings page {stop.settings!r}")
+            continue
+        if stop.inside is not None:
+            kind, _, page = stop.inside.partition("/")
+            if kind not in tour.TOOL_WINDOWS or page not in pages.get(kind, set()):
+                missing.append(f"{name}: no Tools window page {stop.inside!r}")
+            continue
+        t._go(at)
+        _settle()
+        if stop.target is not None and stop.target(t) is None:
+            missing.append(f"{name}: nothing to light up")
+        if stop.opens is not None:
+            opens = stop.opens(t)
+            pictures = tour._menu_path(opens, stop.path, stop.ring) if opens is not None else []
+            if len(pictures) != len(stop.path) + 1:
+                missing.append(f"{name}: the way through {stop.path!r} isn't in the menu any more")
+                continue
+            menu = opens.menu
+            for step in stop.path:
+                menu = next(a.menu() for a in menu.actions() if a.menu() is not None
+                            and tour._plain(a.text()) == tour._plain(tour.tr(step)))
+            there = {tour._plain(a.text()) for a in menu.actions() if a.text()}
+            for entry in stop.ring:
+                if tour._plain(tour.tr(entry)) not in there:
+                    missing.append(f"{name}: {entry!r} isn't in the menu")
+    t.end()
+    assert not missing, "Pip's tour points at things that moved; update src/sprigcast/app/tour.py:\n" + "\n".join(missing)
+
+
+def test_a_click_takes_the_drawn_menus_away_and_plain_stops_keep_clicks(window):
+    """(Lichen, 0.7 build 4) clicks went through the dimmed window, and the menus the tour drew stayed over the
+    next tab. On a plain stop only the lit spot takes clicks; a click outside Pip's card takes drawn menus away."""
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import tour
+
+    stops = tour.stops()
+    t = tour.Tour(window, stops)
+    t._go([s.title for s in stops].index("Go live"))
+    _settle()
+    assert not t.shade.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    hole = t.shade.hole
+    assert t.shade.mask().contains(hole.topLeft() + (hole.bottomRight() - hole.topLeft()) / 2) is False
+    assert t.shade.mask().contains(window.rect().bottomLeft() + type(hole.topLeft())(4, -4))
+    t._go([s.title for s in stops].index("Tools"))
+    _settle()
+    if not t.opened:  # a Mac's own menu bar: nothing drawn here
+        t.end()
+        return
+    press = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(5, 5), QPointF(5, 5), Qt.MouseButton.LeftButton,
+                        Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(window, press)
+    _settle()
+    assert t.opened == []
+    t._go([s.title for s in stops].index("Make a bloom"))  # a try-it stop: clicks go through
+    _settle()
+    assert t.shade.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    t.end()
