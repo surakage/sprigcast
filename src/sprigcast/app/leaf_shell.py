@@ -425,6 +425,24 @@ class LeafShell:
         units_outside(self.holder)
         self.left_box.addStretch(1)  # the picture and Name at the top of the well
         self.dialog.body.addWidget(self.holder, 1)
+        self.drop_leftovers()
+
+    def drop_leftovers(self) -> None:
+        """The old shape's cards and titles whose rows moved into the shell stay children of the body, laid out
+        nowhere (the size check found them at 0,0 640x480): hidden, so nothing shows outside its place."""
+        from PySide6.QtCore import QTimer
+
+        def drop():
+            body = self.dialog.body
+            holder = body.parentWidget()
+            if holder is None:
+                return
+            for child in holder.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
+                if child is not self.holder and _layout_holding(body, child) is None and not child.isWindow():
+                    child.hide()
+
+        drop()
+        QTimer.singleShot(0, self.dialog, drop)  # and any a dialog drops after building its shell
 
     def _fold(self, on: bool, save: bool = True) -> None:
         self.more.setVisible(on)
