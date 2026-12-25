@@ -1216,7 +1216,13 @@ def test_sending_a_partner_needs_one_a_wild_critter_and_the_setting(cc, team):
     assert 0 < card[7] < 1 and card[8] is True and card[9] == ("Moss",)
     view = cc.extension_view(402.5, 0.0, s)
     assert view["types"] == ["Moss"] and view["health"] == [cc.STATE.visit.health, cc.STATE.visit.health_max]
-    assert "catching its breath" in cc.extension_help(s, "twitch:1", "Fern", 403.0)
+    assert cc.extension_help(s, "twitch:1", "Fern", 403.0) == "Cinderpup is catching its breath."
+    assert cc.extension_help(s, "twitch:9", "Juniper", 403.0) == "Pick a partner critter first."
+    struck = cc.extension_help(s, "twitch:2", "Pal", 403.0)
+    assert struck.startswith("Moplet struck") and len(struck) <= 60
+    longest = max(len(cc.community.words(line, partner="Glimmer Thunderquill", health=100))
+                  for line in (*cc.HELP_SAYS.values(), cc.HELP_SAYS_BACK))
+    assert longest <= 60  # (Heather) one toast in the extension's panel
     assert "health" not in cc.extension_view(402.5, 0.0, {**s, "partner_help": False})
 
 

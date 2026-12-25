@@ -823,9 +823,23 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
     return out
 
 
+HELP_SAYS = {"helped": "{partner} struck! It's at {health}% health.", "worn": "It's worn out! Baskets work twice as well.",
+             "none": "No critter is out right now.", "off": "Partners aren't helping on this stream.",
+             "no partner": "Pick a partner critter first.", "out": "{partner} sits out this visit.",
+             "cooldown": "{partner} is catching its breath."}  # (Heather) each fits one toast: under 60 characters
+HELP_SAYS_BACK = "{partner} struck and was hit back! {health}% health."
+
+
 def extension_help(settings: dict[str, Any], key: str, name: str, now: float | None = None) -> str:
-    """The extension's Send Partner button (free: Bits never buy a stronger critter): what to tell the viewer."""
-    return send_partner(settings, key, name, time.monotonic() if now is None else now, quiet=True)[1]
+    """The extension's Send Partner button (free: Bits never buy a stronger critter): a short line for the viewer."""
+    result, text = send_partner(settings, key, name, time.monotonic() if now is None else now, quiet=True)
+    got, visit = partners.PARTNERS.partner(key), STATE.visit
+    partner = partners.name_of(got[0], got[1]) if got else "Your partner"
+    health = max(1, round(100 * visit.health / visit.health_max)) if visit is not None and visit.health_max else 0
+    if result in ("helped", "worn") and visit is not None and key in visit.out:
+        return community.words(HELP_SAYS["out"], partner=partner)[:60]
+    line = HELP_SAYS_BACK if result == "helped" and "hit back" in text else HELP_SAYS.get(result, "Something went wrong.")
+    return community.words(line, partner=partner, health=health)[:60]
 
 
 EXTENSION_SAYS = {"caught": "You caught it! It's in your Field Journal.", "missed": "It broke out of your Basket! Try again.",
