@@ -22,6 +22,9 @@ def cw(tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
+    from sprigcast.app import lowend
+
+    monkeypatch.setattr(lowend, "weak_now", list)  # (a 4-thread test runner would count as weak)
     plugin = next(p for p in plugin_store.catalog() if p.id == "chat_walkers")
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     module = sys.modules["sprigcast_plugin_chat_walkers"]
@@ -1008,6 +1011,23 @@ def test_critters_links_the_guide_without_a_walker(cw, monkeypatch):
     monkeypatch.setattr(cw, "_chat_live", lambda: False)
     cw.heard(crowd, "twitch:3", "Pal", "!critters", 0.0, s)
     assert len(cw.said) == 1  # off air: nothing in chat
+
+
+def test_a_weak_pc_starts_with_fewer_walkers_at_15_pictures_a_second(cw, monkeypatch):
+    assert cw.ChatWalkersSource.defaults["most_walkers"] == 25 and cw.frame_rate(True) == 30 and cw.frame_rate(False) == 20
+    from sprigcast.app import lowend
+
+    monkeypatch.setattr(lowend, "weak_now", lambda: ["4 CPU threads"])
+    assert cw.weak_pc()
+    monkeypatch.setattr(cw, "WEAK", [True])
+    assert cw.frame_rate(True) == cw.frame_rate(False) == cw.WEAK_FPS == 15
+    crowd, rnd = cw.Crowd(), random.Random(1)
+    for i in range(14):
+        crowd.come(f"t:{i}", f"V{i}", float(i), {"starters": False}, rnd)  # (no Most Walkers saved: a weak PC's own default)
+    assert len(crowd.walkers) == cw.WEAK_MOST == 10
+    for i in range(14, 20):
+        crowd.come(f"t:{i}", f"V{i}", float(i), {"starters": False, "most_walkers": 25}, rnd)  # the streamer raised it
+    assert len(crowd.walkers) == 16
 
 
 def test_the_starter_line_is_left_to_the_chat_bots_welcome(cw):

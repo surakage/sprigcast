@@ -4210,6 +4210,8 @@ _OWN_EVENT_HEADS = {
 # (control_server soon). An app reconnecting 23 times a minute to ask record.status started a full look
 # (every source's settings written out as JSON) each time (PC native run, 2026-11-17).
 LOOKING_SUFFIXES = (".list", ".get", ".status", ".info", ".actions", ".stats", ".current", ".kinds", ".protocol")
+LOOKING = frozenset({"crittercatch.keepers", "crittercatch.keeper", "crittercatch.critter", "crittercatch.guide",
+                     "crittercatch.picture"})  # the phone asks for a picture of each of the 151 the first time
 
 
 def actions_in(message: Any) -> list[str]:
@@ -4231,7 +4233,7 @@ def may_change(message: Any) -> bool:
     name = message.get("do")
     if name is None:
         return False
-    return not (isinstance(name, str) and name.endswith(LOOKING_SUFFIXES))
+    return not (isinstance(name, str) and (name.endswith(LOOKING_SUFFIXES) or name in LOOKING))
 
 
 @dataclass

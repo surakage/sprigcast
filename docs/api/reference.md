@@ -55,7 +55,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Chat Word Counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Critter Bingo](#critter-bingo)**: [`bingo.call`](#bingocall), [`bingo.get`](#bingoget), [`bingo.mark`](#bingomark), [`bingo.start`](#bingostart), [`bingo.stop`](#bingostop)
-  - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.recap`](#crittercatchrecap), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
+  - **[Critter Catch](#critter-catch)**: [`crittercatch.critter`](#crittercatchcritter), [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.guide`](#crittercatchguide), [`crittercatch.keeper`](#crittercatchkeeper), [`crittercatch.keepers`](#crittercatchkeepers), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.picture`](#crittercatchpicture), [`crittercatch.recap`](#crittercatchrecap), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
   - **[Critter Faces](#critter-faces)**: [`faces.off`](#facesoff), [`faces.wear`](#faceswear)
   - **[Critter Memes](#critter-memes)**: [`memes.show`](#memesshow), [`memes.skip`](#memesskip)
   - **[Death Count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
@@ -3215,6 +3215,24 @@ End the game of Critter Bingo.
 
 ### Critter Catch
 
+#### `crittercatch.critter`
+
+How many Keepers have caught a critter, and the first few of them.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `num` | yes | integer, 1 to 151 | the critter's number, 1 to 151 |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `number` | integer | as asked |
+| `count` | integer | how many Keepers have it |
+| `keepers` | array | the first six, as crittercatch.keepers, with caughtLevel (0: not known) |
+
+```json
+{"id": "1", "do": "crittercatch.critter", "num": 1}
+```
+
 #### `crittercatch.end`
 
 The critter on screen wanders off.
@@ -3227,8 +3245,79 @@ The critter on screen wanders off.
 
 The critter on screen, when the next one comes and this month's top Keepers. *(looks only)*
 
+| Answer | Type | About |
+| --- | --- | --- |
+| `critter` | ['object', 'null'] | {name, number, rarity, glimmer, level, secondsLeft, caughtBy, types, health}: health 0 to 1; null when none is on screen |
+| `paused` | boolean | no visits until resumed |
+| `nextInSeconds` | ['integer', 'null'] | until the next visit; null when none is planned |
+| `top` | array | {name, caught}: this month's top three Keepers |
+| `keepers` | integer | how many Keepers have a Field Journal |
+| `live` | boolean | visits come by themselves |
+| `visits` | integer | critters that visited this stream |
+| `caught` | integer | catches this stream |
+| `glimmers` | integer | Glimmers caught this stream |
+
 ```json
 {"id": "1", "do": "crittercatch.get"}
+```
+
+#### `crittercatch.guide`
+
+The critter guide: all 151 with their facts. It never changes while SprigCast is open, so ask once and keep it.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `critters` | array | {number, name, rarity, types, stage, entry, kind, home, snack, strong, weak, growsFrom, growsInto, growsAt}, in number order |
+| `pictures` | string | changes when any crittercatch.picture does |
+
+```json
+{"id": "1", "do": "crittercatch.guide"}
+```
+
+#### `crittercatch.keeper`
+
+One Keeper's Field Journal and partner critter.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `keeperId` | yes | string | from crittercatch.keepers |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `keeperId` | string | as asked |
+| `keeper` | string | the viewer's name |
+| `place` | string | twitch, youtube, kick or tiktok |
+| `caught` | integer | different critters caught |
+| `glimmers` | integer | different Glimmers caught |
+| `month` | integer | catches this month |
+| `title` | string | their Keeper title (empty: none yet) |
+| `partner` | ['object', 'null'] | {number, glimmer, level, xp, xpNeeded, growsAt}: growsAt is null when it's full grown; null when they have no partner |
+| `numbers` | array | the numbers of the critters caught |
+| `glimmerNumbers` | array | the numbers caught as a Glimmer |
+| `levels` | object | number: the highest level they caught it at |
+
+```json
+{"id": "1", "do": "crittercatch.keeper", "keeperId": "Name"}
+```
+
+#### `crittercatch.keepers`
+
+Everyone with a catch or a partner critter, for a list in an app.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `search` | no | string | part of a name |
+| `offset` | no | integer | skip this many (0) |
+| `limit` | no | integer, 1 to 50, default `50` | 1 to 50 (50) |
+| `sort` | no | `caught` \| `month` \| `name`, default `"caught"` | caught (default), month (only who caught one this month) or name |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `keepers` | array | {keeperId, keeper, place, caught, glimmers, month, title, partner}: keeper is the viewer's name, caught and glimmers count different critters, partner is {number, glimmer, level} or null |
+| `total` | integer | Keepers matching search |
+
+```json
+{"id": "1", "do": "crittercatch.keepers"}
 ```
 
 #### `crittercatch.pause`
@@ -3237,6 +3326,23 @@ No more visits until resumed.
 
 ```json
 {"id": "1", "do": "crittercatch.pause"}
+```
+
+#### `crittercatch.picture`
+
+A critter's picture: WebP, 256 x 256, in base64. Keep it until the guide's pictures mark changes.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `num` | yes | integer, 1 to 151 | the critter's number, 1 to 151 |
+| `glimmer` | no | boolean | true for its Glimmer colors |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `webp` | string | the picture in base64 |
+
+```json
+{"id": "1", "do": "crittercatch.picture", "num": 1}
 ```
 
 #### `crittercatch.recap`
@@ -5095,6 +5201,7 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 | `break.started` | `onBreak` boolean, `breakLeft` number, `nextBreakIn` number, `endIn` number | A break started. (Break & End Guard plugin) |
 | `countdown.changed` | `source` string, `seconds` number, `running` boolean, `done` boolean, `text` string | A countdown changed. (Countdown plugin) |
 | `countdown.done` | `source` string | A countdown reached 0 on screen. (Countdown plugin) |
+| `crittercatch.changed` | `what` array | Something to read again, at most once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper and .critter). (Critter Catch plugin) |
 | `deaths.changed` | `count` integer | The death count changed. (Death count plugin) |
 | `end.changed` | `step` string, `seconds` number, `raid` string, `raidLogin` string, `list` string | The ending moved on a step: ad, wait, raid, offline or stopped. (Break & End Guard plugin) |
 | `goal.changed` | `goals` array | A goal's count or target changed (a sub, follow or cheer, a hotkey or an app). (Goal tracker plugin) |

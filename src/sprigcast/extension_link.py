@@ -198,6 +198,7 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
     for key, kind in (("punish", "punishments"), ("stream", "break_guard"), ("catch", "critter_catch"),
                       ("bloom", "word_bloom"), ("storm", "acorn_toss"), ("bingo", "critter_bingo"),
                       ("acorn", "acorn_toss"), ("pond", "pond_cast"), ("starters", "chat_walkers"),
+                      ("fight", "chat_walkers"),
                       ("draw", "doodle_patch"), ("wheel", "wheel_puzzle"), ("quiz", "canopy_quiz")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
@@ -223,7 +224,61 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
 
 
 POND_PER_ROUND = 200
+PARTNERS_ROUND_BYTES = 48 * 1024  # of partner cards in one call (the helper takes 64 KB; the rest go next round)
 PARTNERS_EVERY_S = 15.0  # a partner's XP moves with every chat line: its bar is sent this often at most
+
+
+FORGET_FILE = "extension-forget.json"  # Twitch ids whose journal and partner card the helper still has to let go of
+FORGET_PER_ROUND = 200
+
+
+def forget_viewers(ids) -> None:
+    """After a reset (Critter Catch's one-time fresh start): these Twitch viewers' journals and partner cards at the
+    helper go too. Kept in a file until the helper has taken it, so it also works off line or before pairing."""
+    path = community.account_file(FORGET_FILE)
+    old = [str(i) for i in (community.load_json(path).get("ids") or [])]
+    new = [str(i) for i in ids if str(i).isdigit()]
+    community.save_json(path, {"ids": sorted({*old, *new})})
+
+
+def _forgotten(ids: list[str]) -> None:
+    path = community.account_file(FORGET_FILE)
+    left = [i for i in (community.load_json(path).get("ids") or []) if str(i) not in set(ids)]
+    community.save_json(path, {"ids": left})
+
+
+FIGHTERS_SHOWN = 60  # at most this many Twitch viewers get move buttons in one fight (a huge royale's rest use chat)
+
+
+def fight_views(now: float) -> dict[str, dict]:
+    """{Twitch id: that viewer's fight (walker_arena.fight_view, only what stays the same for the whole fight: who,
+    against whom, and the moves to pick from)} for each whose critter is fighting. On the UI thread only: the arena
+    isn't thread-safe. Health and turns aren't sent: they change every second or two, the link is seconds behind,
+    and the stream shows them. So a row goes once a fight, and a tap means "my critter's next move"."""
+    from sprigcast import walker_arena
+
+    arena = walker_arena.ARENA
+    out: dict[str, dict] = {}
+    for bout in list(getattr(arena, "bouts", None) or []):
+        for key in (bout.get("a"), bout.get("b")):
+            place, _, uid = str(key or "").partition(":")
+            if place != "twitch" or not uid.isdigit() or uid in out or len(out) >= FIGHTERS_SHOWN:
+                continue
+            view = walker_arena.fight_view(arena, str(key), now)
+            if view is None:
+                continue
+            fight = str(view.get("fight") or str(view.get("round", "")).rsplit("-", 1)[0])[:24]
+            out[uid] = {"fight": fight, "you": _fighter(view.get("you")), "foe": _fighter(view.get("foe")),
+                        "moves": [[str(m.get("name", ""))[:30], str(m.get("type", "Plain"))[:12],
+                                   str(m.get("kind", "strike"))[:12], int(m.get("power") or 0)]
+                                  for m in (view.get("moves") or [])[:4]]}
+    return out
+
+
+def _fighter(side: Any) -> dict:
+    side = side if isinstance(side, dict) else {}
+    return {"name": str(side.get("name", ""))[:25], "level": int(side.get("level") or 0),
+            "types": [str(t)[:12] for t in (side.get("types") or [])[:2]]}
 
 
 def partner_views() -> dict[str, dict]:
@@ -449,6 +504,7 @@ class Link:
         self._last_quiz: dict[str, list[int]] = {}  # each viewer's Canopy Quiz place as last sent
         self._last_partners: dict[str, dict] = {}  # each viewer's partner critter as last sent (Starter Critters)
         self._partners_at = float("-inf")
+        self._last_fights: dict[str, dict] = {}  # each fighting viewer's fight as last sent (move buttons)
         self._last_commands = ""
         self._last_ranks: dict[str, list[int]] = {}
         self._last_levels: dict[str, list[int]] = {}
@@ -551,6 +607,10 @@ class Link:
         workers.run(lambda: self._round(auth, set(on), dict(monthly), send_snapshot, take_picks, live),
                     name="extension-link")
 
+    def partners_soon(self) -> None:
+        """A viewer's partner just changed by their own tap: it goes with the next round, not in PARTNERS_EVERY_S."""
+        self._partners_at = float("-inf")
+
     def schedule_due(self, now: float) -> bool:
         return "/v1/schedule" not in self._missing and now - self._schedule_at >= SETUP_EVERY_S
 
@@ -612,6 +672,7 @@ class Link:
                       ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"),
                       ("canopy_quiz", "canopy_quiz-wins.json"),
                       *((kind, f"{kind}.json") for kind in GAME_BOARDS))}
+            jobs += self._forget_jobs(files["critter_catch"].get("keepers") or {})
             text = snapshot(on, files, monthly, live)
             if text != self._last_snapshot:
                 self._last_snapshot = text
@@ -647,11 +708,24 @@ class Link:
                     views = partner_views()
                 except Exception:  # noqa: BLE001 (the record changed under us: the next round reads it again)
                     views = self._last_partners
-                changed = dict(list((uid, row) for uid, row in views.items()
-                                    if self._last_partners.get(uid) != row)[:POND_PER_ROUND])
+                changed, size = {}, 0  # a card with its moves is up to 800 bytes: a round's rows fit one call
+                for uid, row in views.items():
+                    if self._last_partners.get(uid) == row:
+                        continue
+                    size += len(json.dumps(row, separators=(",", ":"))) + len(uid) + 4
+                    if size > PARTNERS_ROUND_BYTES or len(changed) >= POND_PER_ROUND:
+                        break
+                    changed[uid] = row
                 if changed:
                     self._last_partners = {**self._last_partners, **changed}
                     jobs.append(("/v1/points", {"viewers": {}, "partners": changed}, "POST"))
+            fights = (live or {}).get("fights")
+            if fights is not None:  # each fighting viewer's own fight (move buttons); None once it's over
+                changed = {uid: row for uid, row in fights.items() if self._last_fights.get(uid) != row}
+                changed.update({uid: None for uid in self._last_fights if uid not in fights})
+                if changed:
+                    self._last_fights = dict(fights)
+                    jobs.append(("/v1/points", {"viewers": {}, "fights": changed}, "POST"))
             quiz = (live or {}).get("quiz_viewers")
             if quiz is not None:  # Canopy Quiz: each Twitch viewer's own place this game and this month
                 changed = self._changed(quiz, self._last_quiz, [0] * 4, RANKS_PER_ROUND)
@@ -671,6 +745,30 @@ class Link:
                     jobs.append(("/v1/pictures", text.encode(), "POST"))
         if take_picks:
             jobs.append(("/v1/picks", None, "GET"))
+        return jobs
+
+    def _forget_jobs(self, keepers: dict) -> list:
+        """What a reset wiped (forget_viewers) goes at the helper too: an empty journal and no partner card, for
+        each viewer who hasn't got a new one since. The ids leave the file once the helper took the round."""
+        ids = [str(i) for i in (community.load_json(community.account_file(FORGET_FILE)).get("ids") or [])][:FORGET_PER_ROUND]
+        if not ids:
+            return []
+        try:
+            have_partner = set(partner_views())
+        except Exception:  # noqa: BLE001 (the record changed under us: the next round reads it again)
+            return []
+        have_journal = set(twitch_journals(keepers))
+        jobs: list = []
+        journals = {uid: {"name": "", "v": "", "g": "", "title": ""} for uid in ids if uid not in have_journal}
+        partners_gone = {uid: None for uid in ids if uid not in have_partner}
+        if journals:
+            jobs.append(("/v1/journals", {"keepers": journals}, "POST"))
+        if partners_gone:
+            jobs.append(("/v1/points", {"viewers": {}, "partners": partners_gone}, "POST"))
+        for uid in ids:
+            self._last_journals.pop(uid, None)
+            self._last_partners.pop(uid, None)
+        jobs.append(("local:forgotten", lambda: _forgotten(ids), "CALL"))
         return jobs
 
     def _bot_jobs(self, bot: dict) -> list:
@@ -708,6 +806,7 @@ class Link:
         self._last_pond = {}
         self._last_quiz = {}
         self._last_partners, self._partners_at = {}, float("-inf")
+        self._last_fights = {}
         from sprigcast import acorn_extras
 
         acorn_extras.mark_all()
@@ -723,6 +822,9 @@ class Link:
         try:
             for path, body, method in jobs():
                 if path in self._missing:
+                    continue
+                if method == "CALL":  # (reached only when every call before it went through)
+                    body()
                     continue
                 try:
                     answer = _post(path, auth, body, method)
@@ -905,6 +1007,15 @@ def live_parts(found: dict[str, dict]) -> dict:
             picks = list(g.picks)
         cost = int(settings.get("raid_pick_cost", 500) or 500) if settings.get("viewer_raid_picks", False) else None
         out["stream"] = stream_view(guard, picks, cost, now_mono, now_wall)
+    if "chat_walkers" in found:  # whose critters are fighting now: their pages show move buttons
+        try:
+            out["fights"] = fight_views(now_mono)
+        except Exception:  # noqa: BLE001 (a fight changed shape under us: the next round reads it again)
+            log.info("twitch extension: the fights couldn't be read", exc_info=True)
+            out["fights"] = {}
+        if out["fights"]:
+            # in the snapshot: only these pages ask for their fight, once each time its id changes
+            out["fight"] = {"id": next(iter(out["fights"].values()))["fight"], "in": sorted(out["fights"])}
     if "critter_catch" in found and (c := _loaded("critter_catch")) is not None:
         settings = {**c.CritterCatchSource.defaults, **found["critter_catch"]}
         if settings.get("extension_button", True) and (view := c.extension_view(now_mono, now_wall, settings)) is not None:
