@@ -107,7 +107,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 89, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 90, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -115,7 +115,8 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 89, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
+          "new": "Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+                 "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
                  "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
                  "Each catch can walk with its viewer as their partner at the level it was caught."}
@@ -2034,7 +2035,8 @@ def _draw_film(p, film, act: tuple, scale: float, light: float = 0.0) -> bool:
     if found is None:
         return False
     image, x, y = found
-    box = QRectF(x * scale, y * scale, image.width() * scale, image.height() * scale)
+    grown = scale / film.shrink  # (kept smaller than its own size: critter_stage.shrink_for)
+    box = QRectF(x * scale, y * scale, image.width() * grown, image.height() * grown)
     p.drawImage(box, image)
     if light > 0.01:
         white = QImage(image)
@@ -2047,12 +2049,15 @@ def _draw_film(p, film, act: tuple, scale: float, light: float = 0.0) -> bool:
     return True
 
 
-def _draw_basket(p, jar: str, x: float, y: float, op: float, size: float, move: str, i: int) -> None:
+def _draw_basket(p, jar: str, x: float, y: float, op: float, size: float, move: str, i: int,
+                 detail: float = 1.0) -> None:
     """The Basket, its foot's middle at (x, y)."""
     p.save()
     p.setOpacity(max(0.0, min(1.0, op)))
     p.translate(x, y)
-    _draw_film(p, critter_stage.film(f"basket-{jar if jar in JARS else 'jar'}"), (move, i), BASKET_UNIT * size)
+    keep = critter_stage.shrink_for(BASKET_UNIT * detail)  # (at its full size: one film for the whole throw)
+    _draw_film(p, critter_stage.film(f"basket-{jar if jar in JARS else 'jar'}", shrink=keep), (move, i),
+               BASKET_UNIT * size)
     p.restore()
 
 
@@ -2233,6 +2238,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         p.end()
         return image
     art, glimmer, name, chip, rarity, share = card[:6]
+    keep = critter_stage.shrink_for(SCALE * detail)  # films are kept at about the size this leaf draws them
     look = _look(settings)
     pose = _pose(card, move, look, now)
     cx, ground, top, _hover = _spot(card)
@@ -2317,7 +2323,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
     jar = move[2] if move else "jar"
     pulled = pose.act[0] == "flail"  # pulled up into the light, in front of the Basket's mouth
     if pulled and pose.basket is not None:
-        _draw_basket(p, jar, *pose.basket)
+        _draw_basket(p, jar, *pose.basket, detail)
     # The critter, about its feet, lit by the beam
     dx, dy, sx, sy, turn, op = pose.critter
     if pose.shown and op > 0.01 and abs(sx) > 0.01:
@@ -2334,7 +2340,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(g)
             p.drawEllipse(QPointF(0, -tall / 2), ART * 0.45, ART * 0.45)
-        if not _draw_film(p, critter_stage.film(art, glimmer, True), pose.act, SCALE, pose.glow):
+        if not _draw_film(p, critter_stage.film(art, glimmer, True, keep), pose.act, SCALE, pose.glow):
             picture = _picture(art, glimmer)  # its film can't be read here: its still picture hops through the moves
             if picture is not None:
                 p.drawImage(QRectF(-tall / 2, -tall, tall, tall), picture, QRectF(0, 0, picture.width(), picture.height()))
@@ -2342,7 +2348,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
     if pose.motes is not None:
         _draw_motes(p, cx, pose.motes)
     if pose.basket is not None and not pulled:
-        _draw_basket(p, jar, *pose.basket)
+        _draw_basket(p, jar, *pose.basket, detail)
     if pose.partner is not None and pose.partner[5] > 0.01:  # a viewer's partner, in front of the wild one
         its, shiny, px, pdy, act, op, right, squash = pose.partner
         p.save()
@@ -2353,7 +2359,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         p.setOpacity(min(1.0, op))
         p.translate(cx + px, ground + pdy)
         p.scale(1.0 if right else -1.0, squash)
-        if not _draw_film(p, critter_stage.film(its, shiny), act, SCALE):
+        if not _draw_film(p, critter_stage.film(its, shiny, shrink=keep), act, SCALE):
             picture = _picture(its, shiny)
             if picture is not None:
                 tall = ART * 0.6

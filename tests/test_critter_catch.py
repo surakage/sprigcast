@@ -567,7 +567,7 @@ def test_every_moment_of_every_move_has_its_picture(cc):
 def test_a_film_that_cannot_be_read_leaves_the_still_picture(cc, monkeypatch):
     s = {"look": "critter"}
     card = ("moplet", False, "A wild Moplet", "Uncommon · Moss", "uncommon", 0.5, True)
-    monkeypatch.setattr(cc.critter_stage, "film", lambda *a: None)
+    monkeypatch.setattr(cc.critter_stage, "film", lambda *a, **k: None)
     shown = painted.Frame()(cc.paint(card, s, 0.5, (), 0.0))
     assert np.asarray(shown)[..., 3].any()
     assert not np.asarray(painted.Frame()(cc.paint(card, s, 0.5, ("throw", 3.0, "jar", "caught", "F"), 0.0)))[..., 3].max() > 200
@@ -1491,3 +1491,34 @@ def test_no_copy_no_wipe(cc, tmp_path, monkeypatch):
     assert json.loads((tmp_path / "critter-catch.json.before-season-2").read_text("utf-8")) == old
     assert json.loads((tmp_path / "critter-catch.json.before-season-2-b").read_text("utf-8")) == again
     assert json.loads(path.read_text("utf-8"))["season"] == community.SEASON
+
+
+def test_a_film_is_kept_at_the_size_it_is_drawn(cc, monkeypatch):
+    """(Hemlock 2026-12-25: up to 208 MB on air) A small leaf keeps its films small: a quarter of the memory at half
+    size, drawn in the same place at the same size."""
+    import time
+
+    from sprigcast import critter_stage
+
+    monkeypatch.setattr(critter_stage, "_FILMS", critter_stage.OrderedDict())
+    monkeypatch.setattr(critter_stage, "_WEAK", [False])
+    assert [critter_stage.shrink_for(d) for d in (0.2, 0.49, 0.7, 0.8, 1.1)] == [0.375, 0.5, 0.75, 1.0, 1.0]
+    monkeypatch.setattr(critter_stage, "_WEAK", [True])  # a weak or older PC: never above half size
+    assert [critter_stage.shrink_for(d) for d in (0.2, 0.49, 0.7, 1.1)] == [0.375, 0.5, 0.5, 0.5]
+    monkeypatch.setattr(critter_stage, "_WEAK", [False])
+
+    def read(shrink):
+        film = critter_stage.film("moplet", False, False, shrink)
+        until = time.monotonic() + 30
+        while not film.done and time.monotonic() < until:
+            time.sleep(0.02)
+        return film
+
+    whole, half = read(1.0), read(0.5)
+    assert whole is not half and half.shrink == 0.5 and len(half.pictures) == len(whole.pictures)
+    assert half.bytes < whole.bytes * 0.36
+    for (big, x, y), (small, sx, sy) in zip(whole.pictures, half.pictures):
+        # the same picture: cut on a grid of 8 around the full-size one, whole pixels at half size
+        assert sx <= x and sy <= y and sx + small.width() / 0.5 >= x + big.width()
+        assert sy + small.height() / 0.5 >= y + big.height() and x - sx < 8 and y - sy < 8
+    critter_stage.rest(0)
