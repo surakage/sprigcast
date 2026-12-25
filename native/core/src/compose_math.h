@@ -3,6 +3,7 @@
 // both draw a bloom from exactly the same quads (render/compositor.py and core/scene.py, line for line).
 #pragma once
 
+#include "redraw.h"
 #include "sprigcore.h"
 
 #include <algorithm>
@@ -438,7 +439,11 @@ bool moved_boxes(R &r, const sc_item *items, int count, int width, int height, c
         if (!r.piece_for(r.shown_by(it), p) || p.size_w < 1 || p.size_h < 1) return false;
         Corner q[4];
         if (!item_quad(it, p.size_w, p.size_h, q)) continue;  // nothing of it shows
-        const double pad = MOVED_PAD_PX + (fx && fx->halo_count > 0 ? MOVED_HALO_PX : 0.0);
+        double pad = MOVED_PAD_PX + (fx && fx->halo_count > 0 ? MOVED_HALO_PX : 0.0);
+        for (int k = 0; fx && k < std::min<int>(fx->halo_count, SC_MAX_HALOS); ++k) {  // a big one, also turned
+            const sc_halo &halo = fx->halos[k];
+            pad = std::max(pad, 1.5 * (halo.radius + 2.0) + std::hypot(halo.offset[0], halo.offset[1]) + 2.0);
+        }
         double x0 = q[0].x, y0 = q[0].y, x1 = q[0].x, y1 = q[0].y;
         for (int k = 1; k < 4; ++k) {
             x0 = std::min(x0, q[k].x);
@@ -455,6 +460,62 @@ bool moved_boxes(R &r, const sc_item *items, int count, int width, int height, c
         out.insert(out.end(), {static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x1),
                                static_cast<float>(y1)});
     }
+    return true;
+}
+
+inline bool cuts_on() {
+    static const bool on = !env_says_off("SPRIGCAST_WHOLE_REDRAWS");
+    return on;
+}
+
+// Where everything on a canvas sits, as one number: the first item that shows and the size of each picture (an item's
+// place follows from its numbers, which only change with the snapshot, and its picture's size). A picture that came,
+// went or changed size since the canvas was drawn leaves something behind outside its new box: the number differs, and
+// the canvas is drawn whole. R and P as moved_boxes'.
+template <typename P, typename R>
+uint64_t places_key(R &r, const sc_item *items, int count, int width, int height,
+                    uint64_t key = 1469598103934665603ull, int depth = 0) {
+    const auto mix = [&key](uint64_t value) { key = (key ^ value) * 1099511628211ull; };  // FNV-1a
+    const int first = r.first_shown(items, count, width, height);
+    mix(static_cast<uint64_t>(first) + 1);
+    for (int i = first; i < count; ++i) {
+        const sc_item &it = items[i];
+        if (const sc_scene *inner = depth < 16 ? r.laid_over(it, width, height) : nullptr) {
+            mix(it.part);
+            key = places_key<P>(r, r.snap.items.data() + inner->first_item, inner->item_count, width, height, key,
+                                depth + 1);
+            continue;
+        }
+        P p;
+        const bool there = r.piece_for(r.shown_by(it), p);
+        mix(there ? static_cast<uint64_t>(p.size_w) + 1 : 0);
+        mix(there ? static_cast<uint64_t>(p.size_h) + 1 : 0);
+    }
+    return key;
+}
+
+// The boxes a canvas needs drawing in, `last` being what its picture was drawn from; true: only those (`out`, none when
+// nothing it shows changed), false: all of it. `last` is moved on to this frame either way, for the caller to clear when
+// the drawing fails. Its sprigs' pictures must be drawn already. Snap/R/P as above.
+template <typename P, typename R, typename Map>
+bool cuts_since(R &r, uint64_t scene_id, const sc_scene &scene, int width, int height, const Map &changed_at,
+                uint64_t all_changed_at, uint64_t frame, double time, CanvasDrawn &last, std::vector<Cut> &out) {
+    out.clear();
+    const CanvasDrawn was = last;
+    last = CanvasDrawn();
+    if (!frame || !cuts_on()) return false;
+    const sc_item *items = r.snap.items.data() + scene.first_item;
+    last = {scene_id, frame, places_key<P>(r, items, scene.item_count, width, height), time};
+    if (!was.frame || was.frame >= frame || was.scene != scene_id || was.places != last.places ||
+        all_changed_at > was.frame || time < was.whole || time - was.whole >= WHOLE_EVERY_S)
+        return false;
+    std::vector<float> boxes;
+    if (!moved_boxes<P>(r, items, scene.item_count, width, height, changed_at, was.frame, boxes) ||
+        !cuts_from(boxes, width, height, out)) {
+        out.clear();
+        return false;
+    }
+    last.whole = was.whole;
     return true;
 }
 
