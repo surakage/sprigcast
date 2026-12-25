@@ -113,6 +113,8 @@ def test_a_tall_pop_up_scrolls_instead_of_running_past_a_short_screen(app, monke
     d = TextLeafDialog("Deaths", {"text": "Hi"})
     d.show()
     app.processEvents()
+    d.leaf_shell.more_bar.setChecked(True)  # (0.8 flat) the tall part is under More
+    app.processEvents()
     assert d.height() <= 600 and d._scroll.verticalScrollBar().maximum() > 0
     d.close()
     monkeypatch.undo()

@@ -40,7 +40,11 @@ def card_size(canvas_size: tuple[int, int] | None) -> tuple[int, int]:
     from sprigcast.sources.camera import card_cover_size
 
     return card_cover_size(canvas_size)
-TITLES = {"camera": "Camera", "card": "Capture Card"}  # + Add's entries (0.6: Video Capture split in two)
+TITLES = {"camera": "Camera", "card": "Capture Card"}
+# (Petal set 11) Quality's three picks: (key, words, size, frame rate)
+QUALITIES = (("light", "Light", (1280, 720), 30), ("balanced", "Balanced", (1920, 1080), 30),
+             ("sharp", "Sharp", (1920, 1080), 60))
+LEFT_PAD = 16  # + Add's entries (0.6: Video Capture split in two)
 NONE_FOUND = {"camera": "No cameras found, so every device is listed.",
               "card": "No capture cards found, so every device is listed."}
 FORMAT_NAMES = {"nv12": "NV12", "yuyv422": "YUY2", "mjpeg": "MJPEG", "uyvy422": "UYVY", "bgr24": "RGB24"}
@@ -82,8 +86,11 @@ class CameraDialog(CardDialog):
         # (mockup 47) two columns, Picture and Device Mode left, Preview and Options right; one on a narrow screen
         self.wide = _roomy(parent)
         self.only = only if only in TITLES else None
-        super().__init__(TITLES.get(self.only, "Video Capture"), parent, width=760 if self.wide else 480)
-        self.add_close()
+        super().__init__(TITLES.get(self.only, "Video Capture"), parent, width=640 if self.wide else 560)
+        from sprigcast.app.leaf_shell import LeafShell, leaf_name
+
+        # (0.8 flat, Petal set 11, user OK 2026-12-23) the one leaf shape: picture and Name left, rows right, More
+        shell = self.shell = LeafShell(self, "capture_card" if self.only == "card" else "camera")
         from sprigcast.app.game_dialog import _row
         from sprigcast.app.icons import icon
         from sprigcast.app.live_stage import Switch
@@ -114,9 +121,10 @@ class CameraDialog(CardDialog):
         self.device.setCurrentIndex(index)
         if modes and cameras:
             self._modes[self._key(cameras[index])] = list(modes)
-        picture = self.section(tt("Picture"))
         self.device.setAccessibleName(tr("Device"))
-        picture.addWidget(self.device)
+        self.device.setMinimumWidth(200)
+        shell.row(tt("Device") if self.only == "card" else tt("Camera"), self.device)
+        more = shell.more_layout()
         # (user 2026-12-09) a brand drop-down, as Size is: the list of rows with a search box took half the card
         # (0.6) Camera lists cameras, Capture Card lists capture cards; the switch shows every device, and is on
         # by itself when none of that kind is plugged in or the leaf already uses another kind of device.
@@ -125,9 +133,11 @@ class CameraDialog(CardDialog):
         self.none_of_kind = QLabel(tr(NONE_FOUND.get(self.only, "")))
         self.none_of_kind.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
         self.none_of_kind.setVisible(bool(self.only) and not matching)
-        picture.addWidget(self.none_of_kind)
+        self.none_of_kind.setContentsMargins(16, 8, 16, 8)
+        self.none_of_kind.setWordWrap(True)
+        shell.rows_box.addWidget(self.none_of_kind)
         if self.only and len(matching) < len(cameras):
-            picture.addLayout(_row(tr("Show All Devices"), self.show_all))
+            shell.more_row(tt("Show All Devices"), self.show_all)
             self.show_all.toggled.connect(self._show_all_devices)
             self._show_all_devices(self.show_all.isChecked())
 
@@ -151,14 +161,24 @@ class CameraDialog(CardDialog):
         pair.setSpacing(12)
         pair.addLayout(_field(tr("Size"), self.size), 1)
         pair.addLayout(_field(tr("Frame rate"), self.rate), 1)  # (user 2026-12-09) a drop-down beside Size
-        picture.addLayout(pair)
+        more.addLayout(pair)
+        # (Petal set 11) Quality: three sizes and rates in one pick; Size and Frame Rate under More say exactly
+        from sprigcast.app.segmented import Segmented
+
+        self.quality = Segmented([(k, w) for k, w, *_ in QUALITIES], None)
+        self.quality.setToolTip(tr("Light 1280 x 720 at 30 fps, Balanced 1920 x 1080 at 30, Sharp 1920 x 1080 at 60"))
+        self.quality.picked.connect(self._set_quality)
+        for box in (self.size, self.rate):
+            box.currentIndexChanged.connect(lambda *_: self._show_quality())
+        shell.row(tt("Quality"), self.quality)
+        self._show_quality()
 
         # What the device itself is asked for, as it lists it (a capture card fed 1440p, a camera's MJPEG): off,
         # SprigCast picks from the device's list for the size and rate above.
         self.custom = Switch()
         self.custom.setChecked(current.get("capture_mode") == "custom")
-        mode = self.section(tt("Device mode"))
-        mode.addLayout(_row(tr("Custom device mode"), self.custom))
+        mode = more
+        shell.more_row(tt("Custom device mode"), self.custom)
         self.device_size = combo(4)
         self.device_rate = combo(4)
         self.device_format = combo(4)
@@ -187,11 +207,12 @@ class CameraDialog(CardDialog):
         self.pause.setToolTip(tr("Frees the camera and its memory while no bloom on screen shows it.\n"
                               "It takes a second to come back."))
         self.pause.setChecked(bool(current.get("pause_off_screen", True)))
-        options = self.section(tt("Options"))
-        options.addLayout(_row(tr("Pause when not on screen"), tr(self.pause)))
+        shell.more_row(tt("Pause when not on screen"), self.pause)
         self.mirror = Switch()
         self.mirror.setChecked(bool(current.get("mirror", False)))
-        options.addLayout(_row(tr("Mirror"), tr(self.mirror)))
+        if self.only != "card":
+            shell.filter_rows()  # Shape and Backdrop: the leaf's own Frame and Backdrop filters
+        shell.row(tt("Mirror"), self.mirror)
         # Held back to meet a voice that arrives late through other apps (Wave Link, NVIDIA Broadcast, Voicemod:
         # about 0.4 s on the PC, 2026-11-25). A sound's own Delay can only make the sound later.
         # (user 2026-12-09) the V1 number box: snug to its widest value ("1000 ms"), the number in the middle
@@ -203,22 +224,29 @@ class CameraDialog(CardDialog):
         self.delay.setAccessibleName(tr("Video delay"))
         self.delay.setToolTip(tr("Holds the picture back to line it up with a voice that arrives late"))
         self.delay.setValue(round(delay_of(current) * 1000))
-        options.addLayout(_row(tr("Video delay"), tr(self.delay)))
+        shell.more_row(tt("Video delay"), self.delay)
 
         self.note = QLabel()
         self.note.setWordWrap(True)
         self.note.setStyleSheet(f"{theme.NOTE_STYLE} padding: 10px 14px;")
-        picture.addWidget(self.note)
+        note_row = QWidget()  # a warning stays in sight, under the rows, not folded under More
+        note_box = QVBoxLayout(note_row)
+        note_box.setContentsMargins(16, 10, 16, 10)
+        note_box.addWidget(self.note)
+        shell.rows_box.addWidget(note_row)
+        self.note.visible_row = note_row
         self.lighter = QPushButton(tt("Find a lighter camera"))
         self.lighter.setStyleSheet(theme.button_style(17, "8px 16px"))
         self.lighter.setCursor(Qt.CursorShape.PointingHandCursor)
         self.lighter.setAutoDefault(False)
         self.lighter.setToolTip(tr("Checks what your other cameras offer at this size and frame rate"))
         self.lighter.clicked.connect(self._find_lighter)
-        picture.addWidget(self.lighter, 0, Qt.AlignmentFlag.AlignLeft)
+        more.addWidget(self.lighter, 0, Qt.AlignmentFlag.AlignLeft)
         self.lighter.setVisible(len(cameras) > 1)
+        shell.name(leaf_name() or tt(TITLES.get(self.only, "Camera")))
+        shell.finish(["Size", "Frame Rate", "Device Mode", "Pause When Hidden", "Delay"])
         self.ok = self.add_buttons(tr("Save"))
-        self._frames = (picture.parentWidget(), mode.parentWidget(), options.parentWidget())
+        shell.dialog.foot_edge(LEFT_PAD)
 
         for box in (self.device, self.size, self.rate):
             box.currentIndexChanged.connect(self._explain)
@@ -230,8 +258,30 @@ class CameraDialog(CardDialog):
         from sprigcast.app.source_preview import add_preview
 
         view = add_preview(self, grab, lambda: {**current, **self.settings()})
-        if self.wide:
-            self._two_columns(view.parentWidget() if view is not None else None)
+        if view is not None:  # the Preview at the top of the well, not a card of its own
+            frame = view.parentWidget()
+            self.body.removeWidget(frame)
+            view.setFixedHeight(104)
+            shell.picture(view)
+            frame.deleteLater()
+
+    def _set_quality(self, key: str) -> None:
+        _k, _w, size, fps = next(q for q in QUALITIES if q[0] == key)
+        at = self.size.findData(size)
+        if at >= 0:
+            self.size.setCurrentIndex(at)
+        rates = [self.rate.itemData(i) for i in range(self.rate.count())]
+        best = max((r for r in rates if r <= fps), default=rates[0] if rates else None)
+        if best is not None:
+            self.rate.setCurrentIndex(rates.index(best))
+        self._show_quality()
+
+    def _show_quality(self) -> None:
+        """The Quality pick that says what Size and Frame Rate are now (none when they're something else)."""
+        now = (self.size.currentData(), self.rate.currentData())
+        top = max((self.rate.itemData(i) for i in range(self.rate.count())), default=60)
+        key = next((k for k, _w, size, fps in QUALITIES if (size, min(fps, top)) == now), None)
+        self.quality.set_value(key)
 
     def _two_columns(self, preview: QWidget | None) -> None:
         picture, mode, options = self._frames
@@ -336,6 +386,9 @@ class CameraDialog(CardDialog):
     def _say(self, text: str) -> None:
         self.note.setText(tr(text))
         self.note.setVisible(bool(text))
+        row = getattr(self.note, "visible_row", None)
+        if row is not None:
+            row.setVisible(bool(text))
 
     def _explain(self) -> None:
         """Say what the camera really sends for what's asked, when we know (it's open, or was checked)."""

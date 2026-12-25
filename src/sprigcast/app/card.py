@@ -649,6 +649,12 @@ class CardDialog(QDialog):
         self._head = head
         self.body.setContentsMargins(24, 14, 20, 14)
 
+    def accept(self) -> None:
+        shell = getattr(self, "leaf_shell", None)
+        if shell is not None:  # a leaf's pop-up (leaf_shell): its Name, Shape and Backdrop go with Save
+            shell.keep()
+        super().accept()
+
     def paintEvent(self, event) -> None:  # noqa: N802
         if not self._flat:  # a flat pop-up has its 1 px edge only
             theme.paint_card_shadow(self, self._card)
