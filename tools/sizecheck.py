@@ -442,6 +442,14 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         if step and pill is not None and pill.group.button(step - 1) is not None:
             pill.group.button(step - 1).click()
             settle(SETTLE)
+        if current["name"] == "chat-bot" and hasattr(dialog, "keys"):
+            # (Hemlock 12-25) the Chat window grew taller than the screen after Setup, then any page: walk them all,
+            # so a page that asks for more height than the screen has shows here
+            for key in dialog.keys:
+                dialog.open_page(key)
+                settle(0.2)
+            dialog.open_page(dialog.keys[0])
+            settle(SETTLE)
         try:
             record(dialog)
         finally:

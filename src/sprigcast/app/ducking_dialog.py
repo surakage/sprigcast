@@ -17,8 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
-from sprigcast.app.card import CardDialog, section_title
-from sprigcast.app.card import section as card_section
+from sprigcast.app.card import CardDialog
 from sprigcast.app.labels import literal
 from sprigcast.core.scene import AudioSettings, SceneCollection
 from sprigcast.core.lang import tr, tt
@@ -37,7 +36,7 @@ def _value_box(fmt, value: int, widest: str) -> QLabel:
     from sprigcast.app.sound_pop import VALUE_BOX, _value_width
 
     box = QLabel(fmt(value))
-    box.setStyleSheet(f"QLabel {{ {VALUE_BOX} }} QLabel:disabled {{ color: {theme.BUTTON_EDGE}; }}")
+    box.setStyleSheet(f"QLabel {{ {VALUE_BOX} }} QLabel:disabled {{ color: {theme.LABEL}; }}")
     box.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)  # (as the sound pop-up's)
     box.setFixedWidth(_value_width(widest))  # one width for all: the sliders line up
     return box
@@ -74,7 +73,7 @@ def _chip(text: str, icon: str, colour: str, on_x=None) -> QFrame:
     mark.setPixmap(icons.icon(icon, colour, 15).pixmap(15, 15))
     words = QLabel(literal(text))
     words.setStyleSheet(f"QLabel {{ color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent; }}"
-                        f" QLabel:disabled {{ color: {theme.BUTTON_EDGE}; }}")
+                        f" QLabel:disabled {{ color: {theme.LABEL}; }}")
     mark.setStyleSheet("background: transparent;")
     row.addWidget(mark)
     row.addWidget(words)
@@ -115,8 +114,8 @@ class _Flow(QWidget):
             none.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
             self.grid.addWidget(none, 0, 0)
             return
-        for at, chip in enumerate(chips):
-            self.grid.addWidget(chip, at // self.per_row, at % self.per_row)
+        for at, chip in enumerate(chips):  # (Hemlock 12-25) each chip its own width: one alone on a row stretched
+            self.grid.addWidget(chip, at // self.per_row, at % self.per_row, Qt.AlignmentFlag.AlignLeft)
         self.grid.setColumnStretch(self.per_row, 1)
 
 
@@ -134,14 +133,14 @@ def _plus(tip: str) -> QPushButton:
 
 
 def _titled(title: str, button: QPushButton | None = None) -> tuple[QFrame, QVBoxLayout]:
-    frame, box = card_section("", 14)
-    top = QHBoxLayout()
-    heading = section_title(tt(title))
-    top.addWidget(heading)
-    top.addStretch(1)
+    """(0.8 flat) a tinted title bar edge to edge, its + riding in the bar, the contents on the pane."""
+    from sprigcast.app.card import flat_bar_row, flat_section
+
+    frame, box = flat_section(tt(title), 12, (20, 12, 20, 14))
     if button is not None:
-        top.addWidget(button)
-    box.addLayout(top)
+        row = flat_bar_row(frame)
+        row.addStretch(1)
+        row.addWidget(button)
     return frame, box
 
 
@@ -154,12 +153,15 @@ class DuckingDialog(CardDialog):
         from sprigcast.app.live_stage import Switch
 
         super().__init__("Ducking", parent, width=min(680, _room(parent)))
-        self.add_close()
+        self.flat_shell(("mixer", "orange"))  # (0.8 flat, Hemlock 12-25) head and foot bars; Cancel, so no ×
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
         audio = collection.audio
         self.enabled = Switch()
         self.enabled.setChecked(audio.ducking)
         self.enabled.setAccessibleName(tr("Lower other sounds while I talk"))
         top = QHBoxLayout()
+        top.setContentsMargins(20, 12, 20, 12)
         said = QLabel(tr("Lower other sounds while I talk"))
         said.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
         top.addWidget(said, 1)
@@ -210,7 +212,7 @@ class DuckingDialog(CardDialog):
         for part in (voices, rest, sound):
             part.setProperty("duckPart", True)  # its name stays the section card's (its look)
         self.setStyleSheet(
-            f"QFrame[duckPart='true'] QLabel:disabled {{ color: {theme.BUTTON_EDGE}; }}"
+            f"QFrame[duckPart='true'] QLabel:disabled {{ color: {theme.LABEL}; }}"
             f"QFrame[duckPart='true'] QSlider::sub-page:horizontal:disabled {{ background: {theme.EDGE_STRONG}; }}")
 
         def toggle(on: bool) -> None:
@@ -228,7 +230,7 @@ class DuckingDialog(CardDialog):
     def _name(text: str) -> QLabel:
         label = QLabel(text)
         label.setStyleSheet(f"QLabel {{ color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent; }}"
-                            f" QLabel:disabled {{ color: {theme.BUTTON_EDGE}; }}")
+                            f" QLabel:disabled {{ color: {theme.LABEL}; }}")
         return label
 
     def _look(self, source) -> tuple[str, str]:

@@ -75,7 +75,9 @@ Light: a one-second look on the UI thread only while it's added; the card is pai
 helper thread; the Field Journals are a small file beside your settings.
 
 Apps: crittercatch.get, crittercatch.spawn {"critter": "Moplet"}, crittercatch.end, crittercatch.pause,
-crittercatch.resume, crittercatch.resetMonth, crittercatch.recap.
+crittercatch.resume, crittercatch.resetMonth, crittercatch.recap. For the phone app's page (critter_phone.py):
+crittercatch.keepers, crittercatch.keeper, crittercatch.critter, crittercatch.guide, crittercatch.picture and the
+event crittercatch.changed.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -92,10 +94,10 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, critter_battle, critter_growth, critter_stage, critter_types, partners
+from sprigcast import community, critter_battle, critter_growth, critter_phone, critter_stage, critter_types, partners
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
-from sprigcast.control.native import ApiError, register_action
+from sprigcast.control.native import ApiError, register_action, send_event
 from sprigcast.core import cards, painted
 from sprigcast.core import motion
 from sprigcast.core import showing as on_screen
@@ -105,7 +107,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 88, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 89, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -1403,6 +1405,14 @@ def look_now(api) -> None:
             reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)),
                           picked=settings.get(f"kick_{jar}_reward_id"))
     tick(settings, time.monotonic())
+    _tell_apps(api)
+
+
+def _tell_apps(api) -> None:
+    """crittercatch.changed for the phone app, at most once a second and only when something did change."""
+    what = critter_phone.changed()
+    if what and api is not None:
+        send_event(api, "crittercatch.changed", {"what": what})
 
 
 _TIMER = community.every(1000, look_now)
@@ -2936,7 +2946,9 @@ def _get(api, data):
     visit = STATE.visit
     now = time.monotonic()
     JOURNAL.turn_month(time.time())
-    return {"critter": None if visit is None or visit.status != "wild" else {
+    more = critter_phone.game_now()
+    here = more.pop("here", None)
+    return {**more, "critter": None if visit is None or visit.status != "wild" else {**(here or {}),
                 "name": visit.critter.name, "number": visit.critter.num, "rarity": visit.critter.rarity,
                 "glimmer": visit.glimmer, "level": visit.level, "secondsLeft": max(0, round(visit.ends - now)), "caughtBy": visit.caught_by},
             "paused": STATE.paused, "nextInSeconds": None if STATE.next_at is None else max(0, round(STATE.next_at - now)),
@@ -2980,6 +2992,60 @@ register_action("crittercatch.get", "The critter on screen, when the next one co
 register_action("crittercatch.spawn", "Send a critter now (a random one, or the one named).",
                 {"critter": "?a critter's name or number (default: a random one)"},
                 _spawn)
+def _keepers(api, data):
+    _settings(api)
+    sort = str(data.get("sort") or "caught")
+    if sort not in critter_phone.SORTS:
+        raise ApiError("bad_request", f"sort is one of {', '.join(critter_phone.SORTS)}.")
+    return critter_phone.keepers(str(data.get("search") or ""), _whole(data, "offset", 0, 0, MOST_KEEPERS),
+                                 _whole(data, "limit", critter_phone.MOST, 1, critter_phone.MOST), sort)
+
+
+def _whole(data, name: str, usual: int | None, low: int, high: int) -> int:
+    value = data.get(name, usual)
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise ApiError("bad_request", f"{name} must be a whole number from {low} to {high}.")
+    return value
+
+
+def _found(answer, what: str):
+    if answer is None:
+        raise ApiError("not_found", what)
+    return answer
+
+
+def _keeper(api, data):
+    _settings(api)
+    return _found(critter_phone.keeper(str(data.get("keeperId") or "")), "There's no Keeper with that id.")
+
+
+def _critter(api, data):
+    _settings(api)
+    return critter_phone.critter(_whole(data, "num", None, 1, len(village())))
+
+
+def _guide(api, data):
+    _settings(api)
+    return critter_phone.guide()
+
+
+def _guide_picture(api, data):
+    _settings(api)
+    return {"webp": critter_phone.picture(_whole(data, "num", None, 1, len(village())), data.get("glimmer") is True)}
+
+
+register_action("crittercatch.keepers", "Everyone with a catch or a partner critter, for a list in an app.",
+                {"search": "?part of a name", "offset": "?skip this many (0)", "limit": "?1 to 50 (50)",
+                 "sort": "?caught (default), month (only who caught one this month) or name"}, _keepers)
+register_action("crittercatch.keeper", "One Keeper's Field Journal and partner critter.",
+                {"keeperId": "from crittercatch.keepers"}, _keeper)
+register_action("crittercatch.critter", "How many Keepers have caught a critter, and the first few of them.",
+                {"num": "the critter's number, 1 to 151"}, _critter)
+register_action("crittercatch.guide", "The critter guide: all 151 with their facts. It never changes while SprigCast "
+                "is open, so ask once and keep it.", {}, _guide)
+register_action("crittercatch.picture", "A critter's picture: WebP, 256 x 256, in base64. Keep it until the guide's "
+                "pictures mark changes.",
+                {"num": "the critter's number, 1 to 151", "glimmer": "?true for its Glimmer colors"}, _guide_picture)
 register_action("crittercatch.end", "The critter on screen wanders off.", {}, _end)
 register_action("crittercatch.pause", "No more visits until resumed.", {}, _pause)
 register_action("crittercatch.resume", "Visits start again.", {}, _resume)

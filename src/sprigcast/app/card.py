@@ -11,6 +11,8 @@ Drag it by any empty spot. Esc cancels, Enter presses the main button.
 
 from __future__ import annotations
 
+import contextlib
+
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
@@ -143,6 +145,9 @@ class _FlatBarPainter(QObject):
             title = getattr(frame, "flat_title", None)
             if title is not None and title.isVisible():
                 bottom = title.geometry().bottom() + 10
+                row = getattr(frame, "flat_row", None)
+                if row is not None:
+                    bottom = max(bottom, row.geometry().bottom() + 6)
                 p = QPainter(frame)
                 p.fillRect(0, 0, frame.width(), bottom, QColor(theme.PANE_TITLE))
                 p.setPen(QColor(theme.PANE_LINE))
@@ -168,6 +173,11 @@ def flatten_section(frame: QFrame, line_on_top: bool = True, edge: bool = False)
     frame.setStyleSheet(f"#{frame.objectName() or SECTION_NAME} {{ background: transparent; border: none; }}")
     box = frame.layout()
     title = box.itemAt(0).widget() if box.count() else None
+    first = box.itemAt(0).layout() if box.count() else None
+    if title is None and first is not None and first.count() and isinstance(first.itemAt(0).widget(), _Label):
+        # (Hemlock 12-25) a title row: the title with a button beside it (Your AI's Setup Guide) rides in the bar
+        title = first.itemAt(0).widget()
+        frame.flat_row = first
     if isinstance(title, _Label) and title.objectName() == "sectionTitle":
         title.setStyleSheet(title.styleSheet() + f" font-size: {theme.SECTION_TITLE_PX - 1}px;"
                             + (" padding-left: 20px; padding-right: 20px;" if edge else ""))
@@ -527,7 +537,7 @@ class FitScroll(QScrollArea):
         self._refit_queued = False
         if self.widget() is None:
             return
-        fits = self._need() <= self._room()
+        fits = not self.hosted and self._need() <= self._room()
         want = Qt.ScrollBarPolicy.ScrollBarAlwaysOff if fits else Qt.ScrollBarPolicy.ScrollBarAsNeeded
         if self.verticalScrollBarPolicy() != want:
             self.setVerticalScrollBarPolicy(want)
@@ -553,7 +563,11 @@ class FitScroll(QScrollArea):
             return super().sizeHint()
         return QSize(inner.sizeHint().width(), max(60, min(self._need(), self._room())))
 
+    hosted = False  # (One Chat) inside another window's page: it scrolls in whatever room the page gives it
+
     def minimumSizeHint(self) -> QSize:  # noqa: N802
+        if self.hosted:  # (Hemlock 12-25) asking for all of it made the Chat window taller than the screen
+            return QSize(super().minimumSizeHint().width(), 60)
         return self.sizeHint()
 
 
@@ -566,7 +580,23 @@ def takes_enter(widget) -> bool:
     return widget.completer() is not None or widget.receivers(SIGNAL("returnPressed()")) > 0
 
 
+_place: list[tuple] = []  # (layout, style): where the next pop-up's card goes instead of its own window
+
+
+@contextlib.contextmanager
+def placed_in(layout, style: str):
+    """The pop-up made in here has its card put in `layout`, wearing `style`, before anything is in it. Qt works out
+    the look of everything in a card again each time the card is styled or moved, so a page of the Chat window that
+    was filled first and moved after was styled three times over."""
+    _place[:] = [(layout, style)]
+    try:
+        yield
+    finally:
+        _place.clear()
+
+
 class CardDialog(QDialog):
+    _placed = False  # its card is a page of another window (placed_in)
     GIVES_BACK = False  # a big one (Rewards) gives its memory back when it closes (pacing.popup_closed)
     def __init__(self, title: str, parent: QWidget | None = None, width: int = 440):
         # (Mikedog151, build 20: the Media pop-up held 1.6-2.8 s while its widgets were made, every time, before
@@ -588,7 +618,14 @@ class CardDialog(QDialog):
         # drop-shadow effect blurred the whole card in software on its first paint and again on every repaint
         # inside it, the text field's blinking caret among them (Gardens > New, 61 ms on the PC, 2026-11-19).
         self._card = card
-        outer.addWidget(card)
+        if _place:
+            layout, style = _place.pop()  # this pop-up's alone: one opened by it is a window of its own
+            self._placed = True
+            card.hide()  # until it's filled
+            card.setStyleSheet(style)
+            layout.addWidget(card, 1)
+        else:
+            outer.addWidget(card)
         holder = QVBoxLayout(card)
         holder.setContentsMargins(0, 14, 4, 14)  # the scroll bar, when there is one, inside the round corners
         self._scroll = FitScroll(14 + 26 + 14 + 14 + 2)
@@ -672,8 +709,9 @@ class CardDialog(QDialog):
         self.layout().setContentsMargins(4, 4, 4, 4)  # (Petal 409) no drawn shadow round a flat pop-up
         self._scroll.chrome = 4 + 4 + 1 + 1 + 2
         holder.setSpacing(0)
-        self._card.setStyleSheet(f"#popCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
-                                 " border-radius: 18px; }" + theme.v1_controls())
+        if not self._placed:
+            self._card.setStyleSheet(f"#popCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
+                                     " border-radius: 18px; }" + theme.v1_controls())
         head = QWidget()
         head.setObjectName("popHead")
         head.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)

@@ -401,7 +401,7 @@ def _bar_path(s: Shape, kind: str, end: float, open_foot: bool):
 
 
 def _ground(p, s: Shape, look: style.Style, kind: str, k: dict, bar, hangs: bool, foot: float, bubble_h: float,
-            slide: float, clear: float, width: float, height: float) -> None:
+            slide: float, clear: float, width: float, height: float, scene=None) -> None:
     """The card under its words: the bar and a message's bubble as one shape, the look's scene, the line round it."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QPainterPath, QPen
@@ -425,7 +425,14 @@ def _ground(p, s: Shape, look: style.Style, kind: str, k: dict, bar, hangs: bool
     p.drawPath(outline)
     whole = QPainterPath()
     whole.addRoundedRect(QRectF(s.cx, s.top, s.right - s.cx, s.bar_h), s.corner, s.corner)
-    medal_art.scene2(p, look, kind, bar.intersected(whole), s.cx, s.top, s.right - s.cx, s.bar_h, clear)
+    if scene is None:
+        medal_art.scene2(p, look, kind, bar.intersected(whole), s.cx, s.top, s.right - s.cx, s.bar_h, clear)
+    else:  # (the entrance) the whole bar's scene, kept, shown as far as the bar has grown
+        p.save()
+        p.setClipPath(bar.intersected(whole))
+        p.resetTransform()
+        p.drawImage(0, 0, scene)
+        p.restore()
     if hangs:
         p.save()
         p.setClipPath(outline)
@@ -565,7 +572,7 @@ def paint(width: int, height: int, spec: Spec, look: style.Style, detail: float 
     out of it, a message slides down from under the bar."""
     from PySide6.QtCore import QRectF
 
-    from sprigcast.core import painted
+    from sprigcast.core import medal_art, painted
 
     image, p = painted.canvas(width, height, detail)
     kind = kind_of(look)
@@ -586,8 +593,8 @@ def paint(width: int, height: int, spec: Spec, look: style.Style, detail: float 
         laid = _lay_words(s.words, s.top + 14, s.right - 28 - s.words, words_foot - s.top - 28, spec, look)
         clear = round((laid.right + 18.0) / 12) * 12.0  # (in steps: a clock's digits don't redraw the scene)
 
-        def ground(g) -> None:
-            _ground(g, s, look, kind, k, bar, hangs, foot, bubble_h, slide, clear, width, height)
+        def ground(g, scene=None) -> None:
+            _ground(g, s, look, kind, k, bar, hangs, foot, bubble_h, slide, clear, width, height, scene)
 
         if grow >= 1.0 and drop >= 1.0:  # the card at rest: its ground is drawn once and kept (the words change)
             key = ("ground", look.key, kind, width, height, detail, said, s, clear)
@@ -602,7 +609,20 @@ def paint(width: int, height: int, spec: Spec, look: style.Style, detail: float 
             p.drawImage(0, 0, kept)
             p.restore()
         else:
-            ground(p)
+            # (Hemlock 2026-12-25: the scene was painted afresh for each of the entrance's pictures, the card's
+            # biggest cost) the whole bar's scene is painted once and kept; each picture shows as much as has grown
+            key = ("scene", look.key, kind, width, height, detail, s, clear)
+            scene = _KEPT.get(key)
+            if scene is None:
+                from PySide6.QtGui import QPainterPath
+
+                scene, g = painted.canvas(width, height, detail)
+                whole = QPainterPath()
+                whole.addRoundedRect(QRectF(s.cx, s.top, s.right - s.cx, s.bar_h), s.corner, s.corner)
+                medal_art.scene2(g, look, kind, whole, s.cx, s.top, s.right - s.cx, s.bar_h, clear)
+                g.end()
+                _keep(key, scene)
+            ground(p, scene)
         p.save()
         p.setClipPath(bar)
         p.setOpacity(_ease((grow - 0.55) / 0.45))

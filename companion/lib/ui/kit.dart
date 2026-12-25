@@ -423,6 +423,7 @@ class KitRow extends StatelessWidget {
     this.toggled,
     this.titleColor,
     this.picked = false,
+    this.titleLines,
   });
   final Widget? leading;
   final String title;
@@ -439,6 +440,9 @@ class KitRow extends StatelessWidget {
 
   /// Its page is the one on the other side of an open fold.
   final bool picked;
+
+  /// The most lines the title gets (a viewer's name can be one long word); null: as many as it needs.
+  final int? titleLines;
 
   /// A switch row: what screen readers say.
   final bool? toggled;
@@ -482,6 +486,8 @@ class KitRow extends StatelessWidget {
                         children: [
                           Text(
                             title,
+                            maxLines: titleLines,
+                            overflow: titleLines == null ? null : TextOverflow.ellipsis,
                             style: TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: big ? 18 : (tight ? 15 : 16.5),
@@ -1048,7 +1054,7 @@ class Picks<T> extends StatelessWidget {
                 child: Container(
                   height: small(context) ? 38 : 44,
                   alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  padding: EdgeInsets.symmetric(horizontal: small(context) ? 7 : 6),
                   decoration: BoxDecoration(
                     color: v == value ? Canopy.pick : Colors.transparent,
                     borderRadius: BorderRadius.circular(9),

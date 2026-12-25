@@ -148,3 +148,17 @@ def test_every_drawing_is_read_from_the_file_as_it_is():
 
     text = gzip.decompress(critter_rig.RIGS.read_bytes()).decode()
     assert {k: json.loads(zlib.decompress(v)) for k, v in critter_rig._drawings(text).items()} == json.loads(text)
+
+
+def test_an_alerts_cheer_never_pushes_walkers_moves_out():
+    critter_rig._BRIEF.clear()
+    names = modelled()[:5]
+    walk = critter_rig.strip(names[0], False, 48, True, "walk")
+    for name in names:
+        assert critter_rig.strip(name, False, 120, True, "cheer", brief=True) is not None
+    assert list(critter_rig._STRIPS) == [(names[0], False, 48, True, "walk")]  # (and nothing zipped)
+    assert critter_rig._STRIPS[(names[0], False, 48, True, "walk")] is walk and not critter_rig._ZIPPED
+    assert len(critter_rig._BRIEF) == critter_rig.BRIEF_MOST
+    kept = critter_rig._BRIEF[(names[-1], False, 120, True, "cheer")]
+    assert critter_rig.strip(names[-1], False, 120, True, "cheer", brief=True) is kept  # kept while its alert shows
+    critter_rig._BRIEF.clear()

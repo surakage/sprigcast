@@ -227,14 +227,18 @@ class EmptyState(QWidget):
         col.setSpacing(14)
         self.sloth = NappingSloth(scale)
         col.addWidget(self.sloth, 0, Qt.AlignmentFlag.AlignHCenter)
-        self.title = QLabel(tt(title) if title else "")
+        self.title = QLabel(tt(title) if title else "", self)
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title.setWordWrap(True)
         self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-size: 16px;"
                                  " font-weight: 800;")
         self.title.setVisible(bool(title))
         col.addWidget(self.title)
-        col.addSpacing(-8)  # the name and its line read as one
+        # the name and its line read as one; with no name the pull-up put the words over the sloth (Hemlock 12-25)
+        from PySide6.QtWidgets import QSpacerItem
+
+        self._tight = QSpacerItem(0, -8 if title else 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        col.addItem(self._tight)
         self.label = QLabel(tr(text))
         self.label.setWordWrap(True)
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -258,6 +262,8 @@ class EmptyState(QWidget):
     def set_title(self, title: str) -> None:
         self.title.setText(title)
         self.title.setVisible(bool(title))
+        self._tight.changeSize(0, -8 if title else 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        self.layout().invalidate()
 
     def set_text(self, text: str, action: str | None = None) -> None:
         """action: the button's new words (Add a Sprig / Add a Leaf)."""

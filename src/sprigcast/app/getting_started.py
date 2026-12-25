@@ -715,7 +715,7 @@ class StepChip(QFrame):
         self.disc.setText("✓" if state == "done" else str(self.number))
         self.disc.setStyleSheet(
             f"QLabel {{ background: {theme.ACCENT if green else theme.FIELD}; color: "
-            f"{'#0c2b1a' if green else theme.MUTED if state == 'skipped' else theme.TEXT_BRIGHT};"
+            f"{theme.ACCENT_TEXT if green else theme.MUTED if state == 'skipped' else theme.TEXT_BRIGHT};"
             f" border-radius: 13px; font-weight: 800; }}")
         self.setCursor(Qt.CursorShape.PointingHandCursor if state == "done" else Qt.CursorShape.ArrowCursor)
         self.setToolTip(tr("Only when going live") if state == "skipped" else "")

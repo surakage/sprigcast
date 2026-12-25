@@ -12,6 +12,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
+import 'package:sprigcast_companion/api/critters.dart' show Keeper;
 import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/feel.dart';
 import 'package:sprigcast_companion/golive/cards_page.dart';
@@ -29,6 +30,7 @@ import 'package:sprigcast_companion/ui/chat_tab.dart';
 import 'package:sprigcast_companion/ui/help_page.dart';
 import 'package:sprigcast_companion/ui/home.dart';
 import 'package:sprigcast_companion/ui/home_tab.dart';
+import 'package:sprigcast_companion/ui/critters_page.dart';
 import 'package:sprigcast_companion/ui/kit.dart';
 import 'package:sprigcast_companion/ui/me_tab.dart';
 import 'package:sprigcast_companion/ui/panes.dart';
@@ -37,6 +39,7 @@ import 'package:sprigcast_companion/ui/tour.dart';
 import 'package:sprigcast_companion/ui/updates_page.dart';
 import 'package:sprigcast_companion/whats_new.dart';
 
+import 'critter_pc.dart';
 import 'fake_sprigcast.dart';
 import 'fit_test.dart' show busyPc, loadFonts, shot;
 import 'spacing.dart';
@@ -45,6 +48,7 @@ typedef Open = void Function(BuildContext context, CompanionModel m, Titles titl
 
 FakeSprigCast gardenPc({required bool live}) {
   final pc = busyPc();
+  addCritters(pc, out: live);
   pc.answers['app.info'] = {
     'version': '0.7',
     'shapes': ['horizontal', 'vertical'],
@@ -346,6 +350,44 @@ void main() {
     ),
     ('updates', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, UpdatesPage(model: m))),
     ('help', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, HelpPage(model: m))),
+    ('critters-none', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, CrittersPage(model: m))),
+    ('critters', tab: 6, live: true, phone: false, open: (c, m, _) => push(c, CrittersPage(model: m))),
+    (
+      'critters-viewers',
+      tab: 6,
+      live: true,
+      phone: false,
+      open: (c, m, _) => push(c, CrittersPage(model: m, tab: 'viewers')),
+    ),
+    (
+      'critters-guide',
+      tab: 6,
+      live: true,
+      phone: false,
+      open: (c, m, _) => push(c, CrittersPage(model: m, tab: 'guide')),
+    ),
+    (
+      'critter-viewer',
+      tab: 6,
+      live: true,
+      phone: false,
+      open: (c, m, _) => push(c, KeeperPage(model: m, keeper: Keeper.from(critterKeepers[1]))),
+    ),
+    (
+      'critter-new-viewer',
+      tab: 6,
+      live: true,
+      phone: false,
+      open: (c, m, _) => push(c, KeeperPage(model: m, keeper: Keeper.from(critterKeepers.last))),
+    ),
+    ('critter-page', tab: 6, live: true, phone: false, open: (c, m, _) => push(c, CritterPage(model: m, number: 5))),
+    (
+      'critter-guardian',
+      tab: 6,
+      live: true,
+      phone: false,
+      open: (c, m, _) => push(c, CritterPage(model: m, number: 151)),
+    ),
     ('nopc', tab: 0, live: false, phone: true, open: (c, m, _) => alone(c, const GoLivePage())),
     ('nopc-me', tab: 0, live: false, phone: true, open: (c, m, _) => alone(c, const GoLivePage(startTab: 6))),
   ];
@@ -399,6 +441,13 @@ void main() {
           if (tapped != null) await tester.tap(find.byKey(Key(tapped!)));
           tapped = null;
           await settle(tester);
+          if (name.startsWith('critter')) {
+            // its pictures come from the pretend PC, a few at a time
+            for (var i = 0; i < 12; i++) {
+              await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 6)));
+              await tester.pump();
+            }
+          }
           if (name == 'cards-privacy') {
             await tester.tap(find.byKey(const Key('card-privacy')));
             await settle(tester);
@@ -419,10 +468,11 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
           await shot(tester, '$shots/$label.png');
         }
-        // a long bloom name may end in "…" on its tile and in the Home header; nothing else may
+        // a long bloom name may end in "…" on its tile and in the Home header, and a viewer's name of 25 wide letters
+        // after two lines; nothing else may
         final close = [
           for (final c in crowded(tester))
-            if (!RegExp('^cut short: "(Gaming With|Just Chatting With|Art Stream:)').hasMatch(c)) c,
+            if (!RegExp('^cut short: "(Gaming With|Just Chatting With|Art Stream:|WWWW)').hasMatch(c)) c,
         ];
         if (text == 1) expect(close, isEmpty);
         if (kind == 'homebar') {
