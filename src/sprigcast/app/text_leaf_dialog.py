@@ -303,8 +303,10 @@ class TextLeafDialog(CardDialog):
         self.pages.addWidget(self._words_page(s))
         self.pages.addWidget(self._style_page(s))
         self.pages.addWidget(self._layout_page(s))
+        self._flat_leaf(top)
 
         self.ok = self.add_buttons(tr(primary))
+        self.foot_edge(16)
         self._redraw = QTimer(self)
         self._redraw.setSingleShot(True)
         self._redraw.setInterval(120)  # typing redraws after a short pause, not on every key
@@ -320,6 +322,52 @@ class TextLeafDialog(CardDialog):
         self._follow.start()
         self.text.setFocus()
         self.text.selectAll()
+
+    def _flat_leaf(self, top: QHBoxLayout) -> None:
+        """(0.8 flat, Petal set 11) the one leaf shape: the preview and Name in the well, Words and Looks as rows,
+        Words / Style / Layout's other settings under More, nothing removed."""
+        from sprigcast.app.card import SECTION_NAME
+        from sprigcast.app.leaf_shell import LeafShell, leaf_name
+
+        self.body.removeItem(top)
+        shell = LeafShell(self, "text")
+        self.body.removeWidget(self.preview)
+        self.preview.setFixedHeight(104)
+        shell.picture(self.preview)
+        self.text.setFixedHeight(56)
+        self.text.setMinimumWidth(300)
+        shell.row(tt("Words"), self.text)
+        chips = QWidget()
+        line = QHBoxLayout(chips)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(6)
+        tokens = [w for w in self.text_card.findChildren(QPushButton)]
+        for chip in tokens:
+            line.addWidget(chip)
+        line.addStretch(1)
+        shell.note(chips)
+        self.text_card.hide()
+        looks = QWidget()
+        row = QHBoxLayout(looks)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        card = self.look_chips[0][0].parentWidget() if self.look_chips else None
+        for chip, _look in self.look_chips:
+            row.addWidget(chip)
+        if card is not None:
+            card.hide()
+        shell.row(tt("Looks"), looks)
+        self.body.removeWidget(self.page_picker)
+        self.body.removeWidget(self.pages)
+        for frame in self.pages.findChildren(QFrame):
+            if frame.objectName() == SECTION_NAME:  # flat under More: titles over the rows, no card round them
+                frame.setStyleSheet(f"#{SECTION_NAME} {{ background: transparent; border: none; }}")
+                frame.layout().setContentsMargins(0, 4, 0, 4)
+        more = shell.more_layout()
+        more.addWidget(self.page_picker)
+        more.addWidget(self.pages)
+        shell.name(leaf_name() or tt("Text"))
+        shell.finish(["Live File", "Font", "Fill", "Outline", "Lines", "Shadow", "Backing Card", "Layout"])
 
     # Pages ----------------------------------------------------------------------------
 
