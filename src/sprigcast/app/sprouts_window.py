@@ -16,7 +16,7 @@ import logging
 from typing import Any
 
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -294,37 +294,50 @@ class Picker(QFrame):
         super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
         self.setObjectName("sproutPicker")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        # (0.8 flat, Petal set 15) one panel and its edge: the title over a hairline, each group a column between
+        # hairlines, its Title Case name over one more; the kinds lie flat, lit on hover
         self.setStyleSheet(
-            f"#sproutPicker {{ background: {theme.SECTION}; border: 1px solid {theme.EDGE_STRONG};"
-            " border-radius: 18px; }"
+            f"#sproutPicker {{ background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
+            " border-radius: 14px; }"
             f"#sproutPicker QLabel#pickTitle {{ color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 900;"
-            " background: transparent; }"
-            f"#sproutPicker QLabel#pickGroup {{ color: {theme.LABEL}; font-size: 12px; font-weight: 900;"
-            " letter-spacing: 1px; background: transparent; }"
+            f" background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE};"
+            " padding: 14px 20px 12px 20px; }"
+            f"#sproutPicker QLabel#pickGroup {{ color: {theme.TEXT_BRIGHT}; font-size: 13px; font-weight: 800;"
+            f" background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE};"
+            " padding: 10px 16px 8px 16px; }"
+            f"#sproutPicker QWidget#pickColumn {{ background: transparent; border: none;"
+            f" border-right: 1px solid {theme.PANE_LINE}; }}"
+            f"#sproutPicker QWidget#pickColumnLast {{ background: transparent; border: none; }}"
             f"#sproutPicker QPushButton {{ text-align: left; color: {theme.TEXT_BRIGHT}; font-size: 15px;"
-            " font-weight: 700; background: transparent; border: 1px solid transparent; border-radius: 10px;"
+            " font-weight: 700; background: transparent; border: none; border-radius: 10px;"
             " padding: 6px 10px 6px 6px; }"
-            f"#sproutPicker QPushButton:hover {{ background: {theme.RAISED}; border-color: {theme.SECTION_EDGE}; }}")
+            f"#sproutPicker QPushButton:hover {{ background: {theme.RAISED}; }}")
         box = QVBoxLayout(self)
-        box.setContentsMargins(20, 16, 20, 18)
-        box.setSpacing(12)
+        box.setContentsMargins(1, 1, 1, 1)  # the column lines run to the panel's edge
+        box.setSpacing(0)
         heading = QLabel(tt(title))
         heading.setObjectName("pickTitle")
         box.addWidget(heading)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(18)
-        grid.setVerticalSpacing(2)
-        box.addLayout(grid)
+        columns = QHBoxLayout()
+        columns.setSpacing(0)
+        box.addLayout(columns)
         self.buttons: dict[str, QPushButton] = {}
         groups: list[str] = []
         for kind, (_label, group, _fields) in table.items():
             if group not in groups:
                 groups.append(group)
         for column, group in enumerate(groups):
-            name = QLabel(tr(GROUP_WORDS[group]).upper())
+            holder = QWidget()
+            holder.setObjectName("pickColumnLast" if column == len(groups) - 1 else "pickColumn")
+            holder.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            grid = QVBoxLayout(holder)
+            grid.setContentsMargins(0, 0, 1, 0)
+            grid.setSpacing(2)
+            columns.addWidget(holder, 1)
+            name = QLabel(tt(GROUP_WORDS[group]))
             name.setObjectName("pickGroup")
-            grid.addWidget(name, 0, column)
-            row = 1
+            grid.addWidget(name)
+            grid.addSpacing(6)
             for kind, (label, in_group, _fields) in table.items():
                 if in_group != group or kind in hide:
                     continue
@@ -334,10 +347,13 @@ class Picker(QFrame):
                 button.setIconSize(QSize(26, 26))
                 button.setCursor(Qt.CursorShape.PointingHandCursor)
                 button.clicked.connect(lambda _c=False, k=kind: self._pick(k))
-                grid.addWidget(button, row, column)
+                line = QHBoxLayout()
+                line.setContentsMargins(10, 0, 10, 0)
+                line.addWidget(button)
+                grid.addLayout(line)
                 self.buttons[kind] = button
-                row += 1
-            grid.setRowStretch(row, 1)
+            grid.addStretch(1)
+            grid.addSpacing(8)  # the same room under the last row as over the first
 
     def _pick(self, kind: str) -> None:
         self.close()
@@ -358,6 +374,29 @@ class Picker(QFrame):
 
 # One When or step's settings, in a pop-up -----------------------------------------------------------------------
 
+class _LinedForm(QWidget):
+    """(0.8 flat) a form whose rows sit between hairlines that run edge to edge."""
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        layout = self.layout()
+        if not isinstance(layout, QFormLayout):
+            return
+        bottoms = []
+        for r in range(layout.rowCount()):
+            if not layout.isRowVisible(r):
+                continue
+            item = layout.itemAt(r, QFormLayout.ItemRole.FieldRole) or layout.itemAt(
+                r, QFormLayout.ItemRole.SpanningRole)
+            if item is not None:
+                bottoms.append(item.geometry().bottom())
+        p = QPainter(self)
+        p.setPen(QColor(theme.PANE_LINE))
+        half = layout.verticalSpacing() // 2
+        for y in bottoms[:-1]:
+            p.drawLine(0, y + half + 1, self.width(), y + half + 1)
+        p.end()
+
+
 class EditCard(CardDialog):
     """A When's or a step's own boxes, made from its fields (sprouts.WHENS / STEPS). values() after Save."""
 
@@ -366,24 +405,20 @@ class EditCard(CardDialog):
         table = sprouts.STEPS if step else sprouts.WHENS
         label, _group, fields = table[row["kind"]]
         super().__init__(label, parent, width=520)
-        # (Petal 12-23) its own coloured tile before the title, as its row has; no ✕: Cancel is there
-        tile = QLabel()
-        tile.setPixmap(_tile(*(STEP_ICONS if step else WHEN_ICONS).get(row["kind"], ("sprig", "green")), 30)
-                       .pixmap(QSize(30, 30)))
-        tile.setStyleSheet("background: transparent;")
-        top = QHBoxLayout()
-        top.setSpacing(12)
-        self.body.removeWidget(self.heading)
-        top.addWidget(tile)
-        top.addWidget(self.heading, 1)
-        self.body.insertLayout(0, top)
+        # (Petal 12-23) its own coloured tile before the title, as its row has; no ✕: Cancel is there.
+        # (0.8 flat, Petal set 15) the head bar over a hairline, the boxes as lined rows, the foot bar
+        self.flat_shell((STEP_ICONS if step else WHEN_ICONS).get(row["kind"], ("sprig", "green")))
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
         self.row, self.garden, self.step, self.removed = copy.deepcopy(row), garden, step, False
         self.reads: dict[str, Any] = {}  # field -> a function that reads its box
-        form = self.form = QFormLayout()
-        form.setHorizontalSpacing(16)
-        form.setVerticalSpacing(10)
+        lined = _LinedForm()
+        form = self.form = QFormLayout(lined)
+        form.setContentsMargins(20, 10, 20, 10)
+        form.setHorizontalSpacing(24)
+        form.setVerticalSpacing(20)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        self.body.addLayout(form)
+        self.body.addWidget(lined)
         if row["kind"] == "lights":
             self._lights_boxes()
         else:
@@ -395,29 +430,27 @@ class EditCard(CardDialog):
         if note:
             hint = QLabel(note)
             hint.setWordWrap(True)
-            hint.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+            hint.setStyleSheet(f"color: {theme.LABEL}; background: transparent; border: none;"
+                               f" border-top: 1px solid {theme.PANE_LINE}; padding: 10px 20px 12px 20px;")
             self.body.addWidget(hint)
         self._amount_row()
-        foot = QHBoxLayout()
-        foot.setSpacing(10)
-        if not new:
+        self.save_button = self.add_buttons("Add" if new else "Save")
+        if not new:  # Remove at the foot bar's left, Cancel and Save at its right
             remove = QPushButton(tt("Remove"))
-            remove.setStyleSheet(theme.PILL_STYLE + theme.REMOVE_PILL)
+            from sprigcast.app.message import DANGER_PILL
+
+            remove.setStyleSheet(DANGER_PILL)  # the foot bar's pill size, red
             remove.setCursor(Qt.CursorShape.PointingHandCursor)
+            remove.setAutoDefault(False)
             remove.clicked.connect(self._remove)
-            foot.addWidget(remove)
-        foot.addStretch(1)
-        cancel = QPushButton(tt("Cancel"))
-        cancel.setStyleSheet(theme.PILL_STYLE + theme.CANCEL_COLORS)
-        cancel.clicked.connect(self.reject)
-        save = self.save_button = QPushButton(tt("Add") if new else tt("Save"))
-        save.setStyleSheet(theme.PILL_STYLE + theme.SAVE_COLORS)
-        save.setDefault(True)
-        save.clicked.connect(self.accept)
-        for button in (cancel, save):
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            foot.addWidget(button)
-        self.body.addLayout(foot)
+            self.button_row.insertWidget(0, remove)
+        self.foot_edge(20)
+        for r in range(form.rowCount()):  # each name level with the middle of its box, not its top
+            name = form.itemAt(r, QFormLayout.ItemRole.LabelRole)
+            field = form.itemAt(r, QFormLayout.ItemRole.FieldRole)
+            if name is not None and field is not None and isinstance(name.widget(), QLabel):
+                name.widget().setMinimumHeight(field.sizeHint().height())
+                name.widget().setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
     def _note(self) -> str:
         kind = self.row["kind"]
@@ -1085,8 +1118,8 @@ class SproutsWindow(QDialog):
         self.empty = Card()
         from sprigcast.app.empty import EmptyState
 
-        nap = EmptyState("No Sprouts yet. Press + New, or start from a Ready-Made one on the left.",
-                         "+ New Sprout", lambda: self.make_new(), green=True)
+        nap = EmptyState("Press + New, or start from a Ready-Made one on the left.",
+                         "+ New Sprout", lambda: self.make_new(), green=True, title="No Sprouts Yet")
         self.empty_words = nap.label
         self.empty.box.addStretch(1)
         self.empty.box.addWidget(nap)

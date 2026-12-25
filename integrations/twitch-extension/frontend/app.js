@@ -229,22 +229,77 @@ function shareButton(why) {
        "Share My Twitch ID"));
 }
 
+// The Field Journal's pages (journal.json, packed from SprigCast's own critter data): read the first time the Dex opens
+function loadJournal() {
+  if (state.pages || state.pagesAsked) return;
+  state.pagesAsked = true;
+  fetch("journal.json").then((r) => r.json()).then((pages) => { state.pages = pages || {}; if (state.dexOpen) draw(); })
+    .catch(() => { state.pages = {}; });
+}
+
+function typeBadge(name) {
+  return el("span", { class: "type" }, el("img", { src: `types/${name.toLowerCase()}.svg`, alt: "" }), name);
+}
+
+const MOVE_KINDS = { strike: "Strike", guard: "Guard", boost: "Power Up", swift: "Speed Up", heal: "Heal", weaken: "Weaken" };
+const STAT_NAMES = ["Health", "Power", "Guard", "Speed"];
+const STAT_MOST = 150;  // a stat bar is full here (the strongest Guardian's best is 140)
+
+// One caught critter's page: its entry, types and matchups, facts, base stats and the moves it learns
+function critterPage(critter, shiny) {
+  const page = ((state.pages || {}).critters || {})[critter.num];
+  const head = el("div", { class: "fish-card" }, portrait(critter, shiny, { alt: critter.name }, true),
+    el("div", {}, el("div", { class: "chips" }, el("span", { class: "chip" }, `No. ${critter.num}`),
+        el("span", { class: `chip ${critter.rarity}` }, critter.rarity), shiny ? el("span", { class: "chip" }, "Glimmer ✦") : ""),
+      page ? el("div", { class: "types" }, page.t.map(typeBadge)) : "",
+      page && page.facts.length ? el("p", { class: "small species" }, page.facts[0]) : ""));
+  if (!page) return section(critter.name, head);
+  const facts = page.facts.length ? [["Height", `${page.facts[1]} cm`], ["Weight", `${page.facts[2]} kg`], ["Home", page.facts[3]],
+                                     ["Favorite Snack", page.facts[4]]] : [];
+  const matchups = [["Strong Against", page.strong], ["Weak To", page.weak], ["Even With", page.even]].filter(([, list]) => list.length);
+  const moves = (state.pages.moves || {});
+  return [section(critter.name, head, el("p", { class: "entry" }, page.entry),
+      facts.length ? el("ul", { class: "menu facts two" }, facts.map(([label, text]) =>
+        el("li", {}, el("small", { class: "quiet" }, label), el("span", {}, text)))) : ""),
+    section("Types", el("ul", { class: "menu facts" }, matchups.map(([label, list]) =>
+      el("li", {}, el("small", { class: "quiet" }, label), el("div", { class: "types" }, list.map(typeBadge)))))),
+    page.stats.length ? section("Stats", el("ul", { class: "stats" }, page.stats.map((value, i) =>
+      el("li", {}, el("span", {}, STAT_NAMES[i]), el("div", { class: "bar" },
+        el("i", { style: `width:${Math.min(100, Math.round((value / STAT_MOST) * 100))}%` })), el("b", {}, `${value}`)))),
+      el("p", { class: "quiet small" }, "At its start. They grow with its level.")) : "",
+    page.moves.length ? section("Moves", el("ul", { class: "menu moves" }, page.moves.map(([level, name]) => {
+      const [type, kind, power, about] = moves[name] || ["Plain", "strike", 0, ""];
+      return el("li", {}, el("small", { class: "level" }, `Lv ${level}`),
+        el("span", {}, name, el("small", { class: "quiet" }, about)),
+        el("span", { class: "move-kind" }, type === "Plain" ? el("i", {}) : el("img", { src: `types/${type.toLowerCase()}.svg`, alt: type, title: type }),
+          el("small", {}, kind === "strike" ? `${MOVE_KINDS.strike} ${power}` : MOVE_KINDS[kind] || kind)));
+    })), el("p", { class: "quiet small" }, "It knows the newest four it has reached.")) : ""];
+}
+
 function drawDex(view) {
   if (!state.linked) return view.append(shareButton("Share your Twitch ID to see the critters you caught."));
+  loadJournal();
   const journal = state.journal || { v: "", g: "" };
-  const caught = state.village.filter((c) => has(journal.v, c.num));
   view.append(dexHero(journal));
+  const open = state.dexOpen && state.village.find((c) => c.num === state.dexOpen && has(journal.v, c.num));
+  if (open) view.append(...[critterPage(open, has(journal.g, open.num))].flat().filter(Boolean));
   const grid = el("ul", { class: "grid" });
   for (const critter of state.village) {
     const mine = has(journal.v, critter.num);
     const shiny = has(journal.g, critter.num);
-    const cell = el("li", { class: `cell ${mine ? "caught" : "unknown"} ${critter.rarity}`,
-                            title: mine ? `#${critter.num} ${critter.name}` : `#${critter.num} ???` },
-      portrait(critter, shiny, { alt: mine ? critter.name : "Not caught yet", loading: "lazy" }),
-      el("span", {}, mine ? critter.name : `#${critter.num}`));
-    grid.append(mine ? wakes(cell) : cell);
+    const cell = el("li", { class: `cell ${mine ? "caught" : "unknown"} ${critter.rarity}${open === critter ? " chosen" : ""}`,
+                            title: mine ? `#${critter.num} ${critter.name}` : `#${critter.num} ???` });
+    if (mine) {
+      cell.append(el("button", { type: "button", "aria-pressed": open === critter ? "true" : "false",
+        onclick: () => { state.dexOpen = state.dexOpen === critter.num ? 0 : critter.num; draw(); document.getElementById("view").scrollTop = 0; } },
+        portrait(critter, shiny, { alt: critter.name, loading: "lazy" }), el("span", {}, critter.name)));
+      wakes(cell);
+    } else {
+      cell.append(portrait(critter, shiny, { alt: "Not caught yet", loading: "lazy" }), el("span", {}, `#${critter.num}`));
+    }
+    grid.append(cell);
   }
-  view.append(section("Field Journal", grid));
+  view.append(section("Field Journal", grid, el("p", { class: "quiet small" }, "Tap a critter you caught to read its page.")));
 }
 
 // Pond Cast's Dex (user 2026-12-24: "allow viewers to view there dex in the twitch extension"): the viewer's own

@@ -569,7 +569,7 @@ int render_move_on(sc_canvas *c, uint64_t from, uint64_t to, const sc::MovePlan 
     return sc::device_call(c->device, "Move", [&]() -> int {
         std::lock_guard<std::mutex> lock(c->device->lock);
         if (!sc::has_scene(*c->device, from))
-            return sc::render_scene(*c->device, c->target.Get(), c->width, c->height, to, seconds);
+            return sc::render_scene(*c->device, c->target.Get(), c->width, c->height, to, seconds, &c->drawn);
         return sc::render_move(*c, plan, seconds, progress);
     });
 }
