@@ -1,4 +1,5 @@
 {
+ "{name} ({value}): click for its controls, double-click to rename": "{name} ({value}) : cliquez pour ses réglages, double-cliquez pour le renommer",
  "{place} refused the last one: {why}": "{place} a refusé le dernier : {why}",
  "Kick doesn't let a bot that isn't a moderator post links, so Kick gets this without the link. Make the bot a Kick moderator to keep it.": "Kick ne laisse pas un bot qui n'est pas modérateur publier des liens, donc Kick reçoit ceci sans le lien. Faites du bot un modérateur Kick pour le garder.",
  "Kick doesn't let a bot that isn't a moderator post links, so Kick gets this without the link. Add Kick wording, or make the bot a Kick moderator.": "Kick ne laisse pas un bot qui n'est pas modérateur publier des liens, donc Kick reçoit ceci sans le lien. Ajoutez un texte pour Kick, ou faites du bot un modérateur Kick.",
