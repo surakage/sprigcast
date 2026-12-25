@@ -216,7 +216,8 @@ class Picks:
         self.path = path
         data = community.load_json(path)
         if not community.in_season(data) and data.get("picks"):  # everyone starts as new, once (a copy is kept)
-            community.keep_copy(path)
+            if not community.keep_copy(path):  # no copy, no wipe: left alone and tried again next start
+                self.path = None
             data = {}
         self.rows: dict[str, dict] = dict(data.get("picks") or {})
 

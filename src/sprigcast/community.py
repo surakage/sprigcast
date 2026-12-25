@@ -94,16 +94,23 @@ def in_season(data: dict) -> bool:
         return False
 
 
-def keep_copy(path: Path | None) -> None:
-    """<name>.before-season-<n> beside a file about to start over (made once, never overwritten)."""
+def keep_copy(path: Path | None) -> bool:
+    """<name>.before-season-<n> beside a file about to start over (made once, never overwritten). False when the
+    copy couldn't be made (a full disk, a file held open on Windows): the caller then leaves the old file alone
+    (nothing saved over it this run) and tries again the next time it is read (Fennel)."""
     if path is None:
-        return
+        return True
     try:
         copy = path.with_name(f"{path.name}.before-season-{SEASON}")
         if path.exists() and not copy.exists():
-            copy.write_bytes(path.read_bytes())
+            raw = path.read_bytes()
+            tmp = copy.with_name(copy.name + ".tmp")
+            tmp.write_bytes(raw)
+            tmp.replace(copy)
+        return not path.exists() or copy.stat().st_size == path.stat().st_size
     except OSError:
-        log.info("community plugin: a copy of a file starting over couldn't be kept")
+        log.warning("community plugin: a copy of a file starting over couldn't be kept; it is left as it is for now")
+        return False
 
 
 def forget_at_extension(path: Path | None, viewers: dict) -> None:
@@ -117,8 +124,9 @@ def forget_at_extension(path: Path | None, viewers: dict) -> None:
     if not ids:
         return
     file = path.with_name("extension-forget.json")
-    had = load_json(file).get("ids")
-    save_json(file, {"ids": sorted(ids | {str(uid) for uid in had or [] if str(uid).isdigit()})})
+    with _SAVING:  # (Fennel) the Journal and the partners may start over on different threads: no id is lost
+        had = load_json(file).get("ids")
+        save_json(file, {"ids": sorted(ids | {str(uid) for uid in had or [] if str(uid).isdigit()})})
 
 
 _SAVING = threading.RLock()  # one writer at a time: plugins save shared files (reward-ids.json) from helper threads

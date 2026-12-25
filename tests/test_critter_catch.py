@@ -1456,3 +1456,29 @@ def test_everyone_starts_as_new_once_and_a_copy_is_kept(cc, tmp_path):
     assert again.partner("twitch:12")[0] == 1
     again.reload(mates)
     assert again.partner("twitch:12")[0] == 1
+
+
+def test_no_copy_no_wipe(cc, tmp_path, monkeypatch):
+    """(Fennel) When the copy of an old file can't be made, the file is left as it is: everyone still starts as new
+    on screen, nothing is saved over it, and the next start tries again."""
+    import json
+
+    from sprigcast import partners
+
+    old = {"keepers": {"twitch:11": {"name": "Fern", "v": "6", "g": "", "catches": 2, "month": 2}}}
+    path = tmp_path / "critter-catch.json"
+    community.save_json(path, old)
+    mates = tmp_path / "critter-partners.json"
+    community.save_json(mates, {"viewers": {"twitch:12": {"name": "Ash", "now": "4", "own": {"4": 900}}}})
+    monkeypatch.setattr(community, "keep_copy", lambda path: False)
+    journal = cc.Journal(path)
+    journal.keepers["twitch:11"] = {"name": "Fern", "v": "2", "g": "", "catches": 1, "month": 1}
+    journal.save()
+    book = partners.Partners(mates)
+    assert book.partner("twitch:12") is None
+    book.choose_starter("twitch:12", "Ash", 1)
+    book.flush()
+    assert json.loads(path.read_text("utf-8")) == old and not (tmp_path / "extension-forget.json").exists()
+    assert "twitch:12" in json.loads(mates.read_text("utf-8"))["viewers"] and "season" not in mates.read_text("utf-8")
+    monkeypatch.undo()
+    assert cc.Journal(path).keepers == {} and (tmp_path / "critter-catch.json.before-season-2").exists()

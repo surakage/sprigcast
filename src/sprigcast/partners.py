@@ -245,6 +245,8 @@ class Partners:
         self.path = path
         self.lock = threading.RLock()
         data = self._read(path)
+        if data.get("unsaved"):  # no copy of the old file could be kept: nothing is saved over it this run
+            self.path = None
         self.viewers: dict[str, dict] = dict(data.get("viewers") or {})
         self.carried = bool(data.get("carried"))  # Chat Walkers' old picks were looked at once
         self.version = 0  # goes up with every change: Chat Walkers looks only then
@@ -259,7 +261,8 @@ class Partners:
         if community.in_season(data):
             return data
         if data.get("viewers"):
-            community.keep_copy(path)
+            if not community.keep_copy(path):
+                return {"carried": True, "unsaved": True}
             community.forget_at_extension(path, data["viewers"])
             community.save_json(path, {"viewers": {}, "carried": True, "season": community.SEASON})
             log.info("partners: everyone starts as new this season (a copy of the old file is kept)")
@@ -268,8 +271,8 @@ class Partners:
     def reload(self, path: Path | None) -> None:
         self.flush()
         with self.lock:
-            self.path = path
             data = self._read(path)
+            self.path = None if data.get("unsaved") else path
             self.viewers = dict(data.get("viewers") or {})
             self.carried = bool(data.get("carried"))
             self.version += 1

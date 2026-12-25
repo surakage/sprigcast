@@ -418,8 +418,9 @@ class Journal:
             # (user 2026-12-25 "reset all captures for the new update as well so they all start as new") once: every
             # Field Journal starts empty (a copy of the old file is kept beside it), and the Twitch extension's
             # helper is told to forget the copies it holds (Heather: extension-forget.json, worked off by her side)
-            if fresh:
-                community.keep_copy(path)
+            if fresh and not community.keep_copy(path):  # (Fennel) no copy, no wipe: the old file is left alone,
+                self.path, fresh = None, False  # nothing is saved over it this run, and the next start tries again
+            elif fresh:
                 community.forget_at_extension(path, data.get("keepers") or {})
             data = {"hall": data.get("hall")}
         self.month = str(data.get("month") or "")
