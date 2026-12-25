@@ -128,6 +128,112 @@ def connections_state(server) -> tuple[bool, str]:
     return bool(names), _names([tr(n) for n in names], 2) or tr("No Apps Yet")
 
 
+# Large screens (Petal pc-08 big-setup, user OK 12-25 "looks good"): each part's four facts, read from that page's own
+# settings, as its own labels say them. Only what's cheap to read: the scene file, saved settings, nothing probed.
+
+def _off(on: bool) -> str:
+    return tr("On") if on else tr("Off")
+
+
+def _canvas(collection, cid: str):
+    return next((c for c in collection.canvases if c.id == cid), None)
+
+
+def stream_facts(collection) -> list[tuple[str, str]]:
+    from sprigcast.output.recorder import ENCODER_NAMES, _picked, codec_short
+    from sprigcast.output.stream import SERVICES
+
+    places = [o for o in collection.outputs if o.type == "stream" and o.service]
+    on = [o for o in places if o.enabled] or places
+    names = _names([tr(SERVICES.get(o.service, SERVICES["custom"]).label) for o in on]) if on else tr("None Yet")
+    first = on[0] if on else None
+    canvas = _canvas(collection, first.canvas) if first else next((c for c in collection.canvases if c.enabled), None)
+    picture = bitrate = "—"
+    if canvas is not None:
+        w, h = first.size if first is not None and first.size else canvas.output_size()
+        fps = first.fps if first is not None and first.fps else canvas.fps
+        picture = f"{min(w, h)}p · {fps} fps"
+    if first is not None:
+        bitrate = tr("Set by Twitch") if first.enhanced else tr("{value} kbps", value=f"{first.bitrate_kbps:,}")
+    codec = collection.stream_encoder.encoder
+    if codec == "auto":
+        encoder = tr("Automatic ({value})", value=codec_short(_picked).replace(" (CPU)", "")) if _picked else tr("Automatic")
+    else:
+        encoder = tr(ENCODER_NAMES.get(codec, codec))
+    return [(tt("Destinations"), names), (tt("Picture"), picture), (tt("Bitrate"), bitrate), (tt("Encoder"), encoder)]
+
+
+def canvas_facts(collection) -> list[tuple[str, str]]:
+    def size(cid: str) -> str:
+        canvas = _canvas(collection, cid)
+        if canvas is None or not canvas.enabled:
+            return tr("Off")
+        return f"{canvas.width} × {canvas.height}"
+
+    first = next((c for c in collection.canvases if c.enabled), None)
+    sent = "—"
+    if first is not None:
+        w, h = first.output_size()
+        sent = tr("Same as the Canvas") if (w, h) == (first.width, first.height) else f"{w} × {h}"
+    return [(tt("Horizontal"), size("horizontal")), (tt("Vertical"), size("vertical")),
+            (tt("Frame Rate"), f"{first.fps} fps" if first else "—"), (tt("Sent As"), sent)]
+
+
+def recording_facts(collection, folder: Path) -> list[tuple[str, str]]:
+    rec = collection.recording
+    if rec.sound_only != "off":
+        kind, quality = rec.sound_only.upper(), tr("Sound Only")
+    else:
+        kind = rec.container.upper()
+        quality = tr("Same as the Stream") if rec.same_as_stream else tr("{value} kbps", value=f"{rec.bitrate_kbps:,}")
+    return [(tt("Saved To"), crumb(folder)), (tt("File Type"), kind), (tt("Quality"), quality),
+            (tt("Clips"), tr("Last {value} s", value=rec.replay_seconds))]
+
+
+def sound_facts(collection) -> list[tuple[str, str]]:
+    from sprigcast.core import systems
+    from sprigcast.sources.audio import device_label
+
+    ids = collection.global_device_ids()
+    by_kind = {s.kind: s for s in collection.sources if s.id in ids}
+
+    def device(kind: str) -> str:
+        source = by_kind.get(kind)
+        if source is None or not collection.audio.global_devices:
+            return tr("None")
+        name = str(source.settings.get("device", "default"))
+        return tt(systems.default_device_label(kind)) if name == "default" else device_label(name)
+
+    listen = collection.audio.monitor_device
+    return [(tt("Mic"), device("audio_input")), (tt("Desktop sound"), device("audio_output")),
+            (tt("Listen through"), device_label(listen) if listen else tt(systems.default_device_label())),
+            (tt("App Split"), _off(collection.audio.split_on))]
+
+
+def look_facts() -> list[tuple[str, str]]:
+    return [(tt("Theme"), tr(theme.THEMES.get(theme.chosen_theme(), ""))),
+            (tt("Colors"), tt(theme.COLOR_PRESETS[theme.chosen_colors()])),
+            (tt("Text Size"), tr(theme.TEXT_SIZES[theme.chosen_text_size()][0])),
+            (tt("Spacing"), tr(theme.SPACINGS[theme.chosen_spacing()][0]))]
+
+
+def connections_facts(server) -> list[tuple[str, str]]:
+    from PySide6.QtCore import QSettings
+
+    from sprigcast.app.connections_page import connected_apps
+    from sprigcast.app.control_server import ENABLED
+    from sprigcast.chat import tikfinity
+
+    apps = [name for name, how in connected_apps(server) if how != "Paired device" and name != "TikFinity"]
+    pairing = getattr(server, "pairing", None)
+    paired = len(pairing.devices) if pairing is not None else 0
+    remote = QSettings().value(ENABLED, True, type=bool)  # the one switch, not the password in the keyring
+    return [(tt("Remote control"), _off(remote)),
+            (tt("Connected now"), _names([tr(a) for a in apps], 2) if apps else tt("None yet")),
+            (tt("Paired devices"), str(paired) if paired else tt("None yet")),
+            ("TikFinity", tr("Linked") if tikfinity.linked() else tr("Not Linked"))]
+
+
 class PartCard(QFrame):
     """One part of the setup as a flat row (0.8 flat, user OK 12-24): its tile, its name and what it is now, a quiet
     Ready chip or a green Set Up. A click opens its page."""
