@@ -63,7 +63,7 @@ def _widths(parent: QWidget | None) -> tuple[int, int, int]:
     return LIST_W, FORM_W, CARD_W
 COST_MOST = 1_000_000  # points
 LIMITS = (("max_per_stream", "Limit per Stream", "times", 9_999), ("max_per_viewer", "Limit per Viewer", "each", 9_999),
-          ("cooldown_s", "Cooldown", "sec", 604_800))  # "Limits" heads them: per stream, per viewer, a wait  # Twitch only; a week of seconds at most
+          ("cooldown_s", "Cooldown", "s", 604_800))  # "Limits" heads them: per stream, per viewer, a wait  # Twitch only; a week of seconds at most
 TEXT_BOX = (f"QPlainTextEdit {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; font-weight: 700;"
             f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 6px 8px; }}"
             f"QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}")

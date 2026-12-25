@@ -197,12 +197,12 @@ def test_the_editor_is_three_steps_and_more_and_keeps_every_field(window):
                  "action_wait", "action_for", "go_back", "who", "works_in", "only_users", "wait_all", "wait_one",
                  "cost", "where", "group", "test_line", "test_who", "test_button", "delete_button", "apply_button"):
         assert getattr(window, name).window() is window, name
-    assert window.more_words.text() == "Everyone  ·  Waits 30 sec  ·  Every Bloom"
+    assert window.more_words.text() == "Everyone  ·  Waits 30 s  ·  Every Bloom"
     assert window.more_box.isHidden() and not window.name.isHidden()
     window.more_fold.click()
     assert not window.more_box.isHidden() and QSettings().value(MORE_OPEN, False, type=bool)
     window.wait_all.setValue(45)
-    assert "Waits 45 sec" in window.more_words.text()
+    assert "Waits 45 s" in window.more_words.text()
     # the editor's own switch turns the command, and its row in the list follows
     assert window.edit_on.isChecked() and window.rows["lurk"].on.isChecked()
     window.edit_on.setChecked(False)
