@@ -84,6 +84,12 @@ def main():
     posed = {}
     for name, d in todo.items():
         posed[name] = C.pose(m, d["p"])
+        if d["both"] and name[:5] != "cheer":  # both front paws close on the rod just under its jaws
+            Rh, th_ = m.G["head"]
+            rod = np.asarray(d["rod"], float) / np.linalg.norm(d["rod"])
+            side = np.cross(rod, [0, 0, 1.0])
+            d["p"]["paw_at"] = {("f", s): Rh @ m.mouth_at + th_ - rod * (.10 + .05 * s) + side * .02 * s for s in (-1, 1)}
+            posed[name] = C.pose(m, d["p"])
         d["G"], d["dz"] = dict(m.G), m.dz
     # one fixed sideways shift for the whole set, so the widest frame sits in the middle of the picture
     xs = np.concatenate([np.array([px(v) for v in ((V - ctr) @ M.T)[::40]]) for V, _A in posed.values()])
