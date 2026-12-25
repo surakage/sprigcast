@@ -8,7 +8,7 @@ two-bone reach: each paw goes to its resting spot on the ground plus an offset, 
 body moves over them.
 pose(m, p) keys: root (x, y, z, yaw, pitch, roll); chest (yaw, up, roll); neck (yaw, up, roll); head (yaw, up, tilt);
   jaw 0 shut .. 1 wide; ears {s: (out, back)}; tail (yaw, up), tail2 (yaw, up);
-  feet {("f"|"h", s): (dx, dy, dz, toe pitch)} from each paw's resting spot; free {leg key}: that paw hangs from the body
+  feet {("f"|"h", s): (dx, dy, dz, toe pitch)} from each paw's resting spot; free {leg key}: that paw hangs from the body; paw_at {leg key: point}: that paw reaches for a point
   instead (dx.. are then from where the body carries it); ground; look, blink, eyes, mouth."""
 import math
 import numpy as np
@@ -250,6 +250,8 @@ def pose(m, p=None):
         Sw = Rp @ S + tp
         dx, dy, dz, toe = feet.get(key, (0, 0, 0, 0))
         T = (Rp @ Wp + tp if key in free else Wp) + np.array([dx, dy, dz])
+        if key in g("paw_at", {}):  # a paw sent to a point in the world (onto a rod, say)
+            T = np.asarray(g("paw_at")[key], float)
         pole = Rr @ np.array([0, 1.0 if gk == "f" else -1.0, .15])  # elbows point back, knees forward
         El, T = reach(Sw, T, L1, L2, pole)
         Ru = between(E - S, El - Sw) if key not in free else between(Rp @ (E - S), El - Sw) @ Rp

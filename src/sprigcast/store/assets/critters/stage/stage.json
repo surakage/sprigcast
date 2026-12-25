@@ -159,9 +159,9 @@
 
 "jamling":{"size":[162,254],"foot":[78.0,245.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":197.4,"half":57.2},
 
-"kelphound":{"size":[202,236],"foot":[82.0,221.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":175.4,"half":92.4},
+"kelphound":{"size":[220,232],"foot":[109.7,223.9],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":175.9,"half":70.5},
 
-"kelpup":{"size":[222,238],"foot":[98.0,215.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":174.4,"half":63.8},
+"kelpup":{"size":[230,220],"foot":[110.3,212.9],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":174.9,"half":83.5},
 
 "kettlekit":{"size":[238,234],"foot":[102.0,231.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":186.4,"half":77.0},
 
