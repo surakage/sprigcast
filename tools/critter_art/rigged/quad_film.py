@@ -171,7 +171,7 @@ def move(m, a, i):
         p["neck"] = (0, -.45, 0)
         p["head"] = (0, -.25 + .06 * hop, .10 * math.sin(tau * 2 * u))
         p["tail"] = (.6 * math.sin(tau * 4 * u), .2)
-        p["ears"] = {s: (.25 + .3 * hop, .2 * hop + 1.2 * low) for s in (-1, 1)}
+        p["ears"] = {s: (.25 + .3 * hop, .2 * hop + 1.2 * low + (.8 if HARE and m.K["ear"] > 1.1 else 0.0)) for s in (-1, 1)}  # the longest ears lie further back
         p["eyes"], p["jaw"] = "happy", .6
         X["lift"] = 9 * hop * (1 - 2 * low)
         X["sy"], X["sx"] = 1 + .04 * math.sin(tau * 2 * u), 1 - .03 * math.sin(tau * 2 * u)
