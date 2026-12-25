@@ -774,10 +774,13 @@ def raise_up(style: str) -> str:
     style = _RIM_AT.sub(lambda m: f"{m.group(1)} border-bottom-color: {foot_edge(m.group(2))};", style)
     if mode_in_use == "dark":  # (Hemlock 12-25) an off job button's dark words vanished on its faded fill on a dark pane
         style = _OFF_INK.sub(r"\1rgba(255, 255, 255, 0.72)", style)
+    else:  # and in light themes they read at 2.7 to 1: the ink a little stronger
+        style = _OFF_DARK_INK.sub(r"\g<1>0.82)", style)
     return style
 
 
 _OFF_INK = re.compile(r"(:disabled \{[^}]*?color: )rgba\([^)]*\)")
+_OFF_DARK_INK = re.compile(r"(:disabled \{[^}]*?color: rgba\(\s*\d+,\s*\d+,\s*\d+,\s*)0\.6\)")
 
 
 def foot_edge(rim_colour: str) -> str:

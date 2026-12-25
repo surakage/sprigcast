@@ -58,7 +58,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 77, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 78, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
@@ -721,7 +721,7 @@ def cheer_picture(critter: str, frame: int, side: int):
     from sprigcast import critter_rig
 
     name, glimmer = critter.removesuffix("-glimmer"), critter.endswith("-glimmer")
-    strip = critter_rig.strip(name, glimmer, max(24, round(side * CHEER_TALL)), True, "cheer")
+    strip = critter_rig.strip(name, glimmer, max(24, round(side * CHEER_TALL)), True, "cheer", brief=True)
     if strip is None:
         return None
     image = QImage(side, side, QImage.Format.Format_ARGB32_Premultiplied)
