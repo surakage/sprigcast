@@ -935,7 +935,8 @@ def extension_view(now: float, wall: float, settings: dict[str, Any] | None = No
     if visit.health_max > 0 and settings.get("partner_help", True):
         out["health"] = [visit.health, visit.health_max]  # the Send Partner button shows while this is here
         if visit.first and now < visit.first[2]:  # whose few seconds it is, and until when (Unix seconds)
-            out["first"] = [visit.first[1], int(wall + visit.first[2] - now)]
+            place, _, uid = visit.first[0].partition(":")  # (Heather) the page tells "is this me" by the Twitch id
+            out["first"] = [visit.first[1], int(wall + visit.first[2] - now), uid if place == "twitch" else ""]
     try:
         bits = int(settings.get("extension_bits", 50))
     except (TypeError, ValueError):
