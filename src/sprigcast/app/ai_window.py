@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import theme
+from sprigcast.app import icons, theme
 from sprigcast.app.card import CardDialog, combo, section, section_title
 from sprigcast.app.chat_bot_window import (
     NOTE_CSS,
@@ -141,6 +141,9 @@ class AIWindow(CardDialog):
         self.where_note = QLabel()
         self.where_note.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};")
         self.button_row.insertWidget(0, self.where_note)
+        self.where_icon = QLabel()  # (Petal, One Chat) the app's own icon beside the note, no emoji
+        self.where_icon.setStyleSheet("background: transparent;")
+        self.button_row.insertWidget(0, self.where_icon)
 
         self._keep_later = QTimer(self)
         self._keep_later.setSingleShot(True)
@@ -282,11 +285,11 @@ class AIWindow(CardDialog):
         self.cooldown = _number(_ai().COOLDOWN_S, 5, 3600)
         self.cooldown.setToolTip(tr("Seconds before the same viewer gets another AI reply"))
         self.cooldown.valueChanged.connect(self._changed)
-        waits.addLayout(_column("Each Viewer Waits", self.cooldown, unit="sec"))
+        waits.addLayout(_column("Each Viewer Waits", self.cooldown, unit="s"))
         self.timeout = _number(30, *_ai().TIMEOUT_S)
         self.timeout.setToolTip(tr("A reply slower than this is dropped quietly"))
         self.timeout.valueChanged.connect(self._changed)
-        waits.addLayout(_column("Time Limit", self.timeout, unit="sec"))
+        waits.addLayout(_column("Time Limit", self.timeout, unit="s"))
         self.max_words = _number(30, *_ai().MAX_WORDS)
         self.max_words.setToolTip(tr("The longest reply, in words"))
         self.max_words.valueChanged.connect(self._changed)
@@ -506,15 +509,18 @@ class AIWindow(CardDialog):
             self._show_steps()
         name = _ai().PROVIDERS[self._provider()]["name"]
         if own:
-            self.where_note.setText("🔑  " + tr("Uses your {service} account.", service=name))
+            self.where_icon.setPixmap(icons.pixmap("key", theme.LABEL, 14))
+            self.where_note.setText(tr("Uses your {service} account.", service=name))
             self.where_note.setToolTip(tr("Chat lines the AI answers go to {service}, which bills your account.",
                                           service=name))
         elif member:
-            self.where_note.setText("🌱  " + tr("Runs on Claude, through SlothBloom."))
+            self.where_icon.setPixmap(icons.pixmap("leaf", theme.LABEL, 14))
+            self.where_note.setText(tr("Runs on Claude, through SlothBloom."))
             self.where_note.setToolTip(tr("Chat lines the AI answers go to Anthropic through SlothBloom, which keeps "
                                           "counts only, never chat."))
         else:
-            self.where_note.setText("🔒  " + tr("Runs on your PC. No account, no key, no cost."))
+            self.where_icon.setPixmap(icons.pixmap("lock", theme.LABEL, 14))
+            self.where_note.setText(tr("Runs on your PC. No account, no key, no cost."))
             self.where_note.setToolTip(tr("The model runs on this computer or one at home. Chat goes nowhere else."))
         self.test_words.clear()
         if own:
@@ -771,7 +777,7 @@ class AIWindow(CardDialog):
         self.recap_wait = _number(_ai().RECAP_COOLDOWN_S, 30, 3600)
         self.recap_wait.setToolTip(tr("Seconds before anyone can use !recap again"))
         self.recap_wait.valueChanged.connect(self._changed)
-        box.addLayout(_column("Everyone Waits", self.recap_wait, unit="sec"))
+        box.addLayout(_column("Everyone Waits", self.recap_wait, unit="s"))
         box.addWidget(_words_label(tr("A Chat Bot command of your own named !recap wins over this one."), QUIET))
         self.auto_post = _switch_row(box, "Automatic Recap", "The bot posts a one-line recap in chat with each "
                                      "Automatic Summary, only while you're live")
@@ -802,8 +808,9 @@ class AIWindow(CardDialog):
         line = QHBoxLayout(tile)
         line.setContentsMargins(14, 12, 14, 12)
         line.setSpacing(12)
-        lock = QLabel("🔒")
-        lock.setStyleSheet("background: transparent; font-size: 22px;")
+        lock = QLabel()
+        lock.setPixmap(icons.pixmap("lock", theme.LABEL, 22))
+        lock.setStyleSheet("background: transparent;")
         line.addWidget(lock, 0, Qt.AlignmentFlag.AlignTop)
         words = QVBoxLayout()
         words.setSpacing(2)

@@ -333,8 +333,18 @@ class RailWindow(QDialog):
         self._compact = compact
         self._side.setFixedWidth(self._sw.SIDE_COMPACT if compact else self._sw.SIDE_WIDTH)
         self._side_box.setContentsMargins(*((10, 12, 10, 14) if compact else (12, 12, 12, 14)))
-        for row in self._headings:  # icons only: the groups' names go (their tiles' colours still group them)
-            row.setHidden(compact)
+        # icons only: the groups' names go, and (Petal, One Chat) a short line parts each group from the next
+        for at, row in enumerate(self._headings):
+            row.setHidden(compact and at == 0)
+            if compact:
+                row.setData(Qt.ItemDataRole.UserRole + 1, row.text())
+                row.setText("")
+                row.setSizeHint(QSize(0, 27))
+                self.rail.setItemWidget(row, _Rule())
+            else:
+                self.rail.removeItemWidget(row)
+                row.setText(row.data(Qt.ItemDataRole.UserRole + 1) or row.text())
+                row.setSizeHint(QSize(0, 24))
         for entry in (p for p in self.PAGES if _is_page(p)):
             row, name = self._row_of(entry[0]), tt(entry[1])
             row.setText("" if compact else name)

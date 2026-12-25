@@ -197,7 +197,7 @@ def test_the_editor_is_three_steps_and_more_and_keeps_every_field(window):
                  "action_wait", "action_for", "go_back", "who", "works_in", "only_users", "wait_all", "wait_one",
                  "cost", "where", "group", "test_line", "test_who", "test_button", "delete_button", "apply_button"):
         assert getattr(window, name).window() is window, name
-    assert window.more_words.text() == "Everyone  ·  Waits 30 sec  ·  Every Bloom"
+    assert window.more_words.text() == "Everyone  ·  Waits 30 s  ·  Every Bloom"
     assert window.more_box.isHidden() and not window.name.isHidden()
     window.more_fold.click()
     assert not window.more_box.isHidden() and QSettings().value(MORE_OPEN, False, type=bool)
