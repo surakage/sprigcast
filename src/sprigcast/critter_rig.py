@@ -136,6 +136,11 @@ class Strip:
 _RAW: dict[str, bytes] = {}  # each critter's drawing, zipped JSON (read out, all 151 hold 15 MB; a dozen are ever used)
 _RIGS: dict[str, Rig | None] = {}
 _STRIPS: OrderedDict[tuple, Strip] = OrderedDict()
+# An alert's cheer is shown once, a few seconds, at its own size: kept here, so it never pushes a walker's moves out of
+# _STRIPS (Hemlock 12-25: with Critter Catch's films on air too, each cheer zipped walkers' moves and their films were
+# read again, three times the work).
+_BRIEF: OrderedDict[tuple, Strip] = OrderedDict()
+BRIEF_MOST = 3
 # key: (its strip without the picture, the picture's width, height and bytes a line, the picture zipped)
 _ZIPPED: OrderedDict[tuple, tuple[Strip, tuple[int, int, int], bytes]] = OrderedDict()
 _LOCK = threading.RLock()  # strips are asked for on the render thread and painted on their own
@@ -762,9 +767,12 @@ def _arm_move(p, r: Rig, part: str, to: tuple[float, float]) -> None:
     _about(p, sx, sy, turn)
 
 
-def strip(name: str, glimmer: bool, side: int, right: bool, action: str) -> Strip | None:
-    """An action's frames, the critter `side` pixels tall, painted once and kept."""
+def strip(name: str, glimmer: bool, side: int, right: bool, action: str, brief: bool = False) -> Strip | None:
+    """An action's frames, the critter `side` pixels tall, painted once and kept. brief: shown once for a few seconds
+    (an alert): kept apart, the last BRIEF_MOST only, never zipped, and the walkers' strips stay as they are."""
     key = (name, glimmer, side, right, action)
+    if brief:
+        return _brief(key)
     with _LOCK:
         kept = _STRIPS.get(key)
         if kept is not None:
@@ -796,6 +804,25 @@ def strip(name: str, glimmer: bool, side: int, right: bool, action: str) -> Stri
     return made
 
 
+def _brief(key: tuple) -> Strip | None:
+    with _LOCK:
+        kept = _BRIEF.get(key)
+        if kept is not None:
+            _BRIEF.move_to_end(key)
+            return kept
+        r = rig(key[0])
+    _name, glimmer, side, right, action = key
+    if r is None or action not in ACTIONS:
+        return None
+    made = _modelled(r, glimmer, side, right, action) or _painted(r, glimmer, side, right, action)
+    with _LOCK:
+        _BRIEF[key] = made
+        MADE[0] += 1
+        while len(_BRIEF) > BRIEF_MOST:
+            _BRIEF.popitem(last=False)
+    return made
+
+
 def rest(now: float | None = None) -> None:
     """No walker drawn for REST_S: zips every strip, and for FORGET_S: lets go of the zipped ones too. (While any is
     drawn they all stay: a move that had to be unzipped would show its critter standing for a frame or two.)"""
@@ -805,6 +832,7 @@ def rest(now: float | None = None) -> None:
             return
         gone = list(_STRIPS.items())
         _STRIPS.clear()
+        _BRIEF.clear()
     freed = 0
     for key, old in gone:
         if old is not None:
