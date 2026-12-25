@@ -841,8 +841,14 @@ def test_a_partner_that_grows_changes_its_walker_with_a_sparkle(cw):
     assert w.num == 1 and not cw.growing(w, 1.0)
     partners.PARTNERS.feed("twitch:1", partners.xp_for(partners.grows_at(1)))
     crowd.follow_partners(on, 2.0)
-    assert w.num == 2 and w.level >= partners.grows_at(1) and cw.growing(w, 2.5) and not cw.growing(w, 4.0)
-    assert cw._still_key([w], {}, 2.5) is None  # the hill draws while it sparkles
+    assert w.num == 2 and w.level >= partners.grows_at(1) and cw.growing(w, 2.5) and not cw.growing(w, 2.0 + cw.GROW_S + 0.1)
+    assert w.grew_from == 1
+    assert cw._still_key([w], {}, 2.5) is None  # the hill draws while it evolves
+    x = w.x
+    cw.step(w, 3.0, 0.5, 1920)
+    assert w.x == x  # and it stands where it is
+    for at in (2.1, 2.0 + cw.GROW_AT[0] + 0.3, 2.0 + cw.GROW_AT[1] + 0.1, 2.0 + cw.GROW_AT[2] + 0.2, 2.0 + cw.GROW_S + 0.5):
+        assert cw.draw_walkers([w], on, at, 640, 360) is not None  # every part of the evolution draws
 
 
 def test_walker_switches_to_a_journal_critter_at_its_caught_level(cw, tmp_path):
