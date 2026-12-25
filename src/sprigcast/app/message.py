@@ -13,6 +13,8 @@ own buttons: add_button() returns the button, clicked is the one pressed (None f
 
 from __future__ import annotations
 
+import re
+
 import logging
 import time
 
@@ -51,6 +53,8 @@ class MessageCard(CardDialog):
             plain_title = False
         if width == 440 and not rich:  # a short message gets a small card (user 2026-12-03: "way too big")
             width = snug_width(title, text)
+        # (Petal set 15) a quoted name stays whole: it may move to the next line, never split inside
+        title = re.sub(r'"[^"]+"', lambda m: m.group(0).replace(" ", "\u00a0"), title or "")
         super().__init__(title, parent, width)
         self.clicked: QPushButton | None = None
         self._buttons: list[QPushButton] = []
@@ -154,7 +158,8 @@ def snug_width(title: str, text: str) -> int:
     font.setWeight(QFont.Weight.DemiBold)
     longest = max((QFontMetrics(font).horizontalAdvance(line) for line in tr(text).splitlines()), default=0)
     want = max(heading + 80, min(longest, 420)) + 2 * 24 + 40 + 8
-    return max(360, min(480, want))
+    # (Petal set 15) a long title (a bloom's whole name) gets a wider card before it wraps
+    return max(360, min(600 if heading + 80 > 420 else 480, want))
 
 
 def confirm(parent: QWidget | None, title: str, text: str, go: str, stay: str, danger: bool = True,

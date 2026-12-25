@@ -313,7 +313,7 @@ class Picker(QFrame):
             " padding: 6px 10px 6px 6px; }"
             f"#sproutPicker QPushButton:hover {{ background: {theme.RAISED}; }}")
         box = QVBoxLayout(self)
-        box.setContentsMargins(1, 1, 1, 8)
+        box.setContentsMargins(1, 1, 1, 1)  # the column lines run to the panel's edge
         box.setSpacing(0)
         heading = QLabel(tt(title))
         heading.setObjectName("pickTitle")
@@ -353,6 +353,7 @@ class Picker(QFrame):
                 grid.addLayout(line)
                 self.buttons[kind] = button
             grid.addStretch(1)
+            grid.addSpacing(8)  # the same room under the last row as over the first
 
     def _pick(self, kind: str) -> None:
         self.close()
