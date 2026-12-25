@@ -163,7 +163,7 @@ class AndroidScreenDialog(CardDialog):
         tiles.addWidget(self.phone_rows, 1)
         self.status = QLabel()
         self.status.setWordWrap(True)
-        self.status.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding: 2px 4px;")
+        self.status.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding: 2px 0px;")
         # Room for two lines from the start: the answer comes after the pop-up is up, and the pop-up stays put.
         self.status.setMinimumHeight(self.status.fontMetrics().lineSpacing() * 2 + 4)
         phone.addWidget(self.status)
@@ -189,10 +189,17 @@ class AndroidScreenDialog(CardDialog):
             self.bitrate.addItem(name, kbps)
         self.bitrate.setCurrentIndex(max(0, self.bitrate.findData(int(self.settings_in.get("bitrate_kbps") or 8000))))
         self.bitrate.hide()
-        # (mockup 47) 4 | 8 | 12 | 16 Mbps: the unit once, on the last
-        picture.addLayout(_row(tr("Quality"), ComboSegments(
-            self.bitrate, lambda i: self.bitrate.itemText(i) if i == self.bitrate.count() - 1
-            else self.bitrate.itemText(i).split()[0])))
+        # (Petal 12-25) 4 | 8 | 12 | 16, the unit outside the pick
+        quality = QWidget()
+        quality.setStyleSheet("background: transparent;")
+        line = QHBoxLayout(quality)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(8)
+        line.addWidget(ComboSegments(self.bitrate, lambda i: self.bitrate.itemText(i).split()[0]))
+        unit = QLabel(tr("Mbps"))
+        unit.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+        line.addWidget(unit)
+        picture.addLayout(_row(tr("Quality"), quality))
 
         from sprigcast.app.live_stage import Switch
 
@@ -230,7 +237,7 @@ class AndroidScreenDialog(CardDialog):
         line.setFixedWidth(1)
         line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
         columns.insertWidget(1, line)
-        self.note.setStyleSheet(f"color: {theme.LABEL}; background: transparent; padding: 12px 20px 12px 24px;")
+        self.note.setStyleSheet(f"color: {theme.LABEL}; background: transparent; padding: 12px 20px 12px 20px;")
         self.add_buttons(tr("Save"))
         self._poll = QTimer(self, interval=150)
         self._poll.timeout.connect(self._fill)
