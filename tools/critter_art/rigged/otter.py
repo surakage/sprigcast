@@ -11,12 +11,14 @@ from raccoon import joint, SHAPES
 
 STAGE = os.environ.get("OTTER", "pebblotter")
 FUR_, PALE, DARK, NOSE, PINK = "#8a5a3a", "#f1dcc0", "#5e3a26", "#2a1a14", "#e8a08f"
-HC, HR = (0, -.02, 1.32), (.61, .55, .51)  # a little wider and flatter than the raccoon's
+K = {"pebblotter": 0, "raftotter": 1, "weirwarden": 2}[os.environ.get("OTTER", "pebblotter")]
+HC, HR = (0, -.02, 1.32), ((.61, .55, .51), (.68, .56, .43), (.58, .56, .56))[K]  # a round pup, a sleek flat-headed swimmer, a big-headed beaver
+BW = (1.0, .90, 1.32)[K]
 ARM = {s: dict(S=np.array([s * .31, -.02, .74]), d=np.array([s * .766, 0, -.643]), L1=.25, L2=.24) for s in (-1, 1)}
 NAME = {"pebblotter": "pebblotter", "raftotter": "raftotter", "weirwarden": "weirwarden"}[STAGE]
 ELDER = STAGE == "weirwarden"
-HS = {"pebblotter": 1.0, "raftotter": .93, "weirwarden": .86}[STAGE]  # the head grows less than the body
-TALL = {"pebblotter": 1.55, "raftotter": 1.75, "weirwarden": 1.95}[STAGE]
+HS = (1.0, .84, .76)[K]  # the head grows less than the body
+TALL = (1.40, 1.75, 2.02)[K]
 NECK = np.array([0, 0, .92], np.float32)
 MID = STAGE == "raftotter"
 
@@ -84,8 +86,8 @@ def build(cache=None):
     def HA(bone, fn, paint, **kw):
         m.add(bone, lambda P: fn(hx(P)) * HS, lambda P: paint(hx(P)), **kw)
     m.HA = HA
-    A("hips", lambda P: ellipsoid(P, (0, -.01, .42), (.39, .35, .32), I), body_paint)
-    A("chest", lambda P: ellipsoid(P, (0, 0, .65), (.31, .28, .33), I), body_paint, k=.16)
+    A("hips", lambda P: ellipsoid(P, (0, -.01, .42), (.39 * BW, .35 * BW, .32), I), body_paint)
+    A("chest", lambda P: ellipsoid(P, (0, 0, .65), (.31 * BW, .28 * BW, .33 + .04 * K), I), body_paint, k=.16)
     tr = np.interp(np.linspace(0, 1, 13), [0, .3, .65, 1], [.15, .13, .085, .03])
     if ELDER:
         tr = np.interp(np.linspace(0, 1, 13), [0, .3, .45, 1], [.15, .12, .10, .10])
@@ -115,6 +117,16 @@ def build(cache=None):
     for s in (-1, 1):
         HA("head", lambda P, s=s: ellipsoid(P, (s * .075, -.555, 1.165), (.085, .065, .065), I), head_paint, k=.05)
     HA("head", lambda P: ellipsoid(P, (0, -.615, 1.245), (.068, .040, .040), I), flat(NOSE, .7), k=.012, soft=.002, over=True)
+    if K == 1:  # long whiskers, and a slick tuft swept back over its head
+        for s in (-1, 1):
+            for dz, dy in ((.05, -.02), (0, .0), (-.05, -.02)):
+                HA("head", lambda P, s=s, dz=dz, dy=dy: cone(P, (s * .13, -.55, 1.165), (s * .52, -.50 + dy, 1.165 + dz * 3), .010, .005), flat("#f1dcc0", .1), k=.004, soft=.002)
+        tf = spline([(0, -.26, 1.72), (0, -.04, 1.81), (0, .22, 1.79), (0, .44, 1.64)], 8)
+        HA("head", lambda P: tube(P, tf, np.linspace(.10, .03, 9), .0, (1.5, 1, .8)), flat(DARK), k=.06)
+    if K == 2:  # a beaver's two big front teeth, and round cheeks
+        for s in (-1, 1):
+            HA("head", lambda P, s=s: ellipsoid(P, (s * .042, -.585, 1.085), (.040, .022, .060), I), flat("#fff6e0", .3), k=.006, soft=.002, over=True)
+            HA("head", lambda P, s=s: ellipsoid(P, (s * .42, -.22, 1.12), (.22, .22, .20), I), head_paint, k=.12)
     for s in (-1, 1):
         _eye(m, hb, s, .27, .04, .130, .155)
         ear = Frame((s * .49, .04, 1.60), rot(roll=s * .85))
@@ -124,7 +136,7 @@ def build(cache=None):
             pt = Paint(len(P), FUR_)
             pt.lay(edge(ell2(q[:, 0], q[:, 2], 0, .07, .07, .065), .012) * (q[:, 1] < 0), "#c98d78")
             return pt.c
-        HA(f"ear{s}", lambda P, ear=ear: cone(P, ear.to_world((0, 0, 0)), ear.to_world((0, 0, .09)), .125, .105, (1, .55, 1)), ear_paint, k=.06)
+        HA(f"ear{s}", lambda P, ear=ear: cone(P, ear.to_world((0, 0, 0)), ear.to_world((0, 0, (.09, .05, .12)[K])), (.125, .09, .15)[K], (.105, .075, .13)[K], (1, .55, 1)), ear_paint, k=.06)
         m.cut(lambda P, ear=ear: ellipsoid(hx(P), (0, -.085, .075), (.065, .05, .065), ear) * HS, k=.03)
     # arms as the raccoon's, so every move fits; the paws are webbed, dark, with soft pads on the palm
     for s in (-1, 1):
