@@ -900,16 +900,17 @@ class Link:
         """On the helper thread, holding _busy: jobs() made and sent, and what the helper said kept in `status`."""
         linked: list[tuple[str, str]] = []  # this round's posts over the link: one message
         try:
-            for path, body, method in jobs():
+            todo = list(jobs())
+            # A round with a CALL (the reset's clean-up) goes by plain calls: the CALL may only run once the helper
+            # really took the posts before it, and over the link they're only queued (Heather, 2026-12-25).
+            by_link = not any(method == "CALL" for _path, _body, method in todo)
+            for path, body, method in todo:
                 if path in self._missing:
                     continue
                 if method == "CALL":  # (reached only when every call before it went through)
-                    if linked and self.link is not None:  # the posts before it go out first, over the link
-                        self.link.post(linked)
-                        linked = []
                     body()
                     continue
-                if method == "POST" and self._link_post(path, body, linked):
+                if by_link and method == "POST" and self._link_post(path, body, linked):
                     continue
                 try:
                     answer = _post(path, auth, body, method)

@@ -115,6 +115,17 @@ def test_posts_go_over_the_link_and_nothing_is_called(link):
     assert link.calls == []
 
 
+def test_a_round_with_a_reset_clean_up_goes_by_plain_calls(link):
+    socket = up(link)
+    ran = []
+    link._busy.acquire()
+    link._send("42.secretkey", lambda: [("/v1/journals", {"keepers": {"7": {}}}, "POST"),
+                                        ("local:forgotten", lambda: ran.append(list(link.calls)), "CALL")])
+    QCoreApplication.processEvents()
+    assert ran == [[("/v1/journals", "POST")]]  # only after the helper took the post
+    assert not [t for t in socket.sent if '"posts"' in t]
+
+
 def test_picks_are_taken_only_when_the_helper_says_they_wait(link, monkeypatch):
     up(link)
     rounds = []
