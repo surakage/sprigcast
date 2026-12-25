@@ -46,7 +46,7 @@ class PhoneGuestsWindow(RailWindow):
     ICON = "phone"
     PAGES = (("phones", "Your Phones", "phone"), ("add", "Add a Phone", "add"), RULE,
              ("guest", "Guest Link", "link"))
-    EDGE_PAGES = frozenset({"phones"})
+    EDGE_PAGES = frozenset({"phones", "add", "guest"})  # (0.8 flat, Hemlock 12-25) bars to the pane's edges
     SIZE = (1180, 760)
 
     def __init__(self, window, page: str = "", parent: QWidget | None = None, lan_address=None):
@@ -304,6 +304,8 @@ class PhoneGuestsWindow(RailWindow):
         from sprigcast.app.settings_window import _page, _scrolled
 
         pairer = self.pairer
+        if not pairer._flat:
+            pairer.go_flat(None)  # (0.8 flat, Hemlock 12-25) its cards tinted bars over flat rows
         inner = pairer._scroll.takeWidget()  # Phone Companion's cards, on this page now
         inner.removeEventFilter(pairer._scroll)
         pairer.heading.hide()

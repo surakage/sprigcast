@@ -36,6 +36,7 @@ KEEP_FOR = ((10, "10 s"), (30, "30 s"), (60, "1 min"), (300, "5 min"), (600, "10
 STYLES = (("commas", "12,394"), ("short", "12.4k"), ("plain", "12394"))
 CHIPS_SHOWN = 6  # a Sap's card shows this many fields at most
 TAG = (f"color: {theme.LABEL}; background: transparent; font-size: 11px; font-weight: 900; letter-spacing: 1px;")
+TAG_WORDS = f"color: {theme.LABEL}; background: transparent; font-size: 12px; font-weight: 800;"  # (0.8 flat) no caps
 BRIGHT = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;"
 QUIET = f"color: {theme.LABEL}; font-size: 12px; font-weight: 700; background: transparent;"
 WORDS = f"color: {theme.TEXT}; font-weight: 600; background: transparent;"
@@ -574,7 +575,7 @@ class SapPage(QWidget):
         if sap is None:
             return
         self.test.setEnabled(False)
-        self.answer_tag.setText(tr("ASKING THE WEBSITE…"))
+        self.answer_tag.setText(tt("Asking the website…"))
         typed = self.key.text().strip()
         changed = dict(sap, url=self.url.text().strip() or sap["url"])
 
@@ -743,7 +744,7 @@ class AddSapDialog(CardDialog):
         self.body.addWidget(self.key_row)
         look_row = QHBoxLayout()
         look_row.addStretch(1)
-        self.look = pill("Ask", theme.SAP_COLORS, "Ask the website once and show its answer")
+        self.look = pill("Ask", theme.APPLY_COLORS, "Ask the website once and show its answer")  # (Petal) tries the link: sky
         self.look.clicked.connect(self._look)
         look_row.addWidget(self.look)
         self.body.addLayout(look_row)
@@ -754,7 +755,7 @@ class AddSapDialog(CardDialog):
         inside = QVBoxLayout(self.answer_card)
         inside.setContentsMargins(12, 10, 12, 10)
         inside.setSpacing(8)
-        self.answer_tag = label(tr("THE WEBSITE'S ANSWER  ·  TAP WHAT YOU WANT"), TAG)
+        self.answer_tag = label(tt("The website's answer · Tap what you want"), TAG_WORDS)  # (0.8 flat) Title Case
         inside.addWidget(self.answer_tag)
         self.fields = Flow()
         inside.addWidget(self.fields)
@@ -776,13 +777,19 @@ class AddSapDialog(CardDialog):
         self.problem = label("", f"color: {theme.WARN}; font-weight: 700; background: transparent;", wrap=True)
         self.problem.hide()
         self.body.addWidget(self.problem)
+        self.go_flat(("star", "amber"))  # (0.8 flat, Hemlock 12-25)
         self.ok = self.add_buttons("Add Sap")
         self.ok.clicked.connect(self._make)
         self.pick_kind(_sap().PRESETS[0]["preset"])
 
     def _step(self, num: str, words: str) -> QLabel:
-        return label(f"{num}   {tr(words).upper()}", f"color: {theme.ACCENT}; font-weight: 900; font-size: 12px;"
-                                                      " letter-spacing: 1px; background: transparent;")
+        """(0.8 flat, Hemlock 12-25) a step is a tinted bar edge to edge: its number, then its name in Title Case."""
+        bar = label(f"{num}   {tt(words)}", f"QLabel#flatBar {{ background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT};"
+                                            f" font-weight: 800; padding: 8px 24px; border: none;"
+                                            f" border-top: 1px solid {theme.PANE_LINE};"
+                                            f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        bar.setObjectName("flatBar")
+        return bar
 
     def _tile(self, key: str, words: str) -> "Tile":
         from sprigcast.app import icons
@@ -813,7 +820,7 @@ class AddSapDialog(CardDialog):
         _clear(self.asks_box)
         self.ask_fields = {}
         link = key == LINK
-        self.who_step.setText(f"2   {tr('Paste the link' if link else 'Tell it who').upper()}")
+        self.who_step.setText(f"2   {tt('Paste the link' if link else 'Tell it who')}")
         self.link_row.setVisible(link)
         self.link_hint.setVisible(link)
         needs_key = False
@@ -873,12 +880,12 @@ class AddSapDialog(CardDialog):
             return
         self._say_problem("")
         self.look.setEnabled(False)
-        self.answer_tag.setText(tr("ASKING THE WEBSITE…"))
+        self.answer_tag.setText(tt("Asking the website…"))
         key = self.key.text().strip()
 
         def back(result, error) -> None:
             self.look.setEnabled(True)
-            self.answer_tag.setText(tr("THE WEBSITE'S ANSWER  ·  TAP WHAT YOU WANT"))
+            self.answer_tag.setText(tt("The website's answer · Tap what you want"))
             why = (result or {}).get("error") if error is None else str(error)
             if why or not result:
                 self._say_problem(tr("The website didn't answer: {why}", why=why or tr("try again")))

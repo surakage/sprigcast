@@ -5,9 +5,19 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QHBoxLayout, QListWidget, QListWidgetItem, QTextBrowser, QWidget
+from PySide6.QtCore import QRect, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QListWidget,
+    QListWidgetItem,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QTextBrowser,
+    QWidget,
+)
 
 from sprigcast.app import help_search, pop_look, theme
 from sprigcast.app.card import CardDialog, section
@@ -27,12 +37,67 @@ def _go_words(opens: str) -> str:
     return tr("Open It")
 
 
+TITLE_ROLE = Qt.ItemDataRole.UserRole + 1
+SUMMARY_ROLE = Qt.ItemDataRole.UserRole + 2
+
+
+class _PageLine(QStyledItemDelegate):
+    """(Petal 12-25) a found page: its title in bold over its summary, so the two don't run together."""
+
+    PAD = (24, 10, 14, 10)  # left, top, right, bottom, as the list's rows
+
+    def _fonts(self, option):
+        bold = QFont(option.font)
+        bold.setWeight(QFont.Weight.Bold)
+        return bold, QFont(option.font)
+
+    def _room(self, option) -> int:
+        view = self.parent()
+        width = view.viewport().width() if view is not None else option.rect.width()
+        return max(60, width - self.PAD[0] - self.PAD[2])
+
+    def sizeHint(self, option, index):  # noqa: N802
+        bold, plain = self._fonts(option)
+        room = self._room(option)
+        flags = int(Qt.TextFlag.TextWordWrap)
+        high = QFontMetrics(bold).boundingRect(0, 0, room, 10000, flags, index.data(TITLE_ROLE) or "").height()
+        summary = index.data(SUMMARY_ROLE) or ""
+        if summary:
+            high += 2 + QFontMetrics(plain).boundingRect(0, 0, room, 10000, flags, summary).height()
+        return QSize(room + self.PAD[0] + self.PAD[2], high + self.PAD[1] + self.PAD[3])
+
+    def paint(self, painter, option, index) -> None:
+        options = QStyleOptionViewItem(option)
+        self.initStyleOption(options, index)
+        options.text = ""
+        widget = option.widget
+        (widget.style() if widget is not None else QApplication.style()).drawControl(
+            QStyle.ControlElement.CE_ItemViewItem, options, painter, widget)
+        picked = bool(option.state & QStyle.StateFlag.State_Selected)
+        bold, plain = self._fonts(option)
+        room = self._room(option)
+        left, top = option.rect.left() + self.PAD[0], option.rect.top() + self.PAD[1]
+        flags = int(Qt.TextFlag.TextWordWrap)
+        painter.save()
+        painter.setPen(QColor(theme.PICK_TEXT if picked else theme.TEXT_BRIGHT))
+        painter.setFont(bold)
+        title = index.data(TITLE_ROLE) or ""
+        box = QFontMetrics(bold).boundingRect(0, 0, room, 10000, flags, title)
+        painter.drawText(QRect(left, top, room, box.height()), flags, title)
+        summary = index.data(SUMMARY_ROLE) or ""
+        if summary:
+            painter.setFont(plain)
+            painter.setPen(QColor(theme.PICK_TEXT if picked else theme.LABEL))
+            under = top + box.height() + 2
+            painter.drawText(QRect(left, under, room, option.rect.bottom() - under), flags, summary)
+        painter.restore()
+
+
 class HelpWindow(CardDialog):
     over_popup = False  # opened from a modal pop-up (open_help): no Go There
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(tt("Search Help"), parent, width=860)
-        self.add_close()
         self.setModal(False)
         from sprigcast.app.sound_pickers import search_field
 
@@ -81,6 +146,31 @@ class HelpWindow(CardDialog):
         self.none.setWordWrap(True)
         self.none.hide()
         page.insertWidget(0, self.none)
+        # (0.8 flat, Hemlock 12-25) search under the head bar, results list on the left edge, the page on the pane
+        self.go_flat(("search", "blue"))
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        self.results.setStyleSheet(
+            f"QListWidget {{ background: transparent; border: none; border-right: 1px solid {theme.PANE_LINE};"
+            f" border-top: 1px solid {theme.PANE_LINE}; border-radius: 0px; padding: 0px; color: {theme.TEXT_BRIGHT}; }}"
+            f"QListWidget::item {{ border: none; border-bottom: 1px solid {theme.PANE_LINE}; border-radius: 0px;"
+            " padding: 10px 14px 10px 24px; margin: 0px; }"
+            f"QListWidget::item:hover {{ background: {theme.RAISED}; }}"
+            f"QListWidget::item:selected {{ background: {theme.pick_fill()}; color: {theme.PICK_TEXT}; }}" + theme.SCROLL_BARS)
+        frame.setStyleSheet(f"#{frame.objectName()} {{ background: transparent; border: none;"
+                            f" border-top: 1px solid {theme.PANE_LINE}; border-radius: 0px; }}")
+        self.search.setContentsMargins(0, 0, 0, 0)
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.removeWidget(self.search)
+        holder = QHBoxLayout()
+        holder.setContentsMargins(24, 12, 20, 12)
+        holder.addWidget(self.search)
+        self.body.insertLayout(0, holder)
+        self.add_buttons("Done", None, close=True)
+        for at, button in enumerate((self.online, self.go)):  # (Petal 12-25) in the foot bar, left of Done
+            buttons.removeWidget(button)
+            self.button_row.insertWidget(at, button)
+        self.results.setItemDelegate(_PageLine(self.results))
         self._find()
         self.search.setFocus()
 
@@ -89,6 +179,8 @@ class HelpWindow(CardDialog):
         self.results.clear()
         for page in found:
             item = QListWidgetItem(f"{page.title}\n{page.summary}" if page.summary else page.title)
+            item.setData(TITLE_ROLE, page.title)
+            item.setData(SUMMARY_ROLE, page.summary or "")
             item.setData(Qt.ItemDataRole.UserRole, page.slug)
             item.setToolTip(page.summary)
             self.results.addItem(item)
