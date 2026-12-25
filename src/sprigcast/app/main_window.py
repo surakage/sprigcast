@@ -13726,9 +13726,9 @@ class MainWindow(QMainWindow):
 
     def open_rewards(self) -> None:
         """Tools → Chat → Rewards: your channel point rewards on Twitch and Kick (app/rewards_window.py)."""
-        from sprigcast.app.rewards_window import open_rewards
+        from sprigcast.app.chat_window import open_chat
 
-        open_rewards(self)
+        open_chat(self, "rewards")  # (0.8, Petal settings-07 item 1) one Chat window
 
     def open_phone_guests(self, page: str = "") -> None:
         """Tools › Phone & Guests: Your Phones, Add a Phone and Guest Link in one window (app/phone_guests.py)."""
@@ -13743,16 +13743,16 @@ class MainWindow(QMainWindow):
     def open_chat_bot(self, page: str = "commands") -> None:
         """Tools → Chat → Chat Bot: SprigCast's own small chat bot (app/chat_bot_window.py on sprigcast/chat_bot.py).
         page "ignore": straight to its Ignore List tab."""
-        from sprigcast.app.chat_bot_window import open_chat_bot
+        from sprigcast.app.chat_window import open_chat, page_for
 
-        open_chat_bot(self, page=page)
+        open_chat(self, *page_for(page))  # (0.8, Petal settings-07 item 1) one Chat window
 
     def open_ai(self, page: str = "replies") -> None:
         """Tools → Chat → AI (0.7): free AI replies, Chat Summary and Chat Memory (app/ai_window.py on sprigcast/chat_ai.py).
         Help's "Go There" for docs/help/ai.md opens it too."""
-        from sprigcast.app.ai_window import open_ai
+        from sprigcast.app.chat_window import open_chat, page_for
 
-        open_ai(self, page=page)
+        open_chat(self, *page_for(page, ai=True))  # (0.8, Petal settings-07 item 1) one Chat window
 
     def open_voices(self, page: str = "store") -> None:
         """Tools → Voices (0.8): the voice store, your voices and your own."""

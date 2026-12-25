@@ -1182,9 +1182,9 @@ class SettingsDialog(CardDialog):
         return link
 
     def open_ignore_list(self) -> None:
-        from sprigcast.app.chat_bot_window import open_chat_bot
+        from sprigcast.app.chat_window import open_chat
 
-        open_chat_bot(self, page="ignore")
+        open_chat(self, "ignore", "ignore")  # (0.8) the one Chat window's Ignore & Unfollows
 
     def preview_across(self, frame, view, shape: tuple[int, int]) -> None:
         """(Dew, 0.6 build 1: small words tiny in the Preview) a wide card's Preview across the top of the pop-up,
