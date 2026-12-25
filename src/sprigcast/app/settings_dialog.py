@@ -2543,6 +2543,8 @@ class SettingsDialog(CardDialog):
             unit.setStyleSheet(NAME_CSS.replace("font-weight: 800", "font-weight: 700"))
             unit.setFixedWidth(unit_w)  # the widest unit's room on every row ("min" beside "%" or none)
             layout.addWidget(unit)
+            if not unit_w:
+                unit.hide()
             return row
         if isinstance(default, int):
             box = QSpinBox()
@@ -2641,7 +2643,8 @@ class SettingsDialog(CardDialog):
             font.setWeight(QFont.Weight.Bold)
             metrics = QFontMetrics(font)
             units = [metrics.horizontalAdvance(tr(r[3].strip())) for r in sliders if r[3].strip()]
-            self._slider_w = (widest, max([22, *units]) + 2)
+            # (Petal 12-25) no units on the page: no empty room after the boxes, so they end on the switches' edge
+            self._slider_w = (widest, max(units) + 2 if units else 0)
         return self._slider_w
 
     def _color_row(self, edit: QLineEdit, optional: bool = False) -> QWidget:

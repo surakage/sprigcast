@@ -385,6 +385,8 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
     QCoreApplication.setApplicationName(screen_name)
     QSettings().clear()
     QSettings().setValue("tour/offered", True)
+    if os.environ.get("SIZECHECK_THEME"):  # a picture run in another theme, e.g. "morning" for Light
+        QSettings().setValue("general/theme", os.environ["SIZECHECK_THEME"])
     real_free = QScreen.availableGeometry
     QScreen.availableGeometry = lambda self: _free(screen_name, self.geometry())  # the bars taken off
     from sprigcast.app import theme

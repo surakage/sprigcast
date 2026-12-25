@@ -450,7 +450,8 @@ class SoundPop(CardDialog):
         # away) moves the slider; the slider writes back into its box
         self.values: dict[str, QLineEdit] = {}
         rows.addWidget(Row("Volume", tune.volume,
-                           self._value("volume", tune.volume, tune.volume_label, ("−60 dB", "+12 dB"), VOLUME_RANGE),
+                           *self._with_unit(self._value("volume", tune.volume, tune.volume_label, ("−60", "+12"),
+                                                        VOLUME_RANGE), "dB"),
                            stretch_at=0))
         if file:
             rows.addWidget(_as_row(self.file_parts.row_boxes["loop"]))  # (its name says Loop the List by itself)
@@ -477,6 +478,12 @@ class SoundPop(CardDialog):
 
                 pick = self.plays_in = QPushButton()
                 chevron_pill(pick)
+                # (0.8 flat, Petal) a drop-down: the field look, as Source above it
+                pick.setStyleSheet(
+                    f"QPushButton {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+                    " border-radius: 10px; padding: 0px 12px 0px 14px; min-height: 32px; max-height: 32px; }"
+                    f"QPushButton:hover, QPushButton:focus {{ border-color: {theme.ACCENT}; }}"
+                    "QPushButton::menu-indicator { image: none; width: 0px; }")
                 pick.setAutoDefault(False)
                 pick.setToolTip(tr("Pick the blooms this sound plays in"))
                 pick.setAccessibleName(tt("Plays in"))
@@ -679,6 +686,13 @@ class SoundPop(CardDialog):
         slider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.values[key] = value
         return value
+
+    @staticmethod
+    def _with_unit(box: QWidget, unit: str) -> tuple[QWidget, QLabel]:
+        """(0.8 flat, Petal) the unit beside its box, never inside it."""
+        words = QLabel(tr(unit))
+        words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+        return box, words
 
     def _monitor_notes(self, box: QVBoxLayout) -> None:
         """Under Monitor, only when they apply: App Split sets it, or desktop sound can't be monitored."""
@@ -1258,7 +1272,7 @@ class SoundPop(CardDialog):
             return
         value = self.tune.volume.value() if key == "volume" else self.tune.balance.value()
         if key == "volume":
-            box.setText(tr("{value} dB", value=format(value, "+d")) if value else tr("0 dB"))
+            box.setText(format(value, "+d") if value else "0")  # its "dB" stands outside the box
         else:
             box.setText("0" if value == 0 else format(value, "+d"))
 
