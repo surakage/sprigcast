@@ -16,7 +16,7 @@ dev = sprigcore.Device(); print(dev.info())
 for seed in range(6):
     b = t.Bloom(dev, seed); rng = random.Random(seed + 100)
     spec = sprigcore.transition_spec(Transition(kind="fade"), None)
-    bad = whole_bad = 0
+    bad = whole_bad = 0; prev = None
     with sprigcore.Canvas(dev, t.W, t.H) as kept:
         for n in range(90):
             did = []
@@ -40,5 +40,16 @@ for seed in range(6):
             got = t._shown(kept).copy()
             r, w = far(got, shots[0]), far(shots[1], shots[0])
             if w: whole_bad += 1; print(f"seed {seed} frame {n} WHOLE vs WHOLE: {w}")
-            if r: bad += 1; print(f"seed {seed} frame {n} cuts {cut0} {did}: {r}")
+            if r:
+                bad += 1; print(f"seed {seed} frame {n} cuts {cut0} {did}: {r}")
+                d = np.abs(got.astype(int) - shots[0].astype(int)).max(axis=-1) > 2
+                if d.any():
+                    old = "" if prev is None else f"as the last whole one {(got[d] == prev[d]).all(axis=-1).mean():.2f}, "
+                    kept_again = t._shown(kept)
+                    with sprigcore.Canvas(dev, t.W, t.H) as c:
+                        c.render("main", n / 60); again = far(t._shown(c), shots[0])
+                    print(f"    {d.sum()} px over 2: {old}empty {(got[d] == 0).all(axis=-1).mean():.2f}, whole one empty "
+                          f"{(shots[0][d] == 0).all(axis=-1).mean():.2f}, read again the same {np.array_equal(kept_again, got)}, "
+                          f"a third whole one: {again}, sample {got[d][:2].tolist()} for {shots[0][d][:2].tolist()}")
+            prev = shots[0]
     print(f"seed {seed}: {bad} cut pictures differ, {whole_bad} whole ones do")

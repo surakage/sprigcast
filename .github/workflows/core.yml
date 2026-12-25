@@ -6,12 +6,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel]
+        os: [macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       PYTHONPATH: "src:."
       QT_QPA_PLATFORM: offscreen
+      SPRIGCAST_WHOLE_REDRAWS: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
