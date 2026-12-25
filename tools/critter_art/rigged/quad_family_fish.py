@@ -70,7 +70,8 @@ def poses(m):
         k = (.6, 1, .85)[i]
         add(f"cheer{i}", 1, (0, -.10, 1.0), paws=.9 * k, neck=(-.2, .15, 0), head=(-.25, .18, 0), tail=(.6 * (i - 1), .5 * k), eyes="happy", jaw=.45, hop=(.0, .09, .03)[i], ears=(.4 * k, 0))
     for i in range(2):  # droop: it got away
-        add(f"droop{i}", .8, (0, -.95, .22), neck=(0, -.30 - .08 * i, 0), head=(0, -.25 - .08 * i, 0), tail=(0, -.8), eyes="half", jaw=.12, ears=(0, .3))
+        dk = .6 if m.K.get("wings") else 1.0  # a long neck swings far: the dragon droops less, or its horns leave the picture
+        add(f"droop{i}", .8, (0, -.95, .22), neck=(0, (-.30 - .08 * i) * dk, 0), head=(0, (-.25 - .08 * i) * dk, 0), tail=(0, -.8 if dk == 1 else .1), eyes="half", jaw=.12, ears=(0, .3))  # (a long tail hung low would lift the whole body off the dock)
     if m.K.get("wings") and os.environ.get("FLYFISH"):  # legs and wings: it stands to fish (flies only when it runs)
         for j, (name, d) in enumerate(out.items()):
             p = d["p"]
