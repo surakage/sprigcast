@@ -450,6 +450,13 @@ class LeafShell:
                                             theme.LABEL, 14))
         if save:
             QSettings().setValue(f"leaf_more/{self.key}", on)
+        if on and self.dialog.isVisible() and hasattr(self.dialog, "_widen_to_fit"):
+            # (Poppy, French Text) what More holds can be wider than the closed card: the card grows to hold it
+            # whole, as it does when it opens, never narrower than it was
+            from sprigcast.app.card import fit_texts
+
+            fit_texts(self.dialog)
+            self.dialog._widen_to_fit()
         self.dialog.adjustSize()
 
     def keep(self) -> None:
