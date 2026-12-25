@@ -1844,6 +1844,8 @@ class Engine:
             if gone or source_class(self._sources[source_id].kind) is None:  # its plugin was removed
                 if not gone:
                     self._stopped_unknown.add(source_id)
+                if _plugin_kind(self._sources[source_id]):
+                    log.info(f"plugin {self._sources[source_id].kind} {source_id}: off")  # each its own message
                 self._retire(self._sources.pop(source_id))
                 self._last_shown.pop(source_id, None)
                 self._failing.pop(source_id, None)
@@ -1876,6 +1878,9 @@ class Engine:
                     log.warning("source %s (%s) failed to start: %s", config.name, config.kind, exc)
                     self.events.put(EngineError(f"Source {config.name!r} failed to start: {exc}"))
                     continue
+                if _plugin_kind(source):  # (user 2026-12-25) every plugin in use shows in the log
+                    asleep = " (asleep: not on screen)" if getattr(source, "asleep", False) else ""
+                    log.info(f"plugin {config.kind} {source_id}: on{asleep}")  # each its own message (Floods)
                 self._sources[source_id] = source
             elif existing.settings != settings:
                 if not existing.asleep and self._may_sleep(existing):
@@ -1886,6 +1891,11 @@ class Engine:
                         # updated awake, a Sleep page off screen opened, started the page helper and was put to
                         # sleep the next tick (PC, 0.6 build 5: +150 MB for 90 s on every switch). Asleep first.
                         self._sleep_now(source_id, existing, compositor)
+                if _plugin_kind(existing):  # which settings changed, never their values (keys, names)
+                    changed = sorted(k for k in {*settings, *existing.settings}
+                                     if settings.get(k) != existing.settings.get(k))
+                    keys = ", ".join(changed[:8]) + (" ..." if len(changed) > 8 else "")
+                    log.info(f"plugin {existing.kind} {source_id}: settings changed ({keys})")  # own message each
                 self._safely(source_id, existing, "update", existing.update, settings)
         self._sync_filters(compositor, wanted)
         self._sync_detail()
@@ -3770,3 +3780,11 @@ def _walk_visible(collection, configs, visible: set[str], scene, hidden: set[str
         if part is not None and part.id not in path and len(path) < 16:
             _walk_visible(collection, configs, visible, collection.shape_for(part, scene.canvas),
                           collection.hidden_here(config), (*path, part.id))
+
+
+def _plugin_kind(source) -> bool:
+    """A plugin's leaf (a store plugin or your own), not a camera, picture or other built-in one: these log when
+    they go on and off and when their settings change, so a problem can be traced to what was in use."""
+    module = str(getattr(type(source), "__module__", "") or "")
+    return module.startswith(("sprigcast.store", "sprigcast_plugin_")) or type(source).__name__ in (
+        "HelperSource", "_SoundProxy")  # your own plugin's leaf, run in the plugin helper

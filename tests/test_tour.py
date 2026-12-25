@@ -229,13 +229,13 @@ def test_tools_stops_open_their_window_and_wait_for_the_work(window, monkeypatch
 
     from sprigcast import chat_bot
     from sprigcast.app import tour
-    from sprigcast.app.chat_bot_window import ChatBotWindow
+    from sprigcast.app.chat_window import ChatWindow, page_for
 
     monkeypatch.setattr(chat_bot, "save", lambda data: data, raising=False)
     opened = []
 
-    def open_chat_bot(page="commands"):  # shown, not modal: the test goes on while it's open
-        opened.append(ChatBotWindow(window, page=page))
+    def open_chat_bot(page="commands"):  # shown, not modal: the test goes on while it's open (the one Chat window)
+        opened.append(ChatWindow(page_for(page)[0], window))
         opened[-1].show()
 
     monkeypatch.setattr(window, "open_chat_bot", open_chat_bot)
@@ -251,7 +251,7 @@ def test_tools_stops_open_their_window_and_wait_for_the_work(window, monkeypatch
     walk._go(at)
     wait_for(lambda: walk.tool_window() is not None and walk.host is walk.tool_window(), 3000)
     bot = walk.tool_window()
-    assert isinstance(bot, ChatBotWindow) and walk.host is bot
+    assert isinstance(bot, ChatWindow) and walk.host is bot
     assert not walk.card.next.isEnabled()
     # (user 2026-12-20 "pip is blocking") the card never sits on the + it points at
     lit = walk.shade.hole

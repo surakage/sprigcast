@@ -32,6 +32,15 @@ RAIL_ROW = 52
 FILL_AFTER_MS = 30  # the window shows first, then its page is made
 GUTTER = 14  # beside the cards, where a long page's scroll bar goes
 RULE = "—"  # in PAGES: a thin line between two groups of pages
+HEADING = "#"  # in PAGES: (HEADING, "Start") names the group of pages under it (the Chat window's five groups)
+
+
+def heading(name: str) -> tuple[str, str]:
+    return (HEADING, name)
+
+
+def _is_page(entry) -> bool:
+    return entry != RULE and not (isinstance(entry, tuple) and entry[0] == HEADING)
 
 
 class _Rule(QWidget):
@@ -80,7 +89,8 @@ def bar_note(text: str) -> "QLabel":
 class RailWindow(QDialog):
     TITLE = ""
     ICON = "sprig"
-    PAGES: tuple = ()  # (key, name, icon) or RULE; page "x" is made by page_x()
+    PAGES: tuple = ()  # (key, name, icon), RULE or heading(name); page "x" is made by page_x()
+    ROW_H = RAIL_ROW  # a page's row in the rail (a long rail asks for less: it fits with no scrolling)
     SIZE = (1180, 720)
     COMPACT_BELOW = 1000
 
@@ -97,7 +107,8 @@ class RailWindow(QDialog):
         self._short = self._size_to_screen(parent)
         self.setStyleSheet(sw.window_style() + parts_style() + (sw.SHORT_STYLE if self._short else ""))
         self._sw = sw
-        self.keys = [p[0] for p in self.PAGES if p != RULE]
+        self.keys = [p[0] for p in self.PAGES if _is_page(p)]
+        self._headings: list[QListWidgetItem] = []
         self._built: dict[str, QWidget] = {}
         self._compact: bool | None = None
 
@@ -111,6 +122,18 @@ class RailWindow(QDialog):
         self.stack = QStackedWidget()
         self._holders: dict[str, QWidget] = {}
         for entry in self.PAGES:
+            if isinstance(entry, tuple) and entry[0] == HEADING:  # a group's name: quiet words, never picked
+                row = QListWidgetItem(self.rail)
+                row.setFlags(Qt.ItemFlag.NoItemFlags)
+                row.setSizeHint(QSize(0, 24))
+                row.setText(tt(entry[1]))
+                font = self.rail.font()
+                font.setPixelSize(12)
+                font.setWeight(font.Weight.ExtraBold)
+                row.setFont(font)
+                row.setForeground(QColor(theme.MUTED))
+                self._headings.append(row)
+                continue
             if entry == RULE:
                 row = QListWidgetItem(self.rail)
                 row.setFlags(Qt.ItemFlag.NoItemFlags)
@@ -132,7 +155,8 @@ class RailWindow(QDialog):
         top.setSpacing(12)
         title = self.heading = sw.heading(tt(self.TITLE), 24)
         mark = QLabel()
-        mark.setPixmap(icons.tile_icon(self.ICON, size=26).pixmap(QSize(26, 26)))
+        mark.setPixmap((icons.tile_icon(*self.ICON, size=26) if isinstance(self.ICON, tuple)
+                        else icons.tile_icon(self.ICON, size=26)).pixmap(QSize(26, 26)))
         mark.setStyleSheet("background: transparent;")
         top.addWidget(mark)  # (0.8 flat, Petal pc-08) the window's tile, then its name, as every flat head
         top.addWidget(title)
@@ -206,7 +230,7 @@ class RailWindow(QDialog):
         else:
             self.rail.insertItem(at, row)
         row.setData(Qt.ItemDataRole.UserRole, key)
-        row.setSizeHint(QSize(0, RAIL_ROW))
+        row.setSizeHint(QSize(0, self.ROW_H))
         holder = self._holders[key] = QWidget()
         QVBoxLayout(holder).setContentsMargins(0, 0, 0, 0)
         self.stack.addWidget(holder)
@@ -309,7 +333,19 @@ class RailWindow(QDialog):
         self._compact = compact
         self._side.setFixedWidth(self._sw.SIDE_COMPACT if compact else self._sw.SIDE_WIDTH)
         self._side_box.setContentsMargins(*((10, 12, 10, 14) if compact else (12, 12, 12, 14)))
-        for entry in (p for p in self.PAGES if p != RULE):
+        # icons only: the groups' names go, and (Petal, One Chat) a short line parts each group from the next
+        for at, row in enumerate(self._headings):
+            row.setHidden(compact and at == 0)
+            if compact:
+                row.setData(Qt.ItemDataRole.UserRole + 1, row.text())
+                row.setText("")
+                row.setSizeHint(QSize(0, 27))
+                self.rail.setItemWidget(row, _Rule())
+            else:
+                self.rail.removeItemWidget(row)
+                row.setText(row.data(Qt.ItemDataRole.UserRole + 1) or row.text())
+                row.setSizeHint(QSize(0, 24))
+        for entry in (p for p in self.PAGES if _is_page(p)):
             row, name = self._row_of(entry[0]), tt(entry[1])
             row.setText("" if compact else name)
             row.setToolTip(name if compact else "")

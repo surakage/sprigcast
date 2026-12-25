@@ -690,24 +690,6 @@ def _rect(x, y, w, h):
 _CREW: list[str] = []
 
 
-def critter_for(name: str) -> str:
-    """A Village Critter picture for a viewer (the same one every time): the card's picture spot when there's no
-    avatar to show. Read from the store's critter art (Common and Uncommon only), never by importing a plugin."""
-    import json
-
-    from sprigcast import plugin_store
-
-    if not _CREW:
-        try:
-            folder = plugin_store.STORE_DIR / "assets" / "critters"
-            rows = json.loads((folder / "village.json").read_text("utf-8"))
-            _CREW.extend(str(folder / f"{str(r[1]).lower()}.webp") for r in rows if str(r[2]) in ("common", "uncommon"))
-        except Exception:  # noqa: BLE001 (no art: the disc stays plain)
-            return ""
-    return _CREW[sum(map(ord, (name or "?").lower())) % len(_CREW)] if _CREW else ""
-
-
-
 def split_name(big: str) -> tuple[str, str]:
     """A card line that starts with a marked viewer name: (name, the rest, capitalised); else ("", big)."""
     if big.startswith(MARK) and big.count(MARK) >= 2:

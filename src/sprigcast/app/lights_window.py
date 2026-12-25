@@ -73,7 +73,7 @@ class LightRow(QWidget):
         super().__init__()
         self.light_id, self.lights_window = light.id, window
         box = QVBoxLayout(self)
-        box.setContentsMargins(0, 0, 0, 0)
+        box.setContentsMargins(20, 12, 20, 14)  # (0.8 flat) a lined row edge to edge, as the Seeds rows
         box.setSpacing(8)
         top = QHBoxLayout()
         top.setSpacing(10)
@@ -90,12 +90,10 @@ class LightRow(QWidget):
         self.note = pop_look.text("", pop_look.NOTE, wrap=False)
         top.addWidget(self.note)
         top.addStretch(1)
-        more = QPushButton("⋯")
-        more.setToolTip(tr("Rename or remove this light"))
+        from sprigcast.app.card_style import menu_button
+
+        more = menu_button(tr("Rename or remove this light"))  # the violet More disc, white dots (colour sheet)
         more.setAccessibleName(tr("More for {name}", name=light.name))
-        more.setStyleSheet(theme.SMALL_PILL_STYLE)
-        more.setCursor(Qt.CursorShape.PointingHandCursor)
-        more.setAutoDefault(False)
         more.clicked.connect(lambda: self._more(more))
         top.addWidget(more)
         box.addLayout(top)
@@ -108,10 +106,10 @@ class LightRow(QWidget):
         self.kelvin.setPageStep(500)
         self.kelvin.setToolTip(tr("Cooler to the left, warmer to the right ({warm}-{cool} K)",
                                   warm=light.warm_k, cool=light.cool_k))
-        self.kelvin_text = self._value_label(box)
+        self.kelvin_text = self._value_box(self.kelvin, "K")
         self.brightness = self._slider(box, "Brightness", key_lights.min_brightness(light), 100, DIM_EDGE,
                                        BRIGHT_EDGE)
-        self.brightness_text = self._value_label(box)
+        self.brightness_text = self._value_box(self.brightness, "%")
         self.swatches: dict[str, QPushButton] = {}
         from sprigcast.light_kinds import can_color
 
@@ -121,6 +119,14 @@ class LightRow(QWidget):
         self.brightness.valueChanged.connect(self._brightness_moved)
         self._filling = False
         self.show_state()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        from PySide6.QtGui import QColor, QPainter
+
+        p = QPainter(self)
+        p.setPen(QColor(theme.PANE_LINE))
+        p.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
+        p.end()
 
     def _slider(self, box: QVBoxLayout, words: str, low: int, high: int, left: str, right: str) -> QSlider:
         row = QHBoxLayout()
@@ -199,12 +205,32 @@ class LightRow(QWidget):
         for value, dot in self.swatches.items():
             dot.setChecked(value == color)
 
-    def _value_label(self, box: QVBoxLayout) -> QLabel:
-        text = pop_look.text("", pop_look.NAME, wrap=False)
-        text.setFixedWidth(64)
-        text.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self._last_row.addWidget(text)
-        return text
+    def _value_box(self, slider: QSlider, unit: str):
+        """(0.8 flat, Petal set 15-b) a number box beside the slider, its unit outside it; typing a number and
+        pressing Enter moves the slider (and so the light)."""
+        from PySide6.QtWidgets import QAbstractSpinBox, QSpinBox
+
+        from sprigcast.app.leaf_pops import NUMBER_STYLE
+
+        number = QSpinBox()
+        number.setRange(slider.minimum(), slider.maximum())
+        number.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        number.setKeyboardTracking(False)
+        number.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        number.setStyleSheet(NUMBER_STYLE.replace("padding: 6px 4px;", "padding: 3px 4px;"))
+        number.setFixedSize(68, 32)
+        number.setAccessibleName(slider.accessibleName())
+        number.valueChanged.connect(lambda v: slider.setValue(v) if not getattr(self, "_filling", True) else None)
+        self._last_row.addWidget(number)
+        words = pop_look.text(unit, pop_look.NOTE, wrap=False)
+        words.setFixedWidth(16)
+        self._last_row.addWidget(words)
+        return number
+
+    def _say(self, box, value: int) -> None:
+        box.blockSignals(True)
+        box.setValue(value)
+        box.blockSignals(False)
 
     def held(self) -> bool:
         """Whether a slider is being dragged: nothing moves it then."""
@@ -221,8 +247,8 @@ class LightRow(QWidget):
                 self.switch.setChecked(st.on)
                 self.kelvin.setValue(st.kelvin)
                 self.brightness.setValue(st.brightness)
-                self.kelvin_text.setText(f"{st.kelvin} K")
-                self.brightness_text.setText(f"{st.brightness}%")
+                self._say(self.kelvin_text, st.kelvin)
+                self._say(self.brightness_text, st.brightness)
                 self._mark(st.color)
         finally:
             self._filling = False
@@ -232,7 +258,8 @@ class LightRow(QWidget):
             self.note.setText(tr("Asking…"))
         else:
             self.note.setText("" if st.on else tr("Off"))
-        for widget in (self.switch, self.kelvin, self.brightness, *self.swatches.values()):
+        for widget in (self.switch, self.kelvin, self.brightness, self.kelvin_text, self.brightness_text,
+                       *self.swatches.values()):
             widget.setEnabled(st is not None)
 
     def _switched(self, on: bool) -> None:
@@ -242,12 +269,12 @@ class LightRow(QWidget):
 
     def _kelvin_moved(self, kelvin: int) -> None:
         kelvin = round(kelvin / 50) * 50
-        self.kelvin_text.setText(f"{kelvin} K")
+        self._say(self.kelvin_text, kelvin)
         if not self._filling:
             key_lights.change(self.light_id, kelvin=kelvin)
 
     def _brightness_moved(self, value: int) -> None:
-        self.brightness_text.setText(f"{value}%")
+        self._say(self.brightness_text, value)
         if not self._filling:
             key_lights.change(self.light_id, brightness=value)
 
@@ -289,7 +316,7 @@ class LightsWindow(CardDialog):
         self.empty = pop_look.text(tr("No lights yet. Find Lights looks on your Wi-Fi for them. Lights show "
                                       "around SprigCast only once you add one."), pop_look.NOTE)
         self.list_box = QVBoxLayout()
-        self.list_box.setSpacing(18)
+        self.list_box.setSpacing(0)
         self.lights_box.addLayout(self.list_box)
 
         self.lights_frame = self.lights_box.parentWidget()

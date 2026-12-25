@@ -83,6 +83,20 @@ def _shown(canvas) -> np.ndarray:
     return np.frombuffer(canvas.read_bgra(), dtype=np.uint8).reshape(H, W, 4)
 
 
+def _apart(got: np.ndarray, want: np.ndarray) -> str:
+    """What sets two drawings apart, "" for nothing."""
+    off = np.abs(got.astype(np.int16) - want.astype(np.int16)).max(axis=-1)
+    if not off.any():
+        return ""
+    ys, xs = np.nonzero(off)
+    return f"{len(ys)} pixels differ by up to {off.max()}, in x {xs.min()}-{xs.max()} y {ys.min()}-{ys.max()}"
+
+
+def _always_whole(device) -> bool:  # noqa: F811
+    """Apple's own renderers don't draw a cut picture right, so nothing is cut there (cuts_right_here)."""
+    return device.info()["name"].startswith("Apple")
+
+
 @pytest.fixture
 def counted(device):  # noqa: F811
     yield device
@@ -126,13 +140,17 @@ def test_a_canvas_drawn_only_where_it_changed_is_the_whole_picture(counted, seed
                 fresh.render("main", n / 60)
                 want = _shown(fresh)
             got = _shown(kept)
-            assert np.array_equal(got, want), f"frame {n}: {int((got != want).any(axis=-1).sum())} pixels differ"
-    assert counted.frame() - before > 20  # and it really was cut most of the time
+            apart = _apart(got, want)
+            assert not apart, f"frame {n}: {apart}"
+    cut = counted.frame() - before
+    assert cut == 0 if _always_whole(counted) else cut > 20  # and it really was cut most of the time
 
 
 @needs_drawing
 def test_a_still_part_isnt_drawn_and_a_moving_one_is(counted):
     """Cut drawings happen for a small change, not for one over most of the canvas; once a second it is drawn whole."""
+    if _always_whole(counted):
+        pytest.skip("Apple's renderer: always drawn whole")
     bloom = Bloom(counted, 7)
     with sprigcore.Canvas(counted, W, H) as canvas:
         def drawn(t: float) -> int:
@@ -155,7 +173,7 @@ def test_a_still_part_isnt_drawn_and_a_moving_one_is(counted):
 
 
 @needs_drawing
-def test_whole_redraws_can_be_asked_for():
+def test_whole_redraws_can_be_asked_for(counted):
     code = ("import sys; sys.path.insert(0, 'tests')\n"
             "from sprigcast import sprigcore\n"
             "from tests.test_native_cuts import Bloom, W, H\n"
@@ -165,7 +183,7 @@ def test_whole_redraws_can_be_asked_for():
             "    for n in range(5):\n"
             "        b.new_picture('badge'); b.frame(); c.render('main', n / 60)\n"
             "    print('cut', d.frame())\n")
-    for off, want in (("", "cut 4"), ("1", "cut 0")):
+    for off, want in (("", "cut 0" if _always_whole(counted) else "cut 4"), ("0", "cut 4"), ("1", "cut 0")):
         env = {**os.environ, "SPRIGCAST_WHOLE_REDRAWS": off}
         ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=120)
         assert want in ran.stdout, ran.stdout + ran.stderr

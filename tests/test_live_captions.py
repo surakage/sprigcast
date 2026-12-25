@@ -66,10 +66,23 @@ def test_the_mix_becomes_speech_rate(cap):
 
 def test_a_muted_sound_is_not_kept(cap):
     ear = cap.Ear()
+    for _ in range(cap.Ear.MUTED_AFTER):
+        ear.on_block(np.zeros((1024, 2), np.float32))
+    ear.take()
     ear.on_block(np.zeros((1024, 2), np.float32))
     assert ear.muted and ear.take() is None
     ear.on_block(np.full((1024, 2), 0.1, np.float32))
     assert not ear.muted and ear.take().shape == (1024, 2)
+
+
+def test_a_cleaned_mics_silence_between_words_is_a_pause_not_mute(cap):
+    """(the user's PC, 2026-12-25) NVIDIA Broadcast sends exact zeros between words: a short run is quiet, kept for
+    the line, so a sentence isn't cut off at every pause."""
+    ear = cap.Ear()
+    ear.on_block(np.full((1024, 2), 0.1, np.float32))
+    for _ in range(10):  # about 0.2 s of exact zeros
+        ear.on_block(np.zeros((1024, 2), np.float32))
+    assert not ear.muted and ear.take().shape == (11 * 1024, 2)
 
 
 def test_the_board_keeps_the_newest_and_drops_made_up_words(cap):
@@ -439,3 +452,33 @@ def test_it_keeps_listening_while_an_app_watches_sprigcast_camera(cap, monkeypat
     finally:
         source.sleep()
         source.stop()
+
+
+def test_soft_talking_over_room_noise_is_still_heard(cap):
+    """(user 2026-12-25 "sometimes don't register I am talking") a fan or music in the mic at -40 dBFS and a soft
+    voice at about -33 dBFS: before, the quiet frames lifted the noise line over the voice and nothing was heard."""
+    rng = np.random.default_rng(1)
+    seg = cap.Segmenter(partial_every=0)
+
+    def noise(seconds):
+        return (rng.standard_normal(int(seconds * 16_000)) * 0.01).astype(np.float32)
+
+    finals = []
+    for _ in range(6):  # a minute-ish of room noise with soft lines in it
+        for kind, audio in seg.feed(noise(4.0)) + seg.feed(noise(1.5) + tone(1.5, 0.032)) + seg.feed(noise(1.0)):
+            finals += [audio] if kind == "final" else []
+    assert len(finals) == 6
+    assert seg.threshold() <= cap.Segmenter.MOST
+
+
+def test_a_quick_yes_is_a_line(cap):
+    seg = cap.Segmenter(partial_every=0)
+    events = seg.feed(np.zeros(8000, np.float32)) + seg.feed(tone(0.25)) + seg.feed(np.zeros(16_000, np.float32))
+    assert [k for k, _ in events] == ["final"]
+
+
+def test_a_real_sentence_whisper_doubts_is_kept(cap):
+    assert cap.doubted("", 0.7) and cap.doubted("you", 0.7)
+    assert not cap.doubted("okay let's get started", 0.7)
+    assert cap.doubted("okay let's get started", 0.9)
+    assert not cap.doubted("hi", 0.3)

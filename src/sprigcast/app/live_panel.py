@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QDrag,
@@ -280,7 +280,7 @@ class BloomTile(QPushButton):
     NARROW = 112  # a wrapping tile under this width gives the name the room at its edges
 
     ROOMY = 120  # from this width a row is a soft name tile (0.8: no little picture, the name has the room)
-    NUMBER_W, PIC_W, PIC_H = 22, 30, 20
+    NUMBER_W = 22
 
     def _roomy(self) -> bool:
         return self.width() >= self.ROOMY
@@ -293,9 +293,6 @@ class BloomTile(QPushButton):
             self._number_for = self.key
             self._number_w_now = min(80, max(self.NUMBER_W, QFontMetrics(self._small_font()).horizontalAdvance(self.key) + 10))
         return self._number_w_now
-
-    def _pic_left(self) -> float:
-        return 12 + self._number_w()
 
     def _text_left(self) -> float:
         if self._roomy():
@@ -337,23 +334,7 @@ class BloomTile(QPushButton):
         return QSize(60, self.HEIGHT)
 
     def set_thumb(self, image: QImage | None) -> None:
-        self.thumb = image
-        self._small_pic = None  # made again, once, at its next paint
-        if self._roomy() and self.isVisible():
-            self.update()
-
-    def _pic(self, ratio: float) -> QImage | None:
-        """The bloom's last picture at the row's little size, scaled once per new picture (not on every paint)."""
-        if self.thumb is None or self.thumb.isNull():
-            return None
-        small = getattr(self, "_small_pic", None)
-        if small is None or small.devicePixelRatio() != ratio:
-            small = self.thumb.scaled(round(self.PIC_W * ratio), round(self.PIC_H * ratio),
-                                      Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                                      Qt.TransformationMode.SmoothTransformation)
-            small.setDevicePixelRatio(ratio)
-            self._small_pic = small
-        return small
+        self.thumb = image  # shown only when the pointer rests on the tile (ThumbPop)
 
     def set_key(self, key: str) -> None:
         if sys.platform == "darwin" and key and not key.isdigit():  # a Mac shows its own key signs: ⌘⇧A, not Ctrl+Shift+A
@@ -434,9 +415,8 @@ class BloomTile(QPushButton):
         ratio = self.devicePixelRatioF()
         enabled = self.isEnabled()
         hover = enabled and self.underMouse()
-        pic = self.thumb.cacheKey() if self._roomy() and self.thumb is not None else 0
         look = (self.width(), self.height(), ratio, hover, self.isChecked(), BloomTile.streaming, enabled, self.text(), self.key,
-                self.colour, self.wrap, theme.looks_applied, pic, self.editing)
+                self.colour, self.wrap, theme.looks_applied, self.editing)
         if getattr(self, "_look", None) != look:
             picture = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
             picture.setDevicePixelRatio(ratio)

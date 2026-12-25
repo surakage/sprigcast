@@ -235,3 +235,25 @@ def test_the_card_hears_big_moments_only():
     assert g.SHOWN["kind"] == "pot" and g.SHOWN["ends"] == 300.0 + 60
     g.tick(400.0, bank.bank(), lambda text, place: None)  # nobody joined: the pot's card goes
     assert g.SHOWN["kind"] == ""
+
+
+def test_a_partner_cheers_a_win_and_droops_at_a_loss_in_chat_and_on_the_card():
+    pals = {"twitch:1": "moplet", "twitch:2": "pilfurr-glimmer"}
+
+    class _PalBank(_Bank):
+        def bank(self):
+            return g.Bank(self.points_of, self.add, self.save, "Leaves",
+                          partner=lambda key, won: {"critter": pals[key], "move": "cheer" if won else "droop",
+                                                    "level": 5, "touch": None} if key in pals else None)
+
+    bank = _PalBank(**{"twitch:1": 5_000, "twitch:2": 5_000, "twitch:3": 5_000})
+    assert play("roulette", ["600"], bank=bank, rnd=_Rnd([0.1]))[0].endswith("now has 5,600! Moplet cheers!")
+    assert g.SHOWN["partners"][0]["move"] == "cheer"
+    assert play("roulette", ["100"], bank=bank, rnd=_Rnd([0.9]), now=200.0)[0].endswith("Moplet droops.")
+    out, _ = play("roulette", ["100"], key="twitch:3", bank=bank, rnd=_Rnd([0.9]), now=300.0)
+    assert out.endswith("now has 4,900.")  # no partner: no critter words
+    play("duel", ["@moss", "40"], bank=bank, now=400.0)
+    out = g.play("accept", [], "twitch:2", "Moss", "twitch", False, games(), bank.bank(), 401.0, True, lambda t: None,
+                 lambda n: ("", ""), _Rnd([0.9]))
+    assert out.endswith("Pilfurr cheers! Moplet droops.")
+    assert [c["critter"] for c in g.SHOWN["partners"]] == ["pilfurr-glimmer", "moplet"]

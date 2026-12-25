@@ -271,7 +271,7 @@ def tint(color: str, look: dict[str, tuple[float, float] | None]) -> str:
     return out
 
 
-MODES = {"dark": "Dark", "light": "Light"}  # Appearance's switch: each mode has its own themes, never shared
+MODES = {"dark": "Dark", "light": "Light||theme"}  # ("||theme": its own word in es/fr, apart from Light = lighter) Appearance's switch: each mode has its own themes, never shared
 LIGHT_KEEPS = ("LIVE", "LIVE_HOVER", "LIVE_EDGE",  # Live's pink is the same in every theme and mode
                "V1_KNOB")  # and the slider knob stays pale, as the mockups draw it in Light too
 
@@ -771,7 +771,13 @@ _RIM_AT = re.compile(r"(border: 1px solid (#[0-9a-fA-F]{6});)")
 def raise_up(style: str) -> str:
     """(user 2026-12-24) the button's shadow: its foot edge a deeper shade of its rim, the same 1 px width, so the
     button sits up off the surface without a stripe and without changing size."""
-    return _RIM_AT.sub(lambda m: f"{m.group(1)} border-bottom-color: {foot_edge(m.group(2))};", style)
+    style = _RIM_AT.sub(lambda m: f"{m.group(1)} border-bottom-color: {foot_edge(m.group(2))};", style)
+    if mode_in_use == "dark":  # (Hemlock 12-25) an off job button's dark words vanished on its faded fill on a dark pane
+        style = _OFF_INK.sub(r"\1rgba(255, 255, 255, 0.72)", style)
+    return style
+
+
+_OFF_INK = re.compile(r"(:disabled \{[^}]*?color: )rgba\([^)]*\)")
 
 
 def foot_edge(rim_colour: str) -> str:

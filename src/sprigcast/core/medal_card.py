@@ -510,7 +510,53 @@ def _medal(p, s: Shape, spec: Spec, look: style.Style, kind: str, detail: float,
         _ring(p, s.cx, s.cy, s.r, kind, look)
     if spec.person is not None and spec.person.crown:
         people_card._crown(p, s.cx, s.cy - s.r - 2, s.r * 0.78, "#f2c94c")
+    if spec.person is not None and spec.person.tag:
+        _tag(p, s, spec.person, look)
     p.restore()
+
+
+TOUCH_COLOURS = {"sparkle": "#ffe58a", "trail": "#8fdc6a", "glow": "#ffd36e"}
+
+
+def _tag(p, s: Shape, person, look: style.Style) -> None:
+    """(plan part 5) the partner's level on a small chip over the medal's foot, as the podium's places sit. Its bond
+    touch shows on the chip only (never a floating bit by the medal): a sparkle star before the words, a leaf-green
+    edge for the trail, a soft warm glow round it."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QFontMetricsF, QPainterPath, QPen
+
+    from sprigcast.core import cards
+
+    font = cards._fonts(look)[1]
+    font.setPixelSize(max(9, round(s.r * 0.24)))
+    font.setBold(True)
+    metrics = QFontMetricsF(font)
+    star = metrics.height() * 0.62 if person.touch == "sparkle" else 0.0
+    w = metrics.horizontalAdvance(person.tag) + 16 + (star + 4 if star else 0)
+    h = metrics.height() + 4
+    rect = QRectF(s.cx - w / 2, s.cy + s.r * 0.86 - h / 2, w, h)  # (above the ring's foot: a wreath's bow shows)
+    radius = 0 if square(look) else h / 2
+    touch = TOUCH_COLOURS.get(person.touch, "")
+    p.setPen(Qt.PenStyle.NoPen)
+    if person.touch == "glow":
+        for grow, alpha in ((7.0, 0.10), (4.5, 0.18), (2.5, 0.28)):
+            p.setBrush(_q(touch, alpha))
+            p.drawRoundedRect(rect.adjusted(-grow, -grow, grow, grow), radius + grow, radius + grow)
+    p.setBrush(_q("#000000", 0.80))
+    p.setPen(QPen(_q(touch), 2.0) if person.touch in ("trail", "glow") else Qt.PenStyle.NoPen)
+    p.drawRoundedRect(rect, radius, radius)
+    p.setFont(font)
+    p.setPen(QColor("#ffffff"))
+    words = rect.adjusted(star + 4 if star else 0, 0, 0, 0)
+    p.drawText(words, int(Qt.AlignmentFlag.AlignCenter), person.tag)
+    if star:
+        cx, cy, r = rect.left() + 8 + star / 2, rect.center().y(), star / 2
+        path = QPainterPath(QPointF(cx, cy - r))
+        for x, y in ((0.22, -0.22), (1, 0), (0.22, 0.22), (0, 1), (-0.22, 0.22), (-1, 0), (-0.22, -0.22), (0, -1)):
+            path.lineTo(QPointF(cx + x * r, cy + y * r))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(_q(touch))
+        p.drawPath(path)
 
 
 def paint(width: int, height: int, spec: Spec, look: style.Style, detail: float = 1.0, pop: float = 1.0,

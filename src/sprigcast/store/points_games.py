@@ -8,6 +8,10 @@ all", "make sure it is lightweight"). Add Points Games Card (+ → Plugins) and 
     an open pot with what's in it, how many are in and a vine for the time left; then its winner
 Each for Card Seconds (8), then the card hides. Show Wins, Show Duels and Show Pots pick which.
 
+A viewer's partner critter (partners.py, user 2026-12-25) stands beside the card: its still picture hops for a
+moment at a win, and a duel's loser droops beside the winner (tilted, a little faded). A viewer with no partner gets
+no critter. Only the critter's one small picture is read (kept, PARTNER_KEEP), never its whole film.
+
 Light: nothing is drawn between moments. The card reads chat_games.SHOWN (swapped whole by the games) and paints
 only when its words change: once per moment, and once a second while a pot is open. With the card in no bloom
 nothing runs at all.
@@ -29,12 +33,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "points_games", "name": "Points Games Card", "version": 2, "adds": "Source",
+PLUGIN = {"id": "points_games", "name": "Points Games Card", "version": 3, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The Chat Bot's points games (Twitch, YouTube and Kick chat)",
           "needs": ("The Chat Bot with Points and Games on (Tools › Chat Bot)",),
           "about": "Jackpots, big wins, duels and pots from the Chat Bot's points games, on stream for a moment.",
-          "new": "Its store page lists what it needs."}
+          "new": "Viewers' partner critters cheer their wins beside the card (a duel's loser droops)."}
 
 KIND = "points_games"
 H = cards.H
@@ -52,8 +56,39 @@ def _seconds(settings: dict[str, Any]) -> float:
         return 8.0
 
 
-def showing(settings: dict[str, Any], now: float) -> tuple[str, str, str, float | None] | None:
-    """(eyebrow, big, small, share of the pot's time left or None) while a moment is up, else None."""
+HOP_S = 1.2  # a cheering partner hops for this long, in HOP_STEPS pictures (then it stands still: no more painting)
+HOP_STEPS = 12
+PARTNER_KEEP = 6  # partner pictures kept (a few viewers' critters)
+_PICTURES: dict[str, Any] = {}
+
+
+def partner_picture(critter: str):
+    """A partner critter's still picture (QImage), read once and kept; None when it has none."""
+    if critter in _PICTURES:
+        return _PICTURES[critter]
+    from PySide6.QtGui import QImage
+
+    from sprigcast import plugin_store
+
+    image = QImage(str(plugin_store.STORE_DIR / "assets" / "critters" / f"{critter}.webp"))
+    while len(_PICTURES) >= PARTNER_KEEP:
+        _PICTURES.pop(next(iter(_PICTURES)))
+    _PICTURES[critter] = None if image.isNull() else image
+    return _PICTURES[critter]
+
+
+def pals_of(shown: dict[str, Any], now: float) -> tuple:
+    """((critter, move, touch, hop step), ...) for the moment's partners: a cheer hops through its steps, then rests
+    on step 0; a droop has none."""
+    step = int((now - shown["at"]) / HOP_S * HOP_STEPS)
+    step = step if 0 <= step < HOP_STEPS else 0
+    return tuple((str(c.get("critter") or ""), str(c.get("move") or "cheer"), str(c.get("touch") or ""),
+                  step if c.get("move") == "cheer" else 0) for c in shown.get("partners") or () if c.get("critter"))
+
+
+def showing(settings: dict[str, Any], now: float) -> tuple[str, str, str, float | None, tuple] | None:
+    """(eyebrow, big, small, share of the pot's time left or None, partners (pals_of)) while a moment is up, else
+    None."""
     shown = chat_games.SHOWN
     kind = shown["kind"]
     if not kind or not settings.get(WHICH.get(kind, ""), True):
@@ -64,33 +99,101 @@ def showing(settings: dict[str, Any], now: float) -> tuple[str, str, str, float 
             return None
         left = int(ends - now + 0.999)
         return (EYEBROWS[kind], shown["big"], f"{shown['small']} · {left}s",
-                max(0.0, min(1.0, (ends - now) / max(1.0, ends - at))))
+                max(0.0, min(1.0, (ends - now) / max(1.0, ends - at))), ())
     if now - shown["at"] >= _seconds(settings):
         return None
-    return EYEBROWS.get(kind, ""), shown["big"], shown["small"], None
+    pals = pals_of(shown, now) if settings.get("show_partners", True) else ()
+    return EYEBROWS.get(kind, ""), shown["big"], shown["small"], None, pals
 
 
 def paint_fitted(eyebrow: str, big: str, small: str, share: float | None, settings: dict[str, Any],
-                 detail: float = 1.0):
+                 detail: float = 1.0, pals: tuple = ()):
     look = cards.look_of(settings)
     shown = cards.Words(big, small, badge="hourglass" if share is not None else "gamepad", eyebrow=eyebrow,
                         vine=share)
-    return cards.paint(cards.house(shown, look, 22, 48), shown, detail=detail, look=look)
+    card = cards.paint(cards.house(shown, look, 22, 48), shown, detail=detail, look=look)
+    pictures = [(partner_picture(c), move, touch, step) for c, move, touch, step in pals]
+    pictures = [x for x in pictures if x[0] is not None]
+    return with_partners(card, pictures, look) if pictures else card
+
+
+TOUCH_INK = {"glow": "#fff1a8", "sparkle": "#ffffff", "trail": "#9fe8ff", "crown": "#f2c14e"}
+
+
+def with_partners(card, pictures: list, look):
+    """The card with the partners standing at its left, each in a square as tall as the card: the first (the winner)
+    nearest the card. A cheer hops (step 0..HOP_STEPS), a droop leans and fades a little. touch: a soft glow, a few
+    sparkles, a crown or a trail (cosmetic, from their bond)."""
+    import math
+
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QPolygonF, QRadialGradient
+
+    side = card.height()
+    out = QImage(card.width() + side * len(pictures), side, QImage.Format.Format_ARGB32_Premultiplied)
+    out.fill(Qt.GlobalColor.transparent)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    for n, (image, move, touch, step) in enumerate(pictures):
+        x0 = side * (len(pictures) - 1 - n)
+        fit = side * 0.86
+        scale = fit / max(image.width(), image.height())
+        w, h = image.width() * scale, image.height() * scale
+        hop = math.sin(math.pi * (step % (HOP_STEPS // 2)) / (HOP_STEPS // 2)) * side * 0.1 if step else 0.0
+        cx, foot = x0 + side / 2, side * 0.96 - hop
+        ink = TOUCH_INK.get(touch)
+        if touch == "glow" or touch == "trail":
+            glow = QRadialGradient(QPointF(cx, foot - h / 2), w * 0.62)
+            colour = QColor(ink)
+            colour.setAlpha(110)
+            glow.setColorAt(0, colour)
+            colour.setAlpha(0)
+            glow.setColorAt(1, colour)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(glow)
+            p.drawEllipse(QPointF(cx, foot - h / 2), w * 0.62, h * 0.62)
+        p.save()
+        p.translate(cx, foot)
+        if move == "droop":
+            p.rotate(-10)
+            p.setOpacity(0.78)
+            p.translate(0, side * 0.04)
+        p.drawImage(QRectF(-w / 2, -h, w, h), image)
+        p.restore()
+        p.setOpacity(1.0)
+        if touch == "sparkle" or (touch == "crown" and move == "cheer"):
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(ink))
+            if touch == "crown":
+                top, half = foot - h - side * 0.02, side * 0.12
+                p.drawPolygon(QPolygonF([QPointF(cx - half, top), QPointF(cx - half, top - half * 0.9),
+                                         QPointF(cx - half / 2, top - half * 0.45), QPointF(cx, top - half),
+                                         QPointF(cx + half / 2, top - half * 0.45), QPointF(cx + half, top - half * 0.9),
+                                         QPointF(cx + half, top)]))
+            else:
+                for k, (dx, dy) in enumerate(((-0.38, -0.8), (0.4, -0.62), (0.3, -0.98))):
+                    r = side * (0.025 + 0.012 * ((step + k) % 3))
+                    p.drawEllipse(QPointF(cx + dx * w, foot + dy * h), r, r)
+    p.drawImage(side * len(pictures), 0, card)
+    p.end()
+    return out
 
 
 @register(KIND)
 class PointsGamesSource(Source):
     label = "Points Games Card"
-    defaults = {"show_wins": True, "show_duels": True, "show_pots": True, "card_seconds": 8,
+    defaults = {"show_wins": True, "show_duels": True, "show_pots": True, "show_partners": True, "card_seconds": 8,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#f2c14e", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
-    steps = (("What It Shows", ("show_wins", "show_duels", "show_pots", "card_seconds")),)
+    steps = (("What It Shows", ("show_wins", "show_duels", "show_pots", "show_partners", "card_seconds")),)
     labels = {"show_wins": "Show Big Wins", "show_duels": "Show Duels", "show_pots": "Show Pots",
-              "card_seconds": "Card Seconds"}
+              "show_partners": "Show Partner Critters", "card_seconds": "Card Seconds"}
     hints = {"show_wins": "Jackpots, Three Alike And Wins Of 500 Or More",
-             "show_pots": "An Open Pot With A Timer, Then Its Winner"}
+             "show_pots": "An Open Pot With A Timer, Then Its Winner",
+             "show_partners": "A Viewer's Partner Critter Cheers Beside Their Win"}
     ranges = {"card_seconds": (1, 60, 1, "s")}
-    cards = (("Points Games Card", ("show_wins", "show_duels", "show_pots", "card_seconds")),)
+    cards = (("Points Games Card", ("show_wins", "show_duels", "show_pots", "show_partners", "card_seconds")),)
     units = {"card_seconds": "s"}
     sleeps = True
     keeps_picture = True
@@ -132,10 +235,10 @@ class PointsGamesSource(Source):
             self._frame.release()
             return painted.clear_frame(self._w, H)
         self._hidden_key = None
-        eyebrow, big, small, share = now
+        eyebrow, big, small, share, pals = now
         vine = None if share is None else round(share, 2)  # a pot's vine moves in steps, not every frame
-        key = (eyebrow, big, small, vine, cards.look_of(settings).key, self.detail)
-        frame = self._card.picture(key, paint_fitted, eyebrow, big, small, vine, dict(settings), self.detail)
+        key = (eyebrow, big, small, vine, pals, cards.look_of(settings).key, self.detail)
+        frame = self._card.picture(key, paint_fitted, eyebrow, big, small, vine, dict(settings), self.detail, pals)
         if frame is not None:
             self._w = self._card.width(frame)
         return frame
@@ -154,12 +257,14 @@ PointsGamesSource.sample = classmethod(_sample)
 
 def _moment(settings, moment, _gone, detail, _size):
     if moment == "duel":
-        return paint_fitted("Duel", "Moss beats Fern!", "Duel for 250 Leaves", None, settings, detail)
+        return paint_fitted("Duel", "Moss beats Fern!", "Duel for 250 Leaves", None, settings, detail,
+                            (("pilfurr", "cheer", "", 0), ("moplet", "droop", "", 0)))
     if moment == "pot":
         return paint_fitted("Pot Open", "Pot: 1,200 Leaves", "4 in · !pot <bet> to join · 42s", 0.7, settings, detail)
     if moment == "pot_win":
         return paint_fitted("Pot", "Rue wins the pot!", "1,200 Leaves from 4 players", None, settings, detail)
-    return paint_fitted("Jackpot", "Fern wins 1,500 Leaves!", "Three Sloths!", None, settings, detail)
+    return paint_fitted("Jackpot", "Fern wins 1,500 Leaves!", "Three Sloths!", None, settings, detail,
+                        (("moplet", "cheer", "sparkle", 3),))
 
 
 moments.add(PointsGamesSource, (("jackpot", "Jackpot"), ("duel", "Duel"), ("pot", "Open Pot"),

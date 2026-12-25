@@ -101,7 +101,9 @@ them, joined so none lies over another, are cleared and every item is drawn cut 
 for pixel as a whole drawing would. It is drawn whole when something can't be placed (a turn, a spin, a move), a
 picture came, went or changed size, everything changed (a new snapshot), the boxes cover most of it, after a
 transition, and once a second all the same. On Windows the graphics driver must have Direct3D 11.1's `ClearView`
-(Windows 8 on). `SPRIGCAST_WHOLE_REDRAWS=1` always draws all of it.
+(Windows 8 on). Apple chip Macs always draw all of it: a cut picture came out wrong on Apple's renderer
+(`cuts_right_here`; `SPRIGCAST_WHOLE_REDRAWS=0` cuts there too, to measure it). `SPRIGCAST_WHOLE_REDRAWS=1` always
+draws all of it.
 Each frame a writer takes comes with where the canvas changed since its last one (`sc::canvas_moved`, boxes around
 items with a new picture or that move by themselves, `sc::writer_regions`): x264, x265, NVENC and Quick Sync spend
 their bits there. A switch, a transition, a new snapshot, a spin or tilt, or more than 32 boxes gives no hint.

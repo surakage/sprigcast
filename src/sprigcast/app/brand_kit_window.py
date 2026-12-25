@@ -78,7 +78,7 @@ class BrandKitWindow(RailWindow):
     TITLE = "Brand Kit"
     ICON = "palette"
     PAGES = (("brand", "My Brand", "palette"), RULE, ("seeds", "Seeds", "leaf"), ("lights", "Lights", "bulb"))
-    EDGE_PAGES = frozenset({"brand"})
+    EDGE_PAGES = frozenset({"brand", "seeds", "lights"})
     SIZE = (1240, 800)
 
     def __init__(self, window, page: str = "", parent: QWidget | None = None):
@@ -277,7 +277,8 @@ class BrandKitWindow(RailWindow):
             widget.setStyleSheet(
                 f"QPushButton#{name} {{ background: transparent; color: {theme.LABEL}; border: none;"
                 f" border-bottom: 1px solid {theme.PANE_LINE};{side} border-radius: 0px; text-align: left;"
-                f" padding: 0px {pad[1]}px 0px {pad[0]}px; font-weight: 700; }}"
+                f" padding: 0px {pad[1]}px 0px {pad[0]}px; font-weight: 700;"
+                f" min-height: {COLOUR_ROW - 1}px; max-height: {COLOUR_ROW - 1}px; }}"  # (Hemlock) a sheet's height beats setFixedHeight
                 f"QPushButton#{name}:hover {{ color: {theme.TEXT_BRIGHT}; background: {theme.SELECT_BG}; }}")
             return
         widget.setStyleSheet(f"#{name} {{ background: transparent; border: none;"
@@ -402,24 +403,38 @@ class BrandKitWindow(RailWindow):
         for label in seeds.notes_card.findChildren(QLabel):
             if label.text() == tr("Notes"):
                 label.setText(tt("Lately"))
+        from sprigcast.app.card import flatten_section
+        from sprigcast.app.rail_window import edge_page
+
+        # (0.8 flat, Petal set 15-b) Your Seeds as lined rows under its tinted bar, the picked seed's boxes and
+        # Lately on the other side of one line, all edge to edge
+        flatten_section(mine, line_on_top=False, edge=True)
+        flatten_section(seeds.fields_card, line_on_top=False)
+        flatten_section(seeds.notes_card)
         left = QVBoxLayout()
+        left.setSpacing(0)
         left.addWidget(_lent(mine))
         left.addStretch(1)
         right = QVBoxLayout()
-        right.setSpacing(16)
+        right.setSpacing(0)
         right.addWidget(_lent(seeds.fields_card))
         right.addWidget(_lent(seeds.notes_card))
         right.addStretch(1)
         seeds._show_notes()  # (after lending, which shows each card) hidden again when there's nothing in it
         seeds._fields_for = ()
         seeds._fill_fields()
-        page = QWidget()
-        columns = QHBoxLayout(page)
+        scroll, page = edge_page()
+        columns = QHBoxLayout()
         columns.setContentsMargins(0, 0, 0, 0)
-        columns.setSpacing(16)
+        columns.setSpacing(0)
         columns.addLayout(left, 1)
+        split = QFrame()
+        split.setFixedWidth(1)
+        split.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        columns.addWidget(split)
         columns.addLayout(right, 1)  # half: a seed's Message box shows its words whole
-        return _scrolled(_page(page, stretch=False))
+        page.layout().addLayout(columns, 1)
+        return scroll
 
     # Lights ---------------------------------------------------------------------------------------------------
 
@@ -445,20 +460,28 @@ class BrandKitWindow(RailWindow):
         lights._fit_width = lambda: None
         # (no clipping) Your Lights and Add Lights beside When on a wide window, one above the other on a narrow
         # one; Viewers, the widest, under them across the page
+        from sprigcast.app.card import flatten_section
+        from sprigcast.app.rail_window import edge_page
+
+        # (0.8 flat, Petal set 15-b) each part under its own tinted bar, flat on the pane, edge to edge
+        flatten_section(lights.lights_frame, line_on_top=False, edge=True)  # its rows bring their own edge
+        lights.empty.setStyleSheet(lights.empty.styleSheet() + " padding: 10px 20px 12px 20px;")
+        for frame in (lights.add_frame, lights.rules_frame, lights.viewers_frame):
+            flatten_section(frame)
         left = QVBoxLayout()
-        left.setSpacing(16)
+        left.setSpacing(0)
         left.addWidget(_lent(lights.lights_frame))
         left.addWidget(_lent(lights.add_frame))
         left.addStretch(1)
         right = QVBoxLayout()
+        right.setSpacing(0)
         right.addWidget(_lent(lights.rules_frame))
         right.addStretch(1)
-        page = QWidget()
-        rows = QVBoxLayout(page)
-        rows.setContentsMargins(0, 0, 0, 0)
-        rows.setSpacing(16)
+        scroll, page = edge_page()
+        rows = page.layout()
+        rows.setSpacing(0)
         columns = self._light_columns = QBoxLayout(QBoxLayout.Direction.TopToBottom)
-        columns.setSpacing(16)
+        columns.setSpacing(0)
         columns.addLayout(left, 1)
         columns.addLayout(right, 1)
         self._light_sides = (left, right)
@@ -466,7 +489,8 @@ class BrandKitWindow(RailWindow):
         rows.addWidget(_lent(lights.viewers_frame))
         every_card()  # after lending (lending shows a card): no lights = only Add Lights
         QTimer.singleShot(0, self, lambda: self.page_shown(self.current_page()))
-        scroll = self._light_scroll = _scrolled(_page(page, stretch=False))
+        rows.addStretch(1)
+        self._light_scroll = scroll
         QTimer.singleShot(0, self, self._fit_lights)
         return scroll
 

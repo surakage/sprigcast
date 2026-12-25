@@ -82,20 +82,6 @@ def _tint(colour: str, amount: float) -> str:
     return f"rgba({c.red()}, {c.green()}, {c.blue()}, {round(amount * 255)})"
 
 
-def _stacked(name: str, field) -> QVBoxLayout:
-    """A small name over its field, so the parts of one address read left to right."""
-    col = QVBoxLayout()
-    col.setSpacing(6)
-    label = QLabel(tr(name))
-    label.setObjectName("fieldName")
-    col.addWidget(label)
-    if isinstance(field, QWidget):
-        col.addWidget(field)
-    else:
-        col.addLayout(field)
-    return col
-
-
 def _pill(text: str) -> QPushButton:
     button = QPushButton(tt(text))
     button.setStyleSheet(theme.PILL_STYLE)

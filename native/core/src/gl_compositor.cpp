@@ -21,6 +21,7 @@
 #include <chrono>
 #include <ctime>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <set>
 
@@ -1199,6 +1200,15 @@ sc_device::~sc_device() {
     }
 }
 
+// Apple's own OpenGL (an Apple chip, or its software renderer) doesn't draw a cut picture as it draws a whole one: the
+// Apple chip runner had pixels wrong by up to 255 (2026-12-25), so canvases are drawn whole there. Macs with Intel, AMD
+// or NVIDIA graphics name those. SPRIGCAST_WHOLE_REDRAWS=0 cuts on Apple's too, to measure it.
+static bool cuts_right_here(const sc_device &dev) {
+    if (!dev.context || dev.context->renderer.rfind("Apple", 0) != 0) return true;
+    const char *said = std::getenv("SPRIGCAST_WHOLE_REDRAWS");
+    return said && *said == '0';
+}
+
 int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene_id, double time,
                          sc::CanvasDrawn *last) {
     const sc::CanvasDrawn was = last ? *last : sc::CanvasDrawn();
@@ -1227,8 +1237,9 @@ int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint
     if (code != SC_OK) return code;
     sc::CanvasDrawn now = was;
     std::vector<sc::Cut> cuts;
-    if (last && sc::cuts_since<Piece>(r, scene_id, scene, width, height, dev.comp.changed_at, dev.comp.all_changed_at,
-                                      dev.comp.frame, time, now, cuts)) {
+    if (last && cuts_right_here(dev) &&
+        sc::cuts_since<Piece>(r, scene_id, scene, width, height, dev.comp.changed_at, dev.comp.all_changed_at,
+                              dev.comp.frame, time, now, cuts)) {
         r.cuts = &cuts;
         r.cut_fbo = fbo;
         ++dev.comp.cut_draws;
