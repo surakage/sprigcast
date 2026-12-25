@@ -89,7 +89,7 @@ from sprigcast.plugin_hooks import register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 70, "adds": "Source",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 71, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "A webcam (SprigCast's face finder)",
           "needs": ("A webcam", "SprigCast's new engine",
@@ -1143,7 +1143,7 @@ class CritterFacesSource(Source):
                "background": (("black", "Black"), ("green", "Green"), ("blue", "Blue"), ("room", "My Room"))}
     labels = {"filter": "Filter", "beauty": "Beauty", "beauty_amount": "Beauty Strength", "background": "Behind the Fruit", "chat_pick": "Chat Can Pick (!face)", "cost": "Each Pick Costs",
               "reward_id": "Reward", "pick_s": "A Pick Lasts", "wait_s": "Wait Between Picks", "size": "Size",
-              "extras": "Moving Extras", "say_chat": "Say Each Pick In Chat", "guest": "A Guest's Filter"}
+              "extras": "Moving Extras", "say_chat": "Say Each Pick in Chat", "guest": "A Guest's Filter"}
     cards = (("Filter", ("filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")), ("Viewers", ("chat_pick", "cost", "reward_id", "pick_s", "wait_s",
                                                                   "say_chat")))
     steps = (("Your Filter", ("filter", "guest", "beauty", "beauty_amount", "background", "size", "extras")),
