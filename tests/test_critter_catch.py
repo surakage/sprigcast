@@ -74,12 +74,13 @@ def cc(tmp_path, monkeypatch):
 
 def plain() -> str:
     """A critter that still has only the 26 standing pictures (no "stand" loop of its own, so no turn before a bolt).
-    Each rebuilt critter gains one; once all 151 have, the tests that ask for this want the new moves instead."""
+    Each rebuilt critter gains one; all 151 have since 2026-12-25, so this is now Moplet and those tests check the new
+    moves (the old path is tried with a made-up film where a test needs it)."""
     from sprigcast import critter_stage
 
     critter_stage.info("-")
-    return next(name for name, known in sorted(critter_stage._INDEX.items())
-                if name != "-" and not name.startswith("basket-") and "stand" not in dict(known["actions"]))
+    return next((name for name, known in sorted(critter_stage._INDEX.items())
+                 if name != "-" and not name.startswith("basket-") and "stand" not in dict(known["actions"])), "moplet")
 
 
 def said(cc, now=float("inf")):
@@ -490,9 +491,10 @@ def test_waiting_it_mostly_breathes_and_once_a_round_looks_about_and_blinks(cc):
 
 def test_a_critter_with_a_standing_film_of_its_own_plays_it_as_one_loop_from_where_its_last_move_ended(cc, monkeypatch):
     # (user 2026-12-24, of eight breathing pictures shown over 2.2 s: "the idle animation, looks robotic")
-    assert cc._stand(plain(), 5.0) is None  # the 26 idle pictures only
-    known = {"actions": [["idle", 26], ["run", 16], ["stand", 72]]}
+    known = {"actions": [["idle", 26], ["run", 16]]}
     monkeypatch.setattr(cc.critter_stage, "info", lambda name: known)
+    assert cc._stand("pilfurr", 5.0) is None  # the 26 idle pictures only
+    known["actions"].append(["stand", 72])
     monkeypatch.setattr(cc.STATE, "still", 10.0)
     assert [cc._stand("pilfurr", 10.0 + i / cc.IDLE_FPS + 0.001) for i in (0, 1, 2, 71, 72)] == [0, 1, 2, 71, 0]
     assert cc._stand("pilfurr", 3.0) == 0  # (a clock behind the move's end)
@@ -548,7 +550,9 @@ def test_every_moment_of_every_move_has_its_picture(cc):
                 if pose.basket:
                     assert 0 <= pose.basket[5] < basket[pose.basket[4]], (kind, i, pose.basket)
                     baskets.add(pose.basket[4])
-    assert used == set(critter) and baskets == set(basket)
+    # (a critter with a "stand" loop of its own stands by that, so its "idle" pictures are the ones never asked for)
+    own = {"stand", "idle"} if "stand" in critter else set()
+    assert used - own == set(critter) - own and baskets == set(basket)
 
 
 def test_a_film_that_cannot_be_read_leaves_the_still_picture(cc, monkeypatch):
@@ -708,9 +712,10 @@ def test_every_critter_and_basket_has_its_stage_film():
     files = {f.stem: f.stat().st_size for f in critter_stage.FOLDER.glob("*.webm")}
     assert set(files) == set(index)
     moves = {name: dict(known["actions"]) for name, known in index.items()}
+    plain_moves = {move: count for move, count in moves[plain()].items() if move != "stand"}
     for name, had in moves.items():
         had = {move: count for move, count in had.items() if move != "stand"}  # (a rebuilt critter's own, critter_catch._stand)
-        assert had == moves["basket-jar" if name in baskets else plain()], name
+        assert had == (moves["basket-jar"] if name in baskets else plain_moves), name
         assert files[name] < (300 if name in baskets else 240) * 1024, f"{name}'s film is too big"
     assert sum(files.values()) < 20e6
 
@@ -795,8 +800,9 @@ def test_the_words_over_the_stage_come_at_their_moment_and_are_never_cut_short(c
         assert {pose.banner[0] for _, pose in shown} == {word}
         assert max(pose.banner[3] / pose.banner[4] for _, pose in shown) > 0.97  # it rises away before the move ends
         if result == "fled":
-            assert shown[0][1].act[0] == "run"
-            assert min(age for _, age in shown[-1][1].dust) > 0.7  # no new dust once it's gone
+            assert shown[0][1].act[0] in ("run", "look")  # (a rebuilt critter turns to go first: its "look")
+            turned = cc.TURN_S if shown[0][1].act[0] == "look" else 0.0  # (its run starts that much later)
+            assert min(age for _, age in shown[-1][1].dust) > 0.7 - turned  # no new dust once it's gone
 
 
 def test_a_critter_still_there_never_blinks_out(cc):
