@@ -67,3 +67,24 @@ def test_the_card_saves_plays_fade_and_its_key():
     assert both.fade_in.value() == 2.0 and both.fade_out.value() == 2.0
     video = MediaDialog("Clip", {"path": "clip.mp4"})
     assert "plays" not in video.values()
+
+
+def test_a_sound_file_row_gets_play_without_a_layout_warning():
+    """(Dew, 0.7 test build 4) a sound file laid out as a row before it got its Play button inserted it into the
+    row's empty button line: "QBoxLayout::insert: index 1 out of range" at every start, and the grid look was lost."""
+    _app()
+    from PySide6.QtCore import qInstallMessageHandler
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import Strip
+
+    said = []
+    old = qInstallMessageHandler(lambda mode, ctx, msg: said.append(msg))
+    try:
+        strip = Strip(Sound(id="song", name="Intro Music"), "media", lambda *a: None, lambda *a: None)
+        strip.set_row(True, True)
+        strip.add_media(lambda sid, what, seconds=None: None)
+    finally:
+        qInstallMessageHandler(old)
+    assert not [m for m in said if "QBoxLayout" in m]
+    assert strip.row_mode and strip.in_grid
+    assert strip.chip_row.indexOf(strip.play) > strip.chip_row.indexOf(strip.mute)  # Play beside mute
