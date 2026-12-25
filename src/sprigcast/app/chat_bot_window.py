@@ -242,7 +242,6 @@ class RepliesDialog(CardDialog):
         heading = tr("Timed Message") if timed else (tr("Replies for !{name}", name=name) if name
                                                        else tr("Replies"))
         super().__init__(heading, parent, width=640)
-        self.add_close()
         self.name, self.timed = name or "command", timed
         on = [p for p, _ in SAY_PLACES if p in (places or ())] or ["twitch"]
         self.places = on
@@ -267,6 +266,7 @@ class RepliesDialog(CardDialog):
         self.previews: dict[str, QLabel] = {}
         for place in on:
             self._place_box(place, texts.get(place, ""))
+        self.go_flat(("reply", "teal"))  # (0.8 flat, Hemlock 12-25)
         self.done_button = self.add_buttons("Done")
         self._refresh()
 
@@ -484,7 +484,6 @@ class PresetsDialog(CardDialog):
         from PySide6.QtWidgets import QCheckBox
 
         super().__init__(tr("Ready-Made Commands"), parent, width=600)
-        self.add_close()
         hint = QLabel(tr("Commands any streamer can use as they are. Tick the ones you want: they join your list, "
                          "where you can change their words, places and waits."))
         hint.setWordWrap(True)
@@ -540,6 +539,7 @@ class PresetsDialog(CardDialog):
                     how.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL}; padding-left: 28px;")
                     box.addWidget(how)
                 self.ticks[name] = tick
+        self.go_flat(("chat", "green"))  # (0.8 flat, Hemlock 12-25)
         self.add_button = self.add_buttons("Add")
         for tick in self.ticks.values():
             tick.toggled.connect(self._count)

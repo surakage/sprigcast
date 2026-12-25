@@ -247,14 +247,9 @@ AI_PAGES = {"replies": "ai", "bot": "replies", "join": "replies", "summary": "su
 def flatten_cards(root: QWidget) -> None:
     """(0.8 flat, Petal's chatwin) the moved pages' rounded section cards made flat: each title on a tinted bar,
     the contents on the pane. Pages a window makes later are flattened when they first show."""
-    from PySide6.QtWidgets import QFrame
+    from sprigcast.app.card import flatten_all
 
-    from sprigcast.app import card as card_mod
-
-    for frame in root.findChildren(QFrame, card_mod.SECTION_NAME):
-        if not frame.property("flatDone"):
-            frame.setProperty("flatDone", True)
-            card_mod.flatten_section(frame)
+    flatten_all(root)
 
 
 def page_for(old: str, ai: bool = False) -> tuple[str, str]:

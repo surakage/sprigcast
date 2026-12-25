@@ -184,9 +184,20 @@ def flatten_section(frame: QFrame, line_on_top: bool = True, edge: bool = False)
         box.setContentsMargins(*((0, 9, 0, 0) if edge else (20, 9, 20, 14)))
         box.insertSpacing(1, max(0, (10 if edge else 20) - box.spacing()))  # the contents under the bar
         frame.installEventFilter(_flat_bar_painter)
-    else:
+    else:  # no title: a flat block over a hairline
+        frame.setStyleSheet(f"#{frame.objectName() or SECTION_NAME} {{ background: transparent; border: none;"
+                            f" border-bottom: 1px solid {theme.PANE_LINE}; border-radius: 0px; }}")
         box.setContentsMargins(20, 12, 20, 14)
     return frame
+
+
+def flatten_all(root: QWidget, edge: bool = False) -> None:
+    """(0.8 flat) every rounded section() card under root made flat in place (flatten_section), once each. For a
+    pop-up that builds its cards with section(): call it after they're made."""
+    for frame in root.findChildren(QFrame, SECTION_NAME):
+        if not frame.property("flatDone"):
+            frame.setProperty("flatDone", True)
+            flatten_section(frame, edge=edge)
 
 
 def flat_bar_row(frame: QFrame) -> QHBoxLayout:
@@ -754,6 +765,22 @@ class CardDialog(QDialog):
         # part, Cancel and Save cut off at the bottom (Android Screen, PC 2026-11-26): it's kept on screen again.
         if self.isVisible() and event.oldSize().isValid() and event.size().height() > event.oldSize().height():
             QTimer.singleShot(0, self, lambda: keep_on_screen(self))
+
+    def go_flat(self, tile: tuple[str, str] | None = None) -> None:
+        """(0.8 flat) for an older pop-up built with section() cards: call it after its body is filled and before
+        add_buttons. The head and foot bars (flat_shell), the body edge to edge, its cards made flat bars, and the
+        loose words and rows between them on the content edge."""
+        self.flat_shell(tile)
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(0)
+        for at in range(self.body.count()):
+            item = self.body.itemAt(at)
+            widget = item.widget()
+            if widget is not None and widget.objectName() not in (SECTION_NAME, "flatBar", "flatSection"):
+                widget.setContentsMargins(24, 8, 20, 8)
+            elif item.layout() is not None:
+                item.layout().setContentsMargins(24, 10, 20, 10)
+        flatten_all(self._card)
 
     def flat_section(self, title: str = "", spacing: int = 10, margins=(24, 12, 20, 12)) -> QVBoxLayout:
         """A flat section (title bar over its contents) added to a flat_shell body; returns its layout."""

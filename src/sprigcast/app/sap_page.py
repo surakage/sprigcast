@@ -776,13 +776,19 @@ class AddSapDialog(CardDialog):
         self.problem = label("", f"color: {theme.WARN}; font-weight: 700; background: transparent;", wrap=True)
         self.problem.hide()
         self.body.addWidget(self.problem)
+        self.go_flat(("star", "amber"))  # (0.8 flat, Hemlock 12-25)
         self.ok = self.add_buttons("Add Sap")
         self.ok.clicked.connect(self._make)
         self.pick_kind(_sap().PRESETS[0]["preset"])
 
     def _step(self, num: str, words: str) -> QLabel:
-        return label(f"{num}   {tr(words).upper()}", f"color: {theme.ACCENT}; font-weight: 900; font-size: 12px;"
-                                                      " letter-spacing: 1px; background: transparent;")
+        """(0.8 flat, Hemlock 12-25) a step is a tinted bar edge to edge: its number, then its name in Title Case."""
+        bar = label(f"{num}   {tt(words)}", f"QLabel#flatBar {{ background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT};"
+                                            f" font-weight: 800; padding: 8px 24px; border: none;"
+                                            f" border-top: 1px solid {theme.PANE_LINE};"
+                                            f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+        bar.setObjectName("flatBar")
+        return bar
 
     def _tile(self, key: str, words: str) -> "Tile":
         from sprigcast.app import icons
@@ -813,7 +819,7 @@ class AddSapDialog(CardDialog):
         _clear(self.asks_box)
         self.ask_fields = {}
         link = key == LINK
-        self.who_step.setText(f"2   {tr('Paste the link' if link else 'Tell it who').upper()}")
+        self.who_step.setText(f"2   {tt('Paste the link' if link else 'Tell it who')}")
         self.link_row.setVisible(link)
         self.link_hint.setVisible(link)
         needs_key = False
