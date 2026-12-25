@@ -87,7 +87,7 @@
 
 "dreamwing":{"size":[286,202],"foot":[154.0,229.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":183.4,"half":94.6},
 
-"drizzlet":{"size":[212,206],"foot":[108.0,193.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":156.4,"half":85.8},
+"drizzlet":{"size":[246,246],"foot":[120.0,238.1],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":191.1,"half":112.2},
 
 "dusklet":{"size":[230,258],"foot":[100.0,235.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":198.4,"half":59.4},
 
@@ -265,7 +265,7 @@
 
 "steamtabby":{"size":[214,236],"foot":[103.4,213.2],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":202.2,"half":61.1},
 
-"stormpuff":{"size":[196,194],"foot":[82.0,181.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":144.4,"half":85.8},
+"stormpuff":{"size":[206,230],"foot":[100.0,222.1],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":172.1,"half":74.4},
 
 "stumpling":{"size":[202,176],"foot":[99.1,158.7],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":139.7,"half":96.1},
 
@@ -273,7 +273,7 @@
 
 "sylvaroot":{"size":[210,260],"foot":[106.0,245.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":195.4,"half":72.6},
 
-"tempestram":{"size":[198,196],"foot":[82.0,183.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":149.4,"half":90.2},
+"tempestram":{"size":[204,214],"foot":[100.0,206.1],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":154.1,"half":75.0},
 
 "terracolossus":{"size":[274,230],"foot":[129.1,215.6],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":200.6,"half":97.0},
 
