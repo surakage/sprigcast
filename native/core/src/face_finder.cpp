@@ -355,6 +355,33 @@ float dist(float ax, float ay, float bx, float by) { return std::hypot(ax - bx, 
 }  // namespace
 
 // A face being followed: its raw state, the box the mesh looks in next, and its smoothed outputs.
+// Whether the finder sees a face in the square (cx, cy, size, turned by angle; pixels) the mesh follows: the
+// picture there drawn upright, the face about half of it, so a face too small for the whole picture's look (one
+// that stepped back) still counts. A chair, a wall or a poster the person left does not.
+bool face_at(const uint8_t *rgba, int width, int height, int stride, float cx, float cy, float size, float angle,
+             std::vector<float> &buf) {
+    sample(rgba, width, height, stride, cx, cy, size * 1.4f, angle, 128, -1, 1, buf);
+    const auto &out = run(g_detect, buf.data());
+    for (int head = 0; head < 2; ++head) {
+        const int fm = head == 0 ? 16 : 8, per = head == 0 ? 2 : 6;
+        const float *reg = out[size_t(head)].data(), *cls = out[size_t(head) + 2].data();
+        for (int i = 0; i < fm * fm * per; ++i) {
+            if (cls[i] < 0.0f) continue;  // a score under 0.5
+            const float ax = ((i / per) % fm + 0.5f) / fm, ay = ((i / per) / fm + 0.5f) / fm;
+            const float *r = reg + size_t(i) * 16;
+            const float x = r[0] / 128 + ax, y = r[1] / 128 + ay, w = r[2] / 128;
+            if (std::abs(x - 0.5f) < 0.25f && std::abs(y - 0.5f) < 0.25f && w > 0.2f) return true;
+        }
+    }
+    return false;
+}
+
+constexpr double kCheckEvery = 0.5;
+// Smoothing: how much faster it follows a moving face (One Euro beta, 0 to 1 units). 20 follows a head moving a
+// fifth of the picture a second about 15 ms behind (0.4: 86 ms), with no more shake on a still face (0.4% of the
+// eyes' distance in a 10% light room either way; user 2026-12-25: filters "struggle to align" when moving).
+constexpr float kBeta = 20.0f, kAngleBeta = 0.02f;  // seconds between looks where each followed face's mesh is
+
 struct Finder::Track {
     uint32_t id = 0;
     Detection det{};          // its newest find (pixels)
@@ -365,6 +392,9 @@ struct Finder::Track {
     std::vector<Smooth> smooth;
     bool smoothed_detail = false;
     std::vector<float> mesh_px;  // 468 x 3, pixels
+    double checked = -1e9;    // when the finder last looked where the mesh follows it
+    int unconfirmed = 0;      // those looks in a row that found no face there
+    bool confirmed = false;   // the finder has seen a face where the mesh is: only then is it handed out
 };
 
 Finder::Finder() = default;
@@ -611,7 +641,27 @@ bool Finder::look(const uint8_t *rgba, int width, int height, int stride, double
             }
             from_mesh(t->mesh_px, W, H, presence, t->raw);
             t->raw.skin = cheeks(rgba, width, height, stride, t->mesh_px, t->roi_size);
+            // Twice a second, and every look while in doubt, the finder looks where the mesh is: on its own the mesh
+            // can stay on a chair or a wall the person left (the user's "mirage", 0.7 test build 4). Three looks in
+            // a row with no face there let it go; a face the finder misses now and then (a dim room) stays.
+            if (t->unconfirmed > 0 || !t->confirmed || time - t->checked >= kCheckEvery) {
+                t->checked = time;
+                const bool face = face_at(rgba, width, height, stride, t->roi_cx, t->roi_cy, t->roi_size,
+                                          t->roi_angle, buf);
+                t->unconfirmed = face ? 0 : t->unconfirmed + 1;
+                t->confirmed = t->confirmed || face;
+                if (t->unconfirmed >= 3) {
+                    t->has_roi = false;
+                    t->seen = -1e9;
+                    continue;
+                }
+            }
             roi_from_mesh(t->mesh_px, t->roi_cx, t->roi_cy, t->roi_size, t->roi_angle);
+            // Its middle out of the picture: the face left, and what the mesh has is the picture's edge.
+            if (t->roi_cx < 0 || t->roi_cy < 0 || t->roi_cx >= W || t->roi_cy >= H) {
+                t->has_roi = false;
+                continue;
+            }
             t->seen = time;
         }
     }
@@ -680,7 +730,7 @@ bool Finder::look(const uint8_t *rgba, int width, int height, int stride, double
         }
     }
 
-    // 3. Faces not seen for half a second are let go; the rest are smoothed and handed out, best first.
+    // 3. Faces not seen for half a second are let go; those seen now are smoothed and handed out, best first.
     tracks_.erase(std::remove_if(tracks_.begin(), tracks_.end(), [&](Track *t) {
                       const bool gone = time - t->seen > 0.5 || time < t->seen;
                       if (gone) delete t;
@@ -692,6 +742,11 @@ bool Finder::look(const uint8_t *rgba, int width, int height, int stride, double
     std::stable_sort(tracks_.begin(), tracks_.end(),
                      [&](const Track *a, const Track *b) { return tenths(a) > tenths(b); });
     for (Track *t : tracks_) {
+        // Only faces seen in this very picture: one lost a moment ago is kept to know it again (same id) if it comes
+        // back within half a second, but not handed out, or a filter would hang where the face was (the "mirage").
+        // And only once the finder has seen a face where its mesh is (a body, a shirt or a chair the finder took for
+        // a face a moment is never shown: the user's "attached to my body", 0.7 test build 4).
+        if (t->seen != time || !t->confirmed) continue;
         float v[FLAT];
         flatten(t->raw, v);
         // A face that just got (or lost) the mesh starts its smoothing again: the two disagree a little.
@@ -704,7 +759,7 @@ bool Finder::look(const uint8_t *rgba, int width, int height, int stride, double
                 while (v[i] - prev > 180) v[i] -= 360;
                 while (v[i] - prev < -180) v[i] += 360;
             }
-            v[i] = t->smooth[size_t(i)].step(v[i], time, angle ? 1.0f : 1.5f, angle ? 0.02f : 0.4f);
+            v[i] = t->smooth[size_t(i)].step(v[i], time, angle ? 1.0f : 1.5f, angle ? kAngleBeta : kBeta);
         }
         Found f = t->raw;
         unflatten(v, f);

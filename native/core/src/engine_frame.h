@@ -112,6 +112,7 @@ void take_videos(sc_engine &e, const std::vector<std::pair<uint64_t, std::shared
             at(e, "turning a phone's picture", id);
             check(sc_source_draws(e.dev, id, turned.box_w, turned.box_h, &item, 1));
             changed.insert(id);
+            changed.insert(sc::turn_raw_id(id));  // the list's own picture is new too (compose_math.h list_cuts)
         } else if (turned.raw && due.what != SC_MEDIA_NO_PICTURE) {  // upright again: shown straight from here on
             turned.raw = false;
             check(sc_source_forget(e.dev, sc::turn_raw_id(id)));

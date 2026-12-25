@@ -189,6 +189,102 @@ def test_whole_redraws_can_be_asked_for(counted):
         assert want in ran.stdout, ran.stdout + ran.stderr
 
 
+class Walkers:
+    """A plugin's list as big as the canvas, a few pieces moving along the bottom of it (Chat Walkers)."""
+
+    ART = {"a": (30, 40), "b": (24, 24), "c": (50, 12), "big": (W, H)}
+
+    def __init__(self, device, seed: int, turned: float = 0.0, scale: float = 1.0):  # noqa: F811
+        self.device, self.rng = device, random.Random(seed)
+        self.turned, self.scale = turned, scale
+        self.changed: set[str] = set()
+        for name in self.ART:
+            self.new_art(name)
+        self.device.upload("back", _picture(self.rng, W, H, alpha=False))
+        self.pieces = [self.piece() for _ in range(5)]
+        self.place()
+
+    def new_art(self, name: str) -> None:
+        self.device.upload(name, _picture(self.rng, *self.ART[name]))
+        self.changed.add(name)
+
+    def piece(self) -> list:
+        art = self.rng.choice("abc")
+        w, h = self.ART[art]
+        return [art, self.rng.randrange(-10, W), self.rng.randrange(H - 80, H - 5), w, h,
+                self.rng.choice((0.0, 0.0, 20.0)), (0, 0, 0, 0), self.rng.choice((1.0, 0.5)), w, h]
+
+    def list(self, name: str) -> None:
+        self.device.draws(name, W, H, [tuple(p) for p in self.pieces])
+        self.changed.add(name)
+
+    def place(self) -> None:
+        for name in ("walkers", "fresh"):
+            self.list(name)
+        blooms = [native_snapshot.SceneDraw(name, nc.scene(name, [
+            SceneItem(source="back"), SceneItem(source=drawn, rotation=self.turned, scale=self.scale, x=7, y=3,
+                                                crop=(9, 4, 0, 2))]), (W, H))
+                  for name, drawn in (("main", "walkers"), ("again", "fresh"))]
+        native_snapshot.hand_over(self.device, native_snapshot.build(blooms, {}), native_snapshot.Resources())
+        self.device.frame(everything=True)
+        self.changed = set()
+
+    def happens(self) -> None:
+        what = self.rng.random()
+        if what < 0.6:
+            for piece in self.rng.sample(self.pieces, min(2, len(self.pieces))):
+                piece[1] += self.rng.randrange(-6, 7)
+        elif what < 0.7 and len(self.pieces) < 9:
+            self.pieces.insert(self.rng.randrange(len(self.pieces) + 1), self.piece())
+        elif what < 0.8 and self.pieces:
+            self.pieces.pop(self.rng.randrange(len(self.pieces)))
+        elif what < 0.87:
+            self.rng.shuffle(self.pieces)
+        elif what < 0.94:
+            self.new_art(self.rng.choice("abc"))
+        elif what < 0.96:  # a banner over everything, once
+            self.pieces.append(["big", 0, 0, W, H, 0.0, (0, 0, 0, 0), 0.5, W, H])
+        self.list("walkers")
+
+    def frame(self) -> int:
+        self.device.forget("fresh")  # drawn whole, from nothing
+        self.list("fresh")
+        cut = self.device.frame(sorted(self.changed))
+        self.changed = set()
+        return cut
+
+
+@pytest.fixture
+def walkers_gone(device):  # noqa: F811
+    yield device
+    for name in (*Walkers.ART, "back", "walkers", "fresh"):
+        device.forget(name)
+    device.frame(everything=True)
+
+
+@needs_drawing
+@pytest.mark.parametrize("turned, scale", [(0.0, 1.0), (0.0, 0.6), (13.0, 0.9), (0.0, 1.7), (0.0, 0.25)])
+def test_a_plugins_moving_pieces_are_the_only_ones_drawn_again(walkers_gone, turned, scale):
+    device = walkers_gone  # noqa: F811
+    walkers = Walkers(device, 5, turned, scale)
+    before = walkers.frame()
+    with sprigcore.Canvas(device, W, H) as kept:
+        for n in range(150):
+            if n % 4:
+                walkers.happens()
+            walkers.frame()
+            if n % 11 == 5:
+                continue  # a frame this canvas isn't drawn for
+            kept.render("main", n / 60)
+            with sprigcore.Canvas(device, W, H) as fresh:
+                fresh.render("again", n / 60)
+                want = _shown(fresh)
+            apart = _apart(_shown(kept), want)
+            assert not apart, f"frame {n}: {apart}"
+    cut = walkers.frame() - before
+    assert cut == 0 if _always_whole(device) else cut > 60  # a list as big as the canvas doesn't make it whole
+
+
 DRIVER = r"""
 #include "redraw.h"
 #include <cstdio>
@@ -233,5 +329,5 @@ def test_the_boxes_never_overlap_and_cover_every_change(tmp_path):
         pytest.skip("no g++")
     (tmp_path / "driver.cpp").write_text(DRIVER)
     subprocess.run([compiler, "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror", "-I", str(CORE),
-                    str(tmp_path / "driver.cpp"), "-o", str(tmp_path / "driver")], check=True)
+                    "-I", str(CORE.parent / "include"), str(tmp_path / "driver.cpp"), "-o", str(tmp_path / "driver")], check=True)
     assert subprocess.run([str(tmp_path / "driver")]).returncode == 0
