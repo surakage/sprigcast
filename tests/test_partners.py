@@ -224,3 +224,13 @@ def test_the_card_stays_small_for_the_extension(tmp_path):
     import json
 
     assert len(json.dumps(p.view("twitch:1"))) < 500
+
+
+def test_an_alert_with_only_a_name_finds_the_key(tmp_path, monkeypatch):
+    p = fresh(tmp_path)
+    monkeypatch.setattr(partners, "PARTNERS", p)
+    monkeypatch.setattr(partners, "_BY_NAME", {"version": -1, "names": {}})
+    p.choose_starter("twitch:1", "Fern", 4)
+    assert partners.key_by_name("twitch", "@fern") == "twitch:1"
+    assert partners.key_by_name("kick", "Fern") is None and partners.key_by_name("twitch", "") is None
+    assert partners.cheer(partners.key_by_name("twitch", "Fern"))["critter"] == "cinderpup"
