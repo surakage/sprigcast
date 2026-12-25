@@ -92,8 +92,8 @@ class Stop:
 
 # The Tools windows a stop can be said inside: (module, class, the main window's opener)
 TOOL_WINDOWS = {
-    "chat_bot": ("sprigcast.app.chat_bot_window", "ChatBotWindow", "open_chat_bot"),
-    "rewards": ("sprigcast.app.rewards_window", "RewardsWindow", "open_rewards"),
+    "chat_bot": ("sprigcast.app.chat_window", "ChatWindow", "open_chat_bot"),  # (0.8) one Chat window
+    "rewards": ("sprigcast.app.chat_window", "ChatWindow", "open_rewards"),
     "sound": ("sprigcast.app.sound_window", "SoundWindow", "open_sound"),
 }
 

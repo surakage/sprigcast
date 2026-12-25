@@ -87,6 +87,9 @@ class ChatWindow(RailWindow):
         self._subs: dict[str, object] = {}
         page = OLD_PAGES.get(page, page)
         super().__init__(page, parent)
+        # The first page now, as the Chat Bot window made Commands: Pip's tour points at its + as the window shows
+        first, self._first = self._first, ""
+        self._show(first)
         if self._short:  # (Petal) at 1024 x 768 the rows are 31 px, so all twenty lines still fit
             from PySide6.QtCore import QSize
 
@@ -206,6 +209,18 @@ class ChatWindow(RailWindow):
         if part in keys:
             made.show_page(keys.index(part))
 
+    def __getattr__(self, name: str):
+        """A part of the window that makes the page showing (Pip's tour asks for Chat Bot's editor, Rewards' list)."""
+        hosts = self.__dict__.get("_hosts")
+        if hosts is None or name.startswith("__"):
+            raise AttributeError(name)
+        page = self.current_page() if "rail" in self.__dict__ else ""
+        first = HOSTED.get(page, ("bot", ()))[0]
+        for host in [hosts.get(first), *hosts.values()]:
+            if host is not None and hasattr(host, name):
+                return getattr(host, name)
+        raise AttributeError(name)
+
     def done(self, result: int) -> None:
         for made in self._hosts.values():  # each keeps what it still has waiting, then goes
             try:
@@ -217,9 +232,27 @@ class ChatWindow(RailWindow):
         super().done(result)
 
 
-def open_chat(window, page: str = "messages") -> ChatWindow:
+AI_PAGES = {"replies": "ai", "bot": "replies", "join": "replies", "summary": "summary", "memory": "memory"}
+
+
+def page_for(old: str, ai: bool = False) -> tuple[str, str]:
+    """(page, part) here for a page name of the old Chat Bot or AI window ("games" is Points & Games' Games)."""
+    if ai:
+        page = AI_PAGES.get(old, "ai")
+    else:
+        page = old if old in HOSTED or old == "messages" else OLD_PAGES.get(old, "commands")
+    parts = dict(HOSTED.get(page, ("", ()))[1])
+    return page, old if old in parts else ""
+
+
+def open_chat(window, page: str = "messages", part: str = "") -> ChatWindow:
+    """part: which of a page's two parts shows ("games" on Points & Games)."""
+    from PySide6.QtCore import QSettings
+
     from sprigcast.app.modal import modal
 
+    if part:
+        QSettings().setValue(SUB_KEY + page, part)
     card = ChatWindow(page, window)
     modal(card)
     return card
