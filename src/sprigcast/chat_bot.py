@@ -128,7 +128,7 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
 # answered "!wave" with "Did you mean !wake?" on the 24/7 stream (user 2026-12-20).
 PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done"),
                                             "chat_walkers": ("jump", "wave", "dance", "sleep", "cheer", "run", "guard",
-                                                             "dodge", "punch", "wins", "champions", "starter", "critter"),
+                                                             "dodge", "punch", "wins", "champions", "starter", "critter", "moves"),
                                             "video_requests": ("skip",), "tier_vote": ("tier",),
                                             "picture_peek": ("peek",), "letter_race": ("letters", "nope"),
                                             "pond_cast": ("pond", "reel", "fishhelp", "dex", "fishdex",
