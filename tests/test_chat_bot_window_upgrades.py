@@ -202,7 +202,7 @@ def test_the_editor_is_three_steps_and_more_and_keeps_every_field(window):
     window.more_fold.click()
     assert not window.more_box.isHidden() and QSettings().value(MORE_OPEN, False, type=bool)
     window.wait_all.setValue(45)
-    assert "Waits 45 sec" in window.more_words.text()
+    assert "Waits 45 s" in window.more_words.text()
     # the editor's own switch turns the command, and its row in the list follows
     assert window.edit_on.isChecked() and window.rows["lurk"].on.isChecked()
     window.edit_on.setChecked(False)
