@@ -143,11 +143,11 @@
 
 "hiveheart":{"size":[206,256],"foot":[116.0,245.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":199.4,"half":66.0},
 
-"hollowlog":{"size":[204,178],"foot":[102.0,171.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":136.4,"half":96.8},
+"hollowlog":{"size":[218,234],"foot":[108.3,221.2],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":195.2,"half":99.7},
 
 "hootlet":{"size":[194,182],"foot":[101.3,174.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":146.0,"half":55.3},
 
-"hourbear":{"size":[278,266],"foot":[144.0,241.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":198.4,"half":74.8},
+"hourbear":{"size":[228,254],"foot":[111.0,237.6],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":177.6,"half":67.9},
 
 "hummbud":{"size":[190,222],"foot":[104.0,235.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":203.4,"half":63.8},
 
@@ -259,7 +259,7 @@
 
 "standstone":{"size":[144,260],"foot":[66.0,249.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":203.4,"half":46.2},
 
-"starmite":{"size":[248,238],"foot":[130.0,227.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":185.4,"half":66.0},
+"starmite":{"size":[174,218],"foot":[86.4,245.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":211.4,"half":76.3},
 
 "steamacaque":{"size":[206,238],"foot":[104.0,221.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":181.4,"half":63.8},
 
@@ -283,7 +283,7 @@
 
 "thornferret":{"size":[220,166],"foot":[104.0,151.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":110.4,"half":92.4},
 
-"tickcub":{"size":[224,256],"foot":[114.0,235.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":194.4,"half":59.4},
+"tickcub":{"size":[252,254],"foot":[121.8,236.6],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":191.6,"half":88.2},
 
 "totemask":{"size":[228,266],"foot":[118.0,255.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":209.4,"half":61.6},
 
@@ -301,7 +301,7 @@
 
 "wickling":{"size":[156,174],"foot":[75.3,158.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":148.0,"half":72.6},
 
-"wishburst":{"size":[272,258],"foot":[142.0,247.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":203.4,"half":81.4},
+"wishburst":{"size":[322,252],"foot":[149.9,274.8],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":245.8,"half":121.0},
 
 "wispurr":{"size":[214,210],"foot":[124.0,209.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":177.4,"half":68.2},
 
