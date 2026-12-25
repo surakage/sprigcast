@@ -100,6 +100,8 @@ class ChatWindow(RailWindow):
 
     # The old windows, made when first needed ----------------------------------------------------------------
 
+    HOST_SIDE = 236 + 24  # the rail and its gap: the Chat Bot pages pick their narrow widths by the room left
+
     def host(self, name: str) -> QDialog:
         made = self._hosts.get(name)
         if made is not None:

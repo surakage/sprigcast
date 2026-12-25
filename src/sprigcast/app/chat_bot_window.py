@@ -132,7 +132,8 @@ SNUG_EDIT_W = 422
 
 def _widths(parent: QWidget | None) -> tuple[int, int]:
     room = screen_room(parent)
-    if room is not None and room.width() < WIDTH + 2 * 24:
+    # (One Chat) inside the Chat window its rail takes HOST_SIDE px of the screen's width too
+    if room is not None and room.width() - getattr(parent, "HOST_SIDE", 0) < WIDTH + 2 * 24:
         return SNUG_W, SNUG_EDIT_W
     return LIST_W, EDIT_W
 NOTE_CSS = "background: transparent; font-weight: 700;"
