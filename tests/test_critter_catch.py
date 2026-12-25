@@ -1143,7 +1143,8 @@ def test_a_partner_wears_the_wild_critter_down_and_every_basket_works_better(cc,
     took = full - visit.health
     assert took > 0 and visit.helpers == {"twitch:1": took}
     assert plain < cc.chance(wild, "jar", False, s, 0, cc.worn(visit)) < plain * 2
-    assert said(cc) == [said(cc)[0]]  # the move itself isn't said unless asked (Say Partner Moves In Chat)
+    # the move itself isn't said unless asked (Say Partner Moves In Chat); who struck first always is
+    assert said(cc)[1:] == ["Fern's Cinderpup struck first! Only Fern can throw for the next 8s."]
     # the same viewer's partner needs a breath; then it goes again, and again: never under the sliver
     assert cc.send_partner(s, "twitch:1", "Fern", 6.0, rng=Dice())[0] == "cooldown"
     assert "catching its breath" in said(cc)[-1] and visit.health == full - took
@@ -1189,7 +1190,7 @@ def test_the_wild_critter_hits_back_and_a_knocked_out_partner_sits_out_that_visi
     visit.partner_health["twitch:2"] = 1  # (its last bit of health, whatever the shared numbers are)
     result, text = cc.send_partner(s, "twitch:2", "Pal", 1.0, rng=Dice(back=True))
     assert result == "helped" and "hit back with" in text and "sits out the rest of this visit" in text
-    assert visit.out == {"twitch:2"} and said(cc)[-1] == text  # a knock-out is always said
+    assert visit.out == {"twitch:2"} and text in said(cc)  # a knock-out is always said
     assert cc.send_partner(s, "twitch:2", "Pal", 40.0, rng=Dice())[0] == "out"
     assert "sits out this visit" in said(cc)[-1]
     assert cc.send_partner(s, "twitch:1", "Fern", 40.0, rng=Dice())[0] == "helped"  # someone else's still can
@@ -1257,3 +1258,46 @@ def test_every_moment_of_a_partners_move_has_its_pictures_and_baskets_never_wait
     cc._queue("call", now=start)
     cc.send_partner(s, "twitch:5", "Wren", start, rng=Dice())
     assert visit.health < before and [m[0] for m in cc.STATE.moves].count("help") == 1
+
+
+def test_helping_pays_even_when_someone_elses_basket_lands(cc, team, monkeypatch):
+    """User 2026-12-25: "So the person who attacks first might lose the chance to catch it?" They are named and
+    earn half the catch's points."""
+    from sprigcast import chat_bot
+
+    paid = []
+    monkeypatch.setattr(chat_bot, "reward", lambda key, amount, name="", why="": paid.append((key, amount, name, why)) or amount)
+    s = cc._SETTINGS
+    cc.STATE.live = True
+    wild = cc.find("Seedlet")
+    cc.spawn(s, 0.0, wild, rng=Rolls())
+    cc.send_partner(s, "twitch:1", "Fern", 1.0, rng=Dice())
+    cc.send_partner(s, "twitch:2", "Pal", 2.0, rng=Dice())
+    assert cc.throw(s, "twitch:2", "Pal", "jar", 30.0, paid=True, rng=Rolls([0.0])) == "caught"
+    whole = cc.pays(wild, False, s)
+    assert ("twitch:2", whole, "Pal", "Critter Catch") in paid  # the catcher: the catch, not a helper's share too
+    assert [p for p in paid if p[3] == "Critter Catch assist"] == [("twitch:1", max(1, round(whole / 2)), "Fern", "Critter Catch assist")]
+    caught = next(line for line in said(cc) if "Pal caught Seedlet" in line)
+    assert caught.endswith(" With help from Fern's Cinderpup.")
+
+
+def test_the_first_attacker_gets_a_few_seconds_in_which_only_they_can_throw(cc, team):
+    """User 2026-12-25: "Yea first attacker gets a few seconds first"."""
+    s = cc._SETTINGS
+    cc.STATE.live = True
+    visit = cc.spawn(s, 0.0, cc.find("Seedlet"), rng=Rolls())
+    visit.ends = 12.0  # about to wander off
+    cc.send_partner(s, "twitch:1", "Fern", 10.0, rng=Dice())
+    until = 10.0 + cc._move_length("help", "hit back") + cc.FIRST_S
+    assert visit.first == ("twitch:1", "Fern", until) and visit.ends == until  # it waits for them
+    assert said(cc)[-1] == "Fern's Cinderpup struck first! Only Fern can throw for the next 8s."
+    visit.ends = 100.0
+    cc.send_partner(s, "twitch:2", "Pal", 11.0, rng=Dice())  # others' partners can still help
+    assert visit.first[0] == "twitch:1" and len(visit.helpers) == 2
+    assert cc.throw(s, "twitch:2", "Pal", "jar", 12.0, paid=False, rng=Rolls([0.0])) == "first"
+    assert "Fern struck first and throws first" in said(cc)[-1] and not visit.caught_by
+    event = StreamEvent("redeem", "twitch", user="Pal", user_id="2", reward_id="jar", ref="r1")
+    assert cc.heard(event, now=12.5) == "first" and "Your points are back" in said(cc)[-1]  # a paid one is refunded
+    assert cc.extension_view(12.5, 1000.0, s)["first"] == ["Fern", int(1000.0 + until - 12.5)]
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 13.0, paid=True, rng=Rolls([0.999])) == "missed"  # theirs to try
+    assert cc.throw(s, "twitch:2", "Pal", "jar", until + 0.1, paid=True, rng=Rolls([0.0])) == "caught"  # then anyone
