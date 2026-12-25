@@ -350,6 +350,10 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     column.setSpacing(14)
     dialog.step_cards = {}
     tab_names = dict(getattr(cls, "step_tabs", None) or {})  # (user 2026-12-23 "Tabs for long pages only")
+    if not tab_names and sum(1 for title, _m in steps if title != MORE_TITLE) >= 2:
+        # (user 2026-12-25 "when it is numbered only show that section ... use the numbers as tabs so that the
+        # plugin settings is not long") every numbered pop-up: the Steps list picks the one step shown
+        tab_names = {title: title for title, _m in steps if title != MORE_TITLE}
     tabbed: list[tuple[str, QWidget]] = []
     n = 0
     for title, members in steps:
