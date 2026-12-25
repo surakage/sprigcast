@@ -90,8 +90,9 @@ def _steps(parent: QWidget) -> QWidget:
     for at, (title, words) in enumerate(STEPS, 1):
         line = QFrame(box)
         line.setObjectName("guestStep")
-        line.setStyleSheet(f"QFrame#guestStep {{ background: transparent; border: none;"
-                           f" border-top: 1px solid {theme.PANE_LINE}; }} QLabel {{ background: transparent; }}")
+        top = f" border-top: 1px solid {theme.PANE_LINE};" if at > 1 else ""  # (Petal) the bar's own line is the first
+        line.setStyleSheet(f"QFrame#guestStep {{ background: transparent; border: none;{top} }}"
+                           " QLabel { background: transparent; }")
         row = QHBoxLayout(line)
         row.setContentsMargins(0, 10, 0, 10)
         row.setSpacing(14)
@@ -454,8 +455,18 @@ class PhoneGuestsWindow(RailWindow):
         card.co_box.insertWidget(card.co_box.count() - 1, picture, 1)  # under its words, over Make Co-Stream Bloom
         self._wide.update(side=side, words=words, steps=steps, picture=picture)
 
+        from sprigcast.app import pop_look
+
         def told(now: str) -> None:
             steps.setVisible(now in ("", "waiting", "off", "unknown"))  # nobody on the link yet
+            # (Petal) while a guest asks, Let In is the one step: the two Adds go plain beside it
+            look = pop_look.PLAIN_PILL if now == "asking" else pop_look.GO_PILL
+            for button in (card.add_here, card.tuber):
+                if button is card.tuber and card._tuber_name() is not None:
+                    continue  # (PNGtuber Settings is already plain)
+                if button.property("pillLook") != look:
+                    button.setProperty("pillLook", look)
+                    button.setStyleSheet(look)
         card.state_said = told
         told(card.last_state)
         pane = QWidget()
@@ -481,6 +492,12 @@ class PhoneGuestsWindow(RailWindow):
             return
         self._wide = None
         card.state_said = None
+        from sprigcast.app import pop_look
+
+        card.add_here.setProperty("pillLook", None)
+        card.add_here.setStyleSheet(pop_look.GO_PILL)
+        card.tuber.setProperty("pillLook", None)
+        card._show_tuber()
         side, words = wide["side"], wide["words"]
         for widget in (card.qr, card.send_note, card.link):
             side.removeWidget(widget)

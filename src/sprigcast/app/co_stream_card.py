@@ -23,7 +23,7 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from sprigcast.app import pop_look, theme
 from sprigcast.app.card import CardDialog, combo, field_label, snug_combo
@@ -174,8 +174,13 @@ class GuestLinkCard(CardDialog):
         status.setSpacing(8)
         self.dot = QLabel()
         self.dot.setFixedSize(10, 10)
-        status.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
         self.status = pop_look.text("", pop_look.BODY)
+        # (Petal) the dot centred on the words' first line, not on their top
+        dot_box = QVBoxLayout()
+        dot_box.setContentsMargins(0, max(0, (self.status.fontMetrics().height() - 10) // 2 + 1), 0, 0)
+        dot_box.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignHCenter)
+        dot_box.addStretch(1)
+        status.addLayout(dot_box)
         status.addWidget(self.status, 1)
         yours.addLayout(status)
         self.idle_note = pop_look.text("", pop_look.NOTE)
