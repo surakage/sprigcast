@@ -8772,5 +8772,9 @@
  "Weight||critter": "Poids",
  "Home||critter": "Habitat",
  "Ember||type": "Ember",
- "Height||critter": "Taille"
+ "Height||critter": "Taille",
+ "Bloomed": "Éclos",
+ "Elder": "Ancien",
+ "Never grows": "Ne grandit pas",
+ "Never Grows": "Ne grandit pas"
 }

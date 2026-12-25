@@ -8788,5 +8788,9 @@
  "Weight||critter": "Peso",
  "Home||critter": "Hábitat",
  "Ember||type": "Ember",
- "Height||critter": "Altura"
+ "Height||critter": "Altura",
+ "Bloomed": "Florecido",
+ "Elder": "Anciano",
+ "Never grows": "Nunca crece",
+ "Never Grows": "Nunca crece"
 }
