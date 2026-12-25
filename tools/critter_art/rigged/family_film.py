@@ -16,6 +16,9 @@ PX = int(os.environ.get("PX", "150"))
 W, H = round(4.6 * PX / 4) * 4, round(3.4 * PX / 4) * 4
 tau = math.tau
 TALL = getattr(R, "TALL", 1.78)
+HOVER = getattr(R, "HOVER", 0.0)  # a flyer: how far off the ground it stays (app units), standing included; 0 = it walks
+FLY = getattr(R, "FLY", None)  # a critter with legs AND wings: the moves it flies in (it walks the rest); None = always in the air
+FLAP = getattr(R, "FLAP", 4)  # ... and how many pictures one wingbeat (or one drift up and down) takes
 
 
 def roty(a):
@@ -150,6 +153,105 @@ def stand(m, i, n):
     return p, {"sx": 1 - .004 * br, "sy": 1 + .007 * br, "lean": .7 * shift, "tilt": 0, "up": 0, "lift": 0, "along": 0}
 
 
+OWN = os.environ.get("OWN", "") == "1"  # Critter Catch's moves played by the rig itself, not read off the flat poses
+REST = dict(z=0, lean=0, hyaw=0, cy=0, cp=0, cr=0, yaw=0, nod=0, tilt=0, kL=0, kR=0, swL=0, swR=0, legL=0, legR=0, ts=-.2, tl=.12, earL=0, earR=0,
+            lx=0, ly=0, blink=0, sx=1, sy=1, gl=0, gt=0, face=.40, mouth=0, op=.45)
+
+
+def _chan(keys, u):
+    """Every channel at u: keys is {channel: [(when, value), ...]}, eased from key to key; REST where it has none."""
+    return {k: (_keyed(keys[k], u) if k in keys else v) for k, v in REST.items()}
+
+
+def _act(m, c, eyes="open"):
+    """The pose and the picture's own stretch for one set of channel values."""
+    hands, poles, opens, rolls = {}, {}, {}, {}
+    for s, k, sw in ((1, c["kL"], c["swL"]), (-1, c["kR"], c["swR"])):
+        k = max(0.0, min(1.0, k))
+        hands[s], poles[s] = raised(m, s, k, sw)
+        opens[s] = c["op"] + (1 - c["op"]) * k
+        rolls[s] = -s * math.pi * k
+    p = {"hips": (0, 0, c["z"], c["hyaw"], c["lean"]), "chest": (c["cy"], c["cp"], c["cr"]), "head": (c["yaw"], c["nod"], c["tilt"]), "hand": hands, "pole": poles,
+         "open": opens, "roll": rolls, "leg": {1: c["legL"], -1: c["legR"]}, "tail": (.9 * c["ts"], c["tl"]), "ear": {1: c["earL"], -1: c["earR"]},
+         "look": (max(-1, min(1, c["lx"])), c["ly"]), "blink": c["blink"], "eyes": eyes, "mouth": "open" if c["mouth"] > .5 else "shut"}
+    return p, {"sx": c["sx"], "sy": c["sy"], "lean": c["gl"], "tilt": c["gt"], "up": 0, "lift": 0, "along": 0, "face": c["face"]}
+
+
+def _mix(a, b, w):
+    if isinstance(a, dict):
+        return {k: _mix(a[k], b[k], w) if k in b else a[k] for k in a}
+    if isinstance(a, (tuple, list, np.ndarray)):
+        return tuple(_mix(x, y, w) for x, y in zip(a, b))
+    return a + (b - a) * w if isinstance(a, (int, float)) and not isinstance(a, bool) else (b if w > .5 else a)
+
+
+def own(m, action, i, n):
+    """Critter Catch's moves as a raccoon makes them. Each starts from, or ends on, the plain standing pose (the
+    standing loop's picture 0), keeps the game's own slots (which pictures loop, which play once), and every part
+    moves on its own eased curve: the eyes and ears first, then the head, the body after, the tail last."""
+    t = i / max(1, n - 1)
+    if action == "spawn":  # 0-9 in the air (the game lifts and grows it), 10-16 the landing
+        c = _chan({"kL": [(0, .95), (.5, .8), (.62, .55), (.74, .22), (1, 0)], "kR": [(0, .9), (.5, .85), (.62, .5), (.76, .2), (1, 0)], "swL": [(0, .4), (.6, -.3), (1, 0)], "swR": [(0, -.2), (.6, .4), (1, 0)],
+                   "legL": [(0, .55), (.45, .45), (.62, 0), (1, 0)], "legR": [(0, -.35), (.45, -.2), (.62, 0), (1, 0)], "tl": [(0, .2), (.3, .95), (.6, .8), (.72, -.1), (.86, .25), (1, .12)],
+                   "ts": [(0, .3), (.6, -.4), (.8, .3), (1, -.2)], "earL": [(0, .28), (.6, .22), (.72, -.12), (.86, .05), (1, 0)], "earR": [(0, -.28), (.6, -.22), (.72, .12), (.86, -.05), (1, 0)],
+                   "sy": [(0, 1.05), (.55, 1.04), (.68, .91), (.82, 1.035), (.92, .99), (1, 1)], "sx": [(0, .97), (.55, .975), (.68, 1.06), (.82, .98), (.92, 1.005), (1, 1)],
+                   "cp": [(0, -.10), (.55, -.04), (.68, .16), (.84, -.03), (1, 0)], "nod": [(0, -.16), (.55, -.05), (.68, .16), (.84, -.04), (1, 0)], "mouth": [(0, 1), (.7, 1), (.8, 0), (1, 0)],
+                   "gl": [(0, -3), (.6, 2), (.75, 0), (1, 0)]}, t)
+        return _act(m, c, "happy" if t < .6 else "open")
+    if action == "call":  # head back, a chittering call, the whole chest behind it
+        c = _chan({"nod": [(0, 0), (.14, .07), (.42, -.34), (.68, -.30), (1, 0)], "cp": [(0, 0), (.14, .05), (.42, -.13), (.68, -.11), (1, 0)], "kL": [(0, 0), (.42, .30), (.68, .26), (1, 0)],
+                   "kR": [(0, 0), (.46, .26), (.7, .30), (1, 0)], "tl": [(0, .12), (.5, .7), (.75, .6), (1, .12)], "earL": [(0, 0), (.42, .18), (.7, .16), (1, 0)], "earR": [(0, 0), (.42, -.18), (.7, -.16), (1, 0)],
+                   "sy": [(0, 1), (.14, .975), (.42, 1.04), (.7, 1.03), (1, 1)], "sx": [(0, 1), (.14, 1.015), (.42, .975), (.7, .98), (1, 1)], "mouth": [(0, 0), (.22, 0), (.3, 1), (.76, 1), (.84, 0), (1, 0)]}, t)
+        return _act(m, c, "happy" if .3 <= t <= .8 else "open")
+    if action == "alarm":  # 0-3 a start, 4-7 staring up at the Basket, trembling (a loop)
+        k = min(1.0, i / 3)
+        k = k * k * (3 - 2 * k)
+        over = math.sin(math.pi * min(1.0, i / 3)) * .5  # it jumps a little past the pose, then settles
+        f = tau * (i - 4) / 4 if i >= 4 else 0.0
+        sh = math.sin(f) if i >= 4 else 0.0
+        c = dict(REST, nod=-.30 * k - .06 * over, cp=-.10 * k, kL=.50 * k + .15 * over + .03 * sh, kR=.46 * k + .15 * over - .03 * sh, swL=.3 * sh, swR=-.3 * sh, gl=-4.5 * k - 2 * over, gt=.9 * sh,
+                 tl=.12 + .9 * k, ts=-.2 + .35 * sh, earL=.30 * k, earR=-.30 * k, sy=1 + .05 * over, sx=1 - .025 * over, ly=.5 * k, mouth=1.0 * (k > .3), op=.8)
+        return _act(m, c)
+    if action == "flail":  # pulled up in the light: it paddles and kicks, the tail whipping (a loop)
+        f = tau * i / n
+        c = dict(REST, kL=.62 + .30 * math.sin(f), kR=.62 - .30 * math.sin(f), swL=.5 * math.cos(f), swR=-.5 * math.cos(f), legL=.50 * math.sin(f + .6), legR=-.50 * math.sin(f + .6),
+                 ts=.9 * math.sin(f + 1.2), tl=.5 + .25 * math.cos(f), cr=.10 * math.sin(f), cy=.10 * math.cos(f), tilt=.09 * math.sin(f + .4), nod=-.14, earL=.22, earR=-.22, gl=3 * math.sin(f),
+                 mouth=1, op=.9)
+        return _act(m, c, "hurt")
+    if action == "burst":  # out of the broken Basket: arms flung wide, a landing, a good shake, and it stands
+        shake = math.sin(tau * 2 * (t - .46) / .36) * math.sin(math.pi * (t - .46) / .36) if .46 < t < .82 else 0.0
+        c = _chan({"kL": [(0, .55), (.12, 1), (.26, .85), (.40, .25), (.55, .08), (1, 0)], "kR": [(0, .5), (.12, .95), (.28, .9), (.42, .22), (.55, .08), (1, 0)], "swL": [(0, 0), (.12, .6), (.4, 0), (1, 0)],
+                   "swR": [(0, 0), (.12, .6), (.4, 0), (1, 0)], "sy": [(0, .95), (.12, 1.07), (.28, 1.03), (.40, .92), (.52, 1.02), (.62, 1), (1, 1)],
+                   "sx": [(0, 1.03), (.12, .96), (.28, .98), (.40, 1.05), (.52, .99), (.62, 1), (1, 1)], "tl": [(0, .3), (.14, 1), (.4, 0), (.55, .3), (1, .12)],
+                   "earL": [(0, .2), (.3, .25), (.42, -.1), (.52, 0), (1, 0)], "earR": [(0, -.2), (.3, -.25), (.42, .1), (.52, 0), (1, 0)], "nod": [(0, -.1), (.14, -.2), (.40, .14), (.52, 0), (1, 0)],
+                   "cp": [(0, -.05), (.14, -.12), (.40, .12), (.52, 0), (1, 0)], "mouth": [(0, 1), (.3, 1), (.36, 0), (1, 0)]}, t)
+        c.update(yaw=.30 * shake, cy=-.16 * shake, tilt=.12 * shake, ts=-.2 + 1.1 * shake, earL=c["earL"] + .16 * shake, earR=c["earR"] + .16 * shake, hyaw=.08 * shake)
+        return _act(m, c, "happy" if t < .3 else "shut" if .48 < t < .80 else "open")
+    if action == "look":  # time's up: ears up, a look each way, then it turns, drops onto all fours and is off
+        turn = [(0, 0), (.08, 0), (.26, .46), (.34, .46), (.54, -.50), (.60, -.50), (.74, -.2), (1, 0)]
+        yaw = _keyed(turn, t)
+        eye = _keyed([(max(0.0, w - .05), v) for w, v in turn], t)
+        c = _chan({"sy": [(0, 1), (.10, 1.035), (.6, 1.03), (.72, 1), (1, 1)], "sx": [(0, 1), (.10, .98), (.6, .985), (.72, 1), (1, 1)], "earL": [(0, 0), (.08, -.14), (.6, -.12), (1, 0)],
+                   "earR": [(0, 0), (.08, .14), (.6, .12), (1, 0)], "tl": [(0, .12), (.12, .6), (.6, .55), (1, .3)], "cp": [(0, 0), (.10, -.06), (.6, -.05), (.7, 0), (1, 0)]}, t)
+        c.update(yaw=yaw, tilt=.08 * yaw, cy=.35 * _keyed([(min(1.0, w + .04), v) for w, v in turn], t), lx=(eye - yaw) * 5 + eye, ts=-.2 - .8 * yaw)
+        p, P = _act(m, c)
+        w = max(0.0, (t - .54) / .46)
+        if w > 0:
+            w = w * w * (3 - 2 * w)
+            run, ext, fly = gallop(m, 0, 16)
+            at = {s: tuple(np.asarray(m.arms[s]["S"], float) + np.asarray(p["hand"][s], float)) for s in (-1, 1)}
+            paws = {s: DOWN(tuple(v / np.linalg.norm(v) for v in [np.array([0, 0, -1.0]) * (1 - w) + np.asarray(run["paw"][s][0], float) * w])[0]) for s in (-1, 1)}
+            for k in ("hips", "chest", "leg", "tail", "ear", "open", "pole"):
+                p[k] = _mix(p[k], run[k], w)
+            p["head"] = _mix(p["head"], run["head"], w)
+            p["hand_at"], p["paw"], p["hand"] = _mix(at, run["hand_at"], w), paws, {}
+            p["roll"] = {}
+            p["look"] = _mix(p["look"], run["look"], w)
+            P.update(sx=1 + (.07) * w, sy=1 - .034 * w, lift=2.2 * w, face=.40 + (-1.0 - .40) * w)
+        return p, P
+    return None
+
+
 STAGE = ("spawn", "call", "alarm", "flail", "burst", "look")  # Critter Catch's own moves
 ROUND = ("alarm", "flail")  # (these two go round and round)
 
@@ -177,7 +279,7 @@ def _lift(P, s, lead):
 
 def frame(m, action, i, run):
     P = run[i]
-    if action in STAGE:  # eased, and squashed half as hard: fur and bones can't flatten the way a drawing can
+    if action in STAGE and not OWN:  # eased, and squashed half as hard: fur and bones can't flatten the way a drawing can
         near = _near(run, i, action, 1)
         tot = sum(w for _p, w in near)
         P = {**P, **{k: sum(p[k] * w for p, w in near) / tot for k in ("sx", "sy", "up", "lean", "tilt", "lift", "sway")}}
@@ -197,6 +299,9 @@ def frame(m, action, i, run):
         p["blink"] = 0
         p["eyes"] = "happy" if i >= 5 else "open"
         p["mouth"] = "open" if i >= 3 else "shut"
+    elif OWN and action in STAGE:
+        p, over = own(m, action, i, n)
+        P = {**P, **over}
     elif action == "idle" and STAND:
         p, over = stand(m, i, n)
         P = {**P, **over}
@@ -272,13 +377,35 @@ def frame(m, action, i, run):
              "look": (max(-1, min(1, P["turn"])) * .4 if not side else .25, 0), "eyes": how, "mouth": "open" if laugh else "shut"}
     k = TALL / m.tall
     yaw = 1.0 if side else .40
+    if OWN and action in STAGE:
+        yaw = P["face"]
     if action == "dance" and i >= 16:
         yaw += min(1.0, (i - 16 + .5) / 15) * tau
     tilt = math.radians(P["tilt"])
     M = roty(tilt) @ np.diag([P["sx"], P["sx"], P["sy"]]).astype(np.float32) @ roty(P["lean"] * .0095) @ rotz(yaw) * k
     mid = np.array([0, 0, TALL * .5], np.float32)
     t = np.array([P["along"] * ART, 0, P["lift"] * ART], np.float32) + mid - roty(tilt) @ mid
+    if HOVER:
+        t[2] += hover(p, action, i, n)
     return p, M, t
+
+
+def hover(p, action, i, n):
+    """A flyer stays in the air: the picture's ground stays where it is (the games draw the shadow there), and the
+    critter is lifted above it and bobs with its wingbeat. p["flap"] (0..1 through one beat) is for the critter's own
+    pose() to move its wings, or to drift if it has none. Whole beats fit each move, so loops close. Knocked out it
+    drops to the ground (the game turns it to dust there); asleep it settles down."""
+    beats = max(1, round(n / FLAP))
+    p["flap"] = (i * beats / n) % 1.0
+    up = 1.0
+    if action == "ko":
+        up = max(0.0, 1 - i / 4) ** 2
+    elif action == "sleep":
+        up = (.5, .15, 0)[min(i, 2)]
+    if FLY is not None and action not in FLY:
+        up = 0.0
+    p["air"] = up  # 1 = flying, 0 = down: wings can fold as it lands
+    return up * (HOVER + .035 * math.sin(p["flap"] * tau))
 
 
 def main():

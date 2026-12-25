@@ -1523,8 +1523,9 @@ def test_a_cast_from_outside_chat_says_why_not_and_a_quiet_pond_stays_alive(quie
         for pose in poses:
             assert (pc.ANGLER / f"{critter}-{pose}.webp").is_file(), (critter, pose)
             assert len(layout["grip"][pose]) == 2 and pose in layout["over"], (critter, pose)
-        # the rod is held on the pond's side of the body, whatever holds it
-        assert layout["foot"][0] < min(layout["grip"][pose][0] for pose in poses), critter
+        # the rod rests on the pond's side of the body, whatever holds it (a rod held on top of the head, like
+        # Cocoonrose's, swings back over the feet in a cast or a pull, so only the resting pictures are held to it)
+        assert layout["foot"][0] < min(layout["grip"][f"stand{i}"][0] for i in range(6)), critter
     assert all((pc.LURES / f"{look}.webp").is_file() for look in pc.ROD_LURES.values())
     # a viewer with no critter chosen fishes without one: the rod stands in a holder, in every view
     assert pc.angler_of("twitch:nobody-has-this-key") == ""

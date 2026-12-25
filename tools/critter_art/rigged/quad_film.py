@@ -16,6 +16,9 @@ tau, pi = math.tau, math.pi
 NEAR = -1  # the side towards the viewer in side moves
 LEGS = C.LEGS
 HARE = getattr(C, "GAIT", "") == "hare"  # hops, and kicks with its hind legs
+GOAT = getattr(C, "GAIT", "") == "goat"  # butts with its horns
+BEAR = getattr(C, "GAIT", "") == "bear"  # swats with a front paw
+LIZARD = getattr(C, "GAIT", "") == "lizard"  # low and sprawled; whips its tail
 TOP = 2.72
 
 
@@ -160,15 +163,17 @@ def move(m, a, i):
         beat = math.sin(tau * 4 * u)
         hop = max(0.0, math.sin(tau * 2 * u))
         th = .64 + .06 * hop
+        low = m.K["up"] if HARE else 0.0  # a tall hare with long ears rears less, or its ears leave the picture
+        th -= .85 * low
         p["root"] = rear(m, th)
         p["free"] = [("f", s) for s in (-1, 1)]
         p["feet"] = {("f", s): (s * .04, -.06, .10 + .09 * beat * s, -.5 + .4 * beat * s) for s in (-1, 1)}
         p["neck"] = (0, -.45, 0)
         p["head"] = (0, -.25 + .06 * hop, .10 * math.sin(tau * 2 * u))
         p["tail"] = (.6 * math.sin(tau * 4 * u), .2)
-        p["ears"] = {s: (.25 + .3 * hop, .2 * hop) for s in (-1, 1)}
+        p["ears"] = {s: (.25 + .3 * hop, .2 * hop + 1.2 * low + (.8 if HARE and m.K["ear"] > 1.1 else 0.0)) for s in (-1, 1)}  # the longest ears lie further back
         p["eyes"], p["jaw"] = "happy", .6
-        X["lift"] = 9 * hop
+        X["lift"] = 9 * hop * (1 - 2 * low)
         X["sy"], X["sx"] = 1 + .04 * math.sin(tau * 2 * u), 1 - .03 * math.sin(tau * 2 * u)
     elif a == "dance":
         beat = math.sin(tau * 4 * u)
@@ -210,6 +215,51 @@ def move(m, a, i):
         p["tail"] = (.12 * rock, -.35)
         p["ears"] = {s: (.05, .45) for s in (-1, 1)}
         p["jaw"] = .18 + .05 * rock
+    elif a == "punch" and LIZARD:
+        # the tail whip: it coils, then spins right round, the tail swung out stiff behind it
+        back = keyed([(0, 0), (.22, 1), (.36, 0), (1, 0)], u)
+        go = keyed([(0, 0), (.26, 0), (.70, 1), (1, 1)], u)
+        whip = math.sin(pi * cl((u - .26) / .5))
+        X["turn"] = go * tau
+        p["root"] = (0, .04 * back, -.03 * back, .25 * back, 0, 0)
+        p["neck"] = (.3 * back - .25 * whip, 0, 0)
+        p["head"] = (.2 * back - .2 * whip, .05 * whip, 0)
+        p["tail"] = (.9 * back - .5 * whip, .12 * whip)
+        p["tail2"] = (.7 * back - .7 * whip, .10 * whip)
+        p["jaw"] = .5 * whip
+        X["along"] = 8 * whip - 3 * back
+        X["sx"], X["sy"] = 1 + .05 * whip - .03 * back, 1 - .03 * whip + .03 * back
+    elif a == "punch" and BEAR:
+        # the paw swat: it rears a little, lifts the near front paw high and brings it down and across
+        back = keyed([(0, 0), (.24, 1), (.40, 0), (1, 0)], u)
+        go = keyed([(0, 0), (.26, 0), (.44, 1), (.62, 1), (1, 0)], u)
+        up_ = keyed([(0, 0), (.24, 1), (.36, 1), (.50, 0), (1, 0)], u)
+        x, y, z, yaw, pitch, roll = rear(m, .30 * max(back, go * .7))
+        p["root"] = (x, y + .06 * back - .14 * go * big, z, yaw, pitch, roll)
+        p["free"] = [("f", NEAR)]
+        p["feet"] = {("f", NEAR): (NEAR * .04, .04 * up_ - .26 * go * big, .30 * up_ * big + .08 * go, -1.1 * up_ - .2 * go)}
+        p["feet"][("f", -NEAR)] = (0, -.06 * go * big, 0, 0)
+        p["neck"] = (0, .10 * back - .16 * go, 0)
+        p["head"] = (0, .05 * back - .10 * go, -.10 * go)
+        p["jaw"] = .6 * go
+        p["tail"] = (0, .3 * go)
+        p["ears"] = {s: (.1 * go, .3 * go) for s in (-1, 1)}
+        X["along"] = 15 * go - 4 * back
+        X["sx"], X["sy"] = 1 + .05 * go - .03 * back, 1 - .03 * go + .03 * back
+    elif a == "punch" and GOAT:
+        # the head butt: it steps back and rears a little, drops its head so the horns lead, and drives forward
+        back = keyed([(0, 0), (.24, 1), (.38, 0), (1, 0)], u)
+        go = keyed([(0, 0), (.26, 0), (.42, 1), (.60, 1), (1, 0)], u)
+        p["root"] = (0, .12 * back - .22 * go * big, .03 * back - .04 * go, 0, -.16 * back + .14 * go, 0)
+        p["feet"] = {("f", s): (0, -.16 * go * big, .06 * back, .3 * back) for s in (-1, 1)}
+        p["feet"].update({("h", s): (0, .05 * go, 0, 0) for s in (-1, 1)})
+        p["neck"] = (0, .22 * back - .50 * go, 0)
+        p["head"] = (0, .10 * back - .55 * go, 0)
+        p["tail"] = (0, .4 * go - .2 * back)
+        p["ears"] = {s: (.1 * go, .5 * go) for s in (-1, 1)}
+        p["eyes"] = "shut" if .40 < u < .62 else "open"
+        X["along"] = 18 * go - 6 * back
+        X["sx"], X["sy"] = 1 + .06 * go - .04 * back, 1 - .04 * go + .04 * back
     elif a == "punch":
         # the bite: draw back, lunge with the jaws wide, snap shut, shake, recover
         back = keyed([(0, 0), (.22, 1), (.36, 0), (1, 0)], u)
@@ -295,6 +345,8 @@ def own_move(m, a, i):
     def put(c, eyes="open"):
         g = c.get
         th, arm = g("up", 0.0), g("arm", 0.0)
+        low = m.K["up"] if HARE and a in ("spawn", "burst") else 0.0  # a tall hare rears less and lays its ears back, or they leave the picture
+        th *= 1 - 1.7 * low
         x, y, z, yaw, pitch, roll = rear(m, .78 * th)
         p["root"] = (x, y, z + g("dz", 0.0), yaw, pitch + g("rp", 0.0), g("rr", 0.0))
         p["free"] = [("f", s) for s in (-1, 1)] if th > .03 else []
@@ -309,7 +361,7 @@ def own_move(m, a, i):
         p["head"] = plus(R["head"], (g("hy", 0.0), -.22 * th + g("hp", 0.0), g("hr", 0.0)))
         p["tail"] = (g("ts", 0.0), .05 + g("tl", 0.0))
         p["tail2"] = (.7 * g("ts2", g("ts", 0.0)), 0)
-        p["ears"] = {s: (g("ea", 0.0) + g("ef", 0.0) * s, g("eb", 0.0)) for s in (-1, 1)}
+        p["ears"] = {s: (g("ea", 0.0) + g("ef", 0.0) * s, g("eb", 0.0) + 2.2 * low * th) for s in (-1, 1)}
         p.update(eyes=eyes, jaw=g("jaw", 0.0), look=(g("lx", 0.0), g("ly", 0.0)))
         X.update(sx=g("sx", 1.0), sy=g("sy", 1.0), tilt=g("tilt", 0.0), turn=g("turn", 0.0))
         return p, X

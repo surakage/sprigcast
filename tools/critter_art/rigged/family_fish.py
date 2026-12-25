@@ -6,7 +6,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import importlib
 R = importlib.import_module(os.environ.get("CRITTER", "raccoon"))
-import family_film as FL
+import film_b as FL
 from stage import Stage
 
 NAME = getattr(R, "NAME", "pilfurr")
@@ -37,6 +37,8 @@ def poses():
                 p[k] = mx(p[k])
         sw, lf = p.get("tail", (0, 0))  # the tail swings round to its right, clear of the paw that holds the rod
         p["tail"] = (1.3 + .25 * sw, -.5 + .3 * lf)
+        if hasattr(R, "FISH_TAIL"):  # a long tail needs its own carrying, or it hangs out of the picture
+            p["tail"] = R.FISH_TAIL(name, sw, lf)
         out[name] = dict(p={"hand": {1: mx(r), -1: mx(l)}, "pole": {-1: (-.9, .5, -.3), 1: (.9, .5, -.3)},
                             "paw": {1: ((0, -.9, .35), (-1, 0, 0)), **({} if name.startswith(("cheer", "back", "throw")) else {-1: ((0, -.9, .35), (1, 0, 0))} if both else {-1: (None, (1, .2, 0))})}, **p}, rod=rod, over=over)
     for i in range(6):  # stand: breathing, the rod tip bobbing a little
