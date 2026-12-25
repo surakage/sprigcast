@@ -1102,6 +1102,9 @@ def _handler(server: PhoneServer, phone: bool):
                 return None
             url = urlparse(self.path)
             parts = [p for p in url.path.split("/") if p]
+            if parts == ["favicon.ico"]:
+                self._send(204)  # the page helper asks for one at each start (a 404 in chromium.log, Dew 0.7 build 4)
+                return None
             want = "phone" if phone else "view"
             if len(parts) < 2 or parts[0] != want:
                 self._send(404)
