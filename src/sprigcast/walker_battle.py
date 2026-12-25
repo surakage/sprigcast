@@ -83,6 +83,16 @@ def pick(bout: dict, key: str, number: int) -> str:
     return bout["picks"][key]
 
 
+def queue(bout: dict, key: str, move: str) -> str:
+    """A move picked while a turn plays (a Twitch extension tap arrives seconds late): it's that fighter's pick for
+    the next turn, once. A newer one replaces it."""
+    f = bout["fighters"].get(key)
+    if f is None or bout["loser"] or move not in f["moves"]:
+        return ""
+    bout.setdefault("queued", {})[key] = move
+    return move
+
+
 def waiting(bout: dict, t: float) -> float:
     """Seconds left to pick this turn's moves (0 when the turn is playing or the fight is over)."""
     if bout["loser"] or t < bout["opened"]:
@@ -133,7 +143,8 @@ def _turn(bout: dict, t: float, rnd) -> None:
         at += ACT_S
     bout["turn"] += 1
     steered = bool(bout["picks"])
-    bout["picks"] = {}
+    bout["picks"] = dict(bout.get("queued") or {})  # moves picked while this turn played (the Twitch extension)
+    bout["queued"] = {}
     bout["opened"] = at - ACT_S + AFTER_S + 0.2
     bout["pick_until"] = bout["opened"] + min(PICK_S.get(bout["mode"], 3.5), PICK_S.get(bout["mode"], 3.5)
                                               if steered else IDLE_PICK_S)

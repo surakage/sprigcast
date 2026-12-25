@@ -567,27 +567,40 @@ def fight_view(arena: Arena, key: str, now: float) -> dict[str, Any] | None:
 
     known = walker_battle.critter_battle.moves()
     mine = bout["fighters"][key]
-    return {"round": _round_id(arena, bout), "turn": bout["turn"] + 1, "pick_s": round(walker_battle.waiting(bout, t), 1),
+    return {"round": _round_id(arena, bout), "fight": _fight_id(arena), "next": (bout.get("queued") or {}).get(key, ""),
+            "turn": bout["turn"] + 1, "pick_s": round(walker_battle.waiting(bout, t), 1),
             "you": side(key), "foe": side(foe), "picked": bout["picks"].get(key, ""),
             "moves": [{"number": i, "name": m, "type": (known.get(m) or {}).get("type", "Plain"),
                        "kind": (known.get(m) or {}).get("kind", "strike"), "power": (known.get(m) or {}).get("power", 0)}
                       for i, m in enumerate(mine["moves"], 1)]}
 
 
+def _fight_id(arena: Arena) -> str:
+    """The same for the whole of one fight (a royale's round), whatever turn it's on."""
+    return f"{int(arena.started * 10) % 100000}-{arena.round}"
+
+
 def _round_id(arena: Arena, bout: dict) -> str:
-    return f"{int(arena.started * 10) % 100000}-{arena.round}-{bout['turn']}"
+    return f"{_fight_id(arena)}-{bout['turn']}"
 
 
-def extension_move(arena: Arena, key: str, round_id: str, move: str, now: float) -> str:
-    """A move button in the Twitch extension: the same as typing its number in chat. One short line back."""
+def extension_move(arena: Arena, key: str, fight: str, move: str, now: float) -> str:
+    """A move button in the Twitch extension (Heather): "my critter's next move". Its taps arrive 3 to 8 s late, so
+    `fight` is the fight's id (fight_view "fight"; a turn's "round" id works too): picked now while this turn's
+    moves are being picked, else kept for the next turn. One short line back."""
     view = fight_view(arena, key, now)
     if view is None:
         return "Your critter isn't in a fight right now."
-    if str(round_id) != view["round"]:
-        return "That turn is over. Pick again!"
+    if str(fight) not in (view["fight"], view["round"]):
+        return "That fight is over."
     number = next((m["number"] for m in view["moves"] if m["name"] == move), 0)
-    got = pick(arena, key, number) if number else ""
-    return f"{got} it is!"[:60] if got else "Your critter doesn't know that move."
+    if not number:
+        return "Your critter doesn't know that move."
+    bout = next(b for b in arena.bouts if key in (b["a"], b["b"]) and "fighters" in b)
+    if view["pick_s"] > 0 and pick(arena, key, number):
+        return f"{move} it is!"[:60]
+    walker_battle.queue(bout, key, move)
+    return f"{move} is next!"[:60]
 
 
 def _bout(a: str, b: str, mode: str, rnd, early: float = 0.0, hint: int | None = None) -> dict[str, Any]:
