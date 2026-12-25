@@ -1505,6 +1505,7 @@ class MainWindow(QMainWindow):
         scroll.setStyleSheet(theme.CLEAR_SCROLL)
         scroll.setWidget(self.live_transitions)
         self._live_transitions_scroll = scroll
+        card.layout().setContentsMargins(1, 1, 1, 1)  # (0.8 flat, Petal set 10) rows and lines reach the card's edge
         card.layout().addWidget(scroll, 1)
 
     def _show_transition_chip(self) -> None:
