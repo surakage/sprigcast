@@ -59,7 +59,7 @@
 
 "chimnipede":{"size":[298,226],"foot":[162.1,212.6],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":156.6,"half":141.5},
 
-"chorusparrow":{"size":[242,240],"foot":[126.0,229.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":190.4,"half":72.6},
+"chorusparrow":{"size":[204,196],"foot":[105.3,188.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":156.0,"half":56.7},
 
 "cinderpup":{"size":[200,216],"foot":[101.3,192.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":176.0,"half":68.2},
 
@@ -91,7 +91,7 @@
 
 "dusklet":{"size":[266,268],"foot":[129.3,256.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":210.0,"half":94.7},
 
-"echick":{"size":[128,134],"foot":[67.2,129.8],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":113.8,"half":42.6},
+"echick":{"size":[126,134],"foot":[65.3,130.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":114.0,"half":42.7},
 
 "eclipsowl":{"size":[266,278],"foot":[141.3,268.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":231.0,"half":97.3},
 
