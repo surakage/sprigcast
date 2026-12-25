@@ -15,7 +15,7 @@ most 3 Guardians a month, and about 1 in 200 is a shiny Glimmer (a little harder
 reset; monthly catches start again on the 1st (Reset Each Month, on; off, they keep adding up), and the month's top
 Keeper is kept. Right-click the leaf → Reset This Month (or its hotkey) starts them again by hand.
 
-Chat: !catch, !catch journal (or !catch dex: the Critter Dex, by rarity), !catch top, !catch info Moplet (its
+Chat: !critters [name] (the critter guide on the website), !catch, !catch journal (or !catch dex: the Critter Dex, by rarity), !catch top, !catch info Moplet (its
 guide entry, once caught). A critter already in someone's Field Journal is said and not thrown at (their Basket's
 points come back), unless Catch Again is on; a Glimmer of one they have is still new. Moderators and you: !catch spawn [name], !catch end,
 !catch pause, !catch resume. Replies go to the chat the throw came from.
@@ -101,11 +101,11 @@ from sprigcast.core import motion
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
-from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu
+from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu, register_tool
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 84, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 87, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -855,7 +855,7 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
     wild_level = visit.level or 1
     own_type = next((c.type for c in village() if c.num == num), "")
     mine, theirs = critter_battle.stats_at(num, level), critter_battle.stats_at(wild.num, wild_level)
-    known = [m for m in critter_battle.moves_at(num, level) if critter_battle.moves()[m]["kind"] == "strike"]
+    known = [m for m in partners.moves_of(key, num, level) if critter_battle.moves()[m]["kind"] == "strike"]
     move = critter_battle.pick(known, own_type, wild.type) if known else ""
     hit = critter_battle.damage(move, level, mine[1], theirs[2], own_type, wild.type, rng.uniform(-1, 1)) if move else 1
     kind = critter_battle.moves().get(move, {}).get("type", "Plain")
@@ -1126,6 +1126,11 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
 
     words = text.strip().split()
     word = "!" + str(settings.get("command") or "catch").strip().lstrip("!").lower()
+    if words and words[0].lower() == "!critters" and word != "!critters":  # the critter guide on the website
+        line = partners.guide_line(key, name, " ".join(words[1:])) if STATE.live else ""
+        if line:
+            say(line)
+        return "guide" if line else ""
     if not words or words[0].lower() != word:
         return ""
     sub = words[1].lower() if len(words) > 1 else ""
@@ -2940,8 +2945,16 @@ def _reset_month(api, data):
     return _get(api, data)
 
 
+def _open_window(api) -> None:
+    """The Critter Catch window (user 2026-12-25): the guide, each viewer's catches, the game's controls."""
+    from sprigcast.app.critter_window import open_critters
+
+    open_critters(getattr(api.host, "w", None) or api.host)
+
+
 def _menu(api, source, add):
     if source is not None and source.kind == KIND:
+        add("Open Critter Catch…", lambda: _open_window(api))
         add("Show Recap", show_recap)
         add("Reset This Month", lambda: JOURNAL.reset_month(time.time()))
 
@@ -2962,6 +2975,7 @@ def _run_hotkey(api, hid):
 
 
 register_item_menu(_menu)
+register_tool("Critter Catch", _open_window)
 register_hotkeys(_hotkeys, _run_hotkey)
 register_action("crittercatch.resetMonth", "Start this month's catches again (Field Journals stay).", {}, _reset_month)
 

@@ -12,6 +12,8 @@ critter is their partner (sprigcast/partners.py): it levels with the chat XP the
 With Starter Critters off, a new chatter gets a Common critter of their own (the same one every stream). Chat:
     !starter Moplet       pick your starter (once); !starter alone lists the three
     !critter              your partner, its level and how far it is from growing
+    !swap                 the moves it has learned; !swap 1 Vine Whip puts one in place of move 1
+    !critters [name]      the critter guide on the website, or that critter's page in it
     !jump                 a hop
     !wave, !dance, !sleep a wave, a dance with a spin, a nap
     !cheer, !run          a cheer, a dash along the hill
@@ -82,7 +84,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 77, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 80, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -397,7 +399,7 @@ class Crowd:
             if needs_partner(key, settings):
                 got = partners.PARTNERS.partner(key)
                 if got is None:
-                    ask_starter(key, name, settings)
+                    ask_starter(key, name, settings, now)
                     return None
                 num, glimmer, level = got
             else:
@@ -569,6 +571,17 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
     text = text.strip()
     words = text[1:].split() if text.startswith("!") else []
     command = words[0].lower() if words else ""
+    if command == "critters":  # the critter guide on the website; answered in the chat it was typed in
+        if settings.get("chat_replies", True) and _chat_live():
+            line = partners.guide_line(key, name, " ".join(words[1:]))
+            place = key.partition(":")[0]
+            if line and place in ("youtube", "kick"):
+                from sprigcast import chat_bot
+
+                chat_bot.say(line, (place,))
+            elif line:
+                community.say(line)
+        return command
     if command in ("starter", "critter") and settings.get("starters", True):
         if settings.get("chat_replies", True):
             _say(settings, partners.starter(key, name, " ".join(words[1:])) if command == "starter"
@@ -576,6 +589,17 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
         if command == "starter":
             crowd.follow_partners(settings, now)
             crowd.come(key, name, now, settings, rnd)
+        return command
+    if command == "swap" and settings.get("starters", True):  # (user 2026-12-25) swap in a move they have unlocked
+        asked = len(words) > 1
+        mark = f"swapped:{key}" if asked else f"swap:{key}"
+        answer = (settings.get("chat_replies", True) and now - _WINS_ASKED.get(mark, -1e9) >= (
+            SWAP_SAY_S if asked else walker_arena.WINS_SAY_S))
+        if asked or answer:  # the swap itself always happens; only the reply waits
+            line = partners.swap_line(key, name, " ".join(words[1:]))
+            if answer:
+                _WINS_ASKED[mark] = now
+                _say(settings, line)
         return command
     w = crowd.come(key, name, now, settings, rnd)
     if w is None:  # no partner yet: what needs no walker still works; a game they asked to join says how to pick one
@@ -586,7 +610,7 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
         if command in ("wins", "champions"):
             return _wins(key, name, command, now, settings)
         if command in ("duel", "accept", "join", "royale", "walker", *EMOTES):
-            ask_starter(key, name, settings, again=command in ("duel", "accept", "join", "royale"))
+            ask_starter(key, name, settings, now, again=command in ("duel", "accept", "join", "royale"))
         return "no partner"
     if text in ("1", "2", "3", "4") and walker_arena.ARENA.phase == "fight":  # a fighter's viewer picks a move
         if walker_arena.pick(walker_arena.ARENA, w.key, int(text)):
@@ -649,7 +673,7 @@ def _moves(w: Walker, now: float, settings: dict[str, Any]) -> str:
     level = w.level or walker_battle.DEFAULT_LEVEL
     known = critter_battle.moves()
     listed = ", ".join(f"{i} {m} ({(known.get(m) or {}).get('type', 'Plain')})"
-                       for i, m in enumerate(critter_battle.moves_at(w.num, level), 1))
+                       for i, m in enumerate(partners.moves_of(w.key, w.num, level), 1))
     kind = find(str(w.num))
     _say(settings, community.words(MOVES, name=w.name, critter=kind.name if kind else "critter", level=level,
                                    kind=walker_battle.type_of(w.num) or "Plain", moves=listed or "Tackle"))
@@ -677,6 +701,7 @@ def _open(mode: str, entry: int, now: float, settings: dict[str, Any], say) -> s
 
 # what you or a mod types -> (walker_arena mode, the setting that must be on)
 BOSS_GAMES = {"royale": ("royale", "royale"), "teams": ("teams", "teams"), "tourney": ("cup", "tourney")}
+SWAP_SAY_S = 5.0  # a viewer's "!swap 1 Vine Whip" is answered at most this often (Rosemary)
 _WINS_ASKED: dict[str, float] = {}  # walker key -> when they last asked !wins / !champions
 
 
@@ -751,6 +776,8 @@ def pick(w: Walker, wanted: str, settings: dict[str, Any]) -> str:
 
 
 _ASKED_STARTER: set[str] = set()  # viewers told how to pick a starter this stream (cleared at stream start)
+_ASK_SOON: dict[str, tuple[str, float]] = {}  # key -> (name, when): waits for the Chat Bot's welcome, which may say it
+ASK_WAIT_S = 4.0
 _ASKED_FOR: list = [None]  # the stream they were told in (live_for_viewers()'s start time)
 
 
@@ -779,18 +806,33 @@ def needs_partner(key: str, settings: dict[str, Any]) -> bool:
     return bool(settings.get("starters", True)) and not key.startswith((HOUSE, "test:"))
 
 
-def ask_starter(key: str, name: str, settings: dict[str, Any], again: bool = False) -> None:
+def ask_starter(key: str, name: str, settings: dict[str, Any], now: float, again: bool = False) -> None:
     """Tell a viewer with no partner how to pick a starter: once a stream (again: a game they tried to join
-    asks once more, still at most twice)."""
+    asks once more, still at most twice). The first one waits ASK_WAIT_S, since the Chat Bot's welcome says it when
+    there is one (user 2026-12-25: "along with there welcome message"); say_asks() says it otherwise."""
     since = live_for_viewers()
     if since != _ASKED_FOR[0]:
         _ASKED_FOR[0] = since
         _ASKED_STARTER.clear()
+        _ASK_SOON.clear()
     mark = f"{key}#again" if again and key in _ASKED_STARTER else key
     if mark in _ASKED_STARTER or len(_ASKED_STARTER) > 5000:
         return
     _ASKED_STARTER.add(mark)
+    if not again:
+        _ASK_SOON[key] = (name, now + ASK_WAIT_S)
+        return
+    _ASK_SOON.pop(key, None)
+    partners.claim_invite(key)
     _say(settings, partners.ask_line(name))
+
+
+def say_asks(settings: dict[str, Any], now: float) -> None:
+    """The waiting starter lines whose time is up, for viewers no welcome told and who still have no partner."""
+    for key in [k for k, (_name, at) in _ASK_SOON.items() if now >= at]:
+        name, _at = _ASK_SOON.pop(key)
+        if partners.PARTNERS.partner(key) is None and partners.claim_invite(key):
+            _say(settings, partners.ask_line(name))
 
 
 def journal_level(key: str, num: int) -> int:
@@ -1178,7 +1220,11 @@ class ChatWalkersSource(Source):
         self._extension_picks(now)
         self.crowd.follow_partners(settings, now)
         live = live_for_viewers() is not None
+        if live and settings.get("starters", True):
+            partners.takes_starters("chat_walkers")
         self.crowd.read_chat(settings, now, live)
+        if _ASK_SOON:
+            say_asks(settings, now)
         asked = _HOUSE[0]
         self.crowd.keep_house(int(number(settings, "house_walkers", 0, 0, HOUSE_MOST)) if asked is None else asked,
                               now, settings)

@@ -128,7 +128,9 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
 # answered "!wave" with "Did you mean !wake?" on the 24/7 stream (user 2026-12-20).
 PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done"),
                                             "chat_walkers": ("jump", "wave", "dance", "sleep", "cheer", "run", "guard",
-                                                             "dodge", "punch", "wins", "champions", "starter", "critter", "moves"),
+                                                             "dodge", "punch", "wins", "champions", "starter", "critter", "moves",
+                                                             "swap", "critters"),
+                                            "critter_catch": ("critters",),
                                             "video_requests": ("skip",), "tier_vote": ("tier",),
                                             "picture_peek": ("peek",), "letter_race": ("letters", "nope"),
                                             "pond_cast": ("pond", "reel", "fishhelp", "dex", "fishdex",
@@ -1362,15 +1364,16 @@ def set_shared(**values) -> dict[str, Any]:
 
 
 def _say_own(kind: str, words: str, place: str, who: tuple[str, ...] = (), about: str = "", line: str = "",
-             viewer: str = "") -> None:
-    """say(), in the AI's own words when it does this kind there. place: as reply_place() gives it."""
+             viewer: str = "", after: str = "") -> None:
+    """say(), in the AI's own words when it does this kind there. place: as reply_place() gives it. after: goes in
+    the same message as it is, never reworded (a command to type)."""
     if not words or not chat_ai.voice_wants(kind, place.partition("@")[0]):
-        say(words, (place,))
+        say(f"{words} {after}".strip(), (place,))
         return
     from sprigcast.core import workers
 
     def job() -> None:
-        _send_now(_in_own_words(words, place, who, about, line, viewer), (place,), True)
+        _send_now(f"{_in_own_words(words, place, who, about, line, viewer)} {after}".strip(), (place,), True)
 
     workers.run(job, name="chat-ai")
 
@@ -3185,15 +3188,29 @@ def _first_time(message) -> None:
 def _hello(kind: str, words: str, message, data: dict) -> None:
     """A first-time hello or a welcome back. When their line also asks the AI something, it goes into that answer."""
     chat_ai.handled(message)
+    key = viewer_key(message)
+    after = _starter_invite(key, message.text)
     if chat_ai.on() and message.platform in chat_ai.load()["places"] and \
             chat_ai.addressed(message.text, set(ai_answers_to())):
         RUN.greet = words  # "hi sprout": one message, whoever says the hello
+        if after:  # on its own: the AI would reword the command to type
+            say(after, (reply_place(message),))
         return
-    key = viewer_key(message)
     facts = viewer_facts(key, message.user, data) if chat_ai.load()["knows"] else ""
     text = message.text if not message.text.lstrip().startswith("!") else ""
     _say_own(kind, words, reply_place(message), (_named(message, data),), facts, text,
-             f"{message.platform}:{message.user.lower()}")
+             f"{message.platform}:{message.user.lower()}", after)
+
+
+def _starter_invite(key: str, text: str) -> str:
+    """(user 2026-12-25) How to pick a starter critter, after the welcome of a viewer who has none ("" otherwise)."""
+    try:
+        from sprigcast import partners
+
+        return partners.invite(key, text)
+    except Exception:  # noqa: BLE001 (the welcome goes out whatever happens here)
+        log.info("chat bot: starter invite not made", exc_info=True)
+        return ""
 
 
 def _thanks_words(event) -> str:

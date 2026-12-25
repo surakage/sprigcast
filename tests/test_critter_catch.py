@@ -368,7 +368,7 @@ def test_reset_each_month_and_by_hand(cc):
     assert cc.JOURNAL.keepers["1"]["month"] == 0 and cc.JOURNAL.keepers["1"]["v"] == "1"  # journal kept
     added = []
     cc._menu(None, SimpleNamespace(kind="critter_catch"), lambda label, job: added.append(label))
-    assert added == ["Show Recap", "Reset This Month"]
+    assert added == ["Open Critter Catch…", "Show Recap", "Reset This Month"]
     assert cc._hotkeys(SimpleNamespace(sources=[SimpleNamespace(kind="critter_catch")])) == [
         ("critter_catch:recap", "Critter Catch: Show Recap"),
         ("critter_catch:reset_month", "Critter Catch: Reset This Month")]
@@ -1369,3 +1369,14 @@ def test_health_shows_once_it_has_arrived_and_drops_when_the_strike_lands(cc, te
         after = cc.health_shown(visit, start + cc.HELP_HIT_S + cc.HEALTH_DROP_S)
         assert after == round(visit.health / visit.health_max, 3) < halfway < 1.0  # it slides down as it lands
         assert cc.card_now(s, start + 5.0)[7:9] == (after, True)
+
+
+def test_critters_links_the_guide_once_even_with_chat_walkers_on(cc, monkeypatch):
+    monkeypatch.setattr(cc.partners, "_GUIDED", {})
+    s = cc._SETTINGS
+    cc.STATE.live = False
+    assert cc.command("!critters", "Fern", "twitch:1", False, s, 0.0) == ""
+    cc.STATE.live = True
+    assert cc.command("!critters moplet", "Fern", "twitch:1", False, s, 0.0) == "guide"
+    assert said(cc)[-1].endswith("/critters/moplet")
+    assert cc.command("!critters moplet", "Fern", "twitch:1", False, s, 0.0) == ""  # the other leaf's turn: said once
