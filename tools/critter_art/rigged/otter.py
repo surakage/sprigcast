@@ -230,3 +230,11 @@ pose = RC.pose
 FUR = {"length": .016, "count": 22000, "kids": 14, "width": .0040}  # an otter's coat is short and dense
 
 TAIL_RUN = [-2.0, -.6] if ELDER else [.3, .3]  # the tail streams out level behind it  # an otter's tail streams out low behind it
+
+
+def FISH_TAIL(name, sw, lf):
+    """Fishing, seen from behind: heaving or drooping, the long tail is carried higher so it stays in the picture."""
+    low = name[:4] in ("pull", "droo", "thro", "stri")
+    if name[:4] == "pull":
+        return (1.9 + .25 * sw, 3.0 + .3 * lf) if ELDER else (.6 + .25 * sw, 6.0 + .3 * lf)
+    return (1.3 + .25 * sw, (.35 if low else -.5) + .3 * lf)
