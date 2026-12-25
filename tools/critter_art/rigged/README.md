@@ -55,6 +55,11 @@ studio light. Pilfurr the raccoon is the template.
   To pack: `lheads.py <frames> <kind>` (rose family; also copies ko-06 over ko-07..13) or `heads_l.py <frames> <name>` (mushrooms),
   `lshiny.py <frames root> <check.png> [names]` (Glimmer pairs, with the lit shades of each colour so nothing goes blotchy),
   `pack_rigged.py`, then `stagejson.py <stage frames> <name> [px]` and `stage_pack.py`.
+- `fawn.py`, `pup.py` (kinds on the four-legged `quad.py` rig, built like `goat.py`): the acorn deer Seedlet, Saplimb, Oakenhart and
+  the dandelion pups Dandelet, Puffpaw, Galefluff, each stage with its own build. `fawn_film.py` / `pup_film.py <kind> <out> [moves]`
+  run `quad_film.py` through `lq_film.py` (antler butt for the deer; Galefluff floats on its tail and lies on the floor asleep and
+  knocked out); `POSES=stage_poses.json PX=165` with `...,stand` gives Critter Catch. `QUAD=fawn|pup lq_fish.py <kind> <out>` is the
+  fishing set. Pack with `lheads.py`, `lshiny.py`, `pack_rigged.py` as above.
 - `camellia/` (critters 100 to 113; run with this folder and its parent on `PYTHONPATH`): `ckit.py` = shared parts on the
   raccoon's rig; `cat.py` (Kettlekit, Steamtabby), `mouse.py` (Cloverbit, Fortunouse), `bear.py` (Pinecub, Conifurr),
   `tulip.py` (Tulipuff hops; Tuliploft floats under its tulip, on the floor when knocked out or asleep), `jam.py` (Jamling,
