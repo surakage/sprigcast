@@ -393,8 +393,7 @@ class BloomTile(QPushButton):
 
     def enterEvent(self, event) -> None:  # noqa: N802
         super().enterEvent(event)
-        if self.thumb is not None and not self.thumb.isNull():
-            ThumbPop.show_for(self, self.thumb)
+        # (user 2026-12-25 "remove the preview from the blooms") no picture pops up over a bloom any more
         if self.on_hover is not None:
             self.on_hover(True)
 
@@ -615,7 +614,12 @@ class LivePanel(QWidget):
         self.edit_button.clicked.connect(lambda: self.set_editing(not self.editing))
         top.addWidget(self.edit_button)
         top.addSpacing(12)
-        root.addLayout(top)
+        # (user 2026-12-25 "the scroll bar is bleeding into the top") the title row is its own widget, so the
+        # window can put it above the scrolled tiles: the bar runs under the title bar's line, and the title stays
+        self.head = QWidget()
+        self.head.setStyleSheet("background: transparent;")
+        self.head.setLayout(top)
+        root.addWidget(self.head)
         self.rows = QVBoxLayout()
         self.rows.setSpacing(10)
         root.addLayout(self.rows)

@@ -1721,10 +1721,14 @@ class LiveSide(QWidget):
             self.place_rows, self.place_tools, self.place_problems = {}, {}, {}
             self._row_shown: dict[str, tuple] = {}
             if not places:
-                empty = QPushButton(tt("+ Add a Destination"))  # (user 12-22: Destinations is the name)
-                empty.setStyleSheet(theme.LINK_STYLE)
+                empty = QPushButton(tt("Add a Destination"))  # (user 12-22: Destinations is the name)
+                # (Petal 12-25) the main step on an empty pane: a green raised button that hugs its words, at the
+                # list's left edge, not a dark bar across the pane
+                empty.setIcon(icons.icon("plus", "#0c2b1a", 14))  # the words' ink on the green
+                empty.setStyleSheet(theme.button_style(15, "5px 14px") + theme.SAVE_COLORS)
+                empty.setCursor(Qt.CursorShape.PointingHandCursor)
                 empty.clicked.connect(self._show_add_menu)
-                self.places.addWidget(empty)
+                self.places.addWidget(empty, 0, Qt.AlignmentFlag.AlignLeft)
             for place in places:
                 row = self._place_row(place)
                 self.places.addWidget(row)
@@ -1812,7 +1816,8 @@ class LiveSide(QWidget):
         for label in (name, note):  # a long name or note is cut at the card's edge, never the switch
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             label.setMinimumWidth(40)
-        name.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 700;")  # (mockup: heavy)
+        # (mockup: heavy) (user 2026-12-25 "destination text seem small") 14 px, as Sound's names
+        name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-weight: 700; font-size: 14px;")
         for label in (tile, name):  # (not the note: its hover tells the whole problem)
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         words = QVBoxLayout()

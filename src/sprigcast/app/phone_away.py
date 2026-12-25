@@ -32,6 +32,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import weakref
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -200,12 +201,39 @@ def _socket_url(room: str, server: str) -> str:
     return server.replace("https://", "wss://", 1).replace("http://", "ws://", 1) + f"/v1/room/{room}?role=watch"
 
 
+class _Pipe(QObject):
+    """Brings a side thread's answer to the window's thread. One for the module, never deleted: a thread that emits
+    on a Watch or Away freed meanwhile (a phone removed, SprigCast closing) crashed Python (Hemlock, test run
+    2026-12-25: segfault emitting Watch._made from "phone-away-room"). The thread holds only a weak reference."""
+
+    got = Signal(object, object, object)  # weak reference to the owner, the method's name, the answer
+
+
+def _deliver(ref, name: str, value) -> None:
+    owner = ref()
+    if owner is not None:
+        getattr(owner, name)(value)
+
+
+_pipe: _Pipe | None = None
+
+
+def _hand_back(owner: QObject, name: str) -> Callable[[Any], None]:
+    """A function a side thread calls with its answer: `owner.name(answer)` runs on the window's thread, unless the
+    owner is gone by then."""
+    global _pipe
+    if _pipe is None:
+        _pipe = _Pipe()
+        _pipe.got.connect(_deliver)
+    pipe, ref = _pipe, weakref.ref(owner)
+    return lambda value: pipe.got.emit(ref, name, value)
+
+
 class Watch(QObject):
     """One phone's watch on its room: made or renewed, then one socket that hears the phone knock."""
 
     knocked = Signal(str, str)  # code, the phone's name
     changed = Signal(str)  # code
-    _made = Signal(str)  # make_room's answer, from its thread
 
     def __init__(self, code: str, secret: bytes, opener: Opener | None = None, server: str = guest.SERVER,
                  socket_factory: Callable[[], Any] | None = None, parent: QObject | None = None):
@@ -225,7 +253,6 @@ class Watch(QObject):
         self._retry.timeout.connect(self._begin)
         self._ping = QTimer(self, interval=PING_S * 1000)
         self._ping.timeout.connect(self._send_ping)
-        self._made.connect(self._room_ready)
 
     def start(self) -> None:
         self._wanted = True
@@ -241,8 +268,9 @@ class Watch(QObject):
             return
         if self.state in (OFF, TAKEN_OVER, PAIR_AGAIN):
             self._set(CONNECTING)  # (no internet stays said until the room answers)
-        threading.Thread(target=lambda: self._made.emit(make_room(self.n, self.opener, self.server)),
-                         name="phone-away-room", daemon=True).start()
+        n, opener, server, answer = self.n, self.opener, self.server, _hand_back(self, "_room_ready")
+        threading.Thread(target=lambda: answer(make_room(n, opener, server)), name="phone-away-room",
+                         daemon=True).start()
 
     def _room_ready(self, state: str) -> None:
         if not self._wanted:
@@ -515,6 +543,7 @@ class Away(QObject):
         self._reading = True
         rooms = {code: self.watches[code].n for code in self.in_use if code in self.watches}
         opener, server = self.opener, self.server
+        answer = _hand_back(self, "_calls_read") if self.opener is urllib.request.urlopen else self._calls_read
 
         def read() -> None:
             out = {}
@@ -528,7 +557,7 @@ class Away(QObject):
                                  type(exc).__name__)
                         out[code] = {"status": 0}
             finally:  # always: else _reading stays on and the leaf never goes back to its own page
-                QTimer.singleShot(0, self, lambda: self._calls_read(out))
+                answer(out)
 
         if self.opener is urllib.request.urlopen:
             threading.Thread(target=read, name="phone-away-read", daemon=True).start()
