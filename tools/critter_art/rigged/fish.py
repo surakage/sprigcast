@@ -9,8 +9,10 @@ R = FL.R  # CRITTER=<module> picks the critter
 from stage import Stage
 
 NAME = FL.NAME
-W, H, UNIT, SS = 360, 380, 150, int(os.environ.get("SS", 2))
-AT, FRM = np.array([0, 0, 1.0]), np.array([0, -10, 2.1])
+W, H, SS = 360, 380, int(os.environ.get("SS", 2))
+# a tall critter (a sprout, long ears) asks for a smaller UNIT and a higher ATZ so nothing leaves the picture's top
+UNIT, ATZ = float(os.environ.get("UNIT", 150)), float(os.environ.get("ATZ", 1.0))
+AT, FRM = np.array([0, 0, ATZ]), np.array([0, -10, ATZ + 1.1])
 YAW = math.radians(212)
 ez = lambda x: x * x * (3 - 2 * x)
 mix = lambda a, b, t: tuple(np.asarray(a, float) * (1 - t) + np.asarray(b, float) * t)

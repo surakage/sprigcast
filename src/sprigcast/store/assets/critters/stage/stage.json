@@ -127,7 +127,7 @@
 
 "glowpole":{"size":[454,218],"foot":[227.1,208.9],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":144.9,"half":88.7},
 
-"grandbough":{"size":[296,292],"foot":[148.0,263.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":218.4,"half":83.6},
+"grandbough":{"size":[226,248],"foot":[101.6,235.2],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":218.2,"half":70.0},
 
 "greenhaven":{"size":[290,250],"foot":[136.0,233.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":200.4,"half":79.2},
 
@@ -195,7 +195,7 @@
 
 "moplet":{"size":[174,204],"foot":[78.6,193.9],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":182.9,"half":53.7},
 
-"mosslow":{"size":[284,298],"foot":[146.0,265.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":219.4,"half":68.2},
+"mosslow":{"size":[238,244],"foot":[107.5,233.3],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":219.3,"half":70.4},
 
 "mushmop":{"size":[192,222],"foot":[96.0,213.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":174.4,"half":81.4},
 
