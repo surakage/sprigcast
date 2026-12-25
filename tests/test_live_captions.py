@@ -439,3 +439,33 @@ def test_it_keeps_listening_while_an_app_watches_sprigcast_camera(cap, monkeypat
     finally:
         source.sleep()
         source.stop()
+
+
+def test_soft_talking_over_room_noise_is_still_heard(cap):
+    """(user 2026-12-25 "sometimes don't register I am talking") a fan or music in the mic at -40 dBFS and a soft
+    voice at about -33 dBFS: before, the quiet frames lifted the noise line over the voice and nothing was heard."""
+    rng = np.random.default_rng(1)
+    seg = cap.Segmenter(partial_every=0)
+
+    def noise(seconds):
+        return (rng.standard_normal(int(seconds * 16_000)) * 0.01).astype(np.float32)
+
+    finals = []
+    for _ in range(6):  # a minute-ish of room noise with soft lines in it
+        for kind, audio in seg.feed(noise(4.0)) + seg.feed(noise(1.5) + tone(1.5, 0.032)) + seg.feed(noise(1.0)):
+            finals += [audio] if kind == "final" else []
+    assert len(finals) == 6
+    assert seg.threshold() <= cap.Segmenter.MOST
+
+
+def test_a_quick_yes_is_a_line(cap):
+    seg = cap.Segmenter(partial_every=0)
+    events = seg.feed(np.zeros(8000, np.float32)) + seg.feed(tone(0.25)) + seg.feed(np.zeros(16_000, np.float32))
+    assert [k for k, _ in events] == ["final"]
+
+
+def test_a_real_sentence_whisper_doubts_is_kept(cap):
+    assert cap.doubted("", 0.7) and cap.doubted("you", 0.7)
+    assert not cap.doubted("okay let's get started", 0.7)
+    assert cap.doubted("okay let's get started", 0.9)
+    assert not cap.doubted("hi", 0.3)

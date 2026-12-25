@@ -570,7 +570,17 @@ class NativeApi:
         name = ACTION_ALIASES.get(name, name)
         found = self.actions.get(name)
         if found is None and name in _PLUGIN_ACTIONS:
-            return _PLUGIN_ACTIONS[name].run(self, data)
+            # (user 2026-12-25) a plugin's action in the log: which one ran and, on a crash, why (not its data)
+            if not name.endswith((".get", ".list", ".state", ".status")):  # reads (apps ask often) stay out
+                log.info(f"plugin action {name}")  # its own message: one busy action never holds back another
+            try:
+                return _PLUGIN_ACTIONS[name].run(self, data)
+            except ApiError as exc:
+                log.info("plugin action %s: %s", name, exc)
+                raise
+            except Exception:
+                log.exception("plugin action %s failed", name)
+                raise
         if found is None:
             plugin = _store_action_plugins().get(name)
             if plugin is not None:  # a store plugin's action, but that plugin isn't added

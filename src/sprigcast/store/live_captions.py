@@ -48,7 +48,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 74, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 75, "adds": "Source",
           "works_with": "Your mic",
           "needs": ("A microphone",),
           "download": "Speech model, 32 MB, the first time captions go on air (60 MB for Sharper)",
@@ -70,7 +70,18 @@ EXE = "SprigCastCaptions.exe" if sys.platform == "win32" else "SprigCastCaptions
 ENV_EXE = "SPRIGCAST_CAPTIONS_HELPER"  # the helper program, if not in the engine's captions folder (tests, source)
 ENV_MODEL = "SPRIGCAST_CAPTIONS_MODEL"  # a model file already on disk (tests)
 DRAFT_ID = "pop-up-preview"  # app/source_preview.py's draft leaf: shows a sample line, never listens
-NO_SPEECH = 0.6  # above this, Whisper's "nobody is talking" wins and nothing is shown
+NO_SPEECH = 0.6  # above this, Whisper's "nobody is talking" wins and nothing is shown...
+SURE_NO_SPEECH = 0.85  # ...unless it heard a real sentence (3+ words): the tiny model often doubts soft talking,
+# and the made-up lines it says to silence are caught by Board (user 2026-12-25 "sometimes don't register")
+LOG_EVERY = 60.0  # seconds: one line in the log about what captions heard and left out, when anything happened
+
+
+def doubted(text: str, no_speech: float) -> bool:
+    """Whisper thinks nobody talked: leave the words out. A short guess is left out from NO_SPEECH; a real
+    sentence only when Whisper is very sure (SURE_NO_SPEECH)."""
+    if no_speech <= NO_SPEECH:
+        return False
+    return no_speech > SURE_NO_SPEECH or len(text.split()) < 3
 
 # The speech models: whisper.cpp's tiny Whisper, 5-bit (MIT). English-only is sharper for English; the other speaks
 # about a hundred languages. Pinned to one revision and checked by SHA-256, so the file is always the one tested.
@@ -182,7 +193,17 @@ class Segmenter:
     FRAME = 480  # 30 ms
     PREROLL = 10  # frames kept from before the speech started (300 ms), so first sounds aren't cut
     END_SILENCE = 0.6  # seconds of quiet that end a line
-    MIN_SPEECH = 0.3  # seconds; shorter is a click or a cough
+    MIN_SPEECH = 0.2  # seconds; shorter is a click or a cough (0.3 dropped a quick "yes" or "no", user 2026-12-25)
+    # (user 2026-12-25 "sometimes don't register I am talking") the room's noise is the QUIETEST moment of the last
+    # few seconds (the gaps between words count, the words don't): before, every quiet frame pulled it up, so soft
+    # talking under the line (or a fan, music, a game in the mic) lifted the line over the voice, and then nothing
+    # was heard at all. Followed fast when the room gets quieter, a little slower when it gets louder.
+    WINDOW = 100  # frames (3 s) the quietest moment is taken from
+    RISE, FALL = 0.05, 0.3
+    WARM_UP = 10  # frames (300 ms) heard before a line can start: the room's noise first, so it isn't a line
+    OVER = 2.2  # speech is this many times the room's noise (about 7 dB)...
+    LEAST, MOST = 0.006, 0.03  # ...but never under -44 dBFS (hiss) or over -30 dBFS (a soft voice still counts)
+    KEEP_GOING = 0.6  # mid-line, a softer sound still counts as voice (the ends of words, a quiet syllable)
 
     def __init__(self, partial_every: float = 1.5, longest: float = 8.0):
         self.partial_every = partial_every
@@ -194,19 +215,34 @@ class Segmenter:
         self._voiced = 0
         self._quiet = 0
         self._since_partial = 0
+        self._recent: collections.deque = collections.deque(maxlen=self.WINDOW)
+        self.lines = 0  # lines handed on, and short sounds left out (the log's minute line)
+        self.too_short = 0
 
     @property
     def talking(self) -> bool:
         return bool(self._speech)
 
     def threshold(self) -> float:
-        return max(0.01, self.floor * 3.0)
+        return min(self.MOST, max(self.LEAST, self.floor * self.OVER))
+
+    def _learn(self, rms: float) -> None:
+        self._recent.append(rms)
+        quietest = min(self._recent)
+        if len(self._recent) <= self.WARM_UP:  # the first moments: the room as it is, at once
+            self.floor = min(quietest, self.MOST)
+            return
+        pace = self.FALL if quietest < self.floor else self.RISE
+        self.floor += (min(quietest, self.MOST) - self.floor) * pace
 
     def flush(self) -> list[tuple[str, np.ndarray]]:
         """The line so far as final (the mic was muted or captions went off air mid-sentence)."""
         events = []
         if self._speech and self._voiced >= self.MIN_SPEECH * RATE / self.FRAME:
             events.append(("final", np.concatenate(self._speech)))
+            self.lines += 1
+        elif self._speech:
+            self.too_short += 1
         self._speech, self._voiced, self._quiet, self._pre = [], 0, 0, []
         self._left = np.zeros(0, np.float32)
         return events
@@ -220,20 +256,20 @@ class Segmenter:
         for start in range(0, whole, self.FRAME):
             frame = data[start:start + self.FRAME]
             rms = float(np.sqrt(np.mean(frame * frame)))
-            loud = rms > self.threshold()
+            line = self.threshold()
+            self._learn(rms)  # every frame: a room that was louder all along is learnt mid-line too
             if not self._speech:
-                if loud:
+                if rms > line and len(self._recent) > self.WARM_UP:
                     self._speech = [*self._pre, frame]
                     self._pre = []
                     self._voiced, self._quiet, self._since_partial = 1, 0, 0
                 else:
-                    self.floor = self.floor * 0.98 + min(rms, 0.05) * 0.02
                     self._pre.append(frame)
                     del self._pre[:-self.PREROLL]
                 continue
             self._speech.append(frame)
             self._since_partial += 1
-            if loud:
+            if rms > line * self.KEEP_GOING:
                 self._voiced += 1
                 self._quiet = 0
             else:
@@ -242,6 +278,9 @@ class Segmenter:
                 if self._voiced >= self.MIN_SPEECH * fps:
                     keep = len(self._speech) - max(0, self._quiet - 8)  # leave a little quiet at the end
                     events.append(("final", np.concatenate(self._speech[:keep])))
+                    self.lines += 1
+                else:
+                    self.too_short += 1
                 self._speech, self._voiced, self._quiet = [], 0, 0
             elif self.partial_every and self._since_partial >= self.partial_every * fps \
                     and self._voiced >= self.MIN_SPEECH * fps:
@@ -267,12 +306,15 @@ class Ear:
     def __init__(self):
         self.blocks: collections.deque = collections.deque(maxlen=self.MOST)
         self.muted = False
+        self.dropped = 0
         self.ready = threading.Event()
 
     def on_block(self, block: np.ndarray) -> None:
         silent = not block.size or not np.any(block)  # muted (volume 0, or the mute button): exact zeros
         self.muted = silent
         if not silent:
+            if len(self.blocks) == self.blocks.maxlen:
+                self.dropped += 1  # the listening thread fell behind: the oldest sound is lost (logged)
             self.blocks.append(np.array(block, dtype=np.float32, copy=True))
             self.ready.set()
 
@@ -284,6 +326,11 @@ class Ear:
             except IndexError:
                 break
         return np.concatenate(parts) if parts else None
+
+
+def _heard() -> dict:
+    return {"since": time.monotonic(), "lines": 0, "shown": 0, "doubted": 0, "last_doubted": "", "prompt": 0,
+            "slowest": 0, "lost_from": 0, "short_from": 0}
 
 
 # The words -------------------------------------------------------------------------------------------------------
@@ -1044,6 +1091,26 @@ class LiveCaptionsSource(Source):
             self._srt = SrtWriter(files) if files else None
         return self._srt
 
+    def _log_heard(self, heard: dict, segmenter: "Segmenter", final: bool = False) -> dict:
+        """(user 2026-12-25 "check logs") once a minute, and when captions stop, one line about what was heard
+        and why anything was left out, so a missed sentence can be traced in the log. Quiet minutes write nothing."""
+        now = time.monotonic()
+        if not final and now - heard["since"] < LOG_EVERY:
+            return heard
+        lost = self.ear.dropped - heard["lost_from"]
+        short = segmenter.too_short - heard["short_from"]
+        if heard["lines"] or lost or short or heard["doubted"]:
+            floor_db = 20 * np.log10(max(segmenter.floor, 1e-6))
+            line_db = 20 * np.log10(segmenter.threshold())
+            log.info("captions: %d lines, %d shown; left out: %d as not speech%s, %d only the known words, "
+                     "%d too short; room noise %.0f dBFS, voice from %.0f dBFS; slowest %d ms; sound lost: %d blocks",
+                     heard["lines"], heard["shown"], heard["doubted"],
+                     f" (last: {heard['last_doubted']})" if heard["last_doubted"] else "", heard["prompt"], short,
+                     floor_db, line_db, heard["slowest"], lost)
+        heard.update(_heard())  # in place: _run's own copy writes the last line when captions stop
+        heard["lost_from"], heard["short_from"] = self.ear.dropped, segmenter.too_short
+        return heard
+
     def _run(self, stop: threading.Event) -> None:
         try:
             helper = self._get_helper(stop)
@@ -1059,6 +1126,17 @@ class LiveCaptionsSource(Source):
             return
         segmenter = Segmenter()
         keeps_up = True  # partial lines only while the PC turns speech into words well ahead of time
+        heard = _heard()
+        heard["lost_from"] = self.ear.dropped
+        log.info("captions: %s listening to %s (%s model, %s)", self.id, self.settings.get("listen_to") or "the mic",
+                 self.settings.get("speech_model") or "tiny", self.settings.get("language") or "en")
+        try:
+            self._hear(stop, helper, segmenter, heard)
+        finally:
+            self._log_heard(heard, segmenter, final=True)
+
+    def _hear(self, stop: threading.Event, helper, segmenter: "Segmenter", heard: dict) -> None:
+        keeps_up = True
         self.status = self._listening_words()
         if self.settings.get("player_cc", True):
             from sprigcast.output import cc608
@@ -1068,6 +1146,7 @@ class LiveCaptionsSource(Source):
         while not stop.is_set():
             self.ear.ready.wait(0.25)
             self.ear.ready.clear()
+            heard = self._log_heard(heard, segmenter)
             if self.settings.get("player_cc", True):
                 from sprigcast.output import cc608
 
@@ -1114,11 +1193,19 @@ class LiveCaptionsSource(Source):
                             return
                         if helper is None:
                             return
-                if no_speech > NO_SPEECH:
+                if doubted(text, no_speech):
+                    if final and text.strip():
+                        heard["doubted"] += 1
+                        heard["last_doubted"] = f"{text.strip()[:40]} ({no_speech:.2f})"
                     text = ""
                 known = known_words(self.settings.get("words_to_know", ""))
                 if known and only_the_prompt(text, known):
+                    heard["prompt"] += final
                     text = ""
+                if final:
+                    heard["lines"] += 1
+                    heard["shown"] += bool(text.strip())
+                    heard["slowest"] = max(heard["slowest"], ms)
                 text = fix_words(text, known)
                 if stop.is_set():
                     break
