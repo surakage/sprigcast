@@ -271,7 +271,7 @@ function critterPage(critter, shiny) {
       const [type, kind, power, about] = moves[name] || ["Plain", "strike", 0, ""];
       return el("li", {}, el("small", { class: "level" }, `Lv ${level}`),
         el("span", {}, name, el("small", { class: "quiet" }, about)),
-        el("span", { class: "move-kind" }, type === "Plain" ? "" : el("img", { src: `types/${type.toLowerCase()}.svg`, alt: type, title: type }),
+        el("span", { class: "move-kind" }, type === "Plain" ? el("i", {}) : el("img", { src: `types/${type.toLowerCase()}.svg`, alt: type, title: type }),
           el("small", {}, kind === "strike" ? `${MOVE_KINDS.strike} ${power}` : MOVE_KINDS[kind] || kind)));
     })), el("p", { class: "quiet small" }, "It knows the newest four it has reached.")) : ""];
 }
