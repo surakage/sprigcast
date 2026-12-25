@@ -539,7 +539,8 @@ class FitScroll(QScrollArea):
                        and area.verticalScrollBarPolicy() != Qt.ScrollBarPolicy.ScrollBarAlwaysOff
                        and area.widget().sizeHint().height() > area.viewport().height())  # it scrolls already
             need = max(room.height(), need - give)
-        inner.resize(room.width(), max(room.height(), need, least))
+        # never narrower than it can be laid out (the panes would draw over each other), as a resizable area does
+        inner.resize(max(room.width(), inner.minimumSizeHint().width()), max(room.height(), need, least))
 
     def viewportEvent(self, event) -> bool:  # noqa: N802
         if self.hosted and event.type() == QEvent.Type.Resize:  # a scroll bar coming or going changes the width
