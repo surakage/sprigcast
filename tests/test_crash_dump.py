@@ -85,6 +85,25 @@ def test_crash_notes_pause_on_windows_and_come_back(monkeypatch):
     assert calls == []
 
 
+def test_crash_notes_stay_off_once_the_window_closes_on_windows(monkeypatch, tmp_path):
+    """Dew, 0.7 builds 3 and 4: every quit by the Close button left "Windows fatal exception: code 0x8001010d"
+    (COM's own, handled) in crash.log. From the close on, Windows takes no more notes, and crash.log says so."""
+    import faulthandler
+
+    from sprigcast.app import logbook
+
+    calls = []
+    monkeypatch.setattr(faulthandler, "is_enabled", lambda: True)
+    monkeypatch.setattr(faulthandler, "disable", lambda: calls.append("off"))
+    monkeypatch.setattr(faulthandler, "enable", lambda **kw: calls.append("on"))
+    crash = (tmp_path / "crash.log").open("w", encoding="utf-8")
+    monkeypatch.setattr(logbook, "_crash_file", crash)
+    assert not logbook.crash_notes_off_for_closing(platform="linux") and calls == []  # Mac, Linux: no such noise
+    assert logbook.crash_notes_off_for_closing(platform="win32") and calls == ["off"]
+    crash.close()
+    assert "closing: crash notes off" in (tmp_path / "crash.log").read_text(encoding="utf-8")
+
+
 def test_the_crash_report_names_the_thread_that_crashed_not_the_first_listed():
     """The user's Mac (SC-VKDEJ3, 2026-12-03): the window's thread crashed inside Qt, and the report named the stall
     watch's sleep, the first of the threads faulthandler lists before "Current thread"."""
