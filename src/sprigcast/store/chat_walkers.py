@@ -8,7 +8,7 @@ minutes (10) without chatting. At most Most walkers (25) at once: past that, the
 Starter Critters (on; user 2026-12-24): a viewer walks once they pick one of three starters (Moplet, Cinderpup,
 Puddlepip) with !starter <name> or in the Twitch extension; until then they're told once a stream how to pick. Their
 critter is their partner (sprigcast/partners.py): it levels with the chat XP they earn, shows "Lv 18" by their name
-(Show Levels), grows into its next form at set levels with a short sparkle, and follows them into other games.
+(Show Levels), grows into its next form at set levels with its evolution playing, and follows them into other games.
 With Starter Critters off, a new chatter gets a Common critter of their own (the same one every stream). Chat:
     !starter Moplet       pick your starter (once); !starter alone lists the three
     !critter              your partner, its level and how far it is from growing
@@ -72,7 +72,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 75, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 76, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -242,7 +242,8 @@ class Walker:
     bubble_until: float = 0.0
     duel_at: float = field(default=-DUEL_COOLDOWN_S)
     level: int = 0  # their partner critter's level (0: not shown, as for house and Simulate walkers)
-    grew_at: float = -1e9  # when their partner last grew (a short sparkle)
+    grew_at: float = -1e9  # when their partner last grew (the evolution plays from here)
+    grew_from: int = 0  # the form it grew out of
 
     def tag(self, settings: dict[str, Any]) -> str:
         """The name tag's words: the name, and "Lv 18" when Show Levels is on."""
@@ -277,6 +278,8 @@ def _settled(w: Walker, now: float, rnd=random) -> None:
 
 def step(w: Walker, now: float, dt: float, width: float, rnd=random) -> None:
     """Moves one walker on by dt seconds: walking turns at the edges."""
+    if growing(w, now):  # it stands where it is while it evolves
+        return
     if w.state in EMOTES and not (w.state == "sleep" and w.key.startswith(HOUSE)):
         if now < w.until:
             if w.state == "run":  # the one move that goes somewhere: a dash, turning at the edges
@@ -416,9 +419,10 @@ class Crowd:
             num, glimmer, level = got
             if (num, glimmer) != (w.num, w.glimmer):
                 grew = partners.next_form(w.num) == num and glimmer == w.glimmer
+                was = w.num
                 w.num, w.glimmer = num, glimmer
                 if grew:
-                    w.grew_at = now
+                    w.grew_at, w.grew_from = now, was
             w.level = level
 
     def read_chat(self, settings: dict[str, Any], now: float, live: bool) -> None:
@@ -1334,6 +1338,7 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
     dust = _dusting(d, fight, walkers, side) if fight else {}  # who's crumbling, and how far gone
     xs = _places(walkers, fight, squeeze)
     teams = (fight or {}).get("teams") or {}
+    fighting = set((fight or {}).get("fighters") or ())
     up = [w for w in walkers if w.key not in knocked and acts.get(w.key, {}).get("do") != "ko"]
     rows = _name_rows(up, settings, side, colours, xs) if settings.get("names", True) else {}
     # the latest chatter on top, whoever is fighting in front, a finishing move before all of them
@@ -1360,7 +1365,11 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
             right = right != act.get("flip", False)
         else:
             right, thin = _turning(w, right, now)
-        head_x, head_y, tall = _put(d, w.num, w.glimmer, side, right, action, frame, x, floor, lift, thin)
+        if act is None and growing(w, now) and w.key not in fighting:  # (user 2026-12-25) a partner growing into its next form: the evolution (a fighter goes where the arena puts it: it just changes)
+            action = "idle"
+            head_x, head_y, tall = _evolve(d, w, side, right, x, floor, now)
+        else:
+            head_x, head_y, tall = _put(d, w.num, w.glimmer, side, right, action, frame, x, floor, lift, thin)
         if act is not None and act.get("dizzy"):
             _dizzy(d, side, head_x, head_y, now)
         down = action == "ko"
@@ -1372,8 +1381,6 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
             crown = _crown_picture(side)
             d.image(f"walker-crown:{crown.width()}", crown, head_x - crown.width() / 2,
                     head_y - crown.height() * 0.55, crown.width(), crown.height())
-        if growing(w, now) and not down:  # (user 2026-12-24) a partner that just grew into its next form
-            _sparkle(d, side, x, floor, tall, (now - w.grew_at) / GROW_S)
         y = floor - lift - (side * 0.75 if down else tall + (side * 0.22 if action == "cheer" else 0.0))  # names keep still while their critters bob
         if act is not None and act["hearts"] is not None and not down:
             y -= _hearts(d, side, x, y, act["hearts"], act["of"])
@@ -1441,7 +1448,124 @@ def _puff(d, side: int, x: float, floor: float, p: float) -> None:
     d.restore()
 
 
-GROW_S = 1.6  # a grown partner's sparkle
+GROW_S = 4.2  # a partner's evolution, start to end
+GROW_AT = (1.4, 2.5, 2.8)  # it glows to white until; its old and new shapes flicker until; the flash until; then the new form cheers
+
+
+def _white(made):
+    """A strip's frames as white shapes (the evolution's glow). A few are kept."""
+    key = ("white", made.key)
+    got = _FIGHT_PICTURES.get(key)
+    if got is None:
+        from PySide6.QtGui import QColor, QPainter
+
+        whites = [k for k in _FIGHT_PICTURES if k[0] == "white"]
+        if len(whites) >= 8:  # (an evolution uses three)
+            for k in whites:
+                del _FIGHT_PICTURES[k]
+        got = made.image.copy()
+        p = QPainter(got)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        p.fillRect(got.rect(), QColor(255, 255, 255))
+        p.end()
+        _FIGHT_PICTURES[key] = got
+    return got
+
+
+def _shape(d, made, frame: int, x: float, floor: float, lift: float, k: float, seen: float) -> None:
+    """A strip's frame as a white shape, k times its size about its feet."""
+    if seen <= 0.0:
+        return
+    d.save()
+    d.opacity(seen)
+    d.image(f"white:{made.key}", _white(made), x - made.ax * k, floor - lift - made.ay * k, made.w * k, made.h * k,
+            src=made.crop(frame))
+    d.restore()
+
+
+def _glints(d, side: int, x: float, y: float, r: float, turn: float, size: float, seen: float, n: int = 8) -> None:
+    glow = _glint_picture(side)
+    d.save()
+    d.opacity(seen)
+    for i in range(n):
+        a = i / n * math.tau + turn
+        d.image(f"walker-glint:{side}", glow, x + math.cos(a) * r - size / 2, y + math.sin(a) * r * 0.6 - size / 2,
+                size, size)
+    d.restore()
+
+
+def _halo(d, key: str, picture, x: float, y: float, floor: float, k: float, seen: float) -> None:
+    """A round light about (x, y), k times its size, flattened so it never reaches the picture's bottom edge."""
+    wide = picture.width() * k
+    high = min(wide, 2 * (floor + FLOOR - 4 - y))
+    if seen <= 0.0 or high <= 0.0:
+        return
+    d.save()
+    d.opacity(min(1.0, seen))
+    d.image(key, picture, x - wide / 2, y - high / 2, wide, high)
+    d.restore()
+
+
+def _evolve(d, w: Walker, side: int, right: bool, x: float, floor: float, now: float) -> tuple[float, float, float]:
+    """(user 2026-12-25 "need animation for evolution") A partner grows into its next form: it rises glowing to a
+    white shape while lights gather in, the old and new shapes flicker faster and faster, a flash and a ring, and the
+    new form comes out of the white cheering as the lights fly off. Every family and Glimmer: it is made of the two
+    forms' own pictures. What _put gives back."""
+    t = now - w.grew_at
+    glows, flickers, flashes = GROW_AT
+    old = _strip(w.grew_from, w.glimmer, side, right, "idle")
+    new = _strip(w.num, w.glimmer, side, right, "idle")
+    cheer = _strip(w.num, w.glimmer, side, right, "cheer")
+    if old is None or new is None or not hasattr(old.image, "copy"):  # not painted yet, or flat stills: the sparkle
+        head = _put(d, w.num, w.glimmer, side, right, "idle", 0.0, x, floor)
+        _sparkle(d, side, x, floor, head[2], t / GROW_S)
+        return head
+    up = side * 0.10
+    warm = _glow_picture(side, (255, 236, 170))
+    middle = floor - up - max(old.tall, new.tall) * 0.5
+    if t < glows:
+        p = t / glows
+        lift = up * (1 - (1 - p) ** 2)
+        _halo(d, f"walker-warm:{side}", warm, x, middle, floor, 0.7 + 0.5 * p, 0.75 * p)
+        head = _put(d, w.grew_from, w.glimmer, side, right, "idle", 0.0, x, floor, lift)
+        _shape(d, old, 0, x, floor, lift, 1.0, min(1.0, p * p * (1.0 + 0.25 * math.sin(t * 20.0)) + max(0.0, p - 0.9) * 10))
+        _glints(d, side, x, middle, side * (1.0 - 0.8 * p), t * 3.0, side * (0.10 + 0.10 * p), min(1.0, p * 2.5))
+        return head
+    if t < flashes:
+        _halo(d, f"walker-warm:{side}", warm, x, middle, floor, 1.2 + 0.08 * math.sin(t * 24.0), 0.8)
+        if t < flickers:
+            q = (t - glows) / (flickers - glows)
+            made = new if int(q * 3.0 + q * q * 10.0) % 2 else old  # the shape changes faster and faster
+            _shape(d, made, 0, x, floor, up, 1.0 + 0.05 * math.sin(q * math.pi * 9.0), 1.0)
+            _glints(d, side, x, middle, side * 0.2, t * 3.0 + q * 6.0, side * 0.20, 1.0 - q)
+        else:
+            _shape(d, new, 0, x, floor, up, 1.0 + 0.12 * (1 - (t - flickers) / (flashes - flickers)), 1.0)
+        tall = new.tall
+        head = (x, floor - up - tall, tall)
+    else:
+        r = (t - flashes) / (GROW_S - flashes)
+        lift = up * max(0.0, 1 - r * 3.0)
+        _halo(d, f"walker-warm:{side}", warm, x, middle, floor, 1.2 + 0.6 * r, 0.8 * (1 - r) ** 2)
+        at = (t - flashes) * 12.0 % 8.0 if cheer is not None else 0.0
+        head = _put(d, w.num, w.glimmer, side, right, "cheer" if cheer is not None else "idle", at, x, floor, lift)
+        made = cheer if cheer is not None else new
+        _shape(d, made, made.at(at), x, floor, lift, 1.0, 1 - r * 3.5)
+        _glints(d, side, x, middle - side * 0.5 * r, side * (0.25 + 1.1 * (1 - (1 - r) ** 2)), 1.0 + r * 2.0,
+                side * 0.20 * (1 - r * 0.6), (1 - r) ** 1.5, 10)
+        head = (head[0], head[1], new.tall)
+    since = t - flickers
+    if 0.0 <= since < 0.45:  # the flash, and a ring racing out along the ground
+        p = since / 0.45
+        _halo(d, f"walker-flash:{side}", _glow_picture(side, (255, 255, 255)), x, middle, floor, 1.4 + 1.2 * p, (1 - p) ** 1.5)
+        _halo(d, f"walker-spark:{side}", _spark_picture(side), x, middle, floor, 1.4 + 1.6 * p, 1 - p)
+        ring = _ring_picture(side)
+        wide = side * (0.6 + 3.0 * (1 - (1 - p) ** 2))
+        high = min(wide * 0.26, 2 * (FLOOR - 7))  # (flatter as it widens: it stays on the ground, inside the picture)
+        d.save()
+        d.opacity(1 - p)
+        d.image(f"walker-ring:{side}", ring, x - wide / 2, floor - high / 2, wide, high)
+        d.restore()
+    return head
 
 
 def growing(w: Walker, now: float) -> bool:
