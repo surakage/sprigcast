@@ -1746,11 +1746,12 @@ class PopUp(QDialog):
             layout.addLayout(head)
         else:
             self._head = head  # kept (unused), so the tab row it holds stays alive
-            name.setParent(None)
-            close.setParent(None)
+            for unused in (name, close):  # still its children, so they go with it
+                unused.setParent(self)
+                unused.hide()
         self.stack = QStackedWidget()
         layout.addWidget(self.stack, 1)
-        self.done_button = done = QPushButton(tt("Done"))
+        self.done_button = done = QPushButton(tt("Done"), self)
         done.setStyleSheet(theme.PRIMARY_STYLE)
         done.clicked.connect(self.accept)
         if not bare:
@@ -1788,7 +1789,7 @@ class PopUp(QDialog):
         grip.raise_()
 
     def add_tab(self, key: str, label: str, page: QWidget) -> None:
-        button = QPushButton(tt(label))
+        button = QPushButton(tt(label), self)
         button.setCheckable(True)
         button.setStyleSheet(TAB_STYLE)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
