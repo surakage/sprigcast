@@ -27,9 +27,11 @@ best strike for that matchup, which takes health off by the shared battle sums (
 one less). The lower its health, the better every Basket works, up to twice the chance at a sliver (5%) of health,
 still under the highest catch chance; viewers can never knock it out. About one move in three the wild critter hits
 back, and a partner that runs out of health sits out the rest of that visit. A viewer's partner can go in every 20 s.
-The first viewer of a visit to send a partner in gets 8 s, once the
-move has played, in which only they can throw (others are told to wait; their points come back, Bits Baskets are
-saved). When it's caught, the others whose partners helped are named after the
+The first viewer of a visit to send a partner in gets 8 s from when
+its strike lands in which they throw first. Baskets others throw meanwhile wait in line in the order they came in
+and are thrown, first come first, as soon as that viewer's Basket fails or the 8 s are up (if it's caught first,
+their points come back and Bits Baskets are saved). The health bar shows only once the critter has arrived, and
+drops when a strike lands on the stage, which is also when its words are said. When it's caught, the others whose partners helped are named after the
 caught line and each earn half the catch's Chat Bot Points (helping pays even when someone else's Basket lands).
 A throw works as before and needs no partner. Moves are said in chat only if Say Partner Moves In Chat is on; "worn
 out" is said once.
@@ -186,7 +188,8 @@ WORN_OUT = "{critter} is worn out! Every Basket works twice as well now."
 FIRST_S = 8.0  # (user 2026-12-25 "first attacker gets a few seconds first") after the visit's first partner move
 # lands, only that viewer can throw for this long
 FIRST = "{name}'s {partner} struck first! Only {name} can throw for the next {seconds}s."
-FIRST_WAIT = "{name}, {first} struck first and throws first. You can throw in {seconds}s."
+IN_LINE = "{name}, {first} struck first and throws first. Your {jar} is in line and goes right after."
+IN_LINE_ALREADY = "{name}, your Basket is already in line behind {first}."
 ASSIST = " With help from {helpers}."  # after the caught line: whose partners wore it down (they earn Leaves too)
 ASSIST_SHARE = 0.5  # of the catch's Chat Bot Points, to each viewer whose partner helped
 ASSIST_NAMED = 3
@@ -277,6 +280,27 @@ def level_factor(jar: str, level: int) -> float:
     """What's left of the chance when the critter's level is above what this Basket holds comfortably."""
     over = max(0, int(level) - COMFORT.get(jar, COMFORT["jar"]))
     return max(LEVEL_FLOOR, 1.0 - LEVEL_OFF * over)
+
+
+HEALTH_DROP_S = 0.3  # the bar slides down this long, from the moment a strike lands
+
+
+def health_shown(visit: Any, now: float) -> float:
+    """The health its bar shows at `now`, 0 to 1: a partner's strike takes its health when it lands on the stage,
+    not when it was sent (user 2026-12-25 "when attack the life goes down before being attack")."""
+    if visit is None or visit.health_max <= 0:
+        return 1.0
+    health = float(visit.health)
+    for kind, start, told, _result, _keeper in list(STATE.moves):
+        if kind != "help":
+            continue
+        try:
+            took = int(told.split("|")[3])
+        except (IndexError, ValueError):
+            continue
+        since = now - (start + HELP_HIT_S)
+        health += took * max(0.0, min(1.0, 1 - since / HEALTH_DROP_S))
+    return round(max(0.0, min(1.0, health / visit.health_max)), 3)
 
 
 def worn(visit: Any) -> float:
@@ -478,6 +502,8 @@ class Visit:
     partner_health: dict[str, int] = field(default_factory=dict)  # viewer key -> their partner's health this visit
     helper_names: dict[str, str] = field(default_factory=dict)  # viewer key -> "Fern's Cinderpup"
     first: tuple = ()  # the first to send a partner in: (viewer key, name, until when only they can throw)
+    waiting: list = field(default_factory=list)  # Baskets thrown meanwhile, in the order they came in:
+    # (viewer key, name, Basket, paid, settings, what to do with its result or None)
     out: set[str] = field(default_factory=set)  # viewers whose partner was knocked out: it sits out this visit
     last_help: dict[str, float] = field(default_factory=dict)
     worn_said: bool = False
@@ -641,10 +667,39 @@ def end(settings: dict[str, Any], now: float, status: str = "left", announce: bo
 
 
 def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, paid: bool,
-          rng: random.Random | None = None) -> str:
+          rng: random.Random | None = None, after: Any = None) -> str:
     """One Jar: "caught", "missed" or "fled" when it was thrown, else why not ("none", "too late", "already",
-    "cooldown")."""
-    rng = rng or random
+    "cooldown"), or "queued": the first attacker's few seconds are on, so it waits in line in the order it came in
+    and is thrown when their Basket fails or their time is up (user 2026-12-25 "check whose throw comes in first and
+    que them if the first fails"); `after(result)` is then told how it went (a reward to settle, Bits to keep)."""
+    result = _throw(settings, key, name, jar, now, paid, rng or random, after)
+    visit = STATE.visit
+    if visit is not None and visit.first and visit.first[0] == key and result in ("caught", "missed", "fled"):
+        visit.first = (*visit.first[:2], now)  # they've had their throw: the line moves on
+    if result != "queued":
+        throw_waiting(now, rng)
+    return result
+
+
+def throw_waiting(now: float, rng: random.Random | None = None) -> None:
+    """The Baskets in line are thrown, first come first, once the first attacker's time is over (or the visit is)."""
+    visit = STATE.visit
+    if visit is None or not visit.waiting or (visit.status == "wild" and visit.first and now < visit.first[2]):
+        return
+    waiting, visit.waiting = visit.waiting, []
+    if visit.status == "wild" and now >= visit.ends:
+        visit.ends = now + 0.5  # (they were in line in time: it doesn't wander off under them)
+    for settings, key, name, jar, paid, after in waiting:
+        result = _throw(settings, key, name, jar, now, paid, rng or random, None)
+        if after is not None:
+            try:
+                after(result)
+            except Exception:  # noqa: BLE001 (one viewer's trouble never stops the line)
+                log.warning("critter catch: a Basket in line couldn't be settled", exc_info=True)
+
+
+def _throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, paid: bool,
+           rng: random.Random, after: Any) -> str:
     visit = STATE.visit or STATE.gone
     place = key.partition(":")[0] or "twitch"
     def say(text: str) -> None:  # (user 2026-12-08) answered in the chat it came from
@@ -679,10 +734,12 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
             say(community.words(ALREADY, name=name, critter=critter.name))
         return "already"
     if visit.first and visit.first[0] != key and now < visit.first[2]:  # the first attacker's few seconds
-        if not paid:
-            say(community.words(FIRST_WAIT, name=name, first=visit.first[1],
-                                seconds=max(1, int(visit.first[2] - now + 0.999))))
-        return "first"
+        if any(row[1] == key for row in visit.waiting):
+            say(community.words(IN_LINE_ALREADY, name=name, first=visit.first[1]))
+            return "first"
+        visit.waiting.append((settings, key, name, jar, paid, after))
+        say(community.words(IN_LINE, name=name, first=visit.first[1], jar=JARS.get(jar, JARS["jar"])[0]))
+        return "queued"
     keeper = JOURNAL.keepers.get(key) or {}
     have = _has(keeper.get("v", ""), critter.num) and (not visit.glimmer or _has(keeper.get("g", ""), critter.num))
     levels = bool(settings.get("levels", True)) and visit.level > 0
@@ -809,10 +866,6 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
     visit.helpers[key] = visit.helpers.get(key, 0) + took
     visit.helper_names[key] = f"{name}'s {partner}"
     struck_first = not visit.first
-    if struck_first:  # theirs to throw at first: from now until FIRST_S after the move has played
-        until = now + _move_length("help", "hit back") + FIRST_S
-        visit.first = (key, name, until)
-        visit.ends = max(visit.ends, until)  # (it never wanders off inside their few seconds)
     how = "strong" if times > 1 else "weak" if times < 1 else "hit"
     text = community.words(HELPED, name=name, partner=partner, move=move or "a bump", critter=wild.name,
                            how=HELP_STRONG if times > 1 else HELP_WEAK if times < 1 else "",
@@ -832,10 +885,11 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
             visit.out.add(key)
             how += " out"
             text += community.words(KNOCKED_OUT, partner=partner)
+    lands = now  # when its strike lands on the stage: its words are said then, never before it's seen
     if len(STATE.moves) < HELP_DRAWN:  # drawn while the stage isn't busy: Baskets never wait behind a row of partners
         colour = critter_types.COLORS.get(kind, "#ffffff")
         art = next((c.art for c in village() if c.num == num), "")
-        _queue("help", f"{art}|{int(glimmer)}|{colour}|{took}", how, f"{name}'s {partner}", now=now)
+        lands = _queue("help", f"{art}|{int(glimmer)}|{colour}|{took}", how, f"{name}'s {partner}", now=now) + HELP_HIT_S
     earn = getattr(partners, "earn", None)  # (Fennel) a partner that helps earns experience
     if earn is not None:
         try:
@@ -849,15 +903,19 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
             log.warning("critter catch: a help hook failed", exc_info=True)
     STATE.card = card_now(settings, now)
     is_worn = visit.health <= sliver(visit.health_max)
-    out = done("worn" if is_worn else "helped", text, chat=bool(settings.get("say_helps", False)) or "out" in how)
-    if struck_first:
+    if not quiet and (settings.get("say_helps", False) or "out" in how):
+        _say_later(settings, lands, text, place)
+    if struck_first:  # theirs to throw at first: until FIRST_S after the strike has landed
+        until = lands + FIRST_S
+        visit.first = (key, name, until)
+        visit.ends = max(visit.ends, until)  # (it never wanders off inside their few seconds)
         for where in _places(settings) if STATE.live else ():
-            _say(settings, community.words(FIRST, name=name, partner=partner, seconds=int(FIRST_S)), where)
+            _say_later(settings, lands, community.words(FIRST, name=name, partner=partner, seconds=int(FIRST_S)), where)
     if is_worn and not visit.worn_said:
         visit.worn_said = True
         for where in _places(settings) if STATE.live else ():
-            _say(settings, community.words(WORN_OUT, critter=wild.name), where)
-    return out
+            _say_later(settings, lands, community.words(WORN_OUT, critter=wild.name), where)
+    return ("worn" if is_worn else "helped"), text
 
 
 HELP_SAYS = {"helped": "{partner} struck! It's at {health}% health.", "worn": "It's worn out! Baskets work twice as well.",
@@ -884,7 +942,8 @@ EXTENSION_SAYS = {"caught": "You caught it! It's in your Field Journal.", "misse
                   "too late": "Too late, it wandered off.", "in a basket": "It's in a Basket right now. Wait a moment.",
                   "already": "You caught this one already.", "have it": "It's already in your Field Journal.",
                   "cooldown": "Your arm needs a rest. Try again in a few seconds.",
-                  "first": "Someone's partner struck first. Throw in a few seconds."}
+                  "first": "Your Basket is already in line.",
+                  "queued": "You're in line. Your Basket goes right after theirs."}
 
 
 EXTENSION_BITS = (25, 50, 100, 250, 500)  # the extension's catch-<n> products in the developer console
@@ -906,7 +965,15 @@ def extension_throw(settings: dict[str, Any], key: str, name: str, now: float | 
         return "Throw a Basket with Bits here, or redeem one with channel points under the chat."
     jar = str(settings.get("extension_jar") or "honey")
     jar = jar if jar in JARS else "jar"
-    result = throw({**settings, "catch_again": True}, key, name, jar, now, paid=True)
+    def kept(result: str) -> None:  # its turn came: Bits for a Basket that still couldn't go are never lost
+        if result not in ("caught", "missed", "fled") and bits > 0:
+            acorn_extras.pouch_add(key, SAVED_ITEM, 1, name)
+        elif result in ("caught", "missed", "fled") and bits <= 0:
+            acorn_extras.pouch_take(key, SAVED_ITEM)
+
+    result = throw({**settings, "catch_again": True}, key, name, jar, now, paid=True, after=kept)
+    if result == "queued":
+        return EXTENSION_SAYS["queued"]
     if result in NO_THROW:
         if bits > 0:
             acorn_extras.pouch_add(key, SAVED_ITEM, 1, name)
@@ -968,20 +1035,29 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
         return why
     name = event.user or "Someone"
     key = f"{event.platform}:{event.user_id or name.lower()}"
-    result = throw(settings, key, name, jar, time.monotonic() if now is None else now, paid=True)
-    thrown = result in ("caught", "missed", "fled")
-    own[jar].settle(event.ref, thrown)
-    if not thrown:
-        here = STATE.visit or STATE.gone
-        named = here.critter.name if here else "it"
-        reason = {"already": "you caught it already",
-                  "too late": f"too late, {named} already wandered off",
-                  "in a basket": f"{named} is in a Basket right now",
-                  "have it": f"{named} is already in your Field Journal",
-                  "first": "someone's partner struck first and they throw first, so try again in a few seconds"
-                  }.get(result, "no critter is here right now")
-        _say(settings, community.words(REFUNDED, name=name, jar=JARS[jar][0], reason=reason), event.platform)
+    def settle(result: str) -> None:  # the reward is kept when its Basket was thrown, given back when not
+        thrown = result in ("caught", "missed", "fled")
+        own[jar].settle(event.ref, thrown)
+        if not thrown:
+            _refund_line(settings, result, name, jar, event.platform)
+
+    result = throw(settings, key, name, jar, time.monotonic() if now is None else now, paid=True, after=settle)
+    if result != "queued":  # (in line: settled when its turn comes)
+        settle(result)
     return result
+
+
+def _refund_line(settings: dict[str, Any], result: str, name: str, jar: str, place: str) -> None:
+    """A reward's Basket that wasn't thrown: the viewer is told why their points came back."""
+    here = STATE.visit or STATE.gone
+    named = here.critter.name if here else "it"
+    reason = {"already": "you caught it already",
+              "too late": f"too late, {named} already wandered off",
+              "in a basket": f"{named} is in a Basket right now",
+              "have it": f"{named} is already in your Field Journal",
+              "first": "your other Basket is already in line"
+              }.get(result, "no critter is here right now")
+    _say(settings, community.words(REFUNDED, name=name, jar=JARS[jar][0], reason=reason), place)
 
 
 def live(on: bool, settings: dict[str, Any], now: float) -> None:
@@ -1152,6 +1228,7 @@ def tick(settings: dict[str, Any], now: float) -> None:
     say_due(settings, now)
     if not busy(now):  # a look changed halfway through a move left a gap before the next one
         STATE.look = _look(settings)
+    throw_waiting(now)  # the first attacker's time is up: the Baskets in line go, first come first
     visit = STATE.visit
     if visit is not None and visit.status == "wild" and now >= visit.ends and not throw_playing(now):
         end(settings, now)  # (user 2026-12-19) a Jar thrown just before time's up plays out before it runs off
@@ -1218,7 +1295,8 @@ def card_now(settings: dict[str, Any], now: float) -> tuple:
     chip = f"{'Glimmer' if visit.glimmer else critter.rarity.title()} · {critter.type}{_lv(settings, visit, ' · ')}"
     more = ()
     if visit.health_max > 0 and settings.get("partner_help", True):  # its health (0..1), whether it was hit, its types
-        more = (round(visit.health / visit.health_max, 3), bool(visit.helpers), critter_types.types_of(critter.type))
+        shown = health_shown(visit, now)
+        more = (shown, shown < 1.0, critter_types.types_of(critter.type))
     if visit.status == "wild":
         share = max(0.0, min(1.0, (visit.ends - now) / STAY_S[critter.rarity]))
         return (critter.art, visit.glimmer, name, chip, critter.rarity, round(share, 2), True, *more)
@@ -1475,7 +1553,6 @@ class _Pose:
         self.rings: list = []  # a strike landing: (x, y, 0..1, colour)
         self.number: tuple | None = None  # the health a strike took: (text, 0..1)
         self.health = 0.0  # the health bar's opacity
-        self.health_more = 0.0  # health still shown that a strike on its way is about to take (share)
 
 
 def _spot(card: tuple) -> tuple[float, float, float, float]:
@@ -1544,6 +1621,15 @@ def _scurry(pose: _Pose, t: float, turns: bool = False) -> None:
 
 
 def _pose(card: tuple, move: tuple, look: str = "critter", now: float = 0.0) -> _Pose:
+    """One frame: where everything is. Its health bar comes and goes with the name plate (Name and Timer: never
+    before the critter has arrived; user 2026-12-25 "the life shows before its spawn")."""
+    pose = _pose_of(card, move, look, now)
+    if look == "card" and not (move and move[0] == "help"):
+        pose.health = pose.plate
+    return pose
+
+
+def _pose_of(card: tuple, move: tuple, look: str = "critter", now: float = 0.0) -> _Pose:
     pose = _Pose()
     here = card[6] if len(card) > 6 else True
     pose.shown = here
@@ -1607,10 +1693,10 @@ def _pose(card: tuple, move: tuple, look: str = "critter", now: float = 0.0) -> 
 
 
 def _help_pose(pose: _Pose, card: tuple, at: float, told: str, result: str, keeper: str) -> None:
-    """One frame of a partner's move (HELP_*): `told` is "art|glimmer|colour|health taken|share taken"."""
+    """One frame of a partner's move (HELP_*): `told` is "art|glimmer|colour|health taken"."""
     import math
 
-    art, glimmer, colour, took, share = (told.split("|") + ["", "0", "#ffffff", "0", "0"])[:5]
+    art, glimmer, colour, took = (told.split("|") + ["", "0", "#ffffff", "0"])[:4]
     cx, ground, top, _hover = _spot(card)
     pose.shown, pose.shadow = True, 1.0
     pose.keeper = keeper
@@ -1627,10 +1713,6 @@ def _help_pose(pose: _Pose, card: tuple, at: float, told: str, result: str, keep
         x = PARTNER_X + math.sin(math.pi * t / HELP_STRIKE_S) * ART * 0.22
         act = ("call", _film_at(t, HELP_STRIKE_S, 0, 8))
     since = at - HELP_HIT_S
-    try:
-        pose.health_more = float(share) if since < 0 else float(share) * max(0.0, 1 - since / 0.3)
-    except ValueError:
-        pose.health_more = 0.0
     if 0 <= since < HELP_FLINCH_S:  # the strike lands: the wild one flinches, a burst in the move's colour
         knock = ART * 0.06 * (1 - since / HELP_FLINCH_S)
         pose.act, pose.critter = ("alarm", _film_at(since, HELP_FLINCH_S, 0, 7)), (knock, 0.0, 1.0, 1.0, 0.0, 1.0)
@@ -2098,7 +2180,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
     lift = health_h + ART * 0.03 if health_h else 0.0  # ...and the name plate above that
     if health_h and pose.health > 0.01:
         _draw_health(p, min(cx, W - ART / 2), min(TALL - ART * 0.98 + lift, top - ART * 0.02) - health_h, health_h,
-                     min(1.0, float(card[7]) + pose.health_more), card[9] if len(card) > 9 else (), pose.health)
+                     min(1.0, float(card[7])), card[9] if len(card) > 9 else (), pose.health)
     # The name plate above the critter (Name and Timer): its name, a chip (rarity and type), the time left
     plate_left = float(W)  # a partner's pill keeps to the left of the name plate
     if pose.plate > 0.01:
@@ -2688,6 +2770,9 @@ class CritterCatchSource(Source):
     def video_frame(self) -> np.ndarray | None:
         card = self._trial.now() or STATE.card
         visit = STATE.visit
+        if len(card) > 9 and card is STATE.card and visit is not None:  # its health as of this very frame
+            shown = health_shown(visit, time.monotonic())
+            card = (*card[:7], shown, shown < 1.0 or bool(card[8]), *card[9:])
         self.status = community.taken_words(r.title for r in REWARDS.values()) or (
             f"{visit.critter.name} is here" if visit is not None and visit.status == "wild"
             else "paused" if STATE.paused else "waiting")
