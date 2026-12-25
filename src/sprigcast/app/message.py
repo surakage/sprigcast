@@ -60,13 +60,12 @@ class MessageCard(CardDialog):
         from sprigcast.app import notice
 
         self.mark = notice.disc({"ask": "ask", "warn": "warn", "bad": "bad"}.get(kind, "info"), 28)
-        top = QHBoxLayout()
-        top.setSpacing(12)
-        index = self.body.indexOf(self.heading)
-        self.body.removeWidget(self.heading)
-        top.addWidget(self.mark, 0, Qt.AlignmentFlag.AlignTop)
-        top.addWidget(self.heading, 1)
-        self.body.insertLayout(max(0, index), top)
+        # (0.8 flat, Petal set 15 "a yes or no pop-up") the disc and title in the head bar over a hairline, the
+        # words on the pop-up, the buttons in the foot bar over another; no drawn shadow
+        self.flat_shell(None)
+        self.heading.setWordWrap(True)
+        self._head.layout().insertWidget(0, self.mark, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._head.setVisible(not plain_title)
         self.heading.setVisible(not plain_title)
         self.mark.setVisible(not plain_title)
         self.label = QLabel(tr(text))
@@ -80,8 +79,16 @@ class MessageCard(CardDialog):
         self._row = QHBoxLayout()
         self._row.setSpacing(8)
         self._row.addStretch(1)
-        self.body.addSpacing(4)
-        self.body.addLayout(self._row)
+        bar = QWidget()
+        bar.setObjectName("popCardButtons")
+        bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        bar.setStyleSheet(f"#popCardButtons {{ background: transparent; border: none;"
+                          f" border-top: 1px solid {theme.PANE_LINE}; }}")
+        self._row.setContentsMargins(24, 12, 20, 14)
+        bar.setLayout(self._row)
+        self._card.layout().addWidget(bar)
+        self._scroll.below.append((bar, 0))
+        self.button_row = self._row
 
     def add_widget(self, widget: QWidget) -> None:
         """Something between the message and the buttons, such as a tick box."""

@@ -76,7 +76,7 @@ class ScreenRecordBar(QWidget):
         outer.setSpacing(8)
         bar = QFrame()
         bar.setObjectName("screenBar")
-        bar.setStyleSheet(f"#screenBar {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE};"
+        bar.setStyleSheet(f"#screenBar {{ background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
                           " border-radius: 22px; }")
         row = QHBoxLayout(bar)
         row.setContentsMargins(12, 7, 7, 7)
@@ -92,6 +92,10 @@ class ScreenRecordBar(QWidget):
         self.time.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 900; font-size: 15px; background: transparent;")
         self.time.setMinimumWidth(self.time.fontMetrics().horizontalAdvance("00:00") + 4)
         row.addWidget(self.time)
+        rule = QFrame()  # (0.8 flat, Petal set 15) a hairline between the clock and the mic
+        rule.setFixedSize(1, 22)
+        rule.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        row.addWidget(rule)
         self.mic_icon = QLabel()
         self.mic_icon.setStyleSheet("background: transparent;")
         row.addWidget(self.mic_icon)
@@ -101,28 +105,33 @@ class ScreenRecordBar(QWidget):
         row.addWidget(self.mic)
         self.pause = QPushButton()
         self.pause.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.pause.setStyleSheet(theme.button_style(16, "6px 16px") + f"QPushButton {{ background: {PAUSE_AMBER};"
-                                 f" color: #1d1a0e; border-color: {PAUSE_AMBER}; font-weight: 900; }}"
+        self.pause.setStyleSheet(theme.button_style(16, "6px 16px") + theme.raise_up(
+                                 f"QPushButton {{ background: {theme.lit_fill(PAUSE_AMBER)};"
+                                 f" color: #1d1a0e; border: 1px solid {theme.shade(PAUSE_AMBER, -0.25)}; font-weight: 900; }}")
                                  # (Lichen, 0.7-3) on hover the theme's own fill took the amber away and the dark
                                  # words went unreadable: a lighter amber, the same dark words
-                                 f"QPushButton:hover {{ background: {PAUSE_HOVER}; color: #1d1a0e;"
-                                 f" border-color: {PAUSE_HOVER}; }}")
+                                 + f"QPushButton:hover {{ background: {theme.lit_fill(PAUSE_HOVER)}; color: #1d1a0e; }}"
+                                 f"QPushButton:pressed {{ background: {PAUSE_AMBER}; }}")
         self.pause.clicked.connect(lambda: self.window_.pause_recording(None))
         row.addWidget(self.pause)
         self.stop = QPushButton(tt("Stop"))
         self.stop.setIcon(icons.icon("pack:stop", "#ffffff", 14))
         self.stop.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.stop.setStyleSheet(theme.button_style(16, "6px 16px") + f"QPushButton {{ background: {theme.CLOSE_RED};"
-                                f" color: #ffffff; border-color: {theme.CLOSE_RED}; font-weight: 900; }}"
-                                f"QPushButton:hover {{ background: {theme.CLOSE_RED}; color: #ffffff; }}")
+        self.stop.setStyleSheet(theme.button_style(16, "6px 16px") + theme.raise_up(
+                                f"QPushButton {{ background: {theme.lit_fill(theme.CLOSE_RED)};"
+                                f" color: #ffffff; border: 1px solid {theme.shade(theme.CLOSE_RED, -0.25)};"
+                                " font-weight: 900; }")
+                                + f"QPushButton:hover {{ background: {theme.lit_fill(theme.shade(theme.CLOSE_RED, 0.08))};"
+                                " color: #ffffff; }"
+                                f"QPushButton:pressed {{ background: {theme.CLOSE_RED}; }}")
         self.stop.setToolTip(tr("Stops and saves it"))
         self.stop.clicked.connect(lambda: self.window_._record_my_screen_clicked())
         row.addWidget(self.stop)
         outer.addWidget(bar, 0, Qt.AlignmentFlag.AlignHCenter)
         self.hint = QLabel(tr("This Bar Is Never in the Recording · Drag It Anywhere") if self.floating else
                            tr("Drag It Anywhere · It Shows in the Recording When SprigCast Is on That Screen"))
-        self.hint.setStyleSheet(f"QLabel {{ background: {theme.PANEL}; color: {theme.TEXT_BRIGHT}; font-weight: 700;"
-                                f" font-size: 12px; border: 1px solid {theme.CARD_EDGE}; border-radius: 10px;"
+        self.hint.setStyleSheet(f"QLabel {{ background: {theme.PANE_FILL}; color: {theme.TEXT_BRIGHT}; font-weight: 700;"
+                                f" font-size: 12px; border: 1px solid {theme.PANE_LINE}; border-radius: 10px;"
                                 " padding: 4px 12px; }")
         outer.addWidget(self.hint, 0, Qt.AlignmentFlag.AlignHCenter)
         if self.floating:
