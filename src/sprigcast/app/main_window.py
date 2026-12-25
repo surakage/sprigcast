@@ -3406,11 +3406,18 @@ class MainWindow(QMainWindow):
         self.spin: dict[str, QDoubleSpinBox] = {}
 
         # (user 2026-12-08) each box snug to the most it can hold: X/Y and W/H four digits, Turn -360.0°
-        widest = {"x": "-0000", "y": "-0000", "w": "0000", "h": "0000", "rotation": "-360.0°"}
+        # (Petal) X, Y, W, H and Turn the same width, so the boxes stand in two even columns
+        widest = {"x": "-0000", "y": "-0000", "w": "-0000", "h": "-0000", "rotation": "-0000"}
+        from PySide6.QtGui import QFont
+
+        letters = QFont(self.font())
+        letters.setWeight(QFont.Weight.DemiBold)
+        letter_w = max(QFontMetrics(letters).horizontalAdvance(tr(k)) for k in ("X", "Y", "W", "H")) + 2
 
         def field(key: str, label: str, low: float, high: float, decimals: int = 0, suffix: str = "") -> NumberField:
             made = NumberField(label, low, high, decimals, suffix,
-                               lambda value, k=key: self._on_transform_edited(k, value), label_width=0,
+                               lambda value, k=key: self._on_transform_edited(k, value),
+                               label_width=letter_w if key in ("x", "y", "w", "h") else 0,
                                widest=widest.get(key, ""))
             self.spin[key] = made.box
             return made
@@ -7360,7 +7367,11 @@ class MainWindow(QMainWindow):
             return
         there = twin is not None and any(i.source == item.source for i in twin.items)
         name = other.capitalize()
-        self.prop_also.setText(tr("Also in {shape}", shape=name) if there else tr("Only Here"))
+        words = tr("Also in {shape}", shape=name) if there else tr("Only Here")
+        # (Petal) the 12 px every drop-down has: with its menu in the window, Qt drops this button's own left
+        # padding, so an em space stands in for it; the name read out stays the plain words
+        self.prop_also.setText("\u2003" + words)
+        self.prop_also.setAccessibleName(words)
         self.prop_also.setToolTip(tr("Whether this leaf shows in the {shape} shape too", shape=name) if twin is not None
                                   else tr("Link this to a {shape} one first (Link, over the canvas)", shape=name))
         self.prop_name_row.refit()
