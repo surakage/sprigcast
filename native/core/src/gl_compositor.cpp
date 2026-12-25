@@ -1065,6 +1065,7 @@ struct Renderer {
             if (kept != comp.parts.end() && when != comp.part_frame.end() && kept->second.width() == part.width &&
                 kept->second.height() == part.height &&
                 sc::part_still(snap, id, comp.changed_at, comp.all_changed_at, when->second, comp.frame)) {
+                comp.part_used[id] = seconds_steady();
                 done.insert(id);
                 return SC_OK;
             }
@@ -1083,6 +1084,7 @@ struct Renderer {
         draw_scene(part, t.fbo, t.width(), t.height());
         face_parent = face_was;
         if (comp.frame) comp.part_frame[id] = comp.frame;
+        comp.part_used[id] = seconds_steady();
         done.insert(id);
         return SC_OK;
     }
@@ -1227,6 +1229,15 @@ sc_device::~sc_device() {
     }
 }
 
+void sc::gl::let_go_unused(sc_device &dev) {
+    const double now = seconds_steady();
+    if (now - dev.comp.unused_checked < 1.0) return;
+    dev.comp.unused_checked = now;
+    for (auto it = dev.comp.shaded.begin(); it != dev.comp.shaded.end();)
+        it = now - it->second.used >= SHADED_KEPT_S ? dev.comp.shaded.erase(it) : std::next(it);
+    sc::parts_rest(dev.comp, now);
+}
+
 int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene_id, double time,
                          sc::CanvasDrawn *last) {
     const sc::CanvasDrawn was = last ? *last : sc::CanvasDrawn();
@@ -1243,8 +1254,6 @@ int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint
     }
     person_rest(dev);   // the Background filter's person finder, once no picture has used it for a while
     face_art_rest(dev, seconds_steady());
-    for (auto it = dev.comp.shaded.begin(); it != dev.comp.shaded.end();)  // as compositor.cpp trim_staging
-        it = seconds_steady() - it->second.used >= SHADED_KEPT_S ? dev.comp.shaded.erase(it) : std::next(it);
     face_collect(dev);  // the face finder's copies the card has finished, before drawing new ones
     set_compositor_state(dev);
     Renderer r(dev, *snap, time);
