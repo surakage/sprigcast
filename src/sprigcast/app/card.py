@@ -145,6 +145,9 @@ class _FlatBarPainter(QObject):
             title = getattr(frame, "flat_title", None)
             if title is not None and title.isVisible():
                 bottom = title.geometry().bottom() + 10
+                row = getattr(frame, "flat_row", None)
+                if row is not None:
+                    bottom = max(bottom, row.geometry().bottom() + 6)
                 p = QPainter(frame)
                 p.fillRect(0, 0, frame.width(), bottom, QColor(theme.PANE_TITLE))
                 p.setPen(QColor(theme.PANE_LINE))
@@ -170,6 +173,11 @@ def flatten_section(frame: QFrame, line_on_top: bool = True, edge: bool = False)
     frame.setStyleSheet(f"#{frame.objectName() or SECTION_NAME} {{ background: transparent; border: none; }}")
     box = frame.layout()
     title = box.itemAt(0).widget() if box.count() else None
+    first = box.itemAt(0).layout() if box.count() else None
+    if title is None and first is not None and first.count() and isinstance(first.itemAt(0).widget(), _Label):
+        # (Hemlock 12-25) a title row: the title with a button beside it (Your AI's Setup Guide) rides in the bar
+        title = first.itemAt(0).widget()
+        frame.flat_row = first
     if isinstance(title, _Label) and title.objectName() == "sectionTitle":
         title.setStyleSheet(title.styleSheet() + f" font-size: {theme.SECTION_TITLE_PX - 1}px;"
                             + (" padding-left: 20px; padding-right: 20px;" if edge else ""))
@@ -529,7 +537,7 @@ class FitScroll(QScrollArea):
         self._refit_queued = False
         if self.widget() is None:
             return
-        fits = self._need() <= self._room()
+        fits = not self.hosted and self._need() <= self._room()
         want = Qt.ScrollBarPolicy.ScrollBarAlwaysOff if fits else Qt.ScrollBarPolicy.ScrollBarAsNeeded
         if self.verticalScrollBarPolicy() != want:
             self.setVerticalScrollBarPolicy(want)
@@ -555,7 +563,11 @@ class FitScroll(QScrollArea):
             return super().sizeHint()
         return QSize(inner.sizeHint().width(), max(60, min(self._need(), self._room())))
 
+    hosted = False  # (One Chat) inside another window's page: it scrolls in whatever room the page gives it
+
     def minimumSizeHint(self) -> QSize:  # noqa: N802
+        if self.hosted:  # (Hemlock 12-25) asking for all of it made the Chat window taller than the screen
+            return QSize(super().minimumSizeHint().width(), 60)
         return self.sizeHint()
 
 

@@ -803,8 +803,10 @@ class GardenCheckPage(QWidget):
             need = layout.totalHeightForWidth(page.width()) if layout.hasHeightForWidth() else -1
             need = max(need, layout.totalMinimumSize().height())
             short = need - page.height()
-            if short > 0:
-                window.resize(window.width(), window.height() + short)
+            # (Hemlock 12-25) opened on Last streams at 1024 x 768 it kept a narrower size and Done was cut at the right
+            wide = max(window.width(), window.minimumSizeHint().width())
+            if short > 0 or wide > window.width():
+                window.resize(wide, window.height() + max(0, short))
                 from sprigcast.app.card import keep_on_screen
 
                 keep_on_screen(window)
