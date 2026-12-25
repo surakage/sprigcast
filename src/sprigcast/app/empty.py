@@ -217,8 +217,9 @@ class EmptyState(QWidget):
     """The napping sloth, a short line, and an optional button for the first thing to do."""
 
     def __init__(self, text: str, action: str | None = None, on_action: Callable[[], None] | None = None,
-                 scale: float = 1.0, parent: QWidget | None = None, green: bool = False):
-        """green: the button is the green Add pill (Add is green, Petal 2026-12-23), not a link."""
+                 scale: float = 1.0, parent: QWidget | None = None, green: bool = False, title: str = ""):
+        """green: the button is the green Add pill (Add is green, Petal 2026-12-23), not a link. title: (0.8 flat,
+        Petal set 15 "an empty pane") a short bold name over the line ("No Sounds Yet")."""
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         col = QVBoxLayout(self)
@@ -226,6 +227,14 @@ class EmptyState(QWidget):
         col.setSpacing(14)
         self.sloth = NappingSloth(scale)
         col.addWidget(self.sloth, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.title = QLabel(tt(title) if title else "")
+        self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.title.setWordWrap(True)
+        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-size: 16px;"
+                                 " font-weight: 800;")
+        self.title.setVisible(bool(title))
+        col.addWidget(self.title)
+        col.addSpacing(-8)  # the name and its line read as one
         self.label = QLabel(tr(text))
         self.label.setWordWrap(True)
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -245,6 +254,10 @@ class EmptyState(QWidget):
             self.button.clicked.connect(on_action)
             col.addWidget(self.button, 0, Qt.AlignmentFlag.AlignHCenter)
         self.setMinimumHeight(self.sizeHint().height())  # never squeezed so the picture overlaps the words
+
+    def set_title(self, title: str) -> None:
+        self.title.setText(title)
+        self.title.setVisible(bool(title))
 
     def set_text(self, text: str, action: str | None = None) -> None:
         """action: the button's new words (Add a Sprig / Add a Leaf)."""

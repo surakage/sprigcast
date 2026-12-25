@@ -38,7 +38,7 @@ log = logging.getLogger(__name__)
 ADDED = "voices/added"  # QSettings: the ids of the voices in Your Voices, as JSON
 MINE = "voices/mine"  # QSettings: Make a Voice's recipe, as JSON
 TRY_S = 8.0
-PICK = "sleepy_sloth"  # Slothbloom Pick
+PICK = "sleepy_sloth"  # SlothBloom Pick
 TILE = 44
 CELL_MIN = 250  # a cell is never narrower: fewer columns instead
 OWN = "voice"  # the filter kind
@@ -605,7 +605,7 @@ class VoicesWindow(RailWindow):
 
 
 class _Cell:
-    """One voice in the store: its tile, name, group and line, with Try and Add. big: the Slothbloom Pick's band."""
+    """One voice in the store: its tile, name, group and line, with Try and Add. big: the SlothBloom Pick's band."""
 
     def __init__(self, window: VoicesWindow, voice: voices.Voice, frame: QFrame, big: bool = False):
         self.window, self.voice, self.frame = window, voice, frame
@@ -625,7 +625,7 @@ class _Cell:
             row.addWidget(tile(voice, 56))
             words = QVBoxLayout()
             words.setSpacing(1)
-            words.addWidget(_label(tr("Slothbloom Pick"), "voiceEyebrow"))
+            words.addWidget(_label(tr("SlothBloom Pick"), "voiceEyebrow"))
             words.addWidget(name)
             words.addWidget(blurb)
             row.addLayout(words, 1)

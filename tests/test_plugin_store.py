@@ -357,3 +357,13 @@ def test_shipped_store_folder_is_read_once_a_run(monkeypatch):
     real = plugin_store.read_header
     monkeypatch.setattr(plugin_store, "read_header", lambda path: reads.append(path) or real(path))
     assert plugin_store.catalog() and reads == []
+
+
+def test_every_store_file_has_a_header_the_store_can_read():
+    """(Thyme 2026-12-25) Lucky Leaf Wheel's header named its title through a variable, so the store couldn't read it
+    and the plugin never showed in the Plugin store. Every file in the store folder must have a plain PLUGIN header."""
+    from sprigcast import plugin_store
+
+    unread = [p.name for p in sorted(plugin_store.STORE_DIR.glob("*.py"))
+              if not p.name.startswith("_") and plugin_store.read_header(p) is None]
+    assert unread == []

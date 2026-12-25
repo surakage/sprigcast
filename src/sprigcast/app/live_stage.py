@@ -144,6 +144,7 @@ class Switch(QCheckBox):
     when off."""
 
     W, H = 40, 22
+    _x = 0  # where the track starts (LabeledSwitch with its words first puts it at the right)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -155,6 +156,7 @@ class Switch(QCheckBox):
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.translate(self._x, 0)
         p.setPen(Qt.PenStyle.NoPen)
         on = self.isChecked()
         track = QColor(theme.ACCENT if on else theme.EDGE_STRONG)
@@ -181,8 +183,9 @@ class LabeledSwitch(Switch):
 
     GAP = 10
 
-    def __init__(self, text: str, parent: QWidget | None = None):
+    def __init__(self, text: str, parent: QWidget | None = None, words_first: bool = False):
         super().__init__(parent)
+        self.words_first = words_first  # (0.8 flat, Petal set 10) "Hide Picture [switch]": the words, then the switch
         self.setText(text)
 
     def setText(self, text: str) -> None:  # noqa: N802
@@ -190,13 +193,15 @@ class LabeledSwitch(Switch):
         from PySide6.QtGui import QFontMetrics
 
         self.setFixedSize(self.W + self.GAP + QFontMetrics(self.font()).horizontalAdvance(text) + 4, self.H)
+        self._x = self.width() - self.W if getattr(self, "words_first", False) else 0
 
     def paintEvent(self, event) -> None:  # noqa: N802
         super().paintEvent(event)
         p = QPainter(self)
         p.setPen(QColor(theme.TEXT_BRIGHT if self.isEnabled() else theme.MUTED))
-        p.drawText(QRectF(self.W + self.GAP, 0, self.width() - self.W - self.GAP, self.H),
-                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
+        words = (QRectF(0, 0, self.width() - self.W - self.GAP, self.H) if self.words_first
+                 else QRectF(self.W + self.GAP, 0, self.width() - self.W - self.GAP, self.H))
+        p.drawText(words, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
         p.end()
 
 

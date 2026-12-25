@@ -253,9 +253,12 @@ class WebPageDialog(CardDialog):
         from sprigcast.app.card import section_title
         from sprigcast.app.segmented import room_for_bold, segmented_style
 
-        self.add_close(*title_icon("browser"))
+        self.flat = not settings.get("phone")  # (0.8 flat, Petal set 11) the one leaf shape
+        if not self.flat:
+            self.add_close(*title_icon("browser"))
         s = {**DEFAULTS, **settings}
         self.switches: dict[str, Switch] = {}
+        self.switch_names: dict[str, QLabel] = {}
 
         # (V1 mockup 48) Source: Interact and Reload as round icons by the title, Link | File on This PC as one pill.
         where, box = _section()
@@ -498,9 +501,15 @@ class WebPageDialog(CardDialog):
         self.body.addWidget(css_card)
         self._show_css(self.css.toPlainText().strip() not in ("", DEFAULT_CSS))
 
+        if self.flat:
+            self._flat_leaf(top, where, preview_card, (look, how, style, css_card))
+            self.body.removeWidget(sound_card)  # (its pick is the Sound row now)
+            sound_card.hide()
         yes = self.add_buttons(tr(primary))
         self.yes = yes
-        if self.wide:
+        if self.flat:
+            self.foot_edge(16)
+        elif self.wide:
             self._two_columns((where, look, preview_card), (sound_card, how, style, css_card))
         # Smart links fill in a NEW page only, and only what the streamer hasn't changed by hand since.
         self.suggested_name = ""
@@ -574,6 +583,48 @@ class WebPageDialog(CardDialog):
         self.switches[key] = switch
         return switch
 
+    def _flat_leaf(self, top: QHBoxLayout, where: QFrame, preview_card: QFrame, folded: tuple) -> None:
+        """From, the link (or file), Sound and See-Through as the everyday rows; Display, Behavior, the other
+        Style switches and Custom CSS under More, nothing removed. Interact and Reload ride in the title bar."""
+        from sprigcast.app.leaf_shell import LeafShell, leaf_name
+
+        shell = LeafShell(self, "browser")
+        self.heading.setText(tt("Web Page"))
+        for button in (getattr(self, "interact_button", None), getattr(self, "reload_button", None)):
+            if button is not None:
+                self._head.layout().addWidget(button)
+        shell.row(tt("From"), self.link_tab.parentWidget())
+        page = QWidget()
+        both = QHBoxLayout(page)
+        both.setContentsMargins(0, 0, 0, 0)
+        both.addWidget(self.url)
+        both.addWidget(self.file_box)
+        page.setMinimumWidth(280)
+        line = shell.row(tt("Link"), page)
+        self._where_name = line.layout().itemAt(0).widget()
+        self.link_tab.toggled.connect(lambda on: self._where_name.setText(tt("Link") if on else tt("File")))
+        self._where_name.setText(tt("Link") if self.link_tab.isChecked() else tt("File"))
+        shell.note(self.kind_note)
+        shell.row(tt("Sound"), next(iter(self.sound_tabs.values())).parentWidget())
+        shell.note(self.sound_note)
+        self.switch_names["see_through"].hide()
+        clear = shell.row(tt("See-through background"), self.switches["see_through"])
+        clear.setToolTip(self.switches["see_through"].toolTip())
+        self.body.removeWidget(where)
+        where.hide()
+        self.body.removeWidget(preview_card)
+        preview_card.hide()
+        self.preview.setFixedHeight(104)
+        shell.picture(self.preview)
+        more = shell.more_layout()
+        for frame in folded:
+            self.body.removeWidget(frame)
+            frame.setStyleSheet(f"#{frame.objectName()} {{ background: transparent; border: none; }}")
+            frame.layout().setContentsMargins(0, 0, 0, 0)
+            more.addWidget(frame)
+        shell.name(leaf_name() or tt("Web Page"))
+        shell.finish(["Size", "Frame Rate", "Zoom", "Sleep", "Reload", "Style", "Custom CSS"])
+
     def _switch_row(self, box: QVBoxLayout, key: str, on: bool, title: str, note: str) -> None:
         """(mockup 48) the name left, the switch right; what it does on hover."""
         row = QHBoxLayout()
@@ -586,6 +637,7 @@ class WebPageDialog(CardDialog):
         row.addWidget(name, 1)
         row.addWidget(switch)
         box.addLayout(row)
+        self.switch_names[key] = name
 
     def _interact(self, on_interact: Callable[[QWidget], Any]) -> None:
         window = on_interact(self)

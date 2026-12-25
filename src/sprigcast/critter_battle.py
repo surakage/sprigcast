@@ -1,0 +1,131 @@
+"""Village Critter battle data: each critter's stats, the moves it learns and at which level, and the plain math a
+fight or a catch needs (user 2026-12-25: "have level n other things in play, moveset ... a true partner critter",
+"create moveset for each along with there type moves, n the level they can learn them").
+
+The data is two files beside village.json, shared with the guide website: moves.json (every move) and battle.json
+(per critter: base Health, Power, Guard, Speed, and [level, move] in the order it learns them). This module reads
+them and does the sums. It changes no game by itself: Chat Walkers and Critter Catch call it when they use it.
+
+No Qt, no pictures, no clock: numbers in, numbers out.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from sprigcast import critter_types
+
+STATS = ("Health", "Power", "Guard", "Speed")
+KNOWS = 4  # the newest moves it has reached
+OWN_TYPE_TIMES = 1.2  # a move of the critter's own type
+LUCK = 0.35  # a hit lands this much harder or softer at most
+LUCKY_ODDS, LUCKY_TIMES = 1 / 6, 1.75  # a lucky hit: how often, and how much harder
+POWER_CURVE = 0.3  # how much Power over Guard counts
+
+_MOVES: dict[str, dict[str, Any]] = {}
+_CRITTERS: dict[int, dict[str, Any]] = {}
+
+
+def _read() -> None:
+    if _MOVES:
+        return
+    folder = critter_types.FOLDER
+    for move in json.loads((folder / "moves.json").read_text("utf-8"))["moves"]:
+        _MOVES[move["name"]] = move
+    for num, row in json.loads((folder / "battle.json").read_text("utf-8"))["critters"].items():
+        _CRITTERS[int(num)] = row
+
+
+def moves() -> dict[str, dict[str, Any]]:
+    """Every move by name: {"name", "type", "kind", "power", "plays", "about"}."""
+    _read()
+    return _MOVES
+
+
+def learns(num: int) -> list[tuple[int, str]]:
+    """(level, move) for everything this critter learns, lowest level first."""
+    _read()
+    return [(int(level), str(name)) for level, name in (_CRITTERS.get(int(num)) or {}).get("moves", ())]
+
+
+def moves_at(num: int, level: int) -> list[str]:
+    """The moves it knows at this level: the newest KNOWS it has reached, oldest first. It always keeps one strike."""
+    reached = [name for at, name in learns(num) if at <= max(1, int(level))]
+    known = reached[-KNOWS:]
+    if known and not any(_MOVES[name]["kind"] == "strike" for name in known):
+        strikes = [name for name in reached if _MOVES[name]["kind"] == "strike"]
+        known = [strikes[-1], *known[1:]] if strikes else known
+    return known
+
+
+def base_stats(num: int) -> tuple[int, int, int, int]:
+    """Health, Power, Guard, Speed as battle.json gives them (a critter not there: a plain 60 each)."""
+    _read()
+    got = (_CRITTERS.get(int(num)) or {}).get("stats") or (60, 60, 60, 60)
+    return tuple(int(v) for v in got)  # type: ignore[return-value]
+
+
+def stats_at(num: int, level: int) -> tuple[int, int, int, int]:
+    """Its stats at a level. They grow gently (about twice from level 1 to 100), so a few levels are an edge and
+    not a wall, and a fight lasts about as many turns at level 5 as at level 90."""
+    level = max(1, min(100, int(level)))
+    health, power, guard, speed = base_stats(num)
+    grow = 1 + level / 40
+    return (round(40 + health * (1 + level / 50)), round(power * grow / 2 + 5), round(guard * grow / 2 + 5),
+            round(speed * grow / 2 + 5))
+
+
+def damage(move: str, level: int, power: int, guard: int, own: str, foe: str, luck: float = 0.0,
+           lucky: bool = False) -> int:
+    """What one strike takes off: the move's power, the attacker's level, its Power against the foe's Guard (softly:
+    twice the Power is not twice the hit), x1.2 for a move of the attacker's own type, the type matchup, `luck` from
+    -1 to 1 (at most LUCK either way) and LUCKY_TIMES for a lucky hit (the caller rolls LUCKY_ODDS). A move that
+    isn't a strike does none. `own` and `foe` are the two critters' types as village.json words them.
+
+    Tuned by playing thousands of fights (2026-12-25): about 5 to 10 turns at every level; the same critter four
+    levels lower wins about one fight in five, ten levels lower hardly ever, unless its type has the upper hand,
+    when it is close to even; at equal levels the type with the upper hand nearly always wins."""
+    _read()
+    known = _MOVES.get(move)
+    if not known or known["kind"] != "strike":
+        return 0
+    hit = known["power"] / 40 * (max(1, power) / max(1, guard)) ** POWER_CURVE * (80 + 0.8 * max(1, level)) / 10
+    if known["type"] in critter_types.types_of(own):
+        hit *= OWN_TYPE_TIMES
+    hit *= critter_types.times(known["type"], foe)
+    hit *= 1 + LUCK * max(-1.0, min(1.0, luck))
+    return max(1, round(hit * (LUCKY_TIMES if lucky else 1.0)))
+
+
+# What the moves that aren't strikes do, the same in every game (Chat Walkers fights, Critter Catch).
+GUARD_TIMES = 0.5  # guard: the next hit on it does this much
+BOOST_TIMES = 1.3  # boost: its Power, each use
+SWIFT_TIMES = 1.3  # swift: its Speed, each use
+WEAKEN_TIMES = 0.75  # weaken: the foe's Guard, each use
+MOST_USES = 2  # a boost, swift or weaken counts at most this often in one fight
+HEAL_SHARE = 0.3  # heal: this much of its full Health back
+
+
+def pick(known: list[str], own: str, foe: str, health: float = 1.0, used: tuple[str, ...] = (), roll: float = 0.5) -> str:
+    """The move a critter picks for itself: mostly its hardest-hitting strike against this foe; it heals when it is
+    hurt (health = what is left, 0 to 1), and now and then opens with a helping move it hasn't used up. `roll` is
+    0 to 1 from the caller's own dice, so a fight can be played again the same way."""
+    _read()
+    known = [name for name in known if name in _MOVES]
+    if not known:
+        return ""
+
+    def worth(name: str) -> float:
+        move = _MOVES[name]
+        return move["power"] * critter_types.times(move["type"], foe) * (
+            OWN_TYPE_TIMES if move["type"] in critter_types.types_of(own) else 1.0)
+
+    strikes = sorted((name for name in known if _MOVES[name]["kind"] == "strike"), key=worth, reverse=True)
+    heals = [name for name in known if _MOVES[name]["kind"] == "heal"]
+    helps = [name for name in known if _MOVES[name]["kind"] in ("guard", "boost", "swift", "weaken")
+             and used.count(name) < (1 if _MOVES[name]["kind"] == "guard" else MOST_USES)]
+    if heals and health < 0.35 and roll < 0.6 and used.count(heals[0]) < MOST_USES:
+        return heals[0]
+    if helps and health > 0.5 and roll > 0.75:
+        return helps[int(roll * 97) % len(helps)]
+    return strikes[0] if strikes else known[0]
