@@ -113,7 +113,7 @@
 
 "frostlet":{"size":[312,158],"foot":[156.4,148.6],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":116.6,"half":98.1},
 
-"galefluff":{"size":[242,228],"foot":[122.0,211.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":176.4,"half":94.6},
+"galefluff":{"size":[268,230],"foot":[145.9,222.7],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":214.7,"half":51.5},
 
 "gemko":{"size":[200,204],"foot":[102.0,193.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":149.4,"half":79.2},
 
