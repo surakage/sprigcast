@@ -111,6 +111,9 @@ def own_move(m, a, i):
     p, X = _own(m, a, i)
     if DEER:
         p["jaw"] = min(p.get("jaw") or 0.0, .30) if a in ("call", "flail") else 0.0
+    if DEER and a == "burst" and m.K["antler"] >= 1:  # the stag's crown would leave the picture at the top of its rear
+        k = (0, .03, .07, .07, .03)[i] if i < 5 else 0.0
+        X["sy"], X["sx"] = X["sy"] * (1 - k), X["sx"] * (1 + .4 * k)
     return afloat(m, a, i / max(1, Q.SLOTS.get(a, 16)), p, X)
 
 
