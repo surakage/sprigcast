@@ -115,6 +115,8 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
         return module.extension_buy(key, name, int(act.get("id") or 0), int(act.get("cost") or 0))
     if kind == "catch":
         settings = {**module.CritterCatchSource.defaults, **found[part]}
+        if act.get("partner") is True:  # Send Partner: free, the viewer's partner uses one move on the wild critter
+            return module.extension_help(settings, key, name)
         return module.extension_throw(settings, key, name, bits=bits)
     if kind == "throw":
         return module.from_viewer(key, name, str(act.get("id", "")), float(act.get("x") or 0), float(act.get("y") or 0),
