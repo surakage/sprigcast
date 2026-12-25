@@ -27,6 +27,11 @@ them further are refused, so nobody loses everything in a few minutes. Wins this
 An opt-in card on stream (store/leaves_games.py) shows the big moments: it reads SHOWN, which play() and tick() swap
 whole; nothing is drawn when the card isn't in a bloom.
 
+Partner critters (user 2026-12-25, Hickory's partner plan part 5): a viewer's own partner (partners.cheer, handed in as
+Bank.partner) cheers their win and droops at their loss: a few words after the result in chat ("Moplet cheers!"), and
+on the card its still picture hops beside a big moment (a duel shows the loser's drooping too). A viewer with no
+partner plays the same and no critter is shown, never a random one.
+
 A <bet> is a number, "all", "half" or a percent ("25%"), held between min_bet and max_bet. Each viewer can play
 once per cooldown_s (the spam gate), and only while you're live when live_only is on (points are earned live).
 Nothing is held back while a duel or pot waits: points move only when it ends, and each player gives at most what
@@ -175,12 +180,27 @@ class Table:
 TABLE = Table()
 
 # What the card on stream shows (store/leaves_games.py): swapped whole, never changed in place. at/ends: monotonic.
-SHOWN: dict[str, Any] = {"kind": "", "big": "", "small": "", "at": 0.0, "ends": 0.0, "pot": None}
+SHOWN: dict[str, Any] = {"kind": "", "big": "", "small": "", "at": 0.0, "ends": 0.0, "pot": None, "partners": ()}
 
 
-def show(kind: str, big: str, small: str = "", now: float = 0.0, pot: "Pot | None" = None) -> None:
+def show(kind: str, big: str, small: str = "", now: float = 0.0, pot: "Pot | None" = None,
+         partners: tuple = ()) -> None:
+    """partners: partners.cheer() answers to draw beside it (the winner's first), Nones left out."""
     globals()["SHOWN"] = {"kind": kind, "big": big, "small": small, "at": now, "ends": pot.ends if pot else 0.0,
-                          "pot": pot}
+                          "pot": pot, "partners": tuple(p for p in partners if p)}
+
+
+def critter_name(cheer: dict | None) -> str:
+    """"Moplet" for partners.cheer()'s {"critter": "moplet"...} ("Moplet" too for "moplet-glimmer")."""
+    critter = str((cheer or {}).get("critter") or "").split("-glimmer")[0]
+    return critter.replace("-", " ").title()
+
+
+def cheer_words(*cheers: dict | None) -> str:
+    """" Moplet cheers!" / " Pilfurr droops." after a result line ("" with no partner)."""
+    said = [f"{critter_name(c)} {'cheers!' if c.get('move') == 'cheer' else 'droops.'}" for c in cheers
+            if c and critter_name(c)]
+    return (" " + " ".join(said)) if said else ""
 
 
 class Bank:
@@ -188,8 +208,10 @@ class Bank:
 
     def __init__(self, points_of: Callable[[str], int], add: Callable[..., int], save: Callable[[], None],
                  unit: str, record: Callable[[str, int, str], None] | None = None,
-                 board: Callable[[str], dict] | None = None):
+                 board: Callable[[str], dict] | None = None,
+                 partner: Callable[[str, bool], dict | None] | None = None):
         self.points_of, self.add, self.save, self.unit = points_of, add, save, unit
+        self.partner = partner or (lambda key, won: None)  # partners.cheer: the viewer's critter, or None
         self.record = record or (lambda key, net, name: None)  # each play's result, for the board
         self.board = board or (lambda key: {"wins": [], "streak": None, "mine": None})
 
@@ -315,21 +337,24 @@ def play(game: str, args: list[str], key: str, name: str, platform: str, boss: b
         won = rnd.random() * 100 < games["win_chance"]
         left = bank.add(key, bet if won else -bet, name if won else "")
         _settle(bank, key, bet if won else -bet, name)
+        pal = bank.partner(key, won)
         if won:
             said = f"🎯 {name} won {bet:,} {unit} at roulette and now has {left:,}!"
             if bet >= BIG_WIN:
-                show("win", f"{name} won {bet:,} {unit}!", "Roulette", now)
+                show("win", f"{name} won {bet:,} {unit}!", "Roulette", now, partners=(pal,))
         else:
             said = f"💨 {name} lost {bet:,} {unit} at roulette and now has {left:,}."
+        said += cheer_words(pal)
     elif game == "slots":
         reels, pays = spin(rnd)
         back = int(bet * pays)
         left = bank.add(key, back - bet, name)
         _settle(bank, key, back - bet, name)
+        pal = bank.partner(key, back > bet)
         line = " | ".join(reels)
         if pays >= THREE_PAYS or back - bet >= BIG_WIN:
             show("jackpot" if pays >= JACKPOT_PAYS else "slots", f"{name} wins {back:,} {unit}!",
-                 f"Three {REEL_NAMES[reels[0]]}!" if pays >= THREE_PAYS else "Slots", now)
+                 f"Three {REEL_NAMES[reels[0]]}!" if pays >= THREE_PAYS else "Slots", now, partners=(pal,))
         if pays >= JACKPOT_PAYS:
             said = f"[ {line} ] JACKPOT! {name} wins {back:,} {unit} (now {left:,})!"
         elif back > bet:
@@ -338,14 +363,17 @@ def play(game: str, args: list[str], key: str, name: str, platform: str, boss: b
             said = f"[ {line} ] {name} gets {back:,} back (now {left:,})."
         else:
             said = f"[ {line} ] {name} lost {bet:,} {unit} (now {left:,})."
+        said += cheer_words(pal)
     elif game == "coinflip":
         landed = rnd.choice(("heads", "tails"))
         won = landed == side
         left = bank.add(key, bet if won else -bet, name)
         _settle(bank, key, bet if won else -bet, name)
+        pal = bank.partner(key, won)
         if won and bet >= BIG_WIN:
-            show("win", f"{name} won {bet:,} {unit}!", f"Coin Flip: {landed.title()}", now)
-        said = (f"🪙 {landed.title()}! {name} {'won' if won else 'lost'} {bet:,} {unit} (now {left:,}).")
+            show("win", f"{name} won {bet:,} {unit}!", f"Coin Flip: {landed.title()}", now, partners=(pal,))
+        said = (f"🪙 {landed.title()}! {name} {'won' if won else 'lost'} {bet:,} {unit} (now {left:,})."
+                + cheer_words(pal))
     elif game == "duel":
         busy = {key, other_key}
         if busy & set(TABLE.duels) or any(d.a in busy for d in TABLE.duels.values()):
@@ -389,10 +417,12 @@ def _accept(key: str, games: dict[str, Any], bank: Bank, now: float, say, rnd) -
         bank.add(winner[0], took, winner[1])
         _settle(bank, winner[0], took, winner[1])
         _settle(bank, loser[0], -took, loser[1])
-        show("duel", f"{winner[1]} beats {loser[1]}!", f"Duel for {took:,} {bank.unit}", now)
+    pals = (bank.partner(winner[0], True), bank.partner(loser[0], False))
+    if took:
+        show("duel", f"{winner[1]} beats {loser[1]}!", f"Duel for {took:,} {bank.unit}", now, partners=pals)
     bank.save()
     log.info("chat games: a duel ended")
-    text = f"⚔️ {winner[1]} beats {loser[1]} and takes {took:,} {bank.unit}!"
+    text = (f"⚔️ {winner[1]} beats {loser[1]} and takes {took:,} {bank.unit}!" + cheer_words(*pals))[:200]
     say(text)
     return text
 
@@ -432,6 +462,8 @@ def tick(now: float, bank: Bank | None, say: Callable[[str, str], None], rnd=ran
         bank.save()
         log.info("chat games: a pot paid out (%d players)", len(put))
         chance = put[winner] * 100 // total
-        say(f"💰 {pot.names[winner]} wins the pot of {total:,} {bank.unit} with a {chance}% chance (now {left:,})!",
-            place)
-        show("pot_win", f"{pot.names[winner]} wins the pot!", f"{total:,} {bank.unit} from {len(put)} players", now)
+        pal = bank.partner(winner, True)
+        say(f"💰 {pot.names[winner]} wins the pot of {total:,} {bank.unit} with a {chance}% chance (now {left:,})!"
+            + cheer_words(pal), place)
+        show("pot_win", f"{pot.names[winner]} wins the pot!", f"{total:,} {bank.unit} from {len(put)} players", now,
+             partners=(pal,))

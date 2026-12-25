@@ -5,7 +5,7 @@ from sprigcast.sources.image import ART_FOLDER, ImageSource, resolve
 
 
 def test_art_paths_resolve_inside_the_art_folder():
-    assert resolve("art:sloth-ending.png") == ART_FOLDER / "sloth-ending.png"
+    assert resolve("art:sloth-ending.png") == ART_FOLDER / "sloth-ending.webp"
     assert resolve("art:../../secret.txt") == ART_FOLDER / "secret.txt"  # never outside the folder
     assert str(resolve("C:/pics/a.png")).replace("\\", "/").endswith("pics/a.png")
 
@@ -14,9 +14,9 @@ def test_every_starter_picture_ships():
     from sprigcast.app.starter import ART
 
     for name in ART.values():
-        assert (ART_FOLDER / name).is_file(), name
+        assert resolve("art:" + name).is_file(), name
     for name in ("sloth-trouble.png", "sloth-happy.png"):
-        assert (ART_FOLDER / name).is_file(), name
+        assert resolve("art:" + name).is_file(), name
 
 
 def test_starter_blooms_get_one_sharp_sloth_each():

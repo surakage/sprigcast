@@ -366,9 +366,9 @@ class CheckRow(QStyledItemDelegate):
     """A row on "Checking Your PC" (Petal 0.7 opt-check): a raised row with a round mark (a green tick when done,
     ⋯ while it checks), the check's name, and what it found in a column beside it (under it when narrow)."""
 
-    TILE = 30
-    NAME_W = 220  # the name column; what it found starts after it
-    GAP = 10  # between rows
+    TILE = 18  # (0.8 flat, Petal set 15-b) a small mark, not a disc
+    NAME_W = 270  # the name column; what it found starts after it
+    GAP = 0  # (0.8 flat) rows touch, a hairline between them
 
     def _lines(self, index) -> tuple[str, str, bool]:
         data = index.data(Qt.ItemDataRole.UserRole)
@@ -407,7 +407,7 @@ class CheckRow(QStyledItemDelegate):
             height = max(line, said) if side else line + (2 + said if result else 0)
             if len(cache) > 200:
                 cache.clear()
-            size = cache[key] = QSize(self._row_width(option), max(self.TILE, height) + 28 + self.GAP)
+            size = cache[key] = QSize(self._row_width(option), max(self.TILE, height) + 30 + self.GAP)
         return QSize(size)
 
     def paint(self, p: QPainter, option, index) -> None:
@@ -416,28 +416,28 @@ class CheckRow(QStyledItemDelegate):
         r = QRectF(option.rect).adjusted(0, 0, 0, -self.GAP)
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        # (0.8 flat, Petal set 15-b) flat rows between hairlines that run edge to edge; a green tick when done,
+        # three quiet dots while it checks
+        p.setPen(QPen(QColor(theme.PANE_LINE), 1))
+        p.drawLine(QPointF(r.left(), r.bottom() - 0.5), QPointF(r.right(), r.bottom() - 0.5))
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.RAISED))
-        p.drawRoundedRect(r, 14, 14)
-        tile = QRectF(r.x() + 18, r.y() + (r.height() - self.TILE) / 2, self.TILE, self.TILE)
-        p.setBrush(QColor(theme.ACCENT if done else theme.BG))
-        p.drawEllipse(tile)
+        tile = QRectF(r.x() + 20, r.y() + (r.height() - self.TILE) / 2, self.TILE, self.TILE)
         c = tile.center()
         if done:
-            pen = QPen(QColor(theme.ACCENT_TEXT), 2.4)
+            pen = QPen(QColor(theme.ACCENT), 2.2)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             p.setPen(pen)
             p.drawPolyline([QPointF(c.x() - 6, c.y() + 0.5), QPointF(c.x() - 1.5, c.y() + 5),
                             QPointF(c.x() + 6.5, c.y() - 5)])
         else:  # still checking: three dots
-            p.setBrush(QColor(theme.LABEL))
-            for dx in (-6, 0, 6):
-                p.drawEllipse(QPointF(c.x() + dx, c.y()), 1.6, 1.6)
-        x = tile.right() + 16
+            p.setBrush(QColor(theme.MUTED))
+            for dx in (-5, 0, 5):
+                p.drawEllipse(QPointF(c.x() + dx, c.y()), 1.5, 1.5)
+        x = tile.right() + 14
         name_w, found_w, side = self._columns(option)
         line = QFontMetrics(name).height()
-        top = r.y() + 14
+        top = r.y() + 15
         p.setFont(name)
         p.setPen(QColor(theme.TEXT_BRIGHT))
         p.drawText(QRectF(x, top, name_w, line), int(Qt.AlignmentFlag.AlignVCenter), label)
@@ -657,10 +657,19 @@ class OptimizeWizard(CardWindow):
     def _check_page(self) -> QWidget:
         page = QWidget()
         box = QVBoxLayout(page)
-        box.setContentsMargins(20, 14, 20, 14)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(0)
         from sprigcast.app import card as cards
 
-        checking, inner = cards.section(machine_words("Checking Your PC", title=True), spacing=12)
+        # (0.8 flat, Petal set 15-b) a tinted bar with how far it's got ("4 of 6"), flat rows, the bar of
+        # progress along the foot of the list, edge to edge
+        checking, inner = cards.flat_section(machine_words("Checking Your PC", title=True), spacing=0,
+                                             margins=(0, 0, 0, 0))
+        count_row = cards.flat_bar_row(checking)
+        count_row.addStretch(1)
+        self.check_count = QLabel("")
+        self.check_count.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-weight: 600;")
+        count_row.addWidget(self.check_count)
         self.check_list = QListWidget()
         self.check_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.check_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
@@ -677,11 +686,20 @@ class OptimizeWizard(CardWindow):
         inner.addWidget(self.check_list)
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
-        self.progress.setMaximumHeight(6)
-        inner.addWidget(self.progress)
+        self.progress.setFixedHeight(4)
+        self.progress.setStyleSheet(f"QProgressBar {{ background: {theme.PANE_LINE}; border: none; border-radius: 0px; }}"
+                                    f"QProgressBar::chunk {{ background: {theme.ACCENT}; border-radius: 0px; }}")
+        self.progress.valueChanged.connect(lambda _v: self._say_count())
         box.addWidget(checking)
         box.addStretch(1)
+        # (Petal 15-b) the bar of progress sits on the foot bar's line, so the page reads as one filled panel
+        box.addWidget(self.progress)
         return page
+
+    def _say_count(self) -> None:
+        bar = self.progress
+        if bar.maximum() > 0:
+            self.check_count.setText(tr("{done} of {all}", done=bar.value(), all=bar.maximum()))
 
     SIDE_BY_SIDE = 1000  # What Changes beside the other two cards from this page width; under them below it
 
@@ -920,6 +938,7 @@ class OptimizeWizard(CardWindow):
         self._pending = list(optimize.CHECKS)
         self.progress.setRange(0, len(self._pending))
         self.progress.setValue(0)
+        self._say_count()
         self.pages.setCurrentIndex(1)
         self._show_buttons()
         self._run_next()
@@ -944,6 +963,7 @@ class OptimizeWizard(CardWindow):
             check = self._pending.pop(0)
             if not check.when(self.profile):
                 self.progress.setMaximum(self.progress.maximum() - 1)
+                self._say_count()
                 continue
             label = check.label_for(self.profile)
             self._labels[check.key] = label

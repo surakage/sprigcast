@@ -12,7 +12,7 @@ Drag it by any empty spot. Esc cancels, Enter presses the main button.
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -132,6 +132,52 @@ def flat_section(title: str = "", spacing: int = 10, margins=(24, 12, 20, 12)) -
     box.setSpacing(spacing)
     outer.addLayout(box)
     return frame, box
+
+
+class _FlatBarPainter(QObject):
+    """Paints a section card's title row as a flat_section bar: the tint edge to edge, a hairline over and under."""
+
+    def eventFilter(self, frame, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.Paint:
+            title = getattr(frame, "flat_title", None)
+            if title is not None and title.isVisible():
+                bottom = title.geometry().bottom() + 10
+                p = QPainter(frame)
+                p.fillRect(0, 0, frame.width(), bottom, QColor(theme.PANE_TITLE))
+                p.setPen(QColor(theme.PANE_LINE))
+                if getattr(frame, "flat_line_on_top", True):
+                    p.drawLine(0, 0, frame.width(), 0)
+                p.drawLine(0, bottom, frame.width(), bottom)
+                p.end()
+        return False
+
+
+_flat_bar_painter = None
+
+
+def flatten_section(frame: QFrame, line_on_top: bool = True, edge: bool = False) -> QFrame:
+    """(0.8 flat) a section() card made flat in place: no card or edge, its title on a tinted bar edge to edge,
+    the contents on the pane at the bar's left edge. For a card a dialog builds and fills itself (so its layout
+    stays the one its code adds to). edge: the contents run edge to edge (lined rows that bring their own 20 px)."""
+    global _flat_bar_painter
+    from PySide6.QtWidgets import QLabel as _Label
+
+    if _flat_bar_painter is None:
+        _flat_bar_painter = _FlatBarPainter()
+    frame.setStyleSheet(f"#{frame.objectName() or SECTION_NAME} {{ background: transparent; border: none; }}")
+    box = frame.layout()
+    title = box.itemAt(0).widget() if box.count() else None
+    if isinstance(title, _Label) and title.objectName() == "sectionTitle":
+        title.setStyleSheet(title.styleSheet() + f" font-size: {theme.SECTION_TITLE_PX - 1}px;"
+                            + (" padding-left: 20px; padding-right: 20px;" if edge else ""))
+        frame.flat_title = title
+        frame.flat_line_on_top = line_on_top
+        box.setContentsMargins(*((0, 9, 0, 0) if edge else (20, 9, 20, 14)))
+        box.insertSpacing(1, max(0, (10 if edge else 20) - box.spacing()))  # the contents under the bar
+        frame.installEventFilter(_flat_bar_painter)
+    else:
+        box.setContentsMargins(20, 12, 20, 14)
+    return frame
 
 
 def flat_bar_row(frame: QFrame) -> QHBoxLayout:
@@ -648,6 +694,12 @@ class CardDialog(QDialog):
         self._scroll.below.append((head, 0))
         self._head = head
         self.body.setContentsMargins(24, 14, 20, 14)
+
+    def accept(self) -> None:
+        shell = getattr(self, "leaf_shell", None)
+        if shell is not None:  # a leaf's pop-up (leaf_shell): its Name, Shape and Backdrop go with Save
+            shell.keep()
+        super().accept()
 
     def paintEvent(self, event) -> None:  # noqa: N802
         if not self._flat:  # a flat pop-up has its 1 px edge only

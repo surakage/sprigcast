@@ -174,7 +174,7 @@ def test_window_list_names_titles_and_searches(app):
     assert shown[0].data(ROW_ROLE) == box.currentIndex()
     few = WindowListPopup(WindowCaptureDialog({}, windows[:2], False).window)
     assert few.search is None  # a short list needs no search
-    assert not d.popups_row.isVisibleTo(d)  # not SprigCast's own window: no pop-ups switch
+    assert d.popups_row.isHidden()  # not SprigCast's own window: no pop-ups switch
 
 
 def test_own_window_offers_menus_and_popups(app):
@@ -186,11 +186,11 @@ def test_own_window_offers_menus_and_popups(app):
     own = [WindowInfo(9, "SprigCast", "python.exe", app="SprigCast", pid=os.getpid())]
     d = WindowCaptureDialog({"title": "SprigCast", "process": "python.exe", "sprigcast": True}, own, False,
                             list_own=lambda: own)
-    assert d.popups_row.isVisibleTo(d) and d.values()[0]["popups"] is True
+    assert not d.popups_row.isHidden() and d.values()[0]["popups"] is True
     d.popups.setChecked(False)
     assert d.values()[0]["popups"] is False
     d.show_own.setChecked(False)
-    assert not d.popups_row.isVisibleTo(d) and "popups" not in d.values()[0]
+    assert d.popups_row.isHidden() and "popups" not in d.values()[0]
 
 
 @pytest.mark.parametrize("which", ["window", "game"])

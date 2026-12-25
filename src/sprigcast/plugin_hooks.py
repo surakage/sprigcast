@@ -106,8 +106,19 @@ def register_tool(label: str, fn: Callable[[Any], None]) -> None:
 
 
 def tools() -> list[tuple[str, Callable[[Any], None]]]:
-    """(label, fn) for plugins still added, A-Z."""
-    return sorted(((lab, fn) for lab, fn in _TOOLS if _alive(fn)), key=lambda t: t[0].lower())
+    """(label, fn) for plugins still added, A-Z. Each fn writes a log line when it's picked, and its error."""
+    def logged(label: str, fn: Callable[[Any], None]) -> Callable[[Any], None]:
+        def run(api):
+            log.info(f"plugin tool: {label}")
+            try:
+                return fn(api)
+            except Exception:
+                log.exception("plugin tool %r failed", label)
+                return None
+
+        return run
+
+    return sorted(((lab, logged(lab, fn)) for lab, fn in _TOOLS if _alive(fn)), key=lambda t: t[0].lower())
 
 
 def register_on_screenshot(fn: Callable[[Any, list[dict]], None]) -> None:
@@ -206,6 +217,8 @@ def run_hotkey(api, action: str, say: Callable[[str], None] | None = None) -> bo
             if not any(h == hid for h, _ in list_fn(api.col)):
                 continue
             note = run_fn(api, hid)
+            said = f": {note}" if isinstance(note, str) and note else ""
+            log.info(f"plugin hotkey {hid}{said}")  # no arguments: its own message (logbook.Floods counts each)
         except Exception as exc:
             if getattr(exc, "code", None):  # an ApiError: the plugin said no ("isn't placed yet"), not a crash
                 log.info("plugin hotkey %s: %s", hid, exc)
@@ -262,8 +275,26 @@ def not_here(name: str) -> str:
     return tr("Not in this bloom: {name}", name=name)
 
 
+def _logged(add: Callable[[str, Callable[[], None]], None], where: str) -> Callable[[str, Callable[[], None]], None]:
+    """add(label, callback) whose callback writes a log line when it's picked, and the error if it fails
+    (user 2026-12-25 "make sure all plug-ins submit log entries if used")."""
+    def logged_add(label: str, callback: Callable[[], None], *rest, **named):
+        def run(*args, **kwargs):
+            log.info(f"plugin {where}: {label}")
+            try:
+                return callback(*args, **kwargs)
+            except Exception:
+                log.exception("plugin %s %r failed", where, label)
+                return None
+
+        return add(label, run, *rest, **named)
+
+    return logged_add
+
+
 def fill_item_menu(api, source, add: Callable[[str, Callable[[], None]], None], place=None) -> None:
     """place: the Place clicked (Place.of), for the entries that act on that item alone."""
+    add = _logged(add, "right-click entry")
     for fn, what in [*((f, source) for f in _ITEM_MENUS), *((f, place) for f in (_PLACE_MENUS if place else ()))]:
         if not _alive(fn):
             continue
@@ -283,6 +314,7 @@ def register_chat_menu(fn: Callable[[Any, Callable[[str, Callable[[], None]], No
 
 
 def fill_chat_menu(message, add: Callable[[str, Callable[[], None]], None]) -> None:
+    add = _logged(add, "chat entry")
     for fn in list(_CHAT_MENUS):
         if not _alive(fn):
             continue
@@ -437,6 +469,12 @@ def register_event_watcher(fn: Callable[[Any, Any], None], wants: Callable[[Any]
     _EVENT_WATCHERS.append((fn, wants or (lambda collection: False)))
 
 
+def _owner(fn) -> str:
+    """The plugin a hook came from, for the log ("word_bloom"), from its module's name."""
+    module = str(getattr(fn, "__module__", "") or "")
+    return module.removeprefix("sprigcast_plugin_").removeprefix("sprigcast.store.") or "?"
+
+
 def chat_wanted(collection) -> bool:
     """Whether a plugin needs your chats read (its wants said so)."""
     for _fn, wants in list(_EVENT_WATCHERS):
@@ -444,7 +482,7 @@ def chat_wanted(collection) -> bool:
             if _alive(wants) and wants(collection):
                 return True
         except Exception:  # noqa: BLE001 (a plugin's mistake never stops chat)
-            log.debug("plugin event watcher failed", exc_info=True)
+            log.warning("plugin %s: its chat check failed", _owner(wants), exc_info=True)
     return False
 
 
@@ -457,8 +495,8 @@ def event_heard(api, message) -> None:
             continue
         try:
             fn(api, message)
-        except Exception:  # noqa: BLE001
-            log.debug("plugin event watcher failed", exc_info=True)
+        except Exception:  # noqa: BLE001 (was a debug line no log showed, user 2026-12-25)
+            log.warning("plugin %s: a %s event failed", _owner(fn), getattr(message, "kind", "?"), exc_info=True)
 
 
 _OUTPUT_SINCE: dict[str, float] = {}  # "stream" / "record" -> time.monotonic() when it started

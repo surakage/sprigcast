@@ -333,29 +333,6 @@ def thumbnail_path(platform: str, reward_id: str) -> Path | None:
     return path if path.is_file() else None
 
 
-def set_thumbnail(platform: str, reward_id: str, picture: str) -> str:
-    """Keep a picture as this reward's thumbnail (scaled to fit 112 x 112, PNG). "" picture removes it. Returns
-    the kept file ("" when removed)."""
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QImage
-
-    folder = _art_folder()
-    if folder is None or not reward_id:
-        raise RewardError("Save the reward first.")
-    target = folder / f"{platform}-{reward_id}.png"
-    if not picture:
-        target.unlink(missing_ok=True)
-        return ""
-    image = QImage(picture)
-    if image.isNull():
-        raise RewardError("That picture couldn't be read. Try a PNG or JPG.")
-    folder.mkdir(parents=True, exist_ok=True)
-    image.scaled(THUMB, THUMB, Qt.AspectRatioMode.KeepAspectRatio,
-                 Qt.TransformationMode.SmoothTransformation).save(str(target), "PNG")
-    return str(target)
-
-
 def titles(platform: str = "twitch") -> list[str]:
     """Our rewards' names (for a plugin's reward picker), from the last list read: no web call."""
     return sorted({r.title for r in LAST.get(platform, []) if r.ours}, key=str.lower)
-

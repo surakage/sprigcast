@@ -144,6 +144,7 @@ class Switch(QCheckBox):
     when off."""
 
     W, H = 40, 22
+    _x = 0  # where the track starts (LabeledSwitch with its words first puts it at the right)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -155,6 +156,7 @@ class Switch(QCheckBox):
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.translate(self._x, 0)
         p.setPen(Qt.PenStyle.NoPen)
         on = self.isChecked()
         track = QColor(theme.ACCENT if on else theme.EDGE_STRONG)
@@ -181,8 +183,9 @@ class LabeledSwitch(Switch):
 
     GAP = 10
 
-    def __init__(self, text: str, parent: QWidget | None = None):
+    def __init__(self, text: str, parent: QWidget | None = None, words_first: bool = False):
         super().__init__(parent)
+        self.words_first = words_first  # (0.8 flat, Petal set 10) "Hide Picture [switch]": the words, then the switch
         self.setText(text)
 
     def setText(self, text: str) -> None:  # noqa: N802
@@ -190,13 +193,15 @@ class LabeledSwitch(Switch):
         from PySide6.QtGui import QFontMetrics
 
         self.setFixedSize(self.W + self.GAP + QFontMetrics(self.font()).horizontalAdvance(text) + 4, self.H)
+        self._x = self.width() - self.W if getattr(self, "words_first", False) else 0
 
     def paintEvent(self, event) -> None:  # noqa: N802
         super().paintEvent(event)
         p = QPainter(self)
         p.setPen(QColor(theme.TEXT_BRIGHT if self.isEnabled() else theme.MUTED))
-        p.drawText(QRectF(self.W + self.GAP, 0, self.width() - self.W - self.GAP, self.H),
-                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
+        words = (QRectF(0, 0, self.width() - self.W - self.GAP, self.H) if self.words_first
+                 else QRectF(self.W + self.GAP, 0, self.width() - self.W - self.GAP, self.H))
+        p.drawText(words, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
         p.end()
 
 
@@ -2007,7 +2012,6 @@ class StageCard(QFrame):
         self._lead = QSpacerItem(0, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.bar_row.addItem(self._lead)
         self._bar: QWidget | None = None
-        self._lead_at: int | None = None
 
     def set_bar(self, bar: QWidget) -> None:
         """(0.8) The slim row over the pictures: shapes and the transition on the left, the tools on the right."""
@@ -2019,24 +2023,6 @@ class StageCard(QFrame):
 
     def center_bar(self) -> None:
         """(0.8) The bar spans the stage's top now: nothing to centre."""
-        return
-        bar, preview = self._bar, self.anchor()
-        lead = None
-        if bar is not None and preview is not None and preview.isVisible() and hasattr(preview, "canvas_rect"):
-            rect = preview.canvas_rect()
-            middle = preview.mapTo(self, QPoint(round(rect.center().x()), 0)).x()
-            left, _t, right, _b = self.root.getContentsMargins()
-            room = self.width() - left - right
-            width = bar.sizeHint().width()
-            lead = max(0, min(room - width, middle - left - width // 2))
-        if lead == self._lead_at:
-            return
-        self._lead_at = lead
-        if lead is None:  # no horizontal canvas: centred on the card, as before
-            self._lead.changeSize(0, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-        else:
-            self._lead.changeSize(lead, 0, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
-        self.bar_row.invalidate()
 
 
 
@@ -2398,13 +2384,6 @@ class LiveStage(QWidget):
         they can't go under, and on a short stage (under SHORT_STAGE) what Chat asks for its lines whole too."""
         least = self.card.minimumSizeHint().height()
         return least  # (0.8) Chat runs the whole height beside both now, so only the stage sits over the row
-        slot = self.side.panel_slot
-        for i in range(slot.count()):
-            widget = slot.itemAt(i).widget()
-            if widget is not None and widget.isVisibleTo(self.side):
-                asks = widget.minimumSizeHint().height() if self.height() < SHORT_STAGE else 0
-                least = max(least, widget.minimumHeight(), asks)
-        return least
 
     def _set_least(self) -> None:
         """Each bottom card's least width, for the layout in use."""

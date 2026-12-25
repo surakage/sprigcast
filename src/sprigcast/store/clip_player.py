@@ -6,7 +6,7 @@ blooms say: it plays while its bloom is on screen and you're live or recording (
 short gap (Gap), the next; it stops when the stream and recording end. Shuffled, no repeats until every clip
 has played. Its sound goes to the mixer like any video.
 
-Add Clip title too (+ → Plugins → Clip title) for the card that names each clip and who clipped it, for a few
+Add Clip Title too (+ → Plugins → Clip Title) for the card that names each clip and who clipped it, for a few
 seconds as it starts (Show for).
 
 The clip plays in a sprig of its own with its frame on top: a border around the clip (Border, Border color, Border
@@ -53,7 +53,7 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 73, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 74, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "needs": ("The internet, to fetch your clips",),
@@ -484,9 +484,14 @@ def title_words(now: dict[str, Any]) -> tuple[str, str]:
 
 @register(TITLE_KIND)
 class ClipTitleSource(Source):
-    label = "Clip title"
+    label = "Clip Title"
     defaults = {"show_for": 4.5, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#a970ff",
                 "font": "", "text_scale": 100, "corners": "leaf", "custom_look": ""}
+    # (Thyme's plugin check 2026-12-25) the same step page as every plugin, not the old Settings | Style tabs
+    steps = (("How Long It Shows", ("show_for",)), ("Pick a Look", ()))
+    labels = {"show_for": "Show For"}
+    units = {"show_for": "s"}
+    ranges = {"show_for": (1.0, 15.0, 0.5, "s")}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -814,7 +819,7 @@ class ClipFrameSource(Source):
     """The clip player's frame (its border and cover), on top of it in its sprig. Its look is the clip player's
     settings (Border, Cover art ...)."""
 
-    label = "Clip frame"
+    label = "Clip Frame"
     menu_hidden = True  # the clip player adds it; it isn't added by itself
     defaults: dict[str, Any] = {}
     sleeps = True

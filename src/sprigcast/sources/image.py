@@ -26,7 +26,10 @@ ART_FOLDER = Path(__file__).resolve().parents[1] / "app" / "art"
 def resolve(path: str) -> Path:
     """The file a `path` setting means: a SprigCast picture for "art:<name>", else the path itself."""
     if path.startswith(ART_PREFIX):
-        return ART_FOLDER / Path(path[len(ART_PREFIX):]).name  # a bare name: never outside the art folder
+        file = ART_FOLDER / Path(path[len(ART_PREFIX):]).name  # a bare name: never outside the art folder
+        # The art ships as WebP, a tenth of the PNGs' size. Gardens and packs keep the .png name, which every version
+        # of SprigCast knows.
+        return file.with_suffix(".webp") if file.suffix == ".png" else file
     return Path(path)
 
 

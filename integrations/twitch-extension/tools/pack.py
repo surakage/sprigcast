@@ -161,6 +161,34 @@ def fish() -> tuple[bytes, bytes, list[tuple[str, bytes]]]:
     return dump(rows), dump(facts), files
 
 
+def journal(rows: list) -> bytes:
+    """The Field Journal's pages for the Dex (journal.json, read the first time a critter is opened): each critter's
+    entry, types, what it is strong against and weak to, facts, base stats and the moves it learns, with the types
+    and moves they name. Strengths are worked out here by SprigCast's own critter_types, so the page never differs."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from sprigcast import critter_types as ct  # noqa: PLC0415 (only pack.py needs it, after the path is set)
+
+    read = lambda name: json.loads((CRITTERS / name).read_text("utf-8"))  # noqa: E731
+    battle, facts = read("battle.json")["critters"], read("facts.json")
+    used, critters = set(), {}
+    for row in rows:
+        num, kind = str(int(row[0])), str(row[3])
+        fight, fact = battle.get(num) or {}, facts.get(num) or {}
+        learns = [[int(level), str(name)] for level, name in fight.get("moves", ())]
+        used.update(name for _level, name in learns)
+        critters[num] = {"t": list(ct.types_of(kind)), "stage": str(row[4]), "entry": str(row[5]),
+                         "strong": list(ct.strong_against(kind)), "weak": list(ct.weak_to(kind)),
+                         "even": list(ct.neutral_to(kind)), "stats": [int(v) for v in fight.get("stats", ())],
+                         "moves": learns,
+                         "facts": [fact[k] for k in ("kind", "height_cm", "weight_kg", "home", "snack")] if fact else []}
+    moves = {m["name"]: [m["type"], m["kind"], int(m.get("power") or 0), m["about"]]
+             for m in read("moves.json")["moves"] if m["name"] in used}
+    types = {name: [ct.COLORS[name], ct.ABOUT[name]] for name in ct.TYPES}
+    why = {f"{kind}>{other}": text for (kind, other), text in ct.REASONS.items()}
+    return json.dumps({"types": types, "why": why, "moves": moves, "critters": critters}, separators=(",", ":"),
+                      ensure_ascii=False).encode()
+
+
 def pack(out: Path) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     rows = json.loads((CRITTERS / "village.json").read_text("utf-8"))
@@ -169,6 +197,10 @@ def pack(out: Path) -> Path:
         for name in ("panel.html", "component.html", "mobile.html", "video_overlay.html", "config.html", "app.js", "config.js", "style.css"):
             z.write(HERE / "frontend" / name, name)
         z.writestr("village.json", json.dumps(village, separators=(",", ":")))
+        if (CRITTERS / "battle.json").exists():  # the Field Journal's pages and the seven type badges
+            z.writestr("journal.json", journal(rows))
+            for badge in sorted((CRITTERS / "types").glob("*.svg")):
+                z.write(badge, f"types/{badge.name}")
         fish_rows, fish_facts, fish_pictures = fish()
         z.writestr("fish.json", fish_rows)
         z.writestr("fish-facts.json", fish_facts)
