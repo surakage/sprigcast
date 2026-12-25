@@ -301,3 +301,40 @@ def test_scene_zero_is_the_newest_look(lib, astronaut):
     when = ctypes.c_double()
     assert lib.sc_faces_get(18, 0, 1e9, out, 2, ctypes.byref(when)) == 1
     assert lib.sc_faces_get(18, 12345, 1e9, out, 2, ctypes.byref(when)) == 0  # never looked at on that canvas
+
+
+def test_no_face_hangs_where_one_left(lib, astronaut):
+    """User, 0.7 test build 4: moving off camera left the filter floating where the face was (a "mirage")."""
+    gone = astronaut.copy()
+    gone[20:170, 100:230, :3] = gone[20:170, 100:230, :3].mean(axis=(0, 1)).astype(np.uint8)  # the head covered
+    for i in range(10):
+        assert len(native_faces.look(astronaut, detail=True, source=19, at=i / 15, lib=lib)) == 1
+    assert native_faces.look(gone, detail=True, source=19, at=10 / 15, lib=lib) == []  # gone on the first look
+
+
+def test_walks_out_of_the_picture(lib, astronaut):
+    h, w = astronaut.shape[:2]
+    seen = []
+    for i in range(30):
+        moved = np.zeros_like(astronaut)
+        dx = i * w // 20
+        moved[:, dx:] = astronaut[:, :w - dx] if dx < w else 0
+        seen.append(len(native_faces.look(moved, detail=True, source=20, at=i / 15, lib=lib)))
+    assert seen[0] == 1 and seen[-1] == 0 and seen[-12:] == [0] * 12
+
+
+def test_a_far_face_stays_followed(lib, astronaut):
+    """The once-a-second check looks where the mesh is, so a face too small for the whole picture's look stays."""
+    from PIL import Image
+
+    h, w = astronaut.shape[:2]
+    pic = Image.fromarray(astronaut)
+    found = []
+    for i in range(40):
+        z = max(0.45, 1 - i * 0.05)  # her face down to about a tenth of the picture wide
+        small = pic.resize((int(w * z), int(h * z)))
+        frame = Image.new("RGBA", (w, h), (90, 90, 90, 255))
+        frame.paste(small, ((w - small.width) // 2, (h - small.height) // 2))
+        found.append(len(native_faces.look(np.ascontiguousarray(np.asarray(frame)), detail=True, source=21,
+                                           at=i / 15, lib=lib)))
+    assert found == [1] * 40
