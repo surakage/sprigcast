@@ -1366,6 +1366,10 @@ function drawCatch(view) {
   // the others' Baskets wait in line and go in the order they came, when that one fails or the time is up
   const first = Array.isArray(c.first) && Number(c.first[1]) * 1000 > Date.now() ? c.first : null;
   const me = Boolean(first && state.linked && String(first[2] || "") === String(window.Twitch.ext.viewer.id || "-"));
+  // No catching before a starter (user 2026-12-25; "starter": true in the view while that rule is on): a viewer the
+  // page knows has no partner yet is sent to pick one, so no Bits go on a throw that can't count
+  const pickFirst = Boolean(c.starter === true && state.linked && !state.partner && !state.starterSent
+                            && Array.isArray(state.snapshot.starters) && state.snapshot.starters.length);
   if (first) {
     clearTimeout(state.firstTimer);
     state.firstTimer = setTimeout(draw, Math.max(250, Number(first[1]) * 1000 - Date.now() + 250));
@@ -1382,16 +1386,18 @@ function drawCatch(view) {
       el("b", {}, `${health[0]} / ${health[1]}`)) : "",
     first ? el("small", { class: "first-throw" }, me ? "Your partner struck first. "
       : `${String(first[0] || "Someone").slice(0, 25)} throws first. `, ticking(me ? "Yours goes first for " : "Throw now and yours waits in line for ", first[1])) : "",
-    bitsFor(sku) ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
+    pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () => openTab("walker") }, "Pick Your Starter First") : "",
+    pickFirst ? el("small", { class: "quiet" }, "Your first critter is free. Then you can catch wild ones.") : "",
+    bitsFor(sku) && !pickFirst ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
       el("span", {}, `Throw a ${jar}`), el("b", { class: "bits" }, `${bitsFor(sku)}`)) : "",
-    state.saved ? el("button", { type: "button", class: "primary wide", onclick: () => {
+    state.saved && !pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () => {
       state.saved = false;
       act({ kind: "catch" }, "Throwing your saved Basket…");
     } }, "Throw My Saved Basket") : "",
-    health ? el("button", { type: "button", class: "primary wide", onclick: () =>
+    health && !pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () =>
       act({ kind: "catch", partner: true }, mine ? `${mine.name} goes in…` : "Sending your partner in…") },
       mine ? `Send ${mine.name} In` : "Send Partner In") : "",
-    health ? el("small", { class: "quiet" }, "Free. The lower its health, the better every Basket works.") : ""));
+    health && !pickFirst ? el("small", { class: "quiet" }, "Free. The lower its health, the better every Basket works.") : ""));
   const rewards = c.rewards || [];
   if (rewards.length) {
     view.append(section("With Channel Points", el("ul", { class: "menu" }, rewards.map(([title, cost]) => el("li", {},
