@@ -96,7 +96,7 @@ PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 71, "adds":
           "needs": ("A webcam", "SprigCast's new engine",
                     "Channel points or the Chat Bot's Leaves for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
-          "new": "The filter now sits on your face on a vertical canvas too."}
+          "new": "The filter sits on your face on a vertical canvas too, goes when you leave, and fruit no longer shows a shadow copy."}
 
 KIND = "critter_faces"
 W, H = 1920, 1080
@@ -139,8 +139,10 @@ REACTIONS = tuple(key for key, _ in dict(GALLERY)["Reactions"])  # they need the
 FRUIT = tuple(key for title in ("Fruit", "Characters") for key, _ in dict(GALLERY)[title])
 DEEP = {"bunny", *MAKEUP}  # what sits on bare skin: a copy in colours that show on deep skin ("<name>@deep")
 DEEP_BELOW = 0.5          # the finder's "skin" (cheek lightness) below this takes the cream lines
-HOLD_S, FADE_S = 0.5, 0.4  # a lost face: the filter stays put, then fades
+HOLD_S, FADE_S = 0.15, 0.2  # a lost face: the filter stays for a look the finder missed, then fades. Short: the finder
+# hands out only faces it sees now, so one that stops coming is gone (the user, 2026-12-25: "leaves a ghost ... a mirage")
 MOST_FACES = 2
+FRUIT_SWAP_S = 0.09  # a fruit's next turn or nod comes in over the one shown, this fast
 MODS = {"moderator", "broadcaster", "owner"}
 
 ART = Path(__file__).parent / "assets" / "critter_faces"
@@ -378,6 +380,7 @@ class Look:
         self.mesh: np.ndarray | None = None
         self.v: dict[str, Any] = {}
         self.seen = float("-inf")
+        self.fruit: tuple | None = None  # the fruit picture shown: (fruit, nod, turn, file, the file before, since)
         self.started = 0.0
         self.blink_at = float("-inf")
         self.roll_speed = 0.0
@@ -592,7 +595,7 @@ def draw_filter(d, name: str, look: Look, now: float, size: float = 1.0, extras:
         _paint(d, name, look)
         _prop(d, name, look, size, info)  # (the Lion's mane, round its painted face)
     elif kind == "fruit":
-        _fruit(d, name, look, t if extras else 0.0, size, info, preview)
+        _fruit(d, name, look, t if extras else 0.0, size, info, preview, t)
     else:
         _prop(d, name, look, size, info)
     if extras and name:
@@ -716,9 +719,10 @@ def behind_fruit(d, looks, now: float, background: str = "black") -> None:
         d.restore()
 
 
-def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview: bool = False) -> None:
-    """The fruit floats where the streamer was, turned as their head is (a picture for every few degrees, one fading
-    into the next), with their own eyes, brows and mouth on it. The Preview has no camera: a stand-in's go on it."""
+def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview: bool = False,
+           clock: float = 0.0) -> None:
+    """The fruit floats where the streamer was, turned as their head is (a picture for every few degrees, one at a
+    time), with their own eyes, brows and mouth on it. The Preview has no camera: a stand-in's go on it."""
     fruit = info["fruit"].get(name)
     if not fruit or (not preview and (look.mesh is None or not engine_can())):
         return
@@ -734,31 +738,39 @@ def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview:
         at[1] = min(max(float(at[1]), top + half - room * 0.05), bottom - half + room * 0.1)
     was, degrees, pivot = d.opacity(), math.degrees(v["roll"]), (bw / 2, bh / 2)
 
-    def row(files: dict, share: float) -> float:
-        """One row of pictures (all at one nod), the two nearest turns faded into each other. -> the turn shown."""
-        turns = sorted(int(a) for a in files)
-        yaw = max(turns[0], min(turns[-1], look.yaw))
-        near = max(a for a in turns if a <= yaw)
-        after = min((a for a in turns if a > yaw), default=near)
-        along = (yaw - near) / max(1, after - near)
-        # one fades into the next with no ghost of either: the next comes in over the first, then the first goes
-        for a, part in ((near, min(1.0, 2 - 2 * along)), (after, min(1.0, 2 * along) if after != near else 0.0)):
-            if part * share > 0.02:
-                file = files[str(a)]
-                d.opacity(was * part * share)
-                _image_at(d, f"cf:{file}", ARTWORK.image(file), at, pivot, k, degrees)
-        return yaw
-
-    # it nods as the head does (user 2026-12-24: "more freedom with movement"): the level row, and over it the row bent
-    # the same way, as far in as the head is bent
+    # One picture at a time (the user, 2026-12-25: "a mirage effect with a shadow copy when i move around": two turns
+    # faded into each other showed two fruit at once). The nearest turn and nod, held until the head is clearly
+    # nearer the next, then a quick fade over it.
     nods = sorted(int(n) for n in fruit.get("nods", {}))
     bow = max(nods[0], min(nods[-1], look.bow - LEVEL)) if nods else 0.0
+    held = look.fruit if look.fruit and look.fruit[0] == name else None
+    nod = held[1] if held else 0
     side = [n for n in nods if n * bow > 0]
-    bent = min(1.0, bow / side[0]) if side else 0.0
-    yaw = row(fruit["turns"], min(1.0, 2 - 2 * bent))
-    if bent > 0.01:
-        row(fruit["nods"][str(side[0])], min(1.0, 2 * bent))
+    if side and abs(bow) > abs(side[0]) * (0.4 if nod == side[0] else 0.6):
+        nod = side[0]
+    elif nod and (not side or nod != side[0] or abs(bow) < abs(nod) * 0.4):
+        nod = 0
+    files = fruit["nods"][str(nod)] if nod else fruit["turns"]
+    turns = sorted(int(a) for a in files)
+    yaw = max(turns[0], min(turns[-1], look.yaw))
+    near = min(turns, key=lambda a: abs(a - yaw))
+    step = (turns[1] - turns[0]) if len(turns) > 1 else 1
+    turn_held = held[2] if held and held[1] == nod and held[2] in turns else near
+    if abs(yaw - turn_held) > step * 0.5 + 2:  # clearly past halfway to the next
+        turn_held = near
+    file = files[str(turn_held)]
+    if held is None:
+        look.fruit = (name, nod, turn_held, file, "", clock)
+    elif held[3] != file:
+        look.fruit = (name, nod, turn_held, file, held[3], clock)
+    _, _, _, file, before, since = look.fruit
+    along = min(1.0, max(0.0, (clock - since) / FRUIT_SWAP_S)) if before else 1.0
+    if along < 1.0:  # the one before stays whole under the new one coming in: never see-through, never two for long
+        _image_at(d, f"cf:{before}", ARTWORK.image(before), at, pivot, k, degrees)
+        d.opacity(was * along)
+    _image_at(d, f"cf:{file}", ARTWORK.image(file), at, pivot, k, degrees)
     d.opacity(was)
+    yaw, bow = float(turn_held), float(nod)  # the face sits where the picture shown has it
     # the face goes round the fruit with the turn and the nod, and sits on it the size the fruit has room for
     turn = math.radians(yaw)
     dx = (fruit["face"][0] + math.sin(turn) * fruit["body"] * 0.36 - pivot[0]) * k

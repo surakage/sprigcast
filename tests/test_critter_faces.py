@@ -28,6 +28,8 @@ def cf(tmp_path, monkeypatch):
     said = []
     monkeypatch.setattr(module.community, "say", said.append)
     module.said = said
+    module.HELD_FOR = module.HOLD_S
+    monkeypatch.setattr(module, "HOLD_S", 0.5)  # these draw a look a few tenths of a second after its face came
     faces.forget()
     yield module
     faces.forget()
@@ -466,3 +468,43 @@ def test_gardens_from_before_the_twin_get_one_on_the_vertical_canvas():
     assert item.source == twin.id and (item.x, item.y, item.scale) == (0.0, 0.0, 1.0)  # fills the vertical canvas
     assert [f.kind for f in item.effects] == ["pixelate"] and [f.kind for f in twin.filters] == ["opacity"]
     assert c.tall_twins() == [] and len(c.sources) == 2  # once
+
+
+def test_a_face_that_stops_coming_is_gone_quickly(cf, monkeypatch):
+    # (the user, 2026-12-25: "when i move off screen the filter leaves a ghost effect ... floating as a mirage")
+    monkeypatch.setattr(cf, "HOLD_S", cf.HELD_FOR)
+    look = cf.Look()
+    for tenth in range(11):
+        look.follow(face(), tenth / 10, cf.W, cf.H)
+    assert look.fade(1.1) == 1.0  # one look the finder missed at 10 a second: still on
+    assert 0 < look.fade(1.25) < 1 and look.fade(1.4) == 0.0
+    assert cf.HOLD_S + cf.FADE_S <= 0.4
+
+
+def test_the_fruit_is_one_picture_at_a_time(cf, monkeypatch):
+    # (the user, 2026-12-25: "the banana ... a mirage effect with a shadow copy when i move around")
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(drawn, "FACES", True)
+    look = cf.Look()
+    shown = []
+    for tenth in range(5, 10):
+        look.follow(meshed(), tenth / 10, cf.W, cf.H)
+    for i, yaw in enumerate((0, 5, 9, 12, 20, 31, 24, 22, 40)):
+        now = 1.0 + i * 0.1
+        look.follow(meshed(), now, cf.W, cf.H)
+        look.yaw, look.bow = float(yaw), cf.LEVEL
+        cf.draw_filter(drawn.Drawn(cf.W, cf.H), "banana", look, now, extras=False)  # (it may change here)
+        now += 0.095
+        d = drawn.Drawn(cf.W, cf.H)
+        cf.draw_filter(d, "banana", look, now, extras=False)
+        fruit = [p.key for p in d.places if "fruit-banana" in p.key]
+        assert len(fruit) == 1, (yaw, fruit)  # settled: one banana, whole
+        shown.append(fruit[0])
+    assert shown[0] == shown[1] == shown[2] and shown[3] != shown[2], shown  # held past halfway (7.5), then the next
+    assert shown[6] == shown[7] == shown[5]  # ...and not flicking back and forth near a halfway mark (22.5)
+    look.yaw, look.bow = 60.0, cf.LEVEL
+    cf.draw_filter(drawn.Drawn(cf.W, cf.H), "banana", look, now + 0.01, extras=False)
+    d = drawn.Drawn(cf.W, cf.H)
+    cf.draw_filter(d, "banana", look, now + 0.05, extras=False)  # while it changes: the old one whole, under
+    old, new = [p for p in d.places if "fruit-banana" in p.key]
+    assert old.key == shown[-1] and old.opacity == pytest.approx(1.0) and new.opacity < 1.0
