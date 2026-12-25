@@ -27,6 +27,8 @@ best strike for that matchup, which takes health off by the shared battle sums (
 one less). The lower its health, the better every Basket works, up to twice the chance at a sliver (5%) of health,
 still under the highest catch chance; viewers can never knock it out. About one move in three the wild critter hits
 back, and a partner that runs out of health sits out the rest of that visit. A viewer's partner can go in every 20 s.
+When it's caught, the others whose partners helped are named after the
+caught line and each earn half the catch's Chat Bot Points (helping pays even when someone else's Basket lands).
 A throw works as before and needs no partner. Moves are said in chat only if Say Partner Moves In Chat is on; "worn
 out" is said once.
 
@@ -179,6 +181,9 @@ HELP_STRONG, HELP_WEAK = " It hit hard!", " It barely stung."
 HIT_BACK_LINE = " {critter} hit back with {move}."
 KNOCKED_OUT = " {partner} is worn out and sits out the rest of this visit."
 WORN_OUT = "{critter} is worn out! Every Basket works twice as well now."
+ASSIST = " With help from {helpers}."  # after the caught line: whose partners wore it down (they earn Leaves too)
+ASSIST_SHARE = 0.5  # of the catch's Chat Bot Points, to each viewer whose partner helped
+ASSIST_NAMED = 3
 HELP_NO_PARTNER = "{name}, you need a partner critter to send in. Pick one with !starter."
 HELP_OUT = "{name}, {partner} is worn out and sits out this visit. It's back for the next critter."
 HELP_WAIT = "{name}, {partner} is catching its breath. Send it in again in {seconds}s."
@@ -465,6 +470,7 @@ class Visit:
     health_max: int = 0
     helpers: dict[str, int] = field(default_factory=dict)  # viewer key -> the health their partner took off
     partner_health: dict[str, int] = field(default_factory=dict)  # viewer key -> their partner's health this visit
+    helper_names: dict[str, str] = field(default_factory=dict)  # viewer key -> "Fern's Cinderpup"
     out: set[str] = field(default_factory=set)  # viewers whose partner was knocked out: it sits out this visit
     last_help: dict[str, float] = field(default_factory=dict)
     worn_said: bool = False
@@ -705,6 +711,16 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
         from sprigcast import chat_bot  # (user 2026-12-17) a catch also earns Chat Bot points, when Points are on
 
         chat_bot.reward(key, pays(critter, visit.glimmer, settings), name, "Critter Catch")
+        # (user 2026-12-25 "So the person who attacks first might lose the chance to catch it?") helping always
+        # pays: everyone else whose partner wore it down is named, and earns a share of the catch's points
+        helped = [k for k in sorted(visit.helpers, key=visit.helpers.get, reverse=True) if k != key]
+        if helped:
+            share = max(1, round(pays(critter, visit.glimmer, settings) * ASSIST_SHARE))
+            for other in helped:
+                chat_bot.reward(other, share, visit.helper_names.get(other, "").partition("'s ")[0], "Critter Catch assist")
+            names = [visit.helper_names.get(k, "a partner") for k in helped[:ASSIST_NAMED]]
+            more = len(helped) - len(names)
+            lines[0] += community.words(ASSIST, helpers=", ".join(names) + (f" and {more} more" if more > 0 else ""))
         if not have and settings.get("milestones", True):  # a new critter can reach a Field Journal milestone
             keeper = JOURNAL.keepers.get(key) or {}
             reached = milestones(keeper, count)
@@ -779,6 +795,7 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
     visit.health = max(sliver(visit.health_max), visit.health - max(1, hit))
     took = before - visit.health
     visit.helpers[key] = visit.helpers.get(key, 0) + took
+    visit.helper_names[key] = f"{name}'s {partner}"
     how = "strong" if times > 1 else "weak" if times < 1 else "hit"
     text = community.words(HELPED, name=name, partner=partner, move=move or "a bump", critter=wild.name,
                            how=HELP_STRONG if times > 1 else HELP_WEAK if times < 1 else "",

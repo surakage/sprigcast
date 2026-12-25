@@ -1257,3 +1257,24 @@ def test_every_moment_of_a_partners_move_has_its_pictures_and_baskets_never_wait
     cc._queue("call", now=start)
     cc.send_partner(s, "twitch:5", "Wren", start, rng=Dice())
     assert visit.health < before and [m[0] for m in cc.STATE.moves].count("help") == 1
+
+
+def test_helping_pays_even_when_someone_elses_basket_lands(cc, team, monkeypatch):
+    """User 2026-12-25: "So the person who attacks first might lose the chance to catch it?" They are named and
+    earn half the catch's points."""
+    from sprigcast import chat_bot
+
+    paid = []
+    monkeypatch.setattr(chat_bot, "reward", lambda key, amount, name="", why="": paid.append((key, amount, name, why)) or amount)
+    s = cc._SETTINGS
+    cc.STATE.live = True
+    wild = cc.find("Seedlet")
+    cc.spawn(s, 0.0, wild, rng=Rolls())
+    cc.send_partner(s, "twitch:1", "Fern", 1.0, rng=Dice())
+    cc.send_partner(s, "twitch:2", "Pal", 2.0, rng=Dice())
+    assert cc.throw(s, "twitch:2", "Pal", "jar", 3.0, paid=True, rng=Rolls([0.0])) == "caught"
+    whole = cc.pays(wild, False, s)
+    assert ("twitch:2", whole, "Pal", "Critter Catch") in paid  # the catcher: the catch, not a helper's share too
+    assert [p for p in paid if p[3] == "Critter Catch assist"] == [("twitch:1", max(1, round(whole / 2)), "Fern", "Critter Catch assist")]
+    caught = next(line for line in said(cc) if "Pal caught Seedlet" in line)
+    assert caught.endswith(" With help from Fern's Cinderpup.")
