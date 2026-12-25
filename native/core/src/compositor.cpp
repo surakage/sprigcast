@@ -1080,7 +1080,9 @@ void sc::trim_staging(sc_device &dev, double now, double idle_s) {
     // Pictures drawn through a shader that no item has shown for a while: two whole pictures each.
     for (auto it = dev.comp.shaded.begin(); it != dev.comp.shaded.end();)
         it = now - it->second.used >= idle_s ? dev.comp.shaded.erase(it) : std::next(it);
-    parts_rest(dev.comp, now);
+    char said[32] = "";  // asked of Windows, not of this library's own copy of the variables from when it loaded
+    const DWORD n = GetEnvironmentVariableA("SPRIGCAST_SPRIGS_KEPT_S", said, sizeof said);
+    parts_rest(dev.comp, now, parts_kept_s(n < sizeof said ? said : nullptr));
 }
 
 int sc::upload_bytes(const sc_upload &how, size_t &bytes) {

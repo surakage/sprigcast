@@ -392,23 +392,13 @@ bool part_still(const Snap &snap, uint64_t part, const Map &changed_at, uint64_t
 // A sprig's picture is as big as its canvas (8 MB at 1080p) and used to stay for as long as the garden had the
 // sprig: 24 of them held 198 MB on the tester's PC long after their bloom left (0.7 test build 4). One that nothing
 // has shown for this long goes, and is drawn afresh the next time. SPRIGCAST_SPRIGS_KEPT_S=999999 keeps them.
-inline double parts_kept_s() {
-    double kept = 30.0;
-#ifdef _MSC_VER
-    char *said = nullptr;
-    size_t n = 0;
-    if (_dupenv_s(&said, &n, "SPRIGCAST_SPRIGS_KEPT_S") == 0 && said && *said) kept = std::atof(said);
-    std::free(said);
-#else
-    const char *said = std::getenv("SPRIGCAST_SPRIGS_KEPT_S");
-    if (said && *said) kept = std::atof(said);
-#endif
-    return std::max(kept, 0.0);
+// `said`: that variable's words, or null.
+inline double parts_kept_s(const char *said) {
+    return said && *said ? std::max(std::atof(said), 0.0) : 30.0;
 }
 
 template <class Comp>
-void parts_rest(Comp &comp, double now) {
-    const double kept = parts_kept_s();
+void parts_rest(Comp &comp, double now, double kept) {
     for (auto it = comp.parts.begin(); it != comp.parts.end();) {
         auto used = comp.part_used.find(it->first);
         if (used != comp.part_used.end() && now - used->second < kept) {

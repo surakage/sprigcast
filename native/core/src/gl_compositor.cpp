@@ -1235,7 +1235,7 @@ void sc::gl::let_go_unused(sc_device &dev) {
     dev.comp.unused_checked = now;
     for (auto it = dev.comp.shaded.begin(); it != dev.comp.shaded.end();)
         it = now - it->second.used >= SHADED_KEPT_S ? dev.comp.shaded.erase(it) : std::next(it);
-    sc::parts_rest(dev.comp, now);
+    sc::parts_rest(dev.comp, now, sc::parts_kept_s(std::getenv("SPRIGCAST_SPRIGS_KEPT_S")));
 }
 
 int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene_id, double time,
