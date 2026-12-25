@@ -19,20 +19,24 @@ def _gone(app) -> None:
     app.processEvents()
 
 
+def _new(before: list[QWidget]) -> list[QWidget]:
+    return [w for w in QApplication.topLevelWidgets() if not any(w is old for old in before)]
+
+
 def test_a_bare_pop_up_takes_its_unused_parts_with_it(app):
     from sprigcast.app.transitions_panel import PopUp
 
-    before = len(QApplication.topLevelWidgets())
+    before = QApplication.topLevelWidgets()  # (other tests' windows can go meanwhile: only new ones count)
     pop = PopUp("Garden check", None, bare=True)
     pop.add_tab("garden", "Garden check", QWidget())
     pop.show()
     app.processEvents()
     assert pop.title_label.isHidden() and pop.done_button.isHidden() and pop.tabs["garden"].isHidden()
-    assert len(QApplication.topLevelWidgets()) == before + 1  # the pop-up itself
+    assert _new(before) == [pop]
     pop.accept()
     pop.deleteLater()
     _gone(app)
-    assert len(QApplication.topLevelWidgets()) == before
+    assert _new(before) == []
 
 
 def test_a_pop_up_made_for_a_page_puts_its_card_there_and_the_next_one_keeps_its_own(app):
