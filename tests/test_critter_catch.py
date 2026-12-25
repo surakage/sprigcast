@@ -264,7 +264,9 @@ def test_chat_commands(cc, monkeypatch):
     assert cc.command("!catch info Moplet", "Pal", "twitch:9", False, s, 4.0) == "not caught"
     cc.JOURNAL.record("twitch:9", "Pal", cc.find("Moplet"), False, 1.0)
     assert cc.command("!catch info moplet", "Pal", "twitch:9", False, s, 4.0) == "info"
-    assert said(cc)[-1].startswith("#001 Moplet (Uncommon Moss): ")
+    assert said(cc)[-2].startswith("#001 Moplet (Uncommon Moss): ")
+    assert said(cc)[-1] == ("Moplet is strong against Stone, Night, weak to Bloom, Ember, "
+                            "and neutral to Moss, Brook, Spirit.")  # its type's matchups
     assert cc.command("!catch pause", "Mod", "youtube:3", True, s, 5.0) == "pause" and cc.STATE.paused
     assert cc.command("!catch end", "Mod", "youtube:3", True, s, 5.0) == "end"
     assert cc.command("hello", "Pal", "kick:9", False, s, 5.0) == ""

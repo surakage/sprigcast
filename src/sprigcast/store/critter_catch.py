@@ -76,7 +76,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, critter_growth, critter_stage, partners
+from sprigcast import community, critter_growth, critter_stage, critter_types, partners
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
@@ -89,7 +89,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 82, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 83, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -152,6 +152,7 @@ REFUNDED = "{name}, your {jar} wasn't thrown: {reason}. Your points are back."
 TOP = "Top Keepers this month: {top}"
 NO_CATCHES = "Nobody has caught a critter yet this month."
 INFO = "#{number} {critter} ({rarity} {type}): {entry}"
+MATCHUP = "{critter} is strong against {strong}, weak to {weak}, and neutral to {neutral}."  # said after INFO: its types' matchups
 NOT_CAUGHT = "{name}, you haven't caught {critter} yet."
 TITLE_LINE = " Title: {title}."
 # (user 2026-12-23 "implement them all but make sure its light weight") Leaves by rarity, Field Journal milestones,
@@ -869,6 +870,10 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
             return "not caught"
         say(community.words(INFO, number=critter.number, critter=critter.name,
                                        rarity=critter.rarity.title(), type=critter.type, entry=critter.entry))
+        strong, weak = critter_types.strong_against(critter.type), critter_types.weak_to(critter.type)
+        if strong and weak:
+            say(community.words(MATCHUP, critter=critter.name, strong=", ".join(strong), weak=", ".join(weak),
+                                neutral=", ".join(critter_types.neutral_to(critter.type))))
         return "info"
     if sub in ("spawn", "end", "pause", "resume"):
         if not boss:
