@@ -566,3 +566,21 @@ def test_auto_pilot_counts_the_time_under_the_set_bitrate():
     assert 59 <= pilot.lowered_s <= 60
     pilot.update(1000.0, 10.0, sending=0.0)  # a long gap, and back up: neither counts more than a few seconds
     assert pilot.lowered_s <= 65
+
+
+def test_the_garden_check_pill_keeps_its_width_as_the_numbers_change():
+    """(Dew, 0.7 test build 4: the Live screen moved "like it's breathing") the numbers change width every 2 s,
+    and the centred header moved with them: the pill and its numbers keep their widest width."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.live_stage import GardenCheck
+
+    pill = GardenCheck()
+    pill.set_numbers("CPU 14%  ·  1,209 MB  ·  0 dropped", "warning", 14.0)
+    wide, numbers = pill.minimumWidth(), pill.numbers.minimumWidth()
+    pill.set_numbers("CPU 4%  ·  209 MB  ·  0 dropped", "warning", 4.0)
+    assert pill.minimumWidth() == wide and pill.numbers.minimumWidth() == numbers

@@ -55,6 +55,14 @@ def test_the_tools_menu_shows_plugin_entries(tmp_path, monkeypatch):
         assert len(actions) == 1
         actions[0].trigger()
         assert ran == [w.api]
+        # (Dew, 0.7 test build 4) an entry Qt already deleted: no error, and the plugin's entry comes back
+        import shiboken6
+
+        shiboken6.delete(actions[0])
+        plugin_hooks.register_tool("Another window…", lambda api: None)
+        w._plugins_menu.aboutToShow.emit()
+        names = [a.text() for a in w._plugins_menu.actions()]
+        assert names.count("My window…") == 1 and names.count("Another window…") == 1
     finally:
         w.close()
 
