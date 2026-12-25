@@ -114,3 +114,57 @@ def test_thank_yous_ask_for_stream_events_only_while_on(live):
     assert "chat bot thanks" in EVENTS._wants
     setup()
     assert "chat bot thanks" not in EVENTS._wants
+
+
+# The starter invite in the welcome (user 2026-12-25) --------------------------------------------------------------
+
+INVITE = "Choose a starter critter to walk, fight and catch with you! Type !starter Moplet, !starter Cinderpup or " \
+         "!starter Puddlepip."
+
+
+@pytest.fixture
+def book(tmp_path, monkeypatch):
+    from sprigcast import partners
+
+    monkeypatch.setattr(partners, "PARTNERS", partners.Partners(tmp_path / "partners.json"))
+    monkeypatch.setattr(partners, "_TAKING", {})
+    monkeypatch.setattr(partners, "_INVITED", {"stream": None, "keys": set()})
+    partners.takes_starters("chat_walkers")
+    return partners
+
+
+def test_a_first_welcome_says_how_to_pick_a_starter(sent, live, book):
+    setup(first={"enabled": True, "text": "Welcome, {user}!"})
+    book.PARTNERS.choose_starter("twitch:u2", "Moss", 1)
+    chat_bot._first_time(msg("hi", badges=("first",)))
+    chat_bot._first_time(msg("hi", user="Moss", user_id="u2", badges=("first",)))  # has one: only the welcome
+    chat_bot._first_time(msg("!starter moplet", user="Kit", user_id="u3", badges=("first",)))  # picking one now
+    assert [t for t, _ in sent] == [f"Welcome, Fern! {INVITE}", "Welcome, Moss!", "Welcome, Kit!"]
+    assert max(len(t) for t, _ in sent) < 200  # one YouTube message
+    book._TAKING.clear()  # no leaf answers !starter
+    chat_bot._first_time(msg("hi", user="Ash", user_id="u4", badges=("first",)))
+    assert sent[-1][0] == "Welcome, Ash!"
+
+
+def test_a_welcome_back_invites_until_they_pick(sent, live, book, monkeypatch):
+    setup(streak={"enabled": True, "min": 3, "text": "Welcome back {user}!"})
+    monkeypatch.setattr(chat_bot.chat_extras, "first_line", lambda key: 3)
+    chat_bot._welcome_back(msg("hi"))
+    assert sent[-1][0] == f"Welcome back Fern! {INVITE}"
+    chat_bot._welcome_back(msg("hi"))
+    assert sent[-1][0] == "Welcome back Fern!"  # once a stream
+    live["stream"] = 2.0  # the next stream, still none: again
+    chat_bot._welcome_back(msg("hi"))
+    assert sent[-1][0].endswith(INVITE)
+    live["stream"] = 3.0
+    book.PARTNERS.choose_starter("twitch:u1", "Fern", 4)
+    chat_bot._welcome_back(msg("hi"))
+    assert sent[-1][0] == "Welcome back Fern!"
+
+
+def test_the_ai_never_rewords_the_invite(sent, live, book, monkeypatch):
+    setup(first={"enabled": True, "text": "Welcome, {user}!"})
+    monkeypatch.setattr(chat_bot.chat_ai, "voice_wants", lambda kind, place: True)
+    monkeypatch.setattr(chat_bot, "_in_own_words", lambda *a, **k: "Hey hey Fern, lovely to see you!")
+    chat_bot._first_time(msg("hi", badges=("first",)))
+    assert sent == [(f"Hey hey Fern, lovely to see you! {INVITE}", ("twitch",))]

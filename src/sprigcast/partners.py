@@ -637,6 +637,48 @@ def swap_line(key: str, name: str, text: str) -> str:
     return f"{name}: {PARTNERS.swap(key, out, new)}"
 
 
+# The starter invite (user 2026-12-25: "when they join the chat for the first time send them a message along with there
+# welcome message to pick a starter critter ... and explain how to do it", "if they already pick then that message just
+# turns back to a welcome message"). The Chat Bot puts it after its hello; a viewer nobody welcomed gets Chat Walkers'
+# own line instead. claim_invite() makes sure it's one of the two, once a stream.
+INVITE = "Choose a starter critter to walk, fight and catch with you! Type {choices}."
+TAKING_S = 10.0
+_TAKING: dict[str, float] = {}  # leaf kind -> when it last said it answers !starter
+_INVITED: dict[str, Any] = {"stream": None, "keys": set()}
+_INVITE_LOCK = threading.Lock()  # chat is read by the Chat Bot (window) and by the leaves (render thread)
+
+
+def takes_starters(kind: str) -> None:
+    """A leaf that answers !starter says so while it's reading chat, so nobody is invited to type a word that does
+    nothing."""
+    _TAKING[kind] = time.monotonic()
+
+
+def claim_invite(key: str) -> bool:
+    """True once a stream for each viewer: whoever gets it tells them how to pick a starter."""
+    from sprigcast.plugin_hooks import live_for_viewers
+
+    stream = live_for_viewers()
+    with _INVITE_LOCK:
+        if stream != _INVITED["stream"]:
+            _INVITED["stream"], _INVITED["keys"] = stream, set()
+        if key in _INVITED["keys"] or len(_INVITED["keys"]) >= MOST_VIEWERS:
+            return False
+        _INVITED["keys"].add(key)
+        return True
+
+
+def invite(key: str, text: str = "") -> str:
+    """What goes after a viewer's welcome: how to pick a starter, "" when they have a partner, are picking one with
+    this very line, were told this stream, or no leaf answers !starter now."""
+    now = time.monotonic()
+    if PARTNERS.partner(key) is not None or text.strip().lower().startswith("!starter") \
+            or not any(now - at < TAKING_S for at in list(_TAKING.values())) or not claim_invite(key):
+        return ""
+    names = [f"!starter {name_of(n)}" for n in starters()]
+    return community.words(INVITE, choices=f"{', '.join(names[:-1])} or {names[-1]}")
+
+
 GUIDE_URL = "https://sprigcast.slothbloom.com/critters"  # the guide's pages are the critters' names, lower case (Ivy)
 GUIDE = "{name}, every Village Critter is in the critter guide: {link}"
 GUIDE_ONE = "{name}, here's {critter} in the critter guide: {link}"
