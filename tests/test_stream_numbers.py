@@ -21,11 +21,11 @@ def test_waiting_on_the_network_counts_a_full_send_buffer_not_time_handing_packe
     """PC soak 2026-11-20: "network 41%" with 0 dropped and backlog 0 was the sender waiting for Python's lock."""
     import time as _time
 
+    from test_shared_stream import _Canvas
+
     from sprigcast.output import shared_stream
     from sprigcast.output.replay import _Packet
     from sprigcast.output.shared_stream import SharedStreamEncoder, StreamLink
-
-    from test_shared_stream import _Canvas
 
     enc = SharedStreamEncoder(_Canvas(), 30, 6000, "libx264", _time.perf_counter())
     link = StreamLink("Twitch", "rtmp://x/app", "k", enc)
@@ -149,18 +149,61 @@ def test_a_place_sent_at_another_places_bitrate_says_so():
     wasn't told. Its summary says it; one sent at its own bitrate says nothing more."""
     import time as _time
 
-    from sprigcast.output.shared_stream import SharedStreamEncoder, StreamLink
     from test_shared_stream import _Canvas
+
+    from sprigcast.output.shared_stream import SharedStreamEncoder, StreamLink
 
     enc = SharedStreamEncoder(_Canvas(), 60, 5000, "libx264", _time.perf_counter())
     kick = StreamLink("Kick", "rtmp://x/app", "k", enc)
     kick.own_kbps, kick.shares_with = 4500, ["YouTube"]
     kick.frames = 100
-    assert "(set 4500 + 160 sound; sent at 5000 to share YouTube's encoder)" in kick.summary()
     youtube = StreamLink("YouTube", "rtmp://x/app", "k", enc)
     youtube.own_kbps, youtube.shares_with = 5000, ["Kick"]
     youtube.frames = 100
+    enc.links += [kick, youtube]
+    kick._first_live_at = youtube._first_live_at = _time.monotonic()
+    assert "(set 4500 + 160 sound; sent at 5000 to share YouTube's encoder)" in kick.summary()
     assert "sent at" not in youtube.summary()
+    youtube._first_live_at = 0.0  # report SC-VCHAVB: YouTube never connected, so Kick shared nothing
+    assert "sent at" not in kick.summary()
+
+
+def test_a_place_waiting_on_one_that_never_connected_goes_out_at_its_own_bitrate(caplog):
+    """Mike, report SC-VCHAVB: Twitch went out at YouTube's 6000 for the whole stream while YouTube never
+    connected. Once Twitch has been live a while with YouTube still not connected, the encoder takes Twitch's own
+    bitrate, and goes back to the shared one when YouTube connects."""
+    import logging
+    import time as _time
+
+    from test_shared_stream import _Canvas
+
+    from sprigcast.output import shared_stream
+    from sprigcast.output.shared_stream import SharedStreamEncoder, StreamLink
+
+    enc = SharedStreamEncoder(_Canvas(), 30, 6000, "libx264", _time.perf_counter())
+    twitch = StreamLink("Twitch", "rtmp://x/app", "k", enc)
+    youtube = StreamLink("YouTube", "rtmp://x/app", "k", enc)
+    twitch.own_kbps, twitch.shares_with = 4500, ["YouTube"]
+    youtube.own_kbps, youtube.shares_with = 6000, ["Twitch"]
+    enc.links += [twitch, youtube]
+    now = _time.monotonic()
+    assert enc.share_cap(now) is None  # nobody live yet
+    twitch.connected, twitch._first_live_at = True, now
+    assert enc.share_cap(now + 5) is None  # places connect a few seconds apart at the start
+    assert enc.share_cap(now + shared_stream.WAIT_FOR_OTHERS_S) == 4500
+    caplog.set_level(logging.INFO, logger="sprigcast.output.shared_stream")
+    enc._look_at_cap(now + 20)
+    assert enc._send_kbps == 4500 and enc.current_kbps == 4500
+    assert "YouTube not connected yet, so Twitch goes out at 4500 kbps (its own) instead of 6000" in caplog.text
+    assert enc._next_rate()[0] == 4500  # the encoder is told
+    youtube.connected, youtube._first_live_at = True, now + 30
+    enc._look_at_cap(now + 31)
+    assert enc._send_kbps == 6000 and "back to 6000 kbps shared" in caplog.text
+    youtube.connected = False  # dropped after going live: it's coming back, so the shared bitrate stays
+    assert enc.share_cap(now + 60) is None
+    enc.links.remove(youtube)
+    twitch.own_kbps = 6000
+    assert enc.share_cap(now + 60) is None  # alone, or already at its own bitrate: nothing to change
 
 
 def test_the_stream_session_counts_frames_drawn_late_since_it_started():
@@ -172,3 +215,39 @@ def test_the_stream_session_counts_frames_drawn_late_since_it_started():
     session = StreamSession(engine, [])
     engine.late_ticks = 2472
     assert session.late == 2432
+
+
+def test_the_end_of_stream_summary_says_never_connected_once_a_place():
+    """Mike, report SC-VCHAVB: "YouTube (horizontal): never connected" came 5 times, once "(stopped)" and 4 times
+    with the error. One line is left, the one saying why, where the first one was."""
+    from sprigcast.output.stream import end_lines
+
+    why = "disconnected: the server ended the connection as it was starting (I/O error)"
+    lines = ["Offline. Last stream 0:05:17",
+             "YouTube (horizontal): never connected (stopped)",
+             "Twitch (horizontal): 0 of 10215 frames dropped (0.0%), averaged 4510 kbps (set 4500).",
+             *[f"YouTube (horizontal): never connected ({why}) (switched off 0:0{n}:00 in)" for n in range(1, 5)]]
+    assert end_lines(lines) == [lines[0], lines[-1], lines[2]]
+    # Real numbers for that place elsewhere: no "never connected" for it at all
+    assert end_lines(["Kick: never connected (stopped)", "Kick: 0 of 50 frames dropped (0.0%)."]) == \
+        ["Kick: 0 of 50 frames dropped (0.0%)."]
+    assert end_lines(["Kick: never connected (stopped)"]) == ["Kick: never connected (stopped)"]
+
+
+def test_x264_with_steady_bitrate_keeps_the_shared_bitrate():
+    """x264's strict CBR signalling can't change its bitrate mid-stream, so share_cap leaves it as set rather than
+    log a change that never happens."""
+    import time as _time
+
+    from test_shared_stream import _Canvas
+
+    from sprigcast.output.shared_stream import SharedStreamEncoder, StreamLink
+
+    enc = SharedStreamEncoder(_Canvas(), 30, 6000, "libx264", _time.perf_counter())
+    twitch, youtube = StreamLink("Twitch", "u", "k", enc), StreamLink("YouTube", "u", "k", enc)
+    twitch.own_kbps = 4500
+    enc.links += [twitch, youtube]
+    twitch.connected, twitch._first_live_at = True, _time.monotonic() - 60
+    assert enc.share_cap(_time.monotonic()) == 4500
+    assert "nal-hrd" in enc._video_options()
+    assert enc.share_cap(_time.monotonic()) is None

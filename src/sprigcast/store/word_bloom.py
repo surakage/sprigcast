@@ -55,7 +55,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 78, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 79, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The Chat Bot with Points on, for Leaves and hints (optional)",
@@ -63,7 +63,7 @@ PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 78, "adds": "Sour
                     "The internet, for the Global Board (optional)"),
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "Viewers can show one letter for everyone with Bits in the SprigCast Twitch extension (Show One Letter for Bits). The card has a new look with a real flower and wooden letter tiles."}
+          "new": "A Practice Round now plays by itself: three stand-in players find words so you can see finds, the goal fill and the time run out, on a short clock that doesn't wait for chat. After it, the card goes back to exactly what it showed before."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -877,6 +877,15 @@ def resume(settings: dict[str, Any], now: float) -> None:
 
 
 PRACTICE_SHOW_S = 8.0  # a practice round's result shows this long, then the card is as it was
+PRACTICE_S = 90  # a practice round's clock at most: long enough to see finds and the time run out, short to sit through
+PRACTICE_FIRST_S, PRACTICE_EVERY_S = 4.0, 6.0  # when the stand-in players find their first word, and each one after
+PRACTICE_PLAYERS = (("Moplet", "twitch"), ("Budling", "kick"), ("Hootlet", "youtube"))  # the Preview's viewers
+
+
+def _practice_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    """A practice round's own rules: a short clock that never waits for chat (there may be no chat off air)."""
+    seconds = int(settings.get("level_s", word_bloom.LEVEL_S_DEFAULT) or 0)
+    return {**settings, "level_s": min(seconds, PRACTICE_S) if seconds > 0 else PRACTICE_S, "idle_pause": False}
 
 
 def practice(settings: dict[str, Any], now: float) -> None:
@@ -886,12 +895,15 @@ def practice(settings: dict[str, Any], now: float) -> None:
     Only while not live for viewers, and not over a level being played."""
     if _practicing() or live_for_viewers() is not None or (GAME.state == "playing" and GAME.level is not None):
         return
+    before = {"level": GAME.level, "state": GAME.state, "number": GAME.number, "result": GAME.result,
+              "next_at": GAME.next_at, "lines": list(GAME.lines), "held": _STATE["held"]}
     _STATE["practice"], _STATE["practice_until"], _STATE["held"] = True, None, False
     day = word_bloom.today() if settings.get("daily_bloom", True) else ""
-    level = GAME.start(now, settings, BOOK.level, _blocked(), daily=day)
+    level = GAME.start(now, _practice_settings(settings), BOOK.level, _blocked(), daily=day)
     if level is None:
-        _STATE["practice"] = False
+        _STATE["practice"], _STATE["held"] = False, before["held"]
         return
+    _STATE["practice_before"], _STATE["practice_next"], _STATE["practice_turn"] = before, now + PRACTICE_FIRST_S, 0
     GAME.lines = []
     GAME.note("level", f"Practice round: {len(level.rows)} words to find")
     log.info("word bloom: a practice round starts (%d letters, %d words; nothing is saved)", len(level.letters),
@@ -908,7 +920,9 @@ def _practice_tick(settings: dict[str, Any], now: float) -> None:
         if now >= until:
             stop_practice(settings, now)
         return
+    settings = _practice_settings(settings)
     read_chat(settings, now)
+    _practice_find(settings, now)
     result = GAME.tick(now, settings)
     if result is not None:
         result["practice"] = True
@@ -917,14 +931,42 @@ def _practice_tick(settings: dict[str, Any], now: float) -> None:
         log.info("word bloom: the practice round ended (%d of %d found)", result["found"], result["rows"])
 
 
+def _practice_find(settings: dict[str, Any], now: float) -> None:
+    """Off air there's often nobody in chat (Dew 2026-12-25), so stand-in players take turns finding a word: the
+    streamer sees finds land, the goal fill and the level pass. They stop one word past the goal and never take the
+    bloom word, so there's something left for the streamer to type and for the clock to run out on."""
+    level = GAME.level
+    if level is None or GAME.state != "playing" or now < _STATE.get("practice_next", 0.0):
+        return
+    _STATE["practice_next"] = now + PRACTICE_EVERY_S
+    left = [w for w in level.rows if w not in level.found and w != level.root and level.hint_of(w, now) is None]
+    if not left or _STATE.get("practice_past_goal", False):
+        return
+    turn = _STATE.get("practice_turn", 0)
+    _STATE["practice_turn"] = turn + 1
+    name, place = PRACTICE_PLAYERS[turn % len(PRACTICE_PLAYERS)]
+    passed = level.earned() >= level.goal()
+    # the find shows on the card like anyone's; no Leaves, no chat line and nothing kept, as for all of a practice
+    if GAME.guess(min(left, key=len), f"practice:{turn % len(PRACTICE_PLAYERS)}", name, place, now, settings):
+        _STATE["practice_past_goal"] = passed
+
+
 def stop_practice(settings: dict[str, Any], now: float) -> None:
-    """The practice round ends: the card goes back to the game as it was (it starts again as it would have)."""
+    """The practice round ends: the game and its card are put back exactly as they were before it (a level that
+    was waiting, a result that was showing, a pause), and it starts again as it would have."""
     if not _practicing():
         return
+    before = _STATE.pop("practice_before", None) or {}
     _STATE["practice"], _STATE["practice_until"] = False, None
+    _STATE.pop("practice_past_goal", None)
     GAME.stop()
-    GAME.number, GAME.result = BOOK.level, None
+    GAME.level, GAME.state = before.get("level"), before.get("state", "stopped")
+    GAME.number, GAME.result, GAME.next_at = before.get("number", BOOK.level), before.get("result"), before.get("next_at")
+    GAME.lines = list(before.get("lines") or [])
+    GAME.waits, GAME.idle = {}, False
+    _STATE["held"] = bool(before.get("held"))
     _STATE["seen"] = None  # the practice's chat isn't read again as guesses
+    GAME.changed()
 
 
 def shuffle(settings: dict[str, Any], now: float) -> None:

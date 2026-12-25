@@ -653,6 +653,12 @@ class AddPicker(QFrame):
             grid.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
             col.addLayout(grid)
             self._groups.append((heading, buttons))
+        # (Dew, 0.7 test build 4) a search that matches nothing says so, not a blank list
+        self.none = QLabel(tr("Nothing found. Try another word."))
+        self.none.setWordWrap(True)
+        self.none.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding: 8px 2px;")
+        self.none.hide()
+        col.addWidget(self.none)
         col.addStretch(1)
         self.scroller.setWidget(inner)
         self.search.clear()
@@ -691,6 +697,9 @@ class AddPicker(QFrame):
                 tile.setVisible(show)
                 any_shown |= show
             heading.setVisible(any_shown)
+        none = getattr(self, "none", None)
+        if none is not None:
+            none.setVisible(bool(wanted) and not any(not h.isHidden() for h, _b in self._groups))
 
     def _first(self) -> None:
         tile = next((t for _, b in self._groups for t in b if not t.isHidden() and t.isEnabled()), None)

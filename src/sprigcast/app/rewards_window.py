@@ -51,12 +51,26 @@ SNUG_W = (252, 438, 190)
 # (petal/pc-07 README s18) on a small screen (1024 wide) What Viewers See folds away: the eye beside Cost shows
 # it in a card of its own, so nothing is lost and the list and the editor keep their room
 FOLDED_W = (270, 500, 0)
+FOLDED_FORM_LEAST = 470  # the editor's rows: Cost's box, points, Color and its 128 px pick
 # the gaps between the cards (2 x 16), the pop-up's own edges (48) and the body's margins (24 + 20): 40 for the
 # margins left the body 4 px past its scroll at 1024x768 on Windows (Oak's CI, 2026-12-10: 960 of 964)
 EXTRA_W = 2 * 1 + 2 + 8  # (0.8 flat) two hairlines between the panes, the card's edge, the window's margins
 
 
 def _widths(parent: QWidget | None) -> tuple[int, int, int]:
+    side = getattr(parent, "HOST_SIDE", None)
+    if side is not None and parent.width() > side:
+        # (Dew, 0.7 test build 4: Chat > Rewards cut Apply at the right edge) inside the Chat window the panes
+        # share the room its rail leaves, not the screen's: full, then snug, then What Viewers See folded away.
+        # The pages' own width once it's on screen (its rail shrinks to icons in a narrow window), else a guess
+        stack = getattr(parent, "stack", None)
+        shown = stack.width() if stack is not None and parent.isVisible() else 0
+        room = (shown if shown > 100 else parent.width() - side) - 4
+        for widths in ((LIST_W, FORM_W, CARD_W), SNUG_W):
+            if sum(widths) + 2 <= room:
+                return widths
+        list_w = max(220, min(FOLDED_W[0], room - 2 - FOLDED_W[1]))
+        return list_w, max(FOLDED_FORM_LEAST, room - 2 - list_w), 0
     room = screen_room(parent)
     if room is not None and room.width() < LIST_W + FORM_W + CARD_W + EXTRA_W:
         return FOLDED_W

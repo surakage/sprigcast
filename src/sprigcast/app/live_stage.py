@@ -598,13 +598,22 @@ class GardenCheck(QPushButton):
         else:
             self.title.setVisible(self._step < 2)
         want = self.layout().sizeHint().width()  # the header never squeezes the words
-        if self.minimumWidth() != want:  # every 2 s: a relayout only when the words' width really changed
+        # (Dew, 0.7 test build 4: the Live screen kept moving "like it's breathing") the numbers change width
+        # every 2 s ("CPU 4%" then "CPU 14%"), and the centred header moved with them each time: with the same
+        # parts showing, the pill only grows to its widest numbers and never shrinks back
+        parts = tuple(w.isVisibleTo(self) for w in (self.title, self.detail, self.numbers, self.bars, self.sep))
+        if parts == getattr(self, "_parts_shown", None):
+            want = max(want, self.minimumWidth())
+        self._parts_shown = parts
+        if self.minimumWidth() != want:  # a relayout only when the width really changed
             self.setMinimumWidth(want)
             self.updateGeometry()
 
     def set_numbers(self, text: str, level: str = "good", cpu: float | None = None) -> None:
         """text: "CPU 4% · 209 MB · 0 dropped"; level: good, warning or bad (colours the bars and the dot)."""
         self.numbers.setText(tr(text))
+        # the bars and the ▾ beside the numbers stay put too: the numbers keep their widest width (Dew, build 4)
+        self.numbers.setMinimumWidth(max(self.numbers.minimumWidth(), self.numbers.sizeHint().width()))
         self.level = level
         if cpu is not None:
             self.bars.push(cpu)
