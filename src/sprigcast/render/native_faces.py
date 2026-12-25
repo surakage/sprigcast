@@ -213,8 +213,8 @@ class FaceFeed:
             except (TypeError, ValueError):
                 self._per_canvas = False
         if self._per_canvas:
-            for canvas_id in self._canvases.values():
-                more = {"tall": canvas_id in self._tall} if self._says_tall else {}
+            for order, canvas_id in enumerate(self._canvases.values()):
+                more = {"tall": canvas_id in self._tall, "order": order} if self._says_tall else {}
                 faces.publish(by_canvas.get(canvas_id, []), now=mono, canvas=canvas_id, **more)
         else:  # a faces.py with one canvas: the first live one that shows a face (the main canvas first)
             first = next((by_canvas[c] for c in self._canvases.values() if by_canvas.get(c)), [])

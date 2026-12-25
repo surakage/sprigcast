@@ -248,7 +248,7 @@ class _Reader:
     def publish(self, faces, now=None):
         self.got.append((None, faces))
 
-    def _publish_canvas(self, faces, now=None, canvas=None, tall=False):
+    def _publish_canvas(self, faces, now=None, canvas=None, tall=False, order=0):
         self.got.append((canvas, faces))
         self.tall[canvas] = tall
 

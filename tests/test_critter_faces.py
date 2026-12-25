@@ -415,6 +415,10 @@ def test_each_canvas_keeps_its_own_faces():
     faces.publish([face()], now=13.0, canvas="main")  # the vertical canvas stopped being published: dropped
     assert faces.latest(now=13.0, tall=True) == [] and "tall" not in faces._CANVASES
     faces.forget()
+    faces.publish([face(x=0.2)], now=13.1, canvas="tall", tall=True, order=1)  # main was off, and came back second
+    faces.publish([face(x=0.5)], now=13.1, canvas="main", order=0)
+    assert faces.latest(now=13.2)[0]["mouth"][0] == pytest.approx(0.5)  # ...and is still asked first
+    faces.forget()
     faces.publish([face(x=0.4)], now=20.0)  # an engine that names no canvas
     assert faces.latest(now=20.1)[0]["mouth"][0] == pytest.approx(0.4)
     assert faces.latest(now=20.1, tall=False)[0]["mouth"][0] == pytest.approx(0.4)

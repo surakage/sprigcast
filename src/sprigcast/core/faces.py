@@ -57,20 +57,19 @@ def wanted(now: float | None = None) -> bool:
         return now < _WANT["until"]
 
 
-def publish(faces: list[dict], now: float | None = None, canvas: str | None = None, tall: bool = False) -> None:
+def publish(faces: list[dict], now: float | None = None, canvas: str | None = None, tall: bool = False,
+            order: int = 0) -> None:
     """For the engine: the faces it just found on a live canvas (an empty list: it looked and saw none). canvas: that
     canvas's id, once for each live canvas and the main one first, since a camera sits and is cropped differently on
     each (Dew, 0.7 test build 4: a face filter floated off the face on the vertical canvas); tall: that canvas is
-    taller than wide. A canvas the engine stops publishing is dropped."""
+    taller than wide; order: its place among the live canvases (0: the main one), which a canvas turned off and on
+    again keeps. A canvas the engine stops publishing is dropped."""
     now = time.monotonic() if now is None else now
     kept = [f for f in (_clean(f) for f in faces[:MOST]) if f is not None]
     with _LOCK:
         for gone in [c for c, seen in _CANVASES.items() if c != canvas and now - seen["at"] > STALE_S]:
             del _CANVASES[gone]
-        if canvas in _CANVASES:
-            _CANVASES[canvas].update(faces=kept, at=now, tall=bool(tall))
-        else:
-            _CANVASES[canvas] = {"faces": kept, "at": now, "tall": bool(tall)}
+        _CANVASES.setdefault(canvas, {}).update(faces=kept, at=now, tall=bool(tall), order=int(order))
 
 
 def latest(max_age: float = 0.5, now: float | None = None, canvas: str | None = None,
@@ -82,7 +81,7 @@ def latest(max_age: float = 0.5, now: float | None = None, canvas: str | None = 
         if canvas is not None:
             seen = _CANVASES.get(canvas)
             return list(seen["faces"]) if seen and now - seen["at"] <= max_age else []
-        for seen in _CANVASES.values():
+        for seen in sorted(_CANVASES.values(), key=lambda seen: seen["order"]):
             if seen["faces"] and now - seen["at"] <= max_age and tall in (None, seen["tall"]):
                 return list(seen["faces"])
         return []
