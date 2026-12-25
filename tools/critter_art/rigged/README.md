@@ -33,6 +33,14 @@ studio light. Pilfurr the raccoon is the template.
   raccoon's rig. `family_film.py`, `family_fish.py`, `family_heads.py` are `film.py`, `fish.py`, `heads.py` taking the critter file from
   `CRITTER=<module>` (its NAME, TALL, TAIL_RUN and its own MOVES, such as the hare's hop and hind-leg kick).
   `family_stills.py <frames root> <names> --write`: the Field Journal pictures, plain and Glimmer.
+- `rose.py`, `rose_film.py`, `rose_fish.py`: Inchrose, Cocoonrose and Monarose, three small rigs of their own that keep one rosebud
+  face (a caterpillar laid along a curve that inches along, a cocoon with a stem and a leaf, a butterfly that walks on its feet and
+  flies in the run). Moves are channel dicts (`chans()`); `STAGE=1 PX=165` gives Critter Catch's moves and the standing loop.
+  `shroom.py` (`CRITTER=shroom SHROOM=mushmop|capstool|myceliath`): the mushrooms on the raccoon's rig, each stage with its own build
+  and a cap-bash attack, rendered with `film_l.py` (`film.py` plus a `MOVES` hook) and `fish.py` (`UNIT`, `ATZ` for the tall ones).
+  To pack: `lheads.py <frames> <kind>` (rose family; also copies ko-06 over ko-07..13) or `heads_l.py <frames> <name>` (mushrooms),
+  `lshiny.py <frames root> <check.png> [names]` (Glimmer pairs, with the lit shades of each colour so nothing goes blotchy),
+  `pack_rigged.py`, then `stagejson.py <stage frames> <name> [px]` and `stage_pack.py`.
 - `ko_dust.py`: dust ending for preview clips only (the game makes its own). `record_game.py <out.mp4>`: the real
   plugin drawing two Pilfurrs, plain and Glimmer, walking, running and duelling.
 
