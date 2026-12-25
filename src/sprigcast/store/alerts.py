@@ -703,8 +703,8 @@ def partner_of(event: StreamEvent) -> dict[str, Any] | None:
 
         place = event.platform or "twitch"
         got = partners.cheer(f"{place}:{event.user_id}") if event.user_id else None
-        if got is None and partners.critter_by_name(place, event.user):  # (a platform that sent no id)
-            key = partners._BY_NAME["names"].get(f"{place}:{event.user.strip().lstrip('@').lower()}")
+        if got is None:  # (a platform that sent no id)
+            key = partners.key_by_name(place, event.user)
             got = partners.cheer(key) if key else None
         return got
     except Exception:  # noqa: BLE001 (no partner data: no critter)
