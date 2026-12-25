@@ -231,9 +231,10 @@ FIGHTERS_SHOWN = 60  # at most this many Twitch viewers get move buttons in one 
 
 
 def fight_views(now: float) -> dict[str, dict]:
-    """{Twitch id: that viewer's fight now (walker_arena.fight_view, trimmed)} for each whose critter is fighting.
-    On the UI thread only: the arena isn't thread-safe. The link is seconds behind the arena, so the page treats a
-    tap as "my critter's next move" and the turn's seconds as a hint."""
+    """{Twitch id: that viewer's fight (walker_arena.fight_view, only what stays the same for the whole fight: who,
+    against whom, and the moves to pick from)} for each whose critter is fighting. On the UI thread only: the arena
+    isn't thread-safe. Health and turns aren't sent: they change every second or two, the link is seconds behind,
+    and the stream shows them. So a row goes once a fight, and a tap means "my critter's next move"."""
     from sprigcast import walker_arena
 
     arena = walker_arena.ARENA
@@ -247,9 +248,7 @@ def fight_views(now: float) -> dict[str, dict]:
             if view is None:
                 continue
             fight = str(view.get("fight") or str(view.get("round", "")).rsplit("-", 1)[0])[:24]
-            out[uid] = {"fight": fight, "turn": int(view.get("turn") or 0),
-                        "you": _fighter(view.get("you")), "foe": _fighter(view.get("foe")),
-                        "picked": str(view.get("picked") or "")[:30], "next": str(view.get("next") or "")[:30],
+            out[uid] = {"fight": fight, "you": _fighter(view.get("you")), "foe": _fighter(view.get("foe")),
                         "moves": [[str(m.get("name", ""))[:30], str(m.get("type", "Plain"))[:12],
                                    str(m.get("kind", "strike"))[:12], int(m.get("power") or 0)]
                                   for m in (view.get("moves") or [])[:4]]}
@@ -259,8 +258,7 @@ def fight_views(now: float) -> dict[str, dict]:
 def _fighter(side: Any) -> dict:
     side = side if isinstance(side, dict) else {}
     return {"name": str(side.get("name", ""))[:25], "level": int(side.get("level") or 0),
-            "types": [str(t)[:12] for t in (side.get("types") or [])[:2]],
-            "hp": max(0, int(side.get("hp") or 0)), "most": max(1, int(side.get("most") or 1))}
+            "types": [str(t)[:12] for t in (side.get("types") or [])[:2]]}
 
 
 def partner_views() -> dict[str, dict]:
@@ -958,7 +956,8 @@ def live_parts(found: dict[str, dict]) -> dict:
             log.info("twitch extension: the fights couldn't be read", exc_info=True)
             out["fights"] = {}
         if out["fights"]:
-            out["fight"] = {"in": sorted(out["fights"])}  # (in the snapshot: only these pages ask for their fight)
+            # in the snapshot: only these pages ask for their fight, once each time its id changes
+            out["fight"] = {"id": next(iter(out["fights"].values()))["fight"], "in": sorted(out["fights"])}
     if "critter_catch" in found and (c := _loaded("critter_catch")) is not None:
         settings = {**c.CritterCatchSource.defaults, **found["critter_catch"]}
         if settings.get("extension_button", True) and (view := c.extension_view(now_mono, now_wall, settings)) is not None:

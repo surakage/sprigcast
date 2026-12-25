@@ -597,7 +597,7 @@ body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
 .fighter-top span b { display: block; font-size: 18px; overflow-wrap: anywhere; }
 .fighter-top .chip.level { flex: none; margin: 0; }
 .fighter .types { margin-top: 4px; }
-.fighter .health { margin-top: 6px; }
+.hero > .watch { display: block; margin-top: 10px; }
 .versus { margin: 10px 0 0; border-top: 1px solid var(--line); }
 .health .bar i.mid { background: #f2b53a; }
 .health .bar i.low { background: #e5534b; }

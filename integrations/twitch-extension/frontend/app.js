@@ -872,12 +872,13 @@ function playParts() {
   return parts;
 }
 
-// Critter fights (Chat Walkers): the snapshot names the Twitch viewers whose critters are fighting ("fight": {"in"});
-// only their pages ask for their own fight (GET /v1/fight), every few seconds while it lasts. SprigCast is a few
-// seconds away from this page, so a move button means "my critter's next move": it's used on this turn if the turn
-// is still open, or kept for the next one.
+// Critter fights (Chat Walkers): the snapshot names the fight and the Twitch viewers whose critters are in it ("fight":
+// {"id", "in"}); only their pages ask for their own fight (GET /v1/fight), once each time the id changes (twice if the
+// first ask was too early): who they face and the moves to pick from. Health and turns aren't here: the stream shows
+// them, and SprigCast is a few seconds away from this page. So a move button means "my critter's next move": it's
+// used on this turn if the turn is still open, or kept for the next one.
 
-const FIGHT_EVERY_MS = 4000;
+const FIGHT_ASK_MS = [1500, 6000];  // after the snapshot named the fight (the viewer's row follows it by a moment)
 
 function inFight() {
   const ids = (state.snapshot.fight || {}).in;
@@ -885,24 +886,31 @@ function inFight() {
 }
 
 function watchFight() {
-  if (!inFight()) {
-    if (state.fight) { state.fight = null; state.fightMove = ""; }
+  const id = inFight() ? String(state.snapshot.fight.id || "") : "";
+  if (!id) {
+    state.fight = null;
+    state.fightMove = "";
+    state.fightAsked = "";
     return;
   }
-  if (state.fightTimer) return;
-  const look = async () => {
-    state.fightTimer = 0;
-    if (!inFight()) { state.fight = null; state.fightMove = ""; draw(); return; }
+  if (state.fightAsked === id) return;
+  state.fightAsked = id;
+  state.fight = null;
+  state.fightMove = "";
+  const look = async (tries) => {
+    if (state.fightAsked !== id) return;  // another fight, or it's over
     try {
       const fight = (await ask("/v1/fight")).fight || null;
-      if (!fight || !state.fight || fight.fight !== state.fight.fight || fight.turn !== state.fight.turn) state.fightMove = "";
-      const changed = JSON.stringify(fight) !== JSON.stringify(state.fight);
-      state.fight = fight;
-      if (changed) draw();
-    } catch { /* the next look tries again */ }
-    state.fightTimer = setTimeout(look, FIGHT_EVERY_MS);
+      if (state.fightAsked !== id) return;
+      if (fight && fight.fight === id) {
+        state.fight = fight;
+        draw();
+        return;
+      }
+    } catch { /* asked once more below */ }
+    if (tries.length) setTimeout(() => look(tries.slice(1)), tries[0]);
   };
-  state.fightTimer = setTimeout(look, 0);
+  setTimeout(() => look(FIGHT_ASK_MS.slice(1)), FIGHT_ASK_MS[0]);
 }
 
 // A health bar's fill: green, amber under half, red under a fifth (the numbers beside it say the same)
@@ -912,13 +920,10 @@ function healthFill(now, most) {
 }
 
 function fighter(side, title) {
-  const hp = Math.max(0, Math.min(side.hp, side.most));
   return el("div", { class: "fighter" },
     el("div", { class: "fighter-top" }, el("span", {}, el("small", { class: "quiet" }, title), el("b", {}, side.name || "A critter")),
       el("small", { class: "chip level" }, `Lv ${side.level}`)),
-    (side.types || []).length ? el("div", { class: "types" }, side.types.map(typeBadge)) : "",
-    el("div", { class: "health" }, el("div", { class: "bar" }, healthFill(hp, side.most)),
-      el("b", {}, `${hp} / ${side.most}`)));
+    (side.types || []).length ? el("div", { class: "types" }, side.types.map(typeBadge)) : "");
 }
 
 function drawFight(view) {
@@ -927,7 +932,7 @@ function drawFight(view) {
     view.append(el("p", { class: "quiet" }, "Your critter is in a fight. Its moves show here in a moment."));
     return;
   }
-  const chosen = state.fightMove || f.picked || f.next;
+  const chosen = state.fightMove;
   view.append(section("Pick Its Next Move", el("div", { class: "move-buttons" }, f.moves.map(([name, type, kind, power]) =>
     el("button", { type: "button", class: name === chosen ? "primary move picked" : "primary move", "aria-pressed": name === chosen ? "true" : "false",
       onclick: () => {
@@ -939,8 +944,9 @@ function drawFight(view) {
         el("small", {}, kind === "strike" ? `${MOVE_KINDS.strike} ${power}` : MOVE_KINDS[kind] || kind))))),
     el("p", { class: "quiet small" }, chosen ? `${chosen} is picked. Tap another to change it.`
       : "Free. It's used this turn if there's still time, or on the next one. Pick none and your critter chooses.")));
-  view.append(el("div", { class: "card hero live" }, el("small", { class: "title" }, `Turn ${f.turn}`),
-    fighter(f.you, "Your Critter"), el("div", { class: "versus" }), fighter(f.foe, "Its Foe")));
+  view.append(el("div", { class: "card hero live" },
+    fighter(f.you, "Your Critter"), el("div", { class: "versus" }), fighter(f.foe, "Its Foe"),
+    el("small", { class: "quiet watch" }, "Watch the stream to see their health and each turn.")));
 }
 
 function drawPlay(view) {

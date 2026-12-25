@@ -619,14 +619,15 @@ def test_fighting_viewers_get_their_own_fight_and_a_move_button_plays_as_chat(mo
     monkeypatch.setattr(walker_arena.ARENA, "bouts", [{"a": "twitch:7", "b": "kick:9"}, {"a": "twitch:x", "b": "twitch:8"}])
     monkeypatch.setattr(walker_arena, "fight_view", lambda arena, key, now: view if key == "twitch:7" else None)
     fights = ext.fight_views(0.0)
-    assert fights == {"7": {"fight": "1234-1", "turn": 4, "you": view["you"], "foe": view["foe"], "picked": "",
-                            "next": "Tackle", "moves": [["Tackle", "Plain", "strike", 40]]}}
+    assert fights == {"7": {"fight": "1234-1", "you": {"name": "fern", "level": 12, "types": ["Ember"]},
+                            "foe": {"name": "moth", "level": 14, "types": ["Moss", "Stone"]},
+                            "moves": [["Tackle", "Plain", "strike", 40]]}}  # no health, no turn: sent once a fight
     monkeypatch.setattr(ext.community, "account_file", lambda name: name)
     monkeypatch.setattr(ext.community, "load_json", lambda path: {})
     monkeypatch.setattr(ext, "partner_views", dict)
     link = ext.Link()
-    live = {"fights": fights, "fight": {"in": ["7"]}}
-    assert json.loads(ext.snapshot({"chat_walkers"}, {}, {}, live))["fight"] == {"in": ["7"]}
+    live = {"fights": fights, "fight": {"id": "1234-1", "in": ["7"]}}
+    assert json.loads(ext.snapshot({"chat_walkers"}, {}, {}, live))["fight"] == {"id": "1234-1", "in": ["7"]}
     sent = [job for job in link.jobs({"chat_walkers"}, {}, True, False, live) if job[0] == "/v1/points" and "fights" in job[1]]
     assert sent[0][1]["fights"] == fights
     assert not [j for j in link.jobs({"chat_walkers"}, {}, True, False, live) if j[0] == "/v1/points" and "fights" in j[1]]
