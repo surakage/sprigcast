@@ -15,7 +15,7 @@
 
 "basket-moon":{"size":[454,412],"foot":[322.8,328.4],"actions":[["fall",14],["open",6],["hover",8],["shut",8],["land",8],["rock1",14],["rock2",14],["rock3",14],["caught",16],["sit",12],["struggle",14],["burst",26]]},
 
-"beaconclaw":{"size":[286,264],"foot":[132.0,245.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":202.4,"half":88.0},
+"beaconclaw":{"size":[230,224],"foot":[113.3,212.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":188.0,"half":107.3},
 
 "bellowhound":{"size":[254,262],"foot":[114.0,237.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":196.4,"half":68.2},
 
@@ -81,7 +81,7 @@
 
 "dandelet":{"size":[242,256],"foot":[120.0,233.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":198.4,"half":61.6},
 
-"dewclaw":{"size":[242,232],"foot":[112.0,217.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":178.4,"half":66.0},
+"dewclaw":{"size":[234,172],"foot":[117.3,160.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":136.0,"half":104.7},
 
 "dozebat":{"size":[272,258],"foot":[136.0,241.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":204.4,"half":61.6},
 
@@ -251,7 +251,7 @@
 
 "sheetling":{"size":[206,228],"foot":[100.0,219.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":179.4,"half":63.8},
 
-"shellskip":{"size":[260,202],"foot":[120.0,181.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":148.4,"half":77.0},
+"shellskip":{"size":[242,178],"foot":[135.3,164.0],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":130.0,"half":104.0},
 
 "sneakit":{"size":[234,292],"foot":[124.0,271.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":222.4,"half":66.0},
 
