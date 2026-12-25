@@ -46,13 +46,6 @@ def helper_path() -> Path | None:
         return path
     log.warning("web pages: %s names %s, which isn't there", HELPER_ENV, named)
     return bundled()
-    if not named:
-        return bundled()
-    path = Path(named)
-    if path.is_file():
-        return path
-    log.warning("web pages: %s names %s, which isn't there; pages stay on Qt WebEngine", HELPER_ENV, named)
-    return None
 
 
 def cache_folder() -> str:

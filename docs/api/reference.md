@@ -71,6 +71,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Instant Replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.save`](#replaysave), [`replay.status`](#replaystatus), [`replay.stop`](#replaystop)
   - **[Letter Race](#letter-race)**: [`letterrace.get`](#letterraceget), [`letterrace.next`](#letterracenext), [`letterrace.start`](#letterracestart), [`letterrace.stop`](#letterracestop)
   - **[Live Count](#live-count)**: [`livecount.get`](#livecountget), [`livecount.set`](#livecountset)
+  - **[Lucky Leaf Wheel](#lucky-leaf-wheel)**: [`wheel.get`](#wheelget)
   - **[Move](#move)**: [`move.camera`](#movecamera), [`move.play`](#moveplay), [`move.toggle`](#movetoggle), [`move.value`](#movevalue)
   - **[Name Tag](#name-tag)**: [`nametag.show`](#nametagshow)
   - **[News Ticker](#news-ticker)**: [`ticker.add`](#tickeradd), [`ticker.get`](#tickerget), [`ticker.hide`](#tickerhide), [`ticker.remove`](#tickerremove), [`ticker.set`](#tickerset), [`ticker.show`](#tickershow), [`ticker.toggle`](#tickertoggle)
@@ -91,7 +92,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
   - **[quick_looks](#quick_looks)**: [`look.blur`](#lookblur), [`look.flash`](#lookflash), [`look.shake`](#lookshake), [`look.stop`](#lookstop), [`look.tint`](#looktint)
   - **[voice_actions](#voice_actions)**: [`voice.list`](#voicelist), [`voice.set`](#voiceset), [`voice.stop`](#voicestop)
-  - **[wheel_puzzle](#wheel_puzzle)**: [`wheel.call`](#wheelcall), [`wheel.end`](#wheelend), [`wheel.get`](#wheelget), [`wheel.pause`](#wheelpause), [`wheel.resume`](#wheelresume), [`wheel.skip`](#wheelskip), [`wheel.spin`](#wheelspin), [`wheel.start`](#wheelstart)
+  - **[wheel_puzzle](#wheel_puzzle)**: [`wheel.call`](#wheelcall), [`wheel.end`](#wheelend), [`wheel.pause`](#wheelpause), [`wheel.resume`](#wheelresume), [`wheel.skip`](#wheelskip), [`wheel.spin`](#wheelspin), [`wheel.start`](#wheelstart)
 - [Other names](#other-names)
 - [Events](#events)
   - [every app](#every-app-events)
@@ -3817,6 +3818,16 @@ Add a platform SprigCast doesn't read itself to the Live count (Facebook...). Se
 {"id": "1", "do": "livecount.set", "platform": "Name", "viewers": 1}
 ```
 
+### Lucky Leaf Wheel
+
+#### `wheel.get`
+
+Lucky Leaf Wheel: the game on now, its board, the letters called and the scores. *(looks only)*
+
+```json
+{"id": "1", "do": "wheel.get"}
+```
+
 ### Move
 
 #### `move.camera`
@@ -4929,14 +4940,6 @@ Lucky Leaf Wheel: end the game now; Leaves are paid for the scores so far.
 
 ```json
 {"id": "1", "do": "wheel.end"}
-```
-
-#### `wheel.get`
-
-Lucky Leaf Wheel: the game on now, its board, the letters called and the scores. *(looks only)*
-
-```json
-{"id": "1", "do": "wheel.get"}
 ```
 
 #### `wheel.pause`

@@ -40,6 +40,10 @@ def cc(tmp_path, monkeypatch):
 
     QApplication.instance() or QApplication([])
     monkeypatch.setattr(painted, "DRAW_ASIDE", False)
+    from sprigcast import ignored  # an Ignore List of its own: another file's tests leave names on the shared one
+
+    monkeypatch.setattr(ignored, "_path", lambda: tmp_path / "ignored.json")
+    monkeypatch.setitem(ignored._CACHE, "data", None)
     plugin = next(p for p in plugin_store.catalog() if p.id == "critter_catch")
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     module = sys.modules["sprigcast_plugin_critter_catch"]

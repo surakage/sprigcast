@@ -156,7 +156,9 @@ class MediaDialog(CardDialog):
 
         from sprigcast.app.by_bloom import FileTile, title_icon
 
-        self.add_close(*(title_icon("media") if self.only != "sound" else ()))
+        flat = self.only == "video" or (self.only is None and not is_sound_file(str(s.get("path", "") or "")))
+        if not flat:  # (the flat leaf shape has its tile in its title bar and no ×: Cancel closes)
+            self.add_close(*(title_icon("media") if self.only != "sound" else ()))
         # The file (V1 mockup 48: "Default", a tile with its name and Change; the path kept in a hidden field)
         where, box = _section(tt("Default") if blooms and self.only != "sound" else tt("File"))
         row = QHBoxLayout()
@@ -341,11 +343,72 @@ class MediaDialog(CardDialog):
         box.addWidget(self.hear)
         self.body.addWidget(sound)
         self._show_volume()
+        self.leaf_flat = flat
+        if self.leaf_flat:  # (0.8 flat, Petal set 11) a video leaf in the one leaf shape (a sound file keeps SoundPop's)
+            self._flat_leaf(sound, volume_row)
 
         self.yes = self.add_buttons(tr(primary))
+        if self.leaf_flat:
+            self.foot_edge(16)
         self.loop.toggled.connect(self._fit_to_file)
         self.path.textChanged.connect(self._fit_to_file)
         self._fit_to_file()
+
+    def _flat_leaf(self, sound: QFrame, volume_row: QHBoxLayout) -> None:
+        """File, Loop, When Shown and Volume as the everyday rows; everything else (another file in some blooms,
+        the rest of Playback, Monitor) folded under More, nothing removed."""
+        import os
+
+        from sprigcast.app.leaf_shell import LeafShell, leaf_name
+
+        shell = LeafShell(self, "media")
+        self.heading.setText(tt("Video"))
+        # File: its name and Change (the tile's picture is the well's job)
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        name = QLabel()
+        name.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
+        change = QPushButton(tt("Change"))
+        change.setStyleSheet(theme.SMALL_PILL_STYLE)
+        change.setCursor(Qt.CursorShape.PointingHandCursor)
+        change.setAutoDefault(False)
+        change.clicked.connect(self._pick_file)
+
+        def show_name(value: str) -> None:
+            words = os.path.basename(value) if value else tr("No video yet")
+            name.setText(name.fontMetrics().elidedText(words, Qt.TextElideMode.ElideMiddle, 220))
+            name.setToolTip(value)
+
+        self.path.textChanged.connect(show_name)
+        show_name(self.path.text())
+        line.addWidget(name)
+        line.addWidget(change)
+        self.file_section.hide()
+        shell.row(tt("File"), line)
+        for key, words in (("loop", "Loop"), ("shown", "When shown")):
+            _label, widget = self.rows[key]
+            self.row_boxes[key].hide()
+            self.row_boxes[key] = shell.row(tt(words), widget)
+        level = QWidget()
+        moved = QHBoxLayout(level)
+        moved.setContentsMargins(0, 0, 0, 0)
+        moved.setSpacing(10)
+        for part, grow in ((self.mute, 0), (self.volume, 1), (self.volume_note, 0)):
+            moved.addWidget(part, grow)
+        level.setMinimumWidth(240)
+        shell.row(tt("Volume"), level)
+        more = shell.more_layout()
+        for frame in (self.by_bloom, self.play_section, sound):
+            if frame is None:
+                continue
+            self.body.removeWidget(frame)
+            frame.setStyleSheet(f"#{frame.objectName()} {{ background: transparent; border: none; }}"
+                                if frame.objectName() else "background: transparent;")
+            if frame.layout() is not None:
+                frame.layout().setContentsMargins(0, 0, 0, 0)
+            more.addWidget(frame)
+        shell.name(leaf_name() or tt("Video"))
+        shell.finish(["Another Video in Some Blooms", "Plays", "When It Ends", "Speed", "Fades", "Monitor"])
 
     # Pieces ---------------------------------------------------------------------------
 

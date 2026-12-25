@@ -271,7 +271,7 @@ def tint(color: str, look: dict[str, tuple[float, float] | None]) -> str:
     return out
 
 
-MODES = {"dark": "Dark", "light": "Light"}  # Appearance's switch: each mode has its own themes, never shared
+MODES = {"dark": "Dark", "light": "Light||theme"}  # ("||theme": its own word in es/fr, apart from Light = lighter) Appearance's switch: each mode has its own themes, never shared
 LIGHT_KEEPS = ("LIVE", "LIVE_HOVER", "LIVE_EDGE",  # Live's pink is the same in every theme and mode
                "V1_KNOB")  # and the slider knob stays pale, as the mockups draw it in Light too
 

@@ -1505,6 +1505,7 @@ class MainWindow(QMainWindow):
         scroll.setStyleSheet(theme.CLEAR_SCROLL)
         scroll.setWidget(self.live_transitions)
         self._live_transitions_scroll = scroll
+        card.layout().setContentsMargins(1, 1, 1, 1)  # (0.8 flat, Petal set 10) rows and lines reach the card's edge
         card.layout().addWidget(scroll, 1)
 
     def _show_transition_chip(self) -> None:
@@ -1719,8 +1720,9 @@ class MainWindow(QMainWindow):
         self._leaves_watch = leaf_find.ResizeWatch(self.source_list.parentWidget(), self._stack_words)
         from sprigcast.app.empty import EmptyState
 
-        self.inside_empty = EmptyState(tt("Nothing Here Yet · Add a Camera, Screen, Text or Sprig"), tt("Add a Leaf"),
-                                       lambda: self.add_source_menu.exec(QCursor.pos()), scale=0.8, green=True)
+        self.inside_empty = EmptyState(tr("Add a camera, screen, text or sprig."), tt("Add a Leaf"),
+                                       lambda: self.add_source_menu.exec(QCursor.pos()), scale=0.8, green=True,
+                                       title=tt("Nothing Here Yet"))
         self.inside_empty.hide()
         # Stretches around the empty note: with the list hidden nothing else took the spare height, so it was
         # shared out and the Leaves title sat a third of the way down the card (user's Mac, 2026-12-02). They
@@ -6530,8 +6532,8 @@ class MainWindow(QMainWindow):
         self.leaf_finder.field.setPlaceholderText(tr("Find a sprig") if bloom else tr("Find a leaf"))
         self.no_match.setText(tr("No sprig here matches. Clear the search to see them all.") if bloom else
                               tr("No leaf here matches. Clear the search to see them all."))
-        self.inside_empty.set_text(tt("Nothing Here Yet") if bloom else
-                                   tt("Nothing Here Yet · Add a Camera, Screen, Text or Sprig"),
+        self.inside_empty.set_text(tr("Add a sprig to this bloom.") if bloom else
+                                   tr("Add a camera, screen, text or sprig."),
                                    tt("Add a Sprig") if bloom else tt("Add a Leaf"))
         self.prop_empty.set_text(tr("Click something on the canvas or in Sprigs to move it, change its look, or see "
                                     "which shapes show it.") if bloom else
@@ -11295,7 +11297,22 @@ class MainWindow(QMainWindow):
 
     def _edit_source_settings(self, config: SourceConfig | None = None) -> bool:
         """Double-click or Properties: the leaf's pop-up (config: another leaf's, such as the one inside a
-        plugin's sprig). False when it was cancelled (or there was none)."""
+        plugin's sprig). False when it was cancelled (or there was none). A pop-up in the flat leaf shape
+        (leaf_shell) also saves the leaf's Name, and Shape and Backdrop as its Frame and Backdrop filters."""
+        from sprigcast.app import leaf_shell
+
+        try:
+            saved = self._edit_leaf_now(config)
+            got, leaf = leaf_shell.take(), leaf_shell._editing
+        finally:
+            leaf_shell.editing(None)
+        if got and leaf is not None and leaf_shell.apply(leaf, got):
+            self._changed()
+            self._refresh_all()
+            saved = True
+        return saved
+
+    def _edit_leaf_now(self, config: SourceConfig | None = None) -> bool:
         if not isinstance(config, SourceConfig):  # a button's clicked(bool) or a menu's triggered(bool)
             config = None
         if config is None:
@@ -11317,6 +11334,9 @@ class MainWindow(QMainWindow):
             return False
         blank = config.settings.get("blank") and next((k for k, v in BLANK_NAMES.items() if config.name == k), None)
         before = dict(config.settings)
+        from sprigcast.app import leaf_shell
+
+        leaf_shell.editing(config)  # its pop-up reads the Name and filters from it
         if config.kind == "app_audio":
             self._pick_app_sound_apps(config.id)
             return False

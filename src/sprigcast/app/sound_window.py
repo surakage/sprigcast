@@ -102,10 +102,12 @@ class SoundWindow(RailWindow):
         from sprigcast.app.loudness_window import LoudnessPanel
         from sprigcast.app.settings_window import _page, _scrolled, fill_down
 
-        card = QGroupBox(tt("Loudness"))
+        card = QGroupBox()  # (0.8 flat, Petal pc-08 set 16) lined rows; the rail names the page
+        card.setObjectName("bareGroup")
+        card.setStyleSheet("QGroupBox#bareGroup { border: none; margin-top: 0px; padding-top: 0px; }")
         box = QVBoxLayout(card)
         box.setContentsMargins(0, 0, 0, 0)
-        self.loudness = LoudnessPanel(self._mixer)
+        self.loudness = LoudnessPanel(self._mixer, flat=True)
         box.addWidget(self.loudness)
         if self._keep_open is not None:
             keep = QPushButton(tt("Keep Open"))

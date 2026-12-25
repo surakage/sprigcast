@@ -57,3 +57,41 @@ def test_the_tools_menu_shows_plugin_entries(tmp_path, monkeypatch):
         assert ran == [w.api]
     finally:
         w.close()
+
+
+def test_plugin_uses_and_failures_are_logged(caplog):
+    """(user 2026-12-25 "make sure all plug-ins submit log entries if used") a plugin's Tools entry, right-click
+    entry and chat event each write a line when used, and the error when they fail."""
+    import logging
+
+    from sprigcast import plugin_hooks
+
+    def broken(api):
+        raise RuntimeError("boom")
+
+    plugin_hooks.register_tool("Broken Tool…", broken)
+    run = dict(plugin_hooks.tools())["Broken Tool…"]
+    with caplog.at_level(logging.INFO, logger="sprigcast.plugin_hooks"):
+        run(None)
+    words = caplog.text
+    assert "plugin tool: Broken Tool…" in words and "plugin tool 'Broken Tool…' failed" in words
+
+    picked = []
+    menu = []
+    add = plugin_hooks._logged(lambda label, cb: menu.append((label, cb)), "right-click entry")
+    add("Spin", lambda: picked.append(1))
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="sprigcast.plugin_hooks"):
+        menu[0][1]()
+    assert picked == [1] and "plugin right-click entry: Spin" in caplog.text
+
+    def watcher(api, message):
+        raise ValueError("bad event")
+
+    plugin_hooks.register_event_watcher(watcher)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="sprigcast.plugin_hooks"):
+        plugin_hooks.event_heard(None, type("M", (), {"kind": "follow"})())
+    assert "a follow event failed" in caplog.text
+    plugin_hooks._EVENT_WATCHERS[:] = [w for w in plugin_hooks._EVENT_WATCHERS if w[0] is not watcher]
+    plugin_hooks._TOOLS[:] = [t for t in plugin_hooks._TOOLS if t[0] != "Broken Tool…"]

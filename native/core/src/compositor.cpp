@@ -93,6 +93,10 @@ struct Renderer {
     // The face finder (face_snap.h): the live bloom being drawn (0: none, or not a canvas going out), and the sprig
     // or bloom whose picture is being drawn into now.
     uint64_t face_scene = 0, face_parent = 0;
+    // Drawing only where the canvas changed (redraw.h): the boxes, and the canvas they are for (never what is drawn
+    // on the way there: a sprig's picture, a look's, the person finder's).
+    const std::vector<Cut> *cuts = nullptr;
+    ID3D11RenderTargetView *cut_target = nullptr;
 
     // The sprig this item shows, when it only lays that sprig over the whole target as it is: the same size, at
     // 0, 0, nothing cut, turned, faded or filtered. Its items are then drawn straight onto the target, which
@@ -218,7 +222,18 @@ struct Renderer {
         if (FAILED(c->Map(dev.comp.constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
         std::memcpy(mapped.pData, &k, sizeof k);
         c->Unmap(dev.comp.constants.Get(), 0);
-        c->Draw(4, 0);
+        if (!cuts || target != cut_target) {
+            c->Draw(4, 0);
+            return;
+        }
+        c->RSSetState(dev.raster_cut.Get());
+        for (const Cut &cut : *cuts) {
+            if (!lean && !cut_meets(cut, k.corners)) continue;
+            const D3D11_RECT box = {cut.x0, cut.y0, cut.x1, cut.y1};
+            c->RSSetScissorRects(1, &box);
+            c->Draw(4, 0);
+        }
+        c->RSSetState(dev.raster.Get());
     }
 
     void draw_item(const sc_item &it, int canvas_w, int canvas_h) {
@@ -835,7 +850,14 @@ struct Renderer {
     void draw_items(const sc_item *items, int count, ID3D11RenderTargetView *to, int width, int height,
                     const std::vector<sc_face_draw> *faces = nullptr) {
         const float clear[4] = {0, 0, 0, 0};
-        c->ClearRenderTargetView(to, clear);
+        if (cuts && to == cut_target) {
+            for (const Cut &cut : *cuts) {
+                const D3D11_RECT box = {cut.x0, cut.y0, cut.x1, cut.y1};
+                dev.context1->ClearView(to, clear, &box, 1);
+            }
+        } else {
+            c->ClearRenderTargetView(to, clear);
+        }
         bind_target(to, width, height);
         int i = first_shown(items, count, width, height);
         for (; i < count; ++i) {
@@ -1179,6 +1201,7 @@ int sc::render_move(sc_canvas &canvas, const MovePlan &plan, double time, float 
     static const Snapshot empty;
     std::shared_ptr<const Snapshot> snap = dev.comp.snapshot;
     set_compositor_state(dev);
+    canvas.drawn = CanvasDrawn();
     Renderer r{dev, snap ? *snap : empty, time, dev.context.Get()};
     int code = r.draw_lists();
     if (code != SC_OK) return code;
@@ -1196,7 +1219,9 @@ int sc::render_move(sc_canvas &canvas, const MovePlan &plan, double time, float 
 }
 
 int sc::render_scene(sc_device &dev, ID3D11RenderTargetView *target, int width, int height, uint64_t scene_id,
-                     double time) {
+                     double time, CanvasDrawn *last) {
+    const CanvasDrawn was = last ? *last : CanvasDrawn();
+    if (last) *last = CanvasDrawn();  // nothing to build on until this drawing is done
     int ready = dev.prepare_compositor();
     if (ready != SC_OK) return ready;
     segment_rest(dev);
@@ -1218,7 +1243,22 @@ int sc::render_scene(sc_device &dev, ID3D11RenderTargetView *target, int width, 
     if (code != SC_OK) return code;
     code = r.draw_parts(scene, width, height, done, open, 0);
     if (code != SC_OK) return code;
+    CanvasDrawn now = was;
+    std::vector<Cut> cuts;
+    if (last && dev.can_cut() &&
+        cuts_since<Piece>(r, scene_id, scene, width, height, dev.comp.changed_at, dev.comp.all_changed_at,
+                          dev.comp.frame, time, now, cuts)) {
+        r.cuts = &cuts;
+        r.cut_target = target;
+        ++dev.comp.cut_draws;
+        if (!dev.comp.cuts_said) {
+            dev.comp.cuts_said = true;
+            log_line(SC_LOG_INFO, "engine: a canvas is drawn again only where something on it moves "
+                                  "(SPRIGCAST_WHOLE_REDRAWS=1 draws all of it)");
+        }
+    }
     r.draw_scene(scene, target, width, height);
+    if (last) *last = now;
     return SC_OK;
 }
 
@@ -1564,7 +1604,21 @@ SC_API int sc_canvas_render(sc_canvas *canvas, uint64_t scene_id, double time) {
             canvas->outgoing = Target();  // no transition for a while: let go of its two pictures
             canvas->incoming = Target();
         }
-        return render_scene(*canvas->device, canvas->target.Get(), canvas->width, canvas->height, scene_id, time);
+        return render_scene(*canvas->device, canvas->target.Get(), canvas->width, canvas->height, scene_id, time,
+                            &canvas->drawn);
+    });
+}
+
+SC_API int sc_debug_frame(sc_device *device, const uint64_t *changed, int count, int all, uint64_t *cut_draws) {
+    return device_call(device, "sc_debug_frame", [&]() -> int {
+        if (count < 0 || (count > 0 && !changed)) return fail(SC_ERR_ARGUMENT, "sc_debug_frame: no ids");
+        std::lock_guard<std::mutex> lock(device->lock);
+        auto &comp = device->comp;
+        ++comp.frame;
+        const std::vector<uint64_t> ids(changed, changed + count);
+        note_changes(comp.changed_at, comp.all_changed_at, comp.frame, ids, all != 0);
+        if (cut_draws) *cut_draws = comp.cut_draws;
+        return SC_OK;
     });
 }
 

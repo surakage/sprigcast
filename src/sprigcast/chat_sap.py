@@ -560,28 +560,6 @@ def fields(sap: dict | str, key: str = "") -> dict[str, Any]:
     return {"fields": found, "error": ""}
 
 
-def stream_values(name: str, path: str) -> dict[str, float | None]:
-    """A named Sap field's numbers this stream, for the window: {"start", "high", "low", "gained"} (None where not
-    read yet this stream). "gained" is from the last answer read, never a fetch."""
-    sap = _saps().get(str(name).lower())
-    out: dict[str, float | None] = {"start": None, "high": None, "low": None, "gained": None}
-    if sap is None:
-        return out
-    with _LOCK:
-        kept = _CACHE.get(sap["url"])
-    if kept is not None:
-        path = _hinted(sap, kept[1], path)
-    key = (sap["name"], path)
-    with _LOCK:
-        if STREAM.since is None or STREAM.since != _live():
-            return out
-        out.update(start=STREAM.start.get(key), high=STREAM.high.get(key), low=STREAM.low.get(key))
-    if kept is not None and out["start"] is not None:
-        now = _number(_field(kept[1], path) or "")
-        out["gained"] = None if now is None else now - out["start"]
-    return out
-
-
 def reset() -> None:
     """Tests."""
     with _LOCK:
