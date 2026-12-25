@@ -97,6 +97,8 @@ only = os.environ.get("ONLY")
 st = None
 info = {"foot": px((0, 0, 0)), "tall": H, "hold": "left paw, out to its side", "grip": {}, "aim": {}, "over": {}}
 for name, d in todo.items():
+    if getattr(R, "FLY", None):  # legs and wings: it stands on the dock, wings folded as when it stands anywhere
+        d["p"].update(air=0.0, flap=.25)
     V, A = R.pose(m, d["p"])
     V2 = (V @ M.T).astype(np.float32)
     g = V2[near].mean(0)
