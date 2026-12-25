@@ -334,7 +334,12 @@ class V1Menu(QMenu):
         if anchor is None or not anchor.isVisible():
             return
         corner = anchor.mapToGlobal(QPoint(anchor.width(), anchor.height()))
-        self.move(corner.x() - self.width(), corner.y() + 8)
+        x = corner.x() - self.width()
+        screen = anchor.screen()
+        if screen is not None:  # (Lichen b4) a menu wider than the room left of its + opened off the screen's left edge
+            room = screen.availableGeometry()
+            x = max(room.left(), min(x, room.right() - self.width() + 1))
+        self.move(x, corner.y() + 8)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         """Grown after it showed (rows filled or re-measured late): kept inside the screen's right edge, as on show

@@ -117,7 +117,8 @@ class RailWindow(QDialog):
         self.rail.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.rail.setCursor(Qt.CursorShape.PointingHandCursor)
         self.rail.setIconSize(QSize(sw.NAV_ICON, sw.NAV_ICON))
-        self.rail.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # (Lichen b4) on a short screen a long rail (One Chat's fifteen pages) was cut at the bottom: it scrolls then
+        self.rail.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.rail.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.stack = QStackedWidget()
         self._holders: dict[str, QWidget] = {}
@@ -327,11 +328,25 @@ class RailWindow(QDialog):
         super().resizeEvent(event)
         self._set_compact(event.size().width() < self.COMPACT_BELOW)
 
+    def _widest_row(self) -> int:
+        """(Lichen b4) the rail is as wide as its longest page name needs, so "Levels & Leaderboards" is never cut
+        (Ubuntu's font is wider than the one the rail's width was set with)."""
+        from PySide6.QtGui import QFontMetrics
+
+        self.rail.ensurePolished()  # (the style sheet's font, not the default one)
+        font = self.rail.font()
+        font.setWeight(font.Weight.Bold)  # (#settingsNav words are 700)
+        metrics = QFontMetrics(font)
+        widest = max((metrics.horizontalAdvance(tt(p[1])) for p in self.PAGES if _is_page(p)), default=0)
+        # the icon and the gap after it, the row's padding and edge, the side's margins, and a scroll bar's room
+        bar = self.rail.verticalScrollBar().sizeHint().width()
+        return widest + self._sw.NAV_ICON + 12 + 2 * 10 + 2 + 2 * 12 + bar + 10
+
     def _set_compact(self, compact: bool) -> None:
         if compact == self._compact:
             return
         self._compact = compact
-        self._side.setFixedWidth(self._sw.SIDE_COMPACT if compact else self._sw.SIDE_WIDTH)
+        self._side.setFixedWidth(self._sw.SIDE_COMPACT if compact else max(self._sw.SIDE_WIDTH, self._widest_row()))
         self._side_box.setContentsMargins(*((10, 12, 10, 14) if compact else (12, 12, 12, 14)))
         # icons only: the groups' names go, and (Petal, One Chat) a short line parts each group from the next
         for at, row in enumerate(self._headings):

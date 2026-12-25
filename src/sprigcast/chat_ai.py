@@ -324,7 +324,10 @@ def judge(memory_gb: float, threads: int, cpu: str, gpus: tuple[str, ...] | list
         out["notes"].append("No graphics card the runner can use, so the processor runs the model: keep the "
                             f"smallest model ({SMALL_MODEL}) and expect a few seconds a reply.")
     else:
-        out["why"] = ("AI replies need a graphics card (or an Apple chip), or a newer processor with "
+        import sys
+
+        apple = " (or an Apple chip)" if sys.platform == "darwin" else ""  # (Lichen b4) Mac words only on a Mac
+        out["why"] = (f"AI replies need a graphics card{apple}, or a newer processor with "
                       f"{CPU_THREADS} or more threads and {CPU_MEMORY_GB} GB of memory. This PC has {have}"
                       + (" and no graphics card the runner can use." if not card else "."))
     from sprigcast.core.lang import machine_words

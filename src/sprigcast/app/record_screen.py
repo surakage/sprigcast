@@ -61,8 +61,10 @@ def add(collection, canvas_ids: list[str], monitor: int = 1) -> Session:
         placement = SourceConfig(id=collection.new_id("part-src"), kind=PART_KIND, name=NAME,
                                  settings={"scene": sprig.id, MARK: True})
         collection.sources.append(placement)
+        # (Lichen b4) the other canvases' blooms are its twins, so Blooms lists Record My Screen once, not per canvas
         bloom = Scene(id=collection.new_id(PREFIX), name=NAME, canvas=canvas.id, overlay=False,
-                      items=[SceneItem(source=placement.id)])
+                      items=[SceneItem(source=placement.id)],
+                      linked_to=session.blooms[0] if session.blooms else None)
         collection.scenes.append(bloom)
         before = collection.active_scenes.get(canvas.id)
         if before:

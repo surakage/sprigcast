@@ -715,7 +715,7 @@ def _stops() -> list[Stop]:
              "switch. Made a change you regret? Gardens > Restore Earlier Version puts back an earlier save."),
              _chip_or_menu(tr("Gardens"))),
         # (0.8 Tools menu, PRs 2265/2308/2401) four groups; what's in each said once, the rest at its own stop
-        Stop(tr("Menus"), tr("Tools"), tr("{where} Tools, in four groups. Set Up has Get Started and the Stream Doctor. "
+        Stop(tr("Menus"), tr("Tools"), tr("{where} Tools, in four groups. Set Up has Get Started and Garden Check, which holds the Stream Doctor. "
              "Chat & Viewers has Chat, Sprouts and Twitch Extension. Then Phone & Guests. Look & Sound has Brand Kit, "
              "with your colors, fonts, Seeds and Lights, then Sound, Voices and Plugins.", where=_menus_at())
              + " " + tr("The Plugin Store adds overlays and games, like Alerts, Instant Replay, Word Bloom and Critter "
