@@ -790,17 +790,9 @@ def foot_edge(rim_colour: str) -> str:
 
 
 def disc_fill(c: str, toward: str = "#000000", depth: float = 1.0) -> str:
-    """A round button's raised fill. (user 2026-12-25 "these icons have a weird light at the top and it does not pop
-    like it used to") a straight light band across a circle read as a flat cap: a disc is lit as a bubble instead,
-    lightest a little above its middle, its own colour through the body, and shading darker toward its whole edge
-    from the inside (the user's 12-04 pearl look); the darker foot edge (raise_up) still sets it up off the pane."""
-    if colors_in_use == "contrast":
-        lift = 0.3
-    else:
-        lift = 0.1 if luminance(c) < 0.2 else 0.2
-    return (f"qradialgradient(cx:0.5, cy:0.42, radius:0.62, fx:0.5, fy:0.3,"
-            f" stop:0 {mix(c, '#ffffff', lift)}, stop:0.55 {c}, stop:0.86 {mix(c, toward, 0.1 * depth)},"
-            f" stop:1 {mix(c, toward, 0.24 * depth)})")
+    """lit_fill for a round button. (user 12-25 "a weird light at the top") Petal's lift: no light line on discs
+    either, the same two-stop fill as the buttons, the lift being the shadow under it (app/lift.py)."""
+    return _lit(c, toward, depth, 0.16, 0.78, start=0.08)
 
 
 def _lit(c: str, toward: str, depth: float, line_end: float, ledge_at: float, start: float = 0.0) -> str:
