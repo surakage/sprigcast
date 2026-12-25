@@ -2501,6 +2501,9 @@ SC_API int sc_writer_open(const sc_writer_config *cfg, sc_writer **out) {
         core->target = cfg->target;
         core->format = cfg->format ? cfg->format : "";
         core->video_codec = cfg->video_codec;
+        // (known before the writer's thread opens it, so a switch asked for at once is checked against it too)
+        if (const AVCodec *asked = ff.avcodec_find_encoder_by_name(cfg->video_codec))
+            core->codec_id = static_cast<int>(asked->id);
         core->video_options = cfg->video_options ? cfg->video_options : "";
         core->format_options = cfg->format_options ? cfg->format_options : "";
         if (cfg->track_titles) {
