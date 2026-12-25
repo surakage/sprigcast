@@ -101,11 +101,11 @@ from sprigcast.core import motion
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
-from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu
+from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu, register_tool
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 86, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 87, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -2945,8 +2945,16 @@ def _reset_month(api, data):
     return _get(api, data)
 
 
+def _open_window(api) -> None:
+    """The Critter Catch window (user 2026-12-25): the guide, each viewer's catches, the game's controls."""
+    from sprigcast.app.critter_window import open_critters
+
+    open_critters(getattr(api.host, "w", None) or api.host)
+
+
 def _menu(api, source, add):
     if source is not None and source.kind == KIND:
+        add("Open Critter Catch…", lambda: _open_window(api))
         add("Show Recap", show_recap)
         add("Reset This Month", lambda: JOURNAL.reset_month(time.time()))
 
@@ -2967,6 +2975,7 @@ def _run_hotkey(api, hid):
 
 
 register_item_menu(_menu)
+register_tool("Critter Catch", _open_window)
 register_hotkeys(_hotkeys, _run_hotkey)
 register_action("crittercatch.resetMonth", "Start this month's catches again (Field Journals stay).", {}, _reset_month)
 

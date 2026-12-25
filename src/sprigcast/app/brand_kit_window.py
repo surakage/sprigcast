@@ -68,8 +68,8 @@ def _card(title: str) -> tuple[QGroupBox, QVBoxLayout]:
 
 
 def _lent(frame: QWidget) -> QWidget:
-    """A pop-up's card on a page: shown, with the page's own width."""
-    frame.setParent(None)
+    """A pop-up's card on a page: shown, with the page's own width. It stays the pop-up's until the page takes it: in
+    nothing, showing it made it a window of its own for a moment."""
     frame.show()
     return frame
 
@@ -161,7 +161,7 @@ class BrandKitWindow(RailWindow):
             grid.addWidget(chip, i // COLUMNS, i % COLUMNS)
             self._chips.append(chip)
             code.textChanged.connect(lambda _t: self._show_chips())
-        self.add_colour = QPushButton("  " + tt("Add a color"))
+        self.add_colour = QPushButton("  " + tt("Add a color"), self)
         self.add_colour.setObjectName("addColour")
         self.add_colour.setIcon(icons.icon("plus", theme.LABEL, 16))
         self.add_colour.setCursor(Qt.CursorShape.PointingHandCursor)
