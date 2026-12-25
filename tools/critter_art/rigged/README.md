@@ -31,3 +31,14 @@ studio light. Pilfurr the raccoon is the template.
   plugin drawing two Pilfurrs, plain and Glimmer, walking, running and duelling.
 
 Needs Python 3.13 with `bpy==5.3.1`, `scikit-image`, `scipy`, `numpy`, `pillow`; packing needs ffmpeg with SVT-AV1.
+- `tquad.py`, `tquad_film.py`, `tquad_fish.py`: the four-legged critters of Field Journal 136 to 151 on the quad rig
+  (`QUAD=tquad`): Umbrellama, Napapotamus, Thimbleshrew, Pumpkit, Anvilope, Yarnling, Keykit, Wispurr. One `KINDS` row
+  each (proportions, ear, tail and foot style, coat, props) and its own attack (head butt, paw swat or bite).
+  `tbird.py`, `tbird_film.py`, `tbird_fish.py`: Letterwing, Wayfinch and Pyrelark on the owl rig (`owl.py`, `owlfilm.py`);
+  they walk on their feet and the run is flight. `tmonk.py`: Steamacaque on the raccoon rig (`CRITTER=tmonk film.py`).
+  `tweed.py`, `tweed_film.py`: Grumbleweed, a ball of twigs that rolls. `tfilm.py`: a small `Film` class for a rig of its
+  own (give it `move()`, `stand_move()`, `own_move()`), used by `tfloat.py` + `tfloat_film.py` (Auroray and Lunatide:
+  always in the air, on the floor to sleep and when knocked out) and `tsnake.py` + `tsnake_film.py` (Sylvaroot: coiled at
+  rest, stretched out to slither). `theads.py <frames> <kind> <film module> [stage]` writes what the packer needs for
+  all of these; pack with `POSES=<frames>/<kind>-poses.json`. They expect the newest `quad.py` / `quad_film.py` and the
+  owl files beside them.
