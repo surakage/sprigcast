@@ -37,6 +37,16 @@ studio light. Pilfurr the raccoon is the template.
   raccoon's rig. `family_film.py`, `family_fish.py`, `family_heads.py` are `film.py`, `fish.py`, `heads.py` taking the critter file from
   `CRITTER=<module>` (its NAME, TALL, TAIL_RUN and its own MOVES, such as the hare's hop and hind-leg kick).
   `family_stills.py <frames root> <names> --write`: the Field Journal pictures, plain and Glimmer.
+- `hog.py` + `hog_film.py` (Burrbit, Burrguard, Boulderhog) and `paper.py` + `paper_film.py` (Origamouse, Origaminx, Foldrake):
+  families on the four-legged rig (`QUAD=hog|paper`). Burrbit curls up and rolls to run, Burrguard swings its tail club,
+  Foldrake walks on its legs and flies only when it runs. `quad_family_heads.py` (`FILM=hog_film|paper_film`) and
+  `quad_family_fish.py` (`FSCALE` for long ears) are the packer's file and the fishing set for them.
+- `clay.py` (Claypip, Kilnling, Terracolossus; `CRITTER=clay CLAY=<name>`) and `mask.py` (Masquelet, Totemask, Ancestree;
+  `CRITTER=mask MASK=<name>`): upright families on the raccoon's rig, with `upright_moves.py` (stomping run, slam, drift,
+  dash, head butt), `upright_film.py` (a `family_film.py` with `HOVER` in pixels for the two floating spirits, `HOPS`
+  for tall ones, and a floor snap so floaters lie on the ground when knocked out or asleep), `upright_fish.py`,
+  `upright_heads.py`. `floorcheck.py` tests that floor rule on rendered pictures; `rescale.py` resizes a set about its
+  foot point; `batch_shiny.py` writes these twelve critters' Glimmer pairs.
 - `rose.py`, `rose_film.py`, `rose_fish.py`: Inchrose, Cocoonrose and Monarose, three small rigs of their own that keep one rosebud
   face (a caterpillar laid along a curve that inches along, a cocoon with a stem and a leaf, a butterfly that walks on its feet and
   flies in the run). Moves are channel dicts (`chans()`); `STAGE=1 PX=165` gives Critter Catch's moves and the standing loop.
