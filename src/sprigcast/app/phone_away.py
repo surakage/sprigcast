@@ -300,7 +300,8 @@ class Watch(QObject):
     def _closed(self, socket) -> None:
         if socket is not self.socket:
             return  # one we already let go
-        code = int(socket.closeCode()) if hasattr(socket, "closeCode") else 0
+        raw = socket.closeCode() if hasattr(socket, "closeCode") else 0
+        code = int(getattr(raw, "value", raw) or 0)  # an enum, which int() refuses: it left the watch dead for good
         # a socket that stayed up a while starts the wait over; one cut soon after hello (some networks drop idle
         # sockets fast) keeps doubling it, so it doesn't make the room again every 2 s all day
         if self._up_at and time.monotonic() - self._up_at >= 2 * PING_S:

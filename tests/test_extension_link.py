@@ -33,7 +33,7 @@ def test_only_twitch_journals():
 
 
 def test_jobs_send_only_what_changed(monkeypatch):
-    files = {"critter-catch.json": {"keepers": {"twitch:1": {"name": "Ann", "v": "2", "g": "", "month": 1}}}}
+    files = {"critter-catch.json": {"season": 2, "keepers": {"twitch:1": {"name": "Ann", "v": "2", "g": "", "month": 1}}}}
     monkeypatch.setattr(ext.community, "account_file", lambda name: name)  # (the signed-in account's file)
     monkeypatch.setattr(ext.community, "load_json", lambda path: files.get(path, {}))
     link = ext.Link()
@@ -607,3 +607,87 @@ def test_walker_words_list_only_what_is_on():
     assert rows["royale"][3] == 50 and "duel" in rows and "critter" in rows and "walker" not in rows
     assert "royale" not in {r[0] for r in ext.walker_commands({"royale": False, "viewer_royale": True})}
     assert "wins" not in {r[0] for r in ext.walker_commands({"chat_replies": False})}
+
+
+def test_fighting_viewers_get_their_own_fight_and_a_move_button_plays_as_chat(monkeypatch):
+    from sprigcast import extension_acts, walker_arena
+
+    view = {"round": "1234-1-3", "fight": "1234-1", "turn": 4, "pick_s": 2.0, "picked": "", "next": "Tackle",
+            "you": {"name": "fern", "level": 12, "types": ["Ember"], "hp": 30, "most": 55},
+            "foe": {"name": "moth", "level": 14, "types": ["Moss", "Stone"], "hp": 41, "most": 60},
+            "moves": [{"number": 1, "name": "Tackle", "type": "Plain", "kind": "strike", "power": 40}]}
+    monkeypatch.setattr(walker_arena.ARENA, "bouts", [{"a": "twitch:7", "b": "kick:9"}, {"a": "twitch:x", "b": "twitch:8"}])
+    monkeypatch.setattr(walker_arena, "fight_view", lambda arena, key, now: view if key == "twitch:7" else None)
+    fights = ext.fight_views(0.0)
+    assert fights == {"7": {"fight": "1234-1", "you": {"name": "fern", "level": 12, "types": ["Ember"]},
+                            "foe": {"name": "moth", "level": 14, "types": ["Moss", "Stone"]},
+                            "moves": [["Tackle", "Plain", "strike", 40]]}}  # no health, no turn: sent once a fight
+    monkeypatch.setattr(ext.community, "account_file", lambda name: name)
+    monkeypatch.setattr(ext.community, "load_json", lambda path: {})
+    monkeypatch.setattr(ext, "partner_views", dict)
+    link = ext.Link()
+    live = {"fights": fights, "fight": {"id": "1234-1", "in": ["7"]}}
+    assert json.loads(ext.snapshot({"chat_walkers"}, {}, {}, live))["fight"] == {"id": "1234-1", "in": ["7"]}
+    sent = [job for job in link.jobs({"chat_walkers"}, {}, True, False, live) if job[0] == "/v1/points" and "fights" in job[1]]
+    assert sent[0][1]["fights"] == fights
+    assert not [j for j in link.jobs({"chat_walkers"}, {}, True, False, live) if j[0] == "/v1/points" and "fights" in j[1]]
+    over = [j for j in link.jobs({"chat_walkers"}, {}, True, False, {"fights": {}}) if j[0] == "/v1/points" and "fights" in j[1]]
+    assert over[0][1]["fights"] == {"7": None}  # the fight ended: the helper drops the row
+    seen = []
+    monkeypatch.setattr(walker_arena, "extension_move",
+                        lambda arena, key, fight, move, now: seen.append((key, fight, move)) or f"{move} is next!")
+    act = {"user": "7", "name": "fern", "kind": "move", "round": "1234-1", "move": "Tackle"}
+    assert extension_acts.handle([act], {"chat_walkers": {}}) == {"7": "Tackle is next!"}
+    assert seen == [("twitch:7", "1234-1", "Tackle")]
+    assert extension_acts.handle([act], {}) == {"7": "Chat Walkers isn't on right now."}
+
+
+def test_swapping_a_partners_move_from_the_extension_is_checked_by_sprigcast(monkeypatch):
+    from sprigcast import extension_acts, partners
+
+    seen = []
+    monkeypatch.setattr(partners, "swap", lambda key, out, new: seen.append((key, out, new)) or "Vine Whip is in for Tackle!")
+    ext.LINK._partners_at = 123.0
+    act = {"user": "7", "name": "fern", "kind": "swap", "out": "Tackle", "in": "Vine Whip"}
+    assert extension_acts.handle([act], {"chat_walkers": {}}) == {"7": "Vine Whip is in for Tackle!"}
+    assert seen == [("twitch:7", "Tackle", "Vine Whip")]
+    assert ext.LINK._partners_at == float("-inf")  # their card goes again with the next round
+    assert extension_acts.handle([act], {}) == {"7": "Chat Walkers isn't on right now."}
+
+
+def test_partner_cards_never_overfill_one_call(monkeypatch):
+    monkeypatch.setattr(ext.community, "account_file", lambda name: name)
+    monkeypatch.setattr(ext.community, "load_json", lambda path: {})
+    views = {str(i): {"key": "moplet", "num": 1, "level": 5, "xp": [1, 2], "learned": [["Leaf Swipe", "Moss", "strike", 45]] * 20}
+             for i in range(150)}
+    monkeypatch.setattr(ext, "partner_views", lambda: views)
+    link = ext.Link()
+    sent: dict = {}
+    for _ in range(4):
+        link._partners_at = float("-inf")
+        for path, body, _method in link.jobs({"chat_walkers"}, {}, True, False):
+            if path == "/v1/points" and "partners" in body:
+                assert len(json.dumps(body, separators=(",", ":"))) < 64 * 1024
+                sent.update(body["partners"])
+    assert sent == views
+
+
+def test_a_reset_lets_go_of_journals_and_partner_cards_at_the_helper(monkeypatch):
+    files: dict = {}
+    monkeypatch.setattr(ext.community, "account_file", lambda name: name)
+    monkeypatch.setattr(ext.community, "load_json", lambda path: files.get(path, {}))
+    monkeypatch.setattr(ext.community, "save_json", lambda path, data: files.__setitem__(path, data))
+    monkeypatch.setattr(ext, "partner_views", lambda: {"8": {"key": "moplet", "num": 1, "level": 5, "xp": [0, 9]}})
+    ext.forget_viewers(["7", "8", "x"])
+    ext.forget_viewers(["9"])
+    assert files[ext.FORGET_FILE] == {"ids": ["7", "8", "9"]}
+    files["critter-catch.json"] = {"season": 2, "keepers": {"twitch:9": {"name": "Wren", "v": "2", "g": "", "month": 1}}}
+    link = ext.Link()
+    jobs = link.jobs({"critter_catch", "chat_walkers"}, {}, True, False)
+    empty = {"name": "", "v": "", "g": "", "title": ""}
+    assert jobs[0] == ("/v1/journals", {"keepers": {"7": empty, "8": empty}}, "POST")  # 9 caught again since: kept
+    assert jobs[1] == ("/v1/points", {"viewers": {}, "partners": {"7": None, "9": None}}, "POST")  # 8 picked again
+    assert jobs[2][0] == "local:forgotten" and files[ext.FORGET_FILE]["ids"]  # still listed until the helper took it
+    jobs[2][1]()
+    assert files[ext.FORGET_FILE] == {"ids": []}
+    assert not [j for j in link.jobs({"critter_catch", "chat_walkers"}, {}, True, False) if j[0] == "local:forgotten"]

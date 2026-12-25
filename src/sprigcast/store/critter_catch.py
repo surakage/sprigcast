@@ -75,7 +75,9 @@ Light: a one-second look on the UI thread only while it's added; the card is pai
 helper thread; the Field Journals are a small file beside your settings.
 
 Apps: crittercatch.get, crittercatch.spawn {"critter": "Moplet"}, crittercatch.end, crittercatch.pause,
-crittercatch.resume, crittercatch.resetMonth, crittercatch.recap.
+crittercatch.resume, crittercatch.resetMonth, crittercatch.recap. For the phone app's page (critter_phone.py):
+crittercatch.keepers, crittercatch.keeper, crittercatch.critter, crittercatch.guide, crittercatch.picture and the
+event crittercatch.changed.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -92,10 +94,10 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, critter_battle, critter_growth, critter_stage, critter_types, partners
+from sprigcast import community, critter_battle, critter_growth, critter_phone, critter_stage, critter_types, partners
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
-from sprigcast.control.native import ApiError, register_action
+from sprigcast.control.native import ApiError, register_action, send_event
 from sprigcast.core import cards, painted
 from sprigcast.core import motion
 from sprigcast.core import showing as on_screen
@@ -105,7 +107,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 87, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 90, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -113,7 +115,9 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 87, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
+          "new": "Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+                 "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
+                 "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
                  "Each catch can walk with its viewer as their partner at the level it was caught."}
 
@@ -193,6 +197,7 @@ IN_LINE_ALREADY = "{name}, your Basket is already in line behind {first}."
 ASSIST = " With help from {helpers}."  # after the caught line: whose partners wore it down (they earn Leaves too)
 ASSIST_SHARE = 0.5  # of the catch's Chat Bot Points, to each viewer whose partner helped
 ASSIST_NAMED = 3
+NEED_STARTER = "{name}, pick your starter critter before you catch: {choices}. Type !starter <name>."
 HELP_NO_PARTNER = "{name}, you need a partner critter to send in. Pick one with !starter."
 HELP_OUT = "{name}, {partner} is worn out and sits out this visit. It's back for the next critter."
 HELP_WAIT = "{name}, {partner} is catching its breath. Send it in again in {seconds}s."
@@ -411,14 +416,27 @@ class Journal:
     def __init__(self, path=None):
         self.path = path
         data = community.load_json(path)
+        fresh = not community.in_season(data) and bool(data.get("keepers"))
+        if not community.in_season(data):
+            # (user 2026-12-25 "reset all captures for the new update as well so they all start as new") once: every
+            # Field Journal starts empty (a copy of the old file is kept beside it), and the Twitch extension's
+            # helper is told to forget the copies it holds (Heather: extension-forget.json, worked off by her side)
+            if fresh and not community.keep_copy(path):  # (Fennel) no copy, no wipe: the old file is left alone,
+                self.path, fresh = None, False  # nothing is saved over it this run, and the next start tries again
+            elif fresh:
+                community.forget_at_extension(path, data.get("keepers") or {})
+            data = {"hall": data.get("hall")}
         self.month = str(data.get("month") or "")
         self.keepers: dict[str, dict] = dict(data.get("keepers") or {})  # key -> {name, v, g, catches, month, at}
         self.guardians = int(data.get("guardians") or 0)  # Guardian visits this month
         self.hall: list[dict] = list(data.get("hall") or [])[-12:]  # [{month, name, catches}]
+        if fresh:
+            self.save()
+            log.info("critter catch: every Field Journal starts as new this season (a copy of the old file is kept)")
 
     def save(self) -> None:
         community.save_json(self.path, {"month": self.month, "keepers": self.keepers, "guardians": self.guardians,
-                                        "hall": self.hall[-12:]})
+                                        "hall": self.hall[-12:], "season": community.SEASON})
 
     def turn_month(self, now: float) -> None:
         month = community.month_of(now)
@@ -666,6 +684,15 @@ def end(settings: dict[str, Any], now: float, status: str = "left", announce: bo
             _say(settings, community.words(LEFT, critter=visit.critter.name), place)
 
 
+def no_starter(key: str) -> bool:
+    """A viewer who hasn't picked their starter critter yet can't catch (test: keys are the streamer's own tests)."""
+    return not key.startswith("test:") and partners.PARTNERS.partner(key) is None
+
+
+def starter_line(name: str) -> str:
+    return community.words(NEED_STARTER, name=name, choices=", ".join(partners.name_of(n) for n in partners.starters()))
+
+
 def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, paid: bool,
           rng: random.Random | None = None, after: Any = None) -> str:
     """One Jar: "caught", "missed" or "fled" when it was thrown, else why not ("none", "too late", "already",
@@ -729,6 +756,13 @@ def _throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, 
             say(community.words(NONE_HERE, name=name))
         return "none"
     critter = visit.critter
+    if no_starter(key):  # (user 2026-12-25) "they have to pick there starters first before they can start catching"
+        if not paid:  # (a reward's Basket is given back with the same words: heard)
+            say(starter_line(name))
+        claim = getattr(partners, "claim_invite", None)  # (Fennel) told how to pick: the welcome doesn't repeat it
+        if claim is not None:
+            claim(key)
+        return "no starter"
     if key in visit.keys:
         if not paid:
             say(community.words(ALREADY, name=name, critter=critter.name))
@@ -943,12 +977,13 @@ EXTENSION_SAYS = {"caught": "You caught it! It's in your Field Journal.", "misse
                   "already": "You caught this one already.", "have it": "It's already in your Field Journal.",
                   "cooldown": "Your arm needs a rest. Try again in a few seconds.",
                   "first": "Your Basket is already in line.",
+                  "no starter": "Pick your starter critter first, then catch.",
                   "queued": "You're in line. Your Basket goes right after theirs."}
 
 
 EXTENSION_BITS = (25, 50, 100, 250, 500)  # the extension's catch-<n> products in the developer console
 SAVED_ITEM = "basket"  # Bits Baskets that couldn't be thrown yet wait in the viewer's Pouch (acorn_extras), kept
-NO_THROW = ("none", "too late", "in a basket", "already", "first")
+NO_THROW = ("none", "too late", "in a basket", "already", "first", "no starter")
 
 
 def extension_throw(settings: dict[str, Any], key: str, name: str, now: float | None = None, bits: int = 0) -> str:
@@ -978,6 +1013,8 @@ def extension_throw(settings: dict[str, Any], key: str, name: str, now: float | 
         if bits > 0:
             acorn_extras.pouch_add(key, SAVED_ITEM, 1, name)
             log.info("critter catch: a Bits Basket was saved for the next critter")
+            if result == "no starter":
+                return "Your Basket is saved. Pick your starter critter first, then press Catch."
             return "No critter to throw at right now, so your Basket is saved. Press Catch when the next one is out."
         return EXTENSION_SAYS.get(result, "Something went wrong. Try again.")
     if bits <= 0:
@@ -999,6 +1036,7 @@ def extension_view(now: float, wall: float, settings: dict[str, Any] | None = No
     if settings.get("levels", True) and visit.level:
         out["level"] = visit.level
     out["types"] = list(critter_types.types_of(visit.critter.type))
+    out["starter"] = True  # (Heather) catching needs a starter: the page asks a viewer without one to pick first
     if visit.health_max > 0 and settings.get("partner_help", True):
         out["health"] = [visit.health, visit.health_max]  # the Send Partner button shows while this is here
         if visit.first and now < visit.first[2]:  # whose few seconds it is, and until when (Unix seconds)
@@ -1055,7 +1093,8 @@ def _refund_line(settings: dict[str, Any], result: str, name: str, jar: str, pla
               "too late": f"too late, {named} already wandered off",
               "in a basket": f"{named} is in a Basket right now",
               "have it": f"{named} is already in your Field Journal",
-              "first": "your other Basket is already in line"
+              "first": "your other Basket is already in line",
+              "no starter": "pick your starter critter first with !starter"
               }.get(result, "no critter is here right now")
     _say(settings, community.words(REFUNDED, name=name, jar=JARS[jar][0], reason=reason), place)
 
@@ -1131,6 +1170,12 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
         if line:
             say(line)
         return "guide" if line else ""
+    if words and words[0].lower() == "!starter" and word != "!starter":
+        # picking a starter comes before catching, so it works here too (Chat Walkers hears it as well; one answers)
+        line = partners.starter(key, name, " ".join(words[1:]), settings) if STATE.live else ""
+        if line:
+            say(line)
+        return "starter" if line else ""
     if not words or words[0].lower() != word:
         return ""
     sub = words[1].lower() if len(words) > 1 else ""
@@ -1205,6 +1250,10 @@ def boss_command(sub: str, rest: str, settings: dict[str, Any], now: float) -> s
 
 
 def read_chat(settings: dict[str, Any], now: float) -> None:
+    if STATE.live:  # (Fennel) !starter is answered here when Chat Walkers doesn't: the Chat Bot's hello may tell
+        takes, taken = getattr(partners, "takes_starters", None), getattr(partners, "starters_taken_by", None)
+        if takes is not None and not (taken is not None and taken("chat_walkers")):  # viewers how to pick
+            takes("critter_catch")
     version = FEED.version
     if version == _SEEN[0]:
         return
@@ -1357,6 +1406,14 @@ def look_now(api) -> None:
             reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)),
                           picked=settings.get(f"kick_{jar}_reward_id"))
     tick(settings, time.monotonic())
+    _tell_apps(api)
+
+
+def _tell_apps(api) -> None:
+    """crittercatch.changed for the phone app, at most once a second and only when something did change."""
+    what = critter_phone.changed()
+    if what and api is not None:
+        send_event(api, "crittercatch.changed", {"what": what})
 
 
 _TIMER = community.every(1000, look_now)
@@ -1978,7 +2035,8 @@ def _draw_film(p, film, act: tuple, scale: float, light: float = 0.0) -> bool:
     if found is None:
         return False
     image, x, y = found
-    box = QRectF(x * scale, y * scale, image.width() * scale, image.height() * scale)
+    grown = scale / film.shrink  # (kept smaller than its own size: critter_stage.shrink_for)
+    box = QRectF(x * scale, y * scale, image.width() * grown, image.height() * grown)
     p.drawImage(box, image)
     if light > 0.01:
         white = QImage(image)
@@ -1991,12 +2049,15 @@ def _draw_film(p, film, act: tuple, scale: float, light: float = 0.0) -> bool:
     return True
 
 
-def _draw_basket(p, jar: str, x: float, y: float, op: float, size: float, move: str, i: int) -> None:
+def _draw_basket(p, jar: str, x: float, y: float, op: float, size: float, move: str, i: int,
+                 detail: float = 1.0) -> None:
     """The Basket, its foot's middle at (x, y)."""
     p.save()
     p.setOpacity(max(0.0, min(1.0, op)))
     p.translate(x, y)
-    _draw_film(p, critter_stage.film(f"basket-{jar if jar in JARS else 'jar'}"), (move, i), BASKET_UNIT * size)
+    keep = critter_stage.shrink_for(BASKET_UNIT * detail)  # (at its full size: one film for the whole throw)
+    _draw_film(p, critter_stage.film(f"basket-{jar if jar in JARS else 'jar'}", shrink=keep), (move, i),
+               BASKET_UNIT * size)
     p.restore()
 
 
@@ -2177,6 +2238,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         p.end()
         return image
     art, glimmer, name, chip, rarity, share = card[:6]
+    keep = critter_stage.shrink_for(SCALE * detail)  # films are kept at about the size this leaf draws them
     look = _look(settings)
     pose = _pose(card, move, look, now)
     cx, ground, top, _hover = _spot(card)
@@ -2261,7 +2323,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
     jar = move[2] if move else "jar"
     pulled = pose.act[0] == "flail"  # pulled up into the light, in front of the Basket's mouth
     if pulled and pose.basket is not None:
-        _draw_basket(p, jar, *pose.basket)
+        _draw_basket(p, jar, *pose.basket, detail)
     # The critter, about its feet, lit by the beam
     dx, dy, sx, sy, turn, op = pose.critter
     if pose.shown and op > 0.01 and abs(sx) > 0.01:
@@ -2278,7 +2340,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(g)
             p.drawEllipse(QPointF(0, -tall / 2), ART * 0.45, ART * 0.45)
-        if not _draw_film(p, critter_stage.film(art, glimmer, True), pose.act, SCALE, pose.glow):
+        if not _draw_film(p, critter_stage.film(art, glimmer, True, keep), pose.act, SCALE, pose.glow):
             picture = _picture(art, glimmer)  # its film can't be read here: its still picture hops through the moves
             if picture is not None:
                 p.drawImage(QRectF(-tall / 2, -tall, tall, tall), picture, QRectF(0, 0, picture.width(), picture.height()))
@@ -2286,7 +2348,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
     if pose.motes is not None:
         _draw_motes(p, cx, pose.motes)
     if pose.basket is not None and not pulled:
-        _draw_basket(p, jar, *pose.basket)
+        _draw_basket(p, jar, *pose.basket, detail)
     if pose.partner is not None and pose.partner[5] > 0.01:  # a viewer's partner, in front of the wild one
         its, shiny, px, pdy, act, op, right, squash = pose.partner
         p.save()
@@ -2297,7 +2359,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         p.setOpacity(min(1.0, op))
         p.translate(cx + px, ground + pdy)
         p.scale(1.0 if right else -1.0, squash)
-        if not _draw_film(p, critter_stage.film(its, shiny), act, SCALE):
+        if not _draw_film(p, critter_stage.film(its, shiny, shrink=keep), act, SCALE):
             picture = _picture(its, shiny)
             if picture is not None:
                 tall = ART * 0.6
@@ -2890,7 +2952,9 @@ def _get(api, data):
     visit = STATE.visit
     now = time.monotonic()
     JOURNAL.turn_month(time.time())
-    return {"critter": None if visit is None or visit.status != "wild" else {
+    more = critter_phone.game_now()
+    here = more.pop("here", None)
+    return {**more, "critter": None if visit is None or visit.status != "wild" else {**(here or {}),
                 "name": visit.critter.name, "number": visit.critter.num, "rarity": visit.critter.rarity,
                 "glimmer": visit.glimmer, "level": visit.level, "secondsLeft": max(0, round(visit.ends - now)), "caughtBy": visit.caught_by},
             "paused": STATE.paused, "nextInSeconds": None if STATE.next_at is None else max(0, round(STATE.next_at - now)),
@@ -2934,6 +2998,60 @@ register_action("crittercatch.get", "The critter on screen, when the next one co
 register_action("crittercatch.spawn", "Send a critter now (a random one, or the one named).",
                 {"critter": "?a critter's name or number (default: a random one)"},
                 _spawn)
+def _keepers(api, data):
+    _settings(api)
+    sort = str(data.get("sort") or "caught")
+    if sort not in critter_phone.SORTS:
+        raise ApiError("bad_request", f"sort is one of {', '.join(critter_phone.SORTS)}.")
+    return critter_phone.keepers(str(data.get("search") or ""), _whole(data, "offset", 0, 0, MOST_KEEPERS),
+                                 _whole(data, "limit", critter_phone.MOST, 1, critter_phone.MOST), sort)
+
+
+def _whole(data, name: str, usual: int | None, low: int, high: int) -> int:
+    value = data.get(name, usual)
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise ApiError("bad_request", f"{name} must be a whole number from {low} to {high}.")
+    return value
+
+
+def _found(answer, what: str):
+    if answer is None:
+        raise ApiError("not_found", what)
+    return answer
+
+
+def _keeper(api, data):
+    _settings(api)
+    return _found(critter_phone.keeper(str(data.get("keeperId") or "")), "There's no Keeper with that id.")
+
+
+def _critter(api, data):
+    _settings(api)
+    return critter_phone.critter(_whole(data, "num", None, 1, len(village())))
+
+
+def _guide(api, data):
+    _settings(api)
+    return critter_phone.guide()
+
+
+def _guide_picture(api, data):
+    _settings(api)
+    return {"webp": critter_phone.picture(_whole(data, "num", None, 1, len(village())), data.get("glimmer") is True)}
+
+
+register_action("crittercatch.keepers", "Everyone with a catch or a partner critter, for a list in an app.",
+                {"search": "?part of a name", "offset": "?skip this many (0)", "limit": "?1 to 50 (50)",
+                 "sort": "?caught (default), month (only who caught one this month) or name"}, _keepers)
+register_action("crittercatch.keeper", "One Keeper's Field Journal and partner critter.",
+                {"keeperId": "from crittercatch.keepers"}, _keeper)
+register_action("crittercatch.critter", "How many Keepers have caught a critter, and the first few of them.",
+                {"num": "the critter's number, 1 to 151"}, _critter)
+register_action("crittercatch.guide", "The critter guide: all 151 with their facts. It never changes while SprigCast "
+                "is open, so ask once and keep it.", {}, _guide)
+register_action("crittercatch.picture", "A critter's picture: WebP, 256 x 256, in base64. Keep it until the guide's "
+                "pictures mark changes.",
+                {"num": "the critter's number, 1 to 151", "glimmer": "?true for its Glimmer colors"}, _guide_picture)
 register_action("crittercatch.end", "The critter on screen wanders off.", {}, _end)
 register_action("crittercatch.pause", "No more visits until resumed.", {}, _pause)
 register_action("crittercatch.resume", "Visits start again.", {}, _resume)

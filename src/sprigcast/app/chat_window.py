@@ -145,6 +145,11 @@ class ChatWindow(RailWindow):
             card.layout().setContentsMargins(0, 0, 0, 0)
         card.setMinimumWidth(0)
         card.setMaximumWidth(16777215)
+        from sprigcast.app.card import FitScroll
+
+        for scroll in card.findChildren(FitScroll):  # scrolls in the page's room, never asks for all of itself
+            scroll.hosted = True
+            scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self._hosts[name] = made
         return made
 

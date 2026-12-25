@@ -166,6 +166,18 @@ def book(key: str) -> dict:
             "partner": partners.PARTNERS.view(key)}
 
 
+def book_caught(key: str, num: int) -> int | None:
+    """The highest level this viewer caught this critter at (0: caught before levels, or grown); None: not caught."""
+    keeper = _keepers().get(key) or {}
+    try:
+        if not int(str(keeper.get("v") or "0"), 16) >> num & 1:
+            return None
+    except ValueError:
+        return None
+    levels = keeper.get("lv") if isinstance(keeper.get("lv"), dict) else {}
+    return int(levels.get(str(num), 0))
+
+
 def caught_by(num: int) -> int:
     """How many viewers have caught this critter."""
     bit = 1 << num

@@ -33,6 +33,14 @@ RECENT_S = 3.0
 WAIT_S = 2.0  # the longest a picture is waited for; then the stage draws without it
 QUIET_S = 60.0  # nobody has drawn from a film for this long: it's let go, whoever asked for it (an Acorn Toss special's
 # critters were kept for the rest of the stream: up to 72 MB, measured 2026-12-24). Read again in well under a second.
+# (Hemlock 2026-12-25: Critter Catch held up to 208 MB on air; a film was kept at its full size however small the
+# leaf drew it.) A film is kept at about the size it is drawn: one of these shares of its own size, each a whole
+# number of eighths so a picture cut on a grid of 8 keeps whole pixels. Half size is a quarter of the memory, and
+# far less to scale for every picture drawn.
+SHRINKS = (0.375, 0.5, 0.75)
+GRID = 8
+WEAK_MOST = 0.5  # on a weak or older PC (lowend.weak_now) a film is never kept above half size
+_WEAK: list = []
 _INDEX: dict[str, Any] = {}
 _FILMS: OrderedDict[tuple[str, bool], "Film"] = OrderedDict()
 _LOCK = threading.Lock()
@@ -49,11 +57,34 @@ def info(name: str) -> dict[str, Any] | None:
     return _INDEX.get(name)
 
 
-class Film:
-    """Every picture of every move, each cut to what it shows."""
+def _weak() -> bool:
+    if not _WEAK:
+        try:
+            from sprigcast.app import lowend
 
-    def __init__(self, name: str, glimmer: bool, known: dict[str, Any], stand: bool = False):
+            _WEAK.append(bool(lowend.weak_now()))
+        except Exception:  # noqa: BLE001 (no window: tests, tools)
+            _WEAK.append(False)
+    return _WEAK[0]
+
+
+def shrink_for(drawn: float) -> float:
+    """The share of its own size a film is kept at when one of its pixels is drawn `drawn` screen pixels wide: the
+    smallest of SHRINKS that still covers it (1.0: its own size)."""
+    most = WEAK_MOST if _weak() else 1.0
+    for share in SHRINKS:
+        if drawn <= share * 1.04 or share >= most:
+            return share
+    return 1.0
+
+
+class Film:
+    """Every picture of every move, each cut to what it shows. shrink: kept at this share of its size (at() still
+    answers in the film's own pixels: a picture is drawn image.width() / shrink of them wide)."""
+
+    def __init__(self, name: str, glimmer: bool, known: dict[str, Any], stand: bool = False, shrink: float = 1.0):
         self.name, self.glimmer, self.known = name, glimmer, known
+        self.shrink = shrink if 0 < shrink < 1 else 1.0
         self.first: dict[str, tuple[int, int]] = {}  # a move's first picture, and how many it has
         n = 0
         for action, count in known["actions"]:
@@ -93,6 +124,7 @@ class Film:
 
     def _read(self) -> None:
         import av
+        from PySide6.QtCore import Qt
         from PySide6.QtGui import QImage
 
         from sprigcast import critter_models, critter_rig
@@ -116,6 +148,9 @@ class Film:
                 if not len(rows):
                     rows = cols = np.array([0])
                 y0, y1, x0, x1 = int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
+                if self.shrink < 1:  # cut on a grid of 8 from the frame's corner: every picture shrinks to whole
+                    y0, x0 = y0 // GRID * GRID, x0 // GRID * GRID  # pixels on one grid, so the film doesn't shiver
+                    y1, x1 = min(high, -(-y1 // GRID) * GRID), min(wide, -(-x1 // GRID) * GRID)
                 cut = np.empty((y1 - y0, x1 - x0, 4), np.uint8)
                 cut[..., :3] = whole[y0:y1, x0:x1]
                 cut[..., 3] = np.where(seen[y0:y1, x0:x1], alpha[y0:y1, x0:x1], 0)
@@ -123,14 +158,18 @@ class Film:
                     cut[..., :3] = critter_models.recolour(cut, table)
                 image = QImage(cut.data, x1 - x0, y1 - y0, (x1 - x0) * 4, QImage.Format.Format_ARGB32)
                 image = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+                if self.shrink < 1:
+                    image = image.scaled(max(1, round((x1 - x0) * self.shrink)), max(1, round((y1 - y0) * self.shrink)),
+                                         Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
                 with self._more:
                     self.pictures.append((image, x0 - foot_x, y0 - foot_y))
                     self.bytes += image.sizeInBytes()
                     self._more.notify_all()
 
 
-def film(name: str, glimmer: bool = False, stand: bool = False) -> Film | None:
+def film(name: str, glimmer: bool = False, stand: bool = False, shrink: float = 1.0) -> Film | None:
     """A critter's or a Basket's film, its reading begun; None when it has none (its still picture is shown).
+    shrink: kept at this share of its size (shrink_for; Film.shrink says which it got).
     stand: with its own standing loop too, when it has one (OWN). Only Critter Catch draws that, and it's most of
     such a film's pictures (Pilfurr: 27.8 MB with it, 17 without), so nobody else reads or keeps it."""
     known = info(name)
@@ -138,10 +177,12 @@ def film(name: str, glimmer: bool = False, stand: bool = False) -> Film | None:
         return None
     stand = stand and any(action in OWN for action, _count in known["actions"])
     key = (name, glimmer, True) if stand else (name, glimmer)
+    if 0 < shrink < 1:
+        key = (*key, shrink)
     with _LOCK:
         kept = _FILMS.get(key)
         if kept is None:
-            kept = _FILMS[key] = Film(name, glimmer, known, stand)
+            kept = _FILMS[key] = Film(name, glimmer, known, stand, shrink)
             while len(_FILMS) > MOST:
                 _FILMS.popitem(last=False)
         _FILMS.move_to_end(key)
@@ -208,7 +249,7 @@ def rest(idle_s: float = 0.0) -> None:
     now = time.monotonic()
     with _LOCK:
         gone = [_FILMS.pop(k) for k in [k for k, f in _FILMS.items() if idle_s <= 0 or now - f.used >= idle_s]]
-    if sum(f.bytes for f in gone) >= 8 * 2**20:
+    if sum(f.bytes for f in gone) >= 2 * 2**20:
         gone.clear()
         pacing.give_back_freed_later("critter films put away")
 

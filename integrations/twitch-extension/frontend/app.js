@@ -171,6 +171,7 @@ async function load(keepNote = false) {
     state.acorn = body.acorn || null;
     state.pond = body.pond || null;  // the viewer's own fish Dex (Pond Cast)
     state.saved = pouchOf("basket") > 0;
+    watchFight();
     loadPictures();
     state.loadedAt = Date.now();
     if (!keepNote) state.note = "";
@@ -273,7 +274,8 @@ function critterPage(critter, shiny) {
         el("span", {}, name, el("small", { class: "quiet" }, about)),
         el("span", { class: "move-kind" }, type === "Plain" ? el("i", {}) : el("img", { src: `types/${type.toLowerCase()}.svg`, alt: type, title: type }),
           el("small", {}, kind === "strike" ? `${MOVE_KINDS.strike} ${power}` : MOVE_KINDS[kind] || kind)));
-    })), el("p", { class: "quiet small" }, "It knows the newest four it has reached.")) : ""];
+    })), el("p", { class: "quiet small" }, "A partner uses four of these at a time. Swap them on its card under You, Walker.")) : "",
+    /^[a-z]+$/i.test(critter.name) ? guideLink(`/${critter.name.toLowerCase()}`, `More About ${critter.name}`) : ""];
 }
 
 function drawDex(view) {
@@ -299,7 +301,19 @@ function drawDex(view) {
     }
     grid.append(cell);
   }
-  view.append(section("Field Journal", grid, el("p", { class: "quiet small" }, "Tap a critter you caught to read its page.")));
+  view.append(section("Field Journal", GUIDE_URL ? guideLink() : "", grid,
+    el("p", { class: "quiet small" }, "Tap a critter you caught to read its page.")));
+}
+
+// The Critter Guide on our website (user 2026-12-25: "link the site to a command and extension"). Twitch's rules for
+// a link that leaves Twitch: it says so (4.6.2), and opens in a new tab (in the phone app, Twitch's own browser).
+const GUIDE_URL = "https://sprigcast.slothbloom.com/critters";
+const GUIDE_HOST = GUIDE_URL ? new URL(GUIDE_URL).host : "";
+
+function guideLink(path = "", words = "Open the Critter Guide") {
+  return el("div", { class: "off-site" },
+    el("a", { class: "pill", href: GUIDE_URL + path, target: "_blank", rel: "noopener noreferrer" }, `${words} ↗`),
+    el("small", { class: "quiet" }, `Leaves Twitch: opens ${GUIDE_HOST} in a new tab.`));
 }
 
 // Pond Cast's Dex (user 2026-12-24: "allow viewers to view there dex in the twitch extension"): the viewer's own
@@ -481,7 +495,44 @@ function partnerCard() {
         el("b", { class: "big" }, `${critter.name}${p.glimmer ? "\u00a0✦" : ""}`),
         el("small", { class: "chip level" }, `Lv ${p.level}`))),
     el("div", { class: "bar" }, el("i", { style: `width:${need ? Math.min(100, Math.round((have / need) * 100)) : 100}%` })),
-    el("small", { class: "quiet" }, next && p.at ? `Grows into ${next.name} at Lv ${p.at}` : "Fully grown"));
+    el("small", { class: "quiet" }, next && p.at ? `Grows into ${next.name} at Lv ${p.at}` : "Fully grown"),
+    partnerSide(p));
+}
+
+const BOND_TOUCHES = { sparkle: "A Sparkle by Its Name", trail: "A Little Trail of Leaves", glow: "A Soft Glow", crown: "A Flower Crown" };
+
+// A partner's battle side (Critter Battles): its types, bond, the four stats at its level and the moves it knows now
+function partnerSide(p) {
+  const types = typeof p.type === "string" ? p.type.split(" / ") : [];
+  const stats = Array.isArray(p.stats) ? p.stats : [];
+  const moves = Array.isArray(p.moves) ? p.moves : [];
+  if (!types.length && !stats.length && !moves.length) return "";
+  const using = new Set(moves.map(([name]) => name));
+  const spare = (Array.isArray(p.learned) ? p.learned : []).filter(([name]) => !using.has(name));  // unlocked, not in its four
+  const swapIn = spare.some(([name]) => name === state.swapIn) ? state.swapIn : "";
+  const moveKind = (type, kind, power) => el("span", { class: "move-kind" },
+    type === "Plain" ? el("i", {}) : el("img", { src: `types/${String(type).toLowerCase()}.svg`, alt: type, title: type }),
+    el("small", {}, kind === "strike" ? `${MOVE_KINDS.strike} ${power}` : MOVE_KINDS[kind] || kind));
+  return el("div", { class: "partner-side" },
+    el("div", { class: "types" }, types.map(typeBadge),
+      Number.isInteger(p.bond) ? el("small", { class: "chip bond", title: BOND_TOUCHES[p.touch] || "" }, `Bond ${p.bond}`) : ""),
+    BOND_TOUCHES[p.touch] ? el("small", { class: "quiet" }, `Bond gift: ${BOND_TOUCHES[p.touch]}`) : "",
+    stats.length ? el("ul", { class: "stat-row" }, stats.map((value, i) =>
+      el("li", {}, el("small", { class: "quiet" }, STAT_NAMES[i]), el("b", {}, `${value}`)))) : "",
+    moves.length ? el("ul", { class: "menu moves" }, moves.map(([name, type, kind, power]) => el("li", {},
+      el("span", {}, name), moveKind(type, kind, power)))) : "",
+    // Swap Moves (user 2026-12-25): a move it has unlocked can take the place of one of its four, for free
+    spare.length && !swapIn ? el("div", { class: "swap" }, el("small", { class: "quiet" }, "Learned, Not in Its Four"),
+      el("ul", { class: "menu moves" }, spare.map(([name, type, kind, power]) => el("li", {},
+        el("span", {}, name), moveKind(type, kind, power),
+        el("button", { type: "button", class: "pill swap-in", onclick: () => { state.swapIn = name; draw(); } }, "Swap In"))))) : "",
+    swapIn ? el("div", { class: "swap" }, el("b", {}, `Swap ${swapIn} in for which move?`),
+      el("div", { class: "move-buttons" }, moves.map(([name]) => el("button", { type: "button", class: "primary move", onclick: () => {
+        state.swapIn = "";
+        act({ kind: "swap", out: name, in: swapIn }, `Swapping ${swapIn} in…`);
+      } }, el("b", {}, name)))),
+      inFight() ? el("small", { class: "quiet" }, "Your critter is fighting now: the swap counts from its next fight.") : "",
+      el("button", { type: "button", class: "pill quiet-pill", onclick: () => { state.swapIn = ""; draw(); } }, "Cancel")) : "");
 }
 
 function walkerHero() {
@@ -702,6 +753,10 @@ function snippet(tab, title, ...children) {
 function drawHome(view, tabs) {
   const has_ = new Set(tabs.map(([id]) => id));
   if (state.schedule && state.schedule.next && !(state.snapshot.on || []).length) view.append(nextStreamCard());
+  if (inFight()) {
+    view.append(el("button", { type: "button", class: "section snippet", onclick: () => { state.play = "fight"; openTab("play"); } },
+      el("h2", {}, "Your Critter Is Fighting!", el("span", { class: "more" }, "›")), el("span", { class: "quiet" }, "Tap to pick its moves")));
+  }
   if (state.snapshot.catch) {
     view.append(snippet("play", "A Critter Is Out!", el("b", { class: "big" }, state.snapshot.catch.name),
       el("span", { class: "quiet" }, "Tap to throw a Basket")));
@@ -777,7 +832,7 @@ function drawHome(view, tabs) {
 
 const TOLD_TRIES_MS = [3500, 7000, 12000, 20000];
 
-async function act(body, waiting = "Sent…") {
+async function act(body, waiting = "Sent…", sure = "") {
   if (!state.linked) {
     window.Twitch.ext.actions.requestIdShare();
     return;
@@ -789,6 +844,11 @@ async function act(body, waiting = "Sent…") {
     await ask("/v1/act", { method: "POST", body: JSON.stringify(body) });
   } catch (error) {
     state.note = error.message;
+    draw();
+    return;
+  }
+  if (sure) {  // a fight move: its ring and the stream show how it went, so SprigCast's answer isn't asked for
+    state.note = sure;
     draw();
     return;
   }
@@ -835,6 +895,7 @@ function nextStreamCard() {
 function playParts() {
   const on = new Set(state.snapshot.on || []);
   const parts = [];
+  if (inFight()) parts.push(["fight", "Fight"]);
   if (state.snapshot.catch) parts.push(["catch", "Catch"]);
   if (on.has("acorn_toss") && (state.throws || []).length) parts.push(["throw", "Throw"]);
   if (on.has("word_bloom") && state.snapshot.bloom) parts.push(["bloom", "Words"]);
@@ -843,6 +904,93 @@ function playParts() {
   if (on.has("wheel_puzzle") && state.snapshot.wheel) parts.push(["wheel", "Wheel"]);
   if (on.has("canopy_quiz") && state.snapshot.quiz) parts.push(["quiz", "Quiz"]);
   return parts;
+}
+
+// Critter fights (Chat Walkers): the snapshot names the fight and the Twitch viewers whose critters are in it ("fight":
+// {"id", "in"}); only their pages ask for their own fight (GET /v1/fight), once each time the id changes (twice if the
+// first ask was too early): who they face and the moves to pick from. Health and turns aren't here: the stream shows
+// them, and SprigCast is a few seconds away from this page. So a move button means "my critter's next move": it's
+// used on this turn if the turn is still open, or kept for the next one.
+
+const FIGHT_TAP_MS = 5000;  // between two move taps (about a turn)
+const FIGHT_RING_MS = 12000;  // about a turn: how long a tapped move keeps its ring
+const FIGHT_ASK_MS = [1500, 6000];  // after the snapshot named the fight (the viewer's row follows it by a moment)
+
+function inFight() {
+  const ids = (state.snapshot.fight || {}).in;
+  return Boolean(state.linked && Array.isArray(ids) && ids.includes(String(window.Twitch.ext.viewer.id || "")));
+}
+
+function watchFight() {
+  const id = inFight() ? String(state.snapshot.fight.id || "") : "";
+  if (!id) {
+    state.fight = null;
+    state.fightMove = "";
+    state.fightAsked = "";
+    return;
+  }
+  if (state.fightAsked === id) return;
+  state.fightAsked = id;
+  state.fight = null;
+  state.fightMove = "";
+  const look = async (tries) => {
+    if (state.fightAsked !== id) return;  // another fight, or it's over
+    try {
+      const fight = (await ask("/v1/fight")).fight || null;
+      if (state.fightAsked !== id) return;
+      if (fight && fight.fight === id) {
+        state.fight = fight;
+        draw();
+        return;
+      }
+    } catch { /* asked once more below */ }
+    if (tries.length) setTimeout(() => look(tries.slice(1)), tries[0]);
+  };
+  setTimeout(() => look(FIGHT_ASK_MS.slice(1)), FIGHT_ASK_MS[0]);
+}
+
+// A health bar's fill: green, amber under half, red under a fifth (the numbers beside it say the same)
+function healthFill(now, most) {
+  const share = Math.max(0, Math.min(1, now / Math.max(1, most)));
+  return el("i", { class: share < 0.2 ? "low" : share < 0.5 ? "mid" : "", style: `width:${Math.round(share * 100)}%` });
+}
+
+function fighter(side, title) {
+  return el("div", { class: "fighter" },
+    el("div", { class: "fighter-top" }, el("span", {}, el("small", { class: "quiet" }, title), el("b", {}, side.name || "A critter")),
+      el("small", { class: "chip level" }, `Lv ${side.level}`)),
+    (side.types || []).length ? el("div", { class: "types" }, side.types.map(typeBadge)) : "");
+}
+
+function drawFight(view) {
+  const f = state.fight;
+  if (!f) {
+    view.append(el("p", { class: "quiet" }, "Your critter is in a fight. Its moves show here in a moment."));
+    return;
+  }
+  const chosen = state.fightMove;
+  const resting = Date.now() - (state.fightTapAt || 0) < FIGHT_TAP_MS;
+  view.append(section("Pick Its Next Move", el("div", { class: "move-buttons" }, f.moves.map(([name, type, kind, power]) =>
+    el("button", { type: "button", class: name === chosen ? "primary move picked" : "primary move", "aria-pressed": name === chosen ? "true" : "false",
+      disabled: resting ? "" : null,
+      onclick: () => {
+        // the helper's calls are counted: a move already sent isn't sent again, and taps rest a few seconds between
+        if (name === state.fightMove || Date.now() - (state.fightTapAt || 0) < FIGHT_TAP_MS) return;
+        state.fightTapAt = Date.now();
+        setTimeout(draw, FIGHT_TAP_MS + 50);
+        state.fightMove = name;  // the ring shows the tap landed; a move is used once, so the ring goes after a turn's time
+        clearTimeout(state.fightRing);
+        state.fightRing = setTimeout(() => { state.fightMove = ""; draw(); }, FIGHT_RING_MS);
+        act({ kind: "move", round: f.fight, move: name }, `${name}…`, `${name} is sent. Watch the stream!`);
+      } },
+      el("b", {}, name),
+      el("span", { class: "move-kind" }, type === "Plain" ? "" : el("img", { src: `types/${String(type).toLowerCase()}.svg`, alt: type, title: type }),
+        el("small", {}, kind === "strike" ? `${MOVE_KINDS.strike} ${power}` : MOVE_KINDS[kind] || kind))))),
+    el("p", { class: "quiet small" }, chosen ? `${chosen} is sent for one turn. Tap another to change it.`
+      : "Free. A tap is one move: this turn if there's still time, or the next. Pick none and your critter chooses.")));
+  view.append(el("div", { class: "card hero live" },
+    fighter(f.you, "Your Critter"), el("div", { class: "versus" }), fighter(f.foe, "Its Foe"),
+    el("small", { class: "quiet watch" }, "Watch the stream to see their health and each turn.")));
 }
 
 function drawPlay(view) {
@@ -855,7 +1003,8 @@ function drawPlay(view) {
     }, title))));
   }
   if (!state.linked) view.append(shareButton("Share your Twitch ID to play along."));
-  if (state.play === "catch") drawCatch(view);
+  if (state.play === "fight") drawFight(view);
+  else if (state.play === "catch") drawCatch(view);
   else if (state.play === "throw") drawThrow(view);
   else if (state.play === "bloom") drawBloom(view);
   else if (state.play === "bingo") drawBingo(view);
@@ -1210,18 +1359,45 @@ function drawCatch(view) {
   const critter = state.village.find((v) => v.name === c.name) || { name: c.name };
   const sku = `catch-${c.bits}`;
   const jar = c.jar || "Basket";
+  // while partners can help, the wild critter's health is here: a viewer's partner wears it down, for free
+  const health = Array.isArray(c.health) && c.health.length === 2 && c.health.every(Number.isFinite) ? c.health : null;
+  const mine = state.partner && state.village.find((v) => v.num === state.partner.num);
+  // the first viewer whose partner struck throws first for a few seconds ("first": [name, until, their Twitch id]):
+  // the others' Baskets wait in line and go in the order they came, when that one fails or the time is up
+  const first = Array.isArray(c.first) && Number(c.first[1]) * 1000 > Date.now() ? c.first : null;
+  const me = Boolean(first && state.linked && String(first[2] || "") === String(window.Twitch.ext.viewer.id || "-"));
+  // No catching before a starter (user 2026-12-25; "starter": true in the view while that rule is on): a viewer the
+  // page knows has no partner yet is sent to pick one, so no Bits go on a throw that can't count
+  const pickFirst = Boolean(c.starter === true && state.linked && !state.partner && !state.starterSent
+                            && Array.isArray(state.snapshot.starters) && state.snapshot.starters.length);
+  if (first) {
+    clearTimeout(state.firstTimer);
+    state.firstTimer = setTimeout(draw, Math.max(250, Number(first[1]) * 1000 - Date.now() + 250));
+  }
   view.append(el("div", { class: "card hero live" },
     el("div", { class: "walking" }, critter.num ? portrait(critter, c.glimmer, { alt: "" }, true) : "",
        el("div", {}, el("small", { class: "quiet" }, c.glimmer ? "A Glimmer is out!" : "A wild critter is out!"),
           el("b", { class: "big" }, `${c.name}${c.glimmer ? "\u00a0✦" : ""}`),
           Number.isInteger(c.level) ? el("small", { class: "chip level" }, `Lv ${c.level}`) : "",  // Critters Have Levels
           c.until ? el("small", { class: "quiet" }, ticking("Runs off in ", c.until)) : "")),
-    bitsFor(sku) ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
+    Array.isArray(c.types) && c.types.length ? el("div", { class: "types" }, c.types.map(typeBadge)) : "",
+    health ? el("div", { class: "health" }, el("small", { class: "quiet" }, "Health"),
+      el("div", { class: "bar" }, healthFill(health[0], health[1])),
+      el("b", {}, `${health[0]} / ${health[1]}`)) : "",
+    first ? el("small", { class: "first-throw" }, me ? "Your partner struck first. "
+      : `${String(first[0] || "Someone").slice(0, 25)} throws first. `, ticking(me ? "Yours goes first for " : "Throw now and yours waits in line for ", first[1])) : "",
+    pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () => openTab("walker") }, "Pick Your Starter First") : "",
+    pickFirst ? el("small", { class: "quiet" }, "Your first critter is free. Then you can catch wild ones.") : "",
+    bitsFor(sku) && !pickFirst ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
       el("span", {}, `Throw a ${jar}`), el("b", { class: "bits" }, `${bitsFor(sku)}`)) : "",
-    state.saved ? el("button", { type: "button", class: "primary wide", onclick: () => {
+    state.saved && !pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () => {
       state.saved = false;
       act({ kind: "catch" }, "Throwing your saved Basket…");
-    } }, "Throw My Saved Basket") : ""));
+    } }, "Throw My Saved Basket") : "",
+    health && !pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () =>
+      act({ kind: "catch", partner: true }, mine ? `${mine.name} goes in…` : "Sending your partner in…") },
+      mine ? `Send ${mine.name} In` : "Send Partner In") : "",
+    health && !pickFirst ? el("small", { class: "quiet" }, "Free. The lower its health, the better every Basket works.") : ""));
   const rewards = c.rewards || [];
   if (rewards.length) {
     view.append(section("With Channel Points", el("ul", { class: "menu" }, rewards.map(([title, cost]) => el("li", {},
@@ -1943,6 +2119,7 @@ async function start() {
   window.Twitch.ext.listen("broadcast", (_target, _type, message) => {
     try {
       state.snapshot = JSON.parse(message);
+      watchFight();
       draw();
     } catch {
       /* not one of ours */

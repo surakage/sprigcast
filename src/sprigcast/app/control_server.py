@@ -1195,7 +1195,8 @@ class ControlServer(QObject):
             if _CONNECT_LOG.allow("gone"):
                 # Which app and after how long: one came and went every ~20 s all night, unnamed (PC 2026-11-21)
                 try:
-                    code = int(socket.closeCode())
+                    raw = socket.closeCode()
+                    code = int(getattr(raw, "value", raw) or 0)  # an enum, which int() refuses
                 except (RuntimeError, TypeError, ValueError):
                     code = 0
                 log.info("control: %s disconnected after %.0f s (close code %d)%s", label, time.monotonic() - since,

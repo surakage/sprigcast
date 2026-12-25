@@ -430,3 +430,13 @@ def _a_fresh_quote_book():
     chat_quotes.use(":memory:")
     yield
     chat_quotes.close()
+
+
+@pytest.fixture(autouse=True)
+def _every_starter_line_is_answered():
+    """partners.starter answers a viewer's same !starter line once in a couple of seconds (two plugins hear it);
+    each test starts with nobody answered yet."""
+    from sprigcast import partners
+
+    partners._STARTED.clear()
+    yield

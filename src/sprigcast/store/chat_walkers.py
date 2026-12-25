@@ -84,14 +84,14 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 80, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 81, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
                     "Critter Catch, for picking critters from your Field Journal (optional)",
                     "The SprigCast Twitch extension, for viewers to pick a critter or starter (optional)",),
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Turn-by-turn fights: critters battle with their levels, stats, moves and types. Viewers pick a move "
+          "new": "Everyone starts as new once with this update: old picks and catches no longer count. Turn-by-turn fights: critters battle with their levels, stats, moves and types. Viewers pick a move "
                  "with 1 to 4 (or the Twitch extension), and !moves lists theirs."}
 
 KIND = "chat_walkers"
@@ -101,6 +101,33 @@ TALL_W, TALL_H = 1080, 1920  # a vertical canvas's own twin (tall_twin), so walk
 _LEADERS: weakref.WeakValueDictionary = weakref.WeakValueDictionary()  # source id -> its leaf (twins follow it)
 FPS = 30  # while somebody jumps, dances, runs or fights (a hill at rest draws only its breaths: REST_HZ)
 WALK_FPS = 20  # while they only walk (Maple, Intel Mac 0.7-3: 10 walkers cost 8-10 points of graphics at 30)
+# A weak PC (app/lowend.py: 4 threads or fewer, or under 9 GB): every move at WEAK_FPS, and a new leaf starts with
+# WEAK_MOST walkers (the streamer can raise it). Hemlock 12-25, 720p30 on a cloud core: 25 walkers with royales
+# cost about 16 to 19% of Mike's AMD E2-7110, and with Critter Catch on too their moves no longer fit what's kept
+# (critter_rig.LEAST_BYTES): 25 in a royale need about 140 MB of moves, 10 about 50 MB.
+WEAK_FPS = 15
+WEAK_MOST = 10
+
+
+def weak_pc() -> bool:
+    """This PC is a weak one (looked up once a run, quick). False if it can't be told."""
+    try:
+        from sprigcast.app import lowend
+
+        return bool(lowend.weak_now())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+WEAK = [weak_pc()]
+
+
+def frame_rate(moving: bool) -> int:
+    """Pictures a second: FPS while somebody jumps, dances, runs or fights, WALK_FPS while they only walk (WEAK_FPS
+    for both on a weak PC)."""
+    if WEAK[0]:
+        return WEAK_FPS
+    return FPS if moving else WALK_FPS
 SPRITE = 72  # walker picture height, canvas pixels (at Size 100%), its see-through border cut off
 FLOOR = 18  # gap under the walkers' feet
 GREETINGS = ("hi chat!", "hello!", "hey hey", "o/", "just got here")  # Simulate: what each one says walking in
@@ -194,7 +221,8 @@ class Journals:
                 stamp = 0.0
             if stamp != self._stamp:
                 self._stamp = stamp
-                self.keepers = dict(community.load_json(path).get("keepers") or {})
+                data = community.load_json(path)  # (a file from before this season counts as empty)
+                self.keepers = dict(data.get("keepers") or {}) if community.in_season(data) else {}
         return self.keepers.get(key) or {}
 
     def caught(self, key: str, kind: Kind, glimmer: bool = False) -> bool:
@@ -213,10 +241,15 @@ class Picks:
 
     def __init__(self, path=None):
         self.path = path
-        self.rows: dict[str, dict] = dict(community.load_json(path).get("picks") or {})
+        data = community.load_json(path)
+        if not community.in_season(data) and data.get("picks"):  # everyone starts as new, once (a copy is kept)
+            if not community.keep_copy(path):  # no copy, no wipe: left alone and tried again next start
+                self.path = None
+            data = {}
+        self.rows: dict[str, dict] = dict(data.get("picks") or {})
 
     def save(self) -> None:
-        community.save_json(self.path, {"picks": self.rows})
+        community.save_json(self.path, {"picks": self.rows, "season": community.SEASON})
 
     def of(self, key: str, name: str, rnd=random) -> tuple[int, bool]:
         row = self.rows.get(key)
@@ -404,7 +437,7 @@ class Crowd:
                 num, glimmer, level = got
             else:
                 num, glimmer = PICKS.of(key, name, rnd)
-            most = int(number(settings, "most_walkers", 25, 1, 100))
+            most = int(number(settings, "most_walkers", WEAK_MOST if WEAK[0] else 25, 1, 100))
             while len(self.walkers) >= most:  # a house walker makes room first, then whoever was quiet longest
                 del self.walkers[min(self.walkers, key=lambda k: (not k.startswith(HOUSE), self.walkers[k].seen))]
             edge = rnd.random() < 0.5
@@ -461,7 +494,7 @@ class Crowd:
     def keep_house(self, count: int, now: float, settings: dict[str, Any], rnd=random) -> None:
         """Keep `count` house walkers on the hill (fewer when viewers fill it: the hill is theirs first). They
         never go quiet, and none of them is anyone's pick."""
-        most = int(number(settings, "most_walkers", 25, 1, 100))
+        most = int(number(settings, "most_walkers", WEAK_MOST if WEAK[0] else 25, 1, 100))
         viewers = sum(1 for k in self.walkers if not k.startswith(HOUSE))
         count = max(0, min(int(count), HOUSE_MOST, most - viewers))
         have = sorted((k for k in self.walkers if k.startswith(HOUSE)), key=lambda k: int(k[len(HOUSE):]))
@@ -584,8 +617,10 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
         return command
     if command in ("starter", "critter") and settings.get("starters", True):
         if settings.get("chat_replies", True):
-            _say(settings, partners.starter(key, name, " ".join(words[1:])) if command == "starter"
-                 else partners.show(key, name))
+            line = (partners.starter(key, name, " ".join(words[1:])) if command == "starter"
+                    else partners.show(key, name))
+            if line:  # ("": Critter Catch answered their !starter just now)
+                _say(settings, line)
         if command == "starter":
             crowd.follow_partners(settings, now)
             crowd.come(key, name, now, settings, rnd)
@@ -959,7 +994,7 @@ _SHOWN: list[dict] = []  # who's walking, for walkers.get (written on the render
 @register(KIND)
 class ChatWalkersSource(Source):
     label = "Chat Walkers"
-    defaults = {"most_walkers": 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
+    defaults = {"most_walkers": WEAK_MOST if WEAK[0] else 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
                 "command": "walker", "only_caught": True, "starters": True, "show_levels": True,
                 "duels": False, "chat_replies": True,
                 "royale": False, "duel_max_stake": walker_arena.STAKE_DEFAULT, "royale_join_s": walker_arena.JOIN_DEFAULT,
@@ -1211,7 +1246,7 @@ class ChatWalkersSource(Source):
         """Read chat, walk the crowd (laid out 1920 wide) and draw it on a width x height picture."""
         quick = walker_arena.ARENA.busy() or any(w.state not in STILL_STATES + ("walk",) or growing(w, now)
                                                   for w in self.crowd.walkers.values())
-        if now - self.crowd.last < 1.0 / (FPS if quick else WALK_FPS) - 0.002:
+        if now - self.crowd.last < 1.0 / frame_rate(quick) - 0.002:
             return None
         dt = min(0.25, now - self.crowd.last) if self.crowd.last else 0.0
         self.crowd.last = now
@@ -1265,7 +1300,7 @@ class ChatWalkersSource(Source):
         leader = _LEADERS.get(self.follows)
         if leader is None:
             return self._lead(now, TALL_W, TALL_H, TALL_W / W)
-        if now - self._drew_at < 1.0 / FPS - 0.002:
+        if now - self._drew_at < 1.0 / frame_rate(True) - 0.002:
             return None
         self._drew_at = now
         walkers = list(leader.crowd.walkers.values())

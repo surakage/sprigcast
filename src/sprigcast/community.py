@@ -82,6 +82,61 @@ def load_json(path: Path | None) -> dict:
         return {}
 
 
+SEASON = 2  # (user 2026-12-25 "reset all captures for the new update as well so they all start as new") what viewers
+# caught, their partners and who walks as what start empty once: a file saved before this season is read as empty
+# (a copy kept beside it), and saved with this number from then on, so no later update wipes anyone again
+
+
+def in_season(data: dict) -> bool:
+    try:
+        return int(data.get("season") or 0) >= SEASON
+    except (TypeError, ValueError):
+        return False
+
+
+def keep_copy(path: Path | None) -> bool:
+    """<name>.before-season-<n> beside a file about to start over (made once, never overwritten). False when the
+    copy couldn't be made (a full disk, a file held open on Windows): the caller then leaves the old file alone
+    (nothing saved over it this run) and tries again the next time it is read (Fennel)."""
+    if path is None:
+        return True
+    try:
+        if not path.exists():
+            return True
+        raw = path.read_bytes()
+        for mark in ("", "-b", "-c", "-d", "-e"):
+            # (a copy is there already with other bytes: someone went back to an older build, played, and updated
+            # again; this one goes beside it under the next free name)
+            copy = path.with_name(f"{path.name}.before-season-{SEASON}{mark}")
+            if not copy.exists():
+                tmp = copy.with_name(copy.name + ".tmp")
+                tmp.write_bytes(raw)
+                tmp.replace(copy)  # (swapped in whole: a copy that exists is complete)
+                return True
+            if copy.read_bytes() == raw:
+                return True
+        return True  # five copies already: the first ones hold what mattered
+    except OSError:
+        log.warning("community plugin: a copy of a file starting over couldn't be kept; it is left as it is for now")
+        return False
+
+
+def forget_at_extension(path: Path | None, viewers: dict) -> None:
+    """The Twitch viewers of a file starting over are added to extension-forget.json beside it ({"ids": [...]},
+    digits only): the Twitch extension's side works that file off, so the helper drops its copies of their Field
+    Journal and partner card (Heather)."""
+    if path is None:
+        return
+    ids = {key.partition(":")[2] for key in viewers if str(key).startswith("twitch:")}
+    ids = {uid for uid in ids if uid.isdigit()}
+    if not ids:
+        return
+    file = path.with_name("extension-forget.json")
+    with _SAVING:  # (Fennel) the Journal and the partners may start over on different threads: no id is lost
+        had = load_json(file).get("ids")
+        save_json(file, {"ids": sorted(ids | {str(uid) for uid in had or [] if str(uid).isdigit()})})
+
+
 _SAVING = threading.RLock()  # one writer at a time: plugins save shared files (reward-ids.json) from helper threads
 
 
