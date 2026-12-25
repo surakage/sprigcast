@@ -16,6 +16,9 @@ PX = int(os.environ.get("PX", "150"))
 W, H = round(4.6 * PX / 4) * 4, round(3.4 * PX / 4) * 4
 tau = math.tau
 TALL = getattr(R, "TALL", 1.78)
+HOVER = getattr(R, "HOVER", 0.0)  # a flyer: how far off the ground it stays (app units), standing included; 0 = it walks
+FLY = getattr(R, "FLY", None)  # a critter with legs AND wings: the moves it flies in (it walks the rest); None = always in the air
+FLAP = getattr(R, "FLAP", 4)  # ... and how many pictures one wingbeat (or one drift up and down) takes
 
 
 def roty(a):
@@ -382,7 +385,27 @@ def frame(m, action, i, run):
     M = roty(tilt) @ np.diag([P["sx"], P["sx"], P["sy"]]).astype(np.float32) @ roty(P["lean"] * .0095) @ rotz(yaw) * k
     mid = np.array([0, 0, TALL * .5], np.float32)
     t = np.array([P["along"] * ART, 0, P["lift"] * ART], np.float32) + mid - roty(tilt) @ mid
+    if HOVER:
+        t[2] += hover(p, action, i, n)
     return p, M, t
+
+
+def hover(p, action, i, n):
+    """A flyer stays in the air: the picture's ground stays where it is (the games draw the shadow there), and the
+    critter is lifted above it and bobs with its wingbeat. p["flap"] (0..1 through one beat) is for the critter's own
+    pose() to move its wings, or to drift if it has none. Whole beats fit each move, so loops close. Knocked out it
+    drops to the ground (the game turns it to dust there); asleep it settles down."""
+    beats = max(1, round(n / FLAP))
+    p["flap"] = (i * beats / n) % 1.0
+    up = 1.0
+    if action == "ko":
+        up = max(0.0, 1 - i / 4) ** 2
+    elif action == "sleep":
+        up = (.5, .15, 0)[min(i, 2)]
+    if FLY is not None and action not in FLY:
+        up = 0.0
+    p["air"] = up  # 1 = flying, 0 = down: wings can fold as it lands
+    return up * (HOVER + .035 * math.sin(p["flap"] * tau))
 
 
 def main():
