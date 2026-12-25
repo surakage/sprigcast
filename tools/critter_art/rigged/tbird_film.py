@@ -19,6 +19,10 @@ ez, cl = OF.ez, OF.cl
 
 def fly(action, i):
     k, face = _move(action, i)
+    if action == "ko" and KIND == "pyrelark":  # its long tail plumes swing up as it falls, so it lies on the floor, not on them
+        k = dict(k)
+        k["tail"] = TAILUP * min(1.0, i / 4)
+        return k, face
     if action != "run":
         return k, face
     k = dict(k)
@@ -32,7 +36,23 @@ def fly(action, i):
 
 
 OF.move = fly
-shape = OF.pose_frame
+KIND = ""
+TAILUP = float(__import__("os").environ.get("TAILUP", "1.5"))
+
+
+def shape(m, action, i):
+    global KIND
+    KIND = m.kind
+    return OF.pose_frame(m, action, i)
+
+
+_main = OF.main
+
+
+def main():
+    global KIND
+    KIND = __import__("sys").argv[1]
+    _main()
 
 if __name__ == "__main__":
-    OF.main()
+    main()
