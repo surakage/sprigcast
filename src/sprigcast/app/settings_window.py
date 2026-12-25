@@ -577,7 +577,7 @@ def _one_left_edge(card: QWidget) -> None:
     starts where its rows' names do: the old card insets come off its layouts' sides."""
     for box in [card, *card.findChildren(QGroupBox)]:
         lay = box.layout()
-        if lay is None:
+        if lay is None or box.property("flatRows"):  # (Sound window, set 16) its rows keep their table edge
             continue
         m = lay.contentsMargins()
         if m.left() > 2 or m.right() > 2:

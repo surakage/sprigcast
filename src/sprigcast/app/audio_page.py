@@ -505,6 +505,152 @@ class _SoundTable(QFrame):
         p.end()
 
 
+FLAT_BAR_H = 34  # (0.8 flat, Petal pc-08 set 16) a group's tinted title bar on a Sound window page
+FLAT_GAP = 9  # above and below each flat row, so its hairline sits halfway between it and the next
+
+
+def _row_rects(layout) -> list:
+    """The rows of a group, top to bottom, as rectangles in the group: each form or grid row, and each item of a
+    column (a column inside is gone into). Hidden rows and spacers have none; a widget or layout with the property
+    "noLine" gets no line under it."""
+    from PySide6.QtCore import QRect
+
+    rects: list = []
+
+    def lined(item) -> bool:
+        thing = item.widget() or item.layout()
+        return thing is None or not thing.property("noLine")
+
+    if isinstance(layout, QFormLayout):
+        for row in range(layout.rowCount()):
+            rect, line = QRect(), True
+            for role in (QFormLayout.ItemRole.LabelRole, QFormLayout.ItemRole.FieldRole,
+                         QFormLayout.ItemRole.SpanningRole):
+                item = layout.itemAt(row, role)
+                if item is not None and not item.isEmpty():
+                    rect = rect.united(item.geometry())
+                    line = line and lined(item)
+            if not rect.isNull():
+                rects.append((rect, line))
+    elif isinstance(layout, QGridLayout):
+        rows: dict[int, list] = {}
+        for at in range(layout.count()):
+            item = layout.itemAt(at)
+            row, _col, span, _cols = layout.getItemPosition(at)
+            if not item.isEmpty() and span == 1:
+                rows.setdefault(row, []).append(item)
+        for row in sorted(rows):
+            rect = QRect()
+            for item in rows[row]:
+                rect = rect.united(item.geometry())
+            rects.append((rect, all(lined(item) for item in rows[row])))
+    elif isinstance(layout, QVBoxLayout):
+        for at in range(layout.count()):
+            item = layout.itemAt(at)
+            if item.isEmpty():
+                continue
+            inner = item.layout()
+            if isinstance(inner, (QFormLayout, QGridLayout, QVBoxLayout)):
+                rects.extend(_row_rects(inner))
+            else:
+                rects.append((item.geometry(), lined(item)))
+    return rects
+
+
+class _FlatRows(QWidget):
+    """(0.8 flat, Petal pc-08 set 16) paints a group of a Sound window page under its own children: its name on a
+    tinted bar edge to edge (when it has one) and a hairline under each row, as All Sounds' table. Laid over
+    nothing: it is the group's event filter, so no box is added per row."""
+
+    def __init__(self, group: QWidget, title: str = "", top_line: bool = True):
+        super().__init__(group)
+        self.hide()  # never shown: only its eventFilter paints
+        self.group, self.title, self.top_line = group, title, top_line
+        group.installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        from PySide6.QtCore import QEvent
+
+        if watched is self.group and event.type() == QEvent.Type.Paint and self.group.layout() is not None:
+            self._paint()
+        return False
+
+    def _paint(self) -> None:
+        from PySide6.QtGui import QFont
+
+        group = self.group
+        p = QPainter(group)
+        line = QColor(theme.PANE_LINE)
+        width = group.width()
+        if self.title:
+            p.fillRect(0, 0, width, FLAT_BAR_H, QColor(theme.PANE_TITLE))
+            p.fillRect(0, FLAT_BAR_H - 1, width, 1, line)
+            font = QFont(group.font())
+            font.setBold(True)
+            p.setFont(font)
+            p.setPen(QColor(theme.TEXT_BRIGHT))
+            p.drawText(QRectF(TABLE_EDGE, 0, width - 2 * TABLE_EDGE, FLAT_BAR_H),
+                       int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), self.title)
+        if self.top_line:
+            p.fillRect(0, 0, width, 1, line)
+        rows = _row_rects(group.layout())
+        for at, (rect, lined) in enumerate(rows):
+            if not lined:
+                continue
+            below = rows[at + 1][0].top() if at + 1 < len(rows) else rect.bottom() + 2 * FLAT_GAP + 1
+            y = (rect.bottom() + below) // 2
+            p.fillRect(0, y, width, 1, line)
+        p.end()
+
+
+def flat_rows(group: QWidget, title: str = "", top_line: bool = True) -> QWidget:
+    """A Sound window group made flat: no box or title of its own (they're painted), its rows FLAT_GAP apart from
+    their lines and the page's left edge TABLE_EDGE in, as All Sounds'. Returns the group."""
+    if isinstance(group, QGroupBox):
+        group.setTitle("")
+        group.setObjectName("bareGroup")
+    layout = group.layout()
+    layout.setContentsMargins(TABLE_EDGE, (FLAT_BAR_H if title else 0) + FLAT_GAP, TABLE_EDGE, FLAT_GAP)
+    for inner in [layout, *layout.findChildren(QFormLayout), *layout.findChildren(QGridLayout),
+                  *layout.findChildren(QVBoxLayout)]:
+        if isinstance(inner, QFormLayout):
+            inner.setVerticalSpacing(2 * FLAT_GAP)
+        elif isinstance(inner, QGridLayout):
+            inner.setVerticalSpacing(2 * FLAT_GAP)
+        elif isinstance(inner, QVBoxLayout) and not inner.property("ownSpacing"):
+            inner.setSpacing(2 * FLAT_GAP)
+    group.setProperty("flatRows", True)
+    group._flat_rows = _FlatRows(group, title, top_line)
+    return group
+
+
+def bare_units(choices) -> tuple[list, str]:
+    """(0.8 flat, Petal pc-08 set 16: units outside the picks) "250 ms", "500 ms" -> "250", "500" and "ms", when
+    every pick has the same unit; else the picks as they are and no unit."""
+    words = [text for _value, text in choices]
+    for unit in (" ms", " dB", " s"):
+        if words and all(text.endswith(unit) for text in words):
+            return [(value, text[: -len(unit)]) for value, text in choices], unit.strip()
+    return list(choices), ""
+
+
+def with_unit(widget: QWidget, unit: str) -> QWidget:
+    """A pick with its unit in quiet words after it."""
+    if not unit:
+        return widget
+    holder = QWidget()
+    holder.setStyleSheet("background: transparent;")
+    row = QHBoxLayout(holder)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(10)
+    row.addWidget(widget)
+    words = QLabel(tr(unit))
+    words.setObjectName("audioUnit")
+    row.addWidget(words)
+    row.addStretch(1)
+    return holder
+
+
 DB_BOX_W = 62  # the level's number box: "-60.0" in bold with the field's room, every row the same
 
 
@@ -670,6 +816,10 @@ class AudioPage(QWidget):
             devices = devices() if callable(devices) else devices
             self.device_cards = CardColumns()
             self.device_cards.fill = self.only  # the last card ends level with the rail
+            if self.only:  # (0.8 flat, Petal pc-08 set 16) one column of lined rows, each group's bar on the last
+                self.device_cards.MOST = self.device_cards.count = 1
+                self.device_cards.grid.setVerticalSpacing(0)
+                self.device_cards.grid.setColumnStretch(1, 0)
             self.device_cards.add(self._devices(devices))
             if self._own_card is not None:
                 self.device_cards.add(self._own_card)
@@ -743,7 +893,24 @@ class AudioPage(QWidget):
     def _ducking(self) -> QWidget:
         """Ducking: on or off, then its fine tuning two columns across. More… picks which sounds are voices."""
         group = QGroupBox(tt("Ducking"))
-        grid = QGridLayout(group)
+        if self.only:  # (0.8 flat, Petal pc-08 set 16) two panes of lined rows: how it sounds | which sounds
+            group.setTitle("")
+            group.setObjectName("bareGroup")
+            left, right = QWidget(), QWidget()
+            grid, lists = QGridLayout(left), QGridLayout(right)
+            panes = QHBoxLayout(group)
+            panes.setContentsMargins(0, 0, 0, 0)
+            panes.setSpacing(0)
+            panes.addWidget(left, 1)
+            split = QFrame()
+            split.setObjectName("audioSplit")
+            split.setFixedWidth(1)
+            panes.addWidget(split)
+            panes.addWidget(right, 1)
+            lists.setHorizontalSpacing(20)
+            lists.setColumnStretch(1, 1)
+        else:
+            grid = lists = QGridLayout(group)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(18)
         grid.setVerticalSpacing(12)
@@ -759,14 +926,17 @@ class AudioPage(QWidget):
         top.addStretch(1)
         grid.addLayout(top, 0, 0, 1, 2)
         self.duck_picks: dict[str, Segmented] = {}
+        units = {}
         for at, (field, label, picks, tip) in enumerate(self.DUCK_TUNING):  # how it sounds: one column, left
-            pick = Segmented(self._duck_choices(field, picks))
+            choices, units[field] = bare_units(self._duck_choices(field, picks)) if self.only else (
+                self._duck_choices(field, picks), "")
+            pick = Segmented(choices)
             pick.setAccessibleName(tr(label))
             pick.setToolTip(tr(tip))
             name = QLabel(tt(label))
             name.setToolTip(tr(tip))
             grid.addWidget(name, 1 + at, 0)
-            grid.addWidget(pick, 1 + at, 1, Qt.AlignmentFlag.AlignLeft)
+            grid.addWidget(with_unit(pick, units[field]), 1 + at, 1, Qt.AlignmentFlag.AlignLeft)
             self.duck_picks[field] = pick
         wide = max(p.sizeHint().width() for p in self.duck_picks.values())
         for pick in self.duck_picks.values():  # every bar one width, so the column reads even (user 2026-12-03)
@@ -774,11 +944,13 @@ class AudioPage(QWidget):
         # Which sounds: who counts as talking and what goes down (mockup 44's Priority and Background), so the card
         # holds the whole of ducking (user 2026-12-02). Under the picks and as wide as the card: a half beside them
         # cut "Desktop Sound" short in the Sound window.
-        split = QFrame()
-        split.setObjectName("audioSplit")
-        split.setFixedHeight(1)
         under = 1 + len(self.DUCK_TUNING)
-        grid.addWidget(split, under, 0, 1, 2)
+        if not self.only:
+            split = QFrame()
+            split.setObjectName("audioSplit")
+            split.setFixedHeight(1)
+            grid.addWidget(split, under, 0, 1, 2)
+        first = -1 if self.only else under + 1  # where the two lists start (a pane of their own: at its top)
         # (user 2026-12-16 "make the priority easier to understand ... the background sounds i want ducking to
         # have priority over") Priority: the sounds that count as you talking. Turn Down: only the sounds you pick go
         # quieter; a sound in neither list keeps its volume (duck_keep).
@@ -789,8 +961,8 @@ class AudioPage(QWidget):
             name.setToolTip(tr(tip))
             chips = ChipRow()
             self.duck_lists[role] = chips
-            grid.addWidget(name, under + 1 + at, 0)
-            grid.addWidget(chips, under + 1 + at, 1)
+            lists.addWidget(name, first + 1 + at, 0)
+            lists.addWidget(chips, first + 1 + at, 1)
         said = QLabel(tr("When a Priority sound talks (your mic), the Turn Down sounds go quieter. Sounds in neither "
                          "list keep their volume. Press + to add a sound, or × to take it off."))
         said.setObjectName("duckNote")
@@ -821,9 +993,14 @@ class AudioPage(QWidget):
         words.addWidget(self.duck_warn)
         words.addWidget(said)
         words.addStretch(1)
-        grid.addLayout(words, under + 3, 0, 1, 2)
+        words.setProperty("noLine", True)
+        words.setProperty("ownSpacing", True)
+        lists.addLayout(words, first + 3, 0, 1, 2)
         grid.setHorizontalSpacing(20)
         grid.setColumnStretch(1, 1)
+        if self.only:
+            flat_rows(left)
+            flat_rows(right)
         self.duck_by = self.duck_picks["duck_amount_db"]
         self.duck_on.toggled.connect(self._duck_enable)
         self._load_ducking()
@@ -1110,6 +1287,10 @@ class AudioPage(QWidget):
         self.global_on.toggled.connect(self._global_toggled)
         self._follow(self.global_on)
         self._global_toggled(self.global_on.isChecked())
+        if self.only:  # (0.8 flat, Petal pc-08 set 16) lined rows; the rail names the page
+            if self._own_card is not None:
+                flat_rows(self._own_card, tt("Extra Audio"), top_line=False)
+            return flat_rows(group)
         return group
 
     def _hearing(self, speakers: list[str]) -> QWidget:
@@ -1147,7 +1328,7 @@ class AudioPage(QWidget):
             self.windows_ducking_off.setParent(group)
             self.windows_ducking_off.hide()
         self._follow(self.listen_through, self.windows_ducking_off)
-        return group
+        return flat_rows(group, tt("Monitoring"), top_line=False) if self.only else group
 
     def _push(self) -> QWidget:
         """Push to talk: the mic is heard only while a key is held (or silent while it is)."""
@@ -1174,20 +1355,23 @@ class AudioPage(QWidget):
         key_row.addWidget(self.push_key)
         key_row.addWidget(self.push_note, 1)
         form.addRow(tt("Key"), key_row)
-        self.push_release = Segmented([(ms, f"{ms} ms") for ms in PUSH_RELEASE_MS], int(audio.push_release_ms))
+        release, unit = [(ms, f"{ms} ms") for ms in PUSH_RELEASE_MS], ""
+        if self.only:  # (0.8 flat, Petal pc-08 set 16) the unit outside the pick
+            release, unit = bare_units(release)
+        self.push_release = Segmented(release, int(audio.push_release_ms))
         self.push_release.setToolTip(tr("Letting go counts this much later, so the end of a word isn't cut off"))
-        form.addRow(tt("Let go after"), self.push_release)
+        form.addRow(tt("Let go after"), with_unit(self.push_release, unit))
         self._push_rows = (self.push_key, self.push_release)
         wide = max(self.push_mode.sizeHint().width(), self.push_release.sizeHint().width())
-        for box in (self.push_mode, *self._push_rows):  # one width, so their right edges line up
-            box.setFixedWidth(wide)
+        for box in (self.push_mode, self.push_key) if self.only else (self.push_mode, *self._push_rows):
+            box.setFixedWidth(wide)  # one width, so their right edges line up
         self.push_mode.picked.connect(self._push_changed)
         self.push_key.keySequenceChanged.connect(self._push_changed)
         self._push_changed()
         self._follow(self.push_mode, self.push_key, self.push_release)
         if mic is None:
             self.push_mode.setEnabled(False)
-        return group
+        return flat_rows(group, tt("Hotkey"), top_line=False) if self.only else group
 
     def push_key_text(self) -> str:
         from PySide6.QtGui import QKeySequence
@@ -1241,16 +1425,22 @@ class AudioPage(QWidget):
     # Tracks ------------------------------------------------------------------------------
 
     def _tracks(self, recording: bool) -> QWidget:
-        group = QGroupBox(tt("Tracks"))
+        group = QGroupBox("" if self.only else tt("Tracks"))  # (alone on its page: the rail names it)
         box = QVBoxLayout(group)
         box.setContentsMargins(0, 0, 0, 0)  # the card's own padding (settings_window style) is enough
         box.setSpacing(12)
-        table = QFrame()
+        # (0.8 flat, Petal pc-08 set 16) on the Sound window: All Sounds' table, column names on a tinted bar and a
+        # hairline under each track, edge to edge
+        table = _SoundTable() if self.only else QFrame()
         table.setObjectName("soundTable")  # rows sit in the card (mockup 33)
         grid = QGridLayout(table)
-        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setContentsMargins(*((TABLE_EDGE, 0, TABLE_EDGE, 0) if self.only else (0, 0, 0, 0)))
         grid.setHorizontalSpacing(28)
         grid.setVerticalSpacing(10)
+        lines = []
+        if self.only:
+            group.setObjectName("bareGroup")
+            grid.setRowMinimumHeight(0, 34)  # the column bar
         for col, text in enumerate(("#", "Name", "What's on it", "In recordings")):
             grid.addWidget(_head(text), 0, col)
         audio, kept = self.collection.audio, set(self.collection.recording.audio_tracks)
@@ -1258,7 +1448,11 @@ class AudioPage(QWidget):
         self.track_kept: list[QCheckBox] = []
         self.track_chips: list[ChipRow] = []
         for n in range(1, len(AUDIO_TRACKS) + 1):
-            grid.addWidget(_line(), 2 * n - 1, 0, 1, 4)
+            line = _line()
+            if self.only:  # drawn by the table, under the bar and each track
+                line.setObjectName("soundLine")
+                lines.append(line)
+            grid.addWidget(line, 2 * n - 1, 0, 1, 4)
             number = QLabel(str(n))
             number.setObjectName("audioName")
             number.setMinimumWidth(14)
@@ -1282,6 +1476,11 @@ class AudioPage(QWidget):
             self.track_names.append(name)
             self.track_kept.append(keep)
             self.track_chips.append(chips)
+        if self.only:
+            last = _line()
+            last.setObjectName("soundLine")
+            grid.addWidget(last, 2 * len(AUDIO_TRACKS) + 1, 0, 1, 4)
+            table.lines = lines[1:] + [last]  # (the first is the bar's own foot)
         self._kept_loaded = [n for n, keep in enumerate(self.track_kept, 1) if keep.isChecked()]
         self._follow(*self.track_names, *self.track_kept)
         grid.setColumnStretch(2, 1)
