@@ -39,3 +39,34 @@ def test_only_big_popups_give_back():
     from sprigcast.app.rewards_window import RewardsWindow
 
     assert CardWindow.GIVES_BACK and RewardsWindow.GIVES_BACK and not CardDialog.GIVES_BACK
+
+
+def test_a_sidebar_window_gives_back_when_it_closes(qapp, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+
+    from sprigcast.app.rail_window import RailWindow
+
+    class Small(RailWindow):
+        PAGES = (("one", "One", "sprig"),)
+
+        def page_one(self):
+            return QWidget()
+
+    closed = []
+    monkeypatch.setattr(pacing, "popup_closed", closed.append)
+    window = Small()
+    window.show()
+    assert closed == []
+    window.close()
+    assert closed == ["Small"]
+    window.deleteLater()
+
+
+def test_a_mac_at_rest_hands_freed_memory_back(monkeypatch):
+    import threading
+
+    asked, done = [], threading.Event()
+    monkeypatch.setattr(pacing.sys, "platform", "darwin")
+    monkeypatch.setattr(pacing, "_mac_pressure_relief", lambda: asked.append(True) or 20.0)
+    pacing.trim_working_set_later(lambda _trimmed: done.set(), compact=True)
+    assert done.wait(5) and asked == [True]

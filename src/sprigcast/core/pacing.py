@@ -1692,6 +1692,10 @@ def trim_working_set_later(done=None, compact: bool = False) -> None:
                 mb = give_back_freed()
                 if mb >= 8:
                     log.info("at rest: %.0f MB freed during the show handed back to Linux", mb)
+            if sys.platform == "darwin":  # (only pop-ups closing did this: a Mac kept what a bloom switch had freed)
+                mb = _mac_pressure_relief()
+                if mb >= 8:
+                    log.info("at rest: %.0f MB of freed memory handed back to macOS", mb)
         trimmed = trim_working_set()
         if done is not None:
             done(trimmed)
@@ -1766,8 +1770,6 @@ def _give_back_after_popups() -> None:
     tidy()
 
     def done(_trimmed: bool) -> None:
-        if sys.platform == "darwin":
-            _mac_pressure_relief()
         after = _rss_mb()
         if before and after and before - after >= 8:
             log.info("memory: %.0f MB given back after %s closed (%.0f -> %.0f MB)", before - after, why, before, after)
