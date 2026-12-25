@@ -60,7 +60,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 log = logging.getLogger(__name__)
 
 NAME = "Lucky Leaf Wheel"  # (Thyme 2026-12-25) PLUGIN below spells it out: the store reads the header as plain values
-PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 75, "adds": "Source",
+PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 76, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
@@ -745,6 +745,7 @@ def _key(v: dict[str, Any]) -> tuple:
 
 
 _ART: dict[Any, Any] = {}
+painted.at_rest("wheel puzzle", _ART.clear)
 WEDGE_COLORS = ("#2fae5a", "#f4c03c", "#ee4f82", "#2f9be6", "#9a62e0", "#ff8a2a")
 SPECIAL_COLORS = {"wilt": "#221915", "nap": "#f6efe0", "acorn": "#e8c25a", "free": "#3fd6c4"}
 WHEEL_PX = 760  # the wheel's art is this many pixels across
@@ -835,7 +836,7 @@ def wheel_face(wedges: tuple, family: str):
     if not top.isNull():
         p.drawImage(QRectF(0, 0, size, size), top)
     p.end()
-    for old in [k for k in _ART if isinstance(k, tuple) and k[0] == "face" and k != key]:
+    for old in [k for k in list(_ART) if isinstance(k, tuple) and k[0] == "face" and k != key]:
         _ART.pop(old, None)  # one set of wedges at a time
     _ART[key] = face
     return face

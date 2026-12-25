@@ -59,7 +59,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 102, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 103, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
@@ -1602,7 +1602,7 @@ PONDS = Path(__file__).resolve().parent / "assets" / "pond_cast" / "ponds"
 
 def _keep_scene(key: tuple, image):
     if len(_SCENES) > 4:  # keep the look on screen with its two cast views and a little more, not all 40
-        _SCENES.pop(next(iter(_SCENES)))
+        _SCENES.pop(next(iter(_SCENES), None), None)
     _SCENES[key] = image
     return image
 
@@ -1946,6 +1946,7 @@ def _pop(t: float) -> float:
 
 
 _BASES: dict[tuple, Any] = {}  # the parts that only change when something happens, drawn once and copied each frame
+painted.at_rest("pond cast", lambda: (_BASES.clear(), _SCENES.clear()))
 
 
 def _base(v: dict[str, Any], settings: dict[str, Any], detail: float):
@@ -2047,7 +2048,7 @@ def _base(v: dict[str, Any], settings: dict[str, Any], detail: float):
              QFont.Weight.Bold)
     p.end()
     if len(_BASES) > 3:
-        _BASES.pop(next(iter(_BASES)))
+        _BASES.pop(next(iter(_BASES), None), None)
     _BASES[key] = image
     return image
 

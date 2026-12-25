@@ -301,10 +301,16 @@ class RailWindow(QDialog):
         super().showEvent(event)
         if self._first:
             first, self._first = self._first, ""
-            QTimer.singleShot(FILL_AFTER_MS, self, lambda: self._show(first) if self.current_page() == first else None)
+            QTimer.singleShot(FILL_AFTER_MS, self, lambda: self._fill_first(first))
         from sprigcast.app.card import fit_window
 
         fit_window(self)
+
+    def _fill_first(self, first: str) -> None:
+        # Closed before its first page was made: made then, Phone & Guests left a pairing window behind each time,
+        # with a timer still running (Hemlock 2026-12-25)
+        if self.isVisible() and self.current_page() == first:
+            self._show(first)
 
     def _fit_texts(self) -> None:
         from sprigcast.app.card import fit_texts
