@@ -245,7 +245,7 @@ def test_window_shows_rules_only_once_a_light_is_added(fresh):
     win.show_page("rules")
     assert win.rules_frame.isVisible() and not win.lights_frame.isVisible()
     row = win.rows["elgato:CW99K1A05837"]
-    assert row.switch.isEnabled() and row.kelvin_text.text() == "4700 K"
+    assert row.switch.isEnabled() and row.kelvin_text.value() == 4700
     row.brightness.setValue(80)
     _settle()
     assert fresh.state["brightness"] == 80

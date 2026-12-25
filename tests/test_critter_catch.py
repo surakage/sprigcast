@@ -40,6 +40,10 @@ def cc(tmp_path, monkeypatch):
 
     QApplication.instance() or QApplication([])
     monkeypatch.setattr(painted, "DRAW_ASIDE", False)
+    from sprigcast import ignored  # an Ignore List of its own: another file's tests leave names on the shared one
+
+    monkeypatch.setattr(ignored, "_path", lambda: tmp_path / "ignored.json")
+    monkeypatch.setitem(ignored._CACHE, "data", None)
     plugin = next(p for p in plugin_store.catalog() if p.id == "critter_catch")
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     module = sys.modules["sprigcast_plugin_critter_catch"]
@@ -1098,3 +1102,270 @@ def test_a_catch_keeps_its_level_and_a_stronger_one_can_be_caught_again(cc):
         assert cc.Journal(cc.JOURNAL.path).keepers["twitch:1"]["lv"] == {str(moplet.num): 9}  # saved
     finally:
         cc.ON_CATCH.clear()
+
+
+class Dice(random.Random):
+    """Partner moves with chosen luck: no swing, and the wild critter hits back only when asked."""
+
+    def __init__(self, back=False):
+        super().__init__(3)
+        self.back = back
+
+    def uniform(self, a, b):
+        return 0.0
+
+    def randrange(self, *args, **kwargs):
+        return 0 if self.back else 1
+
+
+@pytest.fixture
+def team(cc, tmp_path, monkeypatch):
+    """Viewers' partners in a file of their own: Fern's Cinderpup (Ember, strong against Moss), Pal's small Moplet."""
+    from sprigcast import partners
+
+    book = partners.Partners(tmp_path / "partners.json")
+    monkeypatch.setattr(cc.partners, "PARTNERS", book)
+    monkeypatch.setattr(cc.partners, "earn", lambda *a: 0, raising=False)
+    for key, name, critter, level in (("twitch:1", "Fern", "Cinderpup", 14), ("twitch:2", "Pal", "Moplet", 3)):
+        num = cc.find(critter).num
+        book.give(key, name, num, False, level)
+        book.switch(key, name, num, False)
+    return book
+
+
+def test_a_partner_wears_the_wild_critter_down_and_every_basket_works_better(cc, team):
+    """User 2026-12-25: "have level n other things in play, moveset and also how to catch ... a true partner
+    critter". Lower health: a better chance, up to twice at a sliver; viewers never knock it out."""
+    s = cc._SETTINGS
+    cc.STATE.live = True
+    wild = cc.find("Seedlet")  # Moss, rate 45 or so
+    visit = cc.spawn(s, 0.0, wild, rng=Rolls())
+    full = visit.health_max
+    assert visit.health == full == cc.critter_battle.stats_at(wild.num, visit.level or 1)[0] and cc.worn(visit) == 0.0
+    plain = cc.chance(wild, "jar", False, s, 0, cc.worn(visit))
+    assert cc.send_partner(s, "twitch:1", "Fern", 5.0, rng=Dice())[0] == "helped"
+    took = full - visit.health
+    assert took > 0 and visit.helpers == {"twitch:1": took}
+    assert plain < cc.chance(wild, "jar", False, s, 0, cc.worn(visit)) < plain * 2
+    # the move itself isn't said unless asked (Say Partner Moves In Chat); who struck first always is
+    assert said(cc)[1:] == ["Fern's Cinderpup struck first! Only Fern can throw for the next 8s."]
+    # the same viewer's partner needs a breath; then it goes again, and again: never under the sliver
+    assert cc.send_partner(s, "twitch:1", "Fern", 6.0, rng=Dice())[0] == "cooldown"
+    assert "catching its breath" in said(cc)[-1] and visit.health == full - took
+    now = 5.0
+    while visit.health > cc.sliver(full):
+        now += cc.HELP_EVERY_S
+        visit.ends = now + 60  # (it would have wandered off by now)
+        result = cc.send_partner(s, "twitch:1", "Fern", now, rng=Dice())[0]
+    assert result == "worn" and visit.health == cc.sliver(full) >= 1 and cc.worn(visit) == 1.0
+    assert said(cc)[-1] == "Seedlet is worn out! Every Basket works twice as well now."
+    assert cc.chance(wild, "jar", False, s, 0, cc.worn(visit)) == min(90.0, plain * 2)
+    now += cc.HELP_EVERY_S
+    assert cc.send_partner(s, "twitch:1", "Fern", now, rng=Dice())[0] == "worn" and visit.health == cc.sliver(full)
+    assert said(cc).count("Seedlet is worn out! Every Basket works twice as well now.") == 1  # said once
+    # a Basket's roll uses the better chance: a roll that misses a fresh one lands now
+    assert plain < 70 < cc.chance(wild, "jar", False, s, 0, 1.0)
+    assert cc.throw(s, "twitch:2", "Pal", "jar", now + 1, paid=True, rng=Rolls([0.70])) == "caught"
+
+
+def test_a_type_that_is_strong_takes_more_health_and_the_shared_sums_decide(cc, team):
+    s = cc._SETTINGS
+    wild = cc.find("Seedlet")
+    hits = {}
+    for key, name in (("twitch:1", "Fern"), ("twitch:2", "Pal")):
+        visit = cc.spawn(s, 0.0, wild, rng=Rolls())
+        visit.level = 6
+        visit.health = visit.health_max = cc.critter_battle.stats_at(wild.num, 6)[0]
+        cc.send_partner(s, key, name, 1.0, rng=Dice())
+        hits[name] = visit.health_max - visit.health
+        cc.STATE.visit = None
+    num, _g, level = team.partner("twitch:1")
+    mine, theirs = cc.critter_battle.stats_at(num, level), cc.critter_battle.stats_at(wild.num, 6)
+    best = max(cc.critter_battle.damage(m, level, mine[1], theirs[2], "Ember", wild.type)
+               for m in cc.critter_battle.moves_at(num, level))
+    assert hits["Fern"] == best > hits["Pal"] >= 1
+
+
+def test_the_wild_critter_hits_back_and_a_knocked_out_partner_sits_out_that_visit(cc, team):
+    s = cc._SETTINGS
+    cc.STATE.live = True
+    strong = next(c for c in cc.village() if c.rarity == "guardian")
+    visit = cc.spawn(s, 0.0, strong, rng=Rolls())
+    visit.partner_health["twitch:2"] = 1  # (its last bit of health, whatever the shared numbers are)
+    result, text = cc.send_partner(s, "twitch:2", "Pal", 1.0, rng=Dice(back=True))
+    assert result == "helped" and "hit back with" in text and "sits out the rest of this visit" in text
+    assert visit.out == {"twitch:2"} and text in said(cc)  # a knock-out is always said
+    assert cc.send_partner(s, "twitch:2", "Pal", 40.0, rng=Dice())[0] == "out"
+    assert "sits out this visit" in said(cc)[-1]
+    assert cc.send_partner(s, "twitch:1", "Fern", 40.0, rng=Dice())[0] == "helped"  # someone else's still can
+    assert cc.throw(s, "twitch:2", "Pal", "jar", 41.0, paid=True, rng=Rolls([0.999])) == "missed"  # and Pal can throw
+    cc.STATE.visit = None
+    cc.STATE.moves = []
+    cc.spawn(s, 500.0, cc.find("Seedlet"), rng=Rolls())
+    assert cc.send_partner(s, "twitch:2", "Pal", 501.0, rng=Dice())[0] == "helped"  # back for the next one
+
+
+def test_sending_a_partner_needs_one_a_wild_critter_and_the_setting(cc, team):
+    s = cc._SETTINGS
+    assert cc.command("!catch send", "Fern", "twitch:1", False, s, 1.0) == "none"
+    cc.spawn(s, 2.0, cc.find("Seedlet"), rng=Rolls())
+    assert cc.command("!catch send", "Juniper", "twitch:9", False, s, 3.0) == "no partner"
+    assert "Pick one with !starter" in said(cc)[-1]
+    assert cc.throw(s, "twitch:9", "Juniper", "jar", 3.0, paid=True, rng=Rolls([0.0])) == "caught"  # no partner needed
+    cc.spawn(s, 400.0, cc.find("Seedlet"), rng=Rolls())
+    assert cc.command("!catch send", "Fern", "twitch:1", False, {**s, "partner_help": False}, 401.0) == "off"
+    assert cc.STATE.visit.health == cc.STATE.visit.health_max
+    assert cc.card_now({**s, "partner_help": False}, 401.0)[7:] == ()  # and no health bar is drawn
+    assert cc.command("!catch send", "Fern", "twitch:1", False, s, 402.0) in ("helped", "worn")
+    card = cc.card_now(s, 404.0)  # (once its strike has landed)
+    assert 0 < card[7] < 1 and card[8] is True and card[9] == ("Moss",)
+    view = cc.extension_view(402.5, 0.0, s)
+    assert view["types"] == ["Moss"] and view["health"] == [cc.STATE.visit.health, cc.STATE.visit.health_max]
+    assert cc.extension_help(s, "twitch:1", "Fern", 403.0) == "Cinderpup is catching its breath."
+    assert cc.extension_help(s, "twitch:9", "Juniper", 403.0) == "Pick a partner critter first."
+    struck = cc.extension_help(s, "twitch:2", "Pal", 403.0)
+    assert struck.startswith("Moplet struck") and len(struck) <= 60
+    longest = max(len(cc.community.words(line, partner="Glimmer Thunderquill", health=100))
+                  for line in (*cc.HELP_SAYS.values(), cc.HELP_SAYS_BACK))
+    assert longest <= 60  # (Heather) one toast in the extension's panel
+    assert "health" not in cc.extension_view(402.5, 0.0, {**s, "partner_help": False})
+
+
+def test_every_moment_of_a_partners_move_has_its_pictures_and_baskets_never_wait_behind_partners(cc, team):
+    s = cc._SETTINGS
+    cc.STATE.look = "card"
+    visit = cc.spawn(s, 0.0, cc.find("Seedlet"), rng=Rolls())
+    start = cc._move_length("spawn") + 1.0
+    cc.moving(start)
+    cc.send_partner(s, "twitch:2", "Pal", start, rng=Dice(back=True))
+    kind, begun, told, result, keeper = cc.STATE.moves[-1]
+    assert kind == "help" and begun == start and keeper == "Pal's Moplet" and "back" in result
+    wild, partner = dict(cc.critter_stage.info("seedlet")["actions"]), dict(cc.critter_stage.info("moplet")["actions"])
+    card = cc.card_now(s, start)
+    length = cc._move_length("help", result)
+    seen = set()
+    for i in range(int(length * 60)):
+        pose = cc._pose(card, ("help", i / 60, told, result, keeper), "card", 0.0)
+        assert pose.shown and 0 <= pose.act[1] < wild[pose.act[0]], (i, pose.act)
+        art, _g, x, _dy, act, op, _right, _squash = pose.partner
+        assert art == "moplet" and 0 <= act[1] < partner[act[0]] and 0 <= op <= 1, (i, act)
+        assert -cc.FIELD_W + cc.ART * 0.1 <= cc._spot(card)[0] + x - cc.W <= 0  # inside the stage's field
+        seen.add((pose.act[0], act[0]))
+    assert {("alarm", "call"), ("call", "alarm")} <= seen and any(a == "run" for _w, a in seen)
+    assert np.asarray(painted.Frame()(cc.paint(card, {**s, "look": "card"}, 0.5,
+                                               ("help", cc.HELP_HIT_S + 0.1, told, result, keeper), 0.0)))[..., 3].any()
+    assert [c[1] for c in cc.cues("help", "hit back out")] == ["whoosh", "thud", "angry", "thud", "pop"]
+    # more partners while moves wait: their damage counts, but they aren't drawn, so a Basket is never held up
+    before = visit.health
+    team.give("twitch:5", "Wren", cc.find("Cinderpup").num, False, 10)
+    team.switch("twitch:5", "Wren", cc.find("Cinderpup").num, False)
+    cc._queue("call", now=start)
+    cc.send_partner(s, "twitch:5", "Wren", start, rng=Dice())
+    assert visit.health < before and [m[0] for m in cc.STATE.moves].count("help") == 1
+
+
+def test_helping_pays_even_when_someone_elses_basket_lands(cc, team, monkeypatch):
+    """User 2026-12-25: "So the person who attacks first might lose the chance to catch it?" They are named and
+    earn half the catch's points."""
+    from sprigcast import chat_bot
+
+    paid = []
+    monkeypatch.setattr(chat_bot, "reward", lambda key, amount, name="", why="": paid.append((key, amount, name, why)) or amount)
+    s = cc._SETTINGS
+    cc.STATE.live = True
+    wild = cc.find("Seedlet")
+    cc.spawn(s, 0.0, wild, rng=Rolls())
+    cc.send_partner(s, "twitch:1", "Fern", 1.0, rng=Dice())
+    cc.send_partner(s, "twitch:2", "Pal", 2.0, rng=Dice())
+    assert cc.throw(s, "twitch:2", "Pal", "jar", 30.0, paid=True, rng=Rolls([0.0])) == "caught"
+    whole = cc.pays(wild, False, s)
+    assert ("twitch:2", whole, "Pal", "Critter Catch") in paid  # the catcher: the catch, not a helper's share too
+    assert [p for p in paid if p[3] == "Critter Catch assist"] == [("twitch:1", max(1, round(whole / 2)), "Fern", "Critter Catch assist")]
+    caught = next(line for line in said(cc) if "Pal caught Seedlet" in line)
+    assert caught.endswith(" With help from Fern's Cinderpup.")
+
+
+def test_the_first_attacker_throws_first_and_baskets_thrown_meanwhile_wait_in_line(cc, team, monkeypatch):
+    """User 2026-12-25: "Yea first attacker gets a few seconds first", then "check whose throw comes in first and
+    que them if the first fails"."""
+    s = cc._SETTINGS
+    cc.STATE.live = True
+    settled = []
+    monkeypatch.setattr(community.OwnReward, "settle", lambda self, ref, thrown: settled.append((ref, thrown)))
+    visit = cc.spawn(s, 0.0, cc.find("Seedlet"), rng=Rolls())
+    visit.ends = 12.0  # about to wander off
+    cc.send_partner(s, "twitch:1", "Fern", 10.0, rng=Dice())
+    until = 10.0 + cc.HELP_HIT_S + cc.FIRST_S
+    assert visit.first == ("twitch:1", "Fern", until) and visit.ends == until  # it waits for them
+    assert said(cc, 10.0 + cc.HELP_HIT_S - 0.01) == [said(cc, 0)[0]]  # said when the strike lands, not before
+    assert said(cc, 10.0 + cc.HELP_HIT_S)[-1] == "Fern's Cinderpup struck first! Only Fern can throw for the next 8s."
+    visit.ends = 100.0
+    cc.send_partner(s, "twitch:2", "Pal", 11.0, rng=Dice())  # others' partners can still help
+    assert visit.first[0] == "twitch:1" and len(visit.helpers) == 2
+    # two Baskets come in meanwhile: they wait in line, in that order, and nothing is rolled or settled yet
+    pal = StreamEvent("redeem", "twitch", user="Pal", user_id="2", reward_id="jar", ref="r-pal")
+    wren = StreamEvent("redeem", "twitch", user="Wren", user_id="5", reward_id="honey", ref="r-wren")
+    assert cc.heard(pal, now=12.0) == "queued" and cc.heard(wren, now=12.2) == "queued"
+    assert "Your Basket is in line and goes right after" in said(cc, 12.0)[-2] and settled == []
+    assert [row[2] for row in visit.waiting] == ["Pal", "Wren"] and not any(m[0] == "throw" for m in cc.STATE.moves)
+    again = StreamEvent("redeem", "twitch", user="Pal", user_id="2", reward_id="jar", ref="r-pal2")
+    assert cc.heard(again, now=12.4) == "first" and settled == [("r-pal2", False)]  # one place in line each
+    view = cc.extension_view(12.5, 1000.0, s)
+    assert view["first"] == ["Fern", int(1000.0 + until - 12.5), "1"]
+    # the first attacker's Basket fails: the line goes at once, first come first
+    monkeypatch.setattr(cc.random, "random", lambda: 0.999)
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 13.0, paid=True, rng=Rolls([0.999, 0.999, 0.0])) == "missed"
+    assert visit.waiting == [] and settled[1:] == [("r-pal", True), ("r-wren", True)]
+    throws = [(m[4], m[3]) for m in cc.STATE.moves if m[0] == "throw"]
+    assert throws == [("Fern", "missed"), ("Pal", "missed"), ("Wren", "caught")]  # played in the order they came in
+    assert visit.caught_by == ["Wren"]
+
+
+def test_the_line_also_goes_when_the_first_attackers_time_is_up_and_is_given_back_if_they_catch_it(cc, team, monkeypatch):
+    s = cc._SETTINGS
+    settled = []
+    monkeypatch.setattr(community.OwnReward, "settle", lambda self, ref, thrown: settled.append((ref, thrown)))
+    monkeypatch.setattr(cc, "live_for_viewers", lambda: "twitch")
+    visit = cc.spawn(s, 0.0, cc.find("Seedlet"), rng=Rolls())
+    cc.send_partner(s, "twitch:1", "Fern", 10.0, rng=Dice())
+    pal = StreamEvent("redeem", "twitch", user="Pal", user_id="2", reward_id="jar", ref="r-pal")
+    assert cc.heard(pal, now=11.0) == "queued"
+    monkeypatch.setattr(cc.random, "random", lambda: 0.0)
+    cc.tick(s, visit.first[2] - 0.5)
+    assert visit.waiting and settled == []  # still Fern's time
+    cc.tick(s, visit.first[2] + 0.1)  # Fern never threw: the line goes by itself
+    assert visit.waiting == [] and settled == [("r-pal", True)] and visit.caught_by == ["Pal"]
+    # another visit: the first attacker catches it, so the Basket in line is given back
+    cc.STATE.visit, cc.STATE.moves = None, []
+    del settled[:]
+    visit = cc.spawn(s, 500.0, cc.find("Mushmop"), rng=Rolls())
+    cc.send_partner(s, "twitch:1", "Fern", 510.0, rng=Dice())
+    assert cc.heard(StreamEvent("redeem", "twitch", user="Pal", user_id="2", reward_id="jar", ref="r2"), now=511.0) == "queued"
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 512.0, paid=True, rng=Rolls([0.0])) == "caught"
+    assert settled == [("r2", False)] and any("Your points are back" in line for line in said(cc))
+
+
+def test_health_shows_once_it_has_arrived_and_drops_when_the_strike_lands(cc, team):
+    """User 2026-12-25: "when spawn the life shows before its spawn, and when attack the life goes down before
+    being attack"."""
+    s = cc._SETTINGS
+    for look in ("card", "critter"):
+        cc.STATE.visit, cc.STATE.moves = None, []
+        cc.STATE.look = look
+        visit = cc.spawn(s, 0.0, cc.find("Seedlet"), rng=Rolls())
+        card = cc.card_now(s, 0.0)
+        arriving = cc._move_length("spawn")
+        for i in range(int(arriving * 30)):
+            pose = cc._pose(card, ("spawn", i / 30, "", "", ""), look, 0.0)
+            assert pose.health <= pose.plate, (look, i)  # never before its name plate (none at all while it walks in)
+        assert cc._pose(card, ("spawn", 0.2, "", "", ""), look, 0.0).health == 0.0
+        start = arriving + 1.0
+        cc.moving(start)
+        cc.send_partner(s, "twitch:1", "Fern", start, rng=Dice())
+        took = visit.health_max - visit.health
+        assert took > 0 and cc.health_shown(visit, start) == 1.0  # sent, not landed: the bar is still full
+        assert cc.card_now(s, start + cc.HELP_HIT_S - 0.01)[7:9] == (1.0, False)
+        halfway = cc.health_shown(visit, start + cc.HELP_HIT_S + cc.HEALTH_DROP_S / 2)
+        after = cc.health_shown(visit, start + cc.HELP_HIT_S + cc.HEALTH_DROP_S)
+        assert after == round(visit.health / visit.health_max, 3) < halfway < 1.0  # it slides down as it lands
+        assert cc.card_now(s, start + 5.0)[7:9] == (after, True)

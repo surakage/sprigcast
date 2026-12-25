@@ -59,8 +59,8 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-NAME = "Lucky Leaf Wheel"
-PLUGIN = {"id": "wheel_puzzle", "name": NAME, "version": 74, "adds": "Source",
+NAME = "Lucky Leaf Wheel"  # (Thyme 2026-12-25) PLUGIN below spells it out: the store reads the header as plain values
+PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 75, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "

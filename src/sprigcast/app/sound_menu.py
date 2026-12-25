@@ -73,11 +73,11 @@ class _SwitchLine(QWidget):
         self.setObjectName("switchLine")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setStyleSheet("#switchLine { background: transparent; border-radius: 10px; }"
+        self.setStyleSheet("#switchLine { background: transparent; border-radius: 0px; }"
                            f"#switchLine:hover {{ background: {theme.RAISED}; }}"
                            f"#switchLine QLabel {{ background: transparent; color: {theme.TEXT}; font-weight: 700; }}")
         line = QHBoxLayout(self)
-        line.setContentsMargins(7, 4, 10, 4)  # its icon and words under the plain rows' own
+        line.setContentsMargins(11, 4, 12, 4)  # its icon and words under the plain rows' own
         line.setSpacing(9)
         mark = QLabel()
         mark.setPixmap(icons.pixmap(icon, theme.TEXT, 16))
