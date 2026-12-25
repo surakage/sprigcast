@@ -145,5 +145,9 @@
 "144": {"kind": "Yarn Critter", "height_cm": 30, "weight_kg": 0.9, "home": "Knitting baskets", "snack": "Cotton candy"},
 "145": {"kind": "Hot Spring Critter", "height_cm": 75, "weight_kg": 24, "home": "Steaming hot springs", "snack": "Hot spring eggs"},
 "146": {"kind": "Locksmith Critter", "height_cm": 40, "weight_kg": 3, "home": "Behind locked doors", "snack": "Key lime pie"},
-"147": {"kind": "Aurora Critter", "height_cm": 290, "weight_kg": 58, "home": "Clear winter skies", "snack": "Frosted berries"}
+"147": {"kind": "Aurora Critter", "height_cm": 290, "weight_kg": 58, "home": "Clear winter skies", "snack": "Frosted berries"},
+"148": {"kind": "Forest Guardian Critter", "height_cm": 420, "weight_kg": 1200, "home": "Roots of the forest", "snack": "First spring moss"},
+"149": {"kind": "Sunrise Guardian Critter", "height_cm": 130, "weight_kg": 17, "home": "Eastern hilltops", "snack": "Sun-warmed apricots"},
+"150": {"kind": "Tide Guardian Critter", "height_cm": 360, "weight_kg": 85, "home": "High above the sea", "snack": "Sea salt taffy"},
+"151": {"kind": "Hearthfire Guardian Critter", "height_cm": 145, "weight_kg": 3, "home": "Kindhearted villages", "snack": "Shared soup"}
 }
