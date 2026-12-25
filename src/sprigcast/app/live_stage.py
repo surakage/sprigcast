@@ -1721,10 +1721,14 @@ class LiveSide(QWidget):
             self.place_rows, self.place_tools, self.place_problems = {}, {}, {}
             self._row_shown: dict[str, tuple] = {}
             if not places:
-                empty = QPushButton(tt("+ Add a Destination"))  # (user 12-22: Destinations is the name)
-                empty.setStyleSheet(theme.LINK_STYLE)
+                empty = QPushButton(tt("Add a Destination"))  # (user 12-22: Destinations is the name)
+                # (Petal 12-25) the main step on an empty pane: a green raised button that hugs its words, at the
+                # list's left edge, not a dark bar across the pane
+                empty.setIcon(icons.icon("plus", "#0c2b1a", 14))  # the words' ink on the green
+                empty.setStyleSheet(theme.button_style(15, "5px 14px") + theme.SAVE_COLORS)
+                empty.setCursor(Qt.CursorShape.PointingHandCursor)
                 empty.clicked.connect(self._show_add_menu)
-                self.places.addWidget(empty)
+                self.places.addWidget(empty, 0, Qt.AlignmentFlag.AlignLeft)
             for place in places:
                 row = self._place_row(place)
                 self.places.addWidget(row)

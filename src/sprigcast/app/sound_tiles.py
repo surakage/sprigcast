@@ -100,8 +100,9 @@ class SoundTile(QPushButton):
         """The names' column: LINE_NAME_W, less on a narrow column, always leaving the bar 36 px."""
         # (Petal, themes in the flat look) the column is as wide as the widest name shown, up to LINE_NAME_W: short
         # names leave the bar more room; every line shares it, so the bars still line up
-        want = min(LINE_NAME_W, getattr(self, "names_need", None) or LINE_NAME_W)
-        return max(56, min(want, self.width() - NAME_AT - 6 - 8 - 36 - SPEAKER - 14))  # (Petal: names stay 13 px, the bar gives way)
+        # (Petal 12-25: "names never cut") the widest name shown whole, the bar giving way down to METER_LEAST
+        want = getattr(self, "names_need", None) or LINE_NAME_W
+        return max(56, min(want, self.width() - NAME_AT - 6 - 8 - METER_LEAST - SPEAKER - 14))
 
     def _place_meter(self) -> None:
         thick = 6  # (0.8) a slim bar on a line
@@ -257,7 +258,7 @@ class SoundTiles(QWidget):
         gap = GAP
         if across > 1:
             column = (w + 2 * GAP + 1) / across - 2 * GAP - 1
-            bar = column - (6 + NAME_AT + min(LINE_NAME_W, need) + 8) - SPEAKER - 14
+            bar = column - (6 + NAME_AT + need + 8) - SPEAKER - 14
             if bar < METER_LEAST:
                 gap = max(2, GAP - -(-(METER_LEAST - bar) * across // (2 * (across - 1))))
         for i, box in enumerate(boxes):

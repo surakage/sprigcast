@@ -57,7 +57,8 @@ STRIP_WIDE = 136  # as wide as a strip grows for a long name's longer half
 # between lines, and as tall as a line grows; ROWS_SHOWN lines are the pane's least height
 ROW_W, ROW_GAP, ROW_MOST, ROW_LINE, ROWS_SHOWN = 330, 4, 36, 32, 3
 COLUMN_GAP = 25  # between columns of lines, a hairline in its middle
-ROW_NAME_W = 176  # a line's name column: most names whole, the rest end in "…"
+ROW_NAME_W = 150  # a line's name column, at least: wider for the longest name shown, up to ROW_NAME_MOST
+ROW_NAME_MOST = 260
 STRIP_SIDE = 6  # a strip's left and right inner edge (8 cut "Desktop audio" to "Desktop a…")
 MEDIA_TICK_MS, MEDIA_READ_S, MEDIA_IDLE_S = 250, 1.5, 3.0  # a sound file's line: moved, read playing, read idle
 # (user 2026-12-16 "scaled for smaller screen ... so that everything is visible") a short window: the same strips with
@@ -241,16 +242,20 @@ class _NameButton(QPushButton):
         text = metrics.elidedText(self.full, Qt.TextElideMode.ElideRight, max(1, room))
         if self.two_lines and text != self.full and " " in self.full:
             # (user 2026-12-25 "when vertical the cards are way too wide") an upright strip stays narrow: a long
-            # name goes onto two lines, broken at the last space that fits, the second cut with "…" if need be
-            words = self.full.split(" ")
-            first = words[0]
-            for k in range(1, len(words)):
-                if metrics.horizontalAdvance(" ".join(words[:k + 1])) > room:
-                    break
-                first = " ".join(words[:k + 1])
-            rest = self.full[len(first):].strip()
-            if metrics.horizontalAdvance(first) <= room and rest:
-                text = first + "\n" + metrics.elidedText(rest, Qt.TextElideMode.ElideRight, max(1, room))
+            # name wraps at its spaces, up to three lines (Petal: names never cut), the last cut with "…" only if
+            # one word alone is wider than the strip
+            lines, line = [], ""
+            for word in self.full.split(" "):
+                tried = f"{line} {word}".strip()
+                if line and metrics.horizontalAdvance(tried) > room:
+                    lines.append(line)
+                    line = word
+                else:
+                    line = tried
+            lines.append(line)
+            if len(lines) > 3:
+                lines = lines[:2] + [" ".join(lines[2:])]
+            text = "\n".join(metrics.elidedText(t, Qt.TextElideMode.ElideRight, max(1, room)) for t in lines)
         self.lines = text.count("\n") + 1
         # every upright strip in the card gives its name the same lines (SoundStrips._widths), so the level boxes
         # and faders line up across them
@@ -591,6 +596,11 @@ class Strip(QFrame):
                 self.setFixedWidth(width)
                 self._tag_words()
 
+    def name_line_need(self) -> int:
+        """The width its name needs whole on one line (a row's name column)."""
+        return (QFontMetrics(_bold(self.name.font(), NAME_PX)).horizontalAdvance(self.full_name)
+                + self.name.iconSize().width() + 10 + 2)
+
     def name_need(self) -> int:
         """The width an upright strip needs to show its name whole."""
         metrics = QFontMetrics(_bold(self.name.font(), NAME_PX))
@@ -618,7 +628,7 @@ class Strip(QFrame):
         if on and grid:  # (0.8) one flat line: name, slider, level, mute (play) and settings
             self.chip_row.setContentsMargins(0, 0, 0, 0)
             self.chip_row.setSpacing(8)
-            self.name.setFixedWidth(ROW_NAME_W)
+            self.name.setFixedWidth(getattr(self, "row_name_w", ROW_NAME_W))
             self.chip_row.addWidget(self.name)
             self.chip_row.addWidget(self.fader, 1)
             self.db.set_small(True)  # (1024 px) the slider keeps its length beside the box
@@ -1275,6 +1285,15 @@ class SoundStrips(QFrame):
         if self.row.grid and self.scroller.viewport().width() > 0:  # a wheel step is one whole line
             _columns, high = self.row.cells(self.scroller.viewport().width())
             self.scroller.verticalScrollBar().setSingleStep(max(1, high + ROW_GAP))
+        if self.row.grid and not self.side:
+            # (Petal 12-25: "names never cut") the rows' name column as wide as the widest name shown, up to
+            # ROW_NAME_MOST; the sliders give the room
+            shown = [strip for strip in self.strips.values() if not strip.isHidden()]
+            want = max(ROW_NAME_W, min(ROW_NAME_MOST, max((st.name_line_need() for st in shown), default=0)))
+            for strip in self.strips.values():
+                strip.row_name_w = want
+                if strip.row_mode and strip.in_grid and strip.name.width() != want:
+                    strip.name.setFixedWidth(want)
         if self.side or self.row.grid:
             self.row.invalidate()
             self.scroller.widget().updateGeometry()
