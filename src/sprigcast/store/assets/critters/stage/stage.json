@@ -21,7 +21,7 @@
 
 "bonfiricket":{"size":[218,250],"foot":[102.0,237.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":197.4,"half":85.8},
 
-"boulderhog":{"size":[228,230],"foot":[120.0,217.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":180.4,"half":90.2},
+"boulderhog":{"size":[228,246],"foot":[111.1,235.6],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16],["stand",72]],"tall":212.6,"half":75.8},
 
 "bramblet":{"size":[204,254],"foot":[108.0,233.4],"actions":[["idle",26],["spawn",17],["call",9],["alarm",8],["flail",8],["burst",17],["look",15],["run",16]],"tall":190.4,"half":63.8},
 
