@@ -50,7 +50,22 @@ def test_an_open_pot_counts_down_with_its_vine():
     chat_games.show("pot", "Pot: 300 Leaves", "2 in · !pot <bet> to join", 1000.0, pot)
     from sprigcast.store import points_games as card
 
-    eyebrow, big, small, share = card.showing({}, 1030.0)
+    eyebrow, big, small, share, pals = card.showing({}, 1030.0)
     assert (eyebrow, big) == ("Pot Open", "Pot: 300 Leaves") and small.endswith("· 30s") and share == 0.5
     assert card.showing({}, 1060.0) is None and card.showing({"show_pots": False}, 1030.0) is None
     chat_games.show("", "")
+
+
+def test_a_partner_hops_beside_a_win_then_rests_and_a_duel_loser_droops(card):
+    cheer = {"critter": "moplet", "move": "cheer", "level": 9, "touch": "sparkle"}
+    droop = {"critter": "pilfurr", "move": "droop", "level": 7, "touch": None}
+    chat_games.show("duel", "Fern beats Moss!", "Duel for 250 Leaves", 1000.0, partners=(cheer, None, droop))
+    pals = card.showing({}, 1000.5)[4]
+    assert pals == (("moplet", "cheer", "sparkle", 5), ("pilfurr", "droop", "", 0))  # no partner: left out
+    assert card.showing({}, 1000.0 + card.HOP_S + 0.1)[4][0][3] == 0  # the hop is over: one still picture
+    assert card.showing({"show_partners": False}, 1000.5)[4] == ()
+    plain = card.paint_fitted("Duel", "Fern beats Moss!", "Duel for 250 Leaves", None, {})
+    both = card.paint_fitted("Duel", "Fern beats Moss!", "Duel for 250 Leaves", None, {}, 1.0, pals)
+    assert both.width() == plain.width() + 2 * plain.height() and both.height() == plain.height()
+    assert card.paint_fitted("Duel", "x", "y", None, {}, 1.0, (("no-such-critter", "cheer", "", 0),)).width() \
+        == card.paint_fitted("Duel", "x", "y", None, {}).width()  # no picture: no space kept for it
