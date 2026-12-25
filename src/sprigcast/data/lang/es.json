@@ -8631,5 +8631,8 @@
  "The leaf's Backdrop filter: its picture and edges are in Filters": "El filtro Fondo de la leaf: su imagen y bordes están en Filtros",
  "The leaf's Frame filter: its other shapes are in Filters": "El filtro Marco de la leaf: sus otras formas están en Filtros",
  "Partners Help Catch": "Los compañeros ayudan a atrapar",
- "Say Partner Moves In Chat": "Anunciar ataques del compañero en el chat"
+ "Say Partner Moves In Chat": "Anunciar ataques del compañero en el chat",
+ "Partner Hello": "Saludo del compañero",
+ "{name} says hi!": "¡{name} saluda!",
+ "Stopped by with {critter}": "Pasó con {critter}"
 }
