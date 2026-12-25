@@ -45,6 +45,15 @@ studio light. Pilfurr the raccoon is the template.
   To pack: `lheads.py <frames> <kind>` (rose family; also copies ko-06 over ko-07..13) or `heads_l.py <frames> <name>` (mushrooms),
   `lshiny.py <frames root> <check.png> [names]` (Glimmer pairs, with the lit shades of each colour so nothing goes blotchy),
   `pack_rigged.py`, then `stagejson.py <stage frames> <name> [px]` and `stage_pack.py`.
+- `camellia/` (critters 100 to 113; run with this folder and its parent on `PYTHONPATH`): `ckit.py` = shared parts on the
+  raccoon's rig; `cat.py` (Kettlekit, Steamtabby), `mouse.py` (Cloverbit, Fortunouse), `bear.py` (Pinecub, Conifurr),
+  `tulip.py` (Tulipuff hops; Tuliploft floats under its tulip, on the floor when knocked out or asleep), `jam.py` (Jamling,
+  Jamboree) take `CRITTER=<module> KIND=<name>` with `cfilm.py <out> [moves]` (`film.py` plus the module's FRAME / TWEAK
+  hooks) and `cfish.py`. `beetle.py` + `beetle_film.py` (Fernbeetle, Frondrhino: a six-legged rig of their own) and
+  `cricket.py` (Sparket, Bonfiricket; `BUG=cricket`) run as `CRITTER=beetle_film BUG=<module> KIND=<name> cfilm.py`;
+  `bug_fish.py` is their angler set (rod in a front foot). `cship.sh <module> <kind> <frames> [bug]`: tidy, head points
+  (`cheads.py`), Glimmer pairs (`cshiny.py`) and `pack_rigged.py`. `clook.py`, `csheet.py`, `bsheet.py`, `cclip.py`: look
+  sheets, contact sheets and preview clips.
 - `ko_dust.py`: dust ending for preview clips only (the game makes its own). `record_game.py <out.mp4>`: the real
   plugin drawing two Pilfurrs, plain and Glimmer, walking, running and duelling.
 
