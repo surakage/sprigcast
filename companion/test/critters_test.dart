@@ -112,6 +112,16 @@ void main() {
     expect(Directory('${folder.path}/critters').listSync().map((d) => d.path.split('/').last), ['b2']);
   });
 
+  test('pictures saved at the same time all stay on the phone', () async {
+    for (var i = 0; i < 40; i++) {
+      final mine = Directory('${folder.path}/$i')..createSync();
+      final c = CritterCatch(Desk().ask, folder: () async => mine);
+      await c.look();
+      await Future.wait([for (var n = 1; n <= 20; n++) c.picture(n, false)]);
+      expect(Directory('${mine.path}/critters').listSync(recursive: true).whereType<File>().length, 20);
+    }
+  });
+
   test('a picture that fails is asked again the next time, and the line moves on', () async {
     final desk = Desk();
     final c = CritterCatch(desk.ask, folder: () async => folder);
