@@ -21,6 +21,7 @@ import '../log.dart';
 import '../main.dart' show look;
 import 'bot_tab.dart';
 import 'camera_tab.dart' show awayWords;
+import 'critters_page.dart';
 import 'form.dart' show tabletScreen, thisDeviceOnly;
 import 'guest_screen.dart';
 import 'help_page.dart';
@@ -82,14 +83,21 @@ class _MeTabState extends State<MeTab> {
   Widget build(BuildContext context) {
     final m = widget.model;
     return ListenableBuilder(
-      listenable: Listenable.merge([?m, goSetup, look]),
+      listenable: Listenable.merge([?m, ?m?.critters, goSetup, look]),
       builder: (context, _) {
         final (words, color) = linkWords(m);
         final phone = GoSetup.supported;
         final tile = small(context) ? 30.0 : 36.0;
         return EvenPage(
           // every row in sight on a small phone
-          rows: small(context) ? 40 : (MediaQuery.sizeOf(context).height >= upright ? roomyRows(context) : null),
+          rows: small(context)
+              ? (m != null && m.critters.here ? 36 : 40)
+              : MediaQuery.sizeOf(context).height >= upright
+              ? roomyRows(context)
+              // one row more, still all in sight
+              : m != null && m.critters.here
+              ? 49
+              : null,
           children: [
             ListCard(
               key: widget.guided ? tourKeys['mypc'] : null,
@@ -144,6 +152,14 @@ class _MeTabState extends State<MeTab> {
                       leading: KitTile(Icons.smart_toy_rounded, Canopy.logs, size: tile),
                       title: 'Chat Bot',
                       onTap: () => openBot(context, m!),
+                    ),
+                  if (m != null && m.critters.here)
+                    KitRow(
+                      key: const Key('meCritters'),
+                      picked: OtherSide.shows(context, CrittersPage),
+                      leading: KitTile(Icons.pets_rounded, Canopy.save.edge, size: tile),
+                      title: 'Critter Catch',
+                      onTap: () => openCritters(context, m),
                     ),
                   KitRow(
                     key: const Key('meFriend'),
