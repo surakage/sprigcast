@@ -250,6 +250,59 @@ def test_tier_vote_a_folder_of_pictures_is_a_list(tmp_path):
     assert tv.folder_lists({**settings, "pictures": False}) == []
 
 
+def test_tier_vote_waits_when_wikipedia_says_slow_down(monkeypatch, tmp_path):
+    import json
+    import urllib.error
+
+    from sprigcast.store import tier_vote as tv
+
+    monkeypatch.setattr(tv.community, "data_file", lambda name: tmp_path / name)
+    calls, waits = [], []
+
+    def get(url):
+        calls.append(url)
+        if len(calls) in (2, 3):  # told to slow down twice, on the second item's lookup
+            raise urllib.error.HTTPError(url, 429, "Too Many Requests", {"Retry-After": "7"}, None)
+        if url.startswith(tv.WIKI):
+            return json.dumps({"query": {"pages": {"1": {"index": 1, "thumbnail": {
+                "source": "https://upload.wikimedia.org/a/p.jpg"}}}}}).encode()
+        return b"picture"
+
+    tv.find_pictures(["Naruto", "Bleach", "One Piece"], "Anime", "any", get, wait=waits.append)
+    assert all(tv._kept(item, "Anime", "any").is_file() for item in ("Naruto", "Bleach", "One Piece"))  # none lost
+    assert [w for w in waits if w >= 5] == [7.0, 10.0]  # Retry-After, then longer
+    assert sum(1 for w in waits if 0 < w < 5) >= 5  # and a gap before each other request
+
+    def refused(url):
+        raise urllib.error.HTTPError(url, 429, "Too Many Requests", {}, None)
+
+    waits.clear()
+    tv.find_pictures(["Sailor Moon", "Death Note"], "Anime", "any", refused, wait=waits.append)
+    assert len([w for w in waits if w >= 5]) == tv.TRIES - 1  # it gives up on the list, with nothing marked missing
+    assert not tv._kept("Sailor Moon", "Anime", "any").with_suffix(".none").exists()
+
+
+def test_tier_vote_a_try_before_the_stream_leaves_the_board_alone(monkeypatch, quiet):
+    from sprigcast.store import tier_vote as tv
+
+    feed = Feed()
+    _fresh(tv, monkeypatch, feed)
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    monkeypatch.setattr(sg, "live_now", lambda: False)
+    saves = []
+    monkeypatch.setattr(tv.BOARD, "save", lambda: saves.append(1))
+    settings = {**tv.TierVoteSource.defaults, "lists": "Snacks | chips, popcorn", "vote_s": 10, "save_lists": False}
+    tv.start_now(settings, 0.0)
+    feed.say(_message("before"))
+    tv.tick(settings, 0.5)
+    feed.say(_message("S"))
+    tv.tick(settings, 1.0)
+    tv.tick(settings, 11.0)
+    tv.tick(settings, 22.0)
+    assert tv.GAME.state == "done" and tv.GAME.placed["S"] == ["chips"]
+    assert not saves and not tv.BOARD.rows and not tv.BOARD.month
+
+
 def test_tier_vote_ideas_wait_for_a_yes(monkeypatch, quiet):
     from sprigcast.store import tier_vote as tv
 

@@ -72,7 +72,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 74, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 75, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -248,10 +248,44 @@ def picture_link(item: str, topic: str, how: str, get: Callable[[str], bytes] = 
     return ""
 
 
+GAP_S, MOST_WAIT_S, TRIES = 1.2, 90.0, 3  # between two requests, the longest wait when told to slow down, tries
+
+
+def _patient(get: Callable[[str], bytes], still: Callable[[], bool], wait: Callable[[float], None]):
+    """get, kept gentle: never two requests closer than GAP_S, and when Wikipedia says "429 Too Many Requests" (or
+    503) it waits as long as Retry-After asks, then asks again (Dew, 0.7 test build 4: five quick lookups got a 429
+    and the rest of the list went without pictures)."""
+    import urllib.error
+
+    last = [0.0]
+
+    def ask(url: str) -> bytes:
+        for attempt in range(TRIES):
+            wait(max(0.0, last[0] + GAP_S - time.monotonic()))
+            try:
+                return get(url)
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (429, 503) or attempt == TRIES - 1 or not still():
+                    raise
+                try:
+                    pause = float(exc.headers.get("Retry-After") or 0)
+                except (TypeError, ValueError):
+                    pause = 0.0
+                pause = min(MOST_WAIT_S, max(5.0 * (attempt + 1), pause))
+                log.info("tier vote: Wikipedia asked to slow down, waiting %.0f s", pause)
+                wait(pause)
+            finally:
+                last[0] = time.monotonic()
+        raise OSError("no answer")
+
+    return ask
+
+
 def find_pictures(items: list[str], topic: str, how: str, get: Callable[[str], bytes] = _get,
-                  still: Callable[[], bool] = lambda: True) -> None:
+                  still: Callable[[], bool] = lambda: True, wait: Callable[[float], None] = time.sleep) -> None:
     """Look up and keep a picture for each item (a worker's job; one list at a time). An item with none is marked,
     so it isn't asked for again for a week."""
+    ask, file = _patient(get, still, wait), None
     for item in items:
         file = _kept(item, topic, how)
         if file is None or not still():
@@ -261,19 +295,18 @@ def find_pictures(items: list[str], topic: str, how: str, get: Callable[[str], b
             if file.is_file() or (miss.is_file() and time.time() - miss.stat().st_mtime < MISS_DAYS * 86400):
                 continue
             file.parent.mkdir(parents=True, exist_ok=True)
-            link = picture_link(item, topic, how, get)
+            link = picture_link(item, topic, how, ask)
             if not link:
                 miss.write_bytes(b"")
                 continue
             part = file.with_suffix(".part")
-            part.write_bytes(get(link))
+            part.write_bytes(ask(link))
             part.replace(file)
             FOUND.put((topic, item, str(file)))
-        except Exception:  # noqa: BLE001
-            log.info("tier vote: no picture found online for %r", item, exc_info=True)
-            return  # offline, or asked to slow down: the rest wait for the next list
-        time.sleep(0.25)  # gentle on Wikipedia
-    _prune(file.parent if items and file is not None else None)
+        except Exception as exc:  # noqa: BLE001
+            log.info("tier vote: no picture found online for %r (%s); the rest wait for the next list", item, exc)
+            return  # offline, or still asked to slow down
+    _prune(file.parent if file is not None else None)
 
 
 def _prune(folder: Path | None) -> None:
@@ -496,7 +529,8 @@ def _lists(settings: dict[str, Any]) -> list[tuple[str, list[str]]]:
 
 
 def _start(settings: dict[str, Any], now: float, which: str = "") -> None:
-    sg.turn_month(BOARD, settings, "Tier Vote", time.time())
+    if sg.live_now():  # a try before a stream never touches the month's board
+        sg.turn_month(BOARD, settings, "Tier Vote", time.time())
     if IDEAS.ready() and not which:  # chat's own list goes first
         started = GAME.play(IDEAS.topic, IDEAS.inside[:MOST_ITEMS], now, settings)
         IDEAS.__init__()
@@ -514,9 +548,10 @@ def _place(settings: dict[str, Any], now: float) -> None:
         name, _place_ = GAME.names.get(key, (key, ""))
         sg.reward(key, name, leaves, settings, "Tier Vote")
     if GAME.state in ("done", "waiting"):
-        for key, count in GAME.matches.items():
-            BOARD.add(key, GAME.names.get(key, (key, ""))[0], count, time.time())
-        BOARD.save()
+        if GAME.matches and sg.live_now():  # the month's board: only what happened on stream
+            for key, count in GAME.matches.items():
+                BOARD.add(key, GAME.names.get(key, (key, ""))[0], count, time.time())
+            BOARD.save()
         if settings.get("say_rounds", True):
             top = ", ".join(f"{t}: {', '.join(GAME.placed[t])}" for t in TIERS if GAME.placed[t])
             same, picked = GAME.agreed()

@@ -90,6 +90,10 @@ SHARE_WITHIN = 0.4  # destinations whose bitrates are this close (of the higher 
 NETWORK_BEHIND_S = 0.25  # a send buffer this full means the upload is what's waited on (not the encoder, not Python)
 STALL_S = 5.0  # a live connection that sends nothing this long while packets wait is closed and made again
 LONE_LOWERS = 0.8  # one link alone behind may lower a shared bitrate this far (of what's set), no further
+# A place live this long while another sharing its encoder has never connected: the encoder drops to the live
+# place's own bitrate until the other connects (Mike, report SC-VCHAVB: Twitch set lower went out at YouTube's 6000
+# for a whole stream where YouTube never connected). Not at once: places connect a few seconds apart at the start.
+WAIT_FOR_OTHERS_S = 15.0
 
 
 def share_key(target) -> tuple | None:
@@ -168,6 +172,8 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         self.autopilot = Autopilot(bitrate_kbps) if auto_bitrate and self.encoder.rate_control != "cqp" else None
         self._want_kbps = self._applied_kbps = bitrate_kbps
         self._autopilot_at = 0.0
+        self._cap_kbps: int | None = None  # while a place sharing it has never connected (share_cap)
+        self._cap_at = 0.0
 
     def audio_kinds(self, *tracks: str) -> tuple[str, ...]:
         """As ReplayBuffer's, with the Clips mix read as the stream's own: clips borrow this encoder only while
@@ -176,7 +182,43 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
 
     @property
     def current_kbps(self) -> int:
-        return self.autopilot.current_kbps if self.autopilot else self.bitrate_kbps
+        kbps = self.autopilot.current_kbps if self.autopilot else self.bitrate_kbps
+        return min(kbps, self._cap_kbps) if self._cap_kbps else kbps
+
+    @property
+    def _send_kbps(self) -> int:
+        """The bitrate to encode at: the auto-pilot's (or what's set), no higher than share_cap's."""
+        return min(self._want_kbps, self._cap_kbps) if self._cap_kbps else self._want_kbps
+
+    def share_cap(self, now: float) -> int | None:
+        """The live places' own bitrate while another place sharing this encoder has never connected, when that is
+        lower than the shared one; None otherwise. A place that went live once and is reconnecting keeps the
+        shared bitrate (it is coming back)."""
+        if getattr(self, "_fixed_rate", False):
+            return None  # x264 with Steady bitrate can't change it mid-stream (it stays as set)
+        links = list(self.links)
+        went = [link for link in links if link._first_live_at]
+        waiting = [link for link in links if not link._first_live_at and not link.connected]
+        if not went or not waiting or now - min(link._first_live_at for link in went) < WAIT_FOR_OTHERS_S:
+            return None
+        own = max(int(getattr(link, "own_kbps", 0) or 0) or int(self.bitrate_kbps) for link in went)
+        return own if own < int(self.bitrate_kbps) else None
+
+    def _look_at_cap(self, now: float) -> None:
+        if now - self._cap_at < 1.0:
+            return
+        self._cap_at = now
+        cap = self.share_cap(now)
+        if cap == self._cap_kbps:
+            return
+        went = [link.name for link in self.links if link._first_live_at]
+        waiting = [link.name for link in self.links if not link._first_live_at]
+        if cap is not None:
+            log.info("shared stream %s: %s not connected yet, so %s goes out at %d kbps (its own) instead of %d",
+                     self.label, _names(waiting), _names(went), cap, self.bitrate_kbps)
+        else:
+            log.info("shared stream %s: back to %d kbps shared", self.label, self.bitrate_kbps)
+        self._cap_kbps = cap
 
     @property
     def label(self) -> str:
@@ -191,6 +233,8 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         from sprigcast.output.recorder import video_options
 
         opts = video_options(self.codec, self.encoder, self.bitrate_kbps, hrd=self.autopilot is None)
+        # x264's strict CBR signalling (Steady bitrate) keeps its bitrate from changing mid-stream: share_cap waits
+        self._fixed_rate = "nal-hrd" in opts
         # A link (re)joining asks for a keyframe: make it a clean IDR a new viewer can start from.
         if self.codec in ("h264_nvenc", "libx264"):
             opts["forced-idr"] = "1"
@@ -259,6 +303,7 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
 
     def _steer(self) -> None:
         now = time.monotonic()
+        self._look_at_cap(now)
         if self.autopilot is None or now - self._autopilot_at < 1.0:
             return
         self._autopilot_at = now
@@ -325,12 +370,12 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         limits = getattr(self, "_applied_limits", None)
         if limits is None:
             limits = self._applied_limits = rate_limits(self.codec, self.encoder, self._applied_kbps)
-        return next_rate(self.codec, self.encoder, (self._applied_kbps, *limits), self._want_kbps)
+        return next_rate(self.codec, self.encoder, (self._applied_kbps, *limits), self._send_kbps)
 
     def _write_video(self, container, stream, frame, pts: int | None = None) -> None:
         self._steer()
-        if self._want_kbps != self._applied_kbps:
-            k = self._want_kbps
+        if self._send_kbps != self._applied_kbps:
+            k = self._send_kbps
             if self._direct is not None:
                 try:
                     self._direct.set_bitrate(k)
@@ -568,7 +613,10 @@ class StreamLink(LiveClock):
         # setting, and the shared encoder's bitrate when that isn't it
         own = int(getattr(self, "own_kbps", 0) or 0) or int(self.bitrate_kbps)
         set_text = f"set {own} + {sound} sound" if sound else f"set {own}"
-        others = list(getattr(self, "shares_with", ()) or ())
+        # Only places that went live: one that never connected shared nothing (SC-VCHAVB: "sent at 6000 to share
+        # YouTube's encoder" where YouTube never connected and the encoder ran at Twitch's own bitrate)
+        went = {link.name for link in list(getattr(self.shared, "links", ()) or ()) if getattr(link, "_first_live_at", 0)}
+        others = [name for name in list(getattr(self, "shares_with", ()) or ()) if name in went]
         if own != int(self.bitrate_kbps) and others:
             set_text += f"; sent at {self.bitrate_kbps} to share {_names(others)}'s encoder"
         average = f"averaged {self.bytes_out * 8 / 1000 / live_s:.0f} kbps ({set_text})"

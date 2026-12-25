@@ -498,7 +498,8 @@ class Strip(QFrame):
         self.play.setStyleSheet(theme.pearl_mute_disc(BUTTON_PX))  # the mute's pearl: the icon says play or pause
         self.play.clicked.connect(lambda: self._media("toggle"))
         self.buttons.setSpacing(4)  # three buttons in the strip's width
-        self.buttons.insertWidget(1, self.play)
+        if not self.row_mode:  # a row has no button line (set_row below puts Play beside mute)
+            self.buttons.insertWidget(1, self.play)
         line = self.media_row = QHBoxLayout()
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(4)
@@ -524,9 +525,9 @@ class Strip(QFrame):
         line.addWidget(self.line, 1)
         line.addWidget(self.again)
         self.col.insertLayout(self.col.count() - 1, line)
-        if self.row_mode:  # laid out again as a row, with Play beside mute
+        if self.row_mode:  # laid out again as a row, with Play beside mute, in the same grid or list
             self.row_mode = False
-            self.set_row(True)
+            self.set_row(True, self.in_grid)
         self.show_media(None)
 
     def _media(self, what: str, seconds: float | None = None) -> None:
