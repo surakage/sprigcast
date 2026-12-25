@@ -654,6 +654,13 @@ def takes_starters(kind: str) -> None:
     _TAKING[kind] = time.monotonic()
 
 
+def starters_taken_by(*kinds: str) -> bool:
+    """Is one of these leaves (any, with none named) answering !starter now? So two leaves never answer one line:
+    Critter Catch leaves it to Chat Walkers when that has starters on, and takes it itself otherwise."""
+    now = time.monotonic()
+    return any(now - at < TAKING_S for kind, at in list(_TAKING.items()) if not kinds or kind in kinds)
+
+
 def claim_invite(key: str) -> bool:
     """True once a stream for each viewer: whoever gets it tells them how to pick a starter."""
     from sprigcast.plugin_hooks import live_for_viewers
@@ -671,9 +678,8 @@ def claim_invite(key: str) -> bool:
 def invite(key: str, text: str = "") -> str:
     """What goes after a viewer's welcome: how to pick a starter, "" when they have a partner, are picking one with
     this very line, were told this stream, or no leaf answers !starter now."""
-    now = time.monotonic()
     if PARTNERS.partner(key) is not None or text.strip().lower().startswith("!starter") \
-            or not any(now - at < TAKING_S for at in list(_TAKING.values())) or not claim_invite(key):
+            or not starters_taken_by() or not claim_invite(key):
         return ""
     names = [f"!starter {name_of(n)}" for n in starters()]
     return community.words(INVITE, choices=f"{', '.join(names[:-1])} or {names[-1]}")

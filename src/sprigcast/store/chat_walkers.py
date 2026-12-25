@@ -1220,7 +1220,7 @@ class ChatWalkersSource(Source):
         self._extension_picks(now)
         self.crowd.follow_partners(settings, now)
         live = live_for_viewers() is not None
-        if live and settings.get("starters", True) and settings.get("chat_replies", True):
+        if live and settings.get("starters", True):
             partners.takes_starters("chat_walkers")
         self.crowd.read_chat(settings, now, live)
         if _ASK_SOON:

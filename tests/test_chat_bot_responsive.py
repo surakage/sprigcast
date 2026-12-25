@@ -141,6 +141,8 @@ def test_a_first_welcome_says_how_to_pick_a_starter(sent, live, book):
     chat_bot._first_time(msg("!starter moplet", user="Kit", user_id="u3", badges=("first",)))  # picking one now
     assert [t for t, _ in sent] == [f"Welcome, Fern! {INVITE}", "Welcome, Moss!", "Welcome, Kit!"]
     assert max(len(t) for t, _ in sent) < 200  # one YouTube message
+    assert book.starters_taken_by() and book.starters_taken_by("chat_walkers")
+    assert not book.starters_taken_by("critter_catch")
     book._TAKING.clear()  # no leaf answers !starter
     chat_bot._first_time(msg("hi", user="Ash", user_id="u4", badges=("first",)))
     assert sent[-1][0] == "Welcome, Ash!"
