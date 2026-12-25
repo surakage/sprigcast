@@ -208,6 +208,8 @@ class ChatWindow(RailWindow):
         keys = [k for k, _w in (chat_bot_window.PAGES if name == "bot" else ai_window.PAGES)]
         if part in keys:
             made.show_page(keys.index(part))
+        flatten_cards(card)
+
 
     def __getattr__(self, name: str):
         """A part of the window that makes the page showing (Pip's tour asks for Chat Bot's editor, Rewards' list)."""
@@ -233,6 +235,19 @@ class ChatWindow(RailWindow):
 
 
 AI_PAGES = {"replies": "ai", "bot": "replies", "join": "replies", "summary": "summary", "memory": "memory"}
+
+
+def flatten_cards(root: QWidget) -> None:
+    """(0.8 flat, Petal's chatwin) the moved pages' rounded section cards made flat: each title on a tinted bar,
+    the contents on the pane. Pages a window makes later are flattened when they first show."""
+    from PySide6.QtWidgets import QFrame
+
+    from sprigcast.app import card as card_mod
+
+    for frame in root.findChildren(QFrame, card_mod.SECTION_NAME):
+        if not frame.property("flatDone"):
+            frame.setProperty("flatDone", True)
+            card_mod.flatten_section(frame)
 
 
 def page_for(old: str, ai: bool = False) -> tuple[str, str]:
