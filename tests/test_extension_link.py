@@ -670,3 +670,24 @@ def test_partner_cards_never_overfill_one_call(monkeypatch):
                 assert len(json.dumps(body, separators=(",", ":"))) < 64 * 1024
                 sent.update(body["partners"])
     assert sent == views
+
+
+def test_a_reset_lets_go_of_journals_and_partner_cards_at_the_helper(monkeypatch):
+    files: dict = {}
+    monkeypatch.setattr(ext.community, "account_file", lambda name: name)
+    monkeypatch.setattr(ext.community, "load_json", lambda path: files.get(path, {}))
+    monkeypatch.setattr(ext.community, "save_json", lambda path, data: files.__setitem__(path, data))
+    monkeypatch.setattr(ext, "partner_views", lambda: {"8": {"key": "moplet", "num": 1, "level": 5, "xp": [0, 9]}})
+    ext.forget_viewers(["7", "8", "x"])
+    ext.forget_viewers(["9"])
+    assert files[ext.FORGET_FILE] == {"ids": ["7", "8", "9"]}
+    files["critter-catch.json"] = {"keepers": {"twitch:9": {"name": "Wren", "v": "2", "g": "", "month": 1}}}
+    link = ext.Link()
+    jobs = link.jobs({"critter_catch", "chat_walkers"}, {}, True, False)
+    empty = {"name": "", "v": "", "g": "", "title": ""}
+    assert jobs[0] == ("/v1/journals", {"keepers": {"7": empty, "8": empty}}, "POST")  # 9 caught again since: kept
+    assert jobs[1] == ("/v1/points", {"viewers": {}, "partners": {"7": None, "9": None}}, "POST")  # 8 picked again
+    assert jobs[2][0] == "local:forgotten" and files[ext.FORGET_FILE]["ids"]  # still listed until the helper took it
+    jobs[2][1]()
+    assert files[ext.FORGET_FILE] == {"ids": []}
+    assert not [j for j in link.jobs({"critter_catch", "chat_walkers"}, {}, True, False) if j[0] == "local:forgotten"]

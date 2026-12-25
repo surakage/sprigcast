@@ -274,7 +274,8 @@ function critterPage(critter, shiny) {
         el("span", {}, name, el("small", { class: "quiet" }, about)),
         el("span", { class: "move-kind" }, type === "Plain" ? el("i", {}) : el("img", { src: `types/${type.toLowerCase()}.svg`, alt: type, title: type }),
           el("small", {}, kind === "strike" ? `${MOVE_KINDS.strike} ${power}` : MOVE_KINDS[kind] || kind)));
-    })), el("p", { class: "quiet small" }, "It knows the newest four it has reached.")) : ""];
+    })), el("p", { class: "quiet small" }, "A partner uses four of these at a time. Swap them on its card under You, Walker.")) : "",
+    /^[a-z]+$/i.test(critter.name) ? guideLink(`/${critter.name.toLowerCase()}`, `More About ${critter.name}`) : ""];
 }
 
 function drawDex(view) {
@@ -300,7 +301,19 @@ function drawDex(view) {
     }
     grid.append(cell);
   }
-  view.append(section("Field Journal", grid, el("p", { class: "quiet small" }, "Tap a critter you caught to read its page.")));
+  view.append(section("Field Journal", GUIDE_URL ? guideLink() : "", grid,
+    el("p", { class: "quiet small" }, "Tap a critter you caught to read its page.")));
+}
+
+// The Critter Guide on our website (user 2026-12-25: "link the site to a command and extension"). Twitch's rules for
+// a link that leaves Twitch: it says so (4.6.2), and opens in a new tab (in the phone app, Twitch's own browser).
+const GUIDE_URL = "https://sprigcast.slothbloom.com/critters";
+const GUIDE_HOST = GUIDE_URL ? new URL(GUIDE_URL).host : "";
+
+function guideLink(path = "", words = "Open the Critter Guide") {
+  return el("div", { class: "off-site" },
+    el("a", { class: "pill", href: GUIDE_URL + path, target: "_blank", rel: "noopener noreferrer" }, `${words} ↗`),
+    el("small", { class: "quiet" }, `Leaves Twitch: opens ${GUIDE_HOST} in a new tab.`));
 }
 
 // Pond Cast's Dex (user 2026-12-24: "allow viewers to view there dex in the twitch extension"): the viewer's own
@@ -1353,6 +1366,10 @@ function drawCatch(view) {
   // the others' Baskets wait in line and go in the order they came, when that one fails or the time is up
   const first = Array.isArray(c.first) && Number(c.first[1]) * 1000 > Date.now() ? c.first : null;
   const me = Boolean(first && state.linked && String(first[2] || "") === String(window.Twitch.ext.viewer.id || "-"));
+  // No catching before a starter (user 2026-12-25; "starter": true in the view while that rule is on): a viewer the
+  // page knows has no partner yet is sent to pick one, so no Bits go on a throw that can't count
+  const pickFirst = Boolean(c.starter === true && state.linked && !state.partner && !state.starterSent
+                            && Array.isArray(state.snapshot.starters) && state.snapshot.starters.length);
   if (first) {
     clearTimeout(state.firstTimer);
     state.firstTimer = setTimeout(draw, Math.max(250, Number(first[1]) * 1000 - Date.now() + 250));
@@ -1369,16 +1386,18 @@ function drawCatch(view) {
       el("b", {}, `${health[0]} / ${health[1]}`)) : "",
     first ? el("small", { class: "first-throw" }, me ? "Your partner struck first. "
       : `${String(first[0] || "Someone").slice(0, 25)} throws first. `, ticking(me ? "Yours goes first for " : "Throw now and yours waits in line for ", first[1])) : "",
-    bitsFor(sku) ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
+    pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () => openTab("walker") }, "Pick Your Starter First") : "",
+    pickFirst ? el("small", { class: "quiet" }, "Your first critter is free. Then you can catch wild ones.") : "",
+    bitsFor(sku) && !pickFirst ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
       el("span", {}, `Throw a ${jar}`), el("b", { class: "bits" }, `${bitsFor(sku)}`)) : "",
-    state.saved ? el("button", { type: "button", class: "primary wide", onclick: () => {
+    state.saved && !pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () => {
       state.saved = false;
       act({ kind: "catch" }, "Throwing your saved Basket…");
     } }, "Throw My Saved Basket") : "",
-    health ? el("button", { type: "button", class: "primary wide", onclick: () =>
+    health && !pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () =>
       act({ kind: "catch", partner: true }, mine ? `${mine.name} goes in…` : "Sending your partner in…") },
       mine ? `Send ${mine.name} In` : "Send Partner In") : "",
-    health ? el("small", { class: "quiet" }, "Free. The lower its health, the better every Basket works.") : ""));
+    health && !pickFirst ? el("small", { class: "quiet" }, "Free. The lower its health, the better every Basket works.") : ""));
   const rewards = c.rewards || [];
   if (rewards.length) {
     view.append(section("With Channel Points", el("ul", { class: "menu" }, rewards.map(([title, cost]) => el("li", {},

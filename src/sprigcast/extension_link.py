@@ -228,6 +228,25 @@ PARTNERS_ROUND_BYTES = 48 * 1024  # of partner cards in one call (the helper tak
 PARTNERS_EVERY_S = 15.0  # a partner's XP moves with every chat line: its bar is sent this often at most
 
 
+FORGET_FILE = "extension-forget.json"  # Twitch ids whose journal and partner card the helper still has to let go of
+FORGET_PER_ROUND = 200
+
+
+def forget_viewers(ids) -> None:
+    """After a reset (Critter Catch's one-time fresh start): these Twitch viewers' journals and partner cards at the
+    helper go too. Kept in a file until the helper has taken it, so it also works off line or before pairing."""
+    path = community.account_file(FORGET_FILE)
+    old = [str(i) for i in (community.load_json(path).get("ids") or [])]
+    new = [str(i) for i in ids if str(i).isdigit()]
+    community.save_json(path, {"ids": sorted({*old, *new})})
+
+
+def _forgotten(ids: list[str]) -> None:
+    path = community.account_file(FORGET_FILE)
+    left = [i for i in (community.load_json(path).get("ids") or []) if str(i) not in set(ids)]
+    community.save_json(path, {"ids": left})
+
+
 FIGHTERS_SHOWN = 60  # at most this many Twitch viewers get move buttons in one fight (a huge royale's rest use chat)
 
 
@@ -653,6 +672,7 @@ class Link:
                       ("word_bloom", "word_bloom.json"), ("chat_walkers", "chat-walkers-wins.json"),
                       ("canopy_quiz", "canopy_quiz-wins.json"),
                       *((kind, f"{kind}.json") for kind in GAME_BOARDS))}
+            jobs += self._forget_jobs(files["critter_catch"].get("keepers") or {})
             text = snapshot(on, files, monthly, live)
             if text != self._last_snapshot:
                 self._last_snapshot = text
@@ -727,6 +747,30 @@ class Link:
             jobs.append(("/v1/picks", None, "GET"))
         return jobs
 
+    def _forget_jobs(self, keepers: dict) -> list:
+        """What a reset wiped (forget_viewers) goes at the helper too: an empty journal and no partner card, for
+        each viewer who hasn't got a new one since. The ids leave the file once the helper took the round."""
+        ids = [str(i) for i in (community.load_json(community.account_file(FORGET_FILE)).get("ids") or [])][:FORGET_PER_ROUND]
+        if not ids:
+            return []
+        try:
+            have_partner = set(partner_views())
+        except Exception:  # noqa: BLE001 (the record changed under us: the next round reads it again)
+            return []
+        have_journal = set(twitch_journals(keepers))
+        jobs: list = []
+        journals = {uid: {"name": "", "v": "", "g": "", "title": ""} for uid in ids if uid not in have_journal}
+        partners_gone = {uid: None for uid in ids if uid not in have_partner}
+        if journals:
+            jobs.append(("/v1/journals", {"keepers": journals}, "POST"))
+        if partners_gone:
+            jobs.append(("/v1/points", {"viewers": {}, "partners": partners_gone}, "POST"))
+        for uid in ids:
+            self._last_journals.pop(uid, None)
+            self._last_partners.pop(uid, None)
+        jobs.append(("local:forgotten", lambda: _forgotten(ids), "CALL"))
+        return jobs
+
     def _bot_jobs(self, bot: dict) -> list:
         """The Chat Bot's commands if they changed, and the Twitch viewers' points and levels that changed, in one
         call (at most RANKS_PER_ROUND and LEVELS_PER_ROUND a round; a viewer gone from the ledger is sent as zeros,
@@ -778,6 +822,9 @@ class Link:
         try:
             for path, body, method in jobs():
                 if path in self._missing:
+                    continue
+                if method == "CALL":  # (reached only when every call before it went through)
+                    body()
                     continue
                 try:
                     answer = _post(path, auth, body, method)
