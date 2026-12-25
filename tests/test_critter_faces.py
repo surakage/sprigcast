@@ -449,14 +449,14 @@ def test_a_vertical_twin_sits_on_the_vertical_canvass_face(cf, monkeypatch):
 
 
 def test_gardens_from_before_the_twin_get_one_on_the_vertical_canvas():
-    from sprigcast.app.main import TALL_TWINS
-    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+    from sprigcast.core.scene import TALL_TWINS, Canvas, Filter, Scene, SceneCollection, SceneItem, SourceConfig
 
     c = SceneCollection(canvases=[Canvas(id="main", width=1920, height=1080), Canvas(id="tall", width=1080, height=1920)])
     c.sources.append(SourceConfig(id="faces-1", kind="critter_faces", name="Critter Faces", settings={"filter": "fox"}))
     part = Scene(id="part-1", name="Critter Faces", canvas="main", kind="part", items=[SceneItem(source="faces-1")])
     shape = Scene(id="part-2", name="Critter Faces", canvas="tall", kind="part", shape_of="part-1",
-                  items=[SceneItem(source="faces-1", scale=0.5625, y=656.0)])
+                  items=[SceneItem(source="faces-1", scale=0.5625, y=656.0, effects=[Filter(id="f1", kind="pixelate", name="Pixelate")])])
+    c.sources[0].filters.append(Filter(id="f2", kind="opacity", name="Opacity"))
     c.scenes += [part, shape]
     assert c.tall_twins(TALL_TWINS) == ["Critter Faces (vertical)"]
     twin = next(s for s in c.sources if s.settings.get("follows") == "faces-1")
@@ -464,4 +464,5 @@ def test_gardens_from_before_the_twin_get_one_on_the_vertical_canvas():
     assert part.items[0].source == "faces-1"
     item = shape.items[0]
     assert item.source == twin.id and (item.x, item.y, item.scale) == (0.0, 0.0, 1.0)  # fills the vertical canvas
-    assert c.tall_twins(TALL_TWINS) == [] and len(c.sources) == 2  # once
+    assert [f.kind for f in item.effects] == ["pixelate"] and [f.kind for f in twin.filters] == ["opacity"]
+    assert c.tall_twins() == [] and len(c.sources) == 2  # once

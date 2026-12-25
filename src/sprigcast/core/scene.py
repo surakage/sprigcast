@@ -98,6 +98,11 @@ class Filter(BaseModel):
     settings: dict[str, Any] = Field(default_factory=dict)
 
 
+# plugins that gained a vertical twin (tall_twin) after gardens already held them (kind -> the twin's size): see
+# SceneCollection.tall_twins, run on every garden as it opens
+TALL_TWINS: dict[str, tuple[int, int]] = {"critter_faces": (1080, 1920)}
+
+
 class SourceConfig(BaseModel):
     """A source defined once and referenced by id from any number of scenes."""
 
@@ -1722,11 +1727,13 @@ class SceneCollection(BaseModel):
         _BY_ID.pop(id(self), None)
         return list(holders)
 
-    def tall_twins(self, kinds: dict[str, tuple[int, int]]) -> list[str]:
+    def tall_twins(self, kinds: dict[str, tuple[int, int]] | None = None) -> list[str]:
         """A plugin that gained a vertical twin (tall_twin) after gardens already held it: on each vertical canvas
         its wide leaf is swapped for a twin that follows it, filling what shows, as + Add makes one now (own_sprig).
-        kinds: plugin kind -> its twin's size. A garden made before the twin kept the wide leaf on the vertical
+        kinds: plugin kind -> its twin's size (TALL_TWINS). The twin keeps the leaf's filters, effects and show and
+        hide transitions; its place and turn go, since they fitted a wide picture. A garden made before the twin kept the wide leaf on the vertical
         canvas, where Critter Faces sat off the face (Dew, 0.7 test build 4). Returns the twins' names."""
+        kinds = TALL_TWINS if kinds is None else kinds
         tall = {c.id for c in self.canvases if c.height > c.width}
         by_id = {s.id: s for s in self.sources}
         if not tall or not any(s.kind in kinds and not s.settings.get("follows") for s in self.sources):
@@ -1752,10 +1759,14 @@ class SceneCollection(BaseModel):
                 if twin is None:  # with its leader's settings: one whose leader no bloom shows goes by its own
                     twin = SourceConfig(id=self.new_source_id(config.kind), kind=config.kind,
                                         name=f"{config.name} (vertical)",
-                                        settings={**config.settings, "follows": config.id})
+                                        settings={**config.settings, "follows": config.id},
+                                        filters=[f.model_copy(deep=True) for f in config.filters],
+                                        canvas_filters={c: [f.model_copy(deep=True) for f in fs]
+                                                        for c, fs in config.canvas_filters.items()})
                     self.sources.append(twin)
                 place = self.readable_place(kinds[config.kind], None, None, None, shape, twin.id)
-                place.visible, place.locked = item.visible, item.locked
+                place.visible, place.locked, place.effects = item.visible, item.locked, item.effects
+                place.show_transition, place.hide_transition = item.show_transition, item.hide_transition
                 shape.items[at] = place
                 made.append(twin.name)
         return made
