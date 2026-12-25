@@ -1338,6 +1338,7 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
     dust = _dusting(d, fight, walkers, side) if fight else {}  # who's crumbling, and how far gone
     xs = _places(walkers, fight, squeeze)
     teams = (fight or {}).get("teams") or {}
+    fighting = set((fight or {}).get("fighters") or ())
     up = [w for w in walkers if w.key not in knocked and acts.get(w.key, {}).get("do") != "ko"]
     rows = _name_rows(up, settings, side, colours, xs) if settings.get("names", True) else {}
     # the latest chatter on top, whoever is fighting in front, a finishing move before all of them
@@ -1364,7 +1365,7 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
             right = right != act.get("flip", False)
         else:
             right, thin = _turning(w, right, now)
-        if act is None and growing(w, now):  # (user 2026-12-25) a partner growing into its next form: the evolution
+        if act is None and growing(w, now) and w.key not in fighting:  # (user 2026-12-25) a partner growing into its next form: the evolution (a fighter goes where the arena puts it: it just changes)
             action = "idle"
             head_x, head_y, tall = _evolve(d, w, side, right, x, floor, now)
         else:
