@@ -878,6 +878,7 @@ function playParts() {
 // them, and SprigCast is a few seconds away from this page. So a move button means "my critter's next move": it's
 // used on this turn if the turn is still open, or kept for the next one.
 
+const FIGHT_RING_MS = 12000;  // about a turn: how long a tapped move keeps its ring
 const FIGHT_ASK_MS = [1500, 6000];  // after the snapshot named the fight (the viewer's row follows it by a moment)
 
 function inFight() {
@@ -936,14 +937,16 @@ function drawFight(view) {
   view.append(section("Pick Its Next Move", el("div", { class: "move-buttons" }, f.moves.map(([name, type, kind, power]) =>
     el("button", { type: "button", class: name === chosen ? "primary move picked" : "primary move", "aria-pressed": name === chosen ? "true" : "false",
       onclick: () => {
-        state.fightMove = name;
+        state.fightMove = name;  // the ring shows the tap landed; a move is used once, so the ring goes after a turn's time
+        clearTimeout(state.fightRing);
+        state.fightRing = setTimeout(() => { state.fightMove = ""; draw(); }, FIGHT_RING_MS);
         act({ kind: "move", round: f.fight, move: name }, `${name}…`);
       } },
       el("b", {}, name),
       el("span", { class: "move-kind" }, type === "Plain" ? "" : el("img", { src: `types/${String(type).toLowerCase()}.svg`, alt: type, title: type }),
         el("small", {}, kind === "strike" ? `${MOVE_KINDS.strike} ${power}` : MOVE_KINDS[kind] || kind))))),
-    el("p", { class: "quiet small" }, chosen ? `${chosen} is picked. Tap another to change it.`
-      : "Free. It's used this turn if there's still time, or on the next one. Pick none and your critter chooses.")));
+    el("p", { class: "quiet small" }, chosen ? `${chosen} is sent for one turn. Tap another to change it.`
+      : "Free. A tap is one move: this turn if there's still time, or the next. Pick none and your critter chooses.")));
   view.append(el("div", { class: "card hero live" },
     fighter(f.you, "Your Critter"), el("div", { class: "versus" }), fighter(f.foe, "Its Foe"),
     el("small", { class: "quiet watch" }, "Watch the stream to see their health and each turn.")));
