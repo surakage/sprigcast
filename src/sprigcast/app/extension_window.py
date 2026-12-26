@@ -1,7 +1,7 @@
 """Tools › Twitch Extension (0.7, Petal's ext-* mockups): pair the SprigCast Twitch extension in three steps, then
 see what it shows viewers. Settings › Connections keeps the small ExtensionCard; both use extension_link.
 
-Not paired: 1 add the extension on Twitch (Open On Twitch), 2 copy the code from its setup page, 3 type it and
+Not paired: 1 add the extension on Twitch (Open on Twitch), 2 copy the code from its setup page, 3 type it and
 Connect. Paired: Paired With Your Twitch Channel + Disconnect, and It Shows: only the parts that are really sent
 (the plugins added in your blooms that have a tab, the Chat Bot's commands and points). On the right, What Viewers
 See: the extension's tabs as they'll be, with your real points board (nothing made up).
@@ -288,10 +288,6 @@ class ViewerPreview(QFrame):
         name.setStyleSheet("color: #ffffff; font-size: 15px; font-weight: 800; background: transparent;")
         line.addWidget(name, 1)
         box.addWidget(head)
-        self.tabs = QHBoxLayout()
-        self.tabs.setContentsMargins(12, 0, 12, 0)
-        self.tabs.setSpacing(6)
-        box.addLayout(self.tabs)
         self.rows = QVBoxLayout()
         self.rows.setContentsMargins(12, 0, 12, 0)
         self.rows.setSpacing(6)
@@ -301,6 +297,11 @@ class ViewerPreview(QFrame):
         self.note.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         self.note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent; padding: 0 12px;")
         box.addWidget(self.note)
+        # (Petal 12-26, Heather PR 2621) the extension's four tabs sit along its bottom, so they do here too
+        self.tabs = QHBoxLayout()
+        self.tabs.setContentsMargins(12, 0, 12, 0)
+        self.tabs.setSpacing(6)
+        box.addLayout(self.tabs)
         self._fade = QGraphicsOpacityEffect(self)
         self.setGraphicsEffect(self._fade)
 
@@ -317,7 +318,7 @@ class ViewerPreview(QFrame):
         self._clear(self.tabs)
         self._clear(self.rows)
         tabs = tab_words(parts)
-        picked = "Boards" if board and any(group == "Boards" for group, _word in tabs) else "Home"
+        picked = "Home"  # the boards are a page under Home
         for tab, word in tabs:
             pill = QLabel(tt(word))
             on = tab == picked
@@ -327,8 +328,8 @@ class ViewerPreview(QFrame):
                 f" color: {theme.PICK_TEXT if on else theme.TEXT_BRIGHT};"
                 f" border: 1px solid {theme.PICK_FILL if on else theme.SECTION_EDGE}; border-radius: 10px;"
                 " padding: 3px 10px; font-weight: 800;")
-            self.tabs.addWidget(pill)
-        self.tabs.addStretch(1)
+            pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.tabs.addWidget(pill, 1)  # four across, evenly, as the extension's own
         for place, (who, score) in enumerate(board, 1):
             row = _row_frame()
             line = QHBoxLayout(row)
@@ -435,7 +436,7 @@ class ExtensionWindow(RailWindow):
         card_parts.flat_bar_row(self.steps)  # (every bar 40 px: level with What Viewers See's)
         one = self._step(1, tt("Add the SprigCast Extension to Your Channel"),
                          tr("Twitch › Creator Dashboard › Extensions"))
-        self.open_twitch = QPushButton(tt("Open On Twitch"))
+        self.open_twitch = QPushButton(tt("Open on Twitch"))
         self.open_twitch.setStyleSheet(theme.button_style(15, "6px 16px") + "QPushButton { font-weight: 800; }"
                                        + theme.INFO_COLORS)  # opens a web page to read
         self.open_twitch.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -475,7 +476,8 @@ class ExtensionWindow(RailWindow):
         line.addWidget(_tile("phone", None, 36))
         line.addLayout(_words(tt("Let Viewers Play From the SprigCast App"),
                               tr("Viewers find you by name in the phone app. While it's on, their critters, points and"
-                                 " Baskets are shared with it, YouTube and Kick viewers' too. Bits stay on Twitch.")), 1)
+                                 " Baskets are shared with it, and so are YouTube and Kick viewers'. Bits stay on"
+                                 " Twitch.")), 1)
         self.phone_switch = Switch()
         self.phone_switch.setAccessibleName(tt("Let Viewers Play From the SprigCast App"))
         self.phone_switch.setCursor(Qt.CursorShape.PointingHandCursor)
