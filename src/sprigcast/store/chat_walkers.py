@@ -84,7 +84,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 82, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 83, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -106,6 +106,7 @@ WALK_FPS = 20  # while they only walk (Maple, Intel Mac 0.7-3: 10 walkers cost 8
 # cost about 16 to 19% of Mike's AMD E2-7110, and with Critter Catch on too their moves no longer fit what's kept
 # (critter_rig.LEAST_BYTES): 25 in a royale need about 140 MB of moves, 10 about 50 MB.
 WEAK_FPS = 15
+LEADER_QUIET_S = 0.5  # a twin whose leader stopped drawing (its canvas not shown) draws on its own after this
 WEAK_MOST = 10
 
 
@@ -1174,6 +1175,7 @@ class ChatWalkersSource(Source):
         self._empty_sent = False
         self._still = None  # what a hill where nothing moves looked like when last drawn
         self._drew_at = 0.0
+        self._followed = -1.0  # the leader's crowd.last when this twin last drew
         self.status = "waiting for chat (while you're live)"
         if not self.follows:
             _LEADERS[source_id] = self
@@ -1306,6 +1308,11 @@ class ChatWalkersSource(Source):
             return self._lead(now, TALL_W, TALL_H, TALL_W / W)
         if now - self._drew_at < 1.0 / frame_rate(True) - 0.002:
             return None
+        stepped = leader.crowd.last
+        if stepped == self._followed and now - stepped < LEADER_QUIET_S:
+            return None  # the leader hasn't stepped its walkers since: the same picture again (Dew 12-26: the twin
+            # drew 21 times a second while its leader walked at 20)
+        self._followed = stepped
         self._drew_at = now
         walkers = list(leader.crowd.walkers.values())
         self.status = leader.status

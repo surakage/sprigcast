@@ -319,6 +319,22 @@ def test_a_vertical_twin_draws_the_leaders_walkers_along_its_bottom(cw):
     assert size == (cw.TALL_W, cw.TALL_H)
 
 
+def test_a_twin_draws_only_when_its_leader_stepped(cw):
+    """Dew, 0.7 test build 4: the vertical twin drew 2,565 times in 2 minutes while its leader walked at 20 a second:
+    a picture the same as the last one. It draws once for each step of its leader's walkers."""
+    leader = cw.ChatWalkersSource("cwl3", dict(cw.ChatWalkersSource.defaults))
+    twin = cw.ChatWalkersSource("cwt3", {"follows": "cwl3"})
+    assert leader.simulate("twitch:chat")
+    leader.video_frame()
+    assert cw._LEADERS.get("cwl3") is leader
+    leader.crowd.last = 100.0
+    assert twin._follow(100.0) is not None
+    assert twin._follow(100.04) is None  # the leader hasn't stepped since
+    leader.crowd.last, twin._still = 100.05, None  # (as if a walker moved)
+    assert twin._follow(100.07) is not None
+    twin._still = None
+    assert twin._follow(100.6) is not None  # a leader that stopped drawing: the twin goes on by itself
+
 def test_a_twin_with_no_leader_on_any_bloom_draws_its_own_walkers(cw):
     """Dew, build 51: Chat Walkers added only from the Vertical view showed nothing: its twin followed a horizontal
     copy that no bloom shows. A twin with no running leader leads itself on the tall picture."""
