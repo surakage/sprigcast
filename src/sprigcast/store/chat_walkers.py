@@ -1574,7 +1574,8 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
                 words = f"{w.name[:25]} Lv {battle[w.key]['level']}"
             tag = PICTURES.label(words, max(12, side // 5), False, shade)
             y -= tag.height() * (1 + rows.get(w.key, 0))  # a row up when a neighbour's is in the way
-            d.image(f"walker-name:{words}:{side}:{shade}", tag, x - tag.width() / 2, y, tag.width(), tag.height())
+            tx = max(0.0, min(width - tag.width(), x - tag.width() / 2))  # (Alder 12-26: at the edge its name was cut)
+            d.image(f"walker-name:{words}:{side}:{shade}", tag, tx, y, tag.width(), tag.height())
         if w.bubble and now < w.bubble_until:
             bubble = PICTURES.label(w.bubble, max(12, side // 5), True, colours)
             y -= bubble.height() + 4

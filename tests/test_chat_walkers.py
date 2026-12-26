@@ -1195,3 +1195,15 @@ def test_a_strong_strike_can_leave_an_effect_that_harms_and_is_shaken_off():
     walker_battle.settle(bout, now=50.0)
     key = next(k for k, f in bout["fighters"].items() if f["effect"])
     assert critter_items.effect(critter_items.of(key, bout["fighters"][key]["num"])) == bout["fighters"][key]["effect"]
+
+
+def test_a_name_at_the_edge_stays_whole_on_screen(cw):
+    """(Alder, 24/7 test 12-26) a walker resting at the right edge had the end of "Moss (house)" cut off."""
+    on = settings(cw)
+    walkers = [cw.Walker("house:0", "Moss (house)", 1, False, x=1918.0, heading=1.0, seen=0.0, state="idle"),
+               cw.Walker("house:1", "Fern (house)", 1, False, x=2.0, heading=-1.0, seen=0.0, state="idle")]
+    d = cw.draw_walkers(walkers, on, 1.0, 1920, 1080)
+    names = [item for item in d.items() if item[0].startswith("walker-name:")]
+    assert len(names) == 2
+    for _key, _image, x, _y, w, *_ in names:
+        assert x >= 0 and x + w <= 1920

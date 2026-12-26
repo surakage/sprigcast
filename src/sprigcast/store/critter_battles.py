@@ -11,7 +11,8 @@ While you're live a viewer challenges another in chat, the other accepts, and th
     !battle              your team and how each of them is
     !team a, b, c        pick your team (the partner always leads)
 A team is the viewer's partner (Starter Critters, Chat Walkers) and then their highest-level caught critters, three
-at most. A knocked-out critter turns to dust and blows away; the next one runs in. One battle at a time, a short
+at most. Answers go to the chats of the viewers they're about (Twitch, YouTube or Kick), nowhere else, so
+YouTube's daily limit isn't spent on others' battles. A knocked-out critter turns to dust and blows away; the next one runs in. One battle at a time, a short
 line waits behind it.
 
 What a battle costs stays on each critter (sprigcast/critter_items.py): hurt critters heal over time, not all at
@@ -60,13 +61,13 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 1, "adds": "Source",
+PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 2, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Chat Walkers' Starter Critters",
           "needs": ("Starter Critters (Chat Walkers), so viewers have a team",
                     "Chat Bot Points, for Win Points (optional)"),
           "about": "Viewers battle each other in chat, three critters a side, on a small battle screen.",
-          "new": "New: viewer against viewer, three critters a side."}
+          "new": "Answers go to each viewer's own chat (YouTube and Kick too), and a !battle typed as it opens counts."}
 
 KIND = "critter_battles"
 CHAT_READERS.add(KIND)
@@ -637,34 +638,55 @@ def _plate_of(d, battle, viewer: str, t: float) -> None:
 
 
 class Reader:
-    def __init__(self):
+    """Chat lines, once each. Commands count from when the leaf was made or last shown; names are taken from every
+    line it hasn't read, so a viewer who chatted while it was hidden can still be challenged (Alder, 24/7 test)."""
+
+    def __init__(self, now: float | None = None):
         self.version = -1
-        self.seen_at: float | None = None
+        self.seen_at = float("-inf")  # lines up to here are read
+        self.act_after: float = time.monotonic() if now is None else now  # only lines after this start anything
+
+    def wake(self, now: float | None = None) -> None:
+        """Shown again: what chat said while hidden brings names, not battles; what it says from now on counts."""
+        self.act_after = time.monotonic() if now is None else now
+        self.seen_at = float("-inf")
+        self.version = -1
 
     def read(self, battles: team_battle.Battles, settings: dict[str, Any], now: float, live: bool, say) -> None:
         if FEED.version == self.version:
             return
         self.version, lines = FEED.snapshot()
-        if self.seen_at is None:  # what chat said before it was added starts nothing
-            self.seen_at = max((line.at for line in lines), default=0.0)
-            return
         newest = self.seen_at
+        acts = max(self.act_after, self.seen_at)  # (a hidden add-on may set seen_at itself after a wake)
         for line in lines:
             if line.at <= self.seen_at:
                 continue
             newest = max(newest, line.at)
             message = line.message
-            if message.notice or not live or not message.user:
+            if message.notice or not message.user:
                 continue
             key = f"{message.platform}:{message.user_id or message.user.lower()}"
-            heard(battles, key, message.user, message.text, now, settings, say)
+            if line.at <= acts or not live:
+                battles.heard(key, message.user, _place(message))
+                continue
+            heard(battles, key, message.user, message.text, now, settings, say, _place(message))
         self.seen_at = newest
 
 
+def _place(message) -> str:
+    try:
+        from sprigcast import chat_bot
+
+        return chat_bot.reply_place(message)
+    except Exception:  # noqa: BLE001 (no Chat Bot: its own platform)
+        return str(getattr(message, "platform", "") or "")
+
+
 def heard(battles: team_battle.Battles, key: str, name: str, text: str, now: float, settings: dict[str, Any],
-          say) -> str:
-    """One chat line. What it answered in chat ("" for nothing)."""
-    battles.heard(key, name)
+          say, place: str = "") -> str:
+    """One chat line. What it answered in chat ("" for nothing). say(line, viewers): the line, to those viewers'
+    chats."""
+    battles.heard(key, name, place)
     words = text.strip().split()
     if not words:
         return ""
@@ -680,13 +702,30 @@ def heard(battles: team_battle.Battles, key: str, name: str, text: str, now: flo
     elif first.isdigit() and len(words) == 1:
         battles.pick(key, first, now)
     if answer:
-        say(answer)
+        say(answer, battles.party(key))
     return answer
 
 
-def _say(settings: dict[str, Any], text: str) -> None:
-    if settings.get("chat_replies", True) and live_for_viewers() is not None:
-        community.say(text)
+def places_of(battles: team_battle.Battles, viewers) -> tuple[str, ...]:
+    """Where a line for these viewers goes: each one's own chat once (a YouTube viewer's on their stream's chat:
+    YouTube's daily budget is shared, so nobody else's chat gets it). Twitch when none is known."""
+    out = []
+    for key in viewers:
+        if str(key).startswith(walker_battle.AUTO):
+            continue
+        out.append(battles.places.get(key) or str(key).partition(":")[0] or "twitch")
+    return tuple(dict.fromkeys(p for p in out if p))
+
+
+def _say(settings: dict[str, Any], text: str, places: tuple[str, ...] = ("twitch",)) -> None:
+    if not (settings.get("chat_replies", True) and live_for_viewers() is not None and places):
+        return
+    if places == ("twitch",):
+        community.say(text)  # (Twitch alone: as the plugins' lines always went, the bot or your own account)
+        return
+    from sprigcast import chat_bot
+
+    chat_bot.say(text, places)
 
 
 def _test_battle(now: float) -> None:
@@ -735,7 +774,7 @@ class CritterBattlesSource(Source):
         return (W, H)
 
     def wake(self) -> None:
-        self.reader.seen_at = None
+        self.reader.wake()
         self._empty_sent = False
 
     def sleep(self) -> None:
@@ -755,10 +794,12 @@ class CritterBattlesSource(Source):
             if battles.battle is None:
                 _test_battle(now)
         live = live_for_viewers() is not None
-        say = lambda line: _say(settings, line)
+        def say(line: str, viewers=()) -> None:
+            _say(settings, line, places_of(battles, viewers))
+
         self.reader.read(battles, settings, now, live, say)
-        for line in battles.tick(now, self.rnd, int(number(settings, "win_points", 50, 0, 100000))):
-            say(line)
+        for line, viewers in battles.tick(now, self.rnd, int(number(settings, "win_points", 50, 0, 100000))):
+            say(line, viewers)
         battle = battles.battle
         if battle is None:
             self.status = "waiting for a !battle (while you're live)" if live else "off air: battles start while you're live"
