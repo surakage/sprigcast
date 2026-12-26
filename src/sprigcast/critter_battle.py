@@ -22,7 +22,11 @@ LUCK = 0.35  # a hit lands this much harder or softer at most
 LUCKY_ODDS, LUCKY_TIMES = 1 / 6, 1.75  # a lucky hit: how often, and how much harder
 POWER_CURVE = 0.3  # how much Power over Guard counts
 
+USE_BACK_S = 600.0  # one use of a move comes back by itself this often (an item brings them all back at once)
+
 _MOVES: dict[str, dict[str, Any]] = {}
+_EFFECTS: dict[str, dict[str, Any]] = {}
+_SHAKE = [0.005, 0.75]  # effects.json: more shake-off odds per point of bond, and the most
 _CRITTERS: dict[int, dict[str, Any]] = {}
 
 
@@ -34,12 +38,59 @@ def _read() -> None:
         _MOVES[move["name"]] = move
     for num, row in json.loads((folder / "battle.json").read_text("utf-8"))["critters"].items():
         _CRITTERS[int(num)] = row
+    file = json.loads((folder / "effects.json").read_text("utf-8"))
+    _SHAKE[:] = [float(file.get("bond_shake", 0.005)), float(file.get("most_shake", 0.75))]
+    for effect in file["effects"]:
+        _EFFECTS[effect["name"]] = effect
 
 
 def moves() -> dict[str, dict[str, Any]]:
-    """Every move by name: {"name", "type", "kind", "power", "plays", "about"}."""
+    """Every move by name: {"name", "type", "kind", "power", "uses", "plays", "about"} and, for a strike that may
+    leave an effect, "effect" and "odds"."""
     _read()
     return _MOVES
+
+
+def uses(move: str) -> int:
+    """How many times a move can be used before it must rest (user 2026-12-26: "Each moves as a set number depending
+    on the move and how strong it is"). A move nobody knows: 0."""
+    _read()
+    return int((_MOVES.get(move) or {}).get("uses", 0))
+
+
+def uses_left(move: str, used: int, since_s: float = 0.0) -> int:
+    """Uses it still has: `used` so far, with one back for every USE_BACK_S since the last one was used ("also heals
+    over time"). The game keeps `used` and the time; an item sets `used` to 0."""
+    back = int(max(0.0, since_s) // USE_BACK_S)
+    return max(0, min(uses(move), uses(move) - max(0, int(used)) + back))
+
+
+def effects() -> dict[str, dict[str, Any]]:
+    """Every effect a move can leave, by name: {"name", "type", "about", "got", "over", "shake"} and what it does
+    ("health", "power", "guard", "speed", "skip", "miss": see effects.json)."""
+    _read()
+    return _EFFECTS
+
+
+def effect_of(move: str, foe: str = "", roll: float = 0.0) -> str:
+    """The effect this strike leaves on a foe of these types ("" for none): the move's own, when `roll` (0 to 1)
+    falls under its odds, and never on a foe of the effect's own type (an Ember critter is not Scorched)."""
+    _read()
+    known = _MOVES.get(move) or {}
+    effect = _EFFECTS.get(str(known.get("effect", "")))
+    if not effect or roll >= float(known.get("odds", 0.0)) or effect["type"] in critter_types.types_of(foe):
+        return ""
+    return effect["name"]
+
+
+def shakes_off(effect: str, bond: int = 0, roll: float = 0.0) -> bool:
+    """Whether a critter shakes an effect off this turn ("through grit and friendship level"): the effect's own odds,
+    a little more for every point of bond, never surer than most_shake. An effect nobody knows is always shaken."""
+    _read()
+    known = _EFFECTS.get(effect)
+    if not known:
+        return True
+    return roll < min(_SHAKE[1], float(known["shake"]) + _SHAKE[0] * max(0, int(bond)))
 
 
 def learns(num: int) -> list[tuple[int, str]]:

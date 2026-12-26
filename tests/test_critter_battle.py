@@ -64,3 +64,34 @@ def test_a_critter_picks_a_sensible_move_for_itself():
     assert cb.pick(known, "Brook", "Ember", roll=0.9) == "Ripple Guard" and cb.pick(known, "Brook", "Ember", roll=0.9, used=("Ripple Guard",)) == "Water Jet"
     assert cb.pick(["Headbutt", "Spark"], "Ember", "Brook") == "Headbutt" and cb.pick(["Headbutt", "Spark"], "Ember", "Moss") == "Spark"
     assert cb.pick([], "Ember", "Moss") == ""
+
+
+def test_a_strong_move_has_few_uses_and_they_come_back_with_time():
+    moves = cb.moves()
+    for name, move in moves.items():
+        assert 5 <= cb.uses(name) <= 30, name
+    strikes = sorted((m for m in moves.values() if m["kind"] == "strike"), key=lambda m: m["power"])
+    assert [m["uses"] for m in strikes] == sorted((m["uses"] for m in strikes), reverse=True)  # stronger: never more
+    assert cb.uses("Tackle") == 30 and cb.uses("Ancient Grove") == 5 and cb.uses("No Such Move") == 0
+    assert cb.uses_left("Ancient Grove", 5) == 0 and cb.uses_left("Ancient Grove", 2) == 3
+    assert cb.uses_left("Ancient Grove", 5, cb.USE_BACK_S * 2) == 2  # one back every USE_BACK_S
+    assert cb.uses_left("Ancient Grove", 1, cb.USE_BACK_S * 100) == 5  # never more than it has
+
+
+def test_an_effect_comes_from_a_strong_strike_of_its_type_and_is_shaken_off():
+    effects, moves = cb.effects(), cb.moves()
+    assert {e["type"] for e in effects.values()} == set(critter_types.TYPES) and len(effects) == 7
+    for name, effect in effects.items():
+        assert 0 < effect["shake"] < 1 and effect["about"].endswith(".") and "{critter}" in effect["got"], name
+        assert "{critter}" in effect["over"], name
+        assert any(key in effect for key in ("health", "power", "guard", "speed", "skip", "miss")), name
+    for name, move in moves.items():
+        if "effect" in move:
+            assert move["kind"] == "strike" and effects[move["effect"]]["type"] == move["type"], name
+            assert 0 < move["odds"] <= 0.3, name
+    assert cb.effect_of("Fire Slam", "Moss", 0.0) == "Scorched" and cb.effect_of("Fire Slam", "Moss", 0.9) == ""
+    assert cb.effect_of("Fire Slam", "Ember / Stone", 0.0) == ""  # never on its own type
+    assert cb.effect_of("Tackle", "Moss", 0.0) == "" and cb.effect_of("Spark", "Moss", 0.0) == ""
+    assert cb.shakes_off("Scorched", 0, 0.2) and not cb.shakes_off("Scorched", 0, 0.3)
+    assert cb.shakes_off("Scorched", 50, 0.45)  # a strong bond helps
+    assert not cb.shakes_off("Scorched", 1000, 0.8) and cb.shakes_off("No Such Effect")
