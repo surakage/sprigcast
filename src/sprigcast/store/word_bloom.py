@@ -55,7 +55,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 79, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 80, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The Chat Bot with Points on, for Leaves and hints (optional)",
@@ -63,7 +63,7 @@ PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 79, "adds": "Sour
                     "The internet, for the Global Board (optional)"),
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "A Practice Round now plays by itself: three stand-in players find words so you can see finds, the goal fill and the time run out, on a short clock that doesn't wait for chat. After it, the card goes back to exactly what it showed before."}
+          "new": "The card is solid now, so the scene behind it no longer shows through. A Practice Round plays by itself with three stand-in players."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -79,10 +79,11 @@ FRESH_S, FRESH_STEP_S = 0.9, 0.15  # a word just found pops on the card this lon
 TIP_S, TIP_EVERY_S = 7.0, 90.0  # the new-viewer tip shows this long, no more often than this
 GREETED_MOST = 4000
 # Ready-made looks: (name, petal, accent, card, words). "own" uses the Card colours below it.
-THEMES = {"cherry": ("Cherry Blossom", "#f5c6d6", "#8fd16a", "#151c19e8", "#f2f7f3"),
-          "sunflower": ("Sunflower", "#ffd45c", "#9ccc54", "#1c1a10e8", "#fbf6e6"),
-          "night": ("Night Garden", "#b9a6f5", "#6fd3c8", "#10121fe8", "#eef0fb"),
-          "meadow": ("Spring Meadow", "#fdfdf6", "#7fcf8a", "#12201ae8", "#f2f7f3")}
+OLD_CARD = "#151c19" + "e8"  # the card was a little see-through until v80: the scene behind showed through
+THEMES = {"cherry": ("Cherry Blossom", "#f5c6d6", "#8fd16a", "#151c19", "#f2f7f3"),
+          "sunflower": ("Sunflower", "#ffd45c", "#9ccc54", "#1c1a10", "#fbf6e6"),
+          "night": ("Night Garden", "#b9a6f5", "#6fd3c8", "#10121f", "#eef0fb"),
+          "meadow": ("Spring Meadow", "#fdfdf6", "#7fcf8a", "#12201a", "#f2f7f3")}
 MUSIC_PICKS = [("rotate", "Rotate All"), *((str(i), t[0]) for i, t in enumerate(word_bloom_sound.TRACKS))]
 MUSIC_FADE_S = 1.5  # the lofi loop fades in and out over about this long
 PRACTICE = "#d3dbd7"  # a practice round's tag: plain, so nobody takes it for a real round
@@ -1219,7 +1220,10 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0, shap
 
     card = QPainterPath()
     card.addRoundedRect(QRectF(4, 4, w - 8, h - 8), 44, 44)
-    p.fillPath(card, qcolor(str(settings.get("card_color") or "#151c19e8")))
+    card_color = str(settings.get("card_color") or "#151c19")
+    if card_color.lower() == OLD_CARD:  # kept from before the card went solid (user 2026-12-26); an own pick stays
+        card_color = "#151c19"
+    p.fillPath(card, qcolor(card_color))
     p.save()  # light falls from the upper left, pools behind the flower and fades toward the corners
     p.setClipPath(card)
     sheen = QLinearGradient(0, 0, w * 0.55, h)
@@ -1854,7 +1858,7 @@ class WordBloomSource(Source):
                 "global_board": True, "monthly_reset": True, "say_levels": True, "say_finds": True, "say_winner": True,
                 "level_words": LEVEL_WORDS, "done_words": DONE_WORDS, "winner_words": WINNER_WORDS,
                 "title": "Word Bloom", "hint": "Type any word you see in chat",
-                "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#8fd16a",
+                "text_color": "#f2f7f3", "card_color": "#151c19", "accent_color": "#8fd16a",
                 "petal_color": "#f5c6d6", "font": ""}
     choices = {"theme": [("own", "Your Own Colors"), *((k, t[0]) for k, t in THEMES.items())],
                "music_track": MUSIC_PICKS,
