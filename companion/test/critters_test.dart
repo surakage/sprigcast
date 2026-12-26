@@ -194,6 +194,33 @@ void main() {
     await close(tester, model);
   });
 
+  testWidgets('the shop: prices to look at, nothing to press; an older SprigCast has no row', (tester) async {
+    final (pc, model) = await open(tester);
+    await tester.tap(find.byKey(const Key('shopPrices')));
+    await settle(tester);
+    expect(find.text('The shop is open'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('price-moon')), matching: find.text('400')), findsOneWidget);
+    expect(find.text('Buy'), findsNothing);
+    pc.answers['crittercatch.shop'] = {'open': false, 'items': critterItems};
+    pc.event('crittercatch.changed', {
+      'what': ['keepers'],
+    });
+    await settle(tester);
+    expect(find.text('The shop is closed'), findsOneWidget);
+    await close(tester, model);
+  });
+
+  test('an older SprigCast has no shop', () async {
+    final desk = Desk();
+    desk.pc.errors['crittercatch.shop'] = {'code': 'unknown_action', 'message': 'no'};
+    final c = CritterCatch(desk.ask, folder: () async => folder);
+    await c.look();
+    c.open();
+    await pumpEventQueue();
+    expect(c.shop, isNull);
+    expect(c.top, isNotEmpty);
+  });
+
   testWidgets('viewers: found by name, more on scrolling, and one opens', (tester) async {
     final (pc, model) = await open(tester);
     await tester.tap(find.text('Viewers'));
@@ -212,8 +239,14 @@ void main() {
     expect(find.text('JustJoined'), findsNothing);
     await tester.tap(find.text('MossyMika'));
     await settle(tester);
-    expect(find.text('67 of 151'), findsOneWidget);
     expect(find.text('Grows At Lv 36'), findsOneWidget);
+    expect(find.text('97 of 156'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('has-jar')), matching: find.text('× 12')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('journal')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('journal')));
+    await settle(tester);
+    expect(find.text('67 of 151'), findsOneWidget);
     await tester.tap(find.text('Missing'));
     await settle(tester);
     expect(find.text('Not Yet'), findsWidgets);

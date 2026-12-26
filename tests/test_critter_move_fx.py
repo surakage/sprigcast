@@ -72,9 +72,12 @@ def test_kept_pictures_are_small_placed_right_and_dropped_on_rest():
     for step in range(fx.steps("Inferno Roar")):
         for far in range(0, 400, 40):
             fx.picture("Inferno Roar", step, SIZE, far, 0)
-    assert len(fx._KEPT) <= fx.KEEP
+    assert sum(image.sizeInBytes() for image, _x, _y in fx._KEPT.values() if image is not None) <= fx.KEEP_BYTES
+    assert fx._HELD[0] == sum(image.sizeInBytes() for image, _x, _y in fx._KEPT.values() if image is not None)
+    fx.picture("Fire Slam", 7, SIZE, 180, 0)  # used again: it is kept last, so filling up drops others first
+    assert next(reversed(fx._KEPT)) == key
     fx.rest()
-    assert not fx._KEPT
+    assert not fx._KEPT and fx._HELD[0] == 0
 
 
 def test_every_effect_has_a_badge():

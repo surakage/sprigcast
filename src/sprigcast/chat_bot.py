@@ -1120,6 +1120,9 @@ def _targets(place: str) -> list[tuple[str, str]]:
     return [(platform, channel)] if channel else []
 
 
+PLUGIN_MODULE = "sprigcast_plugin_"  # the module name a plugin file is loaded under (plugins.load_plugin_file)
+
+
 def sender_name(skip: tuple[str, ...] = ()) -> str:
     """Which part of SprigCast is sending a line: the first module on the call stack outside the chat paths (a
     plugin's file name, like "critter_catch"), for the log only (Dew 2026-12-23: a Test Only stream's lines took
@@ -1130,6 +1133,8 @@ def sender_name(skip: tuple[str, ...] = ()) -> str:
     frame = sys._getframe(1)
     while frame is not None:
         module = str(frame.f_globals.get("__name__", ""))
+        if module.startswith(PLUGIN_MODULE):  # a plugin loaded from its file (plugins.load_plugin_file): its own
+            return module[len(PLUGIN_MODULE):]  # name, never the engine or chat bot that called it (Maple, 12-26)
         if module.startswith("sprigcast.") and module not in paths:
             return module.rpartition(".")[2]
         frame = frame.f_back
@@ -1919,6 +1924,14 @@ def level_standings() -> list[dict[str, Any]]:
     rows = [r for r in rows if not ignored.is_ignored(r["key"].split(":", 1)[0], r["name"])]
     rows.sort(key=lambda r: (-r["xp"], r["name"].lower()))
     return rows
+
+
+def forget_viewer(key: str) -> None:
+    """Their points, level and boards go (Delete My Data in the phone app: forget_viewer.py)."""
+    with _LEDGER_LOCK:
+        gone = _ledger()["viewers"].pop(key, None)
+    if gone is not None:
+        save_points()
 
 
 def reset_points(what: str = "month") -> None:
