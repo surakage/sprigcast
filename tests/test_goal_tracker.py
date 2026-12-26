@@ -329,3 +329,19 @@ def test_goal_from_lists_only_places_that_can_give_the_number(gt):
     cls = next(c for c in vars(gt).values() if isinstance(c, type) and getattr(c, "defaults", None)
                and "goal_1_real" in c.defaults)
     assert cls.follows["goal_2_from"] == ("goal_2", gt.from_choices)
+
+
+def test_a_goal_raises_itself_once_it_is_met():
+    """(user 2026-12-26: "yes" to a setting that raises a goal once it's met) Raise Target By 5: 10 / 10 shows met,
+    the next one makes it 11 / 15; a jump past several steps raises as often as it takes; 0 keeps the target."""
+    from sprigcast.store import goal_tracker as gt
+
+    base = {"goal_1": "follows", "goal_1_target": 10, "goal_1_raise": 5, "goal_2": "", "goal_3": ""}
+    shown = lambda count: (lambda g: (g["count"], g["target"], g["done"]))(gt.goals({**base, "goal_1_count": count})[0])
+    assert shown(9) == (9, 10, False)
+    assert shown(10) == (10, 10, True)
+    assert shown(11) == (11, 15, False)
+    assert shown(15) == (15, 15, True)
+    assert shown(27) == (27, 30, False)
+    assert gt.goals({**base, "goal_1_raise": 0, "goal_1_count": 27})[0]["target"] == 10
+    assert gt.goals({**base, "goal_1_count": 3})[0]["target"] == 10  # set back: the target is back too
