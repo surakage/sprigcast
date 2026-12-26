@@ -76,6 +76,34 @@ def pictures(critter: str) -> list[tuple[str, bytes]]:
     return files
 
 
+def baskets() -> list[tuple[str, bytes]]:
+    """Every Basket kind as a still picture ("jar.png"), from Critter Catch's Basket films: the Basket sitting shut."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from sprigcast import critter_models, critter_stage
+
+    files = []
+    for film in sorted(critter_stage.FOLDER.glob("basket-*.webm")):
+        known = critter_stage.info(film.stem)
+        if known is None:
+            continue
+        first = 0
+        for action, count in known["actions"]:
+            if action == "sit":
+                break
+            first += count
+        else:
+            first = 0
+        picture = critter_models._read(film, first, 1, *known["size"])[0][..., [2, 1, 0, 3]]
+        seen = picture[..., 3] > 6
+        rows, cols = np.flatnonzero(seen.any(axis=1)), np.flatnonzero(seen.any(axis=0))
+        image = Image.fromarray(picture[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]).convert("RGBa")
+        image.thumbnail((SIDE, SIDE), Image.Resampling.LANCZOS)
+        data = io.BytesIO()
+        image.convert("RGBA").save(data, "PNG", optimize=True)
+        files.append((f"{film.stem.removeprefix('basket-')}.png", data.getvalue()))
+    return files
+
+
 def throwables() -> list[tuple[str, bytes]]:
     """Acorn Toss's throwables as the extension shows them (drawn by the plugin itself), and one picture for the
     streamer's own throwables and pictures (custom.png), which stay on their computer."""
@@ -208,6 +236,8 @@ def pack(out: Path) -> Path:
             z.writestr(f"fish/{name}", data)
         for name, data in throwables():
             z.writestr(f"throws/{name}", data)
+        for name, data in baskets():  # the Basket shop's pictures
+            z.writestr(f"baskets/{name}", data)
         templates = ROOT / "src" / "sprigcast" / "store" / "assets" / "critter_memes" / "templates"
         for row in json.loads((templates / "templates.json").read_text("utf-8")).get("templates") or []:
             z.write(templates / row["file"], f"templates/{row['id']}.webp")  # Critter Memes' free templates (CC0)
