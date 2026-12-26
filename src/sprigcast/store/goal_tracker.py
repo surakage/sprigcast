@@ -58,7 +58,7 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 72, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 73, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
           "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
@@ -418,7 +418,10 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
             p.setPen(style.qcolor(look.accent) if goal["done"] else ink)
             p.drawText(QPointF(right - number_w, base), number)
         if look.shows("vine"):
-            cards._vine(p, QRectF(left, base + 18, right - left - 16, BAR), goal["share"], ink, look.accent, look)
+            # full width, so a met goal's bar reaches its number's right end (24/7 stream, 12-26: it stopped 16 short);
+            # a vine's leaf, which reaches past the bar's tip, keeps its room
+            leaf = BAR * 1.1 if look.bar == "vine" and "leaf" not in look.hidden else 0.0
+            cards._vine(p, QRectF(left, base + 18, right - left - leaf, BAR), goal["share"], ink, look.accent, look)
         places = [] if goal.get("empty") else split_places(goal)
         if places:  # each place's own count under the bar (user 2026-12-08, "Please do")
             p.setPen(soft)
