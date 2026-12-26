@@ -11,21 +11,25 @@ from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import leaf_groups, theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 SHOW_FROM = 5  # rows before the search box and chips show: a short list needs no finding
 CHIPS_SHOWN = 3  # kind chips beside All before "More" (fewer when the card is narrow: they never get cut)
-CHIP_STYLE = theme.button_style(13, "3px 10px", extra="font-size: 13px;") + theme.pick_checked("QPushButton")
+# (Petal's lighter column) 24 px chips
+CHIP_STYLE = (f"QPushButton {{ background: transparent; border: 1px solid {theme.PANE_LINE}; border-radius: 12px;"
+              f" padding: 0px 10px; min-height: 22px; max-height: 22px; color: {theme.TEXT}; font-size: 13px;"
+              f" font-weight: 700; }} QPushButton:hover {{ background: {theme.RAISED}; }}"
+              + theme.pick_checked("QPushButton"))  # (Petal) chips are picks: flat with an edge, 24 px
 # Short words for the chips (the groups' full names are in More and the tooltips)
 SHORT = {"cameras": "Cameras", "screens": "Screens", "pages": "Pages", "pictures": "Pictures", "text": "Text",
          "sprigs": "Sprigs", "sounds": "Sounds", "plugins": "Plugins"}
 
 
 def stack_word(text: str) -> QLabel:
-    """ON TOP / AT THE BACK: small caps words, the stack order in words (the reorder keys already exist)."""
-    label = QLabel(tr(text).upper())
-    label.setStyleSheet(f"color: {theme.LABEL}; font-size: 11px; font-weight: 700; letter-spacing: 1px;"
-                        " background: transparent;")
+    """On Top / At the Back: the stack order in quiet Title Case words, like the folder lines (Petal's lighter
+    column; the reorder keys already exist)."""
+    label = QLabel(tt(text))
+    label.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; font-weight: 600; background: transparent;")
     return label
 
 
@@ -46,7 +50,7 @@ class LeafFinder(QWidget):
         self.counts: dict[str, int] = {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        lay.setSpacing(6)
         from sprigcast.app.sound_pickers import search_field
 
         self.field: QLineEdit = search_field(tr("Find a leaf"))

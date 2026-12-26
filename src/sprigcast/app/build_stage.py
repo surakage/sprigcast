@@ -225,9 +225,11 @@ class BuildStage(QWidget):
         inside.setStyleSheet(theme.flat_pane("leavesCard"))
         self.inside_card = inside
         self.left = QVBoxLayout(inside)  # what's inside the open bloom or sprig
-        self.left.setContentsMargins(12, 7, 10, 10)  # (the title row in the middle of FlatPane.bar)
-        self.left.setSpacing(12)
+        # (Petal's lighter column) the rows' bands reach the pane's edges; the title row and the words keep side room
+        self.left.setContentsMargins(0, 7, 0, 6)  # (the title row in the middle of FlatPane.bar)
+        self.left.setSpacing(10)
         top = QHBoxLayout()
+        top.setContentsMargins(12, 0, 10, 0)
         top.setSpacing(8)
         self.inside_title = heading(tr("Leaves"), 15)  # "Sprigs" in a bloom (MainWindow._name_inside)
         top.addWidget(self.inside_title)
@@ -523,10 +525,10 @@ ROLE_LOCKED = Qt.ItemDataRole.UserRole + 26  # True when it can't be moved or pi
 # A sprig row whose gear can't open settings (it holds more than one leaf): its tool is a green sprig tile that opens
 # the sprig, so it never looks like settings (Dew's sweep 1: the gear on Critter Catch's row opened the sprig)
 ROLE_OPENS = Qt.ItemDataRole.UserRole + 27
-ROW_H, CHILD_H, EYE_W = 44, 24, 30  # (V1 mockup 10: roomy rows, 26 px tiles)
-ACTION_W = 26  # each of the row's icons at the end: lock, settings, remove
+ROW_H, CHILD_H, EYE_W = 32, 22, 26  # (Petal's lighter column, user 12-25 "lets try this": 30 px rows, 20 px tiles)
+ACTION_W = 24  # each of the row's icons at the end: lock, settings, remove
 ACTIONS = ("lock", "settings", "remove")
-ICON = 26
+ICON = 20
 
 KIND_NAMES = {"display_capture": "screen", "window_capture": "window", "game_capture": "game",
               "slideshow": "slide show",  # the Slide show plugin
@@ -855,9 +857,48 @@ def row_actions(top: QRectF) -> tuple:
     return ("more",) if folded(top) else ACTIONS
 
 
+def _picked(index) -> bool:
+    view = index.model().parent() if index.model() is not None else None
+    selection = view.selectionModel() if isinstance(view, QListWidget) else None
+    return selection is not None and selection.isSelected(index)
+
+
+def _tools_w(width: float) -> float:
+    return ACTION_W + 6 if width < FOLD_UNDER else ACTION_W * len(ACTIONS) + 6
+
+
+def row_name_room(width: float, index) -> float:
+    """(Petal's lighter column) the room a Leaves row's name has: the dot and tile before it, its badges after it,
+    and its tools when it's picked. Under the pointer the tools sit over the name's end on a band, so pointing
+    never re-wraps a name; a locked row keeps room for its lock."""
+    kind = index.data(ROLE_KIND) or ("nested" if index.data(ROLE_SPRIG) else "")
+    left = EYE_W + (ICON + 8 if kind else 0)
+    tools = _tools_w(width) if _picked(index) else ACTION_W + 6 if index.data(ROLE_LOCKED) else 4
+    badges = tag_badges(index.data(ROLE_TAG) or "")
+    return max(40.0, width - left - tools - (BADGE * len(badges) + 4 if badges else 0) - 6)
+
+
+def _name_font(option_font: QFont) -> QFont:
+    font = QFont(option_font)
+    font.setWeight(QFont.Weight.Bold)
+    return font
+
+
+def row_top_height(width: float, index, font: QFont) -> int:
+    """A row's own line: 32 px, taller only when its name wraps (names are always whole, never "...")."""
+    name = index.data(ROLE_NAME) or index.data(Qt.ItemDataRole.DisplayRole) or ""
+    metrics = QFontMetrics(_name_font(font))
+    room = int(row_name_room(width, index))
+    if metrics.horizontalAdvance(name) <= room:
+        return ROW_H
+    high = metrics.boundingRect(0, 0, room, 10000, int(Qt.TextFlag.TextWordWrap), name).height()
+    return max(ROW_H, high + 12)
+
+
 class InsideDelegate(QStyledItemDelegate):
-    """Draws an Inside row: a visibility dot, the name (a sprig icon for sprigs), a quiet tag, then the sprig's
-    own contents underneath on branch lines, like the mockup."""
+    """Draws an Inside row (Petal's lighter column): a visibility dot, the kind's small tile, the whole name, quiet
+    badges, then Lock, Settings and Remove as quiet icons while you point at it or pick it; a sprig's own contents
+    underneath on branch lines. The picked row is a flat band with a green edge."""
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
         children = index.data(ROLE_CHILDREN) or []
@@ -865,101 +906,86 @@ class InsideDelegate(QStyledItemDelegate):
         # As wide as the list shows, never wider: a row wider than the list scrolled sideways and cut the
         # lock, settings and remove icons off (user, 2026-11-20).
         width = view.viewport().width() if isinstance(view, QListWidget) else option.rect.width()
-        return QSize(width, ROW_H + CHILD_H * len(children) + (4 if children else 0))
+        top = row_top_height(width, index, option.font)
+        return QSize(width, top + CHILD_H * len(children) + (4 if children else 0))
 
     def paint(self, p: QPainter, option, index) -> None:
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(option.rect).adjusted(0, 1, 0, -1)
+        r = QRectF(option.rect)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
-        if selected or hover:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.pick_gray() if selected else theme.RAISED))
-            p.drawRoundedRect(r, 12, 12)
-        top = QRectF(r.x(), r.y(), r.width(), ROW_H - 2)
-        shown = index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked.value or \
-            index.data(Qt.ItemDataRole.CheckStateRole) == Qt.CheckState.Checked
+        if selected or hover:  # a flat band, edge to edge: the picked one with a green edge
+            band = QColor(theme.RAISED)
+            if not selected:
+                band.setAlphaF(0.55)
+            p.fillRect(r, band)
+            if selected:
+                edge = 3 if theme.colors_in_use == "contrast" else 2
+                p.fillRect(QRectF(r.x(), r.y(), edge, r.height()), QColor(theme.SELECT_EDGE))
+        top_h = row_top_height(r.width(), index, option.font)
+        top = QRectF(r.x(), r.y(), r.width(), top_h)
+        shown = index.data(Qt.ItemDataRole.CheckStateRole) in (Qt.CheckState.Checked.value, Qt.CheckState.Checked)
         # Shown: a filled green dot. Hidden: an empty ring (V1 mockup 10).
-        eye = QRectF(top.x() + 10, top.center().y() - 5, 10, 10)
+        eye = QRectF(top.x() + 10, top.center().y() - 4.5, 9, 9)
         p.setPen(QPen(QColor(theme.ACCENT if shown else theme.LABEL), 1.5))
         p.setBrush(QColor(theme.ACCENT) if shown else Qt.BrushStyle.NoBrush)
         p.drawEllipse(eye)
         name = index.data(ROLE_NAME) or index.data(Qt.ItemDataRole.DisplayRole) or ""
         sprig = bool(index.data(ROLE_SPRIG))
         x = top.x() + EYE_W
-        font = QFont(option.font)
-        font.setWeight(QFont.Weight.Bold)
-        p.setFont(font)
-        metrics = QFontMetrics(font)
+        font = _name_font(option.font)
         kind = index.data(ROLE_KIND) or ("nested" if sprig else "")
         if kind:
             paint_kind_icon(p, QRectF(x, top.center().y() - ICON / 2, ICON, ICON), kind, index.data(ROLE_SWATCH),
                             selected, sprig=sprig)
-            p.setFont(font)
-            x += ICON + 10
-        locked = bool(index.data(ROLE_LOCKED))
-        actions = row_actions(top)
-        lock_w = ACTION_W * len(actions) + 4
-        tools = hover or selected  # settings and remove only show when you point at (or pick) the row
-        quiet = theme.LABEL
-        slots = action_rects(top)
-        if actions == ("more",) and locked and not tools:
-            actions = ("lock",)  # at rest a narrow locked row shows its lock alone, as a wide one
-        for action, slot in zip(actions, slots):
-            if action == "lock" and locked and not tools:
-                # (Lichen, build 19 Ubuntu: "Night backg…") a locked row at rest has its lock alone, at the end,
-                # so the name gets the room of the two tools that aren't showing
-                slot = slots[-1]
-            # (user 2026-12-06 "give it more of a v1 update") each tool on its own V1 tile, coloured by its job as
-            # everywhere else: lock amber, settings orange, remove red; an open lock a quiet slate tile
-            tile = None
-            if action == "lock" and (locked or tools):
-                tile = ("lock", "amber") if locked else ("unlock", "slate")  # shut amber, open slate
-            elif action == "settings" and tools:
-                tile = ("sprig", "green") if index.data(ROLE_OPENS) else ("gear", theme.TOOL_TILES["settings"])
-            elif action == "remove" and tools:
-                tile = ("trash", "red")  # (Dew's sweep 55) red like every Remove; pink is Live's
-            elif action == "more" and tools:
-                tile = ("menu", "slate")  # More: lock, settings and remove in its menu
-            if tile is not None:
-                _paint_tile(p, QRectF(slot.center().x() - TOOL_TILE / 2, slot.center().y() - TOOL_TILE / 2,
-                                      TOOL_TILE, TOOL_TILE), *tile)
-        p.setFont(font)
+            x += ICON + 8
         badges = tag_badges(index.data(ROLE_TAG) or "")  # small icons, not words (the tooltip says it)
-        tag_w = BADGE * len(badges) + 6 if badges else 0
-        # Room for the row's icons only while they show: an idle, unlocked row gives the name that width too, so
-        # names aren't cut very short (Dew's V1 check row 16).
-        room = lock_w if tools else ACTION_W + 10 if locked else 6  # a gap before the lock tile
-        # What it is ("Text", "Color"), quiet, where the row's tools go when you point at it.
-        what = ""  # (user 2026-12-06 "remove all names just the icons") the tile says what it is
-        small = QFont(option.font)
-        small.setPointSizeF(max(7.0, option.font.pointSizeF() - 1))
-        small.setWeight(QFont.Weight.DemiBold)
-        what_w = QFontMetrics(small).horizontalAdvance(what) + 12 if what else 0
-        if what and metrics.horizontalAdvance(name) > top.right() - room - x - tag_w - what_w - 8:
-            what, what_w = "", 0  # a narrow list: the name whole before the kind (its tile says the kind too)
-        colour = theme.TEXT_BRIGHT if selected else theme.TEXT_BRIGHT if shown else theme.LABEL
+        room = row_name_room(r.width(), index)
+        colour = theme.TEXT_BRIGHT if selected or shown else theme.LABEL
         p.setPen(QColor(colour))
-        width = int(top.right() - room - x - tag_w - what_w - 8)
-        if badges and tools and metrics.horizontalAdvance(name) > width:
-            # (Lichen, Ubuntu 1280x800: "Vi…", "Im…") while the row's tools show, the name before the small badges
-            # (they come back when the pointer leaves; the tooltip says them too)
-            badges, tag_w = [], 0
-            width = int(top.right() - room - x - what_w - 8)
-        from sprigcast.app.fit import draw_name
-
-        draw_name(p, QRectF(x, top.y(), width, top.height()), name, font)  # two lines, before "…"
-        if what:
-            p.setFont(small)
-            p.setPen(QColor(quiet))
-            p.drawText(QRectF(top.right() - room - what_w, top.y(), what_w, top.height()),
-                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, what)
-            p.setFont(font)
-        bx = top.right() - room - what_w - tag_w + 2
+        p.setFont(font)
+        p.drawText(QRectF(x, top.y(), room, top.height()),
+                   int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft) | int(Qt.TextFlag.TextWordWrap), name)
+        bx = x + room + 2  # (room leaves the badges theirs, before the tools)
         for icon, shade in badges:  # small V1 tiles too (a problem rose, a wait yellow, filters violet)
             _paint_tile(p, QRectF(bx + 1, top.center().y() - BADGE_TILE / 2, BADGE_TILE, BADGE_TILE), icon, shade)
             bx += BADGE
+        locked = bool(index.data(ROLE_LOCKED))
+        actions = row_actions(top)
+        slots = action_rects(top)
+        tools = hover or selected  # the tools show when you point at (or pick) the row
+        if actions == ("more",) and locked and not tools:
+            actions = ("lock",)  # at rest a narrow locked row shows its lock alone, as a wide one
+        if hover and not selected:  # the tools over the name's end, on the row's band, fading in from the left
+            from PySide6.QtGui import QLinearGradient
+
+            right = top.right()
+            left = right - _tools_w(top.width()) - 18
+            band = QColor(theme.PANE_FILL)
+            fade = QLinearGradient(left, 0, left + 18, 0)
+            clear = QColor(band)
+            clear.setAlphaF(0.0)
+            fade.setColorAt(0, clear)
+            fade.setColorAt(1, band)
+            p.fillRect(QRectF(left, top.y(), right - left, top.height()), fade)
+            tint = QColor(theme.RAISED)
+            tint.setAlphaF(0.55)
+            p.fillRect(QRectF(left + 18, top.y(), right - left - 18, top.height()), tint)
+        for action, slot in zip(actions, slots):
+            if action == "lock" and locked and not tools:
+                slot = slots[-1]  # at rest a locked row has its lock alone, at the end
+            look = None  # (Petal's lighter column) quiet line icons, not tiles: lock amber when shut, Remove red
+            if action == "lock" and (locked or tools):
+                look = ("lock", theme.WARN) if locked else ("unlock", theme.MUTED)
+            elif action == "settings" and tools:
+                look = ("sprig", theme.ACCENT) if index.data(ROLE_OPENS) else ("gear", theme.MUTED)
+            elif action == "remove" and tools:
+                look = ("trash", theme.BAD)
+            elif action == "more" and tools:
+                look = ("menu", theme.MUTED)
+            if look is not None:
+                icons.paint_icon(p, QRectF(slot.center().x() - 8, slot.center().y() - 8, 16, 16), look[0], look[1], 1.6)
         children = index.data(ROLE_CHILDREN) or []
         y = top.bottom()
         p.setFont(QFont(option.font))
@@ -970,10 +996,10 @@ class InsideDelegate(QStyledItemDelegate):
             tx = indent + 12
             child_kind = look[0] if look else ("nested" if child_sprig else "")
             if child_kind:  # what each thing inside is, at a glance
-                paint_kind_icon(p, QRectF(tx, y + CHILD_H / 2 - 9, 18, 18), child_kind, look[1] if len(look) > 1 else None,
+                paint_kind_icon(p, QRectF(tx, y + CHILD_H / 2 - 8, 16, 16), child_kind, look[1] if len(look) > 1 else None,
                                 selected, sprig=child_sprig)
                 p.setFont(QFont(option.font))
-                tx += 24
+                tx += 22
             p.setPen(QColor(theme.MUTED if not selected else theme.TEXT_BRIGHT))
             p.drawText(QRectF(tx, y, top.right() - tx - 6, CHILD_H), Qt.AlignmentFlag.AlignVCenter, child)
             y += CHILD_H
@@ -983,14 +1009,15 @@ class InsideDelegate(QStyledItemDelegate):
         """A click on the dot shows or hides the thing (like the old checkbox)."""
         if event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
             pos = event.position()
-            if pos.y() - option.rect.y() < ROW_H:
-                top = QRectF(option.rect).adjusted(0, 1, 0, -1)
-                row_top = QRectF(top.x(), top.y(), top.width(), ROW_H - 2)
+            top = QRectF(option.rect)
+            high = row_top_height(top.width(), index, option.font)
+            if pos.y() - option.rect.y() < high:
+                row_top = QRectF(top.x(), top.y(), top.width(), high)
                 for action, slot in zip(row_actions(row_top), action_rects(row_top)):
                     if slot.contains(pos):
                         self.parent().action_clicked.emit(index.row(), action)
                         return True
-            if pos.x() - option.rect.x() < EYE_W and pos.y() - option.rect.y() < ROW_H:
+            if pos.x() - option.rect.x() < EYE_W and pos.y() - option.rect.y() < high:
                 state = index.data(Qt.ItemDataRole.CheckStateRole)
                 on = state in (Qt.CheckState.Checked, Qt.CheckState.Checked.value)
                 model.setData(index, Qt.CheckState.Unchecked if on else Qt.CheckState.Checked,
@@ -1015,7 +1042,9 @@ class InsideList(QListWidget):
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # everything fits: no sideways
         self.setResizeMode(QListView.ResizeMode.Adjust)  # rows follow the list's width
-        self.setSpacing(1)
+        self.setSpacing(0)  # (Petal's lighter column) bands meet edge to edge
+        # a picked row keeps room for its tools, so its name may take another line: lay the rows out again
+        self.itemSelectionChanged.connect(self.scheduleDelayedItemsLayout)
         # (Dew's sweep 2) the scroll bar's room is always kept, so a row's lock, gear and bin stay put: when a long
         # list brought the bar in, the rows narrowed and the bin slid to where the gear sits in short lists. With
         # nothing to scroll, the same room is an empty margin.
