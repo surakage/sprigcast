@@ -609,7 +609,8 @@ def sfx(name: str) -> np.ndarray:
             made = acorn_trouble.sfx(name, R)
         mono = made if made is not None else np.zeros(int(R * 0.1), np.float32)
     mono = loud(mono, acorn_weather.PEAKS.get(name) or acorn_trouble.PEAKS.get(name) or (0.7 if name in BEDS else 1.0))
-    _SFX[name] = both_ears(mono)
+    moving = acorn_trouble.spread(name, mono, R)  # one that goes from ear to ear is kept as it is
+    _SFX[name] = both_ears(mono) if moving is None else moving
     return _SFX[name]
 
 

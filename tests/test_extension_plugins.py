@@ -857,6 +857,8 @@ def test_acorn_toss_takes_nothing_for_a_throw_nobody_would_see(monkeypatch, ledg
 def test_acorn_toss_trouble_sounds_block_the_view_and_messes_stay_until_wiped(monkeypatch, ledger):
     """(user 2026-12-26: it is "to annoy the streamer by throwing things at the stream to block his view or play
     sounds or cause stuff like that"; picked bigger splats, sound pranks, screen trouble, messes that stay)"""
+    import numpy as np
+
     from sprigcast import acorn_specials, acorn_trouble
     from sprigcast.core.drawn import Drawn
 
@@ -880,6 +882,11 @@ def test_acorn_toss_trouble_sounds_block_the_view_and_messes_stay_until_wiped(mo
         for _at, name in acorn_specials.CUES[sid]:
             sound = acorn_specials.sfx(name)
             assert sound.shape[1] == 2 and 0.2 < abs(sound).max() <= 1.0, name
+    fly = acorn_specials.sfx("mosquito")  # (user "Fly sound should play in separate headphones") it goes ear to ear
+    half = len(fly) // 12
+    sides = [float(abs(fly[i:i + half, 0]).mean() - abs(fly[i:i + half, 1]).mean()) for i in range(0, len(fly) - half, half)]
+    assert max(sides) > 0.05 and min(sides) < -0.05 and not np.shares_memory(fly[:, 0], fly[:, 1])
+    assert np.shares_memory(*acorn_specials.sfx("alarm").T)  # the rest stay in the middle, kept once
     sp = acorn_specials.make("ink", 0.5, 0.5, 0.0)  # Ink Splash: most of the view is under ink
     d = Drawn(1280, 720)
     acorn_specials.draw(d, sp, 3.0, 1280, 720)
