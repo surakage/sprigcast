@@ -1868,7 +1868,9 @@ class SettingsDialog(CardDialog):
         # (Dew, V1 build 10: Punishments showed "10 Pushups" on Screen Effects) a plugin may name a sample per tab:
         # `tab_samples = {"Screen Effects": "tab:effects"}`, handed to sample(simulation=...); the deepest open tab wins
         tab_samples = dict(getattr(self._cls, "tab_samples", None) or {})
+        parts = getattr(self, "step_parent", None) or {}  # "Ending, Part 2" previews as "Ending" (plugin_steps)
         for name in reversed(path):
+            name = parts.get(name, name)
             if name in tab_samples:
                 focus = tab_samples[name]
                 break

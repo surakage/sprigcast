@@ -393,14 +393,16 @@ def test_the_settings_are_steps_as_tabs_and_keep_every_choice():
     had = {**cls.defaults, "most_walkers": 7, "royale": True, "duel_max_stake": 40, "hidden_accounts": "Pal",
            "extension_code": "kept"}
     dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), had, None, cls=cls)
-    assert dialog.stepped and list(dialog.step_cards) == [title for title, _keys in cls.steps]
-    assert dialog.step_tab_titles == list(cls.step_tabs)
+    whole = [t for t in dialog.step_cards if ", Part " not in t]  # (Petal rule B) a small screen splits a tall step
+    assert dialog.stepped and whole == [title for title, _keys in cls.steps]
+    assert [t for t in dialog.step_tab_titles if ", Part " not in t] == list(cls.step_tabs)
     assert {k: v for k, v in dialog.values().items() if k in placed} == {k: had[k] for k in placed}
     assert dialog.fields["most_walkers"].width() == dialog.fields["idle_minutes"].width()  # one straight column
     assert dialog.fields["most_walkers"].width() < dialog.fields["win_bonus"].width()  # no wider than its tab needs
-    dialog.step_pill.group.buttons()[1].click()
+    chips = {c.text(): c for c in dialog.step_pill.group.buttons()}
+    chips[cls.step_tabs["Duels and Royales"]].click()
     assert dialog.preview_focus == "tab:fights"
-    dialog.step_pill.group.buttons()[3].click()
+    chips[cls.step_tabs["Pick a Look"]].click()
     assert dialog.preview_focus == "tab:look"
     dialog.step_pill.group.buttons()[0].click()
     assert dialog.preview_focus == "tab:walkers"
@@ -1052,3 +1054,30 @@ def test_the_starter_line_is_left_to_the_chat_bots_welcome(cw):
     cw.heard(crowd, "twitch:3", "Pal", "!join", 120.0, on)
     cw.say_asks(on, 180.0)
     assert len(cw.said) == said + 1 and partners.invite("twitch:3", "hi") == ""  # Chat Walkers told them
+
+
+def test_a_vertical_canvas_draws_bigger_walkers(cw):
+    """(user 2026-12-25, test build 4: "on vertical it seem the overlays are sized too small now") the vertical twin's
+    walkers grow as the vertical canvas's cards do (scene.PORTRAIT_GROW): the drawing is scaled, so both canvases
+    share one set of critter strips (their side stays the streamer's Critter Size)."""
+    from sprigcast.core.scene import PORTRAIT_GROW
+
+    assert cw.tall_grow(cw.TALL_W, cw.TALL_H) == PORTRAIT_GROW and cw.tall_grow(cw.W, cw.H) == 1.0
+    sides = set()
+    real = cw._strip
+    cw._strip = lambda num, glimmer, side, *rest: (sides.add(side), real(num, glimmer, side, *rest))[1]
+    try:
+        cw.ChatWalkersSource.canvas_sample({"follows": "cwl"})
+        cw.ChatWalkersSource.canvas_sample({})
+    finally:
+        cw._strip = real
+    assert sides == {cw.SPRITE}
+
+    def tallest(picture):
+        rows = [y for y in range(picture.height()) if any(picture.pixelColor(x, y).alpha()
+                                                          for x in range(0, picture.width(), 4))]
+        return rows[-1] - rows[0]
+
+    wide = cw.ChatWalkersSource.canvas_sample({})
+    tall = cw.ChatWalkersSource.canvas_sample({"follows": "cwl"})
+    assert tallest(tall) > tallest(wide) * 1.15

@@ -294,6 +294,8 @@ class _RowsScroll(QScrollArea):
         self.setStyleSheet(theme.CLEAR_SCROLL)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
 
+    show_rows = SHOW_ROWS  # a short screen's pop-up asks for fewer (plugin_steps._short_screen_rows)
+
     def _tall(self, count: int) -> int:
         rows = self._rows[:count]
         if not rows:
@@ -302,12 +304,12 @@ class _RowsScroll(QScrollArea):
         return sum(r.sizeHint().height() for r in rows) + spacing * (len(rows) - 1)
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.widget().sizeHint().width() + self._bar(), self._tall(SHOW_ROWS))
+        return QSize(self.widget().sizeHint().width() + self._bar(), self._tall(self.show_rows))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         # (user 2026-12-19, Punishments' Exercises: the second row cut in half) every row up to SHOW_ROWS shows whole;
         # past that the rows scroll, never a row cut part way
-        return QSize(self.widget().minimumSizeHint().width() + self._bar(), self._tall(SHOW_ROWS))
+        return QSize(self.widget().minimumSizeHint().width() + self._bar(), self._tall(self.show_rows))
 
     def _bar(self) -> int:
         """Room for the up-down scroll bar when it shows, so it never covers a row's right edge (1024 px)."""
