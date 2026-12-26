@@ -195,8 +195,14 @@ def say(text: str) -> None:
     if chat_bot.bot_account():  # a bot account is signed in (Tools > Chat Bot): the plugins' lines are the bot's
         chat_bot.say(text, ("twitch",))
     else:
-        log.info("community plugin: a line goes to your Twitch chat (%s)", chat_bot.sender_name())  # no words
-        twitch_call(twitch_auth.send_chat, login, text)
+        who = chat_bot.sender_name()
+        log.info("community plugin: a line goes to your Twitch chat (%s)", who)  # no words
+
+        def send_chat(channel: str, line: str) -> None:  # (a failure is said by twitch_call)
+            twitch_auth.send_chat(channel, line)
+            log.info("community plugin: the line from %s was sent", who)
+
+        twitch_call(send_chat, login, text)
 
 
 def own_id() -> str:

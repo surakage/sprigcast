@@ -90,7 +90,15 @@ def test_the_log_names_the_plugin_that_sent_a_line():
     from_plugin = FunctionType(send.__code__, {"__name__": "sprigcast.store.critter_catch", "chat_bot": chat_bot})
     assert from_plugin() == "critter_catch"
     assert send() == "chat bot"  # a test file isn't part of SprigCast
+    # (Maple, 12-26: 8 lines said "engine") a plugin loaded from its file, called by the engine's tick
+    from_file = FunctionType(send.__code__, {"__name__": "sprigcast_plugin_walker_arena", "chat_bot": chat_bot})
+    engine = FunctionType(_tick.__code__, {"__name__": "sprigcast.render.engine", "from_file": from_file})
+    assert engine() == "walker_arena"
 
 
 def send():
     return chat_bot.sender_name()
+
+
+def _tick():
+    return from_file()  # noqa: F821 (given in the test's own globals)
