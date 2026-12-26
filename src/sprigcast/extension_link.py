@@ -1325,9 +1325,11 @@ def live_parts(found: dict[str, dict]) -> dict:
     if "critter_catch" in found and (c := _loaded("critter_catch")) is not None:
         settings = {**c.CritterCatchSource.defaults, **found["critter_catch"]}
         if settings.get("extension_button", True) and (view := c.extension_view(now_mono, now_wall, settings)) is not None:
+            if isinstance(view.get("shop"), dict):
+                view = {**view, "shop": _shop_short(view["shop"])}
             out["catch"] = view
         elif settings.get("extension_button", True) and (shop := c.extension_shop(settings)):
-            out["shop"] = shop  # no critter out: the Basket shop card still shows (bag, prices, Bits packs)
+            out["shop"] = _shop_short(shop)  # no critter out: the Basket shop card still shows (bag, prices, Bits packs)
     if "word_bloom" in found and (w := _loaded("word_bloom")) is not None:
         out["bloom"] = w.extension_view(now_mono, now_wall)
     if "acorn_toss" in found and (a := _loaded("acorn_toss")) is not None:
@@ -1550,6 +1552,12 @@ def _on_and_bot(found: dict[str, dict]) -> tuple[set[str], dict | None]:
         if "games_board" in bot:
             on.add(GAMES)
     return on, bot
+
+
+def _shop_short(shop: dict) -> dict:
+    """The Basket shop as the panel needs it: the snapshot holds 4 KB for everything, so the long list of items with
+    what each does (the phone app's) stays out."""
+    return {key: shop[key] for key in ("open", "prices", "packs", "names") if key in shop}
 
 
 def _safe_look(api) -> None:
