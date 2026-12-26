@@ -29,6 +29,8 @@ import logging
 import time
 from typing import Any
 
+from sprigcast import phone_viewers
+
 log = logging.getLogger(__name__)
 
 PART_OF = {"punish": "punishments", "catch": "critter_catch", "throw": "acorn_toss", "meme": "critter_memes", "guess": "word_bloom",
@@ -58,7 +60,7 @@ def one(act: dict[str, Any], found: dict[str, dict]) -> str:
 
     from sprigcast import chat_bot, viewer_requests
 
-    key, name = f"twitch:{act.get('user', '')}", str(act.get("name") or "")[:40]
+    key, name = phone_viewers.key_of(act.get("user")), str(act.get("name") or "")[:40]
     had, since = chat_bot.points_of(key), time.time()
     text = _one(act, found)
     part = (had - chat_bot.points_of(key)) * back // 100
@@ -96,8 +98,9 @@ def boost(act: dict[str, Any], found: dict[str, dict], key: str, name: str) -> s
 
 
 def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
-    uid = str(act.get("user", ""))
-    key, name, kind = f"twitch:{uid}", str(act.get("name") or "A viewer")[:40], str(act.get("kind", ""))
+    key, name, kind = phone_viewers.key_of(act.get("user")), str(act.get("name") or "A viewer")[:40], str(act.get("kind", ""))
+    if act.get("from") == "phone" and kind not in phone_viewers.KINDS:
+        return phone_viewers.NOT_YET
     if kind == "request":
         from sprigcast import viewer_requests
 
@@ -142,6 +145,11 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
             return module.extension_buy(settings, key, name, str(act["buy"]), _count(act.get("n")))
         if act.get("jar"):  # one from their bag, by kind
             return module.extension_throw(settings, key, name, jar=str(act["jar"]))
+        if act.get("from") == "phone" and settings.get("extension_button", True):
+            from sprigcast import acorn_extras
+
+            if not acorn_extras.pouch(key).get(module.SAVED_ITEM):  # (a Basket saved from Bits is thrown as ever)
+                return phone_viewers.PICK_A_BASKET
         return module.extension_throw(settings, key, name, bits=bits)
     if kind == "throw":
         return module.from_viewer(key, name, str(act.get("id", "")), float(act.get("x") or 0), float(act.get("y") or 0),
@@ -210,27 +218,39 @@ def _kept(key: str, name: str, kind: str, item: str, bits: int, part: str = "", 
     return f"Thanks for the {bits} Bits! It's in your Pouch: throw it when Acorn Toss is on."
 
 
+def forget(act: dict) -> None:
+    """Delete My Data, asked in the phone app (the helper checked who they are): this SprigCast's copy goes too."""
+    from sprigcast import forget_viewer
+
+    if act.get("from") == "phone" and (key := phone_viewers.key_of(act.get("user"))):
+        forget_viewer.forget(key)
+
+
 def kept_all(acts: list[dict]) -> dict[str, str]:
     """Paid acts that came while SprigCast isn't live for viewers: each waits in its viewer's Pouch."""
     told = {}
     for act in acts:
         uid = str(act.get("user", ""))
-        if uid.isdigit():
-            told[uid] = _kept(f"twitch:{uid}", str(act.get("name") or "A viewer")[:40], str(act.get("kind", "")),
+        if (key := phone_viewers.key_of(uid)) and int(act.get("bits") or 0) > 0:
+            told[uid] = _kept(key, str(act.get("name") or "A viewer")[:40], str(act.get("kind", "")),
                               str(act.get("style") if act.get("kind") == "drawing" else act.get("id", "")),
                               int(act.get("bits") or 0), str(act.get("part", "")), buy=bool(act.get("buy")))
     return told
 
 
 def handle(acts: list[dict], found: dict[str, dict]) -> dict[str, str]:
-    """Every act waiting, oldest first: {Twitch id: what to tell that viewer} (their last answer)."""
+    """Every act waiting, oldest first: {the viewer as the helper named them: what to tell that viewer} (their last answer)."""
     told: dict[str, str] = {}
     for act in acts:
         uid = str(act.get("user", ""))
-        if not uid.isdigit():
+        if not phone_viewers.key_of(uid):
+            continue
+        if act.get("kind") == "forget":
+            told.pop(uid, None)
+            forget(act)
             continue
         try:
-            text = one(act, found)
+            text = one(phone_viewers.cleaned(act), found)
         except Exception:  # noqa: BLE001 (one bad act never stops the rest)
             log.info("twitch extension: a viewer's %s couldn't be played", act.get("kind"), exc_info=True)
             text = "Something went wrong. Try again."

@@ -1900,6 +1900,14 @@ def level_standings() -> list[dict[str, Any]]:
     return rows
 
 
+def forget_viewer(key: str) -> None:
+    """Their points, level and boards go (Delete My Data in the phone app: forget_viewer.py)."""
+    with _LEDGER_LOCK:
+        gone = _ledger()["viewers"].pop(key, None)
+    if gone is not None:
+        save_points()
+
+
 def reset_points(what: str = "month") -> None:
     """The window's Reset: "month" (this month's board), or "all" (everyone's points and boards)."""
     with _LEDGER_LOCK:

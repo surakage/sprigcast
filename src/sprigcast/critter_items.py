@@ -168,6 +168,19 @@ def of(key: str, num: int, glimmer: bool = False) -> str:
     return f"{key}#{int(num)}{'*' if glimmer else ''}"
 
 
+def forget_viewer(key: str) -> None:
+    """(Delete My Data) health, move uses and effects of every critter this viewer has. Their items are in the Pouch."""
+    with _LOCK:
+        _read()
+        mine = [(kept, who) for kept in (_HURT, _EFFECTS) for who in kept
+                if (rest := who.split("|")[-1]) == key or rest.startswith(f"{key}#")]
+        for kept, who in mine:
+            del kept[who]
+        if mine:
+            changed()
+            _save()
+
+
 def _save() -> None:
     try:
         rows: dict[str, Any] = {k: [round(v[0], 3), int(v[1])] for k, v in _HURT.items()}
