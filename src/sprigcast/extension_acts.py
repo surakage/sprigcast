@@ -142,6 +142,11 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
             return module.extension_buy(settings, key, name, str(act["buy"]), _count(act.get("n")))
         if act.get("jar"):  # one from their bag, by kind
             return module.extension_throw(settings, key, name, jar=str(act["jar"]))
+        if act.get("from") == "phone" and settings.get("extension_button", True):
+            from sprigcast import acorn_extras
+
+            if not acorn_extras.pouch(key).get(module.SAVED_ITEM):  # (a Basket saved from Bits is thrown as ever)
+                return phone_viewers.PICK_A_BASKET
         return module.extension_throw(settings, key, name, bits=bits)
     if kind == "throw":
         return module.from_viewer(key, name, str(act.get("id", "")), float(act.get("x") or 0), float(act.get("y") or 0),

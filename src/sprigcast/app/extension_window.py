@@ -476,13 +476,12 @@ class ExtensionWindow(RailWindow):
         line.setSpacing(14)
         line.addWidget(_tile("phone", None, 36))
         line.addLayout(_words(tt("Let Viewers Play From the SprigCast App"),
-                              tr("Viewers find you by name in the phone app and play with their own critters. YouTube"
-                                 " and Kick viewers can join too. Bits stay on Twitch.")), 1)
+                              tr("Viewers find you by name in the phone app. While it's on, their critters, points and"
+                                 " Baskets are shared with it, YouTube and Kick viewers' too. Bits stay on Twitch.")), 1)
         self.phone_switch = Switch()
         self.phone_switch.setAccessibleName(tt("Let Viewers Play From the SprigCast App"))
         self.phone_switch.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.phone_switch.setToolTip(tr("Shares your channel names, and your viewers' critters, points and Baskets,"
-                                        " with the SprigCast app"))
+        self.phone_switch.setToolTip(tr("Your channel names are shared too, so viewers can find you"))
         self.phone_switch.toggled.connect(phone_viewers.share)
         line.addWidget(self.phone_switch, 0, Qt.AlignmentFlag.AlignVCenter)
         self.shows, self.shows_box = card_parts.flat_section("It Shows", spacing=0, margins=(0, 0, 0, 0))

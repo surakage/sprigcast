@@ -23,6 +23,7 @@ FILE = "phone-viewers.json"  # {"on": the switch, "told": the helper was last to
 PLACES = ("twitch", "youtube", "kick")
 KEYS = 2  # said to the helper: this SprigCast knows "youtube:" and "kick:" viewers (an older one took every id as Twitch's)
 KINDS = ("catch", "move", "swap")  # what a phone can do: throw, buy, send a partner, a fight's move, swap a move
+PICK_A_BASKET = "Pick a Basket from your bag, or get more in the shop."  # (a phone has no Bits button)
 NOT_YET = "That isn't in the SprigCast app yet."
 _ELSEWHERE = re.compile(r"youtube:UC[A-Za-z0-9_-]{22}|kick:[0-9]{1,20}")  # (as the helper's VIEWER_KEY)
 _TWITCH = re.compile(r"[0-9]{1,20}")

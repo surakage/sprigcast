@@ -101,6 +101,34 @@ def test_a_phone_never_pays_with_bits_and_plays_the_critters_only(kept, monkeypa
     assert "nobody" not in told
 
 
+def test_chat_and_the_phone_name_a_viewer_the_same_way(kept):
+    """What each chat reader really makes of a line: the same person's key on a phone, never a second, empty one."""
+    from sprigcast.chat import kick, twitch, youtube
+    from sprigcast.chat_bot import viewer_key
+
+    phone_viewers.share(True)
+    line = kick.message_from_event("chat.message.sent", {"message_id": "a", "content": "hi",
+                                                         "sender": {"user_id": 678, "username": "Fern"}})
+    assert viewer_key(line) == "kick:678" == phone_viewers.key_of("kick:678") == phone_viewers.uid_of(viewer_key(line))
+    line = youtube.message_from_item({"liveChatTextMessageRenderer": {
+        "id": "m", "authorName": {"simpleText": "@Fern"}, "authorExternalChannelId": YT.partition(":")[2],
+        "message": {"runs": [{"text": "hi"}]}}})
+    assert viewer_key(line) == YT == phone_viewers.uid_of(viewer_key(line))
+    line = twitch.message_from_line("@display-name=Fern;id=x;user-id=42 :fern!fern@fern.tmi.twitch.tv PRIVMSG #moss :hi")
+    assert viewer_key(line) == "twitch:42" and phone_viewers.uid_of(viewer_key(line)) == "42"
+
+
+def test_catch_on_a_phone_without_a_basket_picked_never_mentions_bits(kept, monkeypatch):
+    import sprigcast.store.critter_catch as cc
+    from sprigcast import acorn_extras
+
+    monkeypatch.setattr(extension_acts, "_loaded", lambda kind: cc)
+    monkeypatch.setattr(acorn_extras, "pouch", lambda key: {})
+    act = {"user": "kick:678", "name": "Bo", "from": "phone", "kind": "catch"}
+    assert extension_acts.handle([act], {"critter_catch": {}}) == {"kick:678": phone_viewers.PICK_A_BASKET}
+    assert "Bits" in extension_acts.handle([{**act, "user": "42", "from": ""}], {"critter_catch": {}})["42"]
+
+
 def test_acts_from_a_phone_come_in_with_the_name_on_their_pass(kept, monkeypatch):
     from sprigcast import extension_perks
 
