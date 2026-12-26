@@ -139,7 +139,9 @@ function groupsOn(tabs) {
   const names = new Map(tabs);
   return TAB_GROUPS.map(([id, label, pages]) => {
     const on = pages.filter((page) => names.has(page));
-    return [id, on.length === 1 ? names.get(on[0]) : label, on];
+    // (user 2026-12-26: "the twitch extension tabs are blocked and it wont scroll") always the group's own short
+    // name: a lone page's longer name ("Commands") pushed the last tab off a 318 px panel, out of a mouse's reach
+    return [id, label, on];
   }).filter(([, , on]) => on.length);
 }
 
@@ -224,11 +226,17 @@ function openTab(tab, board) {
   draw();
 }
 
+// Asks Twitch for the viewer's ID, and says so: where Twitch opens nothing (some phones), the tap still answers
+function askShare() {
+  state.note = "This needs your Twitch ID shared with the extension. Twitch should ask you now. If nothing opens, manage the extension's permissions from its menu on Twitch.";
+  draw();
+  window.Twitch.ext.actions.requestIdShare();
+}
+
 function shareButton(why) {
   return el("div", { class: "share" },
     el("p", {}, why),
-    el("button", { type: "button", class: "primary", onclick: () => window.Twitch.ext.actions.requestIdShare() },
-       "Share My Twitch ID"));
+    el("button", { type: "button", class: "primary", onclick: askShare }, "Share My Twitch ID"));
 }
 
 // The Field Journal's pages (journal.json, packed from SprigCast's own critter data): read the first time the Dex opens
@@ -831,14 +839,38 @@ function drawHome(view, tabs) {
 // Each act goes to SprigCast through the helper (POST /v1/act); SprigCast checks it as its chat command would and
 // answers this viewer alone (GET /v1/told, asked a few times after).
 
-const TOLD_TRIES_MS = [3500, 7000, 12000, 20000];
+const TOLD_TRIES_MS = [1200, 2500, 5000, 9000, 15000];  // (SprigCast plays an act within about a second now)
+
+// Acorn Toss's "Free Throws Wait" (user 2026-12-26: "Some land but then nothing after", then "instant or faster"):
+// only a throw that cost nothing is followed by a wait; one paid for with points or Bits never waits. A throw too
+// soon is refused by SprigCast with how long is left; the Throw button shows that wait where the viewer taps.
+function rested(text, sent, free) {
+  const left = /again in (\d+) s/.exec(text);
+  const wait = Number(((state.snapshot.acorn || {}).wait) || 0);  // (when Acorn Toss says its wait in its view)
+  const until = left ? Date.now() + Number(left[1]) * 1000 : free && wait > 0 ? sent + wait * 1000 : 0;
+  if (until <= Date.now()) return;
+  state.restUntil = until;
+  clearTimeout(state.restTimer);
+  state.restTimer = setTimeout(draw, until - Date.now() + 200);
+}
+
+function resting() {
+  return state.pay !== "bits" && (state.restUntil || 0) > Date.now() ? Math.ceil((state.restUntil - Date.now()) / 1000) : 0;
+}
+
+// A mouse wheel over a row of tabs slides it sideways (a row too long for the panel is still reachable without touch)
+document.addEventListener("wheel", (event) => {
+  const row = event.target.closest ? event.target.closest("#tabs, .subtabs") : null;
+  if (!row || row.scrollWidth <= row.clientWidth || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+  row.scrollLeft += event.deltaY;
+  event.preventDefault();
+}, { passive: false });
 
 const AWAY = "The streamer's SprigCast isn't connected right now, so nothing was sent or used. Try again later.";
 
 async function act(body, waiting = "Sent…", sure = "") {
   if (!state.linked) {
-    window.Twitch.ext.actions.requestIdShare();
-    return;
+    return askShare();
   }
   if (state.away && !body.receipt) {  // (a checked purchase always goes on: the helper keeps it, Bits are never lost)
     await load(true);  // it may be back by now
@@ -865,6 +897,7 @@ async function act(body, waiting = "Sent…", sure = "") {
       const told = (await ask("/v1/told")).told;
       if (told && told.at >= sent - 1000) {
         state.note = told.text;
+        if (body.kind === "throw" && !body.receipt && !body.n) rested(told.text, sent, state.threwFree === true);
         if (/Basket is saved/.test(told.text)) state.saved = true;
         draw();
         setTimeout(() => load(true), 7000);  // the Pouch, medals and Stamp Card, once SprigCast has sent them
@@ -1377,7 +1410,9 @@ function drawShop(view, shop, out, pickFirst) {
   }
   const title = (kind) => (shop.names || {})[kind] || BASKETS[kind] || `${kind[0].toUpperCase()}${kind.slice(1)} Basket`;
   const unit = pointsUnit();
-  const rows = Object.entries(shop.prices).filter(([kind, cost]) => /^[a-z]{1,12}$/.test(kind) && cost > 0).slice(0, 8).map(([kind, cost]) => {
+  // (the prices may list other items too, for the phone app: this card is the Baskets, named in "baskets" then)
+  const baskets = Array.isArray(shop.baskets) ? shop.baskets : null;
+  const rows = Object.entries(shop.prices).filter(([kind, cost]) => /^[a-z]{1,12}$/.test(kind) && cost > 0 && (!baskets || baskets.includes(kind))).slice(0, 8).map(([kind, cost]) => {
     const have = pouchOf(`bag-${kind}`);
     const pack = (shop.packs || []).find((p) => p[1] === kind && bitsFor(`catch-${p[0]}`) === p[0]);
     return el("li", { class: "basket" },
@@ -1470,8 +1505,7 @@ function bitsFor(sku) {
 
 function buy(sku, body) {
   if (!state.linked) {
-    window.Twitch.ext.actions.requestIdShare();
-    return;
+    return askShare();
   }
   if (state.away) return say(AWAY);  // before Twitch asks for any Bits
   say("Twitch is asking you to confirm the Bits…");
@@ -1603,7 +1637,9 @@ function drawThrow(view) {
     const anywhere = () => throwAt(0.2 + 0.6 * Math.random(), 0.25 + 0.5 * Math.random());
     const words = `Throw ${chosen[1]}`;
     view.append(el("div", { class: "throw-now" },
-      state.pay === "bits" ? el("button", { type: "button", class: "bits-button", onclick: anywhere },
+      resting() ? el("button", { type: "button", class: "primary wide", disabled: "" },
+        ticking("Throw Again in ", Math.ceil(state.restUntil / 1000)))
+      : state.pay === "bits" ? el("button", { type: "button", class: "bits-button", onclick: anywhere },
         el("span", {}, words), el("b", { class: "bits" }, Number(bitsFor(`throw-${chosen[3]}`)).toLocaleString()))
         : state.pay === "points" && chosen[2] > 0 ? el("button", { type: "button", class: "primary gold wide",
           "aria-label": `${words} for ${Number(chosen[2]).toLocaleString()} ${pointsUnit()}`, onclick: anywhere },
@@ -1648,6 +1684,10 @@ const GROUPS = [
   ["scare", "Scares", "Give the streamer a fright, with a loud sound."],
   ["meme", "Memes", "Stick something on the streamer, or play a meme sound."],
   ["show", "Screen Shows", "Weather and parties over the whole stream, with sound."],
+  // (user 2026-12-26 "1 2 3 n 4", Peony's acorn_trouble: shown once the streamer's Acorn Toss has them)
+  ["sound", "Sound Pranks", "Play a sound at the streamer. Nothing to see, plenty to hear."],
+  ["trouble", "Screen Trouble", "Shake, flip, blur or ink the whole stream for a few seconds."],
+  ["mess", "Sticky Messes", "A big mess that stays until the streamer wipes it off."],
 ];
 
 function aimWords(tag) {
@@ -1704,12 +1744,14 @@ function say(text) {
 
 function throwAt(x, y) {
   if (!state.item) return say("Pick something to throw first.");
+  if (resting()) return say(`Your arm needs a rest: throw again in ${resting()} s.`);
   const body = { kind: "throw", id: state.item, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
   const item = (state.throws || []).find(([id]) => id === state.item) || [];
   if (item[4] === "note") body.note = state.message.slice(0, 100);
+  state.threwFree = false;
   if (state.pay === "pouch" && pouchOf(state.item)) act({ ...body, pouch: true }, "Throwing from your Pouch…");
   else if (state.pay === "bits" && bitsFor(`throw-${item[3]}`)) buy(`throw-${item[3]}`, body);
-  else if (item[2] >= 0) act(body, "Throwing…");
+  else if (item[2] >= 0) { state.threwFree = item[2] === 0; act(body, "Throwing…"); }
   else say(state.bitsOn ? "Pick Use Bits for this one, then tap again." : "This one is thrown with Bits, and Bits aren't on for this channel.");
 }
 

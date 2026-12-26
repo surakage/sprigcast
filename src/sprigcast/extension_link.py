@@ -569,6 +569,7 @@ class Link:
         self.link = None  # the LinkSocket while live (made on the UI thread)
         self.link_up = False  # the helper said hello on it: posts go there (read on the helper thread too)
         self._waiting = False  # the helper said picks or acts wait
+        self.look_now = None  # start() sets it: a look() right away on the UI thread, not at the next 5 s tick
         self._link_off_until = 0.0  # (monotonic) no link before this: it didn't come up, the calls go as before
         self._socket_factory = None  # (tests)
 
@@ -703,8 +704,17 @@ class Link:
             self.keep_link(False)
 
     def _link_waiting(self) -> None:
-        """The helper says viewers did something: taken on the next round (look() runs every few seconds)."""
+        """The helper says viewers did something (UI thread): taken right away (user 2026-12-26: "the delay for
+        throw anyway for it to be instant or faster"; it used to wait for the next 5 s tick, then one more for the
+        act to play)."""
         self._waiting = True
+        self._soon()
+
+    def _soon(self) -> None:
+        """A look() as soon as the UI thread is free (any thread)."""
+        link = self.link
+        if link is not None and self.look_now is not None:
+            link.soon()
 
     def _link_post(self, path: str, body: Any, into: list | None = None) -> bool:
         """A post over the link, if it's up (any thread): True when it goes that way. With `into`, it's kept there
@@ -1066,6 +1076,7 @@ class Link:
                         with self._acts_lock:
                             self.acts.extend(acts)
                             del self.acts[:-300]
+                        self._soon()  # played now, not at the next tick
             if linked and self.link is not None:
                 self.link.post(linked)
             self.status = "connected" if not self._missing - {"/v1/setup", "/v1/share"} else \
@@ -1085,6 +1096,8 @@ class Link:
             self._sent_nothing()
         finally:
             self._busy.release()
+            if self._waiting:  # more came in while this round ran
+                self._soon()
 
 
     @staticmethod
@@ -1190,6 +1203,7 @@ class LinkSocket:
 
         class _Relay(QObject):
             out = Signal(str)
+            soon = Signal()
 
         self.owner = owner
         self._factory = factory
@@ -1202,10 +1216,21 @@ class LinkSocket:
         self._heard_at = 0.0
         self._relay = _Relay()
         self._relay.out.connect(self._send_text)  # queued when emitted from another thread
+        from PySide6.QtCore import Qt
+
+        self._relay.soon.connect(self._look, Qt.ConnectionType.QueuedConnection)  # never inside the socket's own call
         self._retry = QTimer(singleShot=True)
         self._retry.timeout.connect(self._open)
         self._ping = QTimer(interval=LINK_PING_S * 1000)
         self._ping.timeout.connect(self._send_ping)
+
+    def soon(self) -> None:
+        self._relay.soon.emit()
+
+    def _look(self) -> None:
+        look = self.owner.look_now
+        if look is not None:
+            look()
 
     def start(self) -> None:
         self._wanted = True
@@ -1370,9 +1395,11 @@ def live_parts(found: dict[str, dict]) -> dict:
     if "critter_catch" in found and (c := _loaded("critter_catch")) is not None:
         settings = {**c.CritterCatchSource.defaults, **found["critter_catch"]}
         if settings.get("extension_button", True) and (view := c.extension_view(now_mono, now_wall, settings)) is not None:
+            if isinstance(view.get("shop"), dict):
+                view = {**view, "shop": _shop_short(view["shop"])}
             out["catch"] = view
         elif settings.get("extension_button", True) and (shop := c.extension_shop(settings)):
-            out["shop"] = shop  # no critter out: the Basket shop card still shows (bag, prices, Bits packs)
+            out["shop"] = _shop_short(shop)  # no critter out: the Basket shop card still shows (bag, prices, Bits packs)
     if "word_bloom" in found and (w := _loaded("word_bloom")) is not None:
         out["bloom"] = w.extension_view(now_mono, now_wall)
     if "acorn_toss" in found and (a := _loaded("acorn_toss")) is not None:
@@ -1603,6 +1630,12 @@ def _on_and_bot(found: dict[str, dict]) -> tuple[set[str], dict | None]:
     return on, bot
 
 
+def _shop_short(shop: dict) -> dict:
+    """The Basket shop as the panel needs it: the snapshot holds 4 KB for everything, so the long list of items with
+    what each does (the phone app's) stays out."""
+    return {key: shop[key] for key in ("open", "prices", "packs", "names", "baskets") if key in shop}
+
+
 def _safe_look(api) -> None:
     try:
         look(api)
@@ -1617,3 +1650,4 @@ def start() -> None:
     """The main window, once: look() every 5 s (nothing is read or sent until paired; what viewers see, only while live)."""
     if _TIMER[0] is None:
         _TIMER[0] = community.every(int(SNAPSHOT_EVERY_S * 1000), _safe_look)
+        LINK.look_now = lambda: _safe_look(community.window_api())

@@ -17,6 +17,24 @@ class_name = "Channel"
 name = "PAIRING"
 class_name = "Pairing"
 
+# Streamers who share with the companion app (one for everyone), so a phone can find one by name
+[[durable_objects.bindings]]
+name = "DIRECTORY"
+class_name = "Directory"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Channel", "Pairing"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Directory"]
+
+# The companion app: at most 10 new rooms and 10 searches a minute from one address
+[[ratelimits]]
+name = "ROOM_LIMITER"
+namespace_id = "4462"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60

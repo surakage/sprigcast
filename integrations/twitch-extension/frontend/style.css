@@ -638,3 +638,7 @@ body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
 .throw-now { padding: 2px 12px 0; }
 .throw-now .primary.gold, .throw-now .bits-button { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .throw-now .mark::before { content: "◆ "; font-size: 10px; }
+/* (user 2026-12-26: tabs "blocked and it wont scroll") a row of sub-tabs too long for the panel goes onto a second
+   line: every tab can be reached with a mouse, nothing slides out of sight */
+.subtabs { flex-wrap: wrap; overflow-x: visible; row-gap: 4px; }
+.subtabs.more-left, .subtabs.more-right, .subtabs.more-left.more-right { -webkit-mask-image: none; mask-image: none; }
