@@ -13,6 +13,7 @@ from PySide6.QtGui import QIcon, QTransform
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, theme
+from sprigcast.app.menu_look import line_mark
 from sprigcast.core.lang import tr, tt
 
 
@@ -250,7 +251,7 @@ class PartCard(QFrame):
         row.setContentsMargins(2, 8, 2, 8)
         row.setSpacing(12)
         self.tile = QLabel()
-        self.tile.setPixmap(icons.tile_icon(part.icon, size=28).pixmap(QSize(28, 28)))
+        line_mark(self.tile, part.icon, 22)  # (user 12-26) plain line icons
         self.tile.setFixedSize(28, 28)
         words = QVBoxLayout()
         words.setSpacing(0)
@@ -359,7 +360,7 @@ class PartCell(QFrame):
         row.setContentsMargins(16, 0, 12, 0)
         row.setSpacing(10)
         tile = QLabel(bar)
-        tile.setPixmap(icons.tile_icon(part.icon, size=26).pixmap(QSize(26, 26)))
+        line_mark(tile, part.icon, 22)
         tile.setFixedSize(26, 26)
         self.name = QLabel(tt(part.name), bar)
         self.name.setObjectName("cellName")
@@ -471,7 +472,7 @@ class ComputerBar(QFrame):
         row.setContentsMargins(16, 0, 12, 0)
         row.setSpacing(10)
         tile = QLabel(bar)
-        tile.setPixmap(icons.tile_icon("health", size=26).pixmap(QSize(26, 26)))  # (Petal big-setup) this computer's health
+        line_mark(tile, "health", 22)  # (Petal big-setup) this computer's health
         tile.setFixedSize(26, 26)
         name = QLabel(tt("This Computer"), bar)
         name.setObjectName("cellName")

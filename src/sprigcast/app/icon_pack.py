@@ -238,13 +238,23 @@ APP_NAMES = {"menu": "menu", "search": "search", "gear": "gear", "record": "reco
              "filters": "funnel", "bug": "bug", "bulb": "bulb", "info": "info", "thirds": "thirds"}
 
 
+# (Petal 12-26) drawings whose line look is a filled shape: in outline mode a single stroke at the same weight, not a
+# double outline of the shape
+OUTLINE_PATHS = {"type": '<path T_ d="M5.5 7.6V5h13v2.6M12 5v14M9.2 19h5.6"/>'}
+
+
 def svg(name: str, mode: str, colour: str = "#ffffff", edge: str = "#000000", bold: bool = False) -> bytes:
-    """The SVG of pack icon `name`: mode "line" in `colour`, or "tile" (white body, `edge` lines)."""
-    body = PATHS[name]
+    """The SVG of pack icon `name`: mode "line" in `colour`, "outline" (the line drawing with no tinted or solid
+    body: menu rows, user 12-26), or "tile" (white body, `edge` lines)."""
+    body = OUTLINE_PATHS.get(name, PATHS[name]) if mode == "outline" else PATHS[name]
     if mode == "tile":
         stroke, width = edge, ("2.0" if bold else "1.7")  # bold: the leaf tiles' darker, firmer outline
         t = f'fill="#ffffff" stroke="{edge}" stroke-width="{"1.7" if bold else "1.3"}"'
         s = f'fill="{edge}" stroke="none"'
+    elif mode == "outline":  # (Petal 12-26) one weight: every part is a plain stroke
+        stroke, width = colour, "1.6"
+        t = f'fill="none" stroke="{colour}"'
+        s = f'fill="none" stroke="{colour}" stroke-width="1.4"'
     else:
         stroke, width = colour, "1.8"
         t = f'fill="{colour}" fill-opacity="0.2" stroke="{colour}"'
