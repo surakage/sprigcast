@@ -9149,5 +9149,7 @@
  "Viewers buy bait with {unit} and change the whole pond with Bits": "Les spectateurs achètent des appâts avec des {unit} et changent tout l'étang avec des Bits",
  "Viewers find you by name in the phone app. While it's on, their critters, points and Baskets are shared with it, and so are YouTube and Kick viewers'. Bits stay on Twitch.": "Les spectateurs vous trouvent par votre nom dans l'appli téléphone. Tant que c'est activé, leurs critters, points et Paniers y sont partagés, ainsi que ceux des spectateurs YouTube et Kick. Les Bits restent sur Twitch.",
  "Viewers guess the word on stream": "Les spectateurs devinent le mot en stream",
- "Viewers throw a Basket at the critter that's out": "Les spectateurs lancent un Panier sur le critter présent"
+ "Viewers throw a Basket at the critter that's out": "Les spectateurs lancent un Panier sur le critter présent",
+ "Volume in dB: type a level, then press Enter": "Volume en dB : tapez un niveau, puis appuyez sur Entrée",
+ "Answers go to each viewer's own chat (YouTube and Kick too), and a !battle typed as it opens counts.": "Les réponses vont dans le chat de chaque spectateur (YouTube et Kick aussi), et un !battle tapé dès l'ouverture compte."
 }
