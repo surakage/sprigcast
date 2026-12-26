@@ -65,6 +65,7 @@ class _CameraTabState extends State<CameraTab> {
   void initState() {
     super.initState();
     slot.addListener(_changed);
+    widget.model.addListener(_airMoved);
     _checkWifi();
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkLeaf());
   }
@@ -123,6 +124,7 @@ class _CameraTabState extends State<CameraTab> {
   void dispose() {
     // the sender stays with the slot: turning the phone or picking another tab never stops a share
     slot.removeListener(_changed);
+    widget.model.removeListener(_airMoved);
     _clock?.cancel();
     pin.dispose();
     super.dispose();
@@ -274,6 +276,8 @@ class _CameraTabState extends State<CameraTab> {
               ),
             ),
             if (!sending && leafHere == false) ?_leafFix(),
+            // (a warning with no button under it keeps the same room above the bottom edge)
+            if (_offAir != null && !(!sending && leafHere == false)) SizedBox(height: small(context) ? 6 : 10),
             if (!screen && !pcHere)
               _AwayRow(
                 model: widget.model,
@@ -713,11 +717,45 @@ class _CameraTabState extends State<CameraTab> {
   /// doesn't show (Hawthorn, 2026-12-26: a leaf added to "SprigCast Tour" said Live while nothing showed it). Null when
   /// it is on air, or isn't known.
   String? get _offAir {
+    _airMoved();
+    if (!_airFresh) return null;
     final code = link?.url.pathSegments.lastOrNull ?? '';
     final name = widget.model.leafBlooms[code] ?? '';
     if (name.isEmpty) return null;
     final bloom = widget.model.blooms.where((b) => b.name == name).firstOrNull;
     return bloom != null && bloom.onAir.isEmpty ? name : null;
+  }
+
+  String? _air;
+  bool _airFresh = false;
+
+  /// The blooms on air changed since SprigCast last said where the leaf is: ask again, and warn about nothing until
+  /// it answers (a leaf in two blooms is listed under the one on air: Hawthorn, 2026-12-26).
+  void _airMoved() {
+    final air = [
+      for (final b in widget.model.blooms)
+        if (b.onAir.isNotEmpty) b.name,
+    ].join('\n');
+    if (air == _air) return;
+    _air = air;
+    _airFresh = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_readWhere());
+    });
+  }
+
+  /// Asks SprigCast where the leaf is now (phone.cameras names its bloom, one on air first).
+  Future<void> _readWhere() async {
+    final asked = _air;
+    final m = widget.model;
+    if (m.features.contains('phone.cameras') && m.link == Link.connected && link != null) {
+      try {
+        await _leaves();
+      } on ApiError catch (_) {
+        return; // (not known: no warning)
+      }
+    }
+    if (mounted && asked == _air) setState(() => _airFresh = true);
   }
 
   /// Start with no leaf for this phone in the open garden: look once more (it may be open again), and only start

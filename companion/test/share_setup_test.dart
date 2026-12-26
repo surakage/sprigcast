@@ -206,6 +206,35 @@ void main() {
       expect(tester.widget<Text>(find.byKey(const Key('shareNote'))).data, t("{0} isn't on air right now.", ['BRB']));
       expect(tester.takeException(), isNull);
       await _shot(tester, 'share-off-air-$lang');
+
+      // a leaf in two blooms: SprigCast names the one on air, and switching blooms asks again before any warning
+      void onAir(String name) => pc.answers['blooms.list'] = {
+        'blooms': [
+          for (final b in ((pc.answers['blooms.list'] as Map)['blooms'] as List).cast<Map>())
+            {
+              ...b,
+              'onAir': b['name'] == name ? ['horizontal', 'vertical'] : [],
+            },
+        ],
+      };
+      onAir('Gaming With Friends Late Night');
+      pc.answers['phone.cameras'] = {
+        'cameras': [leaf('c9', 'Gaming With Friends Late Night')],
+      };
+      model.loadBlooms().ignore();
+      await _settle(tester);
+      await _show(tester, model, CameraTab(key: const Key('f'), model: model), size);
+      await _settle(tester);
+      expect(tester.widget<Text>(find.byKey(const Key('shareNote'))).data, t('Tap To Send To Your PC'));
+      final before = pc.got.where((m) => m['do'] == 'phone.cameras').length;
+      onAir('BRB');
+      pc.answers['phone.cameras'] = {
+        'cameras': [leaf('c9', 'BRB')],
+      };
+      model.loadBlooms().ignore();
+      await _settle(tester);
+      expect(pc.got.where((m) => m['do'] == 'phone.cameras').length, greaterThan(before));
+      expect(tester.widget<Text>(find.byKey(const Key('shareNote'))).data, t('Tap To Send To Your PC'));
       await _end(tester, model);
     });
   }
