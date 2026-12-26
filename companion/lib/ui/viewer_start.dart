@@ -196,74 +196,82 @@ class _ViewerSignInState extends State<ViewerSignIn> {
                 ),
               ),
               Expanded(
-                child: EvenPage(
-                  spread: MainAxisAlignment.spaceEvenly,
-                  bottom: Text(
-                    '${t('SprigCast only reads your name. It never posts for you.')}\n'
-                    '${t('No stream controls here, and no list of other viewers.')}',
-                    textAlign: TextAlign.center,
-                    style: quietWords(),
-                  ),
-                  children: [
-                    CritterArt(
-                      critterGuide,
-                      1,
-                      tight ? 90 : (MediaQuery.sizeOf(context).height * 0.25).clamp(120, 260),
-                    ),
-                    Column(
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    // the sign-in rows and Try A Demo always show without scrolling: the picture gives way first, then
+                    // the notes on the smallest screens (a flip phone's cover)
+                    final cover = box.maxHeight < 440;
+                    final art = cover ? 0.0 : (box.maxHeight - (tight ? 430 : 480)).clamp(0.0, 260.0);
+                    return EvenPage(
+                      spread: MainAxisAlignment.spaceEvenly,
+                      bottom: cover
+                          ? null
+                          : Text(
+                              '${t('SprigCast only reads your name. It never posts for you.')}\n'
+                              '${t('No stream controls here, and no list of other viewers.')}',
+                              textAlign: TextAlign.center,
+                              style: quietWords(),
+                            ),
                       children: [
-                        Text(
-                          t('Sign In To See Your Critters'),
-                          textAlign: TextAlign.center,
-                          style: strongWords(tight ? 20 : 24),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          t('Use the account you chat with. Your partner and catches follow that name.'),
-                          textAlign: TextAlign.center,
-                          style: quietWords(15),
-                        ),
-                      ],
-                    ),
-                    if (_said != null)
-                      Text(
-                        _said!,
-                        textAlign: TextAlign.center,
-                        style: quietWords(15).copyWith(color: Canopy.warn),
-                      ),
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Group(
-                          label: t('Sign In With'),
-                          keep: true,
-                          child: ListCard(
-                            children: [
-                              for (final (id, name) in viewerPlaces)
-                                KitRow(
-                                  key: Key('watch-$id'),
-                                  leading: PlaceLogo(id, size: tight ? 32 : 38),
-                                  title: name,
-                                  trailing: SmallButton(
-                                    key: Key('watchSignIn-$id'),
-                                    label: _going == id ? t('Cancel') : t('Sign In'),
-                                    job: _going == id ? null : Canopy.save,
-                                    onTap: _going == null || _going == id ? () => _tap(id) : null,
-                                  ),
-                                ),
+                        if (art >= 64) CritterArt(critterGuide, 1, art),
+                        Column(
+                          children: [
+                            Text(
+                              t('Sign In To See Your Critters'),
+                              textAlign: TextAlign.center,
+                              style: strongWords(tight ? 20 : 24),
+                            ),
+                            if (!cover) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                t('Use the account you chat with. Your partner and catches follow that name.'),
+                                textAlign: TextAlign.center,
+                                style: quietWords(15),
+                              ),
                             ],
-                          ),
+                          ],
                         ),
-                        SizedBox(height: tight ? 6 : 10),
-                        SmallButton(
-                          key: const Key('watchDemo'),
-                          label: t('Try A Demo'),
-                          icon: Icons.play_circle_outline_rounded,
-                          onTap: _going == null ? widget.viewer.startDemo : null,
+                        if (_said != null)
+                          Text(
+                            _said!,
+                            textAlign: TextAlign.center,
+                            style: quietWords(15).copyWith(color: Canopy.warn),
+                          ),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Group(
+                              label: t('Sign In With'),
+                              keep: true,
+                              child: ListCard(
+                                children: [
+                                  for (final (id, name) in viewerPlaces)
+                                    KitRow(
+                                      key: Key('watch-$id'),
+                                      leading: PlaceLogo(id, size: tight ? 32 : 38),
+                                      title: name,
+                                      trailing: SmallButton(
+                                        key: Key('watchSignIn-$id'),
+                                        label: _going == id ? t('Cancel') : t('Sign In'),
+                                        job: _going == id ? null : Canopy.save,
+                                        onTap: _going == null || _going == id ? () => _tap(id) : null,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            SizedBox(height: tight ? 6 : 10),
+                            SmallButton(
+                              key: const Key('watchDemo'),
+                              label: t('Try A Demo'),
+                              icon: Icons.play_circle_outline_rounded,
+                              onTap: _going == null ? widget.viewer.startDemo : null,
+                            ),
+                          ],
                         ),
                       ],
-                    ),
-                  ],
+                    );
+                  },
                 ),
               ),
             ],
