@@ -134,7 +134,7 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
 PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done"),
                                             "chat_walkers": ("jump", "wave", "dance", "sleep", "cheer", "run", "guard",
                                                              "dodge", "punch", "wins", "champions", "starter", "critter", "moves",
-                                                             "swap", "critters"),
+                                                             "swap", "team", "critters"),
                                             "critter_catch": ("critters", "starter", "baskets", "heal"),
                                             "video_requests": ("skip",), "tier_vote": ("tier",),
                                             "picture_peek": ("peek",), "letter_race": ("letters", "nope"),

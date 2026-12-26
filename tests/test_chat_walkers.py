@@ -1027,6 +1027,22 @@ def test_swap_changes_the_moves_a_fight_and_the_moves_line_use(cw):
     assert len(cw.said) == before and partners.moves_of("twitch:1", 2, 22)[0] == "Scratch"
 
 
+def test_team_chooses_who_fights_and_the_lead_walks(cw, monkeypatch):
+    from sprigcast import partners
+
+    monkeypatch.setattr(partners, "_TEAMED", {})
+    crowd, s = cw.Crowd(), settings(cw, starters=True)
+    partners.PARTNERS.choose_starter("twitch:1", "Fern", 1)
+    partners.PARTNERS.give("twitch:1", "Fern", 7, False, 9)
+    cw.heard(crowd, "twitch:1", "Fern", "hello", 0.0, s, random.Random(1))
+    assert crowd.walkers["twitch:1"].num == 1
+    assert cw.heard(crowd, "twitch:1", "Fern", "!team puddlepip, moplet", 60.0, s, random.Random(1)) == "team"
+    assert cw.said[-1] == "Fern: Your team is ready. Puddlepip leads!"
+    assert crowd.walkers["twitch:1"].num == 7
+    assert cw.heard(crowd, "twitch:1", "Fern", "!team", 61.0, s, random.Random(1)) == "team"
+    assert cw.said[-1].startswith("Fern's team: Puddlepip Lv 9, Moplet Lv 5. Puddlepip leads.")
+
+
 def test_critters_links_the_guide_without_a_walker(cw, monkeypatch):
     from sprigcast import chat_bot, partners
 

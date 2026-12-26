@@ -13,6 +13,8 @@ With Starter Critters off, a new chatter gets a Common critter of their own (the
     !starter Moplet       pick your starter (once); !starter alone lists the three
     !critter              your partner, its level and how far it is from growing
     !swap                 the moves it has learned; !swap 1 Vine Whip puts one in place of move 1
+    !team                 your team of three for team battles; !team Moplet, Cinderpup, Foghare chooses it (the first
+                          one leads, and walks with you)
     !critters [name]      the critter guide on the website, or that critter's page in it
     !jump                 a hop
     !wave, !dance, !sleep a wave, a dance with a spin, a nap
@@ -86,7 +88,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 86, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 87, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -636,6 +638,19 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
         if asked or answer:  # the swap itself always happens; only the reply waits
             line = partners.swap_line(key, name, " ".join(words[1:]))
             if answer:
+                _WINS_ASKED[mark] = now
+                _say(settings, line)
+        return command
+    if command == "team" and settings.get("starters", True):  # (user 2026-12-26) the three that fight in team battles
+        asked = len(words) > 1
+        mark = f"teamed:{key}" if asked else f"team:{key}"
+        answer = (settings.get("chat_replies", True) and now - _WINS_ASKED.get(mark, -1e9) >= (
+            SWAP_SAY_S if asked else walker_arena.WINS_SAY_S))
+        if asked or answer:  # the team itself is always set; only the reply waits
+            line = partners.team_line(key, name, " ".join(words[1:]))
+            if asked:
+                crowd.follow_partners(settings, now)  # the lead walks with them
+            if answer and line:
                 _WINS_ASKED[mark] = now
                 _say(settings, line)
         return command

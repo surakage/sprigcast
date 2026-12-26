@@ -254,6 +254,9 @@ class KeySignIn {
       return got;
     } catch (e) {
       PhoneLog.add('sign-in: $place ended: $e');
+      // iPhone: the place's page would stay up over the words that say why (Twitch's did). Here, not where the work
+      // ends: that can come later than the next try, and would close the next try's page
+      await closeInApp();
       rethrow;
     } finally {
       await _keepAwake(false, name);
