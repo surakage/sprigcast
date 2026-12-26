@@ -319,7 +319,7 @@ def shop_command(words: list[str], name: str, key: str, settings: dict[str, Any]
     _have, gift = bag(key, name)
     lead = community.words(BAG_GIFT, name=name, count=STARTER_BASKETS) if gift else ""
     sub = words[0].lower() if words else ""
-    prices = ", ".join(f"{row['name']} {row['points']}" for row in critter_items.ITEMS)
+    prices = ", ".join(f"{row['name']} {row['points']}" for row in critter_items.sold())
     listing = community.words(BAG_SHOP, name=name, word=SHOP_WORD, points=chat_bot.points_of(key), prices=prices)
     if sub in ("shop", "prices", "store"):
         return lead + listing
@@ -329,7 +329,7 @@ def shop_command(words: list[str], name: str, key: str, settings: dict[str, Any]
         if rest and rest[-1].isdigit():
             count, rest = max(1, min(BUY_MOST, int(rest[-1]))), rest[:-1]
         row = critter_items.find(" ".join(rest) or "basket")
-        if row is None:
+        if row is None or row not in critter_items.sold():
             return lead + listing
         cost = row["points"] * count
         if not chat_bot.spend(key, cost):

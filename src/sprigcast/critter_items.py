@@ -66,6 +66,18 @@ def item(item_id: str) -> dict[str, Any] | None:
     return next((row for row in ITEMS if row["id"] == item_id), None)
 
 
+def sold() -> list[dict[str, Any]]:
+    """The items on sale now, in the order to show. A remedy is only sold once the battle data has status effects
+    for it to cure (nobody pays for something that does nothing yet)."""
+    from sprigcast import critter_battle
+
+    try:
+        effects = bool(critter_battle.effects())
+    except Exception:  # noqa: BLE001 (no effects in this build)
+        effects = False
+    return [row for row in ITEMS if effects or row["kind"] != "cure"]
+
+
 def find(words: str) -> dict[str, Any] | None:
     """An item by what a viewer typed: its id, its name, or the first word of its name."""
     said = " ".join(str(words or "").lower().split())
@@ -117,7 +129,7 @@ def take(key: str, item_id: str) -> bool:
 def shop(is_open: bool = True) -> dict[str, Any]:
     """For a page: {"open", "items": [{"id", "name", "kind", "does", "points"}]} in the order to show."""
     return {"open": bool(is_open),
-            "items": [{k: row[k] for k in ("id", "name", "kind", "does", "points")} for row in ITEMS]}
+            "items": [{k: row[k] for k in ("id", "name", "kind", "does", "points")} for row in sold()]}
 
 
 # Health ------------------------------------------------------------------------------------------------------------
