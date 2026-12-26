@@ -418,6 +418,21 @@ def test_a_team_that_cannot_be_changes_nothing(tmp_path, monkeypatch):
                for t in (partners.TEAM_SET, partners.TEAM_NOT_YOURS, partners.TEAM_TWICE, partners.TEAM_NONE)) <= 60
 
 
+def test_a_team_can_use_everything_in_the_field_journal(tmp_path, monkeypatch):
+    """The Team card offers what the Field Journal has: a form that grew is still in there, but not theirs any more."""
+    p = with_team(tmp_path, monkeypatch)
+
+    def broken(*_a):
+        raise ValueError("no journal")
+
+    monkeypatch.setattr(partners, "IN_JOURNAL", {
+        "broken": broken, "walkers": lambda key, num, glimmer: 14 if (key, num, glimmer) == ("twitch:1", 4, False) else None})
+    assert partners.set_team("twitch:1", [(4, False), (5, False)]) == f"You don't have {partners.name_of(5)} yet."
+    assert not p.owns("twitch:1", 4)  # all of it or nothing
+    assert partners.set_team("twitch:1", [(1, False), (4, False)]) == "Your team is ready. Moplet leads!"
+    assert partners.team_of("twitch:1")[:2] == [(1, False, 5), (4, False, 14)]
+
+
 def test_a_team_in_chat(tmp_path, monkeypatch):
     p = with_team(tmp_path, monkeypatch)
     shown = partners.team_line("twitch:1", "Fern")
