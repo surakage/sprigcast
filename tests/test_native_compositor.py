@@ -422,6 +422,44 @@ def test_a_resting_picture_leaves_the_card_and_comes_back_the_same(keep):
 
 
 @needs_engine
+def test_a_sprig_nothing_shows_gives_back_its_picture_and_comes_back_the_same(monkeypatch):
+    """24 sprigs' pictures, 8 MB each, stayed on the PC's card long after their bloom left (0.7 test build 4). One
+    on the canvas, or inside one that is, stays; the others go after a while and are drawn again when shown."""
+    monkeypatch.setenv("SPRIGCAST_SPRIGS_KEPT_S", "1")
+    art = np.full((90, 160, 4), (200, 60, 40, 255), np.uint8)
+    items = [SceneItem(source="a", x=20, y=30, align="top_left"), SceneItem(source="a", x=300, y=200, align="top_left")]
+    sprig = Scene(id="s", name="s", canvas="h", items=items)
+    shows = Scene(id="b", name="b", canvas="h", items=[SceneItem(source="p", x=40, y=20, scale=0.5, align="top_left")])
+    other = Scene(id="o", name="o", canvas="h", items=[SceneItem(source="a", align="top_left")])
+    draws = [native_snapshot.SceneDraw(k.id, k, (640, 360)) for k in (sprig, shows, other)]
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        def note_until(words, seconds):
+            deadline = time.monotonic() + seconds
+            while words not in (note := eng.memory_note()) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert words in note, note
+
+        eng.upload("a", art, keep=True)
+        native_snapshot.hand_over(eng, native_snapshot.build(draws, {}, {("p", "b"): "s"}), native_snapshot.Resources())
+        eng.set_canvas(0, 640, 360)
+        eng.show(0, "b")
+        want = eng.read_bgra(0)
+        assert any(want)
+        note_until("sprigs 1 MB", 5)
+        until = time.monotonic() + 2.5
+        while time.monotonic() < until:  # drawn on the canvas: it stays, though nothing in it changes
+            assert eng.read_bgra(0) == want
+            time.sleep(0.1)
+        assert "sprigs 1 MB" in eng.memory_note()
+        eng.show(0, "o")
+        assert eng.read_bgra(0) != want
+        note_until("sprigs 0 MB", 25)  # Windows looks every 10 s
+        eng.show(0, "b")
+        assert eng.read_bgra(0) == want
+        assert eng.stats()["rebuilds"] == 0
+
+
+@needs_engine
 def test_a_resting_list_lets_go_of_its_drawing_and_comes_back_the_same():
     """A plugin drawn from a list (core/drawn.py): its drawing goes, the pictures in it stay."""
     art = np.full((40, 60, 4), (200, 60, 40, 255), np.uint8)
