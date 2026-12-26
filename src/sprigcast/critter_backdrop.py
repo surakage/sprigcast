@@ -1,20 +1,29 @@
 """The place behind a critter battle, which follows the season and the time of day (user 2026-12-26: "also make the
-background follow the season and time of day").
+background follow the season and time of day"; "is it possible to add life to these or 3D render it while still
+keeping it lightweight?").
 
 The streamer's own clock and date pick it: winter, spring, summer or fall (the same months as Pond Cast, flipped
 south of the equator) and dawn, day, dusk or night. Each look is a sky, a far range of hills, a near ridge with a
 few trees, the ground and two soft spots where the critters stand. Winter has snow, spring blossom, summer long
 grass and fall red leaves; the sun climbs and sets, the moon and stars come out at night.
 
-It is one still picture: picture() paints it once and keeps it, and its key only changes when the season, the time
-of day or the size does, so a game hands it to the engine as a piece that is never redrawn between turns. Plain
-QPainter shapes, no files loaded; the same (size, season, time of day) always gives the same picture.
+The field itself is rendered ahead of time in Blender from Poly Haven's CC0 trees, grass and skies
+(tools/critter_art/battle_scenes.py, one small webp per look in store/assets/battle_fields); if a picture is missing it
+is painted here with plain QPainter shapes instead. It is one still picture: picture() makes it once and keeps it, and
+its key only changes when the season, the time of day or the size does, so a game hands it to the engine as a piece
+that is never redrawn between turns.
+
+life() is what moves on top: snow in winter, petals in spring, motes of light by day in summer, red and gold leaves in
+fall, fireflies on spring and summer nights. A few dozen tiny pictures (life_pieces() gives them as engine pieces,
+each kind and size painted once), so it costs next to nothing.
 """
 from __future__ import annotations
 
 import datetime as _dt
+import math
 import random
 from functools import lru_cache
+from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QRadialGradient
@@ -25,6 +34,7 @@ TIMES = ("dawn", "day", "dusk", "night")
 STARTS = (("dawn", 5), ("day", 8), ("dusk", 17), ("night", 20))
 HORIZON, GROUND = 0.58, 0.75  # where the far hills meet the ground, and the line the critters stand on
 STANDS = (0.276, 0.724)  # left and right critter, as a share of the width (the battle overlay's layout)
+FIELDS = Path(__file__).resolve().parent / "store" / "assets" / "battle_fields"  # <season>-<time>.webp
 KEEP = 8  # pictures kept (two sizes of each of the last few looks is plenty)
 
 # Sky top, sky low, sun or moon, light on the land (multiplied in), stars shown
@@ -72,7 +82,8 @@ def key(width: int, height: int, look: tuple[str, str]) -> str:
 def picture(width: int, height: int, look: tuple[str, str] | None = None) -> tuple[str, QImage]:
     """(key, picture) of the backdrop at this size, for now or for a given (season, time of day)."""
     look = _checked(look or when())
-    return key(width, height, look), _painted(max(1, int(width)), max(1, int(height)), *look)
+    w, h = max(1, int(width)), max(1, int(height))
+    return key(w, h, look), _rendered(w, h, *look) or _painted(w, h, *look)
 
 
 def draw(p: QPainter, rect: QRectF, look: tuple[str, str] | None = None) -> None:
@@ -128,6 +139,16 @@ def _tree(p: QPainter, x: float, base: float, size: float, season: str, light, r
     for _ in range(bits):
         p.drawEllipse(QPointF(x + size * (rng.random() - 0.5) * 0.6, base - size * (0.5 + rng.random() * 0.45)),
                       size * 0.035, size * 0.035)
+
+
+@lru_cache(maxsize=KEEP)
+def _rendered(w: int, h: int, season: str, part: str) -> QImage | None:
+    """The Blender field for this look at this size, or None when its picture isn't there."""
+    image = QImage(str(FIELDS / f"{season}-{part}.webp"))
+    if image.isNull():
+        return None
+    image = image.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    return image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
 
 
 @lru_cache(maxsize=KEEP)
@@ -202,3 +223,108 @@ def _painted(w: int, h: int, season: str, part: str) -> QImage:
         p.fillRect(QRectF(0, 0, w, h), QColor(20, 30, 80, 50))
     p.end()
     return image
+
+
+# What moves on top ------------------------------------------------------------------------------------------------
+# kind, how many, falls (share of the height a second; below 0 rises), sway (share of the width), its colours
+LIFE = {
+    "snow": (80, 0.09, 0.012, ("#ffffff", "#e8f2ff")),
+    "petal": (22, 0.06, 0.03, ("#ffc2dc", "#ff9ec7", "#ffe1ee")),
+    "mote": (16, -0.018, 0.02, ("#fff4c2", "#ffe9a0")),
+    "leaf": (18, 0.07, 0.035, ("#e8743a", "#d9692e", "#f2b13c", "#b8452a")),
+    "firefly": (16, -0.008, 0.03, ("#f4ff9a",)),
+}
+TURNS = 8  # a petal or leaf is drawn turned to one of this many angles
+GLOWS = 4  # a firefly is drawn at one of this many brightnesses
+LIFE_FPS = 15  # how often a game needs to move them (smooth enough for things drifting slowly)
+
+
+def life_kind(look: tuple[str, str] | None = None) -> str:
+    """What moves on top of this look: "snow", "petal", "mote", "leaf", "firefly" or "" for nothing."""
+    season, part = _checked(look or when())
+    if season == "winter":
+        return "snow"
+    if season == "fall":
+        return "leaf"
+    if part == "night":
+        return "firefly"
+    return "petal" if season == "spring" else "mote"
+
+
+def life_pieces(width: int, height: int, look: tuple[str, str] | None = None,
+                t: float = 0.0) -> list[tuple[str, QImage, float, float]]:
+    """The moving bits at time t (seconds): (key, picture, x, y) for each, top left corner, in the backdrop's dots.
+    Each kind, size and angle is painted once and kept, so a game hands these to the engine as small pieces."""
+    look = _checked(look or when())
+    kind = life_kind(look)
+    if not kind:
+        return []
+    count, fall, sway, colours = LIFE[kind]
+    night = look[1] == "night"
+    rng = random.Random(f"life:{look[0]}:{look[1]}")
+    out = []
+    for i in range(count):
+        x0, y0, speed, phase = rng.random(), rng.random(), 0.6 + 0.8 * rng.random(), rng.random() * math.tau
+        size = 0 if rng.random() < 0.5 else 1 if rng.random() < 0.7 else 2
+        colour = colours[i % len(colours)]
+        span = 1.1 if kind != "firefly" else 0.42  # fireflies stay low, over the grass
+        top = -0.05 if kind != "firefly" else GROUND - 0.36
+        y = top + ((y0 + fall * speed * t) % 1.0) * span
+        x = (x0 + sway * math.sin(phase + t * (0.6 + 0.5 * speed))) % 1.0
+        turn = int((phase + t * speed * 1.7) / math.tau * TURNS) % TURNS if kind in ("petal", "leaf") else 0
+        glow = int((math.sin(phase + t * 2.2 * speed) * 0.5 + 0.5) * (GLOWS - 0.01)) if kind == "firefly" else 0
+        name, image = _bit(kind, size, colour, turn, glow, night, max(1, int(height)))
+        out.append((name, image, x * width - image.width() / 2, y * height - image.height() / 2))
+    return out
+
+
+def life(p: QPainter, rect: QRectF, look: tuple[str, str] | None = None, t: float = 0.0) -> None:
+    """Draw the moving bits at time t over a backdrop drawn in rect."""
+    for _name, image, x, y in life_pieces(round(rect.width()), round(rect.height()), look, t):
+        p.drawImage(QPointF(rect.x() + x, rect.y() + y), image)
+
+
+@lru_cache(maxsize=96)
+def _bit(kind: str, size: int, colour: str, turn: int, glow: int, night: bool, h: int) -> tuple[str, QImage]:
+    r = h * (0.004, 0.0065, 0.009)[size] * (3.2 if kind in ("petal", "leaf") else 1.5 if kind == "snow" else 1.0)
+    edge = math.ceil(r * (4 if kind == "firefly" else 1.6)) * 2 + 2
+    image = QImage(edge, edge, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.translate(edge / 2, edge / 2)
+    c = QColor(colour)
+    if night and kind != "firefly":
+        c = QColor(c.red() * 150 // 255, c.green() * 160 // 255, c.blue() * 210 // 255)
+    if kind in ("snow", "mote"):
+        soft = QRadialGradient(QPointF(0, 0), r * 1.5)
+        soft.setColorAt(0, QColor(c.red(), c.green(), c.blue(), 240 if kind == "snow" else 200))
+        soft.setColorAt(0.55, QColor(c.red(), c.green(), c.blue(), 170 if kind == "snow" else 90))
+        soft.setColorAt(1, QColor(c.red(), c.green(), c.blue(), 0))
+        p.setBrush(soft)
+        p.drawEllipse(QPointF(0, 0), r * 1.5, r * 1.5)
+    elif kind == "firefly":
+        k = (0.25, 0.5, 0.75, 1.0)[glow]
+        halo = QRadialGradient(QPointF(0, 0), r * 4)
+        halo.setColorAt(0, QColor(c.red(), c.green(), c.blue(), int(150 * k)))
+        halo.setColorAt(1, QColor(c.red(), c.green(), c.blue(), 0))
+        p.setBrush(halo)
+        p.drawEllipse(QPointF(0, 0), r * 4, r * 4)
+        p.setBrush(QColor(255, 255, 230, int(120 + 135 * k)))
+        p.drawEllipse(QPointF(0, 0), r * 0.8, r * 0.8)
+    else:  # a petal or a leaf, turned, with a lighter middle
+        p.rotate(turn * 360 / TURNS)
+        shape = QPainterPath(QPointF(-r, 0))
+        bulge = 0.55 if kind == "petal" else 0.42
+        shape.cubicTo(QPointF(-r * 0.4, -r * bulge * 1.6), QPointF(r * 0.5, -r * bulge * 1.3), QPointF(r, 0))
+        shape.cubicTo(QPointF(r * 0.5, r * bulge * 1.3), QPointF(-r * 0.4, r * bulge * 1.6), QPointF(-r, 0))
+        p.setBrush(c)
+        p.drawPath(shape)
+        p.setBrush(QColor(255, 255, 255, 60))
+        p.drawEllipse(QPointF(-r * 0.15, -r * 0.12), r * 0.45, r * 0.18)
+        if kind == "leaf":
+            p.setPen(QColor(c.darker(150)))
+            p.drawLine(QPointF(-r * 0.9, 0), QPointF(r * 0.85, 0))
+    p.end()
+    return f"critter-life:{kind}:{size}:{c.name()}:{turn}:{glow}:{h}", image

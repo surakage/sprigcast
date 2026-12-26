@@ -50,3 +50,19 @@ def test_the_picture_is_kept_and_its_key_only_changes_with_the_look_or_the_size(
     assert bd.picture(320, 150, ("fall", "night"))[0] != a[0]
     assert bd.picture(321, 150, ("fall", "dusk"))[0] != a[0]
     assert bd.picture(320, 150, ("mud", "noon"))[0] == bd.key(320, 150, ("summer", "day"))  # odd names fall back
+
+
+def test_something_moves_in_every_look_and_stays_small_and_kept():
+    for season in bd.SEASONS:
+        for part in bd.TIMES:
+            look = (season, part)
+            now, later = bd.life_pieces(960, 450, look, 0.0), bd.life_pieces(960, 450, look, 2.0)
+            assert now and len(now) == len(later) <= 90, look
+            assert [x for _k, _i, x, _y in now] != [x for _k, _i, x, _y in later], look  # they move
+            keys = {k for k, *_ in now + later}
+            assert len(keys) <= 40, look  # a few small pictures, reused
+            for _k, image, x, y in now:
+                assert image.width() <= 48 and -60 < x < 1020 and -60 < y < 520, look
+    assert bd.life_kind(("winter", "dusk")) == "snow" and bd.life_kind(("summer", "night")) == "firefly"
+    a, b = bd.life_pieces(960, 450, ("fall", "day"), 1.0)[0], bd.life_pieces(960, 450, ("fall", "day"), 1.0)[0]
+    assert a[0] == b[0] and a[1] is b[1]
