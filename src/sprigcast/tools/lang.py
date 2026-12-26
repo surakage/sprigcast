@@ -355,6 +355,16 @@ def plugin_strings() -> list[str]:
         print(f"(voices left out: {type(exc).__name__})", file=sys.stderr)
     for plugin in plugin_store.catalog():
         found.update((plugin.name, plugin.about, plugin.adds, plugin.works_with))
+        found.add(plugin.new)  # the details page's What's New, and an Update Ready card
+        for label, words in getattr(plugin, "requirements", ()) or ():  # the details page's Needs rows
+            found.add(label)
+            found.update(w for w in str(words).split("\n") if label != "Plugin Uses")
+    # Plugin Uses rows are tr() templates (plugin_store.cost_rows); where they were measured, by _where
+    found.update(("About {mb} MB of memory (measured {where}); processor not measured yet",
+                  "About {mb} MB of memory; processor not measured yet",
+                  "{weight}: about {mb} MB of memory and {cpu}% of one core (measured {where})",
+                  "{weight}: about {mb} MB of memory and {cpu}% of one core", "Light", "Medium", "Heavy",
+                  "Not measured yet", "in a test machine, {date}", "on a PC, {date}"))
     return sorted(t for t in found if t and re.search(r"[A-Za-z]{2}", t))
 
 

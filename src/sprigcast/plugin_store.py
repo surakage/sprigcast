@@ -261,15 +261,33 @@ def cost_rows(plugin_id: str) -> list[tuple[str, str]]:
         cpu = float(cost["cpu"])
     except (KeyError, TypeError, ValueError):
         cpu = None
-    where = str(cost.get("measured", "") or "").strip()
-    measured = f" (measured {where})" if where else ""
-    mb = f"about {max(0, round(memory))} MB of memory"
+    from sprigcast.core.lang import tr
+
+    where = _where(str(cost.get("measured", "") or "").strip())
+    mb = max(0, round(memory))
+    # whole tr() templates (Poppy, 2026-12-26): Spanish and French word these lines their own way
     if cpu is None:
-        words = f"{mb[0].upper()}{mb[1:]}{measured}; processor not measured yet"
+        words = (tr("About {mb} MB of memory (measured {where}); processor not measured yet", mb=mb, where=where)
+                 if where else tr("About {mb} MB of memory; processor not measured yet", mb=mb))
     else:
-        words = f"{weight(memory, cpu)}: {mb} and {max(0.0, round(cpu, 1)):g}% of one core{measured}"
+        core = f"{max(0.0, round(cpu, 1)):g}"
+        heavy = tr(weight(memory, cpu))
+        words = (tr("{weight}: about {mb} MB of memory and {cpu}% of one core (measured {where})", weight=heavy,
+                    mb=mb, cpu=core, where=where) if where else
+                 tr("{weight}: about {mb} MB of memory and {cpu}% of one core", weight=heavy, mb=mb, cpu=core))
     rows.append(("Plugin Uses", words))
     return rows
+
+
+def _where(where: str) -> str:
+    """Where a cost was measured ("in a test machine, 12-24"), in the chosen language. English keeps it exactly as
+    written ("on a PC" is the real machine, so no PC-word swap); other languages look up "in a test machine, {date}"."""
+    from sprigcast.core import lang
+
+    found = re.match(r"^(.+), (\d{1,2}-\d{1,2})$", where)
+    if not where or lang.chosen() == lang.ENGLISH or not found:
+        return where
+    return lang.tr(found.group(1) + ", {date}", date=found.group(2))
 
 
 def works_with(head: dict) -> str:
