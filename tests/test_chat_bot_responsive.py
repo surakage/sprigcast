@@ -148,6 +148,16 @@ def test_a_first_welcome_says_how_to_pick_a_starter(sent, live, book):
     assert sent[-1][0] == "Welcome, Ash!"
 
 
+def test_a_welcome_that_ends_on_a_word_gets_a_full_stop_before_the_invite(sent, live, book):
+    """(Maple 2026-12-26) "...or see what's on with !schedule Choose a starter critter..." ran together."""
+    setup(first={"enabled": True, "text": "Welcome, {user}! See what's on with !schedule"})
+    chat_bot._first_time(msg("hi", badges=("first",)))
+    assert sent[-1][0] == f"Welcome, Fern! See what's on with !schedule. {INVITE}"
+    assert chat_bot._then("Welcome!", "Type !starter.") == "Welcome! Type !starter."  # already ended
+    assert chat_bot._then("Welcome 🌱", "Type !starter.") == "Welcome 🌱 Type !starter."
+    assert chat_bot._then("Welcome", "") == "Welcome" and chat_bot._then("", "Type !starter.") == "Type !starter."
+
+
 def test_a_welcome_back_invites_until_they_pick(sent, live, book, monkeypatch):
     setup(streak={"enabled": True, "min": 3, "text": "Welcome back {user}!"})
     monkeypatch.setattr(chat_bot.chat_extras, "first_line", lambda key: 3)
