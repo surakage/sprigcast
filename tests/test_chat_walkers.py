@@ -1043,6 +1043,19 @@ def test_team_chooses_who_fights_and_the_lead_walks(cw, monkeypatch):
     assert cw.said[-1].startswith("Fern's team: Puddlepip Lv 9, Moplet Lv 5. Puddlepip leads.")
 
 
+def test_a_team_picks_from_the_field_journal(cw, monkeypatch):
+    from sprigcast import partners
+
+    monkeypatch.setattr(partners, "IN_JOURNAL", {"chat_walkers": cw.in_journal})
+    monkeypatch.setattr(cw.JOURNALS, "keeper", lambda key: {"v": hex(1 << 48), "lv": {"48": 21}} if key == "twitch:1" else {})
+    for key in ("twitch:1", "twitch:2"):
+        partners.PARTNERS.choose_starter(key, "Fern", 1)
+    assert partners.set_team("twitch:1", [(1, False), (48, False)]).startswith("Your team is ready")
+    assert partners.team_of("twitch:1") == [(1, False, 5), (48, False, 21)]
+    assert partners.set_team("twitch:1", [(48, True)]).startswith("You don't have")
+    assert partners.set_team("twitch:2", [(48, False)]).startswith("You don't have")
+
+
 def test_critters_links_the_guide_without_a_walker(cw, monkeypatch):
     from sprigcast import chat_bot, partners
 
