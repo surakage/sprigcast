@@ -1582,8 +1582,9 @@ def test_a_cast_from_outside_chat_says_why_not_and_a_quiet_pond_stays_alive(quie
         assert pc.cast_for("twitch", "Ivy", "twitch:2", settings, 0.0) == "full"  # nothing taken: the caller keeps it
         assert pc.extension_boost("twitch:2", "Ivy", "cast")[0] is False  # the extension saves it for later
         assert pc.extension_boost("twitch:2", "Ivy", "rod") == (False, "Pond Cast doesn't have that.")
-        assert pc.extension_boosts({"bits_per_cast": 120}) == [["cast", "Cast Now", 100]]
-        assert pc.extension_boosts({"bits_per_cast": 0}) == []
+        # a cast in the extension is for Leaves, what !cast costs, and never for Bits
+        assert pc.extension_boosts({"bits_per_cast": 120, "cast_cost": 40}) == [["cast", "Cast Now", 0, 40]]
+        assert pc.extension_boosts({"cast_cost": 0}) == [["cast", "Cast Now", 0, 0]]
     finally:
         pc.sg.live_now = live
         pc._STATE["later"] = []
@@ -1781,3 +1782,32 @@ def test_a_curio_is_no_partner_experience(monkeypatch, quiet):
             "caught": {**curio, "leaves": 3, "cm": 0, "kg": 0.0, "stars": 0}}
     pc._landed(cast, {**pc.PondCastSource.defaults})
     assert not earned
+
+
+def test_the_extensions_cast_costs_what_a_chat_cast_costs(quiet, monkeypatch):
+    from sprigcast.store import pond_cast as pc
+
+    settings = {**pc.PondCastSource.defaults, "cast_cost": 40, "only_live": True}
+    monkeypatch.setattr(pc, "_SETTINGS", settings)
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond())
+    purse = {"twitch:1": 100, "twitch:2": 10}
+
+    def spend(key, amount):
+        if purse.get(key, 0) < amount:
+            return False
+        purse[key] -= amount
+        return True
+
+    monkeypatch.setattr(pc.sg, "spend", spend)
+    assert pc.extension_points("twitch:1", "Fern", "rod") == "Pond Cast doesn't have that."
+    monkeypatch.setattr(pc.sg, "live_now", lambda: False)
+    assert pc.extension_points("twitch:1", "Fern", "cast") == "The stream isn't live." and purse["twitch:1"] == 100
+    monkeypatch.setattr(pc.sg, "live_now", lambda: True)
+    assert pc.extension_points("twitch:2", "Ivy", "cast") == "A cast costs 40 Leaves." and purse["twitch:2"] == 10
+    assert pc.extension_points("twitch:1", "Fern", "cast") == "Your line is going out!" and purse["twitch:1"] == 60
+    assert any(c["key"] == "twitch:1" for c in pc.POND.line) or pc.POND.now["key"] == "twitch:1"
+    assert pc.extension_points("twitch:1", "Fern", "cast") == "Your line is already out." and purse["twitch:1"] == 60
+    monkeypatch.setattr(pc, "_SETTINGS", {**settings, "play_twitch": False})
+    assert pc.extension_points("twitch:1", "Fern", "cast") == "Pond Cast isn't out right now."
+    monkeypatch.setattr(pc, "_SETTINGS", {})
+    assert pc.extension_points("twitch:1", "Fern", "cast") == "Pond Cast isn't out right now."
