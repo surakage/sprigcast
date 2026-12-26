@@ -8028,7 +8028,7 @@
  "Bright and jingly, helping in the workshop.": "Clair et tintant, à l'aide dans l'atelier.",
  "Bright, and says it twice. Says it twice.": "Clair, et le dit deux fois. Le dit deux fois.",
  "Bubbly and wavy, as if under the sea.": "Pétillant et ondulant, comme sous la mer.",
- "Building": "Bâtiment",
+ "Building": "Build",
  "Built-In Exercises Only. 0 Means Off": "Exercices intégrés seulement. 0 veut dire désactivé",
  "Busy Bee": "Abeille affairée",
  "Cam in the Corner": "Caméra dans le coin",
@@ -9140,5 +9140,14 @@
  "To Type !accept": "Pour taper !accept",
  "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Chat Walkers' Starter Critters": "Chat Twitch, YouTube et Kick, chat TikTok via TikFinity ; Critters de départ des Promeneurs du chat",
  "Viewers battle each other in chat, three critters a side, on a small battle screen.": "Les spectateurs s'affrontent dans le chat, trois critters par camp, sur un petit écran de combat.",
- "Win Points": "Points de victoire"
+ "Win Points": "Points de victoire",
+ "Battles and the shop": "Combats et la boutique",
+ "Critter Battles, from the Plugin Store, puts two viewers' teams of three against each other: !battle @name, then !accept, and !team picks yours. !baskets shows what a viewer carries and the shop, and !heal patches up their partner.": "Critter Battles, de la Boutique de plugins, oppose les équipes de trois de deux spectateurs : !battle @nom, puis !accept, et !team choisit la vôtre. !baskets montre ce que porte un spectateur et la boutique, et !heal soigne son partenaire.",
+ "Viewers play from your Twitch extension too, and from the SprigCast phone app once Let Viewers Play From the SprigCast App is on in Tools → Twitch Extension.": "Les spectateurs jouent aussi depuis votre extension Twitch, et depuis l'appli SprigCast sur téléphone une fois Laisser jouer depuis l'appli SprigCast activé dans Outils → Extension Twitch.",
+ "It comes in as big as fits the canvas. Settings › Building › Keep Original Size keeps its own size instead.": "Elle arrive aussi grande que le canevas le permet. Réglages › Build › Garder la taille d'origine garde plutôt sa propre taille.",
+ "Open on Twitch": "Ouvrir sur Twitch",
+ "Viewers buy bait with {unit} and change the whole pond with Bits": "Les spectateurs achètent des appâts avec des {unit} et changent tout l'étang avec des Bits",
+ "Viewers find you by name in the phone app. While it's on, their critters, points and Baskets are shared with it, and so are YouTube and Kick viewers'. Bits stay on Twitch.": "Les spectateurs vous trouvent par votre nom dans l'appli téléphone. Tant que c'est activé, leurs critters, points et Paniers y sont partagés, ainsi que ceux des spectateurs YouTube et Kick. Les Bits restent sur Twitch.",
+ "Viewers guess the word on stream": "Les spectateurs devinent le mot en stream",
+ "Viewers throw a Basket at the critter that's out": "Les spectateurs lancent un Panier sur le critter présent"
 }
