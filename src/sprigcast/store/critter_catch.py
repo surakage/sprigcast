@@ -115,7 +115,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 93, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+          "new": "Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
                  "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
@@ -827,13 +827,48 @@ def _title(settings: dict[str, Any], jar: str) -> str:
     return first if not title or title in OLD_TITLES else title
 
 
+# (user 2026-12-26 "the spawn should be based on traffic in chat ignored bots n your sign in accounts" .. "Less traffic
+# the slower one spawns") How many different viewers chatted lately stretches or shortens the wait for the next
+# visit. Bots, the Ignore List and your own accounts never count. One time per chatter is kept, a few hundred at most.
+TRAFFIC_S = 600.0  # "lately"
+TRAFFIC_TIMES = ((30, 0.5), (15, 0.75), (5, 1.0), (2, 1.4), (1, 2.0), (0, 3.0))  # this many chatters or more: the wait x this
+_CHATTERS: dict[str, float] = {}
+
+
+def chatted(message: Any, now: float) -> None:
+    """A chat line counts its sender as traffic, when it's a viewer's."""
+    from sprigcast import ignored
+
+    try:
+        if getattr(message, "ignored", "") or ignored.who(message) != "viewer":
+            return
+    except Exception:  # noqa: BLE001 (the Ignore List can't be read: nobody is counted twice for it)
+        return
+    if len(_CHATTERS) >= 400:
+        for key in [k for k, at in _CHATTERS.items() if now - at > TRAFFIC_S] or list(_CHATTERS)[:200]:
+            del _CHATTERS[key]
+    _CHATTERS[f"{message.platform}:{message.user_id or message.user.lower()}"] = now
+
+
+def traffic(now: float) -> int:
+    """How many different viewers chatted in the last TRAFFIC_S."""
+    return sum(1 for at in _CHATTERS.values() if 0 <= now - at <= TRAFFIC_S)
+
+
+def traffic_times(settings: dict[str, Any], now: float) -> float:
+    if not settings.get("follow_chat", True):
+        return 1.0
+    busy_now = traffic(now)
+    return next(times for least, times in TRAFFIC_TIMES if busy_now >= least)
+
+
 def plan(settings: dict[str, Any], now: float, rng: random.Random | None = None) -> None:
     if STATE.migration > 0:  # the next critter of a Migration comes soon
         STATE.next_at = now + (rng or random).uniform(*MIGRATION_WAIT)
         return
     low = number(settings, "wait_min", 6, 1, 240)
     high = max(low, number(settings, "wait_max", 12, 1, 240))
-    STATE.next_at = now + (rng or random).uniform(low, high) * 60
+    STATE.next_at = now + (rng or random).uniform(low, high) * 60 * traffic_times(settings, now)
 
 
 def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
@@ -1553,6 +1588,8 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             continue
         newest = max(newest, line.at)
         message = line.message
+        if not message.notice:
+            chatted(message, now)
         if (STATE.live and not message.notice and not getattr(message, "ignored", "")
                 and message.platform in ("twitch", "youtube")):
             daily_baskets(settings, f"{message.platform}:{message.user_id or message.user.lower()}",
@@ -2986,7 +3023,7 @@ class CritterCatchSource(Source):
                 "honey_title": "Throw a Honey Basket", "moon_title": "Throw a Moon Basket", "wait_min": 6, "wait_max": 12,
                 "first_catch_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
                 "common_share": 55, "uncommon_share": 30, "rare_share": 12, "guardian_share": 3,
-                "guardians_per_month": 3, "monthly_reset": True, "chat_replies": True, "journal_entry": True, "catch_again": False, "tell_misses": True, "basket_bag": True, "partner_help": True, "say_helps": False,
+                "guardians_per_month": 3, "monthly_reset": True, "chat_replies": True, "journal_entry": True, "catch_again": False, "tell_misses": True, "basket_bag": True, "follow_chat": True, "partner_help": True, "say_helps": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#8fd46b", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": "",
                 "spawn_sound": True, "sound_level": 80, "look": "critter", "on_screen": on_screen.STAY}
@@ -3010,7 +3047,7 @@ class CritterCatchSource(Source):
         # their old name and cost boxes sat in the last tab (Sound) as leftovers (Dew's sweep 48)
         ("Channel Point Baskets", ("jar_reward_id", "honey_reward_id", "moon_reward_id", "kick_jars",
                                    "kick_jar_reward_id", "kick_honey_reward_id", "kick_moon_reward_id")),
-        ("Visits", ("wait_min", "wait_max", "migrations", "migration_odds", "seasonal", "recap_chat", "common_share", "uncommon_share", "rare_share", "guardian_share",
+        ("Visits", ("wait_min", "wait_max", "follow_chat", "migrations", "migration_odds", "seasonal", "recap_chat", "common_share", "uncommon_share", "rare_share", "guardian_share",
                     "guardians_per_month", "glimmer_odds")),
         ("Catch Chance", ("catch_cap", "guardian_cap", "monthly_reset")),  # (sweep 48) the month's reset is the
         ("Chat", ("chat_replies", "journal_entry", "tell_misses", "say_helps")),           # Field Journal's, not chat's
@@ -3026,13 +3063,13 @@ class CritterCatchSource(Source):
              ("Channel Point Baskets", ("jar_rewards", "jar_reward_id", "honey_reward_id", "moon_reward_id",
                                         "kick_jars", "kick_jar_reward_id", "kick_honey_reward_id",
                                         "kick_moon_reward_id")),
-             ("Visits, Chat and Sound", ("wait_min", "wait_max", "migrations", "migration_odds", "seasonal",
+             ("Visits, Chat and Sound", ("wait_min", "wait_max", "follow_chat", "migrations", "migration_odds", "seasonal",
                                          "recap_chat", "chat_replies", "journal_entry", "tell_misses", "say_helps",
                                          "spawn_sound", "sound_level")))
     reward_picks = {**{f"{jar}_reward_id": ("twitch", lambda jar=jar: REWARDS.get(jar)) for jar in JARS},
                     **{f"kick_{jar}_reward_id": ("kick", lambda jar=jar: KICK_REWARDS.get(jar)) for jar in JARS}}
     form_hides = ("jar_cost", "honey_cost", "moon_cost", "jar_title", "honey_title", "moon_title")
-    labels = {"partner_help": "Partners Help Catch", "basket_bag": "Basket Bag and Shop", "say_helps": "Say Partner Moves In Chat",
+    labels = {"partner_help": "Partners Help Catch", "basket_bag": "Basket Bag and Shop", "follow_chat": "Visits Follow Chat", "say_helps": "Say Partner Moves In Chat",
               "chat_points": "Chat Bot Points", "rarer_pays_more": "Rarer Critters Pay More",
               "milestones": "Field Journal Titles", "migrations": "Migrations", "migration_odds": "A Migration About 1 In",
               "seasonal": "Seasonal Critters", "recap_chat": "Recap In Chat", "chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too",

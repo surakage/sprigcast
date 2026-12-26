@@ -62,6 +62,7 @@ def cc(tmp_path, monkeypatch):
     module._SETTINGS.update(module.CritterCatchSource.defaults)
     module._SETTINGS["migrations"] = False  # (a random Migration would change the waits; its own test turns it on)
     module._SETTINGS["levels"] = False  # (a rolled level would change the lines and the odds; its own tests turn it on)
+    module._SETTINGS["follow_chat"] = False  # (the waits in the older tests are the plain ones)
     module._SETTINGS["basket_bag"] = False  # (typed throws are free in the older tests; the bag has its own)
     module._SETTINGS["tell_misses"] = False  # (a miss is said by default; the older tests count the other lines)
     module._SEEN[:] = [-1, None]
@@ -1700,3 +1701,26 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     s["basket_bag"] = False
     assert cc.command("!catch", "Fern", "youtube:1", False, s, 100.0) != "no baskets"  # switch off: free as before
     acorn_extras.forget()
+
+
+def test_a_quiet_chat_means_fewer_visits(cc):
+    """(user 2026-12-26 "the spawn should be based on traffic in chat ignored bots n your sign in accounts" .. "Less
+    traffic the slower one spawns")"""
+    from types import SimpleNamespace as Line
+
+    s = cc._SETTINGS
+    s["follow_chat"], s["wait_min"], s["wait_max"] = True, 10, 10
+    cc.plan(s, 0.0, Rolls())
+    assert cc.STATE.next_at == 10 * 60 * 3.0  # nobody chatting: three times the wait
+    def line(user, badges=(), ignored=""):
+        return Line(platform="twitch", user=user, user_id="", badges=badges, ignored=ignored, notice=False, text="hi")
+    for n in range(6):
+        cc.chatted(line(f"viewer{n}"), 100.0)
+    cc.chatted(line("streamer", ("broadcaster",)), 100.0)  # your own account
+    cc.chatted(line("nightbot", (), "bot"), 100.0)  # a bot the Ignore List marked
+    assert cc.traffic(100.0) == 6 and cc.traffic_times(s, 100.0) == 1.0
+    cc.plan(s, 100.0, Rolls())
+    assert cc.STATE.next_at == 100.0 + 10 * 60
+    assert cc.traffic(100.0 + cc.TRAFFIC_S + 1) == 0  # they went quiet
+    s["follow_chat"] = False
+    assert cc.traffic_times(s, 5000.0) == 1.0
