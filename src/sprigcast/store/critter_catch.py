@@ -94,7 +94,8 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, critter_battle, critter_growth, critter_phone, critter_stage, critter_types, partners
+from sprigcast import (community, critter_battle, critter_growth, critter_move_fx, critter_phone, critter_stage,
+                       critter_types, partners)
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action, send_event
@@ -107,7 +108,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 97, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 98, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube and Kick chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -115,7 +116,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 97, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Status effects: strong moves can leave a critter Singed, Chilled, Soaked, Tangled, Dazed, Drowsy or Spooked until it shakes it off or gets a remedy from the shop (!heal). Paid gifts give Baskets: Kicks, TikTok gift coins and YouTube Super Chats put a stated number in the viewer's bag. Kick chat can type the commands once Chat Bot Points count on Kick, or with Kick Chat Throws Too. Three new Baskets in the shop, each with its own look, catch light and perk: a Frost Basket (a critter that breaks out can't run off), an Ember Basket (breaking out still costs it health) and a Star Basket (3 times the chance on a Glimmer). Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). Each move has its own number of uses (fewer for stronger ones) that come back with time, or with a Zestroot. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+          "new": "Every move now looks like itself on the stage: a partner throws, swipes, sprays, drops, rushes or calls up a storm in its move's own colors, and moves its body with it. A status effect plays on the critter that has it, with a small sign beside the health bar. Before: Status effects: strong moves can leave a critter Singed, Chilled, Soaked, Tangled, Dazed, Drowsy or Spooked until it shakes it off or gets a remedy from the shop (!heal). Paid gifts give Baskets: Kicks, TikTok gift coins and YouTube Super Chats put a stated number in the viewer's bag. Kick chat can type the commands once Chat Bot Points count on Kick, or with Kick Chat Throws Too. Three new Baskets in the shop, each with its own look, catch light and perk: a Frost Basket (a critter that breaks out can't run off), an Ember Basket (breaking out still costs it health) and a Star Basket (3 times the chance on a Glimmer). Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). Each move has its own number of uses (fewer for stronger ones) that come back with time, or with a Zestroot. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
                  "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
@@ -887,6 +888,7 @@ class Visit:
     last_help: dict[str, float] = field(default_factory=dict)
     worn_said: bool = False
     effect: str = ""  # the wild one's status effect this visit (one at a time; critter_battle.effects() names)
+    effect_from: float = 0.0  # ...shown on the stage from here on: when the strike that left it has landed
 
 
 @dataclass
@@ -1418,12 +1420,12 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
         text = community.words(HELPED, name=name, partner=partner, move=move or "a bump", critter=wild.name,
                                how=HELP_STRONG if times > 1 else HELP_WEAK if times < 1 else "",
                                health=max(1, round(100 * visit.health / visit.health_max)))
+    text += shook + wild_notes  # (what was shaken off first, then what this strike left)
     if move and not fumbled and not visit.effect and critter_battle.moves().get(move, {}).get("effect"):
         gave = critter_battle.effect_of(move, wild.type, rng.random())  # a strong strike can leave its effect
         if gave:
-            visit.effect = gave
+            visit.effect, visit.effect_from = gave, now + HELP_HIT_S
             text += community.words(GOT_EFFECT, words=community.words(effects[gave].get("got", ""), critter=wild.name))
-    text += shook + wild_notes
     wild_ill = effects.get(visit.effect) or {}
     back = ""
     if rng.randrange(HIT_BACK) == 0:  # now and then it hits back
@@ -1463,7 +1465,11 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
     if len(STATE.moves) < HELP_DRAWN:  # drawn while the stage isn't busy: Baskets never wait behind a row of partners
         colour = critter_types.COLORS.get(kind, "#ffffff")
         art = next((c.art for c in village() if c.num == num), "")
-        lands = _queue("help", f"{art}|{int(glimmer)}|{colour}|{took}", how, f"{name}'s {partner}", now=now) + HELP_HIT_S
+        # (the move it used, so the stage plays that move's own animation, and the effect the partner has itself)
+        told = f"{art}|{int(glimmer)}|{colour}|{took}|{move}|{critter_items.effect(who)}"
+        lands = _queue("help", told, how, f"{name}'s {partner}", now=now) + HELP_HIT_S
+        if visit.effect_from > now:
+            visit.effect_from = lands
     earn = getattr(partners, "earn", None)  # (Fennel) a partner that helps earns experience
     if earn is not None:
         try:
@@ -1988,7 +1994,8 @@ def card_now(settings: dict[str, Any], now: float) -> tuple:
     more = ()
     if visit.health_max > 0 and settings.get("partner_help", True):  # its health (0..1), whether it was hit, its types
         shown = health_shown(visit, now)
-        more = (shown, shown < 1.0, critter_types.types_of(critter.type))
+        more = (shown, shown < 1.0, critter_types.types_of(critter.type),
+                visit.effect if now >= visit.effect_from else "")  # (its effect, once the strike has landed)
     if visit.status == "wild":
         share = max(0.0, min(1.0, (visit.ends - now) / STAY_S[critter.rarity]))
         return (critter.art, visit.glimmer, name, chip, critter.rarity, round(share, 2), True, *more)
@@ -2133,6 +2140,13 @@ GROUND = TALL - ART * 0.09  # where feet and Baskets stand (big paws reach a lit
 HELP_RUN_S, HELP_STRIKE_AT_S, HELP_FLINCH_S, HELP_BACK_S, HELP_LEAVE_S = 0.55, 0.2, 0.5, 0.6, 0.6
 HELP_HIT_S = HELP_RUN_S + HELP_STRIKE_AT_S  # when its strike lands
 HELP_STRIKE_S = 0.45
+# How a partner's body moves with its move (critter_move_fx.look): how far it goes toward the wild one (in ART; below
+# 0: back first, then in), how high it hops, how much taller it rears
+HELP_BODY = {"": (0.22, 0.0, 0.0), "throw": (-0.1, 0.03, 0.04), "spray": (-0.07, 0.0, 0.1), "drop": (0.06, 0.14, 0.0),
+             "swipe": (0.36, 0.04, 0.0), "rush": (0.5, 0.0, -0.06), "storm": (0.04, 0.08, 0.14)}
+FX_SIZE = ART * 0.46  # what critter_move_fx takes as a critter's height: its pictures stay inside the stage at this
+ILL_FPS = 12
+ILL_MOST = ART * 0.52  # a status effect's pictures are drawn for a critter this tall at most (they stay in the stage)
 PARTNER_X = -ART * 0.82  # where a partner stands, from the wild critter's feet
 
 
@@ -2257,6 +2271,8 @@ class _Pose:
         self.rings: list = []  # a strike landing: (x, y, 0..1, colour)
         self.number: tuple | None = None  # the health a strike took: (text, 0..1)
         self.health = 0.0  # the health bar's opacity
+        self.fx: tuple | None = None  # a move's own animation (critter_move_fx): move, seconds in, from x, y, to x, y
+        self.ills: list = []  # a status effect playing on a critter: (effect, x, y of its middle, its height)
 
 
 def _spot(card: tuple) -> tuple[float, float, float, float]:
@@ -2345,6 +2361,10 @@ def _pose_of(card: tuple, move: tuple, look: str = "critter", now: float = 0.0) 
         pose.act = ("stand", stand)
     hurt = len(card) > 8 and bool(card[8])  # Just the Critter: its health shows once a partner has struck it
     pose.health = pose.plate if look == "card" else 1.0 if here and hurt else 0.0
+    ill = card[10] if len(card) > 10 else ""
+    if ill and here:  # its status effect plays on it for as long as it has it
+        cx, ground, top, _hover = _spot(card)
+        pose.ills.append((ill, cx, (ground + top) / 2, ground - top))
     if not move:
         return pose
     kind, at, jar, result, keeper = move[:5]
@@ -2400,7 +2420,8 @@ def _help_pose(pose: _Pose, card: tuple, at: float, told: str, result: str, keep
     """One frame of a partner's move (HELP_*): `told` is "art|glimmer|colour|health taken"."""
     import math
 
-    art, glimmer, colour, took = (told.split("|") + ["", "0", "#ffffff", "0"])[:4]
+    art, glimmer, colour, took, used, ill = (told.split("|") + ["", "0", "#ffffff", "0", "", ""])[:6]
+    how = critter_move_fx.look(used) if used in critter_battle.moves() else ""
     cx, ground, top, _hover = _spot(card)
     pose.shown, pose.shadow = True, 1.0
     pose.keeper = keeper
@@ -2414,15 +2435,28 @@ def _help_pose(pose: _Pose, card: tuple, at: float, told: str, result: str, keep
         act, op = ("run", int(at / STRIDE_S * 16) % 16), min(1.0, k / 0.25)
     elif at < HELP_RUN_S + HELP_STRIKE_S:
         t = at - HELP_RUN_S
-        x = PARTNER_X + math.sin(math.pi * t / HELP_STRIKE_S) * ART * 0.22
+        swing = math.sin(math.pi * t / HELP_STRIKE_S)
+        # The critter itself moves with its move (user 2026-12-26 "animate the different moves to show the
+        # difference"): it dashes right up to the wild one for a rush or a swipe, hops for what drops from above,
+        # rears up for a storm, leans back and then in for what it throws or sprays
+        reach, hop, grow = HELP_BODY.get(how, HELP_BODY[""])
+        x = PARTNER_X + (swing if reach >= 0 else math.sin(2 * math.pi * t / HELP_STRIKE_S)) * ART * abs(reach)
+        dy = -swing * ART * hop
+        squash = 1.0 + swing * grow
         act = ("call", _film_at(t, HELP_STRIKE_S, 0, 8))
+    if how:  # the move's own picture, timed so that it reaches the wild one just as the strike lands
+        begun = at - (HELP_HIT_S - critter_move_fx.lands(used))
+        if 0 <= begun < critter_move_fx.length(used):
+            tall = (critter_stage.info(art) or {"tall": 150})["tall"] * SCALE
+            pose.fx = (used, begun, cx + PARTNER_X + ART * 0.08, ground - tall * 0.55, cx - ART * 0.1, middle)
     since = at - HELP_HIT_S
     if 0 <= since < HELP_FLINCH_S:  # the strike lands: the wild one flinches, a burst in the move's colour
         knock = ART * 0.06 * (1 - since / HELP_FLINCH_S)
         pose.act, pose.critter = ("alarm", _film_at(since, HELP_FLINCH_S, 0, 7)), (knock, 0.0, 1.0, 1.0, 0.0, 1.0)
     if 0 <= since < 1.2:
         pose.rings.append((cx - ART * 0.12, middle, since / 0.35, colour))
-        pose.sparks.append((cx - ART * 0.12, middle, since / 0.8, ART * 0.4, (colour, "#ffffff"), 9, 11))
+        if not how:  # (a bump, or a move nobody knows: the plain burst)
+            pose.sparks.append((cx - ART * 0.12, middle, since / 0.8, ART * 0.4, (colour, "#ffffff"), 9, 11))
         if took not in ("", "0"):
             pose.number = (f"-{took}", since / 0.9)
     leave = HELP_HIT_S + HELP_FLINCH_S
@@ -2446,7 +2480,11 @@ def _help_pose(pose: _Pose, card: tuple, at: float, told: str, result: str, keep
             act, right, op = ("run", int(t / STRIDE_S * 16) % 16), False, min(1.0, (1 - k) / 0.25)
     pose.partner = (art, glimmer == "1", x, dy, act, op, right, squash)
     tall = (critter_stage.info(art) or {"tall": 150})["tall"] * SCALE
-    pose.keeper_over = (cx + x, ground - tall - ART * 0.04)  # whose it is, over its head, never on top of it
+    if ill and op > 0.5:  # the partner's own status effect, on it while it's here
+        pose.ills.append((ill, cx + x, ground - tall / 2, tall))
+    _reach, hop, grow = HELP_BODY.get(how, HELP_BODY[""])  # (over the highest its move takes it, so it never bobs)
+    pose.keeper_over = (cx + x, ground - tall * (1 + max(0.0, grow)) - ART * (0.04 + hop))  # whose it is, over its
+    # head, never on top of it
 
 
 # (user 2026-12-26 "each basket as a different catch animation") Each kind pulls the critter up in its own light and
@@ -2850,15 +2888,18 @@ def _type_icon(kind: str):
     return _TYPE_ICONS[kind]
 
 
-def _draw_health(p, mid: float, y: float, tall: float, share: float, types: tuple, op: float) -> None:
-    """The wild critter's health bar, its type badges to the left: centred on `mid`, its top at y."""
+def _draw_health(p, mid: float, y: float, tall: float, share: float, types: tuple, op: float, ill: str = "",
+                 now: float = 0.0) -> None:
+    """The wild critter's health bar, its type badges to the left: centred on `mid`, its top at y. ill: the status
+    effect it has, as a small sign at the bar's right end."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QPen
 
     wide = ART * 0.6
     badge = tall * 2.2
-    whole = wide + len(types) * (badge + 4)
-    left = mid - whole / 2
+    sign = badge + 4 if ill else 0.0
+    whole = wide + len(types) * (badge + 4) + sign
+    left = min(mid - whole / 2, W - 4 - whole)  # (with a sign it's wider: it stays inside the stage)
     p.save()
     p.setOpacity(max(0.0, min(1.0, op)))
     p.setRenderHint(p.RenderHint.SmoothPixmapTransform, True)
@@ -2873,6 +2914,8 @@ def _draw_health(p, mid: float, y: float, tall: float, share: float, types: tupl
             p.drawEllipse(box.center(), badge * 0.4, badge * 0.4)
         left += badge + 4
     bar = QRectF(left, y, wide, tall)
+    if ill:
+        critter_move_fx.badge(p, ill, bar.right() + 4 + badge / 2, y + tall / 2, badge, now)
     p.setPen(QPen(QColor(255, 255, 255, 60), 1))
     p.setBrush(QColor(10, 18, 13, 209))
     p.drawRoundedRect(bar, tall / 2, tall / 2)
@@ -2910,7 +2953,8 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
     lift = health_h + ART * 0.03 if health_h else 0.0  # ...and the name plate above that
     if health_h and pose.health > 0.01:
         _draw_health(p, min(cx, W - ART / 2), min(TALL - ART * 0.98 + lift, top - ART * 0.02) - health_h, health_h,
-                     min(1.0, float(card[7])), card[9] if len(card) > 9 else (), pose.health)
+                     min(1.0, float(card[7])), card[9] if len(card) > 9 else (), pose.health,
+                     card[10] if len(card) > 10 else "", now)
     # The name plate above the critter (Name and Timer): its name, a chip (rarity and type), the time left
     plate_left = float(W)  # a partner's pill keeps to the left of the name plate
     if pose.plate > 0.01:
@@ -3038,6 +3082,17 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawEllipse(QPointF(x, y), ART * 0.3 * e, ART * 0.3 * e)
             p.restore()
+    if pose.fx is not None:  # the move itself: leaves, flame, water... in its own shape (Hickory's shared painter)
+        used, begun, ax, ay, bx, by = pose.fx
+        p.save()
+        critter_move_fx.draw(p, used, begun, (ax, ay), (bx, by), FX_SIZE)
+        p.restore()
+    for ill, x, y, tall in pose.ills:  # a status effect on the critter that has it, in a loop
+        size = min(ILL_MOST, tall)
+        x = max(size * 0.75, min(W - size * 0.75, x))  # (nothing of it past the stage's edge)
+        p.save()
+        critter_move_fx.effect(p, ill, now if now else (move[1] if move else 0.0), x, max(size * 0.75, y), size)
+        p.restore()
     if pose.number is not None and 0 <= pose.number[1] < 1:
         e = EASE["ease"](pose.number[1])
         font = _font(ART * 0.12, 900)
@@ -3510,7 +3565,8 @@ class CritterCatchSource(Source):
         visit = STATE.visit
         if len(card) > 9 and card is STATE.card and visit is not None:  # its health as of this very frame
             shown = health_shown(visit, time.monotonic())
-            card = (*card[:7], shown, shown < 1.0 or bool(card[8]), *card[9:])
+            ill = visit.effect if time.monotonic() >= visit.effect_from else ""
+            card = (*card[:7], shown, shown < 1.0 or bool(card[8]), card[9], ill, *card[11:])
         self.status = community.taken_words(r.title for r in REWARDS.values()) or (
             f"{visit.critter.name} is here" if visit is not None and visit.status == "wild"
             else "paused" if STATE.paused else "waiting")
@@ -3542,7 +3598,9 @@ class CritterCatchSource(Source):
             move = (move[0], step[1] / rate, *move[2:])
         # waiting: a new picture when its film has one for this moment, on one clock for every leaf
         now = time.monotonic()
-        key = (card, self.detail, step, None if move else (_standing(now), _stand(card[0], now)))
+        ill = len(card) > 10 and bool(card[10])  # a status effect plays in a loop: a new picture ILL_FPS times a second
+        key = (card, self.detail, step, None if move else (_standing(now), _stand(card[0], now)),
+               int(now * motion.fps(ILL_FPS)) if ill and not move else 0)
         if not move:
             critter_stage.rest(20.0)  # the Baskets just thrown
         return self._card.picture(key, paint, card, dict(self.settings), self.detail, move, now)
