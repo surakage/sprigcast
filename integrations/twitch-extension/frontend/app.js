@@ -439,7 +439,11 @@ function drawWalker(view) {
   const starters = state.snapshot.starters;
   const starting = Array.isArray(starters) && starters.length > 0;
   if (starting && !state.partner) return drawStarters(view, starters);
+  const teams = starting && state.partner && Array.isArray(state.partner.team);
+  if (teams && Array.isArray(state.teamPick)) return teamCard(view, journal);  // (picking a team: only that grid shows)
   view.append(starting ? partnerCard() : walkerHero());
+  // (with teams the lead is the critter that walks: the team card takes the place of the Pick Your Walker grid)
+  if (teams) return teamCard(view, journal);
   const mine = state.village.filter((c) => has(journal.v, c.num));
   if (!mine.length) {
     view.append(el("p", { class: "quiet" }, "Catch critters in Critter Catch (!catch) to walk as them."));
@@ -509,6 +513,73 @@ function partnerCard() {
     partnerSide(p));
 }
 
+// Your Team (user 2026-12-26, team battles: three critters a side): the partner leads, two more come along. The
+// card shows who comes out; Change Team opens every critter they caught, tapped in order, and one Save button.
+// SprigCast checks the team (partners.set_team) and the lead becomes their partner. True while picking.
+function teamCard(view, journal) {
+  const team = state.partner && Array.isArray(state.partner.team) ? state.partner.team.slice(0, 3) : null;
+  if (!team) return false;  // (a SprigCast from before teams)
+  const critterOf = (num) => state.village.find((c) => c.num === num) || { num, name: `#${num}`, rarity: "common" };
+  if (!Array.isArray(state.teamPick)) {
+    const cells = [0, 1, 2].map((i) => {
+      if (!team[i]) return el("li", {}, el("div", { class: "throw-cell team-open" }, el("b", {}, "Open")));
+      const [num, glimmer, level] = team[i];
+      const critter = critterOf(num);
+      return el("li", {}, el("div", { class: "throw-cell team-cell", "aria-label": glimmer ? `${critter.name} Glimmer` : critter.name },
+        glimmer ? el("i", { class: "glim team-glim", title: "Glimmer" }, "✦") : "", portrait(critter, glimmer, { alt: "" }),
+        el("b", {}, critter.name), el("small", { class: "quiet" }, i ? `Lv ${level}` : `Leads · Lv ${level}`)));
+    });
+    view.append(el("div", { class: "rows" }, el("h2", { class: "rows-title" }, "Your Team"),
+      el("ul", { class: "throw-grid team" }, cells),
+      el("div", { class: "team-foot" },
+        el("small", { class: "quiet" }, "Three come out in a team battle. The first one leads and walks with you."),
+        el("button", { type: "button", class: "pill", onclick: () => {
+          state.teamPick = team.map(([num, glimmer]) => `${num}:${glimmer ? 1 : 0}`);
+          draw();
+          $("view").scrollTop = 0;
+        } }, "Change Team"))));
+    return false;
+  }
+  const picked = state.teamPick;
+  const cells = [];
+  // (the picked ones first, in team order: the whole team and its place marks are in sight without scrolling)
+  const all = picked.map((id) => [critterOf(Number(id.split(":")[0])), id.endsWith(":1")]);
+  for (const critter of state.village) {
+    for (const glimmer of [false, true]) {
+      if ((glimmer ? has(journal.g, critter.num) : has(journal.v, critter.num)) && !picked.includes(`${critter.num}:${glimmer ? 1 : 0}`)) all.push([critter, glimmer]);
+    }
+  }
+  for (const [critter, glimmer] of all) {
+    {
+      const id = `${critter.num}:${glimmer ? 1 : 0}`;
+      const place = picked.indexOf(id);
+      cells.push(el("li", {}, el("button", { type: "button", class: "throw-cell", "aria-pressed": place >= 0 ? "true" : "false",
+                                             "aria-label": `${critter.name}${glimmer ? " Glimmer" : ""}${place >= 0 ? `, number ${place + 1} on your team` : ""}`,
+                                             onclick: () => {
+                                               if (place >= 0) picked.splice(place, 1);
+                                               else if (picked.length < 3) picked.push(id);
+                                               else return say("A team is three. Tap one of the three to take it off first.");
+                                               draw();
+                                             } },
+        glimmer ? el("i", { class: "glim team-glim", title: "Glimmer" }, "✦") : "",
+        portrait(critter, glimmer, { alt: "", loading: "lazy" }), el("b", {}, critter.name),
+        place >= 0 ? el("i", { class: "throw-count team-place" }, place ? `${place + 1}` : "Leads") : "")));
+    }
+  }
+  view.append(el("div", { class: "rows" }, el("h2", { class: "rows-title" }, "Pick Your Team"),
+    el("p", { class: "quiet small throw-about" }, "Tap up to three critters. The first one you tap leads."),
+    el("ul", { class: "throw-grid team" }, cells)),
+    el("div", { class: "throw-dock" },
+      el("div", { class: "dock-buttons" },
+        el("button", { type: "button", class: "pill quiet-pill", onclick: () => { state.teamPick = null; draw(); } }, "Cancel"),
+        el("button", { type: "button", class: "primary", disabled: picked.length ? null : "", onclick: () => {
+          const sent = picked.map((id) => [Number(id.split(":")[0]), id.endsWith(":1")]);
+          state.teamPick = null;
+          act({ kind: "team", team: sent }, "Setting your team…");
+        } }, picked.length ? `Save Team Of ${picked.length}` : "Save Team"))));
+  return true;
+}
+
 const BOND_TOUCHES = { sparkle: "A Sparkle by Its Name", trail: "A Little Trail of Leaves", glow: "A Soft Glow", crown: "A Flower Crown" };
 
 // A partner's battle side (Critter Battles): its types, bond, the four stats at its level and the moves it knows now
@@ -532,7 +603,7 @@ function partnerSide(p) {
     moves.length ? el("ul", { class: "menu moves" }, moves.map(([name, type, kind, power]) => el("li", {},
       el("span", {}, name), moveKind(type, kind, power)))) : "",
     // Swap Moves (user 2026-12-25): a move it has unlocked can take the place of one of its four, for free
-    spare.length && !swapIn ? el("div", { class: "swap" }, el("small", { class: "quiet" }, "Learned, Not in Its Four"),
+    spare.length && !swapIn ? el("div", { class: "swap" }, el("small", { class: "quiet" }, "Learned, Not In Its Four"),
       el("ul", { class: "menu moves" }, spare.map(([name, type, kind, power]) => el("li", {},
         el("span", {}, name), moveKind(type, kind, power),
         el("button", { type: "button", class: "pill swap-in", onclick: () => { state.swapIn = name; draw(); } }, "Swap In"))))) : "",
@@ -2569,8 +2640,11 @@ function draw() {
 // A row of tabs wider than the window slides: fade the edge that has more, and keep the picked one in view
 function fitTabs() {
   const view = $("view");
-  const down = () => view.classList.toggle("more-down", !view.querySelector(".bingo-go")
-    && view.scrollTop + view.clientHeight < view.scrollHeight - 2);  // not over Bingo's own bottom bar
+  const down = () => {
+    view.classList.toggle("more-down", !view.querySelector(".bingo-go")
+      && view.scrollTop + view.clientHeight < view.scrollHeight - 2);  // not over Bingo's own bottom bar
+    view.classList.toggle("more-up", view.scrollTop > 2);  // (Petal) rows fade under the header too, never a hard cut
+  };
   if (!view.dataset.watched) {
     view.dataset.watched = "1";
     view.addEventListener("scroll", down, { passive: true });

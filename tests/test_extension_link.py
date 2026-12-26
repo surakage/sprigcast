@@ -665,6 +665,25 @@ def test_swapping_a_partners_move_from_the_extension_is_checked_by_sprigcast(mon
     assert extension_acts.handle([act], {}) == {"7": "Chat Walkers isn't on right now."}
 
 
+def test_a_team_set_from_the_extension_is_checked_by_sprigcast(monkeypatch):
+    """(user 2026-12-26, team battles) Up to three [number, glimmer], the lead first; partners.set_team decides."""
+    from sprigcast import extension_acts, partners
+
+    seen = []
+    monkeypatch.setattr(partners, "set_team", lambda key, team: seen.append((key, team)) or "Your team is ready. Moplet leads!")
+    ext.LINK._partners_at = 123.0
+    act = {"user": "7", "name": "fern", "kind": "team", "team": [[1, False], [48, True]]}
+    assert extension_acts.handle([act], {"chat_walkers": {}}) == {"7": "Your team is ready. Moplet leads!"}
+    assert seen == [("twitch:7", [(1, False), (48, True)])]
+    assert ext.LINK._partners_at == float("-inf")  # their card goes again with the next round
+    for bad in ([], [[1, False]] * 4, [[1, "yes"]], [["1", False]], "moplet", [[True, False]]):
+        assert extension_acts.handle([{**act, "team": bad}], {"chat_walkers": {}}) == {"7": "Pick one to three of your critters."}
+    assert len(seen) == 1
+    assert extension_acts.handle([act], {}) == {"7": "Chat Walkers isn't on right now."}
+    phone = {**act, "user": "youtube:UC" + "a" * 22, "from": "phone"}  # the SprigCast app may set a team too
+    assert "isn't in the SprigCast app" not in extension_acts.handle([phone], {"chat_walkers": {}})[phone["user"]]
+
+
 def test_partner_cards_never_overfill_one_call(monkeypatch):
     monkeypatch.setattr(ext.community, "account_file", lambda name: name)
     monkeypatch.setattr(ext.community, "load_json", lambda path: {})

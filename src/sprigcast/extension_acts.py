@@ -129,6 +129,19 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
         text = str(partners.swap(key, str(act.get("out", "")), str(act.get("in", ""))))[:60]
         extension_link.LINK.partners_soon()  # their card shows the new four on the next round
         return text
+    if kind == "team":  # their team of up to three for team battles, the lead first: free (partners checks it)
+        if "chat_walkers" not in found:
+            return "Chat Walkers isn't on right now."
+        from sprigcast import extension_link, partners
+
+        team = act.get("team")
+        if not (isinstance(team, list) and 1 <= len(team) <= 3 and all(
+                isinstance(t, list) and len(t) == 2 and isinstance(t[0], int) and not isinstance(t[0], bool)
+                and isinstance(t[1], bool) for t in team)):
+            return "Pick one to three of your critters."
+        text = str(partners.set_team(key, [(int(num), glimmer is True) for num, glimmer in team]))[:60]
+        extension_link.LINK.partners_soon()  # their card shows the new team (and lead) on the next round
+        return text
     part = PART_OF.get(kind)
     if part is None:
         return ""
