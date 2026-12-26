@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from sprigcast import acorn_extras, chat_bot, community, extension_acts, forget_viewer, partners, phone_viewers
+from sprigcast import acorn_extras, chat_bot, community, critter_items, extension_acts, forget_viewer, partners, phone_viewers
 from sprigcast import extension_link as ext
 
 
@@ -24,8 +24,10 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(chat_bot, "_LEDGER", {})
     monkeypatch.setattr(chat_bot, "_STORE", {})
     acorn_extras.forget()
+    critter_items.forget()
     yield tmp_path
     acorn_extras.forget()
+    critter_items.forget()
 
 
 class Rows:
@@ -66,6 +68,23 @@ def test_everything_of_theirs_goes_and_nobody_elses(home):
     assert owed.data["owed"]  # the streamer's own list stays
     assert json.loads((home / "canopy_quiz-wins.json").read_text()) == {"rows": {"kick:42": {"points": 2}}}
     assert "Ann" not in "".join(p.read_text() for p in home.glob("*.json") if p.name != "punishments.json")
+
+
+def test_their_critters_health_moves_and_effects_go_too(home):
+    for key in ("twitch:42", "twitch:421"):
+        who = critter_items.of(key, 4)
+        critter_items.set_health(who, 0.4)
+        critter_items.use_move(who, "Tackle", 5)
+        critter_items.set_effect(who, "Singed")
+        critter_items.add(key, "honey", 2)
+    extension_acts.handle([{"user": "42", "kind": "forget", "from": "phone"}], {})
+    critter_items.forget()  # (as after a restart)
+    gone, kept = critter_items.of("twitch:42", 4), critter_items.of("twitch:421", 4)
+    assert critter_items.health(gone) == 1.0 and not critter_items.tired(gone) and not critter_items.effect(gone)
+    assert critter_items.inventory("twitch:42") == {} and critter_items.inventory("twitch:421") == {"honey": 2}
+    assert critter_items.health(kept) < 0.5 and critter_items.tired(kept) == ["Tackle"]
+    assert critter_items.effect(kept) == "Singed"
+    assert "twitch:42#" not in (home / critter_items.FILE).read_text()
 
 
 def test_only_the_phone_app_can_ask_and_one_bad_part_never_stops_the_rest(home, monkeypatch, caplog):

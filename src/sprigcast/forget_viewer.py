@@ -1,5 +1,5 @@
 """Delete My Data in the SprigCast phone app: a viewer asked for what this SprigCast keeps about them to go (their
-points and level, partner, Field Journal, Pouch, fish, and their rows on the games' boards, past winners included).
+points and level, partner and its health, Field Journal, Pouch, fish, and their rows on the games' boards, past winners included).
 
 What stays is the streamer's: moderation (Auto Mod, the Ignore List), what's waiting for a yes or no, and what they
 earned from Bits, which has no names in it. A viewer who chats or plays again starts as new.
@@ -86,7 +86,7 @@ def _boards(key: str) -> int:
 
 def forget(key: str) -> None:
     """On the UI thread. Each part on its own: trouble with one never keeps the others."""
-    from sprigcast import acorn_extras, chat_bot, extension_link
+    from sprigcast import acorn_extras, chat_bot, critter_items, extension_link
 
     def walks() -> None:
         walkers = extension_link._loaded("chat_walkers")  # (its picks are one file for all accounts, not a board)
@@ -94,7 +94,8 @@ def forget(key: str) -> None:
             walkers.PICKS.save()
 
     for what, part in (("boards", lambda: _boards(key)), ("points", lambda: chat_bot.forget_viewer(key)),
-                       ("pouch", lambda: acorn_extras.forget_viewer(key)), ("walker", walks),
+                       ("pouch", lambda: acorn_extras.forget_viewer(key)), ("health", lambda: critter_items.forget_viewer(key)),
+                       ("walker", walks),
                        ("link", lambda: extension_link.LINK.forget_viewer(key))):
         try:
             part()
