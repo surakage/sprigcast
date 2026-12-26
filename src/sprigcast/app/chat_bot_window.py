@@ -75,6 +75,21 @@ def _say_places():
 SAY_PLACES = _say_places()
 
 
+def _point_places():
+    """Where points are given: TikTok too where TikFinity works (Windows), off until picked."""
+    from sprigcast.chat import tikfinity
+
+    return (*PLACES, ("tiktok", "TikTok")) if tikfinity.SUPPORTED else PLACES
+
+
+def _tiktok_points_on() -> bool:
+    """Tools › TikFinity is on, so TikTok chat earns points (chat_bot.owners() holds "tiktok" only then)."""
+    try:
+        return "tiktok" in _bot().owners()
+    except Exception:  # noqa: BLE001 (no chat bot yet: greyed)
+        return False
+
+
 def tiktok_waiting() -> bool:
     """Sending is on, but TikFinity hasn't linked yet (it does with the first chat or alert of a LIVE)."""
     from sprigcast.chat import tikfinity_send
@@ -1959,7 +1974,7 @@ class ChatBotWindow(CardDialog):
 
         frame, box = section(tt("Places"), 12)
         self.point_places: dict[str, Switch] = {}
-        for place, words in PLACES:
+        for place, words in _point_places():
             line = QHBoxLayout()
             line.setSpacing(10)
             mark = QLabel()
@@ -1976,6 +1991,16 @@ class ChatBotWindow(CardDialog):
             line.addWidget(switch)
             box.addLayout(line)
             self.point_places[place] = switch
+            if place == "tiktok" and not _tiktok_points_on():
+                # (user 12-26, Violet's thread: Baskets for TikTok points) through TikFinity only: kept as picked,
+                # greyed while Tools › TikFinity is off; points wait meanwhile
+                switch.setEnabled(False)
+                name.setStyleSheet(NAME_CSS + f" color: {theme.MUTED};")
+                note = QLabel(tr("Turn on Tools › TikFinity to give points in TikTok chat."))
+                note.setWordWrap(True)
+                note.setStyleSheet(QUIET)
+                box.addWidget(note)
+                self.tiktok_points_note = note
         box.addStretch(1)
         row.addWidget(frame, 1)
         return page
