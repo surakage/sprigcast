@@ -23,7 +23,10 @@ from sprigcast.sources.media import is_sound_file
 log = logging.getLogger(__name__)
 
 LOOK_MS = 500
-PLAY_WAIT_S = 5.0  # the next file not taken by its player in this long: given up (said once in the log)
+# The next file not taken by its player in this long: given up (said once in the log). (Maple, 0.7 build 4 Mac: a minute
+# after going live with H+V the engine took longer than the old 5 s, Play was never pressed and the list sat stopped
+# at 0:00 of the next track until pressed by hand.) Only a file that never comes waits this long.
+PLAY_WAIT_S = 60.0
 
 
 def keep_playing(now: list[Any], restored: list[Any]) -> bool:
@@ -85,11 +88,14 @@ class Playlists(QObject):
                 path, asked = pending
                 if str(source.settings.get("path", "")) == path:
                     del self._pending[config.id]
+                    if now - asked > 2.0:
+                        log.info("playlist %s: its player took the next file after %.1f s", config.id, now - asked)
                     if source.state != "playing":
                         source.play()
                 elif now - asked > PLAY_WAIT_S:
                     del self._pending[config.id]
-                    log.info("playlist %s: the next file wasn't taken by its player", config.id)
+                    log.info("playlist %s: the next file wasn't taken by its player in %.0f s", config.id,
+                             PLAY_WAIT_S)
                 continue
             state = source.state
             path = str(config.settings.get("path", "") or "")

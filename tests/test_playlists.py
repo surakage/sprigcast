@@ -431,3 +431,27 @@ def test_only_your_own_edits_are_undo_steps(tmp_path, monkeypatch):
         from PySide6.QtCore import QSettings
 
         QSettings().clear()
+
+
+def test_a_busy_engine_taking_the_next_file_late_still_plays_it(monkeypatch):
+    """Maple, 0.7 build 4 Mac: a minute after going live (H+V) a track ended and the next didn't start; the list sat
+    stopped at 0:00 until Play was pressed. The engine took the new file after the old 5 s wait: Play was never sent."""
+    from sprigcast.app import playlists
+    from sprigcast.app.playlists import Playlists
+
+    window, config, source = _window({"path": FILES[0], "playlist": FILES, "loop": True})
+    late = []
+    window._settings_changed = lambda sources: late.append(dict(config.settings))  # the engine is busy
+    clock = [1000.0]
+    monkeypatch.setattr(playlists.time, "monotonic", lambda: clock[0])
+    lists = Playlists(window)
+    lists.look()
+    source.state = "ended"
+    lists.look()
+    assert config.settings["path"] == FILES[1] and late
+    clock[0] += 12.0  # well past the old 5 s
+    lists.look()
+    source.settings, source.state = late[-1], "stopped"  # now the player has it, stopped at 0:00
+    clock[0] += 0.5
+    lists.look()
+    assert source.played == 1 and source.state == "playing"
