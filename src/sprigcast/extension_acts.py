@@ -236,4 +236,10 @@ def handle(acts: list[dict], found: dict[str, dict]) -> dict[str, str]:
             text = "Something went wrong. Try again."
         if text:
             told[uid] = text[:200]
+        # One line an act (Maple 2026-12-26: a viewer's throws left no trace, so nobody could say what happened to
+        # them): what kind, with Bits or not, and the answer without the viewer's name.
+        name = str(act.get("name") or "")
+        said = text.replace(name, "(viewer)") if len(name) >= 3 else text
+        log.info("twitch extension: a viewer's %s%s: %s", str(act.get("kind", ""))[:12],
+                 " (Bits)" if int(act.get("bits") or 0) > 0 else "", said[:90] or "(no answer)")
     return told

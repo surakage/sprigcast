@@ -839,6 +839,23 @@ function drawHome(view, tabs) {
 
 const TOLD_TRIES_MS = [3500, 7000, 12000, 20000];
 
+// Acorn Toss's "Each Viewer Waits" (user 2026-12-26: "Some land but then nothing after"): a throw too soon is
+// refused by SprigCast with how long is left; the Throw button shows that wait where the viewer taps. Throws with
+// Bits never wait.
+function rested(text, sent) {
+  const left = /again in (\d+) s/.exec(text);
+  const wait = Number(((state.snapshot.acorn || {}).wait) || 0);  // (when Acorn Toss says its wait in its view)
+  const until = left ? Date.now() + Number(left[1]) * 1000 : wait > 0 ? sent + wait * 1000 : 0;
+  if (until <= Date.now()) return;
+  state.restUntil = until;
+  clearTimeout(state.restTimer);
+  state.restTimer = setTimeout(draw, until - Date.now() + 200);
+}
+
+function resting() {
+  return state.pay !== "bits" && (state.restUntil || 0) > Date.now() ? Math.ceil((state.restUntil - Date.now()) / 1000) : 0;
+}
+
 const AWAY = "The streamer's SprigCast isn't connected right now, so nothing was sent or used. Try again later.";
 
 async function act(body, waiting = "Sent…", sure = "") {
@@ -870,6 +887,7 @@ async function act(body, waiting = "Sent…", sure = "") {
       const told = (await ask("/v1/told")).told;
       if (told && told.at >= sent - 1000) {
         state.note = told.text;
+        if (body.kind === "throw" && !body.receipt && !body.n) rested(told.text, sent);
         if (/Basket is saved/.test(told.text)) state.saved = true;
         draw();
         setTimeout(() => load(true), 7000);  // the Pouch, medals and Stamp Card, once SprigCast has sent them
@@ -1609,7 +1627,9 @@ function drawThrow(view) {
     const anywhere = () => throwAt(0.2 + 0.6 * Math.random(), 0.25 + 0.5 * Math.random());
     const words = `Throw ${chosen[1]}`;
     view.append(el("div", { class: "throw-now" },
-      state.pay === "bits" ? el("button", { type: "button", class: "bits-button", onclick: anywhere },
+      resting() ? el("button", { type: "button", class: "primary wide", disabled: "" },
+        ticking("Throw Again in ", Math.ceil(state.restUntil / 1000)))
+      : state.pay === "bits" ? el("button", { type: "button", class: "bits-button", onclick: anywhere },
         el("span", {}, words), el("b", { class: "bits" }, Number(bitsFor(`throw-${chosen[3]}`)).toLocaleString()))
         : state.pay === "points" && chosen[2] > 0 ? el("button", { type: "button", class: "primary gold wide",
           "aria-label": `${words} for ${Number(chosen[2]).toLocaleString()} ${pointsUnit()}`, onclick: anywhere },
@@ -1714,6 +1734,7 @@ function say(text) {
 
 function throwAt(x, y) {
   if (!state.item) return say("Pick something to throw first.");
+  if (resting()) return say(`Your arm needs a rest: throw again in ${resting()} s.`);
   const body = { kind: "throw", id: state.item, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
   const item = (state.throws || []).find(([id]) => id === state.item) || [];
   if (item[4] === "note") body.note = state.message.slice(0, 100);
