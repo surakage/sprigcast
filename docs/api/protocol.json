@@ -2478,6 +2478,24 @@
       "oneStep": false
     },
     {
+      "name": "battles.get",
+      "group": "battle",
+      "about": "The Critter Battle on now, and how many wait.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Critter Battles"
+    },
+    {
+      "name": "battles.test",
+      "group": "battle",
+      "about": "A made-up Critter Battle now (even off air), to see how it looks.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Critter Battles"
+    },
+    {
       "name": "bingo.call",
       "group": "bingo",
       "about": "Call the next critter now.",

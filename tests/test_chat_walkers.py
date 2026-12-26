@@ -1117,6 +1117,7 @@ def test_a_partner_fights_as_it_is_and_what_the_fight_cost_stays_on_it():
     from sprigcast import critter_battle, critter_items, walker_battle
 
     bout = _fought(3)
+    winner_spent = {k: dict(f["spent"]) for k, f in bout["fighters"].items()}
     walker_battle.settle(bout, now=1000.0)
     loser, winner = bout["loser"], "b" if bout["loser"] == "a" else "a"
     lost, won = critter_items.of(loser, 1), critter_items.of(winner, 1)
@@ -1124,7 +1125,8 @@ def test_a_partner_fights_as_it_is_and_what_the_fight_cost_stays_on_it():
     assert 0 < critter_items.health(lost, now=1000.0 + critter_items.HEAL_FULL_S / 2) < 1
     share = bout["fighters"][winner]["hp"] / bout["fighters"][winner]["most"]
     assert critter_items.health(won, now=1000.0) == pytest.approx(share, abs=0.01)
-    spent = bout["fighters"][winner]["spent"]
+    spent = winner_spent[winner]
+    assert bout["fighters"][winner]["spent"] == {}  # (settled: a survivor carries on from its record)
     move = max(spent, key=spent.get)
     full = critter_items.uses_of(critter_battle.moves()[move])
     assert critter_items.moves_left(won, move, full, now=1000.0) == full - spent[move]
