@@ -18,6 +18,9 @@ class FirstRunSeen {
 
   /// The phone on its own, no PC linked: its own short tour (linking a PC later still brings the full one).
   const FirstRunSeen.phone() : _key = 'firstRunSeenPhone';
+
+  /// The viewer's side, My Critters.
+  const FirstRunSeen.viewer() : _key = 'firstRunSeenViewer';
   final String _key;
   static const _s = FlutterSecureStorage();
 
@@ -47,6 +50,7 @@ final tourKeys = <String, GlobalKey>{
   for (final k in const [
     'air', 'blooms', 'mutes', 'places', 'go', 'nav', 'chat', 'deck', 'share', 'mypc', 'streaming', //
     'source', 'check', 'me', 'change', // the phone on its own
+    'watching', 'partner', 'critters', 'stream', 'switch', // a viewer's side
   ])
     k: GlobalKey(debugLabel: 'tour-$k'),
 };
@@ -179,6 +183,27 @@ List<TourStop> tourStops({
   ],
 ];
 
+/// A viewer's stops (tabs as in ViewerHome).
+List<TourStop> viewerStops() => [
+  TourStop(0, 'watching', 'hello', t('Whose Stream'), t('Each streamer has their own critters. Tap here to change.')),
+  TourStop(0, 'partner', 'idle', t('Your Partner'), t('It levels up as you chat. Swap its moves or change it here.')),
+  TourStop(1, 'critters', 'garden-check', t('Your Critters'), t('Tap any you caught to make it your partner.')),
+  TourStop(
+    2,
+    'stream',
+    'live',
+    t('Catch From Here'),
+    t('When a critter shows up on stream, send your partner in, then throw a Basket.'),
+  ),
+  TourStop(
+    0,
+    'switch',
+    'with-sloth',
+    t('Do You Stream Too?'),
+    t('Tap your name to switch to your own stream. Help and this tour are there too.'),
+  ),
+];
+
 /// The tour over the tabs: [onTab] opens each stop's tab.
 class Tour extends StatefulWidget {
   const Tour({
@@ -188,6 +213,7 @@ class Tour extends StatefulWidget {
     this.tabs = true,
     this.bot = false,
     this.critters = false,
+    this.viewer = false,
     required this.onTab,
     required this.onDone,
   });
@@ -200,6 +226,9 @@ class Tour extends StatefulWidget {
 
   /// The PC has Critter Catch: Me shows its row.
   final bool critters;
+
+  /// A viewer's side of the app: its own stops.
+  final bool viewer;
   final ValueChanged<int> onTab;
   final VoidCallback onDone;
 
@@ -211,13 +240,15 @@ class TourState extends State<Tour> {
   /// -1: the hello.
   int at = -1;
   Rect? _spot;
-  late final List<TourStop> _stops = tourStops(
-    live: widget.live,
-    phone: widget.phone,
-    tabs: widget.tabs,
-    bot: widget.bot,
-    critters: widget.critters,
-  );
+  late final List<TourStop> _stops = widget.viewer
+      ? viewerStops()
+      : tourStops(
+          live: widget.live,
+          phone: widget.phone,
+          tabs: widget.tabs,
+          bot: widget.bot,
+          critters: widget.critters,
+        );
 
   /// Tests: where the light is.
   @visibleForTesting

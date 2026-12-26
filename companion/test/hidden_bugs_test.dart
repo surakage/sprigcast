@@ -18,7 +18,7 @@ import 'package:sprigcast_companion/golive/own_chat.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/guest/guest_call.dart';
 import 'package:sprigcast_companion/main.dart';
-import 'package:sprigcast_companion/ui/pair_screen.dart';
+import 'package:sprigcast_companion/ui/viewer_start.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -231,7 +231,7 @@ void main() {
     await tester.pumpWidget(CompanionApp(store: LockedStore()));
     await tester.pump(const Duration(seconds: 7)); // the opening logos
     await tester.pump(const Duration(seconds: 1));
-    expect(find.byType(PairScreen), findsOneWidget);
+    expect(find.byType(WelcomePage), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });
