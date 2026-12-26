@@ -1578,7 +1578,7 @@ const fr = <String, String>{
   'Your Account': 'Votre compte',
   'Your Bag': 'Votre sac',
   'Your Basket worked': 'Votre Panier a marché',
-  'Your Baskets and healing items, and your partner\'s health when it\'s hurt. Shop, at the top, buys more with your points.': 'Vos paniers et objets de soin, et la santé de votre partenaire quand il est blessé. Boutique, en haut, en achète d\'autres avec vos points.',
+  'Your Baskets and healing items, and your partner\'s health when it\'s hurt. Shop, at the top, buys more with your points.': 'Vos Paniers et objets de soin, et la santé de votre partenaire quand il est blessé. Avec Boutique, en haut, vous en achetez d\'autres avec vos points.',
   'Your Blooms': 'Vos blooms',
   'Your Critters': 'Vos critters',
   'Your Deck': 'Votre Deck',

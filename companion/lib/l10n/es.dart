@@ -1245,7 +1245,7 @@ const es = <String, String>{
   'Tap to go back to SprigCast Companion. Your key is saved.':
       'Toca para volver a SprigCast Companion. Tu clave está guardada.',
   'Tap to turn it off': 'Toca para desactivarlo',
-  'Tap your name to switch to your own stream. This App, there too, has Help, this tour and Delete My Data.': 'Toca tu nombre para ir a tu propio directo. Ahí también está Esta app, con la ayuda, este recorrido y Borrar mis datos.',
+  'Tap your name to switch to your own stream. This App, there too, has Help, this tour and Delete My Data.': 'Toca tu nombre para ir a tu propio directo. Ahí también está Esta app, con la ayuda, esta visita y Borrar mis datos.',
   'Technical Difficulties': 'Problemas técnicos',
   'Tell Me About Updates': 'Avisarme de actualizaciones',
   'Tell us what went wrong': 'Cuéntanos qué falló',
@@ -1564,7 +1564,7 @@ const es = <String, String>{
   'Your Account': 'Tu cuenta',
   'Your Bag': 'Tu bolsa',
   'Your Basket worked': 'Tu Cesta ha funcionado',
-  'Your Baskets and healing items, and your partner\'s health when it\'s hurt. Shop, at the top, buys more with your points.': 'Tus cestas y objetos para curar, y la salud de tu compañero cuando está herido. Tienda, arriba, compra más con tus puntos.',
+  'Your Baskets and healing items, and your partner\'s health when it\'s hurt. Shop, at the top, buys more with your points.': 'Tus Cestas y objetos para curar, y la salud de tu compañero cuando está herido. Con Tienda, arriba, compras más con tus puntos.',
   'Your Blooms': 'Tus blooms',
   'Your Critters': 'Tus critters',
   'Your Deck': 'Tu Deck',
@@ -1608,7 +1608,7 @@ const es = <String, String>{
   'Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.': 'Tus propias tarjetas de En Espera y Privacidad, la calidad de imagen, Critter Catch y amigos con quienes transmitir.',
   'Your own Stand By and Privacy cards, picture quality, and friends to stream with.':
       'Tus propias tarjetas de En Espera y Privacidad, la calidad de imagen y amigos con quienes transmitir.',
-  'Your own cards, picture quality, streaming with friends, My Critters As A Viewer, and Help And Logs to replay this tour.': 'Tus tarjetas, la calidad de imagen, transmitir con amigos, Mis critters como espectador, y Ayuda y registros para repetir este recorrido.',
+  'Your own cards, picture quality, streaming with friends, My Critters As A Viewer, and Help And Logs to replay this tour.': 'Tus tarjetas, la calidad de imagen, transmitir con amigos, Mis critters como espectador, y Ayuda y registros para repetir esta visita.',
   'Your partner, critters and items are deleted for every streamer in this app. This can\'t be undone.':
       'Se borran tu compañero, tus critters y tus objetos con cada streamer de esta app. No se puede deshacer.',
   'Your phone is on 2.4 GHz Wi-Fi. A 5 GHz network gives a smoother picture.':
