@@ -495,7 +495,7 @@ def _split_tall(dialog, column: QVBoxLayout, built: list, tabbed: list, tab_name
             if tabbed:
                 at = [f for _t, f in tabbed].index(after) + 1
                 tabbed.insert(at, (name, card))
-                tab_names[name] = f"{tab_names.get(title, title)} {n}"
+                tab_names[name] = f"{tt(tab_names.get(title, title))} {n}"
             after = card
     if split:  # the numbers follow the new order
         for n, card in enumerate((f for t, f in dialog.step_cards.items() if t != MORE_TITLE), start=1):
@@ -848,12 +848,19 @@ class _Cell(QPushButton):
         line.addWidget(self.name, 1)
         line.addWidget(self.value, 0)
         self.setMinimumHeight(36)
+        from PySide6.QtWidgets import QSizePolicy
+
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)  # fills its row: lines meet
 
     def sizeHint(self):  # noqa: N802 (Qt's name)
-        return self.layout().sizeHint()
+        hint = self.layout().sizeHint()
+        hint.setHeight(max(hint.height(), self.minimumHeight()))  # a two-line name's row (fit_across)
+        return hint
 
     def minimumSizeHint(self):  # noqa: N802
-        return self.layout().minimumSize()
+        hint = self.layout().minimumSize()
+        hint.setHeight(max(hint.height(), self.minimumHeight()))
+        return hint
 
     def show_value(self, text: str, on: bool) -> None:
         self.value.setText(text.split(" ")[0] if on else text)  # (Petal's drawing) the number; its words in the tip
@@ -878,13 +885,14 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
     grid = QGridLayout(sheet)
     grid.setContentsMargins(0, 0, 0, 0)
     grid.setSpacing(0)
-    sheet.setStyleSheet(
+    look = (
         f"QPushButton#thingCell {{ background: transparent; border: none; border-right: 1px solid {theme.PANE_LINE};"
         f" border-bottom: 1px solid {theme.PANE_LINE}; border-radius: 0; text-align: left; padding: 0; }}"
         f" QPushButton#thingCell:hover {{ background: {theme.RAISED_HOVER}; }}"
         f" QPushButton#thingCell:checked {{ background: {theme.RAISED}; border: 2px solid {theme.TEXT_BRIGHT};"
         f" border-radius: 4px; }}"
         f" QFrame#thingGrid {{ border: none; border-top: 1px solid {theme.PANE_LINE}; border-left: 1px solid {theme.PANE_LINE}; }}")
+    sheet.setStyleSheet(look)
     holder.setStyleSheet(f"QFrame#thingBar {{ background: {theme.PANE_TITLE}; border: none; border-top: 1px solid"
                          f" {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}"
                          " QFrame#thingRows { background: transparent; border: none; }")
@@ -910,17 +918,47 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
         wrap_box.addWidget(rows)
         wrap.setVisible(n == 0)
         editors[lead] = wrap
+    def lines_in(cell: "_Cell", room: int) -> int:
+        """How many lines the name takes in `room` px, wrapping between words (0: a word doesn't fit)."""
+        metrics = cell.name.fontMetrics()
+        lines, run = 1, 0
+        for word in cell.name.text().split():
+            w = metrics.horizontalAdvance(word)
+            if w > room:
+                return 0
+            if run and run + metrics.horizontalAdvance(" ") + w > room:
+                lines, run = lines + 1, w
+            else:
+                run = run + (metrics.horizontalAdvance(" ") if run else 0) + w
+        return lines
+
     def fit_across(width: int) -> None:
-        """As many across as keep every name and price whole on one line (names are never cut), at most four."""
-        need = max(c.name.fontMetrics().horizontalAdvance(c.name.text()) + 46
-                   + c.value.fontMetrics().horizontalAdvance("2500") for c in cells.values())
-        across = max(2, min(GRID_ACROSS, width // max(1, need)))
+        """As many across as keep every name and price whole (names are never cut: a long one takes two lines,
+        as in Spanish and French), at most four."""
+        value = max(c.value.fontMetrics().horizontalAdvance("2500") for c in cells.values())
+        across, tall = 2, {}
+        for tries in range(GRID_ACROSS, 1, -1):
+            room = width // tries - 32 - value
+            got = {lead: lines_in(c, room) for lead, c in cells.items()}
+            if all(0 < n <= 2 for n in got.values()):
+                across, tall = tries, got
+                break
+        else:
+            room = width // 2 - 32 - value
+            tall = {lead: max(1, lines_in(c, room)) for lead, c in cells.items()}
+        # a two-line name makes its own row taller, the rest stay one line (the app's button style sets a
+        # min-height, so it goes in each cell's style)
+        for lead, cell in cells.items():
+            two = tall.get(lead, 1) > 1
+            cell.setStyleSheet(f"QPushButton#thingCell {{ min-height: {40 if two else 18}px; }}")
+            cell.setMinimumHeight(44 if two else 30)
         for n, lead in enumerate(leads):
             grid.removeWidget(cells[lead])
         for n, lead in enumerate(leads):
             grid.addWidget(cells[lead], n // across, n % across)
         for col in range(GRID_ACROSS):
             grid.setColumnStretch(col, 1 if col < across else 0)
+            grid.setColumnMinimumWidth(col, width // across - 2 if col < across else 0)  # even columns
 
     holder.setObjectName("thingHolder")
     holder.fit_across = fit_across

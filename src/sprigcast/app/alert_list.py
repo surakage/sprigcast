@@ -495,6 +495,41 @@ def pick(d, key: str) -> None:
         _sync(d)
     d._list_scroll.verticalScrollBar().setValue(0)
     QTimer.singleShot(0, d, lambda: _show_row(d, key))
+    QTimer.singleShot(0, d, lambda p=page: _fit_tight(d, p))
+
+
+def _fit_tight(d, page: QWidget) -> None:
+    """(Poppy, Spanish at 1024 x 768) words never cut: a step pill too wide drops its numbers and some padding,
+    a Browse… with no room shows its folder alone, Copy Look to All Alerts gets smaller words."""
+    import shiboken6
+
+    if not shiboken6.isValid(d) or not shiboken6.isValid(page) or not page.isVisible():
+        return
+    pill = getattr(page, "step_pill", None)
+    room = d._list_scroll.viewport().width() if getattr(d, "_list_scroll", None) is not None else page.width()
+    if pill is not None and not getattr(pill, "numbers_only", False) and pill.sizeHint().width() > room - 2 * EDGE:
+        for chip in pill.group.buttons():  # first the numbers go, then the chips' padding; names stay whole
+            chip.setText(chip.text().split("  ", 1)[-1])
+            chip.setMinimumWidth(0)
+            chip.setMinimumWidth(chip.sizeHint().width())
+        if pill.sizeHint().width() > room - 2 * EDGE:
+            for chip in pill.group.buttons():
+                chip.setStyleSheet(chip.styleSheet() + " QPushButton { padding-left: 6px; padding-right: 6px; }")
+                chip.setMinimumWidth(0)
+                chip.setMinimumWidth(chip.sizeHint().width())
+        pill.numbers_only = True
+        page.updateGeometry()
+        QTimer.singleShot(0, d, lambda: _fit_tight(d, page))  # then the rest, at the page's real width
+        return
+    browse = {tr("Browse…"), tt("Browse…")}
+    for button in page.findChildren(QPushButton):
+        if button.text() in browse and button.isVisible() and button.width() < button.sizeHint().width():
+            button.setToolTip(button.text())
+            button.setText("")
+    copy = getattr(d, "copy_look", None)
+    if copy is not None and copy.isVisible() and copy.width() < copy.sizeHint().width():
+        copy.setStyleSheet(theme.button_style(13, "6px 8px"))
+        copy.setToolTip(copy.text())
 
 
 def _show_row(d, key: str) -> None:
