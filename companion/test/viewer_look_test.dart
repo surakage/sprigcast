@@ -63,6 +63,9 @@ void main() {
   final pages = <(String, {int tab, Map<String, dynamic> Function() state, Then? then})>[
     ('welcome', tab: -1, state: viewerState, then: null),
     ('signin', tab: -2, state: viewerState, then: null),
+    ('demo-stream', tab: 2, state: viewerState, then: null),
+    ('demo-bag', tab: 3, state: viewerState, then: null),
+    ('demo-switch', tab: 0, state: viewerState, then: (tester, h, v) => tap(tester, 'viewerChip')),
     ('starter', tab: 0, state: () => viewerState(partner: false, caught: []), then: null),
     ('partner', tab: 0, state: viewerState, then: null),
     (
@@ -213,6 +216,7 @@ void main() {
           await v.signIn('twitch');
           await v.watch(const Streamer('101', 'WWWWWWWWWWWWWWWWWWWWWWWWW')); // Twitch's longest name
           await v.watch(const Streamer('100', 'SlothBloom'));
+          if (name.startsWith('demo')) await v.startDemo(); // (I Watch's own pretend streamer)
         });
         await tester.pumpWidget(
           RepaintBoundary(
