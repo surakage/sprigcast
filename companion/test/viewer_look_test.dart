@@ -22,6 +22,7 @@ import 'viewer_fake.dart';
 const sizes = [
   ('phone', Size(412, 892)),
   ('little', Size(320, 568)),
+  ('se', Size(375, 667)),
   ('duo', Size(466, 678)),
   ('duo-open', Size(669, 951)),
   ('duo-side', Size(951, 669)),
@@ -29,6 +30,7 @@ const sizes = [
   ('fold-open', Size(768, 840)),
   ('flip-cover', Size(360, 400)),
   ('ipad', Size(820, 1180)),
+  ('ipad-13', Size(1032, 1376)),
   ('ipad-side', Size(1180, 820)),
   ('ipad-split', Size(639, 1180)),
   ('tablet', Size(800, 1280)),
