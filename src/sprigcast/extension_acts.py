@@ -136,6 +136,9 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
         settings = {**module.CritterCatchSource.defaults, **found[part]}
         if act.get("partner") is True:  # Send Partner: free, the viewer's partner uses one move on the wild critter
             return module.extension_help(settings, key, name)
+        if act.get("use"):  # an item from their bag, used on their partner (Critter Catch's own rules)
+            use = getattr(module, "extension_use", None)
+            return use(settings, key, name, str(act["use"])) if callable(use) else "Items can't be used from here yet."
         if act.get("buy"):  # the Basket shop: points for some of a kind, or a Bits pack (always lands in their bag)
             if bits > 0:
                 return _pack(module, key, name, bits) or module.extension_throw(settings, key, name, bits=bits)
@@ -241,4 +244,10 @@ def handle(acts: list[dict], found: dict[str, dict]) -> dict[str, str]:
             text = "Something went wrong. Try again."
         if text:
             told[uid] = text[:200]
+        # One line an act (Maple 2026-12-26: a viewer's throws left no trace, so nobody could say what happened to
+        # them): what kind, with Bits or not, and the answer without the viewer's name.
+        name = str(act.get("name") or "")
+        said = text.replace(name, "(viewer)") if len(name) >= 3 else text
+        log.info("twitch extension: a viewer's %s%s: %s", str(act.get("kind", ""))[:12],
+                 " (Bits)" if int(act.get("bits") or 0) > 0 else "", said[:90] or "(no answer)")
     return told
