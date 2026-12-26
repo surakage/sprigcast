@@ -250,6 +250,7 @@ class Engine:
         self._monitoring = False
         self._taps: dict[str, list[Callable[[Frame], None]]] = {}  # canvas id -> recorders, later streams
         self._taps_lock = threading.Lock()
+        self.pictured: tuple[str, ...] = ()  # canvases a screenshot is being taken of (app/screenshot.py grab)
         self._grabs: list[tuple] = []  # (source id, callback, raw, limit, filters): see grab_source
         self._transitions: dict[str, Running] = {}  # canvas id -> the transition it is in
         self._warm: dict[tuple, object] = {}  # (path, limit, gain) -> a stinger player opened ahead (_warm_stingers)
@@ -2245,7 +2246,7 @@ class Engine:
             return frozenset()
         with self._taps_lock:
             tapped = [key for key, callbacks in self._taps.items() if callbacks]
-        taken: set[str] = set()
+        taken: set[str] = set(self.pictured)
         for key in (*previews, *tapped):
             if key.startswith("view:"):
                 view = self.views.get(key[5:])

@@ -38,16 +38,46 @@ def grab(engine, canvas_ids: list[str], timeout: float = WAIT_S) -> dict[str, QI
     only for show (Snap's polaroid) are left out of it.
 
     Only a frame from a tick that started after this call counts: one already being drawn may have begun
-    before a freeze asked for just now (Snap's), and the picture must be the frozen one exactly."""
+    before a freeze asked for just now (Snap's), and the picture must be the frozen one exactly.
+
+    A canvas no preview shows and nothing sends has its leaves at rest: they are woken first. The native engine's
+    picture had its plugins but not its images (Maple, Mac build 4: a black background, 2026-12-26)."""
+    resting = _resting(engine, canvas_ids)
+    if not resting:
+        return _grab(engine, canvas_ids, timeout)
+    with _pictured_lock:
+        engine.pictured += tuple(resting)
+    try:
+        _wait_to_wake(engine, list(resting.values()))
+        return _grab(engine, canvas_ids, timeout)
+    finally:
+        with _pictured_lock:
+            left = list(engine.pictured)
+            for canvas_id in resting:
+                left.remove(canvas_id)
+            engine.pictured = tuple(left)
+
+
+_pictured_lock = threading.Lock()
+
+
+def _resting(engine, canvas_ids: list[str]) -> dict:
+    """Of these canvases, the ones whose leaves rest because nobody takes their picture: id -> the bloom on air."""
+    untaken = getattr(engine, "_untaken_canvases", frozenset)()
+    collection = getattr(engine, "_collection", None)
+    on_air = {c: collection.active_scene(c) for c in canvas_ids if c in untaken}
+    return {c: scene for c, scene in on_air.items() if scene is not None and _still_asleep(engine, scene)}
+
+
+def _grab(engine, canvas_ids: list[str], timeout: float) -> dict[str, QImage]:
     native_shot = getattr(engine, "native_shot", None)
     read = {}
     for canvas_id in canvas_ids if native_shot is not None else ():
         shot = native_shot(canvas_id)  # the native engine's own canvas: Python's compositor needn't draw it
         if shot is not None:
             data, w, h = shot
-            read[canvas_id] = QImage(data, w, h, w * 4, QImage.Format.Format_ARGB32_Premultiplied).copy()
-            if canvas_id.startswith("view:"):  # a bloom off air: on black, as the ones Python draws below
-                read[canvas_id] = on_black(read[canvas_id])
+            # On black, as the ones Python draws below (on_black makes its own copy of the bytes).
+            read[canvas_id] = on_black(QImage(data, w, h, w * 4, QImage.Format.Format_ARGB32_Premultiplied))
     canvas_ids = [c for c in canvas_ids if c not in read]
     if not canvas_ids:
         return read
@@ -151,6 +181,15 @@ def _still_asleep(engine, scene) -> bool:
     return any(getattr(sources.get(sid), "asleep", False) for sid in ids)
 
 
+def _wait_to_wake(engine, scenes) -> None:
+    """Something now shows these blooms, whose sources were asleep: wait for them to wake, and for their pictures."""
+    until = time.monotonic() + SCENE_WAKE_S
+    time.sleep(0.05)  # a tick or two, so that is seen and their sources are told to wake
+    while any(_still_asleep(engine, scene) for scene in scenes) and time.monotonic() < until:
+        time.sleep(0.05)
+    time.sleep(SCENE_SETTLE_S)
+
+
 ENGINE_VIEW_WAIT_S = 0.5  # how long the native engine gets to take a bloom's view before Python draws it
 
 
@@ -192,12 +231,7 @@ def grab_scenes(engine, scenes, view: str = "apishot") -> list[QImage | None]:
             _set_shot_view(engine, name, scene)
     try:
         if asleep:  # sources to wake first; nothing asleep (all on air anyway): straight to the picture
-            until = time.monotonic() + SCENE_WAKE_S
-            time.sleep(0.05)  # a tick or two, so the views are seen and their sources are told to wake
-            while any(scene is not None and _still_asleep(engine, scene) for scene in scenes) \
-                    and time.monotonic() < until:
-                time.sleep(0.05)
-            time.sleep(SCENE_SETTLE_S)
+            _wait_to_wake(engine, [scene for scene in scenes if scene is not None])
         _wait_for_engine_views(engine, [name for name, scene in zip(names, scenes) if scene is not None])
         ids = [f"view:{name}" for name, scene in zip(names, scenes) if scene is not None]
         got = grab(engine, ids) if ids else {}
