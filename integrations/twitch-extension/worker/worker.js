@@ -16,7 +16,7 @@
 // and only while the streamer is live:
 //   POST /v1/snapshot        body: what every viewer sees (leaderboards, plugins on), at most 4 KB. Kept, and sent to
 //                            the channel's viewers through Twitch's extension messages (at most once a second).
-//   POST /v1/journals        body {"keepers": {"<twitch user id>": {"name", "v", "g", "title"}}}: Field Journals that changed
+//   POST /v1/journals        body {"keepers": {"<twitch user id>": {"name", "v", "g", "title", "lv"}}}: Field Journals that changed
 //   POST /v1/commands        body {"commands": [["name", "what it says", "" | "subscribers" | "vips", cost]]}: the
 //                            Chat Bot commands viewers can use, at most 4 KB (all of them each time they change)
 //   POST /v1/points          body {"viewers": {"<twitch user id>": [rank this month, earned this month, to spend]}}:
@@ -286,11 +286,21 @@ export class ChannelData {
 
   async mergeJournals(keepers) {
     const all = (await this.storage.get("keepers")) || {};
+    const puts = {};
+    const drops = [];
     for (const [id, row] of Object.entries(keepers || {})) {
       if (!/^\d{1,20}$/.test(id) || typeof row !== "object" || row === null) continue;
       all[id] = { name: String(row.name || "").slice(0, 40), v: String(row.v || "").slice(0, 64),
                   g: String(row.g || "").slice(0, 64), title: String(row.title || "").slice(0, 40) };
+      // "lv": the level each caught critter was caught at, two hex digits a critter in number order over "v". Kept
+      // under the viewer's own key, so the one list of every journal stays small
+      const lv = typeof row.lv === "string" && /^[0-9a-f]{2,512}$/.test(row.lv) ? row.lv : "";
+      if (lv) puts[`lv:${id}`] = lv;
+      else drops.push(`lv:${id}`);
     }
+    for (let i = 0; i < drops.length; i += 128) await this.storage.delete(drops.slice(i, i + 128));  // (128 keys a call)
+    const rows = Object.entries(puts);
+    for (let i = 0; i < rows.length; i += 128) await this.storage.put(Object.fromEntries(rows.slice(i, i + 128)));
     const ids = Object.keys(all);
     for (const id of ids.slice(0, Math.max(0, ids.length - MAX_KEEPERS))) delete all[id];
     await this.storage.put("keepers", all);
@@ -476,6 +486,8 @@ export class ChannelData {
       const points = ((await this.storage.get("points")) || {})[userId];
       const level = ((await this.storage.get("levels")) || {})[userId];
       out.journal = keepers[userId] || { v: "", g: "" };
+      const lv = keepers[userId] ? await this.storage.get(`lv:${userId}`) : "";
+      if (lv) out.journal = { ...out.journal, lv };
       out.walker = walkers[userId] || null;
       out.points = points && !hide.includes("chat_points") ? { rank: points[0], score: points[1], points: points[2] } : null;
       let acorn = hide.includes("acorn_toss") && hide.includes("critter_memes") ? null

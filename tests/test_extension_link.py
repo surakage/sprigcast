@@ -30,6 +30,10 @@ def test_only_twitch_journals():
     keepers = {"twitch:123": {"name": "Ann", "v": "6", "g": "0"}, "youtube:UCx": {"name": "Bo", "v": "2"},
                "twitch:notanid": {"name": "C"}}
     assert ext.twitch_journals(keepers) == {"123": {"name": "Ann", "v": "6", "g": "0", "title": ""}}
+    # the level each was caught at rides along, two hex digits a caught critter in number order
+    keepers["twitch:123"]["lv"] = {"2": 31, "1": 5, "9": 77}
+    assert ext.twitch_journals(keepers)["123"]["lv"] == "051f"
+    assert ext.caught_levels({"v": "6", "lv": {"1": 0}}) == "" and ext.caught_levels({"v": "zz", "lv": {"1": 3}}) == ""
 
 
 def test_jobs_send_only_what_changed(monkeypatch):

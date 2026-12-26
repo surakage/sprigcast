@@ -332,7 +332,30 @@ def twitch_journals(keepers: dict[str, dict]) -> dict[str, dict]:
         if platform == "twitch" and uid.isdigit():
             out[uid] = {"name": str(row.get("name", ""))[:40], "v": str(row.get("v", "")), "g": str(row.get("g", "")),
                         "title": str(row.get("title", ""))[:40]}  # (Critter Catch milestones; "" till earned)
+            if lv := caught_levels(row):
+                out[uid]["lv"] = lv
     return out
+
+
+def caught_levels(row: dict) -> str:
+    """The level each caught critter was caught at (Briar 2026-12-26, for the phone's critter grid): two hex digits a
+    critter, in number order over the critters in "v" only, "00" where none is kept. "" when no level is kept."""
+    levels = row.get("lv") if isinstance(row.get("lv"), dict) else {}
+    try:
+        mask = int(str(row.get("v") or "0"), 16)
+    except ValueError:
+        return ""
+    if not levels or not mask:
+        return ""
+    out = []
+    for num in range(mask.bit_length()):
+        if mask >> num & 1:
+            try:
+                out.append(f"{max(0, min(255, int(levels.get(str(num), 0)))):02x}")
+            except (TypeError, ValueError):
+                out.append("00")
+    text = "".join(out)[:512]
+    return text if text.strip("0") else ""
 
 
 # The Chat Bot: its points board, each Twitch viewer's own place, the commands viewers can use ---------------------

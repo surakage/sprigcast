@@ -82,6 +82,14 @@ test("viewers see the snapshot and their journal, and pick only critters they ca
   const mine = await (await call(env, "/v1/state", { token: fern })).json();
   assert.equal(mine.journal.name, "Fern");
   assert.equal(mine.journal.title, "Sprout Keeper");  // (Critter Catch milestones)
+  assert.equal(mine.journal.lv, undefined);
+  // the level each critter was caught at: kept beside the journal, only well-formed, gone when it's sent without
+  const journals = (lv) => call(env, "/v1/journals", { method: "POST", token: sprig,
+    body: { keepers: { 7: { name: "Fern", v: (1n << 1n).toString(16), g: "", title: "Sprout Keeper", lv } } } });
+  await journals("1f");
+  assert.equal((await (await call(env, "/v1/state", { token: fern })).json()).journal.lv, "1f");
+  await journals("<b>");
+  assert.equal((await (await call(env, "/v1/state", { token: fern })).json()).journal.lv, undefined);
   assert.equal((await call(env, "/v1/pick", { method: "POST", token: fern, body: { num: 2 } })).status, 409);
   assert.equal((await call(env, "/v1/pick", { method: "POST", token: fern, body: { num: 1, glimmer: true } })).status, 409);
   assert.equal((await call(env, "/v1/pick", { method: "POST", token: await jwt({ role: "viewer" }), body: { num: 1 } })).status, 403);
