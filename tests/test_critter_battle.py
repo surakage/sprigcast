@@ -64,3 +64,35 @@ def test_a_critter_picks_a_sensible_move_for_itself():
     assert cb.pick(known, "Brook", "Ember", roll=0.9) == "Ripple Guard" and cb.pick(known, "Brook", "Ember", roll=0.9, used=("Ripple Guard",)) == "Water Jet"
     assert cb.pick(["Headbutt", "Spark"], "Ember", "Brook") == "Headbutt" and cb.pick(["Headbutt", "Spark"], "Ember", "Moss") == "Spark"
     assert cb.pick([], "Ember", "Moss") == ""
+
+
+def test_a_strong_move_has_few_uses():
+    moves = cb.moves()
+    for name, move in moves.items():
+        assert 5 <= cb.uses(name) <= 30, name
+    strikes = sorted((m for m in moves.values() if m["kind"] == "strike"), key=lambda m: m["power"])
+    assert [m["uses"] for m in strikes] == sorted((m["uses"] for m in strikes), reverse=True)  # stronger: never more
+    assert cb.uses("Tackle") == 30 and cb.uses("Ancient Grove") == 5 and cb.uses("No Such Move") == 0
+
+
+def test_an_effect_comes_from_a_strong_typed_strike_and_is_shaken_off():
+    effects, moves = cb.effects(), cb.moves()
+    assert list(effects) == ["Singed", "Chilled", "Soaked", "Tangled", "Dazed", "Drowsy", "Spooked"]  # the user's list
+    for name, effect in effects.items():
+        assert 0 < effect["shake"] < 1 and effect["about"].endswith(".") and "{critter}" in effect["got"], name
+        assert "{critter}" in effect["over"], name
+        assert any(key in effect for key in ("health", "power", "guard", "speed", "skip", "miss")), name
+    left = set()
+    for name, move in moves.items():
+        if "effect" in move:
+            assert move["kind"] == "strike" and move["type"] != "Plain" and move["effect"] in effects, name
+            assert 0 < move["odds"] <= 0.3, name
+            left.add(move["effect"])
+    assert left == set(effects)  # every effect has a move that leaves it
+    assert cb.effect_of("Fire Slam", "Moss", 0.0) == "Singed" and cb.effect_of("Fire Slam", "Moss", 0.9) == ""
+    assert cb.effect_of("Fire Slam", "Ember / Stone", 0.0) == ""  # never on a foe of the strike's own type
+    assert cb.effect_of("Flood Surge", "Ember", 0.0) == "Chilled" and cb.effect_of("Riptide", "Ember", 0.0) == "Soaked"
+    assert cb.effect_of("Tackle", "Moss", 0.0) == "" and cb.effect_of("Spark", "Moss", 0.0) == ""
+    assert cb.shakes_off("Singed", 0, 0.2) and not cb.shakes_off("Singed", 0, 0.3)
+    assert cb.shakes_off("Singed", 50, 0.45)  # a strong bond helps
+    assert not cb.shakes_off("Singed", 1000, 0.8) and cb.shakes_off("No Such Effect")

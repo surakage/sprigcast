@@ -726,3 +726,38 @@ def test_two_youtube_streams_sharing_a_chat_get_a_line_once(monkeypatch):
     monkeypatch.setattr(moderation, "_youtube", lambda call, account="youtube": 1 / 0)  # signed out: nothing is lost
     monkeypatch.setattr(moderation, "_yt_chats", {})
     assert chat_bot._targets("youtube") == [("youtube", "wide"), ("youtube", "tall"), ("youtube", "third")]
+
+
+def test_where_the_points_went_is_kept_and_logged_without_who(sent, monkeypatch, caplog, tmp_path):
+    """(Maple 2026-12-26) A viewer's Leaves dropped 100 and only 50 could be traced: the file held totals only and the
+    log no spends. Each spend is now a log line (amount, what for, place, never who) and one of the viewer's last 10."""
+    import logging
+
+    monkeypatch.setattr(chat_bot, "_ledger_path", lambda: tmp_path / "chat-bot-points.json")
+    monkeypatch.setattr(chat_bot, "plugin_words", lambda api=None: {})
+    data = chat_bot.defaults()
+    data["points"]["enabled"] = True
+    data["commands"] = [{"name": "hydrate", "reply": "Drink!", "cost": 25, "cooldown_s": 0, "viewer_cooldown_s": 0}]
+    chat_bot.save(data, taken={})
+    chat_bot.add_points("twitch:f", 200, "Fernando")
+    assert chat_bot.spends("twitch:f") == []  # earning isn't spending
+    with caplog.at_level(logging.INFO, logger=chat_bot.log.name):
+        chat_bot.heard(msg("!hydrate", user="Fernando", user_id="f"), taken={})
+        assert chat_bot.spend("twitch:f", 50, why="Acorn Toss")
+        assert not chat_bot.spend("twitch:f", 5000, why="too much")  # refused: nothing taken, nothing noted
+        chat_bot.add_points("twitch:f", -30, earned=False)  # a lost bet
+        chat_bot.refund("twitch:f", 50)
+    rows = chat_bot.spends("twitch:f")
+    assert [(r["amount"], r["why"]) for r in rows][2:] == [(50, "Acorn Toss"), (25, "!hydrate")]
+    assert [r["amount"] for r in rows[:2]] == [-50, 30] and all(r["at"] > 0 for r in rows)
+    assert chat_bot.points_of("twitch:f") == 200 - 25 - 50 - 30 + 50
+    said = [r.getMessage() for r in caplog.records if "points spent" in r.getMessage() or "given back" in r.getMessage()]
+    assert "chat bot: 50 points spent (Acorn Toss, twitch)" in said and "chat bot: 25 points spent (!hydrate, twitch)" in said
+    assert len(said) == 4 and not any("fernando" in line.lower() or ":f" in line for line in said)
+    for _ in range(30):
+        chat_bot.spend("twitch:f", 1, why="many")
+    assert len(chat_bot.spends("twitch:f")) == chat_bot.SPENT_KEPT
+    chat_bot.save_points()  # and they come back from the file
+    chat_bot._LEDGER.clear()
+    chat_bot._STORE.clear()
+    assert len(chat_bot.spends("twitch:f")) == chat_bot.SPENT_KEPT and chat_bot.spends("twitch:f")[0]["why"] == "many"
