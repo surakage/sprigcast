@@ -1,8 +1,7 @@
-// Scratch, never merged: the viewer's pages on a simulator. PAGE (from simctl) says which page to show.
+// Scratch, never merged: the viewer's pages on a simulator. tmp/page says which page to show.
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,13 +44,19 @@ Future<void> tap(bool Function(Widget w) test) async {
   await Future<void>.delayed(const Duration(milliseconds: 600));
 }
 
+/// The script writes the page's name into the app's own tmp folder (an app on iOS sees no environment from simctl).
+String _page() {
+  final f = File('${Directory.systemTemp.path}/page');
+  return f.existsSync() ? f.readAsStringSync().trim() : 'welcome';
+}
+
 Future<void> key(String k) => tap((w) => w.key == Key(k));
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // ignore: invalid_use_of_visible_for_testing_member
   FlutterSecureStorage.setMockInitialValues({'firstRunSeenViewer': 'yes'});
-  final page = Platform.environment['PAGE'] ?? 'welcome';
+  final page = _page();
   restOrientation();
   await Future.wait([loadLanguage(), loadDevice()]);
   await critterGuide.load();

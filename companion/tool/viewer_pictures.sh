@@ -11,7 +11,7 @@ one() {
   [ -n "$D" ] || { echo "no $KIND"; return 1; }
   xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" -b | tail -1
   shot() { xcrun simctl io "$D" screenshot "/tmp/$KIND.png" >/dev/null 2>&1 && sips -s format jpeg -s formatOptions 85 "/tmp/$KIND.png" --out "$OUT/$KIND-$1.jpg" >/dev/null; }
-  page() { SIMCTL_CHILD_PAGE=$1 xcrun simctl launch --terminate-running-process "$D" $ID >/dev/null; sleep "$2"; }
+  page() { echo "$1" > "$(xcrun simctl get_app_container "$D" $ID data)/tmp/page"; xcrun simctl launch --terminate-running-process "$D" $ID >/dev/null; sleep "$2"; }
   xcrun simctl ui "$D" appearance dark
   xcrun simctl install "$D" /tmp/Real.app; xcrun simctl launch "$D" $ID >/dev/null; sleep 20; shot "realapp-dark"
   xcrun simctl uninstall "$D" $ID; xcrun simctl install "$D" /tmp/Viewer.app
@@ -23,7 +23,7 @@ one() {
     for p in $P; do page "$p" 8; shot "$p-$look"; done
   done
   xcrun simctl ui "$D" appearance dark
-  for s in twitch youtube kick; do page "real-$s" 13; shot "real-$s"; sleep 12; shot "real-$s-after-cancel"; done
+  for s in twitch kick; do page "real-$s" 13; shot "real-$s"; sleep 12; shot "real-$s-after-cancel"; done
   xcrun simctl shutdown "$D"
 }
 one small iPhone-SE-3rd-generation iPhone-16e
