@@ -83,6 +83,7 @@ test("viewers see the snapshot and their journal, and pick only critters they ca
   assert.equal(mine.journal.name, "Fern");
   assert.equal(mine.journal.title, "Sprout Keeper");  // (Critter Catch milestones)
   assert.equal(mine.journal.lv, undefined);
+  assert.equal(mine.away, undefined);  // SprigCast just posted: it's there
   // the level each critter was caught at: kept beside the journal, only well-formed, gone when it's sent without
   const journals = (lv) => call(env, "/v1/journals", { method: "POST", token: sprig,
     body: { keepers: { 7: { name: "Fern", v: (1n << 1n).toString(16), g: "", title: "Sprout Keeper", lv } } } });

@@ -47,7 +47,8 @@ body.mobile .grid, body.component .grid { grid-template-columns: repeat(auto-fil
 button { font: inherit; color: inherit; cursor: pointer; }
 .quiet { color: var(--quiet); }
 .small { font-size: 12px; margin: 8px 0 0; }
-.note { margin: 0; padding: 8px 12px; background: var(--band); border-bottom: 1px solid var(--line); border-left: 4px solid var(--accent); }
+/* what a tap said stays in sight while the page scrolls (the Aim box and the prices sit far down a long page) */
+.note { position: sticky; top: 0; z-index: 5; margin: 0; padding: 8px 12px; background: var(--band); border-bottom: 1px solid var(--line); border-left: 4px solid var(--accent); }
 
 /* the window: a flat bar of tabs over one pane */
 #app { display: flex; flex-direction: column; height: 100vh; background: var(--bg); }
@@ -631,3 +632,9 @@ body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
 .basket-buy .points-button.plain { display: flex; align-items: center; gap: 5px; }
 .basket-buy .points-button.plain::before { content: none; }
 .basket-buy .points-button .mark::before { content: "◆ "; font-size: 10px; }
+/* SprigCast isn't reaching the helper: said at the top of Play and Spend, before anything can be paid for */
+#view > p.away { margin: 0; padding: 8px 12px; background: var(--band); border-bottom: 1px solid var(--line); border-left: 4px solid var(--gold); font-weight: 700; }
+/* Throw: the one button that throws, its price on it */
+.throw-now { padding: 2px 12px 0; }
+.throw-now .primary.gold, .throw-now .bits-button { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.throw-now .mark::before { content: "◆ "; font-size: 10px; }

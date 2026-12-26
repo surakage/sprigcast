@@ -751,3 +751,20 @@ def test_the_stream_s_own_parts_come_off_when_it_ends(monkeypatch, tmp_path):
         clock[0] += 5
         ext.look(api)
     assert tries.count("/v1/snapshot") == 1
+
+
+def test_an_empty_pairing_is_read_again_and_a_refused_key_is_not(monkeypatch):
+    """(Mac 24/7, 2026-12-26: no pairing was read after a restart and the extension heard nothing all stream)"""
+    from sprigcast.app import settings_dialog
+
+    reads = []
+    monkeypatch.setattr(settings_dialog, "read_secret", lambda name: reads.append(name) or ("" if len(reads) < 2 else "42.key"))
+    clock = [1000.0]
+    monkeypatch.setattr(ext.time, "monotonic", lambda: clock[0])
+    link = ext.Link()
+    assert link.auth() == "" and link.auth() == "" and len(reads) == 1  # not read on every look
+    clock[0] += ext.AUTH_RECHECK_S
+    assert link.auth() == "42.key" and link.status == "connected"
+    link._auth, link._auth_refused = "", True  # the helper answered 4401
+    clock[0] += 10 * ext.AUTH_RECHECK_S
+    assert link.auth() == "" and len(reads) == 2

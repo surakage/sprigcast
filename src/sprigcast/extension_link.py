@@ -85,6 +85,7 @@ LINK_POSTS = ("/v1/snapshot", "/v1/journals", "/v1/commands", "/v1/points", "/v1
               "/v1/schedule", "/v1/pictures", "/v1/told")
 LINK_FIRST_WAIT_S = 2.0
 LINK_MOST_WAIT_S = 300.0
+AUTH_RECHECK_S = 60.0  # an empty pairing is read again this often
 LINK_PING_S = 50  # keeps home routers from dropping it; answered by the helper without waking it
 LINK_TRIES = 3  # no hello this many times in a row: an older helper without the link, or no internet
 LINK_RECHECK_S = 600.0  # then the calls go as before, and the link is tried again this much later
@@ -538,6 +539,9 @@ class Link:
     def __init__(self):
         self.status = "not connected: get a code from the extension's setup page"
         self._auth: str | None = None
+        self._auth_read_at = 0.0
+        self._auth_refused = False
+        self.said_unpaired = False
         self._last_snapshot = ""
         self._last_journals: dict[str, dict] = {}
         self._last_pond: dict[str, dict] = {}  # each viewer's fish Dex as last sent (Pond Cast)
@@ -572,7 +576,12 @@ class Link:
         self._socket_factory = None  # (tests)
 
     def auth(self) -> str:
+        # (Mac 24/7, 2026-12-26: after a restart no pairing was read and nothing said so, all stream long) An empty
+        # read isn't kept for good: it's read again each AUTH_RECHECK_S, so a store that answered late still pairs.
+        if not self._auth and self._auth is not None and not self._auth_refused and time.monotonic() - self._auth_read_at >= AUTH_RECHECK_S:
+            self._auth = None
         if self._auth is None:
+            self._auth_read_at = time.monotonic()
             try:
                 from sprigcast.app.settings_dialog import read_secret
 
@@ -605,6 +614,7 @@ class Link:
 
             save_secret(SECRET, auth)
             self._auth = auth
+            self._auth_refused = False
             self._sent_nothing()
             self._setup_at = float("-inf")  # the setup page is open now: it hears right away
             self.status = "connected"
@@ -685,6 +695,7 @@ class Link:
         if code == 4401:  # unpaired, or the key changed
             self.status = "not connected: get a new code from the extension's setup page"
             self._auth = ""
+            self._auth_refused = True  # the helper said this key is over: not read again until paired anew
             self.keep_link(False)
         elif not said_hello and self.link is not None and self.link.tries >= LINK_TRIES:
             # an older helper (no /v1/link yet) or no internet: the calls go as before, nothing is lost
@@ -1018,6 +1029,7 @@ class Link:
             if exc.code == 401:
                 self.status = "not connected: get a new code from the extension's setup page"
                 self._auth = ""
+                self._auth_refused = True  # the helper said this key is over: not read again until paired anew
             else:
                 self.status = f"connected, but the helper answered {exc.code}"
                 log.info("twitch extension: the helper answered %s", exc.code)
@@ -1465,7 +1477,13 @@ def look(api) -> None:
     Bot's points and commands)."""
     from sprigcast.plugin_hooks import live_for_viewers
 
-    if api is None or not LINK.auth():
+    if api is None:
+        return
+    if not LINK.auth():
+        if live_for_viewers() is not None and not LINK.said_unpaired:
+            LINK.said_unpaired = True  # once a run: the log says why the extension hears nothing
+            log.info("twitch extension: live, but not paired on this computer, so the extension gets nothing "
+                     "(Tools > Twitch Extension has the code box)")
         return
     now = time.monotonic()
     if LINK.setup_due(now):

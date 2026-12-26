@@ -70,6 +70,7 @@ export const MAX_LINK_ITEMS = 16;
 export const MOVES_A_FIGHT = 40;  // move taps kept from one viewer in one fight
 export const FIGHT_KEPT_MS = 3600000;  // a viewer's fight row older than this is gone (no fight lasts an hour)
 export const MAX_KEEPERS = 5000;
+export const AWAY_AFTER_MS = 60000;  // no link and no ask for picks this long: the page says SprigCast isn't connected
 export const MAX_PICKS = 200;
 export const MAX_COMMANDS = 4096;
 export const MAX_COMMAND_ROWS = 40;
@@ -937,6 +938,7 @@ export class Channel {
     }
     if (op === "picks") {
       this.nudged = false;
+      this.pickedAt = now;  // (in memory only: SprigCast asks every few seconds while it's open without the link)
       return reply({ picks: await this.data.takePicks(), acts: await this.data.takeActs() });
     }
     if (op === "pictures") {
@@ -969,7 +971,16 @@ export class Channel {
       if (!why) this.nudge();
       return why ? reply({ error: why }, 409) : reply({ ok: true });
     }
-    if (op === "state") return reply(await this.data.state(body.user || ""));
+    if (op === "state") {
+      // "away": this channel's SprigCast isn't reaching the helper now (closed, or it lost its pairing), so the page
+      // says so before a viewer pays for something nobody would play. True only when sure: no link is open, and it
+      // hasn't asked for picks in a minute (or, when this room just woke, sent nothing for ten).
+      const out = await this.data.state(body.user || "");
+      const quiet = this.pickedAt !== undefined ? now - this.pickedAt > AWAY_AFTER_MS
+        : now - ((await this.state.storage.get("seen")) || 0) > 10 * AWAY_AFTER_MS;
+      if (!this.links().length && quiet) out.away = true;
+      return reply(out);
+    }
     if (op === "pick") {
       const why = await this.data.pick(body.user, body.num, body.glimmer, body.starter === true);
       if (!why) this.nudge();
