@@ -152,6 +152,8 @@ def throwables() -> list[tuple[str, bytes]]:
             icon = acorn_specials.acorn_pranks.icon(sid)
         elif sid in acorn_specials.acorn_weather.GROUP:  # a screen show: a little sky with the show in it
             icon = acorn_specials.acorn_weather.icon(sid)
+        elif sid in acorn_specials.acorn_trouble.GROUP:  # a sound prank, screen trouble or sticky mess: its own tile
+            icon = acorn_specials.acorn_trouble.icon(sid)
         else:
             icon = acorn_specials._puff(0)
         icon = icon.scaled(SIDE, SIDE, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
@@ -221,6 +223,10 @@ def pack(out: Path) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     rows = json.loads((CRITTERS / "village.json").read_text("utf-8"))
     village = [{"num": int(r[0]), "name": str(r[1]), "rarity": str(r[2])} for r in rows]
+    # The critter pictures first: their helpers are forked, and a fork after the throwables' sound and picture
+    # parts have started their own threads can hang for good.
+    with ProcessPoolExecutor() as pool:
+        critters = list(pool.map(pictures, [critter["name"].lower() for critter in village]))
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for name in ("panel.html", "component.html", "mobile.html", "video_overlay.html", "config.html", "app.js", "config.js", "style.css"):
             z.write(HERE / "frontend" / name, name)
@@ -246,10 +252,9 @@ def pack(out: Path) -> Path:
         for font in ("Nunito-Regular.ttf", "Nunito-SemiBold.ttf", "Nunito-Bold.ttf", "Nunito-ExtraBold.ttf", "Nunito-Black.ttf",
                      "Nunito-OFL.txt"):  # SprigCast's font, in the weights style.css uses
             z.write(ROOT / "src" / "sprigcast" / "data" / "fonts" / font, f"fonts/{font}")
-        with ProcessPoolExecutor() as pool:
-            for files in pool.map(pictures, [critter["name"].lower() for critter in village]):
-                for name, data in files:
-                    z.writestr(f"critters/{name}", data)
+        for files in critters:
+            for name, data in files:
+                z.writestr(f"critters/{name}", data)
     return out
 
 
