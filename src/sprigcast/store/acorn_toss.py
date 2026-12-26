@@ -71,7 +71,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 89, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 90, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
@@ -491,6 +491,20 @@ def _launch(settings: dict[str, Any], key: str, name: str, item: str, x: float, 
             _say(f"🏅 {name} earned the {what}!")
 
 
+SEEN_S = 5.0  # a leaf whose picture was asked for this lately is on stream
+
+
+def showing() -> bool:
+    """True while Acorn Toss is really on stream: the engine asked a leaf for its picture lately. A leaf asleep in a
+    bloom that is off stream can't show a throw, so nothing is taken for one (Bits go in the Pouch). With no leaf
+    made yet (the UI thread alone, tests) the settings say."""
+    leaves = list(_LEAVES.values())
+    if not leaves:
+        return bool(_SETTINGS)
+    now = time.monotonic()
+    return any(0 <= now - leaf._asked_at < SEEN_S for leaf in leaves)
+
+
 def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float | None = None, bits: int = 0,
                 n: int = 1, pouch: bool = False, note: str = "") -> str:
     """A throw from the Twitch extension (extension_acts, the UI thread): what to tell the viewer.
@@ -502,7 +516,7 @@ def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float |
     from sprigcast import viewer_requests
 
     settings = {**AcornTossSource.defaults, **_SETTINGS}
-    on_screen = bool(_SETTINGS)
+    on_screen = showing()
     now = time.monotonic() if now is None else now
     choice = next((row for row in menu(settings, now) if row[0] == item), None)
     label = choice[1] if choice else label_of(item)
@@ -521,14 +535,17 @@ def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float |
                 item, label = "acorn", "Acorn"
             acorn_extras.pouch_add(key, item, 1, name)
             log.info("acorn toss: a Bits purchase went in the viewer's Pouch (it couldn't play now)")
-            return f"Thanks for the {bits} Bits! Your {label} is in your Pouch: throw it when Acorn Toss is on."
+            if not on_screen:
+                return (f"Acorn Toss isn't on stream right now, so your {label} is saved in your Pouch. "
+                        "Throw it when Acorn Toss is back: no more Bits needed.")
+            return f"Thanks for the {bits} Bits! Your {label} is in your Pouch: throw it any time."
         _launch(settings, key, name, item, x, y, now, note)
         log.info("acorn toss: a viewer threw with Bits from the Twitch extension")
         if settings.get("say_chat", False) or settings.get("say_bits", True):
             _say(f"{name} threw {_a(label)} for {bits} Bits!")
         return f"Your {label} is on its way! Thanks for the {bits} Bits."
     if not on_screen:
-        return "Acorn Toss isn't on screen right now."
+        return "Acorn Toss isn't on stream right now, so nothing was taken. Try again when it's back."
     if choice is None:
         return "That isn't something you can throw right now."
     if pouch:
@@ -626,6 +643,7 @@ def extension_view(settings: dict[str, Any], now: float) -> dict[str, Any]:
     if goal:
         out["golden"] = {"goal": goal, "got": min(goal, GOLD["bits"])}
     out["medals"] = bool(s.get("medals", True))
+    out["on"] = showing()  # False: the panel says a throw would wait (nothing is taken, Bits go in the Pouch)
     return out
 
 
@@ -1218,7 +1236,7 @@ class AcornTossSource(Source):
                 "blocked": "", "bundles": True, "bundle_10": 10, "bundle_25": 20,
                 "stamps": True, "stamp_goal": 5, "bits_stamp": "50", "stamp_prize": "random", "say_stamps": True,
                 "medals": True, "say_medals": True, "show_medals": True,
-                "storm_bits_goal": 0, "golden_goal": 0, "say_golden": True, "mods": True, "meme_size": "medium",
+                "storm_bits_goal": 0, "golden_goal": 0, "say_golden": True, "mods": True, "every_bloom": True, "meme_size": "medium",
                 "follow_face": True, "all_group": "everything", "all_pay": "leaves", "all_cost": 100, "all_bits": "25"}
     _PAYS = (*(i for i, _n, _c, _s in ITEMS), "custom", *(f"sp_{sid}" for sid in acorn_specials.IDS))
     choices = {"size_pick": SIZES, **{f"pay_{i}": PAY_WAYS for i in _PAYS},
@@ -1254,7 +1272,7 @@ class AcornTossSource(Source):
               "say_stamps": "Say Full Cards in Chat", "medals": "Medals", "say_medals": "Say New Medals in Chat",
               "show_medals": "Show Platinum Medals on Stream", "storm_bits_goal": "Acorn Storm Bits Goal (0: off)",
               "golden_goal": "Golden Acorn Bits Goal (0: off)", "say_golden": "Say the Golden Acorn in Chat",
-              "mods": "Moderators Can Use !toss", "meme_size": "Meme Size (on the streamer's face)",
+              "mods": "Moderators Can Use !toss", "every_bloom": "Show on Every Bloom", "meme_size": "Meme Size (on the streamer's face)",
               "follow_face": "Memes Follow My Face (webcam)", "all_group": "Set Prices For",
               "all_pay": "Paid With", "all_cost": "Leaves Each", "all_bits": "Bits Each"}
     _SPECIAL_KEYS, _SCARE_KEYS, _MEME_KEYS, _SHOW_KEYS = (
@@ -1276,7 +1294,7 @@ class AcornTossSource(Source):
              ("Scares", _SCARE_KEYS),
              ("Memes", (*_MEME_KEYS, "meme_size", "follow_face")),
              ("Screen Shows", _SHOW_KEYS),
-             ("Throwing", ("cooldown", "free_every", "on_screen", "size_pick", "stay", "say_chat")),
+             ("Throwing", ("cooldown", "free_every", "on_screen", "size_pick", "stay", "say_chat", "every_bloom")),
              ("Paying", _PAYING),
              ("Pouch, Stamps and Medals", _EXTRAS),
              ("Acorn Storm and Golden Acorn", _GOALS),
@@ -1304,7 +1322,7 @@ class AcornTossSource(Source):
                                              "blocked", "meme_size", "follow_face")),
              ("Prices for All", (*_ALL, "pay_points", "say_bits")),
              ("Goals and Extras", ("cooldown", "free_every", *_GOALS, *_EXTRAS)),
-             ("Pick a Look", ("on_screen", "size_pick", "stay", "say_chat", "sound", "sound_level", "mods")))
+             ("Pick a Look", ("on_screen", "size_pick", "stay", "say_chat", "sound", "sound_level", "mods", "every_bloom")))
     greys_when = {**{f"{k}_{i}": ((f"on_{i}",), lambda v, i=i: not v.get(f"on_{i}", True))
                      for i, _n, _c, _s in ITEMS for k in ("cost", "bits")},
                   **{f"{k}_sp_{sid}": ((f"on_sp_{sid}",), lambda v, sid=sid: not v.get(f"on_sp_{sid}", True))
@@ -1324,9 +1342,11 @@ class AcornTossSource(Source):
     step_tabs = {"What Viewers Throw": "Throw", "Specials and Pranks": "Specials", "Prices for All": "Prices",
                  "Goals and Extras": "Extras", "Pick a Look": "Look"}
     hints = {"folder": "PNG, WebP, JPG or GIF, up to 12.", "free_every": "Each viewer gets one free throw this often.",
-             "mods": "!toss free, price and Bits, for one thing or all."}
+             "mods": "!toss free, price and Bits, for one thing or all.",
+             "every_bloom": "A throw shows whatever bloom is live. Off: only in blooms that hold Acorn Toss."}
     sleeps = True
     own_sprig = (W, H)
+    everywhere = True  # (user 2026-12-26 "an overlay that can be used anytime") on stream whatever bloom is live
     channel_order = painted.Frame.channel_order
 
     @classmethod
@@ -1377,6 +1397,7 @@ class AcornTossSource(Source):
         self._playing: list[list] = []
         self._quiet: np.ndarray | None = None
         self._shown_at = 0.0  # when something was last on screen; 0: nothing since the last rest
+        self._asked_at = -1e9  # when the engine last asked for a picture: lately = on stream (showing())
         self.status = "waiting for a throw"
         _LEAVES[source_id] = self
         _SETTINGS.clear()
@@ -1398,11 +1419,12 @@ class AcornTossSource(Source):
 
     def sleep(self) -> None:
         self._playing = []
-        self._shown_at = 0.0
+        self._shown_at, self._asked_at = 0.0, -1e9
         rest()
 
     def video_frame(self) -> np.ndarray | drawn.Drawn | None:
         now = time.monotonic()
+        self._asked_at = now
         stay = _n(self.settings, "stay", 4, 1, 30)
         most = int(_n(self.settings, "on_screen", 12, 1, 60))
         with _LOCK:

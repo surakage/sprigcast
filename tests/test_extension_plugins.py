@@ -822,3 +822,33 @@ def test_your_own_pictures_go_to_the_extension_small(tmp_path):
     assert all(u.startswith("data:image/") and len(u) <= acorns.THUMB_MOST for u in found.values())
     text = extension_link.pictures_text({f"my:{n}": "data:image/png;base64," + "A" * 11000 for n in range(20)})
     assert len(text) <= extension_link.MAX_PICTURES
+
+
+def test_acorn_toss_takes_nothing_for_a_throw_nobody_would_see(monkeypatch, ledger):
+    """(user 2026-12-26 "tried buying in the twitch extension but there was no feedback") A leaf asleep in a bloom
+    that is off stream can't show a throw: Bits are kept in the Pouch, points aren't taken, and the viewer is told."""
+    import gc
+
+    from sprigcast import acorn_extras
+
+    acorns = _plugin("acorn_toss")
+    gc.collect()
+    clock = [5000.0]
+    monkeypatch.setattr(acorns.time, "monotonic", lambda: clock[0])
+    acorns.THROWS.clear()
+    leaf = acorns.AcornTossSource("asleep", dict(acorns.AcornTossSource.defaults))
+    assert not acorns.showing() and acorns.extension_view(leaf.settings, clock[0])["on"] is False  # never drawn yet
+    said = acorns.from_viewer("twitch:9", "Pip", "acorn", 0.5, 0.5, bits=100)
+    assert "saved in your Pouch" in said and "no more Bits" in said and not acorns.THROWS
+    assert acorn_extras.pouch("twitch:9").get("acorn") == 1
+    assert "nothing was taken" in acorns.from_viewer("twitch:9", "Pip", "acorn", 0.5, 0.5) and not acorns.THROWS
+    leaf.wake()
+    leaf.video_frame()  # the engine draws it: on stream
+    assert acorns.showing() and acorns.extension_view(leaf.settings, clock[0])["on"] is True
+    assert "on its way" in acorns.from_viewer("twitch:9", "Pip", "acorn", 0.5, 0.5, bits=100) and len(acorns.THROWS) == 1
+    clock[0] += acorns.SEEN_S + 1  # the engine stopped asking (the bloom left the stream)
+    assert not acorns.showing()
+    leaf.video_frame()
+    leaf.sleep()
+    assert not acorns.showing()
+    acorns.THROWS.clear()
