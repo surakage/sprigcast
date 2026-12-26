@@ -37,6 +37,8 @@ def _link(monkeypatch, auth=""):
     link = ext.Link()
     monkeypatch.setattr(ext, "LINK", link)
     monkeypatch.setattr(link, "auth", lambda: auth)
+    # no real calls to the helper: with a made-up key it answers 401 and the link turns "not connected" mid-test
+    monkeypatch.setattr(ext, "_post", lambda *a, **k: {})
     link.status = "connected" if auth else "not connected: get a code from the extension's setup page"
     return link
 
