@@ -4167,8 +4167,6 @@ class MainWindow(QMainWindow):
         # the status pill in Build too.
         over = self.build_stage.tools_row
         shapes.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # every tab in full, never squeezed
-        # (Dew's sweep 7: a sprig open says so and has a way back) the path bar over this row, 0.7
-        self.build_stage.path_bar.went.connect(self._go_to_level)
         over.addWidget(shapes)
         over.addStretch(1)
         from sprigcast.app.quick_layout_row import QuickLayoutRow
@@ -6413,53 +6411,6 @@ class MainWindow(QMainWindow):
         self.live_panel.show_scenes(self.collection)
         self._refresh_build_bar()
 
-    def _sprig_back_clicked(self) -> None:
-        if self.in_place is not None:
-            self._exit_in_place()
-        else:
-            self._close_part()
-
-    def _refresh_path(self) -> None:
-        """The path bar over the canvas: Bloom › Sprig › Leaf, for what's open and picked now."""
-        from sprigcast.app import build_path
-
-        scene = self._scene()
-        bloom = None
-        if scene is not None and scene.kind == "part":
-            shown = self.in_place[1] if self.in_place is not None else None
-            bloom = next((s for s in self.collection.scenes if s.id == shown), None) or self._back_bloom()
-        self.build_stage.path_bar.show_path(build_path.crumbs_for(self.collection, scene, self._item(), bloom,
-                                                                          self._look_kind))
-
-    def _go_to_level(self, kind: str, target: str) -> None:
-        """A level of the path clicked: that bloom or sprig, with nothing in it picked."""
-        scene = self._scene()
-        if scene is None:
-            return
-        if kind == "next" and not target:  # the level after this one is a pick away: to the list
-            self.source_list.setFocus()
-            return
-        if kind in ("bloom", "back") and scene.kind == "part":
-            self._sprig_back_clicked()
-            return
-        if target in (scene.id, self.collection.main_part(scene).id):  # its own level, a leaf in it was picked
-            self.source_list.clearSelection()
-            self.source_list.setCurrentRow(-1)
-            return
-        item = self._item()
-        if kind == "next" and item is not None:
-            self._open_part_item()  # as its row's own tool does: in place when its bloom is on the canvas
-            return
-        part = next((s for s in self.collection.scenes if s.id == target), None)
-        if part is None:
-            return
-        if self.in_place is not None:
-            self._exit_in_place()
-        self.selected_scene_id = self.collection.shape_for(part, self.build_canvas).id
-        self._refresh_scenes()
-        self._refresh_sources()
-        self._show_part_editor()
-
     def _name_inside(self, bloom: bool) -> None:
         """(user 2026-12-22 "when on blooms change leaves to sprigs, and when you on sprigs keep it leaves since leaves
         are the actual sources that go into sprigs") The list on the right, by what it holds."""
@@ -6487,7 +6438,6 @@ class MainWindow(QMainWindow):
         """Above the canvas: the bloom you're editing and whether it's on air; Inside's heading names it too."""
         active = self.collection.active_scenes.get(self.build_canvas)
         selected = self._scene()
-        self._refresh_path()
         self._name_inside(selected is not None and selected.kind == "show")
         if selected is None:
             self.build_bar.show_place("", f"Pick {a(SHOW)} or {a(PART)} on the left")
@@ -7344,7 +7294,6 @@ class MainWindow(QMainWindow):
 
     def _refresh_properties_now(self) -> None:
         item = self._item()
-        self._refresh_path()
         enabled = item is not None
         self._updating = True
         for box in self.spin.values():
