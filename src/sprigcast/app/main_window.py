@@ -4169,12 +4169,7 @@ class MainWindow(QMainWindow):
         shapes.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # every tab in full, never squeezed
         over.addWidget(shapes)
         over.addStretch(1)
-        from sprigcast.app.quick_layout_row import QuickLayoutRow
-
-        self.quick_layouts = QuickLayoutRow()  # (mockup 289/4) one click lays out the camera and the game
-        self.quick_layouts.picked.connect(self._quick_layout)
-        self.quick_layouts.hide()
-        over.addWidget(self.quick_layouts)
+        # (user 12-26 "remove it", the Layouts pills over the canvas; Quick Layout stays in the right-click menus)
         self.build_stage.tools_bar.lead = shapes
         self._build_only = []
         spacer = QWidget()
@@ -5507,8 +5502,6 @@ class MainWindow(QMainWindow):
                 sized = set(event.sizes) != set(self.source_sizes)
                 self.source_sizes, self.source_statuses = event.sizes, event.statuses
                 self._say_picture_leaves()
-                if sized and self.mode != "live":  # a camera's first picture: Layouts can lay it out now
-                    self._refresh_quick_layouts(self._scene())
                 # An empty chat counts as idle too: Build shows its sample lines (Dew, 0.6 test build 4)
                 self.source_idle = frozenset(getattr(event, "idle", frozenset())) | frozenset(
                     sid for sid, st in event.statuses.items() if st == "waiting for chat")
@@ -6580,26 +6573,9 @@ class MainWindow(QMainWindow):
         self.inside_empty.setVisible(empty)
         self._filter_leaves()
         self._refresh_edit_once(scene)
-        self._refresh_quick_layouts(scene)
         self._updating = False
         self._refresh_sprig_icons()
         self._refresh_properties()
-
-    def _refresh_quick_layouts(self, scene: Scene | None) -> None:
-        """The Layouts pills over the canvas: only while what's open has a camera or a game, screen or page to lay
-        out (a bloom holds sprigs, so it shows them inside a sprig)."""
-        row = getattr(self, "quick_layouts", None)
-        if row is None:
-            return
-        from sprigcast.core import quick_layouts
-
-        want = False
-        if scene is not None and scene.items:
-            kinds = {c.id: c.kind for c in self.collection.sources}
-            want = quick_layouts.roles(scene.items, kinds, self.source_sizes) != (None, None)
-        if want != row.isVisible():
-            row.setVisible(want)
-            QTimer.singleShot(0, self, self._fit_tools)  # the row over the canvas has more or less to fit
 
     def _refresh_edit_once(self, scene: Scene | None) -> None:
         """The edit-once line over the canvas: shown while editing a sprig other blooms show too."""
@@ -12547,9 +12523,6 @@ class MainWindow(QMainWindow):
         short = step >= 1
         tabs_short = step == 1 or step >= 4
         self.build_stage.tools_bar.wrap(wrap)
-        layouts = getattr(self, "quick_layouts", None)
-        if layouts is not None:  # the layout pills fold into one Layouts pill first (_fit_tools)
-            layouts.set_short(step >= 2)
         self.build_stage.tools_row.setSpacing(5 if step >= 4 else 8)
         self.canvas_tabs.setStyleSheet(shape_tabs_style(9 if step >= 4 else 16))
         small = getattr(self, "_small_state", (False, False))[0]
@@ -12585,9 +12558,6 @@ class MainWindow(QMainWindow):
             return
         self._fitting_tools = True
         try:
-            layouts = getattr(self, "quick_layouts", None)
-            if layouts is not None:
-                layouts.set_short(False)  # every pill again if there's room now
             if self.height() < SHORT_CANVAS:
                 # (user 2026-12-17, build 19: the Vertical canvas still small in a short window) height is what's
                 # short: the tabs stay beside the tools, with their marks alone and tighter, before they take a line
@@ -12600,11 +12570,6 @@ class MainWindow(QMainWindow):
                 self._tools_step(step)
                 if bar.needs() <= bar.width():
                     break
-                if step == 1 and layouts is not None and layouts.isVisible():
-                    # the Layouts pills stay one click each while the tabs' sizes can go; then they fold into one
-                    layouts.set_short(True)
-                    if bar.needs() <= bar.width():
-                        break
         finally:
             self._fitting_tools = False
             # Lay the row out now at the step it ended on: needs() marks every layout dirty, and the tools could
