@@ -40,7 +40,8 @@ tiervote.ask ({"topic": "Pizza toppings"}), tiervote.approve ({"item": "pineappl
 Moderators: !tier start (or !tier start snacks), !tier next, !tier stop, !tier ask, !tier ok, !tier no.
 
 Light: it reads the chat SprigCast already has once a second, only while the leaf is in your garden. The card draws
-30 pictures a second only for the moment something moves, 10 while the time bar runs down, none between lists.
+30 pictures a second only while an item flies to its tier, 20 while vote bars grow, 5 while only the time bar runs
+down, none between lists. The list itself is drawn once and kept; a moving bar draws only the vote panel over it.
 An item's picture is read once and kept small.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
@@ -72,7 +73,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 75, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 76, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -86,6 +87,7 @@ TIERS = ("S", "A", "B", "C", "D", "F")
 TIER_COLORS = ("#ff6b6b", "#f2b84b", "#f5e06b", "#8fd16a", "#6bc5f2", "#b18cf2")
 MOST_ITEMS = 12
 SLIDE_S, FLY_S = 0.45, 0.75  # a vote bar growing, and an item flying to its tier
+BAR_RATE, SLIDE_RATE = 5, 20  # pictures a second while only the time bar moves, and while vote bars grow
 LISTS = ("Snacks | chips, popcorn, cookies, pretzels, fruit, ice cream, candy, cheese\n"
          "Pets | dog, cat, rabbit, hamster, fish, parrot, turtle, snake\n"
          "Seasons and weather | spring, summer, autumn, winter, rain, snow, thunder, fog\n"
@@ -432,6 +434,7 @@ class Game:
         self.done_at = 0.0
         self.art: dict[str, str] = {}
         self.art_from: tuple = ()
+        self.credit, self.credit_for = False, None
 
     def start(self, lists: list[tuple[str, list[str]]], now: float, settings: dict[str, Any],
               which: str = "", rng: random.Random | None = None) -> bool:
@@ -806,14 +809,16 @@ def view(now: float) -> dict[str, Any]:
     ideas = _ideas_view()
     if ideas is not None:
         out["ideas"] = ideas
-    if _online(GAME.art):
+    if GAME.credit_for is not GAME.art:  # worked out once for each set of pictures, not every frame
+        GAME.credit, GAME.credit_for = _online(GAME.art), GAME.art
+    if GAME.credit:
         out["credit"] = True
     if GAME.state == "voting":
         out.update(item=GAME.items[GAME.at], number=GAME.at + 1, of=len(GAME.items),
                    votes=dict(Counter(GAME.votes.values())), left=sg.clock(GAME.ends - now), picked=bool(GAME.pick),
-                   bar=max(0.0, 1 - sg.moment(now - GAME.opened, sg.BAR_FPS) / max(1.0, GAME.ends - GAME.opened)))
+                   bar=max(0.0, 1 - sg.moment(now - GAME.opened, BAR_RATE) / max(1.0, GAME.ends - GAME.opened)))
         if now - GAME.voted_at < SLIDE_S:
-            out.update(before=GAME.before, slide=sg.moment(now - GAME.voted_at))
+            out.update(before=GAME.before, slide=sg.moment(now - GAME.voted_at, SLIDE_RATE))
         if now - GAME.opened < FLY_S:
             out["fresh"] = sg.moment(now - GAME.opened)
     if GAME.landed is not None and GAME.state != "stopped" and now - GAME.landed[2] < FLY_S + 0.4:
@@ -870,16 +875,18 @@ def picture_layout(pen, items: list[str], art: dict[str, str], room: float,
 ROWS = (146.0, 72.0, 78.0)  # the first tier's top, a tier's height, from one tier to the next
 
 
-def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
+_BASE: list = [None]  # (key, picture) of the card's still part, kept so a moving bar doesn't draw the list again
+
+
+def _list(p, v: dict[str, Any], settings: dict[str, Any], detail: float):
+    """The card's still part: its glass and title, the topic, the tiers and what's placed in them. Returns the pen
+    and the item in flight (drawn last, over everything)."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont
 
-    image, p = painted.canvas(W, H, detail)
     black, center = QFont.Weight.Black, Qt.AlignmentFlag.AlignCenter
-    right = (f"{v['number']} of {v['of']} · {v['left']}" if v.get("item") else
-             f"Next list in {v['next']}" if v.get("next") else "")
     how = "!tier S, !tier A … !tier F" if settings.get("vote_how") == "command" else "S, A, B, C, D or F"
-    pen = sg.frame(p, W, H, settings, str(settings.get("title") or "Tier Vote"), right,
+    pen = sg.frame(p, W, H, settings, str(settings.get("title") or "Tier Vote"), "",
                    f"Type {how} in chat" if v.get("item") else "")
     if v.get("topic"):
         pen.text(QRectF(48, 94, 780, 44), v["topic"], 30, pen.text_color, weight=QFont.Weight.DemiBold)
@@ -914,6 +921,37 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     if v.get("credit"):
         pen.text(QRectF(140, top + step * len(TIERS) - 4, 696, 22), "Pictures: Wikipedia", 14, pen.dim,
                  Qt.AlignmentFlag.AlignRight, fit=False)
+    return pen, flying
+
+
+def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QPainter
+
+    image, p = painted.canvas(W, H, detail)
+    right = (f"{v['number']} of {v['of']} · {v['left']}" if v.get("item") else
+             f"Next list in {v['next']}" if v.get("next") else "")
+    top, _row_h, step = ROWS
+    art = v.get("art") or {}
+    if "landed" in v:  # an item in flight and its row's glow: the list changes every picture
+        pen, flying = _list(p, v, settings, detail)
+    else:
+        # The list is drawn once and kept (Maple, Intel Mac, 0.7 test build 4: the whole card was drawn again for
+        # every step of the time bar and every vote, 5 ms a frame). Only the vote panel is drawn over it.
+        key = (detail, repr(sorted(settings.items())), v.get("topic"), repr(v["placed"]), repr(sorted(art.items())),
+               repr(sorted((v.get("picks") or {}).items())), bool(v.get("item")), bool(v.get("credit")))
+        kept = _BASE[0]
+        if kept is None or kept[0] != key:
+            base, q = painted.canvas(W, H, detail)
+            _list(q, v, settings, detail)
+            q.end()
+            kept = _BASE[0] = (key, base)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        p.drawImage(QRectF(0, 0, W, H), kept[1])
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        pen, flying = sg.Pen(p, settings), None
+    if right:
+        pen.text(QRectF(W * 0.5, 36, W * 0.5 - 48, 60), right, 28, align=Qt.AlignmentFlag.AlignRight)
     if v.get("item"):
         _votes(p, pen, v, detail)
     elif v.get("state") in ("done", "waiting"):
