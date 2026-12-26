@@ -85,6 +85,7 @@ def test_apps_hear_only_about_changes(monkeypatch, people):
     playing = {"critter": None, "paused": False, "live": True, "next": 90, "visits": 1, "caught": 0, "glimmers": 0,
                "top": []}
     monkeypatch.setattr(critter_book, "now_playing", lambda: dict(playing))
+    monkeypatch.setattr(critter_book, "shop", lambda: {"open": False, "items": []})  # (another file may have opened it)
     assert critter_phone.changed() == []  # the first look
     playing["next"] = 40
     assert critter_phone.changed() == []  # a countdown isn't a change: the phone counts by itself
