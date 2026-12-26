@@ -9010,5 +9010,8 @@
  "Bits for the Whole Pond": "Bits pour tout l'étang",
  "In the Twitch Extension: Frenzy, Weather, Monster and More": "Dans l'extension Twitch : frénésie, météo, monstre et plus",
  "Leaves for Each Monster Helper": "Leaves pour chaque aide contre le monstre",
- "Worms; 0 Means None": "Vers ; 0 veut dire aucun"
+ "Worms; 0 Means None": "Vers ; 0 veut dire aucun",
+ "Earning": "Gains",
+ "While you're live, viewers who chatted in the last {active} min get {amount} {name} every {every} min.": "Pendant votre direct, les spectateurs qui ont parlé dans les {active} dernières min reçoivent {amount} {name} toutes les {every} min.",
+ "Each message adds {each}.": "Chaque message ajoute {each}."
 }
