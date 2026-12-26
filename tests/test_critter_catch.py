@@ -1674,8 +1674,7 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert cc.shop_command([], "Fern", "youtube:1", s) == (
         "Fern got 10 starter Baskets! Fern carries: 10 Basket. Type !baskets shop for prices.")
     assert cc.shop_command(["shop"], "Fern", "youtube:1", s) == (
-        "Shop: Basket 50, Honey Basket 150, Moon Basket 400, Dewberry 60, Sunpetal Tonic 150, Zestroot 90, Coolmint "
-        "Leaf 80, Warmstone 80, Snipvine Shears 80, Clearbell 80, Bravenut 80, Meadow Balm 200. Fern has "
+        "Shop: Basket 50, Honey Basket 150, Moon Basket 400, Dewberry 60, Sunpetal Tonic 150, Zestroot 90. Fern has "
         "420 points. "
         "Type !baskets buy honey 2.")
     assert cc.shop_command(["buy", "honey", "2"], "Fern", "youtube:1", s) == (
@@ -1716,6 +1715,12 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     critter_items.set_effect(pup, "Singed")
     critter_items.forget()
     assert critter_items.effect(pup) == "Singed" and critter_items.effect(critter_items.of("youtube:1", 5)) == ""
+    # remedies go on sale only once the battle data has effects for them to cure
+    assert not any(row["kind"] == "cure" for row in critter_items.sold())
+    assert cc.shop_command(["buy", "balm"], "Fern", "youtube:1", s).startswith("Shop: Basket 50")
+    with monkeypatch.context() as patch:
+        patch.setattr(cc.critter_battle, "effects", lambda: {"Singed": {}}, raising=False)
+        assert critter_items.item("balm") in critter_items.sold()
     assert cc.heal_command(["warmstone"], "Fern", "youtube:1") == "Fern, a Warmstone won't help Cinderpup right now."
     critter_items.add("youtube:1", "warmstone", 1)
     assert not critter_items.cure_with("youtube:1", pup, "warmstone")  # the wrong remedy is kept
