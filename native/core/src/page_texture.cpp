@@ -118,6 +118,7 @@ int source_page(sc_device &dev, uint64_t id, PageTexture &page, const std::wstri
     page.mutex->ReleaseSync(0);  // the helper may draw the next one
     s.format = (flags & SHARED_OPAQUE) ? SC_FMT_RGB : SC_FMT_RGBA;
     s.premultiplied = !(flags & SHARED_STRAIGHT);  // Qt Quick draws premultiplied alpha
+    s.nothing = false;
     return SC_OK;
 }
 

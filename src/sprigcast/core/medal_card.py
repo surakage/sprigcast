@@ -646,9 +646,20 @@ def paint(width: int, height: int, spec: Spec, look: style.Style, detail: float 
             inset = 4.0 if kind == "pixel" else 0.0  # (the pixel look's thick line)
             _message(p, s.bubble + 8, foot, s.right - s.bubble - 16, bubble_h - inset, spec.quote, look)
             p.restore()
-    _medal(p, s, spec, look, kind, detail, pop)
+    _medal(p, s, spec, look, kind, detail, min(pop, pop_room(s, kind, width, height, spec)))
     p.end()
     return image
+
+
+def pop_room(s: Shape, kind: str, width: float, height: float, spec: Spec | None = None) -> float:
+    """The most the medal may swell as it pops in (entrance's ease out back overshoots about 10%) and still show
+    whole in the card's box: a bigger pop had its ring and bow cut flat at the box's edges on Test (user 2026-12-25,
+    test build 4: "most of the overlays on the test still cut")."""
+    left, up, _right, down = REACH.get(kind, REACH[""])
+    if spec is not None and spec.person is not None and getattr(spec.person, "crown", False):
+        up = max(up, CROWN_REACH)
+    r = max(s.r, 1e-6)
+    return max(1.0, min((s.cx - 1) / (r * left), (s.cy - 1) / (r * up), (height - s.cy - 1) / (r * down)))
 
 
 HEAD = 112.0  # the podium card's top band: its words, the look's scene at its far end

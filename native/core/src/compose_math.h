@@ -228,6 +228,22 @@ inline bool hidden_skip_on() {
     return on;
 }
 
+// Whether a picture from memory has nothing in it: every byte 0. A plugin waiting for its turn sends one such dot,
+// stretched over its box; drawing it changes no pixel, but the card still goes over every one of them. Only a small
+// picture is looked through (this is the frame thread). SPRIGCAST_DRAW_EMPTY=1: none is.
+constexpr int NOTHING_LOOK_PX = 256 * 1024;
+inline bool nothing_in(const uint8_t *data, int w, int h, int stride, int format) {
+    static const bool off = env_says_off("SPRIGCAST_DRAW_EMPTY");
+    if (off || (format != SC_FMT_RGBA && format != SC_FMT_BGRA && format != SC_FMT_PBGRA)) return false;
+    if (static_cast<int64_t>(w) * h > NOTHING_LOOK_PX) return false;
+    const size_t row = static_cast<size_t>(w) * 4;
+    for (int y = 0; y < h; ++y) {
+        const uint8_t *at = data + static_cast<size_t>(y) * stride;
+        if (at[0] != 0 || std::memcmp(at, at + 1, row - 1) != 0) return false;  // (each byte the same as the next)
+    }
+    return true;
+}
+
 inline bool shade_reuse_on() {
     static const bool on = !env_says_off("SPRIGCAST_NO_SHADE_REUSE");
     return on;

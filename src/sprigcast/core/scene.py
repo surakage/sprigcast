@@ -406,6 +406,11 @@ CARD_ROW = 0.14  # a corner card's height, as a share of the canvas's short side
 # class asks for it with own_sprig_height = CARD_START.
 CARD_START = "card"
 CARD_START_W, CARD_START_W_TALL = 480 / 1080, 508 / 1080  # shares of the canvas's short side
+# On a whole portrait canvas, plugin cards, boards and the ticker start this much bigger than on a landscape one with
+# the same short side, still clear of the phone apps' buttons (user 2026-12-25, 0.7 test build 4: "on vertical it
+# seem the overlays are sized too small now"; at the short side's size a card was half as tall a share of the
+# picture as on the horizontal canvas). Chat Walkers' vertical twin grows its walkers by the same.
+PORTRAIT_GROW = 1.3
 PART_KIND = "scene"  # source kind that places a part inside another scene
 OVERLAY_SOURCE = "overlay~on~top"  # the Overlay's placement, only in the engine's copy (with_overlay)
 SOUND_KINDS = ("audio_input", "audio_output", "app_audio")  # sounds: global, in no bloom, both shapes
@@ -818,6 +823,8 @@ class SceneCollection(BaseModel):
     # The Overlay: a sprig (its main part's id) drawn on top of every bloom, in its layout for that canvas.
     # A bloom leaves it out with Scene.overlay = False. See with_overlay.
     overlay: str | None = None
+    # (user 2026-12-25) plugin cards on a vertical canvas resized once to the start size they get now (fit_cards)
+    cards_fitted: int = 0
 
     @model_validator(mode="after")
     def _check_references(self) -> "SceneCollection":
@@ -1555,8 +1562,85 @@ class SceneCollection(BaseModel):
                                                                  item.bounds_size[1] * ratio)}))
         shape = Scene(id=new_id, name=part.name, canvas=canvas_id, kind="part", shape_of=part.id, items=items)
         self.scenes.append(shape)
+        if self._all_cards(shape):  # a plugin's card sprig: each card starts as + Add starts it on this canvas, not
+            taken: list = []        # shrunk with the canvas (user 2026-12-25: half size on the vertical canvas)
+            for at, item in enumerate(shape.items):
+                place = self._card_start(shape, item, taken)
+                shape.items[at] = item.model_copy(update={"x": place.x, "y": place.y, "scale": place.scale,
+                                                          "scale_y": None, "rotation": 0.0, "crop": place.crop})
+                taken.append(self._box_of(shape.items[at]))
         self._refit_placements(part, canvas_id, (src.width, src.height), (dst.width, dst.height))
         return shape
+
+    def _card_class(self, config: SourceConfig | None):
+        """The plugin class of a card that starts in a corner (own_sprig + own_sprig_corner), else None."""
+        if config is None:
+            return None
+        from sprigcast.core.source import source_class  # plugin kinds register at run time
+
+        cls = source_class(config.kind)
+        return cls if cls is not None and getattr(cls, "own_sprig", None) and getattr(cls, "own_sprig_corner", None) \
+            else None
+
+    def _all_cards(self, layout: Scene) -> bool:
+        return bool(layout.items) and all(self._card_class(self.source(i.source)) is not None for i in layout.items)
+
+    def _card_size(self, config: SourceConfig, cls) -> tuple[tuple[int, int], Any]:
+        """(its picture's size, its height share): a vertical twin's own (tall_twin), else the card's."""
+        if config.settings.get("follows") and getattr(cls, "tall_twin", None):
+            return tuple(cls.tall_twin), getattr(cls, "tall_twin_height", None) or getattr(cls, "own_sprig_height", None)
+        return tuple(cls.own_sprig), getattr(cls, "own_sprig_height", None)
+
+    def _card_start(self, layout: Scene, item: SceneItem, taken: list | None = None) -> SceneItem:
+        """Where and how big + Add starts this card in this layout (readable_place)."""
+        config = self.source(item.source)
+        cls = self._card_class(config)
+        size, share = self._card_size(config, cls)
+        return self.readable_place(size, cls.own_sprig_corner, share, getattr(cls, "own_sprig_band", None), layout,
+                                   item.source, taken)
+
+    def _box_of(self, item: SceneItem) -> tuple[float, float, float, float]:
+        config = self.source(item.source)
+        size, _share = self._card_size(config, self._card_class(config))
+        w, h = item.cropped_size(size)
+        return (item.x, item.y, item.x + w * item.scale, item.y + h * item.scale)
+
+    def fit_cards(self) -> list[str]:
+        """Once per garden (user 2026-12-25, 0.7 test build 4: "on vertical it seem the overlays are sized too
+        small now", "make sure on both they are scaled properly to the canvas when placed"): a plugin card on a
+        vertical canvas that is smaller than + Add starts it now (scene.PORTRAIT_GROW, or a layout made by
+        shrinking the horizontal one with the canvas) grows to that size, keeping the corner it sits nearest, and
+        stays on the canvas. A card turned, locked, or bigger already is left as it is. Returns the cards' names."""
+        if self.cards_fitted >= 1:
+            return []
+        from sprigcast.core.source import source_class
+
+        if all(source_class(c.kind) is not None for c in self.sources):  # (in safe mode plugins aren't loaded)
+            self.cards_fitted = 1
+        grown: list[str] = []
+        tall = {c.id for c in self.canvases if c.height > c.width}
+        for layout in self.scenes:
+            if layout.kind != "part" or layout.canvas not in tall or not self._all_cards(layout):
+                continue
+            canvas = self.canvas(layout.canvas)
+            for item in layout.items:
+                start = self._card_start(layout, item)
+                if item.rotation or item.locked or item.scale_y is not None or item.scale >= start.scale * 0.95:
+                    continue
+                config = self.source(item.source)
+                if getattr(self._card_class(config), "own_sprig_corner", "") == "bottom_edge":
+                    item.x, item.y, item.scale, item.crop = start.x, start.y, start.scale, start.crop
+                else:
+                    x0, y0, x1, y1 = self._box_of(item)
+                    item.scale = start.scale
+                    nx0, ny0, nx1, ny1 = self._box_of(item)
+                    w, h = nx1 - nx0, ny1 - ny0
+                    x = x0 if (x0 + x1) / 2 < canvas.width / 2 else x1 - w  # grows away from its nearest edges
+                    y = y0 if (y0 + y1) / 2 < canvas.height / 2 else y1 - h
+                    item.x = max(0.0, min(x, canvas.width - w))
+                    item.y = max(0.0, min(y, canvas.height - h))
+                grown.append(config.name)
+        return grown
 
     def copy_sprig_for(self, part: Scene, bloom: Scene) -> Scene:
         """(user 2026-12-16 edit-once warning: "make a copy just for this bloom") A copy of a sprig (every shape,
@@ -2894,7 +2978,7 @@ def _free_spot(canvas: Canvas, size: tuple[int, int], corner: str, height_share:
             # As tall as on a landscape canvas with the same short side, its right end cut off at the canvas edge
             # (it scrolls in from there): squeezed into the width, a 1920-wide bar was 32 px tall on a 1080x1920
             # canvas, its words half the size they are on the horizontal one (user 2026-12-17 vertical sweep).
-            scale = room * 16 / 9 / size[0]
+            scale = room * 16 / 9 / size[0] * PORTRAIT_GROW
             cut = max(0, math.floor(size[0] - canvas.width / scale))
             spot = placed(scale, 0.0, canvas.height - under - size[1] * scale)
             spot.crop = (0, 0, cut, 0)
@@ -2946,6 +3030,8 @@ def _free_spot(canvas: Canvas, size: tuple[int, int], corner: str, height_share:
         scale = short * height_share / size[1]
     else:
         scale = short * 0.36 / size[0]  # about a third of the short side
+    if portrait:  # a phone's picture: bigger, but never wider than the canvas
+        scale = min(scale * PORTRAIT_GROW, max(scale, (canvas.width - 2 * margin) / size[0]))
     if part:  # in a small part, small enough that the four corners still fit side by side
         if canvas.height > canvas.width:  # a tall part: cards stack down its sides instead
             wide, tall = 0.9, PART_CORNER_H
@@ -2959,6 +3045,7 @@ def _free_spot(canvas: Canvas, size: tuple[int, int], corner: str, height_share:
         y = top if "top" in spot else canvas.height - h - bottom
         if portrait and "right" in spot:  # clear of the like / comment / share buttons, and in one line with cards
             x -= canvas.width * SIDE_BUTTONS  # further down (Petal's New Bloom check 2026-12-22)
+            x = max(margin, x)  # a wide card (a game's board) still starts whole on the canvas
         return (x, y, x + w, y + h)
 
     vertical, side = corner.split("_", 1) if "_" in corner else ("bottom", "left")

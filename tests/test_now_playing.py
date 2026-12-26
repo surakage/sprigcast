@@ -438,6 +438,8 @@ def test_added_through_the_api_it_starts_readable(np_mod):
     from sprigcast.control.api import ControlApi
     from sprigcast.core.scene import Canvas
 
+    from sprigcast.core.scene import PORTRAIT_GROW
+
     col = _collection()
     col.canvases = [Canvas(id="horizontal", width=1920, height=1080), Canvas(id="vertical", width=1080, height=1920)]
     api = NativeApi(Host(col))
@@ -449,7 +451,10 @@ def test_added_through_the_api_it_starts_readable(np_mod):
     for shape in col.shapes(sprig):
         canvas = col.canvas(shape.canvas)
         first, second = shape.items
-        assert first.scale == pytest.approx(1080 * 0.14 / np_mod.H)
+        want = 1080 * 0.14 / np_mod.H
+        if canvas.height > canvas.width:  # (user 2026-12-25) bigger on vertical, as wide as fits at most
+            want = min(want * PORTRAIT_GROW, (canvas.width - 2 * 1080 * 0.035) / np_mod.W)
+        assert first.scale == pytest.approx(want)
         assert first.x < canvas.width / 2 and first.y > canvas.height / 2  # bottom left
         w, h = first.drawn_size((np_mod.W, np_mod.H))
         assert first.x + w <= canvas.width and first.y + h <= canvas.height
@@ -459,7 +464,8 @@ def test_added_through_the_api_it_starts_readable(np_mod):
     obs = ControlApi(Host(col))
     obs.handle("CreateInput", {"sceneName": "Shorts", "inputName": "Song 3", "inputKind": "now_playing"})
     item = col.bloom_sprig(next(s for s in col.scenes if s.id == "solo-v")).items[-1]  # in the bloom's sprig
-    assert item.scale == pytest.approx(1080 * 0.14 / np_mod.H) and item.y > 960
+    tall = min(1080 * 0.14 / np_mod.H * PORTRAIT_GROW, (1080 - 2 * 1080 * 0.035) / np_mod.W)  # a vertical bloom
+    assert item.scale == pytest.approx(tall) and item.y > 960
 
 
 def test_text_added_through_the_api_is_the_same_share_of_the_canvas():

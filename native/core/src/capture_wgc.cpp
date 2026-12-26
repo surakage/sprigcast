@@ -479,6 +479,7 @@ bool ScreenCapture::take_any(sc_device *engine, uint64_t id, bool copy, const Ca
             s.pic_h = s.layout_h = h;
             s.format = c.opaque ? SC_FMT_RGB : SC_FMT_RGBA;  // RGB: alpha ignored (a game's picture is solid)
             s.premultiplied = false;
+            s.nothing = false;
         }
         newest.Close();
         c.width = w;

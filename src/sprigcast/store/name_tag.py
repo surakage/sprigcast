@@ -30,7 +30,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "name_tag", "name": "Name Tag", "version": 70, "adds": "Source",
+PLUGIN = {"id": "name_tag", "name": "Name Tag", "version": 71, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A lower third with your name and a short line, sliding in when its bloom comes on.",
           "new": "A simpler settings page in steps, then Pick a Look."}
@@ -65,21 +65,40 @@ def step_at(since: float, settings: dict[str, Any]) -> int:
 
 
 def paint_fitted(name: str, line: str, settings: dict[str, Any], step: int, detail: float = 1.0):
-    from PySide6.QtGui import QPainter
+    """The card `step` of STEPS into its entrance. It comes in inside its own box (user 2026-12-25, test build 4:
+    "most of the overlays on the test still cut": sliding in from the box's left edge, it showed cut at a line in
+    the canvas): a medallion look pops its medal and grows its bar as every card does (medal_card); a classic one
+    fades in growing from its left end."""
+    from sprigcast.core import medal_card
 
     look = cards.look_of(settings)
     shown = cards.Words(name, line, badge="tag")
     width = cards.card_width([shown], look)
-    card = cards.paint(width, shown, detail=detail, look=look)
     if step >= STEPS:
-        return card
+        return cards.paint(width, shown, detail=detail, look=look)
+    if medal_card.wanted(look):
+        pop, grow = _entrance(step / STEPS)
+        return medal_card.paint(width, H, medal_card.from_words(shown, look), look, detail, pop, grow, 1.0)
+    card = cards.paint(width, shown, detail=detail, look=look)
     image, p = painted.canvas(width, H, detail)
     eased = 1 - (1 - step / STEPS) ** 3  # eases out as it arrives
     p.setOpacity(step / STEPS)
     p.resetTransform()
-    p.drawImage(round(-card.width() * (1 - eased)), 0, card)
+    k = 0.9 + 0.1 * eased
+    p.translate(0, card.height() * (1 - k) / 2)
+    p.scale(k, k)
+    p.drawImage(0, 0, card)
     p.end()
     return image
+
+
+def _entrance(enter: float) -> tuple[float, float]:
+    """(pop, grow) for a medallion card `enter` (0..1) of the way in: the medal pops (overshooting a little),
+    then the bar grows out of it, as alerts' cards do."""
+    pop = min(1.0, enter / 0.4) - 1
+    c1 = 1.70158
+    grow = max(0.0, min(1.0, (enter - 0.35) / 0.65))
+    return 1 + (c1 + 1) * pop ** 3 + c1 * pop ** 2, 1 - (1 - grow) ** 3
 
 
 @register(KIND)

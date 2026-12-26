@@ -303,6 +303,33 @@ def test_tier_vote_a_try_before_the_stream_leaves_the_board_alone(monkeypatch, q
     assert not saves and not tv.BOARD.rows and not tv.BOARD.month
 
 
+def test_tier_vote_keeps_the_list_drawn_while_only_the_bars_move(monkeypatch):
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    settings = dict(tv.TierVoteSource.defaults)
+    shown = {**tv.sample_view(), "art": {}}
+    lists = []
+    drawn = tv._list
+    monkeypatch.setattr(tv, "_list", lambda *a: lists.append(1) or drawn(*a))
+    monkeypatch.setattr(tv, "_BASE", [None])
+    for detail in (1.0, 1.25):
+        lists.clear()
+        first = tv.paint(shown, settings, detail)
+        again = tv.paint(shown, settings, detail)
+        moved = tv.paint({**shown, "bar": 0.3, "left": "0:06", "votes": {"S": 20}}, settings, detail)
+        assert len(lists) == 1 and first == again and moved != first  # the list drawn once for all three
+        kept = tv._BASE[0][1]
+        x, y = round(400 * detail), round(300 * detail)  # in the tiers: the kept picture, pixel for pixel
+        assert moved.pixel(x, y) == kept.pixel(x, y) and moved.size() == kept.size()
+    tv.paint({**shown, "placed": {**shown["placed"], "B": ["popcorn"]}}, settings, 1.25)  # the list changed
+    tv.paint({**shown, "landed": ("popcorn", "B", 0.1)}, settings, 1.25)  # an item in flight: drawn straight
+    assert len(lists) == 3
+
+
 def test_tier_vote_ideas_wait_for_a_yes(monkeypatch, quiet):
     from sprigcast.store import tier_vote as tv
 
