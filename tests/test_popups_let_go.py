@@ -163,7 +163,10 @@ def test_the_settings_warm_up_waits_while_the_password_store_is_still_loading(tm
         w.warm_settings()
         import time
 
-        end = time.monotonic() + 0.5
+        end = time.monotonic() + 10  # a busy build machine can take over half a second for the three asks
+        while w._warm_waits < 4 and time.monotonic() < end:
+            app.processEvents()
+        end = time.monotonic() + 0.2  # and no fifth comes
         while time.monotonic() < end:
             app.processEvents()
         assert not made and w._warm_waits == 4  # asked again three times, then let be
