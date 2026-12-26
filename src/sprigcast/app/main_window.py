@@ -9511,6 +9511,9 @@ class MainWindow(QMainWindow):
             size = self._start_size_of(source_id, sizes.get(source_id))
             if not size or not size[0] or not size[1]:
                 continue
+            waiting = getattr(self, "_sharp_wait", {}).get(source_id)
+            if waiting is not None and tuple(size) == waiting[0] and time.monotonic() < waiting[1]:
+                continue  # asked for a bigger size: still the old picture
             del self._start_sizes[source_id]
             for scene_id in scene_ids:
                 self._place_new_source(source_id, scene_id, size)
@@ -9534,15 +9537,42 @@ class MainWindow(QMainWindow):
         else:
             how = self._start_place(config, w, h, width, height)
             self.collection.fit_start(item, scene, (w, h), None if how == "own" else
-                                      1.0 if how == "fill" else self.START_SHARE)
+                                      1.0 if how in ("fill", "fit") else self.START_SHARE)
+            if how == "fit" and config.kind == "camera" and self._read_camera_sharp(config, scene, (w, h)):
+                self._start_sizes.setdefault(source_id, []).append(scene_id)  # placed again at its new size
         self._changed()
         if self._item() is item:
             self._refresh_properties()
 
+    SHARP_WAIT_S = 4.0  # a camera asked for a bigger size: how long its placement waits for the new picture
+
+    def _read_camera_sharp(self, config, scene, drawn: tuple[int, int]) -> bool:
+        """A new camera fitted to the canvas but read smaller than the canvas sends is asked for the size that covers
+        it (user 2026-12-25: resizing must not blur or lose quality; sources/camera.sharp_read_size). True when it was:
+        it's fitted again once its picture comes at the new size (the device may answer with another mode), or after
+        SHARP_WAIT_S at whatever it gives."""
+        from sprigcast.sources.camera import sharp_read_size
+
+        asked = getattr(self, "_sharp_wait", {}).get(config.id)
+        if asked is not None:  # asked once already: another layout of it waits for the new picture too
+            return tuple(int(v) for v in drawn) == asked[0] and time.monotonic() < asked[1]
+        canvas = self.collection.canvas(scene.canvas)
+        want = sharp_read_size(config, canvas) if canvas is not None else None
+        if want is None:
+            return False
+        was = (int(config.settings.get("width", 1280) or 1280), int(config.settings.get("height", 720) or 720))
+        config.settings = {**config.settings, "width": want[0], "height": want[1]}
+        self.__dict__.setdefault("_sharp_wait", {})[config.id] = (tuple(int(v) for v in drawn),
+                                                                    time.monotonic() + self.SHARP_WAIT_S)
+        log.info("camera %s: asked for %dx%d (was %dx%d) so it isn't blown up on the %dx%d canvas", config.id,
+                 *want, *was, *canvas.output_size())
+        return True
+
     def _start_place(self, config, w: float, h: float, width: float, height: float) -> str:
         """How a new leaf starts (user 2026-12-22, after OBS: "show the size it supposed to or what you set it, do not
         let it auto set to size anymore"): "own", its real size (a web page's Width and Height), centred and shrunk
-        only to fit the canvas; "fill" only for slide shows and plugins drawn for the canvas."""
+        only to fit the canvas; "fill" only for slide shows and plugins drawn for the canvas; "fit" for live video
+        (cameras, captures, screens: as big as fits, user 2026-12-25)."""
         how = start_how(config.kind, config.settings) if config is not None else None
         if how is not None:
             return how

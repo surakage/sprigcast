@@ -715,16 +715,26 @@ _BY_ID: dict[int, tuple] = {}
 # Height it was given, a picture at its file's size. Ours: centred, and shrunk only when it's bigger than the canvas.
 # Only a slide show is drawn to cover the canvas.)
 START_FILL_KINDS = ("slide_show",)
-START_OWN_KINDS = ("image", "media", "camera", "browser", "display_capture", "game_capture", "window_capture")
+# (user 2026-12-25, 0.7 build 4: "video captures, webcam, and others seem to scale weird now ... make sure on both
+# they are scaled properly to the canvas when placed"; card: cameras and captures fit) live video comes in as big as
+# fits the canvas, its shape kept: a 640x480 webcam or a 1280x720 capture card at its own pixels sat small on a
+# 1920x1080 canvas. Pictures, videos and web pages keep their own size (2026-12-22).
+START_FIT_KINDS = ("camera", "display_capture", "game_capture", "window_capture", "android_screen")
+START_OWN_KINDS = ("image", "media", "browser")
 
 
 def start_how(kind: str, settings: dict) -> str | None:
-    """How a new leaf of this kind starts (user 2026-12-16): "fill" the canvas, "own" (its own size, shrunk only
-    to fit), or None (the caller's own rule). A web page from a file (an alert) is built for its own size."""
+    """How a new leaf of this kind starts (user 2026-12-16): "fill" the canvas, "fit" (as big as fits, shape kept:
+    live video), "own" (its own size, shrunk only to fit), or None (the caller's own rule). A web page from a file
+    (an alert) is built for its own size; a phone's camera or screen (a web page leaf) is live video."""
+    if kind == "browser" and settings.get("phone"):
+        return "fit"
     if kind == "browser" and str(settings.get("file", "") or "").strip():
         return "own"
     if kind in START_FILL_KINDS:
         return "fill"
+    if kind in START_FIT_KINDS:
+        return "fit"
     if kind in START_OWN_KINDS:
         return "own"
     return None
