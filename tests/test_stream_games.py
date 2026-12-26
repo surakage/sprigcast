@@ -1949,6 +1949,8 @@ def test_bits_change_the_pond_for_everyone_and_never_one_viewers_catch(monkeypat
     assert rows[0] == ["cast", "Cast Now", 0, 25] and all(len(r) == 3 for r in rows[1:])
     assert {r[2] for r in rows[1:]} <= {25, 50, 100, 250, 500}  # the extension's Bits products
     assert all(len(r[0]) <= 20 and r[0].replace("_", "").isalnum() for r in rows)  # what the extension lets through
+    small = {"min"}  # the panel shows the labels as sent: Title Case, every word
+    assert all(w[:1].isupper() or w in small or not w[:1].isalpha() for r in rows for w in r[1].split()), rows
     ids = [r[0] for r in rows]
     assert "move_garden" not in ids and "move_cove" in ids and "monster" in ids and "prank_splash" in ids
     monkeypatch.setattr(pc.time, "monotonic", lambda: 10.0)

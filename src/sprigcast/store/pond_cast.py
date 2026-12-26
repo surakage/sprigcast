@@ -59,7 +59,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 106, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 107, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
@@ -1004,14 +1004,15 @@ BITS_TOURNAMENT_MIN = 10
 GIFT_BAIT = "bug"
 GIFT_S = 600  # Bait for All: each viewer's next cast in this time goes out with a free Glow Bug
 PRANK_S = {"splash": 4.0, "fish": 7.0}  # how long a prank shows
-BITS_WEATHER = {"rain": "Rain Over the Pond", "fog": "Fog Over the Pond", "snow": "Snow Over the Pond",
-                "storm": "A Storm Over the Pond"}
+BITS_WEATHER = {"rain": "Rain Over The Pond", "fog": "Fog Over The Pond", "snow": "Snow Over The Pond",
+                "storm": "A Storm Over The Pond"}
+# Labels are shown by the extension as sent: Title Case, every word (the designer's rule for the panel), and short.
 BITS = {"frenzy": ("Feeding Frenzy · 3 min", 100), "monster": ("Pond Monster", 250),
-        "prank_splash": ("Splash the Screen", 50), "prank_fish": ("Giant Fish Swims By", 50),
-        "bait_all": ("Bait for All", 100), "tournament": ("Start a Tournament · 10 min", 250),
+        "prank_splash": ("Splash The Screen", 50), "prank_fish": ("Giant Fish Swims By", 50),
+        "bait_all": ("Bait For All", 100), "tournament": ("Start A Tournament · 10 min", 250),
         **{f"weather_{w}": (label, 50) for w, label in BITS_WEATHER.items()},
         "night": ("Starry Night", 50),
-        **{f"move_{spot}": (f"Move to {row['name']}", 100) for spot, row in pg.SPOTS.items()}}
+        **{f"move_{spot}": (f"Move To {row['name']}", 100) for spot, row in pg.SPOTS.items()}}
 
 
 TOAST_S = 6.0  # how long the pond says who did what

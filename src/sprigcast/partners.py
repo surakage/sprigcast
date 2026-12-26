@@ -468,12 +468,17 @@ class Partners:
             chosen = [_own_key(int(num), bool(glimmer)) for num, glimmer in team]
             if not 1 <= len(chosen) <= TEAM_SIZE:
                 return TEAM_NONE
-            missing = next((k for k in chosen if k not in row["own"]), None)
-            if missing is not None:
-                return community.words(TEAM_NOT_YOURS, critter=name_of(*_split(missing)))
             if len(set(chosen)) < len(chosen):
                 return TEAM_TWICE
-            if row.get("team") != chosen or row["now"] != chosen[0]:
+            again = {}  # caught, but not theirs here: a form that has grown since comes back at the level it was caught
+            for own in chosen:
+                if own not in row["own"]:
+                    level = _journal_level(key, *_split(own))
+                    if level is None:
+                        return community.words(TEAM_NOT_YOURS, critter=name_of(*_split(own)))
+                    again[own] = xp_for(level)
+            row["own"].update(again)
+            if again or row.get("team") != chosen or row["now"] != chosen[0]:
                 row["team"], row["now"] = chosen, chosen[0]
                 self.save()
         return community.words(TEAM_SET, critter=name_of(*_split(chosen[0])))
@@ -611,6 +616,22 @@ PARTNERS = community.board(FILE, Partners(community.account_file(FILE)), Partner
 # old copy's hook would save a stale Field Journal over the live one)
 ON_GROW: dict[str, Callable[[str, str, int, bool], None]] = {}
 ON_PICK: dict[str, Callable[[str, str, int], None]] = {}  # fn(key, name, num) when a viewer picks their starter, the same way
+
+# fn(key, num, glimmer) -> the level a critter in the viewer's Field Journal comes at, None when it isn't in there. The
+# same way: set_team() asks, so a team can be picked from everything they caught, like !walker does.
+IN_JOURNAL: dict[str, Callable[[str, int, bool], int | None]] = {}
+
+
+def _journal_level(key: str, num: int, glimmer: bool) -> int | None:
+    for fn in list(IN_JOURNAL.values()):
+        try:
+            level = fn(key, num, glimmer)
+        except Exception:  # noqa: BLE001 (another part's trouble: as if it isn't in there)
+            log.info("partners: a journal look-up failed", exc_info=True)
+            continue
+        if level is not None:
+            return int(level)
+    return None
 
 
 def critter_id(key: str) -> str | None:

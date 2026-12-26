@@ -108,15 +108,16 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 99, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 100, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
-          "works_with": "Twitch and Kick channel rewards, and YouTube and Kick chat",
+          "works_with": "Twitch and Kick channel rewards, and YouTube, Kick and TikTok chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
                     "The SprigCast Twitch extension, for its Catch button (optional)",
                     "Bits turned on for the extension, for the Catch button (optional)",
-                    "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
+                    "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",
+                    "TikFinity on Windows with Send TikTok Chat on, for catching from TikTok chat (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Every move now looks like itself on the stage: a partner throws, swipes, sprays, drops, rushes or calls up a storm in its move's own colors, and moves its body with it. A status effect plays on the critter that has it, with a small sign beside the health bar. Before: Status effects: strong moves can leave a critter Singed, Chilled, Soaked, Tangled, Dazed, Drowsy or Spooked until it shakes it off or gets a remedy from the shop (!heal). Paid gifts give Baskets: Kicks, TikTok gift coins and YouTube Super Chats put a stated number in the viewer's bag. Kick chat can type the commands once Chat Bot Points count on Kick, or with Kick Chat Throws Too. Three new Baskets in the shop, each with its own look, catch light and perk: a Frost Basket (a critter that breaks out can't run off), an Ember Basket (breaking out still costs it health) and a Star Basket (3 times the chance on a Glimmer). Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). Each move has its own number of uses (fewer for stronger ones) that come back with time, or with a Zestroot. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+          "new": "TikTok chat can catch too: with TikTok Chat Throws Too on (or Chat Bot Points counting on TikTok), TikTok viewers type the commands through TikFinity on Windows. TikTok takes few chat lines, so there Critter Catch says a line every few seconds at most and shows misses on the stream only. Before: Every move now looks like itself on the stage: a partner throws, swipes, sprays, drops, rushes or calls up a storm in its move's own colors, and moves its body with it. A status effect plays on the critter that has it, with a small sign beside the health bar. Before: Status effects: strong moves can leave a critter Singed, Chilled, Soaked, Tangled, Dazed, Drowsy or Spooked until it shakes it off or gets a remedy from the shop (!heal). Paid gifts give Baskets: Kicks, TikTok gift coins and YouTube Super Chats put a stated number in the viewer's bag. Kick chat can type the commands once Chat Bot Points count on Kick, or with Kick Chat Throws Too. Three new Baskets in the shop, each with its own look, catch light and perk: a Frost Basket (a critter that breaks out can't run off), an Ember Basket (breaking out still costs it health) and a Star Basket (3 times the chance on a Glimmer). Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). Each move has its own number of uses (fewer for stronger ones) that come back with time, or with a Zestroot. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
                  "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
@@ -944,10 +945,64 @@ def _say(settings: dict[str, Any], text: str, place: str = "twitch") -> None:
         return
     if place == "twitch":
         community.say(text)
+    elif place == "tiktok":
+        _tiktok_say(text, time.monotonic())
     else:
         from sprigcast import chat_bot
 
         chat_bot.say(text, (place,))
+
+
+# TikTok chat takes few lines (Elm, TikFinity Office: two in 15 seconds at most, 150 characters, never a line for
+# every try). So Critter Catch says one line there every TIKTOK_EVERY_S, keeps a few waiting, drops what waited too
+# long (the stream showed it meanwhile), and never says a miss there at all.
+TIKTOK_EVERY_S, TIKTOK_WAITING, TIKTOK_STALE_S = 8.0, 4, 40.0
+_TIKTOK: dict[str, Any] = {"sent": -1e9, "waiting": []}  # when the last line went out; (when it was said, the line)
+
+
+def _tiktok_say(text: str, now: float) -> None:
+    if now - _TIKTOK["sent"] >= TIKTOK_EVERY_S and not _TIKTOK["waiting"]:
+        _tiktok_send(text, now)
+    elif len(_TIKTOK["waiting"]) < TIKTOK_WAITING:  # (a full line: what's said later would be older news anyway)
+        _TIKTOK["waiting"].append((now, text))
+
+
+def _tiktok_send(text: str, now: float) -> None:
+    from sprigcast import chat_bot
+
+    _TIKTOK["sent"] = now
+    chat_bot.say(text, ("tiktok",))
+
+
+def tiktok_said(now: float | None = None) -> None:
+    """The next waiting TikTok line, once TIKTOK_EVERY_S has passed since the last (called from tick)."""
+    now = time.monotonic() if now is None else now
+    _TIKTOK["waiting"] = [row for row in _TIKTOK["waiting"] if now - row[0] <= TIKTOK_STALE_S]
+    if _TIKTOK["waiting"] and now - _TIKTOK["sent"] >= TIKTOK_EVERY_S:
+        _tiktok_send(_TIKTOK["waiting"].pop(0)[1], now)
+
+
+def tiktok_typed(settings: dict[str, Any]) -> bool:
+    """TikTok chat can type the commands (user 2026-12-26 "gifts n points for tiktok"): only on Windows with
+    Tools → TikFinity on and able to write chat, and when TikTok Chat Throws Too is on or Chat Bot Points count on
+    TikTok (their Baskets come from the bag then)."""
+    try:
+        from sprigcast.chat import tikfinity
+    except Exception:  # noqa: BLE001
+        return False
+    if not tikfinity.SUPPORTED or not _tiktok_chat():
+        return False
+    return bool(settings.get("tiktok_typed", False)) or shop_open(settings, "tiktok:")
+
+
+def _tiktok_chat() -> bool:
+    """TikTok's chat is being read and can be answered (TikFinity, both switches)."""
+    try:
+        from sprigcast import chat_bot
+
+        return bool(chat_bot._channel("tiktok"))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _places(settings: dict[str, Any]) -> list[str]:
@@ -961,6 +1016,8 @@ def _places(settings: dict[str, Any]) -> list[str]:
     if (settings.get("kick_jars", True) and any(r.id for r in KICK_REWARDS.values())) or (
             kick_typed(settings) and _kick_chat()):
         out.append("kick")
+    if tiktok_typed(settings):
+        out.append("tiktok")
     return out
 
 
@@ -968,6 +1025,13 @@ def _word(settings: dict[str, Any]) -> str:
     return "!" + str(settings.get("command") or "catch").strip().lstrip("!")
 
 
+try:
+    from sprigcast.chat import tikfinity as _tikfinity
+
+    _TIKFINITY_HERE = bool(_tikfinity.SUPPORTED)
+except Exception:  # noqa: BLE001
+    _TIKFINITY_HERE = False
+_TIKTOK_KEYS = ("tiktok_typed",) if _TIKFINITY_HERE else ()  # (TikFinity is Windows only: not offered elsewhere)
 _HINTED: dict[str, float] = {}  # viewer -> when they were last told how to catch, or that no critter is about
 
 
@@ -1314,7 +1378,8 @@ def _throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, 
         scorched = before - visit.health
     if scorched:  # its bar drops when it bursts out on the stage, not when the Basket was thrown
         visit.scorched = [*[row for row in visit.scorched if row[0] > now - 60], (start + BROKE_OUT_S, scorched)]
-    if settings.get("tell_misses", True):  # (a new key: "say_misses" was saved off in every older leaf)
+    # (a new key: "say_misses" was saved off in every older leaf; TikTok is never told a miss: the stream shows it)
+    if settings.get("tell_misses", True) and not key.startswith("tiktok:"):
         hint = (settings.get("partner_help", True) and key not in visit.helpers and not no_starter(key)
                 and key not in visit.miss_hinted)
         visit.miss_hinted.add(key)
@@ -1801,7 +1866,8 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
             return ""
         return boss_command(sub, " ".join(words[2:]), settings, now)
     typed = (settings.get("twitch_typed", False) if key.startswith("twitch:") else kick_typed(settings)
-             if key.startswith("kick:") else settings.get("chat_throws", True))
+             if key.startswith("kick:") else tiktok_typed(settings) if key.startswith("tiktok:")
+             else settings.get("chat_throws", True))
     if not typed:  # Baskets are thrown another way here: said, not silence (once in a while per viewer, on air)
         visit = STATE.visit
         if (STATE.live and visit is not None and visit.status == "wild" and key.startswith("twitch:")
@@ -1896,7 +1962,8 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
     newest = _SEEN[1]
     # (user 2026-12-08) YouTube throws by chat; Twitch by its rewards (chat only if asked); Kick by its rewards, and
     # by chat once its viewers have a bag (kick_typed). Asked once a read, not for every line.
-    typed_here = ("twitch", "youtube", "kick") if kick_typed(settings) else ("twitch", "youtube")
+    typed_here = ("twitch", "youtube", *(("kick",) if kick_typed(settings) else ()),
+                  *(("tiktok",) if tiktok_typed(settings) else ()))
     for line in lines:
         if line.at <= _SEEN[1]:
             continue
@@ -1924,6 +1991,7 @@ def tick(settings: dict[str, Any], now: float) -> None:
     say_due(settings, now)
     daily_said(settings, now)
     paid_said(settings, now)
+    tiktok_said()
     if not busy(now):  # a look changed halfway through a move left a gap before the next one
         STATE.look = _look(settings)
     throw_waiting(now)  # the first attacker's time is up: the Baskets in line go, first come first
@@ -3410,7 +3478,7 @@ def _editing_picture(cls, settings: dict[str, Any], detail: float):
 @register(KIND)
 class CritterCatchSource(Source):
     label = "Critter Catch"
-    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_typed": False, "kick_jars": True, "chat_cooldown": 30, "chat_points": 25, "rarer_pays_more": True, "milestones": True, "migrations": True, "migration_odds": 10, "seasonal": True, "recap_chat": True, "jar_rewards": True, "extension_button": True, "extension_bits": "50", "extension_jar": "honey",
+    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_typed": False, "tiktok_typed": False, "kick_jars": True, "chat_cooldown": 30, "chat_points": 25, "rarer_pays_more": True, "milestones": True, "migrations": True, "migration_odds": 10, "seasonal": True, "recap_chat": True, "jar_rewards": True, "extension_button": True, "extension_bits": "50", "extension_jar": "honey",
                 "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "jar_title": "Throw a Basket",
                 "honey_title": "Throw a Honey Basket", "moon_title": "Throw a Moon Basket", "wait_min": 6, "wait_max": 12,
                 "first_catch_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
@@ -3433,7 +3501,7 @@ class CritterCatchSource(Source):
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("On Screen", ("on_screen", "look")),
-        ("Catching", ("command", "chat_throws", "twitch_typed", "kick_typed", "basket_bag", "paid_baskets", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
+        ("Catching", ("command", "chat_throws", "twitch_typed", "kick_typed", *_TIKTOK_KEYS, "basket_bag", "paid_baskets", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
                       "first_catch_only", "catch_again", "partner_help", "chat_points", "rarer_pays_more", "milestones")),
         # (user 2026-12-08: plugins never make their own rewards) each basket is a reward picked from Tools > Rewards;
         # their old name and cost boxes sat in the last tab (Sound) as leftovers (Dew's sweep 48)
@@ -3449,7 +3517,7 @@ class CritterCatchSource(Source):
     # (user 2026-12-22 "simplify ... easy to setup", Petal's step pages) the everyday settings as steps; the odds,
     # shares and caps (fine as they are for most streams) wait under More
     steps = (("Put It On Screen", ("on_screen", "look")),
-             ("How Viewers Catch", ("command", "chat_throws", "twitch_typed", "kick_typed", "basket_bag", "paid_baskets", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
+             ("How Viewers Catch", ("command", "chat_throws", "twitch_typed", "kick_typed", *_TIKTOK_KEYS, "basket_bag", "paid_baskets", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
                                     "first_catch_only",
                                     "catch_again", "partner_help", "chat_points", "rarer_pays_more", "milestones")),
              ("Channel Point Baskets", ("jar_rewards", "jar_reward_id", "honey_reward_id", "moon_reward_id",
@@ -3464,7 +3532,7 @@ class CritterCatchSource(Source):
     labels = {"partner_help": "Partners Help Catch", "basket_bag": "Basket Bag and Shop", "paid_baskets": "Paid Gifts Give Baskets", "follow_chat": "Visits Follow Chat", "say_helps": "Say Partner Moves In Chat",
               "chat_points": "Chat Bot Points", "rarer_pays_more": "Rarer Critters Pay More",
               "milestones": "Field Journal Titles", "migrations": "Migrations", "migration_odds": "A Migration About 1 In",
-              "seasonal": "Seasonal Critters", "recap_chat": "Recap In Chat", "chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too", "kick_typed": "Kick Chat Throws Too",
+              "seasonal": "Seasonal Critters", "recap_chat": "Recap In Chat", "chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too", "kick_typed": "Kick Chat Throws Too", "tiktok_typed": "TikTok Chat Throws Too",
               "extension_button": "Catch Button In the Twitch Extension",
               "extension_bits": "Catch Button Costs", "extension_jar": "Catch Button Throws", "kick_jars": "Kick Baskets",
               "jar_reward_id": "Basket", "honey_reward_id": "Honey Basket", "moon_reward_id": "Moon Basket",

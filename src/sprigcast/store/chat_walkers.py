@@ -88,7 +88,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 87, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 88, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -898,6 +898,14 @@ def journal_level(key: str, num: int) -> int:
         got = 0
     return got or partners.lowest(num)
 
+
+def in_journal(key: str, num: int, glimmer: bool) -> int | None:
+    """For a team of three (partners.set_team): the level a critter they caught comes at, None when they didn't."""
+    kind = find(str(num))
+    return journal_level(key, num) if kind is not None and JOURNALS.caught(key, kind, glimmer) else None
+
+
+partners.IN_JOURNAL["chat_walkers"] = in_journal
 
 def _say(settings: dict[str, Any], text: str) -> None:
     """A line in chat, only while viewers watch: off air (walkers.test, a test royale) nothing goes to the real chat

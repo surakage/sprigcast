@@ -49,7 +49,7 @@
 //                            points ({"rank", "score", "points"}) and level when they shared their id
 //   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared);
 //                            {"num", "starter": true}: pick their starter critter, one of the snapshot's "starters"
-//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish" | "wheel" | "answer" | "move" | "swap", ...}: a viewer's act
+//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish" | "wheel" | "answer" | "move" | "swap" | "bait", ...}: a viewer's act
 //                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
 //                            "drawing" (Doodle Patch) also carries "picture", a data URL of the viewer's drawing (WebP
 //                            or PNG, at most MAX_DRAWING): kept under its own key, never in the act row, and taken
@@ -710,7 +710,8 @@ export class ChannelData {
     const part = kind === "boost" ? (BOOST_PARTS.includes(body.part) ? body.part : "")
       : { punish: "punishments", catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
           guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss", drawing: "doodle_patch",
-          wheel: "wheel_puzzle", answer: "canopy_quiz", move: "chat_walkers", swap: "chat_walkers" }[kind];
+          wheel: "wheel_puzzle", answer: "canopy_quiz", move: "chat_walkers", swap: "chat_walkers",
+          bait: "pond_cast" }[kind];
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
     const last = (await this.storage.get("actAt")) || {};
@@ -766,6 +767,11 @@ export class ChannelData {
       row.id = Number(body.id);
       row.cost = Number(body.cost);
       if (!Number.isInteger(row.id) || row.id < 0 || row.id > 40 || !Number.isInteger(row.cost) || row.cost < 1) return "pick one first";
+    } else if (kind === "bait") {  // Pond Cast's bait shop: points only (SprigCast checks the bait and charges)
+      if (bits) return "that one is for points";
+      row.id = short(body.id, 16).toLowerCase().replace(/[^a-z0-9_]/g, "");
+      row.n = Number(body.n === undefined ? 1 : body.n);
+      if (!row.id || !Number.isInteger(row.n) || row.n < 1 || row.n > 25) return "pick one first";
     } else if (kind === "boost") {  // a game's named boost: for Bits, or one SprigCast saved for them (it checks)
       row.part = part;
       row.id = short(body.id, 20).toLowerCase().replace(/[^a-z0-9_]/g, "");

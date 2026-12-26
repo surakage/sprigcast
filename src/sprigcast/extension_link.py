@@ -1409,7 +1409,10 @@ def live_parts(found: dict[str, dict]) -> dict:
     if "critter_bingo" in found and (b := _loaded("critter_bingo")) is not None:
         out["bingo"] = b.extension_view(now_mono, now_wall)
     if "pond_cast" in found and (pc := _loaded("pond_cast")) is not None and hasattr(pc, "extension_boosts"):
-        out["pond"] = {"boosts": pc.extension_boosts({**pc.PondCastSource.defaults, **found["pond_cast"]})}
+        pond_settings = {**pc.PondCastSource.defaults, **found["pond_cast"]}
+        out["pond"] = {"boosts": pc.extension_boosts(pond_settings)}
+        if hasattr(pc, "extension_shop"):  # the bait shop: [id, Leaves each] (names and what each does are in the zip)
+            out["pond"]["bait"] = [[str(row[0]), int(row[2])] for row in pc.extension_shop(pond_settings).get("items") or []][:12]
     if "wheel_puzzle" in found and (wh := _loaded("wheel_puzzle")) is not None:
         out["wheel"] = wh.extension_view(now_mono, now_wall)
     if "doodle_patch" in found and (dp := _loaded("doodle_patch")) is not None:  # the Draw page's prices

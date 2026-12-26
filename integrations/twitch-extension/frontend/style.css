@@ -786,3 +786,8 @@ ul.throw-grid.bag .throw-cell { padding-top: 20px; }
 .throw-cell img.none { opacity: 0.45; }
 #view:has(> .throw-dock:not(.inline)) { display: flex; flex-direction: column; }
 #view:has(> .throw-dock:not(.inline)) > * { flex: none; }
+
+/* (Petal) one rhythm for every row with a price button, and the same air under a note above a list */
+.boosts li { min-height: 48px; box-sizing: border-box; }
+.boosts li > button { margin: 0 !important; }
+.throw-about + section, .throw-about + .rows { margin-top: 8px; }

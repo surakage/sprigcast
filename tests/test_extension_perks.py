@@ -261,3 +261,22 @@ def test_a_game_can_sell_a_boost_for_points_and_then_it_checks_and_charges_itsel
     old = types.SimpleNamespace(extension_boost=lambda key, name, item: (True, "ok"))  # a game without a points way
     monkeypatch.setattr(extension_acts, "_loaded", lambda kind: old)
     assert extension_acts.handle([act], {"pond_cast": {}})["7"] == "That one is for Bits."
+
+
+def test_bait_is_bought_with_points_through_pond_casts_own_shop(perks, wallet, monkeypatch):
+    """(user 2026-12-26: "add bait to the shop to buy for fishing") The act carries a bait and a count; Pond Cast
+    checks both and takes the Leaves."""
+    from sprigcast import extension_acts
+
+    asked = []
+    source = types.SimpleNamespace(defaults={"bait_price": 100})
+    game = types.SimpleNamespace(PondCastSource=source, extension_buy=lambda settings, key, name, item, n: (
+        asked.append((settings, key, item, n)) or f"{name} got {n} {item}."))
+    monkeypatch.setattr(extension_acts, "_loaded", lambda kind: game if kind == "pond_cast" else None)
+    act = {"user": "7", "name": "Fern", "kind": "bait", "id": "worm", "n": 3}
+    assert extension_acts.handle([act], {"pond_cast": {"bait_price": 50}})["7"] == "Fern got 3 worm."
+    assert asked == [({"bait_price": 50}, "twitch:7", "worm", 3)]
+    assert extension_acts.handle([{**act, "n": 999}], {"pond_cast": {}})["7"] == "Fern got 1 worm."  # a count out of range buys one
+    assert extension_acts.handle([act], {})["7"] == "Pond Cast isn't on right now."
+    monkeypatch.setattr(extension_acts, "_loaded", lambda kind: types.SimpleNamespace(PondCastSource=source))
+    assert "yet" in extension_acts.handle([act], {"pond_cast": {}})["7"]  # an older Pond Cast without the shop
