@@ -347,6 +347,21 @@ def test_the_guide_command_links_the_site_or_one_critters_page(monkeypatch):
     assert all(name.isalpha() and name.isascii() for _n, name, _s in partners.rows())  # each name is a plain address
 
 
+def test_a_repeat_catch_gives_a_share_of_the_level_the_partner_is_on(monkeypatch):
+    """(user 2026-12-26 "Make xp gain percentage base") The same share at any level; more for a stronger wild one."""
+    from sprigcast import partners
+
+    fed = []
+    monkeypatch.setattr(partners, "feed", lambda key, amount, say=None: fed.append(amount))
+    for level in (5, 40):
+        monkeypatch.setattr(partners.PARTNERS, "partner", lambda key, level=level: (4, False, level))
+        takes = partners.xp_for(level + 1) - partners.xp_for(level)
+        assert partners.earn("twitch:1", "again", level) == max(1, round(takes * 0.10))  # its own level: a tenth
+        assert partners.earn("twitch:1", "again", level * 2) == max(1, round(takes * 0.20))  # twice as strong
+        assert partners.earn("twitch:1", "again", 1) == max(1, round(takes * 0.10 * max(0.25, 1 / level)))
+    assert len(fed) == 6
+
+
 def test_how_a_starter_was_picked_is_kept_and_logged_without_names(tmp_path, monkeypatch, caplog):
     book = partners.Partners(tmp_path / "p.json")
     monkeypatch.setattr(partners, "PARTNERS", book)

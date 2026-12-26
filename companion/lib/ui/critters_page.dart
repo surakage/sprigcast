@@ -12,8 +12,10 @@ import '../api/critters.dart';
 import '../api/model.dart';
 import '../i18n.dart';
 import '../log.dart';
+import '../viewer/items.dart';
 import 'kit.dart';
 import 'theme.dart';
+import 'viewer_bag.dart' show ItemArt, PriceWord;
 
 Future<void> openCritters(BuildContext context, CompanionModel model) => openPage(context, CrittersPage(model: model));
 
@@ -327,7 +329,7 @@ class _CrittersPageState extends State<CrittersPage> with _Watching {
                   child: !critters.here
                       ? QuietNote(t('Add Critter Catch in SprigCast to use this page.'))
                       : switch (_tab) {
-                          'now' => _Now(model: widget.model),
+                          'now' => MoreBelow(child: _Now(model: widget.model)),
                           'viewers' => _Viewers(model: widget.model),
                           _ => _Guide(model: widget.model),
                         },
@@ -453,6 +455,21 @@ class _Now extends StatelessWidget {
             ],
           ),
         ),
+        if (c.shop case final shop?) ...[
+          SizedBox(height: tight ? 8 : 12),
+          ListCard(
+            children: [
+              KitRow(
+                key: const Key('shopPrices'),
+                leading: ItemArt(_firstBasket(shop), tight ? 32 : 42),
+                title: t('Shop Prices'),
+                sub: shop.open ? t('Open · {0} things for sale', [shop.prices.length]) : t('Closed'),
+                keepSub: true,
+                onTap: () => openPage<void>(context, ShopPricesPage(critters: c)),
+              ),
+            ],
+          ),
+        ],
         SizedBox(height: tight ? 10 : 14),
         Group(
           label: t('Most Caught This Month'),
@@ -477,6 +494,87 @@ class _Now extends StatelessWidget {
       ],
     );
   }
+}
+
+Item _firstBasket(Shop shop) => shop.prices.firstOrNull?.$1 ?? Item.from(const {'id': 'jar', 'kind': 'basket'});
+
+/// What the shop sells, for the streamer to look at. Nothing is bought or changed here.
+class ShopPricesPage extends StatefulWidget {
+  const ShopPricesPage({super.key, required this.critters});
+  final CritterCatch critters;
+
+  @override
+  State<ShopPricesPage> createState() => _ShopPricesPageState();
+}
+
+class _ShopPricesPageState extends State<ShopPricesPage> with _Watching {
+  @override
+  CritterCatch get critters => widget.critters;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: critters,
+    builder: (context, _) {
+      final tight = small(context);
+      final shop = critters.shop;
+      final open = shop?.open ?? false;
+      final prices = shop?.prices ?? const <(Item, int)>[];
+      return KitPage(
+        title: t('Shop Prices'),
+        bottom: Text(
+          t('Only for looking. Open or close the shop in SprigCast on your PC.'),
+          textAlign: TextAlign.center,
+          style: quietWords(),
+        ),
+        child: PaneSide(
+          side: 18,
+          child: MoreBelow(
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(18, tight ? 8 : 14, 18, 16),
+              children: [
+                ListCard(
+                  children: [
+                    KitRow(
+                      title: open ? t('The shop is open') : t('The shop is closed'),
+                      sub: t('Viewers pay with Chat Bot Points'),
+                      keepSub: true,
+                      trailing: Icon(
+                        open ? Icons.check_circle_rounded : Icons.lock_rounded,
+                        size: 24,
+                        color: open ? Canopy.accent : Canopy.muted,
+                      ),
+                    ),
+                  ],
+                ),
+                for (final (label, basket) in [(t('Baskets'), true), (t('Healing'), false)])
+                  if (prices.any((p) => p.$1.basket == basket)) ...[
+                    SizedBox(height: tight ? 8 : 14),
+                    Group(
+                      label: label,
+                      keep: true,
+                      child: ListCard(
+                        children: [
+                          for (final (item, points) in prices)
+                            if (item.basket == basket)
+                              KitRow(
+                                key: Key('price-${item.id}'),
+                                leading: ItemArt(item, tight ? 36 : 46),
+                                title: item.name,
+                                sub: item.does,
+                                keepSub: true,
+                                trailing: PriceWord(points),
+                              ),
+                        ],
+                      ),
+                    ),
+                  ],
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 /// Counts down by itself, once a second, while it's on screen.
@@ -888,23 +986,17 @@ class _GuideState extends State<_Guide> {
 
 // A viewer -------------------------------------------------------------------------------------------------------------
 
-class KeeperPage extends StatefulWidget {
-  const KeeperPage({super.key, required this.model, required this.keeper});
-  final CompanionModel model;
+/// One viewer, read again whenever somebody's catches, items or partner change.
+mixin _OneKeeper<T extends StatefulWidget> on State<T>, _Watching<T> {
+  CompanionModel get model;
 
   /// As the list had them: shown at once, then read again with their whole Field Journal.
-  final Keeper keeper;
-
-  @override
-  State<KeeperPage> createState() => _KeeperPageState();
-}
-
-class _KeeperPageState extends State<KeeperPage> with _Watching {
+  Keeper get first;
   Keeper? _full;
-  String _show = 'all', _said = '';
+  String _said = '';
 
   @override
-  CritterCatch get critters => widget.model.critters;
+  CritterCatch get critters => model.critters;
 
   @override
   void initState() {
@@ -915,7 +1007,7 @@ class _KeeperPageState extends State<KeeperPage> with _Watching {
   @override
   Future<void> peopleChanged() async {
     try {
-      final got = await critters.keeper(widget.keeper.id);
+      final got = await critters.keeper(first.id);
       if (!mounted) return;
       setState(() {
         _full = got;
@@ -925,6 +1017,22 @@ class _KeeperPageState extends State<KeeperPage> with _Watching {
       if (mounted) setState(() => _said = e.message);
     }
   }
+}
+
+class KeeperPage extends StatefulWidget {
+  const KeeperPage({super.key, required this.model, required this.keeper});
+  final CompanionModel model;
+  final Keeper keeper;
+
+  @override
+  State<KeeperPage> createState() => _KeeperPageState();
+}
+
+class _KeeperPageState extends State<KeeperPage> with _Watching, _OneKeeper {
+  @override
+  CompanionModel get model => widget.model;
+  @override
+  Keeper get first => widget.keeper;
 
   @override
   Widget build(BuildContext context) {
@@ -934,22 +1042,15 @@ class _KeeperPageState extends State<KeeperPage> with _Watching {
       builder: (context, _) {
         final k = _full ?? widget.keeper;
         final p = k.partner;
-        final all = critters.guide;
         final grown = p?.growsAt;
-        final shown = [
-          for (final c in all)
-            if (_show == 'all' || (_show == 'has') == k.numbers.contains(c.number)) c,
-        ];
         return KitPage(
           title: k.name,
           child: PaneSide(
             side: 18,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: MoreBelow(
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(18, tight ? 6 : 12, 18, 16),
                 children: [
-                  SizedBox(height: tight ? 6 : 12),
                   if (p == null)
                     Row(
                       children: [
@@ -1001,32 +1102,148 @@ class _KeeperPageState extends State<KeeperPage> with _Watching {
                         ],
                       ),
                     ),
+                  if (p?.health case final health?) ...[
+                    SizedBox(height: tight ? 6 : 10),
+                    _Health(health, p!.fullHealth, p.effect),
+                  ],
+                  if (_said.isNotEmpty) QuietNote(_said),
+                  if (k.items case final items?) ...[
+                    SizedBox(height: tight ? 8 : 14),
+                    Group(
+                      label: t('Items'),
+                      keep: true,
+                      child: ListCard(
+                        children: [
+                          for (final (item, n) in items)
+                            KitRow(
+                              key: Key('has-${item.id}'),
+                              leading: ItemArt(item, tight ? 30 : 38, faded: n == 0),
+                              title: item.name,
+                              trailing: Text(
+                                '× $n',
+                                style: strongWords().copyWith(color: n == 0 ? Canopy.muted : Canopy.bright),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                   SizedBox(height: tight ? 8 : 14),
                   Group(
                     label: t('Field Journal'),
                     keep: true,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                    child: ListCard(
                       children: [
-                        Row(
-                          children: [
-                            Text(t('{0} of {1}', [k.caught, all.length]), style: strongWords(17)),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(k.title, textAlign: TextAlign.end, style: quietWords(14)),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 7),
-                        CritterBar(all.isEmpty ? 0 : k.caught / all.length, high: 10),
-                        const SizedBox(height: 7),
-                        Text(
-                          '${t('This Month: {0}', [k.month])} · ${t('Glimmers: {0}', [k.glimmers])}',
-                          style: quietWords(),
+                        KitRow(
+                          key: const Key('journal'),
+                          title: t('{0} of {1}', [k.caught, critters.guide.length]),
+                          sub: [
+                            if (k.title.isNotEmpty) k.title,
+                            t('This Month: {0}', [k.month]),
+                          ].join(' · '),
+                          keepSub: true,
+                          onTap: () => openPage<void>(context, JournalPage(model: widget.model, keeper: k)),
                         ),
                       ],
                     ),
                   ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A viewer's partner's health, as the PC said it. (Theirs to heal: nothing to press here.)
+class _Health extends StatelessWidget {
+  const _Health(this.share, this.full, this.effect);
+  final double share;
+  final int full;
+  final String effect;
+
+  @override
+  Widget build(BuildContext context) {
+    final words = effectWords(effect);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(t('Health'), style: quietWords(14)),
+            const SizedBox(width: 12),
+            Expanded(child: CritterBar(share, high: 10)),
+            const SizedBox(width: 10),
+            Text(
+              full > 0 ? t('{0} of {1}', [(full * share).round(), full]) : '${(share * 100).round()}%',
+              style: strongWords(15),
+            ),
+          ],
+        ),
+        if (words != null) ...[
+          const SizedBox(height: 4),
+          Text('${words.$1}: ${words.$2}', style: quietWords(13.5).copyWith(color: Canopy.warn)),
+        ],
+      ],
+    );
+  }
+}
+
+/// Which of the 151 a viewer has.
+class JournalPage extends StatefulWidget {
+  const JournalPage({super.key, required this.model, required this.keeper});
+  final CompanionModel model;
+  final Keeper keeper;
+
+  @override
+  State<JournalPage> createState() => _JournalPageState();
+}
+
+class _JournalPageState extends State<JournalPage> with _Watching, _OneKeeper {
+  String _show = 'all';
+
+  @override
+  CompanionModel get model => widget.model;
+  @override
+  Keeper get first => widget.keeper;
+
+  @override
+  Widget build(BuildContext context) {
+    final tight = small(context);
+    return ListenableBuilder(
+      listenable: critters,
+      builder: (context, _) {
+        final k = _full ?? widget.keeper;
+        final all = critters.guide;
+        final shown = [
+          for (final c in all)
+            if (_show == 'all' || (_show == 'has') == k.numbers.contains(c.number)) c,
+        ];
+        return KitPage(
+          title: k.name,
+          child: PaneSide(
+            side: 18,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(height: tight ? 8 : 14),
+                  Row(
+                    children: [
+                      Text(t('{0} of {1}', [k.caught, all.length]), style: strongWords(17)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(k.title, textAlign: TextAlign.end, style: quietWords(14)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 7),
+                  CritterBar(all.isEmpty ? 0 : k.caught / all.length, high: 10),
+                  const SizedBox(height: 7),
+                  Text('${t('This Month: {0}', [k.month])} · ${t('Glimmers: {0}', [k.glimmers])}', style: quietWords()),
                   SizedBox(height: tight ? 8 : 14),
                   Picks(
                     items: [('all', t('All')), ('has', t('Caught')), ('not', t('Missing'))],
@@ -1035,7 +1252,7 @@ class _KeeperPageState extends State<KeeperPage> with _Watching {
                   ),
                   const SizedBox(height: 10),
                   Expanded(
-                    child: _full == null
+                    child: _full == null && k.numbers.isEmpty
                         ? QuietNote(_said)
                         : CritterGrid(
                             count: shown.length,

@@ -50,7 +50,7 @@ final tourKeys = <String, GlobalKey>{
   for (final k in const [
     'air', 'blooms', 'mutes', 'places', 'go', 'nav', 'chat', 'deck', 'share', 'mypc', 'streaming', //
     'source', 'check', 'me', 'change', // the phone on its own
-    'watching', 'partner', 'critters', 'stream', 'switch', // a viewer's side
+    'watching', 'partner', 'critters', 'stream', 'bag', 'switch', // a viewer's side
   ])
     k: GlobalKey(debugLabel: 'tour-$k'),
 };
@@ -195,6 +195,7 @@ List<TourStop> viewerStops() => [
     t('Catch From Here'),
     t('When a critter shows up on stream, send your partner in, then throw a Basket.'),
   ),
+  TourStop(3, 'bag', 'idle', t('Your Bag'), t('Baskets and healing items. Get more in the shop with your points.')),
   TourStop(
     0,
     'switch',

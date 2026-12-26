@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from sprigcast import critter_book, critter_phone, partners
+from sprigcast import critter_book, critter_items, critter_phone, partners
 
 KEEPERS = {
     "twitch:11": {"name": "Fern", "v": format(1 << 5 | 1 << 1, "x"), "g": format(1 << 5, "x"), "catches": 4,
@@ -47,6 +47,20 @@ def test_one_keeper():
     assert got["numbers"] == [1, 5] and got["glimmerNumbers"] == [5] and got["levels"] == {"5": 24}
     assert got["partner"]["growsAt"] == partners.grows_at(4) and got["partner"]["xpNeeded"] > 0
     assert critter_phone.keeper("nobody") is None
+    partner = got["partner"]
+    assert partner["health"] == 1.0 and partner["fullHealth"] > 0 and partner["effect"] == ""
+
+
+def test_what_a_keeper_carries_and_the_shop(monkeypatch):
+    monkeypatch.setattr(critter_book, "inventory", lambda key: {"honey": 3, "dewberry": 2})
+    got = critter_phone.keeper(critter_phone.keeper_id("twitch:11"))
+    # every Basket is listed, a healing item only when they have one
+    assert [(i["id"], i["count"]) for i in got["items"] if i["kind"] != "basket"] == [("dewberry", 2)]
+    assert dict((i["id"], i["count"]) for i in got["items"])["jar"] == 0
+    monkeypatch.setattr(critter_book, "shop", lambda: critter_items.shop(False))
+    shop = critter_phone.shop()
+    assert shop["open"] is False and shop["items"][0] == {
+        "id": "jar", "name": "Basket", "kind": "basket", "does": "A plain woven Basket.", "points": 50}
 
 
 def test_who_has_a_critter():

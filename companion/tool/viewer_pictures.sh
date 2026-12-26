@@ -1,6 +1,6 @@
 #!/bin/bash
 # Scratch, never merged: the viewer's pages, the places' real sign-in pages (nobody signs in) and the real app's first screen.
-OUT=$1; mkdir -p "$OUT"; ID=com.slothbloom.sprigcastCompanion
+OUT=$1; mkdir -p "$OUT"; git rev-parse HEAD > "$OUT/built-from.txt"; ID=com.slothbloom.sprigcastCompanion
 RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys;print([r['identifier'] for r in json.load(sys.stdin)['runtimes'] if r['platform']=='iOS' and r['isAvailable']][-1])")
 one() {
   KIND=$1; shift; D=
@@ -18,8 +18,8 @@ one() {
   page welcome 12
   for look in dark light; do
     xcrun simctl ui "$D" appearance $look
-    P="welcome signin starter partner moves watching switch critters critter stream nobody caught"
-    [ $look = light ] && P="welcome partner critters stream caught"
+    P="welcome signin starter partner moves watching switch critters critter stream nobody caught bag shop buy hurt delete"
+    [ $look = light ] && P="welcome partner critters stream caught bag"
     for p in $P; do page "$p" 8; shot "$p-$look"; done
   done
   xcrun simctl ui "$D" appearance dark

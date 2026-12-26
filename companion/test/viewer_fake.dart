@@ -187,12 +187,35 @@ Map<String, dynamic> wildCritter({int left = 58, String name = 'Bellowhound', in
   'health': [left, 120],
 };
 
+/// What the shop sells, in points (Critter Catch's extension_shop).
+const viewerPrices = {
+  'jar': 50, 'honey': 150, 'moon': 400, 'dewberry': 60, 'sunpetal': 150, 'zestroot': 90, //
+  'coolmint': 80, 'warmstone': 80, 'shears': 80, 'clearbell': 80, 'bravenut': 80, 'balm': 200,
+};
+
+int get nowSeconds => DateTime.now().millisecondsSinceEpoch ~/ 1000;
+
+/// A partner that was hit: 62% of its health, one move used up, one half, and Singed.
+Map<String, dynamic> hurtPartner({int missing = 380, String effect = 'Singed'}) => {
+  ...viewerPartner,
+  'hurt': [missing, nowSeconds],
+  'used': [
+    ['Vine Whip', 500, nowSeconds, 10],
+    ['Headbutt', 1000, nowSeconds, 20],
+  ],
+  if (effect.isNotEmpty) 'effect': effect,
+};
+
 Map<String, dynamic> viewerState({
   bool live = true,
   bool out = true,
   bool partner = true,
   bool on = true,
   Map<String, int> bag = const {'jar': 10},
+  Map<String, int> items = const {},
+  Map<String, int>? prices = viewerPrices,
+  Map<String, dynamic>? hurt,
+  int points = 1250,
   List<int>? caught,
 }) {
   final some = caught ?? caughtNumbers;
@@ -202,7 +225,10 @@ Map<String, dynamic> viewerState({
     'snapshot': {
       'on': [if (on) 'critter_catch', 'chat_walkers'],
       'starters': [1, 4, 7],
-      if (out) 'catch': wildCritter(),
+      if (out)
+        'catch': {...wildCritter(), if (prices != null) 'shop': _shop(prices)}
+      else if (prices != null)
+        'shop': _shop(prices),
     },
     'journal': {
       'v': mask(some),
@@ -210,13 +236,22 @@ Map<String, dynamic> viewerState({
       'title': 'Grove Keeper',
       'lv': [for (final n in some) (n % 4 == 0 ? 0 : 5 + n % 30).toRadixString(16).padLeft(2, '0')].join(),
     },
-    if (partner) 'partner': viewerPartner,
-    'points': {'points': 420},
+    if (partner) 'partner': hurt ?? viewerPartner,
+    'points': {'points': points},
     'acorn': {
       'p': [
         ['bag-given', 1],
         for (final b in bag.entries) ['bag-${b.key}', b.value],
+        for (final b in items.entries) ['item-${b.key}', b.value],
       ],
     },
   };
 }
+
+Map<String, dynamic> _shop(Map<String, int> prices) => {
+  'open': true,
+  'prices': prices,
+  'packs': [
+    [100, 'jar', 5],
+  ],
+};

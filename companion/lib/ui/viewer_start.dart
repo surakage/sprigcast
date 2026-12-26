@@ -107,7 +107,7 @@ class WelcomePage extends StatelessWidget {
               key: const Key('iStream'),
               icon: Icons.sensors_rounded,
               title: t('I Stream'),
-              text: t('Control my stream from this phone'),
+              text: t('Control my stream from here'),
               note: t('Links to SprigCast on your PC'),
               onTap: onStream,
             ),

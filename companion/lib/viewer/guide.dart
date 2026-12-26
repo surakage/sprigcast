@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter/services.dart' show rootBundle;
 
 import '../api/critters.dart';
+import 'items.dart';
 
 /// A move: its type ('Plain' has none), what it does (strike, guard, boost, swift, heal, weaken) and a strike's power.
 typedef Move = ({String name, String type, String kind, int power});
@@ -16,6 +17,9 @@ Move? moveFrom(Object? m) => m is List && m.length >= 4 && m[3] is num
 
 class CritterGuide implements CritterPictures {
   List<Critter> all = [];
+
+  /// Every item this app knows, in the order to show.
+  List<Item> items = [];
   final Map<int, (List<int>, List<(int, String)>)> _battle = {};
   final Map<String, Move> _moves = {};
   Future<void>? _loading;
@@ -34,6 +38,7 @@ class CritterGuide implements CritterPictures {
         [for (final l in (r['learns'] as List).cast<List>()) (l[0] as int, '${l[1]}')],
       );
     }
+    items = [for (final m in ((got['items'] as List?) ?? const []).whereType<Map>()) Item.from(m)];
     all = [for (final r in rows) Critter.from(r)];
   }
 

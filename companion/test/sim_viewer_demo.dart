@@ -66,13 +66,20 @@ Future<void> main() async {
   if (page == 'starter') h.state = viewerState(partner: false, caught: []);
   if (page == 'caught') h.state = viewerState(caught: [1, 2]);
   if (page == 'nobody') h.state = viewerState(out: false);
+  if (const {'bag', 'shop', 'buy', 'hurt', 'delete'}.contains(page)) {
+    h.state = viewerState(
+      bag: {'jar': 12, 'honey': 3},
+      items: {'dewberry': 2, 'sunpetal': 1, 'zestroot': 1, 'coolmint': 4},
+      hurt: hurtPartner(),
+    );
+  }
   final v = real ? Viewer() : h.viewer();
   if (!real) {
     await v.signIn('twitch');
     await v.watch(const Streamer('101', 'WWWWWWWWWWWWWWWWWWWWWWWWW'));
     await v.watch(const Streamer('100', 'SlothBloom'));
   }
-  const tabs = {'critters': 1, 'critter': 1, 'stream': 2, 'nobody': 2, 'caught': 2};
+  const tabs = {'critters': 1, 'critter': 1, 'stream': 2, 'nobody': 2, 'caught': 2, 'bag': 3, 'shop': 3, 'buy': 3};
   runApp(
     MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -100,6 +107,16 @@ Future<void> main() async {
   if (page == 'watching') await key('watching');
   if (page == 'switch') await key('viewerChip');
   if (page == 'critter') await tap((w) => w is Text && w.data == critterGuide.critter(5)!.name);
+  if (page == 'shop' || page == 'buy') await tap((w) => w is Text && w.data == 'Shop');
+  if (page == 'buy') {
+    await key('buy-honey');
+    await key('more');
+  }
+  if (page == 'delete') {
+    await key('viewerChip');
+    await key('viewerApp');
+    await key('deleteMine');
+  }
   if (page == 'caught') {
     await key('throwBasket');
     h.room.say({

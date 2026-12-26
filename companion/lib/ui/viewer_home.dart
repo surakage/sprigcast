@@ -18,11 +18,8 @@ import 'tab_bar.dart';
 import 'theme.dart';
 import 'tour.dart';
 import 'updates_page.dart';
+import 'viewer_bag.dart';
 import 'viewer_start.dart';
-
-void _say(BuildContext context, String words) => ScaffoldMessenger.of(context)
-  ..hideCurrentSnackBar()
-  ..showSnackBar(SnackBar(content: Text(words)));
 
 String moveWord(Move m) => switch (m.kind) {
   'strike' => t('Strike {0}', [m.power]),
@@ -52,7 +49,7 @@ class ViewerHome extends StatefulWidget {
 class _ViewerHomeState extends State<ViewerHome> with WidgetsBindingObserver {
   late int _tab = widget.tab;
   String _show = 'all';
-  bool _inRoom = false, _touring = false;
+  bool _inRoom = false, _touring = false, _shop = false;
   Viewer get v => widget.viewer;
 
   @override
@@ -103,12 +100,13 @@ class _ViewerHomeState extends State<ViewerHome> with WidgetsBindingObserver {
   }
 
   void _told() {
-    if (v.said.value case final said? when mounted) _say(context, said.text);
+    if (v.said.value case final said? when mounted) sayHere(context, said.text);
   }
 
-  void _pick(int i, {String? show}) {
+  void _pick(int i, {String? show, bool? shop}) {
     setState(() {
       _tab = i;
+      if (shop != null) _shop = shop;
       if (show != null) _show = show;
     });
     _room();
@@ -133,6 +131,7 @@ class _ViewerHomeState extends State<ViewerHome> with WidgetsBindingObserver {
         (0, t('Partner'), Icons.favorite_border_rounded),
         (1, t('Critters'), Icons.grid_view_rounded),
         (2, t('On Stream'), Icons.sensors_rounded),
+        (3, t('Bag'), Icons.shopping_bag_outlined),
       ];
       final out = v.state?.wild?.here ?? false;
       Widget side(int at, {bool chip = true}) => Pane(
@@ -164,7 +163,7 @@ class _ViewerHomeState extends State<ViewerHome> with WidgetsBindingObserver {
                             at: _tab,
                             onPick: _pick,
                             big: true,
-                            keys: {1: tourKeys['critters']!, 2: tourKeys['stream']!},
+                            keys: {1: tourKeys['critters']!, 2: tourKeys['stream']!, 3: tourKeys['bag']!},
                             dots: {if (out) 2},
                           ),
                           Expanded(child: page),
@@ -178,7 +177,7 @@ class _ViewerHomeState extends State<ViewerHome> with WidgetsBindingObserver {
                             at: _tab,
                             onPick: _pick,
                             short: shape.short,
-                            keys: {1: tourKeys['critters']!, 2: tourKeys['stream']!},
+                            keys: {1: tourKeys['critters']!, 2: tourKeys['stream']!, 3: tourKeys['bag']!},
                             dots: {if (out) 2},
                           ),
                         ],
@@ -200,13 +199,13 @@ class _ViewerHomeState extends State<ViewerHome> with WidgetsBindingObserver {
 
   Widget _part(BuildContext context, int at, {bool chip = true}) {
     final s = v.state;
-    final starting = s != null && s.partner == null && s.starters.isNotEmpty && at != 1;
+    final starting = s != null && s.partner == null && s.starters.isNotEmpty && at != 1 && at != 3;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _head(
           context,
-          starting ? t('Pick Your Starter') : [t('My Partner'), t('My Critters'), t('On Stream Now')][at],
+          starting ? t('Pick Your Starter') : [t('My Partner'), t('My Critters'), t('On Stream Now'), t('Bag')][at],
           small: starting ? t('Your first critter is free') : null,
           chip: chip,
           // (the tour points at these on Partner; two sides never hold the same key)
@@ -225,9 +224,11 @@ class _ViewerHomeState extends State<ViewerHome> with WidgetsBindingObserver {
                     viewer: v,
                     buttons: chip ? tourKeys['partner'] : null,
                     onChange: () => _pick(1, show: 'has'),
+                    onShop: () => _pick(3, shop: true),
                   ),
                   1 => _Critters(viewer: v, show: _show, onShow: (x) => setState(() => _show = x)),
-                  _ => _OnStream(viewer: v),
+                  2 => _OnStream(viewer: v, onShop: () => _pick(3, shop: true)),
+                  _ => ViewerBag(viewer: v, shop: _shop, onShop: (on) => setState(() => _shop = on)),
                 },
         ),
       ],
@@ -351,7 +352,7 @@ class _ViewerHomeState extends State<ViewerHome> with WidgetsBindingObserver {
           key: const Key('sideStream'),
           icon: Icons.sensors_rounded,
           title: t('My Stream'),
-          note: widget.linked ? t('Control my stream from this phone') : t('Links to SprigCast on your PC'),
+          note: widget.linked ? t('Control my stream from here') : t('Links to SprigCast on your PC'),
           picked: false,
           onTap: () {
             Navigator.pop(sheet);
@@ -365,7 +366,7 @@ class _ViewerHomeState extends State<ViewerHome> with WidgetsBindingObserver {
               title: t('This App'),
               onTap: () {
                 Navigator.pop(sheet);
-                openPage<void>(context, const ViewerAppPage());
+                openPage<void>(context, ViewerAppPage(viewer: v));
               },
             ),
             KitRow(
@@ -401,7 +402,8 @@ class LiveMark extends StatelessWidget {
 
 /// The rows of Me a viewer needs: how the app looks, its language, updates, help and logs.
 class ViewerAppPage extends StatelessWidget {
-  const ViewerAppPage({super.key});
+  const ViewerAppPage({super.key, required this.viewer});
+  final Viewer viewer;
 
   @override
   Widget build(BuildContext context) {
@@ -428,12 +430,60 @@ class ViewerAppPage extends StatelessWidget {
                 title: t('Help And Logs'),
                 onTap: () => openPage<void>(context, const HelpPage()),
               ),
+              KitRow(
+                key: const Key('deleteMine'),
+                leading: KitTile(Icons.delete_rounded, Canopy.remove.fill, size: tile),
+                title: t('Delete My Data'),
+                onTap: () => showKitSheet<void>(context, (context) => _DeleteSheet(viewer: viewer)),
+              ),
             ],
           ),
         ],
       ),
     );
   }
+}
+
+/// Asks first: nothing of theirs comes back.
+class _DeleteSheet extends StatefulWidget {
+  const _DeleteSheet({required this.viewer});
+  final Viewer viewer;
+
+  @override
+  State<_DeleteSheet> createState() => _DeleteSheetState();
+}
+
+class _DeleteSheetState extends State<_DeleteSheet> {
+  bool _busy = false;
+
+  Future<void> _delete() async {
+    setState(() => _busy = true);
+    try {
+      await widget.viewer.deleteMine();
+      if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+    } on SignInProblem catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      sayHere(context, e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => KitSheet(
+    title: t('Delete My Data?'),
+    bottom: BigButton(
+      key: const Key('deleteNow'),
+      label: t('Delete My Data'),
+      job: Canopy.remove,
+      onTap: _busy ? null : _delete,
+    ),
+    children: [
+      Text(
+        t("Your partner, critters and items are deleted for every streamer in this app. This can't be undone."),
+        style: quietWords(15),
+      ),
+    ],
+  );
 }
 
 // The streamer ---------------------------------------------------------------------------------------------------------
@@ -627,7 +677,7 @@ class _Waiting extends StatelessWidget {
               label: t('Sign In Again'),
               job: Canopy.save,
               onTap: () => viewer.signIn(viewer.place).then((_) => viewer.read()).catchError((Object e) {
-                if (context.mounted) _say(context, '$e');
+                if (context.mounted) sayHere(context, '$e');
               }),
             )
           : BigButton(label: t('Try Again'), icon: Icons.refresh_rounded, onTap: viewer.read),
@@ -665,7 +715,7 @@ class _StarterState extends State<_Starter> {
     final why = await widget.viewer.pickStarter(_pick);
     if (!mounted) return;
     setState(() => _busy = false);
-    _say(
+    sayHere(
       context,
       why ??
           (widget.viewer.state?.live == true
@@ -823,10 +873,32 @@ class _Top extends StatelessWidget {
   }
 }
 
-List<Widget> _fightSide(BuildContext context, List<int> stats, List<Move> moves) {
+List<Widget> _fightSide(
+  BuildContext context,
+  List<int> stats,
+  List<Move> moves, {
+  (int, int)? Function(String move)? left,
+
+  /// Three stats in one line and the moves without their bar: a small phone's own partner, whose Health is said above.
+  bool brief = false,
+}) {
   final tight = small(context);
   return [
-    if (stats.length == 4)
+    if (stats.length == 4 && brief)
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          for (final (i, word) in [t('Power'), t('Guard'), t('Speed')].indexed)
+            Text.rich(
+              TextSpan(
+                text: '$word ',
+                style: quietWords(),
+                children: [TextSpan(text: '${stats[i + 1]}', style: strongWords(15))],
+              ),
+            ),
+        ],
+      )
+    else if (stats.length == 4)
       Group(
         label: t('Stats'),
         child: Row(
@@ -846,15 +918,18 @@ List<Widget> _fightSide(BuildContext context, List<int> stats, List<Move> moves)
     if (moves.isNotEmpty)
       Group(
         label: moves.length < 4 ? t('Its Moves') : t('Its Four Moves'),
-        keep: true,
-        child: ListCard(children: [for (final m in moves) _MoveRow(m)]),
+        keep: !brief,
+        child: ListCard(children: [for (final m in moves) _MoveRow(m, left: left?.call(m.name))]),
       ),
   ];
 }
 
 class _MoveRow extends StatelessWidget {
-  const _MoveRow(this.move, {this.end});
+  const _MoveRow(this.move, {this.end, this.left});
   final Move move;
+
+  /// (left, full) uses, while it isn't at its full count.
+  final (int, int)? left;
   final Widget? end;
 
   @override
@@ -877,7 +952,10 @@ class _MoveRow extends StatelessWidget {
           ),
           const SizedBox(width: 7),
         ],
-        Text(moveWord(move), style: quietWords(14)),
+        Text(
+          left == null ? moveWord(move) : '${moveWord(move)} · ${t('{0} left', [left!.$1])}',
+          style: left?.$1 == 0 ? quietWords(14).copyWith(color: Canopy.warn) : quietWords(14),
+        ),
         if (end != null) ...[const SizedBox(width: 10), end!],
       ],
     ),
@@ -885,10 +963,10 @@ class _MoveRow extends StatelessWidget {
 }
 
 class _Partner extends StatelessWidget {
-  const _Partner({required this.viewer, this.buttons, required this.onChange});
+  const _Partner({required this.viewer, this.buttons, required this.onChange, required this.onShop});
   final Key? buttons;
   final Viewer viewer;
-  final VoidCallback onChange;
+  final VoidCallback onChange, onShop;
 
   /// Bond gifts, as SprigCast gives them (partners.BOND_TOUCHES).
   static List<(int, String)> get gifts => [
@@ -951,7 +1029,45 @@ class _Partner extends StatelessWidget {
             growsAt: p.growsAt,
             bond: tight ? p.bond : null,
           ),
-          ..._fightSide(context, p.stats, p.moves),
+          Healing(
+            viewer: viewer,
+            builder: (context, p) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                HealthRow(
+                  p,
+                  short: tight,
+                  end: p.hurt || p.tired || p.effect.isNotEmpty
+                      ? SmallButton(
+                          key: const Key('heal'),
+                          label: t('Heal|button'),
+                          job: Canopy.save,
+                          onTap: () => showHeal(context, viewer, onShop: onShop),
+                        )
+                      : null,
+                ),
+                // (a small phone: the Heal sheet says what it does)
+                if (p.effect.isNotEmpty && !tight) ...[
+                  const SizedBox(height: 6),
+                  Text(effectLine(p), style: quietWords(13.5).copyWith(color: Canopy.warn)),
+                ],
+              ],
+            ),
+          ),
+          // (a flip cover has no room for them whole: they're on its page in Critters)
+          if (MediaQuery.sizeOf(context).height >= 480)
+            Healing(
+              viewer: viewer,
+              builder: (context, p) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, w) in _fightSide(context, p.stats, p.moves, left: p.left, brief: tight).indexed) ...[
+                    if (i > 0) SizedBox(height: tight ? 8 : 16),
+                    w,
+                  ],
+                ],
+              ),
+            ),
           if (!tight)
             ListCard(
               children: [
@@ -988,7 +1104,7 @@ class _SwapMovesSheetState extends State<SwapMovesSheet> {
     if (!mounted) return;
     if (why == null) return Navigator.pop(context); // SprigCast's answer comes as a message
     setState(() => _busy = false);
-    _say(context, why);
+    sayHere(context, why);
   }
 
   @override
@@ -1155,7 +1271,7 @@ Future<bool> makePartner(BuildContext context, Viewer v, int number, {bool glimm
   final why = await v.makePartner(number, glimmer: glimmer);
   if (!context.mounted) return why == null;
   final name = critterGuide.critter(number)?.name ?? '';
-  _say(
+  sayHere(
     context,
     why ??
         (v.state?.live == true
@@ -1239,8 +1355,9 @@ class _Critters extends StatelessWidget {
 // On Stream ------------------------------------------------------------------------------------------------------------
 
 class _OnStream extends StatefulWidget {
-  const _OnStream({required this.viewer});
+  const _OnStream({required this.viewer, required this.onShop});
   final Viewer viewer;
+  final VoidCallback onShop;
 
   @override
   State<_OnStream> createState() => _OnStreamState();
@@ -1248,6 +1365,9 @@ class _OnStream extends StatefulWidget {
 
 class _OnStreamState extends State<_OnStream> {
   bool _busy = false;
+
+  /// The Basket picked, while they still have one of it.
+  String? _basket;
   Viewer get v => widget.viewer;
 
   Future<void> _do(Future<String?> Function() work) async {
@@ -1256,7 +1376,7 @@ class _OnStreamState extends State<_OnStream> {
     final why = await work();
     if (!mounted) return;
     setState(() => _busy = false);
-    if (why != null) _say(context, why);
+    if (why != null) sayHere(context, why);
   }
 
   @override
@@ -1267,23 +1387,36 @@ class _OnStreamState extends State<_OnStream> {
     if (w == null || c == null || !w.here) return _none(context, s);
     final tight = small(context);
     final p = s.partner, mine = p == null ? null : critterGuide.critter(p.num);
-    final kind = s.basket, left = s.baskets[kind];
+    final kind = (s.baskets[_basket] ?? 0) > 0 ? _basket : s.basket;
+    final left = s.baskets[kind];
+    final worn = p?.spentNow ?? false;
     // a folded phone's cover: the two buttons side by side, so the critter's health still fits above them
     final flat = MediaQuery.sizeOf(context).height < 480;
     final send = mine == null || w.health.$2 <= 0
         ? null
+        : worn
+        ? BigButton(
+            key: const Key('healPartner'),
+            label: t('Heal {0}', [mine.name]),
+            job: Canopy.save,
+            onTap: () => showHeal(context, v, onShop: widget.onShop),
+          )
         : BigButton(
             key: const Key('sendPartner'),
             label: t('Send {0} In', [mine.name]),
             job: Canopy.save,
             onTap: _busy ? null : () => _do(v.sendPartner),
           );
-    final toss = BigButton(
-      key: const Key('throwBasket'),
-      label: left == null || flat ? t('Throw A Basket') : t('Throw A Basket · {0} Left', [left]),
-      job: Canopy.basket,
-      onTap: _busy || kind == null ? null : () => _do(() => v.throwBasket(kind, c.number)),
-    );
+    final toss = kind == null
+        ? BigButton(key: const Key('toShop'), label: t('Get Baskets In The Shop'), twoLines: flat, onTap: widget.onShop)
+        : BigButton(
+            key: const Key('throwBasket'),
+            label: left == null || flat ? t('Throw A Basket') : t('Throw A Basket · {0} Left', [left]),
+            job: Canopy.basket,
+            onTap: _busy ? null : () => _do(() => v.throwBasket(kind, c.number)),
+          );
+    // the partner's own row: only where the Basket picks leave room for it
+    final row = mine != null && !tight && MediaQuery.sizeOf(context).height >= (s.counted ? 1000 : 860);
     return EvenPage(
       spread: MainAxisAlignment.spaceEvenly,
       gap: 8,
@@ -1303,10 +1436,12 @@ class _OnStreamState extends State<_OnStream> {
             if (send != null) ...[send, SizedBox(height: tight ? 7 : 11)],
             toss,
           ],
-          if (!tight || kind == null) ...[
+          if (!tight || kind == null || worn) ...[
             const SizedBox(height: 8),
             Text(
-              kind == null
+              worn && !row && kind != null
+                  ? t('It needs some health back before it can help.')
+                  : kind == null
                   ? t('You have no Baskets left. Free ones come with your first chat message each day.')
                   : t('Lower its health first and every Basket works better.'),
               textAlign: TextAlign.center,
@@ -1349,13 +1484,20 @@ class _OnStreamState extends State<_OnStream> {
             ),
           ],
         ),
-        if (mine != null && !flat)
+        if (!flat && s.counted && !(tight && kind == null))
+          Group(
+            label: t('Pick A Basket'),
+            child: BasketPicks(state: s, picked: kind, onPick: (id) => setState(() => _basket = id)),
+          ),
+        if (row)
           ListCard(
             children: [
               KitRow(
                 leading: CritterArt(critterGuide, p!.num, tight ? 32 : 44, glimmer: p.glimmer),
-                title: t('{0} is ready', [mine.name]),
-                sub: _match(mine.types, mine.strong, mine.weak, w.types),
+                title: worn ? t('{0} is worn out', [mine.name]) : t('{0} is ready', [mine.name]),
+                sub: worn
+                    ? t('It needs some health back before it can help.')
+                    : _match(mine.types, mine.strong, mine.weak, w.types),
               ),
             ],
           ),
@@ -1364,7 +1506,10 @@ class _OnStreamState extends State<_OnStream> {
   }
 
   double _artSize(BuildContext context) =>
-      (MediaQuery.sizeOf(context).height * (small(context) ? 0.18 : 0.24)).clamp(52, 230).toDouble() -
+      (MediaQuery.sizeOf(context).height *
+              (small(context) ? 0.16 : (widget.viewer.state?.counted ?? false ? 0.19 : 0.24)))
+          .clamp(52, 230)
+          .toDouble() -
       (MediaQuery.sizeOf(context).height < 480 ? 18 : 0);
 
   static String? _match(List<String> own, List<String> strong, List<String> weak, List<String> wild) {

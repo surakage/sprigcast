@@ -1576,7 +1576,8 @@ function aimWords(tag) {
 
 function drawPouch(view) {
   const rows = ((state.acorn || {}).p || []).filter(([id]) => !["basket", "snap", "snap_bits"].includes(id)
-    && !id.startsWith("boost:") && !id.startsWith("draw:"));  // (Doodle Patch turns show on its own page)
+    && !id.startsWith("boost:") && !id.startsWith("draw:")
+    && !id.startsWith("bag-"));  // (Critter Catch's Basket bag has its own card)  // (Doodle Patch turns show on its own page)
   if (!rows.length) return;
   view.append(section("Your Pouch", el("ul", { class: "menu" }, rows.map(([id, n]) => el("li", {},
     el("button", { type: "button", class: "link", onclick: () => { state.item = id; state.pay = "pouch"; draw(); } },
