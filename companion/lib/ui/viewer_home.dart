@@ -1155,6 +1155,7 @@ class _SwapMovesSheetState extends State<SwapMovesSheet> {
                             child: BigButton(
                               key: Key('out-${m.name}'),
                               label: m.name,
+                              twoLines: true,
                               job: Canopy.save,
                               onTap: _busy ? null : () => _swap(m.name),
                             ),

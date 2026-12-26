@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   pics:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 90
     defaults:
       run:

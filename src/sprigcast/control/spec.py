@@ -372,8 +372,8 @@ EVENTS: dict[str, dict[str, Any]] = {
                       "fields": ["platform", "id"]},
     # Store plugins' own events (group "plugin").
     "crittercatch.changed": {"group": "plugin", "plugin": "Critter Catch", "about": "Something to read again, at most "
-                             "once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper "
-                             "and .critter).", "fields": ["what"]},
+                             "once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper, "
+                             ".critter and .shop).", "fields": ["what"]},
     "break.started": {"group": "plugin", "plugin": "Break & End Guard", "about": "A break started.",
                       "fields": ["onBreak", "breakLeft", "nextBreakIn", "endIn"]},
     "break.ended": {"group": "plugin", "plugin": "Break & End Guard", "about": "A break ended.",

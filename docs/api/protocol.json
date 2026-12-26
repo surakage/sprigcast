@@ -873,7 +873,7 @@
       "name": "crittercatch.changed",
       "group": "plugin",
       "plugin": "Critter Catch",
-      "about": "Something to read again, at most once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper and .critter).",
+      "about": "Something to read again, at most once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper, .critter and .shop).",
       "fields": [
         "what"
       ],
