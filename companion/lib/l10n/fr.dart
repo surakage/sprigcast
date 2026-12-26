@@ -277,7 +277,7 @@ const fr = <String, String>{
   'Delete Page': 'Supprimer la page',
   'Delete {0}?': 'Supprimer {0} ?',
   'Deleted': 'Supprimé',
-  'Demo Viewer': 'Spectateur démo',
+  'Demo Viewer': 'Spectateur de démo',
   'Description': 'Description',
   'Description, who can watch and more': 'Description, qui peut regarder et plus',
   'Dewberry': 'Baie de rosée',
