@@ -627,3 +627,7 @@ body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
 .basket-buy { flex-wrap: wrap; }
 .basket-buy .points-button, .basket-buy .bits-button.small { width: auto; flex: none; margin: 0; white-space: nowrap; }
 .basket-buy .bits-button.small { gap: 5px; font-size: 14px; }
+/* the mark sits before what you pay on both pills ("1 for ◆ 150", "5 for ◆ 250") */
+.basket-buy .points-button.plain { display: flex; align-items: center; gap: 5px; }
+.basket-buy .points-button.plain::before { content: none; }
+.basket-buy .points-button .mark::before { content: "◆ "; font-size: 10px; }

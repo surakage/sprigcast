@@ -1379,11 +1379,11 @@ function drawShop(view, shop, out, pickFirst) {
         out && have ? el("button", { type: "button", class: "primary small", onclick: () =>
           act({ kind: "catch", jar: kind }, `Throwing your ${title(kind)}…`) }, "Throw") : ""),
       el("div", { class: "basket-buy" },
-        el("button", { type: "button", class: "points points-button", "aria-label": `Buy one ${title(kind)} for ${Number(cost).toLocaleString()} ${unit}`,
-          onclick: () => act({ kind: "catch", buy: kind, n: 1 }, `Buying a ${title(kind)}…`) }, `1 for ${Number(cost).toLocaleString()}`),
+        el("button", { type: "button", class: "points points-button plain", "aria-label": `Buy one ${title(kind)} for ${Number(cost).toLocaleString()} ${unit}`,
+          onclick: () => act({ kind: "catch", buy: kind, n: 1 }, `Buying a ${title(kind)}…`) }, el("span", {}, "1 for"), el("b", { class: "mark" }, Number(cost).toLocaleString())),
         pack ? el("button", { type: "button", class: "bits-button small", "aria-label": `Buy ${pack[2]} ${title(kind)} for ${pack[0]} Bits`,
           onclick: () => buy(`catch-${pack[0]}`, { kind: "catch", buy: kind }) },
-          el("span", {}, `${pack[2]} for`), el("b", { class: "bits" }, `${pack[0]}`)) : ""));
+          el("span", {}, `${pack[2]} for`), el("b", { class: "bits" }, Number(pack[0]).toLocaleString())) : ""));
   });
   if (!rows.length) return;
   view.append(section("Basket Shop", el("ul", { class: "menu baskets" }, rows),
