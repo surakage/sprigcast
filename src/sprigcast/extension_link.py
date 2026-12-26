@@ -85,6 +85,7 @@ LINK_POSTS = ("/v1/snapshot", "/v1/journals", "/v1/commands", "/v1/points", "/v1
               "/v1/schedule", "/v1/pictures", "/v1/told")
 LINK_FIRST_WAIT_S = 2.0
 LINK_MOST_WAIT_S = 300.0
+AUTH_RECHECK_S = 60.0  # an empty pairing is read again this often
 LINK_PING_S = 50  # keeps home routers from dropping it; answered by the helper without waking it
 LINK_TRIES = 3  # no hello this many times in a row: an older helper without the link, or no internet
 LINK_RECHECK_S = 600.0  # then the calls go as before, and the link is tried again this much later
@@ -332,7 +333,30 @@ def twitch_journals(keepers: dict[str, dict]) -> dict[str, dict]:
         if platform == "twitch" and uid.isdigit():
             out[uid] = {"name": str(row.get("name", ""))[:40], "v": str(row.get("v", "")), "g": str(row.get("g", "")),
                         "title": str(row.get("title", ""))[:40]}  # (Critter Catch milestones; "" till earned)
+            if lv := caught_levels(row):
+                out[uid]["lv"] = lv
     return out
+
+
+def caught_levels(row: dict) -> str:
+    """The level each caught critter was caught at (Briar 2026-12-26, for the phone's critter grid): two hex digits a
+    critter, in number order over the critters in "v" only, "00" where none is kept. "" when no level is kept."""
+    levels = row.get("lv") if isinstance(row.get("lv"), dict) else {}
+    try:
+        mask = int(str(row.get("v") or "0"), 16)
+    except ValueError:
+        return ""
+    if not levels or not mask:
+        return ""
+    out = []
+    for num in range(mask.bit_length()):
+        if mask >> num & 1:
+            try:
+                out.append(f"{max(0, min(255, int(levels.get(str(num), 0)))):02x}")
+            except (TypeError, ValueError):
+                out.append("00")
+    text = "".join(out)[:512]
+    return text if text.strip("0") else ""
 
 
 # The Chat Bot: its points board, each Twitch viewer's own place, the commands viewers can use ---------------------
@@ -515,6 +539,9 @@ class Link:
     def __init__(self):
         self.status = "not connected: get a code from the extension's setup page"
         self._auth: str | None = None
+        self._auth_read_at = 0.0
+        self._auth_refused = False
+        self.said_unpaired = False
         self._last_snapshot = ""
         self._last_journals: dict[str, dict] = {}
         self._last_pond: dict[str, dict] = {}  # each viewer's fish Dex as last sent (Pond Cast)
@@ -545,11 +572,17 @@ class Link:
         self.link = None  # the LinkSocket while live (made on the UI thread)
         self.link_up = False  # the helper said hello on it: posts go there (read on the helper thread too)
         self._waiting = False  # the helper said picks or acts wait
+        self.look_now = None  # start() sets it: a look() right away on the UI thread, not at the next 5 s tick
         self._link_off_until = 0.0  # (monotonic) no link before this: it didn't come up, the calls go as before
         self._socket_factory = None  # (tests)
 
     def auth(self) -> str:
+        # (Mac 24/7, 2026-12-26: after a restart no pairing was read and nothing said so, all stream long) An empty
+        # read isn't kept for good: it's read again each AUTH_RECHECK_S, so a store that answered late still pairs.
+        if not self._auth and self._auth is not None and not self._auth_refused and time.monotonic() - self._auth_read_at >= AUTH_RECHECK_S:
+            self._auth = None
         if self._auth is None:
+            self._auth_read_at = time.monotonic()
             try:
                 from sprigcast.app.settings_dialog import read_secret
 
@@ -582,6 +615,7 @@ class Link:
 
             save_secret(SECRET, auth)
             self._auth = auth
+            self._auth_refused = False
             self._sent_nothing()
             self._setup_at = float("-inf")  # the setup page is open now: it hears right away
             self.status = "connected"
@@ -662,6 +696,7 @@ class Link:
         if code == 4401:  # unpaired, or the key changed
             self.status = "not connected: get a new code from the extension's setup page"
             self._auth = ""
+            self._auth_refused = True  # the helper said this key is over: not read again until paired anew
             self.keep_link(False)
         elif not said_hello and self.link is not None and self.link.tries >= LINK_TRIES:
             # an older helper (no /v1/link yet) or no internet: the calls go as before, nothing is lost
@@ -670,8 +705,17 @@ class Link:
             self.keep_link(False)
 
     def _link_waiting(self) -> None:
-        """The helper says viewers did something: taken on the next round (look() runs every few seconds)."""
+        """The helper says viewers did something (UI thread): taken right away (user 2026-12-26: "the delay for
+        throw anyway for it to be instant or faster"; it used to wait for the next 5 s tick, then one more for the
+        act to play)."""
         self._waiting = True
+        self._soon()
+
+    def _soon(self) -> None:
+        """A look() as soon as the UI thread is free (any thread)."""
+        link = self.link
+        if link is not None and self.look_now is not None:
+            link.soon()
 
     def _link_post(self, path: str, body: Any, into: list | None = None) -> bool:
         """A post over the link, if it's up (any thread): True when it goes that way. With `into`, it's kept there
@@ -987,6 +1031,7 @@ class Link:
                         with self._acts_lock:
                             self.acts.extend(acts)
                             del self.acts[:-300]
+                        self._soon()  # played now, not at the next tick
             if linked and self.link is not None:
                 self.link.post(linked)
             self.status = "connected" if not self._missing - {"/v1/setup"} else \
@@ -995,6 +1040,7 @@ class Link:
             if exc.code == 401:
                 self.status = "not connected: get a new code from the extension's setup page"
                 self._auth = ""
+                self._auth_refused = True  # the helper said this key is over: not read again until paired anew
             else:
                 self.status = f"connected, but the helper answered {exc.code}"
                 log.info("twitch extension: the helper answered %s", exc.code)
@@ -1005,6 +1051,8 @@ class Link:
             self._sent_nothing()
         finally:
             self._busy.release()
+            if self._waiting:  # more came in while this round ran
+                self._soon()
 
 
     @staticmethod
@@ -1110,6 +1158,7 @@ class LinkSocket:
 
         class _Relay(QObject):
             out = Signal(str)
+            soon = Signal()
 
         self.owner = owner
         self._factory = factory
@@ -1122,10 +1171,21 @@ class LinkSocket:
         self._heard_at = 0.0
         self._relay = _Relay()
         self._relay.out.connect(self._send_text)  # queued when emitted from another thread
+        from PySide6.QtCore import Qt
+
+        self._relay.soon.connect(self._look, Qt.ConnectionType.QueuedConnection)  # never inside the socket's own call
         self._retry = QTimer(singleShot=True)
         self._retry.timeout.connect(self._open)
         self._ping = QTimer(interval=LINK_PING_S * 1000)
         self._ping.timeout.connect(self._send_ping)
+
+    def soon(self) -> None:
+        self._relay.soon.emit()
+
+    def _look(self) -> None:
+        look = self.owner.look_now
+        if look is not None:
+            look()
 
     def start(self) -> None:
         self._wanted = True
@@ -1290,7 +1350,11 @@ def live_parts(found: dict[str, dict]) -> dict:
     if "critter_catch" in found and (c := _loaded("critter_catch")) is not None:
         settings = {**c.CritterCatchSource.defaults, **found["critter_catch"]}
         if settings.get("extension_button", True) and (view := c.extension_view(now_mono, now_wall, settings)) is not None:
+            if isinstance(view.get("shop"), dict):
+                view = {**view, "shop": _shop_short(view["shop"])}
             out["catch"] = view
+        elif settings.get("extension_button", True) and (shop := c.extension_shop(settings)):
+            out["shop"] = _shop_short(shop)  # no critter out: the Basket shop card still shows (bag, prices, Bits packs)
     if "word_bloom" in found and (w := _loaded("word_bloom")) is not None:
         out["bloom"] = w.extension_view(now_mono, now_wall)
     if "acorn_toss" in found and (a := _loaded("acorn_toss")) is not None:
@@ -1440,7 +1504,13 @@ def look(api) -> None:
     Bot's points and commands)."""
     from sprigcast.plugin_hooks import live_for_viewers
 
-    if api is None or not LINK.auth():
+    if api is None:
+        return
+    if not LINK.auth():
+        if live_for_viewers() is not None and not LINK.said_unpaired:
+            LINK.said_unpaired = True  # once a run: the log says why the extension hears nothing
+            log.info("twitch extension: live, but not paired on this computer, so the extension gets nothing "
+                     "(Tools > Twitch Extension has the code box)")
         return
     now = time.monotonic()
     if LINK.setup_due(now):
@@ -1509,6 +1579,12 @@ def _on_and_bot(found: dict[str, dict]) -> tuple[set[str], dict | None]:
     return on, bot
 
 
+def _shop_short(shop: dict) -> dict:
+    """The Basket shop as the panel needs it: the snapshot holds 4 KB for everything, so the long list of items with
+    what each does (the phone app's) stays out."""
+    return {key: shop[key] for key in ("open", "prices", "packs", "names", "baskets") if key in shop}
+
+
 def _safe_look(api) -> None:
     try:
         look(api)
@@ -1523,3 +1599,4 @@ def start() -> None:
     """The main window, once: look() every 5 s (nothing is read or sent until paired; what viewers see, only while live)."""
     if _TIMER[0] is None:
         _TIMER[0] = community.every(int(SNAPSHOT_EVERY_S * 1000), _safe_look)
+        LINK.look_now = lambda: _safe_look(community.window_api())

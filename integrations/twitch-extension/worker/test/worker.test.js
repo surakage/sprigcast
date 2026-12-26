@@ -82,6 +82,15 @@ test("viewers see the snapshot and their journal, and pick only critters they ca
   const mine = await (await call(env, "/v1/state", { token: fern })).json();
   assert.equal(mine.journal.name, "Fern");
   assert.equal(mine.journal.title, "Sprout Keeper");  // (Critter Catch milestones)
+  assert.equal(mine.journal.lv, undefined);
+  assert.equal(mine.away, undefined);  // SprigCast just posted: it's there
+  // the level each critter was caught at: kept beside the journal, only well-formed, gone when it's sent without
+  const journals = (lv) => call(env, "/v1/journals", { method: "POST", token: sprig,
+    body: { keepers: { 7: { name: "Fern", v: (1n << 1n).toString(16), g: "", title: "Sprout Keeper", lv } } } });
+  await journals("1f");
+  assert.equal((await (await call(env, "/v1/state", { token: fern })).json()).journal.lv, "1f");
+  await journals("<b>");
+  assert.equal((await (await call(env, "/v1/state", { token: fern })).json()).journal.lv, undefined);
   assert.equal((await call(env, "/v1/pick", { method: "POST", token: fern, body: { num: 2 } })).status, 409);
   assert.equal((await call(env, "/v1/pick", { method: "POST", token: fern, body: { num: 1, glimmer: true } })).status, 409);
   assert.equal((await call(env, "/v1/pick", { method: "POST", token: await jwt({ role: "viewer" }), body: { num: 1 } })).status, 403);
@@ -527,6 +536,17 @@ test("a viewer picks one starter critter once, sees their own partner, and trigg
   const moth = await jwt({ role: "viewer", user_id: "9" });
   assert.equal((await call(env, "/v1/act", { method: "POST", token: moth, body: { kind: "catch", partner: true } })).status, 200);
   assert.deepEqual((await (await call(env, "/v1/picks", { token: sprig })).json()).acts.map((a) => [a.kind, a.partner]), [["catch", true]]);
+  // the Basket shop: a buy for points carries its kind and count, a bag throw its kind; nothing else gets through
+  const finch = await jwt({ role: "viewer", user_id: "14" });
+  const shop = (body, token = finch) => call(env, "/v1/act", { method: "POST", token, body: { kind: "catch", ...body } });
+  assert.equal((await shop({ buy: "Honey!" })).status, 409);
+  assert.equal((await shop({ buy: "honey", n: 26 })).status, 409);
+  assert.equal((await shop({ jar: 5 })).status, 409);
+  assert.equal((await shop({ use: "Dew berry" })).status, 409);
+  assert.equal((await shop({ buy: "honey", n: 2 })).status, 200);
+  assert.equal((await shop({ jar: "moon" }, await jwt({ role: "viewer", user_id: "15" }))).status, 200);
+  assert.deepEqual((await (await call(env, "/v1/picks", { token: sprig })).json()).acts.map((a) => [a.kind, a.buy, a.n, a.jar]),
+    [["catch", "honey", 2, undefined], ["catch", undefined, undefined, "moon"]]);
   // a punishment for points: the row and its cost go to SprigCast; Bits can't pay for a streamer's own line
   assert.equal((await call(env, "/v1/act", { method: "POST", token: fern, body: { kind: "punish", id: "x", cost: 500 } })).status, 409);
   assert.equal((await call(env, "/v1/act", { method: "POST", token: fern, body: { kind: "punish", id: 0, cost: 500 } })).status, 200);

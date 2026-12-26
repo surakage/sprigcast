@@ -30,6 +30,10 @@ def test_only_twitch_journals():
     keepers = {"twitch:123": {"name": "Ann", "v": "6", "g": "0"}, "youtube:UCx": {"name": "Bo", "v": "2"},
                "twitch:notanid": {"name": "C"}}
     assert ext.twitch_journals(keepers) == {"123": {"name": "Ann", "v": "6", "g": "0", "title": ""}}
+    # the level each was caught at rides along, two hex digits a caught critter in number order
+    keepers["twitch:123"]["lv"] = {"2": 31, "1": 5, "9": 77}
+    assert ext.twitch_journals(keepers)["123"]["lv"] == "051f"
+    assert ext.caught_levels({"v": "6", "lv": {"1": 0}}) == "" and ext.caught_levels({"v": "zz", "lv": {"1": 3}}) == ""
 
 
 def test_jobs_send_only_what_changed(monkeypatch):
@@ -751,3 +755,20 @@ def test_the_stream_s_own_parts_come_off_when_it_ends(monkeypatch, tmp_path):
         clock[0] += 5
         ext.look(api)
     assert tries.count("/v1/snapshot") == 1
+
+
+def test_an_empty_pairing_is_read_again_and_a_refused_key_is_not(monkeypatch):
+    """(Mac 24/7, 2026-12-26: no pairing was read after a restart and the extension heard nothing all stream)"""
+    from sprigcast.app import settings_dialog
+
+    reads = []
+    monkeypatch.setattr(settings_dialog, "read_secret", lambda name: reads.append(name) or ("" if len(reads) < 2 else "42.key"))
+    clock = [1000.0]
+    monkeypatch.setattr(ext.time, "monotonic", lambda: clock[0])
+    link = ext.Link()
+    assert link.auth() == "" and link.auth() == "" and len(reads) == 1  # not read on every look
+    clock[0] += ext.AUTH_RECHECK_S
+    assert link.auth() == "42.key" and link.status == "connected"
+    link._auth, link._auth_refused = "", True  # the helper answered 4401
+    clock[0] += 10 * ext.AUTH_RECHECK_S
+    assert link.auth() == "" and len(reads) == 2

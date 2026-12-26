@@ -655,6 +655,32 @@ def test_a_bits_act_for_a_plugin_that_isnt_on_waits_in_the_pouch(ledger):
     assert list(rows) == ["7"] and rows["7"]["p"] == [["sp:bees", 1]] and rows["7"]["s"] == [0, 5, 0, 0]
 
 
+def test_the_basket_shop_buys_and_throws_from_the_bag_and_bits_decide_the_pack(ledger, monkeypatch):
+    """(user 2026-12-26 "shop should be in the mobile and twitch extension") What a Bits pack holds comes from the
+    amount on Twitch's receipt, never from the kind or count the page sent."""
+    from sprigcast import extension_acts
+
+    catch = _plugin("critter_catch")
+    calls = []
+    monkeypatch.setattr(extension_acts, "_loaded", lambda kind: catch)
+    monkeypatch.setattr(catch, "extension_buy", lambda s, key, name, jar, count=1, bits=0: calls.append(("buy", jar, count, bits)) or "Bought")
+    monkeypatch.setattr(catch, "extension_throw", lambda s, key, name, now=None, bits=0, jar=None: calls.append(("throw", jar, bits)) or "Thrown")
+    found = {"critter_catch": {}}
+    one = lambda **act: extension_acts._one({"user": "7", "name": "Fern", "kind": "catch", **act}, found)  # noqa: E731
+    assert one(buy="honey", n=2) == "Bought" and one(buy="honey", n=999) == "Bought" and one(jar="moon") == "Thrown"
+    assert calls == [("buy", "honey", 2, 0), ("buy", "honey", 1, 0), ("throw", "moon", 0)]
+    bits, kind, count = catch.SHOP_PACKS[0]
+    other = next(k for k in catch.JARS if k != kind)
+    told = one(buy=other, n=25, bits=bits)  # asks for another kind and more of them: gets the pack that amount buys
+    assert f"{count} " in told and ledger.pouch("twitch:7") == {f"bag-{kind}": count}
+    assert one(buy="moon", bits=7) == "Thrown" and calls[-1] == ("throw", None, 7)  # no such pack: a Bits Basket, never lost
+    # the game is off, or SprigCast isn't live for viewers: the pack is in the bag all the same
+    assert f"{count} " in extension_acts._one({"user": "8", "kind": "catch", "buy": kind, "bits": bits}, {})
+    told = extension_acts.kept_all([{"user": "9", "kind": "catch", "buy": kind, "bits": bits}, {"user": "10", "kind": "catch", "bits": bits}])
+    assert ledger.pouch("twitch:8") == ledger.pouch("twitch:9") == {f"bag-{kind}": count}
+    assert ledger.pouch("twitch:10") == {"basket": 1} and "saved" in told["10"]
+
+
 def test_screen_shows_fill_the_screen_stay_light_and_flash_softly(ledger):
     """(user 2026-12-24 "also throw animations like rain, thunderstorm, fireworks that explode all over the screen in
     different colors, blizzard, etc")"""

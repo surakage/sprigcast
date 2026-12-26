@@ -49,7 +49,7 @@ PARTS = {
     "roll_call": ("This month's board", "Boards"),
     "first_five": ("This month's board", "Boards"),
     "word_bloom": ("This month's board", "Boards"),
-    "acorn_toss": ("Throw things at your stream with Leaves or Bits", "Play › Throw"),
+    "acorn_toss": ("Throw things at your stream with Leaves or Bits", "Spend › Throw"),
     "critter_bingo": ("Free bingo cards that mark themselves", "Play › Bingo"),
     "critter_memes": ("Viewers caption a critter picture", "Spend › Memes"),
     "doodle_patch": ("Viewers draw a picture; you say yes first", "Play › Draw"),

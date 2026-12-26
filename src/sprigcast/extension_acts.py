@@ -126,13 +126,22 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
     bits = int(act.get("bits") or 0)  # only when the helper checked Twitch's receipt
     if module is None:
         item = str(act.get("style", "")) if kind == "drawing" else str(act.get("id", ""))
-        return _kept(key, name, kind, item, bits) if bits > 0 else NOT_ON[part]
+        return _kept(key, name, kind, item, bits, buy=bool(act.get("buy"))) if bits > 0 else NOT_ON[part]
     if kind == "punish":
         return module.extension_buy(key, name, int(act.get("id") or 0), int(act.get("cost") or 0))
     if kind == "catch":
         settings = {**module.CritterCatchSource.defaults, **found[part]}
         if act.get("partner") is True:  # Send Partner: free, the viewer's partner uses one move on the wild critter
             return module.extension_help(settings, key, name)
+        if act.get("use"):  # an item from their bag, used on their partner (Critter Catch's own rules)
+            use = getattr(module, "extension_use", None)
+            return use(settings, key, name, str(act["use"])) if callable(use) else "Items can't be used from here yet."
+        if act.get("buy"):  # the Basket shop: points for some of a kind, or a Bits pack (always lands in their bag)
+            if bits > 0:
+                return _pack(module, key, name, bits) or module.extension_throw(settings, key, name, bits=bits)
+            return module.extension_buy(settings, key, name, str(act["buy"]), _count(act.get("n")))
+        if act.get("jar"):  # one from their bag, by kind
+            return module.extension_throw(settings, key, name, jar=str(act["jar"]))
         return module.extension_throw(settings, key, name, bits=bits)
     if kind == "throw":
         return module.from_viewer(key, name, str(act.get("id", "")), float(act.get("x") or 0), float(act.get("y") or 0),
@@ -159,7 +168,21 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
     return module.from_viewer(key, name, str(act.get("round", "")))
 
 
-def _kept(key: str, name: str, kind: str, item: str, bits: int, part: str = "") -> str:
+def _count(n: Any) -> int:
+    return n if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 25 else 1
+
+
+def _pack(module: Any, key: str, name: str, bits: int) -> str:
+    """A Basket shop Bits pack into the viewer's bag. What the Bits buy comes from Critter Catch's own list by the
+    amount Twitch's receipt names, never from what the page asked for; "" when no pack costs that."""
+    pack = next((p for p in getattr(module, "SHOP_PACKS", ()) if p[0] == bits), None)
+    if pack is None:
+        return ""
+    have = module.bag_add(key, pack[1], pack[2], name)
+    return f"Thanks for the {bits} Bits! {pack[2]} {module.JARS[pack[1]][0]} added. You have {have}."
+
+
+def _kept(key: str, name: str, kind: str, item: str, bits: int, part: str = "", buy: bool = False) -> str:
     """A Bits purchase for a plugin that isn't on: never lost, it waits in the viewer's Pouch (acorn_extras)."""
     from sprigcast import acorn_extras
 
@@ -171,6 +194,8 @@ def _kept(key: str, name: str, kind: str, item: str, bits: int, part: str = "") 
         acorn_extras.pouch_add(key, extension_perks.boost_item(part, item[:20]), 1, name)
         return f"Thanks for the {bits} Bits! It's saved for you: use it when the game is on."
     if kind == "catch":
+        if buy and (module := _loaded("critter_catch")) is not None and (told := _pack(module, key, name, bits)):
+            return told  # a shop pack bought while the game is off: in their bag all the same
         acorn_extras.pouch_add(key, "basket", 1, name)
         return f"Thanks for the {bits} Bits! Your Basket is saved: it's thrown the next time you press Catch."
     if kind == "drawing":  # a Big Card or Spotlight: a turn for their next drawing
@@ -193,7 +218,7 @@ def kept_all(acts: list[dict]) -> dict[str, str]:
         if uid.isdigit():
             told[uid] = _kept(f"twitch:{uid}", str(act.get("name") or "A viewer")[:40], str(act.get("kind", "")),
                               str(act.get("style") if act.get("kind") == "drawing" else act.get("id", "")),
-                              int(act.get("bits") or 0), str(act.get("part", "")))
+                              int(act.get("bits") or 0), str(act.get("part", "")), buy=bool(act.get("buy")))
     return told
 
 
@@ -211,4 +236,10 @@ def handle(acts: list[dict], found: dict[str, dict]) -> dict[str, str]:
             text = "Something went wrong. Try again."
         if text:
             told[uid] = text[:200]
+        # One line an act (Maple 2026-12-26: a viewer's throws left no trace, so nobody could say what happened to
+        # them): what kind, with Bits or not, and the answer without the viewer's name.
+        name = str(act.get("name") or "")
+        said = text.replace(name, "(viewer)") if len(name) >= 3 else text
+        log.info("twitch extension: a viewer's %s%s: %s", str(act.get("kind", ""))[:12],
+                 " (Bits)" if int(act.get("bits") or 0) > 0 else "", said[:90] or "(no answer)")
     return told
