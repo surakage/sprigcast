@@ -147,16 +147,18 @@ def test_a_plugin_that_is_on_everywhere_rides_on_every_bloom_that_does_not_show_
     assert [i.source for i in col.scene("brb").items] == []  # never in the garden being edited or saved
     assert [i.source for i in sent.scene("main").items] == ["blue", "toss-in-main"]  # shown already: not twice
     assert [i.source for i in sent.scene("p-toss").items] == ["toss"]
-    for bloom, (cw, ch) in (("brb", (64, 36)), ("tall", (36, 64))):  # every other bloom, on every canvas: on top
+    col.scenes.append(Scene(id="chat", name="Just Chatting", canvas="h"))
+    sent = col.snapshot().with_overlay()
+    assert sent.scene("brb").items == []  # a bloom that leaves the Overlay out stays clean of this too
+    for bloom, (cw, ch) in (("chat", (64, 36)), ("tall", (36, 64))):  # every other bloom, on every canvas: on top
         top = sent.scene(bloom).items[-1]
         k = min(cw / acorns.W, ch / acorns.H)
         assert top.source == "toss" and top.locked and abs(top.scale - k) < 1e-9
         assert abs(top.x - (cw - acorns.W * k) / 2) < 1e-6 and abs(top.y - (ch - acorns.H * k) / 2) < 1e-6
     again = sent.with_overlay()  # asked twice: placed once
-    assert [i.source for i in again.scene("brb").items] == ["toss"]
+    assert [i.source for i in again.scene("chat").items] == ["toss"]
     off = garden(every_bloom=False).snapshot().with_overlay()  # the streamer's own switch
-    assert off.scene("brb").items == [] and off.scene("tall").items == []
+    assert off.scene("tall").items == []
     both = garden()
     both.overlay = "p-top"  # with an Overlay too: the Overlay stays on top of it
-    assert [i.source for i in both.snapshot().with_overlay().scene("brb").items] == ["toss"]  # brb leaves the Overlay out
     assert [i.source for i in both.snapshot().with_overlay().scene("tall").items] == ["toss", OVERLAY_SOURCE]

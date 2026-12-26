@@ -2902,7 +2902,9 @@ class SceneCollection(BaseModel):
             homes = [self.main_part(s).id for s in self.scenes
                      if s.kind == "part" and any(i.source == config.id for i in s.items)]
             for scene in self.scenes:
-                if scene.kind != "show" or scene.canvas not in sizes or any(i.source == config.id for i in scene.items):
+                if scene.kind != "show" or not scene.overlay or scene.canvas not in sizes:
+                    continue  # a bloom that leaves the Overlay out stays clean of this too (Root 2026-12-26)
+                if any(i.source == config.id for i in scene.items):
                     continue  # (also: asked twice, placed once)
                 if any(self.contains(scene, home) for home in homes):
                     continue

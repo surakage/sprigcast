@@ -1343,7 +1343,7 @@ class AcornTossSource(Source):
                  "Goals and Extras": "Extras", "Pick a Look": "Look"}
     hints = {"folder": "PNG, WebP, JPG or GIF, up to 12.", "free_every": "Each viewer gets one free throw this often.",
              "mods": "!toss free, price and Bits, for one thing or all.",
-             "every_bloom": "A throw shows whatever bloom is live. Off: only in blooms that hold Acorn Toss."}
+             "every_bloom": "A throw shows whatever bloom is live, except blooms that leave the Overlay out. Off: only in blooms that hold Acorn Toss."}
     sleeps = True
     own_sprig = (W, H)
     everywhere = True  # (user 2026-12-26 "an overlay that can be used anytime") on stream whatever bloom is live
