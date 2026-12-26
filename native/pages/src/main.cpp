@@ -197,7 +197,12 @@ class FrameBlock {
   size_t capacity() const { return capacity_; }
 
   // CEF paints BGRA with the colour premultiplied by alpha; SprigCast takes RGBA as it is (straight alpha).
-  void Write(const uint8_t* bgra, int w, int h) {
+  // Only what changed is turned round: Chromium's changed parts of this paint, and of the paint before it (the slot
+  // written now last held the picture from two paints ago). Turning every pixel of two 1080p pages round at 60 fps
+  // was most of the helper's own CPU (Dew, 0.7 build 4: 3.4% at 60 fps, 1.7% at 30).
+  void Whole() { whole_left_ = 2; }
+
+  void Write(const uint8_t* bgra, int w, int h, const std::vector<CefRect>& changed) {
     size_t bytes = static_cast<size_t>(w) * h * 4;
     if (bytes > capacity_) return;
     uint64_t seq;
@@ -205,20 +210,23 @@ class FrameBlock {
     ++seq;
     uint32_t slot = static_cast<uint32_t>(seq % 2);
     uint8_t* out = at_ + kHeader + slot * capacity_;
-    const uint8_t* in = bgra;
-    for (size_t i = 0, n = static_cast<size_t>(w) * h; i < n; ++i, in += 4, out += 4) {
-      uint32_t a = in[3];
-      if (a == 255) {
-        out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = 255;
-      } else if (a == 0) {
-        out[0] = out[1] = out[2] = out[3] = 0;
-      } else {
-        out[0] = static_cast<uint8_t>(std::min<uint32_t>(255, (in[2] * 255u + a / 2) / a));
-        out[1] = static_cast<uint8_t>(std::min<uint32_t>(255, (in[1] * 255u + a / 2) / a));
-        out[2] = static_cast<uint8_t>(std::min<uint32_t>(255, (in[0] * 255u + a / 2) / a));
-        out[3] = static_cast<uint8_t>(a);
-      }
+    std::vector<CefRect> now;
+    for (const CefRect& r : changed) {
+      int x0 = std::max(0, r.x), y0 = std::max(0, r.y);
+      int x1 = std::min(w, r.x + r.width), y1 = std::min(h, r.y + r.height);
+      if (x1 > x0 && y1 > y0) now.emplace_back(x0, y0, x1 - x0, y1 - y0);
     }
+    if (whole_left_ > 0 || w != last_w_ || h != last_h_ || now.empty()) {
+      Turn(bgra, out, w, 0, 0, w, h);  // (no changed parts given: all of it, to be safe)
+      whole_left_ = std::max(0, whole_left_ - 1);
+      if (w != last_w_ || h != last_h_) whole_left_ = 1;  // the other slot still has the old size's picture
+      if (now.empty()) now.emplace_back(0, 0, w, h);
+    } else {
+      for (const CefRect& r : now) Turn(bgra, out, w, r.x, r.y, r.width, r.height);
+      for (const CefRect& r : before_) Turn(bgra, out, w, r.x, r.y, r.width, r.height);
+    }
+    before_ = std::move(now);
+    last_w_ = w, last_h_ = h;
     uint32_t sizes[4] = {static_cast<uint32_t>(w), static_cast<uint32_t>(h), slot, 0};
     std::memcpy(at_ + 8, sizes, sizeof sizes);
     std::atomic_thread_fence(std::memory_order_release);
@@ -226,6 +234,35 @@ class FrameBlock {
   }
 
  private:
+  // One rectangle, BGRA premultiplied to RGBA straight; a table in place of a division for each part-seen pixel.
+  static void Turn(const uint8_t* bgra, uint8_t* rgba, int w, int x, int y, int cw, int ch) {
+    static const std::vector<uint8_t> straight = [] {
+      std::vector<uint8_t> table(256 * 256, 0);
+      for (uint32_t a = 1; a < 256; ++a)
+        for (uint32_t c = 0; c < 256; ++c) table[a * 256 + c] = static_cast<uint8_t>(std::min<uint32_t>(255, (c * 255u + a / 2) / a));
+      return table;
+    }();
+    const uint8_t* un = straight.data();
+    for (int row = y; row < y + ch; ++row) {
+      size_t at = (static_cast<size_t>(row) * w + x) * 4;
+      const uint8_t* in = bgra + at;
+      uint8_t* out = rgba + at;
+      for (int i = 0; i < cw; ++i, in += 4, out += 4) {
+        uint32_t a = in[3];
+        if (a == 255) {
+          out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = 255;
+        } else {
+          const uint8_t* t = un + a * 256;  // (row 0 is all 0: see-through stays 0, 0, 0, 0)
+          out[0] = t[in[2]], out[1] = t[in[1]], out[2] = t[in[0]], out[3] = static_cast<uint8_t>(a);
+        }
+      }
+    }
+  }
+
+  int whole_left_ = 2;  // both slots get a whole picture first
+  int last_w_ = 0, last_h_ = 0;
+  std::vector<CefRect> before_;  // the last paint's changed parts
+
   std::string name_;
   uint8_t* at_ = nullptr;
   size_t size_ = 0;
@@ -750,9 +787,13 @@ class Page : public CefClient,
     return true;
   }
 
-  void OnPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList&, const void* buffer, int w,
+  void OnPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList& changed, const void* buffer, int w,
                int h) override {
-    if (type != PET_VIEW || closing_ || !showing_ || w <= 0 || h <= 0) return;
+    if (type != PET_VIEW || w <= 0 || h <= 0) return;
+    if (closing_ || !showing_) {
+      if (block_) block_->Whole();  // a paint not passed on: the next one's changed parts don't cover it
+      return;
+    }
     size_t pixels = static_cast<size_t>(w) * h;
     if (!block_ || pixels * 4 > block_->capacity()) {
       std::string name = "sprigcast-" + std::to_string(Pid()) + "-" + std::to_string(++g_blocks_made);
@@ -766,7 +807,7 @@ class Page : public CefClient,
       block_ = made;
       Emit("{\"kind\":\"frames\",\"id\":" + Quote(id_) + ",\"name\":" + Quote(name) + "}");
     }
-    block_->Write(static_cast<const uint8_t*>(buffer), w, h);
+    block_->Write(static_cast<const uint8_t*>(buffer), w, h, changed);
   }
 
   // CefAudioHandler: the page's sound straight from Chromium. Asked for each stream; false = it plays on the
