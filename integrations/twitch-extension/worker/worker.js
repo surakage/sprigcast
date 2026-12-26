@@ -580,7 +580,7 @@ export class ChannelData {
     const keptTaps = taps.filter((id) => !phoneOnly(id));
     if (keptTaps.length !== taps.length) await this.storage.put("tapIds", keptTaps);
     if (!this.storage.list) return;
-    for (const row of ["acorn", "pond", "partner", "fight"]) {
+    for (const row of ["acorn", "pond", "partner", "fight", "lv"]) {
       for (const place of ["youtube", "kick"]) {
         const found = [...(await this.storage.list({ prefix: `${row}:${place}:` })).keys()];
         for (let i = 0; i < found.length; i += 128) await this.storage.delete(found.slice(i, i + 128));
