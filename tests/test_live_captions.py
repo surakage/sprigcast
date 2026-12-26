@@ -208,6 +208,57 @@ def test_it_listens_only_on_air_and_hears_speech_into_words(cap, tmp_path, monke
     source.stop()
 
 
+def test_off_air_the_speech_model_waits_for_a_voice(cap, tmp_path, monkeypatch):
+    # (Dew, 0.7 build 4) the helper took 602 MB off air with nobody speaking
+    from sprigcast.audio import listen
+
+    monkeypatch.setenv(cap.ENV_EXE, str(fake_helper(tmp_path)))
+    model = tmp_path / "model.bin"
+    model.write_bytes(b"x")
+    monkeypatch.setenv(cap.ENV_MODEL, str(model))
+    monkeypatch.setattr(listen, "SOUNDS", [("mic-1", "Mic")])
+    used = [False]
+    monkeypatch.setattr(cap, "_in_use", lambda: used[0])
+
+    def until(what, seconds=10.0) -> bool:
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and not what():
+            time.sleep(0.02)
+        return bool(what())
+
+    def say(sound) -> None:
+        both = np.repeat(sound[:, None], 2, axis=1).astype(np.float32)
+        for i in range(0, len(both), 1024):
+            source.ear.on_block(both[i:i + 1024])
+
+    source = create_source("live_captions", "cc", {})
+    source.start()
+    try:
+        assert until(lambda: source.status == "Listening")
+        say(np.full(48_000, 1e-5))
+        say(tone(0.05, rate=48_000))  # a click
+        say(np.full(48_000, 1e-5))
+        assert until(lambda: not source.ear.blocks)
+        time.sleep(0.6)
+        assert source._helper is None and source.status == "Listening"
+        say(tone(1.2, rate=48_000))
+        assert until(lambda: source._helper is not None)
+        say(np.full(48_000, 1e-5))
+        assert until(lambda: source.board.done)
+        assert int(source.board.done[0].split()[1]) >= 1.2 * cap.RATE  # the words said while it loaded are in it
+    finally:
+        source.sleep()
+        source.stop()
+    used[0] = True  # live, recording or on camera: loaded at once, so the first line isn't late
+    source = create_source("live_captions", "cc", {})
+    source.start()
+    try:
+        assert until(lambda: source._helper is not None)
+    finally:
+        source.sleep()
+        source.stop()
+
+
 def test_without_the_helper_it_says_so(cap, monkeypatch, tmp_path):
     monkeypatch.setenv(cap.ENV_EXE, str(tmp_path / "missing"))
     assert cap.helper_path() is None

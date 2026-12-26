@@ -971,6 +971,7 @@ def test_kept_films_stay_under_their_size_but_one_being_drawn_stays(monkeypatch)
     from sprigcast import critter_stage
 
     monkeypatch.setattr(critter_stage, "_FILMS", critter_stage.OrderedDict())
+    monkeypatch.setattr(critter_stage, "_SOON", [])  # an earlier test's timer still running would be taken for this one
 
     class Kept:
         def __init__(self, used):
