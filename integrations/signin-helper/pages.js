@@ -411,7 +411,10 @@ phone: catch critters, pick a partner, use the shop. The app asks Twitch for no 
 and Kick for <code>user:read</code>. The app sends that sign-in to the sign-in helper once. The helper asks that service
 who you are (your user ID and display name), checks the sign-in was made for SprigCast's own app, and hands back a
 signed pass good for one day. The pass holds only your place and user ID, your display name and when it runs out. The
-sign-in helper stores and logs nothing: not your sign-in, not the pass, not your name. Your sign-in stays on your phone,
+sign-in helper stores and logs nothing: not your sign-in, not the pass, not your name. Kick's answer for
+<code>user:read</code> can include your email address; the helper ignores it. Signing in with Kick, and each renewal of
+that sign-in, also passes through the helper, which stores neither. Your IP address is used only to limit how often
+one address can sign in or connect, and is never stored. Your sign-in stays on your phone,
 and <strong>Sign Out</strong> in the app deletes it.</p>
 <p>When you play, the streamer's channel helper (extension.slothbloom.com) keeps what the game needs, filed under your
 place and user ID (for example <code>kick:678</code>), only for streamers who turned on sharing with the app: your
