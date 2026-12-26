@@ -612,7 +612,9 @@ def _stops() -> list[Stop]:
              # (tour rule) leaf Show/Hide transitions, PR 1656
              "Show Transition and Hide Transition there fade or slide a leaf in and out.") + " " + tr(
              # (tour refresh 2026-12-16) find a leaf, Swap With, PRs 1916/1919
-             "Swap With trades a leaf for another and keeps its spot. Once the list is long, a search above it finds a leaf by name."),
+             "Swap With trades a leaf for another and keeps its spot.") + " " + tr(
+             # (PR 2560) one Search at the top of the column narrows Blooms, Sprigs and Leaves
+             "The Search at the top of this column finds a bloom, sprig or leaf by name."),
              _named("leavesCard"),
              mode="build", prepare=blooms_tab),
         Stop(tr("Build"), tr("Open its sprig"), tr("Try it: double-click the sprig in the list to open it. The canvas then shows "
@@ -642,10 +644,12 @@ def _stops() -> list[Stop]:
         Stop(tr("Build"), tr("The canvas"), tr("Drag, resize and crop what's in your bloom or sprig right here. As you drag, "
              "things snap to the edges and to each other; hold {key} to place freely.", key=_hold()) + " " + tr(
              # (tour refresh 2026-12-16) leaf quick bar, click again, Quick Layout, PRs 1911/1916/1917/1922
-             "A picked leaf gets a bar to Fit, Center, Align, Lock or Crop it, and clicking again picks the leaf under it. "
+             "A picked leaf gets a bar to Fit, Fill, Center, Align, Lock or Crop it, and clicking again picks the leaf under it. "
              "Layouts, above the canvas, puts your camera and game in a common spot in one click.") + " " + tr(
              # (0.7) the path bar
-             "The path over it, Bloom › Sprig › Leaf, shows the level you're on. Click one to go back up."),
+             "The path over it, Bloom › Sprig › Leaf, shows the level you're on. Click one to go back up.") + " " + tr(
+             # (PR 2557) the path ends with what to pick next
+             "Its last part says what to pick next."),
              _attr("center"), mode="build"),
         Stop(tr("Build"), tr("Place, Crop and Look"), tr("Pick a leaf and this side shows where it sits, its size and turn, its "
              "crop, and its Look: Filters like a background remover, color fixes or mic noise removal."),
@@ -658,7 +662,9 @@ def _stops() -> list[Stop]:
              "Right-click a sprig, then Add To, then Pick Blooms…, to put it in many blooms at once. In a bloom, + then Plugin "
              "Sprig adds one straight in.") + " " + tr(
              # (tour 0.6.x) pick many, PR 1976
-             "Shift-click or {key}-click picks several to move or remove together.", key="⌘" if _on_mac() else "Ctrl"), _tabs_and_add, mode="build",
+             "Shift-click or {key}-click picks several to move or remove together.", key="⌘" if _on_mac() else "Ctrl") + " " + tr(
+             # (PRs 2553/2583) plugin settings in numbered steps, one tab each, that never scroll
+             "A plugin with a lot to set comes in numbered steps, one tab each."), _tabs_and_add, mode="build",
              # (Lichen, 0.7 build 1) Pip's card kept off the Sprigs list it talks about
              # (Lichen, 0.7 build 4) a long Plugin Sprig list was cut at the bottom of small windows: the + menu
              # alone, with Plugin Sprig ringed
@@ -696,7 +702,10 @@ def _stops() -> list[Stop]:
              work=_attr("live_stage", "card")),
         # Settings
         Stop(tr("Settings"), tr("My Setup"), tr("What's ready and what still needs setting up: going live, canvas, "
-             "recording, sound, look and connections. Each says Ready, or has Set Up, which opens its page."),
+             "recording, sound, look and connections. Each says Ready, or has Set Up, which opens its page.") + " " + tr(
+             # (PR 2562) the big My Setup: six areas with their facts, then what Optimize found
+             "In a big window each one also shows its main settings, and the bar under them shows what Optimize found "
+             "on this {computer}.", computer=_computer()),
              _settings_tab("My Setup"), settings="My Setup", work=_settings_page),
         Stop(tr("Settings"), tr("Performance"), tr("Optimize picks the settings that fit your {computer} and your upload. Preview "
              "while live and other ways to save your {computer2}'s work are here too.", computer=_computer(),
