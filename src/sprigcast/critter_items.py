@@ -66,16 +66,13 @@ def item(item_id: str) -> dict[str, Any] | None:
     return next((row for row in ITEMS if row["id"] == item_id), None)
 
 
-def sold() -> list[dict[str, Any]]:
-    """The items on sale now, in the order to show. A remedy is only sold once the battle data has status effects
-    for it to cure (nobody pays for something that does nothing yet)."""
-    from sprigcast import critter_battle
+EFFECTS_LIVE = False  # True once a game really gives critters status effects (the battle data has them already)
 
-    try:
-        effects = bool(critter_battle.effects())
-    except Exception:  # noqa: BLE001 (no effects in this build)
-        effects = False
-    return [row for row in ITEMS if effects or row["kind"] != "cure"]
+
+def sold() -> list[dict[str, Any]]:
+    """The items on sale now, in the order to show. A remedy is only sold once critters can get the effects it
+    cures (nobody pays for something that does nothing yet)."""
+    return [row for row in ITEMS if EFFECTS_LIVE or row["kind"] != "cure"]
 
 
 def find(words: str) -> dict[str, Any] | None:
@@ -303,3 +300,43 @@ def cure_with(key: str, who: str, item_id: str) -> str:
         return ""
     set_effect(who, "")
     return name
+
+
+def hurt(who: str, now: float | None = None) -> list[float] | None:
+    """For a page that works the healing out itself: [share of its health missing, Unix seconds when that was true],
+    or None when it's whole. It only changes when something happens to the critter, never while it heals."""
+    health(who, now)  # (a healed one is dropped)
+    with _LOCK:
+        row = _HURT.get(who)
+        return None if row is None else [row[0], row[1]]
+
+
+def used(who: str, counts: dict[str, int] | None = None, now: float | None = None) -> list[list[Any]]:
+    """Its moves that aren't at their full count: [[move, share missing, Unix seconds when that was true, full
+    count], ...]. counts: {move: full count}; without it the battle data's own (uses_of)."""
+    if counts is None:
+        from sprigcast import critter_battle
+
+        table = critter_battle.moves()
+        counts = {name: uses_of(table.get(name)) for name in tired(who, now)}
+    out = []
+    with _LOCK:
+        for name in tired(who, now):
+            row = _HURT.get(f"{_MOVES}{name}|{who}")
+            if row is not None:
+                out.append([name, row[0], row[1], int(counts.get(name) or uses_of(None))])
+    return out
+
+
+def row_of(who: str, now: float | None = None) -> dict[str, Any]:
+    """What a page's partner row gains (Briar's phone, Heather's extension): "hurt" [share missing x 1000, Unix
+    seconds], "used" [[move, share missing x 1000, Unix seconds, full count], ...], "effect" its name; each left out
+    when there's nothing to say, so a whole critter adds nothing."""
+    out: dict[str, Any] = {}
+    if (lost := hurt(who, now)) is not None:
+        out["hurt"] = [round(lost[0] * 1000), int(lost[1])]
+    if moves := used(who, now=now):
+        out["used"] = [[name, round(share * 1000), int(at), full] for name, share, at, full in moves]
+    if name := effect(who):
+        out["effect"] = name
+    return out

@@ -504,6 +504,7 @@ def test_picture_peek_paints_both_looks():
     views = [pp.sample_view(),
              {"state": "guessing", "file": str(people[0][0]), "style": "blur", "step": 3, "seed": 2, "left": "0:41", "bar": 0.7},
              {"state": "guessing", "file": str(people[0][0]), "style": "zoom", "zoom": 0.4, "seed": 2, "left": "0:30", "bar": 0.5},
+             {"state": "guessing", "file": str(people[0][0]), "style": "zoom", "zoom": 1.02, "seed": 2, "left": "0:00", "bar": 0.0},
              {"state": "shown", "file": str(people[0][0]), "name": "Abraham Lincoln", "since": 0.3, "was": (4, 0.5),
               "winner": {"name": "Fern", "leaves": 33}, "next": "0:07", "top": [("Fern", 33)]},
              {"state": "stopped", "file": ""}, {"state": "paused", "file": ""}]
@@ -516,6 +517,18 @@ def test_picture_peek_paints_both_looks():
         assert corner.alpha() == 0  # rounded corners in both looks
         assert (wall.alpha() == 255) == (look == "frame")  # a solid wall, or the card's glass
     assert pp._SCENE and pp._scene(1.0) is not None
+
+
+def test_picture_peek_a_late_tick_never_zooms_past_the_end(monkeypatch, quiet):
+    from sprigcast.store import picture_peek as pp
+
+    _fresh(pp, monkeypatch, Feed())
+    game = pp.Game(random.Random(1))
+    monkeypatch.setattr(pp, "GAME", game)
+    settings = {**pp.PicturePeekSource.defaults, "reveal": "zoom", "round_s": 20}
+    assert game.start(pp.pictures({"pictures": "people"}), 0.0, settings) and game.style == "zoom"
+    shown = pp.view(20.4, settings)  # the round's time is up but its tick hasn't come yet
+    assert shown["state"] == "guessing" and shown["zoom"] == 1.0 and shown["step"] <= len(pp.STEPS) - 2
 
 
 def test_a_round_can_be_tried_before_going_live(monkeypatch, quiet):

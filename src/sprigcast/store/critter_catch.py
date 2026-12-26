@@ -107,7 +107,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 93, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 94, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -285,14 +285,18 @@ def extension_shop(settings: dict[str, Any], key: str = "twitch:") -> dict | Non
         return None
     from sprigcast import critter_items
 
-    return {"open": True, "prices": dict(SHOP), "packs": [list(pack) for pack in SHOP_PACKS],
+    sold = critter_items.sold()  # (Briar) every item's price by id; "baskets" says which of them are Baskets
+    return {"open": True, "prices": {row["id"]: row["points"] for row in sold},
+            "baskets": [row["id"] for row in sold if row["kind"] == "basket"],
+            "packs": [list(pack) for pack in SHOP_PACKS],
             "names": {jar: JARS[jar][0] for jar in SHOP}, "items": critter_items.shop()["items"]}
 
 
 def extension_buy(settings: dict[str, Any], key: str, name: str, jar: str, count: int = 1, bits: int = 0) -> str:
     """The shop card's Buy: with Chat Bot Points, or (bits > 0, Twitch's receipt already checked) a Bits pack, which
     is always put in the bag: Bits are never lost. The line for the viewer."""
-    jar = jar if jar in JARS else "jar"
+    from sprigcast import critter_items
+
     if bits > 0:  # (Heather) the receipt's amount alone picks the pack: never the viewer's own count or kind
         pack = next((p for p in SHOP_PACKS if p[0] == bits), None)
         if pack is None:
@@ -302,8 +306,35 @@ def extension_buy(settings: dict[str, Any], key: str, name: str, jar: str, count
         return f"{pack[2]} {JARS[pack[1]][0]} added. You have {have}."
     if not shop_open(settings, key):
         return "The Basket shop is closed on this stream."
+    if not any(row["id"] == jar for row in critter_items.sold()):  # (Briar) by its exact id: never something else
+        return "That isn't sold here."
     return shop_command(["buy", jar, str(count)], name, key, settings).replace(f"{name} bought", "Bought").replace(
         f"{name}, ", "")
+
+
+def extension_use(settings: dict[str, Any], key: str, name: str, item_id: str) -> str:
+    """(Briar) The Bag's Use on a phone or in the extension: exactly the item tapped, on their partner, or nothing
+    is used. The line for the viewer."""
+    from sprigcast import critter_items
+
+    got = partners.PARTNERS.partner(key)
+    row = critter_items.item(str(item_id))
+    if got is None:
+        return "Pick a starter first."
+    if row is None or row["kind"] not in ("healing", "energy", "cure"):
+        return "That can't be used on a partner."
+    partner = partners.name_of(got[0], got[1])
+    who = critter_items.of(key, got[0], got[1])
+    if not critter_items.inventory(key).get(row["id"]):
+        return f"You have no {row['name']}."
+    if row["kind"] == "healing":
+        after = critter_items.heal_with(key, who, row["id"])
+        return f"{partner} is at full health." if after is None else f"{partner} is at {round(100 * after)}% health."
+    if row["kind"] == "energy":
+        return (f"Every move of {partner} is fresh again." if critter_items.restore_with(key, who, row["id"])
+                else f"{partner}'s moves are all fresh.")
+    ill = critter_items.cure_with(key, who, row["id"])
+    return f"{partner} is no longer {ill}." if ill else f"A {row['name']} won't help {partner} right now."
 
 
 def _bag_words(have: dict[str, int]) -> str:
@@ -1682,6 +1713,7 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
 
 def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: live or not, visits coming and going, chat, the rewards, the card."""
+    join_partners()
     live(live_for_viewers() is not None and (_twitch_signed_in() or _youtube_chat()), settings, now)
     say_due(settings, now)
     daily_said(settings, now)
@@ -3555,5 +3587,60 @@ def grown(key: str, name: str, num: int, glimmer: bool) -> None:
     JOURNAL.save()
 
 
+def registered(key: str, name: str, num: int, glimmer: bool = False, level: int = 0, at: float = 0.0) -> bool:
+    """A critter that's theirs without a catch (their starter) goes in their Field Journal, marked as grown forms are:
+    no catch is added to the month's board. False when it was there already. The caller saves."""
+    kept = JOURNAL.keepers.get(key) or {}
+    if _has(kept.get("v", ""), num) and (not glimmer or _has(kept.get("g", ""), num)):
+        return False
+    keeper = JOURNAL.keeper(key, name)
+    keeper["v"] = _with(keeper["v"], num)
+    if glimmer:
+        keeper["g"] = _with(keeper["g"], num)
+    keeper["gr"] = _with(str(keeper.get("gr") or ""), num)
+    if level > kept_level(keeper, num):
+        keeper["lv"] = {**(keeper["lv"] if isinstance(keeper.get("lv"), dict) else {}), str(num): int(level)}
+    keeper["at"] = max(float(keeper.get("at") or 0), at)  # (seen then: a full Journal doesn't drop them first)
+    return True
+
+
+def picked(key: str, name: str, num: int) -> None:
+    """(user 2026-12-26 "the dex does not show the starter i pick as registered") a starter counts at once."""
+    if registered(key, name, num, level=partners.START_LEVEL, at=time.time()):
+        JOURNAL.save()
+
+
+_JOINED: list = [None]  # the partners file's viewers and the Journal's keepers last looked through together
+
+
+def join_partners() -> None:
+    """Once after start, and after another account signs in: everyone who picked a starter before it was put in the
+    Field Journal gets it now, a starter that has grown since too."""
+    book = partners.PARTNERS
+    if _JOINED[0] is not None and _JOINED[0][0] is book.viewers and _JOINED[0][1] is JOURNAL.keepers:
+        return
+    _JOINED[0] = (book.viewers, JOURNAL.keepers)
+    with book.lock:
+        rows = [(key, str(row.get("name") or ""), list(row.get("own") or {}), float(row.get("picked_at") or 0))
+                for key, row in book.viewers.items()]
+    first = partners.starters()
+    added = 0
+    for key, name, own, at in rows:
+        if key not in JOURNAL.keepers and len(JOURNAL.keepers) >= MOST_KEEPERS:
+            continue  # (nobody who has caught one makes room for this)
+        for one in own:
+            num, glimmer = partners._split(one)
+            if num:
+                added += registered(key, name, num, glimmer, partners.START_LEVEL if num in first else 0, at)
+        grew = str((JOURNAL.keepers.get(key) or {}).get("gr") or "")
+        for num in first:
+            if (after := partners.next_form(num)) and _has(grew, after):  # it began as this one
+                added += registered(key, name, num, False, partners.START_LEVEL, at)
+    if added:
+        JOURNAL.save()
+        log.info("critter catch: %d partner critters were missing in Field Journals and are in them now", added)
+
+
+partners.ON_PICK["critter_catch"] = picked
 ON_CATCH.append(partners.caught)  # every catch is theirs to walk with, at the level it was caught
 partners.ON_GROW["critter_catch"] = grown
