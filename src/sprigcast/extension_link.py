@@ -775,6 +775,13 @@ class Link:
 
         workers.run(lambda: self._send(auth, lambda: [("/v1/setup", {"parts": parts}, "POST")]), name="extension-setup")
 
+    def forget_viewer(self, key: str) -> None:
+        """Nothing of theirs counts as sent any more (the helper dropped its rows itself), and nothing is said as gone."""
+        uid = key.removeprefix("twitch:")  # (the helper's name for them)
+        for sent in (self._last_journals, self._last_ranks, self._last_levels, self._last_pond, self._last_quiz,
+                     self._last_partners, self._last_fights, self._names):
+            sent.pop(uid, None)
+
     def resend(self) -> None:
         """Every viewer's row goes again (who the helper gets them for just changed)."""
         self._resend_all()
@@ -1544,6 +1551,11 @@ def look(api) -> None:
             from sprigcast import extension_acts
 
             LINK.tell(extension_acts.kept_all(paid))
+        for act in acts:
+            if act.get("kind") == "forget":  # Delete My Data never waits for the next stream
+                from sprigcast import extension_acts
+
+                extension_acts.forget(act)
         if LINK.sign_off_due(now):
             on, bot = _on_and_bot(found)
             LINK.sign_off(on, {kind: bool(settings.get("monthly_reset", True)) for kind, settings in found.items()},

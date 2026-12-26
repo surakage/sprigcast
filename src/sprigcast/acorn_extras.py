@@ -74,6 +74,16 @@ def forget() -> None:
         CHANGED.clear()
 
 
+def forget_viewer(key: str) -> None:
+    """Their Pouch, stamps and medals go (Delete My Data in the phone app: forget_viewer.py)."""
+    with _LOCK:
+        data = load()
+        had = [data[part].pop(key, None) for part in ("pouch", "names", "thrown", "stamps", "golden", "seen")]
+        CHANGED.discard(key)
+        if any(value is not None for value in had):
+            save()
+
+
 def take_changed(most: int = 100) -> list[str]:
     """Up to `most` viewers whose part changed (taken: put back with mark_all after a call that didn't go)."""
     with _LOCK:

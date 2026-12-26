@@ -215,6 +215,14 @@ def _kept(key: str, name: str, kind: str, item: str, bits: int, part: str = "", 
     return f"Thanks for the {bits} Bits! It's in your Pouch: throw it when Acorn Toss is on."
 
 
+def forget(act: dict) -> None:
+    """Delete My Data, asked in the phone app (the helper checked who they are): this SprigCast's copy goes too."""
+    from sprigcast import forget_viewer
+
+    if act.get("from") == "phone" and (key := phone_viewers.key_of(act.get("user"))):
+        forget_viewer.forget(key)
+
+
 def kept_all(acts: list[dict]) -> dict[str, str]:
     """Paid acts that came while SprigCast isn't live for viewers: each waits in its viewer's Pouch."""
     told = {}
@@ -233,6 +241,10 @@ def handle(acts: list[dict], found: dict[str, dict]) -> dict[str, str]:
     for act in acts:
         uid = str(act.get("user", ""))
         if not phone_viewers.key_of(uid):
+            continue
+        if act.get("kind") == "forget":
+            told.pop(uid, None)
+            forget(act)
             continue
         try:
             text = one(phone_viewers.cleaned(act), found)
