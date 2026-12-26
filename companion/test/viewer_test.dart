@@ -40,10 +40,10 @@ void main() {
     // (critter_battle.stats_at and moves_at gave these)
     for (final (n, level, stats, moves) in [
       (1, 5, [100, 33, 39, 30], ['Scratch', 'Leaf Swipe']),
-      (2, 24, [158, 61, 73, 53], ['Quick Step', 'Root Hold', 'Vine Whip', 'Headbutt']),
-      (5, 33, [156, 96, 64, 60], ['Warm Up', 'Flame Burst', 'Headbutt', 'Smoke Screen']),
+      (2, 24, [158, 61, 73, 53], ['Root Hold', 'Vine Whip', 'Headbutt', 'Fern Ear Fan']),
+      (5, 33, [156, 96, 64, 60], ['Flame Burst', 'Headbutt', 'Deep Breath Bark', 'Smoke Screen']),
       (100, 50, [130, 78, 50, 61], ['Headbutt', 'Smoke Screen', 'Fire Slam', 'Inferno Roar']),
-      (151, 50, [220, 146, 118, 146], ['Headbutt', 'Old Charm', 'Haunt', 'Spirit Storm']),
+      (151, 50, [220, 146, 118, 146], ['Old Charm', 'Haunt', 'Spirit Storm', 'Foxfire Tails']),
     ]) {
       expect(critterGuide.statsAt(n, level), stats, reason: '#$n');
       expect([for (final m in critterGuide.movesAt(n, level)) m.name], moves, reason: '#$n');

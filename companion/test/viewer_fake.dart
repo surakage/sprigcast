@@ -163,7 +163,7 @@ const viewerPartner = {
   'moves': [
     ['Quick Step', 'Plain', 'swift', 0],
     ['Root Hold', 'Moss', 'guard', 0],
-    ['Vine Whip', 'Moss', 'strike', 65],
+    ['Northern Lights Glide', 'Night', 'strike', 80],
     ['Headbutt', 'Plain', 'strike', 60],
   ],
   'learned': [
@@ -171,7 +171,7 @@ const viewerPartner = {
     ['Leaf Swipe', 'Moss', 'strike', 45],
     ['Quick Step', 'Plain', 'swift', 0],
     ['Root Hold', 'Moss', 'guard', 0],
-    ['Vine Whip', 'Moss', 'strike', 65],
+    ['Northern Lights Glide', 'Night', 'strike', 80],
     ['Headbutt', 'Plain', 'strike', 60],
   ],
   'bond': 12,
