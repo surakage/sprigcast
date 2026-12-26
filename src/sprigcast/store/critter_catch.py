@@ -107,7 +107,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 92, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 93, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -115,7 +115,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 92, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "!catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+          "new": "Basket bag and shop: a starter comes with 10 Baskets, typed throws use them, and !baskets buys more with Chat Bot Points. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
                  "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
@@ -169,6 +169,89 @@ NEXT_IN = " The next one comes in about {minutes} min."
 HOW_HERE = "{name}, here Baskets are thrown with the \"{title}\" channel points reward.{send}"
 SEND_HINT = " Type {command} send to send your partner in first: a worn-down critter is easier to catch."
 MISS_HINT = " Type {command} send and your partner wears it down first."
+# The Basket bag and shop (user 2026-12-26 "create a shop for baskets, when you pick a starter you start off with a set
+# amount of starter baskets afterwards you got to buy with points or bits to get more"): a typed throw uses a Basket
+# from the viewer's bag (their Pouch, acorn_extras: one small number per kind, nothing kept in memory here). Channel
+# point, Kick and Bits Baskets are paid for as they're thrown, so those never touch the bag. Only where Chat Bot
+# Points count: without points nobody could buy, so there a typed throw stays free.
+STARTER_BASKETS = 10
+SHOP = {"jar": 50, "honey": 150, "moon": 400}  # Chat Bot Points for one
+SHOP_WORD = "baskets"
+BAG_ITEM, BAG_GIVEN = "bag-{jar}", "bag-given"
+BUY_MOST = 25  # in one go
+BAG_GIFT = "{name} got {count} starter Baskets! "
+BAG = "{name}'s Baskets: {have}. Type !{word} shop for prices."
+BAG_SHOP = "Basket shop: {prices}. {name} has {points} points. Type !{word} buy honey 2."
+BAG_BOUGHT = "{name} bought {count} {jar} for {cost} points. In the bag: {have}."
+BAG_SHORT = "{name}, {count} {jar} costs {cost} points and you have {points}."
+BAG_OUT = "{name}, you're out of Baskets. Type !{word} shop to buy more with your points."
+BAG_NONE = "{name}, you have no {jar} in your bag. {have}"
+BAG_NEED_STARTER = "{name}, pick your starter critter first (!starter) and you get {count} Baskets to start."
+JAR_WORDS = {"basket": "jar", "plain": "jar", "jar": "jar", "honey": "honey", "moon": "moon"}
+
+
+def shop_open(settings: dict[str, Any], key: str) -> bool:
+    """The bag counts for this viewer: the switch is on and Chat Bot Points count in their chat."""
+    if not settings.get("basket_bag", True) or key.startswith("test:"):
+        return False
+    try:
+        from sprigcast import chat_bot
+
+        points = chat_bot.load()["points"]
+        return bool(points["enabled"]) and key.split(":", 1)[0] in points["places"]
+    except Exception:  # noqa: BLE001 (no chat bot yet: throws stay free)
+        return False
+
+
+def bag(key: str, name: str = "") -> tuple[dict[str, int], bool]:
+    """Their Baskets by kind, and whether the starter Baskets were just handed over (once, with a partner)."""
+    from sprigcast import acorn_extras
+
+    mine = acorn_extras.pouch(key)
+    gift = False
+    if not mine.get(BAG_GIVEN) and partners.PARTNERS.partner(key) is not None:
+        acorn_extras.pouch_add(key, BAG_GIVEN, 1, name)
+        acorn_extras.pouch_add(key, BAG_ITEM.format(jar="jar"), STARTER_BASKETS, name)
+        mine, gift = acorn_extras.pouch(key), True
+    return {jar: mine.get(BAG_ITEM.format(jar=jar), 0) for jar in JARS}, gift
+
+
+def _bag_words(have: dict[str, int]) -> str:
+    return ", ".join(f"{n} {JARS[jar][0]}" for jar, n in have.items() if n) or "none"
+
+
+def shop_command(words: list[str], name: str, key: str, settings: dict[str, Any]) -> str:
+    """!baskets (the bag), !baskets shop, !baskets buy <kind> [how many]: the line for chat."""
+    from sprigcast import acorn_extras, chat_bot
+
+    if partners.PARTNERS.partner(key) is None:
+        return community.words(BAG_NEED_STARTER, name=name, count=STARTER_BASKETS)
+    have, gift = bag(key, name)
+    lead = community.words(BAG_GIFT, name=name, count=STARTER_BASKETS) if gift else ""
+    sub = words[0].lower() if words else ""
+    if sub in ("shop", "prices", "store"):
+        return lead + community.words(BAG_SHOP, name=name, word=SHOP_WORD, points=chat_bot.points_of(key),
+                                      prices=", ".join(f"{JARS[jar][0]} {cost}" for jar, cost in SHOP.items()))
+    if sub == "buy":
+        jar = JAR_WORDS.get(words[1].lower() if len(words) > 1 else "basket", "")
+        if not jar:
+            return lead + community.words(BAG_SHOP, name=name, word=SHOP_WORD, points=chat_bot.points_of(key),
+                                          prices=", ".join(f"{JARS[j][0]} {cost}" for j, cost in SHOP.items()))
+        try:
+            count = max(1, min(BUY_MOST, int(words[2]))) if len(words) > 2 else 1
+        except ValueError:
+            count = 1
+        cost = SHOP[jar] * count
+        if not chat_bot.spend(key, cost):
+            return lead + community.words(BAG_SHORT, name=name, count=count, jar=JARS[jar][0], cost=cost,
+                                          points=chat_bot.points_of(key))
+        chat_bot.save_points()
+        acorn_extras.pouch_add(key, BAG_ITEM.format(jar=jar), count, name)
+        return lead + community.words(BAG_BOUGHT, name=name, count=count, jar=JARS[jar][0], cost=cost,
+                                      have=_bag_words(bag(key, name)[0]))
+    return lead + community.words(BAG, name=name, have=_bag_words(have), word=SHOP_WORD)
+
+
 AGAIN_XP = " Their {partner} learned from it: +{xp} XP."
 SENT_FIRST = " Type {command} again to throw your Basket!"
 HINT_EVERY_S = 60.0  # the same viewer is told how (or that none is about) once in this long
@@ -1226,6 +1309,11 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
         if line:
             say(line)
         return "starter" if line else ""
+    if words and words[0].lower() == "!" + SHOP_WORD and word != "!" + SHOP_WORD:  # the Basket bag and shop
+        if not STATE.live or not shop_open(settings, key):
+            return ""
+        say(shop_command(words[1:], name, key, settings))
+        return "shop"
     if not words or words[0].lower() != word:
         return ""
     sub = words[1].lower() if len(words) > 1 else ""
@@ -1286,7 +1374,32 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
             _say_later(settings, now + HELP_HIT_S, text + community.words(SENT_FIRST, command=word),
                        key.partition(":")[0] or "twitch")
             return result
-    return throw(settings, key, name, "jar", now, paid=False)
+    if not shop_open(settings, key) or no_starter(key):
+        return throw(settings, key, name, "jar", now, paid=False)
+    # a Basket from their bag: the kind they named (!catch honey), else the plain one, else the best they have
+    from sprigcast import acorn_extras
+
+    have, gift = bag(key, name)
+    if gift:
+        say(community.words(BAG_GIFT, name=name, count=STARTER_BASKETS).strip())
+    wanted = JAR_WORDS.get(sub, "")
+    if wanted and not have[wanted]:
+        say(community.words(BAG_NONE, name=name, jar=JARS[wanted][0],
+                            have=community.words(BAG, name=name, have=_bag_words(have), word=SHOP_WORD)))
+        return "no baskets"
+    jar = wanted or next((j for j in JARS if have[j]), "")
+    if not jar:
+        if _hint_due("bag:" + key, now):
+            say(community.words(BAG_OUT, name=name, word=SHOP_WORD))
+        return "no baskets"
+
+    def used(result: str) -> None:  # only a Basket that was really thrown leaves the bag
+        if result in ("caught", "missed", "fled"):
+            acorn_extras.pouch_take(key, BAG_ITEM.format(jar=jar))
+
+    result = throw(settings, key, name, jar, now, paid=False, after=used)
+    used(result)
+    return result
 
 
 
@@ -2764,7 +2877,7 @@ class CritterCatchSource(Source):
                 "honey_title": "Throw a Honey Basket", "moon_title": "Throw a Moon Basket", "wait_min": 6, "wait_max": 12,
                 "first_catch_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
                 "common_share": 55, "uncommon_share": 30, "rare_share": 12, "guardian_share": 3,
-                "guardians_per_month": 3, "monthly_reset": True, "chat_replies": True, "journal_entry": True, "catch_again": False, "tell_misses": True, "partner_help": True, "say_helps": False,
+                "guardians_per_month": 3, "monthly_reset": True, "chat_replies": True, "journal_entry": True, "catch_again": False, "tell_misses": True, "basket_bag": True, "partner_help": True, "say_helps": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#8fd46b", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": "",
                 "spawn_sound": True, "sound_level": 80, "look": "critter", "on_screen": on_screen.STAY}
@@ -2782,7 +2895,7 @@ class CritterCatchSource(Source):
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("On Screen", ("on_screen", "look")),
-        ("Catching", ("command", "chat_throws", "twitch_typed", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
+        ("Catching", ("command", "chat_throws", "twitch_typed", "basket_bag", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
                       "first_catch_only", "catch_again", "partner_help", "chat_points", "rarer_pays_more", "milestones")),
         # (user 2026-12-08: plugins never make their own rewards) each basket is a reward picked from Tools > Rewards;
         # their old name and cost boxes sat in the last tab (Sound) as leftovers (Dew's sweep 48)
@@ -2798,7 +2911,7 @@ class CritterCatchSource(Source):
     # (user 2026-12-22 "simplify ... easy to setup", Petal's step pages) the everyday settings as steps; the odds,
     # shares and caps (fine as they are for most streams) wait under More
     steps = (("Put It On Screen", ("on_screen", "look")),
-             ("How Viewers Catch", ("command", "chat_throws", "twitch_typed", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
+             ("How Viewers Catch", ("command", "chat_throws", "twitch_typed", "basket_bag", "extension_button", "extension_bits", "extension_jar", "chat_cooldown",
                                     "first_catch_only",
                                     "catch_again", "partner_help", "chat_points", "rarer_pays_more", "milestones")),
              ("Channel Point Baskets", ("jar_rewards", "jar_reward_id", "honey_reward_id", "moon_reward_id",
@@ -2810,7 +2923,7 @@ class CritterCatchSource(Source):
     reward_picks = {**{f"{jar}_reward_id": ("twitch", lambda jar=jar: REWARDS.get(jar)) for jar in JARS},
                     **{f"kick_{jar}_reward_id": ("kick", lambda jar=jar: KICK_REWARDS.get(jar)) for jar in JARS}}
     form_hides = ("jar_cost", "honey_cost", "moon_cost", "jar_title", "honey_title", "moon_title")
-    labels = {"partner_help": "Partners Help Catch", "say_helps": "Say Partner Moves In Chat",
+    labels = {"partner_help": "Partners Help Catch", "basket_bag": "Basket Bag and Shop", "say_helps": "Say Partner Moves In Chat",
               "chat_points": "Chat Bot Points", "rarer_pays_more": "Rarer Critters Pay More",
               "milestones": "Field Journal Titles", "migrations": "Migrations", "migration_odds": "A Migration About 1 In",
               "seasonal": "Seasonal Critters", "recap_chat": "Recap In Chat", "chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too",

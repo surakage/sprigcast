@@ -62,6 +62,7 @@ def cc(tmp_path, monkeypatch):
     module._SETTINGS.update(module.CritterCatchSource.defaults)
     module._SETTINGS["migrations"] = False  # (a random Migration would change the waits; its own test turns it on)
     module._SETTINGS["levels"] = False  # (a rolled level would change the lines and the odds; its own tests turn it on)
+    module._SETTINGS["basket_bag"] = False  # (typed throws are free in the older tests; the bag has its own)
     module._SETTINGS["tell_misses"] = False  # (a miss is said by default; the older tests count the other lines)
     module._SEEN[:] = [-1, None]
     FEED.clear()
@@ -1637,3 +1638,46 @@ def test_catching_one_you_have_teaches_your_partner_and_chat_says_so(cc, monkeyp
     assert lines[0] == ("Fern caught Moplet again with a Basket! It's already in their Field Journal (1 of 151). "
                         "Their Cinderpup learned from it: +14 XP.")
     assert lines[-1] == "Fern's Cinderpup reached Lv 13!"
+
+
+def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
+    """(user 2026-12-26 "create a shop for baskets, when you pick a starter you start off with a set amount of starter
+    baskets afterwards you got to buy with points or bits to get more") A typed throw uses a Basket from the bag;
+    the starter comes with ten; !baskets shows them and buys more with Chat Bot Points."""
+    from sprigcast import acorn_extras, chat_bot, partners
+
+    s = cc._SETTINGS
+    s["basket_bag"], s["partner_help"], s["first_catch_only"] = True, False, False
+    monkeypatch.setattr(acorn_extras, "_file", lambda: tmp_path / "extras.json")
+    acorn_extras.forget()
+    monkeypatch.setattr(cc, "shop_open", lambda settings, key: bool(settings.get("basket_bag", True)))
+    monkeypatch.setattr(cc, "no_starter", lambda key: False)
+    monkeypatch.setattr(partners.PARTNERS, "partner", lambda key: (4, False, 12))
+    points = {"youtube:1": 420}
+    monkeypatch.setattr(chat_bot, "points_of", lambda key: points.get(key, 0))
+    monkeypatch.setattr(chat_bot, "spend", lambda key, cost: points.get(key, 0) >= cost
+                        and not points.__setitem__(key, points[key] - cost))
+    monkeypatch.setattr(chat_bot, "save_points", lambda: None)
+    cc.STATE.live = True
+    assert cc.shop_command([], "Fern", "youtube:1", s) == (
+        "Fern got 10 starter Baskets! Fern's Baskets: 10 Basket. Type !baskets shop for prices.")
+    assert cc.shop_command(["shop"], "Fern", "youtube:1", s) == (
+        "Basket shop: Basket 50, Honey Basket 150, Moon Basket 400. Fern has 420 points. Type !baskets buy honey 2.")
+    assert cc.shop_command(["buy", "honey", "2"], "Fern", "youtube:1", s) == (
+        "Fern bought 2 Honey Basket for 300 points. In the bag: 10 Basket, 2 Honey Basket.")
+    assert cc.shop_command(["buy", "moon"], "Fern", "youtube:1", s) == (
+        "Fern, 1 Moon Basket costs 400 points and you have 120.")
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    assert cc.command("!catch honey", "Fern", "youtube:1", False, s, 1.0) in ("caught", "missed", "fled")
+    assert cc.bag("youtube:1")[0] == {"jar": 10, "honey": 1, "moon": 0}  # the one thrown left the bag
+    assert cc.command("!catch moon", "Fern", "youtube:1", False, s, 2.0) == "no baskets"
+    assert cc.command("!catch", "Fern", "youtube:1", False, s, 3.0) == "cooldown"  # not thrown: not used
+    assert cc.bag("youtube:1")[0]["jar"] == 10
+    for item in ("jar", "honey"):
+        while acorn_extras.pouch_take("youtube:1", cc.BAG_ITEM.format(jar=item)):
+            pass
+    assert cc.command("!catch", "Fern", "youtube:1", False, s, 60.0) == "no baskets"
+    assert cc.bag("youtube:1")[0] == {"jar": 0, "honey": 0, "moon": 0}  # the starter Baskets come once
+    s["basket_bag"] = False
+    assert cc.command("!catch", "Fern", "youtube:1", False, s, 100.0) != "no baskets"  # switch off: free as before
+    acorn_extras.forget()
