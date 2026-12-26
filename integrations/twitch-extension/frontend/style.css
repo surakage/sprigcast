@@ -372,8 +372,11 @@ button:not(.snippet) { overflow-wrap: normal; }  /* a Home block is a button too
 .primary { flex: none; }
 
 /* more below: the bottom of the page fades out, so a row is never sliced flat by the window's edge */
-#view.more-down { -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 36px), transparent);
-  mask-image: linear-gradient(180deg, #000 calc(100% - 36px), transparent); }
+#view { --fade-up: 0px; --fade-down: 0px; }
+#view.more-up { --fade-up: 16px; }
+#view.more-down { --fade-down: 36px; }
+#view.more-up, #view.more-down { -webkit-mask-image: linear-gradient(180deg, transparent, #000 var(--fade-up), #000 calc(100% - var(--fade-down)), transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 var(--fade-up), #000 calc(100% - var(--fade-down)), transparent); }
 
 /* a short video (a small or embedded player): the panel takes the height from the top edge down to just above
    Twitch's own controls, and the Critters button steps to its left, so the panel isn't squeezed above the button */
@@ -762,7 +765,7 @@ body.light .throw-cell[aria-pressed="true"] { border-color: #1b2a22; }
 .throw-more b { font-weight: 900; color: var(--bright); line-height: 1.2; overflow-wrap: anywhere; }
 .throw-more small { font-size: 11.5px; }
 .throw-dock > .primary, .throw-dock > .bits-button { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 2px 8px; width: 100%; margin: 0; padding: 9px 8px; font-size: 15px; }
-#view.more-down:has(.throw-dock) { -webkit-mask-image: none; mask-image: none; }
+#view:has(.throw-dock) { --fade-down: 0px; }
 .throw-dock > p { margin: 0; text-align: center; }
 .throw-dock .mark::before { content: "◆ "; font-size: 11px; }
 .throw-dock .bits-button .bits { background: none; border: 0; padding: 0; font-size: 15px; }
@@ -804,3 +807,4 @@ ul.throw-grid.team { padding: 10px 10px 8px; }
 .throw-count.team-place { background: var(--bright); color: var(--bg, #14201b); border-color: var(--bright); }
 .throw-dock .dock-buttons .quiet-pill { flex: none; margin: 0; }
 .throw-dock .dock-buttons .quiet-pill + .primary { flex: 1; }
+ul.throw-grid.team .throw-cell { padding-top: 22px; }

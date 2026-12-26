@@ -2640,8 +2640,11 @@ function draw() {
 // A row of tabs wider than the window slides: fade the edge that has more, and keep the picked one in view
 function fitTabs() {
   const view = $("view");
-  const down = () => view.classList.toggle("more-down", !view.querySelector(".bingo-go")
-    && view.scrollTop + view.clientHeight < view.scrollHeight - 2);  // not over Bingo's own bottom bar
+  const down = () => {
+    view.classList.toggle("more-down", !view.querySelector(".bingo-go")
+      && view.scrollTop + view.clientHeight < view.scrollHeight - 2);  // not over Bingo's own bottom bar
+    view.classList.toggle("more-up", view.scrollTop > 2);  // (Petal) rows fade under the header too, never a hard cut
+  };
   if (!view.dataset.watched) {
     view.dataset.watched = "1";
     view.addEventListener("scroll", down, { passive: true });
