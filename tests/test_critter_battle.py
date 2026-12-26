@@ -66,16 +66,13 @@ def test_a_critter_picks_a_sensible_move_for_itself():
     assert cb.pick([], "Ember", "Moss") == ""
 
 
-def test_a_strong_move_has_few_uses_and_they_come_back_with_time():
+def test_a_strong_move_has_few_uses():
     moves = cb.moves()
     for name, move in moves.items():
         assert 5 <= cb.uses(name) <= 30, name
     strikes = sorted((m for m in moves.values() if m["kind"] == "strike"), key=lambda m: m["power"])
     assert [m["uses"] for m in strikes] == sorted((m["uses"] for m in strikes), reverse=True)  # stronger: never more
     assert cb.uses("Tackle") == 30 and cb.uses("Ancient Grove") == 5 and cb.uses("No Such Move") == 0
-    assert cb.uses_left("Ancient Grove", 5) == 0 and cb.uses_left("Ancient Grove", 2) == 3
-    assert cb.uses_left("Ancient Grove", 5, cb.USE_BACK_S * 2) == 2  # one back every USE_BACK_S
-    assert cb.uses_left("Ancient Grove", 1, cb.USE_BACK_S * 100) == 5  # never more than it has
 
 
 def test_an_effect_comes_from_a_strong_strike_of_its_type_and_is_shaken_off():

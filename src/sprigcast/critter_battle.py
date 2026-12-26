@@ -22,8 +22,6 @@ LUCK = 0.35  # a hit lands this much harder or softer at most
 LUCKY_ODDS, LUCKY_TIMES = 1 / 6, 1.75  # a lucky hit: how often, and how much harder
 POWER_CURVE = 0.3  # how much Power over Guard counts
 
-USE_BACK_S = 600.0  # one use of a move comes back by itself this often (an item brings them all back at once)
-
 _MOVES: dict[str, dict[str, Any]] = {}
 _EFFECTS: dict[str, dict[str, Any]] = {}
 _SHAKE = [0.005, 0.75]  # effects.json: more shake-off odds per point of bond, and the most
@@ -53,16 +51,10 @@ def moves() -> dict[str, dict[str, Any]]:
 
 def uses(move: str) -> int:
     """How many times a move can be used before it must rest (user 2026-12-26: "Each moves as a set number depending
-    on the move and how strong it is"). A move nobody knows: 0."""
+    on the move and how strong it is"). A move nobody knows: 0. Who has used what, and uses coming back with time or
+    an item, is critter_items' (it keeps them per viewer)."""
     _read()
     return int((_MOVES.get(move) or {}).get("uses", 0))
-
-
-def uses_left(move: str, used: int, since_s: float = 0.0) -> int:
-    """Uses it still has: `used` so far, with one back for every USE_BACK_S since the last one was used ("also heals
-    over time"). The game keeps `used` and the time; an item sets `used` to 0."""
-    back = int(max(0.0, since_s) // USE_BACK_S)
-    return max(0, min(uses(move), uses(move) - max(0, int(used)) + back))
 
 
 def effects() -> dict[str, dict[str, Any]]:
