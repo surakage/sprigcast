@@ -456,7 +456,8 @@ struct sc_engine {
     TransitionCfg transitions[SC_ENGINE_CANVASES];
     Output outputs[SC_ENGINE_CANVASES][SC_ENGINE_OUTPUTS];
     std::unordered_map<uint64_t, Pic> uploads;                  // the newest picture per source, not yet sent
-    std::unordered_map<uint64_t, std::vector<uint8_t>> spare;   // buffers to reuse for the next picture
+    std::unordered_map<uint64_t, Pic> spare;  // buffers to reuse for the next picture; `how` set: the picture shown
+    std::unordered_map<uint64_t, Rest> rests;  // sources off screen that keep their picture (sc_engine_source_rest)
     std::set<uint64_t> forgets;
     std::unordered_map<uint64_t, std::shared_ptr<void>> medias;  // sources shown straight from a media player
     // A media source laid out at another size than its player's picture (sc_engine_source_media_size): one camera
@@ -1412,6 +1413,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
     // a source let go): a canvas showing none of it keeps the picture it has (see the canvases below).
     std::unordered_set<uint64_t> changed;
     bool all_changed = false;
+    std::vector<uint64_t> rested;  // off screen long enough: their pictures leave the card
     at(e, "taking what Python sent");
     {
         std::lock_guard<std::mutex> lock(e.state);
@@ -1438,6 +1440,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
                 outputs[i][o] = OutputWant{out.width, out.height, out.scale, out.serial, out.share, out.link};
             }
         }
+        rested = rested_long(e, now);  // (before the pictures just sent are taken: one of those ends a rest)
         uploads.swap(e.uploads);
         draws.swap(e.draws);
         forgets.swap(e.forgets);
@@ -1460,6 +1463,11 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         e.kept_sources.erase(id);
         e.kept_draws.erase(id);
         check(sc_source_forget(e.dev, id));
+    }
+    for (uint64_t id : rested) {
+        at_source(e, "letting a resting source's picture go", id);
+        check(sc_source_forget(e.dev, id));
+        changed.insert(id);
     }
     take_videos(e, medias, visuals, media_sizes, snapshot, now, changed);
     // Browser pages (another process's shared memory): the newest picture, copied onto the card from there.
@@ -1635,7 +1643,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
                                                        run.frames, want.serial});
         }
     }
-    std::vector<std::pair<uint64_t, std::vector<uint8_t>>> used;
+    std::vector<std::pair<uint64_t, Pic>> used;
     take_pictures(e, uploads, draws, looks, masks, now, changed, used);
     for (auto &[id, shader] : shaders) {
         if (shader.code.empty()) {
@@ -1764,8 +1772,8 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         auto found = e.capture_states.find(id);
         if (found != e.capture_states.end() && found->second.serial == news.serial) found->second = news;
     }
-    for (auto &[id, buffer] : used) {
-        if (!e.uploads.count(id) && !e.forgets.count(id)) e.spare[id] = std::move(buffer);
+    for (auto &[id, pic] : used) {
+        if (!e.uploads.count(id) && !e.forgets.count(id) && !e.rests.count(id)) e.spare[id] = std::move(pic);
     }
 }
 
@@ -2080,7 +2088,7 @@ SC_API int sc_engine_source_upload(sc_engine *engine, uint64_t id, const uint8_t
             std::lock_guard<std::mutex> lock(engine->state);
             auto found = engine->spare.find(id);
             if (found != engine->spare.end()) {
-                buffer.swap(found->second);
+                buffer.swap(found->second.data);
                 engine->spare.erase(found);
             }
         }
@@ -2092,10 +2100,11 @@ SC_API int sc_engine_source_upload(sc_engine *engine, uint64_t id, const uint8_t
         Pic &pic = engine->uploads[id];
         std::swap(pic.data, buffer);
         pic.packed.swap(packed);
-        if (buffer.capacity()) engine->spare[id] = std::move(buffer);  // a picture the frame thread never took
+        if (buffer.capacity()) engine->spare[id] = only_bytes(std::move(buffer));  // one the frame thread never took
         pic.how = *how;
         pic.keep = (flags & SC_UPLOAD_KEEP) != 0;
         engine->forgets.erase(id);
+        engine->rests.erase(id);
         engine->draws.erase(id);  // a picture newer than a list sent before it
         return SC_OK;
     });
@@ -2106,6 +2115,7 @@ SC_API int sc_engine_source_forget(sc_engine *engine, uint64_t id) {
         std::lock_guard<std::mutex> lock(engine->state);
         engine->uploads.erase(id);
         engine->spare.erase(id);
+        engine->rests.erase(id);
         engine->medias.erase(id);
         engine->media_sizes.erase(id);
         engine->visuals.erase(id);
@@ -2306,13 +2316,18 @@ SC_API int sc_engine_memory_note(sc_engine *engine, char *out, int size) {
         }
         uint64_t kept = 0;
         for (auto &[id, pic] : engine->kept_sources) kept += pic.held();
+        uint64_t resting = 0;
+        {
+            std::lock_guard<std::mutex> lock(engine->state);
+            for (auto &[id, rest] : engine->rests) resting += rest.pic.held();
+        }
         constexpr double MB = 1024.0 * 1024.0;
         std::snprintf(out, static_cast<size_t>(size),
                       "%zu sources %.0f MB on the card (%llu of 8 MB or more), staging %.0f MB in memory for %zu; "
                       "sprigs %.0f MB; drawn lists %.0f MB; browser pages open %zu (%.0f MB shared); kept for a "
-                      "rebuild %.0f MB",
+                      "rebuild %.0f MB, for plugins off screen %.0f MB",
                       sources, card / MB, static_cast<unsigned long long>(big), staging / MB, stagers, parts / MB,
-                      drawn / MB, pages, page_bytes / MB, kept / MB);
+                      drawn / MB, pages, page_bytes / MB, kept / MB, resting / MB);
         return SC_OK;
     });
 }

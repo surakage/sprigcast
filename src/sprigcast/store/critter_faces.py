@@ -74,6 +74,7 @@ import math
 import random
 import threading
 import time
+import weakref
 from pathlib import Path
 from typing import Any
 
@@ -95,10 +96,12 @@ PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 71, "adds":
           "needs": ("A webcam", "SprigCast's new engine",
                     "Channel points or the Chat Bot's Leaves for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
-          "new": "New: Critter Faces, with a gallery to pick from, beauty looks, and chat and channel point picks."}
+          "new": "The filter sits on your face on a vertical canvas too, goes when you leave, and fruit no longer shows a shadow copy."}
 
 KIND = "critter_faces"
 W, H = 1920, 1080
+TALL_W, TALL_H = 1080, 1920  # a vertical canvas's own twin (tall_twin): the camera sits elsewhere there
+_LEADERS: weakref.WeakValueDictionary = weakref.WeakValueDictionary()  # source id -> its leaf (twins follow it)
 GALLERY = (
     ("Critters", (("sloth", "Sloth Face"), ("bunny", "Bunny"), ("bear", "Bear Cub"), ("fox", "Fox"), ("cat", "Kitty"),
                   ("lion", "Lion"))),
@@ -136,8 +139,16 @@ REACTIONS = tuple(key for key, _ in dict(GALLERY)["Reactions"])  # they need the
 FRUIT = tuple(key for title in ("Fruit", "Characters") for key, _ in dict(GALLERY)[title])
 DEEP = {"bunny", *MAKEUP}  # what sits on bare skin: a copy in colours that show on deep skin ("<name>@deep")
 DEEP_BELOW = 0.5          # the finder's "skin" (cheek lightness) below this takes the cream lines
-HOLD_S, FADE_S = 0.5, 0.4  # a lost face: the filter stays put, then fades
+HOLD_S, FADE_S = 0.15, 0.2  # a lost face: the filter stays for a look the finder missed, then fades. Short: the finder
+# hands out only faces it sees now, so one that stops coming is gone (the user, 2026-12-25: "leaves a ghost ... a mirage")
 MOST_FACES = 2
+# Following a face: how much each look is steadied (One Euro: slowest cut-off in Hz, how much faster it lets go as
+# the face speeds up, the speed's own cut-off), and how far the face is led on by its speed: this share of the time
+# since the camera saw it, at most LEAD_MOST seconds
+STEADY = (3.0, 0.08, 2.5)
+LEAD, LEAD_MOST = 0.8, 0.1
+TURN_MOST = {"banana": 20, "carrot": 35}  # degrees a fruit turns at most, where it has no room for a face further round
+FRUIT_SWAP_S = 0.09  # a fruit's next turn or nod comes in over the one shown, this fast
 MODS = {"moderator", "broadcaster", "owner"}
 
 ART = Path(__file__).parent / "assets" / "critter_faces"
@@ -370,12 +381,16 @@ class Look:
     its mesh when there is one, how open the mouth is, blinks, and how light the skin is."""
 
     def __init__(self):
-        self.points = OneEuro()
-        self.mesh_f = OneEuro()
+        self.points = OneEuro(*STEADY)
+        self.mesh_f = OneEuro(*STEADY)
         self.mesh: np.ndarray | None = None
         self.v: dict[str, Any] = {}
         self.seen = float("-inf")
+        self.fruit: tuple | None = None  # the fruit picture shown: (fruit, nod, turn, file, the file before, since)
         self.started = 0.0
+        self.when = 0.0  # when the face last taken was seen by the camera (its "time"), and when it reached here
+        self.looked = 0.0
+        self.plain: tuple = (1.0, np.zeros(2))  # without a mesh: the head's width and how far back its middle is
         self.blink_at = float("-inf")
         self.roll_speed = 0.0
         self.ear_lag = 0.0
@@ -384,13 +399,25 @@ class Look:
         self.bow = 0.0  # degrees, the head bent forward
 
     def follow(self, face: dict, now: float, w: int, h: int) -> None:
+        """Take a face from the finder. Called every frame; the finder looks 10 to 30 times a second, so the same face
+        comes several times. Each look is steadied once, and between looks (and to make up for the time the finder
+        took) the face is led on by its own speed, so the filter doesn't trail a moving head (the user on a real
+        webcam, 2026-12-25: "the filters do not sit on my face right like it struggles to align")."""
         fresh = not self.v or now - self.seen > HOLD_S + FADE_S
         if fresh:
-            self.points, self.mesh_f, self.started = OneEuro(), OneEuro(), now
+            self.points, self.mesh_f, self.started = OneEuro(*STEADY), OneEuro(*STEADY), now
+        new = fresh or face is not self.face
         self.face = face
         mesh = face.get("mesh")
-        if mesh and len(mesh) == 468:
-            m = self.mesh_f(np.array([(p[0] * w, p[1] * h, p[2] * w) for p in mesh], np.float32), now)
+        meshed = bool(mesh) and len(mesh) == 468
+        if new:
+            stamp = face.get("time")
+            self.when = float(stamp) if isinstance(stamp, (int, float)) and 0 <= now - stamp < 0.5 else now
+            if meshed:
+                self.mesh_f(np.array([(p[0] * w, p[1] * h, p[2] * w) for p in mesh], np.float32), self.when)
+        lead = max(0.0, min(LEAD_MOST, now - self.when)) * LEAD
+        if meshed:
+            m = self.mesh_f.x + self.mesh_f.dx * lead
             self.mesh = m
             eyes = np.array([m[list(LEFT_EYE), :2].mean(0), m[list(RIGHT_EYE), :2].mean(0)])
             top, chin = m[TOP, :2], m[CHIN, :2]
@@ -414,22 +441,26 @@ class Look:
             flat = np.array([math.cos(level), math.sin(level)])
             aside = flat * float(((a + b)[:2] / 2 - top) @ flat) / max(1.0, broad)
             back = aside + rise * float((-ahead[:2] - rise * math.sin(math.radians(LEVEL))) @ rise) * 0.35
+            flat = np.concatenate([eyes.ravel(), top, chin, mouth, [width]])  # (steadied already, as the mesh)
         else:
             self.mesh = None
-            raw = [face["eyes"][0], face["eyes"][1], face.get("top"), face.get("chin"), face.get("mouth")]
-            (lx, ly), (rx, ry) = raw[0], raw[1]
-            gap = math.hypot((rx - lx) * w, (ry - ly) * h)
-            mid = np.array([(lx + rx) / 2 * w, (ly + ry) / 2 * h])
-            up0 = np.array([(ry - ly) * h, -(rx - lx) * w]) / max(1e-6, gap)  # 90° from the eye line
-            top = np.array(raw[2]) * (w, h) if raw[2] else mid + up0 * gap * 0.95
-            chin = np.array(raw[3]) * (w, h) if raw[3] else mid - up0 * gap * 1.75
-            mouth = np.array(raw[4]) * (w, h) if raw[4] else mid - up0 * gap * 0.95
-            eyes = np.array([[lx * w, ly * h], [rx * w, ry * h]])
-            yaw = math.radians(max(-60.0, min(60.0, float(face.get("yaw", 0.0)))))
-            width = float(np.linalg.norm(top - chin)) * 0.82 * max(0.5, math.cos(yaw))
-            broad = float(np.linalg.norm(top - chin)) * 0.82
-            level, back = None, np.array([-math.sin(yaw) * 0.3, 0.0])
-        flat = self.points(np.concatenate([eyes.ravel(), top, chin, mouth, [width]]), now)
+            if new:
+                raw = [face["eyes"][0], face["eyes"][1], face.get("top"), face.get("chin"), face.get("mouth")]
+                (lx, ly), (rx, ry) = raw[0], raw[1]
+                gap = math.hypot((rx - lx) * w, (ry - ly) * h)
+                mid = np.array([(lx + rx) / 2 * w, (ly + ry) / 2 * h])
+                up0 = np.array([(ry - ly) * h, -(rx - lx) * w]) / max(1e-6, gap)  # 90° from the eye line
+                top = np.array(raw[2]) * (w, h) if raw[2] else mid + up0 * gap * 0.95
+                chin = np.array(raw[3]) * (w, h) if raw[3] else mid - up0 * gap * 1.75
+                mouth = np.array(raw[4]) * (w, h) if raw[4] else mid - up0 * gap * 0.95
+                eyes = np.array([[lx * w, ly * h], [rx * w, ry * h]])
+                yaw = math.radians(max(-60.0, min(60.0, float(face.get("yaw", 0.0)))))
+                width = float(np.linalg.norm(top - chin)) * 0.82 * max(0.5, math.cos(yaw))
+                self.plain = (float(np.linalg.norm(top - chin)) * 0.82, np.array([-math.sin(yaw) * 0.3, 0.0]))
+                self.points(np.concatenate([eyes.ravel(), top, chin, mouth, [width]]), self.when)
+            broad, back = self.plain
+            level = None
+            flat = self.points.x + self.points.dx * lead
         eyes, top, chin, mouth, width = flat[:4].reshape(2, 2), flat[4:6], flat[6:8], flat[8:10], float(flat[10])
         up = top - chin
         tall = float(np.linalg.norm(up)) or 1.0
@@ -440,11 +471,13 @@ class Look:
         roll = math.atan2(right[1], right[0])
         if level is None:
             level = roll
-        elif self.v:  # steadied like the rest
-            level = self.v["level"] + (level - self.v["level"]) * 0.5
-            back = self.v["back"] + (back - self.v["back"]) * 0.5
-        if self.v:
-            self.roll_speed = (roll - self.v["roll"]) / max(1e-3, now - self.seen)
+        elif self.v:  # steadied like the rest, once a look
+            level = self.v["level"] + (level - self.v["level"]) * (0.5 if new else 0.0)
+            back = self.v["back"] + (back - self.v["back"]) * (0.5 if new else 0.0)
+        if self.v and new:
+            self.roll_speed = (roll - self.v["roll"]) / max(1e-3, now - self.looked)
+        if new:
+            self.looked = now
         eo = face.get("eye_open") or (1.0, 1.0)
         if min(eo) < 0.3 and now - self.blink_at > 0.6:
             self.blink_at = now
@@ -452,9 +485,9 @@ class Look:
         self.v = {"top": top, "chin": chin, "up": up, "right": right, "tall": tall, "wide": width, "eyes": eyes,
                   "mid": eyes.mean(0), "gap": float(np.linalg.norm(eyes[1] - eyes[0])), "mouth": mouth,
                   "roll": roll, "turn": max(0.55, min(1.0, width / (tall * 0.82))),
-                  "open": old_open + (float(face.get("mouth_open", 0.0)) - old_open) * 0.7,
+                  "open": old_open + (float(face.get("mouth_open", 0.0)) - old_open) * (0.7 if new else 0.0),
                   "skin": float(face.get("skin", 0.6)), "level": level, "back": back,
-                  "broad": broad if not self.v else self.v["broad"] + (broad - self.v["broad"]) * 0.3}
+                  "broad": broad if not self.v else self.v["broad"] + (broad - self.v["broad"]) * (0.3 if new else 0.0)}
         self.seen = now
 
     def fade(self, now: float) -> float:
@@ -589,7 +622,7 @@ def draw_filter(d, name: str, look: Look, now: float, size: float = 1.0, extras:
         _paint(d, name, look)
         _prop(d, name, look, size, info)  # (the Lion's mane, round its painted face)
     elif kind == "fruit":
-        _fruit(d, name, look, t if extras else 0.0, size, info, preview)
+        _fruit(d, name, look, t if extras else 0.0, size, info, preview, t)
     else:
         _prop(d, name, look, size, info)
     if extras and name:
@@ -713,9 +746,10 @@ def behind_fruit(d, looks, now: float, background: str = "black") -> None:
         d.restore()
 
 
-def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview: bool = False) -> None:
-    """The fruit floats where the streamer was, turned as their head is (a picture for every few degrees, one fading
-    into the next), with their own eyes, brows and mouth on it. The Preview has no camera: a stand-in's go on it."""
+def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview: bool = False,
+           clock: float = 0.0) -> None:
+    """The fruit floats where the streamer was, turned as their head is (a picture for every few degrees, one at a
+    time), with their own eyes, brows and mouth on it. The Preview has no camera: a stand-in's go on it."""
     fruit = info["fruit"].get(name)
     if not fruit or (not preview and (look.mesh is None or not engine_can())):
         return
@@ -731,35 +765,49 @@ def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview:
         at[1] = min(max(float(at[1]), top + half - room * 0.05), bottom - half + room * 0.1)
     was, degrees, pivot = d.opacity(), math.degrees(v["roll"]), (bw / 2, bh / 2)
 
-    def row(files: dict, share: float) -> float:
-        """One row of pictures (all at one nod), the two nearest turns faded into each other. -> the turn shown."""
-        turns = sorted(int(a) for a in files)
-        yaw = max(turns[0], min(turns[-1], look.yaw))
-        near = max(a for a in turns if a <= yaw)
-        after = min((a for a in turns if a > yaw), default=near)
-        along = (yaw - near) / max(1, after - near)
-        # one fades into the next with no ghost of either: the next comes in over the first, then the first goes
-        for a, part in ((near, min(1.0, 2 - 2 * along)), (after, min(1.0, 2 * along) if after != near else 0.0)):
-            if part * share > 0.02:
-                file = files[str(a)]
-                d.opacity(was * part * share)
-                _image_at(d, f"cf:{file}", ARTWORK.image(file), at, pivot, k, degrees)
-        return yaw
-
-    # it nods as the head does (user 2026-12-24: "more freedom with movement"): the level row, and over it the row bent
-    # the same way, as far in as the head is bent
+    # One picture at a time (the user, 2026-12-25: "a mirage effect with a shadow copy when i move around": two turns
+    # faded into each other showed two fruit at once). The nearest turn and nod, held until the head is clearly
+    # nearer the next, then a quick fade over it.
     nods = sorted(int(n) for n in fruit.get("nods", {}))
     bow = max(nods[0], min(nods[-1], look.bow - LEVEL)) if nods else 0.0
+    held = look.fruit if look.fruit and look.fruit[0] == name else None
+    nod = held[1] if held else 0
     side = [n for n in nods if n * bow > 0]
-    bent = min(1.0, bow / side[0]) if side else 0.0
-    yaw = row(fruit["turns"], min(1.0, 2 - 2 * bent))
-    if bent > 0.01:
-        row(fruit["nods"][str(side[0])], min(1.0, 2 * bent))
+    if side and abs(bow) > abs(side[0]) * (0.4 if nod == side[0] else 0.6):
+        nod = side[0]
+    elif nod and (not side or nod != side[0] or abs(bow) < abs(nod) * 0.4):
+        nod = 0
+    # (a head bent forward shows its crown: the row is the one made with the fruit's top towards the camera. The rows
+    # were the other way round until the user's "check each fruit", 2026-12-25: a nod brought the snowman's scarf up
+    # over the mouth and a look up put the hat over the eyes)
+    files = fruit["nods"][str(-nod)] if nod else fruit["turns"]
+    turns = sorted(int(a) for a in files)
+    most = TURN_MOST.get(name, 90)  # (a thin fruit seen from the side has no room for a face)
+    yaw = max(turns[0], -most, min(turns[-1], most, look.yaw))
+    near = min(turns, key=lambda a: abs(a - yaw))
+    step = (turns[1] - turns[0]) if len(turns) > 1 else 1
+    turn_held = held[2] if held and held[1] == nod and held[2] in turns else near
+    if abs(yaw - turn_held) > step * 0.5 + 2:  # clearly past halfway to the next
+        turn_held = near
+    file = files[str(turn_held)]
+    if held is None:
+        look.fruit = (name, nod, turn_held, file, "", clock)
+    elif held[3] != file:
+        look.fruit = (name, nod, turn_held, file, held[3], clock)
+    _, _, _, file, before, since = look.fruit
+    along = min(1.0, max(0.0, (clock - since) / FRUIT_SWAP_S)) if before else 1.0
+    if along < 1.0:  # the one before stays whole under the new one coming in: never see-through, never two for long
+        _image_at(d, f"cf:{before}", ARTWORK.image(before), at, pivot, k, degrees)
+        d.opacity(was * along)
+    _image_at(d, f"cf:{file}", ARTWORK.image(file), at, pivot, k, degrees)
     d.opacity(was)
+    yaw, bow = float(turn_held), float(nod)  # the face sits where the picture shown has it
     # the face goes round the fruit with the turn and the nod, and sits on it the size the fruit has room for
     turn = math.radians(yaw)
-    dx = (fruit["face"][0] + math.sin(turn) * fruit["body"] * 0.36 - pivot[0]) * k
-    dy = (fruit["face"][1] + math.sin(math.radians(bow)) * fruit["body"] * 0.36 - pivot[1]) * k
+    # (not as far as the surface goes: at the rim the face hung off a thin fruit, and a nod put the mouth on a scarf or
+    # the brows on a stalk)
+    dx = (fruit["face"][0] + math.sin(turn) * min(fruit["body"], bw) * 0.24 - pivot[0]) * k
+    dy = (fruit["face"][1] + math.sin(math.radians(bow)) * fruit["body"] * 0.2 - pivot[1]) * k
     spot = at + v["right"] * dx - v["up"] * dy
     s = fruit["fit"] * fruit["body"] * k / (v["gap"] / max(0.6, math.cos(turn)) * 1.75)
     if preview:
@@ -1153,6 +1201,9 @@ class CritterFacesSource(Source):
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # picked from Tools → Rewards
     sleeps = True
     own_sprig = (W, H)
+    # on a vertical canvas: a twin following this one. The camera sits, and is cropped, differently on each canvas, and
+    # a leaf has one picture, so one leaf can't sit on the face on both (Dew, 0.7 test build 4, the user's PC)
+    tall_twin = (TALL_W, TALL_H)
     channel_order = painted.Frame.channel_order
 
     @classmethod
@@ -1162,6 +1213,17 @@ class CritterFacesSource(Source):
         beauty, amount = beauty_of(s)
         if simulation == "twitch:redeem":
             name = "apple"
+        if s.get("follows"):  # a vertical twin: the same picture, its middle, as tall as the canvas
+            from PySide6.QtCore import QRectF
+
+            wide = cls.sample({k: v for k, v in settings.items() if k != "follows"}, detail, simulation)
+            image, p = painted.canvas(TALL_W, TALL_H, detail)
+            try:
+                across = W * TALL_H / H
+                p.drawImage(QRectF((TALL_W - across) / 2, 0, across, TALL_H), wide)
+            finally:
+                p.end()
+            return image
         image, p = painted.canvas(W, H, detail)
         try:
             d = drawn.Drawn(W, H)
@@ -1196,16 +1258,28 @@ class CritterFacesSource(Source):
         self._looks: dict[Any, Look] = {}
         self._empty_sent = False
         self.status = "no filter on"
+        if not self.follows:
+            _LEADERS[source_id] = self
+
+    @property
+    def follows(self) -> str:
+        """The leaf this vertical twin follows ('' for a leaf of its own)."""
+        return str(self.settings.get("follows") or "")
 
     @property
     def size(self) -> tuple[int, int]:
-        return W, H
+        return (TALL_W, TALL_H) if self.follows else (W, H)
 
     def video_frame(self) -> np.ndarray | drawn.Drawn | None:
         from sprigcast.core import faces
 
         now = time.monotonic()
-        settings = {**self.defaults, **self.settings}
+        # a vertical twin wears what its leader wears, on its own canvas's faces. One whose leader is on no bloom
+        # (the plugin added only to a vertical bloom) goes by its own settings.
+        leader = _LEADERS.get(self.follows) if self.follows else None
+        own = self.settings if leader is None else leader.settings
+        settings = {**self.defaults, **own}
+        w, h = self.size
         name = on_now(settings, now)
         beauty, amount = beauty_of(settings)
         SEEN["at"] = now
@@ -1215,12 +1289,13 @@ class CritterFacesSource(Source):
             return self._empty()
         kind = kind_of(name)
         label = " and ".join(n for n in (NAMES.get(name), dict(BEAUTY).get(beauty)) if n)
-        # the finder looks at the camera only while a filter is on, with the face mesh for paint, fruit and beauty
-        guest_on = str(settings.get("guest") or "")
-        faces.want(1.5, now, detail=kind != "props" or bool(beauty) or name in REACTIONS + SHAPES
-                   or (guest_on in NAMES and (kind_of(guest_on) != "props" or guest_on in REACTIONS + SHAPES)))
-        for key, face in _match(self._looks, faces.latest(now=now), W, H):
-            self._looks.setdefault(key, Look()).follow(face, now, W, H)
+        # the finder looks at the camera only while a filter is on. Always with the face mesh, 30 times a second: hats
+        # and glasses sat by six rough points 10 times a second, which trailed a moving head and placed them by a
+        # different rule from the Preview's (the user on a real webcam, 2026-12-25: "struggles to align properly
+        # compared to how it looks on the preview")
+        faces.want(1.5, now, detail=True)
+        for key, face in _match(self._looks, faces.latest(now=now, tall=bool(self.follows)), w, h):
+            self._looks.setdefault(key, Look()).follow(face, now, w, h)
         for key in [k for k, look in self._looks.items() if now - look.seen > HOLD_S + FADE_S]:
             del self._looks[key]
         if not self._looks:
@@ -1237,11 +1312,11 @@ class CritterFacesSource(Source):
             self.status += f" ({dict(BEAUTY)[beauty]} needs a newer SprigCast engine)"
         self._empty_sent = False
         ARTWORK.tidy()
-        size = _n(self.settings, "size", 100, 60, 160) / 100
-        extras = bool(self.settings.get("extras", True))
-        d = drawn.Drawn(W, H)
+        size = _n(settings, "size", 100, 60, 160) / 100
+        extras = bool(settings.get("extras", True))
+        d = drawn.Drawn(w, h)
         if kind == "fruit":
-            behind_fruit(d, self._looks.values(), now, str(self.settings.get("background", "black")))
+            behind_fruit(d, self._looks.values(), now, str(settings.get("background", "black")))
         # a second face in view is a guest, and can wear a filter of their own (user 2026-12-24: "the more filters"). The
         # biggest face is the streamer's. Fruit covers the whole camera, so with fruit on everybody is fruit.
         guest = str(settings.get("guest") or "")
@@ -1255,7 +1330,7 @@ class CritterFacesSource(Source):
         if self._empty_sent:
             return None
         self._empty_sent = True
-        return painted.clear_frame(W, H)
+        return painted.clear_frame(*self.size)
 
 
 # Apps --------------------------------------------------------------------------------------------------------------

@@ -1428,6 +1428,8 @@ const fr = <String, String>{
   'Your iPhone\'s sound goes too. Hear it twice? Turn off Monitor for this leaf in SprigCast. Apple Music can\'t be shared.': 'Le son de l\'iPhone part aussi. Vous l\'entendez en double ? Désactivez Monitor pour cette leaf dans SprigCast. Apple Music ne peut pas être partagé.',
   'Your line, like "Back in a leaf"': 'Votre phrase, comme « De retour bientôt »',
   'Your logs arrived. An answer shows here.': 'Vos journaux sont arrivés. La réponse s\'affichera ici.',
+  'Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.':
+      'Vos propres cartes En Attente et Vie privée, la qualité d\'image, Critter Catch et des amis avec qui streamer.',
   'Your own Stand By and Privacy cards, picture quality, and friends to stream with.':
       'Vos propres cartes En Attente et Vie privée, la qualité d\'image et des amis avec qui streamer.',
   'Your own cards, picture quality, streaming with friends, and Help And Logs to replay this tour.':

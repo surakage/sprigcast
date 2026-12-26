@@ -39,6 +39,9 @@ frame.
 - **Spare copies are small.** The engine keeps every still picture for a lost graphics card, with runs of the same
   pixel kept as one (`still_pack.h`; `SPRIGCAST_STILLS_UNPACKED=1` keeps them whole). A plugin with nothing to show
   sends one see-through dot at its size, not a whole empty picture (`native_bridge.CLEAR_DOT`).
+- **Off screen, pictures rest.** A plugin that comes back with the picture it had (`Source.keeps_picture`) gives up the
+  engine's spare copy when it goes to sleep, and its picture on the card a minute later; a small packed copy brings it
+  back (`sc_engine_source_rest`). `SPRIGCAST_KEEP_ASLEEP_PICTURES=1` keeps everything, as before.
 - **Old PCs first.** Direct3D 11 at feature level 10.0 or better, no runtime to install (static C runtime), and
   every part checked on the AMD E2-7110 and the 2013 all-in-one as well as the main PC.
 - **Safety nets.** Warnings are errors, every check also runs under AddressSanitizer in CI, Release builds keep a

@@ -49,13 +49,13 @@ def way_to(collection, bloom, part) -> list | None:
 
 
 def _style(on: bool, following: bool, side: int) -> str:
-    fill, ink = (theme.pick_fill(), theme.PICK_TEXT) if on else (theme.RAISED, theme.TEXT)
-    edge = theme.shade(theme.PICK_FILL, -0.3) if on else theme.EDGE
-    if following:
-        fill, ink, edge = theme.mix(theme.CHROME, theme.RAISED, 0.55), theme.MUTED, "transparent"
-    return (f"QPushButton {{ background: {fill}; color: {ink}; border: 1px solid {edge}; border-radius: 9px;"
-            f" padding: 0px {side}px; font-size: 13px; font-weight: 800; text-align: left; min-width: 0px; }}"
-            + ("" if on else f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; color: {theme.TEXT}; }}")
+    """(Petal's lighter canvas toolbar, user 12-25 "this area feel cluttered") a level is plain words with its tile, no
+    box: the one you're on bold and bright, the ones above a click away, what's next quiet."""
+    ink = theme.TEXT_BRIGHT if on else theme.MUTED if following else theme.TEXT
+    return (f"QPushButton {{ background: transparent; color: {ink}; border: 1px solid transparent; border-radius: 8px;"
+            f" padding: 0px {side}px; font-size: {14 if on else 13}px; font-weight: {800 if on else 600};"
+            " text-align: left; min-width: 0px; }"
+            + ("" if on else f"QPushButton:hover {{ background: {theme.RAISED}; color: {theme.TEXT_BRIGHT}; }}")
             + f"QPushButton:focus {{ border-color: {theme.ACCENT}; }}")
 
 
@@ -107,7 +107,10 @@ class PathBar(QWidget):
             if crumb.kind == "back":
                 button.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT))
             elif crumb.tile is not None and crumb.kind != "next":  # ("next" is words until there's no room for them)
-                button.setIcon(icons.press_tile_icon(*crumb.tile, size))
+                button.setIcon(icons.tile_icon(crumb.tile[0], crumb.tile[1], size))  # a label tile: words, not a button
+            elif crumb.kind == "next":  # quiet words with a down arrow at their end: it opens a pick
+                button.setIcon(icons.icon("chevron-down", theme.MUTED, 12))
+                button.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
             button.setIconSize(QSize(size, size))
             button.setAccessibleName(crumb.name)
             tip = crumb.tip if crumb.name in crumb.tip or not crumb.tip else f"{crumb.name}: {crumb.tip}"
@@ -132,7 +135,8 @@ class PathBar(QWidget):
         for button, crumb in zip(self.buttons, self.crumbs):
             icon = button.iconSize().width()
             need += QFontMetrics(button.font()).horizontalAdvance(crumb.name) + side
-            need += icon + 6 if crumb.kind == "back" or (crumb.tile is not None and crumb.kind != "next") else 0
+            need += icon + 6 if crumb.kind == "back" or (crumb.tile is not None and crumb.kind != "next") else \
+                18 if crumb.kind == "next" else 0
         arrows = sum(w.sizeHint().width() for w in self.findChildren(QLabel) if not w.isHidden())
         need += arrows + self.row.spacing() * max(0, self.row.count() - 1)
         return QSize(need, self.height())
@@ -153,7 +157,8 @@ class PathBar(QWidget):
             button.ensurePolished()
             icon = button.iconSize().width()
             words = QFontMetrics(button.font()).horizontalAdvance(crumb.name) + side
-            wide.append(words + (icon + 6 if crumb.kind == "back" or (crumb.tile is not None and crumb.kind != "next") else 0))
+            wide.append(words + (icon + 6 if crumb.kind == "back" or (crumb.tile is not None and crumb.kind != "next")
+                                 else 18 if crumb.kind == "next" else 0))
             small.append(icon + side)
         arrows = sum(w.sizeHint().width() for w in self.findChildren(QLabel) if not w.isHidden())
         room = self.width() - arrows - self.row.spacing() * (self.row.count() - 1)
@@ -168,9 +173,10 @@ class PathBar(QWidget):
         for button, crumb, need, width in zip(self.buttons, self.crumbs, wide, given):
             words = crumb.name if width >= need else "" if not crumb.on else QFontMetrics(button.font()).elidedText(
                 crumb.name, Qt.TextElideMode.ElideRight, width - (need - QFontMetrics(button.font()).horizontalAdvance(crumb.name)) + 2)
-            if crumb.kind == "next" and crumb.tile is not None:
+            if crumb.kind == "next":
                 size = button.iconSize().width()
-                button.setIcon(QIcon() if words else icons.tile_icon(*crumb.tile, size))
+                button.setIcon(icons.icon("chevron-down", theme.MUTED, 12) if words else
+                               icons.tile_icon(*crumb.tile, size) if crumb.tile is not None else QIcon())
             button.setText(words.replace("&", "&&"))
             button.setFixedWidth(width)
 
