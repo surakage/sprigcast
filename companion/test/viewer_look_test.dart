@@ -47,6 +47,17 @@ void main() {
     await settle(tester);
   }
 
+  Future<void> tapWord(WidgetTester tester, String word) async {
+    await tester.tap(find.text(word).first);
+    await settle(tester);
+  }
+
+  Map<String, dynamic> full() => viewerState(
+    bag: {'jar': 12, 'honey': 3},
+    items: {'dewberry': 2, 'sunpetal': 1, 'zestroot': 1, 'coolmint': 4},
+    hurt: hurtPartner(),
+  );
+
   final pages = <(String, {int tab, Map<String, dynamic> Function() state, Then? then})>[
     ('welcome', tab: -1, state: viewerState, then: null),
     ('signin', tab: -2, state: viewerState, then: null),
@@ -61,7 +72,7 @@ void main() {
         await tap(tester, 'into-Leaf Swipe');
       },
     ),
-    for (final stop in [0, 1, 2, 3, 4])
+    for (final stop in [0, 1, 2, 3, 4, 5])
       (
         'tour$stop',
         tab: 0,
@@ -93,6 +104,56 @@ void main() {
       },
     ),
     ('stream', tab: 2, state: viewerState, then: null),
+    ('bag', tab: 3, state: full, then: null),
+    ('shop', tab: 3, state: full, then: (tester, h, v) => tapWord(tester, t('Shop'))),
+    ('shop-closed', tab: 3, state: () => viewerState(prices: null), then: (tester, h, v) => tapWord(tester, t('Shop'))),
+    (
+      'buy',
+      tab: 3,
+      state: full,
+      then: (tester, h, v) async {
+        await tapWord(tester, t('Shop'));
+        await tap(tester, 'buy-honey');
+        await tap(tester, 'more');
+        await tap(tester, 'more');
+      },
+    ),
+    (
+      'buy-short',
+      tab: 3,
+      state: full,
+      then: (tester, h, v) async {
+        await tapWord(tester, t('Shop'));
+        await tester.ensureVisible(find.byKey(const Key('buy-moon')));
+        await settle(tester);
+        await tap(tester, 'buy-moon');
+        for (var i = 0; i < 3; i++) {
+          await tap(tester, 'more');
+        }
+      },
+    ),
+    ('hurt', tab: 0, state: full, then: null),
+    ('heal', tab: 0, state: full, then: (tester, h, v) => tap(tester, 'heal')),
+    ('stream-bag', tab: 2, state: full, then: null),
+    (
+      'stream-empty',
+      tab: 2,
+      state: () => viewerState(
+        bag: {},
+        hurt: hurtPartner(missing: 900, effect: ''),
+      ),
+      then: null,
+    ),
+    (
+      'delete',
+      tab: 0,
+      state: full,
+      then: (tester, h, v) async {
+        await tap(tester, 'viewerChip');
+        await tap(tester, 'viewerApp');
+        await tap(tester, 'deleteMine');
+      },
+    ),
     ('nobody-out', tab: 2, state: () => viewerState(out: false), then: null),
     (
       'caught',

@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../viewer/items.dart';
 import 'client.dart' show ApiError;
 
 typedef Ask = Future<Map<String, dynamic>> Function(String action, [Map<String, dynamic> data]);
@@ -47,7 +48,21 @@ class Critter {
   String get no => '#${'$number'.padLeft(3, '0')}';
 }
 
-typedef Partner = ({int num, bool glimmer, int level, int xp, int need, int? growsAt});
+typedef Partner = ({
+  int num,
+  bool glimmer,
+  int level,
+  int xp,
+  int need,
+  int? growsAt,
+  // 0 to 1; null: this PC doesn't say
+  double? health,
+  int fullHealth,
+  String effect,
+});
+
+/// What viewers can buy with Chat Bot Points (crittercatch.shop): only for looking.
+typedef Shop = ({bool open, List<(Item, int)> prices});
 
 Partner? _partner(Object? m) => m is! Map
     ? null
@@ -58,6 +73,9 @@ Partner? _partner(Object? m) => m is! Map
         xp: _int(m['xp']),
         need: _int(m['xpNeeded']),
         growsAt: (m['growsAt'] as num?)?.toInt(),
+        health: (m['health'] as num?)?.toDouble().clamp(0.0, 1.0),
+        fullHealth: _int(m['fullHealth']),
+        effect: '${m['effect'] ?? ''}',
       );
 
 /// A viewer with a catch or a partner; [numbers] and the rest only on their own page.
@@ -74,11 +92,17 @@ class Keeper {
       partner = _partner(m['partner']),
       numbers = _numbers(m['numbers']).toSet(),
       glimmerNumbers = _numbers(m['glimmerNumbers']).toSet(),
+      items = m['items'] is List
+          ? [for (final i in (m['items'] as List).whereType<Map>()) (Item.from(i), _int(i['count']))]
+          : null,
       levels = {for (final e in ((m['levels'] as Map?) ?? const {}).entries) ?int.tryParse('${e.key}'): _int(e.value)};
   final String id, name, place, title;
   final int caught, glimmers, month, caughtLevel;
   final Partner? partner;
   final Set<int> numbers, glimmerNumbers;
+
+  /// What they carry; null: only on their own page, and not from an older SprigCast.
+  final List<(Item, int)>? items;
   final Map<int, int> levels;
 }
 
@@ -136,6 +160,9 @@ class CritterCatch extends ChangeNotifier implements CritterPictures {
   List<Keeper> top = [];
   List<Critter> guide = [];
 
+  /// Null: this SprigCast has no shop yet.
+  Shop? shop;
+
   /// Goes up when somebody's catches or partner changed: open pages read their list again.
   final people = ValueNotifier<int>(0);
 
@@ -173,7 +200,7 @@ class CritterCatch extends ChangeNotifier implements CritterPictures {
   void shut() => _open--;
 
   Future<void> _fill() async {
-    await Future.wait([loadGuide(), loadGame(), loadTop()].map((f) => f.catchError((_) {})));
+    await Future.wait([loadGuide(), loadGame(), loadTop(), loadShop()].map((f) => f.catchError((_) {})));
   }
 
   Future<void>? _guiding;
@@ -192,6 +219,24 @@ class CritterCatch extends ChangeNotifier implements CritterPictures {
     final got = await _ask('crittercatch.get');
     if (_gone) return;
     game = CatchGame.from(got, DateTime.now());
+    notifyListeners();
+  }
+
+  Future<void> loadShop() async {
+    Shop? got;
+    try {
+      final m = await _ask('crittercatch.shop');
+      if (m['items'] case final List items) {
+        got = (
+          open: m['open'] == true,
+          prices: [for (final i in items.whereType<Map>()) (Item.from(i), _int(i['points']))],
+        );
+      }
+    } on ApiError {
+      // an older SprigCast: no row
+    }
+    if (_gone) return;
+    shop = got;
     notifyListeners();
   }
 
@@ -249,6 +294,7 @@ class CritterCatch extends ChangeNotifier implements CritterPictures {
     if (parts.contains('game')) loadGame().catchError((_) {});
     if (parts.contains('keepers')) {
       loadTop().catchError((_) {});
+      if (shop != null) loadShop().catchError((_) {});
       people.value++;
     }
   }

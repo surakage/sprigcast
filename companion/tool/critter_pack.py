@@ -6,7 +6,8 @@ stats and moves and their pictures come with the app.
   python3 tool/critter_pack.py check   says what is out of date (also checked by test/viewer_test.dart)
 
 guide.json: {"from": a mark of SprigCast's files, "critters": as crittercatch.guide sends them, each with "stats"
-(base Health, Power, Guard, Speed) and "learns" ([level, move]), "moves": {name: [type, kind, power]}}.
+(base Health, Power, Guard, Speed) and "learns" ([level, move]), "moves": {name: [type, kind, power]}, "items":
+critter_items.ITEMS (Baskets, healing items and remedies; what's on sale and its price come from the streamer)}.
 Pictures: 192 px WebP, <number>.webp and <number>g.webp (its Glimmer)."""
 
 import hashlib
@@ -26,13 +27,15 @@ def guide() -> dict:
     from sprigcast import community
 
     community._account = lambda: ''  # nobody's own files, and no Qt needed to ask whose
-    from sprigcast import critter_battle, critter_phone
+    from sprigcast import critter_battle, critter_items, critter_phone
 
     rows = [{**row, 'stats': list(critter_battle.base_stats(row['number'])),
              'learns': [list(m) for m in critter_battle.learns(row['number'])]}
             for row in critter_phone.guide()['critters']]
     moves = {name: [m['type'], m['kind'], m['power']] for name, m in critter_battle.moves().items()}
-    return {'critters': rows, 'moves': moves}
+    items = [{**{k: i[k] for k in ('id', 'name', 'kind', 'does')}, 'cures': list(i.get('cures', ()))}
+             for i in critter_items.ITEMS]
+    return {'critters': rows, 'moves': moves, 'items': items}
 
 
 def pictures(rows: list) -> list:

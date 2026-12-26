@@ -5,13 +5,20 @@ trouble, a mess that stays until wiped).
     Sound Pranks     nothing to see but a small speaker where the viewer tapped: Alarm Clock, Ding Dong, Knock Knock,
                      Mosquito, Squeaky Toy, Phone Ring, Record Scratch, Siren
     Screen Trouble   Earthquake (the whole stream shakes), Upside Down (it hangs upside down), Blurry Vision (it
-                     blurs), Ink Splash (ink over most of the view, then it runs off)
+                     blurs), Ink Splash (ink over most of the view, then it runs off), Barrage (two dozen of the things viewers
+                     throw, all at once)
     Sticky Messes    Tar Splat, Bubble Gum, Spider Web: big, and they stay until the streamer wipes them off (a hotkey,
                      a right-click, !toss wipe) or Messes Stay At Most runs out
 
 Earthquake, Upside Down and Blurry Vision are done by the engine to what the bloom on stream shows (acorn_toss puts
 the engine's own Shake, Hang and Blur on for their seconds, never saved); here they only show a small badge. Every
-picture is painted once and kept in _PAINTED, every sound is made from nothing: acorn_specials.rest() lets go of both.
+picture is read or painted once and kept in _PAINTED, every sound is made from nothing: acorn_specials.rest() lets go
+of both.
+
+(user 2026-12-26 "let me see how they look in 3d", then "looks good") the tar, gum, web and ink, and what five of the
+Sound Pranks show, are modelled in Blender like the props (tools/critter_art/models/trouble.py); the painted ones
+below stand in when a picture is missing. (user: "does the tar drips down the screen") Tar's drips are drawn here, so
+they crawl down the longer it stays.
 """
 
 from __future__ import annotations
@@ -38,6 +45,7 @@ TROUBLE = (
     ("flip", "Upside Down", "", 10.0, 250, "The whole stream hangs upside down"),
     ("blurry", "Blurry Vision", "", 8.0, 100, "The whole stream goes blurry"),
     ("ink", "Ink Splash", "", 9.0, 100, "Ink covers most of the view, then runs off"),
+    ("barrage", "Barrage", "", 4.0, 100, "Two dozen things are thrown at the screen at once"),
 )
 MESSES = (
     ("tar", "Tar Splat", "", 120.0, 100, "A big black splat that stays until you wipe it off"),
@@ -48,6 +56,8 @@ ALL = (*SOUNDS, *TROUBLE, *MESSES)
 GROUP = {**{s[0]: "sound" for s in SOUNDS}, **{s[0]: "trouble" for s in TROUBLE}, **{s[0]: "mess" for s in MESSES}}
 STICKY = tuple(s[0] for s in MESSES)  # stay until wiped: they play beside the rest and never make one wait
 ENGINE = {"quake": "look_shake", "flip": "hang", "blurry": "look_blur"}  # the engine's own filter each one puts on
+BARRAGE = 24  # things in a Barrage (acorn_toss throws them, over BARRAGE_S)
+BARRAGE_S = 2.6
 QUAKE_SIZE = 0.03  # how far an Earthquake moves things, as a share of their short side
 BLUR_SIZE = 22.0
 WIPE_S = 0.6  # a wiped mess slides off this long
@@ -74,6 +84,17 @@ def _ease(t: float) -> float:
 def rest() -> None:
     """Lets go of every picture painted here (painted again the next time one plays)."""
     _PAINTED.clear()
+
+
+def _asset(name: str):
+    """A picture modelled in Blender (tools/critter_art/models/trouble.py), or None (then it's painted here)."""
+    key = f"asset:{name}"
+    if key not in _PAINTED:
+        from PySide6.QtGui import QImage
+
+        image = QImage(str(_base()._art(f"trouble/{name}")))
+        _PAINTED[key] = None if image.isNull() else image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    return _PAINTED[key]
 
 
 def _paint(key: str, w: int, h: int, how):
@@ -109,8 +130,9 @@ def sound(d, sp, t: float, w: int, h: int) -> None:
         age = (t * 1.6 + n / 3) % 1.0
         _weather()._at(d, "trouble:ring", _ring(), cx, cy, side * (0.9 + 1.5 * age), opacity=show * (1 - age) * 0.8)
     thump = 1.0 + 0.1 * abs(math.sin(t * 14))
-    _weather()._at(d, f"trouble:icon:{sp.kind}", icon(sp.kind), cx, cy, side * thump, turn=math.sin(t * 9) * 5,
-                   opacity=show)
+    prop = _asset(sp.kind)  # the thing that makes the noise, where there is a model of it
+    _weather()._at(d, f"trouble:{'prop' if prop is not None else 'icon'}:{sp.kind}", prop if prop is not None else icon(sp.kind),
+                   cx, cy, side * thump * (1.25 if prop is not None else 1.0), turn=math.sin(t * 9) * 5, opacity=show)
 
 
 def engine(d, sp, t: float, w: int, h: int) -> None:
@@ -129,7 +151,10 @@ def ink(d, sp, t: float, w: int, h: int) -> None:
         wide = rnd.uniform(0.62, 0.95) * h
         turn = rnd.uniform(0, 360)
         grow = 0.35 + 0.65 * _ease((t - at) / 0.14)
-        _weather()._at(d, f"trouble:ink:{n % 3}", _splat(n % 3, "#0b0d18", "#232846"), x * w,
+        model = _asset(f"ink{n % 3}")
+        if model is not None:
+            wide *= 1.3  # the model sits inside its picture
+        _weather()._at(d, f"trouble:ink:{n % 3}", model if model is not None else _splat(n % 3, "#0b0d18", "#232846"), x * w,
                        y * h + run * 1.25 * h * (0.7 + 0.3 * rnd.random()), wide * grow, turn=turn,
                        opacity=1.0 - 0.35 * run, sy=1.0 + 0.9 * run)
     _badge(d, sp, t, w, h)
@@ -142,15 +167,46 @@ def _mess(d, sp, t: float, w: int, h: int, key: str, image, wide: float, cx: flo
     _weather()._at(d, key, image, cx + off * 1.3 * w, cy, wide * land, turn=turn + off * 25, opacity=1.0 - 0.5 * off)
 
 
+TAR = "#2f3135"  # the model's own black, for the drips drawn here
+DRIPS = 5
+DRIP_FAR = 0.62  # how far the longest drip gets, as a share of the screen's height
+DRIP_S = 45.0  # a drip is about two thirds of its way after this long
+
+
 def tar(d, sp, t: float, w: int, h: int) -> None:
+    """The lump lands, then its drips crawl down the screen for as long as it stays: fast at first, slower and slower."""
     rnd = random.Random(sp.seed)
-    _mess(d, sp, t, w, h, "trouble:tar", _splat(rnd.randrange(3), "#07070a", "#26262e"), 0.78 * h * sp.size, sp.x * w,
-          sp.y * h, rnd.uniform(0, 360))
+    model = _asset("tar")
+    image = model if model is not None else _splat(rnd.randrange(3), "#07070a", "#26262e")
+    wide = (0.9 if model is not None else 0.78) * h * sp.size
+    turn = rnd.uniform(0, 360)
+    cx, cy = sp.x * w, sp.y * h
+    off = 1.0 - _ease((sp.seconds - t) / WIPE_S)  # wiped: it all slides off to the side
+    slide = off * 1.3 * w
+    d.save()
+    d.opacity(1.0 - 0.5 * off)
+    for n in range(DRIPS):
+        x = cx + slide + ((n + 0.5) / DRIPS - 0.5 + rnd.uniform(-0.04, 0.04)) * 0.3 * wide  # from under the lump
+        thick = rnd.uniform(0.028, 0.05) * wide
+        far = rnd.uniform(0.3, 1.0) * DRIP_FAR * h
+        slow = rnd.uniform(0.6, 1.5) * DRIP_S
+        after = max(0.0, t - 0.3 - 0.5 * n * rnd.random())
+        long = far * (1.0 - math.exp(-after / slow)) + 0.2 * wide * _ease(after / 1.2)
+        if long < 1:
+            continue
+        top = cy - 0.02 * wide  # inside the lump, which is drawn over their tops
+        d.image("trouble:tar:stem", _stem(), x - thick / 2, top, thick, long)
+        d.image("trouble:tar:drop", _drop(), x - thick, top + long - thick * 0.9, thick * 2, thick * 2.6)
+    d.restore()
+    land = 0.4 + 0.6 * _ease(t / 0.12)
+    _weather()._at(d, "trouble:tar", image, cx + slide, cy, wide * land, turn=turn + off * 25, opacity=1.0 - 0.5 * off)
 
 
 def gum(d, sp, t: float, w: int, h: int) -> None:
     rnd = random.Random(sp.seed)
-    _mess(d, sp, t, w, h, "trouble:gum", _gum(), 0.6 * h * sp.size, sp.x * w, sp.y * h, rnd.uniform(-30, 30))
+    model = _asset("gum")
+    _mess(d, sp, t, w, h, "trouble:gum", model if model is not None else _gum(), (0.72 if model is not None else 0.6) * h * sp.size,
+          sp.x * w, sp.y * h, rnd.uniform(-30, 30))
 
 
 def web(d, sp, t: float, w: int, h: int) -> None:
@@ -162,11 +218,13 @@ def web(d, sp, t: float, w: int, h: int) -> None:
     d.scale(1 if left else -1, 1 if top else -1)
     gone = 1.0 - _ease((sp.seconds - t) / WIPE_S)
     d.opacity(_ease(t / 0.3) * (1.0 - gone))
-    d.image("trouble:web", _web(), -gone * wide, -gone * wide, wide, wide)
+    model = _asset("web")
+    d.image("trouble:web", model if model is not None else _web(), -gone * wide, -gone * wide, wide, wide)
     d.restore()
 
 
-DRAW = {**{s[0]: sound for s in SOUNDS}, "quake": engine, "flip": engine, "blurry": engine, "ink": ink, "tar": tar,
+DRAW = {**{s[0]: sound for s in SOUNDS}, "quake": engine, "flip": engine, "blurry": engine, "barrage": engine, "ink": ink,
+        "tar": tar,
         "gum": gum, "web": web}
 
 
@@ -285,6 +343,44 @@ def _web():
     return _paint("web", 512, 512, how)
 
 
+def _stem():
+    """A tar drip's stem: stretched to the drip's length, a little light down one side."""
+    def how(p):
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QLinearGradient
+
+        across = QLinearGradient(0, 0, 32, 0)
+        for at, colour in ((0.0, "#1d1e21"), (0.3, "#44464c"), (0.55, TAR), (1.0, "#1a1b1e")):
+            across.setColorAt(at, QColor(colour))
+        p.fillRect(QRectF(0, 0, 32, 32), across)
+
+    return _paint("stem", 32, 32, how)
+
+
+def _drop():
+    """The fat drop at a drip's end."""
+    def how(p):
+        from PySide6.QtCore import QPointF, Qt
+        from PySide6.QtGui import QColor, QPainterPath
+
+        drop = QPainterPath()
+        drop.moveTo(24, 0)
+        drop.cubicTo(24, 30, 4, 44, 4, 76)
+        drop.cubicTo(4, 108, 60, 108, 60, 76)
+        drop.cubicTo(60, 44, 40, 30, 40, 0)
+        drop.closeSubpath()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(TAR))
+        p.drawPath(drop)
+        p.setClipPath(drop)
+        _weather()._soft(p, 44, 86, 40, "#151618", 200)
+        _weather()._soft(p, 24, 62, 12, "#70737b", 170)
+        p.setBrush(QColor(TAR))
+        p.drawEllipse(QPointF(32, 6), 9, 9)
+
+    return _paint("drop", 64, 104, how)
+
+
 def _ring():
     def how(p):
         from PySide6.QtCore import QPointF, Qt
@@ -361,6 +457,9 @@ GLYPHS = {
     "blurry": ("slate", '<circle T_ cx="7.4" cy="13.2" r="4.2"/><circle T_ cx="16.6" cy="13.2" r="4.2"/>'
                         '<path d="M11.6 12.6h.8M3.3 12.2L2.4 8.2M20.7 12.2l.9-4"/>'
                         '<path d="M5.8 12.4l2.2 2.2M6.6 14.8l-.6-.6M15 12.4l2.2 2.2M15.8 14.8l-.6-.6" stroke-width="1.2"/>'),
+    "barrage": ("green", '<circle T_ cx="7" cy="16.4" r="3.4"/><circle T_ cx="15.6" cy="18" r="2.6"/>'
+                         '<circle T_ cx="17" cy="9.8" r="3"/><path d="M5.4 13.4l.7-1.3M15.2 6.6L13 2.8M10.4 5.4L8.6 2.6'
+                         'M6.2 9.4L3.4 4.6M19.4 5.8l-1-1.8M11.6 12.6L9.8 9.4"/>'),
     "ink": ("blue", f'<path S_ d="{_lobes(11, 7, 10.2, 5.4)}"/><circle S_ cx="20.6" cy="4.4" r="1.150"/>'
                     '<circle S_ cx="3.6" cy="18.8" r=".9"/><circle S_ cx="21" cy="19.4" r=".7"/>'
                     '<path T_ stroke-width="0" d="M8.2 9.4a4 4 0 0 1 3.2-2.2c.5 0 .6.6.2.8a4.6 4.6 0 0 0-2.4 2c-.3.5-1.2.1-1-.6z"/>'),
@@ -428,6 +527,7 @@ CUES = {"alarm": ((0.0, "alarm"),), "doorbell": ((0.1, "doorbell"),), "knock": (
         "mosquito": ((0.0, "mosquito"),), "squeak": ((0.1, "squeak"),), "phone": ((0.0, "phone"), (2.2, "phone")),
         "scratch": ((0.05, "scratch"),), "siren": ((0.0, "siren"),),
         "quake": ((0.0, "quake"), (2.6, "quake")), "flip": ((0.0, "whoop"),), "blurry": ((0.0, "woozy"),),
+        "barrage": ((0.0, "whoop"),),  # then each thing makes its own sound as it lands
         "ink": ((0.0, "splat"), (0.32, "splat"), (0.64, "splat"), (0.96, "splat")),
         "tar": ((0.0, "splat"),), "gum": ((0.0, "splat"),), "web": ((0.0, "twang"),)}
 PEAKS = {"mosquito": 0.75, "quake": 0.85, "woozy": 0.6, "twang": 0.7}
