@@ -44,7 +44,7 @@ def _read() -> None:
 
 def moves() -> dict[str, dict[str, Any]]:
     """Every move by name: {"name", "type", "kind", "power", "uses", "plays", "about"} and, for a strike that may
-    leave an effect, "effect" and "odds"."""
+    leave an effect, "effect" and "odds". A signature move also has "only" (its critter's number) and "look"."""
     _read()
     return _MOVES
 
@@ -86,9 +86,24 @@ def shakes_off(effect: str, bond: int = 0, roll: float = 0.0) -> bool:
 
 
 def learns(num: int) -> list[tuple[int, str]]:
-    """(level, move) for everything this critter learns, lowest level first."""
+    """(level, move) for everything this critter learns, lowest level first: its family's moves and its own signature."""
     _read()
-    return [(int(level), str(name)) for level, name in (_CRITTERS.get(int(num)) or {}).get("moves", ())]
+    row = _CRITTERS.get(int(num)) or {}
+    out = [(int(level), str(name)) for level, name in row.get("moves", ())]
+    own = row.get("signature")
+    if own and (_MOVES.get(own[1]) or {}).get("only") == int(num):
+        out.append((int(own[0]), str(own[1])))
+        out.sort(key=lambda pair: pair[0])  # (stable: the family's moves keep their order)
+    return out
+
+
+def signature(num: int) -> str:
+    """The one move only this critter can learn (user 2026-12-26: "each critter should have one unique attack that is
+    special to them, that cannot be learned by any other"); "" when it has none. A grown form has its own, so growing
+    swaps the old form's signature for the new one's: the one move growing doesn't keep."""
+    _read()
+    own = (_CRITTERS.get(int(num)) or {}).get("signature")
+    return str(own[1]) if own and (_MOVES.get(own[1]) or {}).get("only") == int(num) else ""
 
 
 def moves_at(num: int, level: int) -> list[str]:

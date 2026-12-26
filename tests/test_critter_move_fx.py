@@ -51,7 +51,7 @@ def test_moves_look_different_and_a_stronger_one_is_bigger_and_longer():
                                                 "streak", "motes", "cloud"}
     for move in fx.LOOKS:
         assert cb.moves()[move]["kind"] == "strike", move
-    assert all(m in fx.LOOKS for m, known in cb.moves().items() if known["kind"] == "strike")
+    assert all(m in fx.LOOKS or fx.look(m) == known["look"] for m, known in cb.moves().items() if known["kind"] == "strike")
     assert fx.length("Ancient Grove") > fx.length("Leaf Swipe") and fx.strength("Tackle") == 0.0
     middle = {move: painted(move, fx.length(move) * 0.45)[1] for move in ("Leaf Swipe", "Vine Whip", "Spark", "Splash")}
     assert (middle["Leaf Swipe"] != middle["Vine Whip"]).any()  # two moves of one type and one look

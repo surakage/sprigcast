@@ -9,14 +9,14 @@ ROWS = json.loads((critter_types.FOLDER / "village.json").read_text("utf-8"))
 
 def test_every_move_is_whole_and_every_type_has_six():
     moves = cb.moves()
-    assert len(moves) == 50
+    assert sum("only" not in move for move in moves.values()) == 50
     for name, move in moves.items():
         assert move["type"] == "Plain" or move["type"] in critter_types.TYPES, name
         assert move["kind"] in ("strike", "guard", "boost", "swift", "heal", "weaken"), name
         assert (move["power"] > 0) == (move["kind"] == "strike") and move["about"].endswith("."), name
         assert move["plays"] in ("punch", "guard", "dodge", "cheer", "wave", "sleep", "finisher"), name
     for kind in critter_types.TYPES:
-        assert sum(move["type"] == kind for move in moves.values()) == 6, kind
+        assert sum(move["type"] == kind and "only" not in move for move in moves.values()) == 6, kind
 
 
 def test_every_critter_has_stats_and_learns_moves_of_its_own_types_in_level_order():
@@ -38,7 +38,7 @@ def test_every_critter_has_stats_and_learns_moves_of_its_own_types_in_level_orde
 def test_a_family_grows_stronger_and_keeps_what_it_learnt():
     for num, grows in critter_growth.GROWS.items():
         assert sum(cb.base_stats(num + 1)) > sum(cb.base_stats(num)), num
-        before = [pair for pair in cb.learns(num) if pair[0] <= grows]
+        before = [pair for pair in cb.learns(num) if pair[0] <= grows and pair[1] != cb.signature(num)]
         assert all(pair in cb.learns(num + 1) for pair in before), num  # growing never loses a move
     assert cb.stats_at(1, 40)[0] > cb.stats_at(1, 20)[0] > cb.stats_at(1, 5)[0]
 
@@ -96,3 +96,20 @@ def test_an_effect_comes_from_a_strong_typed_strike_and_is_shaken_off():
     assert cb.shakes_off("Singed", 0, 0.2) and not cb.shakes_off("Singed", 0, 0.3)
     assert cb.shakes_off("Singed", 50, 0.45)  # a strong bond helps
     assert not cb.shakes_off("Singed", 1000, 0.8) and cb.shakes_off("No Such Effect")
+
+
+def test_every_critter_has_one_signature_move_nobody_else_learns():
+    own = {num: cb.signature(num) for num, *_rest in ROWS}
+    assert all(own.values()) and len(set(own.values())) == len(ROWS) == 151
+    for num, name, _rarity, kind, stage, _entry, _weight in ROWS:
+        move = cb.moves()[own[num]]
+        assert move["only"] == num and move["kind"] == "strike" and move["type"] in critter_types.types_of(kind), name
+        assert move["look"] in ("throw", "swipe", "spray", "drop", "rush", "storm") and move["effect"] in cb.effects(), name
+        assert [m for _, m in cb.learns(num)].count(own[num]) == 1, name
+        for other, *_ in ROWS:
+            assert other == num or own[num] not in [m for _, m in cb.learns(other)], (name, other)
+        at = next(level for level, m in cb.learns(num) if m == own[num])
+        assert own[num] in cb.moves_at(num, at), name  # it knows it the moment it reaches the level
+    grown = {"Sprout": 60, "Bloomed": 75, "Elder": 90, "Never grows": 80, "Guardian": 120}
+    assert all(cb.moves()[own[num]]["power"] == grown[stage] for num, _n, _r, _k, stage, *_ in ROWS)
+

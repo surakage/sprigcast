@@ -32,6 +32,7 @@ LOOKS = {
     "Shadow Nip": "swipe", "Dusk Claw": "swipe", "Midnight Rush": "rush", "Eclipse": "storm",
     "Spook": "throw", "Wisp Strike": "spray", "Haunt": "rush", "Spirit Storm": "storm",
 }
+_STRIKE_LOOKS = ("throw", "swipe", "spray", "drop", "rush", "storm")
 KIND_LOOKS = {"strike": "throw", "guard": "shield", "boost": "rise", "swift": "streak", "heal": "motes",
               "weaken": "cloud"}
 PLAIN = ("#ffffff", "#ffe9a8", "#d8dde6")
@@ -52,7 +53,10 @@ def look(move: str) -> str:
     "shield", "rise", "streak", "motes", "cloud"."""
     known = critter_battle.moves().get(move) or {}
     kind = known.get("kind", "strike")
-    return LOOKS.get(move, KIND_LOOKS.get(kind, "throw")) if kind == "strike" else KIND_LOOKS.get(kind, "rise")
+    if kind != "strike":
+        return KIND_LOOKS.get(kind, "rise")
+    own = known.get("look")  # (a signature move says its own)
+    return own if own in _STRIKE_LOOKS else LOOKS.get(move, KIND_LOOKS["strike"])
 
 
 def strength(move: str) -> float:
