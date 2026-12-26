@@ -245,8 +245,8 @@ def _split(own_key: str) -> tuple[int, bool]:
 
 
 class Partners:
-    """key ("twitch:<id>", "kick:<name>"...) -> {"name", "now": own key, "own": {own key: xp}, "via": how they got
-    their first partner ("chat", "extension", "carried"), "picked_at": when (Unix seconds)}."""
+    """key ("twitch:<id>", "kick:<id>"...; a name only when a chat gives no id) -> {"name", "now": own key, "own": {own key: xp}, "via": how they got
+    their first partner ("chat", "extension", "phone", "carried"), "picked_at": when (Unix seconds)}."""
 
     def __init__(self, path: Path | None = None):
         self.path = path
