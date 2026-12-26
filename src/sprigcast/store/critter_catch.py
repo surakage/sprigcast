@@ -285,14 +285,18 @@ def extension_shop(settings: dict[str, Any], key: str = "twitch:") -> dict | Non
         return None
     from sprigcast import critter_items
 
-    return {"open": True, "prices": dict(SHOP), "packs": [list(pack) for pack in SHOP_PACKS],
+    sold = critter_items.sold()  # (Briar) every item's price by id; "baskets" says which of them are Baskets
+    return {"open": True, "prices": {row["id"]: row["points"] for row in sold},
+            "baskets": [row["id"] for row in sold if row["kind"] == "basket"],
+            "packs": [list(pack) for pack in SHOP_PACKS],
             "names": {jar: JARS[jar][0] for jar in SHOP}, "items": critter_items.shop()["items"]}
 
 
 def extension_buy(settings: dict[str, Any], key: str, name: str, jar: str, count: int = 1, bits: int = 0) -> str:
     """The shop card's Buy: with Chat Bot Points, or (bits > 0, Twitch's receipt already checked) a Bits pack, which
     is always put in the bag: Bits are never lost. The line for the viewer."""
-    jar = jar if jar in JARS else "jar"
+    from sprigcast import critter_items
+
     if bits > 0:  # (Heather) the receipt's amount alone picks the pack: never the viewer's own count or kind
         pack = next((p for p in SHOP_PACKS if p[0] == bits), None)
         if pack is None:
@@ -302,8 +306,35 @@ def extension_buy(settings: dict[str, Any], key: str, name: str, jar: str, count
         return f"{pack[2]} {JARS[pack[1]][0]} added. You have {have}."
     if not shop_open(settings, key):
         return "The Basket shop is closed on this stream."
+    if not any(row["id"] == jar for row in critter_items.sold()):  # (Briar) by its exact id: never something else
+        return "That isn't sold here."
     return shop_command(["buy", jar, str(count)], name, key, settings).replace(f"{name} bought", "Bought").replace(
         f"{name}, ", "")
+
+
+def extension_use(settings: dict[str, Any], key: str, name: str, item_id: str) -> str:
+    """(Briar) The Bag's Use on a phone or in the extension: exactly the item tapped, on their partner, or nothing
+    is used. The line for the viewer."""
+    from sprigcast import critter_items
+
+    got = partners.PARTNERS.partner(key)
+    row = critter_items.item(str(item_id))
+    if got is None:
+        return "Pick a starter first."
+    if row is None or row["kind"] not in ("healing", "energy", "cure"):
+        return "That can't be used on a partner."
+    partner = partners.name_of(got[0], got[1])
+    who = critter_items.of(key, got[0], got[1])
+    if not critter_items.inventory(key).get(row["id"]):
+        return f"You have no {row['name']}."
+    if row["kind"] == "healing":
+        after = critter_items.heal_with(key, who, row["id"])
+        return f"{partner} is at full health." if after is None else f"{partner} is at {round(100 * after)}% health."
+    if row["kind"] == "energy":
+        return (f"Every move of {partner} is fresh again." if critter_items.restore_with(key, who, row["id"])
+                else f"{partner}'s moves are all fresh.")
+    ill = critter_items.cure_with(key, who, row["id"])
+    return f"{partner} is no longer {ill}." if ill else f"A {row['name']} won't help {partner} right now."
 
 
 def _bag_words(have: dict[str, int]) -> str:

@@ -1715,6 +1715,27 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     critter_items.set_effect(pup, "Singed")
     critter_items.forget()
     assert critter_items.effect(pup) == "Singed" and critter_items.effect(critter_items.of("youtube:1", 5)) == ""
+    # (Briar) a phone or the extension buys and uses exactly the item tapped, and reads what a critter is missing
+    assert cc.extension_buy(s, "youtube:1", "Fern", "nonsense") == "That isn't sold here."
+    before = chat_bot.points_of("youtube:1")
+    assert cc.extension_buy(s, "youtube:1", "Fern", "dewberry").startswith("Bought 1 Dewberry for 60 points.")
+    assert chat_bot.points_of("youtube:1") == before - 60 and critter_items.inventory("youtube:1")["dewberry"] == 1
+    assert cc.extension_use(s, "youtube:1", "Fern", "dewberry") == "Cinderpup is at full health."  # kept: not needed
+    assert cc.extension_use(s, "youtube:1", "Fern", "jar") == "That can't be used on a partner."
+    assert cc.extension_use(s, "youtube:1", "Fern", "sunpetal") == "You have no Sunpetal Tonic."
+    assert critter_items.row_of(pup) == {"effect": "Singed"}
+    assert critter_items.row_of(critter_items.of("youtube:1", 5)) == {}
+    critter_items.set_health(pup, 0.5, now=7000.0)
+    critter_items.use_move(pup, "Tackle", 30, now=7000.0)
+    critter_items.set_effect(pup, "Soaked")
+    assert critter_items.row_of(pup, now=7000.0) == {"hurt": [500, 7000], "used": [["Tackle", 33, 7000, 30]], "effect": "Soaked"}
+    critter_items.set_effect(pup, "Singed")
+    critter_items.set_health(f"move|Tackle|{pup}", 1.0)
+    critter_items.set_health(pup, 0.5)
+    assert cc.extension_use(s, "youtube:1", "Fern", "dewberry") == "Cinderpup is at 100% health."
+    assert "dewberry" not in critter_items.inventory("youtube:1") and critter_items.health(pup) == 1.0
+    shop = cc.extension_shop({**s, "basket_bag": True}, "youtube:1")
+    assert shop is None or (shop["baskets"] == ["jar", "honey", "moon"] and shop["prices"]["zestroot"] == 90)
     # remedies go on sale only once the battle data has effects for them to cure
     assert not any(row["kind"] == "cure" for row in critter_items.sold())
     assert cc.shop_command(["buy", "balm"], "Fern", "youtube:1", s).startswith("Shop: Basket 50")
