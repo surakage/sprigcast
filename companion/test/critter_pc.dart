@@ -53,6 +53,46 @@ final critterKeepers = [
   _keeper(60, 'JustJoined', 0, 0, 0, '', 0),
 ];
 
+/// As crittercatch.shop sends them.
+const critterItems = [
+  {'id': 'jar', 'name': 'Basket', 'kind': 'basket', 'does': 'A plain woven Basket.', 'points': 50},
+  {
+    'id': 'honey',
+    'name': 'Honey Basket',
+    'kind': 'basket',
+    'does': 'Sticky: 1.5 times the catch chance.',
+    'points': 150,
+  },
+  {
+    'id': 'moon',
+    'name': 'Moon Basket',
+    'kind': 'basket',
+    'does': 'Glowing: 2.5 times the catch chance.',
+    'points': 400,
+  },
+  {
+    'id': 'dewberry',
+    'name': 'Dewberry',
+    'kind': 'healing',
+    'does': "Heals half of your partner's health.",
+    'points': 60,
+  },
+  {
+    'id': 'sunpetal',
+    'name': 'Sunpetal Tonic',
+    'kind': 'healing',
+    'does': 'Heals your partner all the way.',
+    'points': 150,
+  },
+  {
+    'id': 'zestroot',
+    'name': 'Zestroot',
+    'kind': 'energy',
+    'does': 'Refills every move your partner knows.',
+    'points': 90,
+  },
+];
+
 /// [pc] has Critter Catch added, with a critter on stream while [out].
 void addCritters(FakeSprigCast pc, {bool out = true}) {
   pc.answers['crittercatch.get'] = critterVisit(out: out, live: out);
@@ -80,12 +120,24 @@ void addCritters(FakeSprigCast pc, {bool out = true}) {
           'xp': 440,
           'xpNeeded': 1000,
           'growsAt': k['keeperId'] == 'k0' ? null : 36,
+          'health': 0.62,
+          'fullHealth': 156,
+          'effect': k['keeperId'] == 'k1' ? 'Singed' : '',
         },
+      'items': [
+        for (final (i, item) in critterItems.indexed)
+          if (i < 5)
+            {
+              ...item,
+              'count': k['keeperId'] == 'k60' ? 0 : const [12, 3, 0, 2, 1][i],
+            },
+      ],
       'numbers': some,
       'glimmerNumbers': some.skip(3).take(k['glimmers'] as int).toList(),
       'levels': {for (final n in some.skip(1)) '$n': 6 + (n * 5) % 27},
     };
   };
+  pc.answers['crittercatch.shop'] = {'open': true, 'items': critterItems};
   pc.replies['crittercatch.critter'] = (ask) => {
     'number': ask['num'],
     'count': ask['num'] == 5 ? 12 : 0,

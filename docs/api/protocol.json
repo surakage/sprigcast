@@ -3999,7 +3999,12 @@
             "object",
             "null"
           ],
-          "about": "{number, glimmer, level, xp, xpNeeded, growsAt}: growsAt is null when it's full grown; null when they have no partner"
+          "about": "{number, glimmer, level, xp, xpNeeded, growsAt, health, fullHealth, effect}: growsAt is null when it's full grown, health is 0 to 1 of fullHealth, effect is its status effect (empty: none); null when they have no partner"
+        },
+        {
+          "name": "items",
+          "type": "array",
+          "about": "{id, name, kind, count}: what they carry; every Basket is listed, count 0 or more"
         },
         {
           "name": "numbers",
@@ -4144,6 +4149,27 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
+      "plugin": "Critter Catch"
+    },
+    {
+      "name": "crittercatch.shop",
+      "group": "crittercatch",
+      "about": "What viewers can buy for Critter Catch with Chat Bot Points, and whether the shop is open.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "open",
+          "type": "boolean",
+          "about": "viewers can buy now"
+        },
+        {
+          "name": "items",
+          "type": "array",
+          "about": "{id, name, kind, does, points}: kind is basket, healing, energy or cure, points is the price of one in Chat Bot Points"
+        }
+      ],
       "plugin": "Critter Catch"
     },
     {

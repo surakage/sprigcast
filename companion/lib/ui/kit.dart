@@ -227,7 +227,7 @@ class EvenPage extends StatelessWidget {
               ),
               child: head,
             ),
-          Expanded(child: page),
+          Expanded(child: bottom == null ? page : MoreBelow(child: page)),
           if (bottom != null)
             Padding(
               padding: EdgeInsets.fromLTRB(pad.left, 0, pad.right, pad.bottom),
@@ -243,6 +243,63 @@ class EvenPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A list that goes on under what is pinned below it: its last row fades out there, and only while there is more.
+class MoreBelow extends StatefulWidget {
+  const MoreBelow({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<MoreBelow> createState() => _MoreBelowState();
+}
+
+class _MoreBelowState extends State<MoreBelow> {
+  bool _more = false;
+
+  bool _look(ScrollMetrics m) {
+    final more = m.axis == Axis.vertical && m.extentAfter > 2;
+    // (told while the list is being laid out: drawn with the next frame)
+    if (more != _more) {
+      _more = more;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<ScrollMetricsNotification>(
+    onNotification: (n) => n.depth == 0 && _look(n.metrics),
+    child: NotificationListener<ScrollUpdateNotification>(
+      onNotification: (n) => n.depth == 0 && _look(n.metrics),
+      child: Stack(
+        children: [
+          Positioned.fill(child: widget.child),
+          if (_more)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 30,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [Canopy.bg, Canopy.bg.withValues(alpha: 0.85), Canopy.bg.withValues(alpha: 0)],
+                      stops: const [0, 0.3, 1],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// The row height an [EvenPage] asks for.
@@ -501,8 +558,8 @@ class KitRow extends StatelessWidget {
                           if (line != null)
                             Text(
                               line,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
+                              maxLines: keepSub ? null : 3,
+                              overflow: keepSub ? null : TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontWeight: FontWeight.w700,
                                 fontSize: 13.5,

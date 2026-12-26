@@ -131,6 +131,34 @@ void main() {
     }
   });
 
+  test('health and moves come back with time', () {
+    MyPartner hit(int ago) => MyPartner.from({
+      ...viewerPartner,
+      'hurt': [500, nowSeconds - ago],
+      'used': [
+        ['Headbutt', 1000, nowSeconds - ago, 20],
+      ],
+    });
+    expect(hit(0).health, closeTo(0.5, 0.01));
+    expect(hit(0).left('Headbutt'), (0, 20));
+    expect(hit(450).health, closeTo(0.75, 0.01));
+    expect(hit(900).hurt, isFalse);
+    expect(hit(900).left('Headbutt')!.$1, inInclusiveRange(9, 10));
+    expect(hit(1800).tired, isFalse);
+    expect(MyPartner.from(viewerPartner).health, 1);
+  });
+
+  test('deleting asks every streamer, then signs out', () async {
+    final h = FakeHelper();
+    final v = await ready(h, room: false);
+    await v.watch(const Streamer('101', 'SlothTown'));
+    h.asked.clear();
+    await v.deleteMine();
+    expect(h.asked.where((a) => a.startsWith('/v1/me')), ['/v1/me 101', '/v1/me 100']);
+    expect(v.signedIn, isFalse);
+    expect(v.streamers, isEmpty);
+  });
+
   test('a pass that ended is made again; a sign-in that ended says so', () async {
     final h = FakeHelper();
     final v = await ready(h);
@@ -276,14 +304,57 @@ void main() {
 
     testWidgets('an empty bag throws nothing; one not filled yet does', (tester) async {
       final (h, v) = await open(tester, viewerState(bag: {}), tab: 2);
-      await tester.tap(find.byKey(const Key('throwBasket')));
-      await settle(tester);
-      expect(h.sent, isEmpty);
+      expect(find.byKey(const Key('throwBasket')), findsNothing);
+      expect(find.byKey(const Key('toShop')), findsOneWidget);
       h.room.say({'type': 'state', ...viewerState()..remove('acorn')});
       await settle(tester);
       await tester.tap(find.byKey(const Key('throwBasket')));
       await settle(tester);
       expect(h.sent.single['act'], {'kind': 'catch', 'jar': 'jar'});
+      await close(tester, v);
+    });
+
+    testWidgets('the picked Basket is the one thrown', (tester) async {
+      final (h, v) = await open(tester, viewerState(bag: {'jar': 2, 'honey': 1}), tab: 2);
+      await tester.tap(find.byKey(const Key('basket-moon'))); // none left: not picked
+      await tester.tap(find.byKey(const Key('basket-honey')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('throwBasket')));
+      await settle(tester);
+      expect(h.sent.single['act'], {'kind': 'catch', 'jar': 'honey'});
+      await close(tester, v);
+    });
+
+    testWidgets('buy in the shop: no more than the points allow', (tester) async {
+      final (h, v) = await open(tester, viewerState(bag: {'jar': 2}, points: 450), tab: 3);
+      await tester.tap(find.text('Shop'));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('buy-honey')));
+      await settle(tester);
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.byKey(const Key('more')));
+        await settle(tester);
+      }
+      await tester.tap(find.byKey(const Key('buyNow')), warnIfMissed: false); // 4 cost 600
+      await settle(tester);
+      expect(h.sent, isEmpty);
+      await tester.tap(find.byKey(const Key('fewer')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('buyNow')));
+      await settle(tester);
+      expect(h.sent.single['act'], {'kind': 'catch', 'buy': 'honey', 'n': 3});
+      await close(tester, v);
+    });
+
+    testWidgets('a healing item goes only where it helps', (tester) async {
+      final items = {'dewberry': 2, 'coolmint': 1, 'warmstone': 1};
+      final (h, v) = await open(tester, viewerState(items: items, hurt: hurtPartner()), tab: 3);
+      await tester.ensureVisible(find.byKey(const Key('use-coolmint')));
+      await settle(tester);
+      expect(v.state!.partner!.helps(critterGuide.items.firstWhere((i) => i.id == 'warmstone')), isFalse);
+      await tester.tap(find.byKey(const Key('use-coolmint')));
+      await settle(tester);
+      expect(h.sent.single['act'], {'kind': 'catch', 'use': 'coolmint'});
       await close(tester, v);
     });
 
