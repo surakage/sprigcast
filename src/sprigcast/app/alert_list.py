@@ -414,6 +414,16 @@ def _make(d, key: str) -> QWidget:
                 hold = QVBoxLayout(holder)
                 hold.setContentsMargins(0, 0, 0, 0)
                 hold.addWidget(frame)
+                own = (getattr(d._cls, "card_switches", None) or {}).get(title)
+                switch = d.fields.get(own) if own else None
+                if switch is not None and hasattr(switch, "toggled"):
+                    # (Petal) off, the page isn't a lone switch: one quiet line says what turning it on gives
+                    note = QLabel(tr("Turn it on to give this alert its own text, card and accent colors."))
+                    note.setWordWrap(True)
+                    note.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; background: transparent;")
+                    hold.addWidget(note)
+                    note.setVisible(not switch.isChecked())
+                    switch.toggled.connect(lambda on, note=note: note.setVisible(not on))
                 holder.setVisible(n == 0)
                 holders.append(holder)
                 continue

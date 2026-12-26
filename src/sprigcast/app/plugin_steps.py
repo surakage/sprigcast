@@ -342,12 +342,13 @@ def _go_wide(dialog, room, side: int, built: list) -> int:
     if room is None or room.width() < WIDE_ROOM:
         return 0
     limit = room.height() - STEP_CHROME
-    tall = [(rows, inner) for _t, _f, rows, inner, grid in built if not grid and rows.sizeHint().height() > limit]
+    tall = [(rows, inner, f) for _t, f, rows, inner, grid in built if not grid and rows.sizeHint().height() > limit]
     if not tall and not any(grid for *_r, grid in built):
         return 0
     width = min(WIDE_PAGE, room.width() - side - 150)
-    for rows, inner in tall:
+    for rows, inner, frame in tall:
         _two_columns(rows, inner, (width - 30) // 2)
+        frame.two_columns = True
     for _t, _f, rows, inner, grid in built:
         if grid:
             for holder in rows.findChildren(QWidget, "thingHolder"):
@@ -681,6 +682,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     left.addStretch(1)
     if getattr(dialog, "_flat", False):
         _go_flat(dialog, row, left, column, holder)
+    for frame in dialog.step_cards.values():
+        box = frame.layout()
+        if getattr(frame, "two_columns", False) and box is not None:
+            m = box.contentsMargins()  # a two-column step is near the screen's height: a little closer to its foot
+            box.setContentsMargins(m.left(), m.top(), m.right(), max(0, m.bottom() - 6))
 
 
 def _go_flat(dialog, row: QHBoxLayout, left: QVBoxLayout, column: QVBoxLayout, holder: QWidget) -> None:
@@ -1152,6 +1158,8 @@ def fit_preview(dialog) -> None:
         rgba = None
     room = screen_room(dialog.parentWidget() or dialog)
     tallest = PREVIEW_TALLEST[1 if room is not None and room.height() >= 1000 else 0]
+    if room is not None and room.height() < SHORT_SCREEN:  # (user 12-25 no scrolling) 1280x800: a little shorter
+        tallest -= 20
     # (Petal) never taller than the steps beside it: the buttons stay just under the last card
     tallest = max(160, min(tallest, dialog.step_page.sizeHint().height() - 90))
     if rgba is not None and rgba.shape[1]:
