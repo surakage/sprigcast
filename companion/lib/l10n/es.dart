@@ -1305,9 +1305,9 @@ const es = <String, String>{
   'The connection dropped. Try again.': 'Se cortó la conexión. Prueba otra vez.',
   'The file is saved and closed.': 'El archivo está guardado y cerrado.',
   'The garden open in SprigCast has no Phone Camera leaf.':
-      'El garden abierto en SprigCast no tiene una leaf de cámara del teléfono.',
+      'El garden abierto en SprigCast no tiene una leaf Cámara del teléfono.',
   'The garden open in SprigCast has no Phone Screen leaf.':
-      'El garden abierto en SprigCast no tiene una leaf Phone Screen.',
+      'El garden abierto en SprigCast no tiene una leaf Pantalla del teléfono.',
   'The hamster that powers the camera is on break.': 'El hámster que mueve la cámara está en su descanso.',
   'The internet is catching its breath.': 'Internet está recuperando el aliento.',
   'The list empties. Tracking stays on.': 'La lista se vacía. El seguimiento sigue activo.',

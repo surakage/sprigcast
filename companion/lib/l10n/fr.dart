@@ -1316,9 +1316,9 @@ const fr = <String, String>{
   'The connection dropped. Try again.': 'Connexion perdue. Réessayez.',
   'The file is saved and closed.': 'Le fichier est enregistré et fermé.',
   'The garden open in SprigCast has no Phone Camera leaf.':
-      'Le garden ouvert dans SprigCast n\'a pas de leaf caméra du téléphone.',
+      'Le garden ouvert dans SprigCast n\'a pas de leaf Caméra du téléphone.',
   'The garden open in SprigCast has no Phone Screen leaf.':
-      'Le garden ouvert dans SprigCast n\'a pas de leaf Phone Screen.',
+      'Le garden ouvert dans SprigCast n\'a pas de leaf Écran du téléphone.',
   'The hamster that powers the camera is on break.': 'Le hamster qui fait tourner la caméra est en pause.',
   'The internet is catching its breath.': 'Internet reprend son souffle.',
   'The list empties. Tracking stays on.': 'La liste se vide. Le suivi reste activé.',
