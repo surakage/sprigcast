@@ -1333,7 +1333,7 @@
  "Your line, like \"Back in a leaf\"": "Tu frase, como \"Vuelvo en una hoja\"",
  "Your line, like \"Be right back, hiding the mess\"": "Tu frase, como \"Vuelvo enseguida, escondiendo el desorden\"",
  "Your logs arrived. An answer shows here.": "Tus registros llegaron. La respuesta aparecerá aquí.",
- "Your own Stand By and Privacy cards, picture quality, and friends to stream with.": "Tus propias tarjetas de En Espera y Privacidad, la calidad de imagen y amigos con quien transmitir.",
+ "Your own Stand By and Privacy cards, picture quality, and friends to stream with.": "Tus propias tarjetas de En Espera y Privacidad, la calidad de imagen y amigos con quienes transmitir.",
  "Your own buttons show here when SprigCast is connected.": "Tus botones aparecen aquí cuando SprigCast está conectado.",
  "Your own cards, picture quality, streaming with friends, and Help And Logs to replay this tour.": "Tus tarjetas, la calidad de imagen, transmitir con amigos, y Ayuda y registros para repetir este recorrido.",
  "Your own cards: use your pictures and words for Stand By, Privacy and Dead Zone.": "Tus propias tarjetas: usa tus fotos y textos en En Espera, Privacidad y Sin señal.",
@@ -1512,5 +1512,6 @@
  "Visits": "Visitas",
  "Visits Are Paused": "Visitas en pausa",
  "Weak To": "Débil contra",
- "Has It": "Lo tiene"
+ "Has It": "Lo tiene",
+ "Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.": "Tus propias tarjetas de En Espera y Privacidad, la calidad de imagen, Critter Catch y amigos con quienes transmitir."
 }

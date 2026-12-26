@@ -16,7 +16,7 @@ import threading
 from dataclasses import dataclass, replace
 from typing import Any
 
-from sprigcast.core import style
+from sprigcast.core import painted, style
 
 MARK = "\u2063"  # cards.MARK
 EDGE = 2.0  # the card's box keeps this much round it
@@ -459,6 +459,14 @@ def _keep(key: tuple, image) -> None:
         while len(_KEPT) >= KEEP:
             _KEPT.pop(next(iter(_KEPT)), None)
         _KEPT[key] = image
+
+
+def _let_go() -> None:
+    with _KEEPING:
+        _KEPT.clear()
+
+
+painted.at_rest("medal cards", _let_go)  # (Hemlock 2026-12-25: 30 MB stayed with every card off the air)
 
 
 def _ring(p, cx: float, cy: float, r: float, kind: str, look: style.Style) -> None:
