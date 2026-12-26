@@ -525,8 +525,9 @@ function teamCard(view, journal) {
       if (!team[i]) return el("li", {}, el("div", { class: "throw-cell team-open" }, el("b", {}, "Open")));
       const [num, glimmer, level] = team[i];
       const critter = critterOf(num);
-      return el("li", {}, el("div", { class: "throw-cell team-cell" }, portrait(critter, glimmer, { alt: "" }),
-        el("b", {}, ...named(critter.name, glimmer)), el("small", { class: "quiet" }, i ? `Lv ${level}` : `Leads · Lv ${level}`)));
+      return el("li", {}, el("div", { class: "throw-cell team-cell", "aria-label": glimmer ? `${critter.name} Glimmer` : critter.name },
+        glimmer ? el("i", { class: "glim team-glim", title: "Glimmer" }, "✦") : "", portrait(critter, glimmer, { alt: "" }),
+        el("b", {}, critter.name), el("small", { class: "quiet" }, i ? `Lv ${level}` : `Leads · Lv ${level}`)));
     });
     view.append(el("div", { class: "rows" }, el("h2", { class: "rows-title" }, "Your Team"),
       el("ul", { class: "throw-grid team" }, cells),
@@ -541,10 +542,16 @@ function teamCard(view, journal) {
   }
   const picked = state.teamPick;
   const cells = [];
-  for (const critter of state.village.filter((c) => has(journal.v, c.num) || has(journal.g, c.num) || picked.some((id) => id.startsWith(`${c.num}:`)))) {
+  // (the picked ones first, in team order: the whole team and its place marks are in sight without scrolling)
+  const all = picked.map((id) => [critterOf(Number(id.split(":")[0])), id.endsWith(":1")]);
+  for (const critter of state.village) {
     for (const glimmer of [false, true]) {
+      if ((glimmer ? has(journal.g, critter.num) : has(journal.v, critter.num)) && !picked.includes(`${critter.num}:${glimmer ? 1 : 0}`)) all.push([critter, glimmer]);
+    }
+  }
+  for (const [critter, glimmer] of all) {
+    {
       const id = `${critter.num}:${glimmer ? 1 : 0}`;
-      if (!(glimmer ? has(journal.g, critter.num) : has(journal.v, critter.num)) && !picked.includes(id)) continue;
       const place = picked.indexOf(id);
       cells.push(el("li", {}, el("button", { type: "button", class: "throw-cell", "aria-pressed": place >= 0 ? "true" : "false",
                                              "aria-label": `${critter.name}${glimmer ? " Glimmer" : ""}${place >= 0 ? `, number ${place + 1} on your team` : ""}`,
@@ -554,7 +561,8 @@ function teamCard(view, journal) {
                                                else return say("A team is three. Tap one of the three to take it off first.");
                                                draw();
                                              } },
-        portrait(critter, glimmer, { alt: "", loading: "lazy" }), el("b", {}, ...named(critter.name, glimmer)),
+        glimmer ? el("i", { class: "glim team-glim", title: "Glimmer" }, "✦") : "",
+        portrait(critter, glimmer, { alt: "", loading: "lazy" }), el("b", {}, critter.name),
         place >= 0 ? el("i", { class: "throw-count team-place" }, place ? `${place + 1}` : "Leads") : "")));
     }
   }
@@ -595,7 +603,7 @@ function partnerSide(p) {
     moves.length ? el("ul", { class: "menu moves" }, moves.map(([name, type, kind, power]) => el("li", {},
       el("span", {}, name), moveKind(type, kind, power)))) : "",
     // Swap Moves (user 2026-12-25): a move it has unlocked can take the place of one of its four, for free
-    spare.length && !swapIn ? el("div", { class: "swap" }, el("small", { class: "quiet" }, "Learned, Not in Its Four"),
+    spare.length && !swapIn ? el("div", { class: "swap" }, el("small", { class: "quiet" }, "Learned, Not In Its Four"),
       el("ul", { class: "menu moves" }, spare.map(([name, type, kind, power]) => el("li", {},
         el("span", {}, name), moveKind(type, kind, power),
         el("button", { type: "button", class: "pill swap-in", onclick: () => { state.swapIn = name; draw(); } }, "Swap In"))))) : "",

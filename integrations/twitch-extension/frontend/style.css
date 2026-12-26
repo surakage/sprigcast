@@ -793,7 +793,9 @@ ul.throw-grid.bag .throw-cell { padding-top: 20px; }
 .throw-about + section, .throw-about + .rows { margin-top: 8px; }
 
 /* Your Team: three places in one row, and the grid to pick them from (the Acorn Toss cells, with a place mark) */
-.throw-grid.team { padding-top: 10px; }
+ul.throw-grid.team { padding: 10px 10px 8px; }
+.team-glim { position: absolute; top: 3px; left: 6px; font-style: normal; font-size: 13px; }
+.team-cell small { text-align: center; }
 .team-cell, .team-open { cursor: default; }
 .team-cell small { font-size: 11px; }
 .team-open { justify-content: center; min-height: 96px; border-style: dashed; color: var(--muted, #8fa39a); }
