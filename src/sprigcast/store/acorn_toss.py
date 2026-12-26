@@ -130,7 +130,7 @@ ITEMS = (("acorn", "Acorn", 50, "#8a5a2b"), ("berry", "Berry", 50, "#c0304a"), (
          ("mushroom", "Mushroom", 150, "#e8382e"),
          ("popcorn", "Popcorn", 100, "#fff2c8"))
 NAMES = {i: n for i, n, _c, _s in ITEMS}
-FLY_S = 0.6
+FLY_S = 0.35  # (user 2026-12-26 "instant or faster") it is there almost as it is thrown
 POP_S = 0.18
 FADE_S = 0.8
 MOST_FPS = 30
@@ -680,12 +680,14 @@ def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float |
         acorn_extras.earned(item, leaves=price)
         _storm_add(settings, now, leaves=price)
         return f"{n} {label}s are in your Pouch, for {price:,}. Throw them any time."
-    gap = _n(settings, "cooldown", 10, 0, 3600)
-    if now - _LAST.get(key, -1e9) < gap:
-        return f"Your arm needs a rest: throw again in {max(1, int(gap - (now - _LAST[key]) + 0.999))} s."
+    gap = _n(settings, "cooldown", 3, 0, 3600)
     free_every = _n(settings, "free_every", 0, 0, 86400)
     free = storm_on(now) or (choice[2] > 0 and not item.startswith("sp:") and free_every > 0
                              and now - _FREE.get(key, -1e9) >= free_every)
+    # (user 2026-12-26: it is "a purchased item", and on the phone "Some land but then nothing after") the wait is
+    # for throws that cost nothing; one that is paid for always goes
+    if (free or choice[2] == 0) and now - _LAST.get(key, -1e9) < gap:
+        return f"Your arm needs a rest: throw again in {max(1, int(gap - (now - _LAST[key]) + 0.999))} s."
     if not free:
         why = viewer_requests.charge(key, choice[2])
         if why:
@@ -756,6 +758,7 @@ def extension_view(settings: dict[str, Any], now: float) -> dict[str, Any]:
     if goal:
         out["golden"] = {"goal": goal, "got": min(goal, GOLD["bits"])}
     out["medals"] = bool(s.get("medals", True))
+    out["wait"] = int(_n(s, "cooldown", 3, 0, 3600))  # after a throw that cost nothing (a paid one never waits)
     out["on"] = showing()  # False: the panel says a throw would wait (nothing is taken, Bits go in the Pouch)
     return out
 
@@ -1335,7 +1338,7 @@ class AcornTossSource(Source):
     label = "Acorn Toss"
     defaults = {**{f"on_{i}": True for i, _n, _c, _s in ITEMS}, **{f"cost_{i}": c for i, _n, c, _s in ITEMS},
                 **{f"vol_{i}": 100 for i, _n, _c, _s in ITEMS},
-                "folder": "", "custom_cost": 100, "cooldown": 10, "free_every": 0, "storm_goal": 0, "storm_s": 60,
+                "folder": "", "custom_cost": 100, "cooldown": 3, "free_every": 0, "storm_goal": 0, "storm_s": 60,
                 "say_storm": True, "on_screen": 24, "size_pick": "large", "stay": 8, "mess_stay": 120,
                 "sound": True, "sound_level": 100, "say_chat": False,
                 **{f"bits_{i}": str(BITS_DEFAULT[i]) for i, _n, _c, _s in ITEMS}, "bits_custom": "25", "say_bits": True,
@@ -1366,7 +1369,7 @@ class AcornTossSource(Source):
               "storm_bits_goal": (0, 1_000_000, 100, ""), "golden_goal": (0, 1_000_000, 100, ""),
               "all_cost": (0, 10_000_000, 10, "")}
     labels = {**{f"on_{i}": n for i, n, _c, _s in ITEMS}, **{f"cost_{i}": f"{n} for Leaves" for i, n, _c, _s in ITEMS},
-              "folder": "Your Pictures (a folder)", "custom_cost": "Each of Yours for Leaves", "cooldown": "Each Viewer Waits",
+              "folder": "Your Pictures (a folder)", "custom_cost": "Each of Yours for Leaves", "cooldown": "Free Throws Wait",
               **{f"vol_{i}": f"{n} Volume" for i, n, _c, _s in ITEMS},
               "on_screen": "Most On Screen", "size_pick": "Size", "stay": "Splats Stay", "mess_stay": "Messes Stay At Most (0: until wiped)", "sound": "Sounds",
               "say_chat": "Say Each Throw in Chat", "free_every": "Free Throw Every (0: off)",

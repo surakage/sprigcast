@@ -93,11 +93,14 @@ def test_acorn_toss_throws_from_the_extension_with_a_cooldown_and_a_storm(reques
     assert [row[0] for row in acorns.menu(acorns._SETTINGS)][:5] == ["acorn", "berry", "pinecone", "leaves", "mud"]
     assert acorns.from_viewer("twitch:1", "Fern", "acorn", 0.4, 0.6, now=1000.0) == "Your Acorn is on its way!"
     assert wallet["twitch:1"] == 950 and len(acorns.THROWS) == 1
-    assert "rest" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.4, 0.6, now=1002.0)
-    assert acorns.from_viewer("twitch:1", "Fern", "rocket", 0.4, 0.6, now=1100.0).startswith("That isn't")
-    acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=1100.0)  # 100 thrown: the storm blows
-    assert acorns.storm_on(1101.0)
-    assert "free" in acorns.from_viewer("twitch:1", "Fern", "mud", 0.5, 0.5, now=1120.0)
+    assert acorns.extension_view(acorns._SETTINGS, 1000.0)["wait"] == 3
+    assert acorns.from_viewer("twitch:1", "Fern", "rocket", 0.4, 0.6, now=1001.0).startswith("That isn't")
+    # (user 2026-12-26: "a purchased item"; "Some land but then nothing after") a paid throw never waits
+    assert acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=1002.0) == "Your Acorn is on its way!"
+    assert wallet["twitch:1"] == 900 and len(acorns.THROWS) == 2
+    assert acorns.storm_on(1003.0)  # 100 thrown: the storm blows
+    assert "rest" in acorns.from_viewer("twitch:1", "Fern", "mud", 0.5, 0.5, now=1004.0)  # free ones wait their turn
+    assert "free" in acorns.from_viewer("twitch:1", "Fern", "mud", 0.5, 0.5, now=1020.0)
     assert wallet["twitch:1"] == 900  # the mud ball was free
 
 
