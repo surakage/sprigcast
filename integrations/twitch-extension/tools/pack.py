@@ -220,6 +220,8 @@ def journal(rows: list) -> bytes:
 
 
 def pack(out: Path) -> Path:
+    if str(HERE / "tools") not in sys.path:
+        sys.path.insert(0, str(HERE / "tools"))
     out.parent.mkdir(parents=True, exist_ok=True)
     rows = json.loads((CRITTERS / "village.json").read_text("utf-8"))
     village = [{"num": int(r[0]), "name": str(r[1]), "rarity": str(r[2])} for r in rows]
@@ -240,6 +242,10 @@ def pack(out: Path) -> Path:
         z.writestr("fish-facts.json", fish_facts)
         for name, data in fish_pictures:
             z.writestr(f"fish/{name}", data)
+        import pond_tiles  # (beside this file) the Pond Cast page's pictures: the cast, each bait, each pond change
+
+        for name, data in pond_tiles.tiles(ROOT):
+            z.writestr(f"pond/{name}", data)
         from sprigcast import pond_game  # the bait shop's names and what each bait does (the prices come live)
 
         z.writestr("bait.json", json.dumps({bait: [row[0], pond_game.BAIT_SAYS.get(bait, "")] for bait, row in pond_game.BAIT.items()},

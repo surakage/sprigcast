@@ -1957,9 +1957,16 @@ function drawBoosts(view, part, boosts, title = "") {
   return rows.length;
 }
 
-// Pond Cast under Shop (user 2026-12-26: "add bait to the shop to buy for fishing"): the cast, the bait shop for
-// points, and the Bits that change the pond for everyone, in groups by what they do.
-const POND_GROUPS = [["", "For The Whole Pond"], ["weather_", "Weather"], ["move_", "Move The Pond"], ["prank_", "Pranks"]];
+// Pond Cast under Shop (user 2026-12-26: "add bait to the shop to buy for fishing", then on the first page of rows
+// "can we change this to be similar like acorn toss?"): the same shape as Acorn Toss. Pictures to pick from (the
+// cast, each bait, each thing Bits do to the pond for everyone), the kinds on one line, and one bar with the picked
+// thing, what it does, and its price as the one button. Bait and the cast are points only; the pond changes are Bits.
+const POND_KINDS = [["fishing", "Your Fishing"], ["pond", "The Whole Pond"], ["weather_", "Weather"], ["move_", "Move The Pond"], ["prank_", "Pranks"]];
+const POND_SAYS = { cast: "Casts your line into the pond", frenzy: "Fish bite fast for everyone for 3 minutes",
+                    monster: "Wakes the Pond Monster for everyone to reel in", prank_splash: "A big splash over the stream",
+                    prank_fish: "The biggest fish here swims across the stream", bait_all: "Everyone's next cast gets free bait, for 10 minutes",
+                    tournament: "A tournament everyone joins for free", night: "Night at the pond for 10 minutes: night fish bite",
+                    "weather_": "Changes the weather over the pond for 10 minutes", "move_": "Moves the pond there for everyone for 10 minutes" };
 
 function loadBait() {
   if (state.baitNames || state.baitAsked) return;
@@ -1970,37 +1977,74 @@ function loadBait() {
 
 function drawPond(view) {
   const pond = state.snapshot.pond || {};
-  const boosts = pond.boosts || [];
+  const unit = pointsUnit();
+  const names = state.baitNames || {};
+  // every thing on the page as {id, name, kind, picture, says, and how it is paid}
+  const items = [];
+  for (const [id, label, bits, points] of pond.boosts || []) {
+    const forPoints = Number.isInteger(points) && points >= 0;
+    const saved = pouchOf(`boost:pond_cast:${id}`);
+    if (!forPoints && !saved && !bitsFor(`boost-${bits}`)) continue;
+    const kind = forPoints ? "fishing" : (POND_KINDS.find(([prefix]) => prefix.endsWith("_") && id.startsWith(prefix)) || ["pond"])[0];
+    items.push({ id, name: String(label).split(" · ")[0], kind, picture: `pond/${id}.png`,
+                 says: POND_SAYS[id] || POND_SAYS[kind] || "", saved, points: forPoints ? points : -1, bits: forPoints ? 0 : bitsFor(`boost-${bits}`),
+                 body: { kind: "boost", part: "pond_cast", id } });
+  }
   const bait = (Array.isArray(pond.bait) ? pond.bait : []).filter((row) => /^[a-z0-9_]{1,16}$/.test(row[0]) && row[1] > 0);
-  const forBits = boosts.filter((row) => !Number.isInteger(row[3]) && (bitsFor(`boost-${row[2]}`) || pouchOf(`boost:pond_cast:${row[0]}`)));
-  // (two short pages instead of one long list: your own fishing, and what Bits do to the pond for everyone)
-  const both = bait.length && state.linked && forBits.length;
-  if (!both) state.pondView = forBits.length && !(bait.length && state.linked) ? "all" : "";
-  if (both) {
-    view.append(el("nav", { class: "throw-kinds", role: "tablist", "aria-label": "Pond Cast" }, [["", "Your Fishing"], ["all", "The Whole Pond"]].map(([id, title]) =>
-      el("button", { type: "button", role: "tab", "aria-selected": id === (state.pondView || "") ? "true" : "false",
-                     onclick: () => { state.pondView = id; $("view").scrollTop = 0; draw(); } }, title))));
-  }
-  if (!state.pondView) drawBoosts(view, "pond_cast", boosts.filter((row) => Number.isInteger(row[3])));
-  if (!state.pondView && bait.length && state.linked) {
+  if (bait.length && state.linked) {
     loadBait();
-    const names = state.baitNames || {};
-    const unit = pointsUnit();
-    view.append(section("Bait", el("p", { class: "quiet small" }, "Bait on your hook changes what bites. A cast uses one."),
-      el("ul", { class: "menu boosts bait" }, bait.map(([id, cost]) => {
-        const [name, says] = names[id] || [`${id[0].toUpperCase()}${id.slice(1)}`, ""];
-        const have = pouchOf(`bait-${id}`);
-        return el("li", {}, el("span", {}, el("b", {}, name), el("i", { class: "throw-count" }, `×${have.toLocaleString()}`),
-            says ? el("small", { class: "quiet" }, `${says[0].toUpperCase()}${says.slice(1)}`) : ""),
-          el("button", { type: "button", class: "primary small gold", "aria-label": `Get one ${name} for ${Number(cost).toLocaleString()} ${unit}`,
-                         onclick: () => act({ kind: "bait", id, n: 1 }, `Getting a ${name}…`) },
-            el("b", { class: "mark" }, Number(cost).toLocaleString())));
-      }))));
+    bait.forEach(([id, cost], at) => {
+      const [name, says] = names[id] || [`${id[0].toUpperCase()}${id.slice(1)}`, ""];
+      items.splice(1 + at, 0, { id: `bait-${id}`, name, kind: "fishing", picture: `pond/bait-${id}.png`, bait: id,
+                                says: says ? `${says[0].toUpperCase()}${says.slice(1)}` : "Bait for your hook", points: cost, bits: 0,
+                                have: pouchOf(`bait-${id}`) });
+    });
   }
-  if (!state.pondView) return;
-  const groupOf = (id) => (POND_GROUPS.find(([prefix]) => prefix && id.startsWith(prefix)) || POND_GROUPS[0])[0];
-  view.append(el("p", { class: "quiet small throw-about" }, "These use Bits and change the pond for everyone watching."));
-  for (const [prefix, title] of POND_GROUPS) drawBoosts(view, "pond_cast", forBits.filter(([id]) => groupOf(id) === prefix), title);
+  if (!items.length) return view.append(el("p", { class: "quiet" }, "Nothing is out at the pond right now."));
+  const kinds = POND_KINDS.filter(([k]) => items.some((item) => item.kind === k));
+  if (!kinds.some(([k]) => k === state.pondKind)) state.pondKind = "";
+  if (kinds.length > 3) {
+    const now = (kinds.find(([k]) => k === state.pondKind) || ["", "All"])[1];
+    view.append(el("button", { type: "button", class: "board-pick", "aria-expanded": state.pondOpen ? "true" : "false",
+                               onclick: () => { state.pondOpen = !state.pondOpen; draw(); } },
+      el("small", { class: "quiet" }, "Showing"), el("b", {}, now), el("span", { class: "pill" }, state.pondOpen ? "Close" : "Change")));
+  }
+  if (kinds.length > 1 && (kinds.length <= 3 || state.pondOpen)) {
+    view.append(el("nav", { class: "throw-kinds", role: "tablist", "aria-label": "Kinds" }, [["", "All"], ...kinds].map(([k, title]) =>
+      el("button", { type: "button", role: "tab", "aria-selected": k === state.pondKind ? "true" : "false",
+                     onclick: () => { state.pondKind = k; state.pondOpen = false; $("view").scrollTop = 0; draw(); } }, title))));
+  }
+  const shown = items.filter((item) => !state.pondKind || item.kind === state.pondKind);
+  if (!shown.some((item) => item.id === state.pondItem)) state.pondItem = shown[0].id;
+  const picture = (item) => {
+    const image = el("img", { src: item.picture, alt: "" });
+    image.addEventListener("error", () => { if (!image.src.endsWith("/cast.png")) image.src = "pond/cast.png"; });
+    return image;
+  };
+  view.append(el("ul", { class: "throw-grid bag" }, shown.map((item) => el("li", {},
+    el("button", { type: "button", class: "throw-cell", "aria-pressed": item.id === state.pondItem ? "true" : "false",
+                   "aria-label": item.bait ? `${item.name}, ${item.have} in your bag` : item.name,
+                   onclick: () => { state.pondItem = item.id; draw(); } },
+      picture(item), el("b", {}, item.name),
+      item.bait ? el("i", { class: "throw-count" }, `×${item.have.toLocaleString()}`) : item.saved ? el("i", { class: "throw-count" }, `×${item.saved}`) : "")))));
+  const item = shown.find((it) => it.id === state.pondItem);
+  const price = (n) => Number(n).toLocaleString();
+  const button = item.bait
+    ? el("button", { type: "button", class: "primary gold wide", "aria-label": `Get one ${item.name} for ${price(item.points)} ${unit}`,
+                     onclick: () => act({ kind: "bait", id: item.bait, n: 1 }, `Getting a ${item.name}…`) },
+        el("span", {}, "Get 1"), el("b", { class: "mark" }, price(item.points)))
+    : item.saved ? el("button", { type: "button", class: "primary wide", onclick: () => act({ ...item.body, saved: true }, "Using your saved one…") }, "Use Your Saved One")
+      : item.points > 0 ? el("button", { type: "button", class: "primary gold wide", "aria-label": `${item.name} for ${price(item.points)} ${unit}`,
+                                         onclick: () => act({ ...item.body, points: true }, "Sending…") },
+        el("span", {}, item.name), el("b", { class: "mark" }, price(item.points)))
+        : item.points === 0 ? el("button", { type: "button", class: "primary wide", onclick: () => act({ ...item.body, points: true }, "Sending…") }, `${item.name} Free`)
+          : el("button", { type: "button", class: "bits-button", "aria-label": `${item.name}: use ${price(item.bits)} Bits`,
+                           onclick: () => buy(`boost-${item.bits}`, item.body) },
+            el("span", {}, "Use"), el("b", { class: "bits" }, price(item.bits)));
+  view.append(el("div", { class: "throw-dock" },
+    el("div", { class: "throw-picked" },
+      el("div", { class: "throw-more" }, picture(item), el("span", {}, el("b", {}, item.name), el("small", { class: "quiet" }, item.says)))),
+    button));
 }
 
 // Subscribers get part of the points they use here back (SprigCast asks Twitch who is subscribed; what Twitch
