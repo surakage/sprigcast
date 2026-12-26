@@ -312,31 +312,54 @@ class _ViewerBagState extends State<ViewerBag> with UsesItems {
       for (final i in critterGuide.items)
         if (s.have(i) > 0 || s.prices.containsKey(i.id) || i.basket) i,
     ];
-    final p = s.partner;
-    return [
-      Group(
-        label: t('Baskets'),
-        keep: true,
-        child: ListCard(
-          children: [
-            for (final i in known)
-              if (i.basket) _Owned(i, s.have(i), usable: false),
-          ],
-        ),
+    final p = s.partner,
+        owned = [
+          for (final i in known)
+            if (s.have(i) > 0) i,
+        ];
+    // what they have comes first: with every Basket listed, the healing ones would sit far below the fold
+    final groups = [
+      (
+        t('Baskets'),
+        [
+          for (final i in owned)
+            if (i.basket) i,
+        ],
       ),
-      SizedBox(height: small(context) ? 8 : 14),
-      if (known.any((i) => !i.basket))
+      (
+        t('Healing'),
+        [
+          for (final i in owned)
+            if (!i.basket) i,
+        ],
+      ),
+      (
+        t('Not In Your Bag Yet'),
+        [
+          for (final i in known)
+            if (s.have(i) == 0) i,
+        ],
+      ),
+    ].where((g) => g.$2.isNotEmpty);
+    return [
+      for (final (n, (label, items)) in groups.indexed) ...[
+        if (n > 0) SizedBox(height: small(context) ? 8 : 14),
         Group(
-          label: t('Healing'),
+          label: label,
           keep: true,
           child: ListCard(
             children: [
-              for (final i in known)
-                if (!i.basket)
-                  _Owned(i, s.have(i), onUse: !busy && s.live && (p?.helps(i) ?? false) ? () => use(v, i) : null),
+              for (final i in items)
+                _Owned(
+                  i,
+                  s.have(i),
+                  usable: !i.basket,
+                  onUse: !i.basket && !busy && s.live && (p?.helps(i) ?? false) ? () => use(v, i) : null,
+                ),
             ],
           ),
         ),
+      ],
     ];
   }
 
