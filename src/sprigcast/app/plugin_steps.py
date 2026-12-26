@@ -286,6 +286,20 @@ def _fit_height(dialog) -> None:
     dialog.adjustSize()
     dialog.move(top_left)
     keep_on_screen(dialog)
+    # (Lichen, 0.7 build 5, Ubuntu) the window manager centred the pop-up again after each new height, so its top
+    # jumped 100 px between steps and the Steps list moved under the pointer: the top is put back once it has
+    from PySide6.QtCore import QTimer
+
+    kept = dialog.pos()
+
+    def put_back() -> None:
+        import shiboken6
+
+        if shiboken6.isValid(dialog) and dialog.isVisible() and dialog.pos() != kept:
+            dialog.move(kept)
+
+    for wait in (0, 80):
+        QTimer.singleShot(wait, dialog, put_back)
 
 
 def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
