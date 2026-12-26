@@ -47,7 +47,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import meme_moods
+from sprigcast import meme_moods, plugin_store
 from sprigcast.chat.feed import FEED
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import drawn, painted
@@ -55,7 +55,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 77, "adds": "Source",
+PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 78, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, and !meme in Twitch, YouTube and Kick chat",
           "needs": ("The SprigCast Twitch extension, for viewers to make memes with pictures (optional)",
@@ -122,7 +122,8 @@ def critters() -> list[tuple[str, str]]:
     return [(f"c:{art}", name) for _num, name, art in community.village()]
 
 
-TEMPLATES = Path(__file__).parent / "assets" / "critter_memes" / "templates"
+# From SprigCast, not from beside this file: adding a plugin copies only its .py, so its pictures were never found
+TEMPLATES = plugin_store.STORE_DIR / "assets" / "critter_memes" / "templates"
 _TEMPLATES: list = []
 
 
