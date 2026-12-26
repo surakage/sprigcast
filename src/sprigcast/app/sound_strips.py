@@ -1152,9 +1152,7 @@ class SoundStrips(QFrame):
         # (user 12-26 "a small scrolling effect that clips the top or bottom") the sideways bar's bottom margin 1 px
         # less (3, not 4): the room under the strips is 6 + SCROLL_GAP + 3, and the theme's 18 px bar left the
         # strips 1 px taller than what shows, so the wheel scrolled them up and down by that pixel
-        self.scroller.setStyleSheet(theme.CLEAR_SCROLL + (
-            f" QScrollBar:horizontal {{ height: {6 + theme.SCROLL_GAP + 3}px;"
-            f" margin: {theme.SCROLL_GAP}px 8px 3px 8px; }}"))
+        self.scroller.setStyleSheet(theme.CLEAR_SCROLL + theme.SNUG_SIDEWAYS_BAR)
         holder = _Holder()
         self.row = _StripRow(holder)
         self.row.setContentsMargins(0, 0, 0, 0)
