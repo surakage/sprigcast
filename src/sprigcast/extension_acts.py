@@ -77,6 +77,13 @@ def boost(act: dict[str, Any], found: dict[str, dict], key: str, name: str) -> s
     part, item, bits = str(act.get("part", "")), str(act.get("id", ""))[:20], int(act.get("bits") or 0)
     if part not in extension_perks.BOOST_PARTS or not item.replace("_", "").isalnum():
         return ""
+    if bits <= 0 and act.get("points") is True:
+        # (user 2026-12-26: "cast uses points and cast on the extension uses points") one the game sells for the
+        # streamer's points: the game checks and charges as its chat command does, and nothing is kept in a Pouch
+        if part not in found:
+            return "That game isn't on right now."
+        play = getattr(_loaded(part), "extension_points", None)
+        return str(play(key, name, item))[:160] if callable(play) else "That one is for Bits."
     saved = extension_perks.boost_item(part, item)
     if bits <= 0 and not (act.get("saved") is True and acorn_extras.pouch_take(key, saved)):
         return "That one is for Bits."

@@ -246,3 +246,18 @@ def test_starter_critters_reach_the_panel(monkeypatch):
     assert el.live_parts({"chat_walkers": {}})["starters"] == partners.starters()
     assert "starters" not in el.live_parts({"chat_walkers": {"starters": False}})
     assert "starters" not in el.live_parts({})
+
+
+def test_a_game_can_sell_a_boost_for_points_and_then_it_checks_and_charges_itself(perks, wallet, monkeypatch):
+    """(user 2026-12-26: "cast uses points and cast on the extension uses points")"""
+    from sprigcast import acorn_extras, extension_acts
+
+    game = types.SimpleNamespace(extension_points=lambda key, name, item: f"{name} casts ({item}).")
+    monkeypatch.setattr(extension_acts, "_loaded", lambda kind: game if kind == "pond_cast" else None)
+    act = {"user": "7", "name": "Fern", "kind": "boost", "part": "pond_cast", "id": "cast", "points": True}
+    assert extension_acts.handle([act], {"pond_cast": {}})["7"] == "Fern casts (cast)."
+    assert "isn't on" in extension_acts.handle([act], {})["7"]
+    assert acorn_extras.pouch("twitch:7") == {}  # nothing is kept: no Bits were used
+    old = types.SimpleNamespace(extension_boost=lambda key, name, item: (True, "ok"))  # a game without a points way
+    monkeypatch.setattr(extension_acts, "_loaded", lambda kind: old)
+    assert extension_acts.handle([act], {"pond_cast": {}})["7"] == "That one is for Bits."

@@ -1892,17 +1892,25 @@ function drawBloom(view) {
 // rules: never a bet, a prize draw or better odds. One SprigCast couldn't play is saved for the viewer (their Pouch,
 // "boost:<game>:<id>") and used from here with no more Bits.
 function drawBoosts(view, part, boosts) {
-  const rows = (boosts || []).map(([id, label, bits]) => {
+  // A row is [id, label, Bits] or, for one the game sells for the streamer's points, [id, label, 0, points]
+  // (user 2026-12-26: "cast uses points and cast on the extension uses points")
+  const rows = (boosts || []).map(([id, label, bits, points]) => {
     const sku = `boost-${bits}`;
     const saved = pouchOf(`boost:${part}:${id}`);
     const body = { kind: "boost", part, id };
-    if (!saved && !bitsFor(sku)) return null;
+    const forPoints = Number.isInteger(points) && points >= 0;
+    if (!saved && !forPoints && !bitsFor(sku)) return null;
     return el("li", {}, el("span", {}, label, saved ? el("small", { class: "quiet" }, ` ${saved} saved`) : ""),
       saved ? el("button", { type: "button", class: "primary", onclick: () => act({ ...body, saved: true }, "Using your saved one…") }, "Use")
-        : el("button", { type: "button", class: "bits-button small", "aria-label": `${label}: use ${bitsFor(sku)} Bits`,
-                         onclick: () => buy(sku, body) }, el("b", { class: "bits" }, Number(bitsFor(sku)).toLocaleString())));
+        : forPoints ? el("button", { type: "button", class: `primary small${points ? " gold" : ""}`,
+                                     "aria-label": points ? `${label} for ${points.toLocaleString()} ${pointsUnit()}` : `${label}, free`,
+                                     onclick: () => act({ ...body, points: true }, "Sending…") },
+          points ? el("b", { class: "mark" }, points.toLocaleString()) : "Free")
+          : el("button", { type: "button", class: "bits-button small", "aria-label": `${label}: use ${bitsFor(sku)} Bits`,
+                           onclick: () => buy(sku, body) }, el("b", { class: "bits" }, Number(bitsFor(sku)).toLocaleString())));
   }).filter(Boolean);
-  if (rows.length) view.append(section("Use Bits", el("ul", { class: "menu boosts" }, rows)));
+  const anyBits = (boosts || []).some(([id, , bits, points]) => !(Number.isInteger(points) && points >= 0) && bitsFor(`boost-${bits}`));
+  if (rows.length) view.append(section(anyBits ? "Use Bits" : "Right Now", el("ul", { class: "menu boosts" }, rows)));
 }
 
 // Subscribers get part of the points they use here back (SprigCast asks Twitch who is subscribed; what Twitch
