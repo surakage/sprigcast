@@ -303,6 +303,52 @@ def test_tier_vote_a_try_before_the_stream_leaves_the_board_alone(monkeypatch, q
     assert not saves and not tv.BOARD.rows and not tv.BOARD.month
 
 
+def test_tier_vote_pictures_keep_their_shape_and_stay_in_their_tier(tmp_path, monkeypatch):
+    """The user, 0.7 test build 4: "if pictures are used make sure they are scaled properly within the tier and
+    not overlap". One to forty items in a tier, posters, wide logos and plain names mixed."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from itertools import combinations
+
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QImage, QPainter
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast import stream_games as sg
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(tv, "_SHAPES", {})
+    sizes = [(40, 60), (80, 30), (50, 50), (64, 36), (30, 70), (120, 20)]
+    names = [f"item {n}" + " long name" * (n % 4 == 0) for n in range(40)]
+    art = {}
+    for n, name in enumerate(names):
+        if n % 5 != 3:  # every fifth has no picture: a plain name among them
+            image = QImage(*sizes[n % len(sizes)], QImage.Format.Format_RGB32)
+            image.fill(QColor("#447755"))
+            assert image.save(str(tmp_path / f"{n}.png"))
+            art[name] = str(tmp_path / f"{n}.png")
+    assert tv._shape(art[names[0]]) == pytest.approx(40 / 60) and tv._shape(art[names[1]]) == tv.SHAPES[1]
+    assert tv._shape(art[names[4]]) == tv.SHAPES[0] and tv._shape(str(tmp_path / "gone.png")) == 1.0
+    assert tv._picture(art[names[0]], 20, 30).size().toTuple() == (20, 30)
+    canvas = QImage(8, 8, QImage.Format.Format_ARGB32)
+    p = QPainter(canvas)
+    pen = sg.Pen(p, dict(tv.TierVoteSource.defaults))
+    room, tall = 676.0, tv.ROWS[1]
+    for count in range(1, 41):
+        spots = tv.picture_layout(pen, names[:count], art, room, tall)
+        assert [s[0] for s in spots] == names[:count], count  # every one of them is shown
+        tiles = [QRectF(x, y, w, h) for _n, _s, x, y, w, h in spots]
+        for (name, _s, _x, _y, w, h), tile in zip(spots, tiles, strict=True):
+            assert tile.left() >= 0 and tile.right() <= room + 0.01 and tile.top() >= 0 and tile.bottom() <= tall + 0.01
+            if name in art:
+                assert w / h == pytest.approx(tv._shape(art[name])), (count, name)  # its own shape, never squeezed
+        assert not any(a.intersects(b) for a, b in combinations(tiles, 2)), count
+        assert len({round(t.height(), 3) for (n, *_), t in zip(spots, tiles, strict=True) if n in art}) <= 1
+    p.end()
+    one = tv.picture_layout(pen, names[:1], art, room, tall)[0]
+    assert one[5] == tall - 8  # a lone picture takes the row's height
+
+
 def test_tier_vote_keeps_the_list_drawn_while_only_the_bars_move(monkeypatch):
     pytest.importorskip("PySide6.QtWidgets")
     from PySide6.QtWidgets import QApplication
