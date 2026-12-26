@@ -291,6 +291,8 @@ def keep(who: str, share: float, spent: dict[str, int] | None = None, effect: st
             _HURT[name] = [1.0 - left, now]
         if effect is not None:
             if effect:
+                if len(_EFFECTS) >= MOST and who not in _EFFECTS:
+                    _EFFECTS.pop(next(iter(_EFFECTS)))
                 _EFFECTS[who] = str(effect)
             else:
                 _EFFECTS.pop(who, None)
