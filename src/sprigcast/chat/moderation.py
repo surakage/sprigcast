@@ -213,6 +213,35 @@ def _youtube_chat_id(token: str, video: str) -> str:
     return _yt_chats[video]
 
 
+def youtube_one_per_chat(videos: list[str], account: str = "youtube") -> list[str]:
+    """The live streams to post a line in so each live chat gets it once: two streams that share one chat (Maple
+    2026-12-26: a horizontal and a vertical broadcast) count as one, the first kept. Asks YouTube only for a stream
+    not seen before (the same look-up a send does, kept after); when that can't be done the stream stays in, so a
+    line is never lost. A helper thread."""
+    if len(videos) < 2:
+        return list(videos)
+
+    def call(token: str) -> None:
+        for video in videos:
+            try:
+                _youtube_chat_id(token, video)
+            except Exception as exc:  # noqa: BLE001 (the send itself words it for the streamer)
+                log.info("chat: a YouTube stream's chat wasn't found (%s)", type(exc).__name__)
+
+    if any(v not in _yt_chats for v in videos):
+        try:
+            _youtube(call, account)
+        except Exception:  # noqa: BLE001
+            log.info("chat: YouTube's chats couldn't be compared, each stream gets the line")
+    kept, chats = [], set()
+    for video in videos:
+        chat = _yt_chats.get(video) or f"video:{video}"
+        if chat not in chats:
+            chats.add(chat)
+            kept.append(video)
+    return kept
+
+
 def _youtube_say(video: str, text: str, account: str = "youtube") -> None:
     """Post `text` in the live video's chat as the YouTube sign-in (liveChatMessages.insert)."""
     from sprigcast.output import stream_details as sd

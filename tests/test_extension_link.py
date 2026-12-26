@@ -88,10 +88,14 @@ def test_extension_starter_pick_and_switch_with_starter_critters_on(monkeypatch,
     monkeypatch.setattr(partners, "PARTNERS", partners.Partners(tmp_path / "partners.json"))
     monkeypatch.setattr(cw, "JOURNALS", cw.Journals(tmp_path / "cc.json"))
     source = cw.ChatWalkersSource("w", {})
+    ext.LINK.picks[:] = [{"user": "42", "name": "Ann", "num": 83}]  # an old Journal's walker isn't a starter
+    source._extension_picks(0.0)
+    assert partners.PARTNERS.partner("twitch:42") is None
     ext.LINK.picks[:] = [{"user": "42", "name": "Ann", "num": 83, "starter": True},  # not a starter: refused
                          {"user": "42", "name": "Ann", "num": 4, "starter": True}]
     source._extension_picks(0.0)
     assert partners.PARTNERS.partner("twitch:42") == (4, False, partners.START_LEVEL)
+    assert partners.PARTNERS.viewers["twitch:42"]["via"] == "extension"
     ext.LINK.picks[:] = [{"user": "42", "name": "Ann", "num": 1, "starter": True}]  # only once
     source._extension_picks(0.0)
     assert partners.PARTNERS.partner("twitch:42")[0] == 4 and ext.LINK.picks == []

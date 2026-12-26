@@ -698,3 +698,31 @@ def test_a_refused_action_gives_the_points_back(sent, monkeypatch):
     works["sound"] = True
     use()
     assert out == ["A clip can't be made right now."] and chat_bot.points_of("twitch:f") == 35  # the sound played
+
+
+def test_two_youtube_streams_sharing_a_chat_get_a_line_once(monkeypatch):
+    """(Maple 2026-12-26, the 24/7 show) A plugin's line went out twice on YouTube, once per broadcast. Streams with a
+    chat each still get it once each; streams that share one chat get it once; a chat that can't be looked up stays."""
+    from sprigcast.chat import moderation
+
+    monkeypatch.setattr(chat_bot, "youtube_rooms", lambda: ["wide", "tall", "third"])
+    asked = []
+    monkeypatch.setattr(moderation, "_youtube", lambda call, account="youtube": (asked.append(1), call("token")))
+    chats = {"wide": "chat-1", "tall": "chat-1"}
+
+    def look(method, token_method, path, *rest):
+        video = path.rpartition("id=")[2]
+        return {"items": [{"liveStreamingDetails": {"activeLiveChatId": chats.get(video, "")}}]}
+
+    from sprigcast.output import stream_details
+
+    monkeypatch.setattr(stream_details, "_yt", lambda token, method, path, *rest: look(method, token, path))
+    monkeypatch.setattr(moderation, "_yt_chats", {})
+    assert chat_bot._targets("youtube") == [("youtube", "wide"), ("youtube", "third")]
+    assert chat_bot._targets("youtube@tall") == [("youtube", "tall")]  # a reply still goes where it was asked
+    chats["tall"] = "chat-2"
+    monkeypatch.setattr(moderation, "_yt_chats", {})
+    assert chat_bot._targets("youtube") == [("youtube", "wide"), ("youtube", "tall"), ("youtube", "third")]
+    monkeypatch.setattr(moderation, "_youtube", lambda call, account="youtube": 1 / 0)  # signed out: nothing is lost
+    monkeypatch.setattr(moderation, "_yt_chats", {})
+    assert chat_bot._targets("youtube") == [("youtube", "wide"), ("youtube", "tall"), ("youtube", "third")]
