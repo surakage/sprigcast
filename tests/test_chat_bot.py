@@ -801,3 +801,28 @@ def test_points_count_on_tiktok_while_tikfinity_is_on(sent, monkeypatch, tmp_pat
     on["tikfinity"] = True
     again()
     assert chat_bot.points_of("tiktok:7001") == 6
+
+
+def test_a_send_is_one_log_line_naming_its_places(monkeypatch, caplog):
+    """(Maple 2026-12-26) With two YouTube broadcasts every send was logged twice, 183 lines in one review."""
+    import logging
+
+    from sprigcast.chat import moderation
+
+    monkeypatch.setattr(chat_bot, "_targets", lambda place: {"twitch": [("twitch", "me")], "kick": [("kick", "me")],
+                                                             "youtube": [("youtube", "wide"), ("youtube", "tall")]}[place])
+    monkeypatch.setattr(chat_bot, "_bot_say", lambda platform, channel, part, as_bot: True)
+    monkeypatch.setattr(chat_bot, "_youtube_may_send", lambda what, parts: "")
+
+    def kick_says_no(platform, channel, part, as_bot):
+        if platform == "kick":
+            raise moderation.ModerationError("Kick said no.")
+        return True
+
+    with caplog.at_level(logging.INFO, logger=chat_bot.log.name):
+        chat_bot._send_now("A wild one wandered in!", ("twitch", "youtube"), True, "", "critter_catch")
+        monkeypatch.setattr(chat_bot, "_bot_say", kick_says_no)
+        chat_bot._send_now("Hello", ("kick", "twitch"), True, "timer:t1")
+    lines = [r.getMessage() for r in caplog.records if "line sent" in r.getMessage()]
+    assert lines == ["chat bot: line sent on twitch, youtube x2 (critter_catch)", "chat bot: line sent on twitch (timer:t1)"]
+    assert "wandered" not in caplog.text and "Hello" not in caplog.text  # never the words
