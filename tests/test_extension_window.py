@@ -77,17 +77,16 @@ def test_it_shows_only_what_is_really_sent(monkeypatch):
     from sprigcast.app.extension_window import shown_parts, top_points
 
     tabs = [p[2] for p in shown_parts(_main(("chat_walkers", "text", "chat_walkers", "break_guard")).collection)]
-    # each plugin once; a text leaf has no tab; (Heather PR 2347) six groups, Walker Wins beside the walkers
-    assert tabs == ["You › Walker", "Boards", "Stream › Now", "Stream › Commands", "Boards"]
+    # each plugin once; a text leaf has no tab; (Heather PR 2621) four tabs, Walker Wins beside the walkers
+    assert tabs == ["Critters › Partner And Moves", "Home › Boards", "Home › On Stream Now", "Home › Chat Commands",
+                    "Home › Boards"]
     from sprigcast.app import extension_window
 
-    assert [extension_window.group_of(t) for t in tabs] == ["You", "Boards", "Stream", "Stream", "Boards"]
+    assert [extension_window.group_of(t) for t in tabs] == ["Critters", "Home", "Home", "Home", "Home"]
     assert "PerksCard" in [cls for *_rest, cls in extension_window.EXTRA_PAGES]
-    # (Heather 12-24) a group with one page on takes the page's name; Break Guard alone stays "Stream"
-    words = extension_window.tab_words
-    assert words([("", "", "You › Dex", ""), ("", "", "Stream › Now", "")]) == [("Home", "Home"), ("Stream", "Stream"), ("You", "Dex")]
-    assert words([("", "", "You › Dex", ""), ("", "", "You › Walker", ""), ("", "", "Stream › Punish", "")]) == \
-        [("Home", "Home"), ("Stream", "Punish"), ("You", "You")]
+    # (Heather PR 2621) the four tabs along the bottom are always there
+    four = [("Home", "Home"), ("Play", "Play"), ("Shop", "Shop"), ("Critters", "Critters")]
+    assert extension_window.tab_words([]) == four == extension_window.tab_words([("", "", "Critters › Critter Dex", "")])
     assert top_points() == [("CozyFern", 12480)]
     _bot(monkeypatch)
     assert shown_parts(_main().collection) == [] and top_points() == []  # points off: no board, nothing made up
@@ -106,7 +105,7 @@ def test_paired_shows_disconnect_and_it_shows(monkeypatch):
     window._shown()
     assert window.state_chip.text().endswith("Connected") and window.paired_row.isVisibleTo(window)
     assert not window.steps.isVisibleTo(window) and window.shows.isVisibleTo(window)
-    assert window.shows_box.count() == 2  # Critter Catch and Commands
+    assert window.shows_box.count() == 3  # Critter Catch (its Dex and its Basket button) and Commands
     window.close()
 
 
@@ -119,11 +118,11 @@ def test_new_kinds_get_their_rows(monkeypatch):
 
     monkeypatch.setattr(ext, "KINDS", (*ext.KINDS, "picture_peek", "brand_new_game"))
     parts = extension_window.shown_parts(_main(("picture_peek", "brand_new_game")).collection)
-    assert parts[0][1] == "Leaves won guessing the hidden picture" and parts[0][2:] == ("Boards", "picture")
+    assert parts[0][1] == "Leaves won guessing the hidden picture" and parts[0][2:] == ("Home › Boards", "picture")
     assert parts[1][1] == "Shown in the extension while it's on" and parts[1][3] == "plug"
     data = chat_bot.load()
     data["games"] = {"enabled": True}
-    assert ("Biggest Wins", "This month's biggest points-game wins, by name", "Boards", "cup") in \
+    assert ("Biggest Wins", "This month's biggest points-game wins, by name", "Home › Boards", "cup") in \
         extension_window.shown_parts(_main().collection)
 
 
@@ -140,9 +139,9 @@ def test_fishing_book_row_and_memes_only_with_pictures(monkeypatch):
     fake = types.SimpleNamespace(menu=lambda s: {"cam": False, "templates": [], "critters": False, **menus})
     monkeypatch.setattr(ext, "_loaded", lambda kind: fake if kind == "critter_memes" else None)
     parts = extension_window.shown_parts(_main(("pond_cast", "critter_memes")).collection)
-    assert [p[2] for p in parts] == ["Boards", "You › Fish"] and parts[1][0] == "Fishing Book"
+    assert [p[2] for p in parts] == ["Home › Boards", "Shop › Pond Cast", "Critters › Fishing Book"]
+    assert parts[2][0] == "Fishing Book"
     menus["pics"] = [["my:1", "Me"]]
     parts = extension_window.shown_parts(_main(("pond_cast", "critter_memes")).collection)
-    assert [p[2] for p in parts] == ["Boards", "You › Fish", "Spend › Memes"]
-    assert extension_window.tab_words(parts) == [("Home", "Home"), ("Spend", "Memes"), ("You", "Fish"),
-                                                 ("Boards", "Boards")]
+    assert [p[2] for p in parts] == ["Home › Boards", "Shop › Pond Cast", "Critters › Fishing Book",
+                                     "Shop › Critter Memes"]
