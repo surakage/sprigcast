@@ -18,7 +18,7 @@ from sprigcast.app import icons, theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.core.lang import tr, tt
 
-FIELD_H = 36
+FIELD_H = 30  # (Petal's lighter inspector, user 12-25) number boxes 28-30 px
 
 
 class _NumberBox(QDoubleSpinBox):
@@ -60,7 +60,7 @@ class NumberField(QFrame):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(10)
         self.label = QLabel(tr(label))
-        self.label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700;")
+        self.label.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600;")
         if label_width:
             self.label.setMinimumWidth(label_width)  # every box in a column starts at the same place
         row.addWidget(self.label)
@@ -69,7 +69,7 @@ class NumberField(QFrame):
         self.field = QFrame()
         self.field.setObjectName("numField")
         self.field.setStyleSheet(
-            f"#numField {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 12px; }}"
+            f"#numField {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 8px; }}"
             f"#numField:hover {{ border-color: {theme.EDGE_STRONG}; }}"
             f"#numField[focused=\"true\"] {{ border-color: {theme.ACCENT}; }}")
         inner = QHBoxLayout(self.field)
@@ -106,7 +106,9 @@ class NumberField(QFrame):
             need = QFontMetrics(font).horizontalAdvance(widest + "0") + 16
             margins = inner.contentsMargins()
             self.field.setFixedWidth(need + margins.left() + margins.right() + 2)
-            row.addStretch(1)
+            from PySide6.QtWidgets import QSizePolicy
+
+            self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # its unit sits right after it
         if on_change is not None:
             self.box.valueChanged.connect(on_change)
         self.setCursor(Qt.CursorShape.IBeamCursor)
@@ -166,21 +168,22 @@ def align_row(on_side: Callable[[str], None], keys: Callable[[str], str] = lambd
 
     names = {"left": "Align Left", "h_middle": "Align Middle", "right": "Align Right", "top": "Align Top",
              "v_middle": "Align Center", "bottom": "Align Bottom"}
-    holder = QWidget()
-    holder.setStyleSheet("QWidget { background: transparent; }")
+    holder = QFrame()  # (Petal's lighter inspector) one flat six-part strip, today's tooltips
+    holder.setObjectName("alignStrip")
+    holder.setStyleSheet(strip_style("alignStrip"))
     row = QHBoxLayout(holder)
-    row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(6)
-    holder.setFixedHeight(32)
+    row.setContentsMargins(1, 1, 1, 1)
+    row.setSpacing(0)
+    holder.setFixedHeight(30)
     holder.buttons = {}
     for side, _word, icon_name in SIDES:
         button = QPushButton()
         button.setIcon(icons.icon("pack:" + icon_name, theme.TEXT, 18))
         button.setIconSize(QSize(18, 18))
-        button.setFixedHeight(32)
-        button.setMinimumWidth(30)
+        button.setFixedHeight(28)
+        button.setMinimumWidth(26)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.setStyleSheet(theme.button_style(12, "0px", extra="min-height: 30px; max-height: 30px;"))
+        button.setProperty("first", side == SIDES[0][0])
         words, shortcut = tt(names[side]), keys(side)
         button.setToolTip(f"{words} ({shortcut})" if shortcut else words)
         button.setAccessibleName(words)
@@ -241,22 +244,61 @@ class Card(QFrame):
 
 
 def caps_title(words: str) -> QWidget:
-    """(0.8 flat, Petal pc-08) a section's name in caps with a hairline running from it to the pane's edge."""
-    row = QWidget()
+    """(Petal's lighter inspector, user 12-25) a section's name on a tinted bar between hairlines, not spaced
+    capitals; `bar.slot` holds a button at its right end (Crop's Uncrop)."""
+    row = QFrame()
     row.setObjectName("capsTitle")
-    row.setStyleSheet("#capsTitle { background: transparent; }")
+    row.setStyleSheet(f"#capsTitle {{ background: {theme.PANE_TITLE}; border: none; border-top: 1px solid {theme.PANE_LINE};"
+                      f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+    row.setFixedHeight(36)
     line = QHBoxLayout(row)
-    line.setContentsMargins(0, 4, 0, 0)
-    line.setSpacing(10)
-    label = QLabel(words.upper())
-    label.setStyleSheet(f"color: {theme.LABEL}; font-size: 11px; font-weight: 800; letter-spacing: 1px;"
-                        " background: transparent;")
+    line.setContentsMargins(12, 0, 8, 0)
+    line.setSpacing(8)
+    label = QLabel(words)
+    label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;")
     line.addWidget(label)
-    rule = QFrame()
-    rule.setFixedHeight(1)
-    rule.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
-    line.addWidget(rule, 1, Qt.AlignmentFlag.AlignVCenter)
+    line.addStretch(1)
+    row.slot = line
     return row
+
+
+def lined(*parts, high: int = 40) -> QFrame:
+    """(Petal's lighter inspector) one row of a section: its parts side by side on a 1 px line, 40 px tall."""
+    row = QFrame()
+    row.setObjectName("inspRow")
+    row.setStyleSheet(f"#inspRow {{ background: transparent; border: none; border-bottom: 1px solid {theme.PANE_LINE}; }}"
+                      " QLabel { background: transparent; }")
+    row.setMinimumHeight(high)
+    line = QHBoxLayout(row)
+    line.setContentsMargins(12, 4, 12, 4)
+    line.setSpacing(8)
+    for part in parts:
+        if part is None:
+            line.addStretch(1)
+        elif isinstance(part, int):
+            line.addSpacing(part)
+        elif isinstance(part, QHBoxLayout):
+            line.addLayout(part)
+        else:
+            line.addWidget(part, 0, Qt.AlignmentFlag.AlignVCenter)
+    row.line = line
+    return row
+
+
+def row_label(words: str) -> QLabel:
+    label = QLabel(tr(words))
+    label.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
+    return label
+
+
+def strip_style(name: str) -> str:
+    """Joined flat buttons in one box with hairlines between (Align, Flip): a strip, not a row of buttons."""
+    return (f"#{name} {{ background: {theme.FIELD}; border: 1px solid {theme.PANE_LINE}; border-radius: 8px; }}"
+            f"#{name} QPushButton {{ background: transparent; border: none; border-left: 1px solid {theme.PANE_LINE};"
+            " border-radius: 0px; padding: 0px; min-height: 28px; max-height: 28px; }"
+            f"#{name} QPushButton[first=\"true\"] {{ border-left: none; }}"
+            f"#{name} QPushButton:hover {{ background: {theme.RAISED}; }}"
+            f"#{name} QPushButton:checked {{ background: {theme.pick_fill()}; }}")
 
 
 class InspectorTabs(QWidget):
@@ -270,7 +312,7 @@ class InspectorTabs(QWidget):
         self.names = names
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 4, 0, 0)
-        col.setSpacing(16)
+        col.setSpacing(8)
         bar = QFrame()
         bar.setObjectName("inspTabs")
         bar.setStyleSheet(
@@ -301,7 +343,7 @@ class InspectorTabs(QWidget):
             page.setStyleSheet("#inspPage { background: transparent; }")
             box = QVBoxLayout(page)
             box.setContentsMargins(0, 0, 0, 0)
-            box.setSpacing(12)
+            box.setSpacing(0)
             # (0.8, Petal pc-08) a tall window shows every page one under another, each under its name in caps
             title = caps_title(tt(name))
             title.hide()
@@ -325,7 +367,7 @@ class InspectorTabs(QWidget):
         holder.setStyleSheet("#inspGroup { background: transparent; border: none; }")
         box = QVBoxLayout(holder)
         box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(10)
+        box.setSpacing(0)  # (Petal's lighter inspector) rows on lines, no gaps
         if title and not plain and tr(title) != tr(tab):  # (its tab's name is said over it already)
             box.addWidget(caps_title(tr(title)))  # (Petal 406) as Place, Crop and Look: caps and a hairline
         self.pages[tab].layout().addWidget(holder)

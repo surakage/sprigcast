@@ -38,12 +38,11 @@ from __future__ import annotations
 import logging
 import random
 import time
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from sprigcast import community, letter_words as lw, stream_games as sg, word_bloom_sound as sounds
+from sprigcast import community, letter_words as lw, plugin_store, stream_games as sg, word_bloom_sound as sounds
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import register_action
 from sprigcast.core import painted
@@ -51,7 +50,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 72, "adds": "Source",
+PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A letter and a category: chat races to answer, and answers nobody else gave win more Leaves.",
@@ -62,7 +61,8 @@ CHAT_READERS.add(KIND)
 W, H = 1280, 720
 LETTERS = "ABCDEFGHIJKLMNOPRSTW"
 HARD_LETTERS = "QUVXYZ"
-ASSETS = Path(__file__).resolve().parent / "assets" / "letter_race"
+# From SprigCast, not from beside this file: adding a plugin copies only its .py, so its pictures were never found
+ASSETS = plugin_store.STORE_DIR / "assets" / "letter_race"
 CATEGORIES = "\n".join((
     "An animal", "A food", "Something in a kitchen", "A city", "A country", "A fruit or vegetable", "A job",
     "Something you take on a trip", "A sport or game", "A color", "Something in a garden", "A drink",

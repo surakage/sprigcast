@@ -42,12 +42,12 @@ import logging
 import math
 import random
 import time
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from sprigcast import community
+from sprigcast import plugin_store
 from sprigcast import pond_game as pg
 from sprigcast import pond_sounds
 from sprigcast import stream_games as sg
@@ -59,7 +59,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 103, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 104, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
@@ -1261,12 +1261,13 @@ _SCENES: dict[tuple, Any] = {}  # (detail, spot, season, time) -> the pond's pic
 VIEWS = {"": (EYE, LOOK_AT, FOV), "behind": ((-17.0, 10.0, -31.0), (1.0, -3.5, 3.0), 38.0),
          "close": ((1.2, 1.5, -8.5), (5.0, 0.5, 1.0), 26.0), "fight": ((-15.5, 6.0, -21.5), (0.0, -2.5, -1.0), 40.0)}
 ANGLER_AT = (DOCK_X + 0.3, 1.25, DOCK_END - 2.2)  # where the angler stands on the dock
-ANGLER = Path(__file__).resolve().parent / "assets" / "pond_cast" / "angler"
+# From SprigCast, not from beside this file: adding a plugin copies only its .py, so its pictures were never found
+ANGLER = plugin_store.STORE_DIR / "assets" / "pond_cast" / "angler"
 ANGLER_FOOT, ANGLER_TALL, ANGLER_PX = (138 / 286, 310 / 314), 314, 150 / 2.3  # its feet in the picture; dots a game unit
 ANGLER_HAND = (0.62, 1.55)  # where it holds the rod, in front of its body: game units right of and above its feet
 # The rod's tip with nothing on the line, per view: seen close from behind, the angler holds it lower and further out.
 ROD_TIPS = {"fight": (ANGLER_AT[0] + 5.2, 6.4, ANGLER_AT[2] + 3.0)}
-LURES = Path(__file__).resolve().parent / "assets" / "pond_cast" / "lures"
+LURES = plugin_store.STORE_DIR / "assets" / "pond_cast" / "lures"
 LURE_TIE, LURE_MIDDLE, LURE_MOUTH = (0.116, 0.375), (0.5, 0.47), (0.2, 0.47)  # shares of the lure's picture
 LURE_LONG = 3.4  # game units, nose ring to tail hook, on the whole pond (sign-sized, like the old float)
 ROD_LURES = {"twig": "perch", "bamboo": "shad", "willow": "fire", "moon": "night"}  # each rod comes with its own
@@ -1597,7 +1598,7 @@ def _rgb(text: str) -> tuple[int, int, int]:
     return int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16)
 
 
-PONDS = Path(__file__).resolve().parent / "assets" / "pond_cast" / "ponds"
+PONDS = plugin_store.STORE_DIR / "assets" / "pond_cast" / "ponds"
 
 
 def _keep_scene(key: tuple, image):
@@ -2085,7 +2086,7 @@ ROD_LOOKS = {"twig": ("#3f2a17", "#7d5836", "#b48a5c", "#5e4128", "#c9b083", "#8
 ROD_FLEX = {"twig": 2.0, "bamboo": 2.3, "willow": 2.7, "moon": 2.5}  # higher keeps the butt stiffer, the tip whippier
 
 
-RODS_ART = Path(__file__).resolve().parent / "assets" / "pond_cast" / "rods"
+RODS_ART = plugin_store.STORE_DIR / "assets" / "pond_cast" / "rods"
 ROD_PICTURE = (15.0, 770.0, 35.0)  # in a rod's picture (800 x 100): where its butt and tip are, and how far down its middle
 _RODS: dict[str, Any] = {}
 

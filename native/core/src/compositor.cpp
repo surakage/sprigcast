@@ -940,6 +940,7 @@ struct Renderer {
             if (kept != comp.parts.end() && when != comp.part_frame.end() && kept->second.width == part.width &&
                 kept->second.height == part.height &&
                 sc::part_still(snap, id, comp.changed_at, comp.all_changed_at, when->second, comp.frame)) {
+                comp.part_used[id] = sc::steady_s();
                 done.insert(id);
                 return SC_OK;
             }
@@ -958,6 +959,7 @@ struct Renderer {
         draw_scene(part, t.target.Get(), t.width, t.height);
         face_parent = face_was;
         if (comp.frame) comp.part_frame[id] = comp.frame;
+        comp.part_used[id] = sc::steady_s();
         done.insert(id);
         return SC_OK;
     }
@@ -1078,6 +1080,9 @@ void sc::trim_staging(sc_device &dev, double now, double idle_s) {
     // Pictures drawn through a shader that no item has shown for a while: two whole pictures each.
     for (auto it = dev.comp.shaded.begin(); it != dev.comp.shaded.end();)
         it = now - it->second.used >= idle_s ? dev.comp.shaded.erase(it) : std::next(it);
+    char said[32] = "";  // asked of Windows, not of this library's own copy of the variables from when it loaded
+    const DWORD n = GetEnvironmentVariableA("SPRIGCAST_SPRIGS_KEPT_S", said, sizeof said);
+    parts_rest(dev.comp, now, parts_kept_s(n < sizeof said ? said : nullptr));
 }
 
 int sc::upload_bytes(const sc_upload &how, size_t &bytes) {

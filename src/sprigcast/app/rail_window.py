@@ -306,6 +306,13 @@ class RailWindow(QDialog):
 
         fit_window(self)
 
+    def hideEvent(self, event) -> None:  # noqa: N802
+        super().hideEvent(event)
+        if self.isWindow() and not event.spontaneous():  # closed: hand its memory back, as the other big windows (U3)
+            from sprigcast.core import pacing
+
+            pacing.popup_closed(type(self).__name__)
+
     def _fill_first(self, first: str) -> None:
         # Closed before its first page was made: made then, Phone & Guests left a pairing window behind each time,
         # with a timer still running (Hemlock 2026-12-25)

@@ -28,7 +28,8 @@ _WANT = {"until": 0.0, "detail": 0.0}
 CALM, QUICK = 10, 30  # looks a second: enough for stickers, and what paint needs to keep up with a head
 RATE = CALM  # (render/native_faces.py reads it)
 DETAIL = False  # (render/native_faces.py reads it) the 468-point face mesh too, while a face filter asks for it
-_SEEN: dict[str, Any] = {"faces": [], "at": float("-inf")}
+_CANVASES: dict[Any, dict[str, Any]] = {}  # canvas id (None: an engine that names none) -> its faces, when, its shape
+STALE_S = 2.0  # a canvas not published for this long is gone (its bloom went, or it was turned off)
 MOST = 8  # faces kept from one look
 MESH_POINTS = 468
 
@@ -56,18 +57,34 @@ def wanted(now: float | None = None) -> bool:
         return now < _WANT["until"]
 
 
-def publish(faces: list[dict], now: float | None = None) -> None:
-    """For the engine: the faces it just found on the live canvas (an empty list: it looked and saw none)."""
+def publish(faces: list[dict], now: float | None = None, canvas: str | None = None, tall: bool = False,
+            order: int = 0) -> None:
+    """For the engine: the faces it just found on a live canvas (an empty list: it looked and saw none). canvas: that
+    canvas's id, once for each live canvas and the main one first, since a camera sits and is cropped differently on
+    each (Dew, 0.7 test build 4: a face filter floated off the face on the vertical canvas); tall: that canvas is
+    taller than wide; order: its place among the live canvases (0: the main one), which a canvas turned off and on
+    again keeps. A canvas the engine stops publishing is dropped."""
     now = time.monotonic() if now is None else now
     kept = [f for f in (_clean(f) for f in faces[:MOST]) if f is not None]
     with _LOCK:
-        _SEEN.update(faces=kept, at=now)
+        for gone in [c for c, seen in _CANVASES.items() if c != canvas and now - seen["at"] > STALE_S]:
+            del _CANVASES[gone]
+        _CANVASES.setdefault(canvas, {}).update(faces=kept, at=now, tall=bool(tall), order=int(order))
 
 
-def latest(max_age: float = 0.5, now: float | None = None) -> list[dict]:
+def latest(max_age: float = 0.5, now: float | None = None, canvas: str | None = None,
+           tall: bool | None = None) -> list[dict]:
+    """The faces seen less than max_age seconds ago. canvas: on that canvas; tall: on the first canvas of that shape
+    (True: taller than wide) that shows a face; neither: on the first canvas that shows a face, the main one first."""
     now = time.monotonic() if now is None else now
     with _LOCK:
-        return list(_SEEN["faces"]) if now - _SEEN["at"] <= max_age else []
+        if canvas is not None:
+            seen = _CANVASES.get(canvas)
+            return list(seen["faces"]) if seen and now - seen["at"] <= max_age else []
+        for seen in sorted(_CANVASES.values(), key=lambda seen: seen["order"]):
+            if seen["faces"] and now - seen["at"] <= max_age and tall in (None, seen["tall"]):
+                return list(seen["faces"])
+        return []
 
 
 def nearest(x: float, y: float, reach: float = 0.25, now: float | None = None) -> dict | None:
@@ -84,7 +101,7 @@ def nearest(x: float, y: float, reach: float = 0.25, now: float | None = None) -
 def forget() -> None:
     with _LOCK:
         _WANT.update(until=0.0, detail=0.0)
-        _SEEN.update(faces=[], at=float("-inf"))
+        _CANVASES.clear()
 
 
 def _point(p) -> tuple[float, float] | None:
