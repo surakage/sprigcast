@@ -86,9 +86,9 @@ def test_an_effect_comes_from_a_strong_strike_of_its_type_and_is_shaken_off():
         if "effect" in move:
             assert move["kind"] == "strike" and effects[move["effect"]]["type"] == move["type"], name
             assert 0 < move["odds"] <= 0.3, name
-    assert cb.effect_of("Fire Slam", "Moss", 0.0) == "Scorched" and cb.effect_of("Fire Slam", "Moss", 0.9) == ""
+    assert cb.effect_of("Fire Slam", "Moss", 0.0) == "Singed" and cb.effect_of("Fire Slam", "Moss", 0.9) == ""
     assert cb.effect_of("Fire Slam", "Ember / Stone", 0.0) == ""  # never on its own type
     assert cb.effect_of("Tackle", "Moss", 0.0) == "" and cb.effect_of("Spark", "Moss", 0.0) == ""
-    assert cb.shakes_off("Scorched", 0, 0.2) and not cb.shakes_off("Scorched", 0, 0.3)
-    assert cb.shakes_off("Scorched", 50, 0.45)  # a strong bond helps
-    assert not cb.shakes_off("Scorched", 1000, 0.8) and cb.shakes_off("No Such Effect")
+    assert cb.shakes_off("Singed", 0, 0.2) and not cb.shakes_off("Singed", 0, 0.3)
+    assert cb.shakes_off("Singed", 50, 0.45)  # a strong bond helps
+    assert not cb.shakes_off("Singed", 1000, 0.8) and cb.shakes_off("No Such Effect")

@@ -66,7 +66,7 @@ def effects() -> dict[str, dict[str, Any]]:
 
 def effect_of(move: str, foe: str = "", roll: float = 0.0) -> str:
     """The effect this strike leaves on a foe of these types ("" for none): the move's own, when `roll` (0 to 1)
-    falls under its odds, and never on a foe of the effect's own type (an Ember critter is not Scorched)."""
+    falls under its odds, and never on a foe of the effect's own type (an Ember critter is not Singed)."""
     _read()
     known = _MOVES.get(move) or {}
     effect = _EFFECTS.get(str(known.get("effect", "")))

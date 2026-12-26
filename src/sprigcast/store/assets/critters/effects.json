@@ -6,9 +6,9 @@
   {"name": "Tangled", "type": "Moss", "about": "Vines hold it back, so it moves slowly.", "got": "{critter} is tangled in vines!", "over": "{critter} tore free of the vines.", "speed": 0.6, "shake": 0.3},
   {"name": "Drowsy", "type": "Bloom", "about": "Sweet pollen makes it nod off and lose a turn now and then.", "got": "{critter} is getting drowsy!", "over": "{critter} is wide awake again.", "skip": 0.35, "shake": 0.3},
   {"name": "Soaked", "type": "Brook", "about": "Wet through, so its guard is down.", "got": "{critter} is soaked!", "over": "{critter} shook itself dry.", "guard": 0.8, "shake": 0.25},
-  {"name": "Scorched", "type": "Ember", "about": "A smoldering spot that stings every turn.", "got": "{critter} is scorched!", "over": "{critter} cooled off.", "health": 0.06, "shake": 0.25},
+  {"name": "Singed", "type": "Ember", "about": "A smoldering spot that stings every turn.", "got": "{critter} is singed!", "over": "{critter} cooled off.", "health": 0.06, "shake": 0.25},
   {"name": "Dazed", "type": "Stone", "about": "Seeing stars, so its hits are weaker.", "got": "{critter} is dazed!", "over": "{critter} cleared its head.", "power": 0.8, "shake": 0.3},
-  {"name": "Blinded", "type": "Night", "about": "It cannot see in the dark, so its strikes often miss.", "got": "{critter} cannot see in the dark!", "over": "{critter} can see again.", "miss": 0.3, "shake": 0.3},
+  {"name": "Chilled", "type": "Night", "about": "Shivering in the night cold, so its strikes often miss.", "got": "{critter} is chilled to the bone!", "over": "{critter} warmed up again.", "miss": 0.3, "shake": 0.3},
   {"name": "Spooked", "type": "Spirit", "about": "Too jumpy to hit hard or stand firm.", "got": "{critter} is spooked!", "over": "{critter} found its courage.", "power": 0.9, "guard": 0.9, "shake": 0.3}
  ]
 }
