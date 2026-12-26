@@ -1141,6 +1141,7 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "", who: str =
     its row. who: what sent it, for the log (sender_name())."""
     from sprigcast.chat import moderation
 
+    sent: dict[str, int] = {}  # place -> how many of its chats took the line
     for platform, channel in [t for place in places for t in _targets(place)]:
         parts = parts_for(text, platform)
         if platform == "youtube" and (held := _youtube_may_send(what, len(parts))):
@@ -1163,8 +1164,11 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "", who: str =
                 break
         if went:
             RUN.spoke = time.monotonic()
-            log.info("chat bot: line sent on %s (%s)", platform, who or what or "chat bot")  # no words
+            sent[platform] = sent.get(platform, 0) + 1
             _refused(what, platform, "")
+    if sent:  # one line per send (Maple 2026-12-26: two YouTube broadcasts logged every send twice); no words
+        log.info("chat bot: line sent on %s (%s)", ", ".join(p if n == 1 else f"{p} x{n}" for p, n in sent.items()),
+                 who or what or "chat bot")
 
 
 BOT_SIGNED_OUT = ("No bot account is signed in", "sign-in expired", "bot in again")  # BotError / ModerationError words
