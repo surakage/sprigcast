@@ -33,6 +33,7 @@ from sprigcast.app import icons, theme
 from sprigcast.app.card import (BAR_BUTTON, FIELD_STYLE, PRIMARY_PILL, CardDialog, flat_bar_row, flat_section, keep_on_screen,
                                 screen_room)
 from sprigcast.app.segmented import Segmented
+from sprigcast.app.menu_look import line_icon
 from sprigcast.core.lang import tr, tt
 
 
@@ -90,11 +91,19 @@ def _kind_pixmap(kind: str, size: int):
 
     from sprigcast.app.build_stage import paint_kind_icon
 
+    from sprigcast.app.build_stage import kind_tile
+    from sprigcast.app.menu_look import line_icon
+
     pix = QPixmap(size * 2, size * 2)
     pix.setDevicePixelRatio(2)
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
-    paint_kind_icon(p, QRectF(0, 0, size, size), kind)
+    tile = kind_tile(kind)
+    if tile is not None and tile[0] is not None:  # (user 12-26) the picker's kinds as plain line icons
+        inner = round(size * 0.72)
+        line_icon(tile[0], inner).paint(p, (size - inner) // 2, (size - inner) // 2, inner, inner)
+    else:
+        paint_kind_icon(p, QRectF(0, 0, size, size), kind)
     p.end()
     return pix
 
@@ -174,7 +183,7 @@ CHIP_STYLE = (f"QPushButton {{ background: transparent; color: {theme.TEXT_BRIGH
 def chip_button(chip: Chip) -> QPushButton:
     """A chip: its icon and name, a thin-edged pill."""
     button = QPushButton(chip.name.replace("&", "&&"))
-    button.setIcon(icons.press_tile_icon("sprig", "green", 22) if chip.icon == "sprig" else QIcon(_kind_pixmap(chip.icon, 22)))
+    button.setIcon(line_icon("sprig", 16) if chip.icon == "sprig" else QIcon(_kind_pixmap(chip.icon, 22)))  # (user 12-26)
     button.setIconSize(QSize(22, 22))
     button.setStyleSheet(CHIP_STYLE)
     button.setFixedHeight(34)
@@ -256,7 +265,7 @@ class ChipLine(QWidget):
 
         menu = V1Menu("", self)
         for chip in self.rest:
-            icon = icons.tile_icon("sprig", "green", 24) if chip.icon == "sprig" else QIcon(_kind_pixmap(chip.icon, 24))
+            icon = line_icon("sprig", 18) if chip.icon == "sprig" else QIcon(_kind_pixmap(chip.icon, 24))
             menu.addAction(icon, chip.name.replace("&", "&&")).triggered.connect(lambda _=False, c=chip: self.take(c))
         menu.exec(self.more.mapToGlobal(self.more.rect().bottomLeft()))
         menu.deleteLater()
@@ -304,7 +313,7 @@ class AddLeafSheet(CardDialog):
         co = QPushButton(tt("Co-Stream Bloom…"))
         co.setStyleSheet(theme.button_style(14, "0px 14px") + BAR_BUTTON)
         co.setFixedHeight(28)
-        co.setIcon(icons.press_tile_icon("people", None, 18))
+        co.setIcon(line_icon("people", 16))  # (user 12-26) a plain line icon, as the chips
         co.setToolTip(tr("One bloom with both screens on top and both cameras below"))
         co.setAutoDefault(False)
         co.setCursor(Qt.CursorShape.PointingHandCursor)
