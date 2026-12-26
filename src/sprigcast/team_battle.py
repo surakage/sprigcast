@@ -185,11 +185,12 @@ def pay(battle: Battle, points: int, say=None) -> dict[str, int]:
     foe_level = round(sum(levels) / len(levels)) if levels else walker_battle.DEFAULT_LEVEL
     xp = 0
     try:
-        xp = int(partners.earn(winner, "win", foe_level, say) or 0)
-        share = getattr(partners, "earn_team", None)  # (Fennel's experience shares, once there)
-        if share is not None:
-            share(winner, [(f["num"], f["num_glimmer"]) for f in battle.teams[winner][1:]], xp // 2)
-    except Exception:
+        team = getattr(partners, "earn_team", None)  # (Fennel's: lead 15 + half the foes' average level, the
+        if team is not None:                          # other two half of that each, in the hour's cap)
+            xp = int(team(winner, foe_level, say) or 0)
+        else:
+            xp = int(partners.earn(winner, "win", foe_level, say) or 0)
+    except Exception:  # (a battle never stops over experience)
         log.warning("critter battles: the winner's experience wasn't given", exc_info=True)
     paid = 0
     if points > 0:
