@@ -182,15 +182,18 @@ class BottomTabs extends StatelessWidget {
                                   ),
                                   if (!short) ...[
                                     SizedBox(height: 2),
-                                    FittedBox(
-                                      fit: BoxFit.scaleDown, // a long word (Compartir) gets smaller, never two lines
-                                      child: Text(
-                                        name,
-                                        maxLines: 1,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w800,
-                                          color: i == at ? Canopy.pickText : Canopy.text,
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 4), // off the picked tab's edges
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown, // a long word (Compartir) gets smaller, never two lines
+                                        child: Text(
+                                          name,
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                            color: i == at ? Canopy.pickText : Canopy.text,
+                                          ),
                                         ),
                                       ),
                                     ),

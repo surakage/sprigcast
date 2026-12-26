@@ -774,9 +774,10 @@ For an app with a Critter Catch page of its own (the companion phone app has one
 | Action | What it does | Fields |
 |---|---|---|
 | `crittercatch.keepers` | Everyone with a catch or a partner critter: `keepers` (`{keeperId, keeper, place, caught, glimmers, month, title, partner}`; `partner` is `{number, glimmer, level}` or null) and `total`. | `search`, `offset`, `limit` (1 to 50), `sort`: `caught`, `month` (only who caught one this month) or `name` |
-| `crittercatch.keeper` | One Keeper: the same, with the `numbers` and `glimmerNumbers` in their Field Journal, the `levels` they caught them at, and their partner's `xp`, `xpNeeded` and `growsAt`. | `keeperId` |
+| `crittercatch.keeper` | One Keeper: the same, with the `numbers` and `glimmerNumbers` in their Field Journal, the `levels` they caught them at, their partner's `xp`, `xpNeeded`, `growsAt`, `health` (0 to 1 of `fullHealth`) and `effect` (empty: none), and the `items` they carry (`{id, name, kind, count}`). | `keeperId` |
 | `crittercatch.critter` | How many Keepers have a critter (`count`) and the first six (`keepers`, with `caughtLevel`). | `num` |
 | `crittercatch.guide` | The critter guide: all 151 with their facts. Ask once and keep it. | none |
+| `crittercatch.shop` | What viewers can buy with Chat Bot Points, to look at: `open` and `items` (`{id, name, kind, does, points}`; `kind` is `basket`, `healing`, `energy` or `cure`). Read it again when `crittercatch.changed` says `keepers`: that comes when the shop opens or closes too. | none |
 | `crittercatch.picture` | A critter's picture in base64 (`webp`, 256 x 256). Keep it until the guide's `pictures` changes. | `num`, `glimmer` |
 
 `crittercatch.changed` (event group `plugin`) says `what` to read again, at most once a second: `game`, `keepers` or both.

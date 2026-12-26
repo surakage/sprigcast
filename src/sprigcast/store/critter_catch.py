@@ -76,8 +76,8 @@ helper thread; the Field Journals are a small file beside your settings.
 
 Apps: crittercatch.get, crittercatch.spawn {"critter": "Moplet"}, crittercatch.end, crittercatch.pause,
 crittercatch.resume, crittercatch.resetMonth, crittercatch.recap. For the phone app's page (critter_phone.py):
-crittercatch.keepers, crittercatch.keeper, crittercatch.critter, crittercatch.guide, crittercatch.picture and the
-event crittercatch.changed.
+crittercatch.keepers, crittercatch.keeper, crittercatch.critter, crittercatch.guide, crittercatch.shop, crittercatch.picture
+and the event crittercatch.changed.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -107,7 +107,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 94, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 95, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -3501,6 +3501,11 @@ def _guide(api, data):
     return critter_phone.guide()
 
 
+def _shop_now(api, data):
+    _settings(api)
+    return critter_phone.shop()
+
+
 def _guide_picture(api, data):
     _settings(api)
     return {"webp": critter_phone.picture(_whole(data, "num", None, 1, len(village())), data.get("glimmer") is True)}
@@ -3515,6 +3520,8 @@ register_action("crittercatch.critter", "How many Keepers have caught a critter,
                 {"num": "the critter's number, 1 to 151"}, _critter)
 register_action("crittercatch.guide", "The critter guide: all 151 with their facts. It never changes while SprigCast "
                 "is open, so ask once and keep it.", {}, _guide)
+register_action("crittercatch.shop", "What viewers can buy for Critter Catch with Chat Bot Points, and whether the shop is open.",
+                {}, _shop_now)
 register_action("crittercatch.picture", "A critter's picture: WebP, 256 x 256, in base64. Keep it until the guide's "
                 "pictures mark changes.",
                 {"num": "the critter's number, 1 to 151", "glimmer": "?true for its Glimmer colors"}, _guide_picture)
