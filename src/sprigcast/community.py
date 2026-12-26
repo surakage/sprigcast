@@ -196,17 +196,12 @@ def say(text: str) -> None:
     else:
         who = chat_bot.sender_name()
         log.info("community plugin: a line goes to your Twitch chat (%s)", who)  # no words
-        from sprigcast.core import workers
 
-        def run() -> None:
-            try:
-                twitch_auth.send_chat(login, text)
-            except Exception as exc:  # noqa: BLE001 (said in the log, never raised at the plugin)
-                log.info("community plugin: the line from %s didn't go (%s)", who, exc)
-            else:
-                log.info("community plugin: the line from %s was sent", who)
+        def send_chat(channel: str, line: str) -> None:  # (a failure is said by twitch_call)
+            twitch_auth.send_chat(channel, line)
+            log.info("community plugin: the line from %s was sent", who)
 
-        workers.run(run, name="community")
+        twitch_call(send_chat, login, text)
 
 
 def own_id() -> str:
