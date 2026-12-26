@@ -94,3 +94,28 @@ def test_the_cards_fit_their_words():
     assert told.ok_button is not None and told.ok_button.geometry().right() < told.width()
     for card in (plain, long, closing, told):
         card.done()
+
+
+def test_a_window_hidden_by_another_app_is_shown_again():
+    """Dew, build 4: something outside SprigCast hid the window at Windows level; opening SprigCast again logged
+    "that window comes forward" but Qt thought it was showing, so nothing came back. Windows is asked itself."""
+    from sprigcast.app.single_instance import _show_if_hidden_by_windows
+
+    class Window:
+        def winId(self):
+            return 4242
+
+    class User32:
+        def __init__(self, visible):
+            self.visible, self.shown = visible, []
+
+        def IsWindowVisible(self, hwnd):
+            return self.visible
+
+        def ShowWindow(self, hwnd, how):
+            self.shown.append((hwnd, how))
+
+    hidden = User32(False)
+    assert _show_if_hidden_by_windows(Window(), hidden) and hidden.shown == [(4242, 5)]
+    showing = User32(True)
+    assert not _show_if_hidden_by_windows(Window(), showing) and showing.shown == []

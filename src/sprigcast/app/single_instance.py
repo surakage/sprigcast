@@ -199,5 +199,29 @@ def bring_forward(window) -> None:
     if window.isMinimized():
         window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
     window.show()
+    _show_if_hidden_by_windows(window)
     window.raise_()
     window.activateWindow()
+
+
+def _show_if_hidden_by_windows(window, user32=None) -> bool:
+    """Windows only: another app can hide the window behind Qt's back (Dew, build 4: no "tray: window hidden" line,
+    and opening SprigCast again brought nothing forward, because Qt still thought it was showing, so show() did
+    nothing). Ask Windows itself and show it there. True when it had to."""
+    import sys
+
+    if user32 is None:
+        if sys.platform != "win32" or not window.isVisible():
+            return False
+        import ctypes
+
+        user32 = ctypes.windll.user32
+    try:
+        hwnd = int(window.winId())
+        if not hwnd or user32.IsWindowVisible(hwnd):
+            return False
+        user32.ShowWindow(hwnd, 5)  # SW_SHOW
+        log.info("window: hidden outside SprigCast, shown again")
+        return True
+    except Exception:  # noqa: BLE001 (the plain show() above still ran)
+        return False
