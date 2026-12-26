@@ -205,7 +205,7 @@ const fr = <String, String>{
   'Connecting': 'Connexion',
   'Connecting to SprigCast…': 'Connexion à SprigCast…',
   'Connecting…': 'Connexion…',
-  'Control my stream from this phone': 'Gérer mon stream depuis ce téléphone',
+  'Control my stream from here': 'Gérer mon stream d\'ici',
   'Cool': 'Froide',
   'Cool Padlock': 'Cadenas stylé',
   'Cooler phone, steadier picture': 'Téléphone moins chaud, image plus stable',

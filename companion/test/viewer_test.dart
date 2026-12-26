@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 import 'package:sprigcast_companion/ui/viewer_home.dart';
+import 'package:sprigcast_companion/ui/viewer_start.dart';
 import 'package:sprigcast_companion/viewer/guide.dart';
 import 'package:sprigcast_companion/viewer/viewer.dart';
 
@@ -196,6 +197,20 @@ void main() {
       v.dispose();
       await tester.pump(const Duration(seconds: 30));
     }
+
+    testWidgets('a tablet: the first screen fills it', (tester) async {
+      tester.view.physicalSize = const Size(1024, 1366);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WelcomePage(onStream: () {}, onWatch: () {}),
+        ),
+      );
+      await settle(tester);
+      expect(tester.getCenter(find.text('Welcome To SprigCast')).dx, closeTo(512, 2));
+      expect(tester.getBottomLeft(find.text('I Watch')).dy, greaterThan(683));
+    });
 
     testWidgets('no partner yet: pick a starter', (tester) async {
       final (h, v) = await open(tester, viewerState(partner: false, caught: []));

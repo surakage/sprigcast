@@ -351,7 +351,7 @@ class _ViewerHomeState extends State<ViewerHome> with WidgetsBindingObserver {
           key: const Key('sideStream'),
           icon: Icons.sensors_rounded,
           title: t('My Stream'),
-          note: widget.linked ? t('Control my stream from this phone') : t('Links to SprigCast on your PC'),
+          note: widget.linked ? t('Control my stream from here') : t('Links to SprigCast on your PC'),
           picked: false,
           onTap: () {
             Navigator.pop(sheet);

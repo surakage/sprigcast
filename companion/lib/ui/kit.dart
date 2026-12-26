@@ -282,8 +282,11 @@ class _Grown extends StatelessWidget {
       if (!box.hasBoundedHeight || !box.hasBoundedWidth) return child;
       final by = min(box.maxWidth / 560, box.maxHeight / 860).clamp(1.0, 1.4);
       if (by < 1.05) return child;
-      return FittedBox(
-        child: SizedBox(width: box.maxWidth / by, height: box.maxHeight / by, child: child),
+      // (expand: a page straight in a Scaffold has loose room, and the box would shrink to the page instead)
+      return SizedBox.expand(
+        child: FittedBox(
+          child: SizedBox(width: box.maxWidth / by, height: box.maxHeight / by, child: child),
+        ),
       );
     },
   );
