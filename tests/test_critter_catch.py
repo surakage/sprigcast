@@ -2055,3 +2055,47 @@ def test_a_move_plays_its_own_animation_and_an_effect_shows(cc, monkeypatch):
         image = cc.paint(row, dict(cc.CritterCatchSource.defaults), 0.5, ("help", cc.HELP_HIT_S, told, "hit", "Fern"), 3.0)
         shot = np.asarray(cc.painted.Frame()(image))
         assert shot[0, :, 3].max() == 0 and shot[:, 0, 3].max() == 0 and shot[:, -1, 3].max() == 0
+
+
+def test_tiktok_chat_can_catch_with_few_lines(cc, monkeypatch):
+    """(user 2026-12-26 "gifts n points for tiktok") TikTok chat types the commands through TikFinity (Windows) when
+    TikTok Chat Throws Too is on or Points count on TikTok. TikTok takes few lines (Elm): one every TIKTOK_EVERY_S,
+    a few waiting, stale ones dropped, and a miss is never said there."""
+    from sprigcast import chat_bot
+    from sprigcast.chat import tikfinity
+
+    s = cc._SETTINGS
+    s["partner_help"], s["tell_misses"] = False, True
+    monkeypatch.setattr(cc, "no_starter", lambda key: False)
+    sent = []
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), *a, **k: sent.append((text, tuple(places))))
+    monkeypatch.setattr(cc, "_tiktok_chat", lambda: True)
+    monkeypatch.setattr(tikfinity, "SUPPORTED", True)
+    cc._TIKTOK.update(sent=-1e9, waiting=[])
+    cc.STATE.live = True
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    assert not cc.tiktok_typed(s) and "tiktok" not in cc._places(s)
+    assert cc.command("!catch", "Bo", "tiktok:1", False, s, 1.0) == ""  # off: TikTok chat is left alone
+    s["tiktok_typed"] = True
+    assert cc.tiktok_typed(s) and "tiktok" in cc._places(s)
+    monkeypatch.setattr(tikfinity, "SUPPORTED", False)
+    assert not cc.tiktok_typed(s)  # a Mac or Linux has no TikFinity
+    monkeypatch.setattr(tikfinity, "SUPPORTED", True)
+    monkeypatch.setattr(cc, "chance", lambda *a, **k: 0.0)  # every Basket misses
+    monkeypatch.setattr(cc, "FLEE", dict.fromkeys(cc.FLEE, 0))  # ...and it stays
+    assert cc.command("!catch", "Bo", "tiktok:1", False, s, 2.0) == "missed"
+    cc.say_due(s, 500.0)
+    assert not [line for line in sent if "tiktok" in line[1] and "Bo" in line[0]]  # the miss is on the stream only
+    sent.clear()
+    for n in range(8):  # eight lines at once: one goes out, a few wait, the rest are dropped
+        cc._tiktok_say(f"line {n}", 1000.0)
+    assert [line[0] for line in sent] == ["line 0"] and len(cc._TIKTOK["waiting"]) == cc.TIKTOK_WAITING
+    cc.tiktok_said(1001.0)
+    assert len(sent) == 1  # not yet
+    cc.tiktok_said(1000.0 + cc.TIKTOK_EVERY_S)
+    assert [line[0] for line in sent] == ["line 0", "line 1"]
+    cc.tiktok_said(1000.0 + cc.TIKTOK_STALE_S + 1)  # what waited too long is old news: dropped unsaid
+    assert len(sent) == 2 and not cc._TIKTOK["waiting"]
+    s["tiktok_typed"] = False
+    monkeypatch.setattr(cc, "shop_open", lambda settings, key: key.startswith("tiktok:"))  # Points count on TikTok
+    assert cc.tiktok_typed(s)
