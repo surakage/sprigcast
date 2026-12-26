@@ -23,6 +23,9 @@ SIZE, QUALITY = 192, 82
 
 def guide() -> dict:
     sys.path.insert(0, str(SRC))
+    from sprigcast import community
+
+    community._account = lambda: ''  # nobody's own files, and no Qt needed to ask whose
     from sprigcast import critter_battle, critter_phone
 
     rows = [{**row, 'stats': list(critter_battle.base_stats(row['number'])),
