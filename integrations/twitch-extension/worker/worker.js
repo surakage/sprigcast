@@ -770,8 +770,10 @@ export class ChannelData {
       row.part = part;
       row.id = short(body.id, 20).toLowerCase().replace(/[^a-z0-9_]/g, "");
       if (!row.id) return "pick one first";
-      if (!bits && body.saved !== true) return "that one is for Bits";
-      if (!bits) row.saved = true;
+      // ("points": one the game sells for the streamer's points, as Pond Cast's cast; SprigCast checks and charges)
+      if (!bits && body.saved !== true && body.points !== true) return "that one is for Bits";
+      if (!bits && body.saved === true) row.saved = true;
+      else if (!bits) row.points = true;
     } else if (kind === "meme") {
       row.id = short(body.id, 40);
       row.top = short(body.top, 60);
