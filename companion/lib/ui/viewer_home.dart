@@ -782,9 +782,12 @@ class _Top extends StatelessWidget {
     final c = critterGuide.critter(num);
     if (c == null) return const SizedBox();
     final into = c.growsInto == null ? null : critterGuide.critter(c.growsInto!);
+    final grows = into == null || growsAt == null
+        ? t('Full Grown')
+        : t('Grows into {0} at Lv {1}', [into.name, growsAt!]);
     return Row(
       children: [
-        CritterArt(critterGuide, num, tight ? 84 : (tall ? 150 : 124), glimmer: glimmer),
+        CritterArt(critterGuide, num, tight ? 70 : (tall ? 150 : 124), glimmer: glimmer),
         SizedBox(width: tight ? 12 : 16),
         Expanded(
           child: Column(
@@ -811,12 +814,7 @@ class _Top extends StatelessWidget {
               ),
               if (share case final part?) ...[const SizedBox(height: 8), CritterBar(part)],
               const SizedBox(height: 5),
-              Text(
-                into == null || growsAt == null
-                    ? t('Full Grown')
-                    : t('Grows into {0} at Lv {1}', [into.name, growsAt!]),
-                style: quietWords(),
-              ),
+              if (tight) OneLine(grows, least: 0.8, style: quietWords()) else Text(grows, style: quietWords()),
             ],
           ),
         ),
@@ -863,7 +861,7 @@ class _MoveRow extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.symmetric(
       horizontal: PaneSide.of(context) == 0 ? 14 : PaneSide.of(context),
-      vertical: small(context) ? 4 : 9,
+      vertical: small(context) ? 3 : 9,
     ),
     child: Row(
       children: [
@@ -1351,7 +1349,7 @@ class _OnStreamState extends State<_OnStream> {
             ),
           ],
         ),
-        if (mine != null)
+        if (mine != null && !flat)
           ListCard(
             children: [
               KitRow(
@@ -1366,7 +1364,8 @@ class _OnStreamState extends State<_OnStream> {
   }
 
   double _artSize(BuildContext context) =>
-      (MediaQuery.sizeOf(context).height * (small(context) ? 0.18 : 0.24)).clamp(64, 230).toDouble();
+      (MediaQuery.sizeOf(context).height * (small(context) ? 0.18 : 0.24)).clamp(52, 230).toDouble() -
+      (MediaQuery.sizeOf(context).height < 480 ? 18 : 0);
 
   static String? _match(List<String> own, List<String> strong, List<String> weak, List<String> wild) {
     final good = wild.where(strong.contains).firstOrNull, bad = wild.where(weak.contains).firstOrNull;

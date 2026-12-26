@@ -365,7 +365,7 @@ const es = <String, String>{
   'Grows At Lv {0}': 'Crece en el Nv. {0}',
   'Grows From': 'Viene de',
   'Grows Into': 'Se convierte en',
-  'Grows into {0} at Lv {1}': 'Se convierte en {0} en el Nv. {1}',
+  'Grows into {0} at Lv {1}': 'Será {0} en el Nv. {1}',
   'Guard': 'Defensa',
   'Guardian': 'Guardián',
   'Guide': 'Guía',
