@@ -693,7 +693,9 @@ def _stops() -> list[Stop]:
              "filters, who hears it, and where it goes.") + " " + tr(
              # (tour 0.6.x) audio files in Sound, playlists, auto-play, PRs 2066/2077/2083/2148
              "An audio file's gear shows its picture with Play, Loop and Start Over When Shown. More has its playlist "
-             "with Shuffle and Crossfade, and Plays In picks the blooms it starts with."), _attr("sound_strips"), mode="build", prepare=blooms_tab),
+             "with Shuffle and Crossfade, and Plays In picks the blooms it starts with.") + " " + tr(
+             # (PR 2660) the Sound card's look pick
+             "Faders or Rows, in its bar, shows them as upright faders or as rows."), _attr("sound_strips"), mode="build", prepare=blooms_tab),
         Stop(tr("Build"), tr("Search"), tr("Find any command, bloom or setting here, or press {key}.", key=_key("Ctrl+K")),
              _attr("palette_button"), mode="build"),
         # (user 2026-12-20 "show how it looks on air and off air")
@@ -746,8 +748,8 @@ def _stops() -> list[Stop]:
              "with !starter or in your Twitch extension. It levels up as they chat and play, grows into new forms, "
              "and joins them in every game.") + " " + tr("Add Critter Catch from the Plugin Store and chat catches "
              "all 151. Then Tools → Plugins → Critter Catch shows the critter out now, every viewer's catches and the "
-             "critter guide. Chat Walkers, Pond Cast, Critter Bingo, Critter Memes and Critter Faces bring them into "
-             "more games."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Plugins"),
+             # (Lichen, 0.7 build 5, 1085 x 675: the card covered half the Plugins menu) the games' list left out
+             "critter guide. Chat Walkers, Pond Cast and more games bring them in too."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Plugins"),
              ring=("Plugin store…",)),
         # (build 5: PRs 2590/2612/2632/2638/2595) its own stop: the Critters card was too long at 1085x675
         Stop(tr("Menus"), tr("Battles and the shop"), tr(
