@@ -42,6 +42,7 @@ class QuickLayoutRow(QWidget):
         self.folded.hide()
         row.addWidget(self.folded)
         self.short = False
+        self.set_short(True)  # (user 12-26 "why is this here?") always the one small pill, on every screen
 
     @staticmethod
     def _pill(text: str) -> QPushButton:
@@ -53,7 +54,8 @@ class QuickLayoutRow(QWidget):
         return pill
 
     def set_short(self, short: bool) -> None:
-        """Folded into one pill (a narrow canvas), or every layout as its own pill."""
+        """Always folded into one pill now (user 12-26): the row over the canvas stays quiet at every size."""
+        short = True
         if short == self.short:
             return
         self.short = short
