@@ -280,11 +280,13 @@ def viewer(key: str, stamp_goal: int) -> dict[str, Any]:
 
 
 def twitch_rows(keys, stamp_goal: int) -> dict[str, Any]:
-    """{Twitch id: that viewer's part, short, for the helper: {"p", "m", "g", "s": [in a row, goal, today, missed]}}."""
+    """{the helper's name for a viewer: their part, short, for the helper: {"p", "m", "g", "s": [in a row, goal, today, missed]}}."""
     out: dict[str, Any] = {}
+    from sprigcast import phone_viewers
+
     for key in keys:
-        platform, _, uid = str(key).partition(":")
-        if platform != "twitch" or not uid.isdigit():
+        uid = phone_viewers.uid_of(key)
+        if not uid:
             continue
         v = viewer(key, stamp_goal)
         st = v["stamps"]
