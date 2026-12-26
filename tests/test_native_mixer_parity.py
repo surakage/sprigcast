@@ -375,3 +375,15 @@ def test_a_plugin_hears_one_sound_after_its_volume_and_its_filters_stay_in_the_e
     assert heard["nat"] and heard["nat"][-1].shape == (BLOCK, 2)
     # the tap hands a block a tick later than Python's mixer did: compare the blocks both have
     same(heard["py"][0], heard["nat"][0], tol=1e-5)
+
+
+def test_a_plugins_sound_effects_count_as_bursts():
+    """Mallow (Pond Cast on the 24/7 Mac, 0.7 build 4): silent most of the time, a game's effects "ran dry (gaps you
+    hear)" each time the whole app was held up a moment. A store plugin's sound is said apart, like a web page's."""
+    import types
+
+    from sprigcast.audio.native_mixer import _plugin_effects
+
+    Game = type("PondCast", (), {"__module__": "sprigcast.store.pond_cast"})
+    Mic = type("AudioInput", (), {"__module__": "sprigcast.sources.audio_input"})
+    assert _plugin_effects(Game()) and not _plugin_effects(Mic()) and not _plugin_effects(types.SimpleNamespace())

@@ -72,6 +72,9 @@
 //                            hears {"type": "done", "id", "ok" | "error"} (a repeated id is dropped), or {"type":
 //                            "state"}. ROOM_MESSAGES a second, MAX_ROOM_MESSAGE, MAX_PHONES a channel.
 //   GET /v1/find?name=       streamers who share, by name (Directory): {"streamers": [{"channel", "name", "places"}]}
+//   DELETE /v1/me?channel=   Delete My Data: that viewer's rows in this channel go at once, the channel won't keep new
+//                            ones (SprigCast's rows for them are dropped as they come) until the viewer plays here
+//                            again, and SprigCast hears {"kind": "forget"} so it deletes its own copy
 // From SprigCast: POST /v1/share  body {"on", "name", "places": {"twitch", "youtube", "kick"}}: sharing with the app.
 //
 // Kept per channel (one Durable Object each): the snapshot, what the streamer hides, what's on in their SprigCast, viewers' Twitch ids + names + caught critters,
@@ -564,28 +567,52 @@ export class ChannelData {
   // Sharing went off: every YouTube and Kick viewer's rows go (only phones bring them; Twitch ids stay for the
   // extension). SprigCast sends them all again when sharing comes back on.
   async dropPhoneViewers() {
-    const phoneOnly = (id) => /^(youtube|kick):/.test(id);
+    await this.dropViewers((id) => /^(youtube|kick):/.test(id));
+  }
+
+  // Every row of the viewers `gone` picks; `queued`: their waiting acts, picks and tap ids too
+  async dropViewers(gone, queued = true) {
+    const phoneOnly = gone;
     for (const key of ["keepers", "points", "levels", "quiz", "walkers", "told", "actAt", "moveTaps"]) {
       const all = await this.storage.get(key);
       if (!all || !Object.keys(all).some(phoneOnly)) continue;
       for (const id of Object.keys(all)) if (phoneOnly(id)) delete all[id];
       await this.storage.put(key, all);
     }
-    for (const key of ["acts", "picks"]) {
+    for (const key of queued ? ["acts", "picks"] : []) {
       const rows = (await this.storage.get(key)) || [];
       const kept = rows.filter((row) => !phoneOnly(String(row.user || "")));
       if (kept.length !== rows.length) await this.storage.put(key, kept);
     }
-    const taps = (await this.storage.get("tapIds")) || [];
-    const keptTaps = taps.filter((id) => !phoneOnly(id));
+    const taps = queued ? (await this.storage.get("tapIds")) || [] : [];
+    const keptTaps = taps.filter((id) => !phoneOnly(id.split("|")[0]));
     if (keptTaps.length !== taps.length) await this.storage.put("tapIds", keptTaps);
     if (!this.storage.list) return;
     for (const row of ["acorn", "pond", "partner", "fight", "lv"]) {
-      for (const place of ["youtube", "kick"]) {
-        const found = [...(await this.storage.list({ prefix: `${row}:${place}:` })).keys()];
-        for (let i = 0; i < found.length; i += 128) await this.storage.delete(found.slice(i, i + 128));
-      }
+      const found = [...(await this.storage.list({ prefix: `${row}:` })).keys()]
+        .filter((key) => phoneOnly(key.slice(row.length + 1)));
+      for (let i = 0; i < found.length; i += 128) await this.storage.delete(found.slice(i, i + 128));
     }
+  }
+
+  // Delete My Data: one viewer's rows here go, and the channel won't keep new ones until they play here again
+  async forgetViewer(viewer) {
+    await this.dropViewers((id) => id === viewer);
+    const out = (await this.storage.get("optout")) || [];
+    if (!out.includes(viewer)) out.push(viewer);
+    await this.storage.put("optout", out.slice(-MAX_KEEPERS));
+  }
+
+  // They played here again: they want to be kept
+  async optBackIn(viewer) {
+    const out = (await this.storage.get("optout")) || [];
+    if (out.includes(viewer)) await this.storage.put("optout", out.filter((id) => id !== viewer));
+  }
+
+  // SprigCast sent rows: any for a viewer who asked to be deleted go again
+  async scrubOptouts() {
+    const out = (await this.storage.get("optout")) || [];
+    if (out.length) await this.dropViewers((id) => out.includes(id), false);
   }
 
   async sharing() {
@@ -834,7 +861,9 @@ export class ChannelData {
   async takeActs() {
     const acts = (await this.storage.get("acts")) || [];
     if (acts.length) await this.storage.put("acts", []);
-    return acts;
+    const forgets = (await this.storage.get("forgets")) || [];  // Delete My Data asks (never cut by MAX_ACTS)
+    if (forgets.length) await this.storage.put("forgets", []);
+    return [...forgets, ...acts];
   }
 
   async setTold(told, now = Date.now()) {
@@ -991,8 +1020,20 @@ export class Channel {
       this.toPhones(shown);
       return reply({ hide });
     }
+    if (op === "forget-me") {
+      await this.data.forgetViewer(body.user);
+      for (const socket of this.phones(body.user)) socket.close(4410, "data deleted");
+      // SprigCast deletes its own copy: kept apart from the acts, so a busy stream's 300 acts never push it out and
+      // it waits for the next stream (it goes only when SprigCast takes it, or with the channel after 30 quiet days)
+      const forgets = ((await this.state.storage.get("forgets")) || []).filter((row) => row.user !== body.user);
+      forgets.push({ user: body.user, kind: "forget", at: now, from: "phone" });
+      await this.state.storage.put("forgets", forgets.slice(-MAX_KEEPERS));
+      this.nudge();
+      return reply({ ok: true });
+    }
     if (op === "journals") {
       await this.data.mergeJournals(body.keepers);
+      await this.data.scrubOptouts();
       return reply({ ok: true });
     }
     if (op === "commands") {
@@ -1007,6 +1048,7 @@ export class Channel {
       await this.data.mergePartners(body.partners);
       await this.data.mergeFights(body.fights, now);
       await this.data.mergeQuiz(body.quiz);
+      await this.data.scrubOptouts();
       await this.newState(body);
       return reply({ ok: true });
     }
@@ -1055,6 +1097,7 @@ export class Channel {
     if ((op === "act" || op === "pick") && body.phone && !(await this.data.takesViewer(body.user))) {
       return reply({ error: "this streamer's SprigCast needs an update before YouTube and Kick viewers can play" }, 409);
     }
+    if ((op === "act" || op === "pick") && body.user) await this.data.optBackIn(body.user);  // from the app or the extension
     if (op === "act") {
       const why = await this.data.act(body.user, body.act, now, body.phone ? { name: body.name } : null);
       if (!why) this.nudge();
@@ -1086,7 +1129,8 @@ export class Channel {
     this.nudged = false;
     const picks = (await this.state.storage.get("picks")) || [];
     const acts = (await this.state.storage.get("acts")) || [];
-    if (picks.length || acts.length) this.nudge();
+    const forgets = (await this.state.storage.get("forgets")) || [];
+    if (picks.length || acts.length || forgets.length) this.nudge();  // a Delete My Data from between streams too
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -1456,6 +1500,11 @@ export default {
       if (!(await roomSlot(env, request, "room"))) return reply({ error: "slow down" }, 429);
       const at = new URLSearchParams({ viewer: who.user, name: who.name });
       return channelStub(env, who.channel).fetch(`https://do/room?${at}`, { headers: request.headers });
+    }
+    if (path === "/v1/me" && request.method === "DELETE") {  // Delete My Data, from the phone app
+      const who = await fromViewer(request, env);
+      if (!who || !who.phone) return reply({ error: "sign in again" }, 401);
+      return ask(channelStub(env, who.channel), "forget-me", { user: who.user });
     }
     if (path === "/v1/find" && request.method === "GET") {  // a phone looks for a streamer who shares
       const who = await fromViewer(request, env, false);
