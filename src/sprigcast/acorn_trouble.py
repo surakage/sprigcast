@@ -15,8 +15,8 @@ the engine's own Shake, Hang and Blur on for their seconds, never saved); here t
 picture is read or painted once and kept in _PAINTED, every sound is made from nothing: acorn_specials.rest() lets go
 of both.
 
-(user 2026-12-26 "let me see how they look in 3d", then "looks good") the tar, gum, web and ink, and what five of the
-Sound Pranks show, are modelled in Blender like the props (tools/critter_art/models/trouble.py); the painted ones
+(user 2026-12-26 "let me see how they look in 3d", then "looks good") the tar, gum, web and ink, and what the Sound Pranks
+show, are modelled in Blender like the props (tools/critter_art/models/trouble.py); the painted ones
 below stand in when a picture is missing. (user: "does the tar drips down the screen") Tar's drips are drawn here, so
 they crawl down the longer it stays.
 """
@@ -132,7 +132,7 @@ def sound(d, sp, t: float, w: int, h: int) -> None:
     thump = 1.0 + 0.1 * abs(math.sin(t * 14))
     prop = _asset(sp.kind)  # the thing that makes the noise, where there is a model of it
     _weather()._at(d, f"trouble:{'prop' if prop is not None else 'icon'}:{sp.kind}", prop if prop is not None else icon(sp.kind),
-                   cx, cy, side * thump * (1.25 if prop is not None else 1.0), turn=math.sin(t * 9) * 5, opacity=show)
+                   cx, cy, side * thump * (1.6 if prop is not None else 1.0), turn=math.sin(t * 9) * 5, opacity=show)
 
 
 def engine(d, sp, t: float, w: int, h: int) -> None:

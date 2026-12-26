@@ -7,7 +7,7 @@ import math, os, random, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import *
 from parts import soft, limb
-from finish import look, scene as lit, turned, sweep
+from finish import look, scene as lit, turned, sweep, blade
 
 OUT = sys.argv[1]
 WANT = sys.argv[2:]
@@ -210,6 +210,91 @@ def duck():
         soft(r, (-.05, side * .4, -.12), (.34, .1, .2), "#ffc814", lambda n, p: Vector((p.x, p.y, p.z + .1 * max(0, -n.x))), det=6)  # a wing
 
 
+def knocker():
+    """A brass door knocker: a round back plate, a heavy ring hanging from its hinge, the stud it strikes."""
+    r = root(turn=(0, 0, .3))
+    look(**BRASS)
+    plate = bone("plate", r, (0, .02, .42))
+    plate.rotation_euler = (math.pi / 2, 0, 0)  # its top faces the camera
+    turned(plate, (0, 0, 0), [(0, -.05), (.3, -.05), (.34, -.02), (.34, .02), (.27, .05), (.2, .09), (0, .1)], "#d9a63e", seg=128, rows=40)
+    look(**BRASS)
+    soft(r, (0, -.12, .42), (.12, .1, .1), "#e2b04a", det=6)  # the hinge
+    ring = [Vector((math.sin(a) * .44, -.14 - .05 * (1 - math.cos(a)) / 2, -.02 + math.cos(a) * .44)) for a in (k / 32 * math.tau for k in range(33))]
+    look(**BRASS)
+    sweep(r, ring, [.06 + .025 * (1 - math.cos(k / 32 * math.tau)) / 2 for k in range(33)], "#e2b04a", n=128, seg=32)  # heavier at the bottom
+    look(**BRASS)
+    soft(r, (0, -.2, -.47), (.12, .09, .1), "#e2b04a", det=6)  # the knob that knocks
+    look(**BRASS)
+    stud = bone("stud", r, (0, .02, -.5))
+    stud.rotation_euler = (math.pi / 2, 0, 0)
+    turned(stud, (0, 0, 0), [(0, -.04), (.13, -.04), (.16, 0), (.12, .05), (0, .07)], "#c9942e", seg=96, rows=24)
+
+
+def phone():
+    """An old desk phone: a glossy body that leans back, a dial with its ten finger holes, the handset across the top
+    and its curly cord."""
+    r = root(turn=(-.12, 0, .35))
+    shell = dict(rough=.16, spec=.7, coat=.8)
+    blue = "#2f6fc0"
+
+    def body(n, p):
+        lean = 1 - .34 * max(0, p.z + .1)  # narrower toward the top
+        z = max(p.z, -.26) if n.z < 0 else p.z  # a flat foot
+        return Vector((p.x * lean, p.y * lean + .1 * max(0, p.z), z))
+    look(**shell)
+    soft(r, (0, 0, -.3), (.66, .5, .46), blue, body, det=7)
+    look(rough=.3, spec=.5, coat=.4)
+    dial = bone("dial", r, (0, -.4, -.16))
+    dial.rotation_euler = (math.pi / 2 - .32, 0, 0)  # on the front, leaning back with it
+    turned(dial, (0, 0, 0), [(0, -.03), (.25, -.03), (.27, 0), (.25, .03), (0, .035)], "#f4efe2", seg=128, rows=24)
+    for k in range(10):  # the finger holes
+        a = math.radians(-60 + k * 30)
+        look(rough=.5)
+        soft(dial, (math.sin(a) * .18, math.cos(a) * .18, .03), (.034, .034, .012), "#1a2740", det=4)
+    look(**shell)
+    soft(dial, (0, 0, .035), (.09, .09, .02), blue, det=5)
+    for side in (-1, 1):  # the cradle
+        look(**shell)
+        soft(r, (side * .3, .08, .17), (.1, .2, .12), blue, det=6)
+    hand = [Vector((x, .1, .3 + .1 * (1 - (x / .68) ** 2))) for x in (-.68, -.45, -.2, 0, .2, .45, .68)]
+    look(**shell)
+    sweep(r, hand, [.1, .085, .08, .08, .08, .085, .1], blue, n=64, seg=32)
+    for side in (-1, 1):
+        look(**shell)
+        soft(r, (side * .7, .1, .24), (.19, .19, .15), blue, lambda n, p: Vector((p.x, p.y, max(p.z, -.09))), det=6)
+    coil = [Vector((-.74 - .012 * k + .05 * math.cos(k * 1.3), .1 + .05 * math.sin(k * 1.3), .1 - .022 * k)) for k in range(30)]
+    look(rough=.4, spec=.4)
+    sweep(r, coil, [.02] * 30, "#1a2740", n=240, seg=12)
+
+
+def mosquito():
+    """A mosquito, close up: a humped body, a long striped tail, big eyes, the needle, six long bent legs and two
+    clear wings held up."""
+    r = root(turn=(0, 0, -.25))
+    bug = dict(rough=.45, spec=.4, sss=.2, bump=.15, grain=14)
+    look(**bug)
+    soft(r, (.1, 0, .1), (.26, .2, .22), "#4b3a30", det=6)  # the humped middle
+    stripes = lambda p: "#2c211b" if int((p.x + 2) * 11) % 2 else "#b79a78"
+    look(**bug)
+    soft(r, (-.48, 0, .02), (.46, .11, .11), stripes, lambda n, p: Vector((p.x, p.y * (1 - .3 * max(0, -n.x)), p.z - .12 * max(0, -n.x) ** 2)), det=6)
+    look(**bug)
+    soft(r, (.42, 0, .2), (.13, .13, .12), "#3a2c24", det=6)  # the head
+    for side in (-1, 1):
+        look(rough=.08, spec=1, coat=1)
+        soft(r, (.47, side * .09, .24), (.075, .06, .085), "#7a1d16", det=5)  # an eye
+        look(**bug)
+        limb(r, [(.5, side * .04, .28), (.62, side * .1, .42), (.78, side * .14, .44)], [.012, .009, .005], "#2c211b")  # a feeler
+        look(rough=.25, spec=.5, sss=.9, coat=.3)
+        wing = blade(r, (.02, side * .1, .28), (-.9 * side * 0 - .15, -1.05, side * .28), .95, lambda t: .17 * math.sin(math.pi * min(1, t * 1.02)) ** .6,
+                     "#cfe4ee", cup=.05, curl=.05, fold=.02, thick=.006)
+        for k, (x, reach, foot) in enumerate(((.22, .5, .34), (.08, .62, .0), (-.06, .6, -.42))):  # legs: up to a knee, then down
+            look(**bug)
+            limb(r, [(x, side * .14, .0), (x + foot * .4, side * (.14 + reach * .6), .28), (x + foot, side * (.14 + reach), -.62)],
+                 [.022, .014, .008], "#2c211b", n=32)
+    look(rough=.3, spec=.5)
+    limb(r, [(.52, 0, .16), (.74, 0, -.02), (.98, 0, -.3)], [.02, .012, .004], "#1c1512", n=32)  # the needle
+
+
 def record():
     """A vinyl record: fine grooves that catch the light, a red label."""
     r = root(turn=(-1.05, 0, .25))
@@ -244,7 +329,8 @@ ITEMS = {"tar": (splat(3, "#060608", "#1c1c22", TAR, arms=6, body=.5), 512, 512,
          **{f"ink{n}": (splat(20 + n, "#0a0c22", "#2c3470", INK, arms=13, body=.46), 512, 512, 2.5, 0) for n in range(3)},
          "gum": (gum, 512, 512, 2.2, 0), "web": (web, 512, 512, 2.04, 0),
          "alarm": (alarm, 512, 512, 2.4, .6), "bell": (bell, 512, 512, 1.7, .3), "duck": (duck, 512, 512, 1.9, 1.2),
-         "record": (record, 512, 512, 2.2, 0), "siren": (siren, 512, 512, 1.6, .8)}
+         "record": (record, 512, 512, 2.2, 0), "knock": (knocker, 512, 512, 2.2, .3), "phone": (phone, 512, 512, 2.3, 1.2),
+         "mosquito": (mosquito, 512, 512, 2.4, .9), "siren": (siren, 512, 512, 1.6, .8)}
 
 for name, (make, w, h, scale, above) in ITEMS.items():
     if WANT and name not in WANT:
