@@ -242,6 +242,9 @@ class V1Menu(QMenu):
         """Before it opens: Qt's own shortcut words give way to the key caps, and the menu is wide enough for
         each row's words, its caps and its ›."""
         theme.own_font(self)
+        first = getattr(self, "before_ready", None)
+        if first is not None:  # (user 12-26: Tools rows without tiles) a menu's own tiles, drawn even if aboutToShow
+            first()            # never reached them; before the job-tile fallback below, so no 16 px stand-ins
         bold = QFont(self.font())
         bold.setWeight(QFont.Weight.Bold)
         metrics = QFontMetrics(bold)

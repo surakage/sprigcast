@@ -4916,16 +4916,22 @@ class MainWindow(QMainWindow):
             # without its tile and the error came back at each open. A gone one is skipped; the list empties.
             import shiboken6
 
+            failed = []
             for entry, (icon, colour) in tiles:
                 # (Dew) a submenu is kept as itself: its entry is asked for now, not held from when Tools was made
                 action = entry.menuAction() if isinstance(entry, QMenu) and shiboken6.isValid(entry) else entry
-                if shiboken6.isValid(action):
-                    action.setIcon(icons.press_tile_icon(icon, colour, 24))
-                else:
+                if not shiboken6.isValid(action):
                     log.info("Tools: an entry was gone before its tile was drawn (tile %s)", icon)
-            tiles.clear()
+                    continue
+                try:  # (user 12-26) one tile that can't be drawn never leaves the rows after it bare
+                    action.setIcon(icons.press_tile_icon(icon, colour, 24))
+                except Exception:  # noqa: BLE001
+                    log.warning("Tools: tile %s not drawn", icon, exc_info=True)
+                    failed.append((entry, (icon, colour)))
+            tiles[:] = failed
 
         tools.aboutToShow.connect(draw_tiles)
+        tools.before_ready = draw_tiles  # also when it shows (menu_look._ready), whichever way it opened
 
         def one(tile: tuple[str, str | None], text: str, slot):
             action = tools.addAction(words(text))
@@ -4936,6 +4942,7 @@ class MainWindow(QMainWindow):
         def several(tile: tuple[str, str | None], text: str, note: str, inside: list[tuple]):
             """An entry that opens a short list: (its tile, words, what it does) each."""
             sub = tiled(tools.addMenu(words(text)))
+            sub.before_ready = draw_tiles  # its rows' tiles even if opened before Tools drew them
             tiles.append((sub, tile))
             sub.menuAction().setProperty(NOTE, note)
             for its_tile, label, slot in inside:

@@ -925,7 +925,10 @@ class _StripRow(QHBoxLayout):
         if not shown:
             return 1, 0
         least = max(item.widget().minimumHeight() for item in shown)
-        most = max(1, (width + COLUMN_GAP) // (ROW_W + COLUMN_GAP))
+        # (user 12-26: Sound narrower beside the inspector) a column never narrower than a line needs: its name
+        # column grows for the longest name, and squeezed lines put the slider over the name
+        column = max(ROW_W, max(item.widget().minimumSizeHint().width() for item in shown))
+        most = max(1, (width + COLUMN_GAP) // (column + COLUMN_GAP))
         room = self.room or ROWS_SHOWN * (least + ROW_GAP)  # (not laid out yet: the pane's least)
         fit = max(1, (room + ROW_GAP) // (least + ROW_GAP))
         columns = min(most, -(-len(shown) // fit))  # the fewest that need no scrolling
@@ -1146,7 +1149,12 @@ class SoundStrips(QFrame):
         # so with many sounds the bar sat over the strips' Mute and Settings
         self.scroller.setFixedHeight(STRIP_H + 6 + theme.SCROLL_GAP + 3)  # (the bar's own bottom margin, less 1 px, so a
         # 1024 x 768 screen still fits Build: test_live_layout)
-        self.scroller.setStyleSheet(theme.CLEAR_SCROLL)
+        # (user 12-26 "a small scrolling effect that clips the top or bottom") the sideways bar's bottom margin 1 px
+        # less (3, not 4): the room under the strips is 6 + SCROLL_GAP + 3, and the theme's 18 px bar left the
+        # strips 1 px taller than what shows, so the wheel scrolled them up and down by that pixel
+        self.scroller.setStyleSheet(theme.CLEAR_SCROLL + (
+            f" QScrollBar:horizontal {{ height: {6 + theme.SCROLL_GAP + 3}px;"
+            f" margin: {theme.SCROLL_GAP}px 8px 3px 8px; }}"))
         holder = _Holder()
         self.row = _StripRow(holder)
         self.row.setContentsMargins(0, 0, 0, 0)
