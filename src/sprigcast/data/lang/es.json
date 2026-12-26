@@ -9032,5 +9032,8 @@
  "Worms; 0 Means None": "Gusanos; 0 significa ninguno",
  "Earning": "Ganar",
  "While you're live, viewers who chatted in the last {active} min get {amount} {name} every {every} min.": "Mientras estás en directo, quienes chatearon en los últimos {active} min reciben {amount} {name} cada {every} min.",
- "Each message adds {each}.": "Cada mensaje suma {each}."
+ "Each message adds {each}.": "Cada mensaje suma {each}.",
+ "Raise Target By": "Subir objetivo en",
+ "Once It's Met, the Target Goes Up by This Much (0: It Stays)": "Al cumplirse, el objetivo sube esta cantidad (0: no cambia)",
+ "Raise Target By: a met goal moves on by itself (10 / 10, then 11 / 15), and a met bar runs full.": "Subir objetivo en: una meta cumplida avanza sola (10 / 10, luego 11 / 15) y la barra cumplida se llena entera."
 }
