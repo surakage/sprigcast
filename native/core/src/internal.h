@@ -65,6 +65,7 @@ struct Source {
     double staged_at = 0;  // when a picture last went up through the staging textures (steady clock, seconds)
     ComPtr<ID3D11ShaderResourceView> nv12_y, nv12_uv;
     bool premultiplied = false;   // RGBA with premultiplied alpha (a browser page drawn on the card)
+    bool nothing = false;         // no pixel of it shows (sc::nothing_in)
 };
 
 // A browser page's texture shared by the browser helper, opened on the engine's device (sc::source_page).
@@ -147,6 +148,7 @@ struct Compositor {
     bool cuts_said = false;    // and that only what moves is drawn again
     uint64_t cut_draws = 0;    // canvases drawn only where they changed (sc_debug_frame)
     bool hidden_said = false;  // the log told once that items under a full-screen picture aren't drawn
+    bool nothing_said = false;  // and that a picture with nothing in it isn't
     // The engine counts its frames here: a picture already drawn through its shader this frame (the same item
     // on a second canvas) is used again. 0 (a device used on its own) = drawn each time.
     uint64_t frame = 0;

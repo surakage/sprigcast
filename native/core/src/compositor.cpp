@@ -67,6 +67,7 @@ struct Piece {
     int size_w = 0, size_h = 0;   // the size the item is laid out with
     bool opaque = false;          // a source with no see-through pixels (sc::opaque_format)
     uint64_t from = 0;            // the source it is (0: a sprig's or a list's picture)
+    bool nothing = false;         // no pixel of it shows (sc::nothing_in)
 };
 
 void set_compositor_state(sc_device &dev);  // below: what every piece is drawn with
@@ -197,6 +198,7 @@ struct Renderer {
         p.planar = s.planar;
         p.opaque = sc::opaque_format(s.format, s.planar);
         p.from = it.source;
+        p.nothing = s.nothing;
         std::memcpy(p.yuv, s.yuv, sizeof p.yuv);
         p.premul = s.format == SC_FMT_PBGRA || s.premultiplied;
         switch (s.format) {
@@ -263,6 +265,14 @@ struct Renderer {
                 }
                 find_faces(shown.source, p, q, canvas_w, canvas_h);
             }
+        }
+        if (p.nothing && it.effects < 0) {  // (a border or a glow would still show)
+            if (!dev.comp.nothing_said) {
+                dev.comp.nothing_said = true;
+                sc::log_line(SC_LOG_INFO, "engine: a leaf with nothing in its picture isn't drawn "
+                                          "(SPRIGCAST_DRAW_EMPTY=1 draws it)");
+            }
+            return;
         }
         draw_piece(it.source, it.fade, p, q, fx, canvas_w, canvas_h);
     }
@@ -1390,6 +1400,7 @@ int sc::source_upload(sc_device *device, uint64_t id, const uint8_t *data, const
         }
         s.format = fmt;
         s.premultiplied = false;
+        s.nothing = sc::nothing_in(data, w, h, stride, fmt);
         s.planar = fmt == SC_FMT_I420 ? 1 : (fmt == SC_FMT_I420A ? 2 : 0);
         s.pic_w = w;
         s.pic_h = s.planar == 2 ? h * 2 / 5 : (s.planar == 1 ? h * 2 / 3 : h);
@@ -1439,6 +1450,7 @@ SC_API int sc_source_hold(sc_device *device, uint64_t id, uint64_t source, uint6
             held.data_h = held.pic_h = held.layout_h = laid.height;
             held.format = SC_FMT_RGBA;
             held.premultiplied = true;
+            held.nothing = false;
         } else {
             ID3D11Texture2D *from = nullptr;
             auto drawn = comp.drawn.find(source);
@@ -1450,6 +1462,7 @@ SC_API int sc_source_hold(sc_device *device, uint64_t id, uint64_t source, uint6
                 held.data_h = held.pic_h = held.layout_h = t.height;
                 held.format = SC_FMT_RGBA;
                 held.premultiplied = true;
+                held.nothing = false;
             } else {
                 auto found = comp.sources.find(source);
                 if (found == comp.sources.end() || !found->second.texture) return SC_NOT_YET;
@@ -1465,6 +1478,7 @@ SC_API int sc_source_hold(sc_device *device, uint64_t id, uint64_t source, uint6
                 held.planar = live.planar;
                 std::memcpy(held.yuv, live.yuv, sizeof held.yuv);
                 held.premultiplied = live.premultiplied;
+                held.nothing = false;
             }
             D3D11_TEXTURE2D_DESC td = {};
             from->GetDesc(&td);
