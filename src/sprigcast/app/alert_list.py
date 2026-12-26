@@ -362,8 +362,34 @@ def _make(d, key: str) -> QWidget:
     col.setContentsMargins(0, 0, 0, 0)
     col.setSpacing(0)
     page.sections = []
+    page.tab = d._list_tab if hasattr(d, "_list_tab") else 0
     _group, (_name, on_key, _ref, _s) = d._list_entries[key]
-    for at, (bar_title, cards, folded) in enumerate(_sections(d, key)):
+    sections = _sections(d, key)
+    if len(sections) > 1:
+        # (Petal pc-08 rule B, user 12-25 "so that we dont have a long scrolling issue") the bars as numbered
+        # steps: one shown at a time, so the alert's settings never run long
+        from sprigcast.app.leaf_pops import crisp_pill
+        from sprigcast.app.media_dialog import Choice
+
+        pill = crisp_pill(Choice([(i, f"{i + 1}  {tt(t)}") for i, (t, _c, _f) in enumerate(sections)],
+                                 min(page.tab, len(sections) - 1), pill=True))
+        for chip in pill.group.buttons():
+            chip.setMinimumHeight(30)
+        strip = QWidget()
+        strip.setStyleSheet("background: transparent;")
+        line = QHBoxLayout(strip)
+        line.setContentsMargins(EDGE, 10, EDGE, 10)
+        line.addWidget(pill)
+        line.addStretch(1)
+        col.addWidget(strip)
+        page.step_pill = pill
+
+        def to(i: int, page=page) -> None:
+            page.tab = d._list_tab = i
+            _sync(d)
+
+        pill.group.idClicked.connect(to)
+    for at, (bar_title, cards, folded) in enumerate(sections):
         inner = QWidget()
         inner.setStyleSheet("background: transparent;")
         box = QVBoxLayout(inner)
@@ -375,14 +401,36 @@ def _make(d, key: str) -> QWidget:
             page.off_note.setWordWrap(True)
             page.off_note.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
             box.addWidget(page.off_note)
+        paged = folded and len(cards) > 1 and len(sections) > 1
+        holders = []
         for n, (title, frame) in enumerate(cards):
             if title in getattr(d, "_unbuilt", {}):
                 d._build_card(title)
             several = folded and len(cards) > 1
-            _flatten(d, title, frame, d._list_sub.get(title, title) if several else None)
+            _flatten(d, title, frame, d._list_sub.get(title, title) if several and not paged else None)
+            if paged:  # one card at a time, picked on a pill of their names (Fonts and Colors ran 500 px long)
+                holder = QWidget()
+                holder.setStyleSheet("background: transparent;")
+                hold = QVBoxLayout(holder)
+                hold.setContentsMargins(0, 0, 0, 0)
+                hold.addWidget(frame)
+                holder.setVisible(n == 0)
+                holders.append(holder)
+                continue
             if n:
                 box.addWidget(_line())
             box.addWidget(frame)
+        if paged:
+            from sprigcast.app.leaf_pops import crisp_pill
+            from sprigcast.app.media_dialog import Choice
+
+            sub = crisp_pill(Choice([(i, tt(d._list_sub.get(t, t))) for i, (t, _f) in enumerate(cards)], 0, pill=True))
+            for chip in sub.group.buttons():
+                chip.setMinimumHeight(28)
+            sub.group.idClicked.connect(lambda i, hs=holders: [h.setVisible(j == i) for j, h in enumerate(hs)])
+            box.addWidget(sub, 0, Qt.AlignmentFlag.AlignLeft)
+            for holder in holders:
+                box.addWidget(holder)
         if folded:
             bar = QPushButton(tt(bar_title))
             bar.setObjectName("alertFold")
@@ -473,8 +521,16 @@ def _sync(d) -> None:
         note = getattr(page, "off_note", None)
         if note is not None:
             note.setVisible(not bool(values.get(on_key, True)))
-        for bar, inner, frames, fold in page.sections:
+        pill = getattr(page, "step_pill", None)
+        for at, (bar, inner, frames, fold) in enumerate(page.sections):
             any_shown = any(not f.isHidden() for f in frames)
+            if pill is not None:  # numbered steps: only the picked one, open (no folds)
+                chip = pill.group.button(at)
+                if chip is not None:
+                    chip.setVisible(any_shown)
+                bar.setVisible(False)
+                inner.setVisible(any_shown and at == page.tab)
+                continue
             bar.setVisible(any_shown)
             inner.setVisible(any_shown and (fold is None or d._list_folds.get(fold, False)))
     d._focus_preview()

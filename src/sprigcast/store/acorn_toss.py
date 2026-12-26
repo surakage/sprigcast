@@ -71,14 +71,14 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 88, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 89, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
                     "Bits turned on for the extension, for throws paid with Bits (optional)",
                     "A webcam, for memes that follow your face (optional)"),
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
-          "new": "New: Screen Shows that fill the whole screen (Rain Shower, Thunderstorm, Fireworks, Blizzard, Autumn Gust, Confetti Party, Meteor Shower, Bubble Bath, Fog Bank), each with its own sound; every throwable, splat and meme prop is remodelled to look like the real thing; set any throwable, special, scare or meme to Free, Leaves, Bits or both, and set prices for a whole group at once in Prices for All; Banana, Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom and Popcorn, each with its own splat and sound; Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
+          "new": "New: every throwable and special in one grid on its step; pick one to set its price, how it's paid and its volume"}
 
 KIND = "acorn_toss"
 W, H = 1920, 1080
@@ -1297,27 +1297,29 @@ class AcornTossSource(Source):
                   **{k: ("medals", (True,)) for k in ("say_medals", "show_medals")}}
     # (user 2026-12-23 "follow the new lighter design") five steps, each its own tab; every throwable's switch,
     # Paid With and prices sit together, its price boxes only for the way it's paid, greyed while it's off
-    steps = (("What Viewers Throw", (*(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"pay_{i}", f"cost_{i}", f"bits_{i}")),
+    steps = (("What Viewers Throw", (*(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"pay_{i}", f"cost_{i}", f"bits_{i}", f"vol_{i}")),
                                      "folder", "pay_custom", "custom_cost", "bits_custom")),
              ("Specials and Pranks", (*(k for sid in acorn_specials.IDS for k in (f"on_sp_{sid}", f"pay_sp_{sid}",
-                                                                                         f"cost_sp_{sid}", f"bits_sp_{sid}")),
+                                                                                         f"cost_sp_{sid}", f"bits_sp_{sid}", f"vol_sp_{sid}")),
                                              "blocked", "meme_size", "follow_face")),
              ("Prices for All", (*_ALL, "pay_points", "say_bits")),
              ("Goals and Extras", ("cooldown", "free_every", *_GOALS, *_EXTRAS)),
-             ("Pick a Look", ("on_screen", "size_pick", "stay", "say_chat", *_SOUNDS, "mods")))
+             ("Pick a Look", ("on_screen", "size_pick", "stay", "say_chat", "sound", "sound_level", "mods")))
     greys_when = {**{f"{k}_{i}": ((f"on_{i}",), lambda v, i=i: not v.get(f"on_{i}", True))
                      for i, _n, _c, _s in ITEMS for k in ("cost", "bits")},
                   **{f"{k}_sp_{sid}": ((f"on_sp_{sid}",), lambda v, sid=sid: not v.get(f"on_sp_{sid}", True))
                      for sid in acorn_specials.IDS for k in ("cost", "bits")},
                   **{k: (("folder",), lambda v: not str(v.get("folder") or "").strip()) for k in ("custom_cost", "bits_custom")}}
     # (Petal 2026-12-23) one raised row per thing: its name and switch, then how it's paid and its prices
-    row_groups = {**{f"on_{i}": (f"pay_{i}", f"cost_{i}", f"bits_{i}") for i, _n, _c, _s in ITEMS},
-                  **{f"on_sp_{sid}": (f"pay_sp_{sid}", f"cost_sp_{sid}", f"bits_sp_{sid}") for sid in acorn_specials.IDS},
+    row_groups = {**{f"on_{i}": (f"pay_{i}", f"cost_{i}", f"bits_{i}", f"vol_{i}") for i, _n, _c, _s in ITEMS},
+                  **{f"on_sp_{sid}": (f"pay_sp_{sid}", f"cost_sp_{sid}", f"bits_sp_{sid}", f"vol_sp_{sid}")
+                     for sid in acorn_specials.IDS},
                   "folder": ("pay_custom", "custom_cost", "bits_custom")}
     row_labels = {**{f"{k}_{p}": w for p in (*(i for i, _n, _c, _s in ITEMS), "custom", *(f"sp_{sid}" for sid in acorn_specials.IDS))
                      for k, w in (("pay", "Paid With"), ("bits", "Bits Each"))},
                   **{f"cost_{p}": "Leaves Each" for p in (*(i for i, _n, _c, _s in ITEMS), *(f"sp_{sid}" for sid in acorn_specials.IDS))},
-                  "custom_cost": "Leaves Each"}
+                  "custom_cost": "Leaves Each",
+                  **{f"vol_{p}": "Volume" for p in (*(i for i, _n, _c, _s in ITEMS), *(f"sp_{sid}" for sid in acorn_specials.IDS))}}
     step_tabs = {"What Viewers Throw": "Throw", "Specials and Pranks": "Specials", "Prices for All": "Prices",
                  "Goals and Extras": "Extras", "Pick a Look": "Look"}
     hints = {"folder": "PNG, WebP, JPG or GIF, Up to 12", "free_every": "Each Viewer Gets One Free Throw This Often",

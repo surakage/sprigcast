@@ -393,14 +393,16 @@ def test_the_settings_are_steps_as_tabs_and_keep_every_choice():
     had = {**cls.defaults, "most_walkers": 7, "royale": True, "duel_max_stake": 40, "hidden_accounts": "Pal",
            "extension_code": "kept"}
     dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), had, None, cls=cls)
-    assert dialog.stepped and list(dialog.step_cards) == [title for title, _keys in cls.steps]
-    assert dialog.step_tab_titles == list(cls.step_tabs)
+    whole = [t for t in dialog.step_cards if ", Part " not in t]  # (Petal rule B) a small screen splits a tall step
+    assert dialog.stepped and whole == [title for title, _keys in cls.steps]
+    assert [t for t in dialog.step_tab_titles if ", Part " not in t] == list(cls.step_tabs)
     assert {k: v for k, v in dialog.values().items() if k in placed} == {k: had[k] for k in placed}
     assert dialog.fields["most_walkers"].width() == dialog.fields["idle_minutes"].width()  # one straight column
     assert dialog.fields["most_walkers"].width() < dialog.fields["win_bonus"].width()  # no wider than its tab needs
-    dialog.step_pill.group.buttons()[1].click()
+    chips = {c.text(): c for c in dialog.step_pill.group.buttons()}
+    chips[cls.step_tabs["Duels and Royales"]].click()
     assert dialog.preview_focus == "tab:fights"
-    dialog.step_pill.group.buttons()[3].click()
+    chips[cls.step_tabs["Pick a Look"]].click()
     assert dialog.preview_focus == "tab:look"
     dialog.step_pill.group.buttons()[0].click()
     assert dialog.preview_focus == "tab:walkers"
