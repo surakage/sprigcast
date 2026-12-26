@@ -9003,5 +9003,7 @@
  "Who matched the chat's picks most this month": "Qui a le plus suivi les choix du chat ce mois-ci",
  "{unit} won fishing the pond": "{unit} gagnées en pêchant dans l'étang",
  "{unit} won guessing the hidden picture": "{unit} gagnées en devinant l'image cachée",
- "{unit} won racing to the word": "{unit} gagnées en courant vers le mot"
+ "{unit} won racing to the word": "{unit} gagnées en courant vers le mot",
+ "Viewers find you by name in the phone app. While it's on, their critters, points and Baskets are shared with it, YouTube and Kick viewers' too. Bits stay on Twitch.": "Les spectateurs vous trouvent par votre nom dans l'appli mobile. Tant que c'est activé, leurs critters, points et Paniers y sont partagés, ceux de YouTube et Kick aussi. Les Bits restent sur Twitch.",
+ "Your channel names are shared too, so viewers can find you": "Les noms de vos chaînes sont aussi partagés, pour qu'on vous trouve"
 }
