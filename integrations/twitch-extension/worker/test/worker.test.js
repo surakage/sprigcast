@@ -542,6 +542,7 @@ test("a viewer picks one starter critter once, sees their own partner, and trigg
   assert.equal((await shop({ buy: "Honey!" })).status, 409);
   assert.equal((await shop({ buy: "honey", n: 26 })).status, 409);
   assert.equal((await shop({ jar: 5 })).status, 409);
+  assert.equal((await shop({ use: "Dew berry" })).status, 409);
   assert.equal((await shop({ buy: "honey", n: 2 })).status, 200);
   assert.equal((await shop({ jar: "moon" }, await jwt({ role: "viewer", user_id: "15" }))).status, 200);
   assert.deepEqual((await (await call(env, "/v1/picks", { token: sprig })).json()).acts.map((a) => [a.kind, a.buy, a.n, a.jar]),

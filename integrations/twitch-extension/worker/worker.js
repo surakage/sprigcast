@@ -355,6 +355,17 @@ export class ChannelData {
       }
       if (count(row.bond)) kept.bond = row.bond;
       if (word(row.touch)) kept.touch = row.touch;
+      // its health between fights (Briar, for the phone's Bag): "hurt" [missing thousandths, Unix seconds when that
+      // was so], "used" [[move, missing thousandths, Unix seconds, full count]] and a lasting "effect"; the page
+      // works the healing out itself, so nothing is sent again while it heals
+      const part = (n) => Number.isInteger(n) && n >= 0 && n <= 1000;
+      if (Array.isArray(row.hurt) && row.hurt.length === 2 && part(row.hurt[0]) && count(row.hurt[1])) kept.hurt = row.hurt;
+      if (Array.isArray(row.used)) {
+        const used = row.used.slice(0, 16).filter((u) => Array.isArray(u) && u.length === 4 && word(u[0]) && part(u[1])
+                                                         && count(u[2]) && count(u[3]));
+        if (used.length) kept.used = used;
+      }
+      if (word(row.effect)) kept.effect = row.effect;
     }
     if (drops.length) await this.storage.delete(drops);
     if (Object.keys(puts).length) await this.storage.put(puts);
@@ -610,6 +621,10 @@ export class ChannelData {
     } else if (kind === "catch" && body.partner === true) {  // Send Partner: their partner wears the wild critter down
       if (bits) return "that one is free";
       row.partner = true;
+    } else if (kind === "catch" && body.use !== undefined) {  // an item from their bag used on their partner: free
+      if (bits) return "that one is from your bag";
+      row.use = typeof body.use === "string" && /^[a-z]{1,12}$/.test(body.use) ? body.use : "";
+      if (!row.use) return "pick one first";
     } else if (kind === "catch" && (body.buy !== undefined || body.jar !== undefined)) {
       // The Basket shop (user 2026-12-26): "buy" puts Baskets of a kind in their bag, for points ("n" of them) or as
       // a Bits pack (SprigCast decides what the Bits amount buys, never the page); "jar" throws one from the bag

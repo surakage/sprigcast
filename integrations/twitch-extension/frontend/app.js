@@ -1382,7 +1382,9 @@ function drawShop(view, shop, out, pickFirst) {
   }
   const title = (kind) => (shop.names || {})[kind] || BASKETS[kind] || `${kind[0].toUpperCase()}${kind.slice(1)} Basket`;
   const unit = pointsUnit();
-  const rows = Object.entries(shop.prices).filter(([kind, cost]) => /^[a-z]{1,12}$/.test(kind) && cost > 0).slice(0, 8).map(([kind, cost]) => {
+  // (the prices may list other items too, for the phone app: this card is the Baskets, named in "baskets" then)
+  const baskets = Array.isArray(shop.baskets) ? shop.baskets : null;
+  const rows = Object.entries(shop.prices).filter(([kind, cost]) => /^[a-z]{1,12}$/.test(kind) && cost > 0 && (!baskets || baskets.includes(kind))).slice(0, 8).map(([kind, cost]) => {
     const have = pouchOf(`bag-${kind}`);
     const pack = (shop.packs || []).find((p) => p[1] === kind && bitsFor(`catch-${p[0]}`) === p[0]);
     return el("li", { class: "basket" },

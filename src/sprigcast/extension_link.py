@@ -1557,7 +1557,7 @@ def _on_and_bot(found: dict[str, dict]) -> tuple[set[str], dict | None]:
 def _shop_short(shop: dict) -> dict:
     """The Basket shop as the panel needs it: the snapshot holds 4 KB for everything, so the long list of items with
     what each does (the phone app's) stays out."""
-    return {key: shop[key] for key in ("open", "prices", "packs", "names") if key in shop}
+    return {key: shop[key] for key in ("open", "prices", "packs", "names", "baskets") if key in shop}
 
 
 def _safe_look(api) -> None:

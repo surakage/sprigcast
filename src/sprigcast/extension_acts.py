@@ -133,6 +133,9 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
         settings = {**module.CritterCatchSource.defaults, **found[part]}
         if act.get("partner") is True:  # Send Partner: free, the viewer's partner uses one move on the wild critter
             return module.extension_help(settings, key, name)
+        if act.get("use"):  # an item from their bag, used on their partner (Critter Catch's own rules)
+            use = getattr(module, "extension_use", None)
+            return use(settings, key, name, str(act["use"])) if callable(use) else "Items can't be used from here yet."
         if act.get("buy"):  # the Basket shop: points for some of a kind, or a Bits pack (always lands in their bag)
             if bits > 0:
                 return _pack(module, key, name, bits) or module.extension_throw(settings, key, name, bits=bits)
