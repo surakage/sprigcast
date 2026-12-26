@@ -1613,3 +1613,24 @@ def test_a_plain_catch_sends_the_partner_in_first(cc, monkeypatch):
     assert cc.command("!catch", "Pal", "youtube:2", False, s, 101.0) in ("caught", "missed", "fled")  # no partner
     assert cc.command("!catch send", "Fern", "youtube:1", False, s, 102.0) in ("helped", "worn")  # sent by word
     assert cc.command("!catch", "Fern", "youtube:1", False, s, 110.5) in ("caught", "missed", "fled")  # not twice
+
+
+def test_catching_one_you_have_teaches_your_partner_and_chat_says_so(cc, monkeypatch):
+    """(user 2026-12-26 "if you catch a critter you already have it gives xp, so a feedback message for that too")"""
+    from sprigcast import partners
+
+    s = cc._SETTINGS
+    s["catch_again"] = True
+    monkeypatch.setattr(partners.PARTNERS, "partner", lambda key: (4, False, 12))
+    monkeypatch.setattr(partners, "earn", lambda key, why, level, say: (say("Fern's Cinderpup reached Lv 13!"), 14)[1]
+                        if why == "again" else 0)
+    for at in (0.0, 100.0):
+        cc.STATE.visit = None
+        cc.spawn(s, at, cc.find("Moplet"), rng=Rolls())
+        cc.STATE.moves.clear()
+        cc.calls.clear()
+        assert cc.throw(s, "twitch:1", "Fern", "jar", at + 1, paid=False, rng=Rolls([0.0])) == "caught"
+        lines = said(cc, at + 1 + cc._move_length("throw", "caught"))
+    assert lines[0] == ("Fern caught Moplet again with a Basket! It's already in their Field Journal (1 of 151). "
+                        "Their Cinderpup learned from it: +14 XP.")
+    assert lines[-1] == "Fern's Cinderpup reached Lv 13!"

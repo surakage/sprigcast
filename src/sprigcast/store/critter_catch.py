@@ -115,7 +115,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 92, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "!catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+          "new": "!catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. Catching one you already have gives your partner XP, and chat says so. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
                  "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
@@ -169,6 +169,7 @@ NEXT_IN = " The next one comes in about {minutes} min."
 HOW_HERE = "{name}, here Baskets are thrown with the \"{title}\" channel points reward.{send}"
 SEND_HINT = " Type {command} send to send your partner in first: a worn-down critter is easier to catch."
 MISS_HINT = " Type {command} send and your partner wears it down first."
+AGAIN_XP = " Their {partner} learned from it: +{xp} XP."
 SENT_FIRST = "{name}'s {partner} went in first: {critter} is at {health}% health. Type {command} again to throw!"
 HINT_EVERY_S = 60.0  # the same viewer is told how (or that none is about) once in this long
 ALREADY = "{name}, you already caught {critter} on this visit. Wait for the next critter!"
@@ -844,6 +845,13 @@ def _throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, 
         visit.line, visit.line_until = f"{name} caught it!", now + RESULT_S
         said = CAUGHT_AGAIN if have else GLIMMER_CAUGHT if visit.glimmer else CAUGHT
         lines = [community.words(said, count=count, total=len(village()), **words)]
+        grew: list[str] = []
+        if have:  # (user 2026-12-26 "if you catch a critter you already have it gives xp, so a feedback message for
+            # that too") one they have teaches their partner instead: said with the catch
+            earn, got = getattr(partners, "earn", None), partners.PARTNERS.partner(key)
+            xp = earn(key, "again", level, grew.append) if earn is not None and got is not None else 0
+            if xp:
+                lines[0] += community.words(AGAIN_XP, partner=partners.name_of(got[0], got[1]), xp=xp)
         if not have and not visit.entry_said and settings.get("journal_entry", True):  # new to their journal
             visit.entry_said = True
             lines.append(community.words(ENTRY, number=critter.number, critter=critter.name, entry=critter.entry))
@@ -870,7 +878,7 @@ def _throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, 
                 lines.append(community.words(MILESTONE, name=name, count=need, title=title, leaves=given or leaves)
                              if given else community.words(MILESTONE.split(" +")[0], name=name, count=need,
                                                            title=title))
-        said_after(_queue("throw", jar, "caught", name, now=now), "caught", *lines)
+        said_after(_queue("throw", jar, "caught", name, now=now), "caught", *lines, *grew)
         # (Dew, build 18) a new key for build 18's new default: "first_only" was saved off in every older leaf
         if settings.get("first_catch_only", True):
             end(settings, now, "caught")
