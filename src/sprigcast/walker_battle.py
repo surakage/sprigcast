@@ -31,13 +31,13 @@ from typing import Any
 from sprigcast import critter_battle, critter_items, critter_types, partners
 
 FAR = 1e6  # the placeholder last blow, until somebody is knocked out
-PICK_S = {"duel": 6.0, "cup": 5.0, "royale": 3.5, "teams": 3.5}  # each turn's time to type a move's number
+PICK_S = {"duel": 6.0, "cup": 5.0, "royale": 3.5, "teams": 3.5, "battle": 6.0}  # each turn's time to type a move's number
 IDLE_PICK_S = 2.5  # the same, after a turn nobody picked for: a fight chat isn't steering keeps moving
 QUICK_S = 1.0  # a turn starts this soon once every fighter's move is picked
 ACT_S = 1.25  # one move on screen, before the other one answers
 AFTER_S = 0.9  # after a turn's last move, before the next pick
 CHARGE_S = 1.25  # the winner's wind-up before the knock-out blow (walker_fight.CHARGE_S)
-HIT_TIMES = {"duel": 1.0, "cup": 1.25, "royale": 1.6, "teams": 1.6}  # shorter fights where many wait their turn
+HIT_TIMES = {"duel": 1.0, "cup": 1.25, "royale": 1.6, "teams": 1.6, "battle": 2.1}  # (a team battle: six critters)  # shorter fights where many wait their turn
 LONG_TURNS = 8  # from this turn on every hit does twice as much and nothing dodges: no fight goes on and on
 DEFAULT_LEVEL = 10
 DODGE = (0.04, 0.12, 0.02, 0.20)  # a strike misses: base, more per Speed over the foe's, and at least / at most
@@ -75,10 +75,19 @@ def fighter(key: str, hint: int, now: float | None = None) -> dict[str, Any]:
     got = CRITTER_OF[0](key) or (1, 0)
     num, level = int(got[0] or 1), int(got[1] or 0) or max(1, int(hint))
     glimmer = bool(got[2]) if len(got) > 2 else False
+    return fighter_of(key, num, level, glimmer, mine=bool(got[1]), now=now)
+
+
+def fighter_of(key: str, num: int, level: int, glimmer: bool = False, viewer: str = "", mine: bool = True,
+               now: float | None = None) -> dict[str, Any]:
+    """One critter as a fighter. key: who it is in the fight (a viewer, or a team's "<viewer>#<slot>"); viewer:
+    whose critter it is (the key itself when ""); mine: a viewer's own critter, so its record (critter_items) is
+    read and, at settle(), written."""
+    viewer = viewer or key
     health, power, guard, speed = critter_battle.stats_at(num, level)
     auto = key.startswith(AUTO)
-    moves = partners.moves_of(key, num, level) or [STRUGGLE]
-    who = critter_items.of(key, num, glimmer) if not auto and got[1] else ""  # (a partner: its own record)
+    moves = partners.moves_of(viewer, num, level) or [STRUGGLE]
+    who = critter_items.of(viewer, num, glimmer) if not auto and mine else ""  # (a partner: its own record)
     share, effect, left = 1.0, "", {}
     if who:
         share, effect = critter_items.health(who, now), critter_items.effect(who)
@@ -88,12 +97,18 @@ def fighter(key: str, hint: int, now: float | None = None) -> dict[str, Any]:
     return {"num": num, "level": level, "types": type_of(num), "hp": hp, "most": health, "power": power,
             "guard": guard, "speed": speed, "moves": moves, "used": [], "braced": False, "boost": 0, "swift": 0,
             "weak": 0, "auto": auto, "who": who, "share": share, "start": hp, "effect": effect, "had": effect,
-            "left": left, "spent": {}, "bond": partners.PARTNERS.bond(key) if who else 0}
+            "left": left, "spent": {}, "bond": partners.PARTNERS.bond(viewer) if who else 0, "num_glimmer": glimmer,
+            "viewer": viewer}
 
 
 def new_bout(a: str, b: str, mode: str, start: float, hint: int) -> dict[str, Any]:
     """A pair's fight; its first pick opens `start` seconds in (once they've run up to each other)."""
-    fighters = {a: fighter(a, hint), b: fighter(b, hint)}
+    return bout_of(a, fighter(a, hint), b, fighter(b, hint), mode, start)
+
+
+def bout_of(a: str, fa: dict, b: str, fb: dict, mode: str, start: float) -> dict[str, Any]:
+    """A fight between two fighters made already (fighter_of): a team battle's next pair, one of them carrying on."""
+    fighters = {a: fa, b: fb}
     return {"a": a, "b": b, "mode": mode, "loser": "", "end": None, "finish": "slam", "fighters": fighters,
             "hp": {k: [[0.0, f["hp"]]] for k, f in fighters.items()}, "settled": False, "turn": 0, "opened": start,
             "pick_until": start + PICK_S.get(mode, 3.5), "picks": {}, "blows": [[FAR, a, "hit", "", 0, 1.0]]}
@@ -328,9 +343,10 @@ def settle(bout: dict, now: float | None = None) -> None:
             continue
         hp = 0 if f is bout["fighters"].get(bout["loser"]) else f["hp"]
         lost = (f["start"] - hp) / max(1, f["most"])
-        critter_items.keep(f["who"], max(0.0, min(1.0, f["share"] - lost)), f["spent"],
-                           f["effect"] if f["effect"] != f["had"] else None,
+        share = max(0.0, min(1.0, f["share"] - lost))
+        critter_items.keep(f["who"], share, f["spent"], f["effect"] if f["effect"] != f["had"] else None,
                            {m: critter_items.uses_of(critter_battle.moves().get(m)) for m in f["spent"]}, now)
+        f.update(share=share, start=hp, spent={}, had=f["effect"])  # (one that fights on is kept from here)
 
 
 def moves_line(bout: dict, key: str, name: str) -> str:

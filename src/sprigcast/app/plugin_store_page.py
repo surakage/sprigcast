@@ -32,7 +32,7 @@ HOLD_ON_AIR = "plugins/hold_on_air"
 # The store's shelves: (value, label) as the category picks show them; "added" is what you've added already
 CATEGORIES = (("all", "All"), ("overlays", "Overlays"), ("community", "Chat && Community"), ("clips", "Clips"),
               ("effects", "Effects"), ("added", "Added"))
-COMMUNITY = {"acorn_toss", "alerts", "chat_walkers", "critter_catch", "emote_wall", "fan_crown", "first_five",
+COMMUNITY = {"acorn_toss", "alerts", "chat_walkers", "critter_battles", "critter_catch", "emote_wall", "fan_crown", "first_five",
              "roll_call", "punishments", "pinned", "points_games", "word_count", "video_requests", "text_to_speech", "live_count",
              "wheel_puzzle"}
 CLIPS = {"instant_replay", "clip_player", "snap"}

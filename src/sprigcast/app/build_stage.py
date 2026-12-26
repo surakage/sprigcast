@@ -569,7 +569,7 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "instant_replay": ("replay", "magenta"), "clip_player": ("clipplay", "magenta"), "clip_frame": ("clipplay", "magenta"),
     "video_requests": ("play", "violet"),
     "clip_title": ("clipplay", "magenta"), "snap": ("snap", "cocoa"),
-    "alerts": ("bulb", "amber"), "chat_walkers": ("walkers", "lime"), "critter_catch": ("bug", "green"),
+    "alerts": ("bulb", "amber"), "chat_walkers": ("walkers", "lime"), "critter_catch": ("bug", "green"), "critter_battles": ("gamepad", "rose"),
     "emote_wall": ("shapes", "magenta"), "fan_crown": ("health", "rose"), "first_five": ("flag", "teal"),
     "punishments": ("ban", "orange"), "roll_call": ("people", "teal"), "text_to_speech": ("sound", "blue"),
     "ending_cards": ("power", "violet"), "word_bloom": ("bloom", "rose"), "points_games": ("gamepad", "amber"),
