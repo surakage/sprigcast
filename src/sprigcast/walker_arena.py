@@ -523,6 +523,11 @@ def _earn(bout: dict, loser: str, say) -> None:
     growth or a new move itself). House walkers and walkers with no partner earn nothing."""
     winner = bout["b"] if loser == bout["a"] else bout["a"]
     foe = (bout.get("fighters") or {}).get(loser)
+    if foe is not None:
+        try:
+            walker_battle.settle(bout)  # what it cost each partner stays on it (critter_items)
+        except Exception:  # noqa: BLE001 (a fight never stops over a record)
+            logging.getLogger(__name__).info("chat walkers: fight not kept", exc_info=True)
     if foe is None or winner.startswith(walker_battle.AUTO):
         return
     from sprigcast import partners

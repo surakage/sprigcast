@@ -454,7 +454,7 @@ def test_bits_throws_fly_at_once_with_no_points_and_can_be_bits_only(requests):
     _vr, wallet, said = requests
     acorns = _plugin("acorn_toss")
     acorns._SETTINGS.clear()
-    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "pay_points": False, "pay_acorn": "both"})
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "pay_points": False, "pay_acorn": "both", "pay_mud": "bits"})
     acorns.THROWS.clear()
     acorns._LAST.clear()
     rows = {row[0]: row for row in acorns.menu(acorns._SETTINGS)}
@@ -489,6 +489,11 @@ def test_the_catch_button_throws_for_bits_and_saves_a_basket_it_cant_throw(monke
 def test_each_throwable_is_paid_with_leaves_bits_or_both():
     acorns = _plugin("acorn_toss")
     settings = {**acorns.AcornTossSource.defaults}
+    rows = {row[0]: row[2:4] for row in acorns.menu(settings)}
+    # (user 2026-12-26) what is thrown starts for Leaves, every special for Bits
+    assert all(rows[i] == [cost, 0] for i, _n, cost, _s in acorns.ITEMS)
+    assert all(rows[f"sp:{sid}"][0] == -1 and rows[f"sp:{sid}"][1] > 0 for sid in acorns.acorn_specials.IDS)
+    settings.update(pay_mud="bits", pay_pinecone="both")
     rows = {row[0]: row[2:4] for row in acorns.menu(settings)}
     assert rows["acorn"] == [50, 0] and rows["mud"] == [-1, 50] and rows["pinecone"] == [100, 25]
     settings.update(pay_mud="leaves", bits_mud="0", pay_acorn="bits", bits_acorn="0")
@@ -641,7 +646,8 @@ def test_a_free_throw_needs_no_points_and_says_free(monkeypatch):
     from sprigcast import viewer_requests
 
     monkeypatch.setattr(viewer_requests, "_points", lambda: (False, "Leaves"))
-    monkeypatch.setattr(acorns, "_SETTINGS", {**acorns.AcornTossSource.defaults, "pay_tomato": "free", "cooldown": 0})
+    monkeypatch.setattr(acorns, "_SETTINGS", {**acorns.AcornTossSource.defaults, "pay_tomato": "free", "pay_pie": "bits",
+                                             "cooldown": 0})
     monkeypatch.setattr(acorns, "_launch", lambda *a, **k: None)
     assert acorns.from_viewer("twitch:1", "Fern", "tomato", 0.5, 0.5, now=1000.0) == "Your free Tomato is on its way!"
     assert "Bits only" in acorns.from_viewer("twitch:1", "Fern", "pie", 0.5, 0.5, now=1001.0)  # pie: Bits only
@@ -899,7 +905,7 @@ def test_acorn_toss_trouble_sounds_block_the_view_and_messes_stay_until_wiped(mo
     acorns._SETTINGS.clear()
     acorns._SETTINGS.update(acorns.AcornTossSource.defaults)
     assert acorns.size_px(acorns.AcornTossSource.defaults) >= 360 and acorns.AcornTossSource.defaults["stay"] >= 8
-    for group, n in (("sound", 8), ("trouble", 4), ("mess", 3)):
+    for group, n in (("sound", 8), ("trouble", 5), ("mess", 3)):
         parts = acorns.parts_of(group)
         assert len(parts) == n and all(f"on_{p}" in acorns.AcornTossSource.defaults for p in parts)
     for sid, _name, _star, seconds, bits, _tip in acorn_trouble.ALL:  # each is drawn, and each is heard
@@ -988,3 +994,40 @@ def test_acorn_toss_screen_trouble_is_done_by_the_engine_and_taken_off_again(mon
     acorns.trouble(api, clock[0])
     assert not kinds("game") and not acorns._TROUBLE_WAITING and len(commits) == 3
     acorns.PLAYING.clear()
+
+
+def test_acorn_toss_barrage_throws_two_dozen_and_tar_drips_down_the_longer_it_stays(monkeypatch):
+    """(user 2026-12-26) "they can throw multiple regular ones for bits ... like a barrage"; "does the tar drips down
+    the screen"; "let me see how they look in 3d" then "looks good": the messes are models, not painted here."""
+    acorns = _plugin("acorn_toss")
+    from sprigcast import acorn_specials, acorn_trouble
+    from sprigcast.core.drawn import Drawn
+
+    clock = [9000.0]
+    monkeypatch.setattr(acorns.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(acorns, "_SETTINGS", {**acorns.AcornTossSource.defaults, "sound": False, "on_mud": False})
+    acorns.THROWS.clear()
+    acorns.PLAYING.clear()
+    row = next(row for row in acorns.menu(acorns._SETTINGS) if row[0] == "sp:barrage")
+    assert row[1:] == ["Barrage", -1, 100, "trouble"]  # for Bits, like everything that takes over the stream
+    acorns.special("barrage", 0.5, 0.5, "Fern", now=clock[0])
+    thrown = list(acorns.THROWS)
+    assert len(thrown) == acorn_trouble.BARRAGE == 24 and len({t.item for t in thrown}) > 5
+    assert all(t.item != "mud" and t.name == "Fern" for t in thrown)  # only what the streamer left on
+    assert all(0 < t.born - clock[0] <= 0.2 + acorn_trouble.BARRAGE_S for t in thrown)  # one after another
+    assert all(0.05 < t.x < 0.95 and 0.05 < t.y < 0.95 for t in thrown)
+    # the models are there, and kept only where rest() lets go of them
+    for name in ("tar", "gum", "web", "ink0", "ink1", "ink2", "alarm", "doorbell", "squeak", "scratch", "siren"):
+        assert acorn_trouble._asset(name) is not None, name
+    tar = acorn_specials.make("tar", 0.5, 0.3, 0.0)
+    tar.lasts = 600
+
+    def lowest(t: float) -> float:
+        d = Drawn(1280, 720)
+        acorn_specials.draw(d, tar, t, 1280, 720)
+        assert len(d.places) <= 1 + 2 * acorn_trouble.DRIPS
+        return max(pl.y + pl.h for pl in d.places if pl.transform[:4] == (1, 0, 0, 1))  # the drips: drawn upright
+
+    assert lowest(5) < lowest(30) < lowest(120) < lowest(500) <= 0.3 * 720 + acorn_trouble.DRIP_FAR * 720 + 0.3 * 720
+    acorn_specials.rest()
+    assert not acorn_trouble._PAINTED

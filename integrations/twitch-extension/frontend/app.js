@@ -1792,10 +1792,16 @@ function drawThrow(view) {
   const groupOf = (row) => (row[4] === "note" ? "special" : row[4]) || "plain";
   const kinds = [["plain", "Throwables"], ...GROUPS].filter(([g]) => items.some((row) => groupOf(row) === g));
   if (!kinds.some(([g]) => g === state.throwGroup)) state.throwGroup = "";
-  if (kinds.length > 1) {
+  if (kinds.length > 3) {  // (more kinds than one line of chips holds: one line that opens them, like Boards)
+    const now = (kinds.find(([g]) => g === state.throwGroup) || ["", "All"])[1];
+    view.append(el("button", { type: "button", class: "board-pick", "aria-expanded": state.kindsOpen ? "true" : "false",
+                               onclick: () => { state.kindsOpen = !state.kindsOpen; draw(); } },
+      el("small", { class: "quiet" }, "Showing"), el("b", {}, now), el("span", { class: "pill" }, state.kindsOpen ? "Close" : "Change")));
+  }
+  if (kinds.length > 1 && (kinds.length <= 3 || state.kindsOpen)) {
     view.append(el("nav", { class: "throw-kinds", role: "tablist", "aria-label": "Kinds" }, [["", "All"], ...kinds].map(([g, title]) =>
       el("button", { type: "button", role: "tab", "aria-selected": g === state.throwGroup ? "true" : "false",
-                     onclick: () => { state.throwGroup = g; $("view").scrollTop = 0; draw(); } }, title))));
+                     onclick: () => { state.throwGroup = g; state.kindsOpen = false; $("view").scrollTop = 0; draw(); } }, title))));
   }
   const shown = items.filter((row) => !state.throwGroup || groupOf(row) === state.throwGroup);
   if (!shown.some(([id]) => id === state.item)) state.item = shown.length ? shown[0][0] : "";

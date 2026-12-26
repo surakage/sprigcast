@@ -18,6 +18,7 @@ import '../golive/sign_in.dart';
 import '../i18n.dart';
 import '../log.dart';
 import 'guide.dart' show Move, moveFrom;
+import 'items.dart';
 
 const passHelper = 'https://signin.slothbloom.com/v1/viewer';
 const channelHelper = 'extension.slothbloom.com';
@@ -42,6 +43,8 @@ Set<int> _numbers(Object? mask) {
   };
 }
 
+typedef _Number = num; // (a partner has a num of its own)
+
 /// Their partner on this stream (SprigCast's partners.view).
 class MyPartner {
   MyPartner.from(Map m)
@@ -58,8 +61,58 @@ class MyPartner {
       stats = [for (final n in m['stats'] is List ? m['stats'] as List : const []) _int(n)],
       moves = _moves(m['moves']),
       learned = _moves(m['learned']),
-      bond = _int(m['bond']);
+      bond = _int(m['bond']),
+      effect = _text(m['effect'], 30),
+      _hurt = switch (m['hurt']) {
+        [final _Number missing, final _Number at] => (missing / 1000, at.toInt()),
+        _ => null,
+      },
+      _used = {
+        for (final u in m['used'] is List ? m['used'] as List : const [])
+          if (u case [final String name, final _Number missing, final _Number at, final _Number most])
+            name: (missing / 1000, at.toInt(), most.toInt()),
+      };
   final int num, level, xp, need, bond;
+
+  /// The one status effect it has, by SprigCast's name for it; empty: none.
+  final String effect;
+
+  /// The share missing when that was true: the rest is time (it heals by itself, so nobody has to send it again).
+  final (double, int)? _hurt;
+  final Map<String, (double, int, int)> _used;
+
+  static double _missing(double was, int at) =>
+      max(0, was - max(0, DateTime.now().millisecondsSinceEpoch / 1000 - at) / healSeconds);
+
+  /// 0 to 1, now.
+  double get health => switch (_hurt) {
+    (final was, final at) => (1 - _missing(was, at)).clamp(0.0, 1.0),
+    null => 1,
+  };
+  bool get hurt => health < 1;
+  bool get spentNow => health < spent;
+
+  /// Minutes until it's whole again by itself.
+  int get healsIn => ((1 - health) * healSeconds / 60).ceil();
+
+  /// (left, full) for a move that isn't at its full count.
+  (int, int)? left(String move) {
+    final u = _used[move];
+    if (u == null) return null;
+    final now = ((1 - _missing(u.$1, u.$2)) * u.$3 + 1e-6).floor();
+    return now >= u.$3 ? null : (now, u.$3);
+  }
+
+  bool get tired => _used.keys.any((m) => left(m) != null);
+
+  /// Whether an item would do anything for it now: none is ever used up for nothing.
+  bool helps(Item i) => switch (i.kind) {
+    'healing' => hurt,
+    'energy' => tired,
+    'cure' => effect.isNotEmpty && (i.cures.isEmpty || i.cures.contains(effect)),
+    _ => false,
+  };
+
   final bool glimmer;
   final int? growsAt;
   final List<String> types;
@@ -128,6 +181,16 @@ class ViewerState {
     final rows = m['acorn'] is Map ? (m['acorn'] as Map)['p'] : null;
     // the first Baskets are handed out at the first throw: until then there's nothing to count
     counted = (rows is List ? rows : const []).whereType<List>().any((r) => r.isNotEmpty && r[0] == 'bag-given');
+    final shop = snap['catch'] is Map ? (snap['catch'] as Map)['shop'] ?? snap['shop'] : snap['shop'];
+    prices = {
+      if (live && shop is Map && shop['open'] == true && shop['prices'] is Map)
+        for (final e in (shop['prices'] as Map).entries)
+          if (e.value is num && (e.value as num) > 0) '${e.key}': (e.value as num).toInt(),
+    };
+    items = {
+      for (final r in (rows is List ? rows : const []).whereType<List>())
+        if (r.length >= 2 && '${r[0]}'.startsWith('item-')) '${r[0]}'.substring(5): _int(r[1]),
+    };
     baskets = {
       for (final r in (rows is List ? rows : const []).whereType<List>())
         // (bag-given and bag-day are SprigCast's own marks)
@@ -152,6 +215,15 @@ class ViewerState {
 
   /// How many of each kind of Basket: whatever kinds SprigCast has.
   late final Map<String, int> baskets;
+
+  /// The same for everything else they carry.
+  late final Map<String, int> items;
+
+  /// What is on sale now, and its points. Empty: the shop is closed.
+  late final Map<String, int> prices;
+  bool get shopOpen => prices.isNotEmpty;
+
+  int have(Item i) => (i.basket ? baskets : items)[i.id] ?? 0;
 
   /// Whether SprigCast has filled their bag yet.
   late final bool counted;
@@ -291,6 +363,32 @@ class Viewer extends ChangeNotifier {
     }
     PhoneLog.add('viewer: signed out');
     notifyListeners();
+  }
+
+  /// Has every streamer they watched forget them (critters, partner, items, points), then signs out. Throws
+  /// [SignInProblem]; whoever already forgot them is off the list, so trying again goes on from there.
+  Future<void> deleteMine() async {
+    _drop();
+    for (final s in [...streamers]) {
+      for (var again = false; ; again = true) {
+        final r = await _signIn().send(
+          'DELETE',
+          _at('/v1/me', {'channel': s.channel}),
+          token: await _passNow(),
+          who: 'SprigCast',
+        );
+        if (r['_status'] == 200) break;
+        if (r['_status'] == 401 && !again) {
+          _pass = null;
+          continue;
+        }
+        PhoneLog.add('viewer: /v1/me answered ${r['_status']}');
+        throw SignInProblem(t("{0} didn't answer. Check the connection and try again.", ['SprigCast']));
+      }
+      await forget(s);
+    }
+    PhoneLog.add('viewer: their data was deleted');
+    await signOut();
   }
 
   Future<void> _keepMe() =>
@@ -586,6 +684,7 @@ class Viewer extends ChangeNotifier {
     _room = null;
     _listen?.cancel();
     if (code == 4401) _pass = null; // the pass ended: a new one on the next try
+    if (code == 4410) return _drop(); // they deleted their data, here or on another phone
     if (code == 4404 || code == 4409) {
       // turned off by the streamer, or the same viewer opened it on more phones: trying again would only fight it
       final why = code == 4404 ? _unshared : t('Your critters are open on another phone.');
@@ -676,6 +775,12 @@ class Viewer extends ChangeNotifier {
     if (why != null) _threw = null;
     return why;
   }
+
+  /// Buys [count] of an item with Chat Bot Points.
+  Future<String?> buy(String id, int count) => _act({'kind': 'catch', 'buy': id, 'n': count.clamp(1, buyMost)});
+
+  /// Gives their partner one item they carry.
+  Future<String?> useItem(String id) => _act({'kind': 'catch', 'use': id});
 
   Future<String?> swapMoves(String out, String into) => _act({'kind': 'swap', 'out': out, 'in': into});
 

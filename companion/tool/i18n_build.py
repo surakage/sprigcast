@@ -39,6 +39,10 @@ def dart_keys():
         for m in DART_T.finditer(f.read_text(encoding='utf-8')):
             raw = m.group(1) if m.group(1) is not None else m.group(2)
             keys.setdefault(_dart_unescape(raw), str(f.relative_to(ROOT)))
+    guide = ROOT / 'assets/critters/guide.json'  # the critter games' items, named by SprigCast (lib/viewer/items.dart)
+    for item in json.loads(guide.read_text(encoding='utf-8')).get('items', []):
+        for key in (item['name'], item['does']):
+            keys.setdefault(key, 'assets/critters/guide.json')
     return keys
 
 
