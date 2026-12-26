@@ -96,7 +96,8 @@ export const BOOST_PARTS = ["word_bloom", "letter_race", "picture_peek", "tier_v
 export const ACORN_PER_CALL = 100;  // viewers' Acorn Toss parts in one /v1/points (each its own key)
 const SKU_OF = { catch: "catch-", throw: "throw-", stamp: "throw-", meme: "snap-", boost: "boost-", drawing: "draw-" };  // which products pay for which act  // the products in the developer console (README)
 const TXS_KEPT = 2000;  // purchases already used, so one receipt never plays twice
-export const ACT_GAP_MS = 2000;  // one act per viewer every 2 s at most
+export const ACT_GAP_MS = 700;  // one unpaid act per viewer every 0.7 s at most: a double tap is one act, and the
+// streamer's own wait (Acorn Toss's "Each Viewer Waits") is the one that paces throws (user 2026-12-26: "instant or faster")
 export const TOLD_KEEP_MS = 5 * 60 * 1000;
 export const FORGET_AFTER_MS = 30 * 24 * 3600 * 1000;
 // What a streamer can hide on the setup page: the plugins and the Chat Bot's points as the snapshot names them, and
@@ -598,7 +599,7 @@ export class ChannelData {
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
     const last = (await this.storage.get("actAt")) || {};
-    if (!(body && body.bits) && now - (last[userId] || 0) < ACT_GAP_MS) return "one moment: try again in a couple of seconds";
+    if (!(body && body.bits) && now - (last[userId] || 0) < ACT_GAP_MS) return "one moment: that was a little fast";
     const row = { user: userId, kind, at: now };
     const bits = body && body.bits;
     if (bits) {

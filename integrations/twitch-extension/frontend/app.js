@@ -139,7 +139,9 @@ function groupsOn(tabs) {
   const names = new Map(tabs);
   return TAB_GROUPS.map(([id, label, pages]) => {
     const on = pages.filter((page) => names.has(page));
-    return [id, on.length === 1 ? names.get(on[0]) : label, on];
+    // (user 2026-12-26: "the twitch extension tabs are blocked and it wont scroll") always the group's own short
+    // name: a lone page's longer name ("Commands") pushed the last tab off a 318 px panel, out of a mouse's reach
+    return [id, label, on];
   }).filter(([, , on]) => on.length);
 }
 
@@ -837,15 +839,15 @@ function drawHome(view, tabs) {
 // Each act goes to SprigCast through the helper (POST /v1/act); SprigCast checks it as its chat command would and
 // answers this viewer alone (GET /v1/told, asked a few times after).
 
-const TOLD_TRIES_MS = [3500, 7000, 12000, 20000];
+const TOLD_TRIES_MS = [1200, 2500, 5000, 9000, 15000];  // (SprigCast plays an act within about a second now)
 
-// Acorn Toss's "Each Viewer Waits" (user 2026-12-26: "Some land but then nothing after"): a throw too soon is
-// refused by SprigCast with how long is left; the Throw button shows that wait where the viewer taps. Throws with
-// Bits never wait.
-function rested(text, sent) {
+// Acorn Toss's "Free Throws Wait" (user 2026-12-26: "Some land but then nothing after", then "instant or faster"):
+// only a throw that cost nothing is followed by a wait; one paid for with points or Bits never waits. A throw too
+// soon is refused by SprigCast with how long is left; the Throw button shows that wait where the viewer taps.
+function rested(text, sent, free) {
   const left = /again in (\d+) s/.exec(text);
   const wait = Number(((state.snapshot.acorn || {}).wait) || 0);  // (when Acorn Toss says its wait in its view)
-  const until = left ? Date.now() + Number(left[1]) * 1000 : wait > 0 ? sent + wait * 1000 : 0;
+  const until = left ? Date.now() + Number(left[1]) * 1000 : free && wait > 0 ? sent + wait * 1000 : 0;
   if (until <= Date.now()) return;
   state.restUntil = until;
   clearTimeout(state.restTimer);
@@ -855,6 +857,14 @@ function rested(text, sent) {
 function resting() {
   return state.pay !== "bits" && (state.restUntil || 0) > Date.now() ? Math.ceil((state.restUntil - Date.now()) / 1000) : 0;
 }
+
+// A mouse wheel over a row of tabs slides it sideways (a row too long for the panel is still reachable without touch)
+document.addEventListener("wheel", (event) => {
+  const row = event.target.closest ? event.target.closest("#tabs, .subtabs") : null;
+  if (!row || row.scrollWidth <= row.clientWidth || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+  row.scrollLeft += event.deltaY;
+  event.preventDefault();
+}, { passive: false });
 
 const AWAY = "The streamer's SprigCast isn't connected right now, so nothing was sent or used. Try again later.";
 
@@ -887,7 +897,7 @@ async function act(body, waiting = "Sent…", sure = "") {
       const told = (await ask("/v1/told")).told;
       if (told && told.at >= sent - 1000) {
         state.note = told.text;
-        if (body.kind === "throw" && !body.receipt && !body.n) rested(told.text, sent);
+        if (body.kind === "throw" && !body.receipt && !body.n) rested(told.text, sent, state.threwFree === true);
         if (/Basket is saved/.test(told.text)) state.saved = true;
         draw();
         setTimeout(() => load(true), 7000);  // the Pouch, medals and Stamp Card, once SprigCast has sent them
@@ -1738,9 +1748,10 @@ function throwAt(x, y) {
   const body = { kind: "throw", id: state.item, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
   const item = (state.throws || []).find(([id]) => id === state.item) || [];
   if (item[4] === "note") body.note = state.message.slice(0, 100);
+  state.threwFree = false;
   if (state.pay === "pouch" && pouchOf(state.item)) act({ ...body, pouch: true }, "Throwing from your Pouch…");
   else if (state.pay === "bits" && bitsFor(`throw-${item[3]}`)) buy(`throw-${item[3]}`, body);
-  else if (item[2] >= 0) act(body, "Throwing…");
+  else if (item[2] >= 0) { state.threwFree = item[2] === 0; act(body, "Throwing…"); }
   else say(state.bitsOn ? "Pick Use Bits for this one, then tap again." : "This one is thrown with Bits, and Bits aren't on for this channel.");
 }
 
