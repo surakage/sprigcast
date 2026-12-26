@@ -107,7 +107,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 90, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 91, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -115,7 +115,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 90, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+          "new": "A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
                  "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
@@ -1471,6 +1471,7 @@ STRIDE_S = 0.5
 # its flower opens with stars, and it sits a few seconds. Broke out: it struggles, then the Basket breaks apart
 # (always: user 2026-12-23, thrown aside "flies away awkwardly"), and only once it's gone does the critter spring back;
 # a fled one then bolts.
+SKY_FADE = ART * 0.2  # the top of the stage where a falling Basket fades in (box units)
 FALL_S, BEAM_S, PULL_S, BEAM_OFF_S, DROP_S, SQUASH_S = 0.8, 0.22, 0.65, 0.32, 0.3, 0.24
 ROCK_WAIT_S, ROCK_S, ROCKS = 0.32, 0.52, 3
 PRE_S = FALL_S + BEAM_S + PULL_S + BEAM_OFF_S + DROP_S + SQUASH_S + ROCKS * (ROCK_WAIT_S + ROCK_S)  # 5.05 s
@@ -1602,6 +1603,7 @@ class _Pose:
         self.shadow_dx = 0.0  # the shadow follows a critter that runs off
         self.plate = 1.0
         self.keeper = ""
+        self.sky = False  # something comes down through the top of the stage: it fades in there, never cut off
         self.keeper_over: tuple | None = None  # the pill sits over a partner instead: its middle x, its bottom y
         self.basket: tuple | None = None  # its foot x, y, opacity, size, and its film's move and picture
         self.beam: tuple | None = None  # top y, bottom y, opacity
@@ -1831,6 +1833,7 @@ def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, kee
     if t < FALL_S:  # tumbles from the sky straight above it, stops, sways a little
         y = _keys([(0, (-30,)), (0.7, (hover + 14 * M,)), (0.85, (hover - 6 * M,)), (1, (hover,))], t / FALL_S, "fall")[0]
         basket(y, "fall", _film_at(t, FALL_S * 0.8, 0, 13))
+        pose.sky = True  # (Thyme 2026-12-26: the Basket showed cut at the top of its box while it came down)
         return
     t -= FALL_S
     bob = -6 * M * (1 - abs(((t / 0.6) % 1) * 2 - 1))  # a gentle bob while the beam is on
@@ -2403,6 +2406,14 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
                 _shadowed(p, -sm.horizontalAdvance(small) / 2, bm.descent() + 2 + sm.ascent(), small, small_font,
                           "#ffffff", 2)
             p.restore()
+    if pose.sky:  # the top of the stage fades out: what falls in from the sky appears out of the air
+        from PySide6.QtGui import QLinearGradient, QPainter
+
+        fade = QLinearGradient(0, 0, 0, SKY_FADE)
+        fade.setColorAt(0, QColor(0, 0, 0, 0))
+        fade.setColorAt(1, QColor(0, 0, 0, 255))
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+        p.fillRect(QRectF(0, 0, W, SKY_FADE), fade)
     p.end()
     return image
 
