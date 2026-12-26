@@ -1250,9 +1250,9 @@ class AcornTossSource(Source):
               **{f"vol_sp_{sid}": f"{name} Volume" for sid, name, *_r in SPECIALS},
               "blocked": "Words Chimeling Never Says (commas)", "bundles": "Bundles (into the Pouch)",
               "bundle_10": "10 of One: Off", "bundle_25": "25 of One: Off", "stamps": "Stamp Card",
-              "stamp_goal": "Stamps In a Row", "bits_stamp": "A Missed Stamp for Bits", "stamp_prize": "A Full Card Wins",
+              "stamp_goal": "Stamps in a Row", "bits_stamp": "A Missed Stamp for Bits", "stamp_prize": "A Full Card Wins",
               "say_stamps": "Say Full Cards in Chat", "medals": "Medals", "say_medals": "Say New Medals in Chat",
-              "show_medals": "Show Platinum Medals On Stream", "storm_bits_goal": "Acorn Storm Bits Goal (0: off)",
+              "show_medals": "Show Platinum Medals on Stream", "storm_bits_goal": "Acorn Storm Bits Goal (0: off)",
               "golden_goal": "Golden Acorn Bits Goal (0: off)", "say_golden": "Say the Golden Acorn in Chat",
               "mods": "Moderators Can Use !toss", "meme_size": "Meme Size (on the streamer's face)",
               "follow_face": "Memes Follow My Face (webcam)", "all_group": "Set Prices For",
@@ -1320,10 +1320,11 @@ class AcornTossSource(Source):
                   **{f"cost_{p}": "Leaves Each" for p in (*(i for i, _n, _c, _s in ITEMS), *(f"sp_{sid}" for sid in acorn_specials.IDS))},
                   "custom_cost": "Leaves Each",
                   **{f"vol_{p}": "Volume" for p in (*(i for i, _n, _c, _s in ITEMS), *(f"sp_{sid}" for sid in acorn_specials.IDS))}}
+    grid_rest = {"Specials and Pranks": "For All Specials"}  # the bar over what covers every special
     step_tabs = {"What Viewers Throw": "Throw", "Specials and Pranks": "Specials", "Prices for All": "Prices",
                  "Goals and Extras": "Extras", "Pick a Look": "Look"}
-    hints = {"folder": "PNG, WebP, JPG or GIF, Up to 12", "free_every": "Each Viewer Gets One Free Throw This Often",
-             "mods": "!toss Free, Price and Bits, for One Thing or All"}
+    hints = {"folder": "PNG, WebP, JPG or GIF, up to 12.", "free_every": "Each viewer gets one free throw this often.",
+             "mods": "!toss free, price and Bits, for one thing or all."}
     sleeps = True
     own_sprig = (W, H)
     channel_order = painted.Frame.channel_order

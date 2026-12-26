@@ -407,7 +407,7 @@ def _make(d, key: str) -> QWidget:
             if title in getattr(d, "_unbuilt", {}):
                 d._build_card(title)
             several = folded and len(cards) > 1
-            _flatten(d, title, frame, d._list_sub.get(title, title) if several and not paged else None)
+            _flatten(d, title, frame, d._list_sub.get(title, title) if several else None)  # (its title row holds Style's own switch)
             if paged:  # one card at a time, picked on a pill of their names (Fonts and Colors ran 500 px long)
                 holder = QWidget()
                 holder.setStyleSheet("background: transparent;")

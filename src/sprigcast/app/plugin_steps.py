@@ -348,11 +348,60 @@ def _go_wide(dialog, room, side: int, built: list) -> int:
     width = min(WIDE_PAGE, room.width() - side - 150)
     for rows, inner in tall:
         _two_columns(rows, inner, (width - 30) // 2)
-    for _t, _f, rows, _i, grid in built:
+    for _t, _f, rows, inner, grid in built:
         if grid:
             for holder in rows.findChildren(QWidget, "thingHolder"):
                 holder.fit_across(width - 40)
+                _beside_editor(holder, inner, (width - 30) // 2)
     return width
+
+
+def _beside_editor(holder: QWidget, inner: QVBoxLayout, column: int) -> None:
+    """On a wide pop-up the step's own rows ("For All Specials") sit beside the picked thing's rows, not under."""
+    from PySide6.QtWidgets import QFrame
+
+    at = inner.indexOf(holder)
+    rest = []
+    while inner.count() > at + 1:
+        item = inner.takeAt(at + 1)
+        if item.widget() is not None:
+            rest.append(item.widget())
+    if not rest:
+        return
+    box = holder.layout()
+    pair = QHBoxLayout()
+    pair.setContentsMargins(0, 8, 0, 0)
+    pair.setSpacing(0)
+    left = QWidget()
+    left.setStyleSheet("background: transparent;")
+    left.setMinimumWidth(column - 20)
+    lay = QVBoxLayout(left)
+    lay.setContentsMargins(0, 0, 12, 0)
+    lay.setSpacing(0)
+    for wrap in holder.grid_editors.values():
+        box.removeWidget(wrap)
+        wrap.layout().setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(wrap)
+    lay.addStretch(1)
+    right = QWidget()
+    right.setStyleSheet("background: transparent;")
+    right.setMinimumWidth(column - 20)
+    side = QVBoxLayout(right)
+    side.setContentsMargins(12, 0, 0, 0)
+    side.setSpacing(inner.spacing())
+    for part in rest:
+        for wide in part.findChildren(_Wide):
+            wide.WIDTH = column - 40
+            wide.setMinimumWidth(column - 40)
+        side.addWidget(part)
+    side.addStretch(1)
+    line = QFrame()
+    line.setFixedWidth(1)
+    line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+    pair.addWidget(left, 1, Qt.AlignmentFlag.AlignTop)
+    pair.addWidget(line)
+    pair.addWidget(right, 1, Qt.AlignmentFlag.AlignTop)
+    box.addLayout(pair)
 
 
 def _two_columns(rows: QWidget, inner: QVBoxLayout, column: int) -> None:
@@ -381,7 +430,7 @@ def _two_columns(rows: QWidget, inner: QVBoxLayout, column: int) -> None:
     for n, chunk in enumerate((parts[:at], parts[at:])):
         side = QWidget()
         side.setStyleSheet("background: transparent;")
-        side.setFixedWidth(column)
+        side.setMinimumWidth(column - 20)
         lay = QVBoxLayout(side)
         lay.setContentsMargins(12 if n else 0, 0, 0 if n else 12, 0)
         lay.setSpacing(inner.spacing())
@@ -393,8 +442,7 @@ def _two_columns(rows: QWidget, inner: QVBoxLayout, column: int) -> None:
             line.setFixedWidth(1)
             line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
             pair.addWidget(line)
-        pair.addWidget(side, 0, Qt.AlignmentFlag.AlignTop)
-    pair.addStretch(1)
+        pair.addWidget(side, 1, Qt.AlignmentFlag.AlignTop)  # (Petal) even halves, both to their edges
     inner.addLayout(pair)
     rows.two_columns = True
 
@@ -530,6 +578,16 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         if len(things) >= GRID_LEAST:  # (Petal pc-08 rule A) many of the same thing: one grid, one editor
             inner.addWidget(_thing_grid(dialog, things, groups, made, _label, head))
             grouped |= set(things)
+            if any(k not in grouped and k not in colours for k in members):
+                # (Petal) what covers the whole step sits under its own bar, not under the picked thing's
+                rest = (getattr(cls, "grid_rest", None) or {}).get(title, "For All of Them")
+                bar = QLabel(tt(rest))
+                bar.setObjectName("thingBar")
+                bar.setStyleSheet(f"#thingBar {{ background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT};"
+                                  f" font-weight: 800; padding: 8px 2px; border: none; border-top: 1px solid"
+                                  f" {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}")
+                inner.addSpacing(12)
+                inner.addWidget(bar)
         for key in members:
             if key in colours or key in grouped:
                 continue

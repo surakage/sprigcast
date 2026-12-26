@@ -50,7 +50,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 73, "adds": "Source",
+PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 74, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A letter and a category: chat races to answer, and answers nobody else gave win more Leaves.",
@@ -847,12 +847,12 @@ class LetterRaceSource(Source):
                              "monthly_reset", "say_winner")),
              ("Sound", ("sounds", "sound_level")),
              ("Pick a Look", ("hide_idle", "title", "accent_color", "text_color", "font")))
-    hints = {"give_leaves": "Chat Bot Points", "only_live": "Start It by Hand to Try It",
-             "unique_leaves": "Nobody Else Said It", "shared_leaves": "Someone Else Said It Too",
-             "review_s": "Time to Throw Out Bad Answers", "check_answers": "Only Answers That Fit Are Placed",
-             "hard_letters": "Q, U, V, X, Y and Z Too", "rounds": "0 Means It Never Ends",
-             "winner_leaves": "For Winning a Game", "fast_bonus": "First Gold Answer of a Round",
-             "streak_bonus": "Each Gold Round in a Row"}
+    hints = {"give_leaves": "Chat Bot points.", "only_live": "Start it by hand to try it.",
+             "unique_leaves": "Nobody else said it.", "shared_leaves": "Someone else said it too.",
+             "review_s": "Time to throw out bad answers.", "check_answers": "Only answers that fit are placed.",
+             "hard_letters": "Q, U, V, X, Y and Z too.", "rounds": "0 means it never ends.",
+             "winner_leaves": "For winning a game.", "fast_bonus": "First gold answer of a round.",
+             "streak_bonus": "Each gold round in a row."}
     sleeps = True
     keeps_picture = True
     sharp = True
