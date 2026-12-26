@@ -28,8 +28,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast import extension_link
+from sprigcast import extension_link, phone_viewers
 from sprigcast.app import extension_card, icons, theme
+from sprigcast.app.live_stage import Switch
 from sprigcast.app.rail_window import RailWindow
 from sprigcast.core.lang import tr, tt
 
@@ -468,6 +469,22 @@ class ExtensionWindow(RailWindow):
         card.disconnect_button.setParent(None)
         card.disconnect_button.setMinimumWidth(card.disconnect_button.sizeHint().width() + 8)  # never cut short
         line.addWidget(card.disconnect_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        # viewers playing from the phone app too (user 2026-12-25), off until the streamer turns it on
+        self.phone_row = _row_frame(flat=True)
+        line = QHBoxLayout(self.phone_row)
+        line.setContentsMargins(24, 12, 20, 12)
+        line.setSpacing(14)
+        line.addWidget(_tile("phone", None, 36))
+        line.addLayout(_words(tt("Let Viewers Play From the SprigCast App"),
+                              tr("Viewers find you by name in the phone app and play with their own critters. YouTube"
+                                 " and Kick viewers can join too. Bits stay on Twitch.")), 1)
+        self.phone_switch = Switch()
+        self.phone_switch.setAccessibleName(tt("Let Viewers Play From the SprigCast App"))
+        self.phone_switch.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.phone_switch.setToolTip(tr("Shares your channel names, and your viewers' critters, points and Baskets,"
+                                        " with the SprigCast app"))
+        self.phone_switch.toggled.connect(phone_viewers.share)
+        line.addWidget(self.phone_switch, 0, Qt.AlignmentFlag.AlignVCenter)
         self.shows, self.shows_box = card_parts.flat_section("It Shows", spacing=0, margins=(0, 0, 0, 0))
         self.shows.bar.setStyleSheet(self.shows.bar.styleSheet().replace(
             f"border-top: 1px solid {theme.PANE_LINE};", ""))  # (the link's row draws the line over it)
@@ -479,6 +496,7 @@ class ExtensionWindow(RailWindow):
         left.setSpacing(0)
         left.addWidget(self.steps)
         left.addWidget(self.paired_row)
+        left.addWidget(self.phone_row)
         left.addWidget(self.shows)
         left.addStretch(1)
         viewers, vbox = card_parts.flat_section("What Viewers See", spacing=0, margins=(20, 16, 20, 16))
@@ -545,6 +563,10 @@ class ExtensionWindow(RailWindow):
             return
         self.steps.setVisible(not paired)
         self.paired_row.setVisible(paired)
+        self.phone_row.setVisible(paired)
+        self.phone_switch.blockSignals(True)  # (shown as kept: not a turn by the streamer)
+        self.phone_switch.setChecked(phone_viewers.sharing())
+        self.phone_switch.blockSignals(False)
         parts = shown_parts(getattr(self.window_, "collection", None))
         box = self.shows_box
         while box.count():
