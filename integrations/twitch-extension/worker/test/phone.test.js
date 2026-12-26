@@ -109,7 +109,8 @@ const post = (room, socket, path, body) => room.webSocketMessage(socket, JSON.st
 async function sharing(on = true) {
   const made = await paired();
   made.pc = await link(made.env, made.room, made.key);
-  await post(made.room, made.pc, "/v1/share", { on, name: "Suraruisuh", places: { twitch: "suraruisuh", kick: "sura_kick" } });
+  await post(made.room, made.pc, "/v1/share", { on, keys: 2, name: "Suraruisuh",
+                                                places: { twitch: "suraruisuh", kick: "sura_kick" } });
   return made;
 }
 
@@ -167,8 +168,9 @@ test("the room opens only with a pass, says hello and the viewer's state, and pl
   assert.deepEqual(socket.last(), { type: "done", id: "tap-000001", ok: true });
   await new Promise((done) => setTimeout(done, 1100));  // (one act every 2 s, and taps a second)
   await say(room, socket, { type: "act", id: "tap-000001", act: { kind: "catch", buy: "honey", n: 2 } });
+  assert.deepEqual(socket.last(), { type: "done", id: "tap-000001", ok: true });  // answered, not played again
   const acts = await room.state.storage.get("acts");
-  assert.equal(acts.length, 1);  // the resent tap didn't play again
+  assert.equal(acts.length, 1);
   assert.equal(acts[0].name, "kicker");
   await say(room, socket, { type: "act", act: { kind: "catch" } });
   assert.equal(socket.last().error, "that tap had no id");
@@ -247,4 +249,41 @@ test("SprigCast's rows can name YouTube and Kick viewers by place", async () => 
   await post(room, pc, "/v1/told", { told: { "kick:5": "Your basket missed" } });
   const told = await (await call(env, "/v1/told?channel=42", { token: await pass("kick:5") })).json();
   assert.equal(told.told.text, "Your basket missed");
+});
+
+test("a refused tap keeps its id, and one viewer's ids never stand for another's", async () => {
+  const { env, room } = await sharing();
+  const mine = await phone(env, room, await pass("twitch:7"));
+  const other = await phone(env, room, await pass("twitch:8"));
+  await say(room, mine, { type: "act", id: "tap-aaaaaa", act: { kind: "catch" } });
+  await say(room, mine, { type: "act", id: "tap-bbbbbb", act: { kind: "catch" } });
+  assert.match(mine.last().error, /one moment/);  // one act every 2 s
+  await new Promise((done) => setTimeout(done, 2100));
+  await say(room, mine, { type: "act", id: "tap-bbbbbb", act: { kind: "catch" } });
+  assert.deepEqual(mine.last(), { type: "done", id: "tap-bbbbbb", ok: true });  // the refused one could go again
+  await say(room, other, { type: "act", id: "tap-aaaaaa", act: { kind: "catch" } });
+  assert.deepEqual(other.last(), { type: "done", id: "tap-aaaaaa", ok: true });
+  assert.equal((await room.state.storage.get("acts")).length, 3);
+});
+
+test("one viewer keeps at most three phones in a room", async () => {
+  const { env, room } = await sharing();
+  const token = await pass("twitch:7");
+  const phones = [];
+  for (let i = 0; i < 4; i++) phones.push(await phone(env, room, token));
+  assert.equal(phones[0].closed.code, 4409);
+  assert.ok(phones.slice(1).every((s) => s.closed === null));
+});
+
+test("an older SprigCast only gets Twitch viewers' acts, and a new pairing starts with sharing off", async () => {
+  const { env, key, room, pc } = await sharing();
+  await post(room, pc, "/v1/share", { on: true, name: "Suraruisuh" });  // no "keys": an older SprigCast
+  const kick = await call(env, "/v1/act?channel=42", { method: "POST", token: await pass("kick:5"), body: { kind: "catch" } });
+  assert.equal(kick.status, 409);
+  assert.match((await kick.json()).error, /needs an update/);
+  const twitch = await call(env, "/v1/act?channel=42", { method: "POST", token: await pass("twitch:7"), body: { kind: "catch" } });
+  assert.equal(twitch.status, 200);
+  await call(env, "/v1/unpair", { method: "POST", token: `42.${key}` });
+  await room.handle("set-key", { key: "new" }, Date.now());
+  assert.equal(await room.data.sharing(), false);
 });

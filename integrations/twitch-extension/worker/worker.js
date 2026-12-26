@@ -92,6 +92,7 @@ export const MAX_KEEPERS = 5000;
 // a viewer's key: a Twitch id as the extension's JWT has it, or a phone viewer's place and id
 export const VIEWER_KEY = /^(\d{1,20}|youtube:UC[A-Za-z0-9_-]{22}|kick:\d{1,20})$/;
 export const MAX_PHONES = 1000;  // phones in one channel's room at once
+export const PHONES_A_VIEWER = 3;  // one viewer's phones in one room (a fourth closes the oldest)
 export const MAX_ROOM_MESSAGE = 40 * 1024;  // a phone's message (a drawing is the big one)
 export const ROOM_MESSAGES = 2;  // a phone's messages a second
 export const TAPS_KEPT = 500;  // phone tap ids already seen, so a resent tap never plays twice
@@ -265,6 +266,7 @@ export class ChannelData {
     await this.storage.delete("key");
     await this.storage.delete("pairedAt");
     await this.storage.delete("setup");
+    await this.storage.delete("share");  // a new pairing starts with sharing off: the streamer turns it on again
   }
 
   // For the streamer's setup page. A SprigCast paired before pairedAt was kept is paired since 0.
@@ -551,7 +553,9 @@ export class ChannelData {
     const place = (v) => String(v || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 40);
     const places = {};
     for (const key of ["twitch", "youtube", "kick"]) if (body && body.places && body.places[key]) places[key] = place(body.places[key]);
-    const share = { on: Boolean(body && body.on === true), name: place(body && body.name), places, channel: String(channel) };
+    // keys: 2 = this SprigCast knows "youtube:..." and "kick:..." viewers (an older one only knows Twitch ids)
+    const share = { on: Boolean(body && body.on === true), name: place(body && body.name), places, channel: String(channel),
+                    keys: body && body.keys === 2 ? 2 : 1 };
     await this.storage.put("share", share);
     return share;
   }
@@ -560,13 +564,21 @@ export class ChannelData {
     return Boolean(((await this.storage.get("share")) || {}).on) && Boolean(await this.storage.get("key"));
   }
 
-  // A phone tap's id seen before (true) or now kept (false)
-  async tapSeen(id) {
+  // A phone tap already played (its id, kept per viewer so one phone can't use up another's)
+  async tapPlayed(viewer, id) {
+    return ((await this.storage.get("tapIds")) || []).includes(`${viewer}|${id}`);
+  }
+
+  async keepTap(viewer, id) {
     const ids = (await this.storage.get("tapIds")) || [];
-    if (ids.includes(id)) return true;
-    ids.push(id);
+    ids.push(`${viewer}|${id}`);
     await this.storage.put("tapIds", ids.slice(-TAPS_KEPT));
-    return false;
+  }
+
+  // Can this channel's SprigCast take an act or pick from this viewer: Twitch ids always, YouTube and Kick ones
+  // only when it said it knows them (an older one would file them under a made-up Twitch key)
+  async takesViewer(viewer) {
+    return /^\d{1,20}$/.test(viewer) || ((await this.storage.get("share")) || {}).keys === 2;
   }
 
   async takePicks() {
@@ -1009,6 +1021,9 @@ export class Channel {
       await (share.on ? this.list(body.channel, share) : this.unlist(body.channel));
       return reply({ ok: true });
     }
+    if ((op === "act" || op === "pick") && body.phone && !(await this.data.takesViewer(body.user))) {
+      return reply({ error: "this streamer's SprigCast needs an update before YouTube and Kick viewers can play" }, 409);
+    }
     if (op === "act") {
       const why = await this.data.act(body.user, body.act, now, body.phone ? { name: body.name } : null);
       if (!why) this.nudge();
@@ -1116,6 +1131,8 @@ export class Channel {
     if (!VIEWER_KEY.test(viewer)) return reply({ error: "not a viewer" }, 401);
     if (!(await this.data.sharing())) return reply({ error: "this streamer isn't sharing with the app" }, 404);
     if (this.phones().length >= MAX_PHONES) return reply({ error: "the room is full: try again soon" }, 429);
+    const mine = this.phones(viewer);
+    for (const old of mine.slice(0, Math.max(0, mine.length - PHONES_A_VIEWER + 1))) old.close(4409, "opened on another phone");
     const [client, server] = Object.values(new WebSocketPair());
     this.state.acceptWebSocket(server, ["phone", `v:${viewer}`]);
     server.serializeAttachment({ phone: true, viewer, name: (url.searchParams.get("name") || "").slice(0, 40),
@@ -1201,7 +1218,10 @@ export class Channel {
       sendTo(socket, { type: "done", id, error: "that tap had no id" });
       return;
     }
-    if (await this.data.tapSeen(id)) return;  // sent again after a dropped connection: it played already
+    if (await this.data.tapPlayed(me.viewer, id)) {  // sent again after a dropped connection: it played already
+      sendTo(socket, { type: "done", id, ok: true });
+      return;
+    }
     const body = { user: me.viewer, name: me.name, phone: true };
     if (message.type === "act") {
       const act = message.act && typeof message.act === "object" ? { ...message.act } : {};
@@ -1217,6 +1237,7 @@ export class Channel {
     }
     const answer = await this.handle(message.type, body, Date.now());
     const said = await answer.json().catch(() => ({}));
+    if (!said.error) await this.data.keepTap(me.viewer, id);  // only a tap that went in uses its id
     sendTo(socket, said.error ? { type: "done", id, error: said.error } : { type: "done", id, ok: true });
   }
 
