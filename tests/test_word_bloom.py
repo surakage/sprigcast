@@ -1340,3 +1340,30 @@ def test_the_words_inside_a_bloom_are_found_fast_and_are_the_same_words():
         slow = {w for w in every if len(w) <= len(root) and not Counter(w) - Counter(root)}
         assert set(wb._inside(root, every, len(root))) == slow, root
         assert set(wb._inside(root, every, 4)) == {w for w in slow if len(w) <= 4}, root
+
+
+def test_a_practice_after_an_ended_game_shows_its_board_and_next_level_ends_the_round(plugin, monkeypatch):
+    """Dew's PC check of v80 (2026-12-26): a practice started after End sat under the "A new game starts when the
+    streamer says" panel and its state read "ended"; Next Level dropped the practice instead of ending its round;
+    and the result had no time to show after the missed words."""
+    monkeypatch.setattr(plugin, "live_for_viewers", lambda: None)
+    saved = []
+    monkeypatch.setattr(plugin, "FEED", SimpleNamespace(version=1, snapshot=lambda: (1, [])))
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.end_game(settings, 0.0)  # ended by hand: nothing starts until Start
+    monkeypatch.setattr(plugin.BOOK, "save", lambda: saved.append(1))
+    before = plugin.view(1.0)
+    assert before["state"] == "ended"
+    plugin.practice(settings, 1.0)
+    assert plugin.view(2.0)["state"] == "playing" and plugin._answer()["state"] == "playing"
+    for now in range(2, 20):
+        plugin.tick(settings, float(now))
+    assert plugin.GAME.level.found  # it plays: the stand-in players find words
+    plugin.next_level(settings, 20.0)
+    assert plugin._practicing() and "next_level" in plugin._IN_PRACTICE  # still the practice: its round is over
+    assert plugin.view(20.5).get("reveal") and plugin.view(20.5)["result"]["practice"]
+    plugin.tick(settings, 20.0 + plugin.REVEAL_S + 6.0)
+    late = plugin.view(20.0 + plugin.REVEAL_S + 6.0)
+    assert plugin._practicing() and not late.get("reveal") and late["result"]["practice"]  # the result has its time
+    plugin.tick(settings, 20.0 + plugin.PRACTICE_SHOW_S + 1)
+    assert not plugin._practicing() and plugin.view(1.0) == before and not saved and not plugin.given
