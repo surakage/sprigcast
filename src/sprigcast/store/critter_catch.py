@@ -1984,6 +1984,7 @@ class _Pose:
         self.keeper_over: tuple | None = None  # the pill sits over a partner instead: its middle x, its bottom y
         self.basket: tuple | None = None  # its foot x, y, opacity, size, and its film's move and picture
         self.beam: tuple | None = None  # top y, bottom y, opacity
+        self.beam_look: tuple = ("#fff4c4", "#ffe27a")  # the beam's light at the Basket and lower down (its kind's)
         self.motes: tuple | None = None  # (top y, ground y, seconds into the pull)
         self.puff: float = -1.0  # seconds into a puff of smoke at its feet
         self.dust: list = []  # little puffs along the ground: (x, seconds old)
@@ -2186,6 +2187,19 @@ def _help_pose(pose: _Pose, card: tuple, at: float, told: str, result: str, keep
     pose.keeper_over = (cx + x, ground - tall - ART * 0.04)  # whose it is, over its head, never on top of it
 
 
+# (user 2026-12-26 "each basket as a different catch animation") Each kind pulls the critter up in its own light and
+# settles with its own sparkle: the beam's two colours, the sparkles' colours, how many, how wide they fly, and a
+# second ring of them a moment later for the showier kinds. Only colours and counts: nothing more is kept or drawn.
+CATCH_LOOK = {
+    "jar": (("#fff4c4", "#ffe27a"), ("#ffe27a", "#ffffff", "#b6e37a"), 12, 0.60, 0.0),
+    "honey": (("#fff0b8", "#ffb52e"), ("#ffb52e", "#ffd75e", "#fff4d0"), 16, 0.50, 0.25),
+    "moon": (("#eef2ff", "#aab8ff"), ("#cfe6ff", "#ffffff", "#ffe9a0"), 18, 0.75, 0.0),
+    "frost": (("#f4fdff", "#9fdcf2"), ("#ffffff", "#d6f1ff", "#9fdcf2"), 22, 0.85, 0.2),
+    "ember": (("#ffe2b0", "#ff6a2a"), ("#ffb347", "#ff6a2a", "#ffe9a0"), 20, 0.55, 0.15),
+    "star": (("#fffbe0", "#ffd04a"), ("#fff1a0", "#ffffff", "#ffd04a"), 26, 0.90, 0.3),
+}
+
+
 def _thump(t: float, wide: float = ART * 0.16) -> list:
     """Dust flying out both ways where something lands."""
     return [(side * (wide + ART * (0.10 + 0.05 * i) * min(1.0, t / 0.35)), t + 0.05 * i) for side in (-1, 1) for i in range(2)]
@@ -2198,6 +2212,8 @@ def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, kee
     glimmer = bool(card[1])
     pose.shown, pose.plate, pose.shadow = True, 1.0 if look == "card" else 0.0, 1.0
     pose.keeper = (keeper or JARS.get(jar, JARS["jar"])[0]) if look == "card" else ""
+    beam, sparkle, sparkles, fly, again = CATCH_LOOK.get(jar, CATCH_LOOK["jar"])
+    pose.beam_look = beam
 
     def basket(y: float, move: str, i: int, op: float = 1.0, size: float = 1.0) -> None:
         pose.basket = (cx, y, op, size, move, i)
@@ -2266,9 +2282,11 @@ def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, kee
         if look == "card":
             pose.banner = ("Caught!", f"{keeper} · {name}" if keeper else name, "#f2c94c" if glimmer else "#b6e37a",
                            t, BANNER_S)
-        pose.sparks.append((cx, ground - BASKET_H * 0.8, t / 0.9, ART * 0.6,
-                            ("#fff3b0", "#ffd36e", "#ffffff", "#f2c94c") if glimmer else ("#ffe27a", "#ffffff"),
-                            20 if glimmer else 12, 17))
+        colours = (*sparkle, "#f2c94c") if glimmer else sparkle
+        pose.sparks.append((cx, ground - BASKET_H * 0.8, t / 0.9, ART * fly, colours, sparkles + (8 if glimmer else 0), 17))
+        if again and t > again:  # the showier kinds: a second ring a moment later
+            pose.sparks.append((cx, ground - BASKET_H * 0.8, (t - again) / 0.9, ART * fly * 0.6, colours[::-1],
+                                sparkles // 2, 23))
         if t < SETTLE_S:  # a click, and the flower on it opens
             basket(ground, "caught", _film_at(t, SETTLE_S, 0, 15))
             return
@@ -2461,7 +2479,7 @@ def _draw_dust(p, cx: float, ground: float, dust: list) -> None:
     p.restore()
 
 
-def _draw_beam(p, cx: float, top: float, bottom: float, op: float) -> None:
+def _draw_beam(p, cx: float, top: float, bottom: float, op: float, look: tuple = ("#fff4c4", "#ffe27a")) -> None:
     from PySide6.QtCore import QPointF, Qt
     from PySide6.QtGui import QColor, QLinearGradient, QPolygonF
 
@@ -2469,7 +2487,7 @@ def _draw_beam(p, cx: float, top: float, bottom: float, op: float) -> None:
         return
     wide = 170 * M
     g = QLinearGradient(0, top, 0, bottom)
-    for at, colour, alpha in ((0, "#fff4c4", 0.93), (0.7, "#ffe27a", 0.33), (1, "#ffe27a", 0.0)):
+    for at, colour, alpha in ((0, look[0], 0.93), (0.7, look[1], 0.33), (1, look[1], 0.0)):
         c = QColor(colour)
         c.setAlphaF(alpha)
         g.setColorAt(at, c)
@@ -2695,7 +2713,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         p.drawEllipse(QPointF(cx + pose.shadow_dx, ground - 2), wide, wide * 0.15)
         p.restore()
     if pose.beam is not None:
-        _draw_beam(p, cx, pose.beam[0], pose.beam[1], pose.beam[2])
+        _draw_beam(p, cx, pose.beam[0], pose.beam[1], pose.beam[2], pose.beam_look)
     if pose.puff >= 0:
         _draw_puff(p, cx, ground, pose.puff)
     if pose.dust:
