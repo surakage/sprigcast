@@ -73,7 +73,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 76, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 77, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -332,23 +332,55 @@ def _find_later(items: list[str], topic: str, how: str) -> None:
     threading.Thread(target=run, name="tier-vote-pictures", daemon=True).start()
 
 
-_ART: dict[tuple[str, int], Any] = {}  # (file, side) -> a square picture, read once
+_ART: dict[tuple[str, int, int], Any] = {}  # (file, width, height) -> the picture at that size, read once
+_SHAPES: dict[str, float] = {}  # file -> how wide its tile is for its height
+SHAPES = (0.62, 1.78)  # the narrowest and widest tile: a poster to a wide screenshot; past these the edges are cut
 
 
-def _picture(file: str, side: int):
-    """The picture as a square of `side`, cut to fill it (None when it can't be read)."""
+def _shape(file: str) -> float:
+    """How wide the picture's tile is for its height: the picture's own shape, so a poster stays tall and a wide
+    logo stays wide and neither is cut (only the file's header is read, once)."""
+    if file not in _SHAPES:
+        from PySide6.QtGui import QImageReader
+
+        if len(_SHAPES) > 400:
+            _SHAPES.clear()
+        reader = QImageReader(file)
+        reader.setAutoTransform(True)
+        size = reader.size()
+        turned = bool(reader.transformation() & reader.transformation().TransformationRotate90)
+        w, h = (size.height(), size.width()) if turned else (size.width(), size.height())
+        _SHAPES[file] = min(SHAPES[1], max(SHAPES[0], w / h)) if w > 0 and h > 0 else 1.0
+    return _SHAPES[file]
+
+
+BIG = (236.0, 148.0)  # the room for the picture on the vote panel
+
+
+def _box(file: str) -> tuple[float, float]:
+    """The picture's size on the vote panel: as big as fits there, in its own shape."""
+    shape = _shape(file)
+    tall = min(BIG[1], BIG[0] / shape)
+    return tall * shape, tall
+
+
+def _picture(file: str, w: int, h: int):
+    """The picture at `w` by `h`, scaled evenly to fill it and its overhang cut (None when it can't be read)."""
     from PySide6.QtCore import Qt
-    from PySide6.QtGui import QImage
+    from PySide6.QtGui import QImageReader
 
-    key = (file, side)
+    w, h = max(1, w), max(1, h)
+    key = (file, w, h)
     if key not in _ART:
         if len(_ART) > 96:
             _ART.clear()
-        image = QImage(file)
+        reader = QImageReader(file)
+        reader.setAutoTransform(True)
+        image = reader.read()
         if not image.isNull():
-            image = image.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+            image = image.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                                  Qt.TransformationMode.SmoothTransformation)
-            image = image.copy((image.width() - side) // 2, (image.height() - side) // 2, side, side)
+            image = image.copy((image.width() - w) // 2, (image.height() - h) // 2, w, h)
         _ART[key] = None if image.isNull() else image
     return _ART[key]
 
@@ -858,18 +890,39 @@ def layout(pen, items: list[str], room: float, tall: float) -> list[tuple[str, f
 
 def picture_layout(pen, items: list[str], art: dict[str, str], room: float,
                    tall: float) -> list[tuple[str, float, float, float, float, float]]:
-    """A tier with pictures in it, on one line: a square for each picture, a chip for each plain name; all of them
-    shrink together when the line is full."""
-    gap, side = 6.0, tall - 8
-    wide = [side if item in art else pen.width(item, 20) + 24 for item in items]
-    k = min(1.0, (room - gap * (len(items) - 1)) / max(1.0, sum(wide)))
-    out, x = [], 0.0
-    for item, w in zip(items, wide, strict=True):
-        w *= k
-        h = w if item in art else min(44.0, side) * max(k, 0.6)
-        out.append((item, max(10.0, 20 * k), x, (tall - h) / 2, w, h))
-        x += w + gap
-    return out
+    """A tier with pictures in it: a tile in each picture's own shape, a chip for each plain name. All of them are
+    one height and shrink together until every one is inside the row; a full row goes to two lines when that
+    leaves them bigger. None touches another or leaves the row."""
+    gap, edge = 6.0, 4.0
+
+    def lay(lines: int, k: float):
+        side = (tall - 2 * edge - gap * (lines - 1)) / lines * k
+        size = max(8.0, min(20.0, side * 0.34))
+        out, x, line = [], 0.0, 0
+        for item in items:
+            w, h = (side * _shape(art[item]), side) if item in art else \
+                (pen.width(item, size) + size * 1.2, min(44.0, max(side * 0.7, size * 1.5), side))
+            if w > room:
+                return None
+            if x and x + w > room:
+                x, line = 0.0, line + 1
+            out.append((item, size, x, line, w, h))
+            x += w + gap
+        return (side, line + 1, out) if line < lines else None
+
+    best = None
+    for lines in (1, 2):
+        for step in range(20, 0, -1):
+            found = lay(lines, step / 20)
+            if found is not None:
+                if best is None or found[0] > best[0] + 0.5:
+                    best = found
+                break
+    if best is None:  # more than fits at any size: the first of them, small
+        return picture_layout(pen, items[:max(1, len(items) // 2)], art, room, tall)
+    side, used, out = best
+    top = (tall - used * side - (used - 1) * gap) / 2
+    return [(i, sz, x, top + n * (side + gap) + (side - h) / 2, w, h) for i, sz, x, n, w, h in out]
 
 
 ROWS = (146.0, 72.0, 78.0)  # the first tier's top, a tier's height, from one tier to the next
@@ -989,7 +1042,8 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         words, size, spot, color, t = flying
         k = sg.ease_out(t)
         file = art.get(words)
-        big = QRectF(980, 158, 140, 140) if file else QRectF(884, 170, 332, 64)
+        bw, bh = _box(file) if file else (0.0, 0.0)
+        big = QRectF(1050 - bw / 2, 228 - bh / 2, bw, bh) if file else QRectF(884, 170, 332, 64)
         at = QRectF(big.x() + (spot.x() - big.x()) * k, big.y() + (spot.y() - big.y()) * k,
                     big.width() + (spot.width() - big.width()) * k, big.height() + (spot.height() - big.height()) * k)
         _chip(p, pen, at, words, 40 + (size - 40) * k, color, solid=1 - k * 0.7, file=file, detail=detail, moving=True)
@@ -1007,7 +1061,8 @@ def _chip(p, pen, rect, words: str, size: float, color, solid: float = 0.3, file
     edge = QColor(color)
     edge.setAlpha(190)
     # a moving picture is drawn from the vote panel's copy, so a flight reads no new sizes
-    picture = _picture(file, round((140 if moving else rect.width()) * detail)) if file else None
+    w, h = _box(file) if file and moving else (rect.width(), rect.height())
+    picture = _picture(file, round(w * detail), round(h * detail)) if file else None
     if picture is None:
         p.setPen(edge)
         p.setBrush(QColor(20, 26, 23, int(150 + 80 * solid)))
@@ -1016,14 +1071,14 @@ def _chip(p, pen, rect, words: str, size: float, color, solid: float = 0.3, file
         pen.text(QRectF(rect.x() + 4, rect.y(), rect.width() - 8, rect.height()), words, size, None,
                  Qt.AlignmentFlag.AlignCenter)
         return
-    r = min(12.0, rect.width() / 5)
+    r = min(12.0, min(rect.width(), rect.height()) / 5)
     path = QPainterPath()
     path.addRoundedRect(rect, r, r)
     p.save()
     p.setClipPath(path)
     p.setRenderHint(p.RenderHint.SmoothPixmapTransform, True)
     p.drawImage(rect, picture)
-    if rect.width() >= 44:  # its name along the bottom, when there's room to read it
+    if words and rect.width() >= 44:  # its name along the bottom, when there's room to read it
         band = max(13.0, rect.height() * 0.24)
         p.fillRect(QRectF(rect.x(), rect.bottom() - band, rect.width(), band), QColor(14, 19, 17, 205))
         size = max(9.0, band * 0.68)
@@ -1040,8 +1095,9 @@ def _mark(p, pen, rect, mine: str, tier: str) -> None:
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont
 
-    side = max(14.0, min(22.0, rect.height() * 0.42))
-    dot = QRectF(rect.right() - side * 0.72, rect.y() - side * 0.28, side, side)
+    side = max(10.0, min(22.0, rect.height() * 0.42))
+    out = min(3.0, side * 0.28)  # under half the space between two items, so it never reaches the next one
+    dot = QRectF(rect.right() - side + out, rect.y() - out, side, side)
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor("#f2f7f3") if mine == tier else QColor(TIER_COLORS[TIERS.index(mine)]))
     p.drawEllipse(dot)
@@ -1063,7 +1119,8 @@ def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
     k = sg.ease_out(v["slide"] / SLIDE_S) if before is not None and "slide" in v else 1.0
     grow = sg.pop((v["fresh"] - 0.25) / 0.4) if "fresh" in v else 1.0  # it pops in once the last one has left
     file = (v.get("art") or {}).get(v["item"])
-    picture = _picture(file, round(140 * detail)) if file else None
+    bw, bh = _box(file) if file else (0.0, 0.0)
+    picture = _picture(file, round(bw * detail), round(bh * detail)) if file else None
     # with a picture: it sits on top, and the name, time bar and vote bars move down and sit closer
     name_y, name_size, bar_y, first, pitch, tall = (328, 32, 356, 374, 32, 26) if picture is not None \
         else (202, 46, 252, 278, 46, 36)
@@ -1072,7 +1129,7 @@ def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
         p.translate(1050, 228 if picture is not None else name_y)
         p.scale(grow, grow)
         if picture is not None:
-            _chip(p, pen, QRectF(-70, -70, 140, 140), "", 0, QColor(255, 255, 255, 90), file=file, detail=detail,
+            _chip(p, pen, QRectF(-bw / 2, -bh / 2, bw, bh), "", 0, QColor(255, 255, 255, 90), file=file, detail=detail,
                   moving=True)
             pen.text(QRectF(-174, name_y - 228 - 22, 348, 44), v["item"], name_size, pen.gold, center, black)
         else:
