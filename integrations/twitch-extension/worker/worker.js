@@ -49,7 +49,7 @@
 //                            points ({"rank", "score", "points"}) and level when they shared their id
 //   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared);
 //                            {"num", "starter": true}: pick their starter critter, one of the snapshot's "starters"
-//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish" | "wheel" | "answer" | "move" | "swap" | "bait", ...}: a viewer's act
+//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp" | "boost" | "punish" | "wheel" | "answer" | "move" | "swap" | "bait" | "team", ...}: a viewer's act
 //                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
 //                            "drawing" (Doodle Patch) also carries "picture", a data URL of the viewer's drawing (WebP
 //                            or PNG, at most MAX_DRAWING): kept under its own key, never in the act row, and taken
@@ -384,6 +384,10 @@ export class ChannelData {
         kept.learned = row.learned.slice(0, 16).filter((m) => Array.isArray(m) && m.length === 4 && word(m[0]) && word(m[1])
                                                               && word(m[2]) && count(m[3]));
       }
+      if (Array.isArray(row.team)) {  // who comes out in a team battle: [number, glimmer, level], the partner first
+        kept.team = row.team.slice(0, 3).filter((t) => Array.isArray(t) && t.length === 3 && count(t[0])
+                                                       && typeof t[1] === "boolean" && count(t[2]));
+      }
       if (count(row.bond)) kept.bond = row.bond;
       if (word(row.touch)) kept.touch = row.touch;
       // its health between fights (Briar, for the phone's Bag): "hurt" [missing thousandths, Unix seconds when that
@@ -711,7 +715,7 @@ export class ChannelData {
       : { punish: "punishments", catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
           guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss", drawing: "doodle_patch",
           wheel: "wheel_puzzle", answer: "canopy_quiz", move: "chat_walkers", swap: "chat_walkers",
-          bait: "pond_cast" }[kind];
+          bait: "pond_cast", team: "chat_walkers" }[kind];
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
     const last = (await this.storage.get("actAt")) || {};
@@ -853,6 +857,14 @@ export class ChannelData {
       row.in = short(body.in, 30);
       const move = /^[a-z0-9 '_-]{1,30}$/i;
       if (!move.test(row.out) || !move.test(row.in) || row.out === row.in) return "pick two moves";
+    } else if (kind === "team") {  // their team of up to three, the lead first: free (SprigCast checks they have them)
+      if (bits) return "that one is free";
+      const team = (Array.isArray(body.team) ? body.team : []).slice(0, 4);
+      if (team.length < 1 || team.length > 3) return "pick one to three critters";
+      if (!team.every((t) => Array.isArray(t) && t.length === 2 && Number.isInteger(t[0]) && t[0] >= 1 && t[0] <= 151
+                             && typeof t[1] === "boolean")) return "pick one to three critters";
+      if (new Set(team.map(([num, glimmer]) => `${num}:${glimmer}`)).size < team.length) return "each critter once";
+      row.team = team.map(([num, glimmer]) => [num, glimmer]);
     } else if (kind === "guess") {
       row.word = short(body.word, 20).toLowerCase().replace(/[^a-z]/g, "");
       if (!row.word) return "type a word";

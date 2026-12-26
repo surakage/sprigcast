@@ -791,3 +791,14 @@ ul.throw-grid.bag .throw-cell { padding-top: 20px; }
 .boosts li { min-height: 48px; box-sizing: border-box; }
 .boosts li > button { margin: 0 !important; }
 .throw-about + section, .throw-about + .rows { margin-top: 8px; }
+
+/* Your Team: three places in one row, and the grid to pick them from (the Acorn Toss cells, with a place mark) */
+.throw-grid.team { padding-top: 10px; }
+.team-cell, .team-open { cursor: default; }
+.team-cell small { font-size: 11px; }
+.team-open { justify-content: center; min-height: 96px; border-style: dashed; color: var(--muted, #8fa39a); }
+.team-foot { display: flex; flex-direction: column; gap: 8px; padding: 4px 12px 12px; }
+.team-foot .pill { width: 100%; margin: 0; padding: 8px; font-size: 14px; }
+.throw-count.team-place { background: var(--bright); color: var(--bg, #14201b); border-color: var(--bright); }
+.throw-dock .dock-buttons .quiet-pill { flex: none; margin: 0; }
+.throw-dock .dock-buttons .quiet-pill + .primary { flex: 1; }
