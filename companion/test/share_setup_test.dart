@@ -104,6 +104,12 @@ void main() {
       expect(find.byKey(const Key('addLeaf')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await _shot(tester, 'share-add-$lang');
+      // (SprigCast lists the new leaf from now on)
+      pc.answers['phone.cameras'] = {
+        'cameras': [
+          {'sourceId': 's9', 'name': 'Phone Camera', 'kind': 'camera', 'code': 'c9', 'bloom': 'Gaming'},
+        ],
+      };
       await tester.tap(find.byKey(const Key('addLeaf')));
       await _settle(tester);
       expect(pc.got.where((m) => m['do'] == 'phone.addLeaf').single['data']['kind'], 'camera');
@@ -115,6 +121,74 @@ void main() {
       await tester.pump(const Duration(seconds: 9));
       await tester.pump(const Duration(seconds: 1));
       await _shot(tester, 'share-linked-$lang');
+      await _end(tester, model);
+    });
+  }
+
+  for (final (lang, size) in [('en', const Size(412, 915)), ('fr', const Size(320, 640))]) {
+    testWidgets('another garden open in SprigCast: the tab says so before Start, and offers a fix ($lang)', (
+      tester,
+    ) async {
+      appLang.value = lang;
+      Map<String, dynamic> leaf(String code, String bloom) => {
+        'sourceId': 's-$code',
+        'name': 'Phone Camera',
+        'kind': 'camera',
+        'code': code,
+        'bloom': bloom,
+      };
+      final pc = busyPc()
+        ..answers['app.info'] = {
+          'features': ['phone.cameras', 'phone.addLeaf'],
+        }
+        ..answers['phone.cameras'] = {
+          'cameras': [leaf('c9', 'Test')],
+        }
+        ..answers['phone.cameraKey'] = {'url': 'https://192.168.1.20:4466/phone/c9', 'key': 'k9'};
+      final model = CompanionModel(
+        SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
+      );
+      await _show(tester, model, CameraTab(key: const Key('a'), model: model), size);
+      model.client.connect();
+      await _settle(tester);
+      // the only leaf: linked by itself, and it's in the open garden
+      expect(find.byKey(const Key('shareGo')), findsOneWidget);
+      expect(find.byKey(const Key('leafFix')), findsNothing);
+      expect(tester.widget<Text>(find.byKey(const Key('shareNote'))).data, t('Tap To Send To Your PC'));
+
+      // another garden with no phone leaf: one button adds one there
+      pc.answers['phone.cameras'] = {'cameras': <Map<String, dynamic>>[]};
+      await _show(tester, model, CameraTab(key: const Key('b'), model: model), size);
+      await _settle(tester);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('shareNote'))).data,
+        t('The garden open in SprigCast has no Phone Camera leaf.'),
+      );
+      expect(find.text(t('Add My Camera')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _shot(tester, 'share-other-garden-$lang');
+
+      // another garden with someone else's phone leaf: pick it
+      pc.answers['phone.cameras'] = {
+        'cameras': [leaf('c7', 'Gaming')],
+      };
+      await _show(tester, model, CameraTab(key: const Key('c'), model: model), size);
+      await _settle(tester);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('shareNote'))).data,
+        t("This phone's leaf isn't in the garden open in SprigCast."),
+      );
+      expect(find.text(t('Pick A Leaf')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _shot(tester, 'share-other-leaf-$lang');
+      // the kept link is still there: back in the first garden it works again
+      expect(model.cameraSlot(screen: false).link?.url.path, '/phone/c9');
+      pc.answers['phone.cameras'] = {
+        'cameras': [leaf('c9', 'Test')],
+      };
+      await _show(tester, model, CameraTab(key: const Key('d'), model: model), size);
+      await _settle(tester);
+      expect(tester.widget<Text>(find.byKey(const Key('shareNote'))).data, t('Tap To Send To Your PC'));
       await _end(tester, model);
     });
   }

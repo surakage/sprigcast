@@ -858,6 +858,7 @@ const fr = <String, String>{
   'Phone\'s Language': 'Langue du téléphone',
   'Pick A Basket': 'Choisir un Panier',
   'Pick A Fix': 'Choisissez une solution',
+  'Pick A Leaf': 'Choisir une leaf',
   'Pick A Place First': 'Choisissez d\'abord une plateforme',
   'Pick A Single App (your game) when you share, so only you see the bubble.':
       'Choisissez Une seule appli (votre jeu) au partage, pour que vous seul voyiez la bulle.',
@@ -1314,6 +1315,10 @@ const fr = <String, String>{
   'The code is 6 digits.': 'Le code fait 6 chiffres.',
   'The connection dropped. Try again.': 'Connexion perdue. Réessayez.',
   'The file is saved and closed.': 'Le fichier est enregistré et fermé.',
+  'The garden open in SprigCast has no Phone Camera leaf.':
+      'Le garden ouvert dans SprigCast n\'a pas de leaf Caméra du téléphone.',
+  'The garden open in SprigCast has no Phone Screen leaf.':
+      'Le garden ouvert dans SprigCast n\'a pas de leaf Écran du téléphone.',
   'The hamster that powers the camera is on break.': 'Le hamster qui fait tourner la caméra est en pause.',
   'The internet is catching its breath.': 'Internet reprend son souffle.',
   'The list empties. Tracking stays on.': 'La liste se vide. Le suivi reste activé.',
@@ -1372,6 +1377,8 @@ const fr = <String, String>{
   'This phone looks to be on a different network than your PC. Join the same Wi-Fi (not a guest network), then scan the code again.': 'Ce téléphone semble être sur un autre réseau que votre PC. Rejoignez le même Wi-Fi (pas un réseau invité), puis scannez à nouveau le code.',
   'This phone was removed in SprigCast. Pair it again.':
       'Ce téléphone a été retiré dans SprigCast. Associez-le à nouveau.',
+  'This phone\'s leaf isn\'t in the garden open in SprigCast.':
+      'La leaf de ce téléphone n\'est pas dans le garden ouvert dans SprigCast.',
   'This scene was cut for being too classified.': 'Cette scène a été coupée car trop confidentielle.',
   'This stopped working. Turn it off and on again here at home.':
       'Cela ne fonctionne plus. Désactivez puis réactivez-le ici, à la maison.',
