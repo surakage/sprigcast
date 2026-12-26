@@ -115,7 +115,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 93, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+          "new": "Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
                  "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
@@ -175,13 +175,13 @@ MISS_HINT = " Type {command} send and your partner wears it down first."
 # point, Kick and Bits Baskets are paid for as they're thrown, so those never touch the bag. Only where Chat Bot
 # Points count: without points nobody could buy, so there a typed throw stays free.
 STARTER_BASKETS = 10
-SHOP = {"jar": 50, "honey": 150, "moon": 400}  # Chat Bot Points for one
+SHOP = {"jar": 50, "honey": 150, "moon": 400}  # Chat Bot Points for one Basket (critter_items.ITEMS holds the same)
 SHOP_WORD = "baskets"
 BAG_ITEM, BAG_GIVEN = "bag-{jar}", "bag-given"
 BUY_MOST = 25  # in one go
 BAG_GIFT = "{name} got {count} starter Baskets! "
-BAG = "{name}'s Baskets: {have}. Type !{word} shop for prices."
-BAG_SHOP = "Basket shop: {prices}. {name} has {points} points. Type !{word} buy honey 2."
+BAG = "{name} carries: {have}. Type !{word} shop for prices."
+BAG_SHOP = "Shop: {prices}. {name} has {points} points. Type !{word} buy honey 2."
 BAG_BOUGHT = "{name} bought {count} {jar} for {cost} points. In the bag: {have}."
 BAG_SHORT = "{name}, {count} {jar} costs {cost} points and you have {points}."
 BAG_OUT = "{name}, you're out of Baskets. Type !{word} shop to buy more with your points."
@@ -283,19 +283,23 @@ def extension_shop(settings: dict[str, Any], key: str = "twitch:") -> dict | Non
     """For the extension's shop card: None while the shop is off, else the prices in points and the Bits packs."""
     if not shop_open(settings, key):
         return None
-    return {"open": True, "prices": dict(SHOP), "packs": [list(pack) for pack in SHOP_PACKS]}
+    from sprigcast import critter_items
+
+    return {"open": True, "prices": dict(SHOP), "packs": [list(pack) for pack in SHOP_PACKS],
+            "names": {jar: JARS[jar][0] for jar in SHOP}, "items": critter_items.shop()["items"]}
 
 
 def extension_buy(settings: dict[str, Any], key: str, name: str, jar: str, count: int = 1, bits: int = 0) -> str:
     """The shop card's Buy: with Chat Bot Points, or (bits > 0, Twitch's receipt already checked) a Bits pack, which
     is always put in the bag: Bits are never lost. The line for the viewer."""
     jar = jar if jar in JARS else "jar"
-    if bits > 0:
-        pack = next((p for p in SHOP_PACKS if p[0] == bits and p[1] == jar), None)
-        count = pack[2] if pack else max(1, min(BUY_MOST, int(count or 1)))
-        have = bag_add(key, jar, count, name)
+    if bits > 0:  # (Heather) the receipt's amount alone picks the pack: never the viewer's own count or kind
+        pack = next((p for p in SHOP_PACKS if p[0] == bits), None)
+        if pack is None:
+            return "That pack isn't sold here."
+        have = bag_add(key, pack[1], pack[2], name)
         log.info("critter catch: a Bits pack went in a bag")
-        return f"{count} {JARS[jar][0]} added. You have {have}."
+        return f"{pack[2]} {JARS[pack[1]][0]} added. You have {have}."
     if not shop_open(settings, key):
         return "The Basket shop is closed on this stream."
     return shop_command(["buy", jar, str(count)], name, key, settings).replace(f"{name} bought", "Bought").replace(
@@ -307,35 +311,63 @@ def _bag_words(have: dict[str, int]) -> str:
 
 
 def shop_command(words: list[str], name: str, key: str, settings: dict[str, Any]) -> str:
-    """!baskets (the bag), !baskets shop, !baskets buy <kind> [how many]: the line for chat."""
-    from sprigcast import acorn_extras, chat_bot
+    """!baskets (what they carry), !baskets shop, !baskets buy <item> [how many]: the line for chat."""
+    from sprigcast import chat_bot, critter_items
 
     if partners.PARTNERS.partner(key) is None:
         return community.words(BAG_NEED_STARTER, name=name, count=STARTER_BASKETS)
-    have, gift = bag(key, name)
+    _have, gift = bag(key, name)
     lead = community.words(BAG_GIFT, name=name, count=STARTER_BASKETS) if gift else ""
     sub = words[0].lower() if words else ""
+    prices = ", ".join(f"{row['name']} {row['points']}" for row in critter_items.ITEMS)
+    listing = community.words(BAG_SHOP, name=name, word=SHOP_WORD, points=chat_bot.points_of(key), prices=prices)
     if sub in ("shop", "prices", "store"):
-        return lead + community.words(BAG_SHOP, name=name, word=SHOP_WORD, points=chat_bot.points_of(key),
-                                      prices=", ".join(f"{JARS[jar][0]} {cost}" for jar, cost in SHOP.items()))
+        return lead + listing
     if sub == "buy":
-        jar = JAR_WORDS.get(words[1].lower() if len(words) > 1 else "basket", "")
-        if not jar:
-            return lead + community.words(BAG_SHOP, name=name, word=SHOP_WORD, points=chat_bot.points_of(key),
-                                          prices=", ".join(f"{JARS[j][0]} {cost}" for j, cost in SHOP.items()))
-        try:
-            count = max(1, min(BUY_MOST, int(words[2]))) if len(words) > 2 else 1
-        except ValueError:
-            count = 1
-        cost = SHOP[jar] * count
+        rest = words[1:]
+        count = 1
+        if rest and rest[-1].isdigit():
+            count, rest = max(1, min(BUY_MOST, int(rest[-1]))), rest[:-1]
+        row = critter_items.find(" ".join(rest) or "basket")
+        if row is None:
+            return lead + listing
+        cost = row["points"] * count
         if not chat_bot.spend(key, cost):
-            return lead + community.words(BAG_SHORT, name=name, count=count, jar=JARS[jar][0], cost=cost,
+            return lead + community.words(BAG_SHORT, name=name, count=count, jar=row["name"], cost=cost,
                                           points=chat_bot.points_of(key))
         chat_bot.save_points()
-        acorn_extras.pouch_add(key, BAG_ITEM.format(jar=jar), count, name)
-        return lead + community.words(BAG_BOUGHT, name=name, count=count, jar=JARS[jar][0], cost=cost,
-                                      have=_bag_words(bag(key, name)[0]))
-    return lead + community.words(BAG, name=name, have=_bag_words(have), word=SHOP_WORD)
+        critter_items.add(key, row["id"], count, name)
+        return lead + community.words(BAG_BOUGHT, name=name, count=count, jar=row["name"], cost=cost,
+                                      have=_carried(key))
+    return lead + community.words(BAG, name=name, have=_carried(key), word=SHOP_WORD)
+
+
+def _carried(key: str) -> str:
+    from sprigcast import critter_items
+
+    have = critter_items.inventory(key)
+    return ", ".join(f"{n} {critter_items.item(i)['name']}" for i, n in have.items()) or "nothing"
+
+
+def heal_command(words: list[str], name: str, key: str) -> str:
+    """!heal [item]: gives their partner a healing item they carry (the one named, else the smallest that helps)."""
+    from sprigcast import critter_items
+
+    got = partners.PARTNERS.partner(key)
+    if got is None:
+        return community.words(HELP_NO_PARTNER, name=name)
+    partner = partners.name_of(got[0], got[1])
+    now_at = round(100 * critter_items.health(key))
+    if now_at >= 100:
+        return community.words(HEAL_WHOLE, name=name, partner=partner)
+    have = critter_items.inventory(key)
+    named = critter_items.find(" ".join(words)) if words else None
+    row = named if named is not None and named["kind"] == "healing" and have.get(named["id"]) else next(
+        (r for r in critter_items.ITEMS if r["kind"] == "healing" and have.get(r["id"])), None)
+    after = critter_items.heal_with(key, row["id"]) if row is not None else None
+    if after is None:
+        return community.words(HEAL_NONE, name=name, partner=partner, health=now_at, word=SHOP_WORD)
+    return community.words(HEALED, name=name, partner=partner, item=row["name"], health=round(100 * after))
 
 
 AGAIN_XP = " Their {partner} learned from it: +{xp} XP ({percent}% of a level)."
@@ -380,6 +412,12 @@ NEED_STARTER = "{name}, pick your starter critter before you catch: {choices}. T
 HELP_NO_PARTNER = "{name}, you need a partner critter to send in. Pick one with !starter."
 HELP_OUT = "{name}, {partner} is worn out and sits out this visit. It's back for the next critter."
 HELP_WAIT = "{name}, {partner} is catching its breath. Send it in again in {seconds}s."
+HELP_HURT = ("{name}, {partner} is too hurt to fight ({health}% health). It heals with time, or type !heal to use a "
+             "healing item.")
+HEAL_WORD = "heal"
+HEALED = "{name}'s {partner} had a {item}: it's at {health}% health."
+HEAL_WHOLE = "{name}, {partner} is at full health."
+HEAL_NONE = "{name}, you have no healing items ({partner} is at {health}% health and heals with time). Type !{word} shop."
 HELP_OFF = "{name}, partners aren't helping with catches on this stream."
 # (user 2026-12-23 "implement them all but make sure its light weight") Leaves by rarity, Field Journal milestones,
 # Migrations, seasonal critters and the Stream Recap. All of it is a few numbers per catch or visit: no timers, no
@@ -1133,6 +1171,11 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
         return done("no partner", community.words(HELP_NO_PARTNER, name=name))
     num, glimmer, level = got
     partner = partners.name_of(num, glimmer)
+    from sprigcast import critter_items  # (user 2026-12-26) a partner's hurt is kept, and heals back with time
+
+    if key not in visit.out and critter_items.health(key) < critter_items.SPENT:
+        return done("out", community.words(HELP_HURT, name=name, partner=partner,
+                                           health=round(100 * critter_items.health(key))))
     if key in visit.out:
         return done("out", community.words(HELP_OUT, name=name, partner=partner))
     last = visit.last_help.get(key)
@@ -1165,9 +1208,10 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
                    if critter_battle.moves()[m]["kind"] == "strike"]
         back = critter_battle.pick(answers, wild.type, own_type) if answers else ""
     if back:
-        left = visit.partner_health.get(key, mine[0]) - critter_battle.damage(
+        left = round(mine[0] * critter_items.health(key)) - critter_battle.damage(
             back, wild_level, theirs[1], mine[2], wild.type, own_type, rng.uniform(-1, 1))
         visit.partner_health[key] = left
+        critter_items.set_health(key, max(0, left) / max(1, mine[0]))
         how += " back"
         text += community.words(HIT_BACK_LINE, critter=wild.name, move=back, partner=partner,
                                 left=max(0, round(100 * left / max(1, mine[0]))))
@@ -1453,6 +1497,11 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
             return ""
         say(shop_command(words[1:], name, key, settings))
         return "shop"
+    if words and words[0].lower() == "!" + HEAL_WORD and word != "!" + HEAL_WORD:  # a healing item for their partner
+        if not STATE.live or not shop_open(settings, key):
+            return ""
+        say(heal_command(words[1:], name, key))
+        return "heal"
     if not words or words[0].lower() != word:
         return ""
     sub = words[1].lower() if len(words) > 1 else ""
@@ -1524,7 +1573,7 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
     wanted = JAR_WORDS.get(sub, "")
     if wanted and not have[wanted]:
         say(community.words(BAG_NONE, name=name, jar=JARS[wanted][0],
-                            have=community.words(BAG, name=name, have=_bag_words(have), word=SHOP_WORD)))
+                            have=community.words(BAG, name=name, have=_carried(key), word=SHOP_WORD)))
         return "no baskets"
     jar = wanted or next((j for j in JARS if have[j]), "")
     if not jar:

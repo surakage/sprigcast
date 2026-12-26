@@ -13,7 +13,7 @@ import sys
 import time
 from typing import Any
 
-from sprigcast import community, critter_battle, critter_growth, critter_types, partners
+from sprigcast import community, critter_battle, critter_growth, critter_items, critter_types, partners
 
 KIND = "critter_catch"
 FILE = "critter-catch.json"
@@ -128,7 +128,22 @@ def _numbers(mask: Any) -> list[int]:
 def version() -> tuple:
     """Changes when a viewer's catches or partner did, so a page is only filled again then."""
     keepers = _keepers()
-    return len(keepers), sum(int(k.get("catches", 0)) for k in keepers.values()), partners.PARTNERS.version
+    return (len(keepers), sum(int(k.get("catches", 0)) for k in keepers.values()), partners.PARTNERS.version,
+            critter_items.version(), shop()["open"])
+
+
+def shop() -> dict:
+    """(Briar) The shop for a page: {"open": is it on for this stream, "items": [{"id", "name", "kind" ("basket",
+    "healing"), "does", "points"}]} in the order to show. Chat Bot Points only: Bits packs are the extension's."""
+    module = game()
+    settings = getattr(module, "_SETTINGS", None) or {}
+    is_open = bool(module is not None and settings.get("basket_bag", True))
+    return critter_items.shop(is_open)
+
+
+def inventory(key: str) -> dict[str, int]:
+    """(Briar) {item id: how many} a viewer carries. Read only: opening a page never hands out anything."""
+    return critter_items.inventory(key)
 
 
 def viewers(words: str = "", sort: str = "caught") -> list[dict]:
@@ -163,7 +178,14 @@ def book(key: str) -> dict:
     levels = keeper.get("lv") if isinstance(keeper.get("lv"), dict) else {}
     return {"caught": _numbers(keeper.get("v")), "glimmers": _numbers(keeper.get("g")),
             "levels": {int(n): int(lv) for n, lv in levels.items() if str(n).isdigit()},
-            "partner": partners.PARTNERS.view(key)}
+            "partner": _with_health(partners.PARTNERS.view(key), key), "items": inventory(key)}
+
+
+def _with_health(partner: Any, key: str) -> Any:
+    """Their partner's row with "health": the share of its health it has now (0 to 1; it heals with time)."""
+    if isinstance(partner, dict):
+        partner = {**partner, "health": round(critter_items.health(key), 3)}
+    return partner
 
 
 def book_caught(key: str, num: int) -> int | None:

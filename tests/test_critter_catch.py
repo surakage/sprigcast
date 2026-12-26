@@ -74,7 +74,12 @@ def cc(tmp_path, monkeypatch):
     monkeypatch.setattr(twitch_auth, "connected_account", lambda: "me")
     monkeypatch.setattr(twitch_auth, "remembered_login", lambda: "me")
     module.calls = calls
+    from sprigcast import critter_items
+
+    monkeypatch.setattr(critter_items, "_path", lambda: None)  # (every partner starts whole; nothing is written)
+    critter_items.forget()
     yield module
+    critter_items.forget()
     module._SETTINGS.clear()
     plugin_hooks.output_changed("stream", None)
     FEED.clear()
@@ -1198,7 +1203,9 @@ def test_the_wild_critter_hits_back_and_a_knocked_out_partner_sits_out_that_visi
     cc.STATE.live = True
     strong = next(c for c in cc.village() if c.rarity == "guardian")
     visit = cc.spawn(s, 0.0, strong, rng=Rolls())
-    visit.partner_health["twitch:2"] = 1  # (its last bit of health, whatever the shared numbers are)
+    from sprigcast import critter_items
+
+    critter_items.set_health("twitch:2", 0.21)  # (hurt from before, whatever the shared numbers are: it's kept now)
     result, text = cc.send_partner(s, "twitch:2", "Pal", 1.0, rng=Dice(back=True))
     assert result == "helped" and "hit back with" in text and "sits out the rest of this visit" in text
     assert visit.out == {"twitch:2"} and text in said(cc)  # a knock-out is always said
@@ -1209,7 +1216,10 @@ def test_the_wild_critter_hits_back_and_a_knocked_out_partner_sits_out_that_visi
     cc.STATE.visit = None
     cc.STATE.moves = []
     cc.spawn(s, 500.0, cc.find("Seedlet"), rng=Rolls())
-    assert cc.send_partner(s, "twitch:2", "Pal", 501.0, rng=Dice())[0] == "helped"  # back for the next one
+    assert cc.send_partner(s, "twitch:2", "Pal", 501.0, rng=Dice())[0] == "out"  # still hurt: it's kept now
+    assert "too hurt to fight" in said(cc)[-1]
+    critter_items.set_health("twitch:2", 1.0)  # healed (with time, or an item)
+    assert cc.send_partner(s, "twitch:2", "Pal", 502.0, rng=Dice())[0] == "helped"  # back in
 
 
 def test_sending_a_partner_needs_one_a_wild_critter_and_the_setting(cc, team):
@@ -1661,13 +1671,29 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     monkeypatch.setattr(chat_bot, "save_points", lambda: None)
     cc.STATE.live = True
     assert cc.shop_command([], "Fern", "youtube:1", s) == (
-        "Fern got 10 starter Baskets! Fern's Baskets: 10 Basket. Type !baskets shop for prices.")
+        "Fern got 10 starter Baskets! Fern carries: 10 Basket. Type !baskets shop for prices.")
     assert cc.shop_command(["shop"], "Fern", "youtube:1", s) == (
-        "Basket shop: Basket 50, Honey Basket 150, Moon Basket 400. Fern has 420 points. Type !baskets buy honey 2.")
+        "Shop: Basket 50, Honey Basket 150, Moon Basket 400, Dewberry 60, Sunpetal Tonic 150. Fern has 420 points. "
+        "Type !baskets buy honey 2.")
     assert cc.shop_command(["buy", "honey", "2"], "Fern", "youtube:1", s) == (
         "Fern bought 2 Honey Basket for 300 points. In the bag: 10 Basket, 2 Honey Basket.")
     assert cc.shop_command(["buy", "moon"], "Fern", "youtube:1", s) == (
         "Fern, 1 Moon Basket costs 400 points and you have 120.")
+    # healing (user: "They heal over time slowly by ticks but to speed up they can use healing item")
+    from sprigcast import critter_items
+
+    monkeypatch.setattr(critter_items, "_path", lambda: tmp_path / "health.json")
+    critter_items.forget()
+    assert cc.heal_command([], "Fern", "youtube:1") == "Fern, Cinderpup is at full health."
+    critter_items.set_health("youtube:1", 0.1, now=1000.0)
+    assert round(critter_items.health("youtube:1", now=1000.0 + critter_items.HEAL_FULL_S / 2), 2) == 0.6  # with time
+    critter_items.set_health("youtube:1", 0.1)
+    assert cc.heal_command([], "Fern", "youtube:1").startswith("Fern, you have no healing items (Cinderpup is at 10%")
+    assert cc.shop_command(["buy", "dewberry"], "Fern", "youtube:1", s) == (
+        "Fern bought 1 Dewberry for 60 points. In the bag: 10 Basket, 2 Honey Basket, 1 Dewberry.")
+    assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Dewberry: it's at 60% health."
+    assert critter_items.inventory("youtube:1") == {"jar": 10, "honey": 2}
+    critter_items.set_health("youtube:1", 1.0)
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
     assert cc.command("!catch honey", "Fern", "youtube:1", False, s, 1.0) in ("caught", "missed", "fled")
     assert cc.bag("youtube:1")[0] == {"jar": 10, "honey": 1, "moon": 0}  # the one thrown left the bag
@@ -1681,7 +1707,8 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert cc.bag("youtube:1")[0] == {"jar": 0, "honey": 0, "moon": 0}  # the starter Baskets come once
     # the extension's shop card (Heather): a Bits pack always lands in the bag; a bag Basket is thrown by kind
     assert cc.extension_shop(s)["packs"][0] == [100, "jar", 5] and cc.extension_view(60.0, 0.0, s)["shop"]["prices"]["moon"] == 400
-    assert cc.extension_buy(s, "youtube:1", "Fern", "jar", 5, bits=100) == "5 Basket added. You have 5."
+    assert cc.extension_buy(s, "youtube:1", "Fern", "moon", 25, bits=100) == "5 Basket added. You have 5."  # by amount
+    assert cc.extension_buy(s, "youtube:1", "Fern", "moon", 25, bits=25) == "That pack isn't sold here."
     assert cc.extension_throw(s, "youtube:1", "Fern", 70.0, jar="moon") == "No Moon Basket in your bag. Buy more in the shop."
     cc.extension_throw(s, "youtube:1", "Fern", 70.0, jar="jar")
     assert cc.bag("youtube:1")[0]["jar"] == 4
@@ -1701,6 +1728,7 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     s["basket_bag"] = False
     assert cc.command("!catch", "Fern", "youtube:1", False, s, 100.0) != "no baskets"  # switch off: free as before
     acorn_extras.forget()
+    critter_items.forget()
 
 
 def test_a_quiet_chat_means_fewer_visits(cc):
