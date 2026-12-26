@@ -8853,5 +8853,15 @@
  "Your Camera": "Tu cámara",
  "Guest's Camera": "Cámara del invitado",
  "Let In": "Dejar entrar",
- "Turn Away": "Rechazar"
+ "Turn Away": "Rechazar",
+ "Garden Check": "Revisión del garden",
+ "Color Mode": "Modo de color",
+ "{where} Tools, in four groups. Set Up has Get Started and Garden Check, which holds the Stream Doctor. Chat & Viewers has Chat, Sprouts and Twitch Extension. Then Phone & Guests. Look & Sound has Brand Kit, with your colors, fonts, Seeds and Lights, then Sound, Voices and Plugins.": "{where} Herramientas, en cuatro grupos. Configurar tiene Primeros pasos y Revisión del garden, que incluye el Doctor del directo. Chat y espectadores tiene Chat, Sprouts y Extensión de Twitch. Luego Teléfono e invitados. Aspecto y sonido tiene Kit de marca, con tus colores, fuentes, Seeds y Luces, y luego Sonido, Voces y Plugins.",
+ "AI replies need at least {gb} GB of memory to run a model next to SprigCast. This PC has {memory} GB.": "Las respuestas de IA necesitan al menos {gb} GB de memoria para usar un modelo junto a SprigCast. Este equipo tiene {memory} GB.",
+ "Keep to a small model (1B to 3B): this PC has {memory} GB of memory.": "Usa un modelo pequeño (1B a 3B): este equipo tiene {memory} GB de memoria.",
+ "No graphics card the runner can use, so the processor runs the model: keep the smallest model ({model}) and expect a few seconds a reply.": "No hay tarjeta gráfica que el motor pueda usar, así que el procesador ejecuta el modelo: usa el modelo más pequeño ({model}) y cuenta con unos segundos por respuesta.",
+ "AI replies need a graphics card (or an Apple chip), or a newer processor with {threads} or more threads and {gb} GB of memory.": "Las respuestas de IA necesitan una tarjeta gráfica (o un chip de Apple), o un procesador más nuevo con {threads} hilos o más y {gb} GB de memoria.",
+ "AI replies need a graphics card, or a newer processor with {threads} or more threads and {gb} GB of memory.": "Las respuestas de IA necesitan una tarjeta gráfica, o un procesador más nuevo con {threads} hilos o más y {gb} GB de memoria.",
+ "This PC has {memory} GB of memory and {threads} processor threads.": "Este equipo tiene {memory} GB de memoria y {threads} hilos de procesador.",
+ "This PC has {memory} GB of memory, {threads} processor threads and no graphics card the runner can use.": "Este equipo tiene {memory} GB de memoria, {threads} hilos de procesador y ninguna tarjeta gráfica que el motor pueda usar."
 }
