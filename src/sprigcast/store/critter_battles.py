@@ -9,6 +9,7 @@ While you're live a viewer challenges another in chat, the other accepts, and th
     !accept              take a challenge
     1, 2, 3 or 4         in a battle: your critter's move this turn (it picks its own when you don't)
     !battle              your team and how each of them is
+    !team a, b, c        pick your team (the partner always leads)
 A team is the viewer's partner (Starter Critters, Chat Walkers) and then their highest-level caught critters, three
 at most. A knocked-out critter turns to dust and blows away; the next one runs in. One battle at a time, a short
 line waits behind it.
@@ -674,6 +675,8 @@ def heard(battles: team_battle.Battles, key: str, name: str, text: str, now: flo
                                    number(settings, "accept_s", team_battle.ACCEPT_S, 10, 120))
     elif first == "!accept":
         answer = battles.accept(key, now)
+    elif first == "!team" and getattr(partners, "team_line", None) is not None:
+        answer = partners.team_line(key, name, text)  # (Fennel's; "" when Chat Walkers just answered it)
     elif first.isdigit() and len(words) == 1:
         battles.pick(key, first, now)
     if answer:
