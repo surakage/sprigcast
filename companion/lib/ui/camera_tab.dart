@@ -66,6 +66,40 @@ class _CameraTabState extends State<CameraTab> {
     super.initState();
     slot.addListener(_changed);
     _checkWifi();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkLeaf());
+  }
+
+  /// Whether the garden open in SprigCast has this phone's leaf: null, not known (an older PC, not linked, or not
+  /// asked yet). SprigCast only runs its phone page while the open garden has a phone leaf, so with another garden open
+  /// Start can't reach it (Hawthorn, 2026-12-26: "SprigCast didn't answer" with "SlothBloom 24-7 (Mac)" open).
+  bool? leafHere;
+
+  /// How many leaves of this tab's kind the open garden has: one could be picked instead.
+  int otherLeaves = 0;
+  bool _checking = false, _asked = false;
+
+  /// Asks SprigCast for its phone leaves, when the tab opens and when a share fails. The kept link stays either way,
+  /// so opening the other garden again makes it work again.
+  Future<void> _checkLeaf() async {
+    final m = widget.model, code = link?.url.pathSegments.lastOrNull ?? '';
+    if (_checking || code.isEmpty || !(m.features.contains('phone.cameras') && m.link == Link.connected)) return;
+    _checking = _asked = true;
+    try {
+      final cameras = ((await _leaves())['cameras'] as List).whereType<Map>();
+      if (!mounted) return;
+      final here = cameras.any((c) => '${c['code'] ?? ''}' == code);
+      if (here != leafHere || cameras.length != otherLeaves) {
+        setState(() {
+          leafHere = here;
+          otherLeaves = cameras.length;
+        });
+      }
+      if (!here) PhoneLog.add('share: the open garden has no leaf for this phone (${cameras.length} others)');
+    } on ApiError catch (_) {
+      // (not known: Start says what happens)
+    } finally {
+      _checking = false;
+    }
   }
 
   Future<void> _checkWifi() async {
@@ -94,9 +128,19 @@ class _CameraTabState extends State<CameraTab> {
     super.dispose();
   }
 
-  void _use(CameraLink l) => slot.use(l);
+  void _use(CameraLink l) {
+    leafHere = null;
+    slot.use(l);
+    unawaited(_checkLeaf());
+  }
+
+  Sending? _was;
 
   void _changed() {
+    final now = sender?.state;
+    if (now == Sending.failed && _was != Sending.failed) unawaited(_checkLeaf());
+    if (now != null && now != Sending.off && now != Sending.failed) leafHere = null; // it reached SprigCast after all
+    _was = now;
     if (mounted) setState(() {});
   }
 
@@ -199,6 +243,8 @@ class _CameraTabState extends State<CameraTab> {
     final shown = MediaQuery.of(context);
     s.screenLongSide = (shown.size.longestSide * shown.devicePixelRatio).round();
     final pcHere = widget.model.link == Link.connected;
+    // linked to SprigCast after the tab opened: ask once now
+    if (pcHere && !_asked && !_checking) WidgetsBinding.instance.addPostFrameCallback((_) => _checkLeaf());
     return LayoutBuilder(
       builder: (context, box) {
         // sideways (a Flip's cover screen is as short but too narrow for side by side)
@@ -219,11 +265,12 @@ class _CameraTabState extends State<CameraTab> {
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: s.state == Sending.failed ? Canopy.warn : Canopy.text,
+                color: s.state == Sending.failed || !sending && leafHere == false ? Canopy.warn : Canopy.text,
                 fontSize: 14.5,
                 fontWeight: FontWeight.w800,
               ),
             ),
+            if (!sending && leafHere == false) ?_leafFix(),
             if (!screen && !pcHere)
               _AwayRow(
                 model: widget.model,
@@ -267,7 +314,13 @@ class _CameraTabState extends State<CameraTab> {
   }
 
   /// One line under the button: what a tap does, or how the share is going.
-  String _said(CameraSender s, bool sending, String? time) => !sending && s.state != Sending.failed
+  String _said(CameraSender s, bool sending, String? time) => !sending && leafHere == false
+      ? (otherLeaves > 0
+            ? t("This phone's leaf isn't in the garden open in SprigCast.")
+            : screen
+            ? t('The garden open in SprigCast has no Phone Screen leaf.')
+            : t('The garden open in SprigCast has no Phone Camera leaf.'))
+      : !sending && s.state != Sending.failed
       ? t('Tap To Send To Your PC')
       : screen && s.phoneSound == false && sending && s.mic
       ? t("{0}\nPhone sound didn't start (it needs Android 10 or later).", [s.note])
@@ -640,6 +693,28 @@ class _CameraTabState extends State<CameraTab> {
               ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  /// The open garden has no leaf for this phone: pick one of its leaves, or have SprigCast add one.
+  Widget? _leafFix() {
+    final canAdd = widget.model.features.contains('phone.addLeaf');
+    if (otherLeaves == 0 && !canAdd) return null;
+    return Padding(
+      padding: EdgeInsets.only(top: small(context) ? 6 : 10),
+      child: Center(
+        child: SmallButton(
+          key: const Key('leafFix'),
+          label: otherLeaves > 0
+              ? t('Pick A Leaf')
+              : adding
+              ? t('Adding…')
+              : (screen ? t('Add My Screen') : t('Add My Camera')),
+          icon: otherLeaves > 0 ? Icons.eco_rounded : Icons.add_rounded,
+          job: Canopy.save,
+          onTap: adding ? null : (otherLeaves > 0 ? _pickBloom : () => _addLeaf()),
         ),
       ),
     );
