@@ -86,10 +86,11 @@ def test_a_second_camera_in_the_same_pair_is_named(monkeypatch, caplog):
     assert "memory map: camera camera-3 starts too, in the camera camera-2 pair" in caplog.text
 
 
-def test_off_windows_the_threads_line_names_no_native_threads(monkeypatch):
+def test_the_threads_line_names_no_native_threads_when_they_cant_be_read(monkeypatch):
     from sprigcast.core import pacing
+    from sprigcast.tools.cpuwhere import CpuWatch
 
-    monkeypatch.setattr(pacing.sys, "platform", "linux")
+    monkeypatch.setattr(CpuWatch, "_times", staticmethod(dict))
     assert pacing.native_threads() == ""
 
 
