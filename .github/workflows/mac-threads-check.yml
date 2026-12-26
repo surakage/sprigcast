@@ -1,0 +1,39 @@
+name: mac-threads-check
+on:
+  push:
+    branches: ["claude/mac-threads-check-*"]
+jobs:
+  read:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cat > /tmp/t.py <<'P'
+          import ctypes, sys, threading, time, os, resource
+          sys.path.insert(0, 'src')
+          from sprigcast.tools import mac_threads as m, cpuwhere
+          lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+          def spin(n):
+              lib.pthread_setname_np(b"native name")
+              end = time.time() + n
+              while time.time() < end: sum(range(1000))
+          done = threading.Event()
+          many = [threading.Thread(target=done.wait, daemon=True) for _ in range(100)]
+          [t.start() for t in many]
+          a = threading.Thread(target=spin, args=(3,), name="busy-bee", daemon=True); a.start()
+          w = cpuwhere.CpuWatch(); time.sleep(2)
+          print(w.busiest())
+          print("own name:", m.thread_name(a.native_id), "ids match:", a.native_id in m.thread_times())
+          t = time.time(); m.thread_times(); print("took ms", (time.time() - t) * 1000, len(m._names))
+          r = resource.getrusage(resource.RUSAGE_SELF); print("total", r.ru_utime + r.ru_stime, "sum", sum(m.thread_times().values()))
+          a.join(); w.restart(); done.set(); time.sleep(1); print("after ending 101:", w.busiest())
+          before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+          for _ in range(3000): m.thread_times()
+          print("kept KB", (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before) / 1024)
+          P
+          python3 /tmp/t.py
