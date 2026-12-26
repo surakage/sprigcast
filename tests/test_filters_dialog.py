@@ -260,3 +260,16 @@ def test_quick_looks_set_tone_and_crisp_only_until_apply():
         assert len(cam.filters) == 3
     finally:
         window.deleteLater()
+
+
+def test_an_add_filter_search_that_finds_nothing_says_so(app):
+    """(Dew, 0.7 test build 4) a search with no match left a blank list."""
+    from sprigcast.app.filters_dialog import AddPicker, filter_kinds
+
+    picker = AddPicker()
+    picker.fill(filter_kinds("video"), set(), "video")
+    assert picker.none.isHidden()
+    picker.search.setText("zzqx")
+    assert not picker.none.isHidden()
+    picker.search.setText("blur")
+    assert picker.none.isHidden()

@@ -17,6 +17,13 @@ struct Pic {
     size_t held() const { return data.capacity() + packed.capacity() * 4; }
 };
 
+// A buffer to use again that doesn't hold the picture shown (`how` stays empty).
+Pic only_bytes(std::vector<uint8_t> &&data) {
+    Pic pic;
+    pic.data = std::move(data);
+    return pic;
+}
+
 // A kept still put on a new device.
 int still_back(sc_device *dev, uint64_t id, const Pic &pic) {
     if (pic.packed.empty()) return sc_source_upload(dev, id, pic.data.data(), &pic.how);
@@ -32,6 +39,14 @@ struct DrawList {  // sc_engine_source_draws: count < 0 drops it
     bool moving = false;      // sc_engine_source_marquee: the frame thread slides part of it (marquee.h)
     sc::Marquee marquee;
     double shift_drawn = std::nan("");  // how far it had slid when last drawn (not a number before that)
+};
+
+// A source off screen that comes back with the picture it had (sc_engine_source_rest).
+struct Rest {
+    int64_t until = 0;  // when its picture leaves the card
+    bool gone = false;  // it has: `pic` is what comes back
+    Pic pic;            // its last picture, when the engine kept no other copy of it
+    DrawList list;      // or what it is drawn from (count < 0: a picture)
 };
 
 // A list as it is drawn at `clock` (Python's perf_counter() seconds): a marquee's moving part slid there.

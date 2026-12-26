@@ -310,12 +310,12 @@ def test_also_in_vertical_puts_the_leaf_in_the_linked_bloom_and_takes_it_out(tmp
         item = w._item()
         item.x, item.y, item.scale = 960.0, 540.0, 1.0
         w._refresh_properties()
-        assert not w.prop_also.isHidden() and w.prop_also.text() == "Only Here"
+        assert not w.prop_also.isHidden() and w.prop_also.text().strip() == "Only Here"
         w._set_also(True)
         copy = next(i for i in col.scene("v1").items if i.source == "bg")
         assert (round(copy.x), round(copy.y), round(copy.scale, 4)) == (540, 960, round(1080 / 1920, 4))
-        assert w.prop_also.text() == "Also in Vertical"
+        assert w.prop_also.text().strip() == "Also in Vertical"
         w._set_also(False)
-        assert not any(i.source == "bg" for i in col.scene("v1").items) and w.prop_also.text() == "Only Here"
+        assert not any(i.source == "bg" for i in col.scene("v1").items) and w.prop_also.text().strip() == "Only Here"
     finally:
         w.close()

@@ -16,7 +16,7 @@ import logging
 import sys
 from typing import Any
 
-from PySide6.QtCore import QSettings, QSize, QStringListModel, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QSettings, QSize, QStringListModel, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -863,6 +863,7 @@ class SettingsWindow(SimplePages, QDialog):
         completer.activated.connect(self.find)
         self.search.setCompleter(completer)
         self.search.returnPressed.connect(lambda: self.find(self.search.text()))
+        self.search.textEdited.connect(self._say_none)  # (Dew, 0.7 test build 4) no list at all looked broken
 
         # Only this page is made, the others when their tab is picked (making them all up front held SprigCast up
         # for seconds while live). fill_after_show: not even this one before the window is up. The window shows at
@@ -1078,11 +1079,11 @@ class SettingsWindow(SimplePages, QDialog):
         if "setup_page" in self.__dict__:
             self.setup_page.refresh()
 
-    def find(self, text: str) -> None:
-        """Search: go to the page (and tab) that holds what was typed."""
+    @staticmethod
+    def _hits(text: str) -> list[tuple[str, str, bool]]:
         words = text.lower().split()
         if not words:
-            return
+            return []
         # In the language picked and in English (Dew's Ubuntu PC in French, build 30: "language" found nothing).
         def said(label: str) -> str:
             return f"{label}\n{tr(label)}".lower()
@@ -1090,7 +1091,24 @@ class SettingsWindow(SimplePages, QDialog):
         hits = [(label, where, x) for label, where, x in searchable() if all(w in said(label) for w in words)]
         if not hits:
             hits = [(label, where, x) for label, where, x in searchable() if any(w in said(label) for w in words)]
+        return hits
+
+    def _say_none(self, text: str) -> None:
+        """A search that finds nothing says so under the box, where its list would drop down."""
+        from PySide6.QtWidgets import QToolTip
+
+        if len(text.strip()) >= 2 and not self._hits(text):
+            QToolTip.showText(self.search.mapToGlobal(QPoint(0, self.search.height() + 4)),
+                              tr("Nothing found. Try another word."), self.search)
+        else:
+            QToolTip.hideText()
+
+    def find(self, text: str) -> None:
+        """Search: go to the page (and tab) that holds what was typed."""
+        hits = self._hits(text)
         if not hits:
+            if text.strip():
+                self._say_none(text)
             return
         label, where, expert = next((h for h in hits if text.lower() in (h[0].lower(), tr(h[0]).lower())), hits[0])
         if expert and not self.expert.isChecked():

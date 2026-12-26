@@ -166,3 +166,24 @@ def test_strip_boxes_whole_and_play_clip(app, tmp_path):
     assert w.play_button.text() == "Stop"
     _wait(app, lambda: w._play_stop is None, 10)
     assert w.play_button.text() == "Play Clip" and w.strip.play > 0
+
+
+def test_the_picture_is_the_one_at_the_time_asked_not_the_keyframe_before(app, tmp_path):
+    """(Dew, 0.7 test build 4) the Record menu's Last Recording was black: the seek landed on the file's first
+    keyframe, black before the garden drew, and that frame was shown instead of the one 2 s in."""
+    from sprigcast.app.trim_window import frame_at
+
+    path = tmp_path / "black-start.mp4"
+    out = av.open(str(path), "w")
+    stream = out.add_stream("libx264" if "libx264" in av.codecs_available else "mpeg4", rate=30)
+    stream.width, stream.height, stream.pix_fmt = 320, 180, "yuv420p"
+    stream.codec_context.gop_size = 300  # one keyframe, at the start
+    for i in range(120):
+        picture = np.full((180, 320, 3), 0 if i < 30 else 200, np.uint8)
+        for packet in stream.encode(av.VideoFrame.from_ndarray(picture, format="rgb24")):
+            out.mux(packet)
+    for packet in stream.encode():
+        out.mux(packet)
+    out.close()
+    image = frame_at(path, 2.0, (160, 90))
+    assert image is not None and image.pixelColor(80, 45).lightness() > 150

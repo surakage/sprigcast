@@ -10,8 +10,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <set>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace sc {
@@ -387,14 +389,118 @@ bool part_still(const Snap &snap, uint64_t part, const Map &changed_at, uint64_t
     }, seen, 0, why);
 }
 
+// A sprig's picture is as big as its canvas (8 MB at 1080p) and used to stay for as long as the garden had the
+// sprig: 24 of them held 198 MB on the tester's PC long after their bloom left (0.7 test build 4). One that nothing
+// has shown for this long goes, and is drawn afresh the next time. SPRIGCAST_SPRIGS_KEPT_S=999999 keeps them.
+// `said`: that variable's words, or null.
+inline double parts_kept_s(const char *said) {
+    return said && *said ? std::max(std::atof(said), 0.0) : 30.0;
+}
+
+template <class Comp>
+void parts_rest(Comp &comp, double now, double kept) {
+    for (auto it = comp.parts.begin(); it != comp.parts.end();) {
+        auto used = comp.part_used.find(it->first);
+        if (used != comp.part_used.end() && now - used->second < kept) {
+            ++it;
+            continue;
+        }
+        comp.part_frame.erase(it->first);
+        if (used != comp.part_used.end()) comp.part_used.erase(used);
+        it = comp.parts.erase(it);
+    }
+}
+
 inline bool moving_regions_on() {
     static const bool on = !env_says_off("SPRIGCAST_NO_MOVING_REGIONS");
     return on;
 }
 
+// Whether a w x h picture placed as `q` is drawn bigger than it is (and squeezed neither way): the shaders then read
+// it through a sharper curve, so it doesn't turn soft. At its own size or smaller it is read as always.
+// SPRIGCAST_SOFT_SCALING=1: never. (render/compositor.py drawn_bigger)
+inline bool drawn_bigger(const Corner (&q)[4], int w, int h) {
+    static const bool off = env_says_off("SPRIGCAST_SOFT_SCALING");
+    const double across = std::hypot(q[1].u - q[0].u, q[1].v - q[0].v) * w;
+    const double down = std::hypot(q[2].u - q[0].u, q[2].v - q[0].v) * h;
+    if (off || across < 1 || down < 1) return false;
+    const double x = std::hypot(q[1].x - q[0].x, q[1].y - q[0].y) / across;
+    const double y = std::hypot(q[2].x - q[0].x, q[2].y - q[0].y) / down;
+    return std::max(x, y) > 1.01 && std::min(x, y) > 0.9;
+}
+
 constexpr int MOVED_BOXES_MAX = 32;   // more than this: no hint (writer.h writer_regions takes at most 32)
 constexpr double MOVED_PAD_PX = 16;   // round each box out a little: edges, smoothing
 constexpr double MOVED_HALO_PX = 64;  // and more for an item with a shadow or glow around it
+
+// The box round a quad, `pad` pixels bigger each way, as shares of the canvas. False: that's one box too many.
+inline bool moved_box(const Corner (&q)[4], double pad, int width, int height, std::vector<float> &out) {
+    double x0 = q[0].x, y0 = q[0].y, x1 = q[0].x, y1 = q[0].y;
+    for (int k = 1; k < 4; ++k) {
+        x0 = std::min(x0, q[k].x);
+        y0 = std::min(y0, q[k].y);
+        x1 = std::max(x1, q[k].x);
+        y1 = std::max(y1, q[k].y);
+    }
+    x0 = std::max(0.0, x0 - pad) / width;
+    y0 = std::max(0.0, y0 - pad) / height;
+    x1 = std::min(static_cast<double>(width), x1 + pad) / width;
+    y1 = std::min(static_cast<double>(height), y1 + pad) / height;
+    if (x1 <= x0 || y1 <= y0) return true;  // off the canvas
+    if (out.size() / 4 >= static_cast<size_t>(MOVED_BOXES_MAX)) return false;
+    out.insert(out.end(), {static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x1),
+                           static_cast<float>(y1)});
+    return true;
+}
+
+// The same for the box `cut` of a pic_w x pic_h picture placed on the canvas as `q` (item_quad's corners).
+inline bool moved_in_quad(const Cut &cut, int pic_w, int pic_h, const Corner (&q)[4], int width, int height,
+                          std::vector<float> &out) {
+    const double du = q[1].u - q[0].u, dv = q[2].v - q[0].v;  // (item_quad: u goes along the top, v down the side)
+    if (!(du > 0) || !(dv > 0)) return moved_box(q, MOVED_PAD_PX, width, height, out);
+    const auto across = [&](int x) { return std::clamp((static_cast<double>(x) / pic_w - q[0].u) / du, 0.0, 1.0); };
+    const auto down = [&](int y) { return std::clamp((static_cast<double>(y) / pic_h - q[0].v) / dv, 0.0, 1.0); };
+    const double a0 = across(cut.x0), a1 = across(cut.x1), b0 = down(cut.y0), b1 = down(cut.y1);
+    if (a1 <= a0 || b1 <= b0) return true;  // in what the item's crop leaves out
+    const auto at = [&](double a, double b) {
+        return Corner{q[0].x + a * (q[1].x - q[0].x) + b * (q[2].x - q[0].x),
+                      q[0].y + a * (q[1].y - q[0].y) + b * (q[2].y - q[0].y), 0, 0};
+    };
+    const Corner part[4] = {at(a0, b0), at(a1, b0), at(a0, b1), at(a1, b1)};
+    return moved_box(part, MOVED_PAD_PX, width, height, out);
+}
+
+// Whether a pic_w x pic_h picture placed as `q` lands dot for dot on the canvas: no dot is then mixed with the next.
+inline bool dot_for_dot(int pic_w, int pic_h, const Corner (&q)[4]) {
+    const auto whole = [](double v) { return std::abs(v - std::round(v)) < 1e-3; };
+    return whole(q[0].x) && whole(q[0].y) && std::abs(q[1].y - q[0].y) < 1e-3 && std::abs(q[2].x - q[0].x) < 1e-3 &&
+           std::abs(q[1].x - q[0].x - (q[1].u - q[0].u) * pic_w) < 1e-3 &&
+           std::abs(q[2].y - q[0].y - (q[2].v - q[0].v) * pic_h) < 1e-3;
+}
+
+// moved_in_quad for each box a list changed in. A picture's texture repeats at its edges, so where its dots are mixed a
+// change at one edge also shows, faintly, in the last dots of the opposite one.
+inline bool moved_in_list(const std::vector<Cut> &cuts, int pic_w, int pic_h, const Corner (&q)[4], int width,
+                          int height, std::vector<float> &out) {
+    const bool mixed = !dot_for_dot(pic_w, pic_h, q);
+    constexpr int EDGE = 2;
+    for (const Cut &cut : cuts) {
+        if (!moved_in_quad(cut, pic_w, pic_h, q, width, height, out)) return false;
+        if (!mixed) continue;
+        std::vector<Cut> across = {cut};
+        if (cut.x0 < EDGE) across.push_back({pic_w - EDGE, cut.y0, pic_w, cut.y1});
+        if (cut.x1 > pic_w - EDGE) across.push_back({0, cut.y0, EDGE, cut.y1});
+        for (size_t i = 0, sides = across.size(); i < sides; ++i) {
+            const Cut c = across[i];
+            if (c.y0 < EDGE) across.push_back({c.x0, pic_h - EDGE, c.x1, pic_h});
+            if (c.y1 > pic_h - EDGE) across.push_back({c.x0, 0, c.x1, EDGE});
+        }
+        for (size_t i = 1; i < across.size(); ++i) {
+            if (!moved_in_quad(across[i], pic_w, pic_h, q, width, height, out)) return false;
+        }
+    }
+    return true;
+}
 
 // Next-level item 7: where the canvas changed since engine frame `since`, as boxes (x0, y0, x1, y1, shares 0..1 of
 // the canvas) added to `out`, for the encoder (sc::writer_regions): it spends its bits there and fewer on what stood
@@ -402,11 +508,13 @@ constexpr double MOVED_HALO_PX = 64;  // and more for an item with a shadow or g
 // picture after `since` (changed_at), or that moves by itself (Scroll, a live shader, the Background filter), adds
 // the box around its picture. False = no hint: a change it can't place (a turn, a spin, a move, a tilt, a picture
 // whose size isn't known yet) or too many boxes. The caller says no hint too when everything changed after `since`.
-// R: the compositor's Renderer (snap, laid_over, shown_by, piece_for, first_shown); P: its Piece.
+// A source drawn from a list adds boxes only round what changed in the list (list_moved).
+// R: the compositor's Renderer (snap, laid_over, shown_by, piece_for, first_shown, list_moved); P: its Piece.
 template <typename P, typename R, typename Map>
 bool moved_boxes(R &r, const sc_item *items, int count, int width, int height, const Map &changed_at, uint64_t since,
                  std::vector<float> &out, int depth = 0) {
     if (depth > 16 || width < 1 || height < 1) return false;
+    std::vector<Cut> in_list;
     auto after = [&](uint64_t id) {
         auto found = changed_at.find(id);
         return found != changed_at.end() && found->second > since;
@@ -439,26 +547,16 @@ bool moved_boxes(R &r, const sc_item *items, int count, int width, int height, c
         if (!r.piece_for(r.shown_by(it), p) || p.size_w < 1 || p.size_h < 1) return false;
         Corner q[4];
         if (!item_quad(it, p.size_w, p.size_h, q)) continue;  // nothing of it shows
+        if (!fx && !it.part && r.list_moved(it.source, since, in_list)) {  // drawn from a list: only where that changed
+            if (!moved_in_list(in_list, p.size_w, p.size_h, q, width, height, out)) return false;
+            continue;
+        }
         double pad = MOVED_PAD_PX + (fx && fx->halo_count > 0 ? MOVED_HALO_PX : 0.0);
         for (int k = 0; fx && k < std::min<int>(fx->halo_count, SC_MAX_HALOS); ++k) {  // a big one, also turned
             const sc_halo &halo = fx->halos[k];
             pad = std::max(pad, 1.5 * (halo.radius + 2.0) + std::hypot(halo.offset[0], halo.offset[1]) + 2.0);
         }
-        double x0 = q[0].x, y0 = q[0].y, x1 = q[0].x, y1 = q[0].y;
-        for (int k = 1; k < 4; ++k) {
-            x0 = std::min(x0, q[k].x);
-            y0 = std::min(y0, q[k].y);
-            x1 = std::max(x1, q[k].x);
-            y1 = std::max(y1, q[k].y);
-        }
-        x0 = std::max(0.0, x0 - pad) / width;
-        y0 = std::max(0.0, y0 - pad) / height;
-        x1 = std::min(static_cast<double>(width), x1 + pad) / width;
-        y1 = std::min(static_cast<double>(height), y1 + pad) / height;
-        if (x1 <= x0 || y1 <= y0) continue;  // off the canvas
-        if (out.size() / 4 >= static_cast<size_t>(MOVED_BOXES_MAX)) return false;
-        out.insert(out.end(), {static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x1),
-                               static_cast<float>(y1)});
+        if (!moved_box(q, pad, width, height, out)) return false;
     }
     return true;
 }
@@ -466,6 +564,90 @@ bool moved_boxes(R &r, const sc_item *items, int count, int width, int height, c
 inline bool cuts_on() {
     static const bool on = !env_says_off("SPRIGCAST_WHOLE_REDRAWS");
     return on;
+}
+
+inline bool list_cuts_on() {
+    static const bool on = cuts_on() && !env_says_off("SPRIGCAST_WHOLE_LISTS");
+    return on;
+}
+
+// A list about to be drawn (in_drawn set: its pictures are plain sources): what changed since its last drawing is
+// noted in `last`, and with true only `cuts` need drawing again (none: its picture stands as it is). Pieces that are
+// the same, with the same picture, in the same order leave the picture as it was; every other one, as it was and as it
+// is now, is in a box. A piece counts as changed when its picture is new (changed_at: the engine notes every picture a
+// list can use there). R and P as moved_boxes'.
+template <typename P, typename R, typename Map>
+bool list_cuts(R &r, const std::vector<sc_item> &items, bool faces, int width, int height, const Map &changed_at,
+               uint64_t all_changed_at, uint64_t frame, double time, ListDrawn &last, std::vector<Cut> &cuts) {
+    cuts.clear();
+    if (!frame || !list_cuts_on()) {  // (a device used on its own counts no frames)
+        last = ListDrawn();
+        return false;
+    }
+    std::vector<ListDrawn::Was> now;
+    now.reserve(items.size());
+    for (const sc_item &it : items) {
+        ListDrawn::Was w = {it, 0, 0, {}};
+        P p;
+        Corner q[4];
+        if (r.piece_for(it, p)) {
+            w.w = p.size_w;
+            w.h = p.size_h;
+            if (item_quad(it, p.size_w, p.size_h, q)) {
+                double x0 = q[0].x, y0 = q[0].y, x1 = q[0].x, y1 = q[0].y;
+                for (int k = 1; k < 4; ++k) {
+                    x0 = std::min(x0, q[k].x);
+                    y0 = std::min(y0, q[k].y);
+                    x1 = std::max(x1, q[k].x);
+                    y1 = std::max(y1, q[k].y);
+                }
+                const auto px = [](double v, int most) {  // (whole pixels and two more: its edges, and a canvas's
+                    return static_cast<int>(std::clamp(v, 0.0, static_cast<double>(most)));  // look at its neighbours)
+                };
+                w.box = {px(std::floor(x0) - 2, width), px(std::floor(y0) - 2, height), px(std::ceil(x1) + 2, width),
+                         px(std::ceil(y1) + 2, height)};
+            }
+        }
+        now.push_back(w);
+    }
+    bool whole = !last.frame || last.width != width || last.height != height || faces || last.faces ||
+                 all_changed_at > last.frame;
+    if (!whole) {
+        const auto box = [&cuts](const ListDrawn::Was &w) {
+            if (w.box.x1 > w.box.x0 && w.box.y1 > w.box.y0) cuts.push_back(w.box);
+        };
+        const auto same = [&](const ListDrawn::Was &a, const ListDrawn::Was &b) {
+            if (a.w != b.w || a.h != b.h || std::memcmp(&a.item, &b.item, sizeof(sc_item)) != 0) return false;
+            auto found = changed_at.find(a.item.source);
+            return found == changed_at.end() || found->second <= last.frame;
+        };
+        constexpr size_t LOOK_AHEAD = 64;
+        size_t old = 0;
+        for (const ListDrawn::Was &w : now) {
+            size_t at = old;
+            const size_t end = std::min(last.was.size(), old + LOOK_AHEAD);
+            while (at < end && !same(last.was[at], w)) ++at;
+            if (at >= end) {
+                box(w);
+                continue;
+            }
+            for (; old < at; ++old) box(last.was[old]);
+            ++old;
+        }
+        for (; old < last.was.size(); ++old) box(last.was[old]);
+        join_cuts(cuts);
+        whole = !cuts_worth(cuts, width, height);
+    }
+    if (whole) cuts.clear();
+    last.step({frame, whole, cuts});
+    last.was = std::move(now);
+    last.width = width;
+    last.height = height;
+    last.faces = faces;
+    last.frame = frame;
+    if (!whole && time >= last.whole_at && time - last.whole_at < WHOLE_EVERY_S) return true;
+    last.whole_at = time;
+    return false;
 }
 
 // Where everything on a canvas sits, as one number: the first item that shows and the size of each picture (an item's

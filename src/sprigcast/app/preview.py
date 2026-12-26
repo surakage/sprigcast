@@ -352,8 +352,10 @@ class Preview(QWidget):
 
     # Coordinates -------------------------------------------------------------------
 
-    def canvas_rect(self) -> QRectF:
-        """Where the canvas is drawn inside the widget, leaving room for the title line."""
+    def canvas_rect(self, snap: bool = True) -> QRectF:
+        """Where the canvas is drawn inside the widget, leaving room for the title line. snap=False: the fitted
+        size only, never the last picture's own (what to ask the engine for: Dew, 0.7 test build 4, the vertical
+        preview flipped between 337x599 and 338x600 every 0.25 s, each picture changing the next ask)."""
         top = 24.0 if self.show_title else 4.0
         pad = self._edge_pad()
         avail_w, avail_h = float(self.width()) - 2 * pad, float(self.height()) - top - pad
@@ -365,7 +367,7 @@ class Preview(QWidget):
         # On whole screen pixels, as the picture is drawn: a border worked out from anything else was up to a pixel off
         # the leaf (user 2026-12-22 "make sure it is accurate to the pixel")
         dpr = self.devicePixelRatioF() or 1.0
-        iw, ih = (self._image.width(), self._image.height()) if self._image is not None else (0, 0)
+        iw, ih = (self._image.width(), self._image.height()) if self._image is not None and snap else (0, 0)
         w = iw / dpr if abs(iw - w * dpr) <= 1.5 and abs(ih - h * dpr) <= 1.5 else max(1, round(w * dpr)) / dpr
         h = ih / dpr if w == iw / dpr and abs(ih - h * dpr) <= 1.5 else max(1, round(h * dpr)) / dpr
         x, y = x + self.pan.x(), top + (avail_h - h) / 2 + self.pan.y()

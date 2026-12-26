@@ -54,6 +54,49 @@ SC_API int sc_engine_source_hold(sc_engine *engine, uint64_t id, uint64_t source
     });
 }
 
+SC_API int sc_engine_source_rest(sc_engine *engine, uint64_t id, double after_s) {
+    return engine_call(engine, "sc_engine_source_rest", [&]() -> int {
+        if (!id) return fail(SC_ERR_ARGUMENT, "sc_engine_source_rest: no id");
+        if (after_s >= 0) {
+            Pic last;
+            {
+                std::lock_guard<std::mutex> lock(engine->state);
+                if (engine->rests.count(id)) return SC_OK;
+                auto found = engine->spare.find(id);
+                if (found != engine->spare.end()) {
+                    last = std::move(found->second);
+                    engine->spare.erase(found);
+                }
+            }
+            if (last.how.width > 0 && last.data.size()) sc::still_pack(last.data.data(), last.data.size(), last.packed);
+            std::vector<uint8_t>().swap(last.data);
+            last.keep = true;
+            const double wait = std::min(after_s, 86400.0) * static_cast<double>(qpf());
+            std::lock_guard<std::mutex> lock(engine->state);
+            Rest &rest = engine->rests[id];
+            rest.until = qpc() + static_cast<int64_t>(wait);
+            rest.pic = std::move(last);
+            return SC_OK;
+        }
+        Rest rest;
+        {
+            std::lock_guard<std::mutex> lock(engine->state);
+            auto found = engine->rests.find(id);
+            if (found == engine->rests.end()) return SC_OK;
+            rest = std::move(found->second);
+            engine->rests.erase(found);
+        }
+        if (!rest.gone) return SC_OK;  // its picture never left
+        if (!rest.pic.packed.empty()) sc::still_unpack(rest.pic.packed, rest.pic.data);  // (not on the frame thread)
+        rest.pic.keep = true;
+        std::lock_guard<std::mutex> lock(engine->state);
+        if (engine->uploads.count(id) || engine->draws.count(id) || engine->forgets.count(id)) return SC_OK;
+        if (rest.list.count >= 0) engine->draws[id] = std::move(rest.list);
+        else engine->uploads[id] = std::move(rest.pic);
+        return SC_OK;
+    });
+}
+
 SC_API int sc_engine_source_media_size(sc_engine *engine, uint64_t id, int width, int height) {
     return engine_call(engine, "sc_engine_source_media_size", [&]() -> int {
         if (!id) return fail(SC_ERR_ARGUMENT, "sc_engine_source_media_size: no id");
@@ -87,6 +130,7 @@ SC_API int sc_engine_source_draws_faces(sc_engine *engine, uint64_t id, int widt
         if (d.count >= 0) d.faces.assign(faces, faces + face_count);
         std::lock_guard<std::mutex> lock(engine->state);
         engine->uploads.erase(id);  // the list is newer than a picture sent before it
+        engine->rests.erase(id);
         engine->forgets.erase(id);
         engine->draws[id] = std::move(d);
         return SC_OK;
@@ -121,6 +165,7 @@ SC_API int sc_engine_source_marquee(sc_engine *engine, uint64_t id, int width, i
         }
         std::lock_guard<std::mutex> lock(engine->state);
         engine->uploads.erase(id);  // the list is newer than a picture sent before it
+        engine->rests.erase(id);
         engine->forgets.erase(id);
         engine->draws[id] = std::move(d);
         return SC_OK;

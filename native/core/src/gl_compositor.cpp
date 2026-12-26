@@ -45,6 +45,8 @@ void main() {
 }
 )GLSL";
 
+constexpr double SHADED_KEPT_S = 30.0;  // a picture through an item's shader (two whole ones) no item shows stays this long
+
 double seconds_steady() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
@@ -135,6 +137,15 @@ void set_compositor_state(sc_device &dev) {
     glUniform1i(p.where("mask"), 2);
     glUniform1i(p.where("person_mask"), 3);
     glUniform1i(p.where("backdrop"), 4);
+}
+
+// Apple's own OpenGL (an Apple chip, or its software renderer) doesn't draw a cut picture as it draws a whole one: the
+// Apple chip runner had pixels wrong by up to 255 (2026-12-25), so canvases are drawn whole there. Macs with Intel, AMD
+// or NVIDIA graphics name those. SPRIGCAST_WHOLE_REDRAWS=0 cuts on Apple's too, to measure it.
+bool cuts_right_here(const sc_device &dev) {
+    if (!dev.context || dev.context->renderer.rfind("Apple", 0) != 0) return true;
+    const char *said = std::getenv("SPRIGCAST_WHOLE_REDRAWS");
+    return said && *said == '0';
 }
 
 struct Renderer {
@@ -275,6 +286,7 @@ struct Renderer {
         glUniform2f(p.where("plane_size"), k.plane_scroll[0], k.plane_scroll[1]);
         glUniform2f(p.where("scroll"), k.plane_scroll[2], k.plane_scroll[3]);
         glUniform1i(p.where("wrap"), k.p1[0] > 0.5f);
+        glUniform1i(p.where("fine"), k.yuv4[3] > 0.5f);
         glUniform1f(p.where("sharpen"), k.p1[1]);
         glUniform1i(p.where("key_mode"), static_cast<int>(k.p1[2]));
         glUniform1f(p.where("similarity"), k.p1[3]);
@@ -685,7 +697,8 @@ struct Renderer {
         double quad_h = std::hypot(q[2].x - q[0].x, q[2].y - q[0].y);
         set4(k.canvas_quad, canvas_w, canvas_h, quad_w, quad_h);
         set4(k.p0, fade, p.premul ? 1 : 0, p.planar, 0);
-        set4(k.yuv4, p.yuv[0], p.yuv[1], p.yuv[2], 0);
+        set4(k.yuv4, p.yuv[0], p.yuv[1], p.yuv[2],
+             drawn_bigger(q, p.planar ? p.pic_w : p.tex_w, p.planar ? p.pic_h : p.tex_h) ? 1 : 0);
         const bool moving = fx.scroll[0] != 0.0f || fx.scroll[1] != 0.0f;
         const double w = std::max(1, pic_w), h = std::max(1, pic_h);
         set4(k.plane_scroll, p.planar ? p.pic_w : 0, p.planar ? p.pic_h : 0,
@@ -988,6 +1001,13 @@ struct Renderer {
         draw_items(snap.items.data() + scene.first_item, scene.item_count, fbo, width, height);
     }
 
+    // Where the list source `id` is drawn from changed after frame `since` (compose_math.h moved_boxes). False: all of
+    // its picture counts, or it isn't drawn from a list.
+    bool list_moved(uint64_t id, uint64_t since, std::vector<sc::Cut> &out) const {
+        auto found = dev.comp.drawn.find(id);
+        return found != dev.comp.drawn.end() && !found->second.dirty && found->second.last.moved(since, out);
+    }
+
     // Sources drawn from a list whose list changed: drawn again, once, before any canvas uses them.
     int draw_lists() {
         for (auto &[id, d] : dev.comp.drawn) {
@@ -998,7 +1018,16 @@ struct Renderer {
                 if (code != SC_OK) return code;
             }
             in_drawn = true;
+            std::vector<sc::Cut> changed;  // (no canvas is being cut yet)
+            const auto &comp = dev.comp;
+            if (sc::list_cuts<Piece>(*this, d.items, !d.faces.empty(), d.width, d.height, comp.changed_at,
+                                     comp.all_changed_at, comp.frame, time, d.last, changed) && cuts_right_here(dev)) {
+                cuts = &changed;
+                cut_fbo = t.fbo;
+            }
             draw_items(d.items.data(), static_cast<int>(d.items.size()), t.fbo, t.width(), t.height(), &d.faces);
+            cuts = nullptr;
+            cut_fbo = 0;
             in_drawn = false;
             d.dirty = false;
             (void)id;
@@ -1038,6 +1067,7 @@ struct Renderer {
             if (kept != comp.parts.end() && when != comp.part_frame.end() && kept->second.width() == part.width &&
                 kept->second.height() == part.height &&
                 sc::part_still(snap, id, comp.changed_at, comp.all_changed_at, when->second, comp.frame)) {
+                comp.part_used[id] = seconds_steady();
                 done.insert(id);
                 return SC_OK;
             }
@@ -1056,6 +1086,7 @@ struct Renderer {
         draw_scene(part, t.fbo, t.width(), t.height());
         face_parent = face_was;
         if (comp.frame) comp.part_frame[id] = comp.frame;
+        comp.part_used[id] = seconds_steady();
         done.insert(id);
         return SC_OK;
     }
@@ -1200,13 +1231,13 @@ sc_device::~sc_device() {
     }
 }
 
-// Apple's own OpenGL (an Apple chip, or its software renderer) doesn't draw a cut picture as it draws a whole one: the
-// Apple chip runner had pixels wrong by up to 255 (2026-12-25), so canvases are drawn whole there. Macs with Intel, AMD
-// or NVIDIA graphics name those. SPRIGCAST_WHOLE_REDRAWS=0 cuts on Apple's too, to measure it.
-static bool cuts_right_here(const sc_device &dev) {
-    if (!dev.context || dev.context->renderer.rfind("Apple", 0) != 0) return true;
-    const char *said = std::getenv("SPRIGCAST_WHOLE_REDRAWS");
-    return said && *said == '0';
+void sc::gl::let_go_unused(sc_device &dev) {
+    const double now = seconds_steady();
+    if (now - dev.comp.unused_checked < 1.0) return;
+    dev.comp.unused_checked = now;
+    for (auto it = dev.comp.shaded.begin(); it != dev.comp.shaded.end();)
+        it = now - it->second.used >= SHADED_KEPT_S ? dev.comp.shaded.erase(it) : std::next(it);
+    sc::parts_rest(dev.comp, now, sc::parts_kept_s(std::getenv("SPRIGCAST_SPRIGS_KEPT_S")));
 }
 
 int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene_id, double time,
@@ -1718,6 +1749,10 @@ SC_API int sc_snapshot_set(sc_device *device, const sc_snapshot *snapshot) {
 
 SC_API int sc_canvas_render(sc_canvas *canvas, uint64_t scene_id, double time) {
     return device_call(canvas ? canvas->device : nullptr, "sc_canvas_render", [&]() -> int {
+        if (canvas->outgoing.fbo && time - canvas->transition_used > 30.0) {
+            canvas->outgoing.reset();  // no transition for a while: let go of its two pictures (as compositor.cpp)
+            canvas->incoming.reset();
+        }
         return render_scene(*canvas->device, canvas->target.fbo, canvas->width, canvas->height, scene_id, time,
                             &canvas->drawn);
     });

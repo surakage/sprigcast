@@ -50,14 +50,15 @@ from sprigcast.app.sound_card import (  # the garden's sound types: these change
 from sprigcast.core.lang import tr, tt
 
 LOW, HIGH = -60.0, 12.0  # the fader's range, as on the Tune page
-NAME_PX, NAME_LEAST_PX = 12, 10  # a strip's name, and as small as it goes before "…"
-STRIP_W, STRIP_H = 116, 220  # (Dew's sweep 44) wide enough for most names whole
-STRIP_WIDE = 164  # as wide as a strip grows for a long name, or to share the card's room
+NAME_PX, NAME_LEAST_PX = 14, 13  # a strip's name, and as small as it goes before "…" (user 12-25: "really small")
+STRIP_W, STRIP_H = 116, 220  # (Dew's sweep 44) wide enough for most names whole (long ones on two lines)
+STRIP_WIDE = 156  # as wide as a strip grows for a long name's longer half (two lines: user 12-25 "too much empty space")
 # Rows (0.8 flat, Petal pc-08: "a low pane of fader rows"): one line per sound, a column's least width, the gap
 # between lines, and as tall as a line grows; ROWS_SHOWN lines are the pane's least height
 ROW_W, ROW_GAP, ROW_MOST, ROW_LINE, ROWS_SHOWN = 330, 4, 36, 32, 3
 COLUMN_GAP = 25  # between columns of lines, a hairline in its middle
-ROW_NAME_W = 132  # a line's name column: most names whole, the rest end in "…"
+ROW_NAME_W = 150  # a line's name column, at least: wider for the longest name shown, up to ROW_NAME_MOST
+ROW_NAME_MOST = 260
 STRIP_SIDE = 6  # a strip's left and right inner edge (8 cut "Desktop audio" to "Desktop a…")
 MEDIA_TICK_MS, MEDIA_READ_S, MEDIA_IDLE_S = 250, 1.5, 3.0  # a sound file's line: moved, read playing, read idle
 # (user 2026-12-16 "scaled for smaller screen ... so that everything is visible") a short window: the same strips with
@@ -204,6 +205,9 @@ class _NameButton(QPushButton):
     _sheet = None
 
     align = "center"
+    two_lines = False  # an upright strip's long name wraps onto a second line instead of widening the strip
+    lines = 1  # the lines its name takes now
+    share_lines = 1  # the lines every upright name in the card takes, so their boxes line up
 
     def set_sheet(self, sheet) -> None:
         """sheet(px, align) -> the button's style at that text size: a long name gets a step or two smaller first."""
@@ -236,6 +240,29 @@ class _NameButton(QPushButton):
             self.setStyleSheet(self._sheet(px, self.align))
         metrics = QFontMetrics(_bold(self.font(), px))
         text = metrics.elidedText(self.full, Qt.TextElideMode.ElideRight, max(1, room))
+        if self.two_lines and text != self.full and " " in self.full:
+            # (user 2026-12-25 "when vertical the cards are way too wide") an upright strip stays narrow: a long
+            # name wraps at its spaces, up to two lines (the strip is as wide as the longer half needs), the last cut
+            # with "…" only past STRIP_WIDE
+            lines, line = [], ""
+            for word in self.full.split(" "):
+                tried = f"{line} {word}".strip()
+                if line and metrics.horizontalAdvance(tried) > room:
+                    lines.append(line)
+                    line = word
+                else:
+                    line = tried
+            lines.append(line)
+            if len(lines) > 2:  # (user 12-25) two lines at most: a third left too much room under the short names
+                lines = lines[:1] + [" ".join(lines[1:])]
+            text = "\n".join(metrics.elidedText(t, Qt.TextElideMode.ElideRight, max(1, room)) for t in lines)
+        self.lines = text.count("\n") + 1
+        # every upright strip in the card gives its name the same lines (SoundStrips._widths), so the level boxes
+        # and faders line up across them
+        line = QFontMetrics(_bold(self.font(), NAME_PX)).lineSpacing()  # (one size for all: the boxes line up)
+        high = line * max(self.lines, self.share_lines if self.two_lines else 1) + 4
+        if self.height() != high or self.minimumHeight() != high:
+            self.setFixedHeight(high)
         if text != self.text():
             self.setText(text)
 
@@ -471,7 +498,8 @@ class Strip(QFrame):
         self.play.setStyleSheet(theme.pearl_mute_disc(BUTTON_PX))  # the mute's pearl: the icon says play or pause
         self.play.clicked.connect(lambda: self._media("toggle"))
         self.buttons.setSpacing(4)  # three buttons in the strip's width
-        self.buttons.insertWidget(1, self.play)
+        if not self.row_mode:  # a row has no button line (set_row below puts Play beside mute)
+            self.buttons.insertWidget(1, self.play)
         line = self.media_row = QHBoxLayout()
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(4)
@@ -497,9 +525,9 @@ class Strip(QFrame):
         line.addWidget(self.line, 1)
         line.addWidget(self.again)
         self.col.insertLayout(self.col.count() - 1, line)
-        if self.row_mode:  # laid out again as a row, with Play beside mute
+        if self.row_mode:  # laid out again as a row, with Play beside mute, in the same grid or list
             self.row_mode = False
-            self.set_row(True)
+            self.set_row(True, self.in_grid)
         self.show_media(None)
 
     def _media(self, what: str, seconds: float | None = None) -> None:
@@ -569,10 +597,21 @@ class Strip(QFrame):
                 self.setFixedWidth(width)
                 self._tag_words()
 
+    def name_line_need(self) -> int:
+        """The width its name needs whole on one line (a row's name column)."""
+        return (QFontMetrics(_bold(self.name.font(), NAME_PX)).horizontalAdvance(self.full_name)
+                + self.name.iconSize().width() + 10 + 2)
+
     def name_need(self) -> int:
         """The width an upright strip needs to show its name whole."""
-        return (QFontMetrics(_bold(self.name.font(), NAME_PX)).horizontalAdvance(self.full_name)
-                + self.name.iconSize().width() + 10 + 2 * STRIP_SIDE + 2)
+        metrics = QFontMetrics(_bold(self.name.font(), NAME_PX))
+        # upright, a long name takes two lines: the strip needs its longer half, not the whole name on one line
+        words = self.full_name.split(" ")
+        need = min([max(metrics.horizontalAdvance(a), metrics.horizontalAdvance(b)) for a, b in
+                    [(" ".join(words[:k]), " ".join(words[k:])) for k in range(1, len(words))]]
+                   or [metrics.horizontalAdvance(self.full_name)])
+        need = min(need, metrics.horizontalAdvance(self.full_name))
+        return need + self.name.iconSize().width() + 10 + 2 * STRIP_SIDE + 2
 
     def set_row(self, on: bool, grid: bool = False) -> None:
         """(user 2026-12-19 "instead of vertical it would run horizontal") beside a tall canvas Sound is a tall,
@@ -587,10 +626,11 @@ class Strip(QFrame):
             self.col.takeAt(0)
         media = getattr(self, "media_row", None)
         play = getattr(self, "play", None)
+        self.db.set_centred(False)
         if on and grid:  # (0.8) one flat line: name, slider, level, mute (play) and settings
             self.chip_row.setContentsMargins(0, 0, 0, 0)
             self.chip_row.setSpacing(8)
-            self.name.setFixedWidth(ROW_NAME_W)
+            self.name.setFixedWidth(getattr(self, "row_name_w", ROW_NAME_W))
             self.chip_row.addWidget(self.name)
             self.chip_row.addWidget(self.fader, 1)
             self.db.set_small(True)  # (1024 px) the slider keeps its length beside the box
@@ -630,6 +670,7 @@ class Strip(QFrame):
             self.tag.hide()
         else:
             self.db.set_small(True)
+            self.db.set_centred(True)
             self.name.setMinimumWidth(0)
             self.name.setMaximumWidth(16777215)
             self.chip_row.setContentsMargins(0, 0 if self.compact else 2, 0, 0)
@@ -656,7 +697,9 @@ class Strip(QFrame):
             self.tag.setVisible(not self.compact and getattr(self, "tag_room", True))
         self.fader.set_across(on)
         self._style()
+        self.name.two_lines = not on  # (upright: a long name on two lines, the strip stays narrow)
         self.name.set_align("left" if on else "center")
+        self.name._fit()
         self._size()
         self._name_tip()
 
@@ -712,7 +755,14 @@ class Strip(QFrame):
         editor.setAlignment(Qt.AlignmentFlag.AlignCenter)
         editor.setStyleSheet(f"QLineEdit {{ background: {theme.RAISED}; border: 1px solid {theme.ACCENT}; border-radius: 8px;"
                              f" color: {theme.TEXT_BRIGHT}; font-weight: 600; font-size: 12px; padding: 2px 6px; }}")
-        editor.setGeometry(self.name.geometry().adjusted(-2, -2, 2, 2))
+        # (user 12-25 "the name is not editable anymore?") one line over the name's middle, the name kept in its
+        # place under it (hidden, its room held), so the level box below doesn't jump up under the text box
+        spot = self.name.geometry()
+        high = min(spot.height() + 4, editor.sizeHint().height())
+        editor.setGeometry(spot.x() - 2, spot.center().y() - high // 2, spot.width() + 4, high)
+        policy = self.name.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.name.setSizePolicy(policy)
         self.name.hide()
         editor.show()
         editor.selectAll()
@@ -748,7 +798,8 @@ class Strip(QFrame):
         # cut to the button's own room: at a fixed STRIP_W - 48 it gave up 14 px, and "Desktop audio" showed as
         # "Desktop a…" with room beside it (Lichen, build 19)
         self.name.set_full(sound.name)
-        self._tip = tr("{name} ({value}): open its controls", name=sound.name, value=tr(type_of(sound.group)))  # the type in words too
+        self._tip = tr("{name} ({value}): click for its controls, double-click to rename", name=sound.name,
+                       value=tr(type_of(sound.group)))  # the type in words too
         self._name_tip()
         if self.fader.db != sound.volume_db:
             self.fader.db = sound.volume_db
@@ -1245,6 +1296,15 @@ class SoundStrips(QFrame):
         if self.row.grid and self.scroller.viewport().width() > 0:  # a wheel step is one whole line
             _columns, high = self.row.cells(self.scroller.viewport().width())
             self.scroller.verticalScrollBar().setSingleStep(max(1, high + ROW_GAP))
+        if self.row.grid and not self.side:
+            # (Petal 12-25: "names never cut") the rows' name column as wide as the widest name shown, up to
+            # ROW_NAME_MOST; the sliders give the room
+            shown = [strip for strip in self.strips.values() if not strip.isHidden()]
+            want = max(ROW_NAME_W, min(ROW_NAME_MOST, max((st.name_line_need() for st in shown), default=0)))
+            for strip in self.strips.values():
+                strip.row_name_w = want
+                if strip.row_mode and strip.in_grid and strip.name.width() != want:
+                    strip.name.setFixedWidth(want)
         if self.side or self.row.grid:
             self.row.invalidate()
             self.scroller.widget().updateGeometry()
@@ -1254,11 +1314,17 @@ class SoundStrips(QFrame):
         left = 0
         if shown and room > 0:
             gaps = 10 * (len(shown) - 1)
+            # (user 2026-12-25 "when vertical the cards are way too wide") as wide as the longest name needs, up
+            # to STRIP_WIDE, never stretched to fill the card: a longer name ends in "…" (its tooltip has it)
             wide = max(STRIP_W, min(STRIP_WIDE, max(strip.name_need() for strip in shown)))
-            wide = max(wide, min(STRIP_WIDE, (room - gaps) // len(shown)))
-            left = max(0, (room - gaps - wide * len(shown)) // 2)
+            left = 0  # (user 12-25 "it looks offset") on the card's left edge, under its title, as the rows are
             for strip in self.strips.values():
                 strip.set_wide(wide)
+            lines = max(strip.name.lines for strip in shown)
+            for strip in self.strips.values():
+                if strip.name.share_lines != lines:
+                    strip.name.share_lines = lines
+                    strip.name._fit()
         self.row.setContentsMargins(left, 0, 0, 0)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802

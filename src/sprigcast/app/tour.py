@@ -1,5 +1,6 @@
 """The tour with Pip: a short walk through SprigCast that dims the window, lights up one spot at a time and says
-what it's for, in Live, Build, Settings, then the garden and path chip, the Tools menu (Rewards, Chat Bot, Sound) and Help. Thirteen stops ask the person
+what it's for, in Live, Build, Settings, then the garden and path chip, the Tools menu (Sprouts, Voices, critters,
+Rewards, Chat Bot, Sound) and Help. Thirteen stops ask the person
 to do it themselves (make a bloom, open its sprig, add a camera, add a screen, make a sprig, fill it, put it in
 their blooms, add an audio file, put the bloom on air, make a reward, a command and a timed message, put an app
 in an App Split channel), so they finish with a basic scene and a working Chat Bot of their own. The Tools
@@ -7,6 +8,11 @@ stops are said inside the window itself (Stop.inside), opened for them as Settin
 
 Offered once, after the first start's set-up (main_window.first_run_optimizer); never started on its own again.
 Help → Take the tour with Pip starts it any time.
+
+Kept true with every build (user 2026-12-25 "automatically update pip to match anything that changes and
+locations"): a change that moves, renames or takes away what a stop lights up, the menus it draws open or the
+entries it rings fails tests/test_tour.py::test_every_stop_still_finds_what_it_points_at, so the stop here is
+updated in the same change. Words that name a place in the app (a menu, a button) are checked by hand.
 
 Light on any PC: nothing moves and nothing is drawn while a stop is showing. The shade and the card are two plain
 widgets inside the window (no extra windows, no blur, no animation), drawn once per stop. The only timer runs
@@ -168,6 +174,69 @@ def _settings_tab(page: str):
     return find
 
 
+def _content_of(stack) -> tuple[QWidget, QRect] | None:
+    """What's on a stacked page's screen, not the empty room under it: its scroll area's words and boxes, cut to
+    what shows. (Lichen, 0.7 build 4: Pip's card sat on Settings' and Sound's pages, lit as a whole.)"""
+    from PySide6.QtWidgets import QScrollArea
+
+    page = stack.currentWidget() if stack is not None else None
+    if page is None or not page.isVisible():
+        return None
+    scroll = page if isinstance(page, QScrollArea) else page.findChild(QScrollArea)
+    inner = scroll.widget() if scroll is not None else None
+    if inner is None:
+        return _shown(page)
+    used = inner.childrenRect()
+    shows = QRect(inner.mapFrom(scroll.viewport(), QPoint(0, 0)), scroll.viewport().size())
+    used = used.intersected(shows)
+    return (inner, used) if used.isValid() and not used.isEmpty() else _shown(scroll)
+
+
+def _settings_page(tour: Tour) -> tuple[QWidget, QRect] | None:
+    """The open Settings page's own rows (kept clear of Pip's card)."""
+    settings = tour.settings_window()
+    return _content_of(getattr(settings, "stack", None)) if settings is not None else None
+
+
+def _tool_page(tour: Tour) -> tuple[QWidget, QRect] | None:
+    """The open Tools window page's own rows (Sound's Devices, App Split)."""
+    tool = tour.tool_window()
+    return _content_of(getattr(tool, "stack", None)) if tool is not None else None
+
+
+def _united(tool, widgets) -> tuple[QWidget, QRect] | None:
+    """The showing ones of `widgets` as one spot, in `tool`'s coords."""
+    rects = [QRect(w.mapTo(tool, QPoint(0, 0)), w.size()) for w in widgets
+             if w is not None and w.isVisible() and w.width() > 0]
+    if not rects:
+        return None
+    spot = rects[0]
+    for rect in rects[1:]:
+        spot = spot.united(rect)
+    return tool, spot
+
+
+def _mic_rows(tour: Tour) -> tuple[QWidget, QRect] | None:
+    """Sound › Devices' own switch and its mic and desktop sound picks (not the whole page, so Pip's card has
+    room under them: Lichen, 0.7 build 4)."""
+    tool = tour.tool_window()
+    page = getattr(tool, "_parts", {}).get("devices") if tool is not None else None
+    if page is None:
+        return _tool_page(tour)
+    rows = [getattr(page, "global_on", None)] + [c.parentWidget() for c in getattr(page, "global_rows", [])]
+    return _united(tool, rows) or _tool_page(tour)
+
+
+def _split_top(tour: Tour) -> tuple[QWidget, QRect] | None:
+    """App Split's switch and its first channel, Music: the rest of the page can sit under Pip's card."""
+    tool = tour.tool_window()
+    split = tool.__dict__.get("split") if tool is not None else None
+    if split is None:
+        return _tool_page(tour)
+    strips = list(getattr(split, "strips", {}).values())
+    return _united(tool, [getattr(split, "master", None), *strips[:1]]) or _tool_page(tour)
+
+
 def _library_tab(sprigs: bool):
     """Build's list on its Blooms or Sprigs tab."""
     def prepare(tour: Tour) -> None:
@@ -217,6 +286,11 @@ def _menu_path(opens: Opens, path: tuple[str, ...], ring: tuple[str, ...]) -> li
         if hasattr(menu, "_ready"):  # V1Menu's width for each row's words and notes, now its rows are in
             menu._ready()
         menu.adjustSize()
+        # (Lichen, 0.7 build 4) Qt keeps a menu to part of a short screen's height and scrolls the rest: its
+        # picture lost Voices and Plugins at 1085 x 675. The picture is of the whole menu (drawn smaller to fit)
+        whole = menu.sizeHint().height()
+        if menu.height() < whole:
+            menu.resize(menu.width(), whole)
         on = None if name is None else next((a for a in menu.actions() if a.menu() is not None
                                              and _plain(a.text()) == _plain(tr(name))), None)
         if name is not None and on is None:
@@ -300,14 +374,6 @@ def _library_plus(sprigs: bool):
     return opens
 
 
-def _add_menu(tour: Tour) -> Opens | None:
-    """The green + beside Leaves and + Add's menu (kept by the window: not let go)."""
-    button = getattr(tour.window, "add_button", None)
-    if _shown(button) is None:
-        return None
-    return Opens(button, tour.window.add_source_menu, owned=False)
-
-
 def _sprig_opened(tour: Tour) -> bool:
     """Done once a sprig is open (in place or on its own)."""
     scene = tour.window._scene()
@@ -342,13 +408,28 @@ def _sprig_count(tour: Tour) -> int:
     return sum(1 for s in tour.window.collection.scenes if s.kind == "part")
 
 
-def _sprigs_in_blooms(tour: Tour) -> int:
-    """Sprigs that some bloom shows (a bloom's own sprig counts once it has one)."""
+def _newest_sprig_in_a_bloom(tour: Tour) -> bool:
+    """Done once the newest sprig (the one made on this tour, most likely) sits in a bloom. New Sprig's Put It In
+    (PR 2251) can do that as it's made, so this asks where it is now, not whether it went up on this stop."""
     collection = tour.window.collection
     try:
-        return sum(1 for s in collection.scenes if s.kind == "part" and collection.part_uses(s.id))
+        sprigs = [s for s in collection.scenes if s.kind == "part"]
+        return bool(sprigs) and any(u.kind == "show" for u in collection.part_uses(sprigs[-1].id))
     except Exception:  # noqa: BLE001 (an older garden)
-        return 0
+        return False
+
+
+_newest_sprig_in_a_bloom.key, _newest_sprig_in_a_bloom.count = "sprig in bloom", lambda tour: 0
+
+
+def _pick_a_leaf(tour: Tour) -> None:
+    """Pick the first leaf (or sprig) of what's open, if nothing is, so its Place, Crop and Look show."""
+    window = tour.window
+    if window._item() is not None:
+        return
+    scene = window._scene()
+    if scene is not None and scene.items:
+        window._refresh_sources(keep_row=0)
 
 
 def _sound_files(tour: Tour) -> int:
@@ -486,8 +567,9 @@ def _stops() -> list[Stop]:
                                        "a note has {reveal} to jump straight to the file. Settings → Recording can save just the sound, and each "
                                        "mic as its own WAV.",
              computer=_computer(), reveal=tr(__import__("sprigcast.app.notice", fromlist=["reveal_label"]).reveal_label())
-             # (C1) File > Trim and Export
-             ) + " " + tr("File → Trim and Export cuts a recording or replay down to a clip, as it is or vertical for Shorts and TikTok.")
+             # (C1 + 0.8, PR 2307) Trim and Export and Record My Screen are in Record's own menu now, not File
+             ) + " " + tr("The arrow beside Record has your last recording, Record My Screen, and Trim and Export, which "
+                          "cuts a recording or replay down to a clip, as it is or vertical for Shorts and TikTok.")
              # (tour refresh 2026-12-16) Leaf Record, PRs 1877/1878
              + " " + tr("Leaf Record, in a leaf's right-click menu, also saves that leaf, like your camera, as a file of its own for editing."),
              _attr("live_side", "record"), mode="live"),
@@ -536,27 +618,27 @@ def _stops() -> list[Stop]:
         Stop(tr("Build"), tr("Open its sprig"), tr("Try it: double-click the sprig in the list to open it. The canvas then shows "
              "just that sprig, ready for leaves. Next lights up once it's open."), _named("leavesCard"), mode="build",
              done=_sprig_opened),
-        Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves, then Camera, then New…, and pick "
-             "your camera. Next lights up once it's in.") + " " + tr(
+        Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves. In Add a Leaf, pick Camera "
+             "under Show Me, press Add Camera, and pick your camera. Next lights up once it's in.") + " " + tr(
              # (tour 0.6.x) PNGtubers for a guest or a Discord call, PRs 1937/1938
              "No camera? The PNGtuber plugin moves when you talk, and can do the same for a guest or your Discord call."),
              _attr("add_button"), mode="build",
-             done=_grew(_leaf_count, "camera"), work=_attr("center"), opens=_add_menu, path=("Camera",), ring=("New…",)),
-        Stop(tr("Build"), tr("Add your screen"), (tr("Try it: press the green + again, then Display Capture, then New…, for your "
-             "screen. Game Capture, just below, is for a game.") if systems.has("game_capture") else tr(
-             "Try it: press the green + again, then Display Capture, then New…, for your screen. A game shows "
-             "the same way, or pick Window Capture for just its window.")) + " " + tr(
+             done=_grew(_leaf_count, "camera"), work=_attr("center")),
+        Stop(tr("Build"), tr("Add your screen"), (tr("Try it: press the green + again, pick Screen and press Add Screen. Game, "
+             "beside it, is for a game.") if systems.has("game_capture") else tr(
+             "Try it: press the green + again, pick Screen and press Add Screen. A game shows the same way, or "
+             "pick Window for just its window.")) + " " + tr(
              # (tour refresh 2026-12-16) Web Pages: smart links, live preview, Fit to Page, PRs 1912/1920
-             "Web Pages shows an overlay link or a chat pop-out: paste the link and it names and sizes itself, with a "
-             "live preview."), _attr("add_button"), mode="build",
-             done=_grew(_leaf_count, "screen"), work=_attr("center"), opens=_add_menu, path=("Display Capture",), ring=("New…",)),
-        Stop(tr("Build"), tr("Your phone"), tr("The green + also has Phone Camera, your phone's camera over Wi-Fi with a code "
-             "to scan, and Phone Screen, your phone's screen for mobile games: over its USB cable, or over Wi-Fi from the "
-             "SprigCast phone app.") + " " + tr(
-             # (tour refresh 2026-12-16) Co-Stream Bloom, PRs 1738/1739
-             "Streaming with a friend? Co-Stream Bloom, at the bottom, sets up two cameras and two screens, on this PC or by link."),
-             _attr("add_button"), mode="build", opens=_add_menu,
-             ring=("Phone Camera", "Phone Screen (USB)", "Phone Screen (Wi-Fi)", "Co-Stream Bloom…")),
+             "Web Page, under Decorate, shows an overlay link or a chat pop-out: paste the link and it names and sizes "
+             "itself, with a live preview."), _attr("add_button"), mode="build",
+             done=_grew(_leaf_count, "screen"), work=_attr("center")),
+        Stop(tr("Build"), tr("Your phone"), tr("Add a Leaf also has Phone: your phone's camera over Wi-Fi with a code to "
+             "scan, or your phone's screen for mobile games, over Wi-Fi from the SprigCast phone app or over its USB "
+             "cable.") + " " + tr(
+             # (tour refresh 2026-12-16) Co-Stream Bloom, PRs 1738/1739; on Add a Leaf's top line since PR 2256
+             "Streaming with a friend? Co-Stream Bloom…, beside Show Me, sets up two cameras and two screens, on this "
+             "{computer} or by link.", computer=_computer()),
+             _attr("add_button"), mode="build"),
         Stop(tr("Build"), tr("The canvas"), tr("Drag, resize and crop what's in your bloom or sprig right here. As you drag, "
              "things snap to the edges and to each other; hold {key} to place freely.", key=_hold()) + " " + tr(
              # (tour refresh 2026-12-16) leaf quick bar, click again, Quick Layout, PRs 1911/1916/1917/1922
@@ -567,30 +649,34 @@ def _stops() -> list[Stop]:
              _attr("center"), mode="build"),
         Stop(tr("Build"), tr("Place, Crop and Look"), tr("Pick a leaf and this side shows where it sits, its size and turn, its "
              "crop, and its Look: Filters like a background remover, color fixes or mic noise removal."),
-             _named("inspectorCard"), mode="build"),
+             # (Lichen, 0.7 build 4: an empty side lit up) the first leaf is picked if none is
+             _named("inspectorCard"), mode="build", prepare=_pick_a_leaf),
         Stop(tr("Build"), tr("Sprigs and plugins"), tr("Every sprig, in folders. Change a sprig once and every bloom using it "
              "changes too. Plugins are added here: the + beside Sprigs, then Plugin Sprig, makes one, like Alerts or a Goal "
              "Tracker, as its own sprig in the Plugins folder. Plugin Store gets more.") + " " + tr(
              # (tour refresh 2026-12-16) Add to Blooms, + Add > Plugin, PRs 1916/1922
-             "Right-click a sprig, then Add To, then Pick Blooms, to put it in many blooms at once. In a bloom, + then Plugin "
+             "Right-click a sprig, then Add To, then Pick Blooms…, to put it in many blooms at once. In a bloom, + then Plugin "
              "Sprig adds one straight in.") + " " + tr(
              # (tour 0.6.x) pick many, PR 1976
              "Shift-click or {key}-click picks several to move or remove together.", key="⌘" if _on_mac() else "Ctrl"), _tabs_and_add, mode="build",
              # (Lichen, 0.7 build 1) Pip's card kept off the Sprigs list it talks about
-             prepare=sprigs_tab, opens=_library_plus(True), path=("Plugin Sprig",), ring=("Plugin Store…",),
+             # (Lichen, 0.7 build 4) a long Plugin Sprig list was cut at the bottom of small windows: the + menu
+             # alone, with Plugin Sprig ringed
+             prepare=sprigs_tab, opens=_library_plus(True), ring=("Plugin Sprig",),
              work=_attr("library")),
         # (user 2026-12-20 "walk them into adding single sprigs, add leaves to them and add them to the nested scenes")
         Stop(tr("Build"), tr("Make a sprig"), tr("Try it: press the green + beside Sprigs, then New Sprig, and call it "
-             "something like My Camera. A sprig of its own is for things you'll use in many blooms. Next lights up once "
-             "it's made."), _tabs_and_add, mode="build", done=_grew(_sprig_count, "sprigs"), prepare=sprigs_tab,
+             "something like My Camera. A sprig of its own is for things you'll use in many blooms; Put It In, at the "
+             "bottom, can put it in your blooms right away. Next lights up once it's made."), _tabs_and_add, mode="build", done=_grew(_sprig_count, "sprigs"), prepare=sprigs_tab,
              opens=_library_plus(True), ring=("New Sprig…",)),
         Stop(tr("Build"), tr("Fill your sprig"), tr("Try it: your new sprig is open on the canvas. Press the green + beside "
-             "Leaves and add something to it, like your camera or a Text. Next lights up once it has a leaf."),
-             _attr("add_button"), mode="build", done=_grew(_leaf_count, "sprig leaf"), work=_attr("center"), opens=_add_menu),
-        Stop(tr("Build"), tr("Put it in your blooms"), tr("Try it: right-click your sprig in the Sprigs list, then Add to "
-             "Blooms, and tick the bloom you made. The sprig now sits in that bloom next to the bloom's own sprig, in "
-             "every bloom you ticked. Change it once and it changes in all of them. Next lights up once it's in."),
-             _attr("library"), mode="build", done=_grew(_sprigs_in_blooms, "sprig in bloom"), prepare=sprigs_tab),
+             "Leaves and add something to it from Add a Leaf, like your camera or a Text. Next lights up once it has a leaf."),
+             _attr("add_button"), mode="build", done=_grew(_leaf_count, "sprig leaf"), work=_attr("center")),
+        Stop(tr("Build"), tr("Put it in your blooms"), tr("Try it: right-click your sprig in the Sprigs list, then Add To, then "
+             "Pick Blooms…, and tick the bloom you made. The sprig now sits in that bloom next to the bloom's own sprig, "
+             "in every bloom you ticked. Change it once and it changes in all of them. Next lights up once it's in, "
+             "or right away if Put It In did it."),
+             _attr("library"), mode="build", done=_newest_sprig_in_a_bloom, prepare=sprigs_tab),
         Stop(tr("Build"), tr("Add an audio file"), tr("Try it: pick your bloom in Blooms, then press the + beside Sound, "
              "under the canvas. Pick Audio File, press Choose a File and open a song or sound clip. It goes in Sound, not "
              "in Leaves, and plays while that bloom is on air. Next lights up once it's in."), _attr("sound_strips"),
@@ -609,44 +695,55 @@ def _stops() -> list[Stop]:
              _attr("live_stage", "blooms_card"), mode="live", done=_newest_bloom_on_air,
              work=_attr("live_stage", "card")),
         # Settings
-        Stop(tr("Settings"), tr("My Setup"), tr("Your setup as a plant: a leaf turns green once that part is ready. "
-             "Press Set Up on one that isn't, and its page opens."),
-             _settings_tab("My Setup"), settings="My Setup"),
+        Stop(tr("Settings"), tr("My Setup"), tr("What's ready and what still needs setting up: going live, canvas, "
+             "recording, sound, look and connections. Each says Ready, or has Set Up, which opens its page."),
+             _settings_tab("My Setup"), settings="My Setup", work=_settings_page),
         Stop(tr("Settings"), tr("Performance"), tr("Optimize picks the settings that fit your {computer} and your upload. Preview "
              "while live and other ways to save your {computer2}'s work are here too.", computer=_computer(),
              computer2=_computer()) + (
              # (S3) Go Back a version, Windows installs only
              " " + tr("After an update, Settings → App → Updates has Go Back, to return to the version before.") if _on_windows() else ""),
-             _settings_tab("Performance"), settings="Performance"),
+             _settings_tab("Performance"), settings="Performance", work=_settings_page),
         Stop(tr("Settings"), tr("Going Live"), tr("Add each place you stream to, with its key or sign-in."),
-             _settings_tab("Going Live"), settings="Going Live"),
+             _settings_tab("Going Live"), settings="Going Live", work=_settings_page),
         Stop(tr("Settings"), tr("Canvas"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong {computer}.",
              computer=_computer()),
-             _settings_tab("Canvas"), settings="Canvas/Canvases"),
+             _settings_tab("Canvas"), settings="Canvas/Canvases", work=_settings_page),
         # The header's chip and menu
         Stop(tr("Menus"), tr("Gardens and paths"), tr("A garden is a whole setup: blooms, sounds and places. Keep one per show or "
              "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "
              "switch. Made a change you regret? Gardens > Restore Earlier Version puts back an earlier save."),
              _chip_or_menu(tr("Gardens"))),
-        Stop(tr("Menus"), tr("Tools"), tr("{where} Tools: Get Started and the Stream Doctor, then Chat, Phone & Guests, Brand Kit, Sound and Plugins, each with its own tools inside. "
-             "The Plugin store adds overlays like Alerts and Critter Catch: search it or browse by category, and click a "
-             "card to see everything about it. Brand Kit keeps your colors, fonts and "
-             "pictures so every overlay matches.", where=_menus_at())
-             # (user 2026-12-09, Instant Replay overhaul + Root's Save This Replay, PRs 1575/1576)
-             + " " + tr("From the store, Instant Replay plays your last seconds back with one hotkey, and Save This "
-                        "Replay keeps the moment in your Clips folder.")
-             # (P3) Tools > Sound > Loudness
-             + " " + tr("In Sound, Loudness shows how loud your stream sounds next to a Podcast or YouTube target, and what to turn up or down.")
-             # (tour refresh 2026-12-16) Tools > Twitch Extension, PR 1901
-             + " " + tr("Twitch Extension pairs SprigCast's Twitch extension with your channel.")
-             # (tour 0.6.x) Word Bloom, PRs 2109-2144
-             + " " + tr("In the store, Word Bloom is a word game your whole chat plays together."), _menu(tr("Tools")),
-             opens=_menu_button_list, path=("Tools",), ring=("Plugins", "Brand Kit")),
+        # (0.8 Tools menu, PRs 2265/2308/2401) four groups; what's in each said once, the rest at its own stop
+        Stop(tr("Menus"), tr("Tools"), tr("{where} Tools, in four groups. Set Up has Get Started and Garden Check, which holds the Stream Doctor. "
+             "Chat & Viewers has Chat, Sprouts and Twitch Extension. Then Phone & Guests. Look & Sound has Brand Kit, "
+             "with your colors, fonts, Seeds and Lights, then Sound, Voices and Plugins.", where=_menus_at())
+             + " " + tr("The Plugin Store adds overlays and games, like Alerts, Instant Replay, Word Bloom and Critter "
+                        "Catch: search it or browse, and click a card to see everything about it."), _menu(tr("Tools")),
+             opens=_menu_button_list, path=("Tools",), ring=("Plugins",)),
+        # (0.8) Sprouts, PRs 2220-2223/2308
+        Stop(tr("Menus"), tr("Sprouts"), tr("Sprouts make things happen by themselves. Each one has When, like a reward, a "
+             "!command, a gift or going live, and Do, its steps from top to bottom, like a flash, a sound, a bloom "
+             "switch, your lights or words in chat."), _menu(tr("Tools")),
+             opens=_menu_button_list, path=("Tools",), ring=("Sprouts",)),
+        # (0.8) Voices, PR 2401
+        Stop(tr("Menus"), tr("Voices"), tr("Voices is a voice changer for your mic. Voice Store has the ready-made "
+             "ones, Your Voices turns one on, and Make a Voice builds your own. Nothing runs until a voice is on."),
+             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Voices",)),
+        # (user 2026-12-25 "critters an intricate part of sprigcast") starters, partners and the critter games
+        Stop(tr("Menus"), tr("Critters"), tr("Critters are all through SprigCast. Each viewer picks a starter critter "
+             "with !starter or in your Twitch extension. It levels up as they chat and play, grows into new forms, "
+             "and joins them in every game.") + " " + tr("Add Critter Catch from the Plugin Store and chat catches "
+             "all 151. Then Tools → Plugins → Critter Catch shows the critter out now, every viewer's catches and the "
+             "critter guide. Chat Walkers, Pond Cast, Critter Bingo, Critter Memes and Critter Faces bring them into "
+             "more games."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Plugins"),
+             ring=("Plugin store…",)),
         # (user 2026-12-20 "the different areas of audio split, chat bot, timed messages and rewards")
-        Stop(tr("Menus"), tr("Rewards"), tr("{where} Tools → Chat has Rewards: your channel point rewards on Twitch and Kick, "
-             "made in SprigCast. Your rewards are on the left, in folders, and other apps' rewards are grayed. The one "
-             "you pick is set up in the middle: its name, cost, cooldown and the blooms it shows in. Viewers' card is "
-             "on the right, as you type. Plugins then pick a reward from a list.", where=_menus_at()),
+        Stop(tr("Menus"), tr("Rewards"), tr("{where} Tools → Chat → Rewards opens the Chat window on Rewards: your channel "
+             "point rewards on Twitch and Kick, made in SprigCast. Your rewards are listed in folders, and other apps' "
+             "rewards are grayed. The one "
+             "you pick is set up beside them: its name, cost, cooldown and the blooms it shows in, with viewers' card "
+             "as you type. Plugins then pick a reward from a list.", where=_menus_at()),
              _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Chat"), ring=("Rewards…",)),
         Stop(tr("Menus"), tr("Make a reward"), tr("Your turn. Press the green + at the top of the list to make a "
              "reward. Give it a name, like Hydrate, and a cost, pick the blooms it shows in, then press Apply. It's on "
@@ -655,14 +752,12 @@ def _stops() -> list[Stop]:
              can=_can_reward, plain=tr("Once you sign in to Twitch (Settings › Going Live › Destinations), or turn on Kick Rewards, the "
              "green + at the top of Rewards' list makes a reward: give it a name, like Hydrate, and a cost, pick the "
              "blooms it shows in, then press Apply. It's on your channel right away.")),
-        Stop(tr("Menus"), tr("Chat Bot"), tr("{where} Tools → Chat has Chat Bot, which runs on your {computer} with no account. "
-             "Bot Account signs in a second account to answer as. Commands is your list: each has its replies per place, "
-             "who can use it, its waits, and what it also does, like play a sound or switch blooms. Test Chat tries a "
-             "line without sending it, and Sap puts live numbers, like your rank, in a reply.", where=_menus_at(),
-             computer=_computer()) + " " + tr(
-             # (tour 0.6.x) games, hello, thank-yous, unfollows, PRs 1981/2027/2098/2099
-             "Points and Games let viewers earn points and spend them on roulette, slots and duels. Auto Mod stops spam "
-             "bots, and Unfollows tells you who left on Twitch, just for you."),
+        Stop(tr("Menus"), tr("Chat Bot"), tr("{where} Tools → Chat → Chat Bot opens the same Chat window, a list of pages on "
+             "its left. Start: Setup, with the bot account it answers as, and Messages, its hellos and thank-yous. "
+             "Chat Bot: Commands, Timed Actions and Sap, for live numbers like your rank in a reply. AI: your own AI's "
+             "replies, a chat summary and what it remembers. Viewers: Points & Games, Levels, Walk-Ons & Quotes and "
+             "Rewards. Safety: Auto Mod and Ignore & Unfollows.", where=_menus_at()) + " " + tr(
+             "The Chat Bot runs on your {computer} with no account.", computer=_computer()),
              _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Chat"), ring=("Chat Bot…",)),
         Stop(tr("Menus"), tr("Make a command"), tr("Your turn. Press the green + to add a command. Type its name, "
              "like !discord, and its reply, like Join us at discord.gg/yours, then press Apply. Under it you pick who can "
@@ -672,8 +767,8 @@ def _stops() -> list[Stop]:
              "like !discord, and its reply, then press Apply.")),
         Stop(tr("Menus"), tr("Timed messages"), tr("Chat Bot's Timed Actions tab sends messages while you're live, like "
              "a Discord link every 15 minutes. Each one picks its places and can wait until chat has said enough lines. "
-             "They pause on breaks if you like. The Bot Account tab also has First-Time Hello for new chatters and "
-             "Thank-Yous for follows, subs and raids."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Chat"),
+             "They pause on breaks if you like. Messages, at the top of the list, has the first-time hello for new "
+             "chatters and thank-yous for follows, subs and raids."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Chat"),
              ring=("Chat Bot…",)),
         Stop(tr("Menus"), tr("Add a timed message"), tr("Your turn. Press the green + beside Messages, type a line "
              "like Follow so you never miss a stream!, and press Enter. Tick the places it goes to. When They Send, "
@@ -688,12 +783,12 @@ def _stops() -> list[Stop]:
              # (Rowan 2026-12-09) ASIO (PR 1555), Windows only: an audio interface's own driver
              " " + tr("Musicians: your audio interface's ASIO inputs are in the mic list, for the lowest delay.")
              if _on_windows() else ""),
-             _tool_part("stack"), inside="sound/devices"),
+             _mic_rows, inside="sound/devices"),
         Stop(tr("Menus"), tr("App Split"), tr("Turn App Split on at the top. It has four channels, Music, SFX, TTS and "
              "Voice: the + on each puts an app in it, like Spotify in Music or Discord in Voice. Each channel picks "
              "Stream, Me or Both, and has a Stream slider and a Me slider for your headphones, linked or apart. Playing "
              "an instrument? Low Delay lets you hear it with almost no wait. No extra drivers needed."),
-             _tool_part("stack"), inside="sound/split"),
+             _split_top, inside="sound/split"),
         Stop(tr("Menus"), tr("Put an app in a channel"), tr("Your turn. Press the + on Music and pick an app that "
              "plays music, like Spotify or your browser. It's now in Music: pick Stream, Both or Me, and move the "
              "Me slider to set how loud you hear it."),
@@ -711,7 +806,8 @@ def _stops() -> list[Stop]:
 
 
 class _Shade(QWidget):
-    """The dimmed window with the spot cut out and ringed in green. Clicks go through it (try-it stops).
+    """The dimmed window with the spot cut out and ringed in green. On a try-it stop clicks go through it; on the
+    others only the lit spot takes clicks (Lichen, 0.7 build 4: a click on the dimmed window switched its tab).
 
     Drawn once per stop into a picture: the canvases under it repaint at their frame rate, and each repaint
     repaints this too, so that's one copy of the picture, not the shape worked out again (light PCs)."""
@@ -724,6 +820,19 @@ class _Shade(QWidget):
         self._picture: QPixmap | None = None
         self._made_for = None
         self.light = False  # a try-it stop: dimmed less
+
+    def take_clicks(self, holes: list[QRect]) -> None:
+        """A try-it stop (light): every click goes through. Otherwise the shade keeps them, but for `holes`."""
+        from PySide6.QtGui import QRegion
+
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, self.light)
+        if self.light:
+            self.clearMask()
+            return
+        region = QRegion(self.rect())
+        for hole in holes:
+            region = region.subtracted(QRegion(hole.adjusted(3, 3, -3, -3)))  # the green ring stays drawn
+        self.setMask(region)
 
     def _make(self) -> QPixmap:
         ratio = self.devicePixelRatioF()
@@ -961,6 +1070,7 @@ class Tour(QObject):
         self._full_rows: list[QRect | None] | None = None
         self._full_pictures: list[QPixmap] = []  # the menu pictures at their own size
         self._opens: Opens | None = None
+        self._watching = False  # the app's clicks looked at (drawn menus showing)
         self._settings = None
         self._tool = None  # the Tools window a stop is said inside (Stop.inside)
         self._check = QTimer(self)
@@ -1222,13 +1332,44 @@ class Tour(QObject):
                     pass
         self.host = self.shade = self.card = None
         self.opened = []
+        self._watch_clicks(False)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.MouseButtonPress and self.opened and isinstance(watched, QWidget):
+            # (Lichen, 0.7 build 4) a click anywhere but Pip's card (a real menu opening, a tab switch) takes the
+            # drawn menus away, so they never stay over something else
+            if watched is not self.shade and (self.card is None or (watched is not self.card
+                                                                  and not self.card.isAncestorOf(watched))):
+                QTimer.singleShot(0, self, self._drop_menus)
         if watched is self.host and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest, QEvent.Type.Move):
             QTimer.singleShot(0, self, self._place)
         elif watched is self.host and watched is self._tool and event.type() == QEvent.Type.Hide:
             QTimer.singleShot(0, self, self._tool_closed)  # closed by hand: the card comes back to the window
         return False
+
+    def _drop_menus(self) -> None:
+        if not self.opened:
+            return
+        self._watch_clicks(False)
+        for label in self.opened:
+            label.hide()
+            label.deleteLater()
+        self.opened, self._rows, self._opens = [], [], None
+        self._full_pictures = []
+        self._place()
+
+    def _watch_clicks(self, on: bool) -> None:
+        """Clicks anywhere are looked at only while drawn menus show (one filter, gone with them)."""
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is None or on == self._watching:
+            return
+        self._watching = on
+        if on:
+            app.installEventFilter(self)
+        else:
+            app.removeEventFilter(self)
 
     def _tool_closed(self) -> None:
         if self.at < 0 or self.host is None or self.host is not self._tool:
@@ -1244,6 +1385,7 @@ class Tour(QObject):
             label.deleteLater()
         self.opened, self._rows, self._opens = [], [], None
         self._menu_scale, self._full_rows, self._full_pictures = None, None, []
+        self._watch_clicks(False)
         if stop.opens is None or self.host is not self.window:
             return
         opens = None
@@ -1269,13 +1411,14 @@ class Tour(QObject):
             self.opened.append(label)
             self._rows.append(row)
         self._opens = opens
+        self._watch_clicks(True)
 
     def _place_menus(self) -> QRect | None:
         """Lay the menu pictures out as the real menus open: the first under its button, each next one beside
         the row that opens it, all inside the window. Returns the last menu's place (the one being shown)."""
         if not self.opened or self._opens is None:
             return None
-        button, area = self._opens.button, self.host.rect().adjusted(8, 8, -8, -8)
+        button, area = self._opens.button, self._room()
         if button is None:  # the Mac's menu bar is above the window: the menu hangs from the window's top left
             corner = QPoint(area.left() + 16, area.top() - 6)
         else:
@@ -1295,6 +1438,18 @@ class Tour(QObject):
             y = max(area.top(), min(y, area.bottom() - label.height()))
             label.move(x, y)
         return self.opened[-1].geometry()
+
+    def _room(self) -> QRect:
+        """Where menu pictures can go: the window, but only the part on its screen (Lichen, 0.7 build 4: a
+        maximised window ran under the panel at the bottom and the Tools menu's last row was cut)."""
+        area = self.host.rect()
+        screen = self.host.screen()
+        if screen is not None:
+            seen = screen.availableGeometry()
+            on_screen = QRect(self.host.mapFromGlobal(seen.topLeft()), seen.size())
+            if on_screen.intersects(area):
+                area = area.intersected(on_screen)
+        return area.adjusted(8, 8, -8, -8)
 
     def _fit_menus(self, area: QRect, start: int) -> None:
         """(Lichen, 0.7 test build 3 at 1085 x 675: the Plugin Sprig list ran off the bottom and Pip's card sat on
@@ -1387,6 +1542,8 @@ class Tour(QObject):
             self.shade.more = [button] if button is not None else []
             for part in [*self.shade.more, *(label.geometry().adjusted(-PAD, -PAD, PAD, PAD) for label in self.opened)]:
                 spot = spot.united(part)
+        # the lit part (and the button a shown menu opens from) still takes clicks; a menu's picture doesn't
+        self.shade.take_clicks([] if self.opened else [h for h in (self.shade.hole, *self.shade.more) if h is not None])
         self.card.fit()
         w, h = self.card.width(), self.card.height()
         outside = self._outside(w, h)
@@ -1456,10 +1613,12 @@ class Tour(QObject):
 
     def _outside(self, w: int, h: int) -> QPoint | None:
         """(user 2026-12-20 "pip is blocking") where the card goes outside a Tools window, on screen: right of
-        it, else left, below, above. None: the main window or Settings (big: the card is placed inside, clear
-        of the spot), or no room round it on this screen."""
-        if self.host is None or self.host is self.window or self.host is self._settings:
+        it, else left, below, above. None: the main window, Settings with no clear room beside it (the card is
+        then placed inside, clear of the spot and the page), or no room round it on this screen."""
+        if self.host is None or self.host is self.window:
             return None
+        # (Lichen, 0.7 build 4) Settings too, when the screen has clear room beside it; else inside, off its page
+        clean_only = self.host is self._settings
         screen = self.host.screen()
         if screen is None:
             return None
@@ -1478,6 +1637,8 @@ class Tour(QObject):
                 spot.moveLeft(max(room.left(), min(spot.left(), room.right() - w)))
             if room.contains(spot) and not spot.intersects(box):
                 return spot.topLeft()
+        if clean_only:
+            return None
         # no clear room (a small screen): at a screen edge, off the lit spot, over as little of the window as can be
         lit = self.shade.hole if self.shade is not None else None
         lit = QRect(self.host.mapToGlobal(lit.topLeft()), lit.size()) if lit is not None else QRect()

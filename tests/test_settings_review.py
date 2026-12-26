@@ -127,7 +127,7 @@ def test_hotkeys_open_in_settings_and_plugins_in_their_own_window(window, monkey
     groups = [plain_words(a.text()) for a in tools.actions() if a.property(GROUP)]
     assert groups == ["Set Up", "Chat & Viewers", "Phone & Guests", "Look & Sound"]
     rows = [plain_words(a.text()) for a in tools.actions() if not a.property(GROUP)]
-    assert rows == ["Get Started", "Stream Doctor", "Chat", "Sprouts", "Twitch Extension", "Phone & Guests", "Brand Kit",
+    assert rows == ["Get Started", "Garden Check", "Chat", "Sprouts", "Twitch Extension", "Phone & Guests", "Brand Kit",
                     "Sound", "Voices", "Plugins"]  # (0.8) Sprouts beside Chat, Voices after Sound
     assert "Plugin Store…" in [a.text() for a in window._plugins_menu.actions()]
 
@@ -135,7 +135,7 @@ def test_hotkeys_open_in_settings_and_plugins_in_their_own_window(window, monkey
 def test_the_command_search_still_finds_every_tool(window):
     """What moved into a group (or into Settings) is still found by its own name."""
     titles = [c.title for c in window._palette_commands()]
-    for name in ("Get Started", "Stream Doctor", "Settings: Hotkeys", "Plugin Store", "Seeds", "Brand Kit", "Rewards", "Chat Bot",
+    for name in ("Get Started", "Garden Check", "Settings: Hotkeys", "Plugin Store", "Seeds", "Brand Kit", "Rewards", "Chat Bot",
                  "Your Phones", "Add a Phone", "Guest Link", "Twitch Extension", "AI", "App Split",
                  "Loudness Meter", "Lights", "Check for updates"):
         assert name in titles, name

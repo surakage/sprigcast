@@ -38,6 +38,7 @@ log = logging.getLogger(__name__)
 LINK_RESETS_TO_PYTHON = 2  # outputs made again this often while a recording is linked: its link is given up
 LINK_RESET_WINDOW_S = 60.0  # ...within this long of each other (a stall is retried every ~10 s)
 
+REST_AFTER_S = 60.0  # a sleeping source's picture stays on the card this long, so quick switches cost nothing
 STILL_AFTER_S = 1.0  # a source that sent nothing for this long is treated as a still picture (kept for rebuilds)
 CLEAR_DOT = np.zeros((1, 1, 4), np.uint8)
 STATS_EVERY_S = 1.0
@@ -276,6 +277,7 @@ class NativeCanvases:
         self._wipe_maps: set[str] = set()
         self._signature = None
         self._last_upload: dict[str, float] = {}
+        self._resting: set[str] = set()  # asleep with their picture kept (rest)
         self._media: dict[str, object] = {}  # source id -> the engine's player its pictures come straight from
         self._media_sizes: dict[str, tuple[int, int]] = {}  # those laid out at another size than the player's
         self._item_holds: dict[str, tuple[object, str]] = {}  # item key -> (which freeze, its still copy's id)
@@ -512,9 +514,26 @@ class NativeCanvases:
         if self._last_upload.pop(source_id, None) is not None:
             self._guard("forget", self.engine.forget, source_id)
 
+    def rest(self, source_id: str) -> None:
+        """A source put to sleep that comes back with the picture it had (Source.keeps_picture): the engine keeps a
+        small packed copy and lets go of the rest, the card's picture after REST_AFTER_S. Before, every plugin that
+        had been on screen kept about two whole pictures of memory until SprigCast closed (Hemlock, 2026-12-25:
+        about 180 MB with 47 plugins)."""
+        if self.failed or source_id in self._media or not (source_id in self._last_upload or source_id in self._arts):
+            return
+        self._resting.add(source_id)
+        self._guard("rest", self.engine.rest, source_id, REST_AFTER_S)
+
+    def shown_again(self, source_id: str) -> None:
+        if source_id in self._resting:
+            self._resting.discard(source_id)
+            if not self.failed:
+                self._guard("rest", self.engine.shown_again, source_id)
+
     def forget_gone(self, source_ids) -> None:
         for gone in (set(self._last_upload) | set(self._media) | set(self._arts)) - set(source_ids):
             self._last_upload.pop(gone, None)
+            self._resting.discard(gone)
             had = self._media.pop(gone, None)
             self._media_sizes.pop(gone, None)  # (the engine drops it with the source)
             if isinstance(had, sprigcore.CaptureTarget) or (isinstance(had, str) and hasattr(had, "link")):

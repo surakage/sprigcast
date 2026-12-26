@@ -26,7 +26,7 @@ from pathlib import Path
 
 log = logging.getLogger("sprigcast.native")
 
-INTERFACE_VERSION = 57  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
+INTERFACE_VERSION = 58  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
 PUSH_OFF, PUSH_TALK, PUSH_MUTE = 0, 1, 2  # sc_mixer_push_set modes
 DLL_NAME = "sprigcore.dll"
 
@@ -474,6 +474,7 @@ def _lib():
         "sc_engine_canvas_show": (c_int, [vp, c_int, ctypes.c_uint64]),
         "sc_engine_source_upload": (c_int, [vp, ctypes.c_uint64, vp, ctypes.POINTER(Upload), c_int]),
         "sc_engine_source_forget": (c_int, [vp, ctypes.c_uint64]),
+        "sc_engine_source_rest": (c_int, [vp, ctypes.c_uint64, ctypes.c_double]),
         "sc_engine_source_hold": (c_int, [vp, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64]),
         "sc_engine_source_draws": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int]),
         "sc_engine_source_draws_faces": (c_int, [vp, ctypes.c_uint64, c_int, c_int, ctypes.POINTER(Item), c_int,
@@ -1355,6 +1356,15 @@ class Engine:
 
     def forget(self, source_id: str) -> None:
         _check(_need().sc_engine_source_forget(self.handle, key(source_id)))
+
+    def rest(self, source_id: str, after_s: float) -> None:
+        """Nothing shows this source, and it comes back with the picture it had: the engine's spare copies of its
+        pictures go now, and after ``after_s`` seconds its picture leaves the card, kept packed."""
+        _check(_need().sc_engine_source_rest(self.handle, key(source_id), max(0.0, float(after_s))))
+
+    def shown_again(self, source_id: str) -> None:
+        """A source that rested (:meth:`rest`) is shown again: its picture is back from the next frame on."""
+        _check(_need().sc_engine_source_rest(self.handle, key(source_id), -1.0))
 
     def hold(self, held_id: str, source: str | None = None, scene: str | None = None) -> None:
         """As :meth:`Device.hold`, made by the frame thread on its next frame that has a picture to copy (and

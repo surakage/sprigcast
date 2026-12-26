@@ -128,6 +128,11 @@ class FakeNative:
         self.attached = {}
         self.lost = 0
 
+    def rest(self, source_id):
+        pass
+
+    shown_again = rest
+
     def upload(self, source_id, frame, order, size):
         self.uploads.append(source_id)
         self.upload_sizes = {**getattr(self, "upload_sizes", {}), source_id: size}
