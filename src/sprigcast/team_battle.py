@@ -249,6 +249,7 @@ class Battles:
         self.line: list[Asked] = []
         self.battle: Battle | None = None
         self.seen: dict[str, tuple[str, str]] = {}  # name, lower case -> (key, name) of who chatted
+        self.places: dict[str, str] = {}  # key -> where their answers go (chat_bot.reply_place: "youtube@<video>"...)
 
     def clear(self) -> None:
         self.asked.clear()
@@ -260,10 +261,24 @@ class Battles:
             return True
         return any(viewer in (w.a, w.b) for w in self.line)
 
-    def heard(self, key: str, name: str) -> None:
+    def heard(self, key: str, name: str, place: str = "") -> None:
+        """Somebody chatted: they can be challenged by name. place: where answers to them go ("" keeps the last)."""
+        self.seen.pop(name.lower(), None)
         self.seen[name.lower()] = (key, name)
-        if len(self.seen) > 4000:  # (a long stream's chatters: the oldest go)
-            self.seen.pop(next(iter(self.seen)))
+        if place:
+            self.places.pop(key, None)
+            self.places[key] = place
+        for kept in (self.seen, self.places):
+            if len(kept) > 4000:  # (a long stream's chatters: the longest quiet go)
+                kept.pop(next(iter(kept)))
+
+    def party(self, key: str) -> tuple[str, ...]:
+        """Who a line about this viewer concerns: them, and whoever they're challenging, waiting or fighting with."""
+        out = [key]
+        for pair in [*self.asked.values(), *self.line, *([self.battle] if self.battle else [])]:
+            if key in (pair.a, pair.b):
+                out += [pair.a, pair.b]
+        return tuple(dict.fromkeys(out))
 
     def challenge(self, a: str, a_name: str, wanted: str, now: float, accept_s: float = ACCEPT_S) -> str:
         found = self.seen.get(wanted.strip().lstrip("@").lower())
@@ -314,13 +329,13 @@ class Battles:
             return ""
         return pick(self.battle, viewer, int(text.strip()), now)
 
-    def tick(self, now: float, rnd, points: int = 0) -> list[str]:
-        """Play on to now; what chat should hear."""
-        said: list[str] = []
+    def tick(self, now: float, rnd, points: int = 0) -> list[tuple[str, tuple[str, ...]]]:
+        """Play on to now; what chat should hear, each line with the viewers it's for (their chats get it)."""
+        said: list[tuple[str, tuple[str, ...]]] = []
         for b, asked in list(self.asked.items()):
             if now > asked.until:
                 del self.asked[b]
-                said.append(NOT_TAKEN.format(a=asked.names[asked.a], b=asked.names[b]))
+                said.append((NOT_TAKEN.format(a=asked.names[asked.a], b=asked.names[b]), (asked.a, b)))
         battle = self.battle
         if battle is not None:
             for what, who in tick(battle, now, rnd):
@@ -333,13 +348,14 @@ class Battles:
                         line += WON_XP.format(critter=critter, xp=got["xp"])
                     if got.get("points"):
                         line += WON_POINTS.format(w=battle.names[who], points=got["points"])
-                    said.append(line)
+                    said.append((line, (battle.a, battle.b)))
                 elif what == "closed":
                     self.battle = None
         while self.battle is None and self.line:
-            line = self._begin(self.line.pop(0), now)
+            nxt = self.line.pop(0)
+            line = self._begin(nxt, now)
             if line:
-                said.append(line)
+                said.append((line, (nxt.a, nxt.b)))
         return said
 
 

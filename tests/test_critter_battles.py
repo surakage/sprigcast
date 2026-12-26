@@ -57,7 +57,7 @@ def _play(battles, now: float, rnd, until: float = 400.0) -> tuple[float, list[s
     t = now
     while battles.battle is not None and t < now + until:
         t += 0.1
-        said += battles.tick(t, rnd, 50)
+        said += [line for line, _viewers in battles.tick(t, rnd, 50)]
     return t - now, said
 
 
@@ -65,13 +65,17 @@ def test_a_challenge_is_accepted_and_three_a_side_fight_it_out(cb):
     from sprigcast import critter_items, partners, team_battle
 
     battles = team_battle.Battles()
-    say = []
-    cb.heard(battles, B, "NightOwlNia", "hi all", 0.0, {}, say.append)
-    assert "hasn't chatted" in cb.heard(battles, A, "MossyMaple", "!battle @Nobody", 1.0, {}, say.append)
-    assert "challenges you" in cb.heard(battles, A, "MossyMaple", "!battle @nightowlnia", 1.0, {}, say.append)
-    assert cb.heard(battles, "twitch:3", "Fern", "!accept", 2.0, {}, say.append) == ""  # (nobody asked Fern)
-    assert "Critter Battle: MossyMaple vs NightOwlNia" in cb.heard(battles, B, "NightOwlNia", "!accept", 3.0, {},
-                                                                     say.append)
+    said = []
+
+    def say(line, viewers=()):
+        said.append((line, viewers))
+
+    cb.heard(battles, B, "NightOwlNia", "hi all", 0.0, {}, say)
+    assert "hasn't chatted" in cb.heard(battles, A, "MossyMaple", "!battle @Nobody", 1.0, {}, say)
+    assert "challenges you" in cb.heard(battles, A, "MossyMaple", "!battle @nightowlnia", 1.0, {}, say)
+    assert said[-1][1] == (A, B)  # (the one challenged hears it too)
+    assert cb.heard(battles, "twitch:3", "Fern", "!accept", 2.0, {}, say) == ""  # (nobody asked Fern)
+    assert "Critter Battle: MossyMaple vs NightOwlNia" in cb.heard(battles, B, "NightOwlNia", "!accept", 3.0, {}, say)
     battle = battles.battle
     before = {v: dict(partners.PARTNERS.viewers[v]["own"]) for v in (A, B)}
     assert [len(battle.teams[v]) for v in (A, B)] == [3, 3]
@@ -102,7 +106,8 @@ def test_no_team_no_answer_and_a_challenge_runs_out(cb):
     battles.heard(B, "NightOwlNia")
     assert "challenges you" in battles.challenge(A, "MossyMaple", "@NightOwlNia", 0.0, accept_s=30)
     assert battles.tick(10.0, random.Random(1)) == []
-    assert "didn't accept" in battles.tick(31.0, random.Random(1))[0]
+    line, viewers = battles.tick(31.0, random.Random(1))[0]
+    assert "didn't accept" in line and viewers == (A, B)
     assert battles.accept(B, 32.0) == "" and battles.battle is None
     assert "Moplet" in battles.challenge(B, "NightOwlNia", "", 33.0)  # !battle alone: your team and how it is
 
@@ -195,3 +200,46 @@ def test_the_picture_opens_out_of_a_swirl_and_the_place_is_drawn_once(cb):
     first, later = cb.draw(battle, 3.0), cb.draw(battle, 3.5)
     assert first.items()[0][0] == later.items()[0][0]  # the place: one kept picture
     assert cb.lines_at(battle, 0.5)[0] == "A vs B!"
+
+
+def test_a_battle_typed_as_it_opens_counts_and_who_chatted_while_hidden_is_known(cb, monkeypatch):
+    """(Alder, 24/7 test 12-26) the first line after it's shown again was skipped, and viewers who only chatted while
+    it was hidden "hadn't chatted yet"."""
+    from sprigcast import team_battle
+
+    clock = [100.0]
+    monkeypatch.setattr(cb.time, "monotonic", lambda: clock[0])
+    plugin_hooks.output_changed("stream", 1.0)
+    source = create_source("critter_battles", "b", {})
+    source.video_frame()
+    source.sleep()
+    clock[0] = 101.0  # (the chat feed reads the same clock)
+    FEED.push(ChatMessage("twitch", "NightOwlNia", "hi while it's hidden", user_id="2"))  # (nobody reads it now)
+    clock[0] = 102.0
+    source.wake()
+    clock[0] = 102.1
+    FEED.push(ChatMessage("twitch", "MossyMaple", "!battle @NightOwlNia", user_id="1"))  # (right as it opens)
+    clock[0] = 103.0
+    source.video_frame()
+    assert cb.said and "challenges you" in cb.said[-1]
+    assert team_battle.BATTLES.asked
+    team_battle.BATTLES.clear()
+
+
+def test_answers_go_to_each_viewers_own_chat(cb, monkeypatch):
+    from sprigcast import chat_bot, team_battle
+
+    sent = []
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), **_: sent.append((text, places)))
+    monkeypatch.setattr(cb, "live_for_viewers", lambda: object())
+    battles = team_battle.Battles()
+    battles.heard("youtube:UCa", "Rillfan", "youtube@vid1")
+    battles.heard(B, "NightOwlNia", "twitch")
+    assert cb.places_of(battles, ("youtube:UCa", B)) == ("youtube@vid1", "twitch")
+    assert cb.places_of(battles, ("test:a",)) == ()
+    cb._say({}, "hello", ("youtube@vid1",))
+    assert sent == [("hello", ("youtube@vid1",))]
+    cb._say({}, "plain", ("twitch",))  # (Twitch alone: the plugins' usual way)
+    assert cb.said[-1] == "plain" and len(sent) == 1
+    cb._say({"chat_replies": False}, "quiet", ("youtube@vid1",))
+    assert len(sent) == 1
