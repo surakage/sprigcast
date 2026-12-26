@@ -645,18 +645,20 @@ class _HealSheetState extends State<HealSheet> with UsesItems {
 
 /// The Basket the next throw takes, on On Stream: whatever kinds the streamer has.
 class BasketPicks extends StatelessWidget {
-  const BasketPicks({super.key, required this.state, required this.picked, required this.onPick});
+  const BasketPicks({super.key, required this.state, required this.picked, required this.onPick, this.tight});
   final ViewerState state;
   final String? picked;
   final ValueChanged<String> onPick;
 
+  /// One low line of chips; null: on small phones.
+  final bool? tight;
+
   @override
   Widget build(BuildContext context) {
-    final tight = small(context);
-    final kinds = [
-      for (final i in critterGuide.items)
-        if (i.basket) i,
-    ];
+    final tight = this.tight ?? small(context), roomy = MediaQuery.sizeOf(context).height >= 1100;
+    final all = critterGuide.items.where((i) => i.basket);
+    // what they can throw first: more kinds than fit slide, and theirs could be the last
+    final kinds = [...all.where((i) => state.have(i) > 0), ...all.where((i) => state.have(i) == 0)];
     Widget chip(Item i) {
       final n = state.have(i), on = i.id == picked;
       return Semantics(
@@ -687,9 +689,9 @@ class BasketPicks extends StatelessWidget {
                     )
                   : Column(
                       children: [
-                        ItemArt(i, 40, faded: n == 0),
+                        ItemArt(i, roomy ? 58 : 40, faded: n == 0),
                         const SizedBox(height: 2),
-                        OneLine(i.name, least: 0.8, style: quietWords(13)),
+                        Text(i.name, textAlign: TextAlign.center, style: quietWords(13)),
                         Text('× $n', style: strongWords(14).copyWith(color: n == 0 ? Canopy.muted : null)),
                       ],
                     ),
@@ -703,12 +705,22 @@ class BasketPicks extends StatelessWidget {
       builder: (context, box) {
         // three fill the row; more kinds than fit slide
         final wide = (box.maxWidth - 20) / 3;
+        Widget line(Iterable<Item> some) => IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (n, i) in some.indexed) ...[if (n > 0) const SizedBox(width: 10), Expanded(child: chip(i))],
+            ],
+          ),
+        );
         return kinds.length <= 3
-            ? Row(
+            ? line(kinds)
+            : roomy
+            ? Column(
                 children: [
-                  for (final (n, i) in kinds.indexed) ...[
-                    if (n > 0) const SizedBox(width: 10),
-                    Expanded(child: chip(i)),
+                  for (var n = 0; n < kinds.length; n += 3) ...[
+                    if (n > 0) const SizedBox(height: 10),
+                    line(kinds.skip(n).take(3)),
                   ],
                 ],
               )
@@ -718,7 +730,10 @@ class BasketPicks extends StatelessWidget {
                   children: [
                     for (final (n, i) in kinds.indexed) ...[
                       if (n > 0) const SizedBox(width: 10),
-                      SizedBox(width: wide * 0.92, child: chip(i)),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(minWidth: wide * 0.92),
+                        child: chip(i),
+                      ),
                     ],
                   ],
                 ),
