@@ -8,7 +8,7 @@ cbuffer Draw : register(b0) {
     float4 corners[4];     // x, y (canvas pixels), u, v: top-left, top-right, bottom-left, bottom-right
     float4 canvas_quad;    // canvas_size.xy, quad_size.zw
     float4 p0;             // opacity, premul, planar, swizzle
-    float4 yuv4;           // Kr, Kb, full range
+    float4 yuv4;           // Kr, Kb, full range, fine (drawn bigger than its picture)
     float4 plane_scroll;   // plane_size.xy, scroll.zw
     float4 p1;             // wrap, sharpen, key_mode, similarity
     float4 key4;           // key_color.xyz, smoothness
@@ -46,6 +46,7 @@ SamplerState clamp_s : register(s1);   // looks and shape pictures
 #define opacity p0.x
 #define premul (p0.y > 0.5)
 #define planar ((int)p0.z)
+#define fine (yuv4.w > 0.5)
 #define swizzle ((int)p0.w)
 #define plane_size plane_scroll.xy
 #define scroll plane_scroll.zw
@@ -118,8 +119,7 @@ float2 tex_size() {
     return float2(w, h);
 }
 
-float4 sample_tex(float2 st) {
-    float4 c = tex.Sample(wrap_s, st);
+float4 in_order(float4 c) {
     if (swizzle == 1) return c.bgra;
     if (swizzle == 2) return float4(c.rgb, 1.0);
     if (swizzle == 3) return float4(c.bgr, 1.0);
@@ -253,16 +253,39 @@ float shape_distance(float2 l) {
     return d;
 }
 
-float4 src(float2 st) {
+// shader_gl.h fine_at: a Catmull-Rom curve in five smooth samples, for a picture made bigger.
+float4 fine_at(float2 at, float2 most) {
+    float2 ts = tex_size();
+    float2 mid = floor(at - 0.5) + 0.5;
+    float2 f = at - mid;
+    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    float2 w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = w1 + w2;
+    float2 a = clamp(mid - 1.0, float2(0.5, 0.5), most - 0.5) / ts;
+    float2 b = clamp(mid + w2 / w12, float2(0.5, 0.5), most - 0.5) / ts;
+    float2 d = clamp(mid + 2.0, float2(0.5, 0.5), most - 0.5) / ts;
+    float4 c = tex.SampleLevel(clamp_s, b, 0) * (w12.x * w12.y)
+           + tex.SampleLevel(clamp_s, float2(b.x, a.y), 0) * (w12.x * w0.y)
+           + tex.SampleLevel(clamp_s, float2(b.x, d.y), 0) * (w12.x * w3.y)
+           + tex.SampleLevel(clamp_s, float2(a.x, b.y), 0) * (w0.x * w12.y)
+           + tex.SampleLevel(clamp_s, float2(d.x, b.y), 0) * (w3.x * w12.y);
+    return c / (w12.x * w12.y + w12.x * (w0.y + w3.y) + w12.y * (w0.x + w3.x));
+}
+
+float4 pick(float2 st, bool sharp) {
     if (planar == 0) {
-        return sample_tex(st);
+        if (!sharp) return in_order(tex.Sample(wrap_s, st));
+        float4 c = in_order(saturate(fine_at(st * tex_size(), tex_size())));
+        return premul ? float4(min(c.rgb, c.aaa), c.a) : c;
     }
     float2 ts = tex_size();
     float2 lp = plane_size;
     float2 cp = lp * 0.5;
     float2 p = clamp(st * lp, float2(0.5, 0.5), lp - 0.5);
     float2 q = clamp(st * cp, float2(0.5, 0.5), cp - 0.5);
-    float y = tex.Sample(wrap_s, p / ts).r;
+    float y = sharp ? saturate(fine_at(p, lp).r) : tex.Sample(wrap_s, p / ts).r;
     float u = tex.Sample(wrap_s, float2(q.x, lp.y + q.y) / ts).r;
     float v = tex.Sample(wrap_s, float2(cp.x + q.x, lp.y + q.y) / ts).r;
     float a = planar == 2 ? tex.Sample(wrap_s, float2(p.x, lp.y + cp.y + p.y) / ts).r : 1.0;
@@ -280,6 +303,8 @@ float4 src(float2 st) {
     float g = (y - kr * r - kb * b) / (1.0 - kr - kb);
     return float4(saturate(float3(r, g, b)), a);
 }
+
+float4 src(float2 st) { return pick(st, false); }
 
 float4 blurred(float2 st, float2 r) {
     float4 acc = float4(0.0, 0.0, 0.0, 0.0);
@@ -431,7 +456,7 @@ float4 ps_main(VOut i) : SV_Target {
             c = blurred(st, r);
         }
     } else {
-        c = src(st);
+        c = pick(st, fine && !wrap);
     }
     if (share > 0.0 && share < 1.0) {  // the area's soft edge: part plain, part blurred
         float4 plain = src(plain_st);

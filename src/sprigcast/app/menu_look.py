@@ -280,8 +280,18 @@ class V1Menu(QMenu):
         base = style[:-len(COMPACT_STYLE)] if style.endswith(COMPACT_STYLE) else style  # a menu's own style kept
         if style != base:
             self.setStyleSheet(base)  # measured at the usual spacing first
-        if self.sizeHint().height() > room:
+        if self.sizeHint().height() > room or self._in_columns():
             self.setStyleSheet(base + COMPACT_STYLE)
+
+    def _in_columns(self) -> bool:
+        """(Lichen b4) too tall for the screen, Qt lays a menu out in two columns, and its sizeHint is then short
+        enough: Remove sat alone in a second column on Ubuntu at 1280x800. A row to the right of the first says so."""
+        self.ensurePolished()
+        shown = [a for a in self.actions() if a.isVisible()]
+        if len(shown) < 2:
+            return False
+        left = self.actionGeometry(shown[0]).x()
+        return any(self.actionGeometry(a).x() > left + 4 for a in shown[1:])
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         """A grayed-out DIM row still answers a click: the menus close, then its data() runs (it signs you in)."""
@@ -334,7 +344,12 @@ class V1Menu(QMenu):
         if anchor is None or not anchor.isVisible():
             return
         corner = anchor.mapToGlobal(QPoint(anchor.width(), anchor.height()))
-        self.move(corner.x() - self.width(), corner.y() + 8)
+        x = corner.x() - self.width()
+        screen = anchor.screen()
+        if screen is not None:  # (Lichen b4) a menu wider than the room left of its + opened off the screen's left edge
+            room = screen.availableGeometry()
+            x = max(room.left(), min(x, room.right() - self.width() + 1))
+        self.move(x, corner.y() + 8)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         """Grown after it showed (rows filled or re-measured late): kept inside the screen's right edge, as on show

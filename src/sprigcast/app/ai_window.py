@@ -313,6 +313,8 @@ class AIWindow(CardDialog):
         mark.setFixedSize(24, 24)
         mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
         words = QLabel()
+        words.setWordWrap(True)  # (Lichen b4) whole on two lines, never cut by the button beside it
+        words.setMinimumWidth(1)
         words.setStyleSheet(f"QLabel {{ {NOTE_CSS} color: {theme.TEXT_BRIGHT}; }}"
                             f" QLabel:disabled {{ color: {theme.LABEL}; }}")
         row.addWidget(mark)

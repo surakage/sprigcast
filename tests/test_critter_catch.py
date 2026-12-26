@@ -1523,3 +1523,31 @@ def test_a_film_is_kept_at_the_size_it_is_drawn(cc, monkeypatch):
         assert sx <= x and sy <= y and sx + small.width() / 0.5 >= x + big.width()
         assert sy + small.height() / 0.5 >= y + big.height() and x - sx < 8 and y - sy < 8
     critter_stage.rest(0)
+
+
+def test_a_falling_basket_fades_in_at_the_top_never_cut_off(cc):
+    """(Thyme 2026-12-26, checking every Test frame by frame: the Woven Basket starts above the stage and showed cut
+    at the top of its box.) While it comes down, the top edge of the stage is clear and it fades in below."""
+    import time
+
+    import numpy as np
+
+    from sprigcast import critter_stage
+
+    critter = next(c for c in cc.village() if c.art == "moplet")
+    card = ("moplet", False, f"A wild {critter.name}", "Common", critter.rarity, 0.6, True)
+    settings = dict(cc.CritterCatchSource.defaults)
+    film = critter_stage.film("basket-jar", shrink=critter_stage.shrink_for(cc.BASKET_UNIT))
+    until = time.monotonic() + 30
+    while film is not None and not film.done and time.monotonic() < until:
+        time.sleep(0.02)
+    for at in (0.05, 0.15, 0.25):
+        pose = cc._pose(card, ("throw", at, "jar", "caught", "Fern"), "card", 3.0)
+        assert pose.sky
+        image = cc.paint(card, settings, 1.0, ("throw", at, "jar", "caught", "Fern"), 3.0)
+        alpha = np.asarray(painted.Frame()(image))[..., 3]
+        assert alpha[0].max() <= 8  # all but nothing on the top edge
+        if at == 0.15:
+            assert alpha[int(cc.SKY_FADE) + 4].any()  # ...and the Basket is there below it
+    assert not cc._pose(card, ("throw", cc.FALL_S + 0.1, "jar", "caught", "Fern"), "card", 3.0).sky
+    critter_stage.rest(0)
