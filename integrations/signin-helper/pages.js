@@ -417,10 +417,11 @@ and <strong>Sign Out</strong> in the app deletes it.</p>
 place and user ID (for example <code>kick:678</code>), only for streamers who turned on sharing with the app: your
 display name, your caught critters and partner, your points and level, your items, and your last few actions until the
 streamer's SprigCast takes them (answers are kept 5 minutes). The same data lives in that streamer's SprigCast on their
-PC. A channel's data is deleted when its SprigCast sends nothing for 30 days, and YouTube and Kick viewers' data is
-deleted when the streamer turns sharing off. <strong>Delete My Data</strong> in the app deletes yours from a streamer's
-channel helper at once, keeps it from being stored there again until you play there again, and asks that streamer's
-SprigCast to delete its copy. Nothing about you is logged, sold or shared with anyone else.</p>
+computer. A channel's data is deleted when its SprigCast sends nothing for 30 days. YouTube and Kick viewers' data is
+deleted when the streamer turns sharing off; Twitch viewers' data stays while the streamer's Twitch extension is in
+use, because the extension uses the same store. <strong>Delete My Data</strong> in the app deletes yours from a streamer's
+channel helper at once, and nothing new is stored there unless you play in that channel again; it also asks that
+streamer's SprigCast to delete its copy. Nothing about you is logged or sold, and it is shared with no one except that streamer's SprigCast.</p>
 
 <h2>Other things SprigCast sends</h2>
 <ul>
