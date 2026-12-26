@@ -257,7 +257,7 @@ class _CameraTabState extends State<CameraTab> {
             ?widget.modes,
             SizedBox(height: small(context) ? 6 : 14),
             _controls(s, sending),
-            SizedBox(height: small(context) ? 6 : 12),
+            SizedBox(height: small(context) ? 8 : 12),
             Text(
               _said(s, sending, time),
               key: const Key('shareNote'),
