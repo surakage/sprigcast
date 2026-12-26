@@ -312,3 +312,28 @@ test("a phone's starter pick carries its name, and sharing off drops only YouTub
   assert.deepEqual(await room.state.storage.get("picks"), []);
   assert.deepEqual(await room.state.storage.get("acts"), []);
 });
+
+test("Delete My Data drops the viewer's rows here, keeps new ones out until they play again, and tells SprigCast", async () => {
+  const { env, room, pc } = await sharing();
+  const token = await pass("kick:5", "kicker");
+  await post(room, pc, "/v1/points", { viewers: { 7: [1, 1, 1], "kick:5": [2, 1, 1] } });
+  await post(room, pc, "/v1/journals", { keepers: { "kick:5": { name: "kicker", v: "AQ", g: "" } } });
+  await room.state.storage.put({ "partner:kick:5": { num: 4 }, "partner:7": { num: 1 } });
+  const socket = await phone(env, room, token);
+  assert.equal((await call(env, "/v1/me?channel=42", { method: "DELETE" })).status, 401);
+  const done = await call(env, "/v1/me?channel=42", { method: "DELETE", token });
+  assert.equal(done.status, 200);
+  assert.equal(socket.closed.code, 4410);
+  assert.equal((await room.state.storage.get("points"))["kick:5"], undefined);
+  assert.ok((await room.state.storage.get("points"))["7"]);
+  assert.equal((await room.state.storage.get("keepers"))["kick:5"], undefined);
+  assert.equal(await room.state.storage.get("partner:kick:5"), undefined);
+  assert.ok(await room.state.storage.get("partner:7"));
+  const acts = await room.state.storage.get("acts");
+  assert.deepEqual([acts.at(-1).user, acts.at(-1).kind], ["kick:5", "forget"]);
+  await post(room, pc, "/v1/points", { viewers: { "kick:5": [2, 1, 1] } });  // SprigCast sent them before it heard
+  assert.equal((await room.state.storage.get("points"))["kick:5"], undefined);
+  await call(env, "/v1/act?channel=42", { method: "POST", token, body: { kind: "catch" } });  // they play again
+  await post(room, pc, "/v1/points", { viewers: { "kick:5": [2, 1, 1] } });
+  assert.ok((await room.state.storage.get("points"))["kick:5"]);
+});
