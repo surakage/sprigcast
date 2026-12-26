@@ -421,7 +421,9 @@ computer. A channel's data is deleted when its SprigCast sends nothing for 30 da
 deleted when the streamer turns sharing off; Twitch viewers' data stays while the streamer's Twitch extension is in
 use, because the extension uses the same store. <strong>Delete My Data</strong> in the app deletes yours from a streamer's
 channel helper at once, and nothing new is stored there unless you play in that channel again; it also asks that
-streamer's SprigCast to delete its copy. Nothing about you is logged or sold, and it is shared with no one except that streamer's SprigCast.</p>
+streamer's SprigCast to delete its copy (your points, level, partner, critters, items and game records). The
+streamer's own moderation records, such as bans, warnings and their Ignore List, stay with the streamer, and chat
+messages you sent stay on Twitch, YouTube or Kick under those services' own rules. Nothing about you is logged or sold, and it is shared with no one except that streamer's SprigCast.</p>
 
 <h2>Other things SprigCast sends</h2>
 <ul>
