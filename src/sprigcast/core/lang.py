@@ -183,6 +183,8 @@ def title_case(text: str) -> str:
     if not real:
         return text
     first, last = real[0], real[-1]
+    if words[0][:1].isdigit():  # "10 of One": a small word after a leading number stays small
+        first = 0
     out = []
     for i, word in enumerate(words):
         lead = len(word) - len(word.lstrip("(\"'“‘[<"))

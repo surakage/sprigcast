@@ -93,10 +93,11 @@ def test_a_long_page_shows_its_steps_as_tabs_and_saves_every_tab():
     d = SettingsDialog("Word Bloom", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
     d.show()
     chips = d.step_pill.group.buttons()
-    assert [c.text() for c in chips] == ["Players", "Game", "Extras", "Chat", "Sound", "Look"]
+    names = [c.text() for c in chips]  # a small screen may split a tall step: "Extras", "Extras 2" (Petal rule B)
+    assert [n for n in names if not n[-1].isdigit()] == ["Players", "Game", "Extras", "Chat", "Sound", "Look"]
     shown = [t for t, f in d.step_cards.items() if f.isVisible() and t != "More"]  # More (if any) stays under them
     assert shown == ["Who Plays"]
-    chips[4].click()
+    chips[names.index("Sound")].click()
     assert [t for t, f in d.step_cards.items() if f.isVisible() and t != "More"] == ["Sound"]
     d._set("level_s", 240)  # on the Game tab, not shown
     assert d.values()["level_s"] == 240
@@ -146,4 +147,49 @@ def test_color_pill_shows_six_digits_and_saves_the_see_through_part():
     assert d.values()["last_color"] == "#00ff0080"
     d._set("last_color", "#123456")
     assert code.text() == "#123456" and solid.isHidden()
+    d.close()
+
+
+def test_many_of_the_same_thing_are_one_grid_with_one_editor():
+    """(Petal pc-08 rule A, user 12-25 "so that we dont have a long scrolling issue") Acorn Toss's throwables: one
+    grid of names and prices, one set of rows for the picked one; the others' rows still save."""
+    mod = _plugin("acorn_toss")
+    cls = mod.AcornTossSource
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    had = {**cls.defaults, "cost_berry": 75, "on_egg": False}
+    d = SettingsDialog("Acorn Toss", dict(cls.defaults), had, None, cls=cls)
+    d.show()
+    grid = d.thing_grids[0]
+    cells = grid.grid_cells
+    assert len(cells) >= 20 and cells["on_berry"].value.text() == "75" and cells["on_egg"].value.text() == "Off"
+    shown = [lead for lead, wrap in grid.grid_editors.items() if not wrap.isHidden()]
+    assert shown == [next(iter(cells))]  # one editor at a time
+    cells["on_berry"].click()
+    assert [lead for lead, wrap in grid.grid_editors.items() if not wrap.isHidden()] == ["on_berry"]
+    d.fields["cost_berry"].setValue(90)
+    assert cells["on_berry"].value.text() == "90"
+    values = d.values()
+    assert values["cost_berry"] == 90 and values["on_egg"] is False and values["vol_berry"] == cls.defaults["vol_berry"]
+    d.close()
+
+
+def test_a_tall_step_splits_on_a_small_screen_and_keeps_every_setting():
+    """(Petal pc-08 rule B) no step's page scrolls: too tall for the screen, a step becomes more numbered steps
+    (two columns instead on a wide screen); every setting still saves."""
+    mod = _plugin("break_guard")
+    cls = mod.BreakGuardSource
+    from sprigcast.app import plugin_steps
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    d = SettingsDialog("Break & End Guard", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    titles = [t for t in d.step_cards if t != "More"]
+    numbers = [d.step_cards[t].number_chip.text() for t in titles]
+    assert numbers == [str(n) for n in range(1, len(titles) + 1)]
+    parts = [t for t in titles if ", Part " in t]
+    if d.screen().availableGeometry().width() < plugin_steps.WIDE_ROOM:
+        assert parts and all(d.step_parent[t] in titles for t in parts)
+    kept = {k for t in titles for k in d.step_cards[t].step_keys}
+    assert {k for title, keys in cls.steps for k in keys if k in d.rows} <= kept
+    assert kept <= set(d.values())
     d.close()

@@ -18,7 +18,7 @@ pop-up opens, no timers of its own; More's rows are made with the rest but stay 
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import settings_parts, theme
@@ -78,7 +78,8 @@ def _step_card(n: int | None, title: str):
     head.setContentsMargins(0, 0, 0, 0)
     head.setSpacing(10)
     if n is not None:
-        head.addWidget(_number(n))
+        frame.number_chip = _number(n)
+        head.addWidget(frame.number_chip)
     words = QLabel(tt(title))
     words.setObjectName("sectionTitle")  # (0.8 flat) the bar's title
     words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
@@ -329,6 +330,207 @@ def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     dialog.step_stack = stack
 
 
+WIDE_ROOM = 1240  # (Petal pc-08 rule B) a screen this wide gives a tall step two columns (the pop-up 860+ wide)
+WIDE_PAGE = 880  # the steps' side then, at most
+STEP_CHROME = 300  # the pop-up's title, foot, a step's bar and margins, over the step's own rows
+
+
+def _go_wide(dialog, room, side: int, built: list) -> int:
+    """(Petal pc-08 rule B, user 12-25 "so that we dont have a long scrolling issue") a step taller than the screen
+    lets its rows flow into two columns, split by a hairline, and a grid gets four roomy cells: the steps' side
+    grows (on a screen WIDE_ROOM or wider) so nothing scrolls. Returns the new width of the steps' side, or 0."""
+    if room is None or room.width() < WIDE_ROOM:
+        return 0
+    limit = room.height() - STEP_CHROME
+    tall = [(rows, inner, f) for _t, f, rows, inner, grid in built if not grid and rows.sizeHint().height() > limit]
+    if not tall and not any(grid for *_r, grid in built):
+        return 0
+    width = min(WIDE_PAGE, room.width() - side - 150)
+    for rows, inner, frame in tall:
+        _two_columns(rows, inner, (width - 30) // 2)
+        frame.two_columns = True
+    for _t, _f, rows, inner, grid in built:
+        if grid:
+            for holder in rows.findChildren(QWidget, "thingHolder"):
+                holder.fit_across(width - 40)
+                _beside_editor(holder, inner, (width - 30) // 2)
+    return width
+
+
+def _beside_editor(holder: QWidget, inner: QVBoxLayout, column: int) -> None:
+    """On a wide pop-up the step's own rows ("For All Specials") sit beside the picked thing's rows, not under."""
+    from PySide6.QtWidgets import QFrame
+
+    at = inner.indexOf(holder)
+    rest = []
+    while inner.count() > at + 1:
+        item = inner.takeAt(at + 1)
+        if item.widget() is not None:
+            rest.append(item.widget())
+    if not rest:
+        return
+    box = holder.layout()
+    pair = QHBoxLayout()
+    pair.setContentsMargins(0, 8, 0, 0)
+    pair.setSpacing(0)
+    left = QWidget()
+    left.setStyleSheet("background: transparent;")
+    left.setMinimumWidth(column - 20)
+    lay = QVBoxLayout(left)
+    lay.setContentsMargins(0, 0, 12, 0)
+    lay.setSpacing(0)
+    for wrap in holder.grid_editors.values():
+        box.removeWidget(wrap)
+        wrap.layout().setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(wrap)
+    lay.addStretch(1)
+    right = QWidget()
+    right.setStyleSheet("background: transparent;")
+    right.setMinimumWidth(column - 20)
+    side = QVBoxLayout(right)
+    side.setContentsMargins(12, 0, 0, 0)
+    side.setSpacing(inner.spacing())
+    for part in rest:
+        for wide in part.findChildren(_Wide):
+            wide.WIDTH = column - 40
+            wide.setMinimumWidth(column - 40)
+        side.addWidget(part)
+    side.addStretch(1)
+    line = QFrame()
+    line.setFixedWidth(1)
+    line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+    pair.addWidget(left, 1, Qt.AlignmentFlag.AlignTop)
+    pair.addWidget(line)
+    pair.addWidget(right, 1, Qt.AlignmentFlag.AlignTop)
+    box.addLayout(pair)
+
+
+def _two_columns(rows: QWidget, inner: QVBoxLayout, column: int) -> None:
+    """The step's rows in two columns: as even as their heights allow, in order, a hairline between."""
+    from PySide6.QtWidgets import QFrame
+
+    parts = []
+    while inner.count():
+        item = inner.takeAt(0)
+        if item.widget() is not None:
+            parts.append(item.widget())
+    for part in parts:
+        for wide in part.findChildren(_Wide):
+            wide.WIDTH = column - 40
+            wide.setMinimumWidth(column - 40)
+    heights = [p.sizeHint().height() for p in parts]
+    half, run, at = sum(heights) / 2, 0, len(parts)
+    for i, h in enumerate(heights):
+        if run + h / 2 > half:
+            at = max(1, i)
+            break
+        run += h
+    pair = QHBoxLayout()
+    pair.setContentsMargins(0, 0, 0, 0)
+    pair.setSpacing(0)
+    for n, chunk in enumerate((parts[:at], parts[at:])):
+        side = QWidget()
+        side.setStyleSheet("background: transparent;")
+        side.setMinimumWidth(column - 20)
+        lay = QVBoxLayout(side)
+        lay.setContentsMargins(12 if n else 0, 0, 0 if n else 12, 0)
+        lay.setSpacing(inner.spacing())
+        for part in chunk:
+            lay.addWidget(part)
+        lay.addStretch(1)
+        if n:
+            line = QFrame()
+            line.setFixedWidth(1)
+            line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+            pair.addWidget(line)
+        pair.addWidget(side, 1, Qt.AlignmentFlag.AlignTop)  # (Petal) even halves, both to their edges
+    inner.addLayout(pair)
+    rows.two_columns = True
+
+
+def _split_tall(dialog, column: QVBoxLayout, built: list, tabbed: list, tab_names: dict, limit: int) -> None:
+    """(Petal pc-08 rule B) on a screen too narrow for two columns, a step taller than the screen becomes more
+    numbered steps ("Goals and Extras", "Goals and Extras, Part 2"), cut between its rows, each short enough."""
+    split = False
+    for title, frame, rows, inner, grid in built:
+        if rows.sizeHint().height() <= limit:
+            continue
+        parts = [inner.itemAt(i).widget() for i in range(inner.count()) if inner.itemAt(i).widget() is not None]
+        chunks, run = [[]], 0
+        for part in parts:
+            h = part.sizeHint().height() + inner.spacing()
+            if chunks[-1] and run + h > limit:
+                chunks.append([])
+                run = 0
+            chunks[-1].append(part)
+            run += h
+        if len(chunks) < 2:
+            continue
+        split = True
+        after = frame
+        keys = list(getattr(frame, "step_keys", ()))
+
+        def owned(chunk) -> tuple:
+            return tuple(k for k in keys if any(p is dialog.rows.get(k) or (dialog.rows.get(k) is not None
+                                                                              and p.isAncestorOf(dialog.rows[k])) for p in chunk))
+
+        frame.step_keys = owned(chunks[0])
+        for n, chunk in enumerate(chunks[1:], start=2):
+            name = tr("{title}, Part {n}").format(title=tt(title), n=n)
+            card, box, _head = _step_card(0, name)
+            more = QWidget()
+            lay = QVBoxLayout(more)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(inner.spacing())
+            for part in chunk:
+                inner.removeWidget(part)
+                lay.addWidget(part)
+            box.addWidget(more)
+            card.step_keys = owned(chunk)
+            dialog.step_parent = {**getattr(dialog, "step_parent", {}), name: title}
+            column.insertWidget(column.indexOf(after) + 1, card)
+            order = list(dialog.step_cards.items())
+            at = [f for _t, f in order].index(after) + 1
+            dialog.step_cards = dict(order[:at] + [(name, card)] + order[at:])
+            if tabbed:
+                at = [f for _t, f in tabbed].index(after) + 1
+                tabbed.insert(at, (name, card))
+                tab_names[name] = f"{tt(tab_names.get(title, title))} {n}"
+            after = card
+    if split:  # the numbers follow the new order
+        for n, card in enumerate((f for t, f in dialog.step_cards.items() if t != MORE_TITLE), start=1):
+            chip = getattr(card, "number_chip", None)
+            if chip is not None:
+                chip.setText(str(n))
+
+
+SHORT_SCREEN = 900  # below this tall, the rows sit closer together
+
+
+def _short_screen_rows(dialog, page: QWidget) -> None:
+    """(user 12-25 "so that we dont have a long scrolling issue") on a short screen (1280x800, 1366x768) the rows
+    are 8 px shorter, so a step a little taller than the screen fits without scrolling."""
+    from PySide6.QtGui import QGuiApplication
+
+    parent = dialog.parentWidget()
+    screen = (parent.screen() if parent is not None else None) or QGuiApplication.primaryScreen()
+    if screen is None or screen.availableGeometry().height() >= SHORT_SCREEN:
+        return
+    for row in page.findChildren(settings_parts.SetRow):
+        box = row.layout()
+        if box is None:
+            continue
+        m = box.contentsMargins()
+        box.setContentsMargins(m.left(), max(0, m.top() - 4), m.right(), max(0, m.bottom() - 4))
+        row.setMinimumHeight(settings_parts.ROW_H - 8)
+    from sprigcast.app.table_editor import TableEditor
+
+    for table in page.findChildren(TableEditor):
+        if table.stacked:  # a stacked row is tall: two of them show, the rest scroll in the list's own box
+            table.rows_scroll.show_rows = 2
+            table.rows_scroll.updateGeometry()
+
+
 def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     """Lay out the pop-up as steps. made: key -> the field's widget as _field gave it (in the pop-up's own order)."""
     from sprigcast.app.settings_dialog import TAB_LEFT, TAB_RIGHT, _label
@@ -355,6 +557,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         # plugin settings is not long") every numbered pop-up: the Steps list picks the one step shown
         tab_names = {title: title for title, _m in steps if title != MORE_TITLE}
     tabbed: list[tuple[str, QWidget]] = []
+    built: list[tuple] = []  # each numbered step: (its card, its rows, their layout, holds a grid)
     n = 0
     for title, members in steps:
         more = title == MORE_TITLE
@@ -372,6 +575,20 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             colours = []
         groups = dict(getattr(cls, "row_groups", None) or {})
         grouped = {k for lead, under in groups.items() if lead in members for k in under}
+        things = [k for k in members if k in groups]
+        if len(things) >= GRID_LEAST:  # (Petal pc-08 rule A) many of the same thing: one grid, one editor
+            inner.addWidget(_thing_grid(dialog, things, groups, made, _label, head))
+            grouped |= set(things)
+            if any(k not in grouped and k not in colours for k in members):
+                # (Petal) what covers the whole step sits under its own bar, not under the picked thing's
+                rest = (getattr(cls, "grid_rest", None) or {}).get(title, "For All of Them")
+                bar = QLabel(tt(rest))
+                bar.setObjectName("thingBar")
+                bar.setStyleSheet(f"#thingBar {{ background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT};"
+                                  f" font-weight: 800; padding: 8px 2px; border: none; border-top: 1px solid"
+                                  f" {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}")
+                inner.addSpacing(12)
+                inner.addWidget(bar)
         for key in members:
             if key in colours or key in grouped:
                 continue
@@ -410,11 +627,20 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         if platform and not more:
             _needs_sign_in(dialog, platform, rows, head)
         box.addWidget(rows)
+        if not more:
+            built.append((title, frame, rows, inner, len(things) >= GRID_LEAST))
         frame.step_keys = tuple(members)
         dialog.step_cards[title] = frame
         if tab_names and not more:
             tabbed.append((title, frame))
         column.addWidget(frame)
+    _short_screen_rows(dialog, page)
+    page_width = TAB_RIGHT + TAB_LEFT - side
+    wide = _go_wide(dialog, room, side, built)
+    if wide:
+        page_width = wide
+    if not wide and room is not None:
+        _split_tall(dialog, column, built, tabbed, tab_names, room.height() - STEP_CHROME)
     if getattr(dialog, "_slider_boxes", None):
         by_tab = [m for _t, m in steps]
         _snug_boxes(dialog, by_tab if tabbed else [[k for m in by_tab for k in m]])
@@ -422,7 +648,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         _step_tabs(dialog, column, tabbed, tab_names)
     column.addStretch(1)
 
-    page.setFixedWidth(TAB_RIGHT + TAB_LEFT - side)  # the pop-up's own scroll takes a page taller than the screen
+    page.setFixedWidth(page_width)  # the pop-up's own scroll takes a page taller than the screen
 
     left = QVBoxLayout()
     left.setSpacing(14)
@@ -445,7 +671,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     dialog.step_left = (holder, left)
     # (Petal 12-23) a tabbed pop-up keeps a scroll bar's room all the time, so a tall tab never jumps it wider
     bar = dialog._scroll.verticalScrollBar().sizeHint().width() if tabbed and getattr(dialog, "_scroll", None) else 0
-    dialog._card.setFixedWidth(TAB_LEFT + 16 + TAB_RIGHT + 48 + bar)
+    dialog._card.setFixedWidth(side + page_width + 16 + 48 + bar)
     dialog.step_page = page
     numbered = [(title, frame) for title, frame in dialog.step_cards.items()]
     # (Petal 12-23) the Steps card at every width: the Preview column stays on small screens too, so chips would
@@ -456,6 +682,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     left.addStretch(1)
     if getattr(dialog, "_flat", False):
         _go_flat(dialog, row, left, column, holder)
+    for frame in dialog.step_cards.values():
+        box = frame.layout()
+        if getattr(frame, "two_columns", False) and box is not None:
+            m = box.contentsMargins()  # a two-column step is near the screen's height: a little closer to its foot
+            box.setContentsMargins(m.left(), m.top(), m.right(), max(0, m.bottom() - 6))
 
 
 def _go_flat(dialog, row: QHBoxLayout, left: QVBoxLayout, column: QVBoxLayout, holder: QWidget) -> None:
@@ -590,6 +821,203 @@ def _group_row(dialog, lead: str, under: list[str], made: dict[str, QWidget], la
         box.addWidget(line)
     dialog.rows[lead] = group
     return group
+
+
+GRID_LEAST = 6  # a step with this many of the same thing shows them as one grid (Petal pc-08 rule A)
+GRID_ACROSS = 4
+
+
+class _Cell(QPushButton):
+    """One thing in the grid: its name and its price (or "Off"), flat on hairlines; the picked one is raised."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__()
+        self.setCheckable(True)
+        self.setAutoDefault(False)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setObjectName("thingCell")
+        line = QHBoxLayout(self)
+        line.setContentsMargins(10, 6, 10, 6)
+        line.setSpacing(6)
+        self.name = QLabel(name)
+        self.name.setWordWrap(True)  # names are never cut
+        self.value = QLabel()
+        self.value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        for label in (self.name, self.value):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        line.addWidget(self.name, 1)
+        line.addWidget(self.value, 0)
+        self.setMinimumHeight(36)
+        from PySide6.QtWidgets import QSizePolicy
+
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)  # fills its row: lines meet
+
+    def sizeHint(self):  # noqa: N802 (Qt's name)
+        hint = self.layout().sizeHint()
+        hint.setHeight(max(hint.height(), self.minimumHeight()))  # a two-line name's row (fit_across)
+        return hint
+
+    def minimumSizeHint(self):  # noqa: N802
+        hint = self.layout().minimumSize()
+        hint.setHeight(max(hint.height(), self.minimumHeight()))
+        return hint
+
+    def show_value(self, text: str, on: bool) -> None:
+        self.value.setText(text.split(" ")[0] if on else text)  # (Petal's drawing) the number; its words in the tip
+        self.setToolTip(f"{self.name.text()}: {text}" if text else self.name.text())
+        colour = theme.TEXT_BRIGHT if on else theme.MUTED
+        self.name.setStyleSheet(f"color: {colour}; font-weight: 700; background: transparent;")
+        self.value.setStyleSheet(f"color: {theme.LABEL if on else theme.MUTED}; background: transparent;")
+
+
+def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget], label, head) -> QWidget:
+    """(Petal pc-08 rule A, user 12-25 "so that we dont have a long scrolling issue") every thing of a step in one
+    grid of flat cells (name and price, or "Off"); under it ONE set of rows edits the picked thing. The other
+    things' rows are made the same way and kept hidden, so saving, shows_when and greys_when work as before."""
+    from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QButtonGroup, QComboBox, QFrame, QGridLayout
+
+    holder = QWidget()
+    box = QVBoxLayout(holder)
+    box.setContentsMargins(0, 0, 0, 0)
+    box.setSpacing(0)
+    sheet = QFrame()
+    sheet.setObjectName("thingGrid")
+    grid = QGridLayout(sheet)
+    grid.setContentsMargins(0, 0, 0, 0)
+    grid.setSpacing(0)
+    look = (
+        f"QPushButton#thingCell {{ background: transparent; border: none; border-right: 1px solid {theme.PANE_LINE};"
+        f" border-bottom: 1px solid {theme.PANE_LINE}; border-radius: 0; text-align: left; padding: 0; }}"
+        f" QPushButton#thingCell:hover {{ background: {theme.RAISED_HOVER}; }}"
+        f" QPushButton#thingCell:checked {{ background: {theme.RAISED}; border: 2px solid {theme.TEXT_BRIGHT};"
+        f" border-radius: 4px; }}"
+        f" QFrame#thingGrid {{ border: none; border-top: 1px solid {theme.PANE_LINE}; border-left: 1px solid {theme.PANE_LINE}; }}")
+    sheet.setStyleSheet(look)
+    holder.setStyleSheet(f"QFrame#thingBar {{ background: {theme.PANE_TITLE}; border: none; border-top: 1px solid"
+                         f" {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}"
+                         " QFrame#thingRows { background: transparent; border: none; }")
+    picks = QButtonGroup(holder)
+    picks.setExclusive(True)
+    cells: dict[str, _Cell] = {}
+    editors: dict[str, QWidget] = {}
+    for n, lead in enumerate(leads):
+        cell = _Cell(dialog._name(lead))
+        cells[lead] = cell
+        picks.addButton(cell, n)
+        rows = _group_row(dialog, lead, [k for k in groups[lead] if k in made], made, label)
+        first = rows.layout().itemAt(0).widget() if rows.layout().count() else None
+        if first is not None:  # the picked thing's name and switch on a tinted bar (Petal)
+            for bar in (first, *first.findChildren(QFrame, "setSubRow")):
+                if bar.objectName() == "setSubRow":
+                    bar.setObjectName("thingBar")
+        rows.setObjectName("thingRows")
+        wrap = QWidget()  # its own box: shows_when shows and hides the rows inside, the grid picks the box
+        wrap_box = QVBoxLayout(wrap)
+        wrap_box.setContentsMargins(0, 8, 0, 0)
+        wrap_box.setSpacing(0)
+        wrap_box.addWidget(rows)
+        wrap.setVisible(n == 0)
+        editors[lead] = wrap
+    def lines_in(cell: "_Cell", room: int) -> int:
+        """How many lines the name takes in `room` px, wrapping between words (0: a word doesn't fit)."""
+        metrics = cell.name.fontMetrics()
+        lines, run = 1, 0
+        for word in cell.name.text().split():
+            w = metrics.horizontalAdvance(word)
+            if w > room:
+                return 0
+            if run and run + metrics.horizontalAdvance(" ") + w > room:
+                lines, run = lines + 1, w
+            else:
+                run = run + (metrics.horizontalAdvance(" ") if run else 0) + w
+        return lines
+
+    def fit_across(width: int) -> None:
+        """As many across as keep every name and price whole (names are never cut: a long one takes two lines,
+        as in Spanish and French), at most four."""
+        value = max(c.value.fontMetrics().horizontalAdvance("2500") for c in cells.values())
+        across, tall = 2, {}
+        for tries in range(GRID_ACROSS, 1, -1):
+            room = width // tries - 32 - value
+            got = {lead: lines_in(c, room) for lead, c in cells.items()}
+            if all(0 < n <= 2 for n in got.values()):
+                across, tall = tries, got
+                break
+        else:
+            room = width // 2 - 32 - value
+            tall = {lead: max(1, lines_in(c, room)) for lead, c in cells.items()}
+        # a two-line name makes its own row taller, the rest stay one line (the app's button style sets a
+        # min-height, so it goes in each cell's style)
+        for lead, cell in cells.items():
+            two = tall.get(lead, 1) > 1
+            cell.setStyleSheet(f"QPushButton#thingCell {{ min-height: {40 if two else 18}px; }}")
+            cell.setMinimumHeight(44 if two else 30)
+        for n, lead in enumerate(leads):
+            grid.removeWidget(cells[lead])
+        for n, lead in enumerate(leads):
+            grid.addWidget(cells[lead], n // across, n % across)
+        for col in range(GRID_ACROSS):
+            grid.setColumnStretch(col, 1 if col < across else 0)
+            grid.setColumnMinimumWidth(col, width // across - 2 if col < across else 0)  # even columns
+
+    holder.setObjectName("thingHolder")
+    holder.fit_across = fit_across
+    box.addWidget(sheet)
+    for wrap in editors.values():
+        box.addWidget(wrap)
+    count = QLabel()
+    count.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+    if head is not None:
+        head.addWidget(count)
+
+    def value_of(lead: str) -> tuple[str, bool]:
+        switch = dialog.fields.get(lead, made.get(lead))
+        on = switch.isChecked() if isinstance(switch, QAbstractButton) else True
+        if not on:
+            return tt("Off"), False
+        for key in groups[lead]:  # its price: the first shown number that isn't a percent (a volume)
+            field = dialog.fields.get(key)
+            row = dialog.rows.get(key)
+            if row is not None and row.isHidden():
+                continue
+            spec = dialog.ranges.get(key) or ()
+            if isinstance(field, QAbstractSpinBox) and not (len(spec) > 3 and spec[3] == "%"):
+                return field.text().strip(), True
+            if isinstance(field, QComboBox) and any(c.isdigit() for c in field.currentText()):
+                return field.currentText(), True  # "25 Bits"
+        return "", True
+
+    def refresh(*_a) -> None:
+        on = 0
+        for lead, cell in cells.items():
+            text, lit = value_of(lead)
+            cell.show_value(text, lit)
+            on += lit
+        count.setText(tr("{on} of {count} On").format(on=on, count=len(cells)))
+
+    def pick(n: int) -> None:
+        for i, wrap in enumerate(editors.values()):
+            wrap.setVisible(i == n)
+        refresh()
+
+    for lead in leads:
+        for key in (lead, *groups[lead]):
+            field = dialog.fields.get(key)
+            if isinstance(field, QAbstractButton):
+                field.toggled.connect(refresh)
+            elif isinstance(field, QAbstractSpinBox) and hasattr(field, "valueChanged"):
+                field.valueChanged.connect(refresh)
+            elif isinstance(field, QComboBox):
+                field.currentIndexChanged.connect(lambda *_a: QTimer.singleShot(0, holder, refresh))
+    picks.idClicked.connect(pick)
+    fit_across(_Wide.WIDTH + 40)
+    cells[leads[0]].setChecked(True)
+    QTimer.singleShot(0, holder, refresh)
+    refresh()
+    holder.grid_cells = cells
+    holder.grid_editors = editors
+    dialog.thing_grids = [*getattr(dialog, "thing_grids", []), holder]
+    return holder
 
 
 def _note_button(dialog, key: str, word: str, tip: str, press, wanted) -> QPushButton:
@@ -768,6 +1196,8 @@ def fit_preview(dialog) -> None:
         rgba = None
     room = screen_room(dialog.parentWidget() or dialog)
     tallest = PREVIEW_TALLEST[1 if room is not None and room.height() >= 1000 else 0]
+    if room is not None and room.height() < SHORT_SCREEN:  # (user 12-25 no scrolling) 1280x800: a little shorter
+        tallest -= 20
     # (Petal) never taller than the steps beside it: the buttons stay just under the last card
     tallest = max(160, min(tallest, dialog.step_page.sizeHint().height() - 90))
     if rgba is not None and rgba.shape[1]:
