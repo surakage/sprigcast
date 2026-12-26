@@ -224,11 +224,17 @@ function openTab(tab, board) {
   draw();
 }
 
+// Asks Twitch for the viewer's ID, and says so: where Twitch opens nothing (some phones), the tap still answers
+function askShare() {
+  state.note = "This needs your Twitch ID shared with the extension. Twitch should ask you now. If nothing opens, manage the extension's permissions from its menu on Twitch.";
+  draw();
+  window.Twitch.ext.actions.requestIdShare();
+}
+
 function shareButton(why) {
   return el("div", { class: "share" },
     el("p", {}, why),
-    el("button", { type: "button", class: "primary", onclick: () => window.Twitch.ext.actions.requestIdShare() },
-       "Share My Twitch ID"));
+    el("button", { type: "button", class: "primary", onclick: askShare }, "Share My Twitch ID"));
 }
 
 // The Field Journal's pages (journal.json, packed from SprigCast's own critter data): read the first time the Dex opens
@@ -837,8 +843,7 @@ const AWAY = "The streamer's SprigCast isn't connected right now, so nothing was
 
 async function act(body, waiting = "Sent…", sure = "") {
   if (!state.linked) {
-    window.Twitch.ext.actions.requestIdShare();
-    return;
+    return askShare();
   }
   if (state.away && !body.receipt) {  // (a checked purchase always goes on: the helper keeps it, Bits are never lost)
     await load(true);  // it may be back by now
@@ -1470,8 +1475,7 @@ function bitsFor(sku) {
 
 function buy(sku, body) {
   if (!state.linked) {
-    window.Twitch.ext.actions.requestIdShare();
-    return;
+    return askShare();
   }
   if (state.away) return say(AWAY);  // before Twitch asks for any Bits
   say("Twitch is asking you to confirm the Bits…");
