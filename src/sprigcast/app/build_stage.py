@@ -59,13 +59,12 @@ SHORT_GAP = 8  # set_short: the gaps round the canvas in a short window
 # Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER the blooms list gives up a little more.
 SMALL_UNDER, SMALL_LEFT = 1000, 184
 # (0.8, Petal pc-08 at 1280) under MID_UNDER both side panes give the picture room: the lists MID_LEFT wide, the
-# inspector NARROW_RIGHT; the row over the picture puts the path on a line of its own under HEAD_WRAP
-MID_UNDER, MID_LEFT, HEAD_WRAP = 1600, 232, 980
+# inspector NARROW_RIGHT
+MID_UNDER, MID_LEFT = 1600, 232
 FLAT_GAP = 1  # (0.8) the line between panes
 WELL_MARGINS = (16, 10, 16, 12)  # round the bar and the picture in the work area
 NARROW_PAD = 8  # its sides in a narrow window
 LISTS_SHARE = 0.56  # the top list hugs its rows up to this share of the column
-PATH_SHARE = 0.42  # Bloom › Sprig › Leaf's most of the row over the picture
 RIGHT_WIDTH = 328  # the inspector's cards fit beside its scroll bar (26s: Filters and the cards cut off on the right)
 
 
@@ -276,14 +275,11 @@ class BuildStage(QWidget):
         self.short = False  # a short window: tighter gaps round the canvas (set_short)
         middle.addWidget(bar)
         bar.hide()  # the shape tabs say where you are now; the list shows the bloom
-        from sprigcast.app.build_path import PathBar
-
-        # One row over the picture: Bloom › Sprig › Leaf, the shape tabs, then the zoom and canvas tools.
+        # One row over the picture: the shape tabs, then the zoom and canvas tools. (user 12-26: no Bloom › Sprig ›
+        # Leaf path any more, "it takes up space and no real usage for it")
         head = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(16)
-        self.path_bar = PathBar()  # Bloom › Sprig › Leaf: the level you're on (0.7)
-        head.addWidget(self.path_bar, 0, Qt.AlignmentFlag.AlignVCenter)
         # The tools never make the window wider: they take what the path leaves and fit themselves to it (the main
         # window listens to `resized` and drops the sizes from the tabs, then padding, and so on).
         self.tools_bar = ToolsBar()
@@ -405,7 +401,6 @@ class BuildStage(QWidget):
         self.middle.setSpacing(SHORT_GAP if short else 10)
         self.card_row.setSpacing(SHORT_GAP if short else 12)
         self.tools_bar.set_short(short)
-        self.path_bar.set_short(short)
         self._gaps()
 
     def set_aspect(self, tall_over_wide: float) -> None:
@@ -460,15 +455,6 @@ class BuildStage(QWidget):
             sound.setMinimumHeight(least)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
-        if watched is self.well and event.type() == QEvent.Type.Resize:
-            # the path gets at most this share of the row; the tools fit themselves to the rest
-            wrap = event.size().width() < HEAD_WRAP
-            want = QBoxLayout.Direction.TopToBottom if wrap else QBoxLayout.Direction.LeftToRight
-            if self.head.direction() != want:
-                self.head.setDirection(want)
-                self.head.setSpacing(8 if wrap else 16)
-            inner = event.size().width() - self.middle.contentsMargins().left() - self.middle.contentsMargins().right()
-            self.path_bar.setMaximumWidth(max(120, inner if wrap else round(event.size().width() * PATH_SHARE)))
         if watched is self.card and event.type() == QEvent.Type.Resize:
             if event.size().width() != event.oldSize().width():
                 self._cap_card()

@@ -4167,16 +4167,9 @@ class MainWindow(QMainWindow):
         # the status pill in Build too.
         over = self.build_stage.tools_row
         shapes.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # every tab in full, never squeezed
-        # (Dew's sweep 7: a sprig open says so and has a way back) the path bar over this row, 0.7
-        self.build_stage.path_bar.went.connect(self._go_to_level)
         over.addWidget(shapes)
         over.addStretch(1)
-        from sprigcast.app.quick_layout_row import QuickLayoutRow
-
-        self.quick_layouts = QuickLayoutRow()  # (mockup 289/4) one click lays out the camera and the game
-        self.quick_layouts.picked.connect(self._quick_layout)
-        self.quick_layouts.hide()
-        over.addWidget(self.quick_layouts)
+        # (user 12-26 "remove it", the Layouts pills over the canvas; Quick Layout stays in the right-click menus)
         self.build_stage.tools_bar.lead = shapes
         self._build_only = []
         spacer = QWidget()
@@ -5509,8 +5502,6 @@ class MainWindow(QMainWindow):
                 sized = set(event.sizes) != set(self.source_sizes)
                 self.source_sizes, self.source_statuses = event.sizes, event.statuses
                 self._say_picture_leaves()
-                if sized and self.mode != "live":  # a camera's first picture: Layouts can lay it out now
-                    self._refresh_quick_layouts(self._scene())
                 # An empty chat counts as idle too: Build shows its sample lines (Dew, 0.6 test build 4)
                 self.source_idle = frozenset(getattr(event, "idle", frozenset())) | frozenset(
                     sid for sid, st in event.statuses.items() if st == "waiting for chat")
@@ -6413,53 +6404,6 @@ class MainWindow(QMainWindow):
         self.live_panel.show_scenes(self.collection)
         self._refresh_build_bar()
 
-    def _sprig_back_clicked(self) -> None:
-        if self.in_place is not None:
-            self._exit_in_place()
-        else:
-            self._close_part()
-
-    def _refresh_path(self) -> None:
-        """The path bar over the canvas: Bloom › Sprig › Leaf, for what's open and picked now."""
-        from sprigcast.app import build_path
-
-        scene = self._scene()
-        bloom = None
-        if scene is not None and scene.kind == "part":
-            shown = self.in_place[1] if self.in_place is not None else None
-            bloom = next((s for s in self.collection.scenes if s.id == shown), None) or self._back_bloom()
-        self.build_stage.path_bar.show_path(build_path.crumbs_for(self.collection, scene, self._item(), bloom,
-                                                                          self._look_kind))
-
-    def _go_to_level(self, kind: str, target: str) -> None:
-        """A level of the path clicked: that bloom or sprig, with nothing in it picked."""
-        scene = self._scene()
-        if scene is None:
-            return
-        if kind == "next" and not target:  # the level after this one is a pick away: to the list
-            self.source_list.setFocus()
-            return
-        if kind in ("bloom", "back") and scene.kind == "part":
-            self._sprig_back_clicked()
-            return
-        if target in (scene.id, self.collection.main_part(scene).id):  # its own level, a leaf in it was picked
-            self.source_list.clearSelection()
-            self.source_list.setCurrentRow(-1)
-            return
-        item = self._item()
-        if kind == "next" and item is not None:
-            self._open_part_item()  # as its row's own tool does: in place when its bloom is on the canvas
-            return
-        part = next((s for s in self.collection.scenes if s.id == target), None)
-        if part is None:
-            return
-        if self.in_place is not None:
-            self._exit_in_place()
-        self.selected_scene_id = self.collection.shape_for(part, self.build_canvas).id
-        self._refresh_scenes()
-        self._refresh_sources()
-        self._show_part_editor()
-
     def _name_inside(self, bloom: bool) -> None:
         """(user 2026-12-22 "when on blooms change leaves to sprigs, and when you on sprigs keep it leaves since leaves
         are the actual sources that go into sprigs") The list on the right, by what it holds."""
@@ -6487,7 +6431,6 @@ class MainWindow(QMainWindow):
         """Above the canvas: the bloom you're editing and whether it's on air; Inside's heading names it too."""
         active = self.collection.active_scenes.get(self.build_canvas)
         selected = self._scene()
-        self._refresh_path()
         self._name_inside(selected is not None and selected.kind == "show")
         if selected is None:
             self.build_bar.show_place("", f"Pick {a(SHOW)} or {a(PART)} on the left")
@@ -6630,26 +6573,9 @@ class MainWindow(QMainWindow):
         self.inside_empty.setVisible(empty)
         self._filter_leaves()
         self._refresh_edit_once(scene)
-        self._refresh_quick_layouts(scene)
         self._updating = False
         self._refresh_sprig_icons()
         self._refresh_properties()
-
-    def _refresh_quick_layouts(self, scene: Scene | None) -> None:
-        """The Layouts pills over the canvas: only while what's open has a camera or a game, screen or page to lay
-        out (a bloom holds sprigs, so it shows them inside a sprig)."""
-        row = getattr(self, "quick_layouts", None)
-        if row is None:
-            return
-        from sprigcast.core import quick_layouts
-
-        want = False
-        if scene is not None and scene.items:
-            kinds = {c.id: c.kind for c in self.collection.sources}
-            want = quick_layouts.roles(scene.items, kinds, self.source_sizes) != (None, None)
-        if want != row.isVisible():
-            row.setVisible(want)
-            QTimer.singleShot(0, self, self._fit_tools)  # the row over the canvas has more or less to fit
 
     def _refresh_edit_once(self, scene: Scene | None) -> None:
         """The edit-once line over the canvas: shown while editing a sprig other blooms show too."""
@@ -7344,7 +7270,6 @@ class MainWindow(QMainWindow):
 
     def _refresh_properties_now(self) -> None:
         item = self._item()
-        self._refresh_path()
         enabled = item is not None
         self._updating = True
         for box in self.spin.values():
@@ -12598,9 +12523,6 @@ class MainWindow(QMainWindow):
         short = step >= 1
         tabs_short = step == 1 or step >= 4
         self.build_stage.tools_bar.wrap(wrap)
-        layouts = getattr(self, "quick_layouts", None)
-        if layouts is not None:  # the layout pills fold into one Layouts pill first (_fit_tools)
-            layouts.set_short(step >= 2)
         self.build_stage.tools_row.setSpacing(5 if step >= 4 else 8)
         self.canvas_tabs.setStyleSheet(shape_tabs_style(9 if step >= 4 else 16))
         small = getattr(self, "_small_state", (False, False))[0]
@@ -12636,9 +12558,6 @@ class MainWindow(QMainWindow):
             return
         self._fitting_tools = True
         try:
-            layouts = getattr(self, "quick_layouts", None)
-            if layouts is not None:
-                layouts.set_short(False)  # every pill again if there's room now
             if self.height() < SHORT_CANVAS:
                 # (user 2026-12-17, build 19: the Vertical canvas still small in a short window) height is what's
                 # short: the tabs stay beside the tools, with their marks alone and tighter, before they take a line
@@ -12651,11 +12570,6 @@ class MainWindow(QMainWindow):
                 self._tools_step(step)
                 if bar.needs() <= bar.width():
                     break
-                if step == 1 and layouts is not None and layouts.isVisible():
-                    # the Layouts pills stay one click each while the tabs' sizes can go; then they fold into one
-                    layouts.set_short(True)
-                    if bar.needs() <= bar.width():
-                        break
         finally:
             self._fitting_tools = False
             # Lay the row out now at the step it ended on: needs() marks every layout dirty, and the tools could

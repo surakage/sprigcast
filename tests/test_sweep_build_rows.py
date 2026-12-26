@@ -71,11 +71,9 @@ def test_several_leaf_sprig_row_tool_opens_the_sprig(qapp, tmp_path, monkeypatch
         assert w.source_list.item(row).data(ROLE_OPENS)  # its tool is the green sprig tile
         w._row_action(row, "settings")
         assert w.in_place is not None
-        path = w.build_stage.path_bar  # (sweep 7) the way back while it's open: the bloom, first in the path
-        assert [c.kind for c in path.crumbs][:2] == ["bloom", "sprig"] and path.crumbs[0].name == show.name
-        path.buttons[0].click()
+        # (user 12-26: no path bar) the way back is the bloom in Blooms, or leaving the sprig
+        w._exit_in_place()
         assert w.in_place is None and w._scene() is show
-        assert [c.kind for c in path.crumbs] == ["bloom", "sprig", "next"]  # its placement is picked again
     finally:
         w.close()
 
