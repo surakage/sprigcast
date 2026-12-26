@@ -35,12 +35,12 @@ log = logging.getLogger(__name__)
 
 PART_OF = {"punish": "punishments", "catch": "critter_catch", "throw": "acorn_toss", "meme": "critter_memes", "guess": "word_bloom",
            "bingo": "critter_bingo", "stamp": "acorn_toss", "drawing": "doodle_patch", "wheel": "wheel_puzzle",
-           "answer": "canopy_quiz"}
+           "answer": "canopy_quiz", "bait": "pond_cast"}
 NOT_ON = {"punishments": "Streamer Punishments isn't on right now.", "critter_catch": "Critter Catch isn't on right now.", "acorn_toss": "Acorn Toss isn't on right now.",
           "critter_memes": "Critter Memes isn't on right now.", "word_bloom": "Word Bloom isn't on right now.",
           "critter_bingo": "Critter Bingo isn't on right now.", "doodle_patch": "Doodle Patch isn't on right now.",
           "wheel_puzzle": "Lucky Leaf Wheel isn't on right now.",
-          "canopy_quiz": "Canopy Quiz isn't on right now."}
+          "canopy_quiz": "Canopy Quiz isn't on right now.", "pond_cast": "Pond Cast isn't on right now."}
 
 
 def _loaded(kind: str):
@@ -139,6 +139,12 @@ def _one(act: dict[str, Any], found: dict[str, dict]) -> str:
         return _kept(key, name, kind, item, bits, buy=bool(act.get("buy"))) if bits > 0 else NOT_ON[part]
     if kind == "punish":
         return module.extension_buy(key, name, int(act.get("id") or 0), int(act.get("cost") or 0))
+    if kind == "bait":  # Pond Cast's bait shop: points only (Pond Cast checks the bait, the count and the Leaves)
+        buy = getattr(module, "extension_buy", None)
+        if not callable(buy):
+            return "Bait can't be bought from here yet."
+        return str(buy({**module.PondCastSource.defaults, **found[part]}, key, name, str(act.get("id", "")),
+                       _count(act.get("n"))))[:160]
     if kind == "catch":
         settings = {**module.CritterCatchSource.defaults, **found[part]}
         if act.get("partner") is True:  # Send Partner: free, the viewer's partner uses one move on the wild critter

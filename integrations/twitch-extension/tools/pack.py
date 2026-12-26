@@ -240,6 +240,10 @@ def pack(out: Path) -> Path:
         z.writestr("fish-facts.json", fish_facts)
         for name, data in fish_pictures:
             z.writestr(f"fish/{name}", data)
+        from sprigcast import pond_game  # the bait shop's names and what each bait does (the prices come live)
+
+        z.writestr("bait.json", json.dumps({bait: [row[0], pond_game.BAIT_SAYS.get(bait, "")] for bait, row in pond_game.BAIT.items()},
+                                           separators=(",", ":"), ensure_ascii=False))
         for name, data in throwables():
             z.writestr(f"throws/{name}", data)
         for name, data in baskets():  # the Basket shop's pictures

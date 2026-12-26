@@ -376,10 +376,14 @@ test("a game's boost goes through for Bits or as one SprigCast saved, for a game
   const third = await jwt({ role: "viewer", user_id: "9" });  // (user 2026-12-26: "cast on the extension uses points")
   assert.equal((await call(env, "/v1/act", { method: "POST", token: third,
     body: { kind: "boost", part: "pond_cast", id: "cast", points: true } })).status, 200);
+  const fourth = await jwt({ role: "viewer", user_id: "10" });  // Pond Cast's bait shop: points only, 1 to 25
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: fourth, body: { kind: "bait", id: "worm", n: 26 } })).status, 409);
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: fourth, body: { kind: "bait", id: "Glow Bug!", n: 5 } })).status, 200);
   const { acts } = await (await call(env, "/v1/picks", { token: `42.${key}` })).json();
   assert.deepEqual(acts.map((a) => [a.kind, a.part, a.id, a.bits, a.saved, a.points]),
     [["boost", "word_bloom", "hint", 50, undefined, undefined], ["boost", "pond_cast", "cast", undefined, true, undefined],
-     ["boost", "pond_cast", "cast", undefined, undefined, true]]);
+     ["boost", "pond_cast", "cast", undefined, undefined, true], ["bait", undefined, "glowbug", undefined, undefined, undefined]]);
+  assert.equal(acts[3].n, 5);
 });
 
 test("each viewer sees only their own fish Dex, unless Pond Cast is hidden", async () => {
