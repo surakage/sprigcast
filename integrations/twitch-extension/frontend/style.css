@@ -783,3 +783,6 @@ ul.throw-grid.bag .throw-cell { padding-top: 20px; }
 .board-pick b { flex: 1; min-width: 0; font-weight: 900; color: var(--bright); }
 .board-pick small { font-size: 11.5px; }
 .board-pick .pill { flex: none; padding: 3px 10px; font-size: 12px; font-weight: 800; }
+.throw-cell img.none { opacity: 0.45; }
+#view:has(> .throw-dock:not(.inline)) { display: flex; flex-direction: column; }
+#view:has(> .throw-dock:not(.inline)) > * { flex: none; }

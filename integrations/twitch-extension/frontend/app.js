@@ -614,8 +614,10 @@ function drawBoards(view) {
   const rows = board.rows || [];
   if (state.board === "levels") return drawLevels(view, board);
   const mine = state.board === "chat_points" && state.linked && state.points ? state.points.rank : 0;
-  view.append(section(title, boardList(rows, unit, state.board === "chat_points" ? rows.length : 10, mine),
-    board.resets ? el("p", { class: "quiet small" }, `Starts again ${board.resets}`) : ""));
+  // (the line above already names the board, so the list starts straight under it)
+  const list = boardList(rows, unit, state.board === "chat_points" ? rows.length : 10, mine);
+  const again = board.resets ? el("p", { class: "quiet small" }, `Starts again ${board.resets}`) : "";
+  view.append(shown.length > 1 ? el("section", { class: "section" }, list, again) : section(title, list, again));
   if (state.board === "chat_points") view.append(myPoints(rows, title, unit));
 }
 
@@ -1432,7 +1434,7 @@ function drawShop(view, shop, out, pickFirst, dock) {
     const have = pouchOf(`bag-${kind}`);
     return el("li", {}, el("button", { type: "button", class: "throw-cell", "aria-pressed": kind === state.basket ? "true" : "false",
                                        "aria-label": `${title(kind)}, ${have} in your bag`, onclick: () => { state.basket = kind; draw(); } },
-      picture(kind), el("b", {}, title(kind)), have ? el("i", { class: "throw-count" }, `×${have.toLocaleString()}`) : ""));
+      picture(kind, have ? "" : "none"), el("b", {}, title(kind)), el("i", { class: "throw-count" }, `×${have.toLocaleString()}`)));
   });
   const [kind, cost] = kinds.find(([k]) => k === state.basket);
   const have = pouchOf(`bag-${kind}`);
