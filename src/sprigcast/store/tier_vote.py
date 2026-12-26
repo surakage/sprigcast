@@ -354,10 +354,14 @@ def _shape(file: str) -> float:
     return _SHAPES[file]
 
 
-def _box(file: str, side: float) -> tuple[float, float]:
-    """The picture's tile inside a square of `side`: (width, height)."""
+BIG = (236.0, 148.0)  # the room for the picture on the vote panel
+
+
+def _box(file: str) -> tuple[float, float]:
+    """The picture's size on the vote panel: as big as fits there, in its own shape."""
     shape = _shape(file)
-    return (side, side / shape) if shape >= 1 else (side * shape, side)
+    tall = min(BIG[1], BIG[0] / shape)
+    return tall * shape, tall
 
 
 def _picture(file: str, w: int, h: int):
@@ -1038,7 +1042,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         words, size, spot, color, t = flying
         k = sg.ease_out(t)
         file = art.get(words)
-        bw, bh = _box(file, 140) if file else (0.0, 0.0)
+        bw, bh = _box(file) if file else (0.0, 0.0)
         big = QRectF(1050 - bw / 2, 228 - bh / 2, bw, bh) if file else QRectF(884, 170, 332, 64)
         at = QRectF(big.x() + (spot.x() - big.x()) * k, big.y() + (spot.y() - big.y()) * k,
                     big.width() + (spot.width() - big.width()) * k, big.height() + (spot.height() - big.height()) * k)
@@ -1057,7 +1061,7 @@ def _chip(p, pen, rect, words: str, size: float, color, solid: float = 0.3, file
     edge = QColor(color)
     edge.setAlpha(190)
     # a moving picture is drawn from the vote panel's copy, so a flight reads no new sizes
-    w, h = _box(file, 140) if file and moving else (rect.width(), rect.height())
+    w, h = _box(file) if file and moving else (rect.width(), rect.height())
     picture = _picture(file, round(w * detail), round(h * detail)) if file else None
     if picture is None:
         p.setPen(edge)
@@ -1115,7 +1119,7 @@ def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
     k = sg.ease_out(v["slide"] / SLIDE_S) if before is not None and "slide" in v else 1.0
     grow = sg.pop((v["fresh"] - 0.25) / 0.4) if "fresh" in v else 1.0  # it pops in once the last one has left
     file = (v.get("art") or {}).get(v["item"])
-    bw, bh = _box(file, 140) if file else (0.0, 0.0)
+    bw, bh = _box(file) if file else (0.0, 0.0)
     picture = _picture(file, round(bw * detail), round(bh * detail)) if file else None
     # with a picture: it sits on top, and the name, time bar and vote bars move down and sit closer
     name_y, name_size, bar_y, first, pitch, tall = (328, 32, 356, 374, 32, 26) if picture is not None \
