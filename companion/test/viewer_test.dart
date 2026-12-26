@@ -346,11 +346,22 @@ void main() {
       await close(tester, v);
     });
 
+    testWidgets('what they have comes first in the Bag', (tester) async {
+      final (_, v) = await open(tester, viewerState(bag: {'honey': 1}, items: {'dewberry': 2}), tab: 3);
+      double y(String id) => tester.getTopLeft(find.byKey(Key('own-$id'))).dy;
+      expect([y('honey'), y('dewberry'), y('jar')], [y('honey'), y('dewberry'), y('jar')]..sort());
+      expect(
+        find.text('Not In Your Bag Yet').evaluate().length + find.text('NOT IN YOUR BAG YET').evaluate().length,
+        1,
+      );
+      await close(tester, v);
+    });
+
     testWidgets('a healing item goes only where it helps', (tester) async {
       final items = {'dewberry': 2, 'coolmint': 1, 'warmstone': 1};
       final (h, v) = await open(tester, viewerState(items: items, hurt: hurtPartner()), tab: 3);
       final mint = find.byKey(const Key('use-coolmint')), list = find.byType(Scrollable).last;
-      await tester.scrollUntilVisible(mint, 120, scrollable: list); // six Baskets come first
+      await tester.scrollUntilVisible(mint, 120, scrollable: list);
       await settle(tester);
       expect(v.state!.partner!.helps(critterGuide.items.firstWhere((i) => i.id == 'warmstone')), isFalse);
       await tester.tap(find.byKey(const Key('use-coolmint')));
