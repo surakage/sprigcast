@@ -761,3 +761,43 @@ def test_where_the_points_went_is_kept_and_logged_without_who(sent, monkeypatch,
     chat_bot._LEDGER.clear()
     chat_bot._STORE.clear()
     assert len(chat_bot.spends("twitch:f")) == chat_bot.SPENT_KEPT and chat_bot.spends("twitch:f")[0]["why"] == "many"
+
+
+def test_points_count_on_tiktok_while_tikfinity_is_on(sent, monkeypatch, tmp_path):
+    """(user 2026-12-26 "points for tiktok") TikTok has no sign-in, so its points are kept for the TikTok that
+    TikFinity reads: earned and spent while Tools → TikFinity is on and TikTok is picked, waiting while it's off."""
+    import json
+
+    path = tmp_path / "chat-bot-points.json"
+    monkeypatch.setattr(chat_bot, "_ledger_path", lambda: path)
+    monkeypatch.setattr(chat_bot, "_live_since", lambda: 0.0)
+    on = {"tikfinity": False}
+    monkeypatch.setattr(chat_bot, "_tikfinity_on", lambda: on["tikfinity"])
+
+    def again():  # who's signed in is read again
+        chat_bot._OWNERS.update(at=-1e9, now=None)
+
+    data = chat_bot.defaults()
+    assert "tiktok" not in data["points"]["places"]  # a pick, off until turned on
+    data["points"].update(enabled=True, per_message=5, places=["twitch", "tiktok", "nowhere"])
+    assert chat_bot.save(data, taken={})["points"]["places"] == ["twitch", "tiktok"]
+    fan = msg("hi", user="Juniper", user_id="7001", platform="tiktok")
+    again()
+    chat_bot._chatted(fan, 0.0)
+    assert chat_bot.points_of("tiktok:7001") == 0  # TikFinity is off: nothing to count them under
+    on["tikfinity"] = True
+    again()
+    chat_bot._chatted(fan, 1.0)
+    chat_bot._chatted(fan, 2.0)
+    assert chat_bot.points_of("tiktok:7001") == 10 and chat_bot.owners()["tiktok"] == chat_bot.TIKTOK_OWNER
+    assert chat_bot.spend("tiktok:7001", 4, why="2 Honey Basket") and chat_bot.points_of("tiktok:7001") == 6
+    chat_bot.save_points()
+    assert json.loads(path.read_text())["accounts"]["tiktok:tikfinity"]["tiktok:7001"]["points"] == 6
+    on["tikfinity"] = False  # turned off: they wait, never deleted
+    again()
+    assert chat_bot.points_of("tiktok:7001") == 0 and not chat_bot.spend("tiktok:7001", 1)
+    chat_bot.save_points()
+    assert json.loads(path.read_text())["accounts"]["tiktok:tikfinity"]["tiktok:7001"]["points"] == 6
+    on["tikfinity"] = True
+    again()
+    assert chat_bot.points_of("tiktok:7001") == 6
