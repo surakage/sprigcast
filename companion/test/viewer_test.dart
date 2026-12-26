@@ -349,7 +349,8 @@ void main() {
     testWidgets('a healing item goes only where it helps', (tester) async {
       final items = {'dewberry': 2, 'coolmint': 1, 'warmstone': 1};
       final (h, v) = await open(tester, viewerState(items: items, hurt: hurtPartner()), tab: 3);
-      await tester.ensureVisible(find.byKey(const Key('use-coolmint')));
+      final mint = find.byKey(const Key('use-coolmint')), list = find.byType(Scrollable).last;
+      await tester.scrollUntilVisible(mint, 120, scrollable: list); // six Baskets come first
       await settle(tester);
       expect(v.state!.partner!.helps(critterGuide.items.firstWhere((i) => i.id == 'warmstone')), isFalse);
       await tester.tap(find.byKey(const Key('use-coolmint')));

@@ -122,19 +122,20 @@ def keep_copy(path: Path | None) -> bool:
 
 
 def forget_at_extension(path: Path | None, viewers: dict) -> None:
-    """The Twitch viewers of a file starting over are added to extension-forget.json beside it ({"ids": [...]},
-    digits only): the Twitch extension's side works that file off, so the helper drops its copies of their Field
+    """The viewers of a file starting over who have a copy at the Twitch extension's helper (phone_viewers.uid_of)
+    are added to extension-forget.json beside it ({"ids": [...]}): the Twitch extension's side works that file off, so the helper drops its copies of their Field
     Journal and partner card (Heather)."""
     if path is None:
         return
-    ids = {key.partition(":")[2] for key in viewers if str(key).startswith("twitch:")}
-    ids = {uid for uid in ids if uid.isdigit()}
+    from sprigcast import phone_viewers
+
+    ids = {uid for key in viewers if (uid := phone_viewers.uid_of(key))}
     if not ids:
         return
     file = path.with_name("extension-forget.json")
     with _SAVING:  # (Fennel) the Journal and the partners may start over on different threads: no id is lost
         had = load_json(file).get("ids")
-        save_json(file, {"ids": sorted(ids | {str(uid) for uid in had or [] if str(uid).isdigit()})})
+        save_json(file, {"ids": sorted(ids | {str(uid) for uid in had or [] if phone_viewers.key_of(uid)})})
 
 
 _SAVING = threading.RLock()  # one writer at a time: plugins save shared files (reward-ids.json) from helper threads

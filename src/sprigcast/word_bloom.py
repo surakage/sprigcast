@@ -130,18 +130,27 @@ def after(number: int, stars: int) -> int:
     return min(number + max(1, stars), boss)
 
 
-def spells(word: str, have: Counter) -> bool:
-    need = Counter(word)
-    return all(have[c] >= n for c, n in need.items())
+def _inside(root: str, every: frozenset[str], most: int) -> list[str]:
+    """The words of `every`, `most` letters at longest, that the letters of `root` spell (each letter used once).
+    This walks the whole word list, and it runs on the window's thread when a level starts (it held the window
+    365 ms at go-live on an old Mac: Maple 2026-12-26), so nearly every word is turned away by the cheapest look:
+    its letters aren't all among the root's. Only the few that are left are counted letter by letter."""
+    letters, twice = set(root), len(set(root)) < len(root)
+    out = []
+    for word in every:
+        if len(word) > most or not letters.issuperset(word):
+            continue
+        if len(set(word)) == len(word) or (twice and not Counter(word) - Counter(root)):
+            out.append(word)  # no letter twice, or the root has that many of it
+    return out
 
 
 def rows_of(root: str, every: frozenset[str], blocked: set[str] = frozenset(),
             easy: frozenset[str] = frozenset()) -> list[str]:
     """The words a bloom hides: 3+ letters (3-letter ones only from the familiar words, so no odd short ones),
     longest kept first when there are too many, shown short to long."""
-    have = Counter(root)
-    found = [w for w in every if len(w) <= len(root) and w not in blocked and (len(w) > 3 or not easy or w in easy)
-             and spells(w, have)]
+    found = [w for w in _inside(root, every, len(root))
+             if w not in blocked and (len(w) > 3 or not easy or w in easy)]
     found.sort(key=lambda w: (-len(w), w))
     kept = found[:MOST_SLOTS]
     if root not in kept and root in found:
@@ -459,7 +468,7 @@ def duel_letters(rng: random.Random, blocked: set[str] = frozenset()) -> tuple[s
         return "", ""
     for _try in range(12):
         root = rng.choice(roots)
-        if sum(1 for w in every if len(w) <= DUEL_LETTERS and spells(w, root)) >= DUEL_LEAST_WORDS:
+        if len(_inside(root, every, DUEL_LETTERS)) >= DUEL_LEAST_WORDS:
             break
     mixed = list(root)
     for _try in range(8):

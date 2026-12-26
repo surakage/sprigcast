@@ -18,7 +18,8 @@ int power_now();
 // Every screen asleep (a Mac's displays off: a dark wake, Power Nap, or the screen left to sleep). Then the engine
 // draws nothing until one wakes: a frame drawn in a dark wake waited seconds on the graphics card (2018 MacBook
 // Pro, build 9: 60 frames of 4.5 s, one of 18.4 s, "most of it finishing the frame"). SprigCast keeps the screens
-// awake while live or recording (core/awake.py), so nothing going out waits. Mac only (false elsewhere).
+// awake while live or recording (core/awake.py), so nothing going out waits. A screenshot asked for meanwhile is still
+// drawn (one waited 2 s a canvas for nothing, then woke Python's drawing: Mac, build 4). Mac only (false elsewhere).
 // Off switch: SPRIGCAST_NO_SCREEN_SLEEP_WAIT=1.
 bool screens_asleep();
 
