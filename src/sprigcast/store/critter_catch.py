@@ -115,7 +115,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 93, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+          "new": "Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). Each move has its own number of uses (fewer for stronger ones) that come back with time, or with a Zestroot. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
                  "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
@@ -358,10 +358,15 @@ def heal_command(words: list[str], name: str, key: str) -> str:
         return community.words(HELP_NO_PARTNER, name=name)
     partner = partners.name_of(got[0], got[1])
     now_at = round(100 * critter_items.health(key))
-    if now_at >= 100:
-        return community.words(HEAL_WHOLE, name=name, partner=partner)
     have = critter_items.inventory(key)
     named = critter_items.find(" ".join(words)) if words else None
+    zest = named if named is not None and named["kind"] == "energy" else next(
+        (r for r in critter_items.ITEMS if r["kind"] == "energy" and have.get(r["id"])), None)
+    if zest is not None and (named is zest or now_at >= 100):  # its moves: the item named, or nothing else to mend
+        if critter_items.restore_with(key, zest["id"]):
+            return community.words(HEAL_MOVES, name=name, partner=partner, item=zest["name"])
+    if now_at >= 100:
+        return community.words(HEAL_WHOLE, name=name, partner=partner)
     row = named if named is not None and named["kind"] == "healing" and have.get(named["id"]) else next(
         (r for r in critter_items.ITEMS if r["kind"] == "healing" and have.get(r["id"])), None)
     after = critter_items.heal_with(key, row["id"]) if row is not None else None
@@ -414,6 +419,8 @@ HELP_OUT = "{name}, {partner} is worn out and sits out this visit. It's back for
 HELP_WAIT = "{name}, {partner} is catching its breath. Send it in again in {seconds}s."
 HELP_HURT = ("{name}, {partner} is too hurt to fight ({health}% health). It heals with time, or type !heal to use a "
              "healing item.")
+HELP_TIRED = "{name}, {partner} has used up its moves. They come back with time, or type !heal to use a Zestroot."
+HEAL_MOVES = "{name}'s {partner} had a {item}: every move is fresh again."
 HEAL_WORD = "heal"
 HEALED = "{name}'s {partner} had a {item}: it's at {health}% health."
 HEAL_WHOLE = "{name}, {partner} is at full health."
@@ -1152,7 +1159,7 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
                  quiet: bool = False) -> tuple[str, str]:
     """A viewer sends their partner in for one move (!catch send, or the extension): what happened and the words
     for it. "helped" (it struck), "worn" (it struck and the wild one is down to its sliver), or why not: "none",
-    "off", "no partner", "out", "cooldown". quiet: the words aren't said in chat (the extension shows them)."""
+    "off", "no partner", "out", "tired" (no moves left), "cooldown". quiet: the words aren't said in chat (the extension shows them)."""
     rng = rng or random
     place = key.partition(":")[0] or "twitch"
     visit = STATE.visit
@@ -1178,6 +1185,13 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
                                            health=round(100 * critter_items.health(key))))
     if key in visit.out:
         return done("out", community.words(HELP_OUT, name=name, partner=partner))
+    # (user 2026-12-26 "Each moves as a set number depending on the move and how strong it is") only moves with a use
+    # left can be picked; with none, it waits for them to come back (time, or a Zestroot)
+    table = critter_battle.moves()
+    strikes = [m for m in partners.moves_of(key, num, level) if table[m]["kind"] == "strike"]
+    fresh = [m for m in strikes if critter_items.moves_left(key, m, critter_items.uses_of(table[m])) >= 1]
+    if strikes and not fresh:
+        return done("tired", community.words(HELP_TIRED, name=name, partner=partner))
     last = visit.last_help.get(key)
     if last is not None and now - last < HELP_EVERY_S:
         return done("cooldown", community.words(HELP_WAIT, name=name, partner=partner,
@@ -1187,8 +1201,10 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
     wild_level = visit.level or 1
     own_type = next((c.type for c in village() if c.num == num), "")
     mine, theirs = critter_battle.stats_at(num, level), critter_battle.stats_at(wild.num, wild_level)
-    known = [m for m in partners.moves_of(key, num, level) if critter_battle.moves()[m]["kind"] == "strike"]
+    known = fresh
     move = critter_battle.pick(known, own_type, wild.type) if known else ""
+    if move:
+        critter_items.use_move(key, move, critter_items.uses_of(table[move]))
     hit = critter_battle.damage(move, level, mine[1], theirs[2], own_type, wild.type, rng.uniform(-1, 1)) if move else 1
     kind = critter_battle.moves().get(move, {}).get("type", "Plain")
     times = critter_types.times(kind, wild.type)
@@ -1255,7 +1271,7 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
 HELP_SAYS = {"helped": "{partner} struck! It's at {health}% health.", "worn": "It's worn out! Baskets work twice as well.",
              "none": "No critter is out right now.", "off": "Partners aren't helping on this stream.",
              "no partner": "Pick a partner critter first.", "out": "{partner} sits out this visit.",
-             "cooldown": "{partner} is catching its breath."}  # (Heather) each fits one toast: under 60 characters
+             "cooldown": "{partner} is catching its breath.", "tired": "{partner} has no moves left for now."}  # (Heather) each fits one toast: under 60 characters
 HELP_SAYS_BACK = "{partner} struck and was hit back! {health}% health."
 
 

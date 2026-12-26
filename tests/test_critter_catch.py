@@ -1673,7 +1673,8 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert cc.shop_command([], "Fern", "youtube:1", s) == (
         "Fern got 10 starter Baskets! Fern carries: 10 Basket. Type !baskets shop for prices.")
     assert cc.shop_command(["shop"], "Fern", "youtube:1", s) == (
-        "Shop: Basket 50, Honey Basket 150, Moon Basket 400, Dewberry 60, Sunpetal Tonic 150. Fern has 420 points. "
+        "Shop: Basket 50, Honey Basket 150, Moon Basket 400, Dewberry 60, Sunpetal Tonic 150, Zestroot 90. Fern has "
+        "420 points. "
         "Type !baskets buy honey 2.")
     assert cc.shop_command(["buy", "honey", "2"], "Fern", "youtube:1", s) == (
         "Fern bought 2 Honey Basket for 300 points. In the bag: 10 Basket, 2 Honey Basket.")
@@ -1694,6 +1695,19 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Dewberry: it's at 60% health."
     assert critter_items.inventory("youtube:1") == {"jar": 10, "honey": 2}
     critter_items.set_health("youtube:1", 1.0)
+    # (user: "want move limit that needs an item as well to refresh also heals over time" .. "Each moves as a set
+    # number depending on the move and how strong it is")
+    assert critter_items.uses_of({"power": 110}) == 3 and critter_items.uses_of({"power": 40}) == 12
+    assert critter_items.uses_of({"power": 110, "uses": 2}) == 2
+    for _ in range(3):
+        assert critter_items.use_move("youtube:1", "Big Hit", 3, now=5000.0)
+    assert not critter_items.use_move("youtube:1", "Big Hit", 3, now=5000.0)
+    assert critter_items.moves_left("youtube:1", "Small Hit", 12, now=5000.0) == 12  # each move counts for itself
+    assert critter_items.moves_left("youtube:1", "Big Hit", 3, now=5000.0 + critter_items.MOVES_FULL_S * 2 / 3) == 2
+    critter_items.set_health("move|Big Hit|youtube:1", 0.0)
+    critter_items.add("youtube:1", "zestroot", 1)
+    assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Zestroot: every move is fresh again."
+    assert critter_items.moves_left("youtube:1", "Big Hit", 3) == 3
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
     assert cc.command("!catch honey", "Fern", "youtube:1", False, s, 1.0) in ("caught", "missed", "fled")
     assert cc.bag("youtube:1")[0] == {"jar": 10, "honey": 1, "moon": 0}  # the one thrown left the bag

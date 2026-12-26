@@ -27,7 +27,16 @@ ITEMS: tuple[dict[str, Any], ...] = (
      "heals": 0.5},
     {"id": "sunpetal", "name": "Sunpetal Tonic", "kind": "healing", "does": "Heals your partner all the way.", "points": 150,
      "heals": 1.0},
+    {"id": "zestroot", "name": "Zestroot", "kind": "energy", "does": "Refills every move your partner knows.", "points": 90,
+     "restores": 1.0},
 )
+# (user 2026-12-26 "want move limit that needs an item as well to refresh also heals over time" .. "Each moves as a
+# set number depending on the move and how strong it is") Every move a partner knows has its own number of uses,
+# fewer the harder it hits; used ones come back with time like its health does.
+MOVE_USES = ((100, 3), (80, 5), (60, 8), (0, 12))  # a move this strong or stronger: this many uses (the move's own
+# "uses" in the battle data wins, when Hickory's table gives one)
+MOVES_FULL_S = 1800.0  # all of a move's uses are back after this long
+_MOVES = "move|"  # a move's uses are kept beside the partner's health, as move|<move>|<viewer>
 HEAL_FULL_S = 1800.0  # a partner at nothing is whole again after this long, a little at a time
 SPENT = 0.2  # below this share of its health a partner sits out until it has healed (or been given an item)
 FILE = "critter-health.json"
@@ -123,7 +132,7 @@ def forget() -> None:
         _STATE["read"] = None
 
 
-def health(key: str, now: float | None = None) -> float:
+def health(key: str, now: float | None = None, full_s: float = HEAL_FULL_S) -> float:
     """The share of its health a viewer's partner has now (0 to 1): what it lost heals back with time."""
     now = time.time() if now is None else now
     with _LOCK:
@@ -131,7 +140,7 @@ def health(key: str, now: float | None = None) -> float:
         row = _HURT.get(key)
         if row is None:
             return 1.0
-        missing = row[0] - max(0.0, now - row[1]) / HEAL_FULL_S
+        missing = row[0] - max(0.0, now - row[1]) / full_s
         if missing <= 0:
             del _HURT[key]
             return 1.0
@@ -165,3 +174,48 @@ def heal_with(key: str, item_id: str, now: float | None = None) -> float | None:
     if row is None or row["kind"] != "healing" or health(key, now) >= 1.0 or not take(key, item_id):
         return None
     return set_health(key, health(key, now) + float(row["heals"]), now)
+
+
+def uses_of(move: dict[str, Any] | None) -> int:
+    """How many uses a move has when it's fresh (move: its row in the battle data)."""
+    move = move or {}
+    try:
+        if int(move.get("uses") or 0) > 0:
+            return int(move["uses"])
+    except (TypeError, ValueError):
+        pass
+    power = float(move.get("power") or 0)
+    return next(uses for least, uses in MOVE_USES if power >= least)
+
+
+def moves_left(key: str, name: str, most: int, now: float | None = None) -> int:
+    """How many uses of this move a viewer's partner has now (0 to most): used ones come back with time."""
+    return int(health(f"{_MOVES}{name}|{key}", now, MOVES_FULL_S) * most + 1e-6)
+
+
+def use_move(key: str, name: str, most: int, now: float | None = None) -> bool:
+    """One use of a move: False when it has none left."""
+    share = health(f"{_MOVES}{name}|{key}", now, MOVES_FULL_S)
+    if share * most + 1e-6 < 1:
+        return False
+    set_health(f"{_MOVES}{name}|{key}", share - 1.0 / max(1, most), now)
+    return True
+
+
+def tired(key: str, now: float | None = None) -> list[str]:
+    """The moves of this viewer's partner that aren't at their full count."""
+    with _LOCK:
+        _read()
+        names = [k.split("|")[1] for k in _HURT if k.startswith(_MOVES) and k.endswith("|" + key)]
+    return [name for name in names if health(f"{_MOVES}{name}|{key}", now, MOVES_FULL_S) < 1.0]
+
+
+def restore_with(key: str, item_id: str, now: float | None = None) -> bool:
+    """Uses one energy item: every move is back at its full count. False: not one, none left, or nothing to restore."""
+    row = item(item_id)
+    names = tired(key, now)
+    if row is None or row["kind"] != "energy" or not names or not take(key, item_id):
+        return False
+    for name in names:
+        set_health(f"{_MOVES}{name}|{key}", 1.0, now)
+    return True
