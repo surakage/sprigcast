@@ -9167,5 +9167,8 @@
  "Viewers guess the word on stream": "El público adivina la palabra en el directo",
  "Viewers throw a Basket at the critter that's out": "El público lanza una Cesta al critter que ha salido",
  "Volume in dB: type a level, then press Enter": "Volumen en dB: escribe un nivel y pulsa Intro",
- "Answers go to each viewer's own chat (YouTube and Kick too), and a !battle typed as it opens counts.": "Las respuestas van al propio chat de cada espectador (también en YouTube y Kick), y cuenta un !battle escrito justo cuando se abre."
+ "Answers go to each viewer's own chat (YouTube and Kick too), and a !battle typed as it opens counts.": "Las respuestas van al propio chat de cada espectador (también en YouTube y Kick), y cuenta un !battle escrito justo cuando se abre.",
+ "A picked leaf gets a bar to Fit, Fill, Center, Align, Lock or Crop it, and clicking again picks the leaf under it. Right-click the canvas, then Quick Layout, to put your camera and game in a common spot in one click.": "Una leaf elegida tiene una barra para Ajustar, Rellenar, Centrar, Alinear, Bloquear o Recortar, y otro clic elige la leaf de debajo. Haz clic derecho en el lienzo y luego en Diseño rápido para poner tu cámara y tu juego en un sitio habitual con un clic.",
+ "Add Critter Catch from the Plugin Store and chat catches all 151. Then Tools → Plugins → Critter Catch shows the critter out now, every viewer's catches and the critter guide. Chat Walkers, Pond Cast and more games bring them in too.": "Añade Critter Catch desde la Tienda de plugins y el chat atrapa los 151. Luego Herramientas → Plugins → Critter Catch muestra el critter que está fuera, las capturas de cada espectador y la guía de critters. Chat Walkers, Pond Cast y más juegos también los traen.",
+ "Faders or Rows, in its bar, shows them as upright faders or as rows.": "Faders o Filas, en su barra, los muestra como faders verticales o como filas."
 }
