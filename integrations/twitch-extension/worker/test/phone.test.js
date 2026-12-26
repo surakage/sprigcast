@@ -45,6 +45,9 @@ class Storage {
   }
   async delete(k) { for (const key of Array.isArray(k) ? k : [k]) this.map.delete(key); }
   async deleteAll() { this.map.clear(); }
+  async list({ prefix = "" } = {}) {
+    return new Map([...this.map].filter(([k]) => k.startsWith(prefix)));
+  }
   async setAlarm(when) { this.alarm = when; }
   async getAlarm() { return this.alarm ?? null; }
 }
@@ -286,4 +289,26 @@ test("an older SprigCast only gets Twitch viewers' acts, and a new pairing start
   await call(env, "/v1/unpair", { method: "POST", token: `42.${key}` });
   await room.handle("set-key", { key: "new" }, Date.now());
   assert.equal(await room.data.sharing(), false);
+});
+
+test("a phone's starter pick carries its name, and sharing off drops only YouTube and Kick viewers", async () => {
+  const { env, room, pc } = await sharing();
+  await post(room, pc, "/v1/snapshot", JSON.stringify({ starters: [1, 4, 7] }));
+  const picked = await call(env, "/v1/pick?channel=42", { method: "POST", token: await pass("kick:5", "kicker"),
+                                                          body: { num: 4, starter: true } });
+  assert.equal(picked.status, 200);
+  const [pick] = await room.state.storage.get("picks");
+  assert.deepEqual([pick.user, pick.name, pick.from], ["kick:5", "kicker", "phone"]);
+  await post(room, pc, "/v1/points", { viewers: { 7: [1, 1, 1], "kick:5": [2, 1, 1] },
+                                       partners: {} });
+  await room.state.storage.put({ "acorn:kick:5": { p: [] }, "acorn:7": { p: [] }, "partner:youtube:x": { num: 1 } });
+  await call(env, "/v1/act?channel=42", { method: "POST", token: await pass("kick:5"), body: { kind: "catch" } });
+  await post(room, pc, "/v1/share", { on: false });
+  const points = await room.state.storage.get("points");
+  assert.ok(points["7"] && !points["kick:5"]);
+  assert.equal(await room.state.storage.get("acorn:kick:5"), undefined);
+  assert.equal(await room.state.storage.get("partner:youtube:x"), undefined);
+  assert.ok(await room.state.storage.get("acorn:7"));
+  assert.deepEqual(await room.state.storage.get("picks"), []);
+  assert.deepEqual(await room.state.storage.get("acts"), []);
 });

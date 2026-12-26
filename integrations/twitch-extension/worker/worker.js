@@ -527,7 +527,7 @@ export class ChannelData {
 
   // `starter`: their first critter, one of the channel's starters (the snapshot's "starters"), before they have a
   // partner. SprigCast checks it again and answers with the viewer's partner (mergePartners).
-  async pick(userId, num, glimmer, starter = false) {
+  async pick(userId, num, glimmer, starter = false, phone = null) {
     const keepers = (await this.storage.get("keepers")) || {};
     const mine = keepers[userId];
     if (!Number.isInteger(num) || num < 1 || num > 151) return "no such critter";
@@ -540,7 +540,8 @@ export class ChannelData {
       if (await this.storage.get(`partner:${userId}`)) return "you already picked your starter";
     } else if (!mine || !hasBit(glimmer ? mine.g : mine.v, num)) return "not caught yet";
     const picks = (await this.storage.get("picks")) || [];
-    picks.push({ user: userId, name: mine ? mine.name : "", num, glimmer: Boolean(glimmer), ...(starter ? { starter: true } : {}) });
+    picks.push({ user: userId, name: (mine && mine.name) || (phone ? String(phone.name || "").slice(0, 40) : ""), num,
+                 glimmer: Boolean(glimmer), ...(starter ? { starter: true } : {}), ...(phone ? { from: "phone" } : {}) });
     await this.storage.put("picks", picks.slice(-MAX_PICKS));
     const walkers = (await this.storage.get("walkers")) || {};
     walkers[userId] = { num, glimmer: Boolean(glimmer) };
@@ -558,6 +559,33 @@ export class ChannelData {
                     keys: body && body.keys === 2 ? 2 : 1 };
     await this.storage.put("share", share);
     return share;
+  }
+
+  // Sharing went off: every YouTube and Kick viewer's rows go (only phones bring them; Twitch ids stay for the
+  // extension). SprigCast sends them all again when sharing comes back on.
+  async dropPhoneViewers() {
+    const phoneOnly = (id) => /^(youtube|kick):/.test(id);
+    for (const key of ["keepers", "points", "levels", "quiz", "walkers", "told", "actAt", "moveTaps"]) {
+      const all = await this.storage.get(key);
+      if (!all || !Object.keys(all).some(phoneOnly)) continue;
+      for (const id of Object.keys(all)) if (phoneOnly(id)) delete all[id];
+      await this.storage.put(key, all);
+    }
+    for (const key of ["acts", "picks"]) {
+      const rows = (await this.storage.get(key)) || [];
+      const kept = rows.filter((row) => !phoneOnly(String(row.user || "")));
+      if (kept.length !== rows.length) await this.storage.put(key, kept);
+    }
+    const taps = (await this.storage.get("tapIds")) || [];
+    const keptTaps = taps.filter((id) => !phoneOnly(id));
+    if (keptTaps.length !== taps.length) await this.storage.put("tapIds", keptTaps);
+    if (!this.storage.list) return;
+    for (const row of ["acorn", "pond", "partner", "fight"]) {
+      for (const place of ["youtube", "kick"]) {
+        const found = [...(await this.storage.list({ prefix: `${row}:${place}:` })).keys()];
+        for (let i = 0; i < found.length; i += 128) await this.storage.delete(found.slice(i, i + 128));
+      }
+    }
   }
 
   async sharing() {
@@ -1017,7 +1045,10 @@ export class Channel {
     }
     if (op === "share") {
       const share = await this.data.setShare(body.share, body.channel);
-      if (!share.on) for (const socket of this.phones()) socket.close(4404, "not sharing");
+      if (!share.on) {
+        for (const socket of this.phones()) socket.close(4404, "not sharing");
+        await this.data.dropPhoneViewers();
+      }
       await (share.on ? this.list(body.channel, share) : this.unlist(body.channel));
       return reply({ ok: true });
     }
@@ -1031,7 +1062,8 @@ export class Channel {
     }
     if (op === "state") return reply(body.phone ? await this.phoneState(body.user) : await this.data.state(body.user || ""));
     if (op === "pick") {
-      const why = await this.data.pick(body.user, body.num, body.glimmer, body.starter === true);
+      const why = await this.data.pick(body.user, body.num, body.glimmer, body.starter === true,
+                                       body.phone ? { name: body.name } : null);
       if (!why) this.nudge();
       return why ? reply({ error: why }, 409) : reply({ ok: true });
     }
