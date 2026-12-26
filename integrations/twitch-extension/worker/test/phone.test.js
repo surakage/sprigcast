@@ -329,8 +329,10 @@ test("Delete My Data drops the viewer's rows here, keeps new ones out until they
   assert.equal((await room.state.storage.get("keepers"))["kick:5"], undefined);
   assert.equal(await room.state.storage.get("partner:kick:5"), undefined);
   assert.ok(await room.state.storage.get("partner:7"));
-  const acts = await room.state.storage.get("acts");
-  assert.deepEqual([acts.at(-1).user, acts.at(-1).kind], ["kick:5", "forget"]);
+  for (let i = 0; i < 310; i++) await room.state.storage.put("acts", [...(await room.state.storage.get("acts")) || [], { user: "9", kind: "catch" }].slice(-300));
+  const { acts } = await (await call(env, "/v1/picks", { token: `42.${(await room.state.storage.get("key"))}` })).json();
+  assert.deepEqual([acts[0].user, acts[0].kind, acts[0].from], ["kick:5", "forget", "phone"]);  // never pushed out by a busy stream
+  assert.deepEqual(await room.state.storage.get("forgets"), []);
   await post(room, pc, "/v1/points", { viewers: { "kick:5": [2, 1, 1] } });  // SprigCast sent them before it heard
   assert.equal((await room.state.storage.get("points"))["kick:5"], undefined);
   await call(env, "/v1/act?channel=42", { method: "POST", token, body: { kind: "catch" } });  // they play again

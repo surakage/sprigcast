@@ -861,7 +861,9 @@ export class ChannelData {
   async takeActs() {
     const acts = (await this.storage.get("acts")) || [];
     if (acts.length) await this.storage.put("acts", []);
-    return acts;
+    const forgets = (await this.storage.get("forgets")) || [];  // Delete My Data asks (never cut by MAX_ACTS)
+    if (forgets.length) await this.storage.put("forgets", []);
+    return [...forgets, ...acts];
   }
 
   async setTold(told, now = Date.now()) {
@@ -1021,9 +1023,11 @@ export class Channel {
     if (op === "forget-me") {
       await this.data.forgetViewer(body.user);
       for (const socket of this.phones(body.user)) socket.close(4410, "data deleted");
-      const acts = (await this.state.storage.get("acts")) || [];  // SprigCast deletes its own copy
-      acts.push({ user: body.user, kind: "forget", at: now, from: "phone" });
-      await this.state.storage.put("acts", acts.slice(-MAX_ACTS));
+      // SprigCast deletes its own copy: kept apart from the acts, so a busy stream's 300 acts never push it out and
+      // it waits for the next stream (it goes only when SprigCast takes it, or with the channel after 30 quiet days)
+      const forgets = ((await this.state.storage.get("forgets")) || []).filter((row) => row.user !== body.user);
+      forgets.push({ user: body.user, kind: "forget", at: now, from: "phone" });
+      await this.state.storage.put("forgets", forgets.slice(-MAX_KEEPERS));
       this.nudge();
       return reply({ ok: true });
     }
@@ -1125,7 +1129,8 @@ export class Channel {
     this.nudged = false;
     const picks = (await this.state.storage.get("picks")) || [];
     const acts = (await this.state.storage.get("acts")) || [];
-    if (picks.length || acts.length) this.nudge();
+    const forgets = (await this.state.storage.get("forgets")) || [];
+    if (picks.length || acts.length || forgets.length) this.nudge();  // a Delete My Data from between streams too
     return new Response(null, { status: 101, webSocket: client });
   }
 
