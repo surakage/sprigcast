@@ -21,7 +21,11 @@ import 'guide.dart' show Move, moveFrom;
 
 const passHelper = 'https://signin.slothbloom.com/v1/viewer';
 const channelHelper = 'extension.slothbloom.com';
-const viewerPlaces = [('twitch', 'Twitch'), ('youtube', 'YouTube'), ('kick', 'Kick')];
+
+/// Where viewers can sign in. YouTube waits until Google has approved reading who a viewer is (youtube.readonly): before
+/// that they'd get a warning page, and only the first 100 could go on. Everything else here knows YouTube already.
+/// (With it, its Terms and Google's Privacy Policy go beside the button.)
+const viewerPlaces = [('twitch', 'Twitch'), ('kick', 'Kick')];
 
 int _int(Object? v) => v is num ? v.toInt() : 0;
 String _text(Object? v, [int most = 60]) {

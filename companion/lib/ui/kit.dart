@@ -583,7 +583,16 @@ class SwitchRow extends StatelessWidget {
 
 /// The page's main button, full width at the bottom.
 class BigButton extends StatelessWidget {
-  const BigButton({super.key, required this.label, this.icon, this.iconColor, required this.onTap, this.job, this.sub});
+  const BigButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.iconColor,
+    required this.onTap,
+    this.job,
+    this.sub,
+    this.twoLines = false,
+  });
   final String label;
   final IconData? icon;
   final Color? iconColor;
@@ -593,9 +602,20 @@ class BigButton extends StatelessWidget {
   /// Its job's colour; null = the quiet raised button.
   final Job? job;
 
+  /// Half a row wide: words too long for one line take two at a normal size, instead of shrinking.
+  final bool twoLines;
+
   @override
-  Widget build(BuildContext context) =>
-      _BigFace(label: label, icon: icon, iconColor: iconColor, job: job, sub: sub, off: onTap == null, onTap: onTap);
+  Widget build(BuildContext context) => _BigFace(
+    label: label,
+    icon: icon,
+    iconColor: iconColor,
+    job: job,
+    sub: sub,
+    twoLines: twoLines,
+    off: onTap == null,
+    onTap: onTap,
+  );
 }
 
 class _BigFace extends StatelessWidget {
@@ -605,6 +625,7 @@ class _BigFace extends StatelessWidget {
     this.iconColor,
     this.job,
     this.sub,
+    this.twoLines = false,
     this.off = false,
     this.fill,
     this.onTap,
@@ -614,11 +635,43 @@ class _BigFace extends StatelessWidget {
   final Color? iconColor;
   final Job? job;
   final String? sub;
-  final bool off;
+  final bool off, twoLines;
 
   /// How far a held button has filled up; null: a button that is just pressed.
   final double? fill;
   final VoidCallback? onTap;
+
+  Widget _lines(BuildContext context, Color ink, bool tight) => LayoutBuilder(
+    builder: (context, box) {
+      final style = TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 18.5, height: 1.1, color: ink);
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: DefaultTextStyle.of(context).style.merge(style)),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final wide = painter.width;
+      painter.dispose();
+      final one = wide <= box.maxWidth;
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          // (the picture goes before the words do)
+          if (icon != null && wide + 30 <= box.maxWidth) ...[
+            Icon(icon, size: 22, color: iconColor ?? ink),
+            const SizedBox(width: 8),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              maxLines: one ? 1 : 2,
+              textAlign: TextAlign.center,
+              style: one ? style : style.copyWith(fontSize: 15.5),
+            ),
+          ),
+        ],
+      );
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -637,30 +690,39 @@ class _BigFace extends StatelessWidget {
             ),
           Center(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (icon != null) ...[Icon(icon, size: 22, color: iconColor ?? ink), const SizedBox(width: 8)],
-                        Text(
-                          label,
-                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 18.5, color: ink),
-                        ),
-                      ],
-                    ),
-                    if (sub != null)
-                      Text(
-                        sub!,
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: ink.withValues(alpha: 0.8)),
+              padding: EdgeInsets.symmetric(horizontal: twoLines ? 10 : 16),
+              child: twoLines
+                  ? _lines(context, ink, tight)
+                  : FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (icon != null) ...[
+                                Icon(icon, size: 22, color: iconColor ?? ink),
+                                const SizedBox(width: 8),
+                              ],
+                              Text(
+                                label,
+                                style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 18.5, color: ink),
+                              ),
+                            ],
+                          ),
+                          if (sub != null)
+                            Text(
+                              sub!,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                                color: ink.withValues(alpha: 0.8),
+                              ),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
-              ),
+                    ),
             ),
           ),
         ],

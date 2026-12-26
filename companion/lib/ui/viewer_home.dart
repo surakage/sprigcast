@@ -677,10 +677,11 @@ class _StarterState extends State<_Starter> {
   @override
   Widget build(BuildContext context) {
     final tight = small(context);
+    final tall = MediaQuery.sizeOf(context).height >= 800;
     final all = widget.viewer.state!.starters;
     if (!all.contains(_pick)) _pick = all.first;
     return EvenPage(
-      spread: MainAxisAlignment.center,
+      spread: MainAxisAlignment.spaceEvenly,
       gap: tight ? 8 : 14,
       bottom: Column(
         mainAxisSize: MainAxisSize.min,
@@ -725,7 +726,7 @@ class _StarterState extends State<_Starter> {
                     padding: EdgeInsets.symmetric(horizontal: 14, vertical: tight ? 5 : 10),
                     child: Row(
                       children: [
-                        CritterArt(critterGuide, n, tight ? 52 : 96),
+                        CritterArt(critterGuide, n, tight ? 52 : (tall ? 116 : 96)),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(
@@ -762,7 +763,7 @@ class _StarterState extends State<_Starter> {
 
 /// Its picture, types, level and how far to its next form.
 class _Top extends StatelessWidget {
-  const _Top({required this.num, this.glimmer = false, required this.level, this.share, this.growsAt});
+  const _Top({required this.num, this.glimmer = false, required this.level, this.share, this.growsAt, this.bond});
   final int num, level;
   final bool glimmer;
 
@@ -770,15 +771,23 @@ class _Top extends StatelessWidget {
   final double? share;
   final int? growsAt;
 
+  /// Said in the level line where there's no room for its own row (small phones).
+  final int? bond;
+
   @override
   Widget build(BuildContext context) {
     final tight = small(context);
+    // a tall phone has room to spare
+    final tall = MediaQuery.sizeOf(context).height >= 800;
     final c = critterGuide.critter(num);
     if (c == null) return const SizedBox();
     final into = c.growsInto == null ? null : critterGuide.critter(c.growsInto!);
+    final grows = into == null || growsAt == null
+        ? t('Full Grown')
+        : t('Grows into {0} at Lv {1}', [into.name, growsAt!]);
     return Row(
       children: [
-        CritterArt(critterGuide, num, tight ? 84 : 124, glimmer: glimmer),
+        CritterArt(critterGuide, num, tight ? 70 : (tall ? 150 : 124), glimmer: glimmer),
         SizedBox(width: tight ? 12 : 16),
         Expanded(
           child: Column(
@@ -793,19 +802,19 @@ class _Top extends StatelessWidget {
                 children: [
                   for (final x in c.types) TypeChip(x),
                   Text(
-                    [if (level > 0) levelWord(level), rarityWord(c.rarity), if (glimmer) 'Glimmer'].join(' · '),
+                    [
+                      if (level > 0) levelWord(level),
+                      rarityWord(c.rarity),
+                      if (glimmer) 'Glimmer',
+                      if (bond case final b?) t('Bond {0}', [b]),
+                    ].join(' · '),
                     style: quietWords(14),
                   ),
                 ],
               ),
               if (share case final part?) ...[const SizedBox(height: 8), CritterBar(part)],
               const SizedBox(height: 5),
-              Text(
-                into == null || growsAt == null
-                    ? t('Full Grown')
-                    : t('Grows into {0} at Lv {1}', [into.name, growsAt!]),
-                style: quietWords(),
-              ),
+              if (tight) OneLine(grows, least: 0.8, style: quietWords()) else Text(grows, style: quietWords()),
             ],
           ),
         ),
@@ -852,7 +861,7 @@ class _MoveRow extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.symmetric(
       horizontal: PaneSide.of(context) == 0 ? 14 : PaneSide.of(context),
-      vertical: small(context) ? 4 : 9,
+      vertical: small(context) ? 3 : 9,
     ),
     child: Row(
       children: [
@@ -917,13 +926,19 @@ class _Partner extends StatelessWidget {
               child: BigButton(
                 key: const Key('swapMoves'),
                 label: t('Swap Moves'),
-                icon: tight ? null : Icons.swap_horiz_rounded,
+                icon: Icons.swap_horiz_rounded,
+                twoLines: true,
                 onTap: p.spare.isEmpty ? null : () => showSwapMoves(context, viewer),
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: BigButton(key: const Key('changePartner'), label: t('Change Partner'), onTap: onChange),
+              child: BigButton(
+                key: const Key('changePartner'),
+                label: t('Change Partner'),
+                twoLines: true,
+                onTap: onChange,
+              ),
             ),
           ],
         ),
@@ -934,16 +949,18 @@ class _Partner extends StatelessWidget {
             level: p.level,
             share: p.need > 0 ? p.xp / p.need : 1,
             growsAt: p.growsAt,
+            bond: tight ? p.bond : null,
           ),
           ..._fightSide(context, p.stats, p.moves),
-          ListCard(
-            children: [
-              KitRow(
-                title: t('Bond {0}', [p.bond]),
-                sub: next == null ? t('Every gift is yours') : t('Next gift at {0}: {1}', [next.$1, next.$2]),
-              ),
-            ],
-          ),
+          if (!tight)
+            ListCard(
+              children: [
+                KitRow(
+                  title: t('Bond {0}', [p.bond]),
+                  sub: next == null ? t('Every gift is yours') : t('Next gift at {0}: {1}', [next.$1, next.$2]),
+                ),
+              ],
+            ),
         ],
       ),
     );
@@ -1117,6 +1134,8 @@ class _MyCritterPageState extends State<MyCritterPage> {
               share: mine && p!.need > 0 ? p.xp / p.need : null,
               growsAt: c.growsAt,
             ),
+            if (level > 0 && MediaQuery.sizeOf(context).height >= 800)
+              Text(c.entry, style: quietWords(15).copyWith(color: Canopy.text, height: 1.4)),
             // a level that isn't known gives no stats: better none than wrong ones
             if (mine)
               ..._fightSide(context, p!.stats, p.moves)
@@ -1330,7 +1349,7 @@ class _OnStreamState extends State<_OnStream> {
             ),
           ],
         ),
-        if (mine != null)
+        if (mine != null && !flat)
           ListCard(
             children: [
               KitRow(
@@ -1345,7 +1364,8 @@ class _OnStreamState extends State<_OnStream> {
   }
 
   double _artSize(BuildContext context) =>
-      (MediaQuery.sizeOf(context).height * (small(context) ? 0.18 : 0.24)).clamp(64, 230).toDouble();
+      (MediaQuery.sizeOf(context).height * (small(context) ? 0.18 : 0.24)).clamp(52, 230).toDouble() -
+      (MediaQuery.sizeOf(context).height < 480 ? 18 : 0);
 
   static String? _match(List<String> own, List<String> strong, List<String> weak, List<String> wild) {
     final good = wild.where(strong.contains).firstOrNull, bad = wild.where(weak.contains).firstOrNull;

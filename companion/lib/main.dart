@@ -302,6 +302,7 @@ class _RootState extends State<Root> {
 
   /// Over to the viewer's side, from Me or the first screen.
   void _toCritters() {
+    if (phoneLive.live || phoneLive.starting) return; // its Stop and Mute stay within reach
     critterGuide.load();
     appNavigator.currentState?.popUntil((r) => r.isFirst);
     viewer.setWatching(true);
@@ -409,7 +410,6 @@ class _RootState extends State<Root> {
   Widget build(BuildContext context) {
     if (loading) return Scaffold();
     final m = model;
-    // a stream from this phone keeps its own pages; the viewer's side waits behind them
     if (viewer.watching) {
       void stream() {
         _streams = true;

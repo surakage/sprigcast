@@ -95,36 +95,29 @@ class WelcomePage extends StatelessWidget {
             style: quietWords(),
           ),
           children: [
+            Image.asset('assets/pip/hello.png', height: (room * (room >= 800 ? 0.3 : 0.24)).clamp(72, 300)),
             Column(
               children: [
-                Image.asset('assets/pip/hello.png', height: (room * 0.24).clamp(72, 230)),
-                SizedBox(height: tight ? 8 : 14),
                 Text(t('Welcome To SprigCast'), textAlign: TextAlign.center, style: strongWords(tight ? 23 : 28)),
                 const SizedBox(height: 4),
                 Text(t('Pick one. You can switch any time.'), textAlign: TextAlign.center, style: quietWords(15.5)),
               ],
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SideCard(
-                  key: const Key('iStream'),
-                  icon: Icons.sensors_rounded,
-                  title: t('I Stream'),
-                  text: t('Control my stream from this phone'),
-                  note: t('Links to SprigCast on your PC'),
-                  onTap: onStream,
-                ),
-                SizedBox(height: tight ? 10 : 14),
-                SideCard(
-                  key: const Key('iWatch'),
-                  icon: Icons.pets_rounded,
-                  title: t('I Watch'),
-                  text: t('Raise my partner and catch critters'),
-                  note: t('Sign in with Twitch, YouTube or Kick'),
-                  onTap: onWatch,
-                ),
-              ],
+            SideCard(
+              key: const Key('iStream'),
+              icon: Icons.sensors_rounded,
+              title: t('I Stream'),
+              text: t('Control my stream from this phone'),
+              note: t('Links to SprigCast on your PC'),
+              onTap: onStream,
+            ),
+            SideCard(
+              key: const Key('iWatch'),
+              icon: Icons.pets_rounded,
+              title: t('I Watch'),
+              text: t('Raise my partner and catch critters'),
+              note: t('Sign in with Twitch or Kick'),
+              onTap: onWatch,
             ),
           ],
         ),
@@ -212,10 +205,13 @@ class _ViewerSignInState extends State<ViewerSignIn> {
                     style: quietWords(),
                   ),
                   children: [
+                    CritterArt(
+                      critterGuide,
+                      1,
+                      tight ? 90 : (MediaQuery.sizeOf(context).height * 0.25).clamp(120, 260),
+                    ),
                     Column(
                       children: [
-                        CritterArt(critterGuide, 1, tight ? 90 : 150),
-                        SizedBox(height: tight ? 6 : 12),
                         Text(
                           t('Sign In To See Your Critters'),
                           textAlign: TextAlign.center,
