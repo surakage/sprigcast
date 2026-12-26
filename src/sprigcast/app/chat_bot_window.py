@@ -1986,8 +1986,12 @@ class ChatBotWindow(CardDialog):
         self.per_message.valueChanged.connect(self._settings_changed)
         form = _snug_form((("Name", self.points_name, ""), ("Give", self.amount, "Leaves"),
                            ("Every", self.give_every, "min"), ("Counts as Watching", self.active, "min since last chat"),
-                           ("Per Message", self.per_message, "each")), POINTS_WRAP if narrow else 0)
-        self.points_unit = form.itemAtPosition(1, 1).layout().itemAt(1).widget()  # Give's unit: the points name
+                           ("Per Message", self.per_message, "Leaves")), POINTS_WRAP if narrow else 0)
+        # (Petal) Give's and Per Message's unit: the points name
+        self.points_units = [form.itemAtPosition(r, 1).layout().itemAt(1).widget() for r in (1, 4)]
+        for unit in self.points_units if narrow else ():  # a long points name wraps instead of widening the card
+            unit.setWordWrap(True)
+            unit.setFixedWidth(POINTS_WRAP)
         box.addLayout(form)
         self.points_sum = QLabel()
         self.points_sum.setWordWrap(True)
@@ -2023,8 +2027,7 @@ class ChatBotWindow(CardDialog):
         count = QWidget()
         count.setStyleSheet("background: transparent;")
         line = QHBoxLayout(count)
-        # its box lines up with the word boxes (not on a narrow screen: the card stays snug instead)
-        line.setContentsMargins(0 if narrow else bang.sizeHint().width() + 4, 0, 0, 0)
+        line.setContentsMargins(bang.sizeHint().width() + 4, 0, 0, 0)  # its box lines up with the word boxes
         line.addWidget(self.top_count)
         rows.append(("Top List Shows", count, "viewers"))
         box.addLayout(_snug_form(rows, POINTS_WRAP if narrow else 0))
@@ -2074,7 +2077,8 @@ class ChatBotWindow(CardDialog):
     def _say_points(self, *_args) -> None:
         """The Earning card's last line: what a viewer gets, in the streamer's own points name."""
         name = self.points_name.text().strip() or tr("Leaves")
-        self.points_unit.setText(name)
+        for unit in self.points_units:
+            unit.setText(name)
         words = tr("While you're live, viewers who chatted in the last {active} min get {amount} {name} every "
                    "{every} min.").format(active=self.active.value(), amount=self.amount.value(), name=name,
                                           every=self.give_every.value())
