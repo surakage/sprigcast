@@ -98,6 +98,10 @@ Each `secret put` asks for its value: the Extension Secret, the Client ID and th
 makes https://extension.slothbloom.com (slothbloom.com's DNS is on Cloudflare). Check it with
 https://extension.slothbloom.com/v1/health.
 
+The companion app's viewer side (phones catching, the shop) also needs `VIEWER_PASS_SECRET`, the same long random
+text the sign-in helper has (`npx wrangler secret put VIEWER_PASS_SECRET` here and in `integrations/signin-helper`).
+The helper imports `../../signin-helper/pass.js`, so that folder has to be next to this one when it deploys.
+
 ### 3. Upload the pages
 
 When both changed, put the helper live first: the pages work with an older helper, but only hand out a code.

@@ -48,6 +48,9 @@ def cc(tmp_path, monkeypatch):
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     module = sys.modules["sprigcast_plugin_critter_catch"]
     module.JOURNAL = module.Journal(tmp_path / "cc.json")
+    from sprigcast import partners  # partners of its own: theirs are put in the Field Journal (join_partners)
+
+    monkeypatch.setattr(partners, "PARTNERS", partners.Partners(tmp_path / "partners.json"))
     real = module.no_starter  # (the starter-first tests put it back: everyone else here has picked theirs)
     monkeypatch.setattr(module, "no_starter", lambda key: False)
     monkeypatch.setattr(module, "starter_needed", real, raising=False)
@@ -1736,11 +1739,11 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert "dewberry" not in critter_items.inventory("youtube:1") and critter_items.health(pup) == 1.0
     shop = cc.extension_shop({**s, "basket_bag": True}, "youtube:1")
     assert shop is None or (shop["baskets"] == ["jar", "honey", "moon"] and shop["prices"]["zestroot"] == 90)
-    # remedies go on sale only once the battle data has effects for them to cure
+    # remedies go on sale only once critters can get the effects they cure
     assert not any(row["kind"] == "cure" for row in critter_items.sold())
     assert cc.shop_command(["buy", "balm"], "Fern", "youtube:1", s).startswith("Shop: Basket 50")
     with monkeypatch.context() as patch:
-        patch.setattr(cc.critter_battle, "effects", lambda: {"Singed": {}}, raising=False)
+        patch.setattr(critter_items, "EFFECTS_LIVE", True)
         assert critter_items.item("balm") in critter_items.sold()
     assert cc.heal_command(["warmstone"], "Fern", "youtube:1") == "Fern, a Warmstone won't help Cinderpup right now."
     critter_items.add("youtube:1", "warmstone", 1)
@@ -1807,3 +1810,45 @@ def test_a_quiet_chat_means_fewer_visits(cc):
     assert cc.traffic(100.0 + cc.TRAFFIC_S + 1) == 0  # they went quiet
     s["follow_chat"] = False
     assert cc.traffic_times(s, 5000.0) == 1.0
+
+
+def test_a_picked_starter_is_in_the_field_journal_at_once(cc, tmp_path, monkeypatch):
+    """(user 2026-12-26 "the dex does not show the starter i pick as registered")"""
+    from sprigcast import critter_book, extension_link, partners
+
+    monkeypatch.setattr(partners, "PARTNERS", partners.Partners(tmp_path / "p.json"))
+    monkeypatch.setattr(partners, "_STARTED", {})
+    partners.starter("twitch:1", "Ann", "Cinderpup")
+    keeper = cc.JOURNAL.keepers["twitch:1"]
+    assert cc._has(keeper["v"], 4) and cc.kept_level(keeper, 4) == partners.START_LEVEL
+    assert keeper["catches"] == keeper["month"] == 0 and cc.JOURNAL.top() == []  # no catch on the month's board
+    saved = community.load_json(tmp_path / "cc.json")["keepers"]
+    assert extension_link.twitch_journals(saved)["1"]["v"] == "10"  # what the Twitch extension's Dex reads
+    assert cc.Journal.count(keeper) == 1
+    monkeypatch.setattr(critter_book, "_keepers", lambda: cc.JOURNAL.keepers)
+    assert critter_book.book("twitch:1")["caught"] == [4]
+
+
+def test_starters_picked_before_are_put_in_once(cc, tmp_path, monkeypatch):
+    from sprigcast import partners
+
+    book = partners.Partners(tmp_path / "p.json")
+    monkeypatch.setattr(partners, "PARTNERS", book)
+    monkeypatch.setattr(partners, "ON_PICK", {})  # (as before this update: nobody told the Journal)
+    book.choose_starter("twitch:1", "Ann", 7)
+    book.choose_starter("kick:2", "Bo", 1)
+    book.viewers["kick:2"].update(now="2", own={"2": 5000})  # it has grown since
+    cc.grown("kick:2", "Bo", 2, False)
+    caught = cc.village()[29]
+    cc.JOURNAL.record("twitch:3", "Cy", caught, False, 5.0, 12)  # caught one, no partner
+    cc.join_partners()
+    has = {key: [n for n in range(1, 152) if cc._has(k["v"], n)] for key, k in cc.JOURNAL.keepers.items()}
+    assert has == {"twitch:1": [7], "kick:2": [1, 2], "twitch:3": [caught.num]}
+    assert [k["name"] for k in cc.JOURNAL.top()] == ["Cy"]
+    assert community.load_json(tmp_path / "cc.json")["keepers"]["twitch:1"]["v"] == "80"
+    saves = []
+    monkeypatch.setattr(cc.Journal, "save", lambda self: saves.append(1))
+    cc.join_partners()  # looked through once, not every second
+    cc._JOINED[0] = None
+    cc.join_partners()  # nothing left to put in: nothing written
+    assert saves == []

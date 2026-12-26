@@ -353,6 +353,11 @@ class Partners:
             self.save()
         # no names: only the critter, how and where (Maple 12-26: a pick in the extension left no trace)
         log.info("partners: a viewer picked their starter, %s, by %s on %s", name_of(num), via, key.partition(":")[0])
+        for fn in list(ON_PICK.values()):
+            try:
+                fn(key, row["name"], num)
+            except Exception:  # noqa: BLE001 (another part's trouble never loses the pick)
+                log.info("partners: a pick hook failed", exc_info=True)
         return True
 
     def give(self, key: str, name: str, num: int, glimmer: bool, level: int) -> None:
@@ -549,6 +554,7 @@ PARTNERS = community.board(FILE, Partners(community.account_file(FILE)), Partner
 # fn(key, name, num, glimmer) when a partner grows, one per owner: a plugin loaded again replaces its own (Violet: an
 # old copy's hook would save a stale Field Journal over the live one)
 ON_GROW: dict[str, Callable[[str, str, int, bool], None]] = {}
+ON_PICK: dict[str, Callable[[str, str, int], None]] = {}  # fn(key, name, num) when a viewer picks their starter, the same way
 
 
 def critter_id(key: str) -> str | None:

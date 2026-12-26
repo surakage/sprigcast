@@ -66,16 +66,13 @@ def item(item_id: str) -> dict[str, Any] | None:
     return next((row for row in ITEMS if row["id"] == item_id), None)
 
 
-def sold() -> list[dict[str, Any]]:
-    """The items on sale now, in the order to show. A remedy is only sold once the battle data has status effects
-    for it to cure (nobody pays for something that does nothing yet)."""
-    from sprigcast import critter_battle
+EFFECTS_LIVE = False  # True once a game really gives critters status effects (the battle data has them already)
 
-    try:
-        effects = bool(critter_battle.effects())
-    except Exception:  # noqa: BLE001 (no effects in this build)
-        effects = False
-    return [row for row in ITEMS if effects or row["kind"] != "cure"]
+
+def sold() -> list[dict[str, Any]]:
+    """The items on sale now, in the order to show. A remedy is only sold once critters can get the effects it
+    cures (nobody pays for something that does nothing yet)."""
+    return [row for row in ITEMS if EFFECTS_LIVE or row["kind"] != "cure"]
 
 
 def find(words: str) -> dict[str, Any] | None:
