@@ -726,7 +726,7 @@ const es = <String, String>{
       'No conectado a tu PC, así que los registros se enviaron con Compartir.',
   'Not Connected To Your PC. Logs Not Shared.': 'No conectado a tu PC. Registros no compartidos.',
   'Not Found': 'No encontrado',
-  'Not In Your Bag Yet': 'Aún no en tu bolsa',
+  'Not In Your Bag Yet': 'Aún no están en tu bolsa',
   'Not Now': 'Ahora no',
   'Not Sent': 'No enviado',
   'Not Tested': 'Sin probar',
