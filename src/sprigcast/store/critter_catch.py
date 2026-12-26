@@ -115,7 +115,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 93, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Basket bag and shop: a starter comes with 10 Baskets, typed throws use them, and !baskets buys more with Chat Bot Points. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+          "new": "Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
                  "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
@@ -216,6 +216,92 @@ def bag(key: str, name: str = "") -> tuple[dict[str, int], bool]:
     return {jar: mine.get(BAG_ITEM.format(jar=jar), 0) for jar in JARS}, gift
 
 
+# (user 2026-12-26 "When they check in or send a message for the first time the get a free basket of 5 so they never
+# run out also a message to check the shop") Their first chat line of a day while live. One number in their Pouch
+# says which day they last had them; the thanks are said together, a few names a line, never line for line.
+DAILY_BASKETS = 5
+BAG_DAY = "bag-day"  # the day of the year (1 to 366) they last got the day's Baskets
+DAILY = "{names} got {count} free Baskets for stopping by today! Type !{word} to see your bag and the shop."
+DAILY_SAY_S = 20.0  # the thanks wait this long for more names
+DAILY_NAMED = 6
+_DAILY: dict[str, Any] = {"day": 0, "seen": set(), "names": [], "since": None, "place": "twitch"}
+
+
+def daily_baskets(settings: dict[str, Any], key: str, name: str, now: float) -> bool:
+    """The day's free Baskets for a viewer with a partner, on their first line of the day: True when given."""
+    today = time.localtime().tm_yday
+    if _DAILY["day"] != today:
+        _DAILY["day"], _DAILY["seen"] = today, set()
+    if key in _DAILY["seen"]:
+        return False
+    if len(_DAILY["seen"]) > 5000:  # (never grows with the chat: the Pouch still knows who had theirs)
+        _DAILY["seen"].clear()
+    _DAILY["seen"].add(key)
+    if not shop_open(settings, key) or partners.PARTNERS.partner(key) is None:
+        return False
+    from sprigcast import acorn_extras
+
+    mine = acorn_extras.pouch(key)
+    if mine.get(BAG_DAY) == today:
+        return False
+    bag(key, name)  # (their starter Baskets first, if they never had them)
+    for _ in range(mine.get(BAG_DAY, 0)):
+        acorn_extras.pouch_take(key, BAG_DAY)
+    acorn_extras.pouch_add(key, BAG_DAY, today, name)
+    acorn_extras.pouch_add(key, BAG_ITEM.format(jar="jar"), DAILY_BASKETS, name)
+    if not _DAILY["names"]:
+        _DAILY["since"], _DAILY["place"] = now, key.partition(":")[0] or "twitch"
+    if len(_DAILY["names"]) < 50:
+        _DAILY["names"].append(name)
+    return True
+
+
+def daily_said(settings: dict[str, Any], now: float) -> None:
+    """The thanks for the day's Baskets, once the names have waited DAILY_SAY_S."""
+    names = _DAILY["names"]
+    if not names or _DAILY["since"] is None or now - _DAILY["since"] < DAILY_SAY_S:
+        return
+    _DAILY["names"], _DAILY["since"] = [], None
+    more = len(names) - DAILY_NAMED
+    said = ", ".join(names[:DAILY_NAMED]) + (f" and {more} more" if more > 0 else "")
+    _say(settings, community.words(DAILY, names=said, count=DAILY_BASKETS, word=SHOP_WORD), _DAILY["place"])
+
+
+SHOP_PACKS = ((100, "jar", 5), (250, "honey", 5), (500, "moon", 5))  # Bits -> kind, how many (a stated number of
+# Baskets, never odds; each Bits amount is one of the extension's catch-<n> products)
+
+
+def bag_add(key: str, jar: str, count: int, name: str = "") -> int:
+    """Puts Baskets in a viewer's bag (bought, or kept for them while the game is off): how many of that kind now."""
+    from sprigcast import acorn_extras
+
+    jar = jar if jar in JARS else "jar"
+    return acorn_extras.pouch_add(key, BAG_ITEM.format(jar=jar), max(0, int(count)), name)
+
+
+def extension_shop(settings: dict[str, Any], key: str = "twitch:") -> dict | None:
+    """For the extension's shop card: None while the shop is off, else the prices in points and the Bits packs."""
+    if not shop_open(settings, key):
+        return None
+    return {"open": True, "prices": dict(SHOP), "packs": [list(pack) for pack in SHOP_PACKS]}
+
+
+def extension_buy(settings: dict[str, Any], key: str, name: str, jar: str, count: int = 1, bits: int = 0) -> str:
+    """The shop card's Buy: with Chat Bot Points, or (bits > 0, Twitch's receipt already checked) a Bits pack, which
+    is always put in the bag: Bits are never lost. The line for the viewer."""
+    jar = jar if jar in JARS else "jar"
+    if bits > 0:
+        pack = next((p for p in SHOP_PACKS if p[0] == bits and p[1] == jar), None)
+        count = pack[2] if pack else max(1, min(BUY_MOST, int(count or 1)))
+        have = bag_add(key, jar, count, name)
+        log.info("critter catch: a Bits pack went in a bag")
+        return f"{count} {JARS[jar][0]} added. You have {have}."
+    if not shop_open(settings, key):
+        return "The Basket shop is closed on this stream."
+    return shop_command(["buy", jar, str(count)], name, key, settings).replace(f"{name} bought", "Bought").replace(
+        f"{name}, ", "")
+
+
 def _bag_words(have: dict[str, int]) -> str:
     return ", ".join(f"{n} {JARS[jar][0]}" for jar, n in have.items() if n) or "none"
 
@@ -252,7 +338,7 @@ def shop_command(words: list[str], name: str, key: str, settings: dict[str, Any]
     return lead + community.words(BAG, name=name, have=_bag_words(have), word=SHOP_WORD)
 
 
-AGAIN_XP = " Their {partner} learned from it: +{xp} XP."
+AGAIN_XP = " Their {partner} learned from it: +{xp} XP ({percent}% of a level)."
 SENT_FIRST = " Type {command} again to throw your Basket!"
 HINT_EVERY_S = 60.0  # the same viewer is told how (or that none is about) once in this long
 ALREADY = "{name}, you already caught {critter} on this visit. Wait for the next critter!"
@@ -935,7 +1021,9 @@ def _throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, 
             earn, got = getattr(partners, "earn", None), partners.PARTNERS.partner(key)
             xp = earn(key, "again", level, grew.append) if earn is not None and got is not None else 0
             if xp:
-                lines[0] += community.words(AGAIN_XP, partner=partners.name_of(got[0], got[1]), xp=xp)
+                takes = max(1, partners.xp_for(got[2] + 1) - partners.xp_for(got[2]))
+                lines[0] += community.words(AGAIN_XP, partner=partners.name_of(got[0], got[1]), xp=xp,
+                                            percent=max(1, round(100 * xp / takes)))
         if not have and not visit.entry_said and settings.get("journal_entry", True):  # new to their journal
             visit.entry_said = True
             lines.append(community.words(ENTRY, number=critter.number, critter=critter.name, entry=critter.entry))
@@ -1119,7 +1207,8 @@ SAVED_ITEM = "basket"  # Bits Baskets that couldn't be thrown yet wait in the vi
 NO_THROW = ("none", "too late", "in a basket", "already", "first", "no starter")
 
 
-def extension_throw(settings: dict[str, Any], key: str, name: str, now: float | None = None, bits: int = 0) -> str:
+def extension_throw(settings: dict[str, Any], key: str, name: str, now: float | None = None, bits: int = 0,
+                    jar: str | None = None) -> str:
     """The Catch button in the SprigCast Twitch extension (user 2026-12-23): on Twitch a catch costs something, as
     the channel point Baskets do, so the button throws for Bits (Twitch's receipt checked by the helper). Bits can't
     be given back, so a Basket that can't be thrown now (no critter out) is saved and thrown the next time they press
@@ -1129,6 +1218,18 @@ def extension_throw(settings: dict[str, Any], key: str, name: str, now: float | 
     from sprigcast import acorn_extras
 
     now = time.monotonic() if now is None else now
+    if jar is not None and bits <= 0:  # (Heather) a Basket from their bag, by kind: used only when really thrown
+        kind = jar if jar in JARS else "jar"
+        if not bag(key, name)[0].get(kind):
+            return f"No {JARS[kind][0]} in your bag. Buy more in the shop."
+
+        def used(result: str) -> None:
+            if result in ("caught", "missed", "fled"):
+                acorn_extras.pouch_take(key, BAG_ITEM.format(jar=kind))
+
+        result = throw(settings, key, name, kind, now, paid=True, after=used)
+        used(result)
+        return EXTENSION_SAYS.get(result, "Something went wrong. Try again.")
     if bits <= 0 and not acorn_extras.pouch(key).get(SAVED_ITEM):
         return "Throw a Basket with Bits here, or redeem one with channel points under the chat."
     jar = str(settings.get("extension_jar") or "honey")
@@ -1169,6 +1270,9 @@ def extension_view(now: float, wall: float, settings: dict[str, Any] | None = No
     if settings.get("levels", True) and visit.level:
         out["level"] = visit.level
     out["types"] = list(critter_types.types_of(visit.critter.type))
+    shop = extension_shop(settings)
+    if shop:
+        out["shop"] = shop  # (Heather) the shop card: prices in points, Bits packs
     out["starter"] = True  # (Heather) catching needs a starter: the page asks a viewer without one to pick first
     if visit.health_max > 0 and settings.get("partner_help", True):
         out["health"] = [visit.health, visit.health_max]  # the Send Partner button shows while this is here
@@ -1449,6 +1553,10 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             continue
         newest = max(newest, line.at)
         message = line.message
+        if (STATE.live and not message.notice and not getattr(message, "ignored", "")
+                and message.platform in ("twitch", "youtube")):
+            daily_baskets(settings, f"{message.platform}:{message.user_id or message.user.lower()}",
+                          message.user or "Someone", now)
         if message.notice or getattr(message, "ignored", "") or message.platform not in ("twitch", "youtube") \
                 or not message.text.startswith("!"):
             continue  # (user 2026-12-08) YouTube throws by chat; Twitch by its rewards (chat only if asked); Kick later
@@ -1462,6 +1570,7 @@ def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: live or not, visits coming and going, chat, the rewards, the card."""
     live(live_for_viewers() is not None and (_twitch_signed_in() or _youtube_chat()), settings, now)
     say_due(settings, now)
+    daily_said(settings, now)
     if not busy(now):  # a look changed halfway through a move left a gap before the next one
         STATE.look = _look(settings)
     throw_waiting(now)  # the first attacker's time is up: the Baskets in line go, first come first

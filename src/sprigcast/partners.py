@@ -84,8 +84,13 @@ BONDED = "💛 {name} and {critter} have shared {bond} streams. {critter} got {t
 
 # XP from the games (earn()): (XP, plus this for each level of the foe or wild critter). Chat gives 5 a line at most
 # once a minute (chat_levels), so a won fight is worth a few lines of chat, never a whole stream.
-EARN = {"win": (15, 0.5), "help": (5, 0.25), "fish": (5, 0.0),
-        "again": (5, 1.0)}  # (Violet, user 2026-12-26) caught a critter they already have; level = the wild one's
+EARN = {"win": (15, 0.5), "help": (5, 0.25), "fish": (5, 0.0)}
+# (Violet; user 2026-12-26 "Gauge the xp gained by the level" .. "Make xp gain percentage base") a share of the level
+# the partner is working on, so it means the same at Lv 5 and at Lv 60: this much when the wild one is the partner's
+# own level, more for a higher one and less for a lower one (EARN_SHARE_SPAN). "again" = caught one they already
+# have. A catch only comes with a visit, so these aren't counted against the hour's EARN_MOST_S.
+EARN_SHARE = {"again": 0.10}
+EARN_SHARE_SPAN = (0.25, 2.0)
 EARN_MOST_S = (3600.0, 300)  # a viewer earns at most 300 XP from the games an hour: no farming duels between friends
 # Bond (cosmetic only): streams shared -> the touch, words for chat and a word the games and extension go by
 BOND_TOUCHES = ((3, "sparkle", "a sparkle by its name"), (10, "trail", "a little trail of leaves"),
@@ -808,8 +813,16 @@ def earn(key: str, why: str, level: int = 0, say: Callable[[str], None] | None =
     `say` like chat XP does. Returns the XP given (0: no partner, not a known why, or this hour's EARN_MOST_S used up).
     Quick and never raises: a dict change, the file written later."""
     try:
+        share, mine = EARN_SHARE.get(why), PARTNERS.partner(key)
+        if share is not None and mine is not None:
+            takes = max(1, xp_for(mine[2] + 1) - xp_for(mine[2])) if mine[2] < MAX_LEVEL else 0
+            times = max(EARN_SHARE_SPAN[0], min(EARN_SHARE_SPAN[1], max(1, int(level)) / max(1, mine[2])))
+            amount = max(1, round(takes * share * times)) if takes else 0
+            if amount:
+                feed(key, amount, say)
+            return amount
         got = EARN.get(why)
-        if got is None or PARTNERS.partner(key) is None:
+        if got is None or mine is None:
             return 0
         now = time.monotonic()
         hour = _EARNED.get(key)

@@ -1636,7 +1636,7 @@ def test_catching_one_you_have_teaches_your_partner_and_chat_says_so(cc, monkeyp
         assert cc.throw(s, "twitch:1", "Fern", "jar", at + 1, paid=False, rng=Rolls([0.0])) == "caught"
         lines = said(cc, at + 1 + cc._move_length("throw", "caught"))
     assert lines[0] == ("Fern caught Moplet again with a Basket! It's already in their Field Journal (1 of 151). "
-                        "Their Cinderpup learned from it: +14 XP.")
+                        "Their Cinderpup learned from it: +14 XP (" + str(max(1, round(1400 / (partners.xp_for(13) - partners.xp_for(12))))) + "% of a level).")
     assert lines[-1] == "Fern's Cinderpup reached Lv 13!"
 
 
@@ -1678,6 +1678,25 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
             pass
     assert cc.command("!catch", "Fern", "youtube:1", False, s, 60.0) == "no baskets"
     assert cc.bag("youtube:1")[0] == {"jar": 0, "honey": 0, "moon": 0}  # the starter Baskets come once
+    # the extension's shop card (Heather): a Bits pack always lands in the bag; a bag Basket is thrown by kind
+    assert cc.extension_shop(s)["packs"][0] == [100, "jar", 5] and cc.extension_view(60.0, 0.0, s)["shop"]["prices"]["moon"] == 400
+    assert cc.extension_buy(s, "youtube:1", "Fern", "jar", 5, bits=100) == "5 Basket added. You have 5."
+    assert cc.extension_throw(s, "youtube:1", "Fern", 70.0, jar="moon") == "No Moon Basket in your bag. Buy more in the shop."
+    cc.extension_throw(s, "youtube:1", "Fern", 70.0, jar="jar")
+    assert cc.bag("youtube:1")[0]["jar"] == 4
+    # (user: "When they check in or send a message for the first time the get a free basket of 5 so they never run
+    # out also a message to check the shop") once a day, said together after a moment
+    before = cc.bag("twitch:7")[0]["jar"]
+    cc.calls.clear()
+    assert cc.daily_baskets(s, "twitch:7", "Ivy", 200.0) and not cc.daily_baskets(s, "twitch:7", "Ivy", 201.0)
+    assert cc.daily_baskets(s, "twitch:8", "Pal", 202.0)
+    assert cc.bag("twitch:7")[0]["jar"] == before + 5
+    cc.daily_said(s, 210.0)
+    assert said(cc) == []
+    cc.daily_said(s, 221.0)
+    assert said(cc) == ["Ivy, Pal got 5 free Baskets for stopping by today! Type !baskets to see your bag and the shop."]
+    cc._DAILY["seen"].clear()
+    assert not cc.daily_baskets(s, "twitch:7", "Ivy", 300.0)  # the Pouch remembers the day
     s["basket_bag"] = False
     assert cc.command("!catch", "Fern", "youtube:1", False, s, 100.0) != "no baskets"  # switch off: free as before
     acorn_extras.forget()
