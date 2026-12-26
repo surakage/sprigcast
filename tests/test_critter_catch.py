@@ -1679,7 +1679,8 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
         "Fern got 10 starter Baskets! Fern carries: 10 Basket. Type !baskets shop for prices.")
     assert cc.shop_command(["shop"], "Fern", "youtube:1", s) == (
         "Shop: Basket 50, Honey Basket 150, Moon Basket 400, Frost Basket 220, Ember Basket 220, Star Basket 300, "
-        "Dewberry 60, Sunpetal Tonic 150, Zestroot 90. Fern has "
+        "Dewberry 60, Sunpetal Tonic 150, Zestroot 90, Coolmint Leaf 80, Warmstone 80, Snipvine Shears 80, "
+        "Clearbell 80, Bravenut 80, Meadow Balm 200. Fern has "
         "420 points. "
         "Type !baskets buy honey 2.")
     assert cc.shop_command(["buy", "honey", "2"], "Fern", "youtube:1", s) == (
@@ -1742,12 +1743,12 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert "dewberry" not in critter_items.inventory("youtube:1") and critter_items.health(pup) == 1.0
     shop = cc.extension_shop({**s, "basket_bag": True}, "youtube:1")
     assert shop is None or (shop["baskets"] == ["jar", "honey", "moon", "frost", "ember", "star"] and shop["prices"]["zestroot"] == 90)
-    # remedies go on sale only once critters can get the effects they cure
-    assert not any(row["kind"] == "cure" for row in critter_items.sold())
-    assert cc.shop_command(["buy", "balm"], "Fern", "youtube:1", s).startswith("Shop: Basket 50")
+    # remedies are sold because critters can get the effects they cure (and never without that)
+    assert critter_items.item("balm") in critter_items.sold()
     with monkeypatch.context() as patch:
-        patch.setattr(critter_items, "EFFECTS_LIVE", True)
-        assert critter_items.item("balm") in critter_items.sold()
+        patch.setattr(critter_items, "EFFECTS_LIVE", False)
+        assert not any(row["kind"] == "cure" for row in critter_items.sold())
+        assert cc.shop_command(["buy", "balm"], "Fern", "youtube:1", s).startswith("Shop: Basket 50")
     assert cc.heal_command(["warmstone"], "Fern", "youtube:1") == "Fern, a Warmstone won't help Cinderpup right now."
     critter_items.add("youtube:1", "warmstone", 1)
     assert not critter_items.cure_with("youtube:1", pup, "warmstone")  # the wrong remedy is kept
@@ -1824,6 +1825,128 @@ def test_the_special_baskets_each_have_a_perk(cc):
     assert visit.health == full - max(1, round(visit.health_max * 0.15))
     burst = visit.scorched[-1][0]
     assert cc.health_shown(visit, burst - 0.1) == 1.0 and cc.health_shown(visit, burst + 1) < 1.0  # when it bursts out
+
+
+def test_status_effects_in_a_visit(cc, monkeypatch, tmp_path):
+    """(user 2026-12-26 "status effects certain moves can cause effects, that affects the critter until it heals it
+    self through grit and friendship level, or by item" .. "effect carries over to other areas") One send is one
+    turn. A partner's effect is the one critter_items keeps for every game; the wild one's lasts its visit."""
+    from sprigcast import critter_items, partners
+
+    s = cc._SETTINGS
+    s["levels"] = True
+    monkeypatch.setattr(critter_items, "_path", lambda: tmp_path / "health.json")
+    critter_items.forget()
+    monkeypatch.setattr(partners.PARTNERS, "partner", lambda key: (4, False, 30))  # a Cinderpup with Flame Burst
+    monkeypatch.setattr(partners.PARTNERS, "bond", lambda key: 0)
+    monkeypatch.setattr(cc, "no_starter", lambda key: False)
+    pup = critter_items.of("youtube:1", 4)
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    visit = cc.STATE.visit
+    visit.ends = 10_000.0  # (it stays for the whole test)
+    # a strong strike can leave its effect on the wild one (Flame Burst: Singed, one time in ten)
+    result, text = cc.send_partner(s, "youtube:1", "Fern", 1.0, rng=Rolls([0.5, 0.05, 0.5]), quiet=True)
+    assert result == "helped" and visit.effect == "Singed" and " Moplet is singed!" in text
+    # ...which costs it health on each turn after, with the strike, until it shakes it off
+    before = visit.health
+    result, text = cc.send_partner(s, "youtube:1", "Fern", 30.0, rng=Rolls([0.5, 0.9, 0.5]), quiet=True)
+    assert " Being singed cost Moplet some health." in text and visit.effect == "Singed"
+    assert before - visit.health > round(visit.health_max * 0.06)  # the strike and the singe
+    result, text = cc.send_partner(s, "youtube:1", "Fern", 60.0, rng=Rolls([0.5, 0.0, 0.5]), quiet=True)
+    assert " Moplet cooled off." in text and visit.effect == ""
+    # a partner's own effect: Tangled may lose it the turn (and the turn still counts: it waits like any other)
+    critter_items.set_health(pup, 1.0)
+    critter_items.set_effect(pup, "Tangled")
+    assert cc.send_partner(s, "youtube:1", "Fern", 90.0, rng=Rolls([0.99, 0.1]), quiet=True) == (
+        "held", "Fern, Cinderpup is tangled and lost its turn. It may shake it off next time, or type !heal to use a "
+                "remedy.")
+    assert cc.send_partner(s, "youtube:1", "Fern", 95.0, quiet=True)[0] == "cooldown"
+    assert cc.extension_help(s, "youtube:1", "Fern", 96.0) == "Cinderpup is catching its breath."
+    # ...or it tears free by itself (grit, more with bond) and strikes as ever
+    result, text = cc.send_partner(s, "youtube:1", "Fern", 120.0, rng=Rolls([0.0]), quiet=True)
+    assert result in ("helped", "worn") and " Cinderpup tore free of the vines." in text
+    assert critter_items.effect(pup) == ""
+    # Dazed: its strike may miss (the move is used, nothing is taken)
+    critter_items.set_health(pup, 1.0)
+    critter_items.set_effect(pup, "Dazed")
+    before = visit.health
+    result, text = cc.send_partner(s, "youtube:1", "Fern", 150.0, rng=Rolls([0.99, 0.99, 0.5, 0.1]), quiet=True)
+    assert result == "fumbled" and visit.health == before
+    assert text.startswith("Fern's Cinderpup used ") and " on Moplet, but it is dazed and missed!" in text
+    # Soaked: slower back on its feet (the wait between sends is longer)
+    critter_items.set_effect(pup, "Soaked")
+    assert cc.send_partner(s, "youtube:1", "Fern", 150.0 + cc.HELP_EVERY_S + 1, quiet=True)[0] == "cooldown"
+    # the remedy that fits takes it away, in any game
+    critter_items.add("youtube:1", "warmstone", 1)
+    assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Warmstone: it's no longer Soaked."
+    assert cc.send_partner(s, "youtube:1", "Fern", 150.0 + cc.HELP_EVERY_S + 2, quiet=True)[0] in ("helped", "worn")
+    critter_items.forget()
+
+
+def test_a_paid_gift_puts_baskets_in_the_bag(cc, monkeypatch, tmp_path):
+    """(user 2026-12-26 "Some are point based while others are bits for twitch, gifts n points for tiktok, points for
+    YouTube n kick but if monetization is unlock then use those") Kicks and TikTok gift coins buy the same packs
+    Bits do; any YouTube Super Chat is one pack of plain Baskets. Always into the bag, a stated number."""
+    from sprigcast import acorn_extras
+
+    s = cc._SETTINGS
+    s["basket_bag"] = True
+    monkeypatch.setattr(acorn_extras, "_file", lambda: tmp_path / "extras.json")
+    acorn_extras.forget()
+    said_in = []
+    monkeypatch.setattr(cc, "_say", lambda settings, text, place="twitch": said_in.append((place, text)))
+    assert [cc.paid_pack("kick", n) for n in (99, 100, 250, 499, 500, 9000)] == [
+        None, ("jar", 5), ("honey", 5), ("honey", 5), ("moon", 5), ("moon", 5)]
+    assert cc.paid_pack("tiktok", 250) == ("honey", 5) and cc.paid_pack("youtube", 2) == ("jar", 5)
+    assert cc.paid_pack("twitch", 500) is None  # (Twitch's Bits are the extension's packs)
+
+    def gift(platform, amount, money, user="Fern", **more):
+        return cc.StreamEvent(kind="cheer", platform=platform, user=user, user_id="7", amount=amount, money=money, **more)
+
+    assert cc.heard(gift("kick", 250, "250 Kicks")) == "paid"
+    assert cc.heard(gift("youtube", 500, "¥500")) == "paid"  # whatever the currency: one pack
+    assert said_in == [
+        ("kick", "Fern got 5 Honey Baskets for 250 Kicks! They're in the bag: type !catch honey to throw one."),
+        ("youtube", "Fern got 5 Baskets for ¥500! They're in the bag: type !catch to throw one.")]
+    # (Elm) TikTok takes few lines: its gifts are thanked together, in one line of at most 150 characters
+    for n, name in enumerate(("Fern", "Ivy", "Pal", "A_Very_Long_TikTok_Name_Indeed", "Moss", "Reed")):
+        assert cc.heard(gift("tiktok", 120, "120 coins", user=name), now=1000.0 + n) == "paid"
+    cc.paid_said(s, 1010.0)
+    assert len(said_in) == 2  # (not yet)
+    cc.paid_said(s, 1000.0 + cc.PAID_WAIT_S)
+    cc.paid_said(s, 1100.0)  # ...and once
+    assert said_in[2:] == [("tiktok", "Baskets for their gifts are in the bag for Fern, Ivy, Pal, A_Very_Long_TikTok_N "
+                                      "and 2 more. Type !catch to throw one.")]
+    assert all(len(text) <= 150 for place, text in said_in if place == "tiktok")
+    assert acorn_extras.pouch("kick:7")[cc.BAG_ITEM.format(jar="honey")] == 5
+    assert acorn_extras.pouch("tiktok:7")[cc.BAG_ITEM.format(jar="jar")] == 30  # (six gifts, one id in this test)
+    for nothing in (gift("kick", 50, "50 Kicks"), gift("kick", 500, "500 Kicks", user=""),  # too small; nobody named
+                    gift("kick", 500, "500 Kicks", test=True), gift("twitch", 500, "")):  # a test; Twitch chat Bits
+        assert cc.heard(nothing) is None
+    s["paid_baskets"] = False
+    assert cc.heard(gift("kick", 500, "500 Kicks")) is None
+    assert len(said_in) == 3 and acorn_extras.pouch("kick:7").get(cc.BAG_ITEM.format(jar="moon"), 0) == 0
+    acorn_extras.forget()
+
+
+def test_kick_chat_can_type_once_its_viewers_have_a_bag(cc, monkeypatch):
+    """(user 2026-12-26 "points for YouTube n kick") Kick threw by its channel rewards only, so a Kick viewer had no
+    way to their bag or the shop. Kick chat types the commands when Chat Bot Points count on Kick (their Baskets
+    come from the bag) or when Kick Chat Throws Too is on; otherwise nothing changes for a Kick channel."""
+    s = cc._SETTINGS
+    s["partner_help"] = False
+    monkeypatch.setattr(cc, "no_starter", lambda key: False)
+    cc.STATE.live = True
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    assert not cc.kick_typed(s)
+    assert cc.command("!catch", "Bo", "kick:1", False, s, 1.0) == ""  # as before: Kick's rewards throw
+    assert cc._how_throw(s, "kick") == 'Redeem "Throw a Basket" in Kick\'s channel rewards to catch it.'
+    s["kick_typed"] = True
+    assert cc.kick_typed(s) and cc._how_throw(s, "kick") == "Type !catch to throw a Basket."  # (no rewards made here)
+    assert cc.command("!catch", "Bo", "kick:1", False, s, 2.0) in ("caught", "missed", "fled")
+    s["kick_typed"] = False
+    monkeypatch.setattr(cc, "shop_open", lambda settings, key: key.startswith("kick:"))  # Points count on Kick
+    assert cc.kick_typed(s)
 
 
 def test_a_quiet_chat_means_fewer_visits(cc):

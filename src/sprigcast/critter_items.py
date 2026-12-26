@@ -72,7 +72,7 @@ def item(item_id: str) -> dict[str, Any] | None:
     return next((row for row in ITEMS if row["id"] == item_id), None)
 
 
-EFFECTS_LIVE = False  # True once a game really gives critters status effects (the battle data has them already)
+EFFECTS_LIVE = True  # a game gives critters status effects (Critter Catch 97 on), so their remedies are sold
 
 
 def sold() -> list[dict[str, Any]]:
