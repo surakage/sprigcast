@@ -42,6 +42,9 @@ frame.
 - **Off screen, pictures rest.** A plugin that comes back with the picture it had (`Source.keeps_picture`) gives up the
   engine's spare copy when it goes to sleep, and its picture on the card a minute later; a small packed copy brings it
   back (`sc_engine_source_rest`). `SPRIGCAST_KEEP_ASLEEP_PICTURES=1` keeps everything, as before.
+- **Sprigs' pictures go with them.** A sprig is drawn to a picture as big as its canvas (8 MB at 1080p). One that no
+  bloom has shown for 30 seconds gives it back, and is drawn afresh the next time (`sc::parts_rest`, both engines).
+  `SPRIGCAST_SPRIGS_KEPT_S` sets the seconds; 999999 keeps them.
 - **Old PCs first.** Direct3D 11 at feature level 10.0 or better, no runtime to install (static C runtime), and
   every part checked on the AMD E2-7110 and the 2013 all-in-one as well as the main PC.
 - **Safety nets.** Warnings are errors, every check also runs under AddressSanitizer in CI, Release builds keep a
@@ -96,6 +99,9 @@ game over a background picture and its frames costs one picture's drawing, not t
 everything. An item's look (its shader) that reads no time or random numbers is drawn again only when its picture
 changes or something changes for every item (a new snapshot, look, shape or shader); otherwise the last frame's
 shaded picture is used (`sc::shade_still`, both engines). `SPRIGCAST_NO_SHADE_REUSE=1` draws it every frame.
+A picture drawn bigger than it is is read through a sharper curve (Catmull-Rom in five samples: `fine_at` in the
+shaders, all engines; `sc::drawn_bigger` decides), so it doesn't turn soft; at its own size or smaller it is read as
+always. `SPRIGCAST_SOFT_SCALING=1` turns that off.
 A sprig's own picture is drawn once a frame whichever canvases show it, and kept from frame to frame while nothing
 in it (its sprigs too) changed or moves by itself (`sc::part_still`). `SPRIGCAST_NO_PART_REUSE=1` draws it for each
 canvas every frame.

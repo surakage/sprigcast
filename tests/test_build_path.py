@@ -72,7 +72,8 @@ def test_long_names_end_in_dots_and_never_run_out_of_the_bar():
     assert bar.buttons[2].geometry().right() <= bar.width()
     bar.resize(900, 34)
     app.processEvents()
-    assert [b.text() for b in bar.buttons][::2] == ["Gameplay", "Pick a Leaf"] and bar.buttons[2].icon().isNull()
+    # (Petal's lighter toolbar 12-25) with its words, what's next has a down arrow, not its tile
+    assert [b.text() for b in bar.buttons][::2] == ["Gameplay", "Pick a Leaf"] and not bar.buttons[2].icon().isNull()
     bar.show_path([Crumb("bloom", "Gameplay", "b", ("bloom", "green")), Crumb("sprig", long, "p", ("layers", "amber")), Crumb("leaf", "Camera", "c", on=True)])
     app.processEvents()
     bar.resize(900, 34)

@@ -129,6 +129,14 @@ def cases(folder: Path) -> list[Case]:
                     [bloom([SceneItem(source=k, x=4 + 40 * i, y=10 + 8 * i, align="top_left", scale=0.9)
                             for i, k in enumerate("abcd")])], colour))
 
+    small = picture(32, 20, seed=6)  # drawn bigger than they are: kept sharp (the shaders' fine_at)
+    out.append(Case("bigger", [("a", small, "RGBA", None), ("p", premul, "pBGRA", None), ("e", soft, "RGBA", None),
+                               ("v", i420(small), "I420/709/tv", None)],
+                    [bloom([SceneItem(source="a", x=2, y=2, scale=2.5, align="top_left"),
+                            SceneItem(source="p", x=122, y=44, scale=1.5, rotation=20, align="center"),
+                            SceneItem(source="e", x=84, y=2, crop=(8, 8, 24, 24), scale=2.0, align="top_left"),
+                            SceneItem(source="v", x=2, y=54, scale=1.7, align="top_left")])]))
+
     keys = {
         "g": VideoEffects(key_mode=1, key_color=(40 / 255, 200 / 255, 60 / 255), similarity=0.3, smoothness=0.1, spill=0.1),
         "l": VideoEffects(key_mode=2, luma=(0.25, 0.8, 0.1)),

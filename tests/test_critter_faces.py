@@ -28,6 +28,8 @@ def cf(tmp_path, monkeypatch):
     said = []
     monkeypatch.setattr(module.community, "say", said.append)
     module.said = said
+    module.HELD_FOR = module.HOLD_S
+    monkeypatch.setattr(module, "HOLD_S", 0.5)  # these draw a look a few tenths of a second after its face came
     faces.forget()
     yield module
     faces.forget()
@@ -179,7 +181,7 @@ def test_the_fruit_turns_with_the_head(cf, monkeypatch, turn):
 
 def test_the_fruit_nods_with_the_head(cf, monkeypatch):
     """user 2026-12-24: "model every fruit for more freedom": a picture of it bent the way the head is comes in."""
-    for bow, row in ((cf.LEVEL + 24, "-25"), (cf.LEVEL - 24, "+25"), (cf.LEVEL, None)):
+    for bow, row in ((cf.LEVEL + 24, "+25"), (cf.LEVEL - 24, "-25"), (cf.LEVEL, None)):
         monkeypatch.setattr(drawn, "ENGINE", True)
         monkeypatch.setattr(drawn, "FACES", True)
         look = cf.Look()
@@ -397,3 +399,132 @@ def test_face_shapes_move_the_face_and_take_the_touch_up_with_them(cf, monkeypat
     before = np.linalg.norm(points[list(cf.LEFT_EYE), :2] - middle, axis=1)
     after = np.linalg.norm(grown[list(cf.LEFT_EYE), :2] - middle, axis=1)
     assert (after > before * 1.3).all() and (grown[0] == points[0]).all()
+
+
+def test_each_canvas_keeps_its_own_faces():
+    # (Dew, 0.7 test build 4) the camera sits elsewhere on the vertical canvas, so its faces are its own
+    faces.forget()
+    faces.publish([face(x=0.5)], now=10.0, canvas="main")
+    faces.publish([face(x=0.2)], now=10.0, canvas="tall", tall=True)
+    assert faces.latest(now=10.1, canvas="main")[0]["mouth"][0] == pytest.approx(0.5)
+    assert faces.latest(now=10.1, canvas="tall")[0]["mouth"][0] == pytest.approx(0.2)
+    assert faces.latest(now=10.1, tall=True)[0]["mouth"][0] == pytest.approx(0.2)
+    assert faces.latest(now=10.1, tall=False)[0]["mouth"][0] == pytest.approx(0.5)
+    assert faces.latest(now=10.1)[0]["mouth"][0] == pytest.approx(0.5)  # asked plainly: the main canvas first
+    faces.publish([], now=10.2, canvas="main")  # nobody on the main canvas: the first canvas that shows a face
+    assert faces.latest(now=10.3)[0]["mouth"][0] == pytest.approx(0.2)
+    assert faces.latest(now=10.3, canvas="main") == [] and faces.latest(now=11.0, canvas="tall") == []
+    faces.publish([face()], now=13.0, canvas="main")  # the vertical canvas stopped being published: dropped
+    assert faces.latest(now=13.0, tall=True) == [] and "tall" not in faces._CANVASES
+    faces.forget()
+    faces.publish([face(x=0.2)], now=13.1, canvas="tall", tall=True, order=1)  # main was off, and came back second
+    faces.publish([face(x=0.5)], now=13.1, canvas="main", order=0)
+    assert faces.latest(now=13.2)[0]["mouth"][0] == pytest.approx(0.5)  # ...and is still asked first
+    faces.forget()
+    faces.publish([face(x=0.4)], now=20.0)  # an engine that names no canvas
+    assert faces.latest(now=20.1)[0]["mouth"][0] == pytest.approx(0.4)
+    assert faces.latest(now=20.1, tall=False)[0]["mouth"][0] == pytest.approx(0.4)
+    faces.forget()
+
+
+def test_a_vertical_twin_sits_on_the_vertical_canvass_face(cf, monkeypatch):
+    import time
+
+    now = time.monotonic()
+    leader = cf.CritterFacesSource("faces-1", {"filter": "shades"})
+    twin = cf.CritterFacesSource("faces-2", {"follows": "faces-1"})
+    assert cf.CritterFacesSource.tall_twin == (1080, 1920) and twin.size == (1080, 1920) and leader.size == (1920, 1080)
+    cf._SETTINGS.update(filter="shades")
+    faces.publish([face(x=0.5, y=0.4)], now=now, canvas="main")
+    faces.publish([face(x=0.3, y=0.2)], now=now, canvas="tall", tall=True)
+    wide, tall = leader.video_frame(), twin.video_frame()
+    wide = wide if isinstance(wide, drawn.Drawn) else None
+    for d, (w, h), (x, y) in ((leader, (1920, 1080), (0.5, 0.4)), (twin, (1080, 1920), (0.3, 0.2))):
+        look = next(iter(d._looks.values()))
+        assert look.v["mid"][0] == pytest.approx(x * w, abs=w * 0.03)
+        assert look.v["mid"][1] == pytest.approx(y * h, abs=h * 0.06)
+    assert twin.status == leader.status == "showing Sunset Shades"
+    lone = cf.CritterFacesSource("faces-9", {"follows": "gone", "filter": "shades"})  # its leader is on no bloom
+    lone.video_frame()
+    assert lone._looks and lone.size == (1080, 1920)
+    assert cf.CritterFacesSource.sample({"follows": "faces-1"}).size().width() == 1080
+
+
+def test_gardens_from_before_the_twin_get_one_on_the_vertical_canvas():
+    from sprigcast.core.scene import TALL_TWINS, Canvas, Filter, Scene, SceneCollection, SceneItem, SourceConfig
+
+    c = SceneCollection(canvases=[Canvas(id="main", width=1920, height=1080), Canvas(id="tall", width=1080, height=1920)])
+    c.sources.append(SourceConfig(id="faces-1", kind="critter_faces", name="Critter Faces", settings={"filter": "fox"}))
+    part = Scene(id="part-1", name="Critter Faces", canvas="main", kind="part", items=[SceneItem(source="faces-1")])
+    shape = Scene(id="part-2", name="Critter Faces", canvas="tall", kind="part", shape_of="part-1",
+                  items=[SceneItem(source="faces-1", scale=0.5625, y=656.0, effects=[Filter(id="f1", kind="pixelate", name="Pixelate")])])
+    c.sources[0].filters.append(Filter(id="f2", kind="opacity", name="Opacity"))
+    c.scenes += [part, shape]
+    assert c.tall_twins(TALL_TWINS) == ["Critter Faces (vertical)"]
+    twin = next(s for s in c.sources if s.settings.get("follows") == "faces-1")
+    assert twin.kind == "critter_faces" and twin.settings["filter"] == "fox"
+    assert part.items[0].source == "faces-1"
+    item = shape.items[0]
+    assert item.source == twin.id and (item.x, item.y, item.scale) == (0.0, 0.0, 1.0)  # fills the vertical canvas
+    assert [f.kind for f in item.effects] == ["pixelate"] and [f.kind for f in twin.filters] == ["opacity"]
+    assert c.tall_twins() == [] and len(c.sources) == 2  # once
+
+
+def test_a_face_that_stops_coming_is_gone_quickly(cf, monkeypatch):
+    # (the user, 2026-12-25: "when i move off screen the filter leaves a ghost effect ... floating as a mirage")
+    monkeypatch.setattr(cf, "HOLD_S", cf.HELD_FOR)
+    look = cf.Look()
+    for tenth in range(11):
+        look.follow(face(), tenth / 10, cf.W, cf.H)
+    assert look.fade(1.1) == 1.0  # one look the finder missed at 10 a second: still on
+    assert 0 < look.fade(1.25) < 1 and look.fade(1.4) == 0.0
+    assert cf.HOLD_S + cf.FADE_S <= 0.4
+
+
+def test_the_fruit_is_one_picture_at_a_time(cf, monkeypatch):
+    # (the user, 2026-12-25: "the banana ... a mirage effect with a shadow copy when i move around")
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(drawn, "FACES", True)
+    look = cf.Look()
+    shown = []
+    for tenth in range(5, 10):
+        look.follow(meshed(), tenth / 10, cf.W, cf.H)
+    for i, yaw in enumerate((0, 5, 9, 12, 20, 31, 24, 22, 40)):
+        now = 1.0 + i * 0.1
+        look.follow(meshed(), now, cf.W, cf.H)
+        look.yaw, look.bow = float(yaw), cf.LEVEL
+        cf.draw_filter(drawn.Drawn(cf.W, cf.H), "lemon", look, now, extras=False)  # (it may change here)
+        now += 0.095
+        d = drawn.Drawn(cf.W, cf.H)
+        cf.draw_filter(d, "lemon", look, now, extras=False)
+        fruit = [p.key for p in d.places if "fruit-lemon" in p.key]
+        assert len(fruit) == 1, (yaw, fruit)  # settled: one banana, whole
+        shown.append(fruit[0])
+    assert shown[0] == shown[1] == shown[2] and shown[3] != shown[2], shown  # held past halfway (7.5), then the next
+    assert shown[6] == shown[7] == shown[5]  # ...and not flicking back and forth near a halfway mark (22.5)
+    look.yaw, look.bow = 60.0, cf.LEVEL
+    cf.draw_filter(drawn.Drawn(cf.W, cf.H), "lemon", look, now + 0.01, extras=False)
+    d = drawn.Drawn(cf.W, cf.H)
+    cf.draw_filter(d, "lemon", look, now + 0.05, extras=False)  # while it changes: the old one whole, under
+    old, new = [p for p in d.places if "fruit-lemon" in p.key]
+    assert old.key == shown[-1] and old.opacity == pytest.approx(1.0) and new.opacity < 1.0
+
+
+def test_a_face_is_led_on_between_the_finders_looks(cf):
+    # (the user on a real webcam, 2026-12-25: "the filters do not sit on my face right like it struggles to align")
+    look, speed = cf.Look(), 0.15  # of the canvas a second, to the right
+    for i in range(30):
+        seen = 1.0 + i / 30
+        look.follow(face(x=0.3 + speed * (seen - 1.0), time=seen), seen + 0.045, cf.W, cf.H)  # it arrives 45 ms late
+    now = seen + 0.045
+    where = (0.3 + speed * (now - 1.0)) * cf.W  # where the head is by now
+    assert abs(look.v["mid"][0] - where) < 4  # (it trailed by 20 pixels and more before)
+    one = dict(look.face)
+    look.follow(one, now, cf.W, cf.H)
+    at = look.v["mid"][0]
+    look.follow(one, now + 1 / 60, cf.W, cf.H)  # the same look, a frame later: carried on, not held
+    assert look.v["mid"][0] - at == pytest.approx(speed * cf.W / 60 * cf.LEAD, rel=0.35)
+    still = cf.Look()
+    for i in range(30):
+        still.follow(face(x=0.5, time=1.0 + i / 30), 1.045 + i / 30, cf.W, cf.H)
+    assert still.v["mid"][0] == pytest.approx(0.5 * cf.W, abs=0.5)  # a still head stays still

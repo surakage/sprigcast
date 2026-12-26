@@ -389,9 +389,44 @@ bool part_still(const Snap &snap, uint64_t part, const Map &changed_at, uint64_t
     }, seen, 0, why);
 }
 
+// A sprig's picture is as big as its canvas (8 MB at 1080p) and used to stay for as long as the garden had the
+// sprig: 24 of them held 198 MB on the tester's PC long after their bloom left (0.7 test build 4). One that nothing
+// has shown for this long goes, and is drawn afresh the next time. SPRIGCAST_SPRIGS_KEPT_S=999999 keeps them.
+// `said`: that variable's words, or null.
+inline double parts_kept_s(const char *said) {
+    return said && *said ? std::max(std::atof(said), 0.0) : 30.0;
+}
+
+template <class Comp>
+void parts_rest(Comp &comp, double now, double kept) {
+    for (auto it = comp.parts.begin(); it != comp.parts.end();) {
+        auto used = comp.part_used.find(it->first);
+        if (used != comp.part_used.end() && now - used->second < kept) {
+            ++it;
+            continue;
+        }
+        comp.part_frame.erase(it->first);
+        if (used != comp.part_used.end()) comp.part_used.erase(used);
+        it = comp.parts.erase(it);
+    }
+}
+
 inline bool moving_regions_on() {
     static const bool on = !env_says_off("SPRIGCAST_NO_MOVING_REGIONS");
     return on;
+}
+
+// Whether a w x h picture placed as `q` is drawn bigger than it is (and squeezed neither way): the shaders then read
+// it through a sharper curve, so it doesn't turn soft. At its own size or smaller it is read as always.
+// SPRIGCAST_SOFT_SCALING=1: never. (render/compositor.py drawn_bigger)
+inline bool drawn_bigger(const Corner (&q)[4], int w, int h) {
+    static const bool off = env_says_off("SPRIGCAST_SOFT_SCALING");
+    const double across = std::hypot(q[1].u - q[0].u, q[1].v - q[0].v) * w;
+    const double down = std::hypot(q[2].u - q[0].u, q[2].v - q[0].v) * h;
+    if (off || across < 1 || down < 1) return false;
+    const double x = std::hypot(q[1].x - q[0].x, q[1].y - q[0].y) / across;
+    const double y = std::hypot(q[2].x - q[0].x, q[2].y - q[0].y) / down;
+    return std::max(x, y) > 1.01 && std::min(x, y) > 0.9;
 }
 
 constexpr int MOVED_BOXES_MAX = 32;   // more than this: no hint (writer.h writer_regions takes at most 32)

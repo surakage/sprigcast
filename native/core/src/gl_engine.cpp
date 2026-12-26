@@ -1199,6 +1199,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
         check(sc_source_forget(e.dev, id));
         changed.insert(id);
     }
+    sc::gl::let_go_unused(*e.dev);
     take_videos(e, medias, visuals, media_sizes, snapshot, now, changed);
     // Browser pages and helpers (another process's shared memory): the newest picture, copied onto the card.
     for (auto found = e.shared_open.begin(); found != e.shared_open.end();) {

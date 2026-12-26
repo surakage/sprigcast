@@ -1,4 +1,4 @@
-"""Build's zoom, in the top bar: − 100% + Fit and a lock. The % opens the scaling menu (Fit, lock, real size...).
+"""Build's zoom, in the top bar: [− 100% +] Fit [lock grid]. The % opens the scaling menu (Fit, lock, real size...).
 Locked (user, 2026-11-20), the canvas fits and stays put: the wheel, these buttons and dragging leave it alone.
 
 It drives whichever canvas Build is showing (the shape's, or an open sprig's).
@@ -19,21 +19,24 @@ LOCKED_INK = "#d98a00"  # amber on the pearl: the zoom is held
 
 
 def zoom_style() -> str:
-    """The zoom strip: the sunken strip of Live | Build with pearl buttons in it."""
-    pill = theme.pearl_fill(theme.PEARL, depth=2.2)
+    """(Petal's lighter canvas toolbar, user 12-25 "looks better") the zoom as one flat stepper (− % +, split by
+    hairlines), Fit the one raised word button, Lock and Grid flat picks in one strip."""
+    edge, well = theme.PANE_LINE, theme.FIELD
+    flat = (f"background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 26px;"
+            f" max-height: 26px; color: {theme.TEXT_BRIGHT}; font-weight: 800;")
     return (
-        f"#zoomControl {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 19px; }}"
-        + theme.pearl_mute_disc(28, "#zoomControl QPushButton#zoomDisc")
-        + f"#zoomControl QPushButton#zoomDisc:disabled {{ background: {theme.pearl_fill('#dcdad2', depth=2.2)}; }}"
-        f"#zoomControl QPushButton#zoomFit {{ background: {pill}; border: 1px solid #6f6c63; border-radius: 14px;"
-        f" padding: 0 12px; min-height: 26px; max-height: 26px; color: {theme.PEARL_INK}; font-weight: 800; }}"
-        f"#zoomControl QPushButton#zoomFit:hover {{ background: {theme.pearl_fill('#fbfaf6', depth=2.2)}; }}"
-        f"#zoomControl QPushButton#zoomFit:pressed {{ background: {theme.pearl_fill('#dedcd3', depth=2.2)}; }}"
-        f"#zoomControl QPushButton#zoomFit:disabled {{ background: {theme.pearl_fill('#dcdad2', depth=2.2)};"
-        f" color: {theme.mix(theme.PEARL_INK, theme.PEARL, 0.6)}; }}"
-        "#zoomControl QPushButton#zoomWords { background: transparent; border: 1px solid transparent;"
-        f" border-radius: 14px; padding: 0 6px; min-height: 26px; color: {theme.TEXT_BRIGHT}; font-weight: 800; }}"
-        f"#zoomControl QPushButton#zoomWords:hover {{ background: {theme.RAISED}; }}"
+        "#zoomControl { background: transparent; border: none; }"
+        f"#zoomStep, #zoomPicks {{ background: {well}; border: 1px solid {edge}; border-radius: 8px; }}"
+        f"#zoomStep QPushButton, #zoomPicks QPushButton {{ {flat} min-width: 30px; max-width: 30px; }}"
+        f"#zoomStep QPushButton#zoomWords {{ min-width: 58px; max-width: 16777215px; padding: 0 6px; }}"
+        f"#zoomStep QPushButton#zoomOut {{ border-right: 1px solid {edge}; }}"  # (a small window hides − and +:
+        f"#zoomStep QPushButton#zoomIn {{ border-left: 1px solid {edge}; }}"  # their lines go with them)
+        f"#zoomPicks QPushButton#zoomGrid {{ border-left: 1px solid {edge}; }}"
+        f"#zoomStep QPushButton:hover, #zoomPicks QPushButton:hover {{ background: {theme.RAISED}; }}"
+        f"#zoomPicks QPushButton:checked {{ background: {theme.pick_fill()}; }}"
+        "#zoomStep QPushButton:disabled { background: transparent; }"
+        + theme.button_style(14, "0px 14px", "#zoomControl QPushButton#zoomFit",
+                             "font-size: 13px; font-weight: 800; min-height: 26px; max-height: 26px;")
     )
 
 
@@ -45,29 +48,29 @@ class ZoomControl(QFrame):
         self.setObjectName("zoomControl")
         self.setStyleSheet(zoom_style())
         row = QHBoxLayout(self)
-        row.setContentsMargins(4, 4, 4, 4)
-        row.setSpacing(5)
+        row.setContentsMargins(0, 0, 0, 4)  # (the 4 px under: Fit's shadow)
+        row.setSpacing(8)
         # (user 2026-12-04 "these need some love") − + and the lock are the off-white pearl discs of the Sound
         # mutes, dark icons; Fit a pearl pill; the % plain words in the strip (it opens the scaling menu)
         self.out = QPushButton()
-        self.out.setObjectName("zoomDisc")
+        self.out.setObjectName("zoomOut")
         self.out.setIconSize(QSize(14, 14))
         self.label = QPushButton("100%")
         self.label.setObjectName("zoomWords")
         self.label.setMinimumWidth(56)
         self.inn = QPushButton()
-        self.inn.setObjectName("zoomDisc")
+        self.inn.setObjectName("zoomIn")
         self.inn.setIconSize(QSize(14, 14))
         self.fit = QPushButton(tt("Fit"))
         self.fit.setObjectName("zoomFit")
         self.lock = QPushButton()
-        self.lock.setObjectName("zoomDisc")
+        self.lock.setObjectName("zoomLock")
         self.lock.setCheckable(True)
         self.lock.setIconSize(QSize(15, 15))
         # (user 2026-12-16, faster setup) Thirds Grid: lines a third of the way in while a leaf is picked, and
         # leaves snap to them; the same switch as Snapping > To thirds in the canvas's right-click menu
         self.thirds = QPushButton()
-        self.thirds.setObjectName("zoomDisc")
+        self.thirds.setObjectName("zoomGrid")
         self.thirds.setCheckable(True)
         self.thirds.setIconSize(QSize(15, 15))
         self.thirds.toggled.connect(self._thirds)
@@ -75,11 +78,22 @@ class ZoomControl(QFrame):
         self.inn.setToolTip(tr("Zoom in (Ctrl+=)"))
         self.label.setToolTip(tr("Scaling: fit, lock, real size"))
         self.fit.setToolTip(tr("Fit the canvas (Ctrl+0)"))
+        step, picks = QFrame(), QFrame()
+        step.setObjectName("zoomStep")
+        picks.setObjectName("zoomPicks")
+        for strip, buttons in ((step, (self.out, self.label, self.inn)), (picks, (self.lock, self.thirds))):
+            line = QHBoxLayout(strip)
+            line.setContentsMargins(1, 1, 1, 1)
+            line.setSpacing(0)
+            for button in buttons:
+                line.addWidget(button)
         for button, name in ((self.out, "Zoom out"), (self.label, "Scaling"), (self.inn, "Zoom in"),
                              (self.fit, "Fit"), (self.lock, "Lock zoom"), (self.thirds, "Thirds grid")):
             button.setAccessibleName(name)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            row.addWidget(button)
+        row.addWidget(step, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(self.fit, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(picks, 0, Qt.AlignmentFlag.AlignVCenter)
         self.out.clicked.connect(lambda: self._zoom(0.8))
         self.inn.clicked.connect(lambda: self._zoom(1.25))
         self.fit.clicked.connect(self._fit)
@@ -136,7 +150,7 @@ class ZoomControl(QFrame):
         self.label.setAccessibleName(tr("Scaling {value}", value=self.label.text()))  # screen readers hear the value too
         for button in (self.out, self.inn, self.fit):
             button.setEnabled(not locked)
-        shade = theme.mix(theme.PEARL_INK, theme.PEARL, 0.6) if locked else theme.PEARL_INK  # icons don't dim
+        shade = theme.MUTED if locked else theme.TEXT_BRIGHT  # held: the steps' icons fade
         self.out.setIcon(icons.icon("minus", shade, 14))
         self.inn.setIcon(icons.icon("plus", shade, 14))
         if self.lock.isChecked() != locked:
@@ -152,10 +166,10 @@ class ZoomControl(QFrame):
             self.thirds.blockSignals(blocked)
         for each in self.previews():
             each.thirds_shown = thirds
-        self.thirds.setIcon(icons.icon("thirds", theme.ACCENT if thirds else theme.PEARL_INK, 15))
+        self.thirds.setIcon(icons.icon("thirds", theme.PICK_TEXT if thirds else theme.TEXT_BRIGHT, 15))
         self.thirds.setToolTip(tr("Thirds grid on: leaves snap to lines a third of the way in. Click to turn it off.")
                                if thirds else tr("Thirds grid: lines a third of the way in, good spots for faces and text"))
         # locked: an amber lock (held, as Pause's amber bars); open: the dark open lock
-        self.lock.setIcon(icons.icon("lock" if locked else "unlock", LOCKED_INK if locked else theme.PEARL_INK, 15))
+        self.lock.setIcon(icons.icon("lock" if locked else "unlock", LOCKED_INK if locked else theme.TEXT_BRIGHT, 15))
         self.lock.setToolTip((tr("Zoom locked: click to zoom and move the canvas again") if locked else tr("Lock the zoom: the canvas fits and stays put")))
 

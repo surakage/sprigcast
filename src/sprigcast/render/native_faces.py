@@ -182,6 +182,8 @@ class FaceFeed:
         self._pairs_src = (ctypes.c_uint64 * 32)()
         self._pairs_scene = (ctypes.c_uint64 * 32)()
         self._per_canvas = None  # whether faces.publish takes canvas= (one list for each canvas)
+        self._says_tall = False  # ...and tall= (that canvas is taller than wide: a plugin's vertical twin reads it)
+        self._tall: set[str] = set()  # the live canvases that are
 
     def tick(self, collection) -> None:
         faces = self._faces
@@ -206,12 +208,14 @@ class FaceFeed:
         by_canvas = self.collect(lib, mono, bool(getattr(faces, "DETAIL", False)))
         if self._per_canvas is None:
             try:
-                self._per_canvas = "canvas" in inspect.signature(faces.publish).parameters
+                takes = inspect.signature(faces.publish).parameters
+                self._per_canvas, self._says_tall = "canvas" in takes, "tall" in takes
             except (TypeError, ValueError):
                 self._per_canvas = False
         if self._per_canvas:
-            for canvas_id in self._canvases.values():
-                faces.publish(by_canvas.get(canvas_id, []), now=mono, canvas=canvas_id)
+            for order, canvas_id in enumerate(self._canvases.values()):
+                more = {"tall": canvas_id in self._tall, "order": order} if self._says_tall else {}
+                faces.publish(by_canvas.get(canvas_id, []), now=mono, canvas=canvas_id, **more)
         else:  # a faces.py with one canvas: the first live one that shows a face (the main canvas first)
             first = next((by_canvas[c] for c in self._canvases.values() if by_canvas.get(c)), [])
             faces.publish(first, now=mono)
@@ -253,6 +257,7 @@ class FaceFeed:
         from sprigcast.sources.camera import is_capture_card
 
         self._canvases = {sprigcore.key(canvas_key(c.id)): c.id for c in collection.canvases if c.enabled}
+        self._tall = {c.id for c in collection.canvases if c.enabled and c.height > c.width}
         live = (ctypes.c_uint64 * max(1, len(self._canvases)))(*self._canvases)
         lib.sc_faces_live(live, len(self._canvases))
         rate = int(getattr(faces, "RATE", RATE))
