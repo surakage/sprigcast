@@ -189,6 +189,38 @@ def test_whole_redraws_can_be_asked_for(counted):
         assert want in ran.stdout, ran.stdout + ran.stderr
 
 
+@needs_drawing
+def test_a_leaf_with_nothing_in_it_isnt_drawn_and_looks_the_same(counted):
+    """A plugin waiting for its turn sends one see-through dot at its size. Skipped, or drawn with the switch, the bloom
+    is the same picture, also where the empty leaf has a glow, and the leaf shows again with its next picture."""
+    code = ("import hashlib, sys; sys.path.insert(0, 'tests')\n"
+            "import numpy as np\n"
+            "from sprigcast import sprigcore\n"
+            "from tests.test_native_cuts import Bloom, W, H\n"
+            "import logging; logging.basicConfig(level=logging.INFO, stream=sys.stdout, format='%(message)s')\n"
+            "with sprigcore.Device(warp=sys.platform == 'win32') as d:\n"
+            "    b = Bloom(d, 3)\n"
+            "    c = sprigcore.Canvas(d, W, H)\n"
+            "    def shown(n):\n"
+            "        b.frame(); c.render('main', n / 60); print('look', hashlib.md5(c.read_bgra()).hexdigest())\n"
+            "    shown(0)\n"
+            "    for name in ('turned', 'inside', 'laid', 'badge', 'art'):\n"
+            "        d.upload(name, np.zeros((1, 1, 4), np.uint8), 'RGBA', b.SIZES[name]); b.changed.add(name)\n"
+            "    b.new_list(); shown(1)\n"
+            "    b.new_picture('turned'); shown(2)\n"
+            "    sprigcore.drain_log()\n")
+    told, looks = {}, {}
+    for off in ("", "1"):
+        ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
+                             env={**os.environ, "SPRIGCAST_DRAW_EMPTY": off})
+        lines = ran.stdout.split("\n")
+        looks[off] = [line for line in lines if line.startswith("look")]
+        told[off] = "nothing in its picture" in ran.stdout
+        assert len(looks[off]) == 3, ran.stdout + ran.stderr
+    assert looks[""] == looks["1"] and len(set(looks[""])) == 3
+    assert told[""] and not told["1"]
+
+
 class Walkers:
     """A plugin's list as big as the canvas, a few pieces moving along the bottom of it (Chat Walkers)."""
 
