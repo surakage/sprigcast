@@ -72,19 +72,20 @@ from sprigcast import acorn_extras, acorn_pranks, acorn_specials, acorn_trouble
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, commit_settings, register_action
 from sprigcast.core import drawn, motion, painted
+from sprigcast.core.lang import tr
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 91, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 92, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
                     "Bits turned on for the extension, for throws paid with Bits (optional)",
                     "A webcam, for memes that follow your face (optional)"),
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
-          "new": "New: every throwable and special in one grid on its step; pick one to set its price, how it's paid and its volume"}
+          "new": "New: Barrage, tar that drips down the screen, and modeled messes; throws start for Leaves, specials for Bits"}
 
 KIND = "acorn_toss"
 W, H = 1920, 1080
@@ -99,10 +100,6 @@ BITS_DEFAULT = {"acorn": 10, "berry": 10, "pinecone": 25, "leaves": 25, "mud": 5
 PAY_WAYS = (("both", "Leaves or Bits"), ("leaves", "Leaves Only"), ("bits", "Bits Only"),
             # (user 2026-12-23 "allow the streamer to modify the points, and the bits ... they can set for free")
             ("free", "Free"))
-PAY_DEFAULT = {"acorn": "leaves", "berry": "leaves", "leaves": "leaves", "pinecone": "both", "mud": "bits",
-               "tomato": "both", "egg": "both", "snowball": "leaves", "pie": "bits", "balloon": "both", "slime": "bits",
-               "banana": "both", "duck": "both", "donut": "both", "pillow": "leaves", "glitter": "bits", "spaghetti": "both", "fish": "both", "paint": "bits", "cupcake": "both", "honey": "bits", "mushroom": "both", "popcorn": "leaves",
-               "custom": "both", **{f"sp_{sid}": "bits" for sid in acorn_specials.IDS}}
 BITS_DEFAULT.update({f"sp_{sid}": bits for sid, _n, _c, _s, bits, _a in acorn_specials.SPECIALS})
 SPECIALS = acorn_specials.SPECIALS  # (user 2026-12-23 "premium ones like sounds") scenes with the Village Critters
 SP = tuple(f"sp:{sid}" for sid, *_rest in SPECIALS)  # their ids as things to throw
@@ -129,6 +126,10 @@ ITEMS = (("acorn", "Acorn", 50, "#8a5a2b"), ("berry", "Berry", 50, "#c0304a"), (
          ("honey", "Honey Pot", 250, "#f0a020"),
          ("mushroom", "Mushroom", 150, "#e8382e"),
          ("popcorn", "Popcorn", 100, "#fff2c8"))
+# (user 2026-12-26) "tossed items can be points", and "things that will affect the stream completely should be bits":
+# what is thrown is for Leaves, every special for Bits (a streamer can change either, thing by thing)
+PAY_DEFAULT = {**{i: "leaves" for i, _n, _c, _s in ITEMS}, "custom": "leaves",
+               **{f"sp_{sid}": "bits" for sid in acorn_specials.IDS}}
 NAMES = {i: n for i, n, _c, _s in ITEMS}
 FLY_S = 0.35  # (user 2026-12-26 "instant or faster") it is there almost as it is thrown
 POP_S = 0.18
@@ -458,6 +459,13 @@ def special(kind: str, x: float, y: float, name: str = "", note: str = "", now: 
     if kind in acorn_trouble.ENGINE:
         _TROUBLE_WAITING.append((kind, sp.seconds, sp.born))
         _soon()
+    if kind == "barrage":  # two dozen of what viewers throw here, one after another, all over the view
+        settings = {**AcornTossSource.defaults, **_SETTINGS}
+        things = [i for i, _name, _c, _s in ITEMS if settings.get(f"on_{i}", True)] or ["acorn"]
+        rnd = random.Random(sp.seed)
+        for n in range(acorn_trouble.BARRAGE):
+            throw(rnd.choice(things), rnd.uniform(0.06, 0.94), rnd.uniform(0.1, 0.9), name,
+                  now + 0.2 + acorn_trouble.BARRAGE_S * n / acorn_trouble.BARRAGE)
     if _SETTINGS.get("sound", True):  # its sounds made here, before it plays: never on the sound's own thread
         for _at, sound in acorn_specials.CUES.get(kind, ()):
             acorn_specials.sfx(sound)
@@ -1801,12 +1809,13 @@ def all_note(values: dict[str, Any]) -> str:
     except (TypeError, ValueError):
         bits = 0
     if way == "bits" and not bits:
-        return "Pick a Bits price first."
-    leaves = f"{int(_n(v, 'all_cost', 100, 0, 10_000_000)):,} Leaves"
-    bits_said = f"{bits} Bits" if bits else "their own Bits"
-    price = {"free": "Free", "leaves": leaves, "bits": bits_said, "both": f"{leaves} or {bits_said}"}.get(way, leaves)
-    what = f"all {n}" if n > 1 else dict(ALL_GROUPS).get(group, "it")
-    return f"Sets {what} to {price}, then Save."
+        return tr("Pick a Bits price first.")
+    leaves = tr("{n} Leaves", n=f"{int(_n(v, 'all_cost', 100, 0, 10_000_000)):,}")
+    bits_said = tr("{n} Bits", n=bits) if bits else tr("their own Bits")
+    price = {"free": tr("Free"), "leaves": leaves, "bits": bits_said,
+             "both": tr("{leaves} or {bits}", leaves=leaves, bits=bits_said)}.get(way, leaves)
+    what = tr("all {n}", n=n) if n > 1 else tr(dict(ALL_GROUPS).get(group, "it"))
+    return tr("Sets {what} to {price}, then Save.", what=what, price=price)
 
 
 def _all_ready(values: dict[str, Any]) -> bool:

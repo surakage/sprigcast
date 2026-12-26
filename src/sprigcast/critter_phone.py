@@ -1,5 +1,5 @@
 """Critter Catch for apps (the companion phone app's Critter Catch page): what crittercatch.keepers, .keeper,
-.critter, .guide and .picture answer, what .get says about the game now, and when crittercatch.changed goes out.
+.critter, .guide, .shop and .picture answer, what .get says about the game now, and when crittercatch.changed goes out.
 
 The facts are critter_book.py's (the Critter Catch window reads the same ones). The actions themselves are registered
 by the plugin, so an app finds them only while Critter Catch is added. Everything runs on the window's thread.
@@ -12,7 +12,7 @@ import base64
 import hashlib
 from typing import Any
 
-from sprigcast import critter_book, partners
+from sprigcast import critter_book, critter_items, partners
 
 SORTS = tuple(name for name, _words in critter_book.SORTS)
 MOST = 50  # Keepers in one answer
@@ -66,8 +66,17 @@ def keeper(wanted: str) -> dict | None:
     partner = book["partner"]
     if partner is not None:
         out["partner"] = {"number": partner["num"], "glimmer": bool(partner["glimmer"]), "level": partner["level"],
-                          "xp": partner["xp"][0], "xpNeeded": partner["xp"][1], "growsAt": partner["at"]}
+                          "xp": partner["xp"][0], "xpNeeded": partner["xp"][1], "growsAt": partner["at"],
+                          "health": partner["health"], "fullHealth": partner["stats"][0], "effect": partner["effect"]}
+    carried = book["items"]
+    out["items"] = [{"id": row["id"], "name": row["name"], "kind": row["kind"], "count": carried.get(row["id"], 0)}
+                    for row in critter_items.ITEMS if row["kind"] == "basket" or carried.get(row["id"])]
     return out
+
+
+def shop() -> dict:
+    """What viewers can buy with Chat Bot Points, for the streamer to look at."""
+    return critter_book.shop()
 
 
 def critter(num: int) -> dict | None:

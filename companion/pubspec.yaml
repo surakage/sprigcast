@@ -42,6 +42,7 @@ flutter:
   assets:
     - assets/brand/
     - assets/critters/
+    - assets/items/
     - assets/pip/
     - assets/privacy/
     - assets/types/

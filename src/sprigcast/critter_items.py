@@ -287,6 +287,38 @@ def use_move(who: str, name: str, most: int, now: float | None = None) -> bool:
     return True
 
 
+def keep(who: str, share: float, spent: dict[str, int] | None = None, effect: str | None = None,
+         most: dict[str, int] | None = None, now: float | None = None) -> None:
+    """What one fight cost a critter, kept in one go (one save): its Health share now, the uses it spent of each move
+    ({move: count}, out of most[move]), and its effect (None: as it was, "" cleared). Chat Walkers calls it when a
+    fight ends; set_health / use_move / set_effect would save once each."""
+    now = time.time() if now is None else now
+    with _LOCK:
+        _read()
+        rows = [(who, max(0.0, min(1.0, float(share))))]
+        for name, count in (spent or {}).items():
+            full = max(1, int((most or {}).get(name) or 1))
+            rows.append((f"{_MOVES}{name}|{who}", health(f"{_MOVES}{name}|{who}", now, MOVES_FULL_S) - count / full))
+        for name, left in rows:
+            left = max(0.0, min(1.0, left))
+            if left >= 1.0:
+                _HURT.pop(name, None)
+                continue
+            if len(_HURT) >= MOST and name not in _HURT:
+                for old in sorted(_HURT, key=lambda k: _HURT[k][1])[:MOST // 10]:
+                    del _HURT[old]
+            _HURT[name] = [1.0 - left, now]
+        if effect is not None:
+            if effect:
+                if len(_EFFECTS) >= MOST and who not in _EFFECTS:
+                    _EFFECTS.pop(next(iter(_EFFECTS)))
+                _EFFECTS[who] = str(effect)
+            else:
+                _EFFECTS.pop(who, None)
+        changed()
+        _save()
+
+
 def tired(who: str, now: float | None = None) -> list[str]:
     """The moves of this viewer's partner that aren't at their full count."""
     with _LOCK:

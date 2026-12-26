@@ -380,6 +380,23 @@ void main() {
       phone: false,
       open: (c, m, _) => push(c, KeeperPage(model: m, keeper: Keeper.from(critterKeepers.last))),
     ),
+    (
+      'critter-journal',
+      tab: 6,
+      live: true,
+      phone: false,
+      open: (c, m, _) => push(c, JournalPage(model: m, keeper: Keeper.from(critterKeepers[1]))),
+    ),
+    (
+      'critter-shop',
+      tab: 6,
+      live: true,
+      phone: false,
+      open: (c, m, _) {
+        m.critters.loadShop();
+        push(c, ShopPricesPage(critters: m.critters));
+      },
+    ),
     ('critter-page', tab: 6, live: true, phone: false, open: (c, m, _) => push(c, CritterPage(model: m, number: 5))),
     (
       'critter-guardian',

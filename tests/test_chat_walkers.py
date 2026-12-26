@@ -495,6 +495,17 @@ def test_a_duel_is_drawn_with_its_banner_spark_and_points(cw, monkeypatch):
     assert hearts["twitch:1"]["hearts"] == 2 and hearts["twitch:2"]["hearts"] == 1
 
 
+@pytest.fixture(autouse=True)
+def _no_health_file(monkeypatch):
+    """Every partner starts whole, and no fight writes the real critter-health.json."""
+    from sprigcast import critter_items
+
+    monkeypatch.setattr(critter_items, "_path", lambda: None)
+    critter_items.forget()
+    yield
+    critter_items.forget()
+
+
 def _fought(seed: int, a=(1, 12), b=(1, 12), mode: str = "duel", picks=()):
     """A whole turn-by-turn fight between critter a and b ((number, level)), nobody picking unless `picks`."""
     from sprigcast import walker_arena, walker_battle
@@ -1097,3 +1108,59 @@ def test_a_vertical_canvas_draws_bigger_walkers(cw):
     wide = cw.ChatWalkersSource.canvas_sample({})
     tall = cw.ChatWalkersSource.canvas_sample({"follows": "cwl"})
     assert tallest(tall) > tallest(wide) * 1.15
+
+
+def test_a_partner_fights_as_it_is_and_what_the_fight_cost_stays_on_it():
+    """(user 2026-12-26: "damage heals over time not full health, and effect carries over to other areas") A fight
+    starts from the partner's record in critter_items and leaves its cost there; a hurt one still joins, at the
+    floor; one out of uses fights with a Tackle that never runs out."""
+    from sprigcast import critter_battle, critter_items, walker_battle
+
+    bout = _fought(3)
+    walker_battle.settle(bout, now=1000.0)
+    loser, winner = bout["loser"], "b" if bout["loser"] == "a" else "a"
+    lost, won = critter_items.of(loser, 1), critter_items.of(winner, 1)
+    assert critter_items.health(lost, now=1000.0) == 0.0  # knocked out: it heals from nothing, with time
+    assert 0 < critter_items.health(lost, now=1000.0 + critter_items.HEAL_FULL_S / 2) < 1
+    share = bout["fighters"][winner]["hp"] / bout["fighters"][winner]["most"]
+    assert critter_items.health(won, now=1000.0) == pytest.approx(share, abs=0.01)
+    spent = bout["fighters"][winner]["spent"]
+    move = max(spent, key=spent.get)
+    full = critter_items.uses_of(critter_battle.moves()[move])
+    assert critter_items.moves_left(won, move, full, now=1000.0) == full - spent[move]
+    walker_battle.settle(bout, now=1000.0)  # (once)
+    assert critter_items.moves_left(won, move, full, now=1000.0) == full - spent[move]
+
+    again = walker_battle.fighter(loser, 12, now=1000.0)  # next fight: still in, at the floor
+    assert again["hp"] == round(again["most"] * walker_battle.FLOOR_SHARE)
+    walker_battle.CRITTER_OF[0] = {"a": (1, 12), "b": (1, 12)}.get
+    tired = walker_battle.fighter("a", 12, now=1000.0)
+    tired["left"] = {m: 0 for m in tired["moves"]}
+    bout = {"fighters": {"a": tired, "b": walker_battle.fighter("b", 12)}, "picks": {"a": tired["moves"][0]}}
+    assert walker_battle._choose(bout, "a", "b", False) == walker_battle.STRUGGLE  # (and its pick is refused)
+
+
+def test_a_strong_strike_can_leave_an_effect_that_harms_and_is_shaken_off():
+    """(user 2026-12-26 status effects) An effect lands on a hit, does its harm each turn without ever knocking out,
+    and is shaken off in time; it's kept on the record after the fight. Fighters pick by plan(): the same fight
+    played twice picks the same moves."""
+    from sprigcast import critter_items, walker_battle
+
+    landed = shaken = 0
+    for seed in range(60):
+        bout = _fought(seed, a=(4, 30), b=(1, 30))
+        statuses = [blow for blow in bout["blows"] if blow[2] == "status"]
+        landed += any(blow[5].endswith("!") and blow[4] == 0 and blow[5] not in walker_battle.OVER.values()
+                      for blow in statuses)
+        shaken += any(blow[5] in walker_battle.OVER.values() for blow in statuses)
+        for at, who, _how, _name, lose, _word, *_ in statuses:
+            if lose:
+                assert walker_battle.hp_at(bout, who, at)[0] >= 1
+    assert landed and shaken
+    first, second = _fought(7, a=(4, 30), b=(1, 30)), _fought(7, a=(4, 30), b=(1, 30))
+    assert first["fighters"]["a"]["used"] == second["fighters"]["a"]["used"]
+    bout = next(b for b in (_fought(s, a=(4, 30), b=(1, 30)) for s in range(60))
+                if any(f["effect"] for f in b["fighters"].values()))
+    walker_battle.settle(bout, now=50.0)
+    key = next(k for k, f in bout["fighters"].items() if f["effect"])
+    assert critter_items.effect(critter_items.of(key, bout["fighters"][key]["num"])) == bout["fighters"][key]["effect"]

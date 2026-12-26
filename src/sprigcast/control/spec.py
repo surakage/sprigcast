@@ -372,8 +372,8 @@ EVENTS: dict[str, dict[str, Any]] = {
                       "fields": ["platform", "id"]},
     # Store plugins' own events (group "plugin").
     "crittercatch.changed": {"group": "plugin", "plugin": "Critter Catch", "about": "Something to read again, at most "
-                             "once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper "
-                             "and .critter).", "fields": ["what"]},
+                             "once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper, "
+                             ".critter and .shop).", "fields": ["what"]},
     "break.started": {"group": "plugin", "plugin": "Break & End Guard", "about": "A break started.",
                       "fields": ["onBreak", "breakLeft", "nextBreakIn", "endIn"]},
     "break.ended": {"group": "plugin", "plugin": "Break & End Guard", "about": "A break ended.",
@@ -618,8 +618,11 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                             ("glimmers", "integer", "different Glimmers caught"),
                             ("month", "integer", "catches this month"),
                             ("title", "string", "their Keeper title (empty: none yet)"),
-                            ("partner", ["object", "null"], "{number, glimmer, level, xp, xpNeeded, growsAt}: growsAt "
-                             "is null when it's full grown; null when they have no partner"),
+                            ("partner", ["object", "null"], "{number, glimmer, level, xp, xpNeeded, growsAt, health, "
+                             "fullHealth, effect}: growsAt is null when it's full grown, health is 0 to 1 of fullHealth, "
+                             "effect is its status effect (empty: none); null when they have no partner"),
+                            ("items", "array", "{id, name, kind, count}: what they carry; every Basket is listed, count "
+                             "0 or more"),
                             ("numbers", "array", "the numbers of the critters caught"),
                             ("glimmerNumbers", "array", "the numbers caught as a Glimmer"),
                             ("levels", "object", "number: the highest level they caught it at")],
@@ -629,6 +632,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "crittercatch.guide": [("critters", "array", "{number, name, rarity, types, stage, entry, kind, home, snack, "
                             "strong, weak, growsFrom, growsInto, growsAt}, in number order"),
                            ("pictures", "string", "changes when any crittercatch.picture does")],
+    "crittercatch.shop": [("open", "boolean", "viewers can buy now"),
+                          ("items", "array", "{id, name, kind, does, points}: kind is basket, healing, energy or cure, "
+                           "points is the price of one in Chat Bot Points")],
     "crittercatch.picture": [("webp", "string", "the picture in base64")],
     "chatbot.raffle": [("entries", "integer", "how many joined"),
                        ("winner", ["object", "null"], "{user, platform} with draw true; null when nobody joined")],
