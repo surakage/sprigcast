@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
+import 'package:sprigcast_companion/camera/camera_sender.dart';
 import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/ui/camera_tab.dart';
 import 'package:sprigcast_companion/ui/home_tab.dart';
@@ -167,6 +168,12 @@ void main() {
       expect(find.text(t('Add My Camera')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await _shot(tester, 'share-other-garden-$lang');
+      // Start looks once more and holds, instead of three tries that can't reach SprigCast
+      final asked = pc.got.where((m) => m['do'] == 'phone.cameras').length;
+      await tester.tap(find.byKey(const Key('shareGo')));
+      await _settle(tester);
+      expect(pc.got.where((m) => m['do'] == 'phone.cameras').length, asked + 1);
+      expect(model.cameraSlot(screen: false).sender?.state, Sending.off);
 
       // another garden with someone else's phone leaf: pick it
       pc.answers['phone.cameras'] = {
@@ -189,6 +196,16 @@ void main() {
       await _show(tester, model, CameraTab(key: const Key('d'), model: model), size);
       await _settle(tester);
       expect(tester.widget<Text>(find.byKey(const Key('shareNote'))).data, t('Tap To Send To Your PC'));
+
+      // its leaf sits in a bloom that isn't on air: what it sends wouldn't show
+      pc.answers['phone.cameras'] = {
+        'cameras': [leaf('c9', 'BRB')],
+      };
+      await _show(tester, model, CameraTab(key: const Key('e'), model: model), size);
+      await _settle(tester);
+      expect(tester.widget<Text>(find.byKey(const Key('shareNote'))).data, t("{0} isn't on air right now.", ['BRB']));
+      expect(tester.takeException(), isNull);
+      await _shot(tester, 'share-off-air-$lang');
       await _end(tester, model);
     });
   }

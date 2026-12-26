@@ -179,6 +179,7 @@ class _CameraTabState extends State<CameraTab> {
         fingerprint: RegExp(r'^[0-9a-f]{64}$').hasMatch(fp) ? fp : null, // pinned from the start (newer PCs)
       );
       if (!isHomeAddress(l.url.host)) throw ApiError('failed', t('SprigCast has no home network address right now.'));
+      PhoneLog.add('share: linked to the leaf in "${camera['bloom'] ?? ''}"');
       await keeper.save(l);
       _use(l);
     } on ApiError catch (e) {
@@ -265,7 +266,9 @@ class _CameraTabState extends State<CameraTab> {
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: s.state == Sending.failed || !sending && leafHere == false ? Canopy.warn : Canopy.text,
+                color: s.state == Sending.failed || !sending && leafHere == false || _offAir != null
+                    ? Canopy.warn
+                    : Canopy.text,
                 fontSize: 14.5,
                 fontWeight: FontWeight.w800,
               ),
@@ -314,23 +317,31 @@ class _CameraTabState extends State<CameraTab> {
   }
 
   /// One line under the button: what a tap does, or how the share is going.
-  String _said(CameraSender s, bool sending, String? time) => !sending && leafHere == false
-      ? (otherLeaves > 0
-            ? t("This phone's leaf isn't in the garden open in SprigCast.")
-            : screen
-            ? t('The garden open in SprigCast has no Phone Screen leaf.')
-            : t('The garden open in SprigCast has no Phone Camera leaf.'))
-      : !sending && s.state != Sending.failed
-      ? t('Tap To Send To Your PC')
-      : screen && s.phoneSound == false && sending && s.mic
-      ? t("{0}\nPhone sound didn't start (it needs Android 10 or later).", [s.note])
-      : s.paused
-      ? t('Paused. Tap Resume when you are ready.')
-      : s.direct && s.state == Sending.live
-      ? t('You can leave the app now. Your screen keeps going to SprigCast.')
-      : s.state == Sending.live && s.note == t('Live in SprigCast') && time != null
-      ? t('Live in SprigCast for {0}', [time])
-      : s.note;
+  String _said(CameraSender s, bool sending, String? time) {
+    if (!sending && leafHere == false) {
+      return otherLeaves > 0
+          ? t("This phone's leaf isn't in the garden open in SprigCast.")
+          : screen
+          ? t('The garden open in SprigCast has no Phone Screen leaf.')
+          : t('The garden open in SprigCast has no Phone Camera leaf.');
+    }
+    final off = _offAir;
+    if (off != null && !sending && s.state != Sending.failed) return t("{0} isn't on air right now.", [off]);
+    if (off != null && s.state == Sending.live && !s.paused && !(screen && s.phoneSound == false && s.mic)) {
+      return t("Sending to {0}, which isn't on air.", [off]);
+    }
+    return !sending && s.state != Sending.failed
+        ? t('Tap To Send To Your PC')
+        : screen && s.phoneSound == false && sending && s.mic
+        ? t("{0}\nPhone sound didn't start (it needs Android 10 or later).", [s.note])
+        : s.paused
+        ? t('Paused. Tap Resume when you are ready.')
+        : s.direct && s.state == Sending.live
+        ? t('You can leave the app now. Your screen keeps going to SprigCast.')
+        : s.state == Sending.live && s.note == t('Live in SprigCast') && time != null
+        ? t('Live in SprigCast for {0}', [time])
+        : s.note;
+  }
 
   /// The big picture, like a camera app's: where it goes at the top left, its settings at the top right.
   Widget _finder(CameraSender s, bool sending, String? time) => Container(
@@ -548,7 +559,7 @@ class _CameraTabState extends State<CameraTab> {
             key: const Key('shareGo'),
             onTap: () {
               Buzz.mediumImpact();
-              sending ? s.stop() : s.start().catchError((_) {});
+              sending ? s.stop() : _go(s).catchError((_) {});
             },
             child: Container(
               width: tight ? 66 : 82,
@@ -698,6 +709,30 @@ class _CameraTabState extends State<CameraTab> {
     );
   }
 
+  /// The bloom this tab's leaf sits in, when SprigCast says it isn't on air (in neither shape): what's sent there
+  /// doesn't show (Hawthorn, 2026-12-26: a leaf added to "SprigCast Tour" said Live while nothing showed it). Null when
+  /// it is on air, or isn't known.
+  String? get _offAir {
+    final code = link?.url.pathSegments.lastOrNull ?? '';
+    final name = widget.model.leafBlooms[code] ?? '';
+    if (name.isEmpty) return null;
+    final bloom = widget.model.blooms.where((b) => b.name == name).firstOrNull;
+    return bloom != null && bloom.onAir.isEmpty ? name : null;
+  }
+
+  /// Start with no leaf for this phone in the open garden: look once more (it may be open again), and only start
+  /// when it's there, instead of three tries that can't reach SprigCast.
+  Future<void> _go(CameraSender s) async {
+    if (leafHere == false) {
+      await _checkLeaf();
+      if (leafHere == false) {
+        PhoneLog.add('share: Start held, the open garden has no leaf for this phone');
+        return;
+      }
+    }
+    await s.start();
+  }
+
   /// The open garden has no leaf for this phone: pick one of its leaves, or have SprigCast add one.
   Widget? _leafFix() {
     final canAdd = widget.model.features.contains('phone.addLeaf');
@@ -814,8 +849,8 @@ class _CameraTabState extends State<CameraTab> {
     });
     try {
       final got = await widget.model.client.ask('phone.addLeaf', {'kind': screen ? 'screen' : 'camera', 'bloom': ?to});
-      PhoneLog.add('share: SprigCast added a ${screen ? 'screen' : 'camera'} leaf for this phone');
       final code = '${got['code'] ?? ''}', bloom = '${got['bloom'] ?? ''}';
+      PhoneLog.add('share: SprigCast added a ${screen ? 'screen' : 'camera'} leaf for this phone in "$bloom"');
       widget.model.leafNames[code] = '${got['name'] ?? ''}';
       widget.model.leafBlooms[code] = bloom;
       await _pickFromSprigCast(got);

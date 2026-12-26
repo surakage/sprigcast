@@ -1024,6 +1024,7 @@ const fr = <String, String>{
   'Send {0} In': 'Envoyer {0}',
   'Sending': 'Envoi',
   'Sending Too Fast · Wait {0} s': 'Envoi trop rapide · Attendez {0} s',
+  'Sending to {0}, which isn\'t on air.': 'Envoi vers {0}, qui n\'est pas à l\'antenne.',
   'Sending…': 'Envoi…',
   'Sends what happened, nothing private': 'Envoie ce qui s\'est passé, rien de privé',
   'Sends your camera when you are away from home': 'Envoie votre caméra quand vous n\'êtes pas chez vous',
@@ -1725,6 +1726,7 @@ const fr = <String, String>{
   '{0} isn\'t live. Items work during the stream.': '{0} n\'est pas en direct. Les objets marchent pendant le stream.',
   '{0} isn\'t live. The shop opens during the stream.':
       '{0} n\'est pas en direct. La boutique ouvre pendant le stream.',
+  '{0} isn\'t on air right now.': '{0} n\'est pas à l\'antenne pour le moment.',
   '{0} keeps the first {1} letters.': '{0} garde les {1} premières lettres.',
   '{0} left': 'reste {0}',
   '{0} level': 'niveau {0}',
