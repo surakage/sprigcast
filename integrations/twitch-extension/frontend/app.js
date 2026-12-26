@@ -1648,6 +1648,10 @@ const GROUPS = [
   ["scare", "Scares", "Give the streamer a fright, with a loud sound."],
   ["meme", "Memes", "Stick something on the streamer, or play a meme sound."],
   ["show", "Screen Shows", "Weather and parties over the whole stream, with sound."],
+  // (user 2026-12-26 "1 2 3 n 4", Peony's acorn_trouble: shown once the streamer's Acorn Toss has them)
+  ["sound", "Sound Pranks", "Play a sound at the streamer. Nothing to see, plenty to hear."],
+  ["trouble", "Screen Trouble", "Shake, flip, blur or ink the whole stream for a few seconds."],
+  ["mess", "Sticky Messes", "A big mess that stays until the streamer wipes it off."],
 ];
 
 function aimWords(tag) {
