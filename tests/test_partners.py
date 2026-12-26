@@ -345,3 +345,19 @@ def test_the_guide_command_links_the_site_or_one_critters_page(monkeypatch):
     clock[0] += partners.GUIDE_SAY_S
     assert partners.guide_line("twitch:1", "Fern", "151")
     assert all(name.isalpha() and name.isascii() for _n, name, _s in partners.rows())  # each name is a plain address
+
+
+def test_how_a_starter_was_picked_is_kept_and_logged_without_names(tmp_path, monkeypatch, caplog):
+    book = partners.Partners(tmp_path / "p.json")
+    monkeypatch.setattr(partners, "PARTNERS", book)
+    monkeypatch.setattr(partners, "_STARTED", {})
+    with caplog.at_level("INFO"):
+        partners.starter("kick:fernfan", "FernFan", "Cinderpup")
+        assert book.choose_starter("twitch:42", "Ann", 7, "extension")
+        assert not book.choose_starter("twitch:42", "Ann", 4)  # a second pick changes nothing
+    assert "Cinderpup, by chat on kick" in caplog.text and "Puddlepip, by extension on twitch" in caplog.text
+    assert "fernfan" not in caplog.text.lower() and "Ann" not in caplog.text and "42" not in caplog.text
+    book.flush()
+    saved = partners.Partners(tmp_path / "p.json").viewers
+    assert saved["kick:fernfan"]["via"] == "chat" and saved["twitch:42"]["via"] == "extension"
+    assert saved["twitch:42"]["picked_at"] > 1_700_000_000
