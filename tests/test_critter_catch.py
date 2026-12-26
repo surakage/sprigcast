@@ -62,6 +62,7 @@ def cc(tmp_path, monkeypatch):
     module._SETTINGS.update(module.CritterCatchSource.defaults)
     module._SETTINGS["migrations"] = False  # (a random Migration would change the waits; its own test turns it on)
     module._SETTINGS["levels"] = False  # (a rolled level would change the lines and the odds; its own tests turn it on)
+    module._SETTINGS["tell_misses"] = False  # (a miss is said by default; the older tests count the other lines)
     module._SEEN[:] = [-1, None]
     FEED.clear()
     calls = []
@@ -686,7 +687,7 @@ def test_a_second_throw_is_said_after_its_own_turn_on_stage(cc):
     """Jars play one after another, so the second Keeper's result waits for both."""
     s = cc._SETTINGS
     s["first_catch_only"] = False
-    s["say_misses"] = True
+    s["tell_misses"], s["partner_help"] = True, False
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
     cc.STATE.moves.clear()
     cc.calls.clear()
@@ -1551,3 +1552,64 @@ def test_a_falling_basket_fades_in_at_the_top_never_cut_off(cc):
             assert alpha[int(cc.SKY_FADE) + 4].any()  # ...and the Basket is there below it
     assert not cc._pose(card, ("throw", cc.FALL_S + 0.1, "jar", "caught", "Fern"), "card", 3.0).sky
     critter_stage.rest(0)
+
+
+def test_a_catch_command_always_gets_an_answer(cc, monkeypatch):
+    """(user 2026-12-26, live test: "When I did !catch i did not battle") Their Basket missed without a word. A miss
+    is said now, with how to send a partner in; the wandered-in line says it too; a Twitch chat that throws with
+    rewards is told so; and with no critter about, when the next one comes."""
+    s = cc._SETTINGS
+    s["tell_misses"] = True
+    monkeypatch.setattr(cc, "no_starter", lambda key: False)
+    cc.STATE.live = True
+    cc.calls.clear()
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    assert said(cc)[0].endswith("!catch send sends your partner in first.")
+    cc.STATE.moves.clear()
+    cc.calls.clear()
+    assert cc.command("!catch", "Fern", "twitch:1", False, s, 1.0) == "how"  # typed throws are off on Twitch
+    assert said(cc) == ['Fern, here Baskets are thrown with the "Throw a Basket" channel points reward. Type !catch '
+                        'send to send your partner in first: a worn-down critter is easier to catch.']
+    assert cc.command("!catch", "Fern", "twitch:1", False, s, 5.0) == "" and len(said(cc)) == 1  # not line for line
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:2", "Ivy", "jar", 6.0, paid=False, rng=Rolls([0.99, 99])) == "missed"
+    done = 6.0 + cc._move_length("throw", "missed")
+    assert said(cc, done - 0.1) == []  # (once the Basket has played out)
+    cc.tick(s, done)
+    assert said(cc, done) == ["Moplet broke out of Ivy's Basket! Type !catch send and your partner wears it down first."]
+    cc.end(s, done + 1)
+    later = done + 1 + cc.TOO_LATE_S + 1
+    cc.STATE.next_at = later + 300
+    cc.calls.clear()
+    cc.STATE.live = True  # (the tick follows the real stream, which is off here)
+    assert cc.throw(s, "twitch:2", "Ivy", "jar", later, paid=False) == "none"
+    assert said(cc) == ["Ivy, no critter is wandering about right now. Watch the stream! The next one comes in about 5 min."]
+    assert cc.throw(s, "twitch:2", "Ivy", "jar", later + 9, paid=False) == "none" and len(said(cc)) == 1
+
+
+def test_a_plain_catch_sends_the_partner_in_first(cc, monkeypatch):
+    """(user 2026-12-26 "When I did !catch i did not battle" .. "Yes to weaken the critter") A viewer's first !catch of
+    a visit sends their partner in to wear the critter down; their next one throws the Basket. Without a partner
+    that can fight, it throws as before."""
+    from sprigcast import partners
+
+    s = cc._SETTINGS
+    s["levels"] = True
+    monkeypatch.setattr(partners.PARTNERS, "partner", lambda key: (4, False, 12) if key == "youtube:1" else None)
+    monkeypatch.setattr(cc, "no_starter", lambda key: False)
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    visit = cc.STATE.visit
+    full = visit.health
+    cc.STATE.moves.clear()
+    assert cc.command("!catch", "Fern", "youtube:1", False, s, 1.0) in ("helped", "worn")
+    assert visit.health < full and [m[0] for m in cc.STATE.moves] == ["help"]  # it struck: no Basket yet
+    assert visit.first[0] == "youtube:1"  # ...and theirs to throw at first
+    assert cc.command("!catch", "Fern", "youtube:1", False, s, 3.0) in ("caught", "missed", "fled")  # now the Basket
+    assert [m[0] for m in cc.STATE.moves if m[0] == "throw"]
+    s["first_catch_only"] = False
+    cc.STATE.visit = None
+    cc.spawn(s, 100.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    assert cc.command("!catch", "Pal", "youtube:2", False, s, 101.0) in ("caught", "missed", "fled")  # no partner
+    assert cc.command("!catch send", "Fern", "youtube:1", False, s, 102.0) in ("helped", "worn")  # sent by word
+    assert cc.command("!catch", "Fern", "youtube:1", False, s, 110.5) in ("caught", "missed", "fled")  # not twice

@@ -107,7 +107,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 91, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 92, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -115,7 +115,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 91, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+          "new": "!catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
                  "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
@@ -163,6 +163,14 @@ NONE_HERE = "{name}, no critter is wandering about right now. Watch the stream!"
 TOO_LATE = "{name}, too late: {critter} already wandered off, so no Basket was thrown. Watch for the next visitor!"
 TOO_LATE_S = 10.0  # a !catch this soon after a critter left is told it was too late (it may have been typed in time)
 IN_BASKET = "{name}, {critter} is in a Basket right now. Watch the stream!"
+# (user 2026-12-26 "When I did !catch i did not battle": their Basket missed without a word and another viewer caught
+# it. A !catch always gets an answer now.)
+NEXT_IN = " The next one comes in about {minutes} min."
+HOW_HERE = "{name}, here Baskets are thrown with the \"{title}\" channel points reward.{send}"
+SEND_HINT = " Type {command} send to send your partner in first: a worn-down critter is easier to catch."
+MISS_HINT = " Type {command} send and your partner wears it down first."
+SENT_FIRST = "{name}'s {partner} went in first: {critter} is at {health}% health. Type {command} again to throw!"
+HINT_EVERY_S = 60.0  # the same viewer is told how (or that none is about) once in this long
 ALREADY = "{name}, you already caught {critter} on this visit. Wait for the next critter!"
 HAVE_IT = "{name}, {critter} is already in your Field Journal (#{number}). Let someone else catch it!"
 CAUGHT_AGAIN = "{name} caught {critter} again with a {jar}! It's already in their Field Journal ({count} of {total})."
@@ -508,6 +516,7 @@ class Visit:
     caught_by: list[str] = field(default_factory=list)  # Keeper names, in order
     keys: set[str] = field(default_factory=set)
     last_throw: dict[str, float] = field(default_factory=dict)
+    miss_hinted: set[str] = field(default_factory=set)  # told once, after a miss, that a partner can help
     status: str = "wild"  # "wild", then "caught", "fled" or "left"
     entry_said: bool = False  # the Field Journal entry is said once a visit, to the first Keeper it's new to
     line: str = ""  # the newest throw's result, on the card until line_until
@@ -599,9 +608,34 @@ def _places(settings: dict[str, Any]) -> list[str]:
     return out
 
 
+def _word(settings: dict[str, Any]) -> str:
+    return "!" + str(settings.get("command") or "catch").strip().lstrip("!")
+
+
+_HINTED: dict[str, float] = {}  # viewer -> when they were last told how to catch, or that no critter is about
+
+
+def _hint_due(key: str, now: float) -> bool:
+    """True once per viewer in HINT_EVERY_S (a chat that keeps typing !catch isn't answered line for line)."""
+    last = _HINTED.get(key)
+    if last is not None and 0 <= now - last < HINT_EVERY_S:
+        return False
+    if len(_HINTED) > 200:  # never grows with the chat
+        _HINTED.clear()
+    _HINTED[key] = now
+    return True
+
+
 def _how(settings: dict[str, Any], place: str = "twitch") -> str:
     """How to catch it, said in that place's chat when a critter wanders in (no hint on screen)."""
-    command = "!" + str(settings.get("command") or "catch").strip().lstrip("!")
+    how = _how_throw(settings, place)
+    if settings.get("partner_help", True):  # the battle is one word away: say so (user 2026-12-26)
+        how += f" {_word(settings)} send sends your partner in first."
+    return how
+
+
+def _how_throw(settings: dict[str, Any], place: str = "twitch") -> str:
+    command = _word(settings)
     title = _title(settings, "jar")
     if place == "kick":
         return f"Redeem \"{title}\" in Kick's channel rewards to catch it."
@@ -752,8 +786,10 @@ def _throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, 
             say(community.words(IN_BASKET, name=name, critter=visit.critter.name))
         return "in a basket"
     if visit is None or visit.status != "wild":
-        if not paid:
-            say(community.words(NONE_HERE, name=name))
+        if not paid and _hint_due(key, now):
+            wait = None if STATE.next_at is None or STATE.paused or not STATE.live else STATE.next_at - now
+            say(community.words(NONE_HERE, name=name)
+                + (community.words(NEXT_IN, minutes=max(1, round(wait / 60))) if wait is not None and wait > 0 else ""))
         return "none"
     critter = visit.critter
     if no_starter(key):  # (user 2026-12-25) "they have to pick there starters first before they can start catching"
@@ -847,8 +883,12 @@ def _throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, 
         return "fled"
     visit.line, visit.line_until = f"It broke out of {name}'s {jar_name}!", now + RESULT_S
     start = _queue("throw", jar, "missed", name, now=now)
-    if settings.get("say_misses", False):
-        said_after(start, "missed", community.words(MISSED, **words))
+    if settings.get("tell_misses", True):  # (a new key: "say_misses" was saved off in every older leaf)
+        hint = (settings.get("partner_help", True) and key not in visit.helpers and not no_starter(key)
+                and key not in visit.miss_hinted)
+        visit.miss_hinted.add(key)
+        said_after(start, "missed", community.words(MISSED, **words)
+                   + (community.words(MISS_HINT, command=_word(settings)) if hint else ""))
     return "missed"
 
 
@@ -1215,8 +1255,29 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
             return ""
         return boss_command(sub, " ".join(words[2:]), settings, now)
     typed = settings.get("twitch_typed", False) if key.startswith("twitch:") else settings.get("chat_throws", True)
-    if not typed:
+    if not typed:  # Baskets are thrown another way here: said, not silence (once in a while per viewer, on air)
+        visit = STATE.visit
+        if (STATE.live and visit is not None and visit.status == "wild" and key.startswith("twitch:")
+                and settings.get("jar_rewards", True) and _hint_due(key, now)):
+            send = community.words(SEND_HINT, command=word) if settings.get("partner_help", True) else ""
+            say(community.words(HOW_HERE, name=name, title=_title(settings, "jar"), send=send))
+            return "how"
         return ""
+    # (user 2026-12-26 "When I did !catch i did not battle" .. "Yes to weaken the critter") their first !catch of a
+    # visit sends their partner in to wear it down; the next one throws the Basket. Rewards and the extension's
+    # Baskets are thrown as they are: those have their own Send Partner.
+    visit = STATE.visit
+    if (settings.get("partner_help", True) and visit is not None and visit.status == "wild" and now < visit.ends
+            and visit.health_max > 0 and key not in visit.helpers and key not in visit.out and key not in visit.keys
+            and not (visit.first and visit.first[0] != key and now < visit.first[2])
+            and partners.PARTNERS.partner(key) is not None):
+        result, _ = send_partner(settings, key, name, now, quiet=True)
+        if result in ("helped", "worn"):
+            got = partners.PARTNERS.partner(key)
+            _say_later(settings, now + HELP_HIT_S, community.words(
+                SENT_FIRST, name=name, partner=partners.name_of(got[0], got[1]), critter=visit.critter.name,
+                health=max(1, round(100 * visit.health / visit.health_max)), command=word), key.partition(":")[0] or "twitch")
+            return result
     return throw(settings, key, name, "jar", now, paid=False)
 
 
@@ -2695,7 +2756,7 @@ class CritterCatchSource(Source):
                 "honey_title": "Throw a Honey Basket", "moon_title": "Throw a Moon Basket", "wait_min": 6, "wait_max": 12,
                 "first_catch_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
                 "common_share": 55, "uncommon_share": 30, "rare_share": 12, "guardian_share": 3,
-                "guardians_per_month": 3, "monthly_reset": True, "chat_replies": True, "journal_entry": True, "catch_again": False, "say_misses": False, "partner_help": True, "say_helps": False,
+                "guardians_per_month": 3, "monthly_reset": True, "chat_replies": True, "journal_entry": True, "catch_again": False, "tell_misses": True, "partner_help": True, "say_helps": False,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#8fd46b", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": "",
                 "spawn_sound": True, "sound_level": 80, "look": "critter", "on_screen": on_screen.STAY}
@@ -2722,7 +2783,7 @@ class CritterCatchSource(Source):
         ("Visits", ("wait_min", "wait_max", "migrations", "migration_odds", "seasonal", "recap_chat", "common_share", "uncommon_share", "rare_share", "guardian_share",
                     "guardians_per_month", "glimmer_odds")),
         ("Catch Chance", ("catch_cap", "guardian_cap", "monthly_reset")),  # (sweep 48) the month's reset is the
-        ("Chat", ("chat_replies", "journal_entry", "say_misses", "say_helps")),           # Field Journal's, not chat's
+        ("Chat", ("chat_replies", "journal_entry", "tell_misses", "say_helps")),           # Field Journal's, not chat's
         ("Sound", ("spawn_sound", "sound_level")),
     )
     card_switches = {"Channel Point Baskets": "jar_rewards"}
@@ -2736,7 +2797,7 @@ class CritterCatchSource(Source):
                                         "kick_jars", "kick_jar_reward_id", "kick_honey_reward_id",
                                         "kick_moon_reward_id")),
              ("Visits, Chat and Sound", ("wait_min", "wait_max", "migrations", "migration_odds", "seasonal",
-                                         "recap_chat", "chat_replies", "journal_entry", "say_misses", "say_helps",
+                                         "recap_chat", "chat_replies", "journal_entry", "tell_misses", "say_helps",
                                          "spawn_sound", "sound_level")))
     reward_picks = {**{f"{jar}_reward_id": ("twitch", lambda jar=jar: REWARDS.get(jar)) for jar in JARS},
                     **{f"kick_{jar}_reward_id": ("kick", lambda jar=jar: KICK_REWARDS.get(jar)) for jar in JARS}}
