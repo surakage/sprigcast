@@ -83,6 +83,13 @@ LOOK = {
                   gem="#ffb52e", gem2="#d97f16", petal="#ffd75e", mid="#8a5426"),
     "moon": dict(a="#8f88b8", b="#aca6d0", dark="#5b547f", stave="#746c9d", rim="#dfe4f6", rim2="#aab3d8", door="#a19ac6",
                  gem="#cfe6ff", gem2="#8fb6ea", petal="#e4ecff", mid="#ffe9a0"),
+    # (user 2026-12-26 "create new basket variations with special perks n design in the same style")
+    "frost": dict(a="#9fcfe6", b="#c4e6f4", dark="#5f93ad", stave="#7fb4cc", rim="#eefaff", rim2="#a8d6ea", door="#b2dcee",
+                  gem="#e8fbff", gem2="#9fdcf2", petal="#ffffff", mid="#bfeaff"),
+    "ember": dict(a="#8c4a3a", b="#b0624a", dark="#4d2620", stave="#6e382c", rim="#f0a25a", rim2="#c26a34", door="#a2543f",
+                  gem="#ffb347", gem2="#ff6a2a", petal="#ffd27a", mid="#ff7a2e"),
+    "star": dict(a="#e6d9a6", b="#f6efc9", dark="#a99555", stave="#cdbb78", rim="#fff7d6", rim2="#e2cd80", door="#eee2b0",
+                 gem="#fff1a0", gem2="#ffd04a", petal="#fffbe6", mid="#ffd86a"),
 }
 MOVES = {"fall": 14, "open": 6, "hover": 8, "shut": 8, "land": 8, "rock1": 14, "rock2": 14, "rock3": 14, "caught": 16,
          "sit": 12, "struggle": 14, "burst": 26}
@@ -201,6 +208,41 @@ class Basket:
                      shape=lambda nn, pp: Vector((pp.x * (1 - .35 * max(0, nn.z)), pp.y * (1 - .35 * max(0, nn.z)), pp.z)))
                 self.piece(run, (x * out[1], y * out[1], TOP - .13 - k / 2), "high")
             soft(top, (-.16, -.36, .15), (.20, .13, .04), "#ffd77a", w=0, emit=.4)
+        elif kind == "frost":  # a cap of snow, icicles hanging from its edge
+            fin(rough=.75, spec=.3, sss=.6, bump=.12, grain=40)
+            soft(top, (0, 0, .0), (.72, .72, .25), "#f6fbff", w=.010, det=6)
+            for j, k in enumerate((.26, .44, .16, .56, .30, .20, .48, .22, .38, .14, .52, .28)):
+                a = (j + .4) / 12 * math.tau
+                x, y = math.sin(a), -math.cos(a)
+                out = [round_at(TOP - .03 - d) + .04 for d in (.08, .08 + k / 2, .08 + k)]
+                fin(rough=.05, spec=.8, sss=.5, coat=1.0, glow=.05)
+                limb(top, [(x * .60, y * .60, .08), (x * out[0], y * out[0], -.08), (x * out[1], y * out[1], -.08 - k / 2),
+                           (x * out[2], y * out[2], -.08 - k)], [.070, .055, .030, .006], "#d6f1ff", n=48, seg=14, w=.006, flat=.8)
+        elif kind == "ember":  # a bed of glowing coals with small flames standing on it
+            fin(rough=.7, spec=.2, bump=.4, grain=14, glow=.5)
+            soft(top, (0, 0, -.01), (.70, .70, .21), "#e2551c", w=.010, det=6, emit=.6)
+            for i in range(11):
+                a = i / 11 * math.tau
+                r = .16 + .20 * (i % 2)
+                fin(rough=.3, spec=.3, sss=.4, glow=.9)
+                leaf(top, (math.sin(a) * r, -math.cos(a) * r, .12), (math.cos(a) * .35, math.sin(a) * .35, 0), (.11, .05, .34 + .12 * (i % 3)),
+                     "#ffb02e" if i % 2 else "#ff7a1f", tip=1.0, cup=.05, w=.006, det=5)
+            fin(rough=.3, spec=.3, sss=.4, glow=1.0)
+            leaf(top, (0, 0, .14), (0, 0, 0), (.14, .07, .52), "#ffd257", tip=1.0, cup=.04, w=.006, det=5)
+        elif kind == "star":  # a pale dome ringed with standing stars, one big one on top
+            fin(rough=.3, spec=.6, sss=.1, coat=.5)
+            soft(top, (0, 0, -.02), (.72, .72, .23), "#fff3c4", w=.010, det=6)
+            def a_star(r):
+                pts = [((r * .46 if i % 2 else r) * math.sin(i / 10 * math.tau), (r * .46 if i % 2 else r) * math.cos(i / 10 * math.tau)) for i in range(10)]
+                return pts
+            for i in range(9):
+                a = i / 9 * math.tau
+                fin(rough=.25, spec=.7, coat=.7, glow=.7)
+                f = flat(top, (math.sin(a) * .60, -math.cos(a) * .60, .13), a_star(.10 + .03 * (i % 2)), .03, "#ffd85a", w=.006, n=2)
+                f.rotation_euler = (math.pi / 2, 0, a)
+            fin(rough=.2, spec=.8, coat=.8, glow=1.0)
+            f = flat(top, (0, 0, .40), a_star(.22), .05, "#fff0a0", w=.006, n=2)
+            f.rotation_euler = (math.pi / 2, 0, 0)
         else:  # a piece of night sky, with stars
             fin(rough=.35, spec=.5, sss=.05, coat=.4, bump=.06, grain=30)
             soft(top, (0, 0, -.02), (.72, .72, .24), "#3d4a86", w=.010, det=6)
@@ -275,6 +317,22 @@ class Basket:
             hexa = [corner[i].lerp(corner[i + 1], j / 4) for i in range(6) for j in range(4)]
             outline_shape(clasp, (0, .03, 0), [(x * .29, y * .29) for x, y in hexa], .05, "#fbe3a0", w=.014)
             o = outline_shape(clasp, (0, -.03, 0), [(x * .19, y * .19) for x, y in hexa], .05, c["gem"], w=0)
+            o.data.materials[0] = g
+        elif kind == "frost":  # a snowflake
+            flat(clasp, (0, .04, 0), [(math.sin(i / 12 * math.tau) * .30, math.cos(i / 12 * math.tau) * .30) for i in range(12)], .05, "#4f86a6", w=.014, n=2)
+            o = None
+            for i in range(3):
+                t = i / 3 * math.pi
+                o = limb(clasp, [(.22 * math.sin(t), -.06, .22 * math.cos(t)), (0, -.07, 0), (-.22 * math.sin(t), -.06, -.22 * math.cos(t))],
+                         [.022, .034, .022], c["gem"], n=20, seg=8, w=0)
+                o.data.materials[0] = g
+        elif kind == "ember":  # a flame
+            flat(clasp, (0, .04, 0), [(math.sin(i / 12 * math.tau) * .30, math.cos(i / 12 * math.tau) * .30) for i in range(12)], .05, "#4d2620", w=.014, n=2)
+            o = outline_shape(clasp, (0, -.03, 0), [(0, .26), (.10, .10), (.17, -.06), (.11, -.20), (0, -.24), (-.11, -.20), (-.17, -.06), (-.07, .06)], .05, c["gem"], w=0)
+            o.data.materials[0] = g
+        elif kind == "star":  # a five-pointed star
+            flat(clasp, (0, .04, 0), [(math.sin(i / 12 * math.tau) * .30, math.cos(i / 12 * math.tau) * .30) for i in range(12)], .05, "#a99555", w=.014, n=2)
+            o = outline_shape(clasp, (0, -.03, 0), [((.11 if i % 2 else .25) * math.sin(i / 10 * math.tau), (.11 if i % 2 else .25) * math.cos(i / 10 * math.tau)) for i in range(10)], .05, c["gem"], w=0)
             o.data.materials[0] = g
         else:  # a crescent moon
             flat(clasp, (0, .04, 0), [(math.sin(i / 12 * math.tau) * .30, math.cos(i / 12 * math.tau) * .30) for i in range(12)], .05, "#3d4a86", w=.014, n=2)

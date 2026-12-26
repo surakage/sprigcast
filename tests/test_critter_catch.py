@@ -65,6 +65,9 @@ def cc(tmp_path, monkeypatch):
     module._SETTINGS.update(module.CritterCatchSource.defaults)
     module._SETTINGS["migrations"] = False  # (a random Migration would change the waits; its own test turns it on)
     module._SETTINGS["levels"] = False  # (a rolled level would change the lines and the odds; its own tests turn it on)
+    module._SETTINGS["follow_chat"] = False  # (the waits in the older tests are the plain ones)
+    module._SETTINGS["basket_bag"] = False  # (typed throws are free in the older tests; the bag has its own)
+    module._SETTINGS["tell_misses"] = False  # (a miss is said by default; the older tests count the other lines)
     module._SEEN[:] = [-1, None]
     FEED.clear()
     calls = []
@@ -74,7 +77,12 @@ def cc(tmp_path, monkeypatch):
     monkeypatch.setattr(twitch_auth, "connected_account", lambda: "me")
     monkeypatch.setattr(twitch_auth, "remembered_login", lambda: "me")
     module.calls = calls
+    from sprigcast import critter_items
+
+    monkeypatch.setattr(critter_items, "_path", lambda: None)  # (every partner starts whole; nothing is written)
+    critter_items.forget()
     yield module
+    critter_items.forget()
     module._SETTINGS.clear()
     plugin_hooks.output_changed("stream", None)
     FEED.clear()
@@ -689,7 +697,7 @@ def test_a_second_throw_is_said_after_its_own_turn_on_stage(cc):
     """Jars play one after another, so the second Keeper's result waits for both."""
     s = cc._SETTINGS
     s["first_catch_only"] = False
-    s["say_misses"] = True
+    s["tell_misses"], s["partner_help"] = True, False
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
     cc.STATE.moves.clear()
     cc.calls.clear()
@@ -1198,7 +1206,10 @@ def test_the_wild_critter_hits_back_and_a_knocked_out_partner_sits_out_that_visi
     cc.STATE.live = True
     strong = next(c for c in cc.village() if c.rarity == "guardian")
     visit = cc.spawn(s, 0.0, strong, rng=Rolls())
-    visit.partner_health["twitch:2"] = 1  # (its last bit of health, whatever the shared numbers are)
+    from sprigcast import critter_items
+
+    hurt = critter_items.of("twitch:2", *cc.partners.PARTNERS.partner("twitch:2")[:2])
+    critter_items.set_health(hurt, 0.21)  # (hurt from before, whatever the shared numbers are: it's kept now)
     result, text = cc.send_partner(s, "twitch:2", "Pal", 1.0, rng=Dice(back=True))
     assert result == "helped" and "hit back with" in text and "sits out the rest of this visit" in text
     assert visit.out == {"twitch:2"} and text in said(cc)  # a knock-out is always said
@@ -1209,7 +1220,10 @@ def test_the_wild_critter_hits_back_and_a_knocked_out_partner_sits_out_that_visi
     cc.STATE.visit = None
     cc.STATE.moves = []
     cc.spawn(s, 500.0, cc.find("Seedlet"), rng=Rolls())
-    assert cc.send_partner(s, "twitch:2", "Pal", 501.0, rng=Dice())[0] == "helped"  # back for the next one
+    assert cc.send_partner(s, "twitch:2", "Pal", 501.0, rng=Dice())[0] == "out"  # still hurt: it's kept now
+    assert "too hurt to fight" in said(cc)[-1]
+    critter_items.set_health(hurt, 1.0)  # healed (with time, or an item)
+    assert cc.send_partner(s, "twitch:2", "Pal", 502.0, rng=Dice())[0] == "helped"  # back in
 
 
 def test_sending_a_partner_needs_one_a_wild_critter_and_the_setting(cc, team):
@@ -1554,6 +1568,248 @@ def test_a_falling_basket_fades_in_at_the_top_never_cut_off(cc):
             assert alpha[int(cc.SKY_FADE) + 4].any()  # ...and the Basket is there below it
     assert not cc._pose(card, ("throw", cc.FALL_S + 0.1, "jar", "caught", "Fern"), "card", 3.0).sky
     critter_stage.rest(0)
+
+
+def test_a_catch_command_always_gets_an_answer(cc, monkeypatch):
+    """(user 2026-12-26, live test: "When I did !catch i did not battle") Their Basket missed without a word. A miss
+    is said now, with how to send a partner in; the wandered-in line says it too; a Twitch chat that throws with
+    rewards is told so; and with no critter about, when the next one comes."""
+    s = cc._SETTINGS
+    s["tell_misses"] = True
+    monkeypatch.setattr(cc, "no_starter", lambda key: False)
+    cc.STATE.live = True
+    cc.calls.clear()
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    assert said(cc)[0].endswith("!catch send sends your partner in first.")
+    cc.STATE.moves.clear()
+    cc.calls.clear()
+    assert cc.command("!catch", "Fern", "twitch:1", False, s, 1.0) == "how"  # typed throws are off on Twitch
+    assert said(cc) == ['Fern, here Baskets are thrown with the "Throw a Basket" channel points reward. Type !catch '
+                        'send to send your partner in first: a worn-down critter is easier to catch.']
+    assert cc.command("!catch", "Fern", "twitch:1", False, s, 5.0) == "" and len(said(cc)) == 1  # not line for line
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:2", "Ivy", "jar", 6.0, paid=False, rng=Rolls([0.99, 99])) == "missed"
+    done = 6.0 + cc._move_length("throw", "missed")
+    assert said(cc, done - 0.1) == []  # (once the Basket has played out)
+    cc.tick(s, done)
+    assert said(cc, done) == ["Moplet broke out of Ivy's Basket! Type !catch send and your partner wears it down first."]
+    cc.end(s, done + 1)
+    later = done + 1 + cc.TOO_LATE_S + 1
+    cc.STATE.next_at = later + 300
+    cc.calls.clear()
+    cc.STATE.live = True  # (the tick follows the real stream, which is off here)
+    assert cc.throw(s, "twitch:2", "Ivy", "jar", later, paid=False) == "none"
+    assert said(cc) == ["Ivy, no critter is wandering about right now. Watch the stream! The next one comes in about 5 min."]
+    assert cc.throw(s, "twitch:2", "Ivy", "jar", later + 9, paid=False) == "none" and len(said(cc)) == 1
+
+
+def test_a_plain_catch_sends_the_partner_in_first(cc, monkeypatch):
+    """(user 2026-12-26 "When I did !catch i did not battle" .. "Yes to weaken the critter") A viewer's first !catch of
+    a visit sends their partner in to wear the critter down; their next one throws the Basket. Without a partner
+    that can fight, it throws as before."""
+    from sprigcast import partners
+
+    s = cc._SETTINGS
+    s["levels"] = True
+    monkeypatch.setattr(partners.PARTNERS, "partner", lambda key: (4, False, 12) if key == "youtube:1" else None)
+    monkeypatch.setattr(cc, "no_starter", lambda key: False)
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    visit = cc.STATE.visit
+    full = visit.health
+    cc.STATE.moves.clear()
+    assert cc.command("!catch", "Fern", "youtube:1", False, s, 1.0) in ("helped", "worn")
+    assert visit.health < full and [m[0] for m in cc.STATE.moves] == ["help"]  # it struck: no Basket yet
+    assert visit.first[0] == "youtube:1"  # ...and theirs to throw at first
+    assert "youtube:1" in visit.partner_health  # the wild one hit back: their partner lost health
+    assert any(" hit back with " in line[1] and "% health. Type !catch again to throw your Basket!" in line[1]
+               for line in cc.STATE.later)
+    assert cc.command("!catch", "Fern", "youtube:1", False, s, 3.0) in ("caught", "missed", "fled")  # now the Basket
+    assert [m[0] for m in cc.STATE.moves if m[0] == "throw"]
+    s["first_catch_only"] = False
+    cc.STATE.visit = None
+    cc.spawn(s, 100.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    assert cc.command("!catch", "Pal", "youtube:2", False, s, 101.0) in ("caught", "missed", "fled")  # no partner
+    assert cc.command("!catch send", "Fern", "youtube:1", False, s, 102.0) in ("helped", "worn")  # sent by word
+    assert cc.command("!catch", "Fern", "youtube:1", False, s, 110.5) in ("caught", "missed", "fled")  # not twice
+
+
+def test_catching_one_you_have_teaches_your_partner_and_chat_says_so(cc, monkeypatch):
+    """(user 2026-12-26 "if you catch a critter you already have it gives xp, so a feedback message for that too")"""
+    from sprigcast import partners
+
+    s = cc._SETTINGS
+    s["catch_again"] = True
+    monkeypatch.setattr(partners.PARTNERS, "partner", lambda key: (4, False, 12))
+    monkeypatch.setattr(partners, "earn", lambda key, why, level, say: (say("Fern's Cinderpup reached Lv 13!"), 14)[1]
+                        if why == "again" else 0)
+    for at in (0.0, 100.0):
+        cc.STATE.visit = None
+        cc.spawn(s, at, cc.find("Moplet"), rng=Rolls())
+        cc.STATE.moves.clear()
+        cc.calls.clear()
+        assert cc.throw(s, "twitch:1", "Fern", "jar", at + 1, paid=False, rng=Rolls([0.0])) == "caught"
+        lines = said(cc, at + 1 + cc._move_length("throw", "caught"))
+    assert lines[0] == ("Fern caught Moplet again with a Basket! It's already in their Field Journal (1 of 151). "
+                        "Their Cinderpup learned from it: +14 XP (" + str(max(1, round(1400 / (partners.xp_for(13) - partners.xp_for(12))))) + "% of a level).")
+    assert lines[-1] == "Fern's Cinderpup reached Lv 13!"
+
+
+def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
+    """(user 2026-12-26 "create a shop for baskets, when you pick a starter you start off with a set amount of starter
+    baskets afterwards you got to buy with points or bits to get more") A typed throw uses a Basket from the bag;
+    the starter comes with ten; !baskets shows them and buys more with Chat Bot Points."""
+    from sprigcast import acorn_extras, chat_bot, partners
+
+    s = cc._SETTINGS
+    s["basket_bag"], s["partner_help"], s["first_catch_only"] = True, False, False
+    monkeypatch.setattr(acorn_extras, "_file", lambda: tmp_path / "extras.json")
+    acorn_extras.forget()
+    monkeypatch.setattr(cc, "shop_open", lambda settings, key: bool(settings.get("basket_bag", True)))
+    monkeypatch.setattr(cc, "no_starter", lambda key: False)
+    monkeypatch.setattr(partners.PARTNERS, "partner", lambda key: (4, False, 12))
+    points = {"youtube:1": 420}
+    monkeypatch.setattr(chat_bot, "points_of", lambda key: points.get(key, 0))
+    monkeypatch.setattr(chat_bot, "spend", lambda key, cost: points.get(key, 0) >= cost
+                        and not points.__setitem__(key, points[key] - cost))
+    monkeypatch.setattr(chat_bot, "save_points", lambda: None)
+    cc.STATE.live = True
+    assert cc.shop_command([], "Fern", "youtube:1", s) == (
+        "Fern got 10 starter Baskets! Fern carries: 10 Basket. Type !baskets shop for prices.")
+    assert cc.shop_command(["shop"], "Fern", "youtube:1", s) == (
+        "Shop: Basket 50, Honey Basket 150, Moon Basket 400, Dewberry 60, Sunpetal Tonic 150, Zestroot 90. Fern has "
+        "420 points. "
+        "Type !baskets buy honey 2.")
+    assert cc.shop_command(["buy", "honey", "2"], "Fern", "youtube:1", s) == (
+        "Fern bought 2 Honey Basket for 300 points. In the bag: 10 Basket, 2 Honey Basket.")
+    assert cc.shop_command(["buy", "moon"], "Fern", "youtube:1", s) == (
+        "Fern, 1 Moon Basket costs 400 points and you have 120.")
+    # healing (user: "They heal over time slowly by ticks but to speed up they can use healing item")
+    from sprigcast import critter_items
+
+    monkeypatch.setattr(critter_items, "_path", lambda: tmp_path / "health.json")
+    critter_items.forget()
+    pup = critter_items.of("youtube:1", 4)  # health, moves and effects are kept per critter, for every game
+    assert pup != critter_items.of("youtube:1", 4, True) != critter_items.of("youtube:1", 5)
+    assert cc.heal_command([], "Fern", "youtube:1") == "Fern, Cinderpup is at full health."
+    critter_items.set_health(pup, 0.1, now=1000.0)
+    assert round(critter_items.health(pup, now=1000.0 + critter_items.HEAL_FULL_S / 2), 2) == 0.6  # with time
+    critter_items.set_health(pup, 0.1)
+    assert cc.heal_command([], "Fern", "youtube:1").startswith("Fern, you have no healing items (Cinderpup is at 10%")
+    assert cc.shop_command(["buy", "dewberry"], "Fern", "youtube:1", s) == (
+        "Fern bought 1 Dewberry for 60 points. In the bag: 10 Basket, 2 Honey Basket, 1 Dewberry.")
+    assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Dewberry: it's at 60% health."
+    assert critter_items.inventory("youtube:1") == {"jar": 10, "honey": 2}
+    critter_items.set_health(pup, 1.0)
+    # (user: "want move limit that needs an item as well to refresh also heals over time" .. "Each moves as a set
+    # number depending on the move and how strong it is")
+    assert critter_items.uses_of({"power": 110}) == 5 and critter_items.uses_of({"power": 40}) == 30
+    assert critter_items.uses_of({"power": 110, "uses": 2}) == 2
+    for _ in range(3):
+        assert critter_items.use_move(pup, "Big Hit", 3, now=5000.0)
+    assert not critter_items.use_move(pup, "Big Hit", 3, now=5000.0)
+    assert critter_items.moves_left(pup, "Small Hit", 12, now=5000.0) == 12  # each move counts for itself
+    assert critter_items.moves_left(pup, "Big Hit", 3, now=5000.0 + critter_items.MOVES_FULL_S * 2 / 3) == 2
+    critter_items.set_health(f"move|Big Hit|{pup}", 0.0)
+    critter_items.add("youtube:1", "zestroot", 1)
+    assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Zestroot: every move is fresh again."
+    assert critter_items.moves_left(pup, "Big Hit", 3) == 3
+    # (user: "effect carries over to other areas") one effect per critter, kept for every game
+    critter_items.set_effect(pup, "Singed")
+    critter_items.forget()
+    assert critter_items.effect(pup) == "Singed" and critter_items.effect(critter_items.of("youtube:1", 5)) == ""
+    # (Briar) a phone or the extension buys and uses exactly the item tapped, and reads what a critter is missing
+    assert cc.extension_buy(s, "youtube:1", "Fern", "nonsense") == "That isn't sold here."
+    before = chat_bot.points_of("youtube:1")
+    assert cc.extension_buy(s, "youtube:1", "Fern", "dewberry").startswith("Bought 1 Dewberry for 60 points.")
+    assert chat_bot.points_of("youtube:1") == before - 60 and critter_items.inventory("youtube:1")["dewberry"] == 1
+    assert cc.extension_use(s, "youtube:1", "Fern", "dewberry") == "Cinderpup is at full health."  # kept: not needed
+    assert cc.extension_use(s, "youtube:1", "Fern", "jar") == "That can't be used on a partner."
+    assert cc.extension_use(s, "youtube:1", "Fern", "sunpetal") == "You have no Sunpetal Tonic."
+    assert critter_items.row_of(pup) == {"effect": "Singed"}
+    assert critter_items.row_of(critter_items.of("youtube:1", 5)) == {}
+    critter_items.set_health(pup, 0.5, now=7000.0)
+    critter_items.use_move(pup, "Tackle", 30, now=7000.0)
+    critter_items.set_effect(pup, "Soaked")
+    assert critter_items.row_of(pup, now=7000.0) == {"hurt": [500, 7000], "used": [["Tackle", 33, 7000, 30]], "effect": "Soaked"}
+    critter_items.set_effect(pup, "Singed")
+    critter_items.set_health(f"move|Tackle|{pup}", 1.0)
+    critter_items.set_health(pup, 0.5)
+    assert cc.extension_use(s, "youtube:1", "Fern", "dewberry") == "Cinderpup is at 100% health."
+    assert "dewberry" not in critter_items.inventory("youtube:1") and critter_items.health(pup) == 1.0
+    shop = cc.extension_shop({**s, "basket_bag": True}, "youtube:1")
+    assert shop is None or (shop["baskets"] == ["jar", "honey", "moon"] and shop["prices"]["zestroot"] == 90)
+    # remedies go on sale only once critters can get the effects they cure
+    assert not any(row["kind"] == "cure" for row in critter_items.sold())
+    assert cc.shop_command(["buy", "balm"], "Fern", "youtube:1", s).startswith("Shop: Basket 50")
+    with monkeypatch.context() as patch:
+        patch.setattr(critter_items, "EFFECTS_LIVE", True)
+        assert critter_items.item("balm") in critter_items.sold()
+    assert cc.heal_command(["warmstone"], "Fern", "youtube:1") == "Fern, a Warmstone won't help Cinderpup right now."
+    critter_items.add("youtube:1", "warmstone", 1)
+    assert not critter_items.cure_with("youtube:1", pup, "warmstone")  # the wrong remedy is kept
+    critter_items.add("youtube:1", "balm", 1)
+    assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Meadow Balm: it's no longer Singed."
+    assert critter_items.effect(pup) == "" and critter_items.inventory("youtube:1").get("warmstone") == 1
+    assert critter_items.take("youtube:1", "warmstone")
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    assert cc.command("!catch honey", "Fern", "youtube:1", False, s, 1.0) in ("caught", "missed", "fled")
+    assert cc.bag("youtube:1")[0] == {"jar": 10, "honey": 1, "moon": 0}  # the one thrown left the bag
+    assert cc.command("!catch moon", "Fern", "youtube:1", False, s, 2.0) == "no baskets"
+    assert cc.command("!catch", "Fern", "youtube:1", False, s, 3.0) == "cooldown"  # not thrown: not used
+    assert cc.bag("youtube:1")[0]["jar"] == 10
+    for item in ("jar", "honey"):
+        while acorn_extras.pouch_take("youtube:1", cc.BAG_ITEM.format(jar=item)):
+            pass
+    assert cc.command("!catch", "Fern", "youtube:1", False, s, 60.0) == "no baskets"
+    assert cc.bag("youtube:1")[0] == {"jar": 0, "honey": 0, "moon": 0}  # the starter Baskets come once
+    # the extension's shop card (Heather): a Bits pack always lands in the bag; a bag Basket is thrown by kind
+    assert cc.extension_shop(s)["packs"][0] == [100, "jar", 5] and cc.extension_view(60.0, 0.0, s)["shop"]["prices"]["moon"] == 400
+    assert cc.extension_buy(s, "youtube:1", "Fern", "moon", 25, bits=100) == "5 Basket added. You have 5."  # by amount
+    assert cc.extension_buy(s, "youtube:1", "Fern", "moon", 25, bits=25) == "That pack isn't sold here."
+    assert cc.extension_throw(s, "youtube:1", "Fern", 70.0, jar="moon") == "No Moon Basket in your bag. Buy more in the shop."
+    cc.extension_throw(s, "youtube:1", "Fern", 70.0, jar="jar")
+    assert cc.bag("youtube:1")[0]["jar"] == 4
+    # (user: "When they check in or send a message for the first time the get a free basket of 5 so they never run
+    # out also a message to check the shop") once a day, said together after a moment
+    before = cc.bag("twitch:7")[0]["jar"]
+    cc.calls.clear()
+    assert cc.daily_baskets(s, "twitch:7", "Ivy", 200.0) and not cc.daily_baskets(s, "twitch:7", "Ivy", 201.0)
+    assert cc.daily_baskets(s, "twitch:8", "Pal", 202.0)
+    assert cc.bag("twitch:7")[0]["jar"] == before + 5
+    cc.daily_said(s, 210.0)
+    assert said(cc) == []
+    cc.daily_said(s, 221.0)
+    assert said(cc) == ["Ivy, Pal got 5 free Baskets for stopping by today! Type !baskets to see your bag and the shop."]
+    cc._DAILY["seen"].clear()
+    assert not cc.daily_baskets(s, "twitch:7", "Ivy", 300.0)  # the Pouch remembers the day
+    s["basket_bag"] = False
+    assert cc.command("!catch", "Fern", "youtube:1", False, s, 100.0) != "no baskets"  # switch off: free as before
+    acorn_extras.forget()
+    critter_items.forget()
+
+
+def test_a_quiet_chat_means_fewer_visits(cc):
+    """(user 2026-12-26 "the spawn should be based on traffic in chat ignored bots n your sign in accounts" .. "Less
+    traffic the slower one spawns")"""
+    from types import SimpleNamespace as Line
+
+    s = cc._SETTINGS
+    s["follow_chat"], s["wait_min"], s["wait_max"] = True, 10, 10
+    cc.plan(s, 0.0, Rolls())
+    assert cc.STATE.next_at == 10 * 60 * 3.0  # nobody chatting: three times the wait
+    def line(user, badges=(), ignored=""):
+        return Line(platform="twitch", user=user, user_id="", badges=badges, ignored=ignored, notice=False, text="hi")
+    for n in range(6):
+        cc.chatted(line(f"viewer{n}"), 100.0)
+    cc.chatted(line("streamer", ("broadcaster",)), 100.0)  # your own account
+    cc.chatted(line("nightbot", (), "bot"), 100.0)  # a bot the Ignore List marked
+    assert cc.traffic(100.0) == 6 and cc.traffic_times(s, 100.0) == 1.0
+    cc.plan(s, 100.0, Rolls())
+    assert cc.STATE.next_at == 100.0 + 10 * 60
+    assert cc.traffic(100.0 + cc.TRAFFIC_S + 1) == 0  # they went quiet
+    s["follow_chat"] = False
+    assert cc.traffic_times(s, 5000.0) == 1.0
 
 
 def test_a_picked_starter_is_in_the_field_journal_at_once(cc, tmp_path, monkeypatch):
