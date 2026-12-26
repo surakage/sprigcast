@@ -381,10 +381,19 @@ class Shelf:
     # Gardens -------------------------------------------------------------------------------------
 
     def load_garden(self, entry: Entry) -> SceneCollection:
-        collection = SceneCollection.load(self.garden_file(entry))
+        path = self.garden_file(entry)
+        collection = SceneCollection.load(path)
         collection.wrap_blooms()
         collection.sound_files_off_leaves()  # sound files live in Sound only (user 2026-12-19)
-        collection.tall_twins()  # a plugin that gained a vertical twin since (Critter Faces: Dew, 0.7 test build 4)
+        twins = collection.tall_twins()  # a plugin that gained a vertical twin since (Critter Faces: Dew, 0.7 build 4)
+        if twins:  # said in the log, with the garden as it was kept beside it (Dew, build 5: neither happened here)
+            log.info("garden %s: on a vertical canvas, swapped for a vertical twin: %s", entry.name, ", ".join(twins))
+            try:
+                backup = path.with_suffix(".before-vertical-twins.bak")  # (not .json: this folder's .json files are gardens)
+                if not backup.exists():
+                    shutil.copyfile(path, backup)
+            except OSError as exc:
+                log.warning("garden %s: no copy kept from before its vertical twins (%s)", entry.name, exc)
         try:
             collection.fit_cards()  # plugin cards too small on a vertical canvas, once (user 2026-12-25)
         except Exception:  # noqa: BLE001 (only cards' sizes: the garden still opens)
