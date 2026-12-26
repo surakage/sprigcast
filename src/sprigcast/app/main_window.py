@@ -14175,9 +14175,11 @@ class MainWindow(QMainWindow):
 
     def _hand_popup_memory_back(self) -> None:
         """Big pop-ups give their memory back when they close, never while something is going out (U3)."""
+        from sprigcast.app import modal
         from sprigcast.core import pacing
 
         pacing.set_popup_busy(self._busy_with_outputs)
+        pacing.set_window_open(modal.is_open)  # its parts stay where they can be freed once it closes
 
     def _rest_soon(self) -> None:
         """A recording, the stream or clips just stopped: once nothing is left running, give memory back.
