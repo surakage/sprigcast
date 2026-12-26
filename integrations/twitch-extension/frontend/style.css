@@ -751,7 +751,7 @@ body.mobile ul.throw-grid, body.component ul.throw-grid { grid-template-columns:
 .throw-cell[aria-pressed="true"] { border-color: #eef4ef; }
 body.light .throw-cell[aria-pressed="true"] { border-color: #1b2a22; }
 .throw-cell img { width: 46px; height: 46px; object-fit: contain; }
-.throw-cell b { font-size: 11px; font-weight: 800; line-height: 1.2; color: var(--bright); overflow-wrap: anywhere; }
+.throw-cell b { font-size: 11px; font-weight: 800; line-height: 1.2; color: var(--bright); overflow-wrap: anywhere; padding: 0 4px; }  /* (Petal) a name keeps clear of its cell's edges */
 .throw-count { position: absolute; top: 3px; right: 5px; font-style: normal; font-size: 10.5px; font-weight: 900; color: var(--text); }
 .throw-dock { position: sticky; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: 8px; margin: auto 0 0 !important; padding: 8px 12px 10px;
   border-top: 2px solid var(--accent-deep); background: var(--panel); }
