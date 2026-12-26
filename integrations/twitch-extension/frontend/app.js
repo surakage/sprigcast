@@ -1351,7 +1351,7 @@ function drawDoodle(view) {
       rows.push(el("li", {}, el("span", {}, title, el("small", { class: "quiet" }, words)),
         el("button", { type: "button", class: "bits-button small", "aria-label": `Use ${bitsFor(sku)} Bits for a ${title}`,
                        onclick: () => { const body = send(style); if (body) buy(sku, body); } },
-           el("b", { class: "bits" }, `${bitsFor(sku)}`))));
+           el("b", { class: "bits" }, Number(bitsFor(sku)).toLocaleString()))));
     }
   }
   view.append(section("Show It on Stream", rows.length ? el("ul", { class: "menu prices" }, rows)
@@ -1440,7 +1440,7 @@ function drawCatch(view) {
     pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () => openTab("walker") }, "Pick Your Starter First") : "",
     pickFirst ? el("small", { class: "quiet" }, "Your first critter is free. Then you can catch wild ones.") : "",
     bitsFor(sku) && !pickFirst ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
-      el("span", {}, `Throw a ${jar}`), el("b", { class: "bits" }, `${bitsFor(sku)}`)) : "",
+      el("span", {}, `Throw a ${jar}`), el("b", { class: "bits" }, Number(bitsFor(sku)).toLocaleString())) : "",
     state.saved && !pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () => {
       state.saved = false;
       act({ kind: "catch" }, "Throwing your saved Basket…");
@@ -1547,7 +1547,7 @@ function cell(row, chosen, pick) {
       // a big price gets smaller numbers, so its pill keeps room on both sides and stays centered
       cost >= 0 ? el("small", { class: "points" + (cost >= 1000000 ? " huge" : cost >= 10000 ? " big" : "") },
                      cost ? cost.toLocaleString() : "Free") : "",
-      bitsFor(`throw-${bits}`) ? el("small", { class: "bits" }, `${bits}`) : ""));
+      bitsFor(`throw-${bits}`) ? el("small", { class: "bits" }, Number(bits).toLocaleString()) : ""));
 }
 
 function drawThrow(view) {
@@ -1674,7 +1674,7 @@ function drawStamps(view, stamps) {
     Array.from({ length: goal }, (_, i) => el("i", { class: i < row ? "on" : "" })));
   const buyMissed = missed && bitsFor(`throw-${stamps.bits}`)
     ? el("button", { type: "button", class: "bits-button", onclick: () => buy(`throw-${stamps.bits}`, { kind: "stamp" }) },
-        el("span", {}, "Get the Stamp You Missed"), el("b", { class: "bits" }, `${stamps.bits}`)) : "";
+        el("span", {}, "Get the Stamp You Missed"), el("b", { class: "bits" }, Number(stamps.bits).toLocaleString())) : "";
   view.append(section("Stamp Card", dots,
     today ? el("p", { class: "quiet small" }, "You have today's stamp. Come back next stream!")
       : el("button", { type: "button", class: "primary wide", onclick: () => act({ kind: "stamp" }, "Stamping…") }, "Stamp Today"),
@@ -1765,7 +1765,7 @@ function drawBoosts(view, part, boosts) {
     return el("li", {}, el("span", {}, label, saved ? el("small", { class: "quiet" }, ` ${saved} saved`) : ""),
       saved ? el("button", { type: "button", class: "primary", onclick: () => act({ ...body, saved: true }, "Using your saved one…") }, "Use")
         : el("button", { type: "button", class: "bits-button small", "aria-label": `${label}: use ${bitsFor(sku)} Bits`,
-                         onclick: () => buy(sku, body) }, el("b", { class: "bits" }, `${bitsFor(sku)}`)));
+                         onclick: () => buy(sku, body) }, el("b", { class: "bits" }, Number(bitsFor(sku)).toLocaleString())));
   }).filter(Boolean);
   if (rows.length) view.append(section("Use Bits", el("ul", { class: "menu boosts" }, rows)));
 }

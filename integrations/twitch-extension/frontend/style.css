@@ -633,7 +633,7 @@ body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
 .basket-buy .points-button.plain::before { content: none; }
 .basket-buy .points-button .mark::before { content: "◆ "; font-size: 10px; }
 /* SprigCast isn't reaching the helper: said at the top of Play and Spend, before anything can be paid for */
-#view > p.away { margin: 0; padding: 8px 12px; background: var(--band); border-bottom: 1px solid var(--line); border-left: 4px solid var(--gold); font-weight: 700; }
+#view > p.away { margin: 0; padding: 8px 12px; background: var(--band); border-bottom: 1px solid var(--line); border-left: 4px solid var(--gold); }
 /* Throw: the one button that throws, its price on it */
 .throw-now { padding: 2px 12px 0; }
 .throw-now .primary.gold, .throw-now .bits-button { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
