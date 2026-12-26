@@ -96,6 +96,9 @@ game over a background picture and its frames costs one picture's drawing, not t
 everything. An item's look (its shader) that reads no time or random numbers is drawn again only when its picture
 changes or something changes for every item (a new snapshot, look, shape or shader); otherwise the last frame's
 shaded picture is used (`sc::shade_still`, both engines). `SPRIGCAST_NO_SHADE_REUSE=1` draws it every frame.
+A picture drawn bigger than it is is read through a sharper curve (Catmull-Rom in five samples: `fine_at` in the
+shaders, all engines; `sc::drawn_bigger` decides), so it doesn't turn soft; at its own size or smaller it is read as
+always. `SPRIGCAST_SOFT_SCALING=1` turns that off.
 A sprig's own picture is drawn once a frame whichever canvases show it, and kept from frame to frame while nothing
 in it (its sprigs too) changed or moves by itself (`sc::part_still`). `SPRIGCAST_NO_PART_REUSE=1` draws it for each
 canvas every frame.

@@ -137,6 +137,28 @@ def test_native_engine_draws_like_todays_compositor(device, case, tmp_path):
 
 
 @needs_drawing
+def test_a_picture_made_bigger_keeps_its_edges(device):
+    """An edge eight times as big: plain smooth reading climbs it evenly, 25 a pixel; the sharper curve is steeper in
+    the middle. At the picture's own size every pixel is the picture's own."""
+    pic = np.zeros((16, 16, 4), np.uint8)
+    pic[..., 3] = 255
+    pic[:, 8:, :3] = 200
+    device.upload("edge", pic)
+    draws = [native_snapshot.SceneDraw(k, Scene(id=k, name=k, canvas="h", items=[
+        SceneItem(source="edge", scale=scale, align="top_left")]), (128, 128)) for k, scale in (("big", 8), ("own", 1))]
+    device.set_snapshot(native_snapshot.build(draws, {}).struct)
+    with sprigcore.Canvas(device, 128, 128) as canvas:
+        canvas.render("big", 0.0)
+        row = np.frombuffer(canvas.read_bgra(), np.uint8).reshape(128, 128, 4)[64, :, 0].astype(int)
+        canvas.render("own", 0.0)
+        own = np.frombuffer(canvas.read_bgra(), np.uint8).reshape(128, 128, 4)[:16, :16]
+    device.forget("edge")
+    assert np.diff(row).max() >= 30, row[50:78]
+    assert row[:40].max() == 0 and row[88:].min() == 200  # flat away from the edge, right to the picture's own rim
+    assert (own[..., :3] == pic[..., :3]).all()
+
+
+@needs_drawing
 @pytest.mark.parametrize("shape", nc.NV12_SHAPES, ids=[n for n, _s, _h in nc.NV12_SHAPES])
 def test_native_nv12_is_what_todays_compositor_gives_encoders(device, shape, tmp_path):
     name, size, how = shape

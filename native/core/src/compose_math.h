@@ -394,6 +394,19 @@ inline bool moving_regions_on() {
     return on;
 }
 
+// Whether a w x h picture placed as `q` is drawn bigger than it is (and squeezed neither way): the shaders then read
+// it through a sharper curve, so it doesn't turn soft. At its own size or smaller it is read as always.
+// SPRIGCAST_SOFT_SCALING=1: never. (render/compositor.py drawn_bigger)
+inline bool drawn_bigger(const Corner (&q)[4], int w, int h) {
+    static const bool off = env_says_off("SPRIGCAST_SOFT_SCALING");
+    const double across = std::hypot(q[1].u - q[0].u, q[1].v - q[0].v) * w;
+    const double down = std::hypot(q[2].u - q[0].u, q[2].v - q[0].v) * h;
+    if (off || across < 1 || down < 1) return false;
+    const double x = std::hypot(q[1].x - q[0].x, q[1].y - q[0].y) / across;
+    const double y = std::hypot(q[2].x - q[0].x, q[2].y - q[0].y) / down;
+    return std::max(x, y) > 1.01 && std::min(x, y) > 0.9;
+}
+
 constexpr int MOVED_BOXES_MAX = 32;   // more than this: no hint (writer.h writer_regions takes at most 32)
 constexpr double MOVED_PAD_PX = 16;   // round each box out a little: edges, smoothing
 constexpr double MOVED_HALO_PX = 64;  // and more for an item with a shadow or glow around it

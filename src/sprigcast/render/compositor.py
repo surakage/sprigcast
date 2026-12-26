@@ -57,6 +57,7 @@ uniform float opacity;
 uniform bool premul;        // a part's texture: colors are multiplied by alpha already
 uniform vec2 scroll;        // uv offset (already multiplied by time)
 uniform bool wrap;
+uniform bool fine;          // drawn bigger than its picture: read through a sharper curve (fine_at)
 uniform float sharpen;
 uniform int key_mode;       // 0 none, 1 chroma, 2 luma
 uniform vec3 key_color;
@@ -246,18 +247,43 @@ float shape_distance(vec2 local) {
     return d;
 }
 
+// The texture at a spot (in its own pixels) through a Catmull-Rom curve: a picture made bigger keeps its edges, where
+// the plain smooth reading softens them. Five smooth samples stand for the sixteen pixels around (its corners count
+// for next to nothing). `most`: the picture's own size, which no sample leaves.
+vec4 fine_at(vec2 at, vec2 most) {
+    vec2 ts = vec2(textureSize(tex, 0));
+    vec2 mid = floor(at - 0.5) + 0.5;
+    vec2 f = at - mid;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2;
+    vec2 a = clamp(mid - 1.0, vec2(0.5), most - 0.5) / ts;
+    vec2 b = clamp(mid + w2 / w12, vec2(0.5), most - 0.5) / ts;
+    vec2 d = clamp(mid + 2.0, vec2(0.5), most - 0.5) / ts;
+    vec4 c = textureLod(tex, b, 0.0) * (w12.x * w12.y)
+           + textureLod(tex, vec2(b.x, a.y), 0.0) * (w12.x * w0.y)
+           + textureLod(tex, vec2(b.x, d.y), 0.0) * (w12.x * w3.y)
+           + textureLod(tex, vec2(a.x, b.y), 0.0) * (w0.x * w12.y)
+           + textureLod(tex, vec2(d.x, b.y), 0.0) * (w3.x * w12.y);
+    return c / (w12.x * w12.y + w12.x * (w0.y + w3.y) + w12.y * (w0.x + w3.x));
+}
+
 // A source's colour at st. Video files keep their decoded YUV planes (40% of the RGBA size, no CPU
 // conversion) packed in one texture: Y rows, then rows of U | V side by side, then the alpha rows.
-vec4 src(vec2 st) {
+vec4 pick(vec2 st, bool sharp) {
     if (planar == 0) {
-        return texture(tex, st);
+        if (!sharp) return texture(tex, st);
+        vec4 c = clamp(fine_at(st * vec2(textureSize(tex, 0)), vec2(textureSize(tex, 0))), 0.0, 1.0);
+        return premul ? vec4(min(c.rgb, c.a), c.a) : c;
     }
     vec2 ts = vec2(textureSize(tex, 0));
     vec2 lp = plane_size;
     vec2 cp = lp * 0.5;
     vec2 p = clamp(st * lp, vec2(0.5), lp - 0.5);   // texel centres stay inside their own plane
     vec2 q = clamp(st * cp, vec2(0.5), cp - 0.5);
-    float y = texture(tex, p / ts).r;
+    float y = sharp ? clamp(fine_at(p, lp).r, 0.0, 1.0) : texture(tex, p / ts).r;
     float u = texture(tex, vec2(q.x, lp.y + q.y) / ts).r;
     float v = texture(tex, vec2(cp.x + q.x, lp.y + q.y) / ts).r;
     float a = planar == 2 ? texture(tex, vec2(p.x, lp.y + cp.y + p.y) / ts).r : 1.0;
@@ -275,6 +301,8 @@ vec4 src(vec2 st) {
     float g = (y - kr * r - kb * b) / (1.0 - kr - kb);
     return vec4(clamp(vec3(r, g, b), 0.0, 1.0), a);
 }
+
+vec4 src(vec2 st) { return pick(st, false); }
 
 const float TAU = 6.28318531;
 
@@ -432,7 +460,7 @@ void main() {
             c = blurred(st, r);
         }
     } else {
-        c = src(st);
+        c = pick(st, fine && !wrap);
     }
     if (share > 0.0 && share < 1.0) {  // the area's soft edge: part plain, part blurred
         vec4 plain = src(plain_st);
@@ -513,6 +541,17 @@ void main() {
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }
 """
+def drawn_bigger(quad, size: tuple[int, int]) -> bool:
+    """Whether a picture of this size, placed as `quad`, is drawn bigger than it is: the shader then reads it through
+    a sharper curve, so it doesn't turn soft (native/core/src/compose_math.h drawn_bigger)."""
+    (x0, y0, u0, v0), (x1, y1, u1, v1), (x2, y2, u2, v2) = (p[:4] for p in quad[:3])
+    across, down = math.hypot(u1 - u0, v1 - v0) * size[0], math.hypot(u2 - u0, v2 - v0) * size[1]
+    if across < 1 or down < 1 or os.environ.get("SPRIGCAST_SOFT_SCALING", "0") not in ("", "0"):
+        return False
+    x, y = math.hypot(x1 - x0, y1 - y0) / across, math.hypot(x2 - x0, y2 - y0) / down
+    return max(x, y) > 1.01 and min(x, y) > 0.9
+
+
 SCALE_MODES = {"bilinear": 0, "area": 1, "bicubic": 2, "lanczos": 3}
 NV12_FRAGMENT = """
 #version 330
@@ -1489,6 +1528,7 @@ class Compositor:
                 self.program["opacity"].value = opacity = alpha
             self.program["premul"].value = (shaded[1] if shaded is not None
                                             else part is not None or source_id in self.premultiplied)
+            self.program["fine"].value = drawn_bigger(quad, planar[2] if planar is not None else tex.size)
             tex.use(location=0)
             if fx.halos:
                 self._draw_halos(fx, quad, lean)
@@ -1552,6 +1592,7 @@ class Compositor:
             p["planar"].value = 0
         p["opacity"].value = 1.0
         p["premul"].value = False
+        p["fine"].value = False
         self._applied = None
         self._apply_effects(NO_EFFECTS, size)
         w, h = float(size[0]), float(size[1])
