@@ -84,7 +84,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 83, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 84, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -1230,7 +1230,12 @@ class ChatWalkersSource(Source):
             if needs_partner(key, self.settings):
                 if got.get("starter"):  # the extension's Pick Your Starter card
                     if kind.num in partners.starters() and not glimmer:
-                        partners.PARTNERS.choose_starter(key, name, kind.num)
+                        partners.PARTNERS.choose_starter(key, name, kind.num, "extension")
+                    continue
+                if partners.PARTNERS.partner(key) is None:
+                    # a walker from the Field Journal is no way round picking a starter first (the helper's copy of
+                    # it can be from before everyone started as new)
+                    log.info("chat walkers: a walker picked in the extension waits for that viewer's starter")
                     continue
                 if not partners.PARTNERS.owns(key, kind.num, glimmer):
                     partners.PARTNERS.give(key, name, kind.num, glimmer, journal_level(key, kind.num))
