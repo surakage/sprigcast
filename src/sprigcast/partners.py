@@ -245,7 +245,8 @@ def _split(own_key: str) -> tuple[int, bool]:
 
 
 class Partners:
-    """key ("twitch:<id>", "kick:<name>"...) -> {"name", "now": own key, "own": {own key: xp}}."""
+    """key ("twitch:<id>", "kick:<name>"...) -> {"name", "now": own key, "own": {own key: xp}, "via": how they got
+    their first partner ("chat", "extension", "carried"), "picked_at": when (Unix seconds)}."""
 
     def __init__(self, path: Path | None = None):
         self.path = path
@@ -334,8 +335,13 @@ class Partners:
         row = self.viewers.get(key) or {}
         return level_of(int(row.get("own", {}).get(_own_key(num, glimmer), 0)))
 
-    def choose_starter(self, key: str, name: str, num: int) -> bool:
-        """Their first partner; False when they already have one."""
+    @staticmethod
+    def _picked(row: dict, via: str) -> None:
+        row["via"], row["picked_at"] = via, int(time.time())
+
+    def choose_starter(self, key: str, name: str, num: int, via: str = "chat") -> bool:
+        """Their first partner, picked with !starter ("chat") or in the "extension"; False when they already have
+        one."""
         with self.lock:
             row = self._row(key, name)
             if row.get("now"):
@@ -343,7 +349,10 @@ class Partners:
             own = _own_key(num, False)
             row["own"].setdefault(own, xp_for(START_LEVEL))
             row["now"] = own
+            self._picked(row, via)
             self.save()
+        # no names: only the critter, how and where (Maple 12-26: a pick in the extension left no trace)
+        log.info("partners: a viewer picked their starter, %s, by %s on %s", name_of(num), via, key.partition(":")[0])
         return True
 
     def give(self, key: str, name: str, num: int, glimmer: bool, level: int) -> None:
@@ -530,6 +539,7 @@ class Partners:
                     row = self._row(key, str(pick.get("name") or ""))
                     row["own"][_own_key(num, glimmer)] = xp_for(lowest(num))
                     row["now"] = _own_key(num, glimmer)
+                    self._picked(row, "carried")
                     moved += 1
             self.save()
         return moved
@@ -607,7 +617,6 @@ def starter(key: str, name: str, wanted: str, settings: dict[str, Any] | None = 
     if num is None or num not in starters(settings):
         return community.words(NOT_STARTER, name=name, wanted=wanted.strip()[:30], choices=_choices(settings))
     PARTNERS.choose_starter(key, name, num)
-    log.info("partners: a viewer picked a starter")  # no names
     return community.words(PICKED, name=name, critter=name_of(num), level=START_LEVEL)
 
 
