@@ -79,6 +79,13 @@ def boost(act: dict[str, Any], found: dict[str, dict], key: str, name: str) -> s
     part, item, bits = str(act.get("part", "")), str(act.get("id", ""))[:20], int(act.get("bits") or 0)
     if part not in extension_perks.BOOST_PARTS or not item.replace("_", "").isalnum():
         return ""
+    if bits <= 0 and act.get("points") is True:
+        # (user 2026-12-26: "cast uses points and cast on the extension uses points") one the game sells for the
+        # streamer's points: the game checks and charges as its chat command does, and nothing is kept in a Pouch
+        if part not in found:
+            return "That game isn't on right now."
+        play = getattr(_loaded(part), "extension_points", None)
+        return str(play(key, name, item))[:160] if callable(play) else "That one is for Bits."
     saved = extension_perks.boost_item(part, item)
     if bits <= 0 and not (act.get("saved") is True and acorn_extras.pouch_take(key, saved)):
         return "That one is for Bits."
@@ -218,6 +225,14 @@ def _kept(key: str, name: str, kind: str, item: str, bits: int, part: str = "", 
     return f"Thanks for the {bits} Bits! It's in your Pouch: throw it when Acorn Toss is on."
 
 
+def forget(act: dict) -> None:
+    """Delete My Data, asked in the phone app (the helper checked who they are): this SprigCast's copy goes too."""
+    from sprigcast import forget_viewer
+
+    if act.get("from") == "phone" and (key := phone_viewers.key_of(act.get("user"))):
+        forget_viewer.forget(key)
+
+
 def kept_all(acts: list[dict]) -> dict[str, str]:
     """Paid acts that came while SprigCast isn't live for viewers: each waits in its viewer's Pouch."""
     told = {}
@@ -236,6 +251,10 @@ def handle(acts: list[dict], found: dict[str, dict]) -> dict[str, str]:
     for act in acts:
         uid = str(act.get("user", ""))
         if not phone_viewers.key_of(uid):
+            continue
+        if act.get("kind") == "forget":
+            told.pop(uid, None)
+            forget(act)
             continue
         try:
             text = one(phone_viewers.cleaned(act), found)

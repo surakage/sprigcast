@@ -142,7 +142,8 @@ Turn it on in the developer console (once):
 
    For games' boosts (below): `boost-25` 25, `boost-50` 50, `boost-100` 100, `boost-250` 250, `boost-500` 500.
 
-Buying on your own channel while testing spends no Bits.
+A purchase in a test version is a real one (the user's test, 2026-12-26: Twitch asked them to buy Bits), so
+test the whole path once with the smallest product, `throw-10`.
 
 ### Boosts (Bits in games)
 
