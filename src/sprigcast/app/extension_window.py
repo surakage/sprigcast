@@ -41,29 +41,29 @@ TWITCH_PURPLE = "#9146ff"
 SIDE_BY_SIDE = 1100  # window width for the two columns side by side
 BOARD_ROWS = 4  # What Viewers See: the top of your real points board
 # kind: (what the extension shows for it, where: its group, or "Group › Page"). Only those in extension_link.KINDS are
-# ever sent. (Heather PR 2347, 12-24) the extension's tabs are six groups: Home, Stream (Now, Punish, Commands, Quotes),
-# Play, Spend, You (Walker, Dex), Boards.
+# ever sent. (Heather PR 2621, 12-26) the extension's four tabs along the bottom: Home (On Stream Now, Chat Commands,
+# Boards, Quotes), Play, Shop and Critters; each row's page is named as the extension names it.
 PARTS = {
-    "critter_catch": ("Their Field Journal and this month's board", "You › Dex"),
-    "chat_walkers": ("Viewers pick the critter that walks for them", "You › Walker"),
-    "fan_crown": ("This month's board", "Boards"),
-    "roll_call": ("This month's board", "Boards"),
-    "first_five": ("This month's board", "Boards"),
-    "word_bloom": ("This month's board", "Boards"),
-    "acorn_toss": ("Throw things at your stream with Leaves or Bits", "Spend › Throw"),
-    "critter_bingo": ("Free bingo cards that mark themselves", "Play › Bingo"),
-    "critter_memes": ("Viewers caption a critter picture", "Spend › Memes"),
-    "doodle_patch": ("Viewers draw a picture; you say yes first", "Play › Draw"),
-    "wheel_puzzle": ("Viewers tap a letter and send the answer, free", "Play › Wheel"),
-    "canopy_quiz": ("The board, scores and private Final Bloom answers", "Play › Quiz"),
+    "critter_catch": ("Their Field Journal and this month's board", "Critters › Critter Dex"),
+    "chat_walkers": ("Viewers pick the critter that walks for them", "Critters › Partner And Moves"),
+    "fan_crown": ("This month's board", "Home › Boards"),
+    "roll_call": ("This month's board", "Home › Boards"),
+    "first_five": ("This month's board", "Home › Boards"),
+    "word_bloom": ("This month's board", "Home › Boards"),
+    "acorn_toss": ("Throw things at your stream with Leaves or Bits", "Shop › Acorn Toss"),
+    "critter_bingo": ("Free bingo cards that mark themselves", "Play › Critter Bingo"),
+    "critter_memes": ("Viewers caption a critter picture", "Shop › Critter Memes"),
+    "doodle_patch": ("Viewers draw a picture; you say yes first", "Play › Doodle Patch"),
+    "wheel_puzzle": ("Viewers tap a letter and send the answer, free", "Play › Lucky Leaf Wheel"),
+    "canopy_quiz": ("The board, scores and private Final Bloom answers", "Play › Canopy Quiz"),
     "next_stream": ("Countdown and week schedule, shown while you're offline", "Home"),
-    "punishments": ("The list, the one counting down and what's owed", "Stream › Punish"),
-    "break_guard": ("The next break, the end and the raid", "Stream › Now"),
+    "punishments": ("The list, the one counting down and what's owed", "Shop › Punish The Streamer"),
+    "break_guard": ("The next break, the end and the raid", "Home › On Stream Now"),
     # Mallow's stream games (Heather 12-23): boards that list names only, on the Boards tab; {unit} = the points' name
-    "tier_vote": ("Who matched the chat's picks most this month", "Boards"),
-    "picture_peek": ("{unit} won guessing the hidden picture", "Boards"),
-    "letter_race": ("{unit} won racing to the word", "Boards"),
-    "pond_cast": ("{unit} won fishing the pond", "Boards"),
+    "tier_vote": ("Who matched the chat's picks most this month", "Home › Boards"),
+    "picture_peek": ("{unit} won guessing the hidden picture", "Home › Boards"),
+    "letter_race": ("{unit} won racing to the word", "Home › Boards"),
+    "pond_cast": ("{unit} won fishing the pond", "Home › Boards"),
 }
 ICONS = {"critter_catch": "target", "chat_walkers": "walkers", "fan_crown": "star", "roll_call": "people",
          "first_five": "flag", "word_bloom": "type", "acorn_toss": "target", "punishments": "skull",
@@ -71,16 +71,16 @@ ICONS = {"critter_catch": "target", "chat_walkers": "walkers", "fan_crown": "sta
          "letter_race": "type", "pond_cast": "drop", "chat_games": "cup",
          "critter_bingo": "target", "critter_memes": "picture", "next_stream": "calendar",
          "doodle_patch": "picture", "wheel_puzzle": "gamepad", "canopy_quiz": "info"}
-TAB_ORDER = ("Home", "Stream", "Play", "Spend", "You", "Boards")
+TAB_ORDER = ("Home", "Play", "Shop", "Critters")
 
 
 def group_of(where: str) -> str:
-    """The extension tab a row sits under: "You" for "You › Walker"."""
+    """The extension tab a row sits under: "Critters" for "Critters › Critter Dex"."""
     return where.split(" › ")[0]
 
 
 def where_words(where: str) -> str:
-    """The extension's own tab names ("You › Dex"), kept in English in every language (Poppy, 12-26): the Twitch
+    """The extension's own tab names ("Critters › Critter Dex"), kept in English in every language (Poppy, 12-26): the Twitch
     extension viewers see is English only, so the path names the tabs as they really read there."""
     return where
 
@@ -193,26 +193,33 @@ def shown_parts(collection) -> list[tuple[str, str, str, str]]:
             # A kind the extension shows that has no row words yet still gets its row (Heather 12-23: new kinds
             # come from other offices), told only what is sure: the extension shows it
             what, tab = PARTS.get(kind, ("Shown in the extension while it's on", "Home"))
+            if kind == "critter_catch":  # (Heather PR 2621) its Basket button is under Play while a critter is out
+                out.append((tt("Critter Catch"), tr("Viewers throw a Basket at the critter that's out"),
+                            "Play › Critter Catch", "target"))
+            if kind == "word_bloom":  # its game under Play, its board under Home
+                out.append((tt("Word Bloom"), tr("Viewers guess the word on stream"), "Play › Word Bloom", "type"))
             out.append((tt(name), tr(what, unit=unit) if "{unit}" in what else tr(what), tab, ICONS.get(kind, "plug")))
             if kind == "chat_walkers":  # (Heather PR 2347) its wins board, as extension_link sends it with the plugin
-                out.append((tt("Walker Wins"), tr("Duel, royale and cup wins this month"), "Boards", "walkers"))
-            if kind == "pond_cast":  # (Heather PR 2383) the Fish page under You, sent with the plugin's board
-                out.append((tt("Fishing Book"), tr("Each viewer's own Fishing Book"), "You › Fish", "drop"))
+                out.append((tt("Walker Wins"), tr("Duel, royale and cup wins this month"), "Home › Boards", "walkers"))
+            if kind == "pond_cast":  # (Heather PRs 2383, 2642) bait under Shop, each viewer's Fishing Book under Critters
+                out.append((tt("Pond Cast"), tr("Viewers buy bait with {unit} and change the whole pond with Bits", unit=unit),
+                            "Shop › Pond Cast", "drop"))
+                out.append((tt("Fishing Book"), tr("Each viewer's own Fishing Book"), "Critters › Fishing Book", "drop"))
     try:
         from sprigcast import chat_bot
 
         data = chat_bot.load()
         if data.get("enabled", True) and extension_link.bot_commands(data):
-            out.append((tt("Commands"), tr("Your Chat Bot commands viewers can use on Twitch"), "Stream › Commands",
+            out.append((tt("Commands"), tr("Your Chat Bot commands viewers can use on Twitch"), "Home › Chat Commands",
                         "chat"))
         points = data.get("points") or {}
         if data.get("enabled", True) and points.get("enabled") and "twitch" in (points.get("places") or ()):
-            out.append((tt(unit), tr("Each viewer sees their own place and what they have to spend"), "Boards",
+            out.append((tt(unit), tr("Each viewer sees their own place and what they have to spend"), "Home › Boards",
                         "star"))
             # The points games' Biggest Wins board (Tansy, Heather 12-23): on with the games on, as extension_link
             # sends it
             if (data.get("games") or {}).get("enabled"):
-                out.append((tt("Biggest Wins"), tr("This month's biggest points-game wins, by name"), "Boards", "cup"))
+                out.append((tt("Biggest Wins"), tr("This month's biggest points-game wins, by name"), "Home › Boards", "cup"))
     except Exception:  # noqa: BLE001 (no Chat Bot settings yet: nothing of its shows)
         log.debug("twitch extension: chat bot parts not read", exc_info=True)
     # (Heather 12-24, as the extension decides) Quotes shows with one quote or more in the Chat Bot's book; Requests
@@ -221,14 +228,14 @@ def shown_parts(collection) -> list[tuple[str, str, str, str]]:
         from sprigcast import chat_quotes
 
         if chat_quotes.listing("", 0, 1, newest_first=True).get("quotes"):
-            out.append((tt("Quotes"), tr("The Chat Bot's latest quotes"), "Stream › Quotes", "chat"))
+            out.append((tt("Quotes"), tr("The Chat Bot's latest quotes"), "Home › Quotes", "chat"))
     except Exception:  # noqa: BLE001 (no quote book yet)
         pass
     try:
         from sprigcast import viewer_requests
 
         if viewer_requests.items():
-            out.append((tt("Requests"), tr("Viewers use points on your list, you say yes or no"), "Spend › Requests",
+            out.append((tt("Requests"), tr("Viewers use points on your list, you say yes or no"), "Shop › Requests",
                         "note"))
     except Exception:  # noqa: BLE001
         pass
@@ -236,20 +243,9 @@ def shown_parts(collection) -> list[tuple[str, str, str, str]]:
 
 
 def tab_words(parts: list[tuple]) -> list[tuple[str, str]]:
-    """The extension's tabs as viewers get them: [(group, its word)]. Home always; a group shows with something on,
-    and (Heather 12-24) a group with one page on takes that page's name ("Punish", "Dex")."""
-    out = [("Home", "Home")]
-    for group in TAB_ORDER[1:]:
-        pages = []
-        for part in parts:
-            if group_of(part[2]) == group:
-                page = part[2].split(" › ")[-1]
-                if page not in pages:
-                    pages.append(page)
-        if pages:
-            # Break Guard alone is "Stream": Now is the group's own first page
-            out.append((group, pages[0] if len(pages) == 1 and pages[0] != "Now" else group))
-    return out
+    """The extension's tabs as viewers get them: [(group, its word)]. (Heather PR 2621) four tabs along the bottom,
+    always there, whatever is on."""
+    return [(group, group) for group in TAB_ORDER]
 
 
 def top_points(count: int = BOARD_ROWS) -> list[tuple[str, int]]:
