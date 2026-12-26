@@ -258,11 +258,12 @@ class BuildStage(QWidget):
             model = tree.model()
             for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset, tree.expanded, tree.collapsed):
                 signal.connect(lambda *_: self._hug_soon.start())
-        # Right of it: the picture with the picked thing beside it, and Sound low under both.
-        work = QVBoxLayout()
+        # Right of it: the picture with Sound low under it, and the picked thing beside both, down to the window's
+        # foot (user 2026-12-26 "bring the inspector down and shorten back the sound area ... not lopsided")
+        work = QHBoxLayout()
         work.setContentsMargins(0, 0, 0, 0)
         work.setSpacing(FLAT_GAP)
-        upper = QHBoxLayout()
+        upper = QVBoxLayout()  # the picture over Sound
         upper.setContentsMargins(0, 0, 0, 0)
         upper.setSpacing(FLAT_GAP)
         self.well = QWidget()  # the work area: the well colour, the bar over the picture on it
@@ -333,9 +334,9 @@ class BuildStage(QWidget):
         self.sound_slot.setSpacing(12)
         self.right_stack.addWidget(self.right_panel)
         self.right_stack.addWidget(self.sound_page)
-        upper.addWidget(self.right_stack)
         work.addLayout(upper, 1)
-        self.below_card = work  # Sound's pane goes under the picture and the inspector
+        work.addWidget(self.right_stack)
+        self.below_card = upper  # Sound's pane goes under the picture, beside the inspector
         self.sound_beside = False
         body.addLayout(work, 1)
 
@@ -436,7 +437,7 @@ class BuildStage(QWidget):
     def _sound(self) -> QWidget | None:
         for i in range(self.below_card.count()):
             widget = self.below_card.itemAt(i).widget()
-            if widget is not None:
+            if widget is not None and widget is not self.well:
                 return widget
         return None
 
