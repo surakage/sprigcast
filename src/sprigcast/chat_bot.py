@@ -57,8 +57,13 @@ log = logging.getLogger(__name__)
 FILE = "chat-bot.json"
 PLACES = ("twitch", "youtube", "kick")
 # (user 2026-12-16) commands and timed messages can answer in TikTok chat too, through TikFinity
-# (chat/tikfinity_send.py): offered only while Tools → TikFinity sends TikTok chat. Points and bot accounts stay PLACES.
+# (chat/tikfinity_send.py): offered only while Tools → TikFinity sends TikTok chat. Bot accounts stay PLACES.
 SAY_PLACES = (*PLACES, "tiktok")
+# (user 2026-12-26 "points for tiktok") Points can count on TikTok too, where TikFinity reads its chat. It's a pick
+# like the others, off until turned on. There's no TikTok sign-in to name, so its points are kept under the one
+# TikTok that TikFinity is linked to (TIKTOK_OWNER), and wait, never deleted, while Tools → TikFinity is off.
+POINT_PLACES = (*PLACES, "tiktok")
+TIKTOK_OWNER = "tiktok:tikfinity"
 WHO = ("everyone", "subscribers", "vips", "moderators")
 NAME_RE = re.compile(r"^[a-z0-9_\-]{1,25}$")
 REPLY_MAX = 800  # what a reply or timed message can hold; each place gets it in pieces of its own limit
@@ -428,7 +433,7 @@ def _points(raw: dict) -> dict:
             "every_min": _int(raw.get("every_min"), base["every_min"], 1, 120),
             "active_min": _int(raw.get("active_min"), base["active_min"], 1, 240),
             "per_message": _int(raw.get("per_message"), base["per_message"], 0, 1000),
-            "places": [p for p in dict.fromkeys(raw.get("places") or base["places"]) if p in PLACES],
+            "places": [p for p in dict.fromkeys(raw.get("places") or base["places"]) if p in POINT_PLACES],
             "top_count": _int(raw.get("top_count"), base["top_count"], 1, 10), **words}
 
 
@@ -1115,6 +1120,9 @@ def _targets(place: str) -> list[tuple[str, str]]:
     return [(platform, channel)] if channel else []
 
 
+PLUGIN_MODULE = "sprigcast_plugin_"  # the module name a plugin file is loaded under (plugins.load_plugin_file)
+
+
 def sender_name(skip: tuple[str, ...] = ()) -> str:
     """Which part of SprigCast is sending a line: the first module on the call stack outside the chat paths (a
     plugin's file name, like "critter_catch"), for the log only (Dew 2026-12-23: a Test Only stream's lines took
@@ -1125,6 +1133,8 @@ def sender_name(skip: tuple[str, ...] = ()) -> str:
     frame = sys._getframe(1)
     while frame is not None:
         module = str(frame.f_globals.get("__name__", ""))
+        if module.startswith(PLUGIN_MODULE):  # a plugin loaded from its file (plugins.load_plugin_file): its own
+            return module[len(PLUGIN_MODULE):]  # name, never the engine or chat bot that called it (Maple, 12-26)
         if module.startswith("sprigcast.") and module not in paths:
             return module.rpartition(".")[2]
         frame = frame.f_back
@@ -1136,6 +1146,7 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "", who: str =
     its row. who: what sent it, for the log (sender_name())."""
     from sprigcast.chat import moderation
 
+    sent: dict[str, int] = {}  # place -> how many of its chats took the line
     for platform, channel in [t for place in places for t in _targets(place)]:
         parts = parts_for(text, platform)
         if platform == "youtube" and (held := _youtube_may_send(what, len(parts))):
@@ -1158,8 +1169,11 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "", who: str =
                 break
         if went:
             RUN.spoke = time.monotonic()
-            log.info("chat bot: line sent on %s (%s)", platform, who or what or "chat bot")  # no words
+            sent[platform] = sent.get(platform, 0) + 1
             _refused(what, platform, "")
+    if sent:  # one line per send (Maple 2026-12-26: two YouTube broadcasts logged every send twice); no words
+        log.info("chat bot: line sent on %s (%s)", ", ".join(p if n == 1 else f"{p} x{n}" for p, n in sent.items()),
+                 who or what or "chat bot")
 
 
 BOT_SIGNED_OUT = ("No bot account is signed in", "sign-in expired", "bot in again")  # BotError / ModerationError words
@@ -1562,12 +1576,24 @@ def _signed_in(platform: str) -> str:
         return ""
 
 
+def _tikfinity_on() -> bool:
+    try:
+        from sprigcast.chat import tikfinity
+
+        return bool(tikfinity.enabled())
+    except Exception:  # noqa: BLE001 (no Qt settings yet: off)
+        return False
+
+
 def owners(now: float | None = None) -> dict[str, str]:
-    """{place: "place:account"} for each place signed in now (read at most every OWNERS_EVERY_S)."""
+    """{place: "place:account"} for each place signed in now (read at most every OWNERS_EVERY_S). TikTok, which
+    has no sign-in, is there as TIKTOK_OWNER while Tools → TikFinity is on."""
     now = time.monotonic() if now is None else now
     if _OWNERS["now"] is None or now - _OWNERS["at"] >= OWNERS_EVERY_S:
         _OWNERS["at"] = now
         _OWNERS["now"] = {p: f"{p}:{a}" for p in PLACES if (a := _signed_in(p))}
+        if _tikfinity_on():
+            _OWNERS["now"]["tiktok"] = TIKTOK_OWNER
     return dict(_OWNERS["now"])
 
 
@@ -1898,6 +1924,14 @@ def level_standings() -> list[dict[str, Any]]:
     rows = [r for r in rows if not ignored.is_ignored(r["key"].split(":", 1)[0], r["name"])]
     rows.sort(key=lambda r: (-r["xp"], r["name"].lower()))
     return rows
+
+
+def forget_viewer(key: str) -> None:
+    """Their points, level and boards go (Delete My Data in the phone app: forget_viewer.py)."""
+    with _LEDGER_LOCK:
+        gone = _ledger()["viewers"].pop(key, None)
+    if gone is not None:
+        save_points()
 
 
 def reset_points(what: str = "month") -> None:

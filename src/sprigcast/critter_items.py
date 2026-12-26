@@ -23,6 +23,12 @@ ITEMS: tuple[dict[str, Any], ...] = (
     {"id": "jar", "name": "Basket", "kind": "basket", "does": "A plain woven Basket.", "points": 50},
     {"id": "honey", "name": "Honey Basket", "kind": "basket", "does": "Sticky: 1.5 times the catch chance.", "points": 150},
     {"id": "moon", "name": "Moon Basket", "kind": "basket", "does": "Glowing: 2.5 times the catch chance.", "points": 400},
+    {"id": "frost", "name": "Frost Basket", "kind": "basket", "does": "Icy: 1.2 times the chance, and it can't run off.",
+     "points": 220},
+    {"id": "ember", "name": "Ember Basket", "kind": "basket", "does": "Hot: 1.2 times the chance, and breaking out costs it health.",
+     "points": 220},
+    {"id": "star", "name": "Star Basket", "kind": "basket", "does": "Lucky: 3 times the catch chance on a Glimmer.",
+     "points": 300},
     {"id": "dewberry", "name": "Dewberry", "kind": "healing", "does": "Heals half of your partner's health.", "points": 60,
      "heals": 0.5},
     {"id": "sunpetal", "name": "Sunpetal Tonic", "kind": "healing", "does": "Heals your partner all the way.", "points": 150,
@@ -66,7 +72,7 @@ def item(item_id: str) -> dict[str, Any] | None:
     return next((row for row in ITEMS if row["id"] == item_id), None)
 
 
-EFFECTS_LIVE = False  # True once a game really gives critters status effects (the battle data has them already)
+EFFECTS_LIVE = True  # a game gives critters status effects (Critter Catch 97 on), so their remedies are sold
 
 
 def sold() -> list[dict[str, Any]]:
@@ -166,6 +172,19 @@ def of(key: str, num: int, glimmer: bool = False) -> str:
     not the viewer, and every game reads and writes the same record: Critter Catch, Chat Walkers fights and team
     battles (a team has three). Pass what this returns as `who` below."""
     return f"{key}#{int(num)}{'*' if glimmer else ''}"
+
+
+def forget_viewer(key: str) -> None:
+    """(Delete My Data) health, move uses and effects of every critter this viewer has. Their items are in the Pouch."""
+    with _LOCK:
+        _read()
+        mine = [(kept, who) for kept in (_HURT, _EFFECTS) for who in kept
+                if (rest := who.split("|")[-1]) == key or rest.startswith(f"{key}#")]
+        for kept, who in mine:
+            del kept[who]
+        if mine:
+            changed()
+            _save()
 
 
 def _save() -> None:

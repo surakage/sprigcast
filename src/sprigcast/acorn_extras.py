@@ -74,6 +74,16 @@ def forget() -> None:
         CHANGED.clear()
 
 
+def forget_viewer(key: str) -> None:
+    """Their Pouch, stamps and medals go (Delete My Data in the phone app: forget_viewer.py)."""
+    with _LOCK:
+        data = load()
+        had = [data[part].pop(key, None) for part in ("pouch", "names", "thrown", "stamps", "golden", "seen")]
+        CHANGED.discard(key)
+        if any(value is not None for value in had):
+            save()
+
+
 def take_changed(most: int = 100) -> list[str]:
     """Up to `most` viewers whose part changed (taken: put back with mark_all after a call that didn't go)."""
     with _LOCK:
@@ -280,11 +290,13 @@ def viewer(key: str, stamp_goal: int) -> dict[str, Any]:
 
 
 def twitch_rows(keys, stamp_goal: int) -> dict[str, Any]:
-    """{Twitch id: that viewer's part, short, for the helper: {"p", "m", "g", "s": [in a row, goal, today, missed]}}."""
+    """{the helper's name for a viewer: their part, short, for the helper: {"p", "m", "g", "s": [in a row, goal, today, missed]}}."""
     out: dict[str, Any] = {}
+    from sprigcast import phone_viewers
+
     for key in keys:
-        platform, _, uid = str(key).partition(":")
-        if platform != "twitch" or not uid.isdigit():
+        uid = phone_viewers.uid_of(key)
+        if not uid:
             continue
         v = viewer(key, stamp_goal)
         st = v["stamps"]
