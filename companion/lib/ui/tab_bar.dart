@@ -18,6 +18,7 @@ class TabRail extends StatelessWidget {
     required this.onPick,
     this.big = false,
     this.keys = const {},
+    this.dots = const {},
   });
   final List<TabItem> tabs;
   final int at;
@@ -29,6 +30,9 @@ class TabRail extends StatelessWidget {
 
   /// Pip's tour points at one tab with these.
   final Map<int, Key> keys;
+
+  /// Tabs with a pink dot: something is on there now.
+  final Set<int> dots;
 
   @override
   Widget build(BuildContext context) {
@@ -68,7 +72,11 @@ class TabRail extends StatelessWidget {
                         ),
                         child: Column(
                           children: [
-                            Icon(icon, size: big ? 26 : 20, color: i == at ? Canopy.pickText : Canopy.text),
+                            _Dotted(
+                              on: dots.contains(i),
+                              picked: i == at,
+                              child: Icon(icon, size: big ? 26 : 20, color: i == at ? Canopy.pickText : Canopy.text),
+                            ),
                             if (big) const SizedBox(height: 3),
                             FittedBox(
                               fit: BoxFit.scaleDown,
@@ -105,6 +113,7 @@ class BottomTabs extends StatelessWidget {
     required this.onPick,
     this.short = false,
     this.keys = const {},
+    this.dots = const {},
   });
   final List<TabItem> tabs;
   final int at;
@@ -115,6 +124,9 @@ class BottomTabs extends StatelessWidget {
 
   /// Pip's tour points at one tab with these.
   final Map<int, Key> keys;
+
+  /// Tabs with a pink dot: something is on there now.
+  final Set<int> dots;
 
   @override
   Widget build(BuildContext context) {
@@ -158,11 +170,15 @@ class BottomTabs extends StatelessWidget {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(
-                                    icon,
-                                    size: short ? 22 : 24,
-                                    color: i == at ? Canopy.pickText : Canopy.text,
-                                    semanticLabel: short ? name : null,
+                                  _Dotted(
+                                    on: dots.contains(i),
+                                    picked: i == at,
+                                    child: Icon(
+                                      icon,
+                                      size: short ? 22 : 24,
+                                      color: i == at ? Canopy.pickText : Canopy.text,
+                                      semanticLabel: short ? name : null,
+                                    ),
                                   ),
                                   if (!short) ...[
                                     SizedBox(height: 2),
@@ -194,4 +210,34 @@ class BottomTabs extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A tab's icon, with a pink dot when something is on there now.
+class _Dotted extends StatelessWidget {
+  const _Dotted({required this.on, required this.picked, required this.child});
+  final bool on, picked;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => !on
+      ? child
+      : Stack(
+          clipBehavior: Clip.none,
+          children: [
+            child,
+            Positioned(
+              top: -2,
+              right: -6,
+              child: Container(
+                width: 11,
+                height: 11,
+                decoration: BoxDecoration(
+                  color: Canopy.live,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: picked ? Canopy.pick : Canopy.chrome, width: 1.5),
+                ),
+              ),
+            ),
+          ],
+        );
 }

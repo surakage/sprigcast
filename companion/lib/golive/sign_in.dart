@@ -218,7 +218,26 @@ class KeySignIn {
 
   /// Signs in to [place] and fetches its key. While the browser is open the app is out of sight: on Android a short
   /// "Signing In" service keeps it awake, or the phone freezes it and the sign-in never finishes (S25, 2026-12-11).
-  Future<Fetched> fetch(String place, {String? saved}) async {
+  Future<Fetched> fetch(String place, {String? saved}) => _run(
+    place,
+    () => switch (place) {
+      'twitch' => twitch(),
+      'youtube' => youtube(saved: saved),
+      _ => kick(),
+    },
+  );
+
+  /// Signs a viewer in to [place] (I Watch): only who they are, so it asks for nothing else and fetches no key.
+  Future<({String access, String? refresh})> viewer(String place) => _run(
+    place,
+    () => switch (place) {
+      'twitch' => _twitchTokens(''),
+      'youtube' => _youtubeTokens('https://www.googleapis.com/auth/youtube.readonly'),
+      _ => _kickTokens('user:read'),
+    },
+  );
+
+  Future<T> _run<T>(String place, Future<T> Function() work) async {
     final name = switch (place) {
       'twitch' => 'Twitch',
       'youtube' => 'YouTube',
@@ -229,14 +248,7 @@ class KeySignIn {
     await _keepAwake(true, name);
     try {
       // Cancel answers at once, whatever the sign-in is waiting for right then
-      final got = await Future.any([
-        switch (place) {
-          'twitch' => twitch(),
-          'youtube' => youtube(saved: saved),
-          _ => kick(),
-        },
-        _stop.future.then<Fetched>((_) => throw SignInProblem(t('Sign-in stopped.'))),
-      ]);
+      final got = await Future.any([work(), _stop.future.then<T>((_) => throw SignInProblem(t('Sign-in stopped.')))]);
       PhoneLog.add('sign-in: $place done');
       await _toFront(name);
       return got;
@@ -325,9 +337,10 @@ class KeySignIn {
 
   // Twitch: device code -------------------------------------------------------------------------------------------
 
-  Future<Fetched> twitch({Duration every = const Duration(seconds: 5)}) async {
-    // channel:manage:broadcast: the Stream Details step changes the title, category and tags (as on the PC)
-    final scopes = 'channel:read:stream_key channel:manage:broadcast';
+  Future<({String access, String? refresh})> _twitchTokens(
+    String scopes, {
+    Duration every = const Duration(seconds: 5),
+  }) async {
     final start = await send(
       'POST',
       Uri.parse('https://id.twitch.tv/oauth2/device'),
@@ -403,6 +416,15 @@ class KeySignIn {
       lifecycle?.dispose();
     }
     await closeInApp();
+    return (access: token, refresh: refresh);
+  }
+
+  Future<Fetched> twitch({Duration every = const Duration(seconds: 5)}) async {
+    // channel:manage:broadcast: the Stream Details step changes the title, category and tags (as on the PC)
+    final (access: token, :refresh) = await _twitchTokens(
+      'channel:read:stream_key channel:manage:broadcast',
+      every: every,
+    );
     final h = {'Client-Id': twitchClientId};
     final users = await send(
       'GET',
@@ -525,14 +547,14 @@ class KeySignIn {
     return (access: token, refresh: refresh is String && refresh.isNotEmpty ? refresh : null);
   }
 
-  Future<Fetched> youtube({String? saved}) async {
+  Future<({String access, String? refresh})> _youtubeTokens(String scope) async {
     final (code, redirect, verifier) = await _loopback(
       who: 'Google',
       page: (redirect, challenge, state) => Uri.https('accounts.google.com', '/o/oauth2/v2/auth', {
         'client_id': youtubeClientId,
         'redirect_uri': redirect,
         'response_type': 'code',
-        'scope': 'https://www.googleapis.com/auth/youtube',
+        'scope': scope,
         'code_challenge': challenge,
         'code_challenge_method': 'S256',
         'state': state,
@@ -542,7 +564,11 @@ class KeySignIn {
         'prompt': 'consent select_account',
       }),
     );
-    final signIn = await _swap('youtube', code, verifier, redirect, 'Google');
+    return _swap('youtube', code, verifier, redirect, 'Google');
+  }
+
+  Future<Fetched> youtube({String? saved}) async {
+    final signIn = await _youtubeTokens('https://www.googleapis.com/auth/youtube');
     final token = signIn.access;
     const api = 'https://www.googleapis.com/youtube/v3';
     final list = await send(
@@ -609,7 +635,7 @@ class KeySignIn {
     );
   }
 
-  Future<Fetched> kick() async {
+  Future<({String access, String? refresh})> _kickTokens(String scope) async {
     final (code, redirect, verifier) = await _loopback(
       who: 'Kick',
       port: kickPort,
@@ -618,13 +644,17 @@ class KeySignIn {
         'response_type': 'code',
         'client_id': kickClientId,
         'redirect_uri': redirect,
-        'scope': 'user:read channel:read channel:write streamkey:read',
+        'scope': scope,
         'code_challenge': challenge,
         'code_challenge_method': 'S256',
         'state': state,
       }),
     );
-    final signIn = await _swap('kick', code, verifier, redirect, 'Kick');
+    return _swap('kick', code, verifier, redirect, 'Kick');
+  }
+
+  Future<Fetched> kick() async {
+    final signIn = await _kickTokens('user:read channel:read channel:write streamkey:read');
     final token = signIn.access;
     final r = await send('GET', Uri.parse('https://api.kick.com/public/v1/channels'), token: token, who: 'Kick');
     final channel = (r['data'] as List?)?.whereType<Map>().firstOrNull;
