@@ -1631,7 +1631,8 @@ def test_a_plain_catch_sends_the_partner_in_first(cc, monkeypatch):
     cc.STATE.moves.clear()
     assert cc.command("!catch", "Pal", "youtube:2", False, s, 101.0) in ("caught", "missed", "fled")  # no partner
     assert cc.command("!catch send", "Fern", "youtube:1", False, s, 102.0) in ("helped", "worn")  # sent by word
-    assert cc.command("!catch", "Fern", "youtube:1", False, s, 110.5) in ("caught", "missed", "fled")  # not twice
+    # not twice: a Basket this time ("have it" when their first Basket above caught it)
+    assert cc.command("!catch", "Fern", "youtube:1", False, s, 110.5) in ("caught", "missed", "fled", "have it")
 
 
 def test_catching_one_you_have_teaches_your_partner_and_chat_says_so(cc, monkeypatch):
