@@ -245,7 +245,9 @@ class SimplePages:
         from sprigcast.app import projector
         from sprigcast.app import settings_window as sw
         from sprigcast.app.preview import (
+            KEEP_SIZE_KEY,
             OVERFLOW_KEY,
+            keep_original_size_setting,
             set_show_samples,
             show_overflow_setting,
             show_samples_setting,
@@ -286,8 +288,12 @@ class SimplePages:
                                     "Off: they show only when they pop up, or while picked.")
         drawn = rows_card("On the Canvas", SetRow("Show Outside the Canvas", self.show_overflow),
                           SetRow("Plugin samples", self.show_samples))
+        self.keep_original_size = _switch(keep_original_size_setting(),
+                                          "Off: new cameras, captures and screens come in as big as fits the canvas. "
+                                          "On: they come in at the size they're read, and only shrink to fit.")
+        new_leaves = rows_card("New Leaves", SetRow("Keep Original Size", self.keep_original_size))
         page = sw.CardColumns()
-        for card in (snapping, popouts, drawn):
+        for card in (snapping, popouts, drawn, new_leaves):
             page.add(card)
 
         def save() -> None:
@@ -297,6 +303,7 @@ class SimplePages:
             for key, tick in self.snap_to.items():
                 settings.setValue(f"editing/snap_{key}", tick.isChecked())
             settings.setValue(OVERFLOW_KEY, self.show_overflow.isChecked())
+            settings.setValue(KEEP_SIZE_KEY, self.keep_original_size.isChecked())
             set_show_samples(self.show_samples.isChecked())
             settings.setValue(projector.HIDE_POINTER, self.projector_hide_pointer.isChecked())
             settings.setValue(projector.ON_TOP, self.projector_on_top.isChecked())

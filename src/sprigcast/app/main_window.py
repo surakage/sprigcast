@@ -9588,6 +9588,11 @@ class MainWindow(QMainWindow):
         only to fit the canvas; "fill" only for slide shows and plugins drawn for the canvas; "fit" for live video
         (cameras, captures, screens: as big as fits, user 2026-12-25)."""
         how = start_how(config.kind, config.settings) if config is not None else None
+        if how == "fit":
+            from sprigcast.app.preview import keep_original_size_setting
+
+            if keep_original_size_setting():
+                return "own"  # Settings › Building › Keep Original Size (user 2026-12-25)
         if how is not None:
             return how
         if self._overlay_kind(config) and abs(w / h - width / height) < 0.02:
