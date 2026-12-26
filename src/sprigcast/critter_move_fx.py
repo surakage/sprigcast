@@ -91,13 +91,19 @@ def _piece(p: Any, kind: str, x: float, y: float, r: float, turn: float, tones: 
 
     if alpha <= 0.01 or r <= 0.3:
         return
+    kind, _, own = kind.partition(":")  # ("drop:#f5a623": a signature move's piece in its own color)
+    if own:
+        tones = (own, QColor(own).lighter(155).name(), QColor(own).darker(150).name())
     body, light, dark = (QColor(c) for c in tones)
     p.save()
     p.translate(x, y)
     p.rotate(turn)
     p.setOpacity(max(0.0, min(1.0, alpha)))
     p.setPen(Qt.PenStyle.NoPen)
-    if kind == "Moss":  # a leaf with a vein
+    if kind in SHAPES:  # a signature move's own thing
+        p.scale(r, r)
+        _shape(p, kind, body, light, dark)
+    elif kind == "Moss":  # a leaf with a vein
         path = QPainterPath(QPointF(-r, 0))
         path.quadTo(0, -r * 0.75, r, 0)
         path.quadTo(0, r * 0.75, -r, 0)
@@ -162,6 +168,271 @@ def _piece(p: Any, kind: str, x: float, y: float, r: float, turn: float, tones: 
     p.restore()
 
 
+# What a signature move throws, swings or drops: its critter's own thing. Each is drawn about 2 across (-1 to 1).
+SHAPES = ("acorn", "lantern", "spark", "clover", "butterfly", "puff", "bubble", "gem", "bolt", "orb", "eye", "note",
+          "zee", "ribbon", "coin", "ghost", "patch", "mask", "page", "key", "horseshoe", "pepper", "brick", "rainbow",
+          "star", "bell", "clock", "twig", "letter", "umbrella", "arrow", "thimble", "yarn", "anvil", "spike", "bun",
+          "candle", "cup", "cap", "feather")
+
+
+def _shape(p: Any, name: str, body: Any, light: Any, dark: Any) -> None:
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
+
+    def poly(points, tone):
+        p.setBrush(tone)
+        p.drawPolygon(QPolygonF([QPointF(px, py) for px, py in points]))
+
+    def oval(cx, cy, rx, ry, tone):
+        p.setBrush(tone)
+        p.drawEllipse(QPointF(cx, cy), rx, ry)
+
+    def line(points, tone, width=0.16):
+        pen = QPen(tone, width)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPolyline(QPolygonF([QPointF(px, py) for px, py in points]))
+        p.setPen(Qt.PenStyle.NoPen)
+
+    white, gold, ink = QColor("#ffffff"), QColor("#ffd45e"), QColor("#3a3340")
+    if name == "acorn":
+        oval(0, 0.2, 0.62, 0.75, QColor("#c98a4b"))
+        p.setBrush(QColor("#7a4a26"))
+        p.drawChord(QRectF(-0.78, -0.85, 1.56, 1.2), 0, 180 * 16)
+        line([(0, -0.85), (0.1, -1.05)], QColor("#7a4a26"), 0.14)
+    elif name == "lantern":
+        p.setBrush(dark)
+        p.drawRoundedRect(QRectF(-0.5, -0.9, 1.0, 0.25), 0.1, 0.1)
+        p.drawRoundedRect(QRectF(-0.5, 0.7, 1.0, 0.25), 0.1, 0.1)
+        p.setBrush(gold)
+        p.drawRoundedRect(QRectF(-0.42, -0.68, 0.84, 1.4), 0.2, 0.2)
+        oval(0, 0.05, 0.2, 0.36, white)
+    elif name == "spark":
+        poly([(0, -1), (0.22, -0.22), (1, 0), (0.22, 0.22), (0, 1), (-0.22, 0.22), (-1, 0), (-0.22, -0.22)], body)
+        oval(0, 0, 0.26, 0.26, light)
+    elif name == "clover":
+        for cx, cy in ((0, -0.45), (0.45, 0), (0, 0.45), (-0.45, 0)):
+            oval(cx, cy, 0.42, 0.42, QColor("#4caf50"))
+        oval(0, 0, 0.16, 0.16, QColor("#b6ec8f"))
+    elif name == "butterfly":
+        for side in (-1, 1):
+            oval(side * 0.5, -0.3, 0.48, 0.42, body)
+            oval(side * 0.4, 0.38, 0.34, 0.3, light)
+        p.setBrush(ink)
+        p.drawRoundedRect(QRectF(-0.09, -0.6, 0.18, 1.2), 0.09, 0.09)
+    elif name == "puff":
+        for cx, cy, rr in ((-0.45, 0.15, 0.48), (0.4, 0.2, 0.5), (0, -0.25, 0.6)):
+            oval(cx, cy, rr, rr, body)
+        oval(-0.1, -0.35, 0.25, 0.18, light)
+    elif name == "bubble":
+        see = QColor(light)
+        see.setAlpha(110)
+        oval(0, 0, 0.92, 0.92, see)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(body, 0.14))
+        p.drawEllipse(QPointF(0, 0), 0.92, 0.92)
+        p.setPen(Qt.PenStyle.NoPen)
+        oval(-0.35, -0.38, 0.2, 0.13, white)
+    elif name == "gem":
+        poly([(0, -1), (0.7, -0.3), (0.45, 0.9), (-0.45, 0.9), (-0.7, -0.3)], body)
+        poly([(0, -1), (0.7, -0.3), (0, -0.1)], light)
+        poly([(0, -0.1), (0.45, 0.9), (-0.45, 0.9)], dark)
+    elif name == "bolt":
+        poly([(0.25, -1), (-0.55, 0.1), (-0.05, 0.1), (-0.3, 1), (0.6, -0.25), (0.08, -0.25)], QColor("#ffe45c"))
+    elif name == "orb":
+        soft = QColor(body)
+        soft.setAlpha(90)
+        oval(0, 0, 1.0, 1.0, soft)
+        oval(0, 0, 0.6, 0.6, body)
+        oval(-0.15, -0.18, 0.22, 0.18, white)
+    elif name == "eye":
+        path = QPainterPath(QPointF(-1, 0))
+        path.quadTo(0, -0.95, 1, 0)
+        path.quadTo(0, 0.95, -1, 0)
+        p.setBrush(white)
+        p.drawPath(path)
+        oval(0, 0, 0.42, 0.42, body)
+        oval(0, 0, 0.2, 0.2, ink)
+    elif name == "note":
+        oval(-0.3, 0.6, 0.38, 0.28, body)
+        line([(0.05, 0.6), (0.05, -0.8), (0.65, -0.55)], body, 0.18)
+    elif name == "zee":
+        line([(-0.55, -0.7), (0.55, -0.7), (-0.55, 0.7), (0.55, 0.7)], light, 0.24)
+    elif name == "ribbon":
+        path = QPainterPath(QPointF(-1.2, 0.1))
+        path.cubicTo(-0.6, -0.9, -0.1, 0.9, 0.5, -0.1)
+        path.cubicTo(0.8, -0.5, 1.0, -0.3, 1.2, 0.0)
+        for width, tone in ((0.42, body), (0.16, light)):
+            pen = QPen(tone, width)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(path)
+        p.setPen(Qt.PenStyle.NoPen)
+    elif name == "coin":
+        oval(0, 0, 0.85, 0.85, QColor("#d9a520"))
+        oval(0, 0, 0.62, 0.62, gold)
+        oval(-0.2, -0.22, 0.16, 0.12, white)
+    elif name == "ghost":
+        path = QPainterPath(QPointF(-0.7, 0.9))
+        path.lineTo(-0.7, -0.2)
+        path.cubicTo(-0.7, -1.2, 0.7, -1.2, 0.7, -0.2)
+        path.lineTo(0.7, 0.9)
+        path.lineTo(0.35, 0.6)
+        path.lineTo(0, 0.9)
+        path.lineTo(-0.35, 0.6)
+        path.closeSubpath()
+        p.setBrush(white)
+        p.drawPath(path)
+        oval(-0.25, -0.25, 0.12, 0.16, ink)
+        oval(0.25, -0.25, 0.12, 0.16, ink)
+    elif name == "patch":
+        p.setBrush(body)
+        p.drawRoundedRect(QRectF(-0.8, -0.8, 1.6, 1.6), 0.15, 0.15)
+        p.setBrush(light)
+        p.drawRect(QRectF(-0.8, -0.8, 0.8, 0.8))
+        p.drawRect(QRectF(0, 0, 0.8, 0.8))
+        for at in (-0.5, 0.0, 0.5):
+            line([(at - 0.1, -0.92), (at + 0.1, -0.92)], white, 0.08)
+            line([(at - 0.1, 0.92), (at + 0.1, 0.92)], white, 0.08)
+    elif name == "mask":
+        p.setBrush(QColor("#b9824f"))
+        p.drawRoundedRect(QRectF(-0.7, -0.95, 1.4, 1.9), 0.6, 0.6)
+        oval(-0.3, -0.25, 0.17, 0.22, ink)
+        oval(0.3, -0.25, 0.17, 0.22, ink)
+        line([(-0.25, 0.45), (0, 0.55), (0.25, 0.45)], ink, 0.1)
+        line([(-0.5, -0.7), (0.5, -0.7)], body, 0.12)
+    elif name == "page":
+        poly([(-0.65, -0.9), (0.35, -0.9), (0.7, -0.55), (0.7, 0.9), (-0.65, 0.9)], QColor("#fbf6e6"))
+        poly([(0.35, -0.9), (0.7, -0.55), (0.35, -0.55)], QColor("#d8cfb4"))
+        for y in (-0.3, 0.05, 0.4):
+            line([(-0.4, y), (0.45, y)], QColor("#b8ae93"), 0.07)
+    elif name == "key":
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(gold, 0.22))
+        p.drawEllipse(QPointF(-0.6, 0), 0.34, 0.34)
+        p.setPen(Qt.PenStyle.NoPen)
+        line([(-0.25, 0), (0.95, 0)], gold, 0.2)
+        line([(0.6, 0), (0.6, 0.35)], gold, 0.18)
+        line([(0.9, 0), (0.9, 0.3)], gold, 0.18)
+    elif name == "horseshoe":
+        path = QPainterPath(QPointF(-0.6, 0.85))
+        path.cubicTo(-1.1, -1.2, 1.1, -1.2, 0.6, 0.85)
+        pen = QPen(QColor("#b8bec8"), 0.34)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
+        p.setPen(Qt.PenStyle.NoPen)
+    elif name == "pepper":
+        path = QPainterPath(QPointF(-0.9, -0.25))
+        path.cubicTo(-0.4, -0.75, 0.6, -0.5, 1.0, 0.35)
+        path.cubicTo(0.3, 0.35, -0.5, 0.6, -0.9, -0.25)
+        p.setBrush(QColor("#e23b2e"))
+        p.drawPath(path)
+        line([(-0.9, -0.25), (-1.1, -0.6)], QColor("#4caf50"), 0.2)
+    elif name == "brick":
+        p.setBrush(QColor("#b5533c"))
+        p.drawRoundedRect(QRectF(-0.95, -0.55, 1.9, 1.1), 0.12, 0.12)
+        p.setBrush(QColor("#d98268"))
+        p.drawRoundedRect(QRectF(-0.8, -0.42, 1.6, 0.3), 0.08, 0.08)
+    elif name == "rainbow":
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for i, tone in enumerate(("#ef5350", "#ffb74d", "#fff176", "#81c784", "#64b5f6", "#ba68c8")):
+            p.setPen(QPen(QColor(tone), 0.13))
+            rr = 0.95 - i * 0.13
+            p.drawArc(QRectF(-rr, -rr + 0.35, rr * 2, rr * 2), 0, 180 * 16)
+        p.setPen(Qt.PenStyle.NoPen)
+    elif name == "star":
+        poly([(math.sin(math.pi * i / 5) * (1.0 if i % 2 == 0 else 0.45), -math.cos(math.pi * i / 5) * (1.0 if i % 2 == 0 else 0.45))
+              for i in range(10)], body)
+        oval(0, 0, 0.22, 0.22, light)
+    elif name == "bell":
+        path = QPainterPath(QPointF(-0.75, 0.55))
+        path.cubicTo(-0.55, 0.2, -0.6, -0.85, 0, -0.85)
+        path.cubicTo(0.6, -0.85, 0.55, 0.2, 0.75, 0.55)
+        path.closeSubpath()
+        p.setBrush(gold)
+        p.drawPath(path)
+        oval(0, 0.72, 0.18, 0.18, QColor("#d9a520"))
+    elif name == "clock":
+        oval(0, 0, 0.9, 0.9, gold)
+        oval(0, 0, 0.7, 0.7, white)
+        line([(0, 0), (0, -0.48)], ink, 0.1)
+        line([(0, 0), (0.32, 0.12)], ink, 0.1)
+    elif name == "twig":
+        line([(-1.0, 0.15), (1.0, -0.1)], body, 0.2)
+        line([(0.1, 0.0), (0.5, -0.5)], body, 0.14)
+        oval(0.62, -0.62, 0.22, 0.14, light)
+    elif name == "letter":
+        p.setBrush(QColor("#fbf6e6"))
+        p.drawRoundedRect(QRectF(-0.95, -0.6, 1.9, 1.2), 0.1, 0.1)
+        line([(-0.95, -0.6), (0, 0.1), (0.95, -0.6)], QColor("#c9bfa2"), 0.09)
+        oval(0, 0.12, 0.17, 0.17, QColor("#d9534f"))
+    elif name == "umbrella":
+        p.setBrush(QColor("#d9534f"))
+        p.drawChord(QRectF(-0.95, -0.9, 1.9, 1.7), 0, 180 * 16)
+        line([(0, -0.05), (0, 0.75), (0.25, 0.9)], ink, 0.11)
+    elif name == "arrow":
+        line([(-0.95, 0), (0.4, 0)], body, 0.22)
+        poly([(1.0, 0), (0.3, -0.45), (0.3, 0.45)], QColor("#e5534b"))
+    elif name == "thimble":
+        poly([(-0.5, -0.8), (0.5, -0.8), (0.7, 0.8), (-0.7, 0.8)], QColor("#c5cbd4"))
+        p.setBrush(QColor("#9aa3ad"))
+        p.drawRoundedRect(QRectF(-0.78, 0.6, 1.56, 0.28), 0.1, 0.1)
+        for cx, cy in ((-0.2, -0.4), (0.2, -0.4), (0, -0.1), (-0.3, 0.2), (0.3, 0.2)):
+            oval(cx, cy, 0.07, 0.07, QColor("#8e97a2"))
+    elif name == "yarn":
+        oval(0, 0, 0.85, 0.85, body)
+        for lean in (-0.5, 0.0, 0.5):
+            line([(-0.7, lean * 0.6 - 0.2), (0, lean), (0.7, lean * 0.6 + 0.2)], light, 0.09)
+        line([(0.6, 0.6), (1.1, 0.9)], body, 0.12)
+    elif name == "anvil":
+        poly([(-1.0, -0.6), (0.8, -0.6), (0.8, -0.15), (0.3, -0.05), (0.3, 0.35), (0.7, 0.7), (-0.6, 0.7), (-0.2, 0.35),
+              (-0.2, -0.05), (-0.6, -0.2)], QColor("#5c6470"))
+        line([(-0.5, -0.5), (0.65, -0.5)], QColor("#9aa3ad"), 0.09)
+    elif name == "spike":
+        poly([(-0.9, 0.45), (1.0, 0), (-0.9, -0.45)], body)
+        poly([(-0.9, -0.45), (1.0, 0), (-0.9, -0.1)], light)
+    elif name == "bun":
+        oval(0, 0.1, 0.95, 0.65, QColor("#d99a4e"))
+        oval(0, -0.1, 0.7, 0.36, QColor("#f0c27a"))
+        for at in (-0.35, 0.0, 0.35):
+            line([(at - 0.08, -0.25), (at + 0.08, 0.0)], QColor("#b9772f"), 0.08)
+    elif name == "candle":
+        p.setBrush(QColor("#fbf6e6"))
+        p.drawRoundedRect(QRectF(-0.28, -0.2, 0.56, 1.15), 0.1, 0.1)
+        path = QPainterPath(QPointF(0, -1.0))
+        path.cubicTo(0.4, -0.55, 0.25, -0.2, 0, -0.2)
+        path.cubicTo(-0.25, -0.2, -0.4, -0.55, 0, -1.0)
+        p.setBrush(QColor("#ff8a2f"))
+        p.drawPath(path)
+        oval(0, -0.42, 0.11, 0.17, gold)
+    elif name == "cup":
+        poly([(-0.7, -0.55), (0.7, -0.55), (0.5, 0.6), (-0.5, 0.6)], white)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(white, 0.14))
+        p.drawEllipse(QPointF(0.78, -0.05), 0.24, 0.28)
+        p.setPen(Qt.PenStyle.NoPen)
+        line([(-0.6, -0.3), (0.6, -0.3)], body, 0.12)
+    elif name == "cap":
+        p.setBrush(QColor("#d9534f"))
+        p.drawChord(QRectF(-0.95, -0.85, 1.9, 1.7), 0, 180 * 16)
+        for cx, cy, rr in ((-0.45, -0.3, 0.16), (0.1, -0.5, 0.19), (0.55, -0.2, 0.13)):
+            oval(cx, cy, rr, rr, white)
+        p.setBrush(QColor("#f5ecd9"))
+        p.drawRoundedRect(QRectF(-0.24, 0.0, 0.48, 0.8), 0.14, 0.14)
+    elif name == "feather":
+        path = QPainterPath(QPointF(-1.0, 0.3))
+        path.cubicTo(-0.4, -0.75, 0.6, -0.7, 1.0, -0.3)
+        path.cubicTo(0.5, 0.35, -0.3, 0.45, -1.0, 0.3)
+        p.setBrush(white)
+        p.drawPath(path)
+        line([(-1.15, 0.38), (0.85, -0.3)], body, 0.07)
+
+
 def _star(p: Any, x: float, y: float, r: float, tones: tuple[str, str, str], alpha: float, turn: float = 0.0,
           points: int = 8) -> None:
     """The burst where a strike lands."""
@@ -214,8 +485,12 @@ def draw(p: Any, move: str, t: float, start: tuple[float, float], end: tuple[flo
     if not 0.0 <= t < total or size <= 1:
         return False
     known = critter_battle.moves().get(move) or {}
-    kind = known.get("type", "Plain")
+    kind = known.get("piece") or known.get("type", "Plain")  # (a signature move throws its critter's own thing)
     tones = shades(move)
+    if ":" in kind:  # (its own color: the slashes, rings and burst follow it)
+        from PySide6.QtGui import QColor as _Color
+        tint = kind.partition(":")[2]
+        tones = (tint, _Color(tint).lighter(155).name(), _Color(tint).darker(150).name())
     how, strong = look(move), strength(move)
     u = t / total
     rnd = _rnd(move)
@@ -244,12 +519,24 @@ def draw(p: Any, move: str, t: float, start: tuple[float, float], end: tuple[flo
         _star(p, bx, by, size * min(REACH * 0.9, big * (0.35 + 0.65 * _ease(min(1.0, v * 2.2)))), tones, fade,
               turn=rnd.random() * 40)
         _ring(p, bx, by, size * min(REACH * 0.9, big * (0.4 + 0.9 * v)), size * 0.035 * fade + 1, tones[1], fade * 0.8)
+        if known.get("only"):  # ...and a gold ring where it lands
+            _ring(p, bx, by, size * min(REACH * 0.9, big * (0.6 + 1.0 * v)), size * 0.03 * fade + 1, "#ffd45e", fade * 0.9)
         for i in range(6 + round(6 * strong)):
             angle = 2 * math.pi * (i / (6 + round(6 * strong))) + rnd.random()
             out = size * min(REACH * 0.8, big * (0.3 + 1.1 * v) * (0.7 + 0.5 * rnd.random()))
             _piece(p, kind, bx + math.cos(angle) * out, by + math.sin(angle) * out * 0.85,
                    unit * (0.9 - 0.4 * v), math.degrees(angle) + 200 * v, tones, fade)
 
+    own = bool(known.get("only"))
+    if own:
+        unit *= 1.3  # (its own thing is drawn big enough to tell what it is)
+    if own and u < 0.3:  # a signature move: a gold flash around its user as it begins
+        v = u / 0.3
+        _ring(p, ax, ay, size * (0.22 + 0.4 * _ease(v)), size * 0.035 * (1 - v) + 1, "#ffd45e", 1.0 - v)
+        for i in range(4):
+            angle = math.pi / 4 + math.pi / 2 * i + v * 1.2
+            _star(p, ax + math.cos(angle) * size * (0.25 + 0.3 * v), ay + math.sin(angle) * size * (0.25 + 0.3 * v),
+                  unit * 0.9 * (1 - 0.5 * v), ("#ffd45e", "#ffffff", "#ffd45e"), 1.0 - v, turn=120 * v, points=4)
     if how == "throw":  # a few pieces fly over in an arc
         count = 2 + round(2 * strong) + rnd.randrange(2)
         for i in range(count):

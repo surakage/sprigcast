@@ -113,3 +113,26 @@ def test_every_critter_has_one_signature_move_nobody_else_learns():
     grown = {"Sprout": 60, "Bloomed": 75, "Elder": 90, "Never grows": 80, "Guardian": 120}
     assert all(cb.moves()[own[num]]["power"] == grown[stage] for num, _n, _r, _k, stage, *_ in ROWS)
 
+
+def test_a_critter_thinks_its_turn_through():
+    def side(num, level, health=None, **more):
+        full, power, guard, speed = cb.stats_at(num, level)
+        return {"types": ROWS[num - 1][3], "level": level, "power": power, "guard": guard, "speed": speed,
+                "health": full if health is None else health, "full": full, **more}
+
+    known = ["Splash", "Water Jet", "Flood Surge", "Catnap"]
+    me, foe = side(8, 40), side(5, 40, moves=["Spark", "Flame Burst"])
+    assert cb.plan(known, me, foe) == "Flood Surge"  # full health ahead: the fewest turns
+    assert cb.plan(known, me, {**foe, "health": 12}) == "Splash"  # any strike ends it: the common one, the rare one kept
+    assert cb.plan(known, me, {**foe, "health": 12}, left={"Splash": 0}) == "Water Jet"
+    assert cb.plan(known, me, foe, left={"Flood Surge": 0}) == "Water Jet"  # a move with no uses left is never picked
+    assert cb.plan(known, {**me, "health": 40}, foe) == "Catnap"  # hurt, and the rest gives more than the foe takes
+    assert cb.plan(known, {**me, "health": 40}, {**foe, "health": 12}) == "Splash"  # ...but not when it can end it
+    assert cb.plan(known, {**me, "health": 40}, foe, used=("Catnap", "Catnap")) == "Flood Surge"
+    assert cb.plan(known, me, foe) == cb.plan(known, me, foe) and cb.plan([], me, foe) == ""  # no dice
+    assert cb.plan(["Warm Up", "Brace"], me, foe) in ("Warm Up", "Brace")  # no strike: still a move
+    for num, name, *_ in ROWS:  # every critter, at a few levels, picks one of its own usable moves
+        for level in (5, 25, 50):
+            four = cb.moves_at(num, level)
+            assert cb.plan(four, side(num, level), side(5, level, moves=cb.moves_at(5, level))) in four, name
+

@@ -117,3 +117,27 @@ def test_every_effect_moves_on_the_critter_and_stays_close_to_it():
     assert not fx.effect(painter, "Hungry", 0.0, 5, 5, SIZE) and fx.effect_picture("Hungry", 0, SIZE) is None
     painter.end()
     fx.rest()
+
+
+def test_a_signature_move_throws_its_own_thing():
+    from PySide6.QtGui import QImage, QPainter
+
+    def shot(move):
+        image = QImage(360, 240, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(0)
+        p = QPainter(image)
+        assert fx.draw(p, move, fx.length(move) * 0.3, (100, 120), (260, 120), 120)
+        p.end()
+        return bytes(image.constBits())
+
+    seen = set()
+    for name, known in cb.moves().items():
+        if "only" not in known:
+            continue
+        piece = known.get("piece", known["type"]).partition(":")[0]
+        assert piece in fx.SHAPES or piece in fx.SHADES, name
+        seen.add(piece)
+    assert set(fx.SHAPES) <= seen  # no shape drawn for nobody
+    assert shot("Coin Flick") != shot("Favorite Pebble") != shot("Special Delivery")  # same look, different things
+    assert len({shot(cb.signature(num)) for num in range(1, 152)}) == 151
+
