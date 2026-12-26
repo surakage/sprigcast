@@ -656,8 +656,8 @@ def _form(rows) -> QGridLayout:
     return grid
 
 
-POINTS_STACK_BELOW = 1200  # screen width under which Points' boxes go snug and long names wrap
-POINTS_WRAP = 90
+POINTS_WRAP = 90  # Points' names and units longer than this go onto two lines, so the page is never the Chat
+# window's widest (Windows 1280x800 cut it at 879 px)
 
 
 def _wrap_at(label: QLabel, most: int) -> QLabel:
@@ -1969,10 +1969,8 @@ class ChatBotWindow(CardDialog):
         col.addLayout(row)
         col.addStretch(1)  # cards sit at the top, as tall as the tallest one beside them
 
-        room = screen_room(self.parentWidget())
-        narrow = room is not None and room.width() < POINTS_STACK_BELOW  # snugger boxes so three cards fit
         frame, box = section(tt("Earning"), 12)
-        self.points_name = _line("Leaves", 104 if narrow else 160)
+        self.points_name = _line("Leaves", 104)
         self.points_name.setMaxLength(20)
         self.points_name.textChanged.connect(self._settings_changed)
         self.amount = _number(10, 0, 100000)
@@ -1986,10 +1984,10 @@ class ChatBotWindow(CardDialog):
         self.per_message.valueChanged.connect(self._settings_changed)
         form = _snug_form((("Name", self.points_name, ""), ("Give", self.amount, "Leaves"),
                            ("Every", self.give_every, "min"), ("Counts as Watching", self.active, "min since last chat"),
-                           ("Per Message", self.per_message, "Leaves")), POINTS_WRAP if narrow else 0)
+                           ("Per Message", self.per_message, "Leaves")), POINTS_WRAP)
         # (Petal) Give's and Per Message's unit: the points name
         self.points_units = [form.itemAtPosition(r, 1).layout().itemAt(1).widget() for r in (1, 4)]
-        for unit in self.points_units if narrow else ():  # a long points name wraps instead of widening the card
+        for unit in self.points_units:  # a long points name wraps instead of widening the card
             unit.setWordWrap(True)
             unit.setFixedWidth(POINTS_WRAP)
         box.addLayout(form)
@@ -2008,7 +2006,7 @@ class ChatBotWindow(CardDialog):
         rows = []
         for key, words, hint in (("points_word", "Check Points", "points"), ("top_word", "Top List", "top"),
                                  ("give_word", "Give to Someone", "givepoints")):
-            edit = _line(hint, 104 if narrow else 170)
+            edit = _line(hint, 104)
             edit.setMaxLength(25)
             edit.textChanged.connect(self._settings_changed)
             word = QWidget()
@@ -2030,7 +2028,7 @@ class ChatBotWindow(CardDialog):
         line.setContentsMargins(bang.sizeHint().width() + 4, 0, 0, 0)  # its box lines up with the word boxes
         line.addWidget(self.top_count)
         rows.append(("Top List Shows", count, "viewers"))
-        box.addLayout(_snug_form(rows, POINTS_WRAP if narrow else 0))
+        box.addLayout(_snug_form(rows, POINTS_WRAP))
         numbers = (self.amount, self.give_every, self.active, self.per_message, self.top_count)
         even = max(max(b.minimumWidth(), b.minimumSizeHint().width(), b.sizeHint().width()) for b in numbers)
         for number in numbers:  # (Petal, One Chat) the page's number boxes one width
