@@ -71,6 +71,7 @@ from sprigcast import (
     critter_types,
     extension_link,
     partners,
+    phone_viewers,
     walker_arena,
     walker_battle,
     walker_fight,
@@ -84,7 +85,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 84, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 85, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -1222,15 +1223,15 @@ class ChatWalkersSource(Source):
         while picks:
             got = picks.pop(0)
             user, kind = str(got.get("user") or ""), find(str(got.get("num") or ""))
-            if not user.isdigit() or kind is None:
+            key = phone_viewers.key_of(user)
+            if not key or kind is None:
                 continue
-            key = f"twitch:{user}"
             glimmer = bool(got.get("glimmer"))
             name = str(got.get("name") or user)[:40]
             if needs_partner(key, self.settings):
                 if got.get("starter"):  # the extension's Pick Your Starter card
                     if kind.num in partners.starters() and not glimmer:
-                        partners.PARTNERS.choose_starter(key, name, kind.num, "extension")
+                        partners.PARTNERS.choose_starter(key, name, kind.num, "phone" if got.get("from") == "phone" else "extension")
                     continue
                 if partners.PARTNERS.partner(key) is None:
                     # a walker from the Field Journal is no way round picking a starter first (the helper's copy of

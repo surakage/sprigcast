@@ -16,7 +16,7 @@
 // and only while the streamer is live:
 //   POST /v1/snapshot        body: what every viewer sees (leaderboards, plugins on), at most 4 KB. Kept, and sent to
 //                            the channel's viewers through Twitch's extension messages (at most once a second).
-//   POST /v1/journals        body {"keepers": {"<twitch user id>": {"name", "v", "g", "title"}}}: Field Journals that changed
+//   POST /v1/journals        body {"keepers": {"<twitch user id>": {"name", "v", "g", "title", "lv"}}}: Field Journals that changed
 //   POST /v1/commands        body {"commands": [["name", "what it says", "" | "subscribers" | "vips", cost]]}: the
 //                            Chat Bot commands viewers can use, at most 4 KB (all of them each time they change)
 //   POST /v1/points          body {"viewers": {"<twitch user id>": [rank this month, earned this month, to spend]}}:
@@ -92,6 +92,7 @@ export const MAX_LINK_ITEMS = 16;
 export const MOVES_A_FIGHT = 40;  // move taps kept from one viewer in one fight
 export const FIGHT_KEPT_MS = 3600000;  // a viewer's fight row older than this is gone (no fight lasts an hour)
 export const MAX_KEEPERS = 5000;
+export const AWAY_AFTER_MS = 60000;  // no link and no ask for picks this long: the page says SprigCast isn't connected
 // a viewer's key: a Twitch id as the extension's JWT has it, or a phone viewer's place and id
 export const VIEWER_KEY = /^(\d{1,20}|youtube:UC[A-Za-z0-9_-]{22}|kick:\d{1,20})$/;
 export const MAX_PHONES = 1000;  // phones in one channel's room at once
@@ -124,7 +125,8 @@ export const BOOST_PARTS = ["word_bloom", "letter_race", "picture_peek", "tier_v
 export const ACORN_PER_CALL = 100;  // viewers' Acorn Toss parts in one /v1/points (each its own key)
 const SKU_OF = { catch: "catch-", throw: "throw-", stamp: "throw-", meme: "snap-", boost: "boost-", drawing: "draw-" };  // which products pay for which act  // the products in the developer console (README)
 const TXS_KEPT = 2000;  // purchases already used, so one receipt never plays twice
-export const ACT_GAP_MS = 2000;  // one act per viewer every 2 s at most
+export const ACT_GAP_MS = 700;  // one unpaid act per viewer every 0.7 s at most: a double tap is one act, and the
+// streamer's own wait (Acorn Toss's "Each Viewer Waits") is the one that paces throws (user 2026-12-26: "instant or faster")
 export const TOLD_KEEP_MS = 5 * 60 * 1000;
 export const FORGET_AFTER_MS = 30 * 24 * 3600 * 1000;
 // What a streamer can hide on the setup page: the plugins and the Chat Bot's points as the snapshot names them, and
@@ -316,11 +318,21 @@ export class ChannelData {
 
   async mergeJournals(keepers) {
     const all = (await this.storage.get("keepers")) || {};
+    const puts = {};
+    const drops = [];
     for (const [id, row] of Object.entries(keepers || {})) {
       if (!VIEWER_KEY.test(id) || typeof row !== "object" || row === null) continue;
       all[id] = { name: String(row.name || "").slice(0, 40), v: String(row.v || "").slice(0, 64),
                   g: String(row.g || "").slice(0, 64), title: String(row.title || "").slice(0, 40) };
+      // "lv": the level each caught critter was caught at, two hex digits a critter in number order over "v". Kept
+      // under the viewer's own key, so the one list of every journal stays small
+      const lv = typeof row.lv === "string" && /^[0-9a-f]{2,512}$/.test(row.lv) ? row.lv : "";
+      if (lv) puts[`lv:${id}`] = lv;
+      else drops.push(`lv:${id}`);
     }
+    for (let i = 0; i < drops.length; i += 128) await this.storage.delete(drops.slice(i, i + 128));  // (128 keys a call)
+    const rows = Object.entries(puts);
+    for (let i = 0; i < rows.length; i += 128) await this.storage.put(Object.fromEntries(rows.slice(i, i + 128)));
     const ids = Object.keys(all);
     for (const id of ids.slice(0, Math.max(0, ids.length - MAX_KEEPERS))) delete all[id];
     await this.storage.put("keepers", all);
@@ -374,6 +386,17 @@ export class ChannelData {
       }
       if (count(row.bond)) kept.bond = row.bond;
       if (word(row.touch)) kept.touch = row.touch;
+      // its health between fights (Briar, for the phone's Bag): "hurt" [missing thousandths, Unix seconds when that
+      // was so], "used" [[move, missing thousandths, Unix seconds, full count]] and a lasting "effect"; the page
+      // works the healing out itself, so nothing is sent again while it heals
+      const part = (n) => Number.isInteger(n) && n >= 0 && n <= 1000;
+      if (Array.isArray(row.hurt) && row.hurt.length === 2 && part(row.hurt[0]) && count(row.hurt[1])) kept.hurt = row.hurt;
+      if (Array.isArray(row.used)) {
+        const used = row.used.slice(0, 16).filter((u) => Array.isArray(u) && u.length === 4 && word(u[0]) && part(u[1])
+                                                         && count(u[2]) && count(u[3]));
+        if (used.length) kept.used = used;
+      }
+      if (word(row.effect)) kept.effect = row.effect;
     }
     if (drops.length) await this.storage.delete(drops);
     if (Object.keys(puts).length) await this.storage.put(puts);
@@ -506,6 +529,8 @@ export class ChannelData {
       const points = ((await this.storage.get("points")) || {})[userId];
       const level = ((await this.storage.get("levels")) || {})[userId];
       out.journal = keepers[userId] || { v: "", g: "" };
+      const lv = keepers[userId] ? await this.storage.get(`lv:${userId}`) : "";
+      if (lv) out.journal = { ...out.journal, lv };
       out.walker = walkers[userId] || null;
       out.points = points && !hide.includes("chat_points") ? { rank: points[0], score: points[1], points: points[2] } : null;
       let acorn = hide.includes("acorn_toss") && hide.includes("critter_memes") ? null
@@ -689,7 +714,7 @@ export class ChannelData {
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
     const last = (await this.storage.get("actAt")) || {};
-    if (!(body && body.bits) && now - (last[userId] || 0) < ACT_GAP_MS) return "one moment: try again in a couple of seconds";
+    if (!(body && body.bits) && now - (last[userId] || 0) < ACT_GAP_MS) return "one moment: that was a little fast";
     const row = { user: userId, kind, at: now };
     if (phone) {  // the companion app: its own name (SprigCast can't look up a YouTube or Kick name), and never Bits
       row.from = "phone";
@@ -716,6 +741,26 @@ export class ChannelData {
     } else if (kind === "catch" && body.partner === true) {  // Send Partner: their partner wears the wild critter down
       if (bits) return "that one is free";
       row.partner = true;
+    } else if (kind === "catch" && body.use !== undefined) {  // an item from their bag used on their partner: free
+      if (bits) return "that one is from your bag";
+      row.use = typeof body.use === "string" && /^[a-z]{1,12}$/.test(body.use) ? body.use : "";
+      if (!row.use) return "pick one first";
+    } else if (kind === "catch" && (body.buy !== undefined || body.jar !== undefined)) {
+      // The Basket shop (user 2026-12-26): "buy" puts Baskets of a kind in their bag, for points ("n" of them) or as
+      // a Bits pack (SprigCast decides what the Bits amount buys, never the page); "jar" throws one from the bag
+      const kindOf = (word) => (typeof word === "string" && /^[a-z]{1,12}$/.test(word) ? word : "");
+      if (body.buy !== undefined) {
+        row.buy = kindOf(body.buy);
+        if (!row.buy) return "pick one first";
+        if (!bits) {
+          row.n = Number(body.n === undefined ? 1 : body.n);
+          if (!Number.isInteger(row.n) || row.n < 1 || row.n > 25) return "pick one first";
+        }
+      } else {
+        if (bits) return "that one is from your bag";
+        row.jar = kindOf(body.jar);
+        if (!row.jar) return "pick one first";
+      }
     } else if (kind === "punish") {  // a line off the Punish page for points (SprigCast checks the cost still fits)
       if (bits) return "that one is for points";
       row.id = Number(body.id);
@@ -1054,6 +1099,7 @@ export class Channel {
     }
     if (op === "picks") {
       this.nudged = false;
+      this.pickedAt = now;  // (in memory only: SprigCast asks every few seconds while it's open without the link)
       return reply({ picks: await this.data.takePicks(), acts: await this.data.takeActs() });
     }
     if (op === "pictures") {
@@ -1103,7 +1149,17 @@ export class Channel {
       if (!why) this.nudge();
       return why ? reply({ error: why }, 409) : reply({ ok: true });
     }
-    if (op === "state") return reply(body.phone ? await this.phoneState(body.user) : await this.data.state(body.user || ""));
+    if (op === "state") {
+      // "away": this channel's SprigCast isn't reaching the helper now (closed, or it lost its pairing), so the page
+      // says so before a viewer pays for something nobody would play. True only when sure: no link is open, and it
+      // hasn't asked for picks in a minute (or, when this room just woke, sent nothing for ten). A phone viewer's
+      // state says it too.
+      const out = body.phone ? await this.phoneState(body.user) : await this.data.state(body.user || "");
+      const quiet = this.pickedAt !== undefined ? now - this.pickedAt > AWAY_AFTER_MS
+        : now - ((await this.state.storage.get("seen")) || 0) > 10 * AWAY_AFTER_MS;
+      if (out && typeof out === "object" && !this.links().length && quiet) out.away = true;
+      return reply(out);
+    }
     if (op === "pick") {
       const why = await this.data.pick(body.user, body.num, body.glimmer, body.starter === true,
                                        body.phone ? { name: body.name } : null);
