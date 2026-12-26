@@ -1620,12 +1620,12 @@ function throwDock(row, both) {
             el("span", {}, words), el("b", { class: "mark" }, Number(cost).toLocaleString()))
             : el("button", { type: "button", class: "primary wide", onclick: go }, tag === "note" ? words : "Throw Free");
   const group = GROUPS.find(([g]) => g === (tag === "note" ? "special" : tag));
-  const line = left ? `${left.toLocaleString()} In Your Pouch` : way === "bits" && state.payNow !== "bits" ? "Thrown With Bits" : group ? group[1] : "Lands on the stream";
+  const line = left ? `${left.toLocaleString()} In Your Pouch` : way === "bits" && !(cost >= 0) ? "Thrown With Bits Only" : group ? group[1] : "Lands on the stream";
   return el("div", { class: "throw-dock" },
     el("div", { class: "throw-picked" },
       el("button", { type: "button", class: "throw-more", "aria-label": `More about ${name}: pick the spot, or fill your Pouch`, onclick: more },
         el("img", { src: itemPicture(id), alt: "" }), el("span", {}, el("b", {}, name), el("small", { class: "quiet" }, line))),
-      both ? paySwitch() : ""),
+      both && way ? paySwitch(row) : ""),
     button);
 }
 
@@ -1640,9 +1640,13 @@ function payLabel(id) {
   return id === "bits" ? "Bits" : pointsUnit().length <= 10 ? pointsUnit() : "Points";
 }
 
-function paySwitch() {
+// Points or Bits for the picked thing. What the Throw button will use is the side shown picked, and a side this
+// thing can't use is greyed, so the switch never says points over a Bits button
+function paySwitch(row) {
+  const can = { points: row[2] >= 0, bits: Boolean(bitsFor(`throw-${row[3]}`)) };
+  const now = can[state.payNow] ? state.payNow : can.points ? "points" : "bits";
   return el("div", { class: "pay-switch", role: "tablist", "aria-label": "Throw with" }, ["points", "bits"].map((id) =>
-    el("button", { type: "button", role: "tab", "aria-selected": id === state.payNow ? "true" : "false",
+    el("button", { type: "button", role: "tab", "aria-selected": id === now ? "true" : "false", ...(can[id] ? {} : { disabled: "" }),
                    onclick: () => { state.payWith = id; keep("payWith", id); draw(); } }, payLabel(id))));
 }
 
