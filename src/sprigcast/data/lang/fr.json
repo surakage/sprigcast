@@ -9112,5 +9112,17 @@
  "Twitch and Kick channel rewards, and YouTube and Kick chat": "Récompenses de chaîne Twitch et Kick, et chat YouTube et Kick",
  "Frost Basket": "Panier de givre",
  "Ember Basket": "Panier de braise",
- "Star Basket": "Panier étoilé"
+ "Star Basket": "Panier étoilé",
+ "Barrage": "Barrage",
+ "Sets {what} to {price}, then Save.": "Règle {what} sur {price}, puis Enregistrer.",
+ "all {n}": "les {n}",
+ "their own Bits": "leurs propres Bits",
+ "{leaves} or {bits}": "{leaves} ou {bits}",
+ "Pick a Bits price first.": "Choisissez d'abord un prix en Bits.",
+ "Two dozen things are thrown at the screen at once": "Deux douzaines d'objets sont lancés sur l'écran d'un coup",
+ "New: Barrage, tar that drips down the screen, and modeled messes; throws start for Leaves, specials for Bits": "Nouveau : Barrage, du goudron qui coule sur l'écran et des dégâts modélisés ; les lancers commencent en Leaves, les spéciaux en Bits",
+ "Barrage Is Paid With": "Barrage : payé avec",
+ "Barrage Volume": "Volume : Barrage",
+ "Barrage for Bits": "Barrage contre des Bits",
+ "Barrage for Leaves": "Barrage contre des Leaves"
 }

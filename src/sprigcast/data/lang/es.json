@@ -9128,5 +9128,17 @@
  "Twitch and Kick channel rewards, and YouTube and Kick chat": "Recompensas de canal de Twitch y Kick, y chat de YouTube y Kick",
  "Frost Basket": "Cesta de escarcha",
  "Ember Basket": "Cesta de brasas",
- "Star Basket": "Cesta estelar"
+ "Star Basket": "Cesta estelar",
+ "Barrage": "Andanada",
+ "Sets {what} to {price}, then Save.": "Pone {what} a {price}; luego pulsa Guardar.",
+ "all {n}": "los {n}",
+ "their own Bits": "sus propios Bits",
+ "{leaves} or {bits}": "{leaves} o {bits}",
+ "Pick a Bits price first.": "Primero elige un precio en Bits.",
+ "Two dozen things are thrown at the screen at once": "Dos docenas de cosas se lanzan a la pantalla a la vez",
+ "New: Barrage, tar that drips down the screen, and modeled messes; throws start for Leaves, specials for Bits": "Novedades: Andanada, alquitrán que gotea por la pantalla y manchas modeladas; los lanzamientos empiezan por Leaves, los especiales por Bits",
+ "Barrage Is Paid With": "Andanada: se paga con",
+ "Barrage Volume": "Volumen: Andanada",
+ "Barrage for Bits": "Andanada por Bits",
+ "Barrage for Leaves": "Andanada por Leaves"
 }
