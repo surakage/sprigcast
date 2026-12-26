@@ -357,19 +357,28 @@ def heal_command(words: list[str], name: str, key: str) -> str:
     if got is None:
         return community.words(HELP_NO_PARTNER, name=name)
     partner = partners.name_of(got[0], got[1])
-    now_at = round(100 * critter_items.health(key))
+    who = critter_items.of(key, got[0], got[1])  # health and moves are the critter's own, in every game
+    now_at = round(100 * critter_items.health(who))
     have = critter_items.inventory(key)
     named = critter_items.find(" ".join(words)) if words else None
+    ill = critter_items.effect(who)  # a status effect goes first: the item named, else one they carry that fits
+    if ill or (named is not None and named["kind"] == "cure"):
+        cure = named if named is not None and named["kind"] == "cure" else next(
+            (r for r in critter_items.ITEMS if have.get(r["id"]) and critter_items.cures(r["id"], ill)), None)
+        if cure is not None and critter_items.cure_with(key, who, cure["id"]):
+            return community.words(HEAL_CURED, name=name, partner=partner, item=cure["name"], effect=ill)
+        if named is not None and named["kind"] == "cure":
+            return community.words(HEAL_NO_CURE, name=name, partner=partner, item=named["name"])
     zest = named if named is not None and named["kind"] == "energy" else next(
         (r for r in critter_items.ITEMS if r["kind"] == "energy" and have.get(r["id"])), None)
     if zest is not None and (named is zest or now_at >= 100):  # its moves: the item named, or nothing else to mend
-        if critter_items.restore_with(key, zest["id"]):
+        if critter_items.restore_with(key, who, zest["id"]):
             return community.words(HEAL_MOVES, name=name, partner=partner, item=zest["name"])
     if now_at >= 100:
         return community.words(HEAL_WHOLE, name=name, partner=partner)
     row = named if named is not None and named["kind"] == "healing" and have.get(named["id"]) else next(
         (r for r in critter_items.ITEMS if r["kind"] == "healing" and have.get(r["id"])), None)
-    after = critter_items.heal_with(key, row["id"]) if row is not None else None
+    after = critter_items.heal_with(key, who, row["id"]) if row is not None else None
     if after is None:
         return community.words(HEAL_NONE, name=name, partner=partner, health=now_at, word=SHOP_WORD)
     return community.words(HEALED, name=name, partner=partner, item=row["name"], health=round(100 * after))
@@ -424,6 +433,8 @@ HEAL_MOVES = "{name}'s {partner} had a {item}: every move is fresh again."
 HEAL_WORD = "heal"
 HEALED = "{name}'s {partner} had a {item}: it's at {health}% health."
 HEAL_WHOLE = "{name}, {partner} is at full health."
+HEAL_CURED = "{name}'s {partner} had a {item}: it's no longer {effect}."
+HEAL_NO_CURE = "{name}, a {item} won't help {partner} right now."
 HEAL_NONE = "{name}, you have no healing items ({partner} is at {health}% health and heals with time). Type !{word} shop."
 HELP_OFF = "{name}, partners aren't helping with catches on this stream."
 # (user 2026-12-23 "implement them all but make sure its light weight") Leaves by rarity, Field Journal milestones,
@@ -1180,16 +1191,17 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
     partner = partners.name_of(num, glimmer)
     from sprigcast import critter_items  # (user 2026-12-26) a partner's hurt is kept, and heals back with time
 
-    if key not in visit.out and critter_items.health(key) < critter_items.SPENT:
+    who = critter_items.of(key, num, glimmer)  # this critter's own record, shared with fights and team battles
+    if key not in visit.out and critter_items.health(who) < critter_items.SPENT:
         return done("out", community.words(HELP_HURT, name=name, partner=partner,
-                                           health=round(100 * critter_items.health(key))))
+                                           health=round(100 * critter_items.health(who))))
     if key in visit.out:
         return done("out", community.words(HELP_OUT, name=name, partner=partner))
     # (user 2026-12-26 "Each moves as a set number depending on the move and how strong it is") only moves with a use
     # left can be picked; with none, it waits for them to come back (time, or a Zestroot)
     table = critter_battle.moves()
     strikes = [m for m in partners.moves_of(key, num, level) if table[m]["kind"] == "strike"]
-    fresh = [m for m in strikes if critter_items.moves_left(key, m, critter_items.uses_of(table[m])) >= 1]
+    fresh = [m for m in strikes if critter_items.moves_left(who, m, critter_items.uses_of(table[m])) >= 1]
     if strikes and not fresh:
         return done("tired", community.words(HELP_TIRED, name=name, partner=partner))
     last = visit.last_help.get(key)
@@ -1204,7 +1216,7 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
     known = fresh
     move = critter_battle.pick(known, own_type, wild.type) if known else ""
     if move:
-        critter_items.use_move(key, move, critter_items.uses_of(table[move]))
+        critter_items.use_move(who, move, critter_items.uses_of(table[move]))
     hit = critter_battle.damage(move, level, mine[1], theirs[2], own_type, wild.type, rng.uniform(-1, 1)) if move else 1
     kind = critter_battle.moves().get(move, {}).get("type", "Plain")
     times = critter_types.times(kind, wild.type)
@@ -1224,10 +1236,10 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
                    if critter_battle.moves()[m]["kind"] == "strike"]
         back = critter_battle.pick(answers, wild.type, own_type) if answers else ""
     if back:
-        left = round(mine[0] * critter_items.health(key)) - critter_battle.damage(
+        left = round(mine[0] * critter_items.health(who)) - critter_battle.damage(
             back, wild_level, theirs[1], mine[2], wild.type, own_type, rng.uniform(-1, 1))
         visit.partner_health[key] = left
-        critter_items.set_health(key, max(0, left) / max(1, mine[0]))
+        critter_items.set_health(who, max(0, left) / max(1, mine[0]))
         how += " back"
         text += community.words(HIT_BACK_LINE, critter=wild.name, move=back, partner=partner,
                                 left=max(0, round(100 * left / max(1, mine[0]))))

@@ -184,7 +184,9 @@ def book(key: str) -> dict:
 def _with_health(partner: Any, key: str) -> Any:
     """Their partner's row with "health": the share of its health it has now (0 to 1; it heals with time)."""
     if isinstance(partner, dict):
-        partner = {**partner, "health": round(critter_items.health(key), 3)}
+        got = partners.PARTNERS.partner(key)
+        who = critter_items.of(key, got[0], got[1]) if got else key
+        partner = {**partner, "health": round(critter_items.health(who), 3), "effect": critter_items.effect(who)}
     return partner
 
 

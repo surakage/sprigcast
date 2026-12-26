@@ -29,11 +29,24 @@ ITEMS: tuple[dict[str, Any], ...] = (
      "heals": 1.0},
     {"id": "zestroot", "name": "Zestroot", "kind": "energy", "does": "Refills every move your partner knows.", "points": 90,
      "restores": 1.0},
+    # (user 2026-12-26 "status effects ... affects the critter until it heals it self through grit and friendship
+    # level, or by item"; the list as the user approved it: "Yes as it is") "cures": critter_battle.effects() names
+    {"id": "coolmint", "name": "Coolmint Leaf", "kind": "cure", "does": "Cures Singed.", "points": 80,
+     "cures": ("Singed",)},
+    {"id": "warmstone", "name": "Warmstone", "kind": "cure", "does": "Cures Chilled and Soaked.", "points": 80,
+     "cures": ("Chilled", "Soaked")},
+    {"id": "shears", "name": "Snipvine Shears", "kind": "cure", "does": "Cures Tangled.", "points": 80,
+     "cures": ("Tangled",)},
+    {"id": "clearbell", "name": "Clearbell", "kind": "cure", "does": "Cures Dazed and Drowsy.", "points": 80,
+     "cures": ("Dazed", "Drowsy")},
+    {"id": "bravenut", "name": "Bravenut", "kind": "cure", "does": "Cures Spooked.", "points": 80,
+     "cures": ("Spooked",)},
+    {"id": "balm", "name": "Meadow Balm", "kind": "cure", "does": "Cures any effect.", "points": 200, "cures": ()},
 )
 # (user 2026-12-26 "want move limit that needs an item as well to refresh also heals over time" .. "Each moves as a
 # set number depending on the move and how strong it is") Every move a partner knows has its own number of uses,
 # fewer the harder it hits; used ones come back with time like its health does.
-MOVE_USES = ((100, 3), (80, 5), (60, 8), (0, 12))  # a move this strong or stronger: this many uses (the move's own
+MOVE_USES = ((100, 5), (80, 10), (60, 20), (0, 30))  # a move this strong or stronger: this many uses (the move's own
 # "uses" in the battle data wins, when Hickory's table gives one)
 MOVES_FULL_S = 1800.0  # all of a move's uses are back after this long
 _MOVES = "move|"  # a move's uses are kept beside the partner's health, as move|<move>|<viewer>
@@ -43,7 +56,9 @@ FILE = "critter-health.json"
 MOST = 5000  # hurt partners kept (the longest healed go first; a healed one isn't kept at all)
 
 _LOCK = threading.RLock()
-_HURT: dict[str, list[float]] = {}  # viewer -> [share of its health missing, when that was true (Unix seconds)]
+_EFFECTS: dict[str, str] = {}  # critter (of()) -> the one status effect it has now
+_EFFECTS_KEY = "~effects"  # where the saved file keeps them
+_HURT: dict[str, list[float]] = {}  # critter (of()) -> [share of its health missing, when that was true (Unix seconds)]
 _STATE: dict[str, Any] = {"read": None, "version": 0}
 
 
@@ -118,8 +133,11 @@ def _read() -> None:
         return
     _STATE["read"] = path
     _HURT.clear()
+    _EFFECTS.clear()
     try:
-        for key, row in (community.load_json(path) or {}).items():
+        saved = dict(community.load_json(path) or {})
+        _EFFECTS.update({str(k): str(v) for k, v in dict(saved.pop(_EFFECTS_KEY, None) or {}).items() if v})
+        for key, row in saved.items():
             _HURT[str(key)] = [max(0.0, min(1.0, float(row[0]))), float(row[1])]
     except Exception:  # noqa: BLE001 (a broken file: everybody is whole)
         log.info("critter items: health not read", exc_info=True)
@@ -129,51 +147,90 @@ def forget() -> None:
     """(tests, and a change of account) read the file again next time."""
     with _LOCK:
         _HURT.clear()
+        _EFFECTS.clear()
         _STATE["read"] = None
 
 
-def health(key: str, now: float | None = None, full_s: float = HEAL_FULL_S) -> float:
+def of(key: str, num: int, glimmer: bool = False) -> str:
+    """The name one critter of one viewer is kept under here. (user 2026-12-26 "damage heals over time not full
+    health, and effect carries over to other areas") Health, move uses and the status effect belong to the critter,
+    not the viewer, and every game reads and writes the same record: Critter Catch, Chat Walkers fights and team
+    battles (a team has three). Pass what this returns as `who` below."""
+    return f"{key}#{int(num)}{'*' if glimmer else ''}"
+
+
+def _save() -> None:
+    try:
+        rows: dict[str, Any] = {k: [round(v[0], 3), int(v[1])] for k, v in _HURT.items()}
+        if _EFFECTS:
+            rows[_EFFECTS_KEY] = dict(_EFFECTS)
+        community.save_json(_path(), rows)
+    except Exception:  # noqa: BLE001 (not saved: it only heals a little sooner after a restart)
+        log.info("critter items: health not saved", exc_info=True)
+
+
+def effect(who: str) -> str:
+    """The status effect this critter has now ("" for none; one at a time). Names are critter_battle.effects()'s."""
+    with _LOCK:
+        _read()
+        return _EFFECTS.get(who, "")
+
+
+def set_effect(who: str, name: str = "") -> None:
+    """It has this effect from now on, in every game, until it shakes it off or an item cures it ("" clears it)."""
+    with _LOCK:
+        _read()
+        if (name or "") == _EFFECTS.get(who, ""):
+            return
+        if name:
+            if len(_EFFECTS) >= MOST:
+                _EFFECTS.pop(next(iter(_EFFECTS)))
+            _EFFECTS[who] = str(name)
+        else:
+            _EFFECTS.pop(who, None)
+        changed()
+        _save()
+
+
+def health(who: str, now: float | None = None, full_s: float = HEAL_FULL_S) -> float:
     """The share of its health a viewer's partner has now (0 to 1): what it lost heals back with time."""
     now = time.time() if now is None else now
     with _LOCK:
         _read()
-        row = _HURT.get(key)
+        row = _HURT.get(who)
         if row is None:
             return 1.0
         missing = row[0] - max(0.0, now - row[1]) / full_s
         if missing <= 0:
-            del _HURT[key]
+            del _HURT[who]
             return 1.0
         return 1.0 - missing
 
 
-def set_health(key: str, share: float, now: float | None = None) -> float:
+def set_health(who: str, share: float, now: float | None = None) -> float:
     """Their partner has this share of its health from now on (hit, or healed by an item)."""
     now = time.time() if now is None else now
     share = max(0.0, min(1.0, float(share)))
     with _LOCK:
         _read()
         if share >= 1.0:
-            _HURT.pop(key, None)
+            _HURT.pop(who, None)
         else:
-            if len(_HURT) >= MOST and key not in _HURT:
+            if len(_HURT) >= MOST and who not in _HURT:
                 for old in sorted(_HURT, key=lambda k: _HURT[k][1])[:MOST // 10]:
                     del _HURT[old]
-            _HURT[key] = [1.0 - share, now]
+            _HURT[who] = [1.0 - share, now]
         changed()
-        try:
-            community.save_json(_path(), {k: [round(v[0], 3), int(v[1])] for k, v in _HURT.items()})
-        except Exception:  # noqa: BLE001 (not saved: it only heals a little sooner after a restart)
-            log.info("critter items: health not saved", exc_info=True)
+        _save()
     return share
 
 
-def heal_with(key: str, item_id: str, now: float | None = None) -> float | None:
+def heal_with(key: str, who: str, item_id: str, now: float | None = None) -> float | None:
     """Uses one healing item: the partner's health after it, or None (not a healing item, none left, or it's whole)."""
     row = item(item_id)
-    if row is None or row["kind"] != "healing" or health(key, now) >= 1.0 or not take(key, item_id):
+    if row is None or row["kind"] != "healing" or health(who, now) >= 1.0 or not take(key, item_id):
         return None
-    return set_health(key, health(key, now) + float(row["heals"]), now)
+    return set_health(who, health(who, now) + float(row["heals"]), now)
 
 
 def uses_of(move: dict[str, Any] | None) -> int:
@@ -188,34 +245,49 @@ def uses_of(move: dict[str, Any] | None) -> int:
     return next(uses for least, uses in MOVE_USES if power >= least)
 
 
-def moves_left(key: str, name: str, most: int, now: float | None = None) -> int:
+def moves_left(who: str, name: str, most: int, now: float | None = None) -> int:
     """How many uses of this move a viewer's partner has now (0 to most): used ones come back with time."""
-    return int(health(f"{_MOVES}{name}|{key}", now, MOVES_FULL_S) * most + 1e-6)
+    return int(health(f"{_MOVES}{name}|{who}", now, MOVES_FULL_S) * most + 1e-6)
 
 
-def use_move(key: str, name: str, most: int, now: float | None = None) -> bool:
+def use_move(who: str, name: str, most: int, now: float | None = None) -> bool:
     """One use of a move: False when it has none left."""
-    share = health(f"{_MOVES}{name}|{key}", now, MOVES_FULL_S)
+    share = health(f"{_MOVES}{name}|{who}", now, MOVES_FULL_S)
     if share * most + 1e-6 < 1:
         return False
-    set_health(f"{_MOVES}{name}|{key}", share - 1.0 / max(1, most), now)
+    set_health(f"{_MOVES}{name}|{who}", share - 1.0 / max(1, most), now)
     return True
 
 
-def tired(key: str, now: float | None = None) -> list[str]:
+def tired(who: str, now: float | None = None) -> list[str]:
     """The moves of this viewer's partner that aren't at their full count."""
     with _LOCK:
         _read()
-        names = [k.split("|")[1] for k in _HURT if k.startswith(_MOVES) and k.endswith("|" + key)]
-    return [name for name in names if health(f"{_MOVES}{name}|{key}", now, MOVES_FULL_S) < 1.0]
+        names = [k.split("|")[1] for k in _HURT if k.startswith(_MOVES) and k.endswith("|" + who)]
+    return [name for name in names if health(f"{_MOVES}{name}|{who}", now, MOVES_FULL_S) < 1.0]
 
 
-def restore_with(key: str, item_id: str, now: float | None = None) -> bool:
+def restore_with(key: str, who: str, item_id: str, now: float | None = None) -> bool:
     """Uses one energy item: every move is back at its full count. False: not one, none left, or nothing to restore."""
     row = item(item_id)
-    names = tired(key, now)
+    names = tired(who, now)
     if row is None or row["kind"] != "energy" or not names or not take(key, item_id):
         return False
     for name in names:
-        set_health(f"{_MOVES}{name}|{key}", 1.0, now)
+        set_health(f"{_MOVES}{name}|{who}", 1.0, now)
     return True
+
+
+def cures(item_id: str, name: str) -> bool:
+    """Whether this item cures this effect (an item with no list cures any)."""
+    row = item(item_id)
+    return bool(row and row["kind"] == "cure" and name and (not row["cures"] or name in row["cures"]))
+
+
+def cure_with(key: str, who: str, item_id: str) -> str:
+    """Uses one cure item on this critter: the effect it took away, or "" (wrong item, none left, or no effect)."""
+    name = effect(who)
+    if not cures(item_id, name) or not take(key, item_id):
+        return ""
+    set_effect(who, "")
+    return name

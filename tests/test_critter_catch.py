@@ -1205,7 +1205,8 @@ def test_the_wild_critter_hits_back_and_a_knocked_out_partner_sits_out_that_visi
     visit = cc.spawn(s, 0.0, strong, rng=Rolls())
     from sprigcast import critter_items
 
-    critter_items.set_health("twitch:2", 0.21)  # (hurt from before, whatever the shared numbers are: it's kept now)
+    hurt = critter_items.of("twitch:2", *cc.partners.PARTNERS.partner("twitch:2")[:2])
+    critter_items.set_health(hurt, 0.21)  # (hurt from before, whatever the shared numbers are: it's kept now)
     result, text = cc.send_partner(s, "twitch:2", "Pal", 1.0, rng=Dice(back=True))
     assert result == "helped" and "hit back with" in text and "sits out the rest of this visit" in text
     assert visit.out == {"twitch:2"} and text in said(cc)  # a knock-out is always said
@@ -1218,7 +1219,7 @@ def test_the_wild_critter_hits_back_and_a_knocked_out_partner_sits_out_that_visi
     cc.spawn(s, 500.0, cc.find("Seedlet"), rng=Rolls())
     assert cc.send_partner(s, "twitch:2", "Pal", 501.0, rng=Dice())[0] == "out"  # still hurt: it's kept now
     assert "too hurt to fight" in said(cc)[-1]
-    critter_items.set_health("twitch:2", 1.0)  # healed (with time, or an item)
+    critter_items.set_health(hurt, 1.0)  # healed (with time, or an item)
     assert cc.send_partner(s, "twitch:2", "Pal", 502.0, rng=Dice())[0] == "helped"  # back in
 
 
@@ -1673,7 +1674,8 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert cc.shop_command([], "Fern", "youtube:1", s) == (
         "Fern got 10 starter Baskets! Fern carries: 10 Basket. Type !baskets shop for prices.")
     assert cc.shop_command(["shop"], "Fern", "youtube:1", s) == (
-        "Shop: Basket 50, Honey Basket 150, Moon Basket 400, Dewberry 60, Sunpetal Tonic 150, Zestroot 90. Fern has "
+        "Shop: Basket 50, Honey Basket 150, Moon Basket 400, Dewberry 60, Sunpetal Tonic 150, Zestroot 90, Coolmint "
+        "Leaf 80, Warmstone 80, Snipvine Shears 80, Clearbell 80, Bravenut 80, Meadow Balm 200. Fern has "
         "420 points. "
         "Type !baskets buy honey 2.")
     assert cc.shop_command(["buy", "honey", "2"], "Fern", "youtube:1", s) == (
@@ -1685,29 +1687,42 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
 
     monkeypatch.setattr(critter_items, "_path", lambda: tmp_path / "health.json")
     critter_items.forget()
+    pup = critter_items.of("youtube:1", 4)  # health, moves and effects are kept per critter, for every game
+    assert pup != critter_items.of("youtube:1", 4, True) != critter_items.of("youtube:1", 5)
     assert cc.heal_command([], "Fern", "youtube:1") == "Fern, Cinderpup is at full health."
-    critter_items.set_health("youtube:1", 0.1, now=1000.0)
-    assert round(critter_items.health("youtube:1", now=1000.0 + critter_items.HEAL_FULL_S / 2), 2) == 0.6  # with time
-    critter_items.set_health("youtube:1", 0.1)
+    critter_items.set_health(pup, 0.1, now=1000.0)
+    assert round(critter_items.health(pup, now=1000.0 + critter_items.HEAL_FULL_S / 2), 2) == 0.6  # with time
+    critter_items.set_health(pup, 0.1)
     assert cc.heal_command([], "Fern", "youtube:1").startswith("Fern, you have no healing items (Cinderpup is at 10%")
     assert cc.shop_command(["buy", "dewberry"], "Fern", "youtube:1", s) == (
         "Fern bought 1 Dewberry for 60 points. In the bag: 10 Basket, 2 Honey Basket, 1 Dewberry.")
     assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Dewberry: it's at 60% health."
     assert critter_items.inventory("youtube:1") == {"jar": 10, "honey": 2}
-    critter_items.set_health("youtube:1", 1.0)
+    critter_items.set_health(pup, 1.0)
     # (user: "want move limit that needs an item as well to refresh also heals over time" .. "Each moves as a set
     # number depending on the move and how strong it is")
-    assert critter_items.uses_of({"power": 110}) == 3 and critter_items.uses_of({"power": 40}) == 12
+    assert critter_items.uses_of({"power": 110}) == 5 and critter_items.uses_of({"power": 40}) == 30
     assert critter_items.uses_of({"power": 110, "uses": 2}) == 2
     for _ in range(3):
-        assert critter_items.use_move("youtube:1", "Big Hit", 3, now=5000.0)
-    assert not critter_items.use_move("youtube:1", "Big Hit", 3, now=5000.0)
-    assert critter_items.moves_left("youtube:1", "Small Hit", 12, now=5000.0) == 12  # each move counts for itself
-    assert critter_items.moves_left("youtube:1", "Big Hit", 3, now=5000.0 + critter_items.MOVES_FULL_S * 2 / 3) == 2
-    critter_items.set_health("move|Big Hit|youtube:1", 0.0)
+        assert critter_items.use_move(pup, "Big Hit", 3, now=5000.0)
+    assert not critter_items.use_move(pup, "Big Hit", 3, now=5000.0)
+    assert critter_items.moves_left(pup, "Small Hit", 12, now=5000.0) == 12  # each move counts for itself
+    assert critter_items.moves_left(pup, "Big Hit", 3, now=5000.0 + critter_items.MOVES_FULL_S * 2 / 3) == 2
+    critter_items.set_health(f"move|Big Hit|{pup}", 0.0)
     critter_items.add("youtube:1", "zestroot", 1)
     assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Zestroot: every move is fresh again."
-    assert critter_items.moves_left("youtube:1", "Big Hit", 3) == 3
+    assert critter_items.moves_left(pup, "Big Hit", 3) == 3
+    # (user: "effect carries over to other areas") one effect per critter, kept for every game
+    critter_items.set_effect(pup, "Singed")
+    critter_items.forget()
+    assert critter_items.effect(pup) == "Singed" and critter_items.effect(critter_items.of("youtube:1", 5)) == ""
+    assert cc.heal_command(["warmstone"], "Fern", "youtube:1") == "Fern, a Warmstone won't help Cinderpup right now."
+    critter_items.add("youtube:1", "warmstone", 1)
+    assert not critter_items.cure_with("youtube:1", pup, "warmstone")  # the wrong remedy is kept
+    critter_items.add("youtube:1", "balm", 1)
+    assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Meadow Balm: it's no longer Singed."
+    assert critter_items.effect(pup) == "" and critter_items.inventory("youtube:1").get("warmstone") == 1
+    assert critter_items.take("youtube:1", "warmstone")
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
     assert cc.command("!catch honey", "Fern", "youtube:1", False, s, 1.0) in ("caught", "missed", "fled")
     assert cc.bag("youtube:1")[0] == {"jar": 10, "honey": 1, "moon": 0}  # the one thrown left the bag
