@@ -128,7 +128,7 @@ def test_add_puts_in_a_blank_leaf_and_double_click_picks_what_it_shows(tmp_path,
                         if n == label)
             w._add_blank(kind, label)
         added = {c.name: c for c in col.sources if c.settings.get("blank")}
-        assert set(added) == {"Window Capture", "Display Capture", "Capture Card", "Image", "Video File", "Web Pages"}
+        assert set(added) == {"Window Capture", "Display Capture", "Capture Card", "Image", "Video File", "Web Page"}
         assert all(any(i.source == c.id for i in col.scene("p").items) for c in added.values())  # leaves now
         assert added["Window Capture"].settings["title"] == "" and added["Capture Card"].settings["name"] == ""
         assert added["Capture Card"].kind == "camera" and added["Capture Card"].settings["only"] == "card"

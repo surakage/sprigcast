@@ -547,7 +547,8 @@ BLANK_KINDS = {
     "Window Capture": "window_capture",
 }
 # (0.6) Video Capture became Camera and Capture Card: a blank leaf saved by an older build still gets its name
-BLANK_NAMES = {**BLANK_KINDS, "Video Capture": "camera", "Phone Screen": "android_screen", "Browser": "browser"}
+BLANK_NAMES = {**BLANK_KINDS, "Video Capture": "camera", "Phone Screen": "android_screen", "Browser": "browser",
+               "Web Page": "browser"}
 def kind_here(kind: str) -> bool:
     """Whether + Add offers this kind on this system (user 2026-11-29: only what works here is shown)."""
     if kind in ("display_capture", "window_capture"):
@@ -4935,7 +4936,7 @@ class MainWindow(QMainWindow):
 
         tools.heading(tt("Set Up"))
         one(("sprig", None), tt("Get Started"), self._get_started_from_menu)
-        doctor = one(("health", "green"), tt("Stream Doctor"), self._open_doctor)
+        doctor = one(("health", "green"), tt("Garden Check"), self._open_doctor)  # (Lichen b4) the window it opens is Garden Check, which holds Stream Doctor's findings
         doctor.setShortcut(QKeySequence("Ctrl+Shift+D"))
 
         tools.heading(words(tt("Chat & Viewers")))
@@ -9702,6 +9703,8 @@ class MainWindow(QMainWindow):
     def _add_blank(self, kind: str, label: str) -> None:
         """+ Add: the leaf goes in at once, named after the entry; double-click it to pick its screen, window,
         camera, device or file (user, 2026-11-20). Sounds go in Sound, ready to use with Windows' default."""
+        if kind == "browser" and label == "Web Pages":
+            label = "Web Page"  # (Lichen b4) one leaf is one page: the entry's group name is plural, the leaf isn't
         label = tr(label)  # the new leaf's name in the language picked (build 30: "Display Capture" in French)
         if kind == "audio_input" or kind == "audio_output":
             has_default = any(c.kind == kind and str(c.settings.get("device", "default")) == "default"
@@ -14957,10 +14960,23 @@ class MainWindow(QMainWindow):
         # Python's lock handed back quickly while it's made and shown, as modal() does for the other pop-ups: this
         # one opens with open(), and went without (Garden check 76 ms, Last stream 57 ms on the PC, 2026-11-18).
         theme.ui_burst()
+        was = getattr(self, "_garden_pop", None)
+        try:
+            if was is not None and was.isVisible():
+                was.raise_()
+                was.activateWindow()
+                return was
+        except RuntimeError:  # (closed: Qt already deleted it)
+            pass
         pop = garden_check_popup(self._garden_snapshot, self._health_records(), self, self._open_logs,
                                  "health" if tab == "health" else "now", make_lighter=self._make_encoding_lighter,
                                  copies=self._shareable_copies, share=self._share_copy, gather=self._checkup)
-        pop.open()
+        # (Lichen b4) not modal: it only shows how things are, so the main window's x (and the rest of the app)
+        # keeps working while it is open, and closing the main window closes it too
+        pop.setWindowModality(Qt.WindowModality.NonModal)
+        pop.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self._garden_pop = pop
+        pop.show()
         return pop
 
     def _shareable_copies(self) -> list[tuple[str, str, str]]:
@@ -15224,6 +15240,10 @@ class MainWindow(QMainWindow):
                 sources = [s for s in self.collection.sources if s.kind == kind]
                 ok = any(now - heard.get(s.id, -1e9) < MIC_QUIET_S for s in sources)
             if sources:
+                if kind == "audio_input" and ok and quiet:
+                    # (Lichen b4) one mic heard but another heard nothing: not under All Good, said as a quiet note
+                    checks.append((label, None, ok_tip))
+                    continue
                 if not ok and all(s.settings.get("muted") for s in sources):
                     # Muted by the streamer on purpose: said as it is, never a bump (user 2026-12-03, "A few bumps"
                     # on a recording going fine).
