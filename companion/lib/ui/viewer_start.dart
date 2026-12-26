@@ -231,25 +231,37 @@ class _ViewerSignInState extends State<ViewerSignIn> {
                         textAlign: TextAlign.center,
                         style: quietWords(15).copyWith(color: Canopy.warn),
                       ),
-                    Group(
-                      label: t('Sign In With'),
-                      keep: true,
-                      child: ListCard(
-                        children: [
-                          for (final (id, name) in viewerPlaces)
-                            KitRow(
-                              key: Key('watch-$id'),
-                              leading: PlaceLogo(id, size: tight ? 32 : 38),
-                              title: name,
-                              trailing: SmallButton(
-                                key: Key('watchSignIn-$id'),
-                                label: _going == id ? t('Cancel') : t('Sign In'),
-                                job: _going == id ? null : Canopy.save,
-                                onTap: _going == null || _going == id ? () => _tap(id) : null,
-                              ),
-                            ),
-                        ],
-                      ),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Group(
+                          label: t('Sign In With'),
+                          keep: true,
+                          child: ListCard(
+                            children: [
+                              for (final (id, name) in viewerPlaces)
+                                KitRow(
+                                  key: Key('watch-$id'),
+                                  leading: PlaceLogo(id, size: tight ? 32 : 38),
+                                  title: name,
+                                  trailing: SmallButton(
+                                    key: Key('watchSignIn-$id'),
+                                    label: _going == id ? t('Cancel') : t('Sign In'),
+                                    job: _going == id ? null : Canopy.save,
+                                    onTap: _going == null || _going == id ? () => _tap(id) : null,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        SizedBox(height: tight ? 6 : 10),
+                        SmallButton(
+                          key: const Key('watchDemo'),
+                          label: t('Try A Demo'),
+                          icon: Icons.play_circle_outline_rounded,
+                          onTap: _going == null ? widget.viewer.startDemo : null,
+                        ),
+                      ],
                     ),
                   ],
                 ),

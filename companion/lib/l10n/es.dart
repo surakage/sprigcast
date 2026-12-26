@@ -28,6 +28,7 @@ const es = <String, String>{
   'A New Look': 'Un aspecto nuevo',
   'A Quick Check': 'Una revisión rápida',
   'A chat line': 'Un mensaje del chat',
+  'A demo with pretend critters': 'Una demo con critters de prueba',
   'A plain woven Basket.': 'Una Cesta sencilla de mimbre.',
   'A simpler app: one thing per screen, big buttons, and your settings all in Me.':
       'Una app más sencilla: una cosa por pantalla, botones grandes y tus ajustes en Yo.',
@@ -274,6 +275,7 @@ const es = <String, String>{
   'Delete Page': 'Borrar página',
   'Delete {0}?': '¿Borrar {0}?',
   'Deleted': 'Borrado',
+  'Demo Viewer': 'Espectador de demo',
   'Description': 'Descripción',
   'Description, who can watch and more': 'Descripción, quién puede verlo y más',
   'Dewberry': 'Baya de rocío',
@@ -1383,6 +1385,7 @@ const es = <String, String>{
   'Total {0} points. {1} left after.': 'Total: {0} puntos. Te quedarán {1}.',
   'Track Unfollows': 'Seguir unfollows',
   'Travel & Events': 'Viajes y eventos',
+  'Try A Demo': 'Probar la demo',
   'Try Again': 'Intentar de nuevo',
   'Try another network, like home Wi-Fi instead of work or school.':
       'Prueba otra red, como el Wi-Fi de casa en vez del del trabajo o la escuela.',
