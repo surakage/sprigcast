@@ -352,7 +352,8 @@ function fishGrade(row, cm) {
 }
 
 function drawFish(view) {
-  drawBoosts(view, "pond_cast", (state.snapshot.pond || {}).boosts);
+  // (only the cast here: bait and the Bits for the whole pond have their own page under Shop)
+  drawBoosts(view, "pond_cast", ((state.snapshot.pond || {}).boosts || []).filter((row) => Number.isInteger(row[3])));
   if (!state.linked) return view.append(shareButton("Share your Twitch ID to see the fish you caught."));
   loadFish();
   if (!state.fish) return view.append(el("p", { class: "quiet" }, "Opening your Dex…"));
@@ -1933,7 +1934,7 @@ function drawBloom(view) {
 // A game's boosts (user 2026-12-24, Bits in applicable places): a named thing that happens now, for Bits. Twitch's
 // rules: never a bet, a prize draw or better odds. One SprigCast couldn't play is saved for the viewer (their Pouch,
 // "boost:<game>:<id>") and used from here with no more Bits.
-function drawBoosts(view, part, boosts) {
+function drawBoosts(view, part, boosts, title = "") {
   // A row is [id, label, Bits] or, for one the game sells for the streamer's points, [id, label, 0, points]
   // (user 2026-12-26: "cast uses points and cast on the extension uses points")
   const rows = (boosts || []).map(([id, label, bits, points]) => {
@@ -1952,7 +1953,54 @@ function drawBoosts(view, part, boosts) {
                            onclick: () => buy(sku, body) }, el("b", { class: "bits" }, Number(bitsFor(sku)).toLocaleString())));
   }).filter(Boolean);
   const anyBits = (boosts || []).some(([id, , bits, points]) => !(Number.isInteger(points) && points >= 0) && bitsFor(`boost-${bits}`));
-  if (rows.length) view.append(section(anyBits ? "Use Bits" : "Right Now", el("ul", { class: "menu boosts" }, rows)));
+  if (rows.length) view.append(section(title || (anyBits ? "Use Bits" : "Right Now"), el("ul", { class: "menu boosts" }, rows)));
+  return rows.length;
+}
+
+// Pond Cast under Shop (user 2026-12-26: "add bait to the shop to buy for fishing"): the cast, the bait shop for
+// points, and the Bits that change the pond for everyone, in groups by what they do.
+const POND_GROUPS = [["", "For The Whole Pond"], ["weather_", "Weather"], ["move_", "Move The Pond"], ["prank_", "Pranks"]];
+
+function loadBait() {
+  if (state.baitNames || state.baitAsked) return;
+  state.baitAsked = true;
+  fetch("bait.json").then((r) => r.json()).then((names) => { state.baitNames = names || {}; draw(); })
+    .catch(() => { state.baitNames = {}; draw(); });
+}
+
+function drawPond(view) {
+  const pond = state.snapshot.pond || {};
+  const boosts = pond.boosts || [];
+  const bait = (Array.isArray(pond.bait) ? pond.bait : []).filter((row) => /^[a-z0-9_]{1,16}$/.test(row[0]) && row[1] > 0);
+  const forBits = boosts.filter((row) => !Number.isInteger(row[3]) && (bitsFor(`boost-${row[2]}`) || pouchOf(`boost:pond_cast:${row[0]}`)));
+  // (two short pages instead of one long list: your own fishing, and what Bits do to the pond for everyone)
+  const both = bait.length && state.linked && forBits.length;
+  if (!both) state.pondView = forBits.length && !(bait.length && state.linked) ? "all" : "";
+  if (both) {
+    view.append(el("nav", { class: "throw-kinds", role: "tablist", "aria-label": "Pond Cast" }, [["", "Your Fishing"], ["all", "The Whole Pond"]].map(([id, title]) =>
+      el("button", { type: "button", role: "tab", "aria-selected": id === (state.pondView || "") ? "true" : "false",
+                     onclick: () => { state.pondView = id; $("view").scrollTop = 0; draw(); } }, title))));
+  }
+  if (!state.pondView) drawBoosts(view, "pond_cast", boosts.filter((row) => Number.isInteger(row[3])));
+  if (!state.pondView && bait.length && state.linked) {
+    loadBait();
+    const names = state.baitNames || {};
+    const unit = pointsUnit();
+    view.append(section("Bait", el("p", { class: "quiet small" }, "Bait on your hook changes what bites. A cast uses one."),
+      el("ul", { class: "menu boosts bait" }, bait.map(([id, cost]) => {
+        const [name, says] = names[id] || [`${id[0].toUpperCase()}${id.slice(1)}`, ""];
+        const have = pouchOf(`bait-${id}`);
+        return el("li", {}, el("span", {}, el("b", {}, name), el("i", { class: "throw-count" }, `×${have.toLocaleString()}`),
+            says ? el("small", { class: "quiet" }, `${says[0].toUpperCase()}${says.slice(1)}`) : ""),
+          el("button", { type: "button", class: "primary small gold", "aria-label": `Get one ${name} for ${Number(cost).toLocaleString()} ${unit}`,
+                         onclick: () => act({ kind: "bait", id, n: 1 }, `Getting a ${name}…`) },
+            el("b", { class: "mark" }, Number(cost).toLocaleString())));
+      }))));
+  }
+  if (!state.pondView) return;
+  const groupOf = (id) => (POND_GROUPS.find(([prefix]) => prefix && id.startsWith(prefix)) || POND_GROUPS[0])[0];
+  view.append(el("p", { class: "quiet small throw-about" }, "These use Bits and change the pond for everyone watching."));
+  for (const [prefix, title] of POND_GROUPS) drawBoosts(view, "pond_cast", forBits.filter(([id]) => groupOf(id) === prefix), title);
 }
 
 // Subscribers get part of the points they use here back (SprigCast asks Twitch who is subscribed; what Twitch
@@ -2275,6 +2323,7 @@ const GLYPHS = {
   walker: '<path d="M4 8h13l-3-3M20 16H7l3 3"/>',
   dex: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/>',
   fish: '<path d="M3 12c3-5 9-6 13-3l4-3v12l-4-3c-4 3-10 2-13-3zM8 11h.01"/>',
+  pond: '<path d="M3 12c3-5 9-6 13-3l4-3v12l-4-3c-4 3-10 2-13-3zM8 11h.01"/>',
   pouch: '<path d="M8 4h8l-2 4c4 2 5 6 5 8a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4c0-2 1-6 5-8z"/>',
   stream: '<circle cx="12" cy="12" r="2"/><path d="M7.800 7.800a6 6 0 0 0 0 8.400M16.200 7.800a6 6 0 0 1 0 8.400M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/>',
   commands: '<path d="M5 6l5 6-5 6M12 18h7"/>',
@@ -2288,7 +2337,7 @@ const GLYPHS = {
 const HUES = { home: "#4fd88f", play: "#f0477f", shop: "#f2c14e", me: "#6fb7e8",
                fight: "#c48cf0", catch: "#6fb7e8", bloom: "#f2c14e", bingo: "#4fd88f", draw: "#d8a985", wheel: "#6fb7e8",
                quiz: "#c48cf0", throw: "#d8a985", bag: "#6fb7e8", punish: "#f0477f", requests: "#6fb7e8", memes: "#f2c14e",
-               walker: "#4fd88f", dex: "#6fb7e8", fish: "#9fd2f5", pouch: "#f2c14e", stream: "#f0477f", commands: "#c9d3ce",
+               walker: "#4fd88f", dex: "#6fb7e8", fish: "#9fd2f5", pond: "#9fd2f5", pouch: "#f2c14e", stream: "#f0477f", commands: "#c9d3ce",
                boards: "#f2c14e", quotes: "#c48cf0", level: "#f2c14e", next: "#c9d3ce" };
 
 function glyph(name, cls = "glyph") {
@@ -2323,6 +2372,9 @@ function rowsOf(nav) {
     }
     const baskets = snap.shop || (snap.catch || {}).shop;  // (while a critter is out the shop rides with it)
     if (baskets && baskets.open && baskets.prices) rows.splice(Math.min(1, rows.length), 0, ["bag", "Baskets", "Stock up for the next critter", false]);
+    if (on.has("pond_cast") && snap.pond && ((snap.pond.bait || []).length || (snap.pond.boosts || []).length > 1)) {
+      rows.push(["pond", "Pond Cast", "Bait, and things for the whole pond", false]);
+    }
     if (on.has("punishments") && snap.punish) {
       const owed = ((snap.punish || {}).owed || []).length;
       rows.push(["punish", "Punish The Streamer", owed ? `${owed} owed right now` : "Exercises and screen effects", !!(snap.punish || {}).now]);
@@ -2413,13 +2465,13 @@ function drawPage(view) {
     if (!state.linked) view.append(shareButton("Share your Twitch ID to play along."));
     state.play = page;
     ({ fight: drawFight, catch: drawCatch, bloom: drawBloom, bingo: drawBingo, draw: drawDoodle, wheel: drawWheel, quiz: drawQuiz })[page](view);
-  } else if (["throw", "requests", "memes", "bag"].includes(page)) {
+  } else if (["throw", "requests", "memes", "bag", "pond"].includes(page)) {
     awayLine(view);
     // (the subscribers' line is said once, on the Shop list: on every page under it, it only crowded the top)
     if (!state.linked) view.append(shareButton(`Share your Twitch ID to spend your ${pointsUnit()}.`));
     state.spend = page;
     if (page === "bag") drawShop(view, state.snapshot.shop || (state.snapshot.catch || {}).shop, !!state.snapshot.catch, false, true);
-    else ({ throw: drawThrow, requests: drawRequests, memes: drawMemes })[page](view);
+    else ({ throw: drawThrow, requests: drawRequests, memes: drawMemes, pond: drawPond })[page](view);
   } else ({ quotes: drawQuotes, dex: drawDex, fish: drawFish, walker: drawWalker, punish: drawPunish, stream: drawStream,
             commands: drawCommands, boards: drawBoards })[page](view);
 }

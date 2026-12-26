@@ -786,3 +786,8 @@ ul.throw-grid.bag .throw-cell { padding-top: 20px; }
 .throw-cell img.none { opacity: 0.45; }
 #view:has(> .throw-dock:not(.inline)) { display: flex; flex-direction: column; }
 #view:has(> .throw-dock:not(.inline)) > * { flex: none; }
+
+/* Pond Cast's bait shop: a name, how many you have, what it does, and the price as the one button */
+.boosts.bait li > span { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 6px; row-gap: 1px; min-width: 0; }
+.boosts.bait .throw-count { position: static; justify-self: start; }
+.boosts.bait small { grid-column: 1 / -1; }
