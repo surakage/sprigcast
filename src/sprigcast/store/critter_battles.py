@@ -18,8 +18,9 @@ once, and a status effect (Singed, Chilled...) carries on into Chat Walkers figh
 lead earns experience and the viewer earns Win Points (Chat Bot points, for the shop); the losing side gains nothing.
 Bits never change a result.
 
-The place behind it is a plain sky and meadow (user 2026-12-26 "use the basic background"). The battle opens out
-of a swirl and closes back into one.
+The place behind it is a plain sky and meadow (user 2026-12-26 "use the basic background") whose colours follow
+your computer's clock: spring, summer, fall or winter, and dawn, day, dusk or night. The battle opens out of a swirl
+and closes back into one.
 
 Light: everything is a kept picture the engine moves (no picture painted in Python while it plays); the place, the
 plates and the words are made once and only made again when they change. With no battle on it draws nothing.
@@ -141,28 +142,77 @@ def _painter(img):
     return p
 
 
-def _backdrop() -> tuple[str, Any]:
-    """The place: a plain sky and meadow (user 2026-12-26 "use the basic background"), painted once and kept."""
-    return "battle-back", _kept(("back",), _plain_back)
+# (user 2026-12-26: "use the basic but still have it change from night to day, spring summer fall and winter",
+# "just basic") the same plain sky, hills and meadow; only its colours follow this computer's clock.
+# Sky top, sky low, sun or moon, stars
+SKIES = {"dawn": ("#9aa6d6", "#f6d2b4", "#ffe3a8", False), "day": ("#bfe3ea", "#e6f1d2", "#fff6d8", False),
+         "dusk": ("#7a77b0", "#f2b08e", "#ffb36b", False), "night": ("#1c2547", "#3a4677", "#eef0ff", True)}
+# Hills, meadow, ground low (at day; dawn, dusk and night darken them)
+LANDS = {"spring": ("#b8e2a8", "#aedc8a", "#7cbb6a"), "summer": ("#7fb87c", "#84bf6c", "#55924f"),
+         "fall": ("#d2b27a", "#c9b46e", "#9c8a4e"), "winter": ("#dfe8ef", "#eef3f7", "#c9d6e1")}
+SHADE = {"dawn": 0.9, "day": 1.0, "dusk": 0.78, "night": 0.45}
 
 
-def _plain_back():
+def look_now(now=None) -> tuple[str, str]:
+    """(season, time of day) by this computer's clock: winter Dec-Feb, spring Mar-May, summer Jun-Aug, fall Sep-Nov;
+    dawn 5-8, day 8-17, dusk 17-20, night 20-5."""
+    import datetime
+
+    now = now or datetime.datetime.now()  # noqa: DTZ005 (the streamer's own clock, on purpose)
+    season = ("winter", "spring", "summer", "fall")[now.month % 12 // 3]
+    hour = now.hour
+    time_of_day = "dawn" if 5 <= hour < 8 else "day" if hour < 17 and hour >= 8 else "dusk" if 17 <= hour < 20 else "night"
+    return season, time_of_day
+
+
+def _backdrop(look: tuple[str, str] | None = None) -> tuple[str, Any]:
+    """The place, painted once a look and kept: its key changes only with the season or the time of day."""
+    season, when = look or look_now()
+    return f"battle-back:{season}:{when}", _kept(("back", season, when), lambda: _plain_back(season, when))
+
+
+def _shaded(colour: str, k: float, alpha: int = 255):
+    from PySide6.QtGui import QColor
+
+    c = QColor(colour)
+    blue = 1.0 if k >= 1 else 1.0 + (1 - k) * 0.35  # (a night meadow goes blue, not grey)
+    return QColor(int(c.red() * k), int(c.green() * k), min(255, int(c.blue() * k * blue)), alpha)
+
+
+def _plain_back(season: str = "summer", when: str = "day"):
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QLinearGradient
 
+    top, low, light, stars = SKIES.get(when, SKIES["day"])
+    hills, meadow, ground = LANDS.get(season, LANDS["summer"])
+    k = SHADE.get(when, 1.0)
     img = _image(W, H)
     p = _painter(img)
-    g = QLinearGradient(0, 0, 0, H)
-    for at, c in ((0, "#bfe3ea"), (0.57, "#e6f1d2"), (0.58, "#9ccf86"), (1, "#6fae6b")):
-        g.setColorAt(at, QColor(c))
-    p.fillRect(0, 0, W, H, g)
+    g = QLinearGradient(0, 0, 0, 262)
+    g.setColorAt(0, QColor(top))
+    g.setColorAt(1, QColor(low))
+    p.fillRect(QRectF(0, 0, W, 262), g)
     p.setPen(Qt.PenStyle.NoPen)
+    if stars:
+        rnd = random.Random(7)
+        for _ in range(60):
+            p.setBrush(QColor(255, 255, 255, rnd.randint(90, 220)))
+            p.drawEllipse(QPointF(rnd.uniform(0, W), rnd.uniform(0, 220)), 1.3, 1.3)
+    sky_y = {"dawn": 205, "day": 70, "dusk": 200, "night": 70}.get(when, 70)
+    p.setBrush(QColor(light))
+    p.drawEllipse(QPointF(W * 0.5, sky_y), 26, 26)
+    if when == "night":  # (a moon: a bite out of it in the sky's colour)
+        p.setBrush(QColor(top))
+        p.drawEllipse(QPointF(W * 0.5 + 11, sky_y - 7), 22, 22)
     for cx, cy, r in ((150, 262, 120), (430, 268, 170), (760, 258, 150)):
-        p.setBrush(QColor(140, 196, 150, 150))
+        p.setBrush(_shaded(hills, k, 170))
         p.drawEllipse(QPointF(cx, cy + 60), r, 70)
-    p.fillRect(QRectF(0, 262, W, H), QColor("#93c97f"))
+    g = QLinearGradient(0, 262, 0, H)
+    g.setColorAt(0, _shaded(meadow, k))
+    g.setColorAt(1, _shaded(ground, k))
+    p.fillRect(QRectF(0, 262, W, H - 262), g)
     for share in STANDS:
-        p.setBrush(QColor(60, 110, 70, 90))
+        p.setBrush(QColor(30, 50, 40, 70))
         p.drawEllipse(QPointF(W * share, H * GROUND + 2), 92, 20)
     p.end()
     return img
