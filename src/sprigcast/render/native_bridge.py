@@ -519,7 +519,7 @@ class NativeCanvases:
         small packed copy and lets go of the rest, the card's picture after REST_AFTER_S. Before, every plugin that
         had been on screen kept about two whole pictures of memory until SprigCast closed (Hemlock, 2026-12-25:
         about 180 MB with 47 plugins)."""
-        if self.failed or source_id in self._media or source_id not in self._last_upload:
+        if self.failed or source_id in self._media or not (source_id in self._last_upload or source_id in self._arts):
             return
         self._resting.add(source_id)
         self._guard("rest", self.engine.rest, source_id, REST_AFTER_S)

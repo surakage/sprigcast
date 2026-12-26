@@ -14,7 +14,7 @@ from PIL import Image
 
 from sprigcast import sprigcore
 from sprigcast.core.filters import VideoEffects
-from sprigcast.core.scene import Scene, SceneItem
+from sprigcast.core.scene import Scene, SceneItem, Transition
 from sprigcast.render import native_snapshot
 from tests import native_cases as nc
 
@@ -419,6 +419,67 @@ def test_a_resting_picture_leaves_the_card_and_comes_back_the_same(keep):
         turned = eng.read_bgra(0)
         assert turned != want and any(turned)
         assert eng.stats()["rebuilds"] == 0
+
+
+@needs_engine
+def test_a_sprig_nothing_shows_gives_back_its_picture_and_comes_back_the_same(monkeypatch):
+    """24 sprigs' pictures, 8 MB each, stayed on the PC's card long after their bloom left (0.7 test build 4). One
+    on the canvas, or inside one that is, stays; the others go after a while and are drawn again when shown."""
+    monkeypatch.setenv("SPRIGCAST_SPRIGS_KEPT_S", "1")
+    art = np.full((90, 160, 4), (200, 60, 40, 255), np.uint8)
+    items = [SceneItem(source="a", x=20, y=30, align="top_left"), SceneItem(source="a", x=300, y=200, align="top_left")]
+    sprig = Scene(id="s", name="s", canvas="h", items=items)
+    shows = Scene(id="b", name="b", canvas="h", items=[SceneItem(source="p", x=40, y=20, scale=0.5, align="top_left")])
+    other = Scene(id="o", name="o", canvas="h", items=[SceneItem(source="a", align="top_left")])
+    draws = [native_snapshot.SceneDraw(k.id, k, (640, 360)) for k in (sprig, shows, other)]
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        def note_until(words, seconds):
+            deadline = time.monotonic() + seconds
+            while words not in (note := eng.memory_note()) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert words in note, note
+
+        eng.upload("a", art, keep=True)
+        native_snapshot.hand_over(eng, native_snapshot.build(draws, {}, {("p", "b"): "s"}), native_snapshot.Resources())
+        eng.set_canvas(0, 640, 360)
+        eng.show(0, "b")
+        want = eng.read_bgra(0)
+        assert any(want)
+        note_until("sprigs 1 MB", 5)
+        until = time.monotonic() + 2.5
+        while time.monotonic() < until:  # drawn on the canvas: it stays, though nothing in it changes
+            assert eng.read_bgra(0) == want
+            time.sleep(0.1)
+        assert "sprigs 1 MB" in eng.memory_note()
+        eng.show(0, "o")
+        assert eng.read_bgra(0) != want
+        note_until("sprigs 0 MB", 25)  # Windows looks every 10 s
+        eng.show(0, "b")
+        assert eng.read_bgra(0) == want
+        assert eng.stats()["rebuilds"] == 0
+
+
+@needs_engine
+def test_a_resting_list_lets_go_of_its_drawing_and_comes_back_the_same():
+    """A plugin drawn from a list (core/drawn.py): its drawing goes, the pictures in it stay."""
+    art = np.full((40, 60, 4), (200, 60, 40, 255), np.uint8)
+    scene = Scene(id="b", name="b", canvas="h", items=[SceneItem(source="a", align="top_left")])
+    built = native_snapshot.build([native_snapshot.SceneDraw("b", scene, (640, 360))], {})
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.upload("a/art", art, keep=True)
+        eng.draws("a", 640, 360, [("a/art", 100, 50, 60, 40, 0, (0, 0, 0, 0), 1.0, 60, 40)])
+        eng.set_snapshot(built.struct)
+        eng.set_canvas(0, 640, 360)
+        eng.show(0, "b")
+        want = eng.read_bgra(0)
+        assert any(want) and "drawn lists 1 MB" in eng.memory_note()
+        eng.rest("a", 0)
+        deadline = time.monotonic() + 10
+        while "drawn lists 0 MB" not in (note := eng.memory_note()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert "drawn lists 0 MB" in note and "1 sources " in note, note
+        eng.shown_again("a")
+        assert eng.read_bgra(0) == want
 
 
 @needs_engine
@@ -1030,3 +1091,22 @@ def test_what_a_full_canvas_camera_hides_isnt_drawn_and_the_picture_is_the_same(
         with_under = nc.draw_native(device, nc.Case(f"shows_{name}", uploads, [nc.bloom([bg, frame, item, chat])], fx))
         alone = nc.draw_native(device, nc.Case(f"alone_{name}", uploads, [nc.bloom([item, chat])], fx))
         assert nc.compare(with_under, alone)["mean"] > 0.5, name  # the background shows through
+
+
+@needs_drawing
+def test_a_transition_after_a_long_quiet_spell_looks_the_same(device):
+    """Its two pictures are let go 30 s after the last one (33 MB on two 1080p canvases) and made again."""
+    device.upload("a", nc.picture(32, 32))
+    device.upload("b", nc.picture(32, 32)[::-1].copy())
+    draws = [native_snapshot.SceneDraw(k, Scene(id=k, name=k, canvas="h", items=[SceneItem(source=k)]), (32, 32))
+             for k in ("a", "b")]
+    built = native_snapshot.build(draws, {})
+    device.set_snapshot(built.struct)
+    spec = sprigcore.transition_spec(Transition(kind="fade", duration_ms=1000))
+    with sprigcore.Canvas(device, 32, 32) as canvas:
+        canvas.render_transition("a", "b", spec, 0.5, 1.0)
+        want = canvas.read_bgra()
+        for at in (2.0, 40.0, 41.0):
+            canvas.render("b", at)
+        canvas.render_transition("a", "b", spec, 0.5, 42.0)
+        assert canvas.read_bgra() == want

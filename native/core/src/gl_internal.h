@@ -173,6 +173,8 @@ struct Compositor {
     std::unordered_map<uint64_t, uint64_t> changed_at;
     uint64_t all_changed_at = 0;
     std::unordered_map<uint64_t, uint64_t> part_frame;  // the engine frame each sprig's picture was drawn in
+    std::unordered_map<uint64_t, double> part_used;     // when each was last shown (steady clock; parts_rest)
+    double unused_checked = 0;                          // when let_go_unused last looked
     std::map<std::pair<uint64_t, uint64_t>, sc::face::LeafSpot> face_leaf;  // (camera, live bloom) -> its leaf
     std::shared_ptr<FaceArt> face_art;                   // gl_face_draw.h, once something is drawn on a face
     GLuint shade_sampler = 0;                            // past a picture's edge is see-through (shaders read it)
@@ -212,7 +214,8 @@ struct sc_canvas {
     sc_device *device = nullptr;
     int width = 0, height = 0;
     sc::gl::Target target;
-    sc::gl::Target outgoing, incoming;  // a transition's two blooms, made on its first frame
+    sc::gl::Target outgoing, incoming;  // a transition's two blooms, made on its first frame, let go after a while
+    double transition_used = 0;
     sc::gl::Target y_plane, uv_plane;   // sc_canvas_read_nv12's planes, at the last size asked for
     sc::CanvasDrawn drawn;                 // what its picture was last drawn from (redraw.h)
     std::vector<sc::MoveDraw> move_draws;  // a Move's pieces this frame (kept: no allocation each frame)
@@ -223,6 +226,10 @@ namespace sc::gl {
 // The canvas as an encoder's NV12 planes: y (R8, width x height) and uv (RG8, half each way), made or resized here,
 // scaled the way scale_mode says (SC_SCALE_*). The context must be current. (gl_transition.cpp)
 int draw_nv12(sc_canvas &canvas, Target &y, Target &uv, int width, int height, int scale_mode);
+
+// Pictures through a shader and sprigs' pictures that nothing has shown for a while go (compositor.cpp trim_staging).
+// Looks once a second, also while no canvas is drawn; the frame thread, with the context current.
+void let_go_unused(sc_device &dev);
 
 // Draws snapshot scene `scene` (sprigs first) into a framebuffer. The context must be current. `last`: internal.h.
 int render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene, double time,

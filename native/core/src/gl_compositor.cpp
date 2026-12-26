@@ -45,6 +45,8 @@ void main() {
 }
 )GLSL";
 
+constexpr double SHADED_KEPT_S = 30.0;  // a picture through an item's shader (two whole ones) no item shows stays this long
+
 double seconds_steady() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
@@ -1063,6 +1065,7 @@ struct Renderer {
             if (kept != comp.parts.end() && when != comp.part_frame.end() && kept->second.width() == part.width &&
                 kept->second.height() == part.height &&
                 sc::part_still(snap, id, comp.changed_at, comp.all_changed_at, when->second, comp.frame)) {
+                comp.part_used[id] = seconds_steady();
                 done.insert(id);
                 return SC_OK;
             }
@@ -1081,6 +1084,7 @@ struct Renderer {
         draw_scene(part, t.fbo, t.width(), t.height());
         face_parent = face_was;
         if (comp.frame) comp.part_frame[id] = comp.frame;
+        comp.part_used[id] = seconds_steady();
         done.insert(id);
         return SC_OK;
     }
@@ -1223,6 +1227,15 @@ sc_device::~sc_device() {
     if (current.ok()) {  // everything on the card goes with its context; the context then goes too
         comp = sc::gl::Compositor();
     }
+}
+
+void sc::gl::let_go_unused(sc_device &dev) {
+    const double now = seconds_steady();
+    if (now - dev.comp.unused_checked < 1.0) return;
+    dev.comp.unused_checked = now;
+    for (auto it = dev.comp.shaded.begin(); it != dev.comp.shaded.end();)
+        it = now - it->second.used >= SHADED_KEPT_S ? dev.comp.shaded.erase(it) : std::next(it);
+    sc::parts_rest(dev.comp, now, sc::parts_kept_s(std::getenv("SPRIGCAST_SPRIGS_KEPT_S")));
 }
 
 int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene_id, double time,
@@ -1734,6 +1747,10 @@ SC_API int sc_snapshot_set(sc_device *device, const sc_snapshot *snapshot) {
 
 SC_API int sc_canvas_render(sc_canvas *canvas, uint64_t scene_id, double time) {
     return device_call(canvas ? canvas->device : nullptr, "sc_canvas_render", [&]() -> int {
+        if (canvas->outgoing.fbo && time - canvas->transition_used > 30.0) {
+            canvas->outgoing.reset();  // no transition for a while: let go of its two pictures (as compositor.cpp)
+            canvas->incoming.reset();
+        }
         return render_scene(*canvas->device, canvas->target.fbo, canvas->width, canvas->height, scene_id, time,
                             &canvas->drawn);
     });

@@ -496,6 +496,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   live: m.live,
                   phone: !pcRuns(m),
                   bot: m.chatBot != null,
+                  critters: m.critters.here,
                   onTab: (i) => setState(() => tab = i),
                   onDone: () => setState(() {
                     _touring = false;

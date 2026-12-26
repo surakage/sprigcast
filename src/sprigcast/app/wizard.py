@@ -1018,6 +1018,10 @@ class OptimizeWizard(CardWindow):
                      "and it slows down as it heats up)")
         if p.extra.get("proven_kbps"):
             log.info("optimize: your last clean stream carried %s kbps", p.extra["proven_kbps"])
+        try:
+            optimize.save_last_check(p)  # (user 12-25, Petal) My Setup's This Computer bar says it
+        except Exception:  # noqa: BLE001  never in the way of the plan
+            log.debug("optimize: last check not kept", exc_info=True)
         self.upload_row.setVisible(self.profile.wants_stream)
         self.upload.blockSignals(True)
         self.upload.setValue((self.profile.upload_kbps or 0) / 1000)

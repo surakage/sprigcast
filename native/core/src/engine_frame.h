@@ -134,7 +134,8 @@ void take_videos(sc_engine &e, const std::vector<std::pair<uint64_t, std::shared
 }
 
 // Sources that have rested long enough for their picture to leave the card (sc_engine_source_rest); their copy waits in
-// e.rests. One with no copy (a photo doesn't pack) or drawn some other way keeps its picture. Under e.state.
+// e.rests. One drawn from a list lets go of the drawing, not of the pictures in it. One with no copy (a photo doesn't
+// pack) keeps its picture. Under e.state.
 std::vector<uint64_t> rested_long(sc_engine &e, int64_t now) {
     std::vector<uint64_t> out;
     for (auto found = e.rests.begin(); found != e.rests.end();) {
@@ -145,13 +146,17 @@ std::vector<uint64_t> rested_long(sc_engine &e, int64_t now) {
             continue;
         }
         const auto kept = e.kept_sources.find(id);
-        const bool other = e.uploads.count(id) || e.draws.count(id) || e.kept_draws.count(id) || e.medias.count(id) ||
-                           e.visuals.count(id) || e.shareds.count(id);
-        if (other || (kept == e.kept_sources.end() && !rest.pic.held())) {
+        const auto list = e.kept_draws.find(id);
+        const bool other = e.uploads.count(id) || e.draws.count(id) || e.medias.count(id) || e.visuals.count(id) ||
+                           e.shareds.count(id);
+        if (other || (list == e.kept_draws.end() && kept == e.kept_sources.end() && !rest.pic.held())) {
             found = e.rests.erase(found);
             continue;
         }
-        if (kept != e.kept_sources.end()) {
+        if (list != e.kept_draws.end()) {
+            rest.list = std::move(list->second);
+            e.kept_draws.erase(list);
+        } else if (kept != e.kept_sources.end()) {
             rest.pic = std::move(kept->second);
             e.kept_sources.erase(kept);
         }
