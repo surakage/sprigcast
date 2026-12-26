@@ -2663,7 +2663,7 @@ These come with a store plugin. While it isn't added, the action answers `plugin
 
 #### `acorns.clear`
 
-Wipe every splat off the stream.
+Wipe every splat and sticky mess off the stream.
 
 ```json
 {"id": "1", "do": "acorns.clear"}

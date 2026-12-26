@@ -2864,6 +2864,7 @@ class SceneCollection(BaseModel):
         The Overlay rides along as a placed sprig of its own (OVERLAY_SOURCE), so everything a sprig does goes on
         working: its layout per canvas, its Live states, its sources waking and sounding. A sprig laid out for
         another canvas's size is fitted whole and centered."""
+        self._place_everywhere()
         part = next((s for s in self.scenes if s.id == self.overlay and s.kind == "part" and s.shape_of is None),
                     None) if self.overlay else None
         if part is None or any(s.id == OVERLAY_SOURCE for s in self.sources):
@@ -2884,6 +2885,33 @@ class SceneCollection(BaseModel):
             self.sources.append(SourceConfig(id=OVERLAY_SOURCE, kind=PART_KIND, name="Overlay",
                                              settings={"scene": part.id}))
         return self
+
+    def _place_everywhere(self) -> None:
+        """(user 2026-12-26, Acorn Toss: "should be an overlay that can be used anytime") A plugin whose kind says
+        `everywhere = True` (with `own_sprig`, its size) is on stream whatever bloom is live: it is drawn on top of
+        every bloom that doesn't show it already, fitted whole and centered, only in the engine's copy (as the
+        Overlay, see with_overlay). Its own setting "every_bloom" False leaves it where the streamer put it."""
+        from sprigcast.core.source import source_class
+
+        sizes = {c.id: (c.width, c.height) for c in self.canvases}
+        for config in self.sources:
+            cls = source_class(config.kind) if config.kind != PART_KIND else None
+            size = getattr(cls, "own_sprig", None)
+            if not size or not getattr(cls, "everywhere", False) or config.settings.get("every_bloom", True) is False:
+                continue
+            homes = [self.main_part(s).id for s in self.scenes
+                     if s.kind == "part" and any(i.source == config.id for i in s.items)]
+            for scene in self.scenes:
+                if scene.kind != "show" or not scene.overlay or scene.canvas not in sizes:
+                    continue  # a bloom that leaves the Overlay out stays clean of this too (Root 2026-12-26)
+                if any(i.source == config.id for i in scene.items):
+                    continue  # (also: asked twice, placed once)
+                if any(self.contains(scene, home) for home in homes):
+                    continue
+                (cw, ch), (pw, ph) = sizes[scene.canvas], size
+                k = min(cw / pw, ch / ph)
+                scene.items.append(SceneItem(source=config.id, x=(cw - pw * k) / 2, y=(ch - ph * k) / 2, scale=k,
+                                             align="top_left", locked=True))
 
     def snapshot(self) -> "SceneCollection":
         """A full copy, independent of this one, made in pydantic's compiled code. model_copy(deep=True) walks
