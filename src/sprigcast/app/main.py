@@ -90,6 +90,18 @@ def load_collection(path: Path) -> SceneCollection:
                     backup.write_bytes(path.read_bytes())
                 collection.save(path)
                 logging.info("garden: on a vertical canvas, swapped for a vertical twin: %s", ", ".join(twins))
+            try:
+                grown = collection.fit_cards()
+            except Exception:  # noqa: BLE001 (only cards' sizes: never stops SprigCast from opening)
+                logging.warning("could not fit plugin cards to the vertical canvas", exc_info=True)
+                grown = []
+            if grown:
+                backup = path.with_suffix(".before-vertical-cards.json")
+                if not backup.exists():
+                    backup.write_bytes(path.read_bytes())
+                collection.save(path)
+                logging.info("garden: plugin cards grown to their start size on a vertical canvas: %s",
+                             ", ".join(grown))
             return collection
     text = resources.files("sprigcast.data").joinpath("default_scenes.json").read_text(encoding="utf-8")
     collection = SceneCollection.from_json(text)
