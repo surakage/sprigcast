@@ -27,7 +27,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import acorn_pranks, acorn_weather
+from sprigcast import acorn_pranks, acorn_trouble, acorn_weather
 
 # id, name, star critter ("" none), seconds, Bits it starts at, what it does (the settings' tips)
 SPECIALS = (
@@ -41,9 +41,10 @@ SPECIALS = (
     *acorn_pranks.SCARES,
     *acorn_pranks.MEMES,
     *acorn_weather.SHOWS,
+    *acorn_trouble.ALL,
 )
-GROUP = {s[0]: acorn_pranks.GROUP.get(s[0]) or acorn_weather.GROUP.get(s[0], "special")
-         for s in SPECIALS}  # special, scare, meme or show
+GROUP = {s[0]: acorn_pranks.GROUP.get(s[0]) or acorn_weather.GROUP.get(s[0]) or acorn_trouble.GROUP.get(s[0], "special")
+         for s in SPECIALS}  # special, scare, meme, show, sound, trouble or mess
 IDS = tuple(s[0] for s in SPECIALS)
 NAMES = {s[0]: s[1] for s in SPECIALS}
 SECONDS = {s[0]: s[3] for s in SPECIALS}
@@ -69,10 +70,11 @@ class Special:
     films: dict = field(default_factory=dict)  # name -> its critter_stage.Film, held while this plays
     size: float = 1.0  # a meme's size (Meme Size)
     track: dict = field(default_factory=dict)  # a meme following the streamer's face (acorn_pranks.spot)
+    lasts: float = 0.0  # its own length (a mess: until its time is up or it is wiped); 0: the kind's
 
     @property
     def seconds(self) -> float:
-        return SECONDS.get(self.kind, 3.0)
+        return self.lasts or SECONDS.get(self.kind, 3.0)
 
 
 def make(kind: str, x: float, y: float, now: float, name: str = "", note: str = "", size: float = 1.0) -> Special:
@@ -139,7 +141,8 @@ def draw(d, sp: Special, now: float, w: int, h: int) -> None:
     t = now - sp.born
     if t < 0:
         return
-    how = getattr(_Draw, sp.kind, None) or acorn_pranks.DRAW.get(sp.kind) or acorn_weather.DRAW.get(sp.kind) or _Draw.owl
+    how = getattr(_Draw, sp.kind, None) or acorn_pranks.DRAW.get(sp.kind) or acorn_weather.DRAW.get(sp.kind) \
+        or acorn_trouble.DRAW.get(sp.kind) or _Draw.owl
     how(d, sp, t, w, h)
 
 
@@ -507,7 +510,7 @@ CUES = {"owl": ((0.5, "hoot"), (1.5, "hoot")), "bees": ((0.0, "buzz"),),
         "peck": ((0.8, "peck"), (1.22, "peck"), (1.64, "peck"), (2.06, "peck"), (2.48, "crack")),
         "stink": ((0.0, "pfft"),), "bark": ((0.18, "bark"), (0.95, "bark")), "stampede": ((0.0, "rumble"),),
         "chime": ((0.6, "chime"),), "golden": ((0.0, "sparkle"),), **acorn_pranks.CUES,
-        **acorn_weather.CUES}
+        **acorn_weather.CUES, **acorn_trouble.CUES}
 _SFX: dict[str, np.ndarray] = {}
 BEDS = {"buzz", "rumble", "flaps", "hum", "whisper"}  # long sounds under the rest: a little under the top
 
@@ -602,8 +605,10 @@ def sfx(name: str) -> np.ndarray:
         made = acorn_pranks.sfx(name, R)
         if made is None:
             made = acorn_weather.sfx(name, R)
+        if made is None:
+            made = acorn_trouble.sfx(name, R)
         mono = made if made is not None else np.zeros(int(R * 0.1), np.float32)
-    mono = loud(mono, acorn_weather.PEAKS.get(name, 0.7 if name in BEDS else 1.0))
+    mono = loud(mono, acorn_weather.PEAKS.get(name) or acorn_trouble.PEAKS.get(name) or (0.7 if name in BEDS else 1.0))
     _SFX[name] = both_ears(mono)
     return _SFX[name]
 
@@ -621,6 +626,7 @@ def rest() -> None:
     _SFX.clear()
     acorn_pranks.rest()
     acorn_weather.rest()
+    acorn_trouble.rest()
 
 
 def loud(mono: np.ndarray, peak: float = 1.0) -> np.ndarray:
