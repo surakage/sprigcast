@@ -78,7 +78,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 92, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 93, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",

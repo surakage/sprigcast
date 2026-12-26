@@ -1027,6 +1027,22 @@ def test_swap_changes_the_moves_a_fight_and_the_moves_line_use(cw):
     assert len(cw.said) == before and partners.moves_of("twitch:1", 2, 22)[0] == "Scratch"
 
 
+def test_team_chooses_who_fights_and_the_lead_walks(cw, monkeypatch):
+    from sprigcast import partners
+
+    monkeypatch.setattr(partners, "_TEAMED", {})
+    crowd, s = cw.Crowd(), settings(cw, starters=True)
+    partners.PARTNERS.choose_starter("twitch:1", "Fern", 1)
+    partners.PARTNERS.give("twitch:1", "Fern", 7, False, 9)
+    cw.heard(crowd, "twitch:1", "Fern", "hello", 0.0, s, random.Random(1))
+    assert crowd.walkers["twitch:1"].num == 1
+    assert cw.heard(crowd, "twitch:1", "Fern", "!team puddlepip, moplet", 60.0, s, random.Random(1)) == "team"
+    assert cw.said[-1] == "Fern: Your team is ready. Puddlepip leads!"
+    assert crowd.walkers["twitch:1"].num == 7
+    assert cw.heard(crowd, "twitch:1", "Fern", "!team", 61.0, s, random.Random(1)) == "team"
+    assert cw.said[-1].startswith("Fern's team: Puddlepip Lv 9, Moplet Lv 5. Puddlepip leads.")
+
+
 def test_critters_links_the_guide_without_a_walker(cw, monkeypatch):
     from sprigcast import chat_bot, partners
 
@@ -1117,6 +1133,7 @@ def test_a_partner_fights_as_it_is_and_what_the_fight_cost_stays_on_it():
     from sprigcast import critter_battle, critter_items, walker_battle
 
     bout = _fought(3)
+    winner_spent = {k: dict(f["spent"]) for k, f in bout["fighters"].items()}
     walker_battle.settle(bout, now=1000.0)
     loser, winner = bout["loser"], "b" if bout["loser"] == "a" else "a"
     lost, won = critter_items.of(loser, 1), critter_items.of(winner, 1)
@@ -1124,7 +1141,8 @@ def test_a_partner_fights_as_it_is_and_what_the_fight_cost_stays_on_it():
     assert 0 < critter_items.health(lost, now=1000.0 + critter_items.HEAL_FULL_S / 2) < 1
     share = bout["fighters"][winner]["hp"] / bout["fighters"][winner]["most"]
     assert critter_items.health(won, now=1000.0) == pytest.approx(share, abs=0.01)
-    spent = bout["fighters"][winner]["spent"]
+    spent = winner_spent[winner]
+    assert bout["fighters"][winner]["spent"] == {}  # (settled: a survivor carries on from its record)
     move = max(spent, key=spent.get)
     full = critter_items.uses_of(critter_battle.moves()[move])
     assert critter_items.moves_left(won, move, full, now=1000.0) == full - spent[move]

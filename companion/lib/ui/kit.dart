@@ -282,15 +282,15 @@ class _MoreBelowState extends State<MoreBelow> {
               left: 0,
               right: 0,
               bottom: 0,
-              height: 30,
+              height: small(context) ? 32 : 54, // (a group's title alone at the edge fades out too)
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.bottomCenter,
                       end: Alignment.topCenter,
-                      colors: [Canopy.bg, Canopy.bg.withValues(alpha: 0.85), Canopy.bg.withValues(alpha: 0)],
-                      stops: const [0, 0.3, 1],
+                      colors: [Canopy.bg, Canopy.bg.withValues(alpha: 0.9), Canopy.bg.withValues(alpha: 0)],
+                      stops: const [0, 0.55, 1],
                     ),
                   ),
                 ),

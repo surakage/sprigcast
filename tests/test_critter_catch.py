@@ -2013,3 +2013,45 @@ def test_starters_picked_before_are_put_in_once(cc, tmp_path, monkeypatch):
     cc._JOINED[0] = None
     cc.join_partners()  # nothing left to put in: nothing written
     assert saves == []
+
+
+def test_a_move_plays_its_own_animation_and_an_effect_shows(cc, monkeypatch):
+    """(user 2026-12-26 "Also need to animate the different moves to show the difference") A partner's help move
+    carries the move it used: the stage plays that move's own picture, timed to land with the strike, the partner's
+    body moves with it, and a status effect plays on the critter that has it with a sign at the health bar."""
+    from sprigcast import critter_battle, critter_move_fx
+
+    card = ("moplet", False, "A wild Moplet", "Common · Moss · Lv 5", "common", 0.6, True, 0.5, True, ("Moss",), "")
+    looks = {}
+    for name in critter_battle.moves():
+        looks.setdefault(critter_move_fx.look(name), name)
+    spots = {}
+    for how in ("throw", "swipe", "spray", "drop", "rush", "storm"):
+        used = looks[how]
+        told = f"moplet|0|#7ac74f|12|{used}|"
+        pose = cc._pose(card, ("help", cc.HELP_HIT_S - 0.02, told, "hit", "Fern's Moplet"), "critter", 3.0)
+        assert pose.fx is not None and pose.fx[0] == used
+        assert abs(pose.fx[1] - (critter_move_fx.lands(used) - 0.02)) < 1e-6  # it reaches the wild one as the strike lands
+        assert not pose.sparks  # (the move's own picture, not the plain burst)
+        starts = cc.HELP_HIT_S - critter_move_fx.lands(used)
+        assert starts >= cc.HELP_RUN_S  # (user "the moves come out while the critter is spawning to attack": never)
+        early = cc._pose(card, ("help", cc.HELP_RUN_S - 0.05, told, "hit", "Fern's Moplet"), "critter", 3.0)
+        assert early.fx is None and early.partner[4][0] == "run"  # still running in: no move yet
+        mid = cc._pose(card, ("help", starts + cc.HELP_STRIKE_S / 2, told, "hit", "Fern's Moplet"), "critter", 3.0)
+        spots[how] = mid.partner[2:4] + (mid.partner[7],)
+    assert len(set(spots.values())) == 6  # each kind of move moves the body its own way
+    assert spots["rush"][0] > spots["throw"][0] and spots["drop"][1] < 0  # a rush goes right up to it; a drop hops
+    bump = cc._pose(card, ("help", cc.HELP_HIT_S + 0.1, "moplet|0|#7ac74f|12", "hit", "Fern's Moplet"), "critter", 3.0)
+    assert bump.fx is None and bump.sparks  # an older move (no name) and a bump keep the plain burst
+    ill = (*card[:10], "Singed")
+    assert cc._pose(ill, (), "critter", 3.0).ills[0][0] == "Singed"
+    assert not cc._pose(card, (), "critter", 3.0).ills
+    told = f"moplet|0|#7ac74f|12|{looks['throw']}|Dazed"
+    both = cc._pose(ill, ("help", cc.HELP_HIT_S, told, "hit", "Fern's Moplet"), "critter", 3.0)
+    assert [row[0] for row in both.ills] == ["Singed", "Dazed"]  # the wild one's, and the partner's own
+    for row in (card, ill):  # and it paints: nothing of it on the stage's edge
+        import numpy as np
+
+        image = cc.paint(row, dict(cc.CritterCatchSource.defaults), 0.5, ("help", cc.HELP_HIT_S, told, "hit", "Fern"), 3.0)
+        shot = np.asarray(cc.painted.Frame()(image))
+        assert shot[0, :, 3].max() == 0 and shot[:, 0, 3].max() == 0 and shot[:, -1, 3].max() == 0

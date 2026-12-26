@@ -1017,7 +1017,7 @@ def test_acorn_toss_barrage_throws_two_dozen_and_tar_drips_down_the_longer_it_st
     assert all(0 < t.born - clock[0] <= 0.2 + acorn_trouble.BARRAGE_S for t in thrown)  # one after another
     assert all(0.05 < t.x < 0.95 and 0.05 < t.y < 0.95 for t in thrown)
     # the models are there, and kept only where rest() lets go of them
-    for name in ("tar", "gum", "web", "ink0", "ink1", "ink2", "alarm", "doorbell", "squeak", "scratch", "siren"):
+    for name in ("tar", "gum", "web", "ink0", "ink1", "ink2", *(s[0] for s in acorn_trouble.SOUNDS)):
         assert acorn_trouble._asset(name) is not None, name
     tar = acorn_specials.make("tar", 0.5, 0.3, 0.0)
     tar.lasts = 600

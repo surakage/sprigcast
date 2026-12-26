@@ -812,6 +812,9 @@ class _StarterState extends State<_Starter> {
 // Partner and a critter's page -----------------------------------------------------------------------------------------
 
 /// Its picture, types, level and how far to its next form.
+/// An upright tablet: more height than the pages have to say, so what's on them is drawn larger, not further apart.
+bool _roomy(BuildContext context) => MediaQuery.sizeOf(context).height >= 1100;
+
 class _Top extends StatelessWidget {
   const _Top({required this.num, this.glimmer = false, required this.level, this.share, this.growsAt, this.bond});
   final int num, level;
@@ -828,45 +831,60 @@ class _Top extends StatelessWidget {
   Widget build(BuildContext context) {
     final tight = small(context);
     // a tall phone has room to spare
-    final tall = MediaQuery.sizeOf(context).height >= 800;
+    final high = MediaQuery.sizeOf(context).height, tall = high >= 800, roomy = _roomy(context);
     final c = critterGuide.critter(num);
     if (c == null) return const SizedBox();
     final into = c.growsInto == null ? null : critterGuide.critter(c.growsInto!);
     final grows = into == null || growsAt == null
         ? t('Full Grown')
         : t('Grows into {0} at Lv {1}', [into.name, growsAt!]);
+    final words = [
+      if (roomy)
+        Text(c.name, textAlign: TextAlign.center, style: strongWords(28))
+      else
+        OneLine(c.name, least: 0.6, style: strongWords(tight ? 19 : 23)),
+      SizedBox(height: roomy ? 10 : 6),
+      Wrap(
+        alignment: roomy ? WrapAlignment.center : WrapAlignment.start,
+        spacing: 8,
+        runSpacing: 5,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final x in c.types) TypeChip(x),
+          Text(
+            [
+              if (level > 0) levelWord(level),
+              rarityWord(c.rarity),
+              if (glimmer) 'Glimmer',
+              if (bond case final b?) t('Bond {0}', [b]),
+            ].join(' · '),
+            style: quietWords(14),
+          ),
+        ],
+      ),
+      if (share case final part?) ...[SizedBox(height: roomy ? 16 : 8), CritterBar(part)],
+      SizedBox(height: roomy ? 9 : 5),
+      if (tight)
+        OneLine(grows, least: 0.8, style: quietWords())
+      else
+        Text(grows, textAlign: roomy ? TextAlign.center : null, style: quietWords()),
+    ];
+    if (roomy) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(child: CritterArt(critterGuide, num, high * (high >= 1250 ? 0.27 : 0.22), glimmer: glimmer)),
+          const SizedBox(height: 8),
+          ...words,
+        ],
+      );
+    }
     return Row(
       children: [
         CritterArt(critterGuide, num, tight ? 70 : (tall ? 150 : 124), glimmer: glimmer),
         SizedBox(width: tight ? 12 : 16),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              OneLine(c.name, least: 0.6, style: strongWords(tight ? 19 : 23)),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 5,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  for (final x in c.types) TypeChip(x),
-                  Text(
-                    [
-                      if (level > 0) levelWord(level),
-                      rarityWord(c.rarity),
-                      if (glimmer) 'Glimmer',
-                      if (bond case final b?) t('Bond {0}', [b]),
-                    ].join(' · '),
-                    style: quietWords(14),
-                  ),
-                ],
-              ),
-              if (share case final part?) ...[const SizedBox(height: 8), CritterBar(part)],
-              const SizedBox(height: 5),
-              if (tight) OneLine(grows, least: 0.8, style: quietWords()) else Text(grows, style: quietWords()),
-            ],
-          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: words),
         ),
       ],
     );
@@ -936,7 +954,7 @@ class _MoveRow extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.symmetric(
       horizontal: PaneSide.of(context) == 0 ? 14 : PaneSide.of(context),
-      vertical: small(context) ? 3 : 9,
+      vertical: small(context) ? 3 : (_roomy(context) ? 16 : 9),
     ),
     child: Row(
       children: [
@@ -1021,38 +1039,49 @@ class _Partner extends StatelessWidget {
           ],
         ),
         children: [
-          _Top(
-            num: p.num,
-            glimmer: p.glimmer,
-            level: p.level,
-            share: p.need > 0 ? p.xp / p.need : 1,
-            growsAt: p.growsAt,
-            bond: tight ? p.bond : null,
-          ),
-          Healing(
-            viewer: viewer,
-            builder: (context, p) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                HealthRow(
-                  p,
-                  short: tight,
-                  end: p.hurt || p.tired || p.effect.isNotEmpty
-                      ? SmallButton(
-                          key: const Key('heal'),
-                          label: t('Heal|button'),
-                          job: Canopy.save,
-                          onTap: () => showHeal(context, viewer, onShop: onShop),
-                        )
-                      : null,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Top(
+                num: p.num,
+                glimmer: p.glimmer,
+                level: p.level,
+                share: p.need > 0 ? p.xp / p.need : 1,
+                growsAt: p.growsAt,
+                bond: tight ? p.bond : null,
+              ),
+              SizedBox(height: tight ? 8 : (_roomy(context) ? 24 : 14)),
+              Healing(
+                viewer: viewer,
+                builder: (context, p) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    HealthRow(
+                      p,
+                      short: tight,
+                      end: p.hurt || p.tired || p.effect.isNotEmpty
+                          ? SmallButton(
+                              key: const Key('heal'),
+                              label: t('Heal|button'),
+                              job: Canopy.save,
+                              onTap: () => showHeal(context, viewer, onShop: onShop),
+                            )
+                          : null,
+                    ),
+                    // (a small phone: the Heal sheet says what it does)
+                    if (p.effect.isNotEmpty && !tight) ...[
+                      const SizedBox(height: 6),
+                      Text(effectLine(p), style: quietWords(13.5).copyWith(color: Canopy.warn)),
+                    ],
+                  ],
                 ),
-                // (a small phone: the Heal sheet says what it does)
-                if (p.effect.isNotEmpty && !tight) ...[
-                  const SizedBox(height: 6),
-                  Text(effectLine(p), style: quietWords(13.5).copyWith(color: Canopy.warn)),
+              ),
+              if (MediaQuery.sizeOf(context).height >= 1250)
+                if (critterGuide.critter(p.num)?.entry case final about?) ...[
+                  const SizedBox(height: 24),
+                  Text(about, style: quietWords(15).copyWith(color: Canopy.text, height: 1.4)),
                 ],
-              ],
-            ),
+            ],
           ),
           // (a flip cover has no room for them whole: they're on its page in Critters)
           if (MediaQuery.sizeOf(context).height >= 480)
@@ -1244,20 +1273,34 @@ class _MyCritterPageState extends State<MyCritterPage> {
             ],
           ),
           children: [
-            _Top(
-              num: n,
-              glimmer: glimmer,
-              level: level,
-              share: mine && p!.need > 0 ? p.xp / p.need : null,
-              growsAt: c.growsAt,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Top(
+                  num: n,
+                  glimmer: glimmer,
+                  level: level,
+                  share: mine && p!.need > 0 ? p.xp / p.need : null,
+                  growsAt: c.growsAt,
+                ),
+                if (level > 0 && MediaQuery.sizeOf(context).height >= 800) ...[
+                  SizedBox(height: _roomy(context) ? 24 : 16),
+                  Text(c.entry, style: quietWords(15).copyWith(color: Canopy.text, height: 1.4)),
+                ],
+              ],
             ),
-            if (level > 0 && MediaQuery.sizeOf(context).height >= 800)
-              Text(c.entry, style: quietWords(15).copyWith(color: Canopy.text, height: 1.4)),
             // a level that isn't known gives no stats: better none than wrong ones
-            if (mine)
-              ..._fightSide(context, p!.stats, p.moves)
-            else if (level > 0)
-              ..._fightSide(context, critterGuide.statsAt(n, level), critterGuide.movesAt(n, level))
+            if (mine || level > 0)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, w) in _fightSide(
+                    context,
+                    mine ? p!.stats : critterGuide.statsAt(n, level),
+                    mine ? p!.moves : critterGuide.movesAt(n, level),
+                  ).indexed) ...[if (i > 0) SizedBox(height: small(context) ? 8 : (_roomy(context) ? 28 : 16)), w],
+                ],
+              )
             else
               Text(c.entry, style: quietWords(15).copyWith(color: Canopy.text, height: 1.4)),
           ],
@@ -1386,7 +1429,8 @@ class _OnStreamState extends State<_OnStream> {
     if (v.caught case final got?) return _caught(context, got);
     final c = w == null ? null : critterGuide.all.where((c) => c.name == w.name).firstOrNull;
     if (w == null || c == null || !w.here) return _none(context, s);
-    final tight = small(context);
+    // (an iPhone SE is wide enough for the big rows but too short: the time left has to show above the buttons)
+    final tight = small(context) || MediaQuery.sizeOf(context).height < 720;
     final p = s.partner, mine = p == null ? null : critterGuide.critter(p.num);
     final kind = (s.baskets[_basket] ?? 0) > 0 ? _basket : s.basket;
     final left = s.baskets[kind];
@@ -1457,10 +1501,7 @@ class _OnStreamState extends State<_OnStream> {
             if (!tight) Text(t("A wild critter is out on {0}'s stream", [v.now?.name ?? '']), style: quietWords(14)),
             CritterArt(critterGuide, c.number, _artSize(context), glimmer: w.glimmer),
             _named(w.name, w.types.isEmpty ? c.types : w.types, c.rarity, w.level, w.glimmer, tight),
-          ],
-        ),
-        Column(
-          children: [
+            SizedBox(height: tight ? 8 : (_roomy(context) ? 28 : 16)),
             if (w.health.$2 > 0)
               Row(
                 children: [
@@ -1488,7 +1529,7 @@ class _OnStreamState extends State<_OnStream> {
         if (!flat && s.counted && !(tight && kind == null))
           Group(
             label: t('Pick A Basket'),
-            child: BasketPicks(state: s, picked: kind, onPick: (id) => setState(() => _basket = id)),
+            child: BasketPicks(state: s, picked: kind, tight: tight, onPick: (id) => setState(() => _basket = id)),
           ),
         if (row)
           ListCard(
@@ -1506,12 +1547,12 @@ class _OnStreamState extends State<_OnStream> {
     );
   }
 
-  double _artSize(BuildContext context) =>
-      (MediaQuery.sizeOf(context).height *
-              (small(context) ? 0.16 : (widget.viewer.state?.counted ?? false ? 0.19 : 0.24)))
-          .clamp(52, 230)
-          .toDouble() -
-      (MediaQuery.sizeOf(context).height < 480 ? 18 : 0);
+  double _artSize(BuildContext context) {
+    final high = MediaQuery.sizeOf(context).height, counted = widget.viewer.state?.counted ?? false;
+    if (_roomy(context)) return high * (counted ? 0.25 : 0.3);
+    return (high * (small(context) || high < 720 ? 0.16 : (counted ? 0.19 : 0.24))).clamp(52, 230) -
+        (high < 480 ? 18 : 0);
+  }
 
   static String? _match(List<String> own, List<String> strong, List<String> weak, List<String> wild) {
     final good = wild.where(strong.contains).firstOrNull, bad = wild.where(weak.contains).firstOrNull;
