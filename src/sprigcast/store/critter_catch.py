@@ -2137,8 +2137,11 @@ GROUND = TALL - ART * 0.09  # where feet and Baskets stand (big paws reach a lit
 
 # A partner's move: it runs in from the left, strikes (the wild one flinches, its health drops), now and then takes
 # a hit back, and runs off again (or, knocked out, sinks away)
-HELP_RUN_S, HELP_STRIKE_AT_S, HELP_FLINCH_S, HELP_BACK_S, HELP_LEAVE_S = 0.55, 0.2, 0.5, 0.6, 0.6
+# (user 2026-12-26 "the moves come out while the critter is spawning to attack": a move starts only once the partner
+# has arrived and stands still, so its strike lands HELP_STRIKE_AT_S after that: longer than any move takes to reach)
+HELP_RUN_S, HELP_STRIKE_AT_S, HELP_FLINCH_S, HELP_BACK_S, HELP_LEAVE_S = 0.55, 0.85, 0.5, 0.6, 0.6
 HELP_HIT_S = HELP_RUN_S + HELP_STRIKE_AT_S  # when its strike lands
+HELP_BUMP_S = 0.2  # a bump (no move) starts this long before it lands
 HELP_STRIKE_S = 0.45
 # How a partner's body moves with its move (critter_move_fx.look): how far it goes toward the wild one (in ART; below
 # 0: back first, then in), how high it hops, how much taller it rears
@@ -2433,8 +2436,10 @@ def _help_pose(pose: _Pose, card: tuple, at: float, told: str, result: str, keep
         k = at / HELP_RUN_S
         x = _keys([(0, (far,)), (1, (PARTNER_X,))], k, "out")[0]
         act, op = ("run", int(at / STRIDE_S * 16) % 16), min(1.0, k / 0.25)
-    elif at < HELP_RUN_S + HELP_STRIKE_S:
-        t = at - HELP_RUN_S
+    lead = critter_move_fx.lands(used) if how else HELP_BUMP_S  # the move begins this long before it lands
+    starts = HELP_HIT_S - lead  # (never before HELP_RUN_S: see HELP_STRIKE_AT_S)
+    if HELP_RUN_S <= at and 0 <= at - starts < HELP_STRIKE_S:
+        t = at - starts
         swing = math.sin(math.pi * t / HELP_STRIKE_S)
         # The critter itself moves with its move (user 2026-12-26 "animate the different moves to show the
         # difference"): it dashes right up to the wild one for a rush or a swipe, hops for what drops from above,
@@ -2445,7 +2450,7 @@ def _help_pose(pose: _Pose, card: tuple, at: float, told: str, result: str, keep
         squash = 1.0 + swing * grow
         act = ("call", _film_at(t, HELP_STRIKE_S, 0, 8))
     if how:  # the move's own picture, timed so that it reaches the wild one just as the strike lands
-        begun = at - (HELP_HIT_S - critter_move_fx.lands(used))
+        begun = at - max(HELP_RUN_S, HELP_HIT_S - lead)
         if 0 <= begun < critter_move_fx.length(used):
             tall = (critter_stage.info(art) or {"tall": 150})["tall"] * SCALE
             pose.fx = (used, begun, cx + PARTNER_X + ART * 0.08, ground - tall * 0.55, cx - ART * 0.1, middle)

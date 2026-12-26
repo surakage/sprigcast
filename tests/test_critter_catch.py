@@ -2033,7 +2033,11 @@ def test_a_move_plays_its_own_animation_and_an_effect_shows(cc, monkeypatch):
         assert pose.fx is not None and pose.fx[0] == used
         assert abs(pose.fx[1] - (critter_move_fx.lands(used) - 0.02)) < 1e-6  # it reaches the wild one as the strike lands
         assert not pose.sparks  # (the move's own picture, not the plain burst)
-        mid = cc._pose(card, ("help", cc.HELP_RUN_S + cc.HELP_STRIKE_S / 2, told, "hit", "Fern's Moplet"), "critter", 3.0)
+        starts = cc.HELP_HIT_S - critter_move_fx.lands(used)
+        assert starts >= cc.HELP_RUN_S  # (user "the moves come out while the critter is spawning to attack": never)
+        early = cc._pose(card, ("help", cc.HELP_RUN_S - 0.05, told, "hit", "Fern's Moplet"), "critter", 3.0)
+        assert early.fx is None and early.partner[4][0] == "run"  # still running in: no move yet
+        mid = cc._pose(card, ("help", starts + cc.HELP_STRIKE_S / 2, told, "hit", "Fern's Moplet"), "critter", 3.0)
         spots[how] = mid.partner[2:4] + (mid.partner[7],)
     assert len(set(spots.values())) == 6  # each kind of move moves the body its own way
     assert spots["rush"][0] > spots["throw"][0] and spots["drop"][1] < 0  # a rush goes right up to it; a drop hops
