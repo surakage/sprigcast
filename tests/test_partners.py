@@ -277,7 +277,7 @@ def test_swapped_moves_stay_when_it_learns_and_grows(tmp_path, monkeypatch):
     four = partners.moves_of("twitch:1", 2, 22)
     said = []
     partners.feed("twitch:1", partners.xp_for(27) - partners.xp_for(22), said.append)
-    assert said == ["Fern's Mosslow learned Mossy Mend! Type !swap to use it."]
+    assert said == ["Fern's Mosslow learned Fern Ear Fan and Mossy Mend!"]  # (24: its signature move; 27)
     assert partners.moves_of("twitch:1", 2, 27) == four
     partners.feed("twitch:1", partners.xp_for(36) - partners.xp_for(27), said.append)
     assert p.partner("twitch:1") == (3, False, 36) and partners.moves_of("twitch:1", 3, 36) == four
