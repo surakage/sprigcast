@@ -1670,7 +1670,8 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     monkeypatch.setattr(partners.PARTNERS, "partner", lambda key: (4, False, 12))
     points = {"youtube:1": 420}
     monkeypatch.setattr(chat_bot, "points_of", lambda key: points.get(key, 0))
-    monkeypatch.setattr(chat_bot, "spend", lambda key, cost: points.get(key, 0) >= cost
+    spent = []
+    monkeypatch.setattr(chat_bot, "spend", lambda key, cost, why="": points.get(key, 0) >= cost and not spent.append(why)
                         and not points.__setitem__(key, points[key] - cost))
     monkeypatch.setattr(chat_bot, "save_points", lambda: None)
     cc.STATE.live = True
@@ -1685,6 +1686,7 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
         "Fern bought 2 Honey Basket for 300 points. In the bag: 10 Basket, 2 Honey Basket.")
     assert cc.shop_command(["buy", "moon"], "Fern", "youtube:1", s) == (
         "Fern, 1 Moon Basket costs 400 points and you have 120.")
+    assert spent == ["2 Honey Basket"]  # what for, kept in their last spends (the one that went through)
     # healing (user: "They heal over time slowly by ticks but to speed up they can use healing item")
     from sprigcast import critter_items
 

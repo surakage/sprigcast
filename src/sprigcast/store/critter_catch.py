@@ -375,7 +375,7 @@ def shop_command(words: list[str], name: str, key: str, settings: dict[str, Any]
         if row is None or row not in critter_items.sold():
             return lead + listing
         cost = row["points"] * count
-        if not chat_bot.spend(key, cost):
+        if not chat_bot.spend(key, cost, f"{count} {row['name']}"):  # (said in their last spends and the log)
             return lead + community.words(BAG_SHORT, name=name, count=count, jar=row["name"], cost=cost,
                                           points=chat_bot.points_of(key))
         chat_bot.save_points()
