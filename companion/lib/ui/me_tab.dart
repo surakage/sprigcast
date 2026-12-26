@@ -35,6 +35,9 @@ import 'updates_page.dart';
 /// Pair another PC while one is linked (set by the app's Root; null in tests and where there's nothing to pair).
 void Function(BuildContext context)? pairAnotherPc;
 
+/// Over to the viewer's side, My Critters (set by the app's Root; null in tests).
+VoidCallback? openCrittersSide;
+
 /// Forget this PC, set by Home so the Go Live pages can do it too.
 VoidCallback? goForget;
 
@@ -186,6 +189,13 @@ class _MeTabState extends State<MeTab> {
                     value: small(context) ? null : lookName(look.value),
                     onTap: () => openPage(context, const LookPage()),
                   ),
+                  if (openCrittersSide case final go?)
+                    KitRow(
+                      key: const Key('meWatch'),
+                      leading: KitTile(Icons.pets_rounded, Canopy.add, size: tile),
+                      title: t('My Critters As A Viewer'),
+                      onTap: go,
+                    ),
                   KitRow(
                     key: const Key('meUpdates'),
                     picked: OtherSide.shows(context, UpdatesPage),
