@@ -1,0 +1,22 @@
+name: mac-memory-check
+on:
+  push:
+    branches: ["claude/mac-memory-check-*"]
+jobs:
+  read:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -c "
+          import sys, os, subprocess; sys.path.insert(0, 'src/sprigcast/core')
+          import mac_memory as m, time
+          kept = bytearray(os.urandom(200 << 20))
+          t = time.time(); print('; '.join(m.map_parts())); print('took', round((time.time()-t)*1000), 'ms')
+          print(subprocess.run(['footprint', str(os.getpid())], capture_output=True, text=True).stdout)
+          "
