@@ -178,6 +178,13 @@ class Canopy {
     top: Color(0xFF8CC8F4),
     low: Color(0xFF58A6E2),
   ); // Use or check it now
+  static const basket = Job(
+    Color(0xFFA27FF0),
+    Color(0xFFFFFFFF),
+    Color(0xFF6A45BF),
+    top: Color(0xFFB99CF5),
+    low: Color(0xFF8B62E6),
+  ); // Throw A Basket: violet
   static const clip = Job(Color(0xFFC2369B), Color(0xFFFFFFFF), Color(0xFF5E0F48)); // Clip: magenta
   static const chat = Job(Color(0xFF8CBF26), Color(0xFF16230A), Color(0xFF3D5A08)); // Chat: lime (icon_pack lime)
   /// The mutes: an off-white button with a green or red picture on it.

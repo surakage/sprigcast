@@ -65,8 +65,27 @@ void main() {
 
   const ready = {'golive.key.twitch': 'k', 'golive.on.twitch': 'on'};
 
-  testWidgets('a new phone: every way to start is one tap away', (tester) async {
+  testWidgets('a new phone asks I Stream or I Watch, and both can go back', (tester) async {
     await open(tester, {});
+    expect(find.byType(PairScreen), findsNothing);
+    await tester.tap(find.byKey(const Key('iWatch')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const Key('watch-twitch')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('watchBack')));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byKey(const Key('iStream')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(PairScreen), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pairBack')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const Key('iStream')), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('I Stream: every way to start is one tap away', (tester) async {
+    await open(tester, {});
+    await tester.tap(find.byKey(const Key('iStream')));
+    await tester.pump(const Duration(milliseconds: 100));
     for (final k in ['withPc', 'withPcType', 'goLiveOnPhone', 'joinAsGuest']) {
       expect(find.byKey(Key(k)), findsOneWidget, reason: k);
     }
@@ -99,6 +118,8 @@ void main() {
 
   testWidgets('places from before: one tap opens the page, and it is kept', (tester) async {
     await open(tester, ready);
+    await tester.tap(find.byKey(const Key('iStream')));
+    await tester.pump(const Duration(milliseconds: 100));
     expect(find.byType(PairScreen), findsOneWidget);
     await tester.tap(find.byKey(const Key('goLiveOnPhone')));
     await tester.pump(const Duration(milliseconds: 100));
