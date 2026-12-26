@@ -85,7 +85,7 @@ BONDED = "💛 {name} and {critter} have shared {bond} streams. {critter} got {t
 # XP from the games (earn()): (XP, plus this for each level of the foe or wild critter). Chat gives 5 a line at most
 # once a minute (chat_levels), so a won fight is worth a few lines of chat, never a whole stream.
 EARN = {"win": (15, 0.5), "help": (5, 0.25), "fish": (5, 0.0),
-        "again": (10, 0.5)}  # (Violet, user 2026-12-26) caught a critter they already have; level = the wild one's
+        "again": (5, 1.0)}  # (Violet, user 2026-12-26) caught a critter they already have; level = the wild one's
 EARN_MOST_S = (3600.0, 300)  # a viewer earns at most 300 XP from the games an hour: no farming duels between friends
 # Bond (cosmetic only): streams shared -> the touch, words for chat and a word the games and extension go by
 BOND_TOUCHES = ((3, "sparkle", "a sparkle by its name"), (10, "trail", "a little trail of leaves"),

@@ -115,7 +115,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 92, "adds":
                     "Bits turned on for the extension, for the Catch button (optional)",
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "!catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. Catching one you already have gives your partner XP, and chat says so. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
+          "new": "!catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
                  "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
                  "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
                  "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
@@ -170,7 +170,7 @@ HOW_HERE = "{name}, here Baskets are thrown with the \"{title}\" channel points 
 SEND_HINT = " Type {command} send to send your partner in first: a worn-down critter is easier to catch."
 MISS_HINT = " Type {command} send and your partner wears it down first."
 AGAIN_XP = " Their {partner} learned from it: +{xp} XP."
-SENT_FIRST = "{name}'s {partner} went in first: {critter} is at {health}% health. Type {command} again to throw!"
+SENT_FIRST = " Type {command} again to throw your Basket!"
 HINT_EVERY_S = 60.0  # the same viewer is told how (or that none is about) once in this long
 ALREADY = "{name}, you already caught {critter} on this visit. Wait for the next critter!"
 HAVE_IT = "{name}, {critter} is already in your Field Journal (#{number}). Let someone else catch it!"
@@ -190,12 +190,13 @@ TITLE_LINE = " Title: {title}."
 SLIVER = 0.05  # viewers never knock a wild critter out: its health stops at this share of its full health
 WORN_TIMES = 2.0  # every Basket's chance, times this when it is worn down to that sliver (in between: in step)
 HELP_EVERY_S = 20.0  # a viewer's partner can go in this often
-HIT_BACK = 3  # the wild critter hits back about one time in this many
+HIT_BACK = 1  # the wild critter hits back one time in this many: every time (user 2026-12-26 "have the critter
+# fight back that lowers the viewer hp"; it was 3)
 HELP_DRAWN = 2  # a partner's move is drawn while fewer moves than this wait (its damage always counts)
 HELP_WORDS = ("send", "partner", "fight", "attack")  # !catch send
 HELPED = "{name}'s {partner} used {move} on {critter}!{how} It's at {health}% health."
 HELP_STRONG, HELP_WEAK = " It hit hard!", " It barely stung."
-HIT_BACK_LINE = " {critter} hit back with {move}."
+HIT_BACK_LINE = " {critter} hit back with {move}: {partner} is at {left}% health."
 KNOCKED_OUT = " {partner} is worn out and sits out the rest of this visit."
 WORN_OUT = "{critter} is worn out! Every Basket works twice as well now."
 FIRST_S = 8.0  # (user 2026-12-25 "first attacker gets a few seconds first") after the visit's first partner move
@@ -962,7 +963,8 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
             back, wild_level, theirs[1], mine[2], wild.type, own_type, rng.uniform(-1, 1))
         visit.partner_health[key] = left
         how += " back"
-        text += community.words(HIT_BACK_LINE, critter=wild.name, move=back)
+        text += community.words(HIT_BACK_LINE, critter=wild.name, move=back, partner=partner,
+                                left=max(0, round(100 * left / max(1, mine[0]))))
         if left <= 0:
             visit.out.add(key)
             how += " out"
@@ -1279,12 +1281,10 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
             and visit.health_max > 0 and key not in visit.helpers and key not in visit.out and key not in visit.keys
             and not (visit.first and visit.first[0] != key and now < visit.first[2])
             and partners.PARTNERS.partner(key) is not None):
-        result, _ = send_partner(settings, key, name, now, quiet=True)
-        if result in ("helped", "worn"):
-            got = partners.PARTNERS.partner(key)
-            _say_later(settings, now + HELP_HIT_S, community.words(
-                SENT_FIRST, name=name, partner=partners.name_of(got[0], got[1]), critter=visit.critter.name,
-                health=max(1, round(100 * visit.health / visit.health_max)), command=word), key.partition(":")[0] or "twitch")
+        result, text = send_partner(settings, key, name, now, quiet=True)
+        if result in ("helped", "worn"):  # what its move did (and what it took back), then how to throw
+            _say_later(settings, now + HELP_HIT_S, text + community.words(SENT_FIRST, command=word),
+                       key.partition(":")[0] or "twitch")
             return result
     return throw(settings, key, name, "jar", now, paid=False)
 

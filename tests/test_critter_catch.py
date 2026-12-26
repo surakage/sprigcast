@@ -1604,6 +1604,9 @@ def test_a_plain_catch_sends_the_partner_in_first(cc, monkeypatch):
     assert cc.command("!catch", "Fern", "youtube:1", False, s, 1.0) in ("helped", "worn")
     assert visit.health < full and [m[0] for m in cc.STATE.moves] == ["help"]  # it struck: no Basket yet
     assert visit.first[0] == "youtube:1"  # ...and theirs to throw at first
+    assert "youtube:1" in visit.partner_health  # the wild one hit back: their partner lost health
+    assert any(" hit back with " in line[1] and "% health. Type !catch again to throw your Basket!" in line[1]
+               for line in cc.STATE.later)
     assert cc.command("!catch", "Fern", "youtube:1", False, s, 3.0) in ("caught", "missed", "fled")  # now the Basket
     assert [m[0] for m in cc.STATE.moves if m[0] == "throw"]
     s["first_catch_only"] = False
