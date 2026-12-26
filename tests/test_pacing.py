@@ -1,6 +1,9 @@
 import gc
+import sys
 import time
 import types
+
+import pytest
 
 from sprigcast.core import pacing
 
@@ -534,6 +537,43 @@ def test_a_ui_burst_ends_even_when_the_window_thread_is_starved(monkeypatch):
     while theme.bursting() and time.monotonic() < deadline:
         time.sleep(0.02)
     assert not theme.bursting() and sys.getswitchinterval() == usual
+
+
+BIG_BLOCKS = """
+import ctypes, sys
+from sprigcast.core import pacing
+class Info(ctypes.Structure):
+    _fields_ = [(n, ctypes.c_size_t) for n in "arena ordblks smblks hblks hblkhd usmblks fsmblks uordblks fordblks keepcost".split()]
+libc = ctypes.CDLL("libc.so.6")
+libc.mallinfo2.restype, libc.malloc.restype, libc.free.argtypes = Info, ctypes.c_void_p, [ctypes.c_void_p]
+libc.malloc.argtypes = [ctypes.c_size_t]
+assert pacing.big_blocks_apart() is (sys.argv[1] == "apart")
+libc.free(libc.malloc(8 << 20))  # glibc now takes blocks up to 8 MB from its heaps, unless told not to
+before = libc.mallinfo2().hblkhd
+libc.malloc(4 << 20)
+print("apart" if libc.mallinfo2().hblkhd - before >= 4 << 20 else "together")
+"""
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="glibc's heaps")
+@pytest.mark.parametrize("how", ["apart", "together"])
+def test_big_blocks_stay_out_of_glibcs_heaps(how):
+    import os
+    import subprocess
+
+    env = {**os.environ, "SPRIGCAST_BIG_BLOCKS_TOGETHER": "1" if how == "together" else ""}
+    env.pop("MALLOC_MMAP_THRESHOLD_", None)
+    said = subprocess.run([sys.executable, "-c", BIG_BLOCKS, how], env=env, capture_output=True, text=True, timeout=60)
+    assert said.stdout.strip() == how, said.stderr
+
+
+def test_big_blocks_are_left_alone_off_linux(monkeypatch):
+    from sprigcast.core import pacing
+
+    monkeypatch.setattr(pacing.sys, "platform", "win32")
+    assert not pacing.big_blocks_apart({})
+    monkeypatch.setattr(pacing.sys, "platform", "linux")
+    assert not pacing.big_blocks_apart({"MALLOC_MMAP_THRESHOLD_": "1048576"})  # the user's own setting wins
 
 
 def test_freed_memory_is_handed_back_only_on_linux(monkeypatch):

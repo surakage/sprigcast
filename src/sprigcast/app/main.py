@@ -340,6 +340,9 @@ def run() -> None:
 
     systems.private_settings()  # Linux and macOS: the settings folder is this user's alone
     spared = systems.spare_a_core()  # Linux drawing on the CPU: one core stays free for the window (before any drawing)
+    from sprigcast.core import pacing as _pacing
+
+    apart = _pacing.big_blocks_apart()  # Linux: before anything big is made, freed big blocks go back at once
     shrunk = systems.shrink_to_fit()  # a small screen at a large text size: drawn smaller so the window fits
     systems.mend_general_settings()  # Linux: settings saved under "general" read back under their own name
     from sprigcast.app import single_instance
@@ -379,6 +382,8 @@ def run() -> None:
     if spared:  # said so a test can tell it was set (a change made in here doesn't show in /proc)
         logging.info("drawing on the CPU would use %s threads, leaving one core for the window (LP_NUM_THREADS=%s; "
                      "a graphics driver ignores it)", spared, spared)
+    if apart:
+        logging.info("memory: big blocks (from %d KB) go straight back to Linux when freed", _pacing.BIG_BLOCK // 1024)
     from sprigcast import sprigcore
     from sprigcast.core import graphics_card
 

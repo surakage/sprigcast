@@ -497,7 +497,7 @@ class SimplePages:
         self.color_preset = Segmented(list(theme.COLOR_PRESETS.items()), theme.chosen_colors())
         self.color_preset.picked.connect(lambda _k: self._show_look())
         self.color_preset.picked.connect(lambda preset: [t.show_preset(preset) for t in self.theme_tiles.values()])
-        colors = rows_card("Colors", SetRow("Colors", self.color_preset))
+        colors = rows_card("Colors", SetRow("Color Mode", self.color_preset))  # (Lichen b4) not "Colors" under "Colors"
         page = CardColumns()
         page.add(look, wide=True)
         page.add(text)
@@ -742,7 +742,9 @@ class SimplePages:
         self.sleep_sources.setToolTip(tr("Paused sources use no memory or CPU and start again when their bloom is "
                                          "shown.\nA paused camera takes about a second to come back, unless it's set to "
                                          "stay ready."))
-        rows.append(SetRow("Hidden leaves", _snug(self.sleep_sources)))  # (0.8) the app's word
+        hidden = SetRow("Hidden leaves", _snug(self.sleep_sources))  # (0.8) the app's word
+        hidden.label.setWordWrap(False)  # (Lichen b4) two short words: whole on one line, not wrapped
+        rows.append(hidden)
 
         now = sw.preview_choice()
         # Preview while live: on or off, then how smooth (user 2026-11-27)

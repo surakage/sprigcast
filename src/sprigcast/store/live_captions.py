@@ -48,13 +48,13 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 76, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 77, "adds": "Source",
           "works_with": "Your mic",
           "needs": ("A microphone",),
           "download": "Speech model, 32 MB, the first time captions go on air (60 MB for Sharper)",
           "about": "What you say, as captions on stream. Free, private and offline: it runs on your own computer.",
-          "new": "Rests after 5 minutes when you're not live, recording or on SprigCast Camera, so its speech model "
-                 "gives its memory back; it listens again when one starts, or when its bloom shows again."}
+          "new": "Off air, its speech model waits until somebody talks before it takes any memory. It still rests "
+                 "after 5 minutes when you're not live, recording or on SprigCast Camera."}
 
 KIND = "live_captions"
 W, H = 1600, 220
@@ -222,6 +222,11 @@ class Segmenter:
     @property
     def talking(self) -> bool:
         return bool(self._speech)
+
+    @property
+    def speaking(self) -> bool:
+        """Talking, and for long enough that it's no click or cough."""
+        return self.talking and self._voiced >= self.MIN_SPEECH * RATE / self.FRAME
 
     def threshold(self) -> float:
         return min(self.MOST, max(self.LEAST, self.floor * self.OVER))
@@ -1119,8 +1124,31 @@ class LiveCaptionsSource(Source):
         heard["lost_from"], heard["short_from"] = self.ear.dropped, segmenter.too_short
         return heard
 
+    def _wait_for_a_voice(self, stop: threading.Event, segmenter: "Segmenter") -> list[tuple[str, np.ndarray]]:
+        """Off air, the speech model is loaded once somebody talks, not before: it took 602 MB on the PC with nobody
+        speaking (Dew, 0.7 build 4). segmenter hears the wait too, so the first words are there once it's loaded.
+        Returns any line that already ended."""
+        language = str(self.settings.get("language", "en") or "en")
+        size = str(self.settings.get("speech_model", "tiny") or "tiny")
+        if (self._helper is not None or helper_path() is None
+                or not model_ready(model_for(language, "tiny" if self._too_slow else size))):
+            return []  # (not downloaded yet: fetched now, as the store says, not in the middle of a sentence)
+        self.status = self._listening_words()
+        while not (stop.is_set() or segmenter.speaking or _in_use()):
+            self.ear.ready.wait(0.25)
+            self.ear.ready.clear()
+            block = self.ear.take()
+            lines = [e for e in segmenter.feed(to_speech_rate(block)) if e[0] == "final"] if block is not None else []
+            if lines:
+                return lines
+        return []
+
     def _run(self, stop: threading.Event) -> None:
+        segmenter = Segmenter()
         try:
+            early = self._wait_for_a_voice(stop, segmenter)
+            if stop.is_set():
+                return
             helper = self._get_helper(stop)
         except InterruptedError:
             return
@@ -1132,18 +1160,16 @@ class LiveCaptionsSource(Source):
             return
         if helper is None or stop.is_set():
             return
-        segmenter = Segmenter()
-        keeps_up = True  # partial lines only while the PC turns speech into words well ahead of time
         heard = _heard()
-        heard["lost_from"] = self.ear.dropped
+        heard["lost_from"], heard["short_from"] = self.ear.dropped, segmenter.too_short
         log.info("captions: %s listening to %s (%s model, %s)", self.id, self.settings.get("listen_to") or "the mic",
                  self.settings.get("speech_model") or "tiny", self.settings.get("language") or "en")
         try:
-            self._hear(stop, helper, segmenter, heard)
+            self._hear(stop, helper, segmenter, heard, early)
         finally:
             self._log_heard(heard, segmenter, final=True)
 
-    def _hear(self, stop: threading.Event, helper, segmenter: "Segmenter", heard: dict) -> None:
+    def _hear(self, stop: threading.Event, helper, segmenter: "Segmenter", heard: dict, early=()) -> None:
         keeps_up = True
         self.status = self._listening_words()
         if self.settings.get("player_cc", True):
@@ -1162,11 +1188,11 @@ class LiveCaptionsSource(Source):
             if stop.is_set():
                 break
             block = self.ear.take()
-            events: list[tuple[str, np.ndarray]] = []
+            events, early = list(early), ()  # (said while the speech model waited to be loaded)
             if block is not None:
-                events = segmenter.feed(to_speech_rate(block))
+                events += segmenter.feed(to_speech_rate(block))
             elif self.ear.muted and segmenter.talking:
-                events = segmenter.flush()  # muted mid-sentence: what was said so far, then nothing
+                events += segmenter.flush()  # muted mid-sentence: what was said so far, then nothing
             finals = [audio for kind, audio in events if kind == "final"]
             latest = next((audio for kind, audio in reversed(events) if kind == "partial"), None)
             jobs = [(a, True) for a in finals]

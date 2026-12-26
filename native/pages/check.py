@@ -218,6 +218,35 @@ def basic(host: RemoteHost) -> list[str]:
     if wait_frame(host, "check-file", 20) is None:
         wrong.append("a local file page never showed")
     host.close("check-file")
+    # Only a page's changed parts are passed on: a box moving over a see-through page leaves no trail, and the
+    # still parts (an opaque and a half-seen box) stay right (Dew, 0.7 build 4: two 60 fps pages cost 3.4% CPU)
+    moving = OUT / "moving-page.html"
+    moving.write_text(
+        "<body style='margin:0;background:transparent'>"
+        "<div style='position:absolute;left:0;top:0;width:100px;height:100px;background:#ff0000'></div>"
+        "<div style='position:absolute;left:300px;top:0;width:100px;height:100px;background:rgba(0,255,0,0.5)'></div>"
+        "<div id=b style='position:absolute;left:0;top:200px;width:40px;height:40px;background:#0000ff'></div>"
+        "<script>let x=0;(function step(){x=(x+7)%560;b.style.left=x+'px';requestAnimationFrame(step)})()</script>")
+    host.open("check-move", {**settings, "url": moving.resolve().as_uri(), "fps": 60})
+    wait_frame(host, "check-move", 20)
+    trails = []
+    for _ in range(10):
+        time.sleep(0.23)
+        frame = host.take("check-move")
+        if frame is None:
+            continue
+        row = frame[220, :, :]
+        blue = int(((row[:, 2] > 200) & (row[:, 0] < 50) & (row[:, 3] > 200)).sum())
+        trails.append(blue)
+        red, green = frame[50, 50].tolist(), frame[50, 350].tolist()
+        if red != [255, 0, 0, 255] or abs(green[1] - 255) > 2 or abs(green[3] - 128) > 2 or green[0] > 2:
+            wrong.append(f"a page's still parts came out wrong when only changed parts were passed on "
+                         f"(red box {red}, half-seen green box {green})")
+            break
+    say(f"moving box: blue pixels across its row in 10 pictures: {trails} (40 each when nothing is left behind)")
+    if not trails or any(n > 44 for n in trails):
+        wrong.append(f"a moving box left a trail when only changed parts were passed on ({trails})")
+    host.close("check-move")
     # A page loaded again, then closed: its page process ends (Dew, 0.7 build 3: 7 -> 10 helper processes)
     pages_before = page_processes(host)
     host.open("check-proc", {**settings, "url": page_file.resolve().as_uri()})

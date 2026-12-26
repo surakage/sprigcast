@@ -556,7 +556,8 @@ struct Renderer {
         double quad_h = std::hypot(q[2].x - q[0].x, q[2].y - q[0].y);
         set4(k.canvas_quad, canvas_w, canvas_h, quad_w, quad_h);
         set4(k.p0, fade, p.premul ? 1 : 0, p.planar, p.swizzle);
-        set4(k.yuv4, p.yuv[0], p.yuv[1], p.yuv[2], 0);
+        set4(k.yuv4, p.yuv[0], p.yuv[1], p.yuv[2],
+             drawn_bigger(q, p.planar ? p.pic_w : p.tex_w, p.planar ? p.pic_h : p.tex_h) ? 1 : 0);
         const bool moving = fx.scroll[0] != 0.0f || fx.scroll[1] != 0.0f;
         const double w = std::max(1, pic_w), h = std::max(1, pic_h);
         set4(k.plane_scroll, p.planar ? p.pic_w : 0, p.planar ? p.pic_h : 0,

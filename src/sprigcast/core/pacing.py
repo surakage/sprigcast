@@ -177,6 +177,28 @@ TIDY_EVERY_MS = 10_000
 MINUTE_MS = 60_000  # the rest of the housekeeping (threads, memory, CPU)
 
 
+# A window still open is never put aside: once frozen, its own reference cycles (most have some: a page and its rows
+# hold each other) were never found again after it closed, so each Plugin Store opened for over 10 s kept 1.4 MB,
+# each Voices 0.8 MB, until SprigCast was minimized (Hemlock 2026-12-25). Left open longer than HOLD_MOST_S, it is
+# put aside after all, so a window open for a whole stream doesn't make every tidy longer.
+HOLD_MOST_S = 600.0
+_window_open = [lambda: False]  # main_window sets it: a pop-up is up right now
+_held_since = [0.0]  # when tidy first found one open, 0 while none is
+
+
+def set_window_open(check) -> None:
+    _window_open[0] = check
+
+
+def _may_put_aside(now: float | None = None) -> bool:
+    now = time.monotonic() if now is None else now
+    if not _window_open[0]():
+        _held_since[0] = 0.0
+        return True
+    _held_since[0] = _held_since[0] or now
+    return now - _held_since[0] >= HOLD_MOST_S
+
+
 def tidy() -> tuple[int, float]:
     """Collect what was made since the last tidy, then freeze the survivors. Returns (frozen, ms).
 
@@ -205,8 +227,9 @@ def tidy() -> tuple[int, float]:
         gc.collect()  # saved, not freed: now freed for real (never frozen)
         if ms >= SLOW_GC_MS:
             freed = "; freed " + ", ".join(f"{n} {kind}" for kind, n in counts.most_common(12))
-    _note_kept(gc.get_objects())
-    gc.freeze()
+    if _may_put_aside():
+        _note_kept(gc.get_objects())
+        gc.freeze()
     if ms >= SLOW_GC_MS:
         _say_tidy(ms, freed)
     return gc.get_freeze_count(), ms
@@ -1654,6 +1677,32 @@ def give_back_freed() -> float:
         return 0.0
 
 
+# glibc's own rule moves with use: once one 8 MB picture has been freed, every block up to that size comes from the
+# heaps (up to 32 MB), where a small block kept above it holds its room for good. Build 4 on Linux went from 873 to
+# 1,399 MB over a 48-minute soak, nearly all in the heaps (Lichen 2026-12-25). With the line fixed here, a big block
+# goes straight back to Linux when it's freed: 47 plugins peaked at 694 MB instead of 1,049 and rested about 80 MB
+# lower, with the same CPU and as many frames (Hemlock, cloud soak of 5 cycles, 2026-12-26).
+BIG_BLOCK = 256 * 1024
+_M_MMAP_THRESHOLD = -3  # (malloc.h)
+
+
+def big_blocks_apart(env=None) -> bool:
+    """Linux, at start: blocks from BIG_BLOCK up get pages of their own, never a place in glibc's heaps. True when
+    set. SPRIGCAST_BIG_BLOCKS_TOGETHER=1 leaves glibc as it was, and so does its own MALLOC_MMAP_THRESHOLD_."""
+    env = os.environ if env is None else env
+    if (not sys.platform.startswith("linux") or env.get("SPRIGCAST_BIG_BLOCKS_TOGETHER") == "1"
+            or env.get("MALLOC_MMAP_THRESHOLD_")):
+        return False
+    try:
+        import ctypes
+
+        libc = ctypes.CDLL("libc.so.6")
+        libc.mallopt.argtypes, libc.mallopt.restype = [ctypes.c_int, ctypes.c_int], ctypes.c_int
+        return bool(libc.mallopt(_M_MMAP_THRESHOLD, BIG_BLOCK))
+    except (OSError, AttributeError):  # musl and other C libraries without it
+        return False
+
+
 def give_back_freed_later(why: str) -> None:
     """give_back_freed on a thread of its own (walking glibc's heaps takes a few ms), saying in the log what it
     gave back when that's 8 MB or more."""
@@ -1692,6 +1741,10 @@ def trim_working_set_later(done=None, compact: bool = False) -> None:
                 mb = give_back_freed()
                 if mb >= 8:
                     log.info("at rest: %.0f MB freed during the show handed back to Linux", mb)
+            if sys.platform == "darwin":  # (only pop-ups closing did this: a Mac kept what a bloom switch had freed)
+                mb = _mac_pressure_relief()
+                if mb >= 8:
+                    log.info("at rest: %.0f MB of freed memory handed back to macOS", mb)
         trimmed = trim_working_set()
         if done is not None:
             done(trimmed)
@@ -1766,8 +1819,6 @@ def _give_back_after_popups() -> None:
     tidy()
 
     def done(_trimmed: bool) -> None:
-        if sys.platform == "darwin":
-            _mac_pressure_relief()
         after = _rss_mb()
         if before and after and before - after >= 8:
             log.info("memory: %.0f MB given back after %s closed (%.0f -> %.0f MB)", before - after, why, before, after)
