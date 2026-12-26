@@ -1,14 +1,14 @@
 {
- "about": "What a move can leave a critter with (user 2026-12-26: effects last until it shakes them off \"through grit and friendship level, or by item\"). Each turn (or each move in Critter Catch) an effect does its harm, then the critter may shake it off: \"shake\" odds, plus \"bond_shake\" for each point of its bond, at most \"most_shake\". \"health\": the share of its full Health it loses a turn. \"power\", \"guard\", \"speed\": its stat times this. \"skip\": how often it loses its turn. \"miss\": how often its strike misses. A critter has one effect at a time, and never one of its own type's.",
+ "about": "What a move can leave a critter with (user 2026-12-26: effects last until it shakes them off \"through grit and friendship level, or by item\"; the list is the one the user approved). Each turn (or each move in Critter Catch) an effect does its harm, then the critter may shake it off: \"shake\" odds, plus \"bond_shake\" for each point of its bond, at most \"most_shake\". \"health\": the share of its full Health it loses a turn. \"power\", \"guard\", \"speed\": its stat times this. \"skip\": how often it loses its turn. \"miss\": how often its strike misses. A critter has one effect at a time, and a strike never leaves its effect on a foe of the strike's own type.",
  "bond_shake": 0.005,
  "most_shake": 0.75,
  "effects": [
-  {"name": "Tangled", "type": "Moss", "about": "Vines hold it back, so it moves slowly.", "got": "{critter} is tangled in vines!", "over": "{critter} tore free of the vines.", "speed": 0.6, "shake": 0.3},
-  {"name": "Drowsy", "type": "Bloom", "about": "Sweet pollen makes it nod off and lose a turn now and then.", "got": "{critter} is getting drowsy!", "over": "{critter} is wide awake again.", "skip": 0.35, "shake": 0.3},
-  {"name": "Soaked", "type": "Brook", "about": "Wet through, so its guard is down.", "got": "{critter} is soaked!", "over": "{critter} shook itself dry.", "guard": 0.8, "shake": 0.25},
-  {"name": "Singed", "type": "Ember", "about": "A smoldering spot that stings every turn.", "got": "{critter} is singed!", "over": "{critter} cooled off.", "health": 0.06, "shake": 0.25},
-  {"name": "Dazed", "type": "Stone", "about": "Seeing stars, so its hits are weaker.", "got": "{critter} is dazed!", "over": "{critter} cleared its head.", "power": 0.8, "shake": 0.3},
-  {"name": "Chilled", "type": "Night", "about": "Shivering in the night cold, so its strikes often miss.", "got": "{critter} is chilled to the bone!", "over": "{critter} warmed up again.", "miss": 0.3, "shake": 0.3},
-  {"name": "Spooked", "type": "Spirit", "about": "Too jumpy to hit hard or stand firm.", "got": "{critter} is spooked!", "over": "{critter} found its courage.", "power": 0.9, "guard": 0.9, "shake": 0.3}
+  {"name": "Singed", "about": "A smoldering spot that costs it a little health every turn.", "got": "{critter} is singed!", "over": "{critter} cooled off.", "health": 0.06, "shake": 0.25},
+  {"name": "Chilled", "about": "Shivering with cold, so its hits are weaker.", "got": "{critter} is chilled to the bone!", "over": "{critter} warmed up again.", "power": 0.8, "shake": 0.3},
+  {"name": "Soaked", "about": "Wet through and heavy, so it moves slower.", "got": "{critter} is soaked!", "over": "{critter} shook itself dry.", "speed": 0.6, "shake": 0.3},
+  {"name": "Tangled", "about": "Caught in vines, so it may lose its turn.", "got": "{critter} is tangled in vines!", "over": "{critter} tore free of the vines.", "skip": 0.35, "shake": 0.3},
+  {"name": "Dazed", "about": "Seeing stars, so its strikes may miss.", "got": "{critter} is dazed!", "over": "{critter} cleared its head.", "miss": 0.35, "shake": 0.3},
+  {"name": "Drowsy", "about": "Fast asleep: it skips its turns until it wakes.", "got": "{critter} nodded off!", "over": "{critter} woke up.", "skip": 1.0, "shake": 0.45},
+  {"name": "Spooked", "about": "Too jumpy to stand firm, so it takes more damage.", "got": "{critter} is spooked!", "over": "{critter} found its courage.", "guard": 0.8, "shake": 0.3}
  ]
 }

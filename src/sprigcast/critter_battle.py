@@ -58,7 +58,7 @@ def uses(move: str) -> int:
 
 
 def effects() -> dict[str, dict[str, Any]]:
-    """Every effect a move can leave, by name: {"name", "type", "about", "got", "over", "shake"} and what it does
+    """Every effect a move can leave, by name: {"name", "about", "got", "over", "shake"} and what it does
     ("health", "power", "guard", "speed", "skip", "miss": see effects.json)."""
     _read()
     return _EFFECTS
@@ -66,11 +66,11 @@ def effects() -> dict[str, dict[str, Any]]:
 
 def effect_of(move: str, foe: str = "", roll: float = 0.0) -> str:
     """The effect this strike leaves on a foe of these types ("" for none): the move's own, when `roll` (0 to 1)
-    falls under its odds, and never on a foe of the effect's own type (an Ember critter is not Singed)."""
+    falls under its odds, and never on a foe of the strike's own type (an Ember critter is not Singed by fire)."""
     _read()
     known = _MOVES.get(move) or {}
     effect = _EFFECTS.get(str(known.get("effect", "")))
-    if not effect or roll >= float(known.get("odds", 0.0)) or effect["type"] in critter_types.types_of(foe):
+    if not effect or roll >= float(known.get("odds", 0.0)) or known.get("type") in critter_types.types_of(foe):
         return ""
     return effect["name"]
 
