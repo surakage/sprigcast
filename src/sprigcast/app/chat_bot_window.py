@@ -656,6 +656,39 @@ def _form(rows) -> QGridLayout:
     return grid
 
 
+POINTS_STACK_BELOW = 1200  # screen width under which Points' boxes go snug and long names wrap
+POINTS_WRAP = 90
+
+
+def _wrap_at(label: QLabel, most: int) -> QLabel:
+    """A label that goes onto two lines rather than run wider than `most` px."""
+    if label.sizeHint().width() > most:
+        label.setWordWrap(True)
+        label.setFixedWidth(most)
+    return label
+
+
+def _snug_form(rows, most: int = 0) -> QGridLayout:
+    """Like _form, but each unit sits right after its own box (boxes of different widths share one column).
+    most: on a narrow screen names and units longer than this go onto two lines."""
+    grid = QGridLayout()
+    grid.setHorizontalSpacing(12)
+    grid.setVerticalSpacing(8)
+    for r, (label, box, unit) in enumerate(rows):
+        name = field_label(label)
+        grid.addWidget(_wrap_at(name, most) if most else name, r, 0)
+        line = QHBoxLayout()
+        line.setSpacing(6)
+        line.addWidget(box)
+        if unit:
+            words = _unit(unit)
+            line.addWidget(_wrap_at(words, most) if most else words)
+        line.addStretch(1)
+        grid.addLayout(line, r, 1)
+    grid.setColumnStretch(1, 1)
+    return grid
+
+
 class PlaceChips(QWidget):
     """Twitch, Kick, YouTube and TikTok as logo tiles, each on (its colour tile) or off (the same tile in grey).
     (user 2026-12-17 "please go over everything that uses platform icons and fix them") one size and one on / off
@@ -1916,61 +1949,94 @@ class ChatBotWindow(CardDialog):
         return page
 
     def _points_page(self) -> QWidget:
+        """(user 2026-12-26 "anyway to improve the point layout") like Levels next door: Points On at the top, then
+        cards that hug what they hold, one line per setting (name, box, unit), and a line that says what viewers get."""
         page = QWidget()
         page.setStyleSheet("background: transparent;")
-        row = QHBoxLayout(page)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(16)
-        frame, box = section(tt("Points"), 12)
-        self.points_on = _switch_row(box, "Points On", "Viewers who chat while you're live earn points")
+        col = QVBoxLayout(page)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(12)
+        top = QHBoxLayout()
+        top.setSpacing(16)
+        self.points_on = _switch_row(top_box := QVBoxLayout(), "Points On",
+                                     "Viewers who chat while you're live earn points")
         self.points_on.toggled.connect(self._settings_changed)
-        self.points_name = _line("Leaves", 180)
+        top.addLayout(top_box, 0)
+        top.addStretch(1)
+        col.addLayout(top)
+        row = QHBoxLayout()
+        row.setSpacing(16)
+        col.addLayout(row)
+        col.addStretch(1)  # cards sit at the top, as tall as the tallest one beside them
+
+        room = screen_room(self.parentWidget())
+        narrow = room is not None and room.width() < POINTS_STACK_BELOW  # snugger boxes so three cards fit
+        frame, box = section(tt("Earning"), 12)
+        self.points_name = _line("Leaves", 104 if narrow else 160)
         self.points_name.setMaxLength(20)
         self.points_name.textChanged.connect(self._settings_changed)
-        box.addLayout(_column("Name", self.points_name))
-        give = QHBoxLayout()
-        give.setSpacing(6)
         self.amount = _number(10, 0, 100000)
         self.amount.valueChanged.connect(self._settings_changed)
         self.give_every = _number(5, 1, 120)
         self.give_every.valueChanged.connect(self._settings_changed)
-        give.addLayout(_column("Give", self.amount))
-        give.addLayout(_column("Every", self.give_every, unit="min"))
-        give.addStretch(1)
-        box.addLayout(give)
         self.active = _number(15, 1, 240)
         self.active.setToolTip(tr("A viewer earns while their last chat line is this recent"))
         self.active.valueChanged.connect(self._settings_changed)
-        box.addLayout(_column("Counts as Watching", self.active, unit="min since last chat"))
         self.per_message = _number(1, 0, 1000)
         self.per_message.valueChanged.connect(self._settings_changed)
-        box.addLayout(_column("Per Message", self.per_message, unit="each"))
-        box.addStretch(1)
-        row.addWidget(frame, 1)
+        form = _snug_form((("Name", self.points_name, ""), ("Give", self.amount, "Leaves"),
+                           ("Every", self.give_every, "min"), ("Counts as Watching", self.active, "min since last chat"),
+                           ("Per Message", self.per_message, "each")), POINTS_WRAP if narrow else 0)
+        self.points_unit = form.itemAtPosition(1, 1).layout().itemAt(1).widget()  # Give's unit: the points name
+        box.addLayout(form)
+        self.points_sum = QLabel()
+        self.points_sum.setWordWrap(True)
+        self.points_sum.setStyleSheet(QUIET)
+        box.addWidget(self.points_sum)
+        for edit in (self.points_name,):
+            edit.textChanged.connect(self._say_points)
+        for number in (self.amount, self.give_every, self.active, self.per_message):
+            number.valueChanged.connect(self._say_points)
+        row.addWidget(frame, 1, Qt.AlignmentFlag.AlignTop)
 
         frame, box = section(tt("Chat Words"), 12)
         self.words: dict[str, QLineEdit] = {}
+        rows = []
         for key, words, hint in (("points_word", "Check Points", "points"), ("top_word", "Top List", "top"),
                                  ("give_word", "Give to Someone", "givepoints")):
-            edit = _line(hint, 190)
+            edit = _line(hint, 104 if narrow else 170)
             edit.setMaxLength(25)
             edit.textChanged.connect(self._settings_changed)
+            word = QWidget()
+            word.setStyleSheet("background: transparent;")
+            line = QHBoxLayout(word)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(4)
             bang = QLabel("!")
             bang.setStyleSheet(f"color: {theme.ACCENT}; font-size: 16px; font-weight: 900; background: transparent;")
-            box.addLayout(_column(words, bang, edit))
+            line.addWidget(bang)
+            line.addWidget(edit)
+            rows.append((words, word, ""))
             self.words[key] = edit
         self.top_count = _number(5, 1, 10)
         self.top_count.valueChanged.connect(self._settings_changed)
-        box.addLayout(_column("Top List Shows", self.top_count, unit="viewers"))
+        count = QWidget()
+        count.setStyleSheet("background: transparent;")
+        line = QHBoxLayout(count)
+        # its box lines up with the word boxes (not on a narrow screen: the card stays snug instead)
+        line.setContentsMargins(0 if narrow else bang.sizeHint().width() + 4, 0, 0, 0)
+        line.addWidget(self.top_count)
+        rows.append(("Top List Shows", count, "viewers"))
+        box.addLayout(_snug_form(rows, POINTS_WRAP if narrow else 0))
         numbers = (self.amount, self.give_every, self.active, self.per_message, self.top_count)
         even = max(max(b.minimumWidth(), b.minimumSizeHint().width(), b.sizeHint().width()) for b in numbers)
         for number in numbers:  # (Petal, One Chat) the page's number boxes one width
             number.setFixedWidth(even)
         tip = QLabel(tr("Give to Someone is for moderators."))
+        tip.setWordWrap(True)
         tip.setStyleSheet(QUIET)
         box.addWidget(tip)
-        box.addStretch(1)
-        row.addWidget(frame, 1)
+        row.addWidget(frame, 1, Qt.AlignmentFlag.AlignTop)
 
         frame, box = section(tt("Places"), 12)
         self.point_places: dict[str, Switch] = {}
@@ -2001,9 +2067,21 @@ class ChatBotWindow(CardDialog):
                 note.setStyleSheet(QUIET)
                 box.addWidget(note)
                 self.tiktok_points_note = note
-        box.addStretch(1)
-        row.addWidget(frame, 1)
+        row.addWidget(frame, 1, Qt.AlignmentFlag.AlignTop)
+        self._say_points()
         return page
+
+    def _say_points(self, *_args) -> None:
+        """The Earning card's last line: what a viewer gets, in the streamer's own points name."""
+        name = self.points_name.text().strip() or tr("Leaves")
+        self.points_unit.setText(name)
+        words = tr("While you're live, viewers who chatted in the last {active} min get {amount} {name} every "
+                   "{every} min.").format(active=self.active.value(), amount=self.amount.value(), name=name,
+                                          every=self.give_every.value())
+        if self.per_message.value():
+            words += " " + tr("Each message adds {each}.").format(each=self.per_message.value())
+        # numbers stay with their words, so no line ends "the last 15" or starts with a lone "1."
+        self.points_sum.setText(re.sub(r" (?=\d)|(?<=\d) ", "\u00a0", words))
 
     # Levels (0.7, user 2026-12-20) ---------------------------------------------------------------------
 
