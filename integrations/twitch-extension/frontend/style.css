@@ -791,3 +791,7 @@ ul.throw-grid.bag .throw-cell { padding-top: 20px; }
 .boosts.bait li > span { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 6px; row-gap: 1px; min-width: 0; }
 .boosts.bait .throw-count { position: static; justify-self: start; }
 .boosts.bait small { grid-column: 1 / -1; }
+/* (Petal) one rhythm for every row with a price button, and the same air under a note above a list */
+.boosts li { min-height: 48px; box-sizing: border-box; }
+.boosts li > button { margin: 0 !important; }
+.throw-about + section, .throw-about + .rows { margin-top: 8px; }
