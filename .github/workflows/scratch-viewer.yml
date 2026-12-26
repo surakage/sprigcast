@@ -1,0 +1,31 @@
+# Scratch, never merged: simulator pictures of the viewer's side, pushed to the branch claude/viewer-pics.
+name: Scratch viewer pictures
+on:
+  push:
+    branches: [claude/iphone-viewer-pics]
+permissions:
+  contents: write
+jobs:
+  pics:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+          cache: true
+      - name: Build both apps for the simulator
+        run: |
+          flutter build ios --simulator --debug -t test/sim_viewer_demo.dart && cp -R build/ios/iphonesimulator/Runner.app /tmp/Viewer.app
+          flutter build ios --simulator --debug && cp -R build/ios/iphonesimulator/Runner.app /tmp/Real.app
+      - run: bash tool/viewer_pictures.sh /tmp/pics
+      - name: Push the pictures
+        if: always()
+        run: |
+          mkdir -p /tmp/pics && cd /tmp/pics && git init -q -b p && git add . && git -c user.name=pics -c user.email=pics@users.noreply.github.com commit -qm "scratch: viewer pictures"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" p:refs/heads/claude/viewer-pics
