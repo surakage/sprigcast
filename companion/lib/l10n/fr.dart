@@ -109,8 +109,6 @@ const fr = <String, String>{
   'Ban…': 'Bannir…',
   'Basket': 'Panier',
   'Baskets': 'Paniers',
-  'Baskets and healing items. Get more in the shop with your points.':
-      'Paniers et objets de soin. Prenez-en d\'autres à la boutique avec vos points.',
   'Battery': 'Batterie',
   'Battery At {0}%': 'Batterie à {0} %',
   'Battery Low · Lower Quality': 'Batterie faible · Qualité réduite',
@@ -949,8 +947,7 @@ const fr = <String, String>{
   'Remove This Place': 'Retirer cette plateforme',
   'Rename Page': 'Renommer la page',
   'Replay The Tour': 'Revoir la visite',
-  'Replay the tour any time from Me, then Help And Logs.':
-      'Revoyez la visite quand vous voulez dans Moi, puis Aide et journaux.',
+  'Replay the tour any time from Me, then Help And Logs. My Critters As A Viewer is there too, for when you watch.': 'Revoyez la visite quand vous voulez dans Moi, puis Aide et journaux. Mes critters de spectateur y est aussi, pour quand vous regardez.',
   'Reply': 'Répondre',
   'Report A Problem': 'Signaler un problème',
   'Resize Chat': 'Redimensionner le chat',
@@ -1261,8 +1258,7 @@ const fr = <String, String>{
   'Tap to go back to SprigCast Companion. Your key is saved.':
       'Touchez pour revenir à SprigCast Companion. Votre clé est enregistrée.',
   'Tap to turn it off': 'Touchez pour le désactiver',
-  'Tap your name to switch to your own stream. Help and this tour are there too.':
-      'Touchez votre nom pour passer à votre stream. L\'aide et cette visite y sont aussi.',
+  'Tap your name to switch to your own stream. This App, there too, has Help, this tour and Delete My Data.': 'Touchez votre nom pour passer à votre stream. Cette appli, au même endroit, a l\'aide, cette visite et Supprimer mes données.',
   'Technical Difficulties': 'Difficultés techniques',
   'Tell Me About Updates': 'M\'avertir des mises à jour',
   'Tell us what went wrong': 'Dites-nous ce qui n\'a pas marché',
@@ -1592,6 +1588,7 @@ const fr = <String, String>{
   'Your Account': 'Votre compte',
   'Your Bag': 'Votre sac',
   'Your Basket worked': 'Votre Panier a marché',
+  'Your Baskets and healing items, and your partner\'s health when it\'s hurt. Shop, at the top, buys more with your points.': 'Vos Paniers et objets de soin, et la santé de votre partenaire quand il est blessé. Avec Boutique, en haut, vous en achetez d\'autres avec vos points.',
   'Your Blooms': 'Vos blooms',
   'Your Critters': 'Vos critters',
   'Your Deck': 'Votre Deck',
@@ -1637,8 +1634,7 @@ const fr = <String, String>{
       'Vos propres cartes En Attente et Vie privée, la qualité d\'image, Critter Catch et des amis avec qui streamer.',
   'Your own Stand By and Privacy cards, picture quality, and friends to stream with.':
       'Vos propres cartes En Attente et Vie privée, la qualité d\'image et des amis avec qui streamer.',
-  'Your own cards, picture quality, streaming with friends, and Help And Logs to replay this tour.':
-      'Vos cartes, la qualité d\'image, le stream entre amis, et Aide et journaux pour refaire la visite.',
+  'Your own cards, picture quality, streaming with friends, My Critters As A Viewer, and Help And Logs to replay this tour.': 'Vos cartes, la qualité d\'image, le stream entre amis, Mes critters de spectateur, et Aide et journaux pour refaire la visite.',
   'Your partner, critters and items are deleted for every streamer in this app. This can\'t be undone.': 'Votre partenaire, vos critters et vos objets sont supprimés pour chaque streamer de cette appli. C\'est définitif.',
   'Your phone is on 2.4 GHz Wi-Fi. A 5 GHz network gives a smoother picture.':
       'Votre téléphone est sur un Wi-Fi 2,4 GHz. Un réseau 5 GHz donne une image plus fluide.',

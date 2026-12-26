@@ -622,6 +622,8 @@ def _stops() -> list[Stop]:
              done=_sprig_opened),
         Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves. In Add a Leaf, pick Camera "
              "under Show Me, press Add Camera, and pick your camera. Next lights up once it's in.") + " " + tr(
+             # (build 5: PRs 2571/2573) new leaves fill the canvas unless Keep Original Size is on
+             "It comes in as big as fits the canvas. Settings › Building › Keep Original Size keeps its own size instead.") + " " + tr(
              # (tour 0.6.x) PNGtubers for a guest or a Discord call, PRs 1937/1938
              "No camera? The PNGtuber plugin moves when you talk, and can do the same for a guest or your Discord call."),
              _attr("add_button"), mode="build",
@@ -747,6 +749,15 @@ def _stops() -> list[Stop]:
              "critter guide. Chat Walkers, Pond Cast, Critter Bingo, Critter Memes and Critter Faces bring them into "
              "more games."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Plugins"),
              ring=("Plugin store…",)),
+        # (build 5: PRs 2590/2612/2632/2638/2595) its own stop: the Critters card was too long at 1085x675
+        Stop(tr("Menus"), tr("Battles and the shop"), tr(
+             "Critter Battles, from the Plugin Store, puts two viewers' teams of three against each other: !battle @name, then !accept, and "
+             "!team picks yours. !baskets shows what a viewer carries and the shop, and !heal patches up their "
+             "partner.") + " " + tr(
+             # (build 5: PR 2595) viewers play from the phone app
+             "Viewers play from your Twitch extension too, and from the SprigCast phone app once Let Viewers Play From "
+             "the SprigCast App is on in Tools → Twitch Extension."), _menu(tr("Tools")), opens=_menu_button_list,
+             path=("Tools",), ring=("Twitch Extension",)),
         # (user 2026-12-20 "the different areas of audio split, chat bot, timed messages and rewards")
         Stop(tr("Menus"), tr("Rewards"), tr("{where} Tools → Chat → Rewards opens the Chat window on Rewards: your channel "
              "point rewards on Twitch and Kick, made in SprigCast. Your rewards are listed in folders, and other apps' "
