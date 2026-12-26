@@ -206,6 +206,8 @@ def test_plugins_match_what_their_classes_say(qt, tmp_path):
 def test_every_plugin_starts_on_the_canvas_readable_and_clear_of_the_others(size):
     """Corner cards, bands and overlays scale with the canvas, stay on it, and the bottom band sits above
     the bottom corner card. Portrait keeps out of TikTok's tabs and captions."""
+    from sprigcast.core.scene import PORTRAIT_GROW
+
     cw, ch = size
     boxes, pixels = _starts(cw, ch)
     for kind, (x0, y0, w, h) in pixels.items():
@@ -213,7 +215,11 @@ def test_every_plugin_starts_on_the_canvas_readable_and_clear_of_the_others(size
         if ch > cw and STARTS[kind][1]:
             assert y0 >= 0.12 * ch - 0.5 and y0 + h <= 0.775 * ch + 0.5, kind  # clear of TikTok's own bars
     for card in ("stream_timer", "local_time", "now_playing"):
-        assert pixels[card][3] == pytest.approx(0.14 * min(cw, ch))  # readable, not huge
+        if ch > cw:  # (user 2026-12-25) bigger on a phone's picture, a long one (Now Playing) as wide as fits
+            assert 0.14 * cw < pixels[card][3] <= 0.14 * cw * PORTRAIT_GROW + 0.01, card
+            assert pixels[card][2] <= cw * 0.93 + 0.5, card
+        else:
+            assert pixels[card][3] == pytest.approx(0.14 * min(cw, ch))  # readable, not huge
     if cw > ch:
         assert boxes["audio_visualizer"][2] <= boxes["pngtuber"][0]  # the band beside the avatar
 
