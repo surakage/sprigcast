@@ -28,6 +28,7 @@ const es = <String, String>{
   'A New Look': 'Un aspecto nuevo',
   'A Quick Check': 'Una revisión rápida',
   'A chat line': 'Un mensaje del chat',
+  'A demo with pretend critters': 'Una demo con critters de prueba',
   'A plain woven Basket.': 'Una Cesta sencilla de mimbre.',
   'A simpler app: one thing per screen, big buttons, and your settings all in Me.':
       'Una app más sencilla: una cosa por pantalla, botones grandes y tus ajustes en Yo.',
@@ -272,6 +273,7 @@ const es = <String, String>{
   'Delete Page': 'Borrar página',
   'Delete {0}?': '¿Borrar {0}?',
   'Deleted': 'Borrado',
+  'Demo Viewer': 'Espectador de demo',
   'Description': 'Descripción',
   'Description, who can watch and more': 'Descripción, quién puede verlo y más',
   'Dewberry': 'Baya de rocío',
@@ -849,6 +851,7 @@ const es = <String, String>{
   'Phone\'s Language': 'Idioma del teléfono',
   'Pick A Basket': 'Elige una Cesta',
   'Pick A Fix': 'Elige un arreglo',
+  'Pick A Leaf': 'Elegir una leaf',
   'Pick A Place First': 'Elige antes un sitio',
   'Pick A Single App (your game) when you share, so only you see the bubble.':
       'Elige Una sola app (tu juego) al compartir, para que solo tú veas la burbuja.',
@@ -1297,6 +1300,10 @@ const es = <String, String>{
   'The code is 6 digits.': 'El código tiene 6 dígitos.',
   'The connection dropped. Try again.': 'Se cortó la conexión. Prueba otra vez.',
   'The file is saved and closed.': 'El archivo está guardado y cerrado.',
+  'The garden open in SprigCast has no Phone Camera leaf.':
+      'El garden abierto en SprigCast no tiene una leaf Cámara del teléfono.',
+  'The garden open in SprigCast has no Phone Screen leaf.':
+      'El garden abierto en SprigCast no tiene una leaf Pantalla del teléfono.',
   'The hamster that powers the camera is on break.': 'El hámster que mueve la cámara está en su descanso.',
   'The internet is catching its breath.': 'Internet está recuperando el aliento.',
   'The list empties. Tracking stays on.': 'La lista se vacía. El seguimiento sigue activo.',
@@ -1353,6 +1360,8 @@ const es = <String, String>{
       'Este teléfono no está en Wi-Fi. Conéctate al mismo Wi-Fi que tu PC y vuelve a escanear el código.',
   'This phone looks to be on a different network than your PC. Join the same Wi-Fi (not a guest network), then scan the code again.': 'Parece que este teléfono está en una red distinta a la de tu PC. Conéctate al mismo Wi-Fi (no a una red de invitados) y vuelve a escanear el código.',
   'This phone was removed in SprigCast. Pair it again.': 'Este teléfono se quitó en SprigCast. Emparéjalo de nuevo.',
+  'This phone\'s leaf isn\'t in the garden open in SprigCast.':
+      'La leaf de este teléfono no está en el garden abierto en SprigCast.',
   'This scene was cut for being too classified.': 'Esta escena se cortó por ser demasiado secreta.',
   'This stopped working. Turn it off and on again here at home.':
       'Dejó de funcionar. Apágalo y vuelve a activarlo aquí en casa.',
@@ -1379,6 +1388,7 @@ const es = <String, String>{
   'Total {0} points. {1} left after.': 'Total: {0} puntos. Te quedarán {1}.',
   'Track Unfollows': 'Seguir unfollows',
   'Travel & Events': 'Viajes y eventos',
+  'Try A Demo': 'Probar la demo',
   'Try Again': 'Intentar de nuevo',
   'Try another network, like home Wi-Fi instead of work or school.':
       'Prueba otra red, como el Wi-Fi de casa en vez del del trabajo o la escuela.',

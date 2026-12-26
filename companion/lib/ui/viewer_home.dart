@@ -344,7 +344,9 @@ class _ViewerHomeState extends State<ViewerHome> with WidgetsBindingObserver {
           key: const Key('sideCritters'),
           icon: Icons.pets_rounded,
           title: t('My Critters'),
-          note: t('Signed in as {0} on {1}', [v.name, Canopy.platformName(v.place)]),
+          note: v.demo
+              ? t('A demo with pretend critters')
+              : t('Signed in as {0} on {1}', [v.name, Canopy.platformName(v.place)]),
           picked: true,
           onTap: () => Navigator.pop(sheet),
         ),

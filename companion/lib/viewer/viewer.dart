@@ -17,6 +17,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../golive/sign_in.dart';
 import '../i18n.dart';
 import '../log.dart';
+import 'demo.dart';
 import 'guide.dart' show Move, moveFrom;
 import 'items.dart';
 
@@ -267,14 +268,45 @@ typedef Caught = ({int num, bool glimmer, int level, bool fresh});
 
 class Viewer extends ChangeNotifier {
   Viewer({KeySignIn Function()? signIn, OpenRoom? room})
-    : _signIn = signIn ?? KeySignIn.new,
-      _connect =
+    : _realSignIn = signIn ?? KeySignIn.new,
+      _realConnect =
           room ??
           ((uri, headers) =>
-              IOWebSocketChannel.connect(uri, headers: headers, pingInterval: const Duration(seconds: 60)));
-  final KeySignIn Function() _signIn;
-  final OpenRoom _connect;
+              IOWebSocketChannel.connect(uri, headers: headers, pingInterval: const Duration(seconds: 60))) {
+    _signIn = _realSignIn;
+    _connect = _realConnect;
+  }
+  final KeySignIn Function() _realSignIn;
+  final OpenRoom _realConnect;
+  late KeySignIn Function() _signIn;
+  late OpenRoom _connect;
   static const _s = FlutterSecureStorage();
+
+  /// The demo is on: a pretend streamer on this phone only (demo.dart), and nothing is kept.
+  bool demo = false;
+
+  /// Opens I Watch's demo, signed in as [demoName] and watching [demoStreamer].
+  Future<void> startDemo() async {
+    final stream = DemoStream();
+    _drop();
+    demo = true;
+    _signIn = () => DemoSignIn(stream);
+    _connect = (uri, headers) => DemoRoom(stream);
+    place = 'demo';
+    name = t('Demo Viewer');
+    _refresh = '';
+    _pass = 'demo';
+    _passEnds = DateTime.now().add(const Duration(days: 365));
+    ranOut = false;
+    problem = null;
+    caught = null;
+    streamers = [];
+    now = null;
+    state = null;
+    PhoneLog.add('viewer: demo on');
+    notifyListeners();
+    await watch(Streamer(demoStreamer.$1, demoStreamer.$2));
+  }
 
   // Who they are -----------------------------------------------------------------------------------------------------
 
@@ -358,6 +390,14 @@ class Viewer extends ChangeNotifier {
     caught = null;
     ranOut = false;
     problem = null;
+    if (demo) {
+      demo = false;
+      _signIn = _realSignIn;
+      _connect = _realConnect;
+      PhoneLog.add('viewer: demo off');
+      notifyListeners();
+      return;
+    }
     for (final k in ['viewer.me', 'viewer.streamers']) {
       await _s.delete(key: k);
     }
@@ -391,10 +431,13 @@ class Viewer extends ChangeNotifier {
     await signOut();
   }
 
-  Future<void> _keepMe() =>
-      _s.write(key: 'viewer.me', value: jsonEncode({'place': place, 'name': name, 'refresh': _refresh}));
-  Future<void> _keepStreamers() =>
-      _s.write(key: 'viewer.streamers', value: jsonEncode([for (final s in streamers) s.toJson()]));
+  Future<void> _keepMe() async {
+    if (!demo) await _s.write(key: 'viewer.me', value: jsonEncode({'place': place, 'name': name, 'refresh': _refresh}));
+  }
+
+  Future<void> _keepStreamers() async {
+    if (!demo) await _s.write(key: 'viewer.streamers', value: jsonEncode([for (final s in streamers) s.toJson()]));
+  }
 
   Future<Map<String, dynamic>> _makePass(KeySignIn work, String service, String access) async {
     final r = await work.send(
