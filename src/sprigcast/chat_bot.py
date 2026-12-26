@@ -57,8 +57,13 @@ log = logging.getLogger(__name__)
 FILE = "chat-bot.json"
 PLACES = ("twitch", "youtube", "kick")
 # (user 2026-12-16) commands and timed messages can answer in TikTok chat too, through TikFinity
-# (chat/tikfinity_send.py): offered only while Tools → TikFinity sends TikTok chat. Points and bot accounts stay PLACES.
+# (chat/tikfinity_send.py): offered only while Tools → TikFinity sends TikTok chat. Bot accounts stay PLACES.
 SAY_PLACES = (*PLACES, "tiktok")
+# (user 2026-12-26 "points for tiktok") Points can count on TikTok too, where TikFinity reads its chat. It's a pick
+# like the others, off until turned on. There's no TikTok sign-in to name, so its points are kept under the one
+# TikTok that TikFinity is linked to (TIKTOK_OWNER), and wait, never deleted, while Tools → TikFinity is off.
+POINT_PLACES = (*PLACES, "tiktok")
+TIKTOK_OWNER = "tiktok:tikfinity"
 WHO = ("everyone", "subscribers", "vips", "moderators")
 NAME_RE = re.compile(r"^[a-z0-9_\-]{1,25}$")
 REPLY_MAX = 800  # what a reply or timed message can hold; each place gets it in pieces of its own limit
@@ -428,7 +433,7 @@ def _points(raw: dict) -> dict:
             "every_min": _int(raw.get("every_min"), base["every_min"], 1, 120),
             "active_min": _int(raw.get("active_min"), base["active_min"], 1, 240),
             "per_message": _int(raw.get("per_message"), base["per_message"], 0, 1000),
-            "places": [p for p in dict.fromkeys(raw.get("places") or base["places"]) if p in PLACES],
+            "places": [p for p in dict.fromkeys(raw.get("places") or base["places"]) if p in POINT_PLACES],
             "top_count": _int(raw.get("top_count"), base["top_count"], 1, 10), **words}
 
 
@@ -1562,12 +1567,24 @@ def _signed_in(platform: str) -> str:
         return ""
 
 
+def _tikfinity_on() -> bool:
+    try:
+        from sprigcast.chat import tikfinity
+
+        return bool(tikfinity.enabled())
+    except Exception:  # noqa: BLE001 (no Qt settings yet: off)
+        return False
+
+
 def owners(now: float | None = None) -> dict[str, str]:
-    """{place: "place:account"} for each place signed in now (read at most every OWNERS_EVERY_S)."""
+    """{place: "place:account"} for each place signed in now (read at most every OWNERS_EVERY_S). TikTok, which
+    has no sign-in, is there as TIKTOK_OWNER while Tools → TikFinity is on."""
     now = time.monotonic() if now is None else now
     if _OWNERS["now"] is None or now - _OWNERS["at"] >= OWNERS_EVERY_S:
         _OWNERS["at"] = now
         _OWNERS["now"] = {p: f"{p}:{a}" for p in PLACES if (a := _signed_in(p))}
+        if _tikfinity_on():
+            _OWNERS["now"]["tiktok"] = TIKTOK_OWNER
     return dict(_OWNERS["now"])
 
 
