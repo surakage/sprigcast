@@ -63,6 +63,14 @@ def test_the_tools_menu_shows_plugin_entries(tmp_path, monkeypatch):
         w._plugins_menu.aboutToShow.emit()
         names = [a.text() for a in w._plugins_menu.actions()]
         assert names.count("My window…") == 1 and names.count("Another window…") == 1
+        # (Lichen, 0.7 build 5: one more of each every time Tools opened) the entries are found in the menu itself,
+        # so even when the list kept aside loses track of them, and the plugin loads again, none is left twice
+        for _ in range(5):
+            w._plugin_tool_actions = []
+            plugin_hooks.register_tool("My window…", lambda api: None)
+            w._plugins_menu.aboutToShow.emit()
+        names = [a.text() for a in w._plugins_menu.actions()]
+        assert names.count("My window…") == 1 and names.count("Another window…") == 1
     finally:
         w.close()
 

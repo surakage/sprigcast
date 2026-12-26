@@ -4946,23 +4946,25 @@ class MainWindow(QMainWindow):
     def _fill_plugin_tools(self) -> None:
         """Tools → Plugins: the entries that added plugins bring (register_tool), under Plugin store. Left as they are
         when the plugins' tools haven't changed, so screen readers keep the items they were told about."""
-        import shiboken6
-
         from sprigcast.app.menu_refresh import announce
 
         tools = list(plugin_hooks.tools())
-        alive = [a for a in self._plugin_tool_actions if shiboken6.isValid(a)]
-        if getattr(self, "_plugin_tools_shown", None) == tools and len(alive) == len(self._plugin_tool_actions):
+        # what's registered, by label and the plugin's own function (tools() wraps each in a new one every call)
+        shown = [(label, id(fn)) for label, fn in plugin_hooks._TOOLS if label in {t[0] for t in tools}]
+        mine = [a for a in self._plugins_menu.actions() if a.property("pluginTool")]
+        if getattr(self, "_plugin_tools_shown", None) == shown and len(mine) == len(tools):
             return
-        self._plugin_tools_shown = tools
-        # (Dew, 0.7 test build 4: "Internal C++ object (QAction) already deleted" right after three plugins were
-        # added from the Store) an entry Qt has already deleted is skipped, so the new plugins' entries still come
-        for action in alive:
+        self._plugin_tools_shown = shown
+        # (Lichen, 0.7 build 5: another "Canopy Quiz" and "Critter Catch" each time Tools opened, ten of each after
+        # ten opens) the plugins' entries are found in the menu itself by their mark, not in a list kept aside, so
+        # none is ever left behind; an entry Qt already deleted isn't in the menu to find (Dew, 0.7 build 4)
+        for action in mine:
             self._plugins_menu.removeAction(action)
             action.deleteLater()
         self._plugin_tool_actions = []
         for label, fn in tools:
             action = self._plugins_menu.addAction(row_icon("plugleaf"), tr(label))
+            action.setProperty("pluginTool", True)
             action.triggered.connect(lambda _=False, fn=fn: self._run_plugin_tool(fn))
             self._plugin_tool_actions.append(action)
         announce(self._plugins_menu)
