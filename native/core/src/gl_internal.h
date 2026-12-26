@@ -87,6 +87,7 @@ struct Source {
     int planar = 0;               // 0, 1 (I420) or 2 (I420A)
     float yuv[3] = {0, 0, 0};
     bool premultiplied = false;
+    bool nothing = false;         // no pixel of it shows (sc::nothing_in)
 };
 
 struct Look {
@@ -167,6 +168,7 @@ struct Compositor {
     bool cuts_said = false;    // and that only what moves is drawn again
     uint64_t cut_draws = 0;    // canvases drawn only where they changed (sc_debug_frame)
     bool hidden_said = false;  // the log told once that items under a full-screen picture aren't drawn
+    bool nothing_said = false;  // and that a picture with nothing in it isn't
     // As the Direct3D compositor's (internal.h): the engine's frame count, the frame each source last changed in,
     // and the last frame everything changed. 0 frames (a device used on its own): pictures are shaded every time.
     uint64_t frame = 0;

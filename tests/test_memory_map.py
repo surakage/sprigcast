@@ -1,3 +1,7 @@
+import sys
+
+import pytest
+
 from sprigcast.core import memory_map as mm
 
 
@@ -16,7 +20,7 @@ def test_the_summary_groups_private_memory_by_block_and_names_the_biggest():
                     "program files 30 MB")
 
 
-def test_off_windows_there_is_no_map_and_nothing_is_started(monkeypatch):
+def test_on_linux_there_is_no_map_and_nothing_is_started(monkeypatch):
     import threading
 
     started = []
@@ -167,3 +171,38 @@ def test_while_live_the_memory_line_leaves_the_walks_out_unless_memory_grew(monk
     monkeypatch.setattr(pacing, "_committed_mb", lambda: 1000.0)
     assert "grew" in pacing.watch_memory(now=1010.0)
     assert len(asked) == 2
+
+
+def test_a_macs_memory_is_added_up_by_what_it_is_for():
+    from sprigcast.core import mac_memory as mac
+
+    MB = mm.MB
+    found = [(2, 30 * MB), (7, 12 * MB), (100, 90 * MB), (240, 4 * MB), (33, 100), (1, 200 * MB)]
+    assert mac.by_purpose(found) == "malloc 242 MB, graphics driver 90 MB, kind 240 4 MB"
+    # the sizes macOS counts in ints (mach/task_info.h, mach/vm_region.h)
+    assert mac.ctypes.sizeof(mac.VmInfo) == 152 and mac.ctypes.sizeof(mac.Region) == 76
+
+
+def test_a_macs_line_has_the_engines_own_count(monkeypatch):
+    from sprigcast.core import mac_memory as mac
+
+    monkeypatch.setattr(mm.sys, "platform", "darwin")
+    monkeypatch.setattr(mac, "map_parts", lambda: ["footprint 640 MB"])
+    monkeypatch.setattr(mm, "engine_holds", lambda: "12 sources 3 MB")
+    assert mm.memory_map_line("after a bloom switch") == \
+        "memory map (after a bloom switch): footprint 640 MB; engine 12 sources 3 MB"
+    monkeypatch.setattr(mac, "map_parts", lambda: 1 / 0)
+    assert "unreadable" in mm.memory_map_line()  # never in the way
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS only")
+def test_a_mac_reads_its_own_memory():
+    import re
+
+    from sprigcast.core import mac_memory as mac
+
+    kept = b"x" * (64 * mm.MB)  # noqa: F841 (held while the line is made)
+    line = "; ".join(mac.map_parts())
+    whole = int(re.search(r"footprint (\d+) MB", line)[1])
+    assert 64 <= whole < 4000 and int(re.search(r"written to: .*?malloc (\d+) MB", line)[1]) >= 64, line
+    assert int(re.search(r"malloc (\d+) MB in use", line)[1]) >= 64, line

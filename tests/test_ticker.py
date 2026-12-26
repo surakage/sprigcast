@@ -1,6 +1,7 @@
 """The News ticker store plugin (user, 2026-12-04): a thin bar that scrolls the streamer's own messages, like a TV
 news crawl. Drawn once per change; each frame only slides the pictures along."""
 
+import math
 import sys
 from concurrent.futures import Future
 from types import SimpleNamespace
@@ -171,8 +172,11 @@ def test_starts_along_the_bottom_edge(tk):
     assert (wide.x, wide.y, wide.scale) == (0, 1080 - 56, 1.0)
     tall = _free_spot(Canvas(id="v", width=1080, height=1920), (tk.W, 56), "bottom_edge", None, None, [], "t")
     # (user 2026-12-17 vertical sweep) as tall as on the horizontal canvas, its right end cut at the canvas edge,
-    # not squeezed into the width (32 px tall, words half size)
-    assert tall.scale == 1.0 and tall.x == 0 and tall.crop == (0, 0, tk.W - 1080, 0)
+    # not squeezed into the width (32 px tall, words half size); (user 2026-12-25) a little taller, as cards are
+    from sprigcast.core.scene import PORTRAIT_GROW
+
+    assert tall.scale == pytest.approx(PORTRAIT_GROW) and tall.x == 0
+    assert tall.crop == (0, 0, math.floor(tk.W - 1080 / tall.scale), 0)
     assert tall.y + 56 * tall.scale < 1920  # above a phone app's buttons
 
 

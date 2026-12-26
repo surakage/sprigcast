@@ -58,11 +58,33 @@
 //   GET  /v1/fight           the viewer's own critter fight now, for the move buttons ({"fight": {...} or null})
 //   GET  /v1/pictures        the streamer's own throwables' small pictures ({"throws": {...}}), unless Acorn Toss is hidden
 //
+//
+// From the companion app's viewer side (Authorization: Bearer <viewer pass> from signin.slothbloom.com/v1/viewer, and
+// ?channel=<channel id>), only for a streamer who turned sharing on (POST /v1/share):
+//   GET /v1/state, POST /v1/act, POST /v1/pick, GET /v1/told, GET /v1/fight   as the extension's (a Twitch viewer is
+//                            their bare id, the same key as the extension's; YouTube and Kick viewers are
+//                            "youtube:UC..." and "kick:678"). Acts carry "from": "phone" and the viewer's "name".
+//                            Never Bits: a receipt with a pass is refused (app stores only allow their own payments).
+//   GET /v1/room             (WebSocket, the pass in the Authorization header, checked before it's opened) one
+//                            sleeping connection while On Stream is open: it hears {"type": "hello", "viewer"} and
+//                            {"type": "state", ..., "live", "streamer": {"name", "places"}}, then {"type": "snapshot"}
+//                            (at most once a second), {"type": "told"}, {"type": "state"} and {"type": "live"} pushed; it sends {"type": "act" | "pick", "id", ...} and
+//                            hears {"type": "done", "id", "ok" | "error"} (a repeated id is dropped), or {"type":
+//                            "state"}. ROOM_MESSAGES a second, MAX_ROOM_MESSAGE, MAX_PHONES a channel.
+//   GET /v1/find?name=       streamers who share, by name (Directory): {"streamers": [{"channel", "name", "places"}]}
+//   DELETE /v1/me?channel=   Delete My Data: that viewer's rows in this channel go at once, the channel won't keep new
+//                            ones (SprigCast's rows for them are dropped as they come) until the viewer plays here
+//                            again, and SprigCast hears {"kind": "forget"} so it deletes its own copy
+// From SprigCast: POST /v1/share  body {"on", "name", "places": {"twitch", "youtube", "kick"}}: sharing with the app.
+//
 // Kept per channel (one Durable Object each): the snapshot, what the streamer hides, what's on in their SprigCast, viewers' Twitch ids + names + caught critters,
 // waiting acts (what kind, the Twitch id, what was picked or typed) and the answer to each viewer's last one (5 min), the lists viewers pick from, Next Stream's times,
 // viewers' drawings until SprigCast takes them (DRAWING_KEEP_MS at most), waiting picks, the Chat Bot's commands, viewers' Twitch ids + their points, levels and Canopy Quiz places (numbers only), the SprigCast key. A channel
 // that sends nothing for 30 days is deleted. Nothing else, no IP addresses.
-// Secrets: EXT_SECRET (the extension's base64 secret), EXT_CLIENT_ID, EXT_OWNER_ID (the developer's Twitch id).
+// Secrets: EXT_SECRET (the extension's base64 secret), EXT_CLIENT_ID, EXT_OWNER_ID (the developer's Twitch id),
+// VIEWER_PASS_SECRET (the sign-in helper's, for viewer passes).
+
+import { readViewerPass } from "../../signin-helper/pass.js";
 
 export const MAX_SNAPSHOT = 4096;
 export const MAX_LINK_MESSAGE = 512 * 1024;  // one round's posts (pictures 120 KB, points 64 KB, ...) as JSON text
@@ -70,6 +92,13 @@ export const MAX_LINK_ITEMS = 16;
 export const MOVES_A_FIGHT = 40;  // move taps kept from one viewer in one fight
 export const FIGHT_KEPT_MS = 3600000;  // a viewer's fight row older than this is gone (no fight lasts an hour)
 export const MAX_KEEPERS = 5000;
+// a viewer's key: a Twitch id as the extension's JWT has it, or a phone viewer's place and id
+export const VIEWER_KEY = /^(\d{1,20}|youtube:UC[A-Za-z0-9_-]{22}|kick:\d{1,20})$/;
+export const MAX_PHONES = 1000;  // phones in one channel's room at once
+export const PHONES_A_VIEWER = 3;  // one viewer's phones in one room (a fourth closes the oldest)
+export const MAX_ROOM_MESSAGE = 40 * 1024;  // a phone's message (a drawing is the big one)
+export const ROOM_MESSAGES = 2;  // a phone's messages a second
+export const TAPS_KEPT = 500;  // phone tap ids already seen, so a resent tap never plays twice
 export const MAX_PICKS = 200;
 export const MAX_COMMANDS = 4096;
 export const MAX_COMMAND_ROWS = 40;
@@ -240,6 +269,7 @@ export class ChannelData {
     await this.storage.delete("key");
     await this.storage.delete("pairedAt");
     await this.storage.delete("setup");
+    await this.storage.delete("share");  // a new pairing starts with sharing off: the streamer turns it on again
   }
 
   // For the streamer's setup page. A SprigCast paired before pairedAt was kept is paired since 0.
@@ -287,7 +317,7 @@ export class ChannelData {
   async mergeJournals(keepers) {
     const all = (await this.storage.get("keepers")) || {};
     for (const [id, row] of Object.entries(keepers || {})) {
-      if (!/^\d{1,20}$/.test(id) || typeof row !== "object" || row === null) continue;
+      if (!VIEWER_KEY.test(id) || typeof row !== "object" || row === null) continue;
       all[id] = { name: String(row.name || "").slice(0, 40), v: String(row.v || "").slice(0, 64),
                   g: String(row.g || "").slice(0, 64), title: String(row.title || "").slice(0, 40) };
     }
@@ -324,7 +354,7 @@ export class ChannelData {
     const count = (n) => Number.isInteger(n) && n >= 0 && n <= 1e9;
     const word = (w) => typeof w === "string" && /^[a-z0-9 '_-]{1,30}$/i.test(w);
     for (const [id, row] of Object.entries(viewers || {}).slice(0, 200)) {
-      if (!/^\d{1,20}$/.test(id)) continue;
+      if (!VIEWER_KEY.test(id)) continue;
       if (row === null) { drops.push(`partner:${id}`); continue; }
       if (!row || typeof row !== "object" || !word(row.key) || !count(row.num) || !count(row.level)) continue;
       if (!Array.isArray(row.xp) || row.xp.length !== 2 || !row.xp.every(count)) continue;
@@ -361,7 +391,7 @@ export class ChannelData {
     const side = (f) => (f && typeof f === "object" && count(f.level)
       ? { name: name(f.name), level: f.level, types: (Array.isArray(f.types) ? f.types : []).filter(word).slice(0, 2) } : null);
     for (const [id, row] of Object.entries(viewers || {}).slice(0, 200)) {
-      if (!/^\d{1,20}$/.test(id)) continue;
+      if (!VIEWER_KEY.test(id)) continue;
       if (row === null) { drops.push(`fight:${id}`); continue; }
       if (!row || typeof row !== "object" || !/^[0-9-]{1,24}$/.test(String(row.fight))) continue;
       const you = side(row.you);
@@ -393,7 +423,7 @@ export class ChannelData {
     const puts = {};
     const count = (n) => Number.isInteger(n) && n >= 0 && n <= 1e6;
     for (const [id, row] of Object.entries(viewers || {}).slice(0, 200)) {
-      if (!/^\d{1,20}$/.test(id) || !row || typeof row !== "object") continue;
+      if (!VIEWER_KEY.test(id) || !row || typeof row !== "object") continue;
       if (typeof row.v !== "string" || !/^[0-9a-f]{1,256}$/.test(row.v) || !count(row.n) || !count(row.of)) continue;
       const best = Array.isArray(row.best) && row.best.length === 2 && row.best.every(count) ? row.best : [];
       puts[`pond:${id}`] = { v: row.v, n: row.n, of: row.of, best };
@@ -407,7 +437,7 @@ export class ChannelData {
     const word = (w) => typeof w === "string" && /^[a-z0-9:_ -]{1,40}$/i.test(w);
     const count = (n) => Number.isInteger(n) && n >= 0 && n <= 1e6;
     for (const [id, row] of Object.entries(viewers || {}).slice(0, ACORN_PER_CALL)) {
-      if (!/^\d{1,20}$/.test(id)) continue;
+      if (!VIEWER_KEY.test(id)) continue;
       if (row === null) { drops.push(`acorn:${id}`); continue; }
       if (!row || typeof row !== "object") continue;
       const kept = {
@@ -431,7 +461,7 @@ export class ChannelData {
     const all = (await this.storage.get("quiz")) || {};
     const whole = (n) => Number.isInteger(n) && Math.abs(n) <= 1e12;
     for (const [id, row] of Object.entries(viewers)) {
-      if (!/^\d{1,20}$/.test(id) || !Array.isArray(row) || row.length !== 4 || !row.every(whole)) continue;
+      if (!VIEWER_KEY.test(id) || !Array.isArray(row) || row.length !== 4 || !row.every(whole)) continue;
       if (row.every((n) => n === 0)) delete all[id];
       else all[id] = row;
     }
@@ -450,7 +480,7 @@ export class ChannelData {
     const all = (await this.storage.get(where)) || {};
     const whole = (n) => Number.isInteger(n) && n >= 0 && n <= 1e12;
     for (const [id, row] of Object.entries(viewers || {})) {
-      if (!/^\d{1,20}$/.test(id) || !Array.isArray(row) || row.length !== size || !row.every(whole)) continue;
+      if (!VIEWER_KEY.test(id) || !Array.isArray(row) || row.length !== size || !row.every(whole)) continue;
       if (row.every((n) => n === 0)) delete all[id];
       else all[id] = row;
     }
@@ -500,7 +530,7 @@ export class ChannelData {
 
   // `starter`: their first critter, one of the channel's starters (the snapshot's "starters"), before they have a
   // partner. SprigCast checks it again and answers with the viewer's partner (mergePartners).
-  async pick(userId, num, glimmer, starter = false) {
+  async pick(userId, num, glimmer, starter = false, phone = null) {
     const keepers = (await this.storage.get("keepers")) || {};
     const mine = keepers[userId];
     if (!Number.isInteger(num) || num < 1 || num > 151) return "no such critter";
@@ -513,12 +543,97 @@ export class ChannelData {
       if (await this.storage.get(`partner:${userId}`)) return "you already picked your starter";
     } else if (!mine || !hasBit(glimmer ? mine.g : mine.v, num)) return "not caught yet";
     const picks = (await this.storage.get("picks")) || [];
-    picks.push({ user: userId, name: mine ? mine.name : "", num, glimmer: Boolean(glimmer), ...(starter ? { starter: true } : {}) });
+    picks.push({ user: userId, name: (mine && mine.name) || (phone ? String(phone.name || "").slice(0, 40) : ""), num,
+                 glimmer: Boolean(glimmer), ...(starter ? { starter: true } : {}), ...(phone ? { from: "phone" } : {}) });
     await this.storage.put("picks", picks.slice(-MAX_PICKS));
     const walkers = (await this.storage.get("walkers")) || {};
     walkers[userId] = { num, glimmer: Boolean(glimmer) };
     await this.storage.put("walkers", walkers);
     return "";
+  }
+
+  // Sharing with the companion app (SprigCast's switch): {on, name, places}, or null
+  async setShare(body, channel = "") {
+    const place = (v) => String(v || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 40);
+    const places = {};
+    for (const key of ["twitch", "youtube", "kick"]) if (body && body.places && body.places[key]) places[key] = place(body.places[key]);
+    // keys: 2 = this SprigCast knows "youtube:..." and "kick:..." viewers (an older one only knows Twitch ids)
+    const share = { on: Boolean(body && body.on === true), name: place(body && body.name), places, channel: String(channel),
+                    keys: body && body.keys === 2 ? 2 : 1 };
+    await this.storage.put("share", share);
+    return share;
+  }
+
+  // Sharing went off: every YouTube and Kick viewer's rows go (only phones bring them; Twitch ids stay for the
+  // extension). SprigCast sends them all again when sharing comes back on.
+  async dropPhoneViewers() {
+    await this.dropViewers((id) => /^(youtube|kick):/.test(id));
+  }
+
+  // Every row of the viewers `gone` picks; `queued`: their waiting acts, picks and tap ids too
+  async dropViewers(gone, queued = true) {
+    const phoneOnly = gone;
+    for (const key of ["keepers", "points", "levels", "quiz", "walkers", "told", "actAt", "moveTaps"]) {
+      const all = await this.storage.get(key);
+      if (!all || !Object.keys(all).some(phoneOnly)) continue;
+      for (const id of Object.keys(all)) if (phoneOnly(id)) delete all[id];
+      await this.storage.put(key, all);
+    }
+    for (const key of queued ? ["acts", "picks"] : []) {
+      const rows = (await this.storage.get(key)) || [];
+      const kept = rows.filter((row) => !phoneOnly(String(row.user || "")));
+      if (kept.length !== rows.length) await this.storage.put(key, kept);
+    }
+    const taps = queued ? (await this.storage.get("tapIds")) || [] : [];
+    const keptTaps = taps.filter((id) => !phoneOnly(id.split("|")[0]));
+    if (keptTaps.length !== taps.length) await this.storage.put("tapIds", keptTaps);
+    if (!this.storage.list) return;
+    for (const row of ["acorn", "pond", "partner", "fight", "lv"]) {
+      const found = [...(await this.storage.list({ prefix: `${row}:` })).keys()]
+        .filter((key) => phoneOnly(key.slice(row.length + 1)));
+      for (let i = 0; i < found.length; i += 128) await this.storage.delete(found.slice(i, i + 128));
+    }
+  }
+
+  // Delete My Data: one viewer's rows here go, and the channel won't keep new ones until they play here again
+  async forgetViewer(viewer) {
+    await this.dropViewers((id) => id === viewer);
+    const out = (await this.storage.get("optout")) || [];
+    if (!out.includes(viewer)) out.push(viewer);
+    await this.storage.put("optout", out.slice(-MAX_KEEPERS));
+  }
+
+  // They played here again: they want to be kept
+  async optBackIn(viewer) {
+    const out = (await this.storage.get("optout")) || [];
+    if (out.includes(viewer)) await this.storage.put("optout", out.filter((id) => id !== viewer));
+  }
+
+  // SprigCast sent rows: any for a viewer who asked to be deleted go again
+  async scrubOptouts() {
+    const out = (await this.storage.get("optout")) || [];
+    if (out.length) await this.dropViewers((id) => out.includes(id), false);
+  }
+
+  async sharing() {
+    return Boolean(((await this.storage.get("share")) || {}).on) && Boolean(await this.storage.get("key"));
+  }
+
+  // A phone tap already played (its id, kept per viewer so one phone can't use up another's)
+  async tapPlayed(viewer, id) {
+    return ((await this.storage.get("tapIds")) || []).includes(`${viewer}|${id}`);
+  }
+
+  async keepTap(viewer, id) {
+    const ids = (await this.storage.get("tapIds")) || [];
+    ids.push(`${viewer}|${id}`);
+    await this.storage.put("tapIds", ids.slice(-TAPS_KEPT));
+  }
+
+  // Can this channel's SprigCast take an act or pick from this viewer: Twitch ids always, YouTube and Kick ones
+  // only when it said it knows them (an older one would file them under a made-up Twitch key)
+  async takesViewer(viewer) {
+    return /^\d{1,20}$/.test(viewer) || ((await this.storage.get("share")) || {}).keys === 2;
   }
 
   async takePicks() {
@@ -564,7 +679,7 @@ export class ChannelData {
   }
 
   // A viewer's act, checked for shape only (SprigCast checks the rest, spends points and answers). "" or why not.
-  async act(userId, body, now = Date.now()) {
+  async act(userId, body, now = Date.now(), phone = null) {
     const kind = String((body && body.kind) || "");
     const hide = await this.hidden();
     const part = kind === "boost" ? (BOOST_PARTS.includes(body.part) ? body.part : "")
@@ -576,7 +691,11 @@ export class ChannelData {
     const last = (await this.storage.get("actAt")) || {};
     if (!(body && body.bits) && now - (last[userId] || 0) < ACT_GAP_MS) return "one moment: try again in a couple of seconds";
     const row = { user: userId, kind, at: now };
-    const bits = body && body.bits;
+    if (phone) {  // the companion app: its own name (SprigCast can't look up a YouTube or Kick name), and never Bits
+      row.from = "phone";
+      row.name = String(phone.name || "").slice(0, 40);
+    }
+    const bits = phone ? null : body && body.bits;
     if (bits) {
       if (!SKU_OF[kind] || !bits.sku.startsWith(SKU_OF[kind])) return "that purchase is for something else";
       if (((await this.storage.get("txs")) || []).includes(bits.tx)) return "that purchase was used already";
@@ -742,13 +861,15 @@ export class ChannelData {
   async takeActs() {
     const acts = (await this.storage.get("acts")) || [];
     if (acts.length) await this.storage.put("acts", []);
-    return acts;
+    const forgets = (await this.storage.get("forgets")) || [];  // Delete My Data asks (never cut by MAX_ACTS)
+    if (forgets.length) await this.storage.put("forgets", []);
+    return [...forgets, ...acts];
   }
 
   async setTold(told, now = Date.now()) {
     const all = (await this.storage.get("told")) || {};
     for (const [id, text] of Object.entries(told || {})) {
-      if (/^\d{1,20}$/.test(id)) all[id] = { text: String(text || "").slice(0, 200), at: now };
+      if (VIEWER_KEY.test(id)) all[id] = { text: String(text || "").slice(0, 200), at: now };
     }
     for (const [id, row] of Object.entries(all)) if (now - row.at > TOLD_KEEP_MS) delete all[id];
     await this.storage.put("told", all);
@@ -789,7 +910,7 @@ export async function broadcast(env, channel, message, fetcher = fetch) {
 // What SprigCast sends: the same checks whether it comes as a call or over the link ----------------------------
 
 export const APP_POSTS = ["/v1/snapshot", "/v1/journals", "/v1/commands", "/v1/points", "/v1/setup", "/v1/extras",
-                          "/v1/schedule", "/v1/pictures", "/v1/told"];
+                          "/v1/schedule", "/v1/pictures", "/v1/told", "/v1/share"];
 
 /** One of SprigCast's posts as the room's op and body, or {error, status}. */
 export function appBody(path, text, channel) {
@@ -800,7 +921,7 @@ export function appBody(path, text, channel) {
   }
   const most = { "/v1/commands": MAX_COMMANDS, "/v1/points": MAX_POINTS, "/v1/setup": MAX_SNAPSHOT,
                  "/v1/extras": MAX_EXTRAS, "/v1/schedule": MAX_SNAPSHOT, "/v1/pictures": MAX_PICTURES,
-                 "/v1/told": MAX_SNAPSHOT }[path];
+                 "/v1/told": MAX_SNAPSHOT, "/v1/share": MAX_SNAPSHOT }[path];
   if (most && text.length > most) return { error: "too big", status: 413 };
   let body = {};
   try {
@@ -814,6 +935,7 @@ export function appBody(path, text, channel) {
   if (path === "/v1/pictures") return { op: "pictures", body: { pictures: body } };
   if (path === "/v1/schedule") return { op: "schedule", body: { schedule: body } };
   if (path === "/v1/told") return { op: "told", body: { told: body.told || {} } };
+  if (path === "/v1/share") return { op: "share", body: { channel, share: body } };
   if (path === "/v1/points") {
     return { op: "points", body: { viewers: body.viewers || {}, levels: body.levels || {}, acorn: body.acorn || {},
                                    pond: body.pond || {}, partners: body.partners || {}, quiz: body.quiz || {},
@@ -848,13 +970,16 @@ export class Channel {
     const url = new URL(request.url);
     const op = url.pathname.split("/").pop();
     if (op === "link") return this.link(url);  // (the front door checked the key)
+    if (op === "room") return this.room(url);  // (the front door checked the pass)
     const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
     return this.handle(op, body, Date.now());
   }
 
   async handle(op, body, now) {
+    if (body && body.phone && !(await this.data.sharing())) return reply({ error: "this streamer isn't sharing with the app" }, 404);
     if (op === "set-key") {
       for (const socket of this.links()) socket.close(4401, "paired again");  // the old key's link goes
+      this.livePush(false);
       await this.data.setKey(body.key, now);
       await this.data.touch(now);
       await this.forgetLater(now);
@@ -864,6 +989,8 @@ export class Channel {
     if (op === "forget-key") {
       await this.data.forgetKey();
       for (const socket of this.links()) socket.close(4401, "unpaired");
+      for (const socket of this.phones()) socket.close(4404, "not sharing");
+      await this.unlist(body.channel);
       return reply({ ok: true });
     }
     if (op === "check-key") return reply({ ok: await this.data.keyMatches(body.key || "") });
@@ -873,7 +1000,9 @@ export class Channel {
       await this.forgetLater(now);
       if (now - this.lastSent >= 1000) {
         this.lastSent = now;
-        await broadcast(this.env, body.channel, await this.data.shown()).catch(() => false);
+        const shown = await this.data.shown();
+        await broadcast(this.env, body.channel, shown).catch(() => false);
+        this.toPhones(shown);
       }
       return reply({ ok: true });
     }
@@ -886,11 +1015,25 @@ export class Channel {
     if (op === "settings") {
       const hide = await this.data.setHidden(body.hide);
       this.lastSent = now;  // viewers watching now see the change at once
-      await broadcast(this.env, body.channel, await this.data.shown()).catch(() => false);
+      const shown = await this.data.shown();
+      await broadcast(this.env, body.channel, shown).catch(() => false);
+      this.toPhones(shown);
       return reply({ hide });
+    }
+    if (op === "forget-me") {
+      await this.data.forgetViewer(body.user);
+      for (const socket of this.phones(body.user)) socket.close(4410, "data deleted");
+      // SprigCast deletes its own copy: kept apart from the acts, so a busy stream's 300 acts never push it out and
+      // it waits for the next stream (it goes only when SprigCast takes it, or with the channel after 30 quiet days)
+      const forgets = ((await this.state.storage.get("forgets")) || []).filter((row) => row.user !== body.user);
+      forgets.push({ user: body.user, kind: "forget", at: now, from: "phone" });
+      await this.state.storage.put("forgets", forgets.slice(-MAX_KEEPERS));
+      this.nudge();
+      return reply({ ok: true });
     }
     if (op === "journals") {
       await this.data.mergeJournals(body.keepers);
+      await this.data.scrubOptouts();
       return reply({ ok: true });
     }
     if (op === "commands") {
@@ -905,6 +1048,8 @@ export class Channel {
       await this.data.mergePartners(body.partners);
       await this.data.mergeFights(body.fights, now);
       await this.data.mergeQuiz(body.quiz);
+      await this.data.scrubOptouts();
+      await this.newState(body);
       return reply({ ok: true });
     }
     if (op === "picks") {
@@ -934,16 +1079,34 @@ export class Channel {
     if (op === "told") {
       if (body.user) return reply({ told: await this.data.told(body.user) });
       await this.data.setTold(body.told, now);
+      for (const id of Object.keys(body.told || {})) {
+        const told = await this.data.told(id);
+        if (told) for (const socket of this.phones(id)) sendTo(socket, { type: "told", ...told });
+      }
       return reply({ ok: true });
     }
+    if (op === "share") {
+      const share = await this.data.setShare(body.share, body.channel);
+      if (!share.on) {
+        for (const socket of this.phones()) socket.close(4404, "not sharing");
+        await this.data.dropPhoneViewers();
+      }
+      await (share.on ? this.list(body.channel, share) : this.unlist(body.channel));
+      return reply({ ok: true });
+    }
+    if ((op === "act" || op === "pick") && body.phone && !(await this.data.takesViewer(body.user))) {
+      return reply({ error: "this streamer's SprigCast needs an update before YouTube and Kick viewers can play" }, 409);
+    }
+    if ((op === "act" || op === "pick") && body.user) await this.data.optBackIn(body.user);  // from the app or the extension
     if (op === "act") {
-      const why = await this.data.act(body.user, body.act, now);
+      const why = await this.data.act(body.user, body.act, now, body.phone ? { name: body.name } : null);
       if (!why) this.nudge();
       return why ? reply({ error: why }, 409) : reply({ ok: true });
     }
-    if (op === "state") return reply(await this.data.state(body.user || ""));
+    if (op === "state") return reply(body.phone ? await this.phoneState(body.user) : await this.data.state(body.user || ""));
     if (op === "pick") {
-      const why = await this.data.pick(body.user, body.num, body.glimmer, body.starter === true);
+      const why = await this.data.pick(body.user, body.num, body.glimmer, body.starter === true,
+                                       body.phone ? { name: body.name } : null);
       if (!why) this.nudge();
       return why ? reply({ error: why }, 409) : reply({ ok: true });
     }
@@ -959,13 +1122,15 @@ export class Channel {
     this.state.acceptWebSocket(server, ["pc"]);
     server.serializeAttachment({ channel: url.searchParams.get("channel") || "", ok: true });
     sendTo(server, { type: "hello" });
+    this.livePush(true);
     const now = Date.now();
     await this.data.touch(now);
     await this.forgetLater(now);
     this.nudged = false;
     const picks = (await this.state.storage.get("picks")) || [];
     const acts = (await this.state.storage.get("acts")) || [];
-    if (picks.length || acts.length) this.nudge();
+    const forgets = (await this.state.storage.get("forgets")) || [];
+    if (picks.length || acts.length || forgets.length) this.nudge();  // a Delete My Data from between streams too
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -988,6 +1153,11 @@ export class Channel {
       socket.close(1009, "too big");
       return;
     }
+    const me = socket.deserializeAttachment() || {};
+    if (me.phone) {
+      await this.phoneMessage(socket, me, text);
+      return;
+    }
     let message;
     try {
       message = JSON.parse(text);
@@ -995,7 +1165,6 @@ export class Channel {
       return;
     }
     if (!message || typeof message !== "object") return;
-    const me = socket.deserializeAttachment() || {};
     if (!me.ok) {
       socket.close(4401, "not paired");
       return;
@@ -1017,6 +1186,8 @@ export class Channel {
   }
 
   async webSocketClose(socket) {
+    const me = socket.deserializeAttachment() || {};
+    if (me.ok && !this.links().some((s) => s !== socket)) this.livePush(false);  // SprigCast went off air
     try {
       socket.close(1000, "bye");
     } catch {
@@ -1026,6 +1197,137 @@ export class Channel {
 
   async webSocketError(socket) {
     await this.webSocketClose(socket);
+  }
+
+  // The companion app's room: phones while On Stream is open (hibernating, so a quiet room costs nothing) ----------
+
+  // Only the front door comes here, once it checked the viewer's pass
+  async room(url) {
+    const viewer = url.searchParams.get("viewer") || "";
+    if (!VIEWER_KEY.test(viewer)) return reply({ error: "not a viewer" }, 401);
+    if (!(await this.data.sharing())) return reply({ error: "this streamer isn't sharing with the app" }, 404);
+    if (this.phones().length >= MAX_PHONES) return reply({ error: "the room is full: try again soon" }, 429);
+    const mine = this.phones(viewer);
+    for (const old of mine.slice(0, Math.max(0, mine.length - PHONES_A_VIEWER + 1))) old.close(4409, "opened on another phone");
+    const [client, server] = Object.values(new WebSocketPair());
+    this.state.acceptWebSocket(server, ["phone", `v:${viewer}`]);
+    server.serializeAttachment({ phone: true, viewer, name: (url.searchParams.get("name") || "").slice(0, 40),
+                                 sec: 0, n: 0 });
+    sendTo(server, { type: "hello", viewer });
+    sendTo(server, { type: "state", ...(await this.phoneState(viewer)) });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** What a phone gets: the viewer's state, whether the streamer is live now (SprigCast's link is open only while
+   * it's live) and whose stream it is. */
+  async phoneState(viewer, live = this.links().length > 0) {
+    const share = (await this.state.storage.get("share")) || {};
+    return { ...(await this.data.state(viewer)), live, streamer: { name: share.name || "", places: share.places || {} } };
+  }
+
+  livePush(live) {
+    for (const socket of this.phones()) sendTo(socket, { type: "live", live });
+  }
+
+  /** The phones in the room: all of them, or one viewer's. */
+  phones(viewer = "") {
+    if (!this.state.getWebSockets) return [];
+    return this.state.getWebSockets(viewer ? `v:${viewer}` : "phone");
+  }
+
+  toPhones(shown) {
+    const phones = this.phones();
+    if (!phones.length) return;
+    let snapshot = {};
+    try {
+      snapshot = JSON.parse(shown);
+    } catch { /* an empty one */ }
+    const text = JSON.stringify({ type: "snapshot", snapshot });
+    for (const socket of phones) {
+      try {
+        socket.send(text);
+      } catch { /* one that just went away */ }
+    }
+  }
+
+  /** SprigCast sent points, partners, bags...: each viewer in the room who's in it gets their state again. */
+  async newState(body) {
+    if (!this.phones().length) return;
+    const ids = new Set();
+    for (const key of ["viewers", "levels", "acorn", "pond", "partners", "quiz", "fights"]) {
+      for (const id of Object.keys((body && body[key]) || {})) ids.add(id);
+    }
+    for (const id of ids) {
+      const phones = this.phones(id);
+      if (!phones.length) continue;
+      const state = { type: "state", ...(await this.phoneState(id)) };
+      for (const socket of phones) sendTo(socket, state);
+    }
+  }
+
+  async phoneMessage(socket, me, text) {
+    if (text.length > MAX_ROOM_MESSAGE) {
+      socket.close(1009, "too big");
+      return;
+    }
+    const second = Math.floor(Date.now() / 1000);
+    const n = me.sec === second ? me.n + 1 : 1;
+    socket.serializeAttachment({ ...me, sec: second, n });
+    let message;
+    try {
+      message = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (!message || typeof message !== "object") return;
+    const id = String(message.id || "");
+    if (n > ROOM_MESSAGES) {
+      sendTo(socket, { type: "done", id, error: "one moment: that was a lot of taps" });
+      return;
+    }
+    if (message.type === "state") {
+      sendTo(socket, { type: "state", ...(await this.phoneState(me.viewer)) });
+      return;
+    }
+    if (message.type !== "act" && message.type !== "pick") return;
+    if (!/^[A-Za-z0-9_-]{8,32}$/.test(id)) {
+      sendTo(socket, { type: "done", id, error: "that tap had no id" });
+      return;
+    }
+    if (await this.data.tapPlayed(me.viewer, id)) {  // sent again after a dropped connection: it played already
+      sendTo(socket, { type: "done", id, ok: true });
+      return;
+    }
+    const body = { user: me.viewer, name: me.name, phone: true };
+    if (message.type === "act") {
+      const act = message.act && typeof message.act === "object" ? { ...message.act } : {};
+      delete act.bits;
+      if (act.receipt) {
+        sendTo(socket, { type: "done", id, error: "Bits are only in the Twitch extension" });
+        return;
+      }
+      if (typeof act.picture === "string" && act.picture.length > MAX_DRAWING) act.picture = "";
+      body.act = act;
+    } else {
+      Object.assign(body, { num: Number(message.num), glimmer: Boolean(message.glimmer), starter: message.starter === true });
+    }
+    const answer = await this.handle(message.type, body, Date.now());
+    const said = await answer.json().catch(() => ({}));
+    if (!said.error) await this.data.keepTap(me.viewer, id);  // only a tap that went in uses its id
+    sendTo(socket, said.error ? { type: "done", id, error: said.error } : { type: "done", id, ok: true });
+  }
+
+  // The list of streamers who share (one Directory for everyone, so a phone can find them by name)
+  async list(channel, share) {
+    if (!this.env.DIRECTORY || !/^\d{1,20}$/.test(String(channel || ""))) return;
+    await this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName("all")).fetch("https://do/put", {
+      method: "POST", body: JSON.stringify({ channel, name: share.name, places: share.places }) });
+  }
+
+  async unlist(channel) {
+    if (!this.env.DIRECTORY || !/^\d{1,20}$/.test(String(channel || ""))) return;
+    await this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName("all")).fetch("https://do/drop", {
+      method: "POST", body: JSON.stringify({ channel }) });
   }
 
   // The 30 day forget moves on, but a sooner alarm (a drawing due to go) stays
@@ -1038,7 +1340,11 @@ export class Channel {
   async alarm() {
     const now = Date.now();
     const seen = (await this.state.storage.get("seen")) || 0;
-    if (now - seen >= FORGET_AFTER_MS) return this.state.storage.deleteAll();
+    if (now - seen >= FORGET_AFTER_MS) {
+      const share = (await this.state.storage.get("share")) || {};
+      if (share.channel) await this.unlist(share.channel);
+      return this.state.storage.deleteAll();
+    }
     const next = await this.data.sweepDrawings(now);  // a drawing nobody took goes after DRAWING_KEEP_MS
     const forget = seen + FORGET_AFTER_MS;
     await this.state.storage.setAlarm(next ? Math.min(next, forget) : forget);
@@ -1068,6 +1374,35 @@ export class Pairing {
   }
 }
 
+// Streamers who share with the companion app, so a phone can find one by name: one for everyone (SQLite) ----------
+
+export class Directory {
+  constructor(state) {
+    this.sql = state.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS shared (channel TEXT PRIMARY KEY, name TEXT, places TEXT, words TEXT)");
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+    if (url.pathname === "/put") {
+      const places = body.places || {};
+      const words = [body.name, places.twitch, places.youtube, places.kick].filter(Boolean).join(" ").toLowerCase();
+      this.sql.exec("INSERT OR REPLACE INTO shared (channel, name, places, words) VALUES (?, ?, ?, ?)",
+                    String(body.channel), String(body.name || ""), JSON.stringify(places), words);
+      return reply({ ok: true });
+    }
+    if (url.pathname === "/drop") {
+      this.sql.exec("DELETE FROM shared WHERE channel = ?", String(body.channel));
+      return reply({ ok: true });
+    }
+    const name = (url.searchParams.get("name") || "").toLowerCase().replace(/[%_\\]/g, "").trim().slice(0, 40);
+    if (name.length < 3) return reply({ streamers: [] });
+    const rows = this.sql.exec("SELECT channel, name, places FROM shared WHERE words LIKE ? LIMIT 10", `%${name}%`).toArray();
+    return reply({ streamers: rows.map((row) => ({ channel: row.channel, name: row.name, places: JSON.parse(row.places || "{}") })) });
+  }
+}
+
 // The front door --------------------------------------------------------------------------------------------------
 
 function channelStub(env, channel) {
@@ -1076,6 +1411,27 @@ function channelStub(env, channel) {
 
 async function ask(stub, op, body) {
   return stub.fetch(`https://do/${op}`, { method: "POST", body: JSON.stringify(body || {}) });
+}
+
+// A viewer: the extension's (its JWT names the channel) or the companion app's (a viewer pass, ?channel=). null
+// when neither checks out.
+async function fromViewer(request, env, needChannel = true) {
+  const token = bearer(request);
+  if (token.startsWith("sbv1.")) {
+    const pass = await readViewerPass(env.VIEWER_PASS_SECRET, token);
+    const channel = new URL(request.url).searchParams.get("channel") || "";
+    if (!pass || (needChannel && !/^\d{1,20}$/.test(channel))) return null;
+    const user = pass.sub.startsWith("twitch:") ? pass.sub.slice(7) : pass.sub;  // the extension's key for Twitch
+    return { phone: true, user, name: pass.n, channel };
+  }
+  const claims = await verifyJwt(token, env.EXT_SECRET);
+  return claims ? { phone: false, user: claims.user_id || "", name: "", channel: claims.channel_id } : null;
+}
+
+async function roomSlot(env, request, what) {
+  if (!env.ROOM_LIMITER) return true;
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  return (await env.ROOM_LIMITER.limit({ key: `${what}:${ip}` })).success;
 }
 
 async function fromSprigCast(request, env) {
@@ -1118,7 +1474,7 @@ export default {
     if (path === "/v1/unpair" && request.method === "POST") {
       const who = await fromSprigCast(request, env);
       if (!who) return reply({ error: "not paired" }, 401);
-      return ask(who.stub, "forget-key");
+      return ask(who.stub, "forget-key", { channel: who.channel });
     }
     if (path === "/v1/pair/finish" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
@@ -1137,12 +1493,33 @@ export default {
       if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
       return who.stub.fetch(`https://do/link?channel=${who.channel}`, { headers: request.headers });
     }
+    if (path === "/v1/room") {  // a phone's room (WebSocket), with its viewer pass in the Authorization header
+      if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return reply({ error: "websocket only" }, 426);
+      const who = await fromViewer(request, env);  // before anything is opened: no socket without a pass
+      if (!who || !who.phone) return reply({ error: "sign in again" }, 401);
+      if (!(await roomSlot(env, request, "room"))) return reply({ error: "slow down" }, 429);
+      const at = new URLSearchParams({ viewer: who.user, name: who.name });
+      return channelStub(env, who.channel).fetch(`https://do/room?${at}`, { headers: request.headers });
+    }
+    if (path === "/v1/me" && request.method === "DELETE") {  // Delete My Data, from the phone app
+      const who = await fromViewer(request, env);
+      if (!who || !who.phone) return reply({ error: "sign in again" }, 401);
+      return ask(channelStub(env, who.channel), "forget-me", { user: who.user });
+    }
+    if (path === "/v1/find" && request.method === "GET") {  // a phone looks for a streamer who shares
+      const who = await fromViewer(request, env, false);
+      if (!who || !who.phone) return reply({ error: "sign in again" }, 401);
+      if (!(await roomSlot(env, request, "find"))) return reply({ error: "slow down" }, 429);
+      if (!env.DIRECTORY) return reply({ streamers: [] });
+      const name = new URL(request.url).searchParams.get("name") || "";
+      return env.DIRECTORY.get(env.DIRECTORY.idFromName("all")).fetch(`https://do/find?${new URLSearchParams({ name })}`);
+    }
     const fromApp = ["/v1/snapshot", "/v1/journals", "/v1/picks", "/v1/commands", "/v1/points", "/v1/setup",
-                     "/v1/extras", "/v1/schedule", "/v1/pictures"];
-    if (path === "/v1/pictures" && request.method === "GET") {  // a viewer's extension
-      const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
-      if (!claims) return reply({ error: "not signed by Twitch" }, 401);
-      return ask(channelStub(env, claims.channel_id), "get-pictures");
+                     "/v1/extras", "/v1/schedule", "/v1/pictures", "/v1/share"];
+    if (path === "/v1/pictures" && request.method === "GET") {  // a viewer's extension (or phone)
+      const who = await fromViewer(request, env);
+      if (!who) return reply({ error: "not signed by Twitch" }, 401);
+      return ask(channelStub(env, who.channel), "get-pictures", { phone: who.phone });
     }
     if (path === "/v1/drawing" && request.method === "GET") {  // SprigCast takes a viewer's drawing (Doodle Patch)
       const who = await fromSprigCast(request, env);
@@ -1164,12 +1541,13 @@ export default {
       return asked.error ? reply({ error: asked.error }, asked.status) : ask(who.stub, asked.op, asked.body);
     }
     if (path === "/v1/act" || path === "/v1/told" || path === "/v1/fight") {
-      const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
-      if (!claims) return reply({ error: "not signed by Twitch" }, 401);
-      if (!claims.user_id) return reply({ error: "share your Twitch ID first" }, 403);
-      const stub = channelStub(env, claims.channel_id);
-      if (path === "/v1/told") return ask(stub, "told", { user: claims.user_id });
-      if (path === "/v1/fight") return ask(stub, "fight", { user: claims.user_id });
+      const who = await fromViewer(request, env);
+      if (!who) return reply({ error: "not signed by Twitch" }, 401);
+      if (!who.user) return reply({ error: "share your Twitch ID first" }, 403);
+      const stub = channelStub(env, who.channel);
+      const asWho = { user: who.user, ...(who.phone ? { phone: true, name: who.name } : {}) };
+      if (path === "/v1/told") return ask(stub, "told", asWho);
+      if (path === "/v1/fight") return ask(stub, "fight", asWho);
       const text = await request.text();
       // never read past MAX_ACT_READ (the extension never sends that); a drawing too big for MAX_DRAWING goes
       // on to act(), so Bits already used for it end as a saved turn and are never lost here
@@ -1186,20 +1564,22 @@ export default {
       const receipt = act.receipt;
       delete act.receipt;
       delete act.bits;  // only a checked receipt says Bits were used
+      if (receipt && who.phone) return reply({ error: "Bits are only in the Twitch extension" }, 403);
       if (receipt) {
-        act.bits = await bitsOf(receipt, claims.user_id, env.EXT_SECRET);
+        act.bits = await bitsOf(receipt, who.user, env.EXT_SECRET);
         if (!act.bits) return reply({ error: "that purchase couldn't be checked" }, 403);
       }
-      return ask(stub, "act", { user: claims.user_id, act });
+      return ask(stub, "act", { ...asWho, act });
     }
     if (path === "/v1/state" || path === "/v1/pick") {
-      const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
-      if (!claims) return reply({ error: "not signed by Twitch" }, 401);
-      const stub = channelStub(env, claims.channel_id);
-      if (path === "/v1/state") return ask(stub, "state", { user: claims.user_id || "" });
-      if (!claims.user_id) return reply({ error: "share your Twitch id to pick a walker" }, 403);
+      const who = await fromViewer(request, env);
+      if (!who) return reply({ error: "not signed by Twitch" }, 401);
+      const stub = channelStub(env, who.channel);
+      const asWho = { user: who.user, ...(who.phone ? { phone: true, name: who.name } : {}) };
+      if (path === "/v1/state") return ask(stub, "state", asWho);
+      if (!who.user) return reply({ error: "share your Twitch id to pick a walker" }, 403);
       const body = await request.json().catch(() => ({}));
-      return ask(stub, "pick", { user: claims.user_id, num: Number(body.num), glimmer: Boolean(body.glimmer),
+      return ask(stub, "pick", { ...asWho, num: Number(body.num), glimmer: Boolean(body.glimmer),
                                  starter: body.starter === true });
     }
     return reply({ error: "not found" }, 404);

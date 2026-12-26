@@ -142,6 +142,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Instant replay", "Recording/Clips", False),
     ("Snapping", "Building", False), ("Snap distance", "Building", False),
     ("Show outside the canvas", "Building", False), ("Plugin samples", "Building", False),
+    ("Keep original size", "Building", False),
     ("Projectors", "Building", False), ("Always on top", "Building", False),
     ("Reopen next time", "Building", False), ("Hide the mouse pointer", "Building", False),
     ("Hide SprigCast from capture", "Performance", False), ("Screen capture", "Performance", False), ("Privacy", "App/Your Data", False),

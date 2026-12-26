@@ -1100,10 +1100,16 @@ def youtube_rooms() -> list[str]:
 
 def _targets(place: str) -> list[tuple[str, str]]:
     """(platform, channel) a line for `place` goes to: "youtube@<video>" that stream's chat, plain "youtube" every
-    live stream's (each line counted against the day's YouTube budget), the others their one channel."""
+    live chat's, once each (two streams sharing a chat get it once; each line counted against the day's YouTube
+    budget), the others their one channel."""
     platform, _, room = place.partition("@")
     if platform == "youtube":
-        rooms = [room] if room else youtube_rooms()
+        if room:
+            rooms = [room]
+        else:
+            from sprigcast.chat import moderation
+
+            rooms = moderation.youtube_one_per_chat(youtube_rooms())
         return [("youtube", r) for r in rooms]
     channel = _channel(platform)
     return [(platform, channel)] if channel else []

@@ -1677,6 +1677,32 @@ def give_back_freed() -> float:
         return 0.0
 
 
+# glibc's own rule moves with use: once one 8 MB picture has been freed, every block up to that size comes from the
+# heaps (up to 32 MB), where a small block kept above it holds its room for good. Build 4 on Linux went from 873 to
+# 1,399 MB over a 48-minute soak, nearly all in the heaps (Lichen 2026-12-25). With the line fixed here, a big block
+# goes straight back to Linux when it's freed: 47 plugins peaked at 694 MB instead of 1,049 and rested about 80 MB
+# lower, with the same CPU and as many frames (Hemlock, cloud soak of 5 cycles, 2026-12-26).
+BIG_BLOCK = 256 * 1024
+_M_MMAP_THRESHOLD = -3  # (malloc.h)
+
+
+def big_blocks_apart(env=None) -> bool:
+    """Linux, at start: blocks from BIG_BLOCK up get pages of their own, never a place in glibc's heaps. True when
+    set. SPRIGCAST_BIG_BLOCKS_TOGETHER=1 leaves glibc as it was, and so does its own MALLOC_MMAP_THRESHOLD_."""
+    env = os.environ if env is None else env
+    if (not sys.platform.startswith("linux") or env.get("SPRIGCAST_BIG_BLOCKS_TOGETHER") == "1"
+            or env.get("MALLOC_MMAP_THRESHOLD_")):
+        return False
+    try:
+        import ctypes
+
+        libc = ctypes.CDLL("libc.so.6")
+        libc.mallopt.argtypes, libc.mallopt.restype = [ctypes.c_int, ctypes.c_int], ctypes.c_int
+        return bool(libc.mallopt(_M_MMAP_THRESHOLD, BIG_BLOCK))
+    except (OSError, AttributeError):  # musl and other C libraries without it
+        return False
+
+
 def give_back_freed_later(why: str) -> None:
     """give_back_freed on a thread of its own (walking glibc's heaps takes a few ms), saying in the log what it
     gave back when that's 8 MB or more."""

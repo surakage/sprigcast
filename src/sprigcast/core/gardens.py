@@ -385,6 +385,10 @@ class Shelf:
         collection.wrap_blooms()
         collection.sound_files_off_leaves()  # sound files live in Sound only (user 2026-12-19)
         collection.tall_twins()  # a plugin that gained a vertical twin since (Critter Faces: Dew, 0.7 test build 4)
+        try:
+            collection.fit_cards()  # plugin cards too small on a vertical canvas, once (user 2026-12-25)
+        except Exception:  # noqa: BLE001 (only cards' sizes: the garden still opens)
+            logging.warning("could not fit plugin cards to the vertical canvas", exc_info=True)
         return collection
 
     def new_garden(self, name: str, collection: SceneCollection, copy: Entry | None = None) -> Entry:
