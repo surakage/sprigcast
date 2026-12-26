@@ -353,6 +353,12 @@ def plugin_strings() -> list[str]:
             found.update((voice.name, voice.group, voice.blurb))
     except Exception as exc:  # noqa: BLE001
         print(f"(voices left out: {type(exc).__name__})", file=sys.stderr)
+    try:  # Tools > Twitch Extension: what the extension shows for each plugin (extension_window.PARTS, tr()'d there)
+        from sprigcast.app import extension_window
+
+        found.update(what for what, _where in extension_window.PARTS.values())
+    except Exception as exc:  # noqa: BLE001
+        print(f"(extension parts left out: {type(exc).__name__})", file=sys.stderr)
     for plugin in plugin_store.catalog():
         found.update((plugin.name, plugin.about, plugin.adds, plugin.works_with))
         found.add(plugin.new)  # the details page's What's New, and an Update Ready card
