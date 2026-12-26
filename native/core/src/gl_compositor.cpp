@@ -286,6 +286,7 @@ struct Renderer {
         glUniform2f(p.where("plane_size"), k.plane_scroll[0], k.plane_scroll[1]);
         glUniform2f(p.where("scroll"), k.plane_scroll[2], k.plane_scroll[3]);
         glUniform1i(p.where("wrap"), k.p1[0] > 0.5f);
+        glUniform1i(p.where("fine"), k.yuv4[3] > 0.5f);
         glUniform1f(p.where("sharpen"), k.p1[1]);
         glUniform1i(p.where("key_mode"), static_cast<int>(k.p1[2]));
         glUniform1f(p.where("similarity"), k.p1[3]);
@@ -696,7 +697,8 @@ struct Renderer {
         double quad_h = std::hypot(q[2].x - q[0].x, q[2].y - q[0].y);
         set4(k.canvas_quad, canvas_w, canvas_h, quad_w, quad_h);
         set4(k.p0, fade, p.premul ? 1 : 0, p.planar, 0);
-        set4(k.yuv4, p.yuv[0], p.yuv[1], p.yuv[2], 0);
+        set4(k.yuv4, p.yuv[0], p.yuv[1], p.yuv[2],
+             drawn_bigger(q, p.planar ? p.pic_w : p.tex_w, p.planar ? p.pic_h : p.tex_h) ? 1 : 0);
         const bool moving = fx.scroll[0] != 0.0f || fx.scroll[1] != 0.0f;
         const double w = std::max(1, pic_w), h = std::max(1, pic_h);
         set4(k.plane_scroll, p.planar ? p.pic_w : 0, p.planar ? p.pic_h : 0,
@@ -1065,6 +1067,7 @@ struct Renderer {
             if (kept != comp.parts.end() && when != comp.part_frame.end() && kept->second.width() == part.width &&
                 kept->second.height() == part.height &&
                 sc::part_still(snap, id, comp.changed_at, comp.all_changed_at, when->second, comp.frame)) {
+                comp.part_used[id] = seconds_steady();
                 done.insert(id);
                 return SC_OK;
             }
@@ -1083,6 +1086,7 @@ struct Renderer {
         draw_scene(part, t.fbo, t.width(), t.height());
         face_parent = face_was;
         if (comp.frame) comp.part_frame[id] = comp.frame;
+        comp.part_used[id] = seconds_steady();
         done.insert(id);
         return SC_OK;
     }
@@ -1227,6 +1231,15 @@ sc_device::~sc_device() {
     }
 }
 
+void sc::gl::let_go_unused(sc_device &dev) {
+    const double now = seconds_steady();
+    if (now - dev.comp.unused_checked < 1.0) return;
+    dev.comp.unused_checked = now;
+    for (auto it = dev.comp.shaded.begin(); it != dev.comp.shaded.end();)
+        it = now - it->second.used >= SHADED_KEPT_S ? dev.comp.shaded.erase(it) : std::next(it);
+    sc::parts_rest(dev.comp, now, sc::parts_kept_s(std::getenv("SPRIGCAST_SPRIGS_KEPT_S")));
+}
+
 int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint64_t scene_id, double time,
                          sc::CanvasDrawn *last) {
     const sc::CanvasDrawn was = last ? *last : sc::CanvasDrawn();
@@ -1243,8 +1256,6 @@ int sc::gl::render_scene(sc_device &dev, GLuint fbo, int width, int height, uint
     }
     person_rest(dev);   // the Background filter's person finder, once no picture has used it for a while
     face_art_rest(dev, seconds_steady());
-    for (auto it = dev.comp.shaded.begin(); it != dev.comp.shaded.end();)  // as compositor.cpp trim_staging
-        it = seconds_steady() - it->second.used >= SHADED_KEPT_S ? dev.comp.shaded.erase(it) : std::next(it);
     face_collect(dev);  // the face finder's copies the card has finished, before drawing new ones
     set_compositor_state(dev);
     Renderer r(dev, *snap, time);

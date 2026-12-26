@@ -106,6 +106,11 @@ def _main_window():
     return next((w for w in QApplication.topLevelWidgets() if hasattr(type(w), "request_close")), None)
 
 
+def is_open() -> bool:
+    """True while a pop-up shown through modal() is up."""
+    return _depth > 0
+
+
 def closing() -> bool:
     """True while the main window waits for its pop-ups to close so it can close: nothing new should open."""
     return _closing is not None or _going is not None

@@ -158,6 +158,7 @@ struct Compositor {
     std::map<std::pair<uint64_t, uint64_t>, face::LeafSpot> face_leaf;  // (camera, live bloom) -> its leaf
     std::shared_ptr<FaceArt> face_art;                  // face_art.h, once something is drawn on a face
     std::unordered_map<uint64_t, uint64_t> part_frame;  // the engine frame each sprig's picture was drawn in
+    std::unordered_map<uint64_t, double> part_used;     // when each was last shown (steady clock; parts_rest)
 };
 
 HRESULT compile(const char *source, size_t size, const char *entry, const char *profile, ComPtr<ID3DBlob> &out);

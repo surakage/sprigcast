@@ -137,9 +137,9 @@ def test_a_capture_card_is_called_one(tmp_path, monkeypatch):
 
 
 def test_new_sources_start_at_their_own_size_but_text(tmp_path, monkeypatch):
-    """A new window or camera starts 1280 x 720 in the middle of a 1080p canvas, kept inside a vertical one; text
-    keeps the size its words make (user, 2026-11-19). Since 2026-12-22 every leaf comes in at its own size, shrunk
-    only to fit (as OBS: no made-up size)."""
+    """Text keeps the size its words make (user, 2026-11-19). Since 2026-12-22 a leaf comes in at its own size,
+    shrunk only to fit (as OBS: no made-up size); since 2026-12-25 live video (cameras, captures, screens) comes in
+    as big as fits the canvas, on either canvas."""
     import keyring
     from PySide6.QtCore import QCoreApplication, QSettings
     from PySide6.QtWidgets import QApplication
@@ -170,8 +170,9 @@ def test_new_sources_start_at_their_own_size_but_text(tmp_path, monkeypatch):
         w._place_new_sources({"window": (800, 600), "screen": (2560, 1440), "page": (1280, 1024),
                               "small": (640, 360), "cam": (3840, 2160), "alert": (640, 260)})
         at = {i.source: i for s in col.scenes for i in s.items}
-        # (user 2026-12-22, after OBS) every leaf at its real size, centred, shrunk only when bigger than the canvas
-        assert (at["window"].x, at["window"].y, at["window"].scale) == (560, 240, 1.0)  # an 800x600 window stays so
+        # (user 2026-12-22, after OBS) every leaf at its real size, centred, shrunk only when bigger than the canvas;
+        # (user 2026-12-25) live video (cameras, captures, screens) as big as fits the canvas, its shape kept
+        assert (at["window"].x, at["window"].y, at["window"].scale) == (240, 0, 1.8)  # an 800x600 window fits
         assert (at["screen"].x, at["screen"].y, round(2560 * at["screen"].scale)) == (0, 0, 1920)  # too big: fitted
         assert (at["page"].scale, at["page"].x, at["page"].y) == (1.0, 320, 28)  # the Width and Height it was given
         assert (round(640 * at["small"].scale), at["small"].x, at["small"].y) == (640, 640, 360)  # its own size
@@ -187,6 +188,13 @@ def test_new_sources_start_at_their_own_size_but_text(tmp_path, monkeypatch):
         w._place_new_sources({"pic": (1920, 1080)})
         pic = next(i for s in col.scenes for i in s.items if i.source == "pic")
         assert round(1920 * pic.scale) == 1080 and pic.x == 0  # as wide as the tall canvas, not past it
+        # a small webcam and a 720p capture card come in as big as fits, on the tall canvas too
+        w._add_item(SourceConfig(id="webcam", kind="camera", name="Webcam", settings={"name": "USB Camera"}))
+        w._add_item(SourceConfig(id="card", kind="camera", name="Card", settings={"name": "HD60 X"}))
+        w._place_new_sources({"webcam": (640, 480), "card": (1280, 720)})
+        at = {i.source: i for s in col.scenes for i in s.items}
+        assert (round(640 * at["webcam"].scale), at["webcam"].x, at["webcam"].y) == (1080, 0, 555)
+        assert (round(1280 * at["card"].scale), at["card"].x, round(at["card"].y)) == (1080, 0, 656)
     finally:
         w.close()
         QSettings().clear()
@@ -413,3 +421,49 @@ def test_text_from_the_api_starts_a_little_in_like_the_plus_menu():
     col.starting_place(tall, "text", col.scene("v"))
     assert (wide.x, wide.y, wide.scale) == (96, 54, 1.0)
     assert (tall.x, tall.y) == (54, 230.4)
+
+
+def test_a_new_camera_read_smaller_than_the_canvas_is_asked_for_a_sharper_size(tmp_path, monkeypatch):
+    """User 2026-12-25: "make sure when resizing it does not blur or lose the quality". A capture card read at 1280x720
+    and fitted to a 1920x1080 canvas would be blown up 1.5x: it's asked for 1920x1080 and fitted again when that
+    comes (or the device's own answer, after a few seconds). A webcam only on a computer with room to spare."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.sources import camera
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("SharpCameraTest")
+    QSettings().clear()
+    from sprigcast.app.main_window import MainWindow
+
+    col = SceneCollection(canvases=[Canvas(id=H, width=1920, height=1080)], scenes=[Scene(id="b", name="Main", canvas=H)])
+    w = MainWindow(col, tmp_path / "scenes.json")
+    try:
+        w._pick_bloom("b")
+        w._add_item(SourceConfig(id="card", kind="camera", name="Card", settings={"name": "Elgato HD60 X"}))
+        w._place_new_sources({"card": (1280, 720)})
+        card = col.source("card")
+        assert (card.settings["width"], card.settings["height"]) == (1920, 1080)
+        assert "card" in w._start_sizes  # waits for the new picture
+        w._place_new_sources({"card": (1280, 720)})  # the old picture still: not fitted again yet
+        assert "card" in w._start_sizes
+        w._place_new_sources({"card": (1920, 1080)})
+        item = next(i for s in col.scenes for i in s.items if i.source == "card")
+        assert (round(1920 * item.scale), item.x, item.y) == (1920, 0, 0) and not w._start_sizes
+    finally:
+        w.close()
+        QSettings().clear()
+    canvas = Canvas(id=H, width=1920, height=1080)
+    webcam = SourceConfig(id="w", kind="camera", name="Webcam", settings={"name": "USB Camera"})
+    assert camera.sharp_read_size(webcam, canvas, roomy=False) is None  # a light PC keeps the light size
+    assert camera.sharp_read_size(webcam, canvas, roomy=True) == (1920, 1080)
+    custom = SourceConfig(id="c", kind="camera", name="C", settings={"name": "USB Camera", "capture_mode": "custom"})
+    assert camera.sharp_read_size(custom, canvas, roomy=True) is None  # a device mode set by hand stays
+    small = Canvas(id=H, width=1280, height=720)
+    assert camera.sharp_read_size(webcam, small, roomy=True) is None  # already covers the canvas
+    tall = Canvas(id=V, width=1080, height=1920)
+    assert camera.sharp_read_size(webcam, tall, roomy=True) is None  # 1280 wide covers a 1080-wide tall canvas

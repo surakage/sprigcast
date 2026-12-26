@@ -267,6 +267,44 @@ def grow_small_cards(collection, canvas) -> list[str]:
     return grown
 
 
+def sharp_read_size(source, canvas, roomy: bool | None = None) -> tuple[int, int] | None:
+    """The size a new camera leaf is better read at, so a picture fitted to the canvas isn't blown up soft (user
+    2026-12-25: "make sure when resizing it does not blur or lose the quality"), or None to keep it. Only in Auto mode
+    and when it reads smaller than the canvas sends: a capture card the size that covers the canvas (card_cover_size,
+    full HD at most); a webcam the same, only on a computer with room to spare (more than 4 threads, 9 GB of memory):
+    a 1080p webcam costs a light PC more to take in. The device answers with its nearest mode if it has no such one."""
+    settings = source.settings or {}
+    if getattr(source, "kind", "") != "camera" or settings.get("capture_mode") == "custom":
+        return None
+    out_w, out_h = canvas.output_size()
+    w, h = int(settings.get("width", 1280) or 1280), int(settings.get("height", 720) or 720)
+    fit = min(out_w / w, out_h / h)  # as it's fitted: a wide picture on a tall canvas only needs its width
+    need_w, need_h = round(w * fit), round(h * fit)
+    if w >= need_w and h >= need_h:
+        return None
+    card = is_capture_card(str(settings.get("name") or getattr(source, "name", "")))
+    if not card and is_virtual(str(settings.get("name") or "")):
+        return None  # another app's camera: its own size
+    if not card:
+        if roomy is None:
+            roomy = _roomy()
+        if not roomy:
+            return None
+    want = card_cover_size((need_w, need_h))
+    return want if want != (w, h) and want[0] * want[1] > w * h else None
+
+
+def _roomy() -> bool:
+    try:
+        import psutil
+
+        from sprigcast.core import systems
+
+        return systems.usable_threads() > 4 and psutil.virtual_memory().total / 2**30 >= 9
+    except Exception:  # noqa: BLE001 (unknown: keep the light size)
+        return False
+
+
 def is_capture_card(name: str) -> bool:
     """A capture card (Elgato HD60 X, AVerMedia Live Gamer...): a console or second PC, not a face."""
     plain = _plain(name)
