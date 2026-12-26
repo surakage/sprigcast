@@ -1451,6 +1451,12 @@ bool idle(sc_engine &e) {
            !e.fault;
 }
 
+// A picture of a canvas was asked for (sc_engine_canvas_read) and hasn't been taken yet.
+bool read_waiting(sc_engine &e) {
+    std::lock_guard<std::mutex> lock(e.state);
+    return !std::equal(std::begin(e.read_asked), std::end(e.read_asked), std::begin(e.read_done));
+}
+
 // Waits until `until` (qpc), a poke or the stop, whichever comes first. True when poked or stopping.
 bool nap(sc_engine &e, int64_t until) {
     std::unique_lock<std::mutex> lock(e.poke_lock);
@@ -1513,7 +1519,7 @@ void frame_main(sc_engine *engine) {
                                                  : "engine: a screen woke; drawing again");
                 screens_off = asleep;
             }
-            if (screens_off) {
+            if (screens_off && !read_waiting(e)) {  // (a screenshot asked for meanwhile still gets its frames)
                 nap(e, screens_looked);
                 restart = true;
                 continue;

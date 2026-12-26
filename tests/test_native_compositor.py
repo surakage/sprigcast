@@ -383,6 +383,22 @@ def test_the_engines_frame_loop_draws_like_todays_compositor(case, tmp_path):
 
 
 @needs_engine
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="only Linux can be told its screens sleep")
+def test_a_screenshot_is_drawn_while_every_screen_sleeps(monkeypatch):
+    """Mac, build 4 (2026-12-26): each canvas waited 2 s for nothing, then Python drew the screenshot (4.9 s)."""
+    monkeypatch.setenv("SPRIGCAST_TEST_SCREENS_ASLEEP", "1")
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.set_canvas(0, 64, 36)
+        time.sleep(1.0)
+        before = eng.stats()["ticks"]
+        assert len(eng.read_bgra(0)) == 64 * 36 * 4
+        time.sleep(0.5)
+        after = eng.stats()["ticks"]
+        time.sleep(0.5)
+        assert before <= 1 and after > before and eng.stats()["ticks"] == after  # asleep again at once
+
+
+@needs_engine
 def test_the_engines_first_device_has_its_shaders_made_ready(caplog):
     """Every device the frame thread makes is warmed (a tiny bloom of each texture kind drawn once), its first one
     too: until build 9 only a device made again after a fault was, and a Mac's first bloom took 633 ms."""

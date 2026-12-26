@@ -17,7 +17,7 @@ void log_line(int level, const std::string &message);
 int fail(int code, const std::string &message);
 void set_last_error(const std::string &message);
 // The calling thread's name as Task Manager, a debugger and the CPU-by-thread report show it (Windows 10 1607+;
-// does nothing elsewhere).
+// a Mac's Instruments and Linux's top -H show it too).
 void name_thread(const wchar_t *name);
 // The calling thread runs ahead of SprigCast's others (Windows): sound mixing and capture.
 void sound_thread_priority();
