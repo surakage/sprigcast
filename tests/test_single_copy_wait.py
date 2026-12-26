@@ -119,3 +119,39 @@ def test_a_window_hidden_by_another_app_is_shown_again():
     assert _show_if_hidden_by_windows(Window(), hidden) and hidden.shown == [(4242, 5)]
     showing = User32(True)
     assert not _show_if_hidden_by_windows(Window(), showing) and showing.shown == []
+
+
+def test_the_hidden_watch_shows_the_window_after_two_misses():
+    """Dew, build 4: the window kept disappearing with no tray icon to bring it back. Qt says shown, Windows says
+    hidden, twice in a row: shown again. Minimised or hidden by SprigCast itself: left alone."""
+    from sprigcast.app.single_instance import HiddenWatch
+
+    class Window:
+        visible, minimized = True, False
+
+        def isVisible(self):
+            return self.visible
+
+        def isMinimized(self):
+            return self.minimized
+
+        def winId(self):
+            return 77
+
+    class User32:
+        visible, shown = False, 0
+
+        def IsWindowVisible(self, hwnd):
+            return self.visible
+
+        def ShowWindow(self, hwnd, how):
+            self.shown += 1
+
+    window, user32 = Window(), User32()
+    watch = HiddenWatch(window, user32)
+    assert not watch.check() and user32.shown == 0  # once could be a moment between hide and show
+    assert watch.check() and user32.shown == 1
+    window.minimized = True
+    assert not watch.check() and not watch.check() and user32.shown == 1
+    window.minimized, window.visible = False, False  # hidden to the tray by SprigCast: Qt knows
+    assert not watch.check() and not watch.check() and user32.shown == 1

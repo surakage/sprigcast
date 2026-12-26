@@ -225,3 +225,53 @@ def _show_if_hidden_by_windows(window, user32=None) -> bool:
         return True
     except Exception:  # noqa: BLE001 (the plain show() above still ran)
         return False
+
+
+class HiddenWatch:
+    """Windows only (Dew, build 4: "it keeps disappearing", "it does not show in the tray"): something hides the
+    window behind Qt's back and the user, with no tray icon, has no way back. Every CHECK_MS: when Qt says the window
+    is showing and not minimised but Windows says it isn't, twice in a row, it's shown again and logged with its
+    window handle (a changed handle means Qt made a new native window)."""
+
+    CHECK_MS = 3000
+
+    def __init__(self, window, user32=None):
+        self.window, self.user32, self.misses, self.handle = window, user32, 0, None
+
+    def start(self) -> None:
+        import sys
+
+        if sys.platform != "win32" and self.user32 is None:
+            return
+        from PySide6.QtCore import QTimer
+
+        self.timer = QTimer(self.window)
+        self.timer.timeout.connect(self.check)
+        self.timer.start(self.CHECK_MS)
+
+    def check(self) -> bool:
+        window = self.window
+        try:
+            if not window.isVisible() or window.isMinimized():
+                self.misses = 0
+                return False
+            if self.user32 is None:
+                import ctypes
+
+                self.user32 = ctypes.windll.user32
+            hwnd = int(window.winId())
+            if self.handle is not None and hwnd != self.handle:
+                log.info("window: Qt made a new native window (%x -> %x)", self.handle, hwnd)
+            self.handle = hwnd
+            if self.user32.IsWindowVisible(hwnd):
+                self.misses = 0
+                return False
+            self.misses += 1
+            if self.misses < 2:
+                return False
+            self.misses = 0
+            self.user32.ShowWindow(hwnd, 5)  # SW_SHOW
+            log.info("window: hidden outside SprigCast (Qt still showed it, window %x), shown again", hwnd)
+            return True
+        except Exception:  # noqa: BLE001 (a check, never in the way)
+            return False

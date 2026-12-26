@@ -14345,6 +14345,10 @@ class MainWindow(QMainWindow):
         if not getattr(self, "_privacy_set", False):
             self._privacy_set = True
             screen_power.install(int(self.winId()))  # Windows: when the screens turn off or on (stall lines)
+            from sprigcast.app.single_instance import HiddenWatch
+
+            self._hidden_watch = HiddenWatch(self)
+            self._hidden_watch.start()  # Windows: shown again if something outside SprigCast hides it (Dew, build 4)
             from sprigcast.app.card import name_icon_buttons
 
             QTimer.singleShot(0, self, lambda: name_icon_buttons(self))  # icon buttons heard by screen readers
