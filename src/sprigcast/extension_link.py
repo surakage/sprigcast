@@ -1291,6 +1291,8 @@ def live_parts(found: dict[str, dict]) -> dict:
         settings = {**c.CritterCatchSource.defaults, **found["critter_catch"]}
         if settings.get("extension_button", True) and (view := c.extension_view(now_mono, now_wall, settings)) is not None:
             out["catch"] = view
+        elif settings.get("extension_button", True) and (shop := c.extension_shop(settings)):
+            out["shop"] = shop  # no critter out: the Basket shop card still shows (bag, prices, Bits packs)
     if "word_bloom" in found and (w := _loaded("word_bloom")) is not None:
         out["bloom"] = w.extension_view(now_mono, now_wall)
     if "acorn_toss" in found and (a := _loaded("acorn_toss")) is not None:

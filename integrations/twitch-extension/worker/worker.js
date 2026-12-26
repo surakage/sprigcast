@@ -597,6 +597,22 @@ export class ChannelData {
     } else if (kind === "catch" && body.partner === true) {  // Send Partner: their partner wears the wild critter down
       if (bits) return "that one is free";
       row.partner = true;
+    } else if (kind === "catch" && (body.buy !== undefined || body.jar !== undefined)) {
+      // The Basket shop (user 2026-12-26): "buy" puts Baskets of a kind in their bag, for points ("n" of them) or as
+      // a Bits pack (SprigCast decides what the Bits amount buys, never the page); "jar" throws one from the bag
+      const kindOf = (word) => (typeof word === "string" && /^[a-z]{1,12}$/.test(word) ? word : "");
+      if (body.buy !== undefined) {
+        row.buy = kindOf(body.buy);
+        if (!row.buy) return "pick one first";
+        if (!bits) {
+          row.n = Number(body.n === undefined ? 1 : body.n);
+          if (!Number.isInteger(row.n) || row.n < 1 || row.n > 25) return "pick one first";
+        }
+      } else {
+        if (bits) return "that one is from your bag";
+        row.jar = kindOf(body.jar);
+        if (!row.jar) return "pick one first";
+      }
     } else if (kind === "punish") {  // a line off the Punish page for points (SprigCast checks the cost still fits)
       if (bits) return "that one is for points";
       row.id = Number(body.id);

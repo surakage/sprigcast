@@ -896,7 +896,7 @@ function playParts() {
   const on = new Set(state.snapshot.on || []);
   const parts = [];
   if (inFight()) parts.push(["fight", "Fight"]);
-  if (state.snapshot.catch) parts.push(["catch", "Catch"]);
+  if (state.snapshot.catch || state.snapshot.shop) parts.push(["catch", "Catch"]);  // (the Basket shop stays open between critters)
   if (on.has("acorn_toss") && (state.throws || []).length) parts.push(["throw", "Throw"]);
   if (on.has("word_bloom") && state.snapshot.bloom) parts.push(["bloom", "Words"]);
   if (on.has("critter_bingo") && state.snapshot.bingo) parts.push(["bingo", "Bingo"]);
@@ -1354,8 +1354,52 @@ function drawDoodle(view) {
       ? ` You can send a Small Corner every ${prices.wait} s.` : ""))));
 }
 
+// The Basket shop (user 2026-12-26: "when you pick a starter you start off with a set amount of starter baskets
+// afterwards you got to buy with points or bits"). The bag is the viewer's Pouch rows "bag-<kind>"; the kinds, their
+// prices in points and the Bits packs come from Critter Catch ("shop" in its view, or on its own between critters).
+// A Bits pack is a stated number of Baskets (never odds), paid with one of the catch-<n> products.
+const BASKETS = { jar: "Basket", honey: "Honey Basket", moon: "Moon Basket" };
+
+function drawShop(view, shop, out, pickFirst) {
+  if (!shop || !shop.open || !shop.prices || !state.linked) return;
+  if (!state.partner) {
+    if (!pickFirst && !state.starterSent) view.append(section("Basket Shop",
+      el("p", { class: "quiet small" }, "Pick your starter critter and you get your first Baskets free."),
+      el("button", { type: "button", class: "primary wide", onclick: () => openTab("walker") }, "Pick Your Starter")));
+    return;
+  }
+  const title = (kind) => (shop.names || {})[kind] || BASKETS[kind] || `${kind[0].toUpperCase()}${kind.slice(1)} Basket`;
+  const unit = pointsUnit();
+  const rows = Object.entries(shop.prices).filter(([kind, cost]) => /^[a-z]{1,12}$/.test(kind) && cost > 0).slice(0, 8).map(([kind, cost]) => {
+    const have = pouchOf(`bag-${kind}`);
+    const pack = (shop.packs || []).find((p) => p[1] === kind && bitsFor(`catch-${p[0]}`) === p[0]);
+    return el("li", { class: "basket" },
+      el("div", { class: "basket-top" },
+        el("span", {}, el("b", {}, title(kind)), el("small", { class: "quiet" }, `${have.toLocaleString()} In Your Bag`)),
+        out && have ? el("button", { type: "button", class: "primary small", onclick: () =>
+          act({ kind: "catch", jar: kind }, `Throwing your ${title(kind)}…`) }, "Throw") : ""),
+      el("div", { class: "basket-buy" },
+        el("button", { type: "button", class: "points points-button", "aria-label": `Buy one ${title(kind)} for ${Number(cost).toLocaleString()} ${unit}`,
+          onclick: () => act({ kind: "catch", buy: kind, n: 1 }, `Buying a ${title(kind)}…`) }, `1 for ${Number(cost).toLocaleString()}`),
+        pack ? el("button", { type: "button", class: "bits-button small", "aria-label": `Buy ${pack[2]} ${title(kind)} for ${pack[0]} Bits`,
+          onclick: () => buy(`catch-${pack[0]}`, { kind: "catch", buy: kind }) },
+          el("span", {}, `${pack[2]} for`), el("b", { class: "bits" }, `${pack[0]}`)) : ""));
+  });
+  if (!rows.length) return;
+  view.append(section("Basket Shop", el("ul", { class: "menu baskets" }, rows),
+    el("p", { class: "quiet small" }, state.points
+      ? `You have ${Number(state.points.points || 0).toLocaleString()} ${unit}. Gold buys with ${unit}, purple with Bits.`
+      : `Gold buys with ${unit}, purple with Bits.`)));
+}
+
 function drawCatch(view) {
   const c = state.snapshot.catch;
+  if (!c) {  // between critters: the shop alone
+    view.append(el("div", { class: "card hero" }, el("b", { class: "big" }, "No Critter Is Out"),
+      el("small", { class: "quiet" }, "Stock up on Baskets for the next one.")));
+    drawShop(view, state.snapshot.shop, false, false);
+    return;
+  }
   const critter = state.village.find((v) => v.name === c.name) || { name: c.name };
   const sku = `catch-${c.bits}`;
   const jar = c.jar || "Basket";
@@ -1406,6 +1450,7 @@ function drawCatch(view) {
   } else if (!bitsFor(sku)) {
     view.append(el("p", { class: "quiet" }, "Redeem a Basket with channel points under the chat."));
   }
+  drawShop(view, c.shop, true, pickFirst);
   view.append(el("p", { class: "quiet small" }, "Caught critters go in your Dex."));
 }
 

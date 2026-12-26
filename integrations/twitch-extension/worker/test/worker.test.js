@@ -527,6 +527,16 @@ test("a viewer picks one starter critter once, sees their own partner, and trigg
   const moth = await jwt({ role: "viewer", user_id: "9" });
   assert.equal((await call(env, "/v1/act", { method: "POST", token: moth, body: { kind: "catch", partner: true } })).status, 200);
   assert.deepEqual((await (await call(env, "/v1/picks", { token: sprig })).json()).acts.map((a) => [a.kind, a.partner]), [["catch", true]]);
+  // the Basket shop: a buy for points carries its kind and count, a bag throw its kind; nothing else gets through
+  const finch = await jwt({ role: "viewer", user_id: "14" });
+  const shop = (body, token = finch) => call(env, "/v1/act", { method: "POST", token, body: { kind: "catch", ...body } });
+  assert.equal((await shop({ buy: "Honey!" })).status, 409);
+  assert.equal((await shop({ buy: "honey", n: 26 })).status, 409);
+  assert.equal((await shop({ jar: 5 })).status, 409);
+  assert.equal((await shop({ buy: "honey", n: 2 })).status, 200);
+  assert.equal((await shop({ jar: "moon" }, await jwt({ role: "viewer", user_id: "15" }))).status, 200);
+  assert.deepEqual((await (await call(env, "/v1/picks", { token: sprig })).json()).acts.map((a) => [a.kind, a.buy, a.n, a.jar]),
+    [["catch", "honey", 2, undefined], ["catch", undefined, undefined, "moon"]]);
   // a punishment for points: the row and its cost go to SprigCast; Bits can't pay for a streamer's own line
   assert.equal((await call(env, "/v1/act", { method: "POST", token: fern, body: { kind: "punish", id: "x", cost: 500 } })).status, 409);
   assert.equal((await call(env, "/v1/act", { method: "POST", token: fern, body: { kind: "punish", id: 0, cost: 500 } })).status, 200);

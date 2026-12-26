@@ -619,3 +619,11 @@ body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
 .off-site { padding: 10px 14px 14px; text-align: center; }
 .off-site a.pill { display: inline-block; text-decoration: none; color: var(--bright); }
 .off-site small { display: block; margin-top: 6px; }
+/* The Basket shop (Play › Catch): one kind a row; its name and bag count over the two prices, each price its own button */
+.menu.baskets li.basket { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 2px; }
+.basket-top, .basket-buy { display: flex; align-items: center; gap: 8px; }
+.basket-top span { flex: 1 1 auto; min-width: 0; }
+.basket-top span small { display: block; font-size: 11px; }
+.basket-buy { flex-wrap: wrap; }
+.basket-buy .points-button, .basket-buy .bits-button.small { width: auto; flex: none; margin: 0; white-space: nowrap; }
+.basket-buy .bits-button.small { gap: 5px; font-size: 14px; }
