@@ -18,8 +18,8 @@ once, and a status effect (Singed, Chilled...) carries on into Chat Walkers figh
 lead earns experience and the viewer earns Win Points (Chat Bot points, for the shop); the losing side gains nothing.
 Bits never change a result.
 
-The place behind it follows your clock: the season and dawn, day, dusk or night (sprigcast/critter_backdrop.py).
-The battle opens out of a swirl and closes back into one.
+The place behind it is a plain sky and meadow (user 2026-12-26 "use the basic background"). The battle opens out
+of a swirl and closes back into one.
 
 Light: everything is a kept picture the engine moves (no picture painted in Python while it plays); the place, the
 plates and the words are made once and only made again when they change. With no battle on it draws nothing.
@@ -69,7 +69,7 @@ PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 1, "add
 KIND = "critter_battles"
 CHAT_READERS.add(KIND)
 W, H = 960, 450
-GROUND = 0.75  # the line the critters stand on, a share of the height (critter_backdrop.GROUND)
+GROUND = 0.75  # the line the critters stand on, a share of the height
 STANDS = (0.276, 0.724)  # left and right critter, a share of the width
 SIDE = 150  # a critter's size on screen
 KEPT_SIDE = 120  # ...and the size its moves are kept at, drawn GROW times bigger (six critters' moves at 150 hold
@@ -141,15 +141,9 @@ def _painter(img):
     return p
 
 
-def _backdrop(look=None) -> tuple[str, Any]:
-    """The place: Hickory's critter_backdrop (season and time of day by this computer's clock) or, before it's in,
-    a plain sky and meadow."""
-    try:
-        from sprigcast import critter_backdrop
-
-        return critter_backdrop.picture(W, H, look)
-    except Exception:  # noqa: BLE001 (not in this build: the plain one)
-        return "battle-back", _kept(("back",), _plain_back)
+def _backdrop() -> tuple[str, Any]:
+    """The place: a plain sky and meadow (user 2026-12-26 "use the basic background"), painted once and kept."""
+    return "battle-back", _kept(("back",), _plain_back)
 
 
 def _plain_back():
@@ -426,7 +420,6 @@ def _swirl(d, e: float, k: float, spin: float) -> None:
 def _scene(d, battle: team_battle.Battle, t: float, now: float) -> None:
     key, back = _backdrop()
     d.image(key, back, 0, 0, W, H)
-    _life(d, t)
     bout = battle.bout
     floor = H * GROUND
     xs = [W * STANDS[0], W * STANDS[1]]
@@ -440,22 +433,6 @@ def _scene(d, battle: team_battle.Battle, t: float, now: float) -> None:
         _plate_of(d, battle, viewer, t)
     top, low = lines_at(battle, t)
     d.image(f"battle-words:{top}:{low}", _words(top, low), 20, H - 84, W - 40, 68)
-
-
-def _life(d, t: float) -> None:
-    """What lives in the place (critter_backdrop.life_pieces, once Hickory's is in): above it, below the critters."""
-    try:
-        from sprigcast import critter_backdrop
-
-        pieces = critter_backdrop.life_pieces(W, H, None, t)
-    except Exception:  # noqa: BLE001 (none in this build)
-        return
-    for piece in pieces or ():
-        try:
-            key, img, x, y, w, h = piece[:6]
-            d.image(key, img, x, y, w, h)
-        except Exception:  # noqa: BLE001
-            return
 
 
 def _critter(d, battle, viewer: str, side: int, xs, reach: float, floor: float, t: float, now: float) -> None:
