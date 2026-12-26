@@ -1244,6 +1244,7 @@ class MainWindow(QMainWindow):
         menu.addAction(tt("New Folder")).triggered.connect(lambda: self._add_folder(holds="part"))
         menu.addSeparator()
         plugins = V1Menu(tt("Plugin Sprig"), menu)  # (goes in the Plugins folder)
+        plugins.menuAction().setIcon(row_icon("plug"))  # (user 12-26) as every row, a plain line icon
         menu.addMenu(plugins)
         self.more_menu = plugins
         plugins.aboutToShow.connect(self._fill_more_menu)  # store plugins can arrive while SprigCast runs
