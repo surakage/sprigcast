@@ -171,6 +171,7 @@ async function load(keepNote = false) {
     state.acorn = body.acorn || null;
     state.pond = body.pond || null;  // the viewer's own fish Dex (Pond Cast)
     state.saved = pouchOf("basket") > 0;
+    state.away = body.away === true;  // the streamer's SprigCast isn't reaching the helper: nothing sent would play
     watchFight();
     loadPictures();
     state.loadedAt = Date.now();
@@ -832,10 +833,16 @@ function drawHome(view, tabs) {
 
 const TOLD_TRIES_MS = [3500, 7000, 12000, 20000];
 
+const AWAY = "The streamer's SprigCast isn't connected right now, so nothing was sent or used. Try again later.";
+
 async function act(body, waiting = "Sent…", sure = "") {
   if (!state.linked) {
     window.Twitch.ext.actions.requestIdShare();
     return;
+  }
+  if (state.away && !body.receipt) {  // (a checked purchase always goes on: the helper keeps it, Bits are never lost)
+    await load(true);  // it may be back by now
+    if (state.away) return say(AWAY);
   }
   state.note = waiting;
   draw();
@@ -867,7 +874,9 @@ async function act(body, waiting = "Sent…", sure = "") {
       /* asked again next time */
     }
   }
-  state.note = "SprigCast didn't answer. The stream may have just ended.";
+  // (accurate: a paid act stays with the helper until SprigCast takes it, so Bits are never lost)
+  state.note = body.receipt ? "The streamer's SprigCast isn't answering right now. Your Bits are safe: what you got is kept for you."
+    : "The streamer's SprigCast isn't answering right now, so nothing was used. Try again in a minute.";
   draw();
 }
 
@@ -897,7 +906,6 @@ function playParts() {
   const parts = [];
   if (inFight()) parts.push(["fight", "Fight"]);
   if (state.snapshot.catch || state.snapshot.shop) parts.push(["catch", "Catch"]);  // (the Basket shop stays open between critters)
-  if (on.has("acorn_toss") && (state.throws || []).length) parts.push(["throw", "Throw"]);
   if (on.has("word_bloom") && state.snapshot.bloom) parts.push(["bloom", "Words"]);
   if (on.has("critter_bingo") && state.snapshot.bingo) parts.push(["bingo", "Bingo"]);
   if (on.has("doodle_patch") && state.snapshot.draw) parts.push(["draw", "Draw"]);
@@ -1005,7 +1013,6 @@ function drawPlay(view) {
   if (!state.linked) view.append(shareButton("Share your Twitch ID to play along."));
   if (state.play === "fight") drawFight(view);
   else if (state.play === "catch") drawCatch(view);
-  else if (state.play === "throw") drawThrow(view);
   else if (state.play === "bloom") drawBloom(view);
   else if (state.play === "bingo") drawBingo(view);
   else if (state.play === "draw") drawDoodle(view);
@@ -1344,7 +1351,7 @@ function drawDoodle(view) {
       rows.push(el("li", {}, el("span", {}, title, el("small", { class: "quiet" }, words)),
         el("button", { type: "button", class: "bits-button small", "aria-label": `Use ${bitsFor(sku)} Bits for a ${title}`,
                        onclick: () => { const body = send(style); if (body) buy(sku, body); } },
-           el("b", { class: "bits" }, `${bitsFor(sku)}`))));
+           el("b", { class: "bits" }, Number(bitsFor(sku)).toLocaleString()))));
     }
   }
   view.append(section("Show It on Stream", rows.length ? el("ul", { class: "menu prices" }, rows)
@@ -1433,7 +1440,7 @@ function drawCatch(view) {
     pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () => openTab("walker") }, "Pick Your Starter First") : "",
     pickFirst ? el("small", { class: "quiet" }, "Your first critter is free. Then you can catch wild ones.") : "",
     bitsFor(sku) && !pickFirst ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
-      el("span", {}, `Throw a ${jar}`), el("b", { class: "bits" }, `${bitsFor(sku)}`)) : "",
+      el("span", {}, `Throw a ${jar}`), el("b", { class: "bits" }, Number(bitsFor(sku)).toLocaleString())) : "",
     state.saved && !pickFirst ? el("button", { type: "button", class: "primary wide", onclick: () => {
       state.saved = false;
       act({ kind: "catch" }, "Throwing your saved Basket…");
@@ -1466,13 +1473,24 @@ function buy(sku, body) {
     window.Twitch.ext.actions.requestIdShare();
     return;
   }
+  if (state.away) return say(AWAY);  // before Twitch asks for any Bits
+  say("Twitch is asking you to confirm the Bits…");
   state.pending = { sku, body };
   window.Twitch.ext.bits.useBits(sku);
 }
 
 function bought(tx) {
-  const pending = state.pending;
-  if (!tx || tx.initiator !== "current_user" || !pending || !tx.product || tx.product.sku !== pending.sku) return;
+  if (!tx || tx.initiator !== "current_user" || !tx.product) return;
+  let pending = state.pending;
+  if (!pending || tx.product.sku !== pending.sku) {
+    // Twitch says Bits were used, but the page no longer knows what for (it was reloaded meanwhile): Bits are never
+    // lost, so the purchase still goes to SprigCast as the plainest thing that product buys, kept for the viewer
+    const sku = String(tx.product.sku || "");
+    const body = sku.startsWith("catch-") ? { kind: "catch" } : sku.startsWith("throw-") ? { kind: "throw", id: "acorn", x: 0.5, y: 0.5 }
+      : sku.startsWith("snap-") ? { kind: "meme", id: "cam" } : null;
+    if (!body) return say("Your Bits went through, but this page lost track of what they were for. Tell the streamer, so they can make it right.");
+    pending = { sku, body };
+  }
   state.pending = null;
   act({ ...pending.body, receipt: tx.transactionReceipt }, "Thanks for the Bits! Sending it…");
 }
@@ -1493,7 +1511,10 @@ function startBits() {
   look();
   ext.features.onChanged(() => { look(); draw(); });
   ext.bits.onTransactionComplete(bought);
-  ext.bits.onTransactionCancelled(() => { state.pending = null; });
+  ext.bits.onTransactionCancelled(() => {
+    state.pending = null;
+    say("No Bits were used.");
+  });
 }
 
 function itemPicture(id) {
@@ -1526,13 +1547,16 @@ function cell(row, chosen, pick) {
       // a big price gets smaller numbers, so its pill keeps room on both sides and stays centered
       cost >= 0 ? el("small", { class: "points" + (cost >= 1000000 ? " huge" : cost >= 10000 ? " big" : "") },
                      cost ? cost.toLocaleString() : "Free") : "",
-      bitsFor(`throw-${bits}`) ? el("small", { class: "bits" }, `${bits}`) : ""));
+      bitsFor(`throw-${bits}`) ? el("small", { class: "bits" }, Number(bits).toLocaleString()) : ""));
 }
 
 function drawThrow(view) {
   const items = state.throws || [];
   const extras = state.snapshot.acorn || {};
   if (!items.some(([id]) => id === state.item)) state.item = items.length ? items[0][0] : "";
+  // (Peony: "on" is false while the stream isn't drawing Acorn Toss; said before anyone presses)
+  if (extras.on === false && !state.away) view.append(el("p", { class: "away" },
+    "Acorn Toss isn't on stream right now. No points are taken, and anything thrown with Bits is saved in your Pouch for later."));
   const storm = state.snapshot.storm;
   if (storm && storm.until) view.append(card(ticking("Acorn Storm! Free for ", storm.until), "Every throw is free", "live"));
   else if (storm && (storm.goal || storm.bits_goal)) {
@@ -1573,17 +1597,29 @@ function drawThrow(view) {
       type: "button", role: "tab", "aria-selected": id === state.pay ? "true" : "false",
       onclick: () => { state.pay = id; draw(); } }, id === "pouch" ? `From ${label}` : `Use ${label}`))));
   }
+  // One button that throws (user 2026-12-26: "tried buying in the twitch extension but there was no feedback"):
+  // its price is the button, it lands somewhere on screen, and the Aim box below is for picking the spot yourself
+  if (chosen.length && state.pay) {
+    const anywhere = () => throwAt(0.2 + 0.6 * Math.random(), 0.25 + 0.5 * Math.random());
+    const words = `Throw ${chosen[1]}`;
+    view.append(el("div", { class: "throw-now" },
+      state.pay === "bits" ? el("button", { type: "button", class: "bits-button", onclick: anywhere },
+        el("span", {}, words), el("b", { class: "bits" }, Number(bitsFor(`throw-${chosen[3]}`)).toLocaleString()))
+        : state.pay === "points" && chosen[2] > 0 ? el("button", { type: "button", class: "primary gold wide",
+          "aria-label": `${words} for ${Number(chosen[2]).toLocaleString()} ${pointsUnit()}`, onclick: anywhere },
+          el("span", {}, words), el("b", { class: "mark" }, Number(chosen[2]).toLocaleString()))
+          : el("button", { type: "button", class: "primary wide", onclick: anywhere },
+            state.pay === "pouch" ? `${words} From Your Pouch` : words)));
+  }
   if (state.pay === "points" && chosen[2] > 0) view.append(subLine());
   if (state.pay === "points" && extras.bundles && chosen[2] > 0) {  // bundles: into the Pouch, a little cheaper
     const [off10, off25] = extras.bundles;
     const price = (n, off) => Math.round((chosen[2] * n * (100 - off)) / 100);
-    view.append(el("div", { class: "bundles" }, [[1, 0], [10, off10], [25, off25]].map(([n, off]) => el("button", {
-      type: "button", class: state.many === n ? "chosen" : "", "aria-pressed": state.many === n ? "true" : "false",
-      onclick: () => {
-        if (n === 1) { state.many = 1; draw(); return; }
-        act({ kind: "throw", id: state.item, n, x: 0, y: 0 }, "Filling your Pouch…");
-      } }, n === 1 ? "Throw 1" : el("span", {}, `${n} for ${price(n, off).toLocaleString()}`,
-        off ? el("small", {}, ` ${off}% off`) : "")))));
+    // ("Throw 1" used to sit here and only picked "one": it looked like the button that throws and did nothing)
+    view.append(el("div", { class: "bundles" }, [[10, off10], [25, off25]].map(([n, off]) => el("button", {
+      type: "button", "aria-label": `${n} into your Pouch for ${price(n, off).toLocaleString()} ${pointsUnit()}`,
+      onclick: () => act({ kind: "throw", id: state.item, n, x: 0, y: 0 }, "Filling your Pouch…"),
+    }, el("span", {}, `${n} for ${price(n, off).toLocaleString()}`, off ? el("small", {}, ` ${off}% off`) : "")))));
   }
   if (chosen[4] === "note") {
     const input = el("input", { type: "text", maxlength: "100", placeholder: "What Chimeling says", "aria-label": "Your message",
@@ -1600,7 +1636,7 @@ function drawThrow(view) {
   aim.addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === " ") throwAt(0.5, 0.5);
   });
-  view.append(section("Aim", aim, $("open") ? el("button", { type: "button", class: "primary",
+  view.append(section("Or Pick the Spot", aim, $("open") ? el("button", { type: "button", class: "primary",
     onclick: aimOnVideo }, "Aim on the Video") : ""));
   drawPouch(view);
   if (extras.stamps) drawStamps(view, extras.stamps);
@@ -1638,7 +1674,7 @@ function drawStamps(view, stamps) {
     Array.from({ length: goal }, (_, i) => el("i", { class: i < row ? "on" : "" })));
   const buyMissed = missed && bitsFor(`throw-${stamps.bits}`)
     ? el("button", { type: "button", class: "bits-button", onclick: () => buy(`throw-${stamps.bits}`, { kind: "stamp" }) },
-        el("span", {}, "Get the Stamp You Missed"), el("b", { class: "bits" }, `${stamps.bits}`)) : "";
+        el("span", {}, "Get the Stamp You Missed"), el("b", { class: "bits" }, Number(stamps.bits).toLocaleString())) : "";
   view.append(section("Stamp Card", dots,
     today ? el("p", { class: "quiet small" }, "You have today's stamp. Come back next stream!")
       : el("button", { type: "button", class: "primary wide", onclick: () => act({ kind: "stamp" }, "Stamping…") }, "Stamp Today"),
@@ -1656,14 +1692,25 @@ function drawMedals(view) {
       el("b", { class: `medal ${medal}` }, MEDAL[medal] || medal))))));
 }
 
+function awayLine(view) {
+  if (state.away) view.append(el("p", { class: "away" }, "The streamer's SprigCast isn't connected right now. Playing and buying are paused, and nothing can be used."));
+}
+
+// Every tap says something (user 2026-12-26: "tried buying in the twitch extension but there was no feedback")
+function say(text) {
+  state.note = text;
+  draw();
+}
+
 function throwAt(x, y) {
-  if (!state.item) return;
+  if (!state.item) return say("Pick something to throw first.");
   const body = { kind: "throw", id: state.item, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
   const item = (state.throws || []).find(([id]) => id === state.item) || [];
   if (item[4] === "note") body.note = state.message.slice(0, 100);
   if (state.pay === "pouch" && pouchOf(state.item)) act({ ...body, pouch: true }, "Throwing from your Pouch…");
   else if (state.pay === "bits" && bitsFor(`throw-${item[3]}`)) buy(`throw-${item[3]}`, body);
   else if (item[2] >= 0) act(body, "Throwing…");
+  else say(state.bitsOn ? "Pick Use Bits for this one, then tap again." : "This one is thrown with Bits, and Bits aren't on for this channel.");
 }
 
 // Behind the video: the window hides, and a tap anywhere on the video throws there
@@ -1718,7 +1765,7 @@ function drawBoosts(view, part, boosts) {
     return el("li", {}, el("span", {}, label, saved ? el("small", { class: "quiet" }, ` ${saved} saved`) : ""),
       saved ? el("button", { type: "button", class: "primary", onclick: () => act({ ...body, saved: true }, "Using your saved one…") }, "Use")
         : el("button", { type: "button", class: "bits-button small", "aria-label": `${label}: use ${bitsFor(sku)} Bits`,
-                         onclick: () => buy(sku, body) }, el("b", { class: "bits" }, `${bitsFor(sku)}`)));
+                         onclick: () => buy(sku, body) }, el("b", { class: "bits" }, Number(bitsFor(sku)).toLocaleString())));
   }).filter(Boolean);
   if (rows.length) view.append(section("Use Bits", el("ul", { class: "menu boosts" }, rows)));
 }
@@ -1885,6 +1932,9 @@ function drawBingo(view) {
 function spendParts() {
   const on = new Set(state.snapshot.on || []);
   const parts = [];
+  // Acorn Toss is something you buy and throw at any time, not a game (user 2026-12-26: "acorn toss should be an
+  // overlay that can be used anytime", "Not a game"): it sits with what points and Bits are spent on
+  if (on.has("acorn_toss") && (state.throws || []).length) parts.push(["throw", "Throw"]);
   if ((state.requests || []).length) parts.push(["requests", "Requests"]);
   if (on.has("critter_memes") && memePicks().length) parts.push(["memes", "Memes"]);
   return parts;
@@ -1903,7 +1953,8 @@ function drawSpend(view) {
   else if (state.points) view.append(el("p", { class: "quiet small" },
     `You have ${Number(state.points.points || 0).toLocaleString()} ${pointsUnit()}.`));
   if (state.linked) view.append(subLine());
-  if (state.spend === "requests") drawRequests(view);
+  if (state.spend === "throw") drawThrow(view);
+  else if (state.spend === "requests") drawRequests(view);
   else if (state.spend === "memes") drawMemes(view);
 }
 
@@ -2060,8 +2111,8 @@ function draw() {
     if (state.schedule && state.schedule.next) view.append(nextStreamCard());
     else view.append(el("p", { class: "quiet" }, "Nothing to show yet. It fills in while the stream is live."));
   } else if (state.tab === "home") drawHome(view, tabs);
-  else if (state.tab === "play") drawPlay(view);
-  else if (state.tab === "spend") drawSpend(view);
+  else if (state.tab === "play") { awayLine(view); drawPlay(view); }
+  else if (state.tab === "spend") { awayLine(view); drawSpend(view); }
   else if (state.tab === "quotes") drawQuotes(view);
   else if (state.tab === "dex") drawDex(view);
   else if (state.tab === "fish") drawFish(view);
