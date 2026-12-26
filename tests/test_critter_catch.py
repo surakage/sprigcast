@@ -720,14 +720,14 @@ def test_a_jar_that_breaks_out_and_scares_it_off_is_said_after_it_plays(cc):
     assert said(cc, 1.0 + cc._move_length("throw", "fled"))[-1].endswith("scurried off into the woods.")
 
 
-def test_every_critter_and_basket_has_its_stage_film():
+def test_every_critter_and_basket_has_its_stage_film(cc):
     """Every picture every move needs, small enough to ship, and none left over."""
     from sprigcast import critter_models, critter_stage
 
     critter_stage.info("-")
     index = {name: known for name, known in critter_stage._INDEX.items() if name != "-"}
     critter_models.info("-")
-    baskets = {"basket-jar", "basket-honey", "basket-moon"}
+    baskets = {f"basket-{kind}" for kind in cc.BASKETS}
     assert set(index) == {n for n in critter_models._INDEX if n != "-"} | baskets
     files = {f.stem: f.stat().st_size for f in critter_stage.FOLDER.glob("*.webm")}
     assert set(files) == set(index)
@@ -1677,7 +1677,8 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert cc.shop_command([], "Fern", "youtube:1", s) == (
         "Fern got 10 starter Baskets! Fern carries: 10 Basket. Type !baskets shop for prices.")
     assert cc.shop_command(["shop"], "Fern", "youtube:1", s) == (
-        "Shop: Basket 50, Honey Basket 150, Moon Basket 400, Dewberry 60, Sunpetal Tonic 150, Zestroot 90. Fern has "
+        "Shop: Basket 50, Honey Basket 150, Moon Basket 400, Frost Basket 220, Ember Basket 220, Star Basket 300, "
+        "Dewberry 60, Sunpetal Tonic 150, Zestroot 90. Fern has "
         "420 points. "
         "Type !baskets buy honey 2.")
     assert cc.shop_command(["buy", "honey", "2"], "Fern", "youtube:1", s) == (
@@ -1738,7 +1739,7 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert cc.extension_use(s, "youtube:1", "Fern", "dewberry") == "Cinderpup is at 100% health."
     assert "dewberry" not in critter_items.inventory("youtube:1") and critter_items.health(pup) == 1.0
     shop = cc.extension_shop({**s, "basket_bag": True}, "youtube:1")
-    assert shop is None or (shop["baskets"] == ["jar", "honey", "moon"] and shop["prices"]["zestroot"] == 90)
+    assert shop is None or (shop["baskets"] == ["jar", "honey", "moon", "frost", "ember", "star"] and shop["prices"]["zestroot"] == 90)
     # remedies go on sale only once critters can get the effects they cure
     assert not any(row["kind"] == "cure" for row in critter_items.sold())
     assert cc.shop_command(["buy", "balm"], "Fern", "youtube:1", s).startswith("Shop: Basket 50")
@@ -1754,7 +1755,7 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert critter_items.take("youtube:1", "warmstone")
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
     assert cc.command("!catch honey", "Fern", "youtube:1", False, s, 1.0) in ("caught", "missed", "fled")
-    assert cc.bag("youtube:1")[0] == {"jar": 10, "honey": 1, "moon": 0}  # the one thrown left the bag
+    assert {k: v for k, v in cc.bag("youtube:1")[0].items() if v} == {"jar": 10, "honey": 1}  # the one thrown left the bag
     assert cc.command("!catch moon", "Fern", "youtube:1", False, s, 2.0) == "no baskets"
     assert cc.command("!catch", "Fern", "youtube:1", False, s, 3.0) == "cooldown"  # not thrown: not used
     assert cc.bag("youtube:1")[0]["jar"] == 10
@@ -1762,7 +1763,7 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
         while acorn_extras.pouch_take("youtube:1", cc.BAG_ITEM.format(jar=item)):
             pass
     assert cc.command("!catch", "Fern", "youtube:1", False, s, 60.0) == "no baskets"
-    assert cc.bag("youtube:1")[0] == {"jar": 0, "honey": 0, "moon": 0}  # the starter Baskets come once
+    assert not any(cc.bag("youtube:1")[0].values())  # the starter Baskets come once
     # the extension's shop card (Heather): a Bits pack always lands in the bag; a bag Basket is thrown by kind
     assert cc.extension_shop(s)["packs"][0] == [100, "jar", 5] and cc.extension_view(60.0, 0.0, s)["shop"]["prices"]["moon"] == 400
     assert cc.extension_buy(s, "youtube:1", "Fern", "moon", 25, bits=100) == "5 Basket added. You have 5."  # by amount
@@ -1787,6 +1788,40 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert cc.command("!catch", "Fern", "youtube:1", False, s, 100.0) != "no baskets"  # switch off: free as before
     acorn_extras.forget()
     critter_items.forget()
+
+
+def test_the_special_baskets_each_have_a_perk(cc):
+    """(user 2026-12-26 "create new basket variations with special perks n design in the same style n each basket as
+    a different catch animation") Frost: it can't run off. Ember: breaking out costs it health, shown when it bursts
+    out. Star: three times the chance on a Glimmer. Each has its own film, light and sparkle."""
+    s = cc._SETTINGS
+    s["first_catch_only"] = False
+    moplet = cc.find("Moplet")
+    assert all(kind in cc.CATCH_LOOK and kind in cc.COMFORT and kind not in cc.JARS for kind in cc.SPECIAL_BASKETS)
+    plain, star = (cc.chance(moplet, kind, True, {**s, "catch_cap": 100, "levels": False}) for kind in ("jar", "star"))
+    assert star > plain * 3 and cc.chance(moplet, "star", False, {**s, "levels": False}) == cc.chance(
+        moplet, "jar", False, {**s, "levels": False})
+    cc.spawn(s, 0.0, moplet, rng=Rolls())
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=True, rng=Rolls([0.99], flee=0)) == "fled"  # it bolts...
+    cc.STATE.visit = None
+    cc.spawn(s, 100.0, moplet, rng=Rolls())
+    s["tell_misses"], s["partner_help"] = True, False
+    cc.STATE.live = True
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:1", "Fern", "frost", 101.0, paid=True, rng=Rolls([0.99], flee=0)) == "missed"  # ...not here
+    visit = cc.STATE.visit
+    full = visit.health
+    assert cc.throw(s, "twitch:2", "Ivy", "ember", 102.0, paid=True, rng=Rolls([0.99])) == "missed"
+    assert cc.STATE.moves[-1][2].startswith("ember")  # its own film plays
+    cc.STATE.live = True
+    cc.tick(s, 130.0)  # (said once each Basket has played out, never before)
+    assert said(cc, 130.0)[-2:] == [
+        "Moplet broke out of Fern's Frost Basket! It tried to run, but the frost held it.",
+        f"Moplet broke out of Ivy's Ember Basket! The heat wore it down to {round(100 * visit.health / full)}% health."]
+    assert cc.extension_shop({**s, "basket_bag": True}, "test:") is None  # (the shop is shut for a test key)
+    assert visit.health == full - max(1, round(visit.health_max * 0.15))
+    burst = visit.scorched[-1][0]
+    assert cc.health_shown(visit, burst - 0.1) == 1.0 and cc.health_shown(visit, burst + 1) < 1.0  # when it bursts out
 
 
 def test_a_quiet_chat_means_fewer_visits(cc):
