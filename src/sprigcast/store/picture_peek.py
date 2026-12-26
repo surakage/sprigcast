@@ -45,7 +45,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 71, "adds": "Source",
+PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 72, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A hidden picture comes clear bit by bit; chat races to name it for Leaves.",
@@ -393,7 +393,7 @@ def view(now: float, settings: dict[str, Any] | None = None) -> dict[str, Any]:
             if passed - gone * each < LIFT_S:
                 out["fade"] = sg.moment(passed - gone * each)
         else:
-            out["zoom"] = round(sg.moment(passed, sg.BAR_FPS) / long, 4)
+            out["zoom"] = min(1.0, round(sg.moment(passed, sg.BAR_FPS) / long, 4))  # a late tick is still the end
     elif GAME.state in ("shown", "waiting"):
         out.update(name=GAME.name, winner=GAME.winner,
                    next=sg.clock(GAME.next_at - now) if GAME.next_at is not None else "")
@@ -457,7 +457,8 @@ def _hidden(p, v: dict[str, Any], box, detail: float, sharp, wood=None) -> None:
             p.drawImage(QRectF(box.x() + (box.width() - w) / 2, box.y() + (box.height() - h) / 2, w, h), picture)
             p.setOpacity(1.0)
 
-    style, step, share = v.get("style", "blur"), v.get("step", 0), v.get("zoom", 0.0)
+    style, step = v.get("style", "blur"), max(0, min(last - 1, int(v.get("step", 0))))
+    share = max(0.0, min(1.0, float(v.get("zoom", 0.0))))  # past 1 the zoom's power would not be a real number
     if style == "blur":
         if "fade" in v:
             k = sg.ease_out(v["fade"] / FADE_S)

@@ -49,7 +49,7 @@ PARTS = {
     "roll_call": ("This month's board", "Boards"),
     "first_five": ("This month's board", "Boards"),
     "word_bloom": ("This month's board", "Boards"),
-    "acorn_toss": ("Throw things at your stream with Leaves or Bits", "Play › Throw"),
+    "acorn_toss": ("Throw things at your stream with Leaves or Bits", "Spend › Throw"),
     "critter_bingo": ("Free bingo cards that mark themselves", "Play › Bingo"),
     "critter_memes": ("Viewers caption a critter picture", "Spend › Memes"),
     "doodle_patch": ("Viewers draw a picture; you say yes first", "Play › Draw"),
@@ -79,7 +79,9 @@ def group_of(where: str) -> str:
 
 
 def where_words(where: str) -> str:
-    return " › ".join(tt(part) for part in where.split(" › "))
+    """The extension's own tab names ("You › Dex"), kept in English in every language (Poppy, 12-26): the Twitch
+    extension viewers see is English only, so the path names the tabs as they really read there."""
+    return where
 
 
 # Hickory's cards (PR 2305), each on its own page once paired: (key, rail name, icon, class name in extension_card)

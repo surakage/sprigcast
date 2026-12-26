@@ -116,7 +116,16 @@ class CatchGame {
         );
 }
 
-class CritterCatch extends ChangeNotifier {
+/// Where a critter's picture comes from: the PC (a streamer's phone) or the app itself (a viewer's).
+abstract interface class CritterPictures {
+  /// Already in memory, so a list drawn again shows it at once.
+  Uint8List? kept(int num, bool glimmer);
+
+  /// Null when it can't be had.
+  Future<Uint8List?> picture(int num, bool glimmer);
+}
+
+class CritterCatch extends ChangeNotifier implements CritterPictures {
   CritterCatch(this._ask, {Future<Directory> Function()? folder}) : _folder = folder ?? getApplicationCacheDirectory;
   final Ask _ask;
   final Future<Directory> Function() _folder;
@@ -254,9 +263,11 @@ class CritterCatch extends ChangeNotifier {
   static String _name(int num, bool glimmer) => '$num${glimmer ? 'g' : ''}';
 
   /// A picture already in memory, so a list drawn again shows it at once.
+  @override
   Uint8List? kept(int num, bool glimmer) => _kept[_name(num, glimmer)];
 
   /// A critter's picture: from memory, the phone's own copy, or the PC (four at a time). Null when it can't be had.
+  @override
   Future<Uint8List?> picture(int num, bool glimmer) {
     final name = _name(num, glimmer);
     final known = _kept[name];

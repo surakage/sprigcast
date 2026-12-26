@@ -47,7 +47,8 @@ body.mobile .grid, body.component .grid { grid-template-columns: repeat(auto-fil
 button { font: inherit; color: inherit; cursor: pointer; }
 .quiet { color: var(--quiet); }
 .small { font-size: 12px; margin: 8px 0 0; }
-.note { margin: 0; padding: 8px 12px; background: var(--band); border-bottom: 1px solid var(--line); border-left: 4px solid var(--accent); }
+/* what a tap said stays in sight while the page scrolls (the Aim box and the prices sit far down a long page) */
+.note { position: sticky; top: 0; z-index: 5; margin: 0; padding: 8px 12px; background: var(--band); border-bottom: 1px solid var(--line); border-left: 4px solid var(--accent); }
 
 /* the window: a flat bar of tabs over one pane */
 #app { display: flex; flex-direction: column; height: 100vh; background: var(--bg); }
@@ -619,3 +620,25 @@ body.mobile .cell span, body.mobile .cell button span { font-size: 11px; }
 .off-site { padding: 10px 14px 14px; text-align: center; }
 .off-site a.pill { display: inline-block; text-decoration: none; color: var(--bright); }
 .off-site small { display: block; margin-top: 6px; }
+/* The Basket shop (Play › Catch): one kind a row; its name and bag count over the two prices, each price its own button */
+.menu.baskets li.basket { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 2px; }
+.basket-top, .basket-buy { display: flex; align-items: center; gap: 8px; }
+.basket-top span { flex: 1 1 auto; min-width: 0; }
+.basket-top span small { display: block; font-size: 11px; }
+.basket-buy { flex-wrap: wrap; }
+.basket-buy .points-button, .basket-buy .bits-button.small { width: auto; flex: none; margin: 0; white-space: nowrap; }
+.basket-buy .bits-button.small { gap: 5px; font-size: 14px; }
+/* the mark sits before what you pay on both pills ("1 for ◆ 150", "5 for ◆ 250") */
+.basket-buy .points-button.plain { display: flex; align-items: center; gap: 5px; }
+.basket-buy .points-button.plain::before { content: none; }
+.basket-buy .points-button .mark::before { content: "◆ "; font-size: 10px; }
+/* SprigCast isn't reaching the helper: said at the top of Play and Spend, before anything can be paid for */
+#view > p.away { margin: 0; padding: 8px 12px; background: var(--band); border-bottom: 1px solid var(--line); border-left: 4px solid var(--gold); }
+/* Throw: the one button that throws, its price on it */
+.throw-now { padding: 2px 12px 0; }
+.throw-now .primary.gold, .throw-now .bits-button { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.throw-now .mark::before { content: "◆ "; font-size: 10px; }
+/* (user 2026-12-26: tabs "blocked and it wont scroll") a row of sub-tabs too long for the panel goes onto a second
+   line: every tab can be reached with a mouse, nothing slides out of sight */
+.subtabs { flex-wrap: wrap; overflow-x: visible; row-gap: 4px; }
+.subtabs.more-left, .subtabs.more-right, .subtabs.more-left.more-right { -webkit-mask-image: none; mask-image: none; }

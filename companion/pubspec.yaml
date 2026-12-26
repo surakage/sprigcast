@@ -41,6 +41,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/brand/
+    - assets/critters/
     - assets/pip/
     - assets/privacy/
     - assets/types/

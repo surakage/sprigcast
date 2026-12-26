@@ -11,9 +11,14 @@
 // SprigCast Discord (Ko-fi's bot gives and takes back one role per tier), turns them into features with
 // MEMBER_ROLES, and hands back a signed pass (pass.js) that the paid Workers check. It keeps nothing here
 // either: Ko-fi and Discord stay the only record of who pays.
+//
+// Viewer pass (the companion app's viewer side): the app signs a viewer in with Twitch, YouTube or Kick itself, then
+// posts that token to /v1/viewer as {"service", "access_token"}. The Worker asks that place who it is (and that the
+// token was made for SprigCast's own app), and hands back a one-day signed pass ({"pass", "expires_in", "viewer",
+// "place", "id", "name"}) that the extension helper checks. The token is used once and kept nowhere.
 
 import { servePage } from "./pages.js";
-import { makePass } from "./pass.js";
+import { makePass, makeViewerPass, VIEWER_SUB } from "./pass.js";
 
 const SERVICES = {
   youtube: {
@@ -97,6 +102,90 @@ async function membership(fields, env) {
 }
 
 const MAX_FIELD = 2048;
+const VIEWER_LIFE = 24 * 60 * 60;
+
+async function asJson(reply) {
+  try {
+    return await reply.json();
+  } catch {
+    return null;
+  }
+}
+
+// Who the viewer is on that place: {place, id, name}, or {error, status}. Each also checks the token was made for
+// SprigCast's own app (its client id), so a token from some other app can't be traded in here.
+const VIEWER_CHECKS = {
+  async twitch(token, env) {
+    const seen = await fetch("https://id.twitch.tv/oauth2/validate", { headers: { authorization: `OAuth ${token}` } });
+    if (seen.status === 401) return { error: "signed_out", status: 401 };
+    const who = seen.ok ? await asJson(seen) : null;
+    if (!who) return { error: "busy", status: 502 };
+    if (!env.TWITCH_CLIENT_ID || who.client_id !== env.TWITCH_CLIENT_ID) return { error: "signed_out", status: 401 };
+    let name = String(who.login || "");
+    const users = await fetch("https://api.twitch.tv/helix/users", {
+      headers: { authorization: `Bearer ${token}`, "client-id": env.TWITCH_CLIENT_ID } }).catch(() => null);
+    const shown = users && users.ok ? await asJson(users) : null;
+    if (shown && shown.data && shown.data[0] && shown.data[0].display_name) name = String(shown.data[0].display_name);
+    return { place: "twitch", id: String(who.user_id || ""), name };
+  },
+  async youtube(token, env) {
+    const info = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`);
+    if (info.status === 400 || info.status === 401) return { error: "signed_out", status: 401 };
+    const about = info.ok ? await asJson(info) : null;
+    if (!about) return { error: "busy", status: 502 };
+    const app = env.YOUTUBE_CLIENT_ID;
+    if (!app || (about.aud !== app && about.azp !== app)) return { error: "signed_out", status: 401 };
+    const mine = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", {
+      headers: { authorization: `Bearer ${token}`, accept: "application/json" } });
+    if (mine.status === 401 || mine.status === 403) return { error: "signed_out", status: 401 };
+    const body = mine.ok ? await asJson(mine) : null;
+    if (!body) return { error: "busy", status: 502 };
+    const channel = (body.items || [])[0];
+    if (!channel) return { error: "no_channel", status: 400 };  // a Google account with no YouTube channel yet
+    return { place: "youtube", id: String(channel.id || ""), name: String((channel.snippet || {}).title || "") };
+  },
+  async kick(token, env) {
+    const look = await fetch("https://api.kick.com/public/v1/token/introspect", {
+      method: "POST", headers: { authorization: `Bearer ${token}`, accept: "application/json" } });
+    if (look.status === 401) return { error: "signed_out", status: 401 };
+    const about = look.ok ? await asJson(look) : null;
+    const data = about && about.data;
+    if (!data) return { error: "busy", status: 502 };
+    if (!data.active || !env.KICK_CLIENT_ID || data.client_id !== env.KICK_CLIENT_ID) {
+      return { error: "signed_out", status: 401 };
+    }
+    const users = await fetch("https://api.kick.com/public/v1/users", {
+      headers: { authorization: `Bearer ${token}`, accept: "application/json" } });
+    if (users.status === 401) return { error: "signed_out", status: 401 };
+    const body = users.ok ? await asJson(users) : null;
+    const me = body && (body.data || [])[0];
+    if (!me) return { error: "busy", status: 502 };
+    return { place: "kick", id: String(me.user_id || ""), name: String(me.name || "") };
+  },
+};
+
+async function viewer(fields, env) {
+  const check = VIEWER_CHECKS[fields.service];
+  const token = fields.access_token;
+  if (!check || typeof token !== "string" || !token || token.length > MAX_FIELD) {
+    return json({ error: "invalid_request" }, 400);
+  }
+  if (!env.VIEWER_PASS_SECRET) return json({ error: "not_set_up", error_description: "Viewer sign-in isn't set up yet." }, 503);
+  let who;
+  try {
+    who = await check(token, env);
+  } catch {
+    who = { error: "busy", status: 502 };
+  }
+  if (who.error) return json({ error: who.error }, who.status);
+  const sub = `${who.place}:${who.id}`;
+  if (!VIEWER_SUB.test(sub)) return json({ error: "busy" }, 502);
+  const name = who.name.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 40);
+  const pass = await makeViewerPass(env.VIEWER_PASS_SECRET, sub, name, Math.floor(Date.now() / 1000) + VIEWER_LIFE);
+  // the key the extension helper files this viewer under: a Twitch viewer is the bare id, as the extension's JWT has it
+  const key = who.place === "twitch" ? who.id : sub;
+  return json({ pass, expires_in: VIEWER_LIFE, viewer: key, place: who.place, id: who.id, name });
+}
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -118,7 +207,7 @@ export default {
     if (url.pathname === "/v1/health") return json({ ok: true });
     const shown = servePage(request, url.pathname); // the home page, privacy policy and terms
     if (shown) return shown;
-    if (url.pathname !== "/v1/token" && url.pathname !== "/v1/membership") return json({ error: "not_found" }, 404);
+    if (!["/v1/token", "/v1/membership", "/v1/viewer"].includes(url.pathname)) return json({ error: "not_found" }, 404);
     if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
@@ -133,6 +222,7 @@ export default {
       return json({ error: "invalid_request" }, 400);
     }
     if (url.pathname === "/v1/membership") return membership(fields, env);
+    if (url.pathname === "/v1/viewer") return viewer(fields, env);
     const service = SERVICES[fields.service];
     if (!service) return json({ error: "invalid_request", error_description: "Unknown service." }, 400);
     const refresh = fields.grant_type === "refresh_token";

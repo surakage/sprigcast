@@ -57,8 +57,13 @@ log = logging.getLogger(__name__)
 FILE = "chat-bot.json"
 PLACES = ("twitch", "youtube", "kick")
 # (user 2026-12-16) commands and timed messages can answer in TikTok chat too, through TikFinity
-# (chat/tikfinity_send.py): offered only while Tools → TikFinity sends TikTok chat. Points and bot accounts stay PLACES.
+# (chat/tikfinity_send.py): offered only while Tools → TikFinity sends TikTok chat. Bot accounts stay PLACES.
 SAY_PLACES = (*PLACES, "tiktok")
+# (user 2026-12-26 "points for tiktok") Points can count on TikTok too, where TikFinity reads its chat. It's a pick
+# like the others, off until turned on. There's no TikTok sign-in to name, so its points are kept under the one
+# TikTok that TikFinity is linked to (TIKTOK_OWNER), and wait, never deleted, while Tools → TikFinity is off.
+POINT_PLACES = (*PLACES, "tiktok")
+TIKTOK_OWNER = "tiktok:tikfinity"
 WHO = ("everyone", "subscribers", "vips", "moderators")
 NAME_RE = re.compile(r"^[a-z0-9_\-]{1,25}$")
 REPLY_MAX = 800  # what a reply or timed message can hold; each place gets it in pieces of its own limit
@@ -130,7 +135,7 @@ PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishmen
                                             "chat_walkers": ("jump", "wave", "dance", "sleep", "cheer", "run", "guard",
                                                              "dodge", "punch", "wins", "champions", "starter", "critter", "moves",
                                                              "swap", "critters"),
-                                            "critter_catch": ("critters", "starter"),
+                                            "critter_catch": ("critters", "starter", "baskets", "heal"),
                                             "video_requests": ("skip",), "tier_vote": ("tier",),
                                             "picture_peek": ("peek",), "letter_race": ("letters", "nope"),
                                             "pond_cast": ("pond", "reel", "fishhelp", "dex", "fishdex",
@@ -428,7 +433,7 @@ def _points(raw: dict) -> dict:
             "every_min": _int(raw.get("every_min"), base["every_min"], 1, 120),
             "active_min": _int(raw.get("active_min"), base["active_min"], 1, 240),
             "per_message": _int(raw.get("per_message"), base["per_message"], 0, 1000),
-            "places": [p for p in dict.fromkeys(raw.get("places") or base["places"]) if p in PLACES],
+            "places": [p for p in dict.fromkeys(raw.get("places") or base["places"]) if p in POINT_PLACES],
             "top_count": _int(raw.get("top_count"), base["top_count"], 1, 10), **words}
 
 
@@ -1511,7 +1516,39 @@ def _row(v: dict) -> dict:
     return {"name": str(v.get("name", ""))[:40], "points": _int(v.get("points"), 0, 0, 10 ** 12),
             "earned": _int(v.get("earned"), 0, 0, 10 ** 12), "month": _int(v.get("month"), 0, 0, 10 ** 12),
             "xp": _int(v.get("xp"), 0, 0, 10 ** 12), "vip": bool(v.get("vip", False)),
-            **{k: _int(v.get(k), 0, 0, 10 ** 12) for k in GAME_FIELDS if v.get(k)}}  # only for viewers who played
+            **{k: _int(v.get(k), 0, 0, 10 ** 12) for k in GAME_FIELDS if v.get(k)},  # only for viewers who played
+            **({"spent": kept} if (kept := _spent(v.get("spent"))) else {})}  # and only for ones who spent
+
+
+# Where the points went (Maple 2026-12-26, the 24/7 show: a viewer's Leaves dropped 100 and only 50 could be traced).
+# Each viewer's last SPENT_KEPT spends ride in their row as [when (epoch seconds), points, what for]; points given
+# back are a row below 0. The log gets one line per spend with the amount, what for and the place, never who.
+SPENT_KEPT = 10
+SPENT_WHY_MAX = 24
+
+
+def _spent(raw) -> list[list]:
+    rows = [[_int(r[0], 0, 0, 10 ** 11), _int(r[1], 0, -10 ** 12, 10 ** 12), str(r[2])[:SPENT_WHY_MAX]]
+            for r in (raw if isinstance(raw, list) else []) if isinstance(r, (list, tuple)) and len(r) == 3]
+    return rows[-SPENT_KEPT:]
+
+
+def _note_spend(row: dict, key: str, amount: int, why: str) -> None:
+    """Under _LEDGER_LOCK. amount below 0: given back."""
+    why = (why or "chat bot")[:SPENT_WHY_MAX]
+    row["spent"] = [*row.get("spent", []), [int(time.time()), int(amount), why]][-SPENT_KEPT:]
+    log.info("chat bot: %s points %s (%s, %s)", f"{abs(int(amount)):,}", "spent" if amount > 0 else "given back", why,
+             key.split(":", 1)[0])  # never who
+
+
+def spends(key: str) -> list[dict[str, Any]]:
+    """A viewer's last spends, newest first: [{"at" (epoch seconds), "amount" (below 0: given back), "why"}]."""
+    with _LEDGER_LOCK:
+        row = _ledger()["viewers"].get(key) or {}
+        return [{"at": at, "amount": amount, "why": why} for at, amount, why in reversed(row.get("spent", []))]
+
+
+_SPEND_PATHS = ("sprigcast.stream_games",)  # passes a plugin's spend on: the plugin is what it was for
 
 
 # The points games' board (chat_games !bigwins): kept in the same rows, only once a viewer has played. win_best: the
@@ -1530,12 +1567,24 @@ def _signed_in(platform: str) -> str:
         return ""
 
 
+def _tikfinity_on() -> bool:
+    try:
+        from sprigcast.chat import tikfinity
+
+        return bool(tikfinity.enabled())
+    except Exception:  # noqa: BLE001 (no Qt settings yet: off)
+        return False
+
+
 def owners(now: float | None = None) -> dict[str, str]:
-    """{place: "place:account"} for each place signed in now (read at most every OWNERS_EVERY_S)."""
+    """{place: "place:account"} for each place signed in now (read at most every OWNERS_EVERY_S). TikTok, which
+    has no sign-in, is there as TIKTOK_OWNER while Tools → TikFinity is on."""
     now = time.monotonic() if now is None else now
     if _OWNERS["now"] is None or now - _OWNERS["at"] >= OWNERS_EVERY_S:
         _OWNERS["at"] = now
         _OWNERS["now"] = {p: f"{p}:{a}" for p in PLACES if (a := _signed_in(p))}
+        if _tikfinity_on():
+            _OWNERS["now"]["tiktok"] = TIKTOK_OWNER
     return dict(_OWNERS["now"])
 
 
@@ -1648,10 +1697,11 @@ def points_of(key: str) -> int:
     return row["points"] if row else 0
 
 
-def add_points(key: str, amount: int, name: str = "", earned: bool = True) -> int:
+def add_points(key: str, amount: int, name: str = "", earned: bool = True, why: str = "") -> int:
     """Give (or, below 0, take) points; earned and this month's count only go up. The new balance. earned=False
     moves points without counting them as earned (the points games: a win is points won from the house or another
-    viewer, so betting often never climbs the boards)."""
+    viewer, so betting often never climbs the boards). why: what points taken were for (else the part of SprigCast
+    that took them), kept in the viewer's last spends."""
     with _LEDGER_LOCK:
         if not _owned(key):
             return 0  # signed out there: points wait for the account
@@ -1659,7 +1709,10 @@ def add_points(key: str, amount: int, name: str = "", earned: bool = True) -> in
                                                     "month": 0})
         if name:
             row["name"] = name[:40]
-        row["points"] = max(0, row["points"] + int(amount))
+        had = row["points"]
+        row["points"] = max(0, had + int(amount))
+        if amount < 0 and had > row["points"]:
+            _note_spend(row, key, had - row["points"], why or sender_name(_SPEND_PATHS))
         if amount > 0 and earned:
             row["earned"] += int(amount)
             row["month"] += int(amount)
@@ -1799,8 +1852,10 @@ def reward(key: str, amount: Any, name: str = "", why: str = "a plugin") -> int:
     return amount
 
 
-def spend(key: str, amount: int) -> bool:
-    """Take `amount` points if the viewer has them (for a command's cost, or a plugin)."""
+def spend(key: str, amount: int, why: str = "") -> bool:
+    """Take `amount` points if the viewer has them (for a command's cost, or a plugin). why: what for, a few words
+    ("!hydrate"; else the plugin's file name), kept in the viewer's last spends and said in the log."""
+    why = why or sender_name(_SPEND_PATHS)
     with _LEDGER_LOCK:
         row = _ledger()["viewers"].get(key)
         if amount <= 0:
@@ -1808,6 +1863,7 @@ def spend(key: str, amount: int) -> bool:
         if row is None or row["points"] < amount:
             return False
         row["points"] -= int(amount)
+        _note_spend(row, key, int(amount), why)
         return True
 
 
@@ -1817,6 +1873,7 @@ def refund(key: str, amount: int, name: str = "") -> None:
         row = _ledger()["viewers"].get(key) if _owned(key) else None
         if row is not None and amount > 0:
             row["points"] += int(amount)
+            _note_spend(row, key, -int(amount), sender_name(_SPEND_PATHS))
 
 
 def leaders(period: str = "month", count: int = 10) -> list[dict[str, Any]]:
@@ -2653,7 +2710,7 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
         if now - RUN.viewer.get(viewer, -1e9) < command["viewer_cooldown_s"]:
             return ""
     cost = command.get("cost", 0) if data["points"]["enabled"] and not boss else 0
-    if cost and not spend(viewer_key(message), cost):
+    if cost and not spend(viewer_key(message), cost, why=f"!{command['name']}"):
         unit = data["points"]["name"]
         answer = f"{message.user}, !{command['name']} costs {cost:,} {unit} (you have {points_of(viewer_key(message)):,})."
         say(answer, (reply_place(message),))

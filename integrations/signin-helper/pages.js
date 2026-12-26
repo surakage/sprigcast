@@ -5,7 +5,7 @@
 
 import { LOGO } from "./logo.js";
 
-export const UPDATED = "December 21, 2026";
+export const UPDATED = "December 26, 2026";
 // People are always sent to the website, never to GitHub (user, 2026-11-25). /source links to the code (GPL).
 const SITE = "https://sprigcast.slothbloom.com";
 const SOURCE = `${SITE}/source`;
@@ -404,6 +404,29 @@ gives each membership tier its role. The sign-in helper checks those roles and h
 the extras you have, good for one day. The pass holds only your Discord user ID, the extras and when it runs out:
 no name, email or payment details. We don't store your roles or the pass, and payments stay with Ko-fi. The Discord
 sign-in stays on your PC like the others, and <strong>Sign out</strong> deletes it.</p>
+
+<h2>Signing in as a viewer (SprigCast phone app)</h2>
+<p>In the SprigCast phone app, viewers can sign in with Twitch or Kick to play a streamer's Critter Catch from their
+phone: catch critters, pick a partner, use the shop. The app asks Twitch for no extra permissions (just who you are),
+and Kick for <code>user:read</code>. The app sends that sign-in to the sign-in helper once. The helper asks that service
+who you are (your user ID and display name), checks the sign-in was made for SprigCast's own app, and hands back a
+signed pass good for one day. The pass holds only your place and user ID, your display name and when it runs out. The
+sign-in helper stores and logs nothing: not your sign-in, not the pass, not your name. Kick's answer for
+<code>user:read</code> can include your email address; the helper ignores it. Signing in with Kick, and each renewal of
+that sign-in, also passes through the helper, which stores neither. Your IP address is used only to limit how often
+one address can sign in or connect, and is never stored. Your sign-in stays on your phone,
+and <strong>Sign Out</strong> in the app deletes it.</p>
+<p>When you play, the streamer's channel helper (extension.slothbloom.com) keeps what the game needs, filed under your
+place and user ID (for example <code>kick:678</code>), only for streamers who turned on sharing with the app: your
+display name, your caught critters and partner, your points and level, your items, and your last few actions until the
+streamer's SprigCast takes them (answers are kept 5 minutes). The same data lives in that streamer's SprigCast on their
+computer. A channel's data is deleted when its SprigCast sends nothing for 30 days. YouTube and Kick viewers' data is
+deleted when the streamer turns sharing off; Twitch viewers' data stays while the streamer's Twitch extension is in
+use, because the extension uses the same store. <strong>Delete My Data</strong> in the app deletes yours from a streamer's
+channel helper at once, and nothing new is stored there unless you play in that channel again; it also asks that
+streamer's SprigCast to delete its copy (your points, level, partner, critters, items and game records). The
+streamer's own moderation records, such as bans, warnings and their Ignore List, stay with the streamer, and chat
+messages you sent stay on Twitch, YouTube or Kick under those services' own rules. Nothing about you is logged or sold, and it is shared with no one except that streamer's SprigCast.</p>
 
 <h2>Other things SprigCast sends</h2>
 <ul>

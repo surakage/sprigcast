@@ -59,7 +59,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 104, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 105, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
@@ -504,7 +504,7 @@ def heard(event: StreamEvent, settings: dict[str, Any] | None = None, now: float
 
 
 def cast_for(place: str, name: str, key: str, settings: dict[str, Any] | None = None, now: float | None = None) -> str:
-    """One cast for a viewer from outside chat (the Twitch extension's Cast button, after its Bits or for free):
+    """One cast for a viewer from outside chat, already paid for (a Bits cast saved from the Twitch extension):
     "ok", or why not in a few words -- "off" (Pond Cast isn't out, or this place is switched off), "offline" (the
     stream isn't live) or "full" (the pond's line is full). Nothing is taken on anything but "ok", so the caller can
     keep the viewer's Bits cast saved for later. The catch is the same as any other cast: no better odds."""
@@ -517,17 +517,46 @@ def cast_for(place: str, name: str, key: str, settings: dict[str, Any] | None = 
     return "ok" if paid_cast(key, name or "Someone", place, now, settings, "extension") else "full"
 
 
-BOOST_BITS = (25, 50, 100, 250, 500)  # the Bits products the Twitch extension has; a cast costs one of them
-
-
 def extension_boosts(settings: dict[str, Any] | None = None) -> list[list]:
-    """What the Twitch extension's panel offers for Bits here: [[id, label, Bits]]. One known thing, a cast right
-    now, with the same odds as any other cast. Nothing when Bits for a Cast is 0 (off)."""
+    """What the Twitch extension's panel offers here: [[id, label, Bits, Leaves]]. One thing, a cast, for the same
+    Leaves as !cast (Chat Cast Costs; 0 is free) and never for Bits: a Bits cast caught nothing a Leaves cast
+    didn't (user 2026-12-26 "cast uses points and cast on the extension uses points", "so no bits unless we can
+    find a reasonable reason for bits"). A row with a fourth number is paid in points (extension_points)."""
     settings = settings if settings is not None else dict(_SETTINGS)
-    asked = int(settings.get("bits_per_cast", 100) or 0)
-    if asked <= 0:
-        return []
-    return [["cast", "Cast Now", min(BOOST_BITS, key=lambda bits: abs(bits - asked))]]
+    return [["cast", "Cast Now", 0, _cast_cost(settings)]]
+
+
+def extension_points(key: str, name: str, item: str) -> str:
+    """A viewer pressed a points row in the extension: the words for them. Checked and charged as !cast is."""
+    if item != "cast":
+        return "Pond Cast doesn't have that."
+    return extension_cast(key, name)[:160]
+
+
+def extension_cast(key: str, name: str, settings: dict[str, Any] | None = None, now: float | None = None) -> str:
+    """The extension's Cast button: one cast for the same Leaves as !cast in chat, in words for the viewer. Nothing
+    is taken unless the line goes out (or joins the pond's line)."""
+    settings = settings if settings is not None else (dict(_SETTINGS) or None)
+    place = key.split(":", 1)[0] if ":" in key else "twitch"
+    if settings is None or (place in sg.PLACES and not settings.get(f"play_{place}", True)):
+        return "Pond Cast isn't out right now."
+    if settings.get("only_live", True) and not sg.live_now():
+        return "The stream isn't live."
+    now = time.monotonic() if now is None else now
+    name = name or "Someone"
+    if any(c["key"] == key for c in POND.line) or (POND.now is not None and POND.now["key"] == key):
+        return "Your line is already out."
+    if POND.waits.get(key, 0.0) > now:
+        return f"You can cast again in {max(1, int(POND.waits[key] - now + 0.999))} s."
+    cost = _cast_cost(settings)
+    if cost and not sg.spend(key, cost):
+        return f"A cast costs {cost} Leaves."
+    done = POND.cast(key, name, place, now, settings)
+    if done != "cast":
+        if cost:
+            sg.reward(key, name, cost, settings, "Pond Cast refund")
+        return "The pond's line is full." if done == "full" else "Your line is already out."
+    return "Your line is going out!"
 
 
 def extension_boost(key: str, name: str, boost: str) -> tuple[bool, str]:

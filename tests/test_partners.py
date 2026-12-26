@@ -277,7 +277,7 @@ def test_swapped_moves_stay_when_it_learns_and_grows(tmp_path, monkeypatch):
     four = partners.moves_of("twitch:1", 2, 22)
     said = []
     partners.feed("twitch:1", partners.xp_for(27) - partners.xp_for(22), said.append)
-    assert said == ["Fern's Mosslow learned Mossy Mend! Type !swap to use it."]
+    assert said == ["Fern's Mosslow learned Fern Ear Fan and Mossy Mend!"]  # (24: its signature move; 27)
     assert partners.moves_of("twitch:1", 2, 27) == four
     partners.feed("twitch:1", partners.xp_for(36) - partners.xp_for(27), said.append)
     assert p.partner("twitch:1") == (3, False, 36) and partners.moves_of("twitch:1", 3, 36) == four
@@ -345,3 +345,34 @@ def test_the_guide_command_links_the_site_or_one_critters_page(monkeypatch):
     clock[0] += partners.GUIDE_SAY_S
     assert partners.guide_line("twitch:1", "Fern", "151")
     assert all(name.isalpha() and name.isascii() for _n, name, _s in partners.rows())  # each name is a plain address
+
+
+def test_a_repeat_catch_gives_a_share_of_the_level_the_partner_is_on(monkeypatch):
+    """(user 2026-12-26 "Make xp gain percentage base") The same share at any level; more for a stronger wild one."""
+    from sprigcast import partners
+
+    fed = []
+    monkeypatch.setattr(partners, "feed", lambda key, amount, say=None: fed.append(amount))
+    for level in (5, 40):
+        monkeypatch.setattr(partners.PARTNERS, "partner", lambda key, level=level: (4, False, level))
+        takes = partners.xp_for(level + 1) - partners.xp_for(level)
+        assert partners.earn("twitch:1", "again", level) == max(1, round(takes * 0.10))  # its own level: a tenth
+        assert partners.earn("twitch:1", "again", level * 2) == max(1, round(takes * 0.20))  # twice as strong
+        assert partners.earn("twitch:1", "again", 1) == max(1, round(takes * 0.10 * max(0.25, 1 / level)))
+    assert len(fed) == 6
+
+
+def test_how_a_starter_was_picked_is_kept_and_logged_without_names(tmp_path, monkeypatch, caplog):
+    book = partners.Partners(tmp_path / "p.json")
+    monkeypatch.setattr(partners, "PARTNERS", book)
+    monkeypatch.setattr(partners, "_STARTED", {})
+    with caplog.at_level("INFO"):
+        partners.starter("kick:fernfan", "FernFan", "Cinderpup")
+        assert book.choose_starter("twitch:42", "Ann", 7, "extension")
+        assert not book.choose_starter("twitch:42", "Ann", 4)  # a second pick changes nothing
+    assert "Cinderpup, by chat on kick" in caplog.text and "Puddlepip, by extension on twitch" in caplog.text
+    assert "fernfan" not in caplog.text.lower() and "Ann" not in caplog.text and "42" not in caplog.text
+    book.flush()
+    saved = partners.Partners(tmp_path / "p.json").viewers
+    assert saved["kick:fernfan"]["via"] == "chat" and saved["twitch:42"]["via"] == "extension"
+    assert saved["twitch:42"]["picked_at"] > 1_700_000_000

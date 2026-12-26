@@ -200,3 +200,26 @@ def test_off_air_the_link_closes(link):
     up(link)
     link.keep_link(False)
     assert link.link is None and not link.link_up
+
+
+def test_a_viewers_act_is_taken_and_played_right_away_not_at_the_next_tick(link, monkeypatch):
+    """(user 2026-12-26: "the delay for throw anyway for it to be instant or faster") The helper's "waiting" asks
+    for a look at once, and so do acts that a round brought back: neither waits for the 5 s timer."""
+    looks = []
+    link.look_now = lambda: looks.append(len(link.acts))
+    link.keep_link(True)
+    link.made[-1].connected.emit()
+    link.made[-1].say({"type": "hello"})
+    link.made[-1].say({"type": "waiting"})
+    assert looks == []  # never inside the socket's own call
+    QCoreApplication.processEvents()
+    assert looks == [0] and link._waiting is True  # that look's tick takes the picks
+    with link._acts_lock:
+        link.acts.append({"user": "7", "kind": "throw"})
+    link._soon()  # (what a round does once it has a viewer's acts)
+    QCoreApplication.processEvents()
+    assert looks == [0, 1]
+    link.look_now = None
+    link._soon()
+    QCoreApplication.processEvents()
+    assert looks == [0, 1]

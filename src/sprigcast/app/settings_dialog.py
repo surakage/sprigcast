@@ -259,6 +259,7 @@ LABELS = {
     "journal_entry": "Say the Field Journal entry",
     "catch_again": "Catch Again (Already Caught)",
     "say_misses": "Say misses",
+    "tell_misses": "Say misses",
     "per_message": "Per message",
     "on_screen": "On screen",
     "show_for": "Show for",

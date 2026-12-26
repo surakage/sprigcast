@@ -431,3 +431,62 @@ def test_only_your_own_edits_are_undo_steps(tmp_path, monkeypatch):
         from PySide6.QtCore import QSettings
 
         QSettings().clear()
+
+
+def test_a_busy_engine_taking_the_next_file_late_still_plays_it(monkeypatch):
+    """Maple, 0.7 build 4 Mac: a minute after going live (H+V) a track ended and the next didn't start; the list sat
+    stopped at 0:00 until Play was pressed. The engine took the new file after the old 5 s wait: Play was never sent."""
+    from sprigcast.app import playlists
+    from sprigcast.app.playlists import Playlists
+
+    window, config, source = _window({"path": FILES[0], "playlist": FILES, "loop": True})
+    late = []
+    window._settings_changed = lambda sources: late.append(dict(config.settings))  # the engine is busy
+    clock = [1000.0]
+    monkeypatch.setattr(playlists.time, "monotonic", lambda: clock[0])
+    lists = Playlists(window)
+    lists.look()
+    source.state = "ended"
+    lists.look()
+    assert config.settings["path"] == FILES[1] and late
+    clock[0] += 12.0  # well past the old 5 s
+    lists.look()
+    source.settings, source.state = late[-1], "stopped"  # now the player has it, stopped at 0:00
+    clock[0] += 0.5
+    lists.look()
+    assert source.played == 1 and source.state == "playing"
+
+
+def test_a_crossfaded_track_left_stopped_is_started(monkeypatch, caplog):
+    """Maple, 0.7 build 4 Mac (crossfade_s 4): a minute after going live the next track sat stopped at 0:00 and the
+    stream was silent until Play was pressed. A track the list changed to that isn't playing a few seconds later is
+    pressed Play once, and the log says so (by its place in the list, never its name)."""
+    import logging
+
+    from sprigcast.app import playlists
+    from sprigcast.app.playlists import Playlists
+
+    window, config, source = _window({"path": FILES[0], "playlist": FILES, "crossfade_s": 4})
+    window.engine = SimpleNamespace(mixer=_Mixer())
+    source.duration = 60.0
+    source.crossfading = lambda: False
+    source.crossfade_to = lambda path, seconds: _Tail()
+    clock = [500.0]
+    monkeypatch.setattr(playlists.time, "monotonic", lambda: clock[0])
+    lists = Playlists(window)
+    source.position = 57.0
+    lists.look()
+    assert config.settings["path"] == FILES[1]
+    source.state, source.position = "stopped", 0.0  # the new track never started
+    clock[0] += 1.0
+    lists.look()
+    assert source.played == 0  # a moment to start
+    clock[0] += 3.0
+    with caplog.at_level(logging.INFO, logger=playlists.log.name):
+        lists.look()
+    assert source.played == 1 and source.state == "playing"
+    assert "track 2 of" in caplog.text and FILES[1] not in caplog.text
+    source.state = "stopped"  # stopped by hand later: left alone
+    clock[0] += 10.0
+    lists.look()
+    assert source.played == 1

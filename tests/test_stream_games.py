@@ -303,6 +303,52 @@ def test_tier_vote_a_try_before_the_stream_leaves_the_board_alone(monkeypatch, q
     assert not saves and not tv.BOARD.rows and not tv.BOARD.month
 
 
+def test_tier_vote_pictures_keep_their_shape_and_stay_in_their_tier(tmp_path, monkeypatch):
+    """The user, 0.7 test build 4: "if pictures are used make sure they are scaled properly within the tier and
+    not overlap". One to forty items in a tier, posters, wide logos and plain names mixed."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from itertools import combinations
+
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QImage, QPainter
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast import stream_games as sg
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(tv, "_SHAPES", {})
+    sizes = [(40, 60), (80, 30), (50, 50), (64, 36), (30, 70), (120, 20)]
+    names = [f"item {n}" + " long name" * (n % 4 == 0) for n in range(40)]
+    art = {}
+    for n, name in enumerate(names):
+        if n % 5 != 3:  # every fifth has no picture: a plain name among them
+            image = QImage(*sizes[n % len(sizes)], QImage.Format.Format_RGB32)
+            image.fill(QColor("#447755"))
+            assert image.save(str(tmp_path / f"{n}.png"))
+            art[name] = str(tmp_path / f"{n}.png")
+    assert tv._shape(art[names[0]]) == pytest.approx(40 / 60) and tv._shape(art[names[1]]) == tv.SHAPES[1]
+    assert tv._shape(art[names[4]]) == tv.SHAPES[0] and tv._shape(str(tmp_path / "gone.png")) == 1.0
+    assert tv._picture(art[names[0]], 20, 30).size().toTuple() == (20, 30)
+    canvas = QImage(8, 8, QImage.Format.Format_ARGB32)
+    p = QPainter(canvas)
+    pen = sg.Pen(p, dict(tv.TierVoteSource.defaults))
+    room, tall = 676.0, tv.ROWS[1]
+    for count in range(1, 41):
+        spots = tv.picture_layout(pen, names[:count], art, room, tall)
+        assert [s[0] for s in spots] == names[:count], count  # every one of them is shown
+        tiles = [QRectF(x, y, w, h) for _n, _s, x, y, w, h in spots]
+        for (name, _s, _x, _y, w, h), tile in zip(spots, tiles, strict=True):
+            assert tile.left() >= 0 and tile.right() <= room + 0.01 and tile.top() >= 0 and tile.bottom() <= tall + 0.01
+            if name in art:
+                assert w / h == pytest.approx(tv._shape(art[name])), (count, name)  # its own shape, never squeezed
+        assert not any(a.intersects(b) for a, b in combinations(tiles, 2)), count
+        assert len({round(t.height(), 3) for (n, *_), t in zip(spots, tiles, strict=True) if n in art}) <= 1
+    p.end()
+    one = tv.picture_layout(pen, names[:1], art, room, tall)[0]
+    assert one[5] == tall - 8  # a lone picture takes the row's height
+
+
 def test_tier_vote_keeps_the_list_drawn_while_only_the_bars_move(monkeypatch):
     pytest.importorskip("PySide6.QtWidgets")
     from PySide6.QtWidgets import QApplication
@@ -504,6 +550,7 @@ def test_picture_peek_paints_both_looks():
     views = [pp.sample_view(),
              {"state": "guessing", "file": str(people[0][0]), "style": "blur", "step": 3, "seed": 2, "left": "0:41", "bar": 0.7},
              {"state": "guessing", "file": str(people[0][0]), "style": "zoom", "zoom": 0.4, "seed": 2, "left": "0:30", "bar": 0.5},
+             {"state": "guessing", "file": str(people[0][0]), "style": "zoom", "zoom": 1.02, "seed": 2, "left": "0:00", "bar": 0.0},
              {"state": "shown", "file": str(people[0][0]), "name": "Abraham Lincoln", "since": 0.3, "was": (4, 0.5),
               "winner": {"name": "Fern", "leaves": 33}, "next": "0:07", "top": [("Fern", 33)]},
              {"state": "stopped", "file": ""}, {"state": "paused", "file": ""}]
@@ -516,6 +563,18 @@ def test_picture_peek_paints_both_looks():
         assert corner.alpha() == 0  # rounded corners in both looks
         assert (wall.alpha() == 255) == (look == "frame")  # a solid wall, or the card's glass
     assert pp._SCENE and pp._scene(1.0) is not None
+
+
+def test_picture_peek_a_late_tick_never_zooms_past_the_end(monkeypatch, quiet):
+    from sprigcast.store import picture_peek as pp
+
+    _fresh(pp, monkeypatch, Feed())
+    game = pp.Game(random.Random(1))
+    monkeypatch.setattr(pp, "GAME", game)
+    settings = {**pp.PicturePeekSource.defaults, "reveal": "zoom", "round_s": 20}
+    assert game.start(pp.pictures({"pictures": "people"}), 0.0, settings) and game.style == "zoom"
+    shown = pp.view(20.4, settings)  # the round's time is up but its tick hasn't come yet
+    assert shown["state"] == "guessing" and shown["zoom"] == 1.0 and shown["step"] <= len(pp.STEPS) - 2
 
 
 def test_a_round_can_be_tried_before_going_live(monkeypatch, quiet):
@@ -1569,8 +1628,9 @@ def test_a_cast_from_outside_chat_says_why_not_and_a_quiet_pond_stays_alive(quie
         assert pc.cast_for("twitch", "Ivy", "twitch:2", settings, 0.0) == "full"  # nothing taken: the caller keeps it
         assert pc.extension_boost("twitch:2", "Ivy", "cast")[0] is False  # the extension saves it for later
         assert pc.extension_boost("twitch:2", "Ivy", "rod") == (False, "Pond Cast doesn't have that.")
-        assert pc.extension_boosts({"bits_per_cast": 120}) == [["cast", "Cast Now", 100]]
-        assert pc.extension_boosts({"bits_per_cast": 0}) == []
+        # a cast in the extension is for Leaves, what !cast costs, and never for Bits
+        assert pc.extension_boosts({"bits_per_cast": 120, "cast_cost": 40}) == [["cast", "Cast Now", 0, 40]]
+        assert pc.extension_boosts({"cast_cost": 0}) == [["cast", "Cast Now", 0, 0]]
     finally:
         pc.sg.live_now = live
         pc._STATE["later"] = []
@@ -1768,3 +1828,32 @@ def test_a_curio_is_no_partner_experience(monkeypatch, quiet):
             "caught": {**curio, "leaves": 3, "cm": 0, "kg": 0.0, "stars": 0}}
     pc._landed(cast, {**pc.PondCastSource.defaults})
     assert not earned
+
+
+def test_the_extensions_cast_costs_what_a_chat_cast_costs(quiet, monkeypatch):
+    from sprigcast.store import pond_cast as pc
+
+    settings = {**pc.PondCastSource.defaults, "cast_cost": 40, "only_live": True}
+    monkeypatch.setattr(pc, "_SETTINGS", settings)
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond())
+    purse = {"twitch:1": 100, "twitch:2": 10}
+
+    def spend(key, amount):
+        if purse.get(key, 0) < amount:
+            return False
+        purse[key] -= amount
+        return True
+
+    monkeypatch.setattr(pc.sg, "spend", spend)
+    assert pc.extension_points("twitch:1", "Fern", "rod") == "Pond Cast doesn't have that."
+    monkeypatch.setattr(pc.sg, "live_now", lambda: False)
+    assert pc.extension_points("twitch:1", "Fern", "cast") == "The stream isn't live." and purse["twitch:1"] == 100
+    monkeypatch.setattr(pc.sg, "live_now", lambda: True)
+    assert pc.extension_points("twitch:2", "Ivy", "cast") == "A cast costs 40 Leaves." and purse["twitch:2"] == 10
+    assert pc.extension_points("twitch:1", "Fern", "cast") == "Your line is going out!" and purse["twitch:1"] == 60
+    assert any(c["key"] == "twitch:1" for c in pc.POND.line) or pc.POND.now["key"] == "twitch:1"
+    assert pc.extension_points("twitch:1", "Fern", "cast") == "Your line is already out." and purse["twitch:1"] == 60
+    monkeypatch.setattr(pc, "_SETTINGS", {**settings, "play_twitch": False})
+    assert pc.extension_points("twitch:1", "Fern", "cast") == "Pond Cast isn't out right now."
+    monkeypatch.setattr(pc, "_SETTINGS", {})
+    assert pc.extension_points("twitch:1", "Fern", "cast") == "Pond Cast isn't out right now."
