@@ -352,6 +352,30 @@ def _flatten(d, title: str, frame: QWidget, sub: str | None) -> None:
     label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px; background: transparent;")
 
 
+class _Pills:
+    """An alert's step pills, one row or two, as one: chip(i) by step, chips() in order, one picked."""
+
+    def __init__(self, rows: list) -> None:
+        self.rows = rows
+
+    def chips(self) -> list:
+        return [chip for _s, pill in self.rows for chip in pill.group.buttons()]
+
+    def chip(self, at: int):
+        chips = self.chips()
+        return chips[at] if 0 <= at < len(chips) else None
+
+    def pick(self, at: int) -> None:
+        for n, chip in enumerate(self.chips()):
+            group = chip.group()
+            group.setExclusive(False)
+            chip.setChecked(n == at)
+            group.setExclusive(True)
+
+    def width(self) -> int:
+        return max(pill.sizeHint().width() for _s, pill in self.rows)
+
+
 def _make(d, key: str) -> QWidget:
     from sprigcast.app import icons
 
@@ -371,24 +395,42 @@ def _make(d, key: str) -> QWidget:
         from sprigcast.app.leaf_pops import crisp_pill
         from sprigcast.app.media_dialog import Choice
 
-        pill = crisp_pill(Choice([(i, f"{i + 1}  {tt(t)}") for i, (t, _c, _f) in enumerate(sections)],
-                                 min(page.tab, len(sections) - 1), pill=True))
-        for chip in pill.group.buttons():
-            chip.setMinimumHeight(30)
+        # more than four steps (All Alerts has six) take two rows, so the page stays inside its column
+        per = len(sections) if len(sections) <= 4 else -(-len(sections) // 2)
+        picked = min(page.tab, len(sections) - 1)
         strip = QWidget()
         strip.setStyleSheet("background: transparent;")
-        line = QHBoxLayout(strip)
-        line.setContentsMargins(EDGE, 10, EDGE, 10)
-        line.addWidget(pill)
-        line.addStretch(1)
+        lines = QVBoxLayout(strip)
+        lines.setContentsMargins(EDGE, 10, EDGE, 10)
+        lines.setSpacing(6)
+        pills = []
+        for start in range(0, len(sections), per):
+            part = sections[start:start + per]
+            pill = crisp_pill(Choice([(start + i, f"{start + i + 1}  {tt(t)}") for i, (t, _c, _f) in enumerate(part)],
+                                     picked if start <= picked < start + per else -1, pill=True))
+            if not start <= picked < start + per:
+                pill.group.setExclusive(False)
+                for chip in pill.group.buttons():
+                    chip.setChecked(False)
+                pill.group.setExclusive(True)
+            for chip in pill.group.buttons():
+                chip.setMinimumHeight(30)
+            line = QHBoxLayout()
+            line.setContentsMargins(0, 0, 0, 0)
+            line.addWidget(pill)
+            line.addStretch(1)
+            lines.addLayout(line)
+            pills.append((start, pill))
         col.addWidget(strip)
-        page.step_pill = pill
+        page.step_pill = _Pills(pills)
 
         def to(i: int, page=page) -> None:
             page.tab = d._list_tab = i
+            page.step_pill.pick(i)
             _sync(d)
 
-        pill.group.idClicked.connect(to)
+        for start, pill in pills:
+            pill.group.idClicked.connect(lambda local, start=start: to(start + local))
     for at, (bar_title, cards, folded) in enumerate(sections):
         inner = QWidget()
         inner.setStyleSheet("background: transparent;")
@@ -507,13 +549,13 @@ def _fit_tight(d, page: QWidget) -> None:
         return
     pill = getattr(page, "step_pill", None)
     room = d._list_scroll.viewport().width() if getattr(d, "_list_scroll", None) is not None else page.width()
-    if pill is not None and not getattr(pill, "numbers_only", False) and pill.sizeHint().width() > room - 2 * EDGE:
-        for chip in pill.group.buttons():  # first the numbers go, then the chips' padding; names stay whole
+    if pill is not None and not getattr(pill, "numbers_only", False) and pill.width() > room - 2 * EDGE:
+        for chip in pill.chips():  # first the numbers go, then the chips' padding; names stay whole
             chip.setText(chip.text().split("  ", 1)[-1])
             chip.setMinimumWidth(0)
             chip.setMinimumWidth(chip.sizeHint().width())
-        if pill.sizeHint().width() > room - 2 * EDGE:
-            for chip in pill.group.buttons():
+        if pill.width() > room - 2 * EDGE:
+            for chip in pill.chips():
                 chip.setStyleSheet(chip.styleSheet() + " QPushButton { padding-left: 6px; padding-right: 6px; }")
                 chip.setMinimumWidth(0)
                 chip.setMinimumWidth(chip.sizeHint().width())
@@ -570,7 +612,7 @@ def _sync(d) -> None:
         for at, (bar, inner, frames, fold) in enumerate(page.sections):
             any_shown = any(not f.isHidden() for f in frames)
             if pill is not None:  # numbered steps: only the picked one, open (no folds)
-                chip = pill.group.button(at)
+                chip = pill.chip(at)
                 if chip is not None:
                     chip.setVisible(any_shown)
                 bar.setVisible(False)
