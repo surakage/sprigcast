@@ -1052,3 +1052,21 @@ def test_the_starter_line_is_left_to_the_chat_bots_welcome(cw):
     cw.heard(crowd, "twitch:3", "Pal", "!join", 120.0, on)
     cw.say_asks(on, 180.0)
     assert len(cw.said) == said + 1 and partners.invite("twitch:3", "hi") == ""  # Chat Walkers told them
+
+
+def test_a_vertical_canvas_draws_bigger_walkers(cw):
+    """(user 2026-12-25, test build 4: "on vertical it seem the overlays are sized too small now") the vertical twin's
+    walkers grow as the vertical canvas's cards do (scene.PORTRAIT_GROW), its Critter Size still the streamer's."""
+    from sprigcast.core.scene import PORTRAIT_GROW
+
+    look = cw.tall_look({"size": 100})
+    assert look["size"] == pytest.approx(100 * PORTRAIT_GROW)
+
+    def tallest(picture):
+        rows = [y for y in range(picture.height()) if any(picture.pixelColor(x, y).alpha()
+                                                          for x in range(0, picture.width(), 4))]
+        return rows[-1] - rows[0]
+
+    wide = cw.ChatWalkersSource.canvas_sample({})
+    tall = cw.ChatWalkersSource.canvas_sample({"follows": "cwl"})
+    assert tallest(tall) > tallest(wide) * 1.15

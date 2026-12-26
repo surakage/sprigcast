@@ -438,6 +438,8 @@ def test_added_through_the_api_it_starts_readable(np_mod):
     from sprigcast.control.api import ControlApi
     from sprigcast.core.scene import Canvas
 
+    from sprigcast.core.scene import PORTRAIT_GROW
+
     col = _collection()
     col.canvases = [Canvas(id="horizontal", width=1920, height=1080), Canvas(id="vertical", width=1080, height=1920)]
     api = NativeApi(Host(col))
@@ -449,7 +451,8 @@ def test_added_through_the_api_it_starts_readable(np_mod):
     for shape in col.shapes(sprig):
         canvas = col.canvas(shape.canvas)
         first, second = shape.items
-        assert first.scale == pytest.approx(1080 * 0.14 / np_mod.H)
+        grow = PORTRAIT_GROW if canvas.height > canvas.width else 1.0  # (user 2026-12-25) bigger on vertical
+        assert first.scale == pytest.approx(1080 * 0.14 / np_mod.H * grow)
         assert first.x < canvas.width / 2 and first.y > canvas.height / 2  # bottom left
         w, h = first.drawn_size((np_mod.W, np_mod.H))
         assert first.x + w <= canvas.width and first.y + h <= canvas.height

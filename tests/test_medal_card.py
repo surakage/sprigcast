@@ -149,3 +149,18 @@ def test_the_entrance_paints_its_scene_once(qt, monkeypatch):
              for g, d in ((0.3, 0.0), (0.6, 0.0), (1.0, 0.0), (1.0, 0.5))]
     assert len(painted) == 1
     assert (grown[0] > 0).sum() < (grown[1] > 0).sum() < (grown[2] > 0).sum() < (grown[3] > 0).sum()  # it still grows
+
+
+def test_the_medal_never_pops_past_its_box():
+    """(user 2026-12-25, test build 4: "most of the overlays on the test still cut") the entrance's pop overshoots;
+    the medal swells only as far as its ring still shows whole in the box."""
+    from sprigcast.core import style
+    from sprigcast.core import medal_card as mc
+
+    look = style.resolve({}, calendar=True)
+    spec = mc.Spec(title="SprigTester", line="Followed", badge="heart")
+    for pop in (1.0, 1.1, 1.2):
+        img = mc.paint(760, 220, spec, look, 1.0, pop, 0.0, 0.0)
+        w, h = img.width(), img.height()
+        edges = [(x, 0) for x in range(0, w, 2)] + [(x, h - 1) for x in range(0, w, 2)] + [(0, y) for y in range(h)]
+        assert sum(img.pixelColor(x, y).alpha() > 60 for x, y in edges) <= 4, pop

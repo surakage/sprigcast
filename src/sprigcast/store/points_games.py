@@ -33,7 +33,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "points_games", "name": "Points Games Card", "version": 3, "adds": "Source",
+PLUGIN = {"id": "points_games", "name": "Points Games Card", "version": 4, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The Chat Bot's points games (Twitch, YouTube and Kick chat)",
           "needs": ("The Chat Bot with Points and Games on (Tools › Chat Bot)",),
@@ -137,11 +137,11 @@ def with_partners(card, pictures: list, look):
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     for n, (image, move, touch, step) in enumerate(pictures):
         x0 = side * (len(pictures) - 1 - n)
-        fit = side * 0.86
+        fit = side * 0.7  # room above for its hop and its crown or sparkles, all inside the picture (Test cut them)
         scale = fit / max(image.width(), image.height())
         w, h = image.width() * scale, image.height() * scale
         hop = math.sin(math.pi * (step % (HOP_STEPS // 2)) / (HOP_STEPS // 2)) * side * 0.1 if step else 0.0
-        cx, foot = x0 + side / 2, side * 0.96 - hop
+        cx, foot = x0 + side / 2, side * (0.88 if move == "droop" else 0.96) - hop  # a lean dips a corner
         ink = TOUCH_INK.get(touch)
         if touch == "glow" or touch == "trail":
             glow = QRadialGradient(QPointF(cx, foot - h / 2), w * 0.62)
@@ -158,7 +158,6 @@ def with_partners(card, pictures: list, look):
         if move == "droop":
             p.rotate(-10)
             p.setOpacity(0.78)
-            p.translate(0, side * 0.04)
         p.drawImage(QRectF(-w / 2, -h, w, h), image)
         p.restore()
         p.setOpacity(1.0)

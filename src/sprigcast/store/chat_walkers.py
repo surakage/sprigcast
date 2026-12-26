@@ -84,7 +84,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 81, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 82, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -1122,6 +1122,8 @@ class ChatWalkersSource(Source):
 
         s = {**cls.defaults, **settings}
         w, h = (TALL_W, TALL_H) if s.get("follows") else (W, H)
+        if s.get("follows"):
+            s = tall_look(s)
         n = len(SAMPLE_NAMES)
         return cls._sample_walkers(s, None, w, h, [w * (i + 0.5) / n for i in range(n)]).paint()
 
@@ -1291,7 +1293,8 @@ class ChatWalkersSource(Source):
         if still is not None and still == self._still:
             return None  # nothing on the hill moved: the last picture stays (no drawing, no upload)
         self._still = still
-        return paint_walkers(walkers, settings, now, width, height, squeeze, fight)
+        look = tall_look(settings) if height > width else settings
+        return paint_walkers(walkers, look, now, width, height, squeeze, fight)
 
     def _follow(self, now: float):
         """A vertical canvas's twin (tall_twin): its leader's walkers, along the bottom of a tall picture, their
@@ -1316,7 +1319,7 @@ class ChatWalkersSource(Source):
         if still is not None and still == self._still:
             return None  # the leader's hill didn't move: the last picture stays
         self._still = still
-        return paint_walkers(walkers, leader.settings, now, TALL_W, TALL_H, TALL_W / W, fight)
+        return paint_walkers(walkers, tall_look(leader.settings), now, TALL_W, TALL_H, TALL_W / W, fight)
 
 
 STILL_STATES = ("idle", "sleep")
@@ -1432,6 +1435,14 @@ def _put(d, num: int, glimmer: bool, side: int, right: bool, action: str, at: fl
     d.image(made.key, made.image, x - made.ax * thin, floor - lift - made.ay, made.w * thin, made.h, src=made.crop(frame))
     right_of, above = made.heads[frame]
     return x + right_of * thin, floor - lift - above, made.tall
+
+
+def tall_look(settings: dict[str, Any]) -> dict[str, Any]:
+    """The settings a vertical canvas draws the walkers with: Critter Size grown as the canvas's cards grow
+    (scene.PORTRAIT_GROW), so they read on a phone's picture as big as on the horizontal one (user 2026-12-25)."""
+    from sprigcast.core.scene import PORTRAIT_GROW
+
+    return {**settings, "size": number(settings, "size", 100, 40, 250) * PORTRAIT_GROW}
 
 
 def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: int, height: int,

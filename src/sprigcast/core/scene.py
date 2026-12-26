@@ -401,6 +401,11 @@ CARD_ROW = 0.14  # a corner card's height, as a share of the canvas's short side
 # class asks for it with own_sprig_height = CARD_START.
 CARD_START = "card"
 CARD_START_W, CARD_START_W_TALL = 480 / 1080, 508 / 1080  # shares of the canvas's short side
+# On a whole portrait canvas, plugin cards, boards and the ticker start this much bigger than on a landscape one with
+# the same short side, still clear of the phone apps' buttons (user 2026-12-25, 0.7 test build 4: "on vertical it
+# seem the overlays are sized too small now"; at the short side's size a card was half as tall a share of the
+# picture as on the horizontal canvas). Chat Walkers' vertical twin grows its walkers by the same.
+PORTRAIT_GROW = 1.3
 PART_KIND = "scene"  # source kind that places a part inside another scene
 OVERLAY_SOURCE = "overlay~on~top"  # the Overlay's placement, only in the engine's copy (with_overlay)
 SOUND_KINDS = ("audio_input", "audio_output", "app_audio")  # sounds: global, in no bloom, both shapes
@@ -2835,7 +2840,7 @@ def _free_spot(canvas: Canvas, size: tuple[int, int], corner: str, height_share:
             # As tall as on a landscape canvas with the same short side, its right end cut off at the canvas edge
             # (it scrolls in from there): squeezed into the width, a 1920-wide bar was 32 px tall on a 1080x1920
             # canvas, its words half the size they are on the horizontal one (user 2026-12-17 vertical sweep).
-            scale = room * 16 / 9 / size[0]
+            scale = room * 16 / 9 / size[0] * PORTRAIT_GROW
             cut = max(0, math.floor(size[0] - canvas.width / scale))
             spot = placed(scale, 0.0, canvas.height - under - size[1] * scale)
             spot.crop = (0, 0, cut, 0)
@@ -2887,6 +2892,8 @@ def _free_spot(canvas: Canvas, size: tuple[int, int], corner: str, height_share:
         scale = short * height_share / size[1]
     else:
         scale = short * 0.36 / size[0]  # about a third of the short side
+    if portrait:  # a phone's picture: bigger, but never wider than the canvas
+        scale = min(scale * PORTRAIT_GROW, max(scale, (canvas.width - 2 * margin) / size[0]))
     if part:  # in a small part, small enough that the four corners still fit side by side
         if canvas.height > canvas.width:  # a tall part: cards stack down its sides instead
             wide, tall = 0.9, PART_CORNER_H
@@ -2900,6 +2907,7 @@ def _free_spot(canvas: Canvas, size: tuple[int, int], corner: str, height_share:
         y = top if "top" in spot else canvas.height - h - bottom
         if portrait and "right" in spot:  # clear of the like / comment / share buttons, and in one line with cards
             x -= canvas.width * SIDE_BUTTONS  # further down (Petal's New Bloom check 2026-12-22)
+            x = max(margin, x)  # a wide card (a game's board) still starts whole on the canvas
         return (x, y, x + w, y + h)
 
     vertical, side = corner.split("_", 1) if "_" in corner else ("bottom", "left")
