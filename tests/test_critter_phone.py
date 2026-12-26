@@ -94,6 +94,9 @@ def test_apps_hear_only_about_changes(monkeypatch, people):
     assert critter_phone.changed() == []
     people["kick:33"]["catches"] = 1
     assert critter_phone.changed() == ["keepers"]
+    monkeypatch.setattr(critter_book, "shop", lambda: {"open": True, "items": []})  # opened: the prices page hears it
+    assert critter_phone.changed() == ["keepers"]
+    assert critter_phone.changed() == []
     assert critter_phone.game_now()["here"]["types"] == critter_book.entry(5)["types"]
 
 

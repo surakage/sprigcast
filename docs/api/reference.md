@@ -5215,7 +5215,7 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 | `break.started` | `onBreak` boolean, `breakLeft` number, `nextBreakIn` number, `endIn` number | A break started. (Break & End Guard plugin) |
 | `countdown.changed` | `source` string, `seconds` number, `running` boolean, `done` boolean, `text` string | A countdown changed. (Countdown plugin) |
 | `countdown.done` | `source` string | A countdown reached 0 on screen. (Countdown plugin) |
-| `crittercatch.changed` | `what` array | Something to read again, at most once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper and .critter). (Critter Catch plugin) |
+| `crittercatch.changed` | `what` array | Something to read again, at most once a second: game (crittercatch.get) and/or keepers (crittercatch.keepers, .keeper, .critter and .shop). (Critter Catch plugin) |
 | `deaths.changed` | `count` integer | The death count changed. (Death count plugin) |
 | `end.changed` | `step` string, `seconds` number, `raid` string, `raidLogin` string, `list` string | The ending moved on a step: ad, wait, raid, offline or stopped. (Break & End Guard plugin) |
 | `goal.changed` | `goals` array | A goal's count or target changed (a sub, follow or cheer, a hotkey or an app). (Goal tracker plugin) |
