@@ -105,7 +105,9 @@ def from_choices(tracks: Any) -> list[tuple[str, str]]:
     if tracks == "bits":
         return [("twitch", "Twitch")]
     places = [p for p in PLACES if (p, tracks) not in CANT]
-    return ([("all", "All Places")] if len(places) > 1 else []) + [(p, NAMES_OF[p]) for p in places]
+    from sprigcast.core.lang import tr  # (Poppy) a follows list isn't translated by the form, so it's done here
+
+    return ([("all", tr("All Places"))] if len(places) > 1 else []) + [(p, NAMES_OF[p]) for p in places]
 
 
 def _key(n: int, part: str) -> str:
