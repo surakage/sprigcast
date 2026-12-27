@@ -1,6 +1,54 @@
 {
- "about": "Free meme templates (user 2026-12-23): pictures with no text, CC0 or public domain only. Made by tools/meme_templates.py.",
+ "about": "Free meme templates (user 2026-12-23): pictures with no text; our own critters, and CC0 or public domain pictures. Made by tools/meme_templates.py.",
  "templates": [
+  {
+   "id": "critter-back",
+   "name": "Looking Back",
+   "file": "critter-back.webp",
+   "artist": "SlothBloom",
+   "source": "SprigCast",
+   "licence": "SprigCast's own"
+  },
+  {
+   "id": "critter-noyes",
+   "name": "No, Yes",
+   "file": "critter-noyes.webp",
+   "artist": "SlothBloom",
+   "source": "SprigCast",
+   "licence": "SprigCast's own"
+  },
+  {
+   "id": "critter-yell",
+   "name": "Yelling At A Sloth",
+   "file": "critter-yell.webp",
+   "artist": "SlothBloom",
+   "source": "SprigCast",
+   "licence": "SprigCast's own"
+  },
+  {
+   "id": "critter-buttons",
+   "name": "Two Buttons",
+   "file": "critter-buttons.webp",
+   "artist": "SlothBloom",
+   "source": "SprigCast",
+   "licence": "SprigCast's own"
+  },
+  {
+   "id": "critter-boat",
+   "name": "Calm In A Storm",
+   "file": "critter-boat.webp",
+   "artist": "SlothBloom",
+   "source": "SprigCast",
+   "licence": "SprigCast's own"
+  },
+  {
+   "id": "critter-mind",
+   "name": "Change My Mind",
+   "file": "critter-mind.webp",
+   "artist": "SlothBloom",
+   "source": "SprigCast",
+   "licence": "SprigCast's own"
+  },
   {
    "id": "poker",
    "name": "Poker Dogs",

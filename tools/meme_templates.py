@@ -1,6 +1,7 @@
 """Makes Critter Memes' free templates from pictures downloaded from Wikimedia Commons.
 
     python tools/meme_templates.py <folder of downloads> <list.json>
+    python tools/meme_templates.py --own <folder of our critter scenes>
 
 list.json is [{"title", "lic", "page", "artist", "f": the file}] as Commons' API gave it. Only the pictures named in
 PICKS are used, and only with a CC0 or public domain licence. Each is cut to a square, made small (SIDE) and saved as
@@ -60,6 +61,40 @@ def square(path: Path, x: float, y: float, keep: float) -> Image.Image:
     return image.crop((left, top, left + side, top + side)).resize((SIDE, SIDE), Image.Resampling.LANCZOS)
 
 
+# Our own critters acting out meme ideas (user 2026-12-23 "critter versions but they have to look proper"; staged on
+# the rebuilt critters by tools/critter_art/rigged/meme_scenes.py). Shown first. id: name
+OWN = {"critter-back": "Looking Back", "critter-noyes": "No, Yes", "critter-yell": "Yelling At A Sloth",
+       "critter-buttons": "Two Buttons", "critter-boat": "Calm In A Storm", "critter-mind": "Change My Mind"}
+
+
+def _ours() -> list[dict[str, str]]:
+    return [{"id": ident, "name": name, "file": f"{ident}.webp", "artist": "SlothBloom", "source": "SprigCast",
+             "licence": "SprigCast's own"} for ident, name in OWN.items() if (OUT / f"{ident}.webp").is_file()]
+
+
+def _write(rows: list[dict[str, str]]) -> None:
+    rows = _ours() + [r for r in rows if r["id"] not in OWN]
+    about = ("Free meme templates (user 2026-12-23): pictures with no text; our own critters, and CC0 or public domain "
+             "pictures. Made by tools/meme_templates.py.")
+    (OUT / "templates.json").write_text(json.dumps({"about": about, "templates": rows}, indent=1, ensure_ascii=False)
+                                        + "\n", "utf-8")
+    lines = ["Critter Memes' free meme templates: our own critters, and CC0 or public domain pictures from Wikimedia",
+             "Commons, cut and made smaller. No person shown in them, and no museum or agency, endorses SprigCast.", ""]
+    lines += [f"{r['name']}: our own critters, made for SprigCast." for r in rows if r["id"] in OWN]
+    lines += [f"{r['name']}: {r['artist'] or 'unknown'}. {r['licence']}. {r['source']}" for r in rows if r["id"] not in OWN]
+    (OUT / "NOTICE.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    print(len(rows), "templates,", sum(p.stat().st_size for p in OUT.glob("*.webp")) // 1024, "KB")
+
+
+def own(scenes: Path) -> None:
+    """Our critter scenes (<id>.png in `scenes`) made small and listed first; the other templates stay as they are."""
+    for ident in OWN:
+        if (scenes / f"{ident}.png").is_file():
+            picture = Image.open(scenes / f"{ident}.png").convert("RGB").resize((SIDE, SIDE), Image.Resampling.LANCZOS)
+            picture.save(OUT / f"{ident}.webp", quality=74, method=6)
+    _write(json.loads((OUT / "templates.json").read_text("utf-8"))["templates"])
+
+
 def main(folder: Path, listed: Path) -> None:
     found = json.loads(listed.read_text("utf-8"))
     rows = []
@@ -74,16 +109,11 @@ def main(folder: Path, listed: Path) -> None:
         square(path, x, y, keep).save(OUT / f"{ident}.webp", quality=74, method=6)
         rows.append({"id": ident, "name": name, "file": f"{ident}.webp", "artist": ARTISTS.get(ident) or row["artist"],
                      "source": row["page"], "licence": row["lic"]})
-    about = ("Free meme templates (user 2026-12-23): pictures with no text, CC0 or public domain only. "
-             "Made by tools/meme_templates.py.")
-    (OUT / "templates.json").write_text(json.dumps({"about": about, "templates": rows}, indent=1, ensure_ascii=False)
-                                        + "\n", "utf-8")
-    lines = ["Critter Memes' free meme templates: CC0 or public domain pictures from Wikimedia Commons, cut and made",
-             "smaller. No person shown in them, and no museum or agency, endorses SprigCast.", ""]
-    lines += [f"{r['name']}: {r['artist'] or 'unknown'}. {r['licence']}. {r['source']}" for r in rows]
-    (OUT / "NOTICE.txt").write_text("\n".join(lines) + "\n", "utf-8")
-    print(len(rows), "templates,", sum(p.stat().st_size for p in OUT.glob("*.webp")) // 1024, "KB")
+    _write(rows)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]))
+    if sys.argv[1] == "--own":
+        own(Path(sys.argv[2]))
+    else:
+        main(Path(sys.argv[1]), Path(sys.argv[2]))

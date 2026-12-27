@@ -387,3 +387,50 @@ def test_a_click_takes_the_drawn_menus_away_and_plain_stops_keep_clicks(window):
     _settle()
     assert t.shade.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
     t.end()
+
+
+def test_keys_move_the_tour_and_a_bloom_opens_its_sprig_for_add_a_leaf(window):
+    """(Dew, 0.7 build 5) arrows and Enter did nothing; "the green + beside Leaves" lit the + beside Sprigs while a
+    bloom was open; Make a reward counted Twitch's list coming in as a reward made."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from sprigcast.app import tour
+
+    stops = tour.stops()
+    titles = [s.title for s in stops]
+    t = tour.Tour(window, stops)
+    t._go(titles.index("Go live"))
+    _settle()
+    QTest.keyClick(t.card, Qt.Key.Key_Right)
+    _settle()
+    assert t.at == titles.index("Go live") + 1
+    QTest.keyClick(t.card, Qt.Key.Key_Left)
+    _settle()
+    assert t.at == titles.index("Go live")
+    t.card.next.setFocus()
+    QTest.keyClick(t.card.next, Qt.Key.Key_Return)
+    _settle()
+    assert t.at == titles.index("Go live") + 1
+
+    window._set_mode("build")
+    blooms = [s for s in window.collection.scenes if s.kind == "show"]
+    window.selected_scene_id = blooms[0].id
+    window._refresh_scenes()
+    window._refresh_sources()
+    _settle()
+    t._go(titles.index("Add your camera"))
+    _settle()
+    assert window._scene().kind == "part"
+    assert window.build_stage.inside_title.text() == tour.tr("Leaves")
+
+    seen = {"lists": {}, "place": "twitch"}
+    t.tool_window = lambda: type("Rewards", (), seen)()
+    made = tour._grew(tour._own_rewards, "rewards")
+    t.at_start["rewards"] = tour._own_rewards(t)  # None: the list hasn't come back yet
+    assert not made(t)
+    seen["lists"] = {"twitch": [type("R", (), {"ours": True, "id": "a"})()] * 3}
+    assert not made(t), "the list coming in isn't a reward made"
+    seen["lists"] = {"twitch": [type("R", (), {"ours": True, "id": "a"})()] * 4}
+    assert made(t)
+    t.end()

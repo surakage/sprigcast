@@ -243,3 +243,19 @@ def test_answers_go_to_each_viewers_own_chat(cb, monkeypatch):
     assert cb.said[-1] == "plain" and len(sent) == 1
     cb._say({"chat_replies": False}, "quiet", ("youtube@vid1",))
     assert len(sent) == 1
+
+
+def test_the_sample_shows_its_critters_even_while_the_engine_draws(cb, monkeypatch):
+    """(Dew 12-27, build 5 on a PC) with the engine drawing, the sample had plates and sky but no critters: it's drawn
+    once, so its critters can't wait for the background painter."""
+    from sprigcast import critter_rig
+
+    monkeypatch.setattr(drawn, "wanted", lambda: True)
+    monkeypatch.setattr(critter_rig, "ready", lambda *_a, **_k: None)  # (nothing painted in the background yet)
+    asked = []
+    real = critter_rig.strip
+    monkeypatch.setattr(critter_rig, "strip", lambda *a, **k: asked.append(a[0]) or real(*a, **k))
+    assert cb.CritterBattlesSource.sample({}) is not None
+    assert len(set(asked)) == 2  # both critters, painted for the picture
+    source = create_source("critter_battles", "b", {})
+    assert source.simulate("twitch:battle") and not source.simulate("nowhere:nothing")
