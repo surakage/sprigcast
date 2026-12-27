@@ -270,6 +270,121 @@ def test_a_slow_contestant_loses_the_turn():
     assert events[0]["kind"] == "too_slow" and g.mover == "a:2"
 
 
+# The Opening Toss-Up and the Stuck Helper (user 2026-12-27, picked from what free chat games do) ------------------
+
+OPENER = wp.Puzzle("Animal", "SLOTH")
+
+
+def test_a_game_opens_with_a_toss_up_for_everyone_before_the_first_spin():
+    g = wp.Game(random.Random(1))
+    events = g.start(list(PUZZLES), 0.0, {**SETTINGS, "tossup_value": 700}, opener=OPENER)
+    s = {**SETTINGS, "tossup_value": 700}
+    assert events[1] == {"kind": "round", "round": 0, "of": 2, "category": "Animal", "type": "tossup", "opener": True}
+    assert g.state == "tossup" and g.opening and g.round == 0 and g.puzzle is OPENER and len(g.puzzles) == 2
+    first = g.puzzle_id
+    assert g.tick(g.until, s)[0]["kind"] == "tossup_letter" and len(g.shown) == 1  # letters turn by themselves
+    assert g.solve("kick:3", "Bud", "kick", "moss", 4.0, s)[0]["kind"] == "wrong_solve"
+    assert g.solve("kick:3", "Bud", "kick", "sloth", 4.5, s) == []  # a wrong guess sits this one out
+    solved = g.solve("twitch:1", "Moss", "twitch", "sloth", 5.0, s)
+    assert solved[0]["kind"] == "solved" and solved[0]["bonus"] == 700 and g.players["twitch:1"].score == 700
+    events = g.tick(g.until, s)  # then the game's own first puzzle, with the wheel
+    assert events[0]["round"] == 1 and "opener" not in events[0] and not g.opening
+    assert g.state == "spinning" and g.puzzle is PUZZLES[0] and g.puzzle_id != first
+    assert g.players["twitch:1"].total == 700  # the opener's points stay
+
+
+def test_an_opener_nobody_solves_shows_its_answer_and_the_game_goes_on():
+    g = wp.Game(random.Random(1))
+    g.start(list(PUZZLES), 0.0, SETTINGS, opener=OPENER)
+    for _ in range(20):
+        if g.state != "tossup":
+            break
+        events = g.tick(g.until, SETTINGS)
+    assert events[0]["kind"] == "unsolved" and g.state == "between" and events[0]["round"] == 0
+    g.tick(g.until, SETTINGS)
+    assert g.round == 1 and g.state == "spinning"
+
+
+def test_a_toss_up_race_has_no_opener_and_a_contestant_who_solves_it_goes_first():
+    g = wp.Game(random.Random(1))
+    g.start(list(PUZZLES), 0.0, {**SETTINGS, "mode": "tossup"}, opener=OPENER)
+    assert g.opener is None and g.round == 1 and not g.opening
+    s = {**SETTINGS, "mode": "contestants", "seat_by": "first", "seats": 2}
+    g = wp.Game(random.Random(1))
+    g.start(list(PUZZLES), 0.0, s, opener=OPENER)
+    assert g.state == "joining"  # seats first, then the opener
+    g.join("a:1", "A", "twitch", s)
+    g.join("a:2", "B", "twitch", s)
+    g.tick(g.until, s)
+    assert g.state == "tossup" and g.opening
+    assert g.solve("a:9", "Viewer", "twitch", "sloth", g.until - 1, s)[0]["kind"] == "solved"  # anyone may solve it
+    g.tick(g.until, s)
+    assert g.round == 1 and g.mover == "a:1"  # a viewer's win doesn't change whose turn is first
+
+
+def test_the_opener_winner_among_the_contestants_takes_the_first_turn():
+    s = {**SETTINGS, "mode": "contestants", "seat_by": "first", "seats": 2}
+    g = wp.Game(random.Random(1))
+    g.start(list(PUZZLES), 0.0, s, opener=OPENER)
+    g.join("a:1", "A", "twitch", s)
+    g.join("a:2", "B", "twitch", s)
+    g.tick(g.until, s)
+    assert g.solve("a:2", "B", "twitch", "sloth", g.until - 1, s)[0]["kind"] == "solved"
+    g.tick(g.until, s)
+    assert g.round == 1 and g.mover == "a:2" and g.state == "calling"
+
+
+def test_after_two_quiet_turns_a_free_letter_turns_and_nobody_scores():
+    g, s = game({"stuck_help": True, "stuck_after": 2})
+    g.player("twitch:1", "Moss", "twitch")
+    to_calling(g, s, 0.0)
+    assert g.tick(g.until, s)[0]["kind"] == "no_letter" and g.quiet == 1  # one quiet turn: it only spins again
+    to_calling(g, s, g.until - 0.5)
+    events = g.tick(g.until, s)
+    assert events == [{"kind": "letter", "letter": "T", "count": 4, "by": "helper", "gave": {}, "acorn": 0,
+                       "helped": True}]  # the consonant that fills the most tiles
+    assert "T" in g.shown and g.quiet == 0 and g.players["twitch:1"].total == 0 and g.state == "turning"
+    g.tick(g.until, s)
+    assert g.state == "spinning"  # and the game goes on
+
+
+def test_a_called_letter_resets_the_quiet_count_and_the_helper_can_be_off():
+    g, s = game({"stuck_after": 2})
+    to_calling(g, s, 0.0)
+    g.tick(g.until, s)
+    now = to_calling(g, s, g.until - 0.5)
+    g.vote("a:1", "A", "twitch", "Z", now)
+    assert g.tick(g.until, s)[0]["by"] == "1 in chat" and g.quiet == 0
+    g, s = game({"stuck_help": False})
+    for _ in range(4):
+        to_calling(g, s, g.until - 0.5 if g.until else 0.0)
+        assert g.tick(g.until, s)[0]["kind"] == "no_letter"
+    assert not g.shown
+
+
+def test_a_quiet_speed_round_ends_instead_of_waiting_forever():
+    g, s = game({"speed_final": True, "stuck_after": 1}, puzzles=[PUZZLES[0], wp.Puzzle("Thing", "TEA")])
+    g.solve("a:1", "A", "twitch", "better late than never", 1.0, s)
+    g.tick(g.until, s)
+    assert g.kind == "speed"
+    kinds = []
+    for _ in range(40):
+        if g.state == "between":
+            break
+        kinds += [e["kind"] for e in g.tick(g.until, s)]
+    assert g.state == "between" and "letter" in kinds and kinds[-1] == "unsolved"
+
+
+def test_contestants_who_all_sit_out_a_turn_get_a_free_letter():
+    g, s = game({"mode": "contestants", "seat_by": "first", "seats": 2, "stuck_after": 1})
+    g.join("a:1", "A", "twitch", s)
+    g.join("a:2", "B", "twitch", s)
+    g.tick(g.until, s)
+    assert [e["kind"] for e in g.tick(g.until, s)] == ["too_slow", "turn"] and g.mover == "a:2"
+    events = g.tick(g.until, s)  # the second in a row: every contestant has let one go by
+    assert [e["kind"] for e in events] == ["too_slow", "letter"] and events[1]["helped"] and g.mover == "a:2"
+
+
 # The plugin: chat, Leaves, controls, the picture -----------------------------------------------------------------
 
 @pytest.fixture
@@ -300,6 +415,39 @@ def test_chat_plays_a_whole_game_and_gets_leaves(plugin):
     mod.tick(s, mod.GAME.until)
     assert mod.GAME.state == "over" and paid == [("twitch:9", 150)]
     assert mod._answer()["state"] == "over"
+
+
+def test_chat_hears_the_opening_toss_up_and_the_free_letter(plugin):
+    mod, said, _paid = plugin
+    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "bonus_round": False, "stuck_after": 1,
+         "own_puzzles": "Thing | ALARM CLOCK\nAnimal | SLOTH", "only_own": True}
+    mod.command("!wheel start", "Mod", "twitch:1", "twitch", True, s, 0.0)
+    g = mod.GAME
+    assert g.state == "tossup" and g.opening and len(g.puzzles) == 1
+    assert any(line.startswith("Opening Toss-Up, for everyone: the category is") for line in said)
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    mod._STATE["settings"] = s
+    assert mod.paint(mod._answer(), s, 0.5) is not None  # the card says Opening Toss-Up, not "Puzzle 0 of 1"
+    mod.command(f"!solve {g.puzzle.answer}", "Viewer", "twitch:9", "twitch", False, s, 1.0)
+    assert g.state == "between"
+    mod.tick(s, g.until)
+    assert g.round == 1 and not g.opening
+    for _ in range(60):
+        if any("free letter" in line for line in said):
+            break
+        mod.tick(s, g.until)
+    assert any(line.startswith("Quiet out there, so here's a free letter: ") for line in said)
+    one = {**s, "own_puzzles": "Thing | ALARM CLOCK"}  # no puzzle to spare: the game starts with the wheel
+    mod.GAME.__init__(random.Random(5))
+    mod._STATE.update(pack=None, pack_key=None, played=[])
+    mod.command("!wheel start", "Mod", "twitch:1", "twitch", True, one, 0.0)
+    assert mod.GAME.state == "spinning" and not mod.GAME.opening
+    mod.GAME.__init__(random.Random(5))
+    mod._STATE.update(pack=None, pack_key=None, played=[])
+    mod.command("!wheel start", "Mod", "twitch:1", "twitch", True, {**s, "opener": False}, 0.0)
+    assert mod.GAME.state == "spinning"  # switched off
 
 
 def test_the_pack_is_read_once_and_own_puzzles_come_first(plugin):
