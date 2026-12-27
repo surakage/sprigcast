@@ -40,7 +40,7 @@ NAME_W = 104  # its name, beside the switch (then as wide as the list's longest 
 NAME_LEAST = 64
 SOUND_W = 144  # its sound pick
 ARROW_W = 30
-SOUND_CHIP_W = 112  # a file sound's small button in the list: the message takes the rest
+SOUND_CHIP_W = 100  # a file sound's small button in the list: the message takes the rest
 BACK_ICON = 16  # the back link's chevron
 
 
@@ -160,7 +160,7 @@ class EventRow(QWidget):
         self.setFixedHeight(ROW_H)
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(12)
+        row.setSpacing(8)
         self.switch, self.text, self.sound = switch, text, sound
         if switch is not None:
             row.addWidget(switch, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -284,7 +284,7 @@ def _with_play(dialog, key: str, widget: QWidget, event: dict) -> QWidget:
     return holder
 
 
-FILE_KEYS = ("media", "_picture", "_video", "file", "path")  # a file row: its path box and Browse…
+FILE_KEYS = ("media", "_sound", "_picture", "_video", "file", "path")  # a file row: its path box and Browse…
 
 
 def choose_file(key: str, widget: QWidget | None) -> QWidget | None:
@@ -427,7 +427,7 @@ class EventList:
             if key in made:
                 widget = made[key]
                 if key == event.get("sound"):
-                    widget = _with_play(dialog, key, widget, event)
+                    widget = _with_play(dialog, key, choose_file(key, widget) or widget, event)
                 elif key != event.get("text"):
                     widget = choose_file(key, widget) or widget
                 lay.addWidget(plugin_steps._row(dialog, key, widget, self._label))
@@ -539,6 +539,7 @@ class EventList:
             grab = getattr(self.dialog, "_grab", None)
             if grab is not None and hasattr(grab, "focus"):
                 grab.focus = sample
+        show_copy(self.dialog)
         self._refit()
 
     def back(self) -> None:
@@ -553,6 +554,7 @@ class EventList:
         if self.words is not None:
             self.words.show()
         self.shown = None
+        show_copy(self.dialog)
         self._refit()
 
     def _refit(self) -> None:
@@ -567,3 +569,57 @@ class EventList:
 def build(dialog, frame: QWidget, head: QHBoxLayout, inner: QVBoxLayout, spec: tuple, made: dict, label) -> EventList:
     title, events = spec
     return EventList(dialog, frame, head, inner, title, events, made, label)
+
+
+def copy_foot(dialog, cls) -> None:
+    """Copy Look to All, a plain button at the left of the foot (Petal and Bramble, 12-27) while an event is open, for a
+    plugin with copy_look(settings, the event's `sample`) -> {key: value}."""
+    if not callable(getattr(cls, "copy_look", None)) or not lists_of(cls):
+        return
+    button = QPushButton(tt("Copy Look to All Alerts"))
+    button.setStyleSheet(theme.button_style(14, "6px 14px"))
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    button.clicked.connect(lambda _=False: copy_look(dialog))
+    at = 1 if getattr(dialog, "ignore_link", None) is not None else 0
+    dialog.button_row.insertWidget(at, button)
+    dialog.copied = QLabel("")  # says it's done, beside the button
+    dialog.copied.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+    dialog.button_row.insertWidget(at + 1, dialog.copied)
+    dialog.copy_look = button
+    stack = getattr(dialog, "step_stack", None)
+    if stack is not None:
+        stack.currentChanged.connect(lambda _i: show_copy(dialog))
+    show_copy(dialog)
+
+
+def open_event(dialog) -> dict | None:
+    """The event open on the step you're on, or None."""
+    page = getattr(getattr(dialog, "step_stack", None), "currentWidget", lambda: None)()
+    for frame in getattr(dialog, "step_cards", {}).values():
+        events = getattr(frame, "event_list", None)
+        if events is not None and events.shown is not None and (page is None or page.isAncestorOf(frame)):
+            return events.events[events.shown]
+    return None
+
+
+def show_copy(dialog) -> None:
+    button = getattr(dialog, "copy_look", None)
+    if button is not None:
+        button.setVisible(open_event(dialog) is not None)
+        dialog.copied.hide()
+
+
+def copy_look(dialog) -> None:
+    """The open event's fonts and colours onto every other one (kept with Save)."""
+    event = open_event(dialog)
+    if event is None:
+        return
+    now = dialog.values()
+    new: dict[str, Any] = dialog._cls.copy_look({**dialog._kept, **now}, event["sample"])
+    for key, value in new.items():
+        if key in now and now[key] != value:
+            dialog.set_quietly(key, value)
+    dialog.copied.setText(tt("Copied"))
+    dialog.copied.show()
+    dialog._show_rows()

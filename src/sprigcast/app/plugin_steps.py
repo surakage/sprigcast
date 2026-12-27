@@ -893,11 +893,19 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             frame.setProperty("flatDone", True)
             flatten_section(frame)
         column.addWidget(frame)
+        named = (getattr(cls, "panel_titles", None) or {}).get(title)
+        if named:  # (Petal plugins10) the step's panel says what it holds ("Goals"); the Steps list keeps "Quick Start"
+            bar_words = frame.findChild(QLabel, "sectionTitle")
+            if bar_words is not None:
+                bar_words.setText(tt(named))
         rows = QWidget()
         inner = QVBoxLayout(rows)
         inner.setContentsMargins(0, 0, 0, 0)
         inner.setSpacing(settings_parts.ROW_GAP)
         box.addWidget(rows)
+        row_spec = getattr(cls, "row_list", None)
+        if row_spec and title == row_spec.get("step"):
+            inner.addWidget(_row_list(dialog, row_spec, made))
         if title == LOOK_TITLE:
             _look_extras(dialog, inner)
         if linked and n == 1 and not more:  # (Petal plugins10) Linked To: its own panel, over step 1's
@@ -969,6 +977,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                                   f" {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}")
                 inner.addSpacing(12)
                 inner.addWidget(bar)
+        heads = {}
+        if row_spec and title == row_spec.get("details"):
+            heads = _detail_panels(dialog, row_spec, made, column, frame)
+        if row_spec and title == row_spec.get("step"):  # (drawn by _row_list above, one line each)
+            grouped |= {k for pair in row_spec["rows"] for k in pair}
         bars = dict(getattr(cls, "step_bars", None) or {}) if not more else {}
         first_shown = next((k for k in members if k not in colours and k not in grouped), None)
         colour_home = None
@@ -976,6 +989,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         for key in members:
             if colours and key == colours[0]:
                 colour_home = inner  # (Mallow) the Colors row stays in the card its keys are listed in
+            if heads.get(key) is not None:  # (Petal 12-27) each goal's own panel, named after what it counts
+                inner = heads[key]
             if key in colours or key in grouped:
                 continue
             if key in bars:  # (Petal 12-27, user "don't leave gaps at the sides") a long step as panels
@@ -1041,6 +1056,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         _short_screen_rows(dialog, page)      # the middle scrolls on its own instead
     _tables_full(page)
     page_width = TAB_RIGHT + TAB_LEFT - side
+    if event_list.lists_of(cls):  # (Petal 12-27) room for an event's whole message in the list, where the screen has it
+        from sprigcast.app.card import screen_room
+
+        here = screen_room(dialog)
+        page_width += max(0, min(EVENTS_WIDER, here.width() - 1040)) if here is not None else 0
     # (Petal spec, user 12-27) flat: one column of even rows, the middle scrolls (two columns made Text to Speech
     # open 1,389 px wide)
     wide = 0 if getattr(dialog, "_flat", False) else _go_wide(dialog, room, steps_w + right_w, built)
@@ -1840,6 +1860,9 @@ def _next_panel(dialog, column: QVBoxLayout, frame: QWidget, title: str, key: st
 def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     from PySide6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit
 
+    if getattr(widget, "own_row", False):  # a list of rows: the whole width, no name beside it (Petal's spec)
+        dialog.rows[key] = widget
+        return widget
     if key == "folder" or key.endswith("_folder"):  # (Petal 12-27) one plain "Choose a Folder", as Choose a File
         widget = event_list.choose_file(key, widget) or widget
     unit = (getattr(dialog._cls, "units", None) or {}).get(key)
@@ -1877,12 +1900,20 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         longest = max((len(w) for w in words), default=0)
         widget.setMinimumContentsLength(min(26, max(widget.minimumContentsLength(), longest)))
     name = getattr(widget, "name", None) if hasattr(widget, "pick_value") else None
+    lead = (getattr(dialog._cls, "joined", None) or {}).get(key)
+    if lead:  # a row of pills goes by its own name; the switches in it keep theirs
+        name = tt(lead[0])
     row = settings_parts.SetRow(name or dialog._name(key), widget)  # the plugin's own name for it, Title Case
-    _logo(row, key, dialog._cls)
+    if not lead:  # one place's logo doesn't stand for the whole row
+        _logo(row, key, dialog._cls)
     hint = (getattr(dialog._cls, "hints", None) or {}).get(key)
     if hint:  # (Petal 12-27, the cleared drawing has no hint lines) a hint is the row's tooltip only
         row.setToolTip(tr(hint))
         row.label.setToolTip(tr(hint))
+    if key in (getattr(dialog._cls, "off_at_zero", None) or {}):
+        from sprigcast.app import step_controls
+
+        row = step_controls.off_switch(dialog, key, row)
     dialog.rows[key] = row
     if key in (getattr(dialog, "notes", None) or {}):  # `notes`: a small line under the row, words from fn(values)
         holder = QWidget()
@@ -2201,6 +2232,7 @@ def _snug_boxes(dialog, groups: list[list[str]]) -> None:
 
 
 SHORT_TEXT_W = 260
+EVENTS_WIDER = 60  # a pop-up with an event list, over the others
 LINKED_GAP = 12
 
 
@@ -2467,3 +2499,123 @@ def _logo(row, key: str, cls: type | None = None) -> None:
     logo.setPixmap(platform_logos.tile(place, 20))
     logo.setStyleSheet("background: transparent;")
     row.layout().insertWidget(0, logo, 0, Qt.AlignmentFlag.AlignVCenter)
+
+
+def _row_list(dialog, listed: dict, made: dict[str, QWidget]) -> QWidget:
+    """(Petal plugins10, user OK 2026-12-27 "Looks good") a list of the same thing, one line each: its pick, a
+    joining word, its number and a bin; "+ Add a Goal" brings back the next one that's off. A thing set to `off`
+    ("" = Off) is hidden here; the bin sets it off. The boxes are the pop-up's own (made), so Save reads them."""
+    from PySide6.QtWidgets import QComboBox, QFrame
+
+    holder = QWidget()
+    holder.setStyleSheet("background: transparent;")
+    lay = QVBoxLayout(holder)
+    lay.setContentsMargins(0, 2, 0, 0)
+    lay.setSpacing(8)
+    off = listed.get("off", "")
+    lines: list[tuple[QWidget, QComboBox]] = []
+    for lead, number in listed["rows"]:
+        pick, box = made.get(lead), made.get(number)
+        if not isinstance(pick, QComboBox) or box is None:
+            continue
+        line = QFrame()
+        line.setObjectName("listLine")
+        line.setStyleSheet("#listLine { background: transparent; border: none; }")
+        row = QHBoxLayout(line)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+        at_off = pick.findData(off)
+        if at_off >= 0:  # Off is the bin's job here, not a choice in the list
+            pick.view().setRowHidden(at_off, True)
+        pick.setMinimumContentsLength(max(pick.minimumContentsLength(), 10))
+        row.addWidget(pick)
+        joiner = QLabel(tt(listed.get("joiner", "to")).lower())
+        joiner.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
+        row.addWidget(joiner)
+        box.setMaximumWidth(120)
+        row.addWidget(box)
+        row.addStretch(1)
+        bin_ = QPushButton()
+        bin_.setObjectName("listBin")
+        bin_.setAutoDefault(False)
+        bin_.setCursor(Qt.CursorShape.PointingHandCursor)
+        bin_.setToolTip(tt(listed.get("remove", "Remove")))
+        bin_.setFixedSize(30, 30)
+        try:
+            from sprigcast.app.menu_look import line_icon
+
+            bin_.setIcon(line_icon("trash", 18, theme.CLOSE_RED))
+        except Exception:  # noqa: BLE001 - no icon: the word
+            bin_.setText("×")
+        bin_.setStyleSheet("QPushButton#listBin { background: transparent; border: none; }")
+        row.addWidget(bin_)
+        lay.addWidget(line)
+        lines.append((line, pick))
+
+        def remove(_=False, pick=pick) -> None:
+            at = pick.findData(off)
+            if at >= 0:
+                pick.setCurrentIndex(at)
+            show()
+        bin_.clicked.connect(remove)
+        pick.currentIndexChanged.connect(lambda _i: show())
+    add = QPushButton(tt(listed.get("add", "+ Add")))
+    add.setObjectName("listAdd")
+    add.setStyleSheet(theme.button_style(16, "6px 14px"))  # (Petal) a raised pill, as every button
+    add.setAutoDefault(False)
+    add.setCursor(Qt.CursorShape.PointingHandCursor)
+    add_line = QHBoxLayout()
+    add_line.setContentsMargins(0, 2, 0, 0)
+    add_line.addWidget(add)
+    add_line.addStretch(1)
+    lay.addLayout(add_line)
+
+    def show() -> None:
+        for line, pick in lines:
+            line.setVisible(pick.currentData() != off)
+        add.setVisible(any(pick.currentData() == off for _l, pick in lines))
+
+    def add_one() -> None:
+        for _line, pick in lines:
+            if pick.currentData() == off:
+                taken = {p.currentData() for _l, p in lines}
+                choices = [pick.itemData(i) for i in range(pick.count()) if pick.itemData(i) != off]
+                fresh = next((c for c in choices if c not in taken), choices[0] if choices else off)
+                pick.setCurrentIndex(pick.findData(fresh))
+                break
+        show()
+    add.clicked.connect(add_one)
+    show()
+    dialog.row_lines = lines
+    return holder
+
+
+def _detail_panels(dialog, listed: dict, made: dict[str, QWidget], column, frame) -> dict[str, QVBoxLayout | None]:
+    """In the details step, a panel for each thing's own rows, named after it ("Follows") and shown while that thing
+    is on. The first row's key -> its rows' layout (None: the step's own panel, the first thing's). A box in
+    `named` shows the thing's name while it's empty."""
+    from PySide6.QtWidgets import QComboBox, QLineEdit
+
+    out: dict[str, QVBoxLayout | None] = {}
+    off = listed.get("off", "")
+    for (lead, _number), under in zip(listed["rows"], listed.get("detail_rows", ())):
+        pick = made.get(lead)
+        first = next((k for k in under if k in made), None)
+        if not isinstance(pick, QComboBox) or first is None:
+            continue
+        if not out:
+            out[first], held, panel = None, frame, frame
+        else:
+            out[first] = _next_panel(dialog, column, frame, "", first)
+            held = dialog.step_panels[frame][-1]
+            panel = held.panel
+        boxes = [event_list._inner(made[k], QLineEdit) for k in under if k in made and k in listed.get("named", ())]
+
+        def name(_i=0, held=held, panel=panel, pick=pick, boxes=boxes) -> None:
+            panel.title_words.setText(pick.currentText())
+            held.setVisible(pick.currentData() != off)
+            for box in boxes:
+                box.setPlaceholderText(pick.currentText())
+        pick.currentIndexChanged.connect(name)
+        name()
+    return out

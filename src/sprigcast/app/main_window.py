@@ -8213,6 +8213,8 @@ class MainWindow(QMainWindow):
         label = str(getattr(cls, "label", kind))
         config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=plugin_leaf_name(kind, label),
                               settings=dict(getattr(cls, "defaults", {}) or {}))
+        if callable(getattr(cls, "starts_with", None)):
+            config.settings.update(cls.starts_with(self.collection))
         self.collection.sources.append(config)
         part = self.collection.own_sprig(bloom, config.id, tuple(cls.own_sprig), config.name,
                                          getattr(cls, "own_sprig_corner", None), getattr(cls, "own_sprig_height", None),
@@ -9815,6 +9817,9 @@ class MainWindow(QMainWindow):
             return
         cls = source_class(kind)
         defaults = dict(getattr(cls, "defaults", {}) or {})
+        starts = getattr(cls, "starts_with", None)  # (Petal 12-27) a new one comes filled in from this garden
+        if callable(starts):
+            defaults.update(starts(self.collection))
         fills = getattr(cls, "fills_canvas", False)  # like a slide show: starts the size of the canvas, at 0, 0
         canvas = self.collection.canvas(self.build_canvas if sprig else self._scene().canvas)
         # (user 2026-12-16) a new web page starts at the canvas's size, not 800 x 600; its Resolution stays theirs
