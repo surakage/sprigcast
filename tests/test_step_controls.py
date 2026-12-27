@@ -141,3 +141,11 @@ def test_death_count_is_nudged(pop_up):
     less.click()
     less.click()
     assert dialog.values()["count"] == 6
+
+
+def test_pinned_message_says_never(pop_up):
+    dialog = pop_up("pinned", unpin_after=0)
+    box = dialog.fields["unpin_after"]
+    assert box.text() == "Never" and dialog.values()["unpin_after"] == 0
+    box.setValue(5)
+    assert box.text() == "5" and dialog.values()["unpin_after"] == 5

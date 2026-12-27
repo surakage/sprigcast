@@ -30,6 +30,7 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 
 from __future__ import annotations
 
+import functools
 import logging
 import math
 import re
@@ -529,6 +530,47 @@ def bar_progress(frame: np.ndarray, x: int, y: int, track: tuple[int, int, int, 
                 px[:3] = (px[:3].astype(np.uint16) // 2).astype(np.uint8)
 
 
+@functools.lru_cache(maxsize=1)
+def _sample_clip(w: int, h: int) -> np.ndarray:
+    """A critter jumping over a hill at dusk: a moment worth a replay (Petal 12-27, the Preview was an empty box)."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath
+
+    from sprigcast.community import sample_art
+
+    image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    sky = QLinearGradient(0, 0, 0, h)
+    for at, color in ((0.0, "#23385c"), (0.55, "#b36a72"), (0.8, "#f2b27a")):
+        sky.setColorAt(at, QColor(color))
+    p.fillRect(QRectF(0, 0, w, h), sky)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#ffe2b0"))
+    p.drawEllipse(QPointF(w * 0.74, h * 0.5), h * 0.11, h * 0.11)
+    for top, color in ((0.62, "#3f5a55"), (0.74, "#2b4638"), (0.86, "#1a3024")):
+        hill = QPainterPath(QPointF(0, h))
+        hill.lineTo(0, h * top)
+        hill.cubicTo(w * 0.3, h * (top - 0.16), w * 0.6, h * (top + 0.12), w, h * (top - 0.06))
+        hill.lineTo(w, h)
+        p.fillPath(hill, QColor(color))
+    hero = QImage(sample_art("moplet"))
+    if not hero.isNull():
+        tall = h * 0.46
+        p.translate(w * 0.4, h * 0.42)
+        p.rotate(-10)
+        p.drawImage(QRectF(-tall * hero.width() / hero.height() / 2, -tall / 2, tall * hero.width() / hero.height(), tall),
+                    hero)
+    p.end()
+    return np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine(), order="C")[:, :w * 4].reshape(
+        h, w, 4).copy()
+
+
+def sample_clip(w: int, h: int) -> np.ndarray:
+    return _sample_clip(w, h).copy()
+
+
 def bar_place(size: tuple[int, int], bar_shape: tuple[int, int], at: str) -> tuple[int, int]:
     """Where the bar goes: centred along the bottom, or a top corner (the old badge's places)."""
     w, h = size
@@ -677,6 +719,20 @@ def capture_options(col) -> list[tuple[str, str]]:
 
 def _capture_choices():
     return [("", "Pick One")] + capture_options(_main_collection())
+
+
+# What a new Instant Replay starts on, the first of these this garden has: the game, then the screen, then the camera
+FIRST_PICKS = ("game_capture", "window_capture", "display_capture", "camera")
+
+
+def first_pick(col) -> str:
+    """The choice a new Instant Replay comes filled in with (Petal 12-27), or "" when the garden has none of them."""
+    if col is None:
+        return ""
+    offered = {value for value, _name in capture_options(col)}
+    placed = [s for s in col.sources if f"source:{s.id}" in offered]
+    placed.sort(key=lambda s: not _scenes_placing(col, s.id))  # one in a bloom before one that's only kept
+    return next((f"source:{s.id}" for kind in FIRST_PICKS for s in placed if s.kind == kind), "")
 
 
 def _corner_choices():
@@ -1151,6 +1207,12 @@ class InstantReplaySource(Source):
     sleeps = True  # off air (or its eye off), it keeps nothing and costs nothing
 
     @staticmethod
+    def starts_with(col) -> dict[str, Any]:
+        """A new one is filled in and ready: it replays the game, else the screen, else the camera."""
+        pick = first_pick(col)
+        return {"capture": pick} if pick else {}
+
+    @staticmethod
     def check_settings(col, settings: dict[str, Any]) -> dict[str, Any]:
         """For apps (source.set / source.new): Replay and In the corner take a name or id and are kept as
         the choice they match; anything unknown is refused, saying why."""
@@ -1166,11 +1228,10 @@ class InstantReplaySource(Source):
     @classmethod
     def sample(cls, settings: dict[str, Any], detail: float = 1.0):
         """A replay playing: the REPLAY badge in its corner and how far it has played (the pop-up's Preview), on a
-        stand-in picture; nothing is recorded."""
+        made-up game's picture; nothing is recorded."""
         s = {**cls.defaults, **settings}
         w, h = 1280, 720
-        frame = np.zeros((h, w, 4), dtype=np.uint8)
-        frame[..., 0], frame[..., 1], frame[..., 2], frame[..., 3] = 46, 59, 29, 255  # the dark leaf green, B G R
+        frame = sample_clip(w, h)
         try:
             speed = float(s.get("speed") or 1)
         except (TypeError, ValueError):
@@ -1182,7 +1243,10 @@ class InstantReplaySource(Source):
             x, y = bar_place((w, h), bar.shape[:2], at)
             blend(frame, bar, x, y)
             bar_progress(frame, x, y, bar_track(h), 0.4, _rgba(colours["accent"])[:3])
-        return frame
+        from PySide6.QtGui import QImage
+
+        # as a picture that knows its own channel order: a plain array was read as R G B, its colours swapped
+        return QImage(frame.tobytes(), w, h, w * 4, QImage.Format.Format_ARGB32_Premultiplied).copy()
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

@@ -80,7 +80,8 @@ class PinnedSource(Source):
     # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
     steps = (("Quick Start", ("unpin_after",)),)
-    hints = {"unpin_after": "0 Keeps It Pinned Until You Unpin It"}
+    ranges, number_only = {"unpin_after": (0, 9999, 1, "min")}, ("unpin_after",)
+    zero_words = {"unpin_after": "Never"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Pinned Message", ("unpin_after",)),)
     units = {"unpin_after": "min"}

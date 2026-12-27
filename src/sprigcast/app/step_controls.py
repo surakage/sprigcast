@@ -288,12 +288,18 @@ def number_row(dialog, key: str, default, value) -> QWidget:
         box.setValue(type(default)(value))
     except (TypeError, ValueError):
         box.setValue(default)
-    _snug_number(box, box.textFromValue(most))
+    zero = (getattr(dialog._cls, "zero_words", None) or {}).get(key)  # what 0 means, in the box: "Never"
+    if zero and least == 0:
+        box.setSpecialValueText(tt(zero))
+    _snug_number(box, box.textFromValue(most), tt(zero) if zero else "")
     dialog.fields[key] = box
     if not unit.strip():
         return box
     words = QLabel(tr(unit.strip()))
     words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+    if zero and least == 0:  # "Never", not "Never min"
+        words.setVisible(box.value() != 0)
+        box.valueChanged.connect(lambda now: words.setVisible(now != 0))
     return _line(box, words, spacing=8)
 
 
