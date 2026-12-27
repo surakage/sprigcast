@@ -903,7 +903,9 @@ class SettingsDialog(CardDialog):
     def __init__(self, title: str, defaults: dict[str, Any], settings: dict[str, Any], parent: QWidget | None = None,
                  cls: type | None = None, collection: Any = None, grab: Any = None, transitions: list | None = None):
         """A source class may also give: `ranges` {key: (least, most, step, suffix)} for a slider beside the number,
-        `looks` {name: settings} for ready-made choices to start from, and `preview = True` for a live Preview
+        `typed` {key: (least, most, step)} for a number typed in its box with no slider, `zero_words` {key: words}
+        for what a ranged or typed number's 0 reads as ("Off"), `looks` {name: settings} for
+        ready-made choices to start from, and `preview = True` for a live Preview
         card (grab: its pictures, app/source_preview.py DraftGrab; None for no preview).
 
         (mockup 54) The V1 layout: Settings | Style as one pill; Settings holds the leaf's own card (Timer for a
@@ -2638,10 +2640,21 @@ class SettingsDialog(CardDialog):
             layout.addWidget(unit)
             if not unit_w:
                 unit.hide()
+            if zero and suffix.strip() and int(least) == 0:  # "Off", never "Off points": the unit fades out at
+                shown_css = unit.styleSheet()  # 0 but keeps its words and room, so the box never moves
+                gone_css = shown_css + " color: transparent;"
+                box.valueChanged.connect(lambda v, u=unit: u.setStyleSheet(gone_css if v == 0 else shown_css))
+                unit.setStyleSheet(gone_css if box.value() == 0 else shown_css)
             return row
         if isinstance(default, int):
             box = QSpinBox()
-            box.setRange(-100000, 100000)
+            typed = (getattr(self._cls, "typed", None) or {}).get(key)
+            box.setRange(*(typed[:2] if typed else (-100000, 100000)))
+            if typed:  # (user 2026-12-27 "they can type them in manually") a number box with its own limits, no slider
+                box.setSingleStep(int(typed[2]) if len(typed) > 2 else 1)
+                zero = (getattr(self._cls, "zero_words", None) or {}).get(key)
+                if zero and typed[0] == 0:
+                    box.setSpecialValueText(tt(zero))
             box.setValue(int(value))
             _snug_number(box, str(box.value()))
             self.fields[key] = box

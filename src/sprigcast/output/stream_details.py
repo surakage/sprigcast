@@ -87,6 +87,10 @@ class NeedsSignIn(DetailsError):
     """Not signed in (or the sign-in ran out): the pop-up shows Sign in."""
 
 
+class ChatEnded(DetailsError):
+    """YouTube's live chat for that stream has ended (403 liveChatEnded): the stream stopped, the sign-in is fine."""
+
+
 @dataclass
 class Details:
     title: str = ""
@@ -412,6 +416,9 @@ def _worded(who: str, code: int, reason: str) -> DetailsError:
         return DetailsError("Live streaming isn't on for this YouTube channel yet (youtube.com/features).")
     if "scheduledstarttime" in low:
         return StartLocked("YouTube wouldn't take the stream's start time.")
+    if "livechatended" in low.replace(" ", "") or "no longer live" in low:
+        # (Mike SC-QEEB52) YouTube switched off mid-stream: its chat ended, which isn't a sign-in problem
+        return ChatEnded("That YouTube stream has ended, so its chat is closed.")
     if "quotaexceeded" in low.replace(" ", ""):
         return DetailsError("YouTube's daily limit for SprigCast is used up. Try again tomorrow.")
     if code == 403:

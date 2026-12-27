@@ -167,8 +167,8 @@ def test_sprig_drops_copies_icons_and_links(tmp_path, monkeypatch):
         # Picking a sprig in Inside offers to open it and links the other blooms it's in.
         w._pick_bloom("h2")
         w.source_list.setCurrentRow(0)
-        assert w.prop_sprig.isVisibleTo(w)
-        assert "Only in this bloom" in w.prop_used_in.text()
+        # (Petal inspector2, user 12-27) a sprig only this bloom shows says nothing about where else it is
+        assert not w.prop_sprig.isVisibleTo(w)
         w.previews["horizontal"].sprig_dropped.emit("horizontal", "p2")
         w._pick_bloom("h1")
         w.source_list.setCurrentRow(0)
