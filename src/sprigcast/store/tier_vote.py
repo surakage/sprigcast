@@ -52,6 +52,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import queue
 import random
 import threading
@@ -73,7 +74,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 78, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 79, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -134,6 +135,15 @@ def winner_of(votes: dict[str, str]) -> str:
     most = max(counts.values())
     tied = sorted((TIERS.index(t) for t, n in counts.items() if n == most))
     return TIERS[tied[(len(tied) - 1) // 2]]
+
+
+def average_of(votes: dict[str, str]) -> str:
+    """The tier nearest the average of every vote (S is the top; a tie between two tiers goes to the higher), so
+    a split chat lands an item between its camps."""
+    places = [TIERS.index(t) for t in votes.values() if t in TIERS]
+    if not places:
+        return ""
+    return TIERS[math.ceil(sum(places) / len(places) - 0.5)]
 
 
 # Pictures -------------------------------------------------------------------------------------------------------
@@ -444,7 +454,10 @@ class Ideas:
 
 class Game:
     def __init__(self):
-        self.state = "stopped"  # "voting", "done" (the list stays), "waiting", "stopped"
+        self.state = "stopped"  # "voting", "ranking" (the streamer's own), "done" (the list stays), "waiting", "stopped"
+        self.mine = False  # this list is the streamer's own: dragged into tiers by hand, no votes
+        self.tray: list[str] = []  # the streamer's own list: items not in a tier yet
+        self.held_left: float | None = None  # paused: the seconds this item had left
         self.list_index = -1
         self.topic = ""
         self.items: list[str] = []
@@ -488,12 +501,80 @@ class Game:
         self.topic, self.items = topic, list(items)
         self.at, self.placed, self.matches, self.landed = 0, {t: [] for t in TIERS}, {}, None
         self.skipped, self.picks, self.art_from = [], {}, ()
-        self._open(now, settings)
+        self.mine, self.tray, self.held_left = settings.get("mode") == "mine", [], None
+        if self.mine:  # every item waits in the tray; no clock and no votes
+            self.state, self.tray, self.votes, self.next_at, self.pick = "ranking", list(items), {}, None, ""
+            self.version += 1
+        else:
+            self._open(now, settings)
+        return True
+
+    # The streamer's own list ----------------------------------------------------------------------------------
+
+    def move(self, item: str, tier: str, at: int | None = None, now: float = 0.0) -> bool:
+        """The streamer puts an item in a tier (at a place in it, or its end), or back in the tray with no tier.
+        Works while ranking and after Finish (a second thought)."""
+        if self.state not in ("ranking", "voting", "done", "waiting") or tier not in (*TIERS, ""):
+            return False
+        item = next((i for i in self.items if sg.plain(i) == sg.plain(item)), "")
+        was = next((t for t in TIERS if item in self.placed[t]), "")
+        if not item or not (self.mine or (was and tier)):  # chat's list: only a placed item moves, row to row
+            return False
+        old = self.placed[was].index(item) if was else -1
+        if was:
+            self.placed[was].remove(item)
+        elif item in self.tray:
+            self.tray.remove(item)
+        if tier:
+            row = self.placed[tier]
+            if at is not None and was == tier and at > old:
+                at -= 1  # it left a place before the one it's dropped on
+            where = len(row) if at is None else max(0, min(int(at), len(row)))
+            row.insert(where, item)
+            self.landed = (item, tier, now) if not was and where == len(row) - 1 and self.state == "ranking" else None
+        else:
+            self.tray.append(item)
+            self.landed = None
+        self.version += 1
+        return True
+
+    def finish(self, now: float) -> bool:
+        """The streamer's list is done (what's still in the tray is left off)."""
+        if not self.mine or self.state != "ranking":
+            return False
+        self.state, self.done_at, self.skipped, self.next_at = "waiting", now, list(self.tray), None
+        self.version += 1
+        return True
+
+    # Pause, Resume, Skip ------------------------------------------------------------------------------------------
+
+    def pause(self, now: float) -> bool:
+        if self.state != "voting" or self.held_left is not None:
+            return False
+        self.held_left = max(0.0, self.ends - now)
+        self.version += 1
+        return True
+
+    def resume(self, now: float) -> bool:
+        if self.state != "voting" or self.held_left is None:
+            return False
+        whole = self.ends - self.opened
+        self.ends, self.held_left = now + self.held_left, None
+        self.opened = self.ends - whole  # the time bar goes on from where it stopped
+        self.version += 1
+        return True
+
+    def skip(self, now: float, settings: dict[str, Any]) -> bool:
+        """This item is left off the list, whatever its votes."""
+        if self.state != "voting":
+            return False
+        self.votes, self.pick = {}, ""
+        self.place(now, settings)
         return True
 
     def _open(self, now: float, settings: dict[str, Any]) -> None:
         self.state, self.votes, self.next_at, self.pick = "voting", {}, None, ""
-        self.opened, self.before, self.voted_at = now, {}, now
+        self.opened, self.before, self.voted_at, self.held_left = now, {}, now, None
         self.ends = now + max(5, int(settings.get("vote_s", 20) or 20))
         self.version += 1
 
@@ -517,7 +598,7 @@ class Game:
     def place(self, now: float, settings: dict[str, Any]) -> tuple[str, str, list[str]]:
         """Time's up on this item: (item, tier, the keys that matched). No vote and no pick: no tier, it's left off."""
         item = self.items[self.at]
-        tier = winner_of(self.votes) or self.pick
+        tier = (average_of if settings.get("score") == "average" else winner_of)(self.votes) or self.pick
         if tier:
             self.placed[tier].append(item)
             if self.pick:
@@ -571,7 +652,9 @@ def _start(settings: dict[str, Any], now: float, which: str = "") -> None:
         IDEAS.__init__()
     else:
         started = GAME.start(_lists(settings), now, settings, which)
-    if started and settings.get("say_rounds", True):
+    if started and GAME.mine and settings.get("say_rounds", True):
+        sg.say(f"Tier Vote: {GAME.topic}! The streamer ranks these {len(GAME.items)} live.", settings)
+    elif started and settings.get("say_rounds", True):
         how = "!tier S, !tier A and so on" if settings.get("vote_how") == "command" else "S, A, B, C, D or F"
         sg.say(f"Tier Vote: {GAME.topic}! Type {how} for each one. First up: {GAME.items[0]}", settings)
 
@@ -595,6 +678,16 @@ def _place(settings: dict[str, Any], now: float) -> None:
                    settings)
         if settings.get("save_lists", True) and any(GAME.placed.values()):
             save_picture(settings)
+
+
+def _finished(settings: dict[str, Any]) -> None:
+    """The streamer's own list is done: said in chat and saved as a picture."""
+    if settings.get("say_rounds", True):
+        top = ", ".join(f"{t}: {', '.join(GAME.placed[t])}" for t in TIERS if GAME.placed[t])
+        sg.say(f"The streamer's {GAME.topic} tier list: {top}."[:400] if top else f"Nothing was ranked in {GAME.topic}.",
+               settings)
+    if settings.get("save_lists", True) and any(GAME.placed.values()):
+        save_picture(settings)
 
 
 def save_picture(settings: dict[str, Any], folder: Path | None = None) -> Path | None:
@@ -646,6 +739,8 @@ def _command(message, settings: dict[str, Any], now: float) -> bool:
         next_item(settings, now)
     elif word == "stop":
         stop(settings, now)
+    elif word in ("pause", "resume", "skip", "finish"):
+        {"pause": pause, "resume": resume, "skip": skip_item, "finish": finish}[word](settings, now)
     elif word == "ask" and settings.get("ideas", True):
         ask(settings, now, {"topic": rest})
     elif word == "ok" and rest:
@@ -666,6 +761,8 @@ def tick(settings: dict[str, Any], now: float) -> None:
         if GAME.state != "stopped":
             GAME.stop()
         return
+    if GAME.state != "stopped" and GAME.mine != (settings.get("mode") == "mine"):
+        GAME.stop()  # Who Ranks was changed: the list starts again in the other way
     if GAME.state == "stopped":
         _start(settings, now)
     how = find_how(settings)
@@ -693,14 +790,14 @@ def tick(settings: dict[str, Any], now: float) -> None:
                 GAME.version += 1
                 needs_you.ping(KIND, message.user or "")  # SprigCast's own alert: an idea waits for a yes or no
             continue
-        tier = vote_of(text, vote_how)
+        tier = "" if GAME.mine else vote_of(text, vote_how)
         if tier and settings.get("my_pick", True) and STREAMER & set(getattr(message, "badges", ()) or ()):
             GAME.my_pick(tier)  # the streamer's own: beside chat's, never counted with it
             continue
         changed = GAME.vote(sg.key_of(message), message.user or "Someone", message.platform, tier) or changed
     if changed:
         GAME.before, GAME.voted_at = before, now
-    if GAME.state == "voting" and now >= GAME.ends:
+    if GAME.state == "voting" and GAME.held_left is None and now >= GAME.ends:
         _place(settings, now)
     elif GAME.state == "done" and GAME.next_at is not None and now >= GAME.next_at:
         _start(settings, now)
@@ -759,6 +856,32 @@ def pick(settings: dict[str, Any], now: float, data: dict | None = None) -> None
     GAME.my_pick(str((data or {}).get("tier") or "").strip().upper())
 
 
+def pause(settings: dict[str, Any], now: float, data: dict | None = None) -> None:
+    GAME.pause(now)
+
+
+def resume(settings: dict[str, Any], now: float, data: dict | None = None) -> None:
+    GAME.resume(now)
+
+
+def skip_item(settings: dict[str, Any], now: float, data: dict | None = None) -> None:
+    if GAME.state == "voting":
+        GAME.votes, GAME.pick = {}, ""
+        _place(settings, now)
+
+
+def move(settings: dict[str, Any], now: float, data: dict | None = None) -> None:
+    data = data or {}
+    at = data.get("at")
+    GAME.move(str(data.get("item") or ""), str(data.get("tier") or "").strip().upper(),
+              int(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None, now)
+
+
+def finish(settings: dict[str, Any], now: float, data: dict | None = None) -> None:
+    if GAME.finish(now):
+        _finished(settings)
+
+
 def ask(settings: dict[str, Any], now: float, data: dict | None = None) -> None:
     IDEAS.ask(str((data or {}).get("topic") or settings.get("idea_topic") or ""))
     GAME.version += 1
@@ -776,9 +899,13 @@ def _answer() -> dict[str, Any]:
                            "skipped": list(GAME.skipped), "picks": dict(GAME.picks),
                            "ideas": {"topic": IDEAS.topic, "open": IDEAS.open, "in": list(IDEAS.inside),
                                      "waiting": [{"item": w[0], "by": w[1]} for w in IDEAS.waiting.values()]}}
+    out["mode"] = "mine" if GAME.mine else "chat"
+    if GAME.mine and GAME.state != "stopped":
+        out["tray"] = list(GAME.tray)
     if GAME.state == "voting":
+        left = GAME.held_left if GAME.held_left is not None else GAME.ends - time.monotonic()
         out.update(item=GAME.items[GAME.at], votes=dict(Counter(GAME.votes.values())), pick=GAME.pick,
-                   secondsLeft=max(0, int(GAME.ends - time.monotonic() + 0.999)))
+                   secondsLeft=max(0, int(left + 0.999)), clockPaused=GAME.held_left is not None)
     return out
 
 
@@ -798,6 +925,10 @@ def _pick_of(tier: str):
 ACTIONS = {"tiervote.start": ("Tier Vote: the next list now.", start_now, "Start a list"),
            "tiervote.next": ("Tier Vote: place this item now.", next_item, "Place this item now"),
            "tiervote.stop": ("Tier Vote: stop (the card waits).", stop, "End game"),
+           "tiervote.pause": ("Tier Vote: pause this item's clock.", pause, "Pause the clock"),
+           "tiervote.resume": ("Tier Vote: the clock goes on.", resume, "Resume the clock"),
+           "tiervote.skip": ("Tier Vote: leave this item off the list.", skip_item, "Skip this item"),
+           "tiervote.finish": ("Tier Vote: my own list is done.", finish, "Finish my list"),
            "tiervote.ask": ("Tier Vote: ask chat for ideas for a list.", ask, "Ask chat for ideas"),
            "tiervote.approve": ("Tier Vote: let chat's ideas in.", approve, "Let every idea in"),
            **{f"tiervote.pick_{t.lower()}": (f"Tier Vote: my pick is {t}.", _pick_of(t), f"My pick {t}") for t in TIERS}}
@@ -806,6 +937,12 @@ register_action("tiervote.get", "Tier Vote: the list, the item being voted on, t
 register_action("tiervote.start", "Tier Vote: the next list now, or the one named.", {"list": "str?"}, _act(start_now))
 register_action("tiervote.next", ACTIONS["tiervote.next"][0], {}, _act(next_item))
 register_action("tiervote.stop", ACTIONS["tiervote.stop"][0], {}, _act(stop))
+register_action("tiervote.pause", ACTIONS["tiervote.pause"][0], {}, _act(pause))
+register_action("tiervote.resume", ACTIONS["tiervote.resume"][0], {}, _act(resume))
+register_action("tiervote.skip", ACTIONS["tiervote.skip"][0], {}, _act(skip_item))
+register_action("tiervote.move", "Tier Vote, I Rank It Myself: put an item in a tier (at a place in it), or back in the tray with no tier.",
+                {"item": "str", "tier": "str?", "at": "int?"}, _act(move))
+register_action("tiervote.finish", ACTIONS["tiervote.finish"][0], {}, _act(finish))
 register_action("tiervote.pick", "Tier Vote: your own tier for this item (S, A, B, C, D or F), beside chat's.",
                 {"tier": "str"}, _act(pick))
 register_action("tiervote.ask", "Tier Vote: ask chat for ideas for a list on this topic.", {"topic": "str?"}, _act(ask))
@@ -831,7 +968,7 @@ def final_view() -> dict[str, Any]:
     best = sorted(GAME.matches.items(), key=lambda kv: -kv[1])[:3]
     return {"state": "waiting", "topic": GAME.topic, "placed": {t: list(v) for t, v in GAME.placed.items()},
             "art": dict(GAME.art), "picks": dict(GAME.picks), "agreed": GAME.agreed(), "saved": True,
-            "credit": _online(GAME.art),
+            "credit": _online(GAME.art), **({"mine": True} if GAME.mine else {}),
             "best": [(GAME.names.get(k, (k, ""))[0], n) for k, n in best], "items": len(GAME.items)}
 
 
@@ -845,7 +982,16 @@ def view(now: float) -> dict[str, Any]:
         GAME.credit, GAME.credit_for = _online(GAME.art), GAME.art
     if GAME.credit:
         out["credit"] = True
-    if GAME.state == "voting":
+    if GAME.mine and GAME.state != "stopped":
+        out["mine"] = True
+    if GAME.state == "ranking":
+        out.update(tray=list(GAME.tray), of=len(GAME.items))
+    if GAME.state == "voting" and GAME.held_left is not None:  # paused: the clock and its bar stand still
+        whole = max(1.0, GAME.ends - GAME.opened)
+        out.update(item=GAME.items[GAME.at], number=GAME.at + 1, of=len(GAME.items), held=True,
+                   votes=dict(Counter(GAME.votes.values())), left=sg.clock(GAME.held_left), picked=bool(GAME.pick),
+                   bar=max(0.0, GAME.held_left / whole))
+    elif GAME.state == "voting":
         out.update(item=GAME.items[GAME.at], number=GAME.at + 1, of=len(GAME.items),
                    votes=dict(Counter(GAME.votes.values())), left=sg.clock(GAME.ends - now), picked=bool(GAME.pick),
                    bar=max(0.0, 1 - sg.moment(now - GAME.opened, BAR_RATE) / max(1.0, GAME.ends - GAME.opened)))
@@ -982,7 +1128,8 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     from PySide6.QtGui import QPainter
 
     image, p = painted.canvas(W, H, detail)
-    right = (f"{v['number']} of {v['of']} · {v['left']}" if v.get("item") else
+    right = (f"{v['number']} of {v['of']} · " + ("Paused" if v.get("held") else v["left"]) if v.get("item") else
+             f"{v['of'] - len(v['tray'])} of {v['of']} ranked" if "tray" in v else
              f"Next list in {v['next']}" if v.get("next") else "")
     top, _row_h, step = ROWS
     art = v.get("art") or {}
@@ -1007,6 +1154,11 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         pen.text(QRectF(W * 0.5, 36, W * 0.5 - 48, 60), right, 28, align=Qt.AlignmentFlag.AlignRight)
     if v.get("item"):
         _votes(p, pen, v, detail)
+    elif "tray" in v:
+        _tray(p, pen, v, detail)
+    elif v.get("state") in ("done", "waiting") and v.get("mine"):
+        sg.panel(p, pen, QRectF(864, 250, 372, 220),
+                 [("The list is done!", 32, pen.gold), (str(v.get("topic") or ""), 24, pen.text_color)])
     elif v.get("state") in ("done", "waiting"):
         lines = [("Chat's list is done!", 32, pen.gold)]
         if v.get("best"):
@@ -1051,6 +1203,35 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         sg.confetti(p, QRectF(140, top, 696, step * len(TIERS)), v["party"])
     p.end()
     return image
+
+
+def _tray(p, pen, v: dict[str, Any], detail: float) -> None:
+    """The streamer's own list: what isn't in a tier yet, as tiles in a panel on the right."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QPainterPath, QPen
+
+    items, art = v["tray"], v.get("art") or {}
+    across = 2 if len(items) <= 6 else 3
+    down = -(-len(items) // across)
+    gap, room = 8.0, 500.0
+    w = (372 - 32 - gap * (across - 1)) / across
+    h = min(96.0 if any(i in art for i in items) else 52.0, (room - 72 - gap * max(0, down - 1)) / max(1, down))
+    tall = 74 + down * h + gap * max(0, down - 1) if items else 64.0  # the panel is as tall as what it holds
+    box = QRectF(864, 150 + (room - tall) / 2, 372, tall)
+    path = QPainterPath()
+    path.addRoundedRect(box, 28, 28)
+    p.fillPath(path, QColor(16, 22, 19, 200))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(pen.gold, 2))
+    p.drawPath(path)
+    pen.text(QRectF(box.x() + 20, box.y() + 12, box.width() - 40, 36), "Not Ranked Yet" if items else "All Ranked",
+             24, pen.gold, Qt.AlignmentFlag.AlignCenter)
+    if not items:
+        return
+    top = box.y() + 58
+    for n, words in enumerate(items):
+        spot = QRectF(box.x() + 16 + (n % across) * (w + gap), top + (n // across) * (h + gap), w, h)
+        _chip(p, pen, spot, words, 20 if across == 2 else 16, pen.dim, file=art.get(words), detail=detail)
 
 
 def _chip(p, pen, rect, words: str, size: float, color, solid: float = 0.3, file: str | None = None,
@@ -1175,7 +1356,7 @@ def sample_view() -> dict[str, Any]:
 @register(KIND)
 class TierVoteSource(Source):
     label = "Tier Vote"
-    defaults = {"lists": LISTS, "order": "in_order", "vote_s": 20, "vote_how": "letters", "auto_restart": True, "next_s": 30,
+    defaults = {"mode": "chat", "score": "most", "lists": LISTS, "order": "in_order", "vote_s": 20, "vote_how": "letters", "auto_restart": True, "next_s": 30,
                 "only_live": True, "hide_idle": False, "pictures": True, "folder": "", "find_online": "any", "my_pick": True,
                 "save_lists": True, "ideas": True, "idea_command": "!suggest", "idea_topic": "Chat's Picks",
                 "idea_leaves": 10,
@@ -1183,10 +1364,12 @@ class TierVoteSource(Source):
                 "say_rounds": True, "say_winner": True, "title": "Tier Vote", **sg.LOOK_DEFAULTS}
     ranges = {"vote_s": (5, 300, 5, "s"), "next_s": (5, 600, 5, "s"), "match_leaves": (0, 10_000, 1, " leaves"),
               "idea_leaves": (0, 10_000, 1, " leaves")}
-    choices = {"order": [("in_order", "In Order"), ("shuffle", "Shuffled")],
+    choices = {"mode": [("chat", "Chat Votes"), ("mine", "I Drag")],
+               "score": [("most", "Most Votes"), ("average", "Average Vote")],
+               "order": [("in_order", "In Order"), ("shuffle", "Shuffled")],
                "vote_how": [("letters", "A Letter or !tier S"), ("command", "Only !tier S")],
                "find_online": [("off", "Off"), ("free", "Free Pictures"), ("any", "Any Picture")]}
-    labels = {"lists": "", "order": "List Order", "vote_s": "Vote Time", "vote_how": "How Chat Votes",
+    labels = {"mode": "Who Ranks", "score": "An Item Lands On", "lists": "", "order": "List Order", "vote_s": "Vote Time", "vote_how": "How Chat Votes",
               "auto_restart": "Restart On Its Own",
               "next_s": "Pause Between Lists", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing", **sg.PLACE_LABELS,
               "pictures": "Show Pictures", "folder": "Pictures Folder", "find_online": "Find Pictures Online", "my_pick": "My Pick Against Chat",
@@ -1196,7 +1379,10 @@ class TierVoteSource(Source):
               "monthly_reset": "Reset Board Each Month", "say_rounds": "Say Each List", "say_winner":
               "Say the Month's Winner", "title": "Title"}
     tables = {"lists": (("Topic", "text", "Snacks"), ("Items, with commas", "text", "chips, popcorn, cookies"))}
-    shows_when = {"next_s": ("auto_restart", (True,)), "match_leaves": ("give_leaves", (True,)),
+    shows_when = {**{key: ("mode", ("chat",)) for key in (  # what only chat's votes use hides in I Drag
+        "play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how", "vote_s", "score", "my_pick",
+        "give_leaves", "ideas")},
+                  "next_s": ("auto_restart", (True,)), "match_leaves": ("give_leaves", (True,)),
                   "folder": ("pictures", (True,)), "find_online": ("pictures", (True,)), "idea_command": ("ideas", (True,)), "idea_topic": ("ideas", (True,)),
                   "idea_leaves": ("ideas", (True,))}
     cards = (("Game", ("lists", "order", "vote_s", "vote_how", "auto_restart", "next_s", "only_live", "my_pick")),
@@ -1210,9 +1396,9 @@ class TierVoteSource(Source):
     # about; nothing is left for More. The lists' row has no name: its panel is called Lists.
     step_tabs = {"Quick Start": "Start", "The Lists": "Lists", "The Game": "Game", "Leaves and Ideas": "Leaves",
                  "Leaderboard": "Board", "Pick a Look": "Look"}
-    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how")),
+    steps = (("Quick Start", ("mode", "play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how")),
              ("The Lists", ("lists", "order", "pictures", "folder", "find_online")),
-             ("The Game", ("vote_s", "only_live", "auto_restart", "next_s", "my_pick", "save_lists", "say_rounds")),
+             ("The Game", ("vote_s", "score", "only_live", "auto_restart", "next_s", "my_pick", "save_lists", "say_rounds")),
              ("Leaves and Ideas", ("give_leaves", "match_leaves", "ideas", "idea_command", "idea_topic", "idea_leaves")),
              ("Leaderboard", ("monthly_reset", "say_winner")),
              ("Pick a Look", ("hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
