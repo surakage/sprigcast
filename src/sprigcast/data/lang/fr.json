@@ -9242,5 +9242,12 @@
  "See and try every filter in the Filter Gallery": "Voir et essayer chaque filtre dans la Galerie de filtres",
  "A throw shows whatever bloom is live, except blooms that leave the Overlay out. Off: only in the blooms picked, and those that hold Acorn Toss.": "Un lancer s'affiche sur le bloom en direct, sauf dans les blooms qui laissent l'Overlay de côté. Désactivé : seulement dans les blooms choisis et ceux qui contiennent Acorn Toss.",
  "Face Memes Follow My Face (webcam)": "Les mèmes visage suivent mon visage (webcam)",
- "New: pick the blooms Acorn Toss shows in; the thrower's name beside each throw; Pause Throws": "Nouveau : choisissez les blooms où s'affiche Acorn Toss ; le nom du lanceur à côté de chaque lancer ; Mettre en pause les lancers"
+ "New: pick the blooms Acorn Toss shows in; the thrower's name beside each throw; Pause Throws": "Nouveau : choisissez les blooms où s'affiche Acorn Toss ; le nom du lanceur à côté de chaque lancer ; Mettre en pause les lancers",
+ "Add Critter Catch from the Plugin Store and chat catches all 151. Then Open on its card in Tools → Plugins shows the critter out now, every viewer's catches and the critter guide. Chat Walkers, Pond Cast and more games bring them in too.": "Ajoutez Critter Catch depuis la Boutique de plugins et le chat attrape les 151. Ensuite, Ouvrir sur sa carte dans Outils → Plugins montre le critter dehors, les captures de chaque spectateur et le guide des critters. Chat Walkers, Pond Cast et d'autres jeux les font aussi venir.",
+ "Not on Screen": "Pas à l'écran",
+ "Search the Store": "Rechercher dans la boutique",
+ "All Kinds": "Tous les types",
+ "{name} On": "{name} activé",
+ "On||state": "Activé",
+ "Off||state": "Désactivé"
 }
