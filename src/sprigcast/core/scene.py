@@ -1896,7 +1896,13 @@ class SceneCollection(BaseModel):
                 placement = SourceConfig(id=self.new_id("part-src"), kind=PART_KIND, name=home.name,
                                          settings={"scene": home.id})
                 self.sources.append(placement)
-                scene.items.append(SceneItem(source=placement.id))  # last is on top
+                # last is on top; fitted whole and centered where the sprig's layout is for another canvas's size,
+                # as the engine's own pass did (Root)
+                at = self.canvas(self.shape_for(home, scene.canvas).canvas)
+                on = self.canvas(scene.canvas)
+                k = min(on.width / at.width, on.height / at.height) if at.width > 0 and at.height > 0 else 1.0
+                scene.items.append(SceneItem(source=placement.id, x=(on.width - at.width * k) / 2,
+                                             y=(on.height - at.height * k) / 2, scale=k, align="top_left"))
                 put.append(scene.name)
         return put
 
@@ -2930,15 +2936,17 @@ class SceneCollection(BaseModel):
 
     @classmethod
     def load(cls, path: Path) -> "SceneCollection":
-        text = Path(path).read_text(encoding="utf-8")
-        collection = cls.model_validate_json(text)
-        if '"sprigs_by_hand"' not in text:  # saved before plugins were placed by hand only: place_by_hand's turn
-            collection.sprigs_by_hand = 0
-        return collection
+        return cls.from_json(Path(path).read_text(encoding="utf-8"))
 
     @classmethod
-    def from_json(cls, text: str) -> "SceneCollection":
-        return cls.model_validate_json(text)
+    def from_json(cls, text: str | bytes) -> "SceneCollection":
+        """A garden from its saved text (a file, a pack, a backup). One saved before plugins were placed by hand only
+        has no "sprigs_by_hand": it reads as 0, so place_by_hand takes its turn (a garden made now starts at 1)."""
+        collection = cls.model_validate_json(text)
+        key = b'"sprigs_by_hand"' if isinstance(text, (bytes, bytearray)) else '"sprigs_by_hand"'
+        if key not in text:
+            collection.sprigs_by_hand = 0
+        return collection
 
     def with_overlay(self) -> "SceneCollection":
         """This garden as the engine draws it: the Overlay placed last (on top) in every bloom that keeps it.

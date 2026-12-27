@@ -155,6 +155,10 @@ def test_a_plugin_once_laid_over_every_bloom_is_put_on_them_for_real_once():
     assert len(col.scene("main").items) == 2  # where it was already: not twice
     top = col.scene("chat").items[-1]  # on top, as a placed sprig the streamer can move, resize and take off
     assert col.source(top.source).kind == "scene" and not top.locked
+    tall = col.scene("tall").items[-1]  # a canvas the sprig has no layout for: fitted whole and centered
+    k = min(36 / 64, 64 / 36)
+    assert abs(tall.scale - k) < 1e-9 and abs(tall.x) < 1e-6 and abs(tall.y - (64 - 36 * k) / 2) < 1e-6
+    assert top.scale == 1 and (top.x, top.y) == (0, 0)
     assert col.source("toss").settings == {"size_pick": "huge"} and col.sprigs_by_hand == 1
     col.scene("chat").items.clear()  # the streamer takes it off a bloom: it stays off
     assert col.place_by_hand() == [] and not shows(col, "chat")
@@ -179,5 +183,6 @@ def test_a_garden_file_from_before_reads_as_not_yet_placed_by_hand(tmp_path):
     path.write_text(col.to_text().replace('"sprigs_by_hand": 1,', ""), encoding="utf-8")
     assert '"sprigs_by_hand"' not in path.read_text(encoding="utf-8")
     assert SceneCollection.load(path).sprigs_by_hand == 0
+    assert SceneCollection.from_json(path.read_bytes()).sprigs_by_hand == 0  # a pack's garden comes as bytes
     col.save(path)
     assert SceneCollection.load(path).sprigs_by_hand == 1
