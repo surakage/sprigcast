@@ -1,0 +1,169 @@
+"""The small holiday effect in the top bar and the birthday surprise (user 2026-12-27)."""
+
+import datetime as dt
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6.QtWidgets")
+from PySide6.QtCore import QCoreApplication, QSettings, Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
+from shiboken6 import delete, isValid  # noqa: E402
+
+from sprigcast.app import holiday_effect as he  # noqa: E402
+
+
+@pytest.fixture
+def app():
+    app = QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("HolidayEffectTest")
+    QSettings().clear()
+    yield app
+    for effect in list(he._shown):  # (none of these windows outlive their test)
+        if isValid(effect):
+            effect.deleteLater()
+    he._shown.clear()
+    QSettings().clear()
+
+
+def test_auto_follows_the_calendar_and_the_birthday():
+    assert he.effect_for(he.AUTO, dt.date(2026, 12, 27)) == "snow"
+    assert he.effect_for(he.AUTO, dt.date(2027, 2, 10)) == "hearts"
+    assert he.effect_for(he.AUTO, dt.date(2027, 10, 28)) == "bats"
+    assert he.effect_for(he.AUTO, dt.date(2027, 3, 26)) == "eggs"  # Easter 2027 is 28 March
+    assert he.effect_for(he.AUTO, dt.date(2027, 7, 1)) is None  # summer: nothing
+    assert he.effect_for(he.AUTO, dt.date(2027, 7, 1), born=(7, 1)) == "confetti"
+    assert he.effect_for(he.OFF, dt.date(2026, 12, 27)) is None
+    assert he.effect_for("leaves", dt.date(2027, 7, 1)) == "leaves"
+
+
+def test_a_29_february_birthday_still_comes_in_other_years():
+    assert he.is_birthday(dt.date(2027, 2, 28), born=(2, 29))
+    assert not he.is_birthday(dt.date(2028, 2, 28), born=(2, 29))
+    assert he.is_birthday(dt.date(2028, 2, 29), born=(2, 29))
+
+
+def test_the_switch_turns_every_effect_off(app):
+    QSettings().setValue(he.KEY, "snow")
+    assert he.chosen() == "snow"
+    QSettings().setValue(he.ON_KEY, False)
+    assert he.chosen() == he.OFF
+
+
+def test_it_lets_clicks_through_sits_under_the_buttons_and_rests_while_busy(app):
+    busy = {"on": False}
+    QSettings().setValue(he.KEY, "snow")
+    window = QWidget()
+    window.resize(800, 60)
+    button = QWidget(window)
+    effect = he.HolidayEffect(window, busy=lambda: busy["on"])
+    window.show()
+    window.activateWindow()
+    effect.restart()
+    assert effect.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    assert window.children().index(effect) < window.children().index(button)  # drawn first: under the buttons
+    assert effect._pieces and effect.geometry() == window.rect()
+    if window.isActiveWindow():  # (offscreen Qt makes it the active window)
+        assert effect._timer.isActive()
+    busy["on"] = True
+    effect.refresh()
+    assert not effect._timer.isActive()
+    QSettings().setValue(he.ON_KEY, False)
+    he.setting_changed()
+    assert not effect._pieces and not effect._timer.isActive()
+    window.close()
+
+
+def test_a_tick_repaints_only_small_boxes(app):
+    QSettings().setValue(he.KEY, "snow")
+    window = QWidget()
+    window.resize(1600, 60)
+    effect = he.HolidayEffect(window)
+    window.show()
+    effect.restart()
+    effect._tick()
+    asked = []
+    effect.update = lambda region=None: asked.append(region)  # noqa: E731
+    effect._tick()
+    area = sum(r.width() * r.height() for r in asked[0])
+    assert area < 1600 * 60 / 4
+    window.close()
+
+
+def test_the_birthday_words_fit_and_the_fireworks_close_themselves(app):
+    from sprigcast.app.birthday_fireworks import LENGTH_S, TICK_MS, BirthdayFireworks, word_points
+
+    points = word_points("Happy Birthday!", 1280, 720, 8)
+    assert len(points) > 100
+    xs, ys = [x for x, _ in points], [y for _, y in points]
+    assert min(xs) > 0 and max(xs) < 1280 and min(ys) > 0 and max(ys) < 720
+    window = QWidget()
+    window.resize(1280, 720)
+    window.show()
+    show = BirthdayFireworks(window, seed=1)
+    show.start()
+    assert show.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    darkest = 0
+    for _ in range(int((LENGTH_S + 0.5) * 1000 / TICK_MS)):
+        show._tick()
+        darkest = max(darkest, show._dark)
+    assert darkest > 100 and show._dark == 0  # dims behind the words, clear again at the end
+    assert not show.isVisible()
+    window.close()
+
+
+def test_the_birthday_plays_once_a_year(app, monkeypatch):
+    today = dt.date.today()
+    QSettings().setValue(he.BIRTHDAY_KEY, f"{today.month:02d}-{today.day:02d}")
+    made = []
+    from sprigcast.app import birthday_fireworks
+
+    monkeypatch.setattr(birthday_fireworks.BirthdayFireworks, "start", lambda self: made.append(self))
+    window = QWidget()
+    window.resize(800, 600)
+    effect = he.HolidayEffect(window)
+    window.show()
+    effect._maybe_birthday(window)
+    effect._fireworks = None
+    effect._maybe_birthday(window)
+    assert len(made) == 1
+    assert QSettings().value(he.SHOWN_KEY) == str(today.year)
+    window.close()
+
+
+def test_a_closed_windows_bar_does_not_break_the_next_save(app):
+    window = QWidget()
+    effect = he.HolidayEffect(window)
+    delete(window)
+    assert effect in he._shown and not isValid(effect)
+    he.setting_changed()  # (it raised "already deleted")
+
+
+def test_left_open_overnight_it_picks_the_new_days_effect(app, monkeypatch):
+    window = QWidget()
+    window.resize(800, 60)
+    effect = he.HolidayEffect(window)
+    effect.restart()
+    effect._day = dt.date.today() - dt.timedelta(days=1)
+    monkeypatch.setattr(he, "effect_for", lambda *_a: "bats")
+    effect.refresh()
+    assert effect._effect == "bats" and effect._day == dt.date.today()
+
+
+def test_going_live_ends_the_birthday_surprise(app):
+    busy = {"on": False}
+    today = dt.date.today()
+    QSettings().setValue(he.BIRTHDAY_KEY, f"{today.month:02d}-{today.day:02d}")
+    window = QWidget()
+    window.resize(800, 600)
+    effect = he.HolidayEffect(window, busy=lambda: busy["on"])
+    window.show()
+    effect._maybe_birthday(window)
+    show = effect._fireworks
+    assert show.isVisible()
+    busy["on"] = True
+    effect.refresh()
+    assert not isValid(show) or not show.isVisible()
+    window.close()

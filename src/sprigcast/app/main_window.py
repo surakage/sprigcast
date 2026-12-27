@@ -4236,6 +4236,10 @@ class MainWindow(QMainWindow):
         self._show_pc_tier()
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, bar)
         self.mode_bar = bar
+        # (user 2026-12-27) a small holiday effect behind the bar's buttons; rests while live or recording
+        from sprigcast.app.holiday_effect import HolidayEffect
+
+        self.holiday_effect = HolidayEffect(bar, busy=lambda: bool(self.__dict__.get("_side_parts")))
         self._show_mode_bar(self.mode)
 
     def _show_pc_tier(self) -> None:
@@ -12504,6 +12508,9 @@ class MainWindow(QMainWindow):
             parts.pop(kind, None)
         else:
             parts[kind] = (seconds, details, warn)
+        effect = self.__dict__.get("holiday_effect")
+        if effect is not None:
+            effect.refresh()
         if not parts:
             self._set_header_clock(getattr(self, "_offline_clock", "Offline"), False)
             return

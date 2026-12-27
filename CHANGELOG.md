@@ -16,6 +16,9 @@ begin empty, and the old files are kept beside them as "<name>.before-season-2" 
 
 ### Added
 
+- Holiday Effects: snow, hearts, eggs, petals, fall leaves, bats or confetti drift through the top bar, by the
+  calendar or one you pick. They rest while live or recording. Set your birthday for a small surprise that day
+  (Settings > Look).
 - Tools > Lights: control Wi-Fi lights (Elgato, Hue, LIFX, Govee, Nanoleaf, WiZ, Yeelight) from SprigCast, with
   viewer colours through !light and rewards, Control API lights.set/lights.color/lights.list, a Stream Deck Light
   key and phone Deck light keys (#2149).
