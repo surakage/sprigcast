@@ -133,6 +133,7 @@ class Sound:
     #                                that can't (only mics and instruments can)
     leaf_files: tuple = ()  # (leaf id, leaf name, goes in) per leaf that records on its own (Leaf Record)
     split: str | None = None  # the App Split channel that sets who hears it (Stream/Both/Me), while Split is on
+    kind: str = ""  # its leaf kind (audio_input, browser, media...): Live's cell shows the type's icon as Build's does
 
 
 def note_text(sound: Sound) -> str:
@@ -350,7 +351,7 @@ class SoundCard(QWidget):
 
         self.tiles = SoundTiles(lambda sid, on: self._mute_all([sid], on),
                                 lambda sid, at: self.on_menu(sid, at) if self.on_menu is not None else None,
-                                lambda: self.set_editing(True))
+                                lambda: self.set_editing(True), self.open_tune, self._tile_volume)
         self.tiles.hide()
         col.addWidget(self.tiles, 1)
         self.list_box = QWidget()
@@ -842,6 +843,12 @@ class SoundCard(QWidget):
         self.tiles.setVisible(not on and bool(self.sounds))
         self.on_fills(not on)
         self._light()
+
+    def _tile_volume(self, sound_id: str, db: float) -> None:
+        """A Live cell's fader: kept here at once, the rest of the window catches up when changes settle."""
+        if sound_id in self.sounds:
+            self.sounds[sound_id].volume_db = db
+        self.on_change(sound_id, {"volume_db": db})
 
     def _mute_all(self, ids: list[str], on: bool) -> None:
         for sound_id in ids:  # shown at once here; the rest of the window catches up when changes settle

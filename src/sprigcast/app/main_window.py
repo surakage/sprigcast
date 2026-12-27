@@ -7550,6 +7550,7 @@ class MainWindow(QMainWindow):
             music=bool(st.get("music_mode", False)),
             leaf_files=self._leaf_files(config),
             split=self._split_channel(config),
+            kind=config.kind,
         )
 
     def _leaf_files(self, config) -> tuple:
