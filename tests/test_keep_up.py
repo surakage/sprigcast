@@ -39,14 +39,14 @@ def test_three_places_on_one_busy_encoder_are_said_once():
     said = _run(watch, clock, places, 300, short_per_s=3)  # 3 of 30 frames a second never made: 10%
     assert len(said) == 1
     title, detail = said[0]
-    assert "keep up with 3 places" in title and "About 10%" in detail and "Turning a place off" in detail
+    assert "keep up with 3 places" in title and "About 10%" in detail and "Turn a place off to free it up" in detail
 
 
 def test_places_on_their_own_encoders_are_told_to_share_one():
     clock = Clock()
     places = [("horizontal", _place("YouTube")), ("horizontal", _place("Twitch"))]  # one encoder each
     said = _run(keep_up.KeepUpWatch(clock), clock, places, 90, short_per_s=3)
-    assert len(said) == 1 and "share one encoder" in said[0][1]
+    assert len(said) == 1 and "same size and frame rate" in said[0][1]
 
 
 def test_nothing_is_said_when_frames_keep_up_or_the_pc_isnt_busy_or_one_place():

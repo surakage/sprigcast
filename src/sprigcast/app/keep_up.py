@@ -83,10 +83,9 @@ def words(places: int, share: float, split: bool) -> tuple[str, str]:
 
     title = tr("This {machine} can't keep up with {count} places", machine=MACHINE, count=places)
     percent = max(1, round(share * 100))
-    if split:
-        detail = tr("About {percent}% of frames aren't being made. Giving your places the same size and frame rate "
-                    "lets them share one encoder, or turn one off for now.", percent=percent)
+    if split:  # a place's size and frame rate change only when it next goes live
+        detail = tr("About {percent}% of frames are being lost. Turn a place off, or use the same size and frame rate "
+                    "for all of them next time.", percent=percent)
     else:
-        detail = tr("About {percent}% of frames aren't being made. Turning a place off gives it room, and Optimize "
-                    "can pick lighter settings for your next stream.", percent=percent)
+        detail = tr("About {percent}% of frames are being lost. Turn a place off to free it up.", percent=percent)
     return title, detail
