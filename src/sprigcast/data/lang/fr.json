@@ -9249,5 +9249,17 @@
  "All Kinds": "Tous les types",
  "{name} On": "{name} activé",
  "On||state": "Activé",
- "Off||state": "Désactivé"
+ "Off||state": "Désactivé",
+ "Change your voice on stream: pick the mic, flip one switch, and choose from 67 voices.": "Changez votre voix en stream : choisissez le micro, basculez un seul interrupteur et choisissez parmi 67 voix.",
+ "Every Voice Mic": "Tous les micros de voix",
+ "The mic your voice changes on.": "Le micro sur lequel votre voix change.",
+ "Tool": "Outil",
+ "Voice Changer": "Changeur de voix",
+ "Voice Changer On": "Changeur de voix activé",
+ "Voice changer on or off. Your voice stays picked.": "Changeur de voix activé ou désactivé. Votre voix reste choisie.",
+ "{voice} Is Off": "{voice} est désactivée",
+ "A reward's cost is the one it has on Twitch; the tables' Leaves column is only the extension's price.": "Le coût d'une récompense est celui qu'elle a sur Twitch ; la colonne Leaves des tableaux n'est que le prix de l'extension.",
+ "Each place's cost is the one its reward has (set in Tools › Rewards); First Five no longer changes it.": "Le coût de chaque place est celui de sa récompense (réglé dans Outils › Récompenses) ; Les cinq premiers ne le change plus.",
+ "The check-in costs what its reward costs (set in Tools › Rewards); Roll Call no longer changes it.": "Le pointage coûte ce que coûte sa récompense (réglé dans Outils › Récompenses) ; Appel ne le change plus.",
+ "The price starts at your reward's own cost (set in Tools › Rewards) and goes up after each steal, by adding or multiplying.": "Le prix part du coût de votre récompense (réglé dans Outils › Récompenses) et augmente après chaque vol, par addition ou multiplication."
 }

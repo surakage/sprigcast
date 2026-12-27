@@ -9265,5 +9265,17 @@
  "All Kinds": "Todos los tipos",
  "{name} On": "{name} activado",
  "On||state": "Activado",
- "Off||state": "Desactivado"
+ "Off||state": "Desactivado",
+ "Change your voice on stream: pick the mic, flip one switch, and choose from 67 voices.": "Cambia tu voz en el directo: elige el micro, activa un interruptor y escoge entre 67 voces.",
+ "Every Voice Mic": "Todos los micros de voz",
+ "The mic your voice changes on.": "El micro en el que cambia tu voz.",
+ "Tool": "Herramienta",
+ "Voice Changer": "Cambiador de voz",
+ "Voice Changer On": "Cambiador de voz activado",
+ "Voice changer on or off. Your voice stays picked.": "Cambiador de voz activado o desactivado. Tu voz sigue elegida.",
+ "{voice} Is Off": "{voice} está desactivada",
+ "A reward's cost is the one it has on Twitch; the tables' Leaves column is only the extension's price.": "El coste de una recompensa es el que tiene en Twitch; la columna Leaves de las tablas es solo el precio de la extensión.",
+ "Each place's cost is the one its reward has (set in Tools › Rewards); First Five no longer changes it.": "El coste de cada puesto es el de su recompensa (se ajusta en Herramientas › Recompensas); Primeros cinco ya no lo cambia.",
+ "The check-in costs what its reward costs (set in Tools › Rewards); Roll Call no longer changes it.": "El registro cuesta lo que cuesta su recompensa (se ajusta en Herramientas › Recompensas); Pasar lista ya no lo cambia.",
+ "The price starts at your reward's own cost (set in Tools › Rewards) and goes up after each steal, by adding or multiplying.": "El precio empieza en el coste de tu recompensa (se ajusta en Herramientas › Recompensas) y sube tras cada robo, sumando o multiplicando."
 }
