@@ -67,11 +67,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 74, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 75, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "A reward's cost is the one it has on Twitch; the tables' Leaves column is only the extension's price."}
+          "new": "This Month in its settings: the exercise totals as a leaderboard, Reset Totals Each Month and Reset Now."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -795,7 +795,8 @@ class PunishmentsSource(Source):
                  "Pick a Look": "Look"}
     steps = (("Screen Effects", ("effects", "waiting_effects", "effect_gap")),
              ("Exercises", ("exercises", "grace", "most_exercises", "exercise_bloom", "switch_back")),
-             ("What Chat Sees", ("on_screen", "chat_replies", "monthly_reset")),
+             ("What Chat Sees", ("on_screen", "chat_replies")),
+             ("This Month", ("monthly_reset",)),  # (user 2026-12-27) the exercise totals, as a leaderboard
              ("From the Extension", ("ext_effect_bits", "ext_exercise_bits")))
     step_platforms = {"Screen Effects": "twitch", "Exercises": "twitch"}  # Twitch rewards: greyed with Sign In
     hints = {"most_exercises": "0 Means No Limit", "grace": "Before the Exercise Starts",
@@ -993,3 +994,13 @@ register_action("punish.next", "Start the next owed exercise.", {}, _next)
 register_action("punish.off", "Put the exercise in progress back on the owed list.", {}, _off)
 register_action("punish.clear", "Clear the owed list.", {}, _clear)
 register_action("punish.resetMonth", "Start this month's exercise totals again.", {}, _reset_month)
+
+
+def board_rows() -> list[tuple]:
+    """(user 2026-12-27, the leaderboard in its settings) this month's exercise totals, most reps first."""
+    return [(name, f"{int(reps):,}") for name, reps in sorted(TRACK.totals.items(), key=lambda kv: -int(kv[1]))]
+
+
+PunishmentsSource.leaderboard = community.Leaderboard(
+    "This Month", ("Reps",), board_rows, None, lambda: TRACK.reset_month(time.time()), files=("punishments.json",),
+    first="Exercise")

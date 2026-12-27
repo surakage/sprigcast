@@ -709,6 +709,15 @@ class CardDialog(QDialog):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and takes_enter(self.focusWidget()):
             event.accept()
             return
+        main = getattr(self, "_main_button", None)
+        if (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not event.modifiers() and main is not None
+                and main.isVisible() and main.isEnabled()
+                and not any(b.isDefault() and b.isVisible() for b in self.findChildren(QPushButton))):
+            # Qt let the main button stop being Enter's once focus left it for a box inside a scroll area of its
+            # own (the plugin pop-up's middle pane): Enter there still means the main button, as everywhere else
+            main.click()
+            event.accept()
+            return
         super().keyPressEvent(event)
 
 
@@ -895,6 +904,7 @@ class CardDialog(QDialog):
                           else SAVE_PILL if primary in ("Save", tr("Save")) or self._flat  # (Petal 409) flat: light green, dark words
                           else PRIMARY_PILL)
         yes.setDefault(True)
+        self._main_button = yes
         yes.clicked.connect(self.accept)
         buttons.append(yes)
         for button in buttons:
