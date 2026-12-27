@@ -394,20 +394,21 @@ def test_viewers_add_squares_in_chat_a_mod_oks_them_and_they_join_the_next_game(
 
 def test_bingo_settings_follow_the_shared_pop_up():
     """User 2026-12-27 (Petal's drawing for every plugin): Quick Start holds only where chat plays and the command;
-    then The Cards and The Game (two panels each), Prizes, Sounds; Say It In Chat falls to More and the colors to
-    Pick a Look. Every setting has one place, none is lost, and no row has a grey line."""
+    then The Cards (two panels), The Game (Rules, Play Again, Prizes) and Sounds; the colors fall to Pick a Look and
+    there is no More step. Every setting has one place, none is lost, and no row has a grey line."""
     from sprigcast.app import plugin_steps
 
     cls = _plugin("critter_bingo").CritterBingoSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Cards", "The Game", "Prizes", "Sounds", "Pick a Look", "More"]
+    assert list(steps) == ["Quick Start", "The Cards", "The Game", "Sounds", "Pick a Look"]
     assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "command"]
-    assert steps["More"] == ["say_chat"] and steps["Pick a Look"] == ["card_color", "accent_color"]
+    assert steps["Pick a Look"] == ["card_color", "accent_color"]
+    assert steps["The Game"] == ["size", "win", "pool", "call_s", "say_chat", "again", "again_s", "prize", "winners"]
     placed = [k for keys in steps.values() for k in keys]
-    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps) - {"More"}
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) == set(steps)
     assert not getattr(cls, "hints", None) and set(cls.labels) == set(cls.defaults)
     assert cls.step_bars == {"deck": "Your Cards", "viewer_squares": "Viewers' Squares", "size": "Rules",
-                             "again": "Play Again"}
+                             "again": "Play Again", "prize": "Prizes"}
     assert steps["The Cards"][0] == "deck" and steps["The Game"][0] == "size"
 
 

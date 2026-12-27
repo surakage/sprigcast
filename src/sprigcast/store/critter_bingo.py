@@ -77,7 +77,7 @@ PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 75, "adds":
                     "Chat Bot points (Leaves), for prizes (optional)",),
           "about": "Free critter bingo cards in the Twitch extension and in chat: SprigCast calls critters, the first "
                    "Bingo wins points.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays and the command, then The Cards, The Game, Prizes and Sounds."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays and the command, then The Cards, The Game and Sounds."}
 
 KIND = "critter_bingo"
 CHAT_READERS.add(KIND)
@@ -984,18 +984,18 @@ class CritterBingoSource(Source):
              ("Play Again", ("again", "again_s")), ("Prizes", ("prize", "winners")),
              ("Sound", ("sounds", "sound_level")))
     # (user 2026-12-27, Petal's drawing for the shared pop-up) Quick Start is all a new streamer needs: where chat
-    # plays and the command. Then a step for each thing the rest is about; Say It In Chat falls into More and the
-    # colors into Pick a Look by themselves (plugin_steps.plan). No grey lines under rows: a number's meaning is
-    # its unit. Critter Bingo keeps no counts between games, so it has no Leaderboard step.
-    step_tabs = {"Quick Start": "Start", "The Cards": "Cards", "The Game": "Game", "Prizes": "Prizes",
-                 "Sounds": "Sounds", "Pick a Look": "Look"}
+    # plays and the command. Then a step for each thing the rest is about (Petal: Prizes is The Game's third panel,
+    # and no More step for one row); the colors fall into Pick a Look by themselves (plugin_steps.plan). No grey
+    # lines under rows: a number's meaning is its unit. Critter Bingo keeps no counts between games, so it has no
+    # Leaderboard step.
+    step_tabs = {"Quick Start": "Start", "The Cards": "Cards", "The Game": "Game", "Sounds": "Sounds",
+                 "Pick a Look": "Look"}
     steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "command")),
              ("The Cards", ("deck", "squares", "folder", "chat_cards", "viewer_squares", "blocked")),
-             ("The Game", ("size", "win", "pool", "call_s", "again", "again_s")),
-             ("Prizes", ("prize", "winners")),
+             ("The Game", ("size", "win", "pool", "call_s", "say_chat", "again", "again_s", "prize", "winners")),
              ("Sounds", ("sounds", "sound_level")))
     step_bars = {"deck": "Your Cards", "viewer_squares": "Viewers' Squares",  # The Cards' two panels
-                 "size": "Rules", "again": "Play Again"}  # The Game's two
+                 "size": "Rules", "again": "Play Again", "prize": "Prizes"}  # The Game's three
     sleeps = True
     keeps_picture = True
     sharp = True
