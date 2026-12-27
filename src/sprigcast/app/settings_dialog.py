@@ -2862,7 +2862,9 @@ def _reward_list(place: str) -> list[tuple[str, str]]:
     from sprigcast import community
 
     choices = getattr(community, "reward_choices", None)
-    return list(choices(place)) if choices is not None else [("", "None")]
+    listed = list(choices(place)) if choices is not None else [("", "None")]
+    # (Poppy 12-27) the blank pick in the reader's language; the rewards are people's own titles, left as typed
+    return [(key, tr(words) if key == "" else words) for key, words in listed]
 
 
 def _list_of(fn, collection) -> Any:
