@@ -647,7 +647,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     column.setSpacing(14)
     dialog.step_cards = {}
     tab_names = dict(getattr(cls, "step_tabs", None) or {})  # (user 2026-12-23 "Tabs for long pages only")
-    if not tab_names and sum(1 for title, _m in steps if title != MORE_TITLE) >= 2:
+    numbered = sum(1 for title, _m in steps if title != MORE_TITLE)
+    if not tab_names and (numbered >= 2 or numbered and any(t == MORE_TITLE for t, _m in steps)):
+        # (Thyme 12-27) one Quick Start and More: More is its own page too, never a Show bar under Quick Start
         # (user 2026-12-25 "when it is numbered only show that section ... use the numbers as tabs so that the
         # plugin settings is not long") every numbered pop-up: the Steps list picks the one step shown
         tab_names = {title: title for title, _m in steps if title != MORE_TITLE}
@@ -1162,8 +1164,10 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget) -> None:
     mid = _MidScroll(page, cap)
     mid.setMinimumWidth(least)
     # (Petal spec) the middle is a darker well under its panel cards
-    mid.setStyleSheet(f"QScrollArea {{ background: {theme.BG}; border: none; }}")
-    mid.viewport().setStyleSheet(f"background: {theme.BG};")
+    mid.setObjectName("midWell")  # (by name: a bare "background" reached every box inside, Thyme's dark block)
+    mid.viewport().setObjectName("midWellView")
+    mid.setStyleSheet(f"#midWell {{ background: {theme.BG}; border: none; }}")
+    mid.viewport().setStyleSheet(f"#midWellView {{ background: {theme.BG}; }}")
     row.insertWidget(at, mid, 1)
     dialog.mid_scroll = mid
     _even_rows(page)
@@ -1296,20 +1300,6 @@ def frame_head(dialog, icon: str) -> None:
     mark.setStyleSheet("background: transparent;")
     line.insertWidget(0, mark)
     hooks = dict(FRAME_HOOKS)
-    if "switch" in hooks:
-        from sprigcast.app.live_stage import Switch
-
-        words = QLabel(tt("On||state"))
-        words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
-        line.addWidget(words)
-        switch = Switch()
-        switch.setChecked(bool(hooks.get("on")))
-        switch.setCursor(Qt.CursorShape.PointingHandCursor)
-        switch.setAccessibleName(tt("On||state"))
-        switch.setToolTip(tr("Shows on stream"))
-        switch.toggled.connect(hooks["switch"])
-        line.addWidget(switch)
-        dialog.frame_switch = switch
     if "remove" in hooks:
         from PySide6.QtCore import QTimer
 
@@ -1329,15 +1319,21 @@ def frame_head(dialog, icon: str) -> None:
         trash.clicked.connect(lambda _=False: (dialog.reject(), QTimer.singleShot(0, remove)))
         line.addWidget(trash)
         dialog.frame_trash = trash
-    close = QPushButton()
-    close.setToolTip(tt("Close"))
-    close.setAccessibleName(tt("Close"))
-    close.setCursor(Qt.CursorShape.PointingHandCursor)
-    theme.make_cross(close, 26, red=True)
-    close.setAutoDefault(False)  # never Enter's button (Enter in a box keeps the settings with Done)
-    close.clicked.connect(dialog.reject)
-    line.addWidget(close)
-    dialog.frame_close = close
+    # (user 12-27) the On switch at the far right, where the × was (Cancel in the foot closes now)
+    if "switch" in hooks:
+        from sprigcast.app.live_stage import Switch
+
+        words = QLabel(tt("On||state"))
+        words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
+        line.addWidget(words)
+        switch = Switch()
+        switch.setChecked(bool(hooks.get("on")))
+        switch.setCursor(Qt.CursorShape.PointingHandCursor)
+        switch.setAccessibleName(tt("On||state"))
+        switch.setToolTip(tr("Shows on stream"))
+        switch.toggled.connect(hooks["switch"])
+        line.addWidget(switch)
+        dialog.frame_switch = switch
 
 
 def linked_keys(dialog, cls: type, keys: list[str], made: dict) -> list[str]:
