@@ -50,11 +50,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 74, "adds": "Source",
+PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 75, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A letter and a category: chat races to answer, and answers nobody else gave win more Leaves.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays, then The Game, Leaves, Sounds and Leaderboard, with this month's board, Back Up, Restore and Clear Data."}
+          "new": "Its settings are short steps of cards: pick the way to play and where chat plays on Quick Start, then Rounds, Categories, Leaves, Sound and Chat, and the Leaderboard with Back Up, Restore and Clear Data."}
 
 KIND = "letter_race"
 CHAT_READERS.add(KIND)
@@ -71,7 +71,7 @@ CATEGORIES = "\n".join((
     "A breakfast food", "Something round", "Something you find at the beach", "A dessert", "A vehicle",
     "Something with buttons", "A board or card game", "Something soft"))
 MOST_SHOWN, MOST_NAMES = 16, 24
-MODES = [("classic", "Classic: Nobody Else Said It"), ("fastest", "Fastest First"), ("many", "Many Answers"),
+MODES = [("classic", "Classic"), ("fastest", "Fastest First"), ("many", "Many Answers"),
          ("longest", "Longest Word")]
 MANY_EACH = 8  # Many Answers: this many from each viewer in a round
 FIRST_SHARES = (1.0, 0.75, 0.5)  # Fastest First: the first three win this share of Unique Leaves
@@ -835,17 +835,17 @@ class LetterRaceSource(Source):
                 **sg.LOOK_DEFAULTS}
     ranges = {"answer_s": (10, 600, 5, "s"), "review_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s"),
               "unique_leaves": (0, 10_000, 1, " leaves"), "shared_leaves": (0, 10_000, 1, " leaves"),
-              "rounds": (1, 50, 1, " rounds"), "winner_leaves": (0, 100_000, 1, " leaves"),
+              "rounds": (1, 50, 1, ""), "winner_leaves": (0, 100_000, 1, " leaves"),
               "fast_bonus": (0, 10_000, 1, " leaves"), "streak_bonus": (0, 10_000, 1, " leaves"),
               "sound_level": (0, 200, 5, "%")}
-    labels = {"categories": "", "answer_s": "Answer Time", "review_s": "Review Time",
+    labels = {"categories": "", "mode": "", "answer_s": "Answer Time", "review_s": "Review Time",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing",
-              "check_answers": "Check Answers", "hard_letters": "Hard Letters", "mode": "Way to Play",
-              "endless": "Endless Rounds", "rounds": "Rounds per Game", "winner_leaves": "Winner's Leaves", "fast_bonus": "Fastest Bonus",
-              "streak_bonus": "Streak Bonus", "sounds": "Sounds", "sound_level": "Sound Level",
-              **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "unique_leaves": "Unique Leaves",
-              "shared_leaves": "Shared Leaves", "monthly_reset": "Reset Board Each Month",
-              "say_rounds": "Say Each Round", "say_winner": "Say the Month's Winner", "title": "Title"}
+              "check_answers": "Check Answers", "hard_letters": "Hard Letters",
+              "endless": "Endless Rounds", "rounds": "Rounds per Game", "winner_leaves": "The Winner", "fast_bonus": "Fastest",
+              "streak_bonus": "Streak", "sounds": "Sounds", "sound_level": "Sound Level",
+              **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "unique_leaves": "A Unique Answer",
+              "shared_leaves": "A Shared Answer", "monthly_reset": "Reset Board Each Month",
+              "say_rounds": "Each Round", "say_winner": "The Month's Winner", "title": "Title"}
     tables = {"categories": (("Category", "text", ""), ("Right Answers", "text", ""))}  # (Petal) no sample words: they read as real
     choices = {"mode": MODES}
     shows_when = {"rounds": ("endless", (False,)), "next_s": ("auto_restart", (True,)), "unique_leaves": ("give_leaves", (True,)),
@@ -859,20 +859,26 @@ class LetterRaceSource(Source):
              ("Sound", ("sounds", "sound_level")),
              ("This Month", ("monthly_reset", "say_winner")),
              ("Board", ("hide_idle", "title", "accent_color", "text_color", "font")))
-    # (user 2026-12-27, the shared plugin pop-up; Petal's rules) Quick Start is only where chat plays (the game's
-    # chat words are fixed, so it has no command row). Then a step for each thing a streamer changes. Say Each Round
-    # sits with the rounds, so there is no More step. No grey lines under rows: a number's meaning is its unit.
-    step_tabs = {"Quick Start": "Start", "The Game": "Game", "Leaves": "Leaves", "Sounds": "Sounds",
-                 "Leaderboard": "Board", "Pick a Look": "Look"}
-    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "play_tiktok")),
-             ("The Game", ("mode", "endless", "rounds", "answer_s", "review_s", "auto_restart", "next_s", "only_live",
-                           "say_rounds", "categories", "check_answers", "hard_letters")),
+    # (user 2026-12-27 "looks better", Petal's games drawing letterrace-settings) short steps of cards: the way to
+    # play as four cards and where chat plays on Quick Start, then a step for each thing a streamer changes. The
+    # pop-up draws the cards (app/step_cards.py). No grey lines under rows: a number's meaning is its unit.
+    step_tabs = {"Quick Start": "Start", "Rounds": "Rounds", "Categories": "Words", "Leaves": "Leaves",
+                 "Sound and Chat": "Sound", "Leaderboard": "Board", "Pick a Look": "Look"}
+    steps = (("Quick Start", ("mode", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok")),
+             ("Rounds", ("answer_s", "review_s", "endless", "rounds", "auto_restart", "next_s", "check_answers",
+                         "hard_letters")),
+             ("Categories", ("categories",)),
              ("Leaves", ("give_leaves", "unique_leaves", "shared_leaves", "fast_bonus", "streak_bonus",
                          "winner_leaves")),
-             ("Sounds", ("sounds", "sound_level")),
-             ("Leaderboard", ("monthly_reset", "say_winner")),
+             ("Sound and Chat", ("sounds", "sound_level", "say_rounds", "say_winner")),
+             ("Leaderboard", ("monthly_reset",)),
              ("Pick a Look", ("hide_idle", "title", "accent_color", "text_color", "font")))
-    step_bars = {"mode": "Rounds", "categories": "Categories"}  # The Game's two panels
+    step_bars = {"mode": "Way to Play", "play_twitch": "Chat Plays", "answer_s": "Rounds", "check_answers": "Extras",
+                 "give_leaves": "Leaves", "fast_bonus": "Bonuses", "sounds": "Sound", "say_rounds": "Chat Lines"}
+    pick_cards = {"mode": {"classic": ("star", "Nobody Else Said It"), "fastest": ("stopwatch", "Quick Answers Win"),
+                           "many": ("checklist", "As Many as You Can"), "longest": ("type", "Long Words Win")}}
+    place_cards = ("play_twitch", "play_youtube", "play_kick", "play_tiktok")
+    switch_cards = {"check_answers": "shield", "hard_letters": "dice"}
     sleeps = True
     keeps_picture = True
     sharp = True

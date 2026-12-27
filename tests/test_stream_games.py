@@ -2063,36 +2063,70 @@ def test_the_pond_monster_is_reeled_in_by_everyone_and_every_helper_is_paid(monk
     assert pc.POND.now["lost"] == "away" and not quiet.given and "got away" in quiet.said[-1]
 
 
-def test_letter_race_settings_follow_the_shared_pop_up():
-    """User 2026-12-27 (the shared plugin pop-up, Petal's rules): Quick Start holds only where chat plays; then The
-    Game in two panels, Leaves, Sounds and Leaderboard; no grey lines under rows; every setting has one place."""
+def test_letter_race_settings_are_short_steps_of_cards():
+    """User 2026-12-27 "looks better" (Petal's games drawing): the way to play as four cards and where chat plays on
+    Quick Start, then Rounds, Categories, Leaves, Sound and Chat, Leaderboard and Pick a Look; every setting has one
+    place; no grey lines under rows; a number box holds numbers only."""
     from sprigcast.app import plugin_steps
     from sprigcast.store import letter_race as plugin
 
     cls = plugin.LetterRaceSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Game", "Leaves", "Sounds", "Leaderboard", "Pick a Look"]
-    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "play_tiktok"]
-    assert "say_rounds" in steps["The Game"] and steps["Leaderboard"] == ["monthly_reset", "say_winner"]
+    assert list(steps) == ["Quick Start", "Rounds", "Categories", "Leaves", "Sound and Chat", "Leaderboard",
+                           "Pick a Look"]
+    assert steps["Quick Start"] == ["mode", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
+    assert steps["Categories"] == ["categories"] and steps["Leaderboard"] == ["monthly_reset"]
     placed = [k for keys in steps.values() for k in keys]
-    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps) - {"More"}
-    assert not getattr(cls, "hints", None)
-    game = dict(cls.steps)["The Game"]
-    assert cls.step_bars == {"mode": "Rounds", "categories": "Categories"} and game[0] == "mode"
-    assert game.index("categories") == game.index("say_rounds") + 1
-    assert not cls.labels["categories"] and not getattr(cls, "zero_words", None)
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps)
+    assert not getattr(cls, "hints", None) and not getattr(cls, "zero_words", None)
+    # the cards the pop-up draws: a card for each way to play, a logo card for each place, two switch cards
+    assert set(cls.pick_cards["mode"]) == {value for value, _name in plugin.MODES}
+    assert cls.place_cards == tuple(plugin.sg.PLACE_DEFAULTS) and set(cls.switch_cards) == {"check_answers", "hard_letters"}
+    for first, step in (("mode", "Quick Start"), ("play_twitch", "Quick Start"), ("answer_s", "Rounds"),
+                        ("check_answers", "Rounds"), ("give_leaves", "Leaves"), ("fast_bonus", "Leaves"),
+                        ("sounds", "Sound and Chat"), ("say_rounds", "Sound and Chat")):
+        assert first in cls.step_bars and first in steps[step]  # each panel starts inside its step
+    for key in ("unique_leaves", "shared_leaves", "fast_bonus", "streak_bonus", "winner_leaves"):
+        assert cls.ranges[key][3] == " leaves"
+    assert not cls.labels["categories"] and [c[2] for c in cls.tables["categories"]] == ["", ""]  # no sample words
     # (user 2026-12-27 "it ask for numbers") a number box holds numbers only: endless is a switch, rounds start at 1
+    rounds = steps["Rounds"]
     assert cls.defaults["endless"] is True and cls.ranges["rounds"][0] == 1
-    assert cls.shows_when["rounds"] == ("endless", (False,)) and game[game.index("endless") + 1] == "rounds"
+    assert cls.shows_when["rounds"] == ("endless", (False,)) and rounds[rounds.index("endless") + 1] == "rounds"
     assert plugin.rounds_of(cls.defaults) == 0 and plugin.rounds_of({**cls.defaults, "endless": False}) == 5
     assert plugin.rounds_of({"rounds": 3}) == 3 and plugin.rounds_of({"rounds": 0}) == 0
     old = [SimpleNamespace(kind=plugin.KIND, settings={"rounds": 0}), SimpleNamespace(kind=plugin.KIND, settings={"rounds": 4}),
            SimpleNamespace(kind=plugin.KIND, settings={})]
     plugin._carry_endless(SimpleNamespace(col=SimpleNamespace(sources=old)))  # gardens saved before the switch
     assert [s.settings for s in old] == [{"rounds": 5, "endless": True}, {"rounds": 4, "endless": False}, {}]
-    assert [c[2] for c in cls.tables["categories"]] == ["", ""]  # no sample words in the boxes
-    for key in ("unique_leaves", "shared_leaves", "fast_bonus", "streak_bonus", "winner_leaves"):
-        assert cls.ranges[key][3] == " leaves"
+
+
+def test_letter_race_cards_keep_their_settings_in_the_pop_up(monkeypatch):
+    """Opening and saving changes nothing, and a press on a card turns its own setting."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import letter_race as plugin
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr("sprigcast.app.settings_dialog._store_plugin", lambda cls: True)
+    cls = plugin.LetterRaceSource
+    d = SettingsDialog("Letter Race", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    d.show()
+    app.processEvents()
+    opened = d.values()
+    assert {k: opened[k] for k in cls.defaults if k != "categories"} == {k: v for k, v in cls.defaults.items()
+                                                                         if k != "categories"}
+    assert plugin.categories_of(opened["categories"]) == plugin.categories_of(cls.defaults["categories"])
+    d.rows["hard_letters"].pressed.emit()
+    d.rows["play_tiktok"].pressed.emit()
+    next(g for g in d.card_grids if g.kind == "pick").cards[3].pressed.emit()
+    after = d.values()
+    assert (after["hard_letters"], after["play_tiktok"], after["mode"]) == (True, True, "longest")
+    assert {k for k, v in after.items() if k in cls.defaults and k != "categories" and v != cls.defaults[k]} == {
+        "hard_letters", "play_tiktok", "mode"}
+    d.close()
 
 
 def test_letter_race_names_its_leaderboard(monkeypatch):
