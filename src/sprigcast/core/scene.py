@@ -2997,8 +2997,6 @@ class SceneCollection(BaseModel):
         canvas it goes where the sprig's layout for that canvas puts it (made like a newly added card's, so on a
         vertical bloom it starts readable, see add_shape), hugging the card as own_sprig does."""
         picks = self.picked_blooms(config)
-        if config.settings.get("every_bloom") is True:  # (Petal plugins10) Shows In: Every Bloom, for a card too
-            picks = {self.bloom_key(s.id) for s in self.scenes if s.kind == "show"}
         if not picks:
             return
         part = self._card_sprig(config)

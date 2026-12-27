@@ -457,9 +457,7 @@ class GoalTrackerSource(Source):
         "goal_3": "", "goal_3_from": "all", "goal_3_name": "", "goal_3_real": False, "goal_3_count": 0, "goal_3_raise": 0, "goal_3_target": 100,
         "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
         "text_scale": 100, "corners": "leaf", "custom_look": "",
-        "every_bloom": False, "only_blooms": [],  # (Shows In) the card also on these blooms; off: only where it's placed
     }
-    bloom_keys = ("only_blooms",)
     choices = {**{_key(n, ""): TRACKS for n in GOALS}, **{_key(n, "from"): FROM for n in GOALS}}
     follows = {_key(n, "from"): (_key(n, ""), from_choices) for n in GOALS}  # the places that kind can come from
     placeholders = {_key(n, "name"): "Follows, Subs… (Empty: the Kind)" for n in GOALS}
