@@ -175,3 +175,42 @@ def test_a_plugin_that_is_on_everywhere_rides_on_every_bloom_that_does_not_show_
     both = garden()
     both.overlay = "p-top"  # with an Overlay too: the Overlay stays on top of it
     assert [i.source for i in both.snapshot().with_overlay().scene("tall").items] == ["toss", OVERLAY_SOURCE]
+
+
+def test_a_card_ticked_under_shows_in_is_placed_on_those_blooms_too():
+    """(user 2026-12-27 "the show in should be able to select multiple") A plugin card's own sprig also goes, locked
+    and in the engine's copy only, on each bloom ticked under Shows In (Root's notes: the home placing copied whole;
+    another canvas gets the sprig's layout made for it; a card sharing a sprig with other things is passed over)."""
+    import sprigcast.store.goal_tracker as goal
+
+    cls = goal.GoalTrackerSource
+    col = SceneCollection(canvases=[Canvas(id="h", width=1920, height=1080), Canvas(id="v", width=1080, height=1920)],
+                          sources=[SourceConfig(id="goals", kind=goal.KIND, name="Goal Tracker", settings={})],
+                          scenes=[Scene(id="main", name="Main", canvas="h"), Scene(id="chat", name="Chat", canvas="h"),
+                                  Scene(id="brb", name="BRB", canvas="h", overlay=False),
+                                  Scene(id="tall", name="Tall", canvas="v")],
+                          active_scenes={"h": "main", "v": "tall"})
+    part = col.own_sprig(col.scene("main"), "goals", tuple(cls.own_sprig), "Goal Tracker", cls.own_sprig_corner,
+                         cls.own_sprig_height)
+    home = col.scene("main").items[-1]
+    home.rotation, home.flip_x = 3.0, True  # the streamer's own turn and flip come along
+    assert col.snapshot().with_overlay().scene("chat").items == []  # nothing ticked: as before
+    col.source("goals").settings["only_blooms"] = ["chat", "brb", "tall", "gone"]
+    sent = col.snapshot().with_overlay()
+    assert col.scene("chat").items == [] and len(col.sources) == len(col.snapshot().sources)  # the garden is untouched
+    copy = sent.scene("chat").items[-1]
+    assert copy.locked and copy.model_dump(exclude={"locked"}) == home.model_dump(exclude={"locked"})
+    assert sent.scene("brb").items == []  # it leaves the Overlay out
+    tall = sent.scene("tall").items[-1]
+    placed = sent.source(tall.source)
+    assert placed.kind == "scene" and placed.settings["scene"] == part.id and tall.locked
+    shape = sent.shape_for(sent.scene(part.id), "v")
+    assert shape.canvas == "v" and tall.rotation == 3.0 and tall.crop != (0, 0, 0, 0)  # its own layout, hugged
+    card = shape.items[0]
+    assert card.scale * cls.own_sprig[0] > 0.4 * 1080  # readable on the vertical bloom, not shrunk
+    assert col.also_shows_on("goals") == ["Chat", "BRB", "Tall"]
+    again = sent.with_overlay()  # asked twice: placed once
+    assert len(again.scene("chat").items) == 1
+    col.sources.append(SourceConfig(id="logo", kind="color", name="Logo", settings={"color": "#ff0000ff"}))
+    col.scene(part.id).items.append(SceneItem(source="logo"))  # a sprig with other things in it: left alone
+    assert col.snapshot().with_overlay().scene("chat").items == []
