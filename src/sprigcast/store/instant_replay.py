@@ -1128,7 +1128,7 @@ class InstantReplaySource(Source):
     choices = {"capture": _capture_choices, "corner": _corner_choices, "corner_at": CORNERS, "speed": SPEEDS,
                "intro": INTROS, "badge": BADGES, "quality": (("light", "Light (720p)"), ("sharp", "Sharp (1080p)")),
                "vertical": VERTICALS, "angle_2": _angle_choices, "angle_3": _angle_choices, "chat_who": CHAT_WHO}
-    labels = {"intro": "Comes In With", "badge": "Replay Bar",
+    labels = {"capture": "What It Replays", "intro": "Comes In With", "badge": "Replay Bar",
               "auto_save": "Save Every Replay", "vertical": "Vertical", "angle_2": "Second Angle", "angle_3": "Third Angle",
               "chat_on": "Chat Can Play It", "chat_command": "Chat Command", "chat_who": "Who", "cooldown": "Cooldown"}
     ranges = {"cooldown": (0, 600, 5, "s")}

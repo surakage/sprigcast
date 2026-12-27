@@ -105,6 +105,7 @@ class SlideShowSource(Source):
     ranges = {"seconds": (0.5, 60.0, 0.5, "s")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-22 "with this style") the step page
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    number_only = ("seconds",)
     steps = (("Quick Start", ("folder", "seconds", "shuffle")),)
     labels = {"folder": "Picture Folder", "seconds": "Each Picture For", "loop": "Start Over at the End"}
     sleeps = True

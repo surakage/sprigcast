@@ -310,7 +310,7 @@ class EmoteWallSource(Source):
                 "movement": "random",
                 "platform_twitch": True, "platform_youtube": True, "platform_kick": True, "platform_tiktok": True,
                 "plain_emoji": True}
-    ranges = {"per_message": (1, 30, 1, ""), "on_screen": (1, 200, 1, ""), "show_for": (2, 60, 1, "s"),
+    ranges = {"per_message": (1, 30, 1, ""), "on_screen": (1, 200, 1, "emotes"), "show_for": (2, 60, 1, "s"),
               "size": (20, 400, 5, "px"), "speed": (1, 30, 1, "")}
     choices = {"movement": MOVEMENTS}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes;
@@ -327,6 +327,7 @@ class EmoteWallSource(Source):
     labels = {"movement": "How They Move", "animate": "Move Them", "per_message": "Most From One Message",
               "on_screen": "Most On Screen", "show_for": "Each Stays For", "plain_emoji": "Plain Emoji Too"}
     # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start: the four places and how many at once
+    number_only = ("on_screen",)
     steps = (("Quick Start", ("platform_twitch", "platform_youtube", "platform_kick", "platform_tiktok", "on_screen")),)
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top

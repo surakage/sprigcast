@@ -758,7 +758,7 @@ class VideoRequestsSource(Source):
                 "volume": 60, "show_for": 8, "now_words": NOW_WORDS,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
-    ranges = {"max_minutes": (1, 600, 1, "min"), "per_viewer": (1, 50, 1, ""), "list_max": (1, 500, 1, ""),
+    ranges = {"max_minutes": (1, 600, 1, "min"), "per_viewer": (1, 50, 1, "videos"), "list_max": (1, 500, 1, ""),
               "volume": (0, 100, 5, "%"), "show_for": (0, 600, 1, "s")}
     cards = (("Requests", ("only_live", "max_minutes", "per_viewer", "list_max", "no_repeats", "refund_removed")),
              ("Chat", ("chat_requests", "chat_command", "mods_skip", "say_replies")),
@@ -770,6 +770,7 @@ class VideoRequestsSource(Source):
     shows_when = {"chat_command": ("chat_requests", (True,))}
     # (user 2026-12-22 "with this style") the step page
     # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
+    number_only = ("max_minutes", "per_viewer")
     steps = (("Quick Start", ("chat_command", "max_minutes", "per_viewer")),)
     long_text = ("now_words",)
     hints = {"show_for": "0 Keeps the Card Up While It Plays", "refund_removed": "Points Back When You Remove One",

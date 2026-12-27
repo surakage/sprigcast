@@ -118,3 +118,14 @@ def test_style_is_in_quick_start_and_follows_the_tiles(pop_up):
     assert "style" in dialog.rows
     dialog._use_look(look)
     assert dialog.values()["style"] == look["style"], name
+
+
+@pytest.mark.parametrize("stem,key", [("video_requests", "per_viewer"), ("emote_wall", "on_screen"),
+                                      ("slide_show", "seconds"), ("sponsors", "seconds"), ("text_to_speech", "speed"),
+                                      ("audio_visualizer", "bars")])
+def test_quick_start_numbers_are_boxes_in_their_range(pop_up, stem, key):
+    dialog = pop_up(stem)
+    least, most = dialog.ranges[key][:2]
+    box = dialog.fields[key]
+    assert (box.minimum(), box.maximum()) == (least, most) and type(dialog.values()[key]) is type(dialog.defaults[key])
+    assert not dialog.rows[key].findChildren(QSlider)

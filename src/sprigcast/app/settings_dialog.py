@@ -2614,7 +2614,7 @@ class SettingsDialog(CardDialog):
             return row
         if isinstance(default, int):
             box = QSpinBox()
-            box.setRange(*(getattr(self._cls, "limits", None) or {}).get(key, (-100000, 100000)))  # `limits`: a plugin's
+            box.setRange(-100000, 100000)
             box.setValue(int(value))
             _snug_number(box, str(box.value()))
             self.fields[key] = box

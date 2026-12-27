@@ -5,7 +5,7 @@
  ],
  "ad_break": [
   73,
-  "24324dc36fe27d8b46bd2bf53eea98a5f4111bfe9f625985ef9c0323853db7ea"
+  "74de415130f7d8e990963dfa42d0a54dd9e64b45deb32fd11ba518b29130d02b"
  ],
  "alerts": [
   79,
@@ -13,7 +13,7 @@
  ],
  "audio_visualizer": [
   72,
-  "55fd1042beea16e2eb53542af41db5dc3f138ef4ca3dfc6ca95bbb434f1e46bd"
+  "fe72a337800189b586958b5c2fb8d926d0afc54f0dad17b98cdc443b2633970d"
  ],
  "barrel_roll": [
   70,
@@ -21,7 +21,7 @@
  ],
  "break_guard": [
   74,
-  "c2511b656ee33ffa9963ad01097af992315b823415afe15319c15eae2d281a9d"
+  "4652cb858a29a18f3e551485e25a6043687a7c8c162e89ee46ebaf558a03c85b"
  ],
  "canopy_quiz": [
   75,
@@ -73,7 +73,7 @@
  ],
  "emote_wall": [
   72,
-  "838c26e8b0672c4d479d41f7290e0817ad59b12471cd9218984b751376267d75"
+  "9e256cde8dadcab47b94387fb6399bc143545985fad4a7fdfc4131a84547ca27"
  ],
  "ending_cards": [
   73,
@@ -113,7 +113,7 @@
  ],
  "instant_replay": [
   73,
-  "580e0d00bdbed7dd218aff07a59da4e5941fba8bfdad16f8758be5cd8b62abf1"
+  "efef9c48eb2f5ec5a1ddd07055353a463c0111a6a4f4ae66a71c04134e1b4a75"
  ],
  "letter_race": [
   74,
@@ -121,7 +121,7 @@
  ],
  "live_captions": [
   78,
-  "1a8f169366fad7a7f0c08f5bca7a6311f0ce0a31bae747a0a1942003f415b749"
+  "8d27d92f1907b872360965a3c9516f6e9e42bc3d668e6dd6b175708717fe7257"
  ],
  "live_count": [
   72,
@@ -185,7 +185,7 @@
  ],
  "slide_show": [
   72,
-  "7bcb2f438f36ee9f66323628df7fa53599e81d68d2b87d75205136b4e5eb5f60"
+  "9e2f92949d7de031ad4b02d60affd2b532cd0a52e7e4f8aea722f7097881d526"
  ],
  "snap": [
   72,
@@ -197,7 +197,7 @@
  ],
  "sponsors": [
   72,
-  "f8b67e523c7ef281cdefd976e327f1c80358d19284f2b81dc14bfd4e1076385f"
+  "61b68c0a713fb66a68efbbce802353fd35728c8547a9e5fcde9b2ccd9dcd220f"
  ],
  "stream_timer": [
   73,
@@ -205,7 +205,7 @@
  ],
  "text_to_speech": [
   73,
-  "ae66129ae63d3252f0454960f7f62af02c335635b06d98c56150e3af8cdce55f"
+  "7e65d936385aebf9f8dcc8e62217f9abffffe0dca91225966a62de76daffabe0"
  ],
  "ticker": [
   71,
@@ -221,7 +221,7 @@
  ],
  "video_requests": [
   74,
-  "1cf463c88f6193f41c6854791e640b39d89eb2d7f9748b8e5914e2f3e39e30a6"
+  "d7fba2a670220539926ad9f548dacadfa0b221407dc4a62d30866ae7249a52a5"
  ],
  "voice_changer": [
   1,

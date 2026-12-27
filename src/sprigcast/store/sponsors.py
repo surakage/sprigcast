@@ -108,6 +108,7 @@ class SponsorsSource(Source):
     ranges = {"seconds": (1.0, 60.0, 0.5, "s")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-22 "with this style") the step page
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    number_only = ("seconds",)
     steps = (("Quick Start", ("folder", "seconds", "transition")),)
     labels = {"folder": "Banner Folder", "seconds": "Each Banner For", "every_minutes": "Rest Between Rounds"}
     hints = {"every_minutes": "0 Keeps Them Going Round"}

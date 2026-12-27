@@ -816,6 +816,7 @@ class TextToSpeechSource(Source):
     # (user 2026-12-23 "Tabs for long pages only") a long page: its steps as tabs, these short names on the pill
     # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
     joined = {"chat_on": ("Read", (("chat_on", "Chat"), ("reward_on", "A Reward")))}  # both can be on
+    number_only = ("speed",)
     steps = (("Quick Start", ("chat_on", "engine", "voice", "speed")),
              ("Who and What", ("chat_who", "chat_mode", "chat_command", "say_name", "make_reward", "reward_id",
                                "reward", "alerts_on", "min_bits")),

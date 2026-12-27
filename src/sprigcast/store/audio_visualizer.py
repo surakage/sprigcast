@@ -434,6 +434,7 @@ class AudioVisualizerSource(Source):
     labels = {"color": "Bar Color", "peak_color": "Peak Color"}  # (Petal) side by side on one Colors card
     # (user 2026-12-22, Petal's 3-step plugin pages) Bramble's page frame reads these
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    number_only = ("bars",)
     steps = (("Quick Start", ("sound", "style", "bars")),
              ("Pick a Look", ("mirror", "color", "peak_color")))
     sleeps = True  # off air it stops listening and draws nothing

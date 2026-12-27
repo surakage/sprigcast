@@ -7,6 +7,7 @@ A plugin names them on its Source class; the setting keeps the same saved value 
   line_rows = {"messages": "Add a Message"}      one line each: a box and a bin per line, and an Add button
   joined = {"chat_on": ("Read", (("chat_on", "Chat"), ("reward_on", "A Reward")))}
                                                  on/offs side by side on one row, each its own setting
+  number_only = ("lead",)                        a setting with `ranges` as a number box and its unit, no slider
 
 The text ones have text(), setText() and textChanged, so the form reads them like a text box.
 """
@@ -15,7 +16,17 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSizePolicy,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
 
 from sprigcast.app import theme
 from sprigcast.core.lang import tr, tt
@@ -260,6 +271,31 @@ class LineRows(QWidget):
         return self._kept
 
 
+def number_row(dialog, key: str, default, value) -> QWidget:
+    """A number box inside the setting's own range, its unit beside it."""
+    from sprigcast.app.settings_dialog import _snug_number, _TidyNumber
+
+    least, most, step, unit = dialog.ranges[key]
+    if isinstance(default, float):
+        box = _TidyNumber()
+        box.setDecimals(2)
+    else:
+        box, least, most, step = QSpinBox(), int(least), int(most), int(step)
+    box.setRange(least, most)
+    box.setSingleStep(step)
+    try:
+        box.setValue(type(default)(value))
+    except (TypeError, ValueError):
+        box.setValue(default)
+    _snug_number(box, box.textFromValue(most))
+    dialog.fields[key] = box
+    if not unit.strip():
+        return box
+    words = QLabel(tr(unit.strip()))
+    words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+    return _line(box, words, spacing=8)
+
+
 def field_for(dialog, key: str, default, value, field_style: str) -> QWidget | None:
     """The plugin's own kind of control for this setting (its fields put on the form), or None for the usual one."""
     cls = dialog._cls
@@ -273,6 +309,8 @@ def field_for(dialog, key: str, default, value, field_style: str) -> QWidget | N
             dialog.fields[k] = pill
             pills.append(pill)
         return joined_row(pills)
+    if key in tuple(getattr(cls, "number_only", None) or ()) and key in dialog.ranges:
+        return number_row(dialog, key, default, value)
     if key in tuple(getattr(cls, "pick_pills", None) or ()):
         from sprigcast.app.leaf_pops import crisp_pill
         from sprigcast.app.media_dialog import Choice
@@ -291,4 +329,5 @@ def field_for(dialog, key: str, default, value, field_style: str) -> QWidget | N
 
 def joined_under(cls) -> set[str]:
     """The settings shown on another one's row (`joined`), which get no row of their own."""
-    return {k for lead, (_name, pairs) in dict(getattr(cls, "joined", None) or {}).items() for k, _w in pairs if k != lead}
+    joined = dict(getattr(cls, "joined", None) or {})
+    return {k for lead, (_name, pairs) in joined.items() for k, _words in pairs if k != lead}

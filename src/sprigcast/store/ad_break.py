@@ -328,7 +328,8 @@ class AdBreakSource(Source):
     steps = (("Quick Start", ("lead", "before_text", "during_text")),
              ("Pick a Look", ("last_color",)))
     units = {"lead": "s before"}
-    limits = {"lead": (15, 300)}  # (Petal's plugins11) a box to type in, no slider
+    ranges = {"lead": (15, 300, 15, "s before")}
+    number_only = ("lead",)  # (Petal's plugins11) a box to type in, no slider
     labels = {"lead": "Warn Me", "before_text": "Before Words", "during_text": "During Words"}
     sleeps = True
     keeps_picture = True

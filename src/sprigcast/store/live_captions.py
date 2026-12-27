@@ -862,7 +862,7 @@ class LiveCaptionsSource(Source):
         ("Closed Captions", ("player_cc", "save_srt")),
     )
     card_switches = {"On Screen": "on_screen"}
-    labels = {"words_to_know": "Words to Know"}
+    labels = {"listen_to": "Listen To", "words_to_know": "Words to Know"}
     # (user 2026-12-22, Petal's step pages) numbered steps
     # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
     steps = (("Quick Start", ("listen_to", "language")),
