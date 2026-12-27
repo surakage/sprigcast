@@ -35,8 +35,9 @@ THUMB = (112, 63)
 LOOK_DEPTH = 2  # the recordings folder and its day folders
 
 
-def newest_video(folder: Path) -> Path | None:
-    """The newest recording under folder (its day folders too, but not Screenshots or Clips)."""
+def newest_video(folder: Path, skip: tuple = ()) -> Path | None:
+    """The newest recording under folder (its day folders too, but not Screenshots or Clips); not those in skip."""
+    skip = {os.path.normcase(os.path.abspath(str(p))) for p in skip}
     best, best_time = None, 0.0
     stack = [(folder, 0)]
     while stack:
@@ -48,6 +49,8 @@ def newest_video(folder: Path) -> Path | None:
                         if depth + 1 < LOOK_DEPTH and entry.name not in ("Screenshots", "Clips"):
                             stack.append((Path(entry.path), depth + 1))
                     elif entry.name.lower().endswith(VIDEO_TYPES):
+                        if skip and os.path.normcase(os.path.abspath(entry.path)) in skip:
+                            continue  # (being written now)
                         when = entry.stat().st_mtime
                         if when > best_time:
                             best, best_time = Path(entry.path), when
@@ -276,9 +279,11 @@ def fill(window, menu: V1Menu) -> dict:
     def look():
         from sprigcast.app.trim_window import frame_at
 
-        path = Path(last) if last is not None and Path(last).exists() else newest_video(folder)
-        if path in writing:
-            path = None  # the one being written now is not done yet
+        path = Path(last) if last is not None and Path(last).exists() else None
+        if path is None or path in writing:
+            # (Dew, 0.7 build 5 PC: "No Recordings Yet" during the run's first recording, with older files there)
+            # the one being written now is not done yet: the newest finished one shows instead
+            path = newest_video(folder, tuple(writing))
         if path is None:
             signal.done.emit(None)
             return

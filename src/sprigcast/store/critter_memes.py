@@ -55,7 +55,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 78, "adds": "Source",
+PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 79, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, and !meme in Twitch, YouTube and Kick chat",
           "needs": ("The SprigCast Twitch extension, for viewers to make memes with pictures (optional)",
@@ -129,7 +129,8 @@ _TEMPLATES: list = []
 
 def templates() -> list[dict[str, str]]:
     """The free meme templates that ship with SprigCast (user 2026-12-23 "commercial free meme templates ... just the
-    image"): CC0 or public domain, each with its source (templates.json beside them, and Third-party notices)."""
+    image"): our own critters acting out meme ideas first ("critter versions but they have to look proper"), then CC0
+    or public domain pictures, each with its source (templates.json beside them, and Third-party notices)."""
     if not _TEMPLATES:
         try:
             rows = json.loads((TEMPLATES / "templates.json").read_text("utf-8")).get("templates") or []

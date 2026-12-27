@@ -320,6 +320,12 @@ class StoreRow(QFrame):
         and the note showed, and the grid kept the old height, so the name was drawn over the picture."""
         if self.width() > 0:
             self.setMinimumHeight(self.layout().totalHeightForWidth(self.width()))
+            # (Dew, 0.7 build 5 PC) after Add, the card grew but its row of the grid didn't move the cards under
+            # it at once, so its "Added" chip lay over the card below: the grid is laid out again now
+            grid = self.parentWidget().layout() if self.parentWidget() is not None else None
+            if grid is not None and self.isVisible():
+                grid.invalidate()
+                grid.activate()
 
     def matches(self, words: str, shelf: str) -> bool:
         """Shown for this search and category pick."""
@@ -921,7 +927,7 @@ class PluginStorePage(QWidget):
         row = self.rows[plugin.id]
         row.refresh()
         if error is None:
-            row.say("Added. Find it beside Sprigs: + → Plugins." if plugin.adds == "Source"
+            row.say("Added. Find it beside Sprigs: + › Plugins." if plugin.adds == "Source"
                     else "Added.")
         self.changed.emit()
 

@@ -369,6 +369,14 @@ class V1Menu(QMenu):
         room, box = screen.availableGeometry(), self.geometry()
         if box.right() > room.right():
             self.move(max(room.left(), room.right() - box.width() + 1), box.y())
+            box = self.geometry()
+        # (Dew, 0.7 build 5 PC: Sprigs + → Plugin Sprig ran off the top of the screen, its first row cut) and
+        # inside its top and bottom too, as on show
+        if box.height() > room.height():
+            self.setMaximumHeight(room.height())
+            box = self.geometry()
+        if box.top() < room.top() or box.bottom() > room.bottom():
+            self.move(box.x(), max(room.top(), min(box.y(), room.bottom() - box.height() + 1)))
 
     def paintEvent(self, event) -> None:  # noqa: N802
         under = QPainter(self)  # a solid card first: nothing behind a see-through menu shows through its words

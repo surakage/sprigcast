@@ -9622,7 +9622,12 @@ class MainWindow(QMainWindow):
         elif kind in ("window_capture", "game_capture") and (settings.get("title") or settings.get("process")):
             config.name = window_name(str(settings.get("title", "")), str(settings.get("process", "")))
         elif kind == "camera" and settings.get("name"):
-            config.name = short_name(str(settings["name"]), "Camera")
+            # (Dew, 0.7 build 5 PC) a Capture Card whose device name is all brand and model ("Elgato HD60 X")
+            # was named Camera, and so was its sound: it keeps the name of what it is
+            from sprigcast.sources.camera import is_capture_card
+
+            card = settings.get("only") == "card" or is_capture_card(str(settings["name"]))
+            config.name = short_name(str(settings["name"]), "Capture Card" if card else "Camera")
         elif kind in ("image", "media") and settings.get("path"):
             config.name = short_name(Path(str(settings["path"])).stem.replace("_", " "), label)
         elif kind == "browser" and not settings.get("phone"):  # a Phone Camera keeps its name
@@ -10993,22 +10998,35 @@ class MainWindow(QMainWindow):
                                tr("Remove {count} Leaves", count=len(names)), question) \
                     != QMessageBox.StandardButton.Yes:
                 return
+            had = self._capture_sounds()
             for i in picked:
                 removed = scene.items.pop(i)
                 self.collection.remove_source_if_unused(removed.source)
             self.source_list.clearSelection()
             self._changed()
             self._refresh_sources()
+            self._sounds_gone_with(had)
             return
         if ask:
             name = self.collection.source(scene.items[index].source).name
             if msgbox.question(self, tt("Remove Leaf"), tr("Remove {value}?", value=repr(name))) \
                     != QMessageBox.StandardButton.Yes:
                 return
+        had = self._capture_sounds()
         removed = scene.items.pop(index)
         self.collection.remove_source_if_unused(removed.source)
         self._changed()
         self._refresh_sources()
+        self._sounds_gone_with(had)
+
+    def _capture_sounds(self) -> set[str]:
+        return {s.id for s in self.collection.sources if (s.settings or {}).get("capture_of")}
+
+    def _sounds_gone_with(self, had: set[str]) -> None:
+        """(Dew, 0.7 build 5 PC) a removed capture took its own sound out of the garden, but the Sound panel kept
+        its strip ("Camera sound") until something else refreshed it: the sound strips follow at once."""
+        if had - self._capture_sounds():
+            self._refresh_audio()
 
     def _move_item(self, direction: int) -> None:
         """direction +1 moves the item up the list (drawn later, so on top)."""
@@ -15057,7 +15075,9 @@ class MainWindow(QMainWindow):
                 ok = any(state == ready.HEARD for _s, state in states)
                 quiet = [s.name for s, state in states if state == ready.QUIET] if ok else []
                 if quiet:
-                    ok_tip = f"{ok_tip}; {', '.join(quiet)} heard nothing in the last two minutes"
+                    # (Poppy) each half its own words, so both are translated; the chip's tr() leaves them as they are
+                    ok_tip = tr(ok_tip) + "; " + tr("{names} heard nothing in the last two minutes",
+                                                    names=", ".join(quiet))
             else:
                 sources = [s for s in self.collection.sources if s.kind == kind]
                 ok = any(now - heard.get(s.id, -1e9) < MIC_QUIET_S for s in sources)
@@ -15068,13 +15088,18 @@ class MainWindow(QMainWindow):
                     continue
                 if not ok and all(s.settings.get("muted") for s in sources):
                     # Muted by the streamer on purpose: said as it is, never a bump (user 2026-12-03, "A few bumps"
-                    # on a recording going fine).
-                    checks.append((label, None, "Your mic is muted" if kind == "audio_input" else
-                                   "Desktop sound is muted"))
+                    # on a recording going fine). (Dew, 0.7 build 5 PC) its name says so too, not "Mic Heard"
+                    checks.append(("Mic muted" if kind == "audio_input" else label,
+                                   None, "Your mic is muted" if kind == "audio_input" else "Desktop sound is muted"))
                     continue
                 # A quiet mic only matters on air, and only once it has been quiet a while: half a minute without
                 # talking made a clean recording read "A few bumps" (user 2026-12-03). Desktop sound is fine quiet.
                 on_air = kind == "audio_input" and (self.streaming is not None or self.recording is not None)
+                if kind == "audio_input" and not ok and not on_air:
+                    # (Dew, 0.7 build 5 PC: "Mic Heard" with a dot while nobody had spoken) it says what it is
+                    checks.append(("Mic quiet", None, "Your mic heard nothing in the last two minutes. That's fine"
+                                   " until you go live or record."))
+                    continue
                 checks.append((label, True if ok else False if on_air else None, ok_tip if ok else bad_tip))
         cameras = [s.id for s in self.collection.sources if s.kind == "camera"]
         if cameras:

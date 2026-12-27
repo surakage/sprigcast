@@ -61,13 +61,13 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 3, "adds": "Source",
+PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 4, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Chat Walkers' Starter Critters",
           "needs": ("Starter Critters (Chat Walkers), so viewers have a team",
                     "Chat Bot Points, for Win Points (optional)"),
           "about": "Viewers battle each other in chat, three critters a side, on a small battle screen.",
-          "new": "A Preview battle in the Plugins window, its critters in the sample picture, and answers in each viewer's own chat."}
+          "new": "battles.clear: the Stream Deck and other apps can end the battle on now and drop the ones waiting."}
 
 KIND = "critter_battles"
 CHAT_READERS.add(KIND)
@@ -847,5 +847,16 @@ def _get(api, data):
     return {"battle": on, "waiting": len(battles.line), "asked": len(battles.asked)}
 
 
+def _clear(api, data):
+    battles = team_battle.BATTLES
+    ended = battles.battle is not None
+    waiting = len(battles.line) + len(battles.asked)
+    battles.clear()
+    log.info("critter battles: cleared by an app")
+    return {"ended": ended, "dropped": waiting}
+
+
 register_action("battles.test", "A made-up Critter Battle now (even off air), to see how it looks.", {}, _test)
 register_action("battles.get", "The Critter Battle on now, and how many wait.", {}, _get)
+register_action("battles.clear", "End the Critter Battle on now and drop the ones waiting and the open challenges "
+                "(nobody wins; nothing is said in chat).", {}, _clear)

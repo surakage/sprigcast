@@ -117,6 +117,7 @@ FEATURES = (
     "build.quick",         # bloom.quickLayout, bloom.startFromCanvas, sprig.addToBlooms, sprig.copyForBloom, item.swap
     "chatbot.saps",        # chatbot.saps, chatbot.sap
     "chatbot.extras",      # chatbot.stats, chatbot.try, chatbot.raffle
+    "points",              # points.get, points.top, points.give, points.games, points.bigWins
     "chatbot.quotes",      # chatbot.quotes {search?, offset?, limit?, add?, number?, text?, game?, delete?}
     "sprouts",             # sprouts.list, sprouts.run, sprouts.stop; event sprouts.changed
     "chatbot.unfollows",   # chatbot.unfollows {track?, checkNow?, forget?}; event chatbot.unfollows.changed (Twitch)
@@ -2592,6 +2593,95 @@ class NativeApi:
         out = chat_quotes.listing(_get(data, "search", str, True, ""), _get(data, "offset", int, True, 0),
                                   _get(data, "limit", int, True, 50))
         return {**out, "changed": changed}
+
+    # Chat Bot Points and its games (Tools → Chat Bot → Points / Games) ------------------------------------------
+    @staticmethod
+    def _viewer_row(key: str, row: dict[str, Any]) -> dict[str, Any]:
+        return {"user": row.get("name", ""), "platform": key.split(":", 1)[0]}
+
+    def _points_viewer(self, data) -> tuple[str, dict[str, Any]]:
+        from sprigcast import chat_bot
+
+        platform = _get(data, "platform", str).strip().lower()
+        if platform not in chat_bot.POINT_PLACES:
+            raise _bad(f"platform must be one of {', '.join(chat_bot.POINT_PLACES)}.", field="platform")
+        user = _get(data, "user", str).strip()
+        key = chat_bot._find_viewer(platform, user)
+        if not key:
+            raise _missing(f"No points yet for {user!r} on {platform}.", "user", user)
+        return key, chat_bot._ledger()["viewers"][key]
+
+    @action("points.get", "One viewer's Chat Bot Points: what they have, earned this month and all time, and their "
+            "place on this month's board.", platform="twitch, youtube, kick or tiktok", user="their name")
+    def points_get(self, data):
+        from sprigcast import chat_bot
+
+        key, row = self._points_viewer(data)
+        return {**self._viewer_row(key, row), "points": int(row.get("points", 0)), "month": int(row.get("month", 0)),
+                "earned": int(row.get("earned", 0)), "rank": chat_bot.rank_of(key)}
+
+    @action("points.top", "The points board, as !top: earned this month (default), all time, or what viewers have "
+            "to spend now.", period="?month (default), all or points", count="?1 to 50 (10)")
+    def points_top(self, data):
+        from sprigcast import chat_bot
+
+        period = _get(data, "period", str, True, "month")
+        if period not in ("month", "all", "points"):
+            raise _bad("period must be month, all or points.", field="period")
+        count = _get(data, "count", int, True, 10)
+        if not 1 <= count <= 50:
+            raise _bad("count must be 1 to 50.", field="count")
+        rows = chat_bot.leaders(period, count)
+        return {"period": period, "top": [{"user": r["name"], "platform": r["key"].split(":", 1)[0],
+                                           "score": int(r["score"]), "points": int(r["points"])} for r in rows]}
+
+    @action("points.give", "Give a viewer points, or take some with a negative amount, as a moderator's "
+            "!givepoints. Answers their new balance.", platform="twitch, youtube, kick or tiktok", user="their name",
+            amount="-1000000 to 1000000")
+    def points_give(self, data):
+        from sprigcast import chat_bot
+
+        key, row = self._points_viewer(data)
+        amount = _get(data, "amount", int)
+        if not amount or abs(amount) > 1_000_000:
+            raise _bad("amount must be -1000000 to 1000000, not 0.", field="amount")
+        left = chat_bot.add_points(key, amount, why="the Control API")
+        chat_bot.save_points()
+        return {**self._viewer_row(key, row), "points": int(left)}
+
+    @action("points.games", "Turn the points games on or off (no on: toggle): all of them, or one game. Answers "
+            "whether the games are on and each game's own on.",
+            game="?roulette, slots, coinflip, duel or pot (none: every game)", on="?true or false")
+    def points_games(self, data):
+        from sprigcast import chat_bot, chat_games
+
+        game = _get(data, "game", str, optional=True)
+        if game is not None and game not in chat_games.GAMES[:-1]:
+            raise _bad("game must be roulette, slots, coinflip, duel or pot.", field="game")
+        on = _get(data, "on", bool, optional=True)
+        bot = chat_bot.load()
+        games = bot["games"]
+        if game is None:
+            games["enabled"] = (not games["enabled"]) if on is None else on
+        else:
+            games["on"][game] = (not games["on"][game]) if on is None else on
+        bot = chat_bot.save(bot)
+        games = bot["games"]
+        return {"on": bool(games["enabled"]), "games": {g: bool(games["on"][g]) for g in chat_games.GAMES[:-1]}}
+
+    @action("points.bigWins", "The points games' board, as !bigwins: this month's biggest single wins and the "
+            "longest win streak.", count="?1 to 10 (10)")
+    def points_big_wins(self, data):
+        from sprigcast import chat_bot
+
+        count = _get(data, "count", int, True, 10)
+        if not 1 <= count <= 10:
+            raise _bad("count must be 1 to 10.", field="count")
+        board = chat_bot.games_board("", count)
+        return {"wins": [{"user": w["name"], "platform": w["key"].split(":", 1)[0], "best": w["best"]}
+                         for w in board["wins"]],
+                "streak": None if board["streak"] is None else {"user": board["streak"]["name"],
+                                                                "best": board["streak"]["best"]}}
 
     @action("chatbot.stats", "Command Stats for this stream (or the last one, until you go live again): commands "
             "{name: {used, top}}, timers {id: times sent}, never (turned-on commands nobody used) and last (the "
