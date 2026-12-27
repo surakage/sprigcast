@@ -10,7 +10,7 @@ import pytest
 
 from sprigcast import word_bloom as wb
 
-SETTINGS = {"level_s": 180, "find_wait_s": 5, "auto_restart": True, "next_s": 12, "stars_skip": True, "idle_pause": False, "pass_bonus": 0,
+SETTINGS = {"trick_petal": False, "level_s": 180, "find_wait_s": 5, "auto_restart": True, "next_s": 12, "stars_skip": True, "idle_pause": False, "pass_bonus": 0,
             "when_failed": "again"}
 
 
@@ -1378,7 +1378,7 @@ def test_its_settings_follow_the_shared_pop_up(plugin):
     cls = plugin.WordBloomSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
     assert list(steps) == ["Quick Start", "The Game", "Leaves and Hints", "Sounds", "Leaderboard", "Pick a Look", "More"]
-    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "command"]
+    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "command", "difficulty"]
     assert steps["Leaderboard"] == ["monthly_reset"]  # under the board: only what resets it
     assert steps["More"] == ["new_viewer_tip", "say_levels", "level_words", "done_words", "say_finds", "say_milestones",
                              "global_board", "say_winner", "winner_words"]
@@ -1401,3 +1401,78 @@ def test_the_game_step_is_two_panels_and_no_row_has_a_grey_line(plugin):
     game = dict(cls.steps)["The Game"]
     assert cls.step_bars == {"play_twitch": "Chat Plays", "level_s": "Levels", "daily_bloom": "Extras"} and game[0] == "level_s"
     assert game.index("daily_bloom") == game.index("idle_s") + 1
+
+
+def test_a_trick_petal_is_in_no_word_and_never_counts():
+    import random
+    from sprigcast import word_bloom as wb
+
+    rng = random.Random(7)
+    assert wb.make_level(3, rng, trick=True).trick == -1  # the first levels have none
+    level = wb.make_level(6, rng, trick=True)
+    extra = level.letters[level.trick]
+    assert extra not in level.root and sorted(level.real_letters()) == sorted(level.root)
+    assert level.trick not in level.hiddens and all(extra not in w for w in level.rows)
+    level.shuffle(rng)
+    assert level.letters[level.trick] == extra and sorted(level.real_letters()) == sorted(level.root)
+    back = wb.Level.from_kept(level.kept(0.0), 0.0)
+    assert back is not None and back.trick == level.trick and back.letters == level.letters
+    game = wb.Game(rng)
+    game.level, game.state = level, "playing"
+    _easy, every = wb.words()
+    with_it = [w for w in wb._inside(level.root + extra, wb.accepted(), len(level.root)) if extra in w]
+    for word in with_it[:3]:  # a real word that needs the trick petal: never a find, never a bonus word
+        assert game.guess(word, "twitch:1", "Fern", "twitch", 1.0, {}) is None
+    assert not level.bonus
+    result = game.end_level(5.0, {})
+    assert result["letters"] and sorted(result["letters"]) == sorted(level.root) and result["trick"] == extra
+
+
+def test_difficulty_sets_the_clock_the_goal_and_the_hidden_petals_together():
+    import random
+    from sprigcast import word_bloom as wb
+
+    def started(pick):
+        game = wb.Game(random.Random(3))
+        return game.start(100.0, {"difficulty": pick, "level_s": 200, "trick_petal": False}, number=2)
+
+    relaxed, normal, hard = started("relaxed"), started("normal"), started("hard")
+    assert (relaxed.ends - 100.0, normal.ends - 100.0, hard.ends - 100.0) == (250, 200, 160)
+    assert (len(relaxed.hiddens), len(normal.hiddens), len(hard.hiddens)) == (0, 1, 2)
+    assert relaxed.goal_share < normal.goal_share < hard.goal_share
+    assert wb.Level.from_kept(hard.kept(100.0), 100.0).goal() == hard.goal()
+    daily = wb.Game(random.Random(3)).start(100.0, {"difficulty": "hard", "level_s": 200}, number=2, daily="2026-12-27")
+    assert daily.trick == -1 and daily.goal_share == wb.GOAL_SHARE and daily.ends - 100.0 == 200  # same for everyone
+
+
+def test_levels_passed_in_a_row_give_every_finder_more_and_a_miss_starts_over():
+    import random
+    from sprigcast import word_bloom as wb
+
+    game = wb.Game(random.Random(5))
+    settings = {"level_s": 0, "pass_bonus": 0, "trick_petal": False, "when_failed": "again"}
+    gains = []
+    for _n in range(3):
+        level = game.start(0.0, settings)
+        for word in level.rows:
+            game.guess(word, "twitch:1", "Fern", "twitch", 1.0, settings)
+        before = level.scores["twitch:1"]["leaves"]
+        result = game.end_level(2.0, settings)
+        gains.append((result["run"], level.scores["twitch:1"]["leaves"] - before - level.scores["twitch:1"].get("boss", 0)))
+    assert gains == [(1, 0), (2, 1), (3, 2)]
+    game.start(0.0, settings)
+    assert game.end_level(2.0, settings)["run"] == 0 and game.run == 0  # nothing found: the streak is over
+    level = game.start(0.0, {**settings, "level_run": False})
+    game.guess(level.root, "twitch:1", "Fern", "twitch", 1.0, settings)
+    assert "run" not in level.scores["twitch:1"]
+
+
+def test_rare_letters_give_two_leaves_more_each_when_on():
+    from sprigcast import word_bloom as wb
+
+    level = wb.Level(1, "quizes", list("quizes"), ["quiz", "sue"], [])
+    plain = level.worth("quiz")
+    level.letter_bonus = True
+    assert level.worth("quiz") == plain + 4 and level.worth("sue") == wb.points("sue", "quizes")
+    level.golden = "quiz"
+    assert level.worth("quiz") == (plain + 4) * wb.GOLDEN_TIMES

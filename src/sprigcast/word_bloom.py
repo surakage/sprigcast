@@ -56,6 +56,36 @@ IDLE_S_DEFAULT = 120  # no guess for this long: a timed level's clock waits unti
 WORD_MARKS = (25, 50, 100, 250, 500, 1000, 2500, 5000, 10000)  # words found ever: each is said once
 BEST_WORTH_SAYING = 10  # a new best round is said from this many Leaves
 LATE_SHARE = 0.75  # the second hidden petal opens this far in (time, or words found)
+TRICK_FROM = 4  # the first level with a trick petal: a letter on the bloom that is in none of its words
+LETTER_LEAVES = {"j": 2, "q": 2, "x": 2, "z": 2}  # Leaves more for each of these in a word (Rare Letters Give More)
+RUN_MOST = 5  # a level streak's bonus stops growing here: Leaves for every finder, one more per level in a row
+# Difficulty: one pick sets the clock (times Level Time), the share of the board's Leaves that passes the level,
+# and how many petals start hidden (None: one, and two on blooms of 7 and 8)
+DIFFICULTY = {"relaxed": (1.25, 0.5, 0), "normal": (1.0, GOAL_SHARE, None), "hard": (0.8, 0.7, 2)}
+
+
+def difficulty(settings: dict) -> tuple[float, float, "int | None"]:
+    return DIFFICULTY.get(str(settings.get("difficulty") or "normal"), DIFFICULTY["normal"])
+
+
+def trick_letter(root: str, every: frozenset[str], rng: random.Random) -> str:
+    """A letter for the trick petal: not in the bloom word, and one that makes few real words with its letters
+    (so a viewer is rarely turned away for a real word they can see)."""
+    letters, has, most = set(root), Counter(root), len(root) + 1
+    made = {c: 0 for c in "abcdefghijklmnopqrstuvwxyz" if c not in letters}
+    for word in every:  # one walk of the list (this runs on the window's thread as a level starts)
+        if len(word) > most:
+            continue
+        extra = set(word) - letters
+        if len(extra) == 1 and not Counter(word) - has - Counter(extra):
+            made[next(iter(extra))] += 1
+    if not made:
+        return ""
+    # not always the giveaways: an everyday letter is picked when it makes about as few words as the rarest do
+    plain = {c: n for c, n in made.items() if c not in LETTER_LEAVES}
+    pool = plain or made
+    fewest = min(pool.values())
+    return rng.choice(sorted(c for c, n in pool.items() if n <= fewest + 2))
 
 # Words that never come up as a row, a bloom word or a bonus word, and so are never asked of chat: the ones a
 # platform's own filters (or a channel's Auto Mod) would delete or strike a viewer for typing.
@@ -217,7 +247,8 @@ def make_daily(number: int, day: str, blocked: set[str] = frozenset()) -> "Level
 
 
 def make_level(number: int, rng: random.Random | None = None, blocked: set[str] = frozenset(),
-               tries: int = 60, deck: dict | None = None, boss: bool = False) -> "Level | None":
+               tries: int = 60, deck: dict | None = None, boss: bool = False, buds: int | None = None,
+               trick: bool = False) -> "Level | None":
     """A new level: a familiar word of the level's size (its letters shuffled) with enough words inside it. A boss
     level has a petal more and the fullest board of a few words dealt."""
     rng = rng or random.Random()
@@ -239,11 +270,17 @@ def make_level(number: int, rng: random.Random | None = None, blocked: set[str] 
         rng.shuffle(letters)
         if "".join(letters) != root or len(set(letters)) == 1:
             break
-    if len(letters) >= TWO_BUDS_FROM:
-        hidden = rng.sample(range(len(letters)), 2)
-    else:
-        hidden = [rng.randrange(len(letters))]
+    if buds is None:
+        buds = 2 if len(letters) >= TWO_BUDS_FROM else 1
+    hidden = rng.sample(range(len(letters)), max(0, min(buds, len(letters) - 3)))
     level = Level(number, root, letters, rows, hidden)
+    if trick and number >= TRICK_FROM and len(letters) < MAX_LETTERS:
+        extra = trick_letter(root, every, rng)
+        if extra:  # the trick petal takes a place among the others (the hidden ones keep theirs)
+            at = rng.randrange(len(letters) + 1)
+            level.letters.insert(at, extra)
+            level.hiddens = [i + (i >= at) for i in level.hiddens]
+            level.trick = at
     level.boss = boss
     level.blocked = frozenset(blocked)
     return level
@@ -261,6 +298,9 @@ class Level:
         self.golden = ""  # the row that gives triple ("" for none)
         self.boss = False
         self.daily = ""  # the Daily Bloom's day ("" for a normal level)
+        self.trick = -1  # the trick petal (index in letters): its letter is in no word. -1 for none
+        self.goal_share = GOAL_SHARE  # the share of the board's Leaves that passes the level (Difficulty)
+        self.letter_bonus = False  # Rare Letters Give More
         self.blocked: frozenset[str] = frozenset()
         self.bonus: dict[str, str] = {}  # bonus words found (real words with no row) -> who
         self.more_time = 0  # times the clock ran out short of the goal and started again on this same board
@@ -276,6 +316,7 @@ class Level:
                 "hiddens": list(self.hiddens), "golden": self.golden, "boss": self.boss, "daily": self.daily,
                 "found": {w: {**row, "at": -99.0} for w, row in self.found.items()}, "bonus": dict(self.bonus),
                 "scores": {k: dict(row) for k, row in self.scores.items()}, "more_time": self.more_time,
+                "trick": self.trick, "goal_share": self.goal_share, "letter_bonus": self.letter_bonus,
                 "played": max(0.0, now - self.started),
                 "left": None if self.ends is None else max(0.0, self.ends - now)}
 
@@ -284,12 +325,18 @@ class Level:
         """A kept level back, or None when it can't be played now (damaged, or a word of it is blocked since)."""
         try:
             root, letters, rows = str(data["root"]), [str(c) for c in data["letters"]], [str(w) for w in data["rows"]]
-            if sorted(letters) != sorted(root) or root not in rows or any(w in blocked for w in rows):
+            trick = int(data.get("trick", -1))
+            real = [c for i, c in enumerate(letters) if i != trick]
+            if sorted(real) != sorted(root) or root not in rows or any(w in blocked for w in rows):
                 return None
             level = cls(int(data["number"]), root, letters, rows, [int(i) for i in data.get("hiddens") or []])
             level.golden = str(data.get("golden") or "") if data.get("golden") in rows else ""
             level.boss, level.blocked = bool(data.get("boss")), frozenset(blocked)
             level.daily = str(data.get("daily") or "")
+            level.trick = trick if 0 <= trick < len(letters) else -1
+            level.hiddens = [i for i in level.hiddens if i != level.trick]
+            level.goal_share = min(0.9, max(0.3, float(data.get("goal_share") or GOAL_SHARE)))
+            level.letter_bonus = bool(data.get("letter_bonus"))
             level.found = {w: dict(row) for w, row in (data.get("found") or {}).items() if w in rows}
             level.bonus = {str(w): str(n) for w, n in (data.get("bonus") or {}).items()}
             level.scores = {str(k): dict(row) for k, row in (data.get("scores") or {}).items()}
@@ -372,7 +419,8 @@ class Level:
 
     def worth(self, word: str) -> int:
         """A row's Leaves on this level (the golden word gives triple), before any last-seconds double."""
-        return self.leaves_of(word, self.root) * (GOLDEN_TIMES if word == self.golden else 1)
+        letters = sum(LETTER_LEAVES.get(c, 0) for c in word) if self.letter_bonus else 0
+        return (self.leaves_of(word, self.root) + letters) * (GOLDEN_TIMES if word == self.golden else 1)
 
     def pick_golden(self, rng: random.Random) -> str:
         """One row, not the bloom word, turns golden."""
@@ -388,7 +436,7 @@ class Level:
         return sum(self.worth(w) for w in self.rows)
 
     def goal(self) -> int:
-        return max(1, round(self.total() * GOAL_SHARE))
+        return max(1, round(self.total() * self.goal_share))
 
     def earned(self) -> int:
         return sum(row["leaves"] for row in self.found.values())  # a shared find counts once toward the goal
@@ -397,7 +445,7 @@ class Level:
         earned, total = self.earned(), self.total()
         if len(self.found) == len(self.rows):
             return 3
-        if earned >= total * TWO_STARS:
+        if earned >= total * max(TWO_STARS, self.goal_share + 0.1):
             return 2
         return 1 if earned >= self.goal() else 0
 
@@ -418,6 +466,12 @@ class Level:
         rng.shuffle(order)  # order[new place] = old place
         self.letters = [self.letters[i] for i in order]
         self.hiddens = [order.index(i) for i in self.hiddens]
+        if self.trick >= 0:
+            self.trick = order.index(self.trick)
+
+    def real_letters(self) -> list[str]:
+        """The bloom word's own letters as they lie (without the trick petal)."""
+        return [c for i, c in enumerate(self.letters) if i != self.trick]
 
     def halfway(self, now: float) -> bool:
         return self.far_in(now, 0.5)
@@ -435,7 +489,7 @@ class Level:
 
     @property
     def two_buds(self) -> bool:
-        return len(self.letters) >= TWO_BUDS_FROM
+        return len(self.root) >= TWO_BUDS_FROM
 
     def ranked(self) -> list[dict]:
         return sorted(self.scores.values(), key=lambda r: (-r["leaves"], r["first"]))
@@ -506,6 +560,7 @@ class Game:
         self.ended_at = -99.0  # when the last level ended (the result's moment)
         self.active_at = 0.0  # the last guess (or the level's start)
         self.idle = False  # chat is quiet: the clock waits
+        self.run = 0  # levels passed in a row (Level Streak Bonus)
         self._ticked = 0.0
 
     def wait(self, now: float) -> None:
@@ -540,12 +595,19 @@ class Game:
             self.number = max(1, int(number))
         level = make_daily(self.number, daily, blocked) if daily else None
         boss = level is None and bool(settings.get("boss_levels", True)) and is_boss(self.number)
-        if level is None:
-            level = make_level(self.number, self.rng, blocked, deck=self.deck, boss=boss)
+        times, share, buds = difficulty(settings)
+        if level is None:  # (the Daily Bloom is the same for every stream: no trick petal, the usual difficulty)
+            level = make_level(self.number, self.rng, blocked, deck=self.deck, boss=boss, buds=buds,
+                               trick=bool(settings.get("trick_petal", True)))
+            if level is not None:
+                level.goal_share = share
+                level.letter_bonus = bool(settings.get("letter_bonus", True))
+        else:
+            times = 1.0
         if level is None:
             return None
         level.started = now
-        seconds = int(settings.get("level_s", LEVEL_S_DEFAULT) or 0)
+        seconds = int(int(settings.get("level_s", LEVEL_S_DEFAULT) or 0) * times)
         if boss:
             seconds = int(seconds * BOSS_TIME)
         level.ends = now + seconds if seconds > 0 else None
@@ -663,9 +725,9 @@ class Game:
         one letter off shakes the flower; anything else is nothing."""
         level = self.level
         every = accepted()
-        if word not in every or word in level.blocked or len(word) > len(level.letters):
+        if word not in every or word in level.blocked or len(word) > len(level.root):
             return None
-        short = sum((Counter(word) - Counter(level.letters)).values())
+        short = sum((Counter(word) - Counter(level.root)).values())  # (a word with the trick petal's letter: a miss)
         if short == 1:
             if now - self.wobble_at >= WOBBLE_EVERY_S:
                 self.wobble_at = now
@@ -705,18 +767,26 @@ class Game:
             for row in level.scores.values():
                 row["boss"] = row["leaves"] * (BOSS_TIMES - 1)
                 row["leaves"] *= BOSS_TIMES
+        if level and not daily:  # levels passed in a row: a little more for every finder, growing to RUN_MOST
+            self.run = self.run + 1 if stars > 0 else 0
+        run_bonus = min(self.run - 1, RUN_MOST) if level and not daily and settings.get("level_run", True) else 0
+        if run_bonus > 0:
+            for row in level.scores.values():
+                row["run"] = run_bonus
+                row["leaves"] += run_bonus
         top = level.ranked()[:ROUND_ROWS] if level else []
         self.ended_at = now
         self.cue("pass" if stars else "fail")
         self.result = {"number": level.number if level else self.number, "stars": stars, "passed": stars > 0,
                        "found": len(level.found) if level else 0, "rows": len(level.rows) if level else 0,
                        "top": top, "root": level.root if level else "",
-                       "letters": "".join(level.letters) if level else "", "scores": list(level.scores.values()) if level else [],
+                       "letters": "".join(level.real_letters()) if level else "", "scores": list(level.scores.values()) if level else [],
                        "boss": bool(level and level.boss), "doubled": doubled,
                        "bonus": len(level.bonus) if level else 0, "over": over, "ended": ended, "pass_bonus": bonus,
-                       "daily": daily}
+                       "daily": daily, "run": self.run if level and not daily else 0, "run_bonus": max(0, run_bonus),
+                       "trick": level.letters[level.trick] if level and level.trick >= 0 else ""}
         if over:
-            self.number = 1  # a new game starts from the beginning
+            self.number, self.run = 1, 0  # a new game starts from the beginning
         elif daily:
             pass  # the level after the Daily Bloom is the one that was due
         elif stars > 0:
