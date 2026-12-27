@@ -1186,6 +1186,33 @@ def _even_rows(page: QWidget) -> None:
         r.setFixedHeight(tall)
 
 
+def _even_typed(page: QWidget) -> None:
+    """(user 2026-12-27, typed numbers) per card, the typed number boxes one width and their units ("points",
+    "Bits") one width, so the boxes stand in one straight line."""
+    groups: dict[int, list] = {}
+    for words in page.findChildren(QLabel, "typedUnit"):
+        up = words.parentWidget()
+        while up is not None and not up.property("panelCard"):
+            up = up.parentWidget()
+        groups.setdefault(id(up), []).append(words)
+    for labels in groups.values():
+        pairs = []
+        for words in labels:
+            line = words.parentWidget().layout()
+            box = line.itemAt(0).widget() if line is not None and line.count() else None
+            if box is not None:
+                pairs.append((box, words))
+        if len(pairs) < 2:
+            continue
+        for _box, words in pairs:
+            words.ensurePolished()
+        unit_w = max(w.fontMetrics().horizontalAdvance(w.text()) for _b, w in pairs) + 4
+        box_w = max(max(b.width(), b.sizeHint().width()) for b, _w in pairs)
+        for box, words in pairs:
+            words.setFixedWidth(unit_w)
+            box.setFixedWidth(box_w)
+
+
 def _even_units(page: QWidget) -> None:
     """(Petal 12-27) the units after the slider boxes ("s", "leaves", "%") in one column as wide as the widest, so
     every number box stands in one straight line."""
@@ -1199,6 +1226,7 @@ def _even_units(page: QWidget) -> None:
         last = line.itemAt(line.count() - 1).widget()
         if isinstance(last, QLabel):
             units.append(last)
+    _even_typed(page)
     groups: dict[int, list] = {}  # (user 12-27 "aligned properly") per card: "leaves" on another step doesn't
     for u in units:  # push this card's boxes in from the switches' and picks' right edge
         up = u.parentWidget()
@@ -1554,6 +1582,7 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         line.setSpacing(8)
         line.addWidget(widget)
         words = QLabel(tr(unit))  # (as a slider's unit: "points", "s", in the same ink)
+        words.setObjectName("typedUnit")  # (_even_units: a card's typed boxes and units in one column)
         shown_css = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 700; background: transparent;"
         words.setStyleSheet(shown_css)
         line.addWidget(words)
