@@ -21,7 +21,7 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import settings_parts, theme
 from sprigcast.app.card import section
@@ -111,8 +111,32 @@ BOARD_MOST = 10  # viewers a leaderboard shows
 STAR = "\u2605"  # the leader's gold star (Petal pc-08 plugins9)
 
 
-def _board_label(text: str, colour: str, weight: int = 600) -> QLabel:
-    label = QLabel(text)
+class _NameCell(QLabel):
+    """A viewer's name on the board: ends in "…" when the row hasn't room, the whole name in its tooltip (Violet:
+    a 25-letter leader was cut hard at the star at 1033 px)."""
+
+    def __init__(self, text: str):
+        super().__init__(text)
+        self._full = text
+        self.setToolTip(text)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+
+    def minimumSizeHint(self):  # noqa: N802 (it may shrink to a few letters and "…")
+        hint = super().minimumSizeHint()
+        hint.setWidth(40)
+        return hint
+
+    def sizeHint(self):  # noqa: N802 (its words' width, so a short name doesn't stretch)
+        hint = super().sizeHint()
+        hint.setWidth(self.fontMetrics().horizontalAdvance(self._full) + 2)
+        return hint
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight, event.size().width()))
+
+
+def _board_label(text: str, colour: str, weight: int = 600, name: bool = False) -> QLabel:
+    label = _NameCell(text) if name else QLabel(text)
     label.setStyleSheet(f"color: {colour}; font-weight: {weight}; background: transparent;")
     return label
 
@@ -160,11 +184,11 @@ def _board_table(head: list[str] | None, rows: list[list[str]], star: bool) -> Q
                 inner = QHBoxLayout(cell)
                 inner.setContentsMargins(0, 9, 0, 9)
                 inner.setSpacing(6)
-                inner.addWidget(_board_label(words, colour, weight))
+                inner.addWidget(_board_label(words, colour, weight, name=True))
                 inner.addWidget(_board_label(STAR, theme.WARN, 800))
                 inner.addStretch(1)
             else:
-                cell = _board_label(words, colour, weight)
+                cell = _board_label(words, colour, weight, name=col == 1)
                 cell.setContentsMargins(0, 9, 0, 9)
             grid.addWidget(cell, r, col, Qt.AlignmentFlag.AlignRight if col > 1 else Qt.AlignmentFlag.AlignLeft)
         r += 1
