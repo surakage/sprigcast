@@ -334,6 +334,9 @@ class _Tile(QAbstractButton):
             painter.save()
             painter.setClipPath(shape)
             painter.fillRect(QRectF(0, 0, 7, self.height()), QColor(self.colour))
+            line = QColor(theme.TEXT_BRIGHT)  # (Petal) a thin edge, or a dark strip is lost on the dark theme
+            line.setAlpha(70)
+            painter.fillRect(QRectF(7, 0, 1, self.height()), line)
             painter.restore()
         lit = self.picked or self.hasFocus() or self.underMouse()
         painter.setPen(QPen(QColor(theme.ACCENT if lit else theme.EDGE_STRONG), wide))
@@ -489,6 +492,7 @@ class Step:
         self.away |= {k for lead, (_n, _b, keys) in self.opens.items() for k in keys if k != lead}
         self.away |= {k for lead, cards in self.pages.items() for card in cards for k in card[2] if k != lead}
         self.away |= {second for second, _word in self.pairs.values()}
+        self.inners: list[QVBoxLayout] = []
         self.to_make: list[tuple[str, str, tuple]] = []  # (panel's name, the page's name, its settings, its opener)
 
     def start(self, inner: QVBoxLayout) -> None:
@@ -499,6 +503,8 @@ class Step:
     def put(self, key: str, inner: QVBoxLayout, panel: str) -> bool:
         """True when the setting is drawn here (or on a page of its own), not as a plain row."""
         home = inner.parentWidget()
+        if inner not in self.inners:
+            self.inners.append(inner)
         if home is not None:
             self.dialog.__dict__.setdefault("card_panels", {}).setdefault(home, []).append(key)
         dialog, made = self.dialog, self.made
@@ -724,8 +730,17 @@ class Step:
                 signal.connect(say)
         self.dialog.__dict__.setdefault("card_syncs", []).append(say)
 
+    def _even(self) -> None:
+        """(Petal) the same 12 px over and under a group of cards: its panel's own edge is part of it at the ends."""
+        for inner in self.inners:
+            for i in range(inner.count()):
+                part = inner.itemAt(i).widget()
+                if isinstance(part, (Grid, Tiles)):
+                    part.layout().setContentsMargins(0, 5 if i == 0 else 12, 0, 5 if i == inner.count() - 1 else 12)
+
     def finish(self, column: QVBoxLayout) -> None:
         """The pages the step's buttons and cards open, made once its own panels are."""
+        self._even()
         if not self.to_make:
             return
         from sprigcast.app.plugin_steps import _next_panel
