@@ -815,6 +815,11 @@ def uses_ignore_list(cls) -> bool:
     return has_chat_bot()
 
 
+def camera_leaves(collection) -> list:
+    """The garden's camera leaves (webcams, capture cards, phone cameras are camera kind too), in garden order."""
+    return [c for c in getattr(collection, "sources", None) or [] if getattr(c, "kind", "") == "camera"]
+
+
 def _store_plugin(cls) -> bool:
     """A Plugin store plugin: from SprigCast's own store folder, or the copy installed in the plugins folder (loaded
     as sprigcast_plugin_<its store id>, plugins.load_plugin_file)."""
@@ -949,6 +954,7 @@ class SettingsDialog(CardDialog):
         self.labels: dict[str, str] = dict(getattr(cls, "labels", None) or {})  # a plugin's own names (in a card)
         # `long_text`: a plugin's words that run long (a chat message): the same 3-line box as Text, never cut off
         self.long_text: tuple = tuple(getattr(cls, "long_text", None) or ())
+        self.camera_keys = set(getattr(cls, "camera_keys", None) or ())  # a garden camera leaf, saved by its id
         self.bloom_keys = set(getattr(cls, "bloom_keys", None) or ())  # bloom names: picked from the garden's
         self.secret_fields: dict[str, QLineEdit] = {}
         secrets_after = getattr(cls, "secrets_after", None)  # the field the secrets follow (else at the end)
@@ -2429,6 +2435,18 @@ class SettingsDialog(CardDialog):
         return rows
 
     def _field(self, key: str, default: Any, value: Any) -> QWidget:
+        if key in self.camera_keys and isinstance(default, str):  # (Marigold 12-27, Critter Faces as a tool) a camera
+            box = combo()  # leaf of the garden by name; its id is what's kept
+            box.addItem(tt(str(getattr(self._cls, "camera_blank", "") or "No Camera")), "")  # (Marigold: "Any Camera")
+            for leaf in camera_leaves(self.collection):
+                box.addItem(leaf.name, leaf.id)
+            index = box.findData(str(value or ""))
+            if index < 0 and value:  # a camera leaf gone since: kept, so the plugin finds it again if it comes back
+                box.addItem(tr("Missing Camera"), str(value))
+                index = box.count() - 1
+            box.setCurrentIndex(max(0, index))
+            self.fields[key] = box
+            return box
         if key in self.bloom_keys and isinstance(default, str):  # (user 2026-12-05) a bloom picker, not a text box
             box = combo()
             box.setEditable(True)
