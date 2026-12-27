@@ -95,9 +95,9 @@ PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 89, "adds": "
                     "Critter Catch, for picking critters from your Field Journal (optional)",
                     "The SprigCast Twitch extension, for viewers to pick a critter or starter (optional)",),
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start has where chat walks (Twitch, YouTube, Kick, "
-                 "TikTok) and the command, then Walkers, Fights, House Walkers and a Leaderboard of wins, with "
-                 "Reset Each Month, past winners, Back Up, Restore and Clear Data."}
+          "new": "Its settings fit the new plugin pop-up, in cards: Quick Start has the command and where chat "
+                 "walks (Twitch, YouTube, Kick, TikTok), then Walkers, Fights, House Walkers and a Leaderboard of "
+                 "wins, with Reset Each Month, past winners, Back Up, Restore and Clear Data."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -1055,7 +1055,7 @@ class ChatWalkersSource(Source):
               "house_royale_max": (1, 720, 1, "min"),
               "bubble_letters": (5, 200, 5, "letters")}
     labels = {"house_walkers": "House Walkers on the Hill", "house_royale": "Battle Royale on Its Own",
-              "house_royale_min": "At the Soonest Every", "house_royale_max": "At the Latest Every",
+              "house_royale_min": "One Every", "house_royale_max": "At the Latest Every",
               "royale": "Battle Royale", "duel_max_stake": "Most Stake", "royale_join_s": "Join Time", "win_bonus": "Win Bonus",
               "bubble_letters": "Bubble Limit", "hide_bots": "Hide Chat Bots", "hidden_accounts": "Also Hide",
               "most_walkers": "Most Walkers", "idle_minutes": "Leave After", "command": "Chat Command",
@@ -1067,21 +1067,30 @@ class ChatWalkersSource(Source):
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "play_tiktok": "TikTok",
               "monthly_reset": "Reset Each Month"}
     shows_when = {"house_royale_min": ("house_royale", (True,)), "house_royale_max": ("house_royale", (True,)),
-                  "bubble_letters": ("bubbles", (True,)),
+                  "bubble_letters": ("bubbles", (True,)), "duel_max_stake": ("duels", (True,)),
+                  "royale_join_s": ("royale", (True,)),
                   "viewer_royale": ("royale", (True,)), "viewer_royale_cost": ("viewer_royale", (True,)),
                   "viewer_royale_wait": ("viewer_royale", (True,))}
-    # (user 2026-12-27, Petal's drawing for the shared plugin pop-up) Quick Start is where chat walks and the
-    # command; then a step for each thing it's about, Fights in three panels (step_bars), the wins board under
-    # Leaderboard. Chat Replies falls into More by itself (plugin_steps.plan). No grey lines under rows.
-    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "command")),
-             ("Walkers", ("most_walkers", "idle_minutes", "only_caught", "starters", "show_levels", "hide_bots",
+    # (user 2026-12-27 22:10Z "looks better", Petal's card drawing pc-08/walkers-settings-*.png and GAMES-SPEC.md)
+    # Quick Start: the command and how many walk, then where chat plays as place cards. Walkers and Fights are switch
+    # cards; their numbers sit in panels under them (step_bars), shown only while their switch is on. Critter Size and
+    # Bubble Limit stay in Pick a Look. No grey lines under rows.
+    steps = (("Quick Start", ("command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube", "play_kick",
+                              "play_tiktok")),
+             ("Walkers", ("only_caught", "starters", "show_levels", "names", "bubbles", "chat_replies", "hide_bots",
                           "hidden_accounts")),
-             ("Fights", ("duels", "duel_max_stake", "win_bonus", "royale", "royale_join_s", "viewer_royale",
-                         "viewer_royale_cost", "viewer_royale_wait", "teams", "tourney")),
+             ("Fights", ("duels", "royale", "teams", "tourney", "viewer_royale", "duel_max_stake", "win_bonus",
+                         "royale_join_s", "viewer_royale_cost", "viewer_royale_wait")),
              ("House Walkers", ("house_walkers", "house_royale", "house_royale_min", "house_royale_max")),
              ("Leaderboard", ("monthly_reset",)),
-             ("Pick a Look", ("size", "names", "bubbles", "bubble_letters", "text_color", "card_color")))
-    step_bars = {"duels": "Duels", "royale": "Battle Royales", "teams": "Teams and Tournaments"}
+             ("Pick a Look", ("size", "bubble_letters", "text_color", "card_color")))
+    step_bars = {"play_twitch": "Chat Plays", "hide_bots": "Hidden", "duel_max_stake": "Stakes",
+                 "royale_join_s": "Battle Royale"}
+    place_cards = ("play_twitch", "play_youtube", "play_kick", "play_tiktok")
+    switch_cards = {"only_caught": "bug", "starters": "star", "show_levels": "bars", "names": "nametag",
+                    "bubbles": "chat", "chat_replies": "reply", "duels": "target", "royale": "star",
+                    "teams": "people", "tourney": "flag", "viewer_royale": "play"}
+    number_pairs = {"house_royale_min": ("house_royale_max", "to")}
     step_tabs = {"Quick Start": "Start", "Walkers": "Walkers", "Fights": "Fights", "House Walkers": "House",
                  "Leaderboard": "Board", "Pick a Look": "Look"}
     tab_samples = {"Quick Start": "tab:walkers", "Walkers": "tab:walkers", "Fights": "tab:fights",

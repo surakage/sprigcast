@@ -395,9 +395,10 @@ def test_the_settings_only_say_where_the_extension_pairs(monkeypatch):
 
 
 def test_the_settings_are_steps_as_tabs_and_keep_every_choice():
-    """(user 2026-12-27, the shared plugin pop-up) Quick Start has only where chat walks and the command; then
-    Walkers, Fights (three panels), House Walkers, Leaderboard and Pick a Look; Chat Replies falls into More. Every
-    setting has one place, none is lost, no row has a grey line, and what's set comes back as it was."""
+    """(user 2026-12-27 22:10Z, Petal's card drawing) Quick Start: the command, how many walk, then where chat plays
+    as place cards; Walkers and Fights are switch cards with their numbers in panels under them; then House Walkers,
+    Leaderboard and Pick a Look. Every setting has one place, none is lost, no row has a grey line, and what's set
+    comes back as it was."""
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
@@ -407,19 +408,23 @@ def test_the_settings_are_steps_as_tabs_and_keep_every_choice():
 
     cls = chat_walkers.ChatWalkersSource
     steps = dict(plugin_steps.plan(cls, [k for k in cls.defaults if k not in cls.unshown]))
-    assert list(steps) == ["Quick Start", "Walkers", "Fights", "House Walkers", "Leaderboard", "Pick a Look", "More"]
-    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "play_tiktok", "command"]
-    assert steps["More"] == ["chat_replies"] and not getattr(cls, "hints", None)
-    fights = steps["Fights"]
-    assert cls.step_bars == {"duels": "Duels", "royale": "Battle Royales", "teams": "Teams and Tournaments"}
-    assert fights[0] == "duels" and all(k in fights for k in cls.step_bars)
+    assert list(steps) == ["Quick Start", "Walkers", "Fights", "House Walkers", "Leaderboard", "Pick a Look"]
+    assert steps["Quick Start"] == ["command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube",
+                                    "play_kick", "play_tiktok"]
+    assert not getattr(cls, "hints", None)  # (no grey lines under rows)
+    assert set(cls.place_cards) == {k for k in cls.defaults if k.startswith("play_")}
+    for step, cards in (("Walkers", 6), ("Fights", 5)):  # switch cards first, their numbers in panels under them
+        keys = steps[step]
+        assert all(k in cls.switch_cards for k in keys[:cards]) and not any(k in cls.switch_cards for k in keys[cards:])
+    assert all(k in placed_keys for k in cls.step_bars for placed_keys in [sum(steps.values(), [])])
+    assert cls.shows_when["duel_max_stake"][0] == "duels" and cls.shows_when["viewer_royale_cost"][0] == "viewer_royale"
     placed = [k for keys in steps.values() for k in keys]
     assert len(placed) == len(set(placed)) and set(placed) == set(cls.defaults) - set(cls.unshown)
     placed = [k for _title, keys in cls.steps for k in keys]
     had = {**cls.defaults, "most_walkers": 7, "royale": True, "duel_max_stake": 40, "hidden_accounts": "Pal",
-           "play_kick": False, "monthly_reset": False, "extension_code": "kept"}
+           "duels": True, "play_kick": False, "monthly_reset": False, "extension_code": "kept"}
     dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), had, None, cls=cls)
-    whole = [t for t in dialog.step_cards if ", Part " not in t and t != "More"]  # (Petal rule B) a small screen splits a tall step
+    whole = [t for t in dialog.step_cards if ", Part " not in t and t != "More"]  # (Petal rule B) splits a tall step
     assert dialog.stepped and whole == [title for title, _keys in cls.steps]
     assert [t for t in dialog.step_tab_titles if ", Part " not in t and t != "More"] == list(cls.step_tabs)
     assert {k: v for k, v in dialog.values().items() if k in placed} == {k: had[k] for k in placed}
