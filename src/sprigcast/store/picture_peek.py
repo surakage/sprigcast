@@ -49,7 +49,7 @@ PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 73, "adds": "
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A hidden picture comes clear bit by bit; chat races to name it for Leaves.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays, then The Game, Leaves and Leaderboard, with this month's board, Back Up, Restore and Clear Data."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays, then The Game, Leaderboard and Pick a Look, with this month's board, Back Up, Restore and Clear Data."}
 
 KIND = "picture_peek"
 CHAT_READERS.add(KIND)
@@ -731,17 +731,17 @@ class PicturePeekSource(Source):
              ("Board", ("monthly_reset", "say_winner")),
              ("Card", ("look", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     # (user 2026-12-27, Petal's drawing for the shared plugin pop-up) Quick Start is all a new streamer needs: where
-    # chat plays (there is no command: viewers just type what they see). Then a step for each thing people change.
-    # Say Each Round, a chat line, falls into More by itself (plugin_steps.plan).
-    step_tabs = {"Quick Start": "Start", "The Game": "Game", "Leaves": "Leaves", "Leaderboard": "Board",
-                 "Pick a Look": "Look"}
+    # chat plays (there is no command: viewers just type what they see). Then The Game in three panels, the board and
+    # the look. (Petal's check of PR 2729) no step for one or two rows: Leaves is a panel, and Say Each Round sits
+    # with the rounds, so there is no More.
+    step_tabs = {"Quick Start": "Start", "The Game": "Game", "Leaderboard": "Board", "Pick a Look": "Look"}
     steps = (("Quick Start", tuple(sg.PLACE_DEFAULTS)),
-             ("The Game", ("pictures", "folder", "reveal", "round_s", "only_live", "auto_restart", "next_s")),
-             ("Leaves", ("give_leaves", "most_leaves")),
+             ("The Game", ("pictures", "folder", "reveal", "round_s", "only_live", "auto_restart", "next_s",
+                           "say_rounds", "give_leaves", "most_leaves")),
              ("Leaderboard", ("monthly_reset", "say_winner")),
              ("Pick a Look", ("look", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     # (Petal 2026-12-27, the less-text rule) no grey lines under the rows: a number's meaning is its unit
-    step_bars = {"pictures": "Pictures", "only_live": "Rounds"}  # The Game's two panels
+    step_bars = {"pictures": "Pictures", "only_live": "Rounds", "give_leaves": "Leaves"}  # The Game's three panels
     sleeps = True
     keeps_picture = True
     sharp = True

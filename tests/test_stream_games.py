@@ -594,22 +594,24 @@ def test_picture_peek_a_late_tick_never_zooms_past_the_end(monkeypatch, quiet):
 
 def test_picture_peek_settings_follow_the_shared_pop_up(monkeypatch, quiet):
     """User 2026-12-27 (Petal's drawing for the shared plugin pop-up): Quick Start holds only where chat plays (there
-    is no command to set); then The Game in two panels, Leaves and Leaderboard; the chat line falls to More and the
-    colors to Pick a Look. Every setting has one place, none is lost, and no row has a grey line."""
+    is no command to set); then The Game in three panels (Pictures, Rounds, Leaves), Leaderboard and Pick a Look.
+    Petal's check: no step for one or two rows, so there is no Leaves step and no More. Every setting has one place,
+    none is lost, and no row has a grey line."""
     from sprigcast.app import plugin_steps
     from sprigcast.store import picture_peek as pp
 
     cls = pp.PicturePeekSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Game", "Leaves", "Leaderboard", "Pick a Look", "More"]
+    assert list(steps) == ["Quick Start", "The Game", "Leaderboard", "Pick a Look"]
     assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "play_tiktok"]
-    assert steps["More"] == ["say_rounds"] and steps["Leaderboard"] == ["monthly_reset", "say_winner"]
+    assert steps["Leaderboard"] == ["monthly_reset", "say_winner"]
     placed = [k for keys in steps.values() for k in keys]
-    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps) - {"More"}
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) == set(steps)
     assert not getattr(cls, "hints", None)
     game = steps["The Game"]
-    assert cls.step_bars == {"pictures": "Pictures", "only_live": "Rounds"} and game[0] == "pictures"
-    assert game.index("only_live") == game.index("round_s") + 1
+    assert cls.step_bars == {"pictures": "Pictures", "only_live": "Rounds", "give_leaves": "Leaves"}
+    assert game[0] == "pictures" and game.index("only_live") == game.index("round_s") + 1
+    assert game[-3:] == ["say_rounds", "give_leaves", "most_leaves"]
     assert all(k not in cls.defaults for k in ("every_bloom", "only_blooms")) and not any("cost" in k for k in cls.defaults)
 
     _fresh(pp, monkeypatch, Feed())
