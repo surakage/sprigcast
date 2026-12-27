@@ -397,7 +397,7 @@ class PluginsWindow(RailWindow):
 
     def _state_line(self, plugin, tool, leaves, on) -> str:
         """One quiet line: On or Off, then where it shows (its bloom) or what the plugin says of itself."""
-        parts = [] if on is None else [tt("On") if on else tt("Off")]
+        parts = [] if on is None else [tt("On||state") if on else tt("Off||state")]
         if tool is not None:
             say = getattr(tool, "state_line", None)
             if say is not None:

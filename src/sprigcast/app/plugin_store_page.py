@@ -345,6 +345,8 @@ class StoreRow(QFrame):
         top.addWidget(self.picture)
         self.name = QLabel(tt(plugin.name))
         self.name.setObjectName("storeName")
+        self.name.setWordWrap(True)  # (Poppy, es/fr 1024) a long name and a wide Iniciar Sesión: two lines, not cut
+        self.name.setMinimumWidth(60)
         top.addWidget(self.name, 1)
         self.badge = QLabel("✓  " + tt("Added"))
         self.badge.setObjectName("storeAdded")
@@ -947,7 +949,9 @@ class PluginStorePage(QWidget):
         columns = 4 if room >= 4 * self.CARD_LEAST else 3 if room >= 3 * self.CARD_NARROW else 2
         if self.cards:  # (Petal plugins4) as Your Plugins: three across at most, fewer when narrow
             room = min(self.width(), view) - 2 * (CARD_GAP + 4) + CARD_GAP
-            columns = max(1, min(3, room // (CARD_LEAST_W + CARD_GAP)))
+            # (Poppy, es/fr 1024) as wide as the widest card needs: Iniciar Sesión / Se Connecter are wider
+            least = max([CARD_LEAST_W] + [r.minimumSizeHint().width() for r in self.rows.values()])
+            columns = max(1, min(3, room // (least + CARD_GAP)))
         if columns != self.columns:
             self.columns = columns
             self._apply_filter()
