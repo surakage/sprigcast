@@ -337,7 +337,11 @@ def test_the_free_templates_are_free_small_and_can_be_captioned(memes):
     rows = m.templates()
     assert len(rows) >= 13 and len({t["id"] for t in rows}) == len(rows)
     notice = (m.TEMPLATES / "NOTICE.txt").read_text("utf-8")
-    for t in rows:
+    ours = [t for t in rows if t["id"].startswith("critter-")]
+    assert len(ours) == 6 and rows[:6] == ours  # our own critters' scenes, seen first (user 2026-12-23, 12-26)
+    for t in ours:
+        assert t["licence"] == "SprigCast's own" and f"{t['name']}: our own critters" in notice, t["id"]
+    for t in rows[6:]:
         assert t["artist"] and t["name"], t["id"]
         assert t["licence"].startswith(("CC0", "Public domain")), t["id"]
         assert t["source"].startswith("https://commons.wikimedia.org/") and t["source"] in notice, t["id"]
