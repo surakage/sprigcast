@@ -220,7 +220,7 @@ def _board_top(dialog, board) -> QWidget:
     lay.setSpacing(0)
     monthly = bool((getattr(dialog, "_opened_with", None) or {}).get("monthly_reset", True))
     month = community.month_name(community.month_of(time.time())).split(" ")[0]
-    lay.addWidget(_board_bar(month if monthly else tr("All Time")))
+    lay.addWidget(_board_bar(tt(month + "||month") if monthly else tr("All Time")))
     try:
         rows = list(board.rows() or [])[:BOARD_MOST]
     except Exception:  # noqa: BLE001 - a board that can't be read shows as empty, never stops the pop-up
@@ -281,7 +281,7 @@ def _board_reset(dialog, board, made: dict, inner: QVBoxLayout, new_panel) -> No
         past = []
     if past:
         rows, winners = new_panel("Past Winners")
-        rows.addWidget(_board_table(None, [[str(m).split(" ")[0], str(who), str(v)] for m, who, v in past[:12]],
+        rows.addWidget(_board_table(None, [[tt(str(m).split(" ")[0] + "||month"), str(who), str(v)] for m, who, v in past[:12]],
                                     star=False))
         switch = made.get("monthly_reset")
         winners.setVisible(bool((getattr(dialog, "_opened_with", None) or {}).get("monthly_reset", True)))
