@@ -72,6 +72,7 @@ FEATURES = (
     "screenshot.bloom_off_air",  # screenshot.take {bloom, shape}: any bloom on its canvas without putting it on air
     "item.place_full",     # item.place crop, bounds, bounds_width/height, bounds_align, align
     "item.edit",           # item.lock, item.remove, item.duplicate, source.remove, source.refresh
+    "groups",              # group.make / group.ungroup; group.* (groups.list) name the sprig.* actions
     "edit.undo",           # edit.undo / edit.redo; {"steps", "one_step": true}: all or none, one undo step
     "steps.dry_run",       # {"steps", "dry_run": true}: nothing kept; answers the layouts and overlaps it would make
     "events.item_moved",   # item.moved when something is moved, sized, cropped or turned
@@ -324,11 +325,30 @@ def action(name: str, about: str, /, **fields: str):
 
 
 # New spellings of older action names, following the naming rule (docs/api/conventions.md). Both always work.
-ACTION_ALIASES = {"record.togglePause": "record.toggle_pause", "filter.share": "filters.share"}
+ACTION_ALIASES = {"record.togglePause": "record.toggle_pause", "filter.share": "filters.share",
+                  # (user 2026-12-27 "add a group system") Build calls a sprig with several things a group: the
+                  # group.* names act on sprigs, with a "group" (or groupId) field in place of "sprig" (sprigId)
+                  "group.addToBlooms": "sprig.addToBlooms", "group.copyForBloom": "sprig.copyForBloom",
+                  "group.remove": "sprig.remove", "group.state": "sprig.state", "group.rename": "sprig.rename",
+                  "groups.list": "sprigs.list"}
+GROUP_FIELDS = {"group": "sprig", "groupId": "sprigId"}  # in a group.* action named after a sprig.* one
+
+
+def _group_fields(name: str, data: dict[str, Any]) -> dict[str, Any]:
+    """A group.* alias's data with "group"/"groupId" spelled as the sprig.* action's "sprig"/"sprigId"."""
+    if not name.startswith(("group.", "groups.")) or ACTION_ALIASES.get(name, name) == name:
+        return data
+    out = dict(data)
+    for key, base in GROUP_FIELDS.items():
+        if key in out:
+            if out.get(base) is not None and out[base] != out[key]:
+                raise _bad(f"{key} and {base} name different things: give one.", field=key, reason="conflict")
+            out[base] = out.pop(key)
+    return out
 
 # {"bloomId": ...} names exactly one thing by its id (never by a name); {"bloom": ...} takes a name or an id.
 ID_FIELDS = {"bloomId": "bloom", "sprigId": "sprig", "sourceId": "source", "itemId": "item", "soundId": "sound",
-             "mediaId": "media", "filterId": "filter", "placeId": "place", "rewardId": "reward"}
+             "mediaId": "media", "filterId": "filter", "placeId": "place", "rewardId": "reward", "groupId": "group"}
 EXACT = "_exact"  # in an action's data: the fields that came as an *Id, so their lookups take only ids
 
 
@@ -568,6 +588,7 @@ class NativeApi:
         return out
 
     def run(self, name: str, data: dict[str, Any]) -> Any:
+        data = _group_fields(name, data)
         name = ACTION_ALIASES.get(name, name)
         found = self.actions.get(name)
         if found is None and name in _PLUGIN_ACTIONS:
@@ -1467,6 +1488,78 @@ class NativeApi:
         if swapped:
             self.host.commit("items")
         return {"source": other.name, "swapped": swapped}
+
+    @action("group.make", "Put some things of a bloom (or of a sprig) in a new group, placed where they were, so "
+            "nothing moves on screen (Build's Group). A group is a sprig; group.* and sprig.* act on it alike. "
+            "Answers the group's name and id.", items="the things' names or ids, two or more", name="the group's name",
+            bloom="?bloom they're in", sprig="?sprig they're in", shape="?horizontal or vertical (default: the first "
+            "canvas they're on)")
+    def group_make(self, data):
+        name = _get(data, "name", str).strip()
+        if not name:
+            raise _bad("name is empty.", field="name")
+        wanted = _get(data, "items", list)
+        if len(wanted) < 2 or not all(isinstance(w, str) for w in wanted):
+            raise _bad("items must list two or more things by name or id.", field="items")
+        layout, indices = self._group_layout(data, wanted)
+        if any(layout.items[i].locked for i in indices):
+            raise ApiError("not_allowed", "A locked thing can't go in a group: unlock it first.", reason="locked")
+        part, _placement = self.col.group(layout, indices, name)
+        self.host.commit("scenes")
+        return {"group": part.name, "groupId": part.id}
+
+    def _group_layout(self, data: dict[str, Any], wanted: list[str]) -> tuple[Scene, list[int]]:
+        """The one layout holding every wanted thing (a bloom's things sit in its own sprig), and their places."""
+        holder, layouts = self._holder(data)
+        exact = _exact(data, "items")
+        tried = []
+        for layout in layouts:
+            tried.append(layout)
+            if data.get("sprig") is None and (sprig := self.col.bloom_sprig(layout)) is not None:
+                tried.append(self.col.shape_for(sprig, layout.canvas))
+        for layout in tried:
+            indices = []
+            for w in wanted:
+                found = self._matching_items([layout], w, exact)
+                at = next((i for i, it in enumerate(layout.items) if found and it is found[0]), None)
+                if at is None:
+                    break
+                indices.append(at)
+            else:
+                if len(set(indices)) == len(indices):
+                    return layout, indices
+        raise _missing(f"{holder.name!r} doesn't hold all of {', '.join(wanted)} in one place.", "items",
+                       ", ".join(wanted))
+
+    @action("group.ungroup", "Take a group apart where it's placed: its things go straight into the bloom (or "
+            "sprig) and its twins, where the group was, looking the same (Build's Ungroup). Other blooms that use "
+            "the group keep it; a group nothing uses any more goes. Refused while the group is turned, mirrored, "
+            "cropped, in a box, or has its own filters, effects, transitions or Live states.",
+            group="name or id", bloom="?bloom it's in", sprig="?sprig it's in",
+            shape="?horizontal or vertical (default: the first canvas it's on)")
+    def group_ungroup(self, data):
+        part = self.col.main_part(self._sprig(data, "group"))
+        holder, layouts = self._holder(data)
+        tried = []
+        for layout in layouts:
+            tried.append(layout)
+            if data.get("sprig") is None and (sprig := self.col.bloom_sprig(layout)) is not None \
+                    and self.col.main_part(sprig) is not part:
+                tried.append(self.col.shape_for(sprig, layout.canvas))
+        for layout in tried:
+            at = next((i for i, it in enumerate(layout.items) if (c := self.col.source_by_id(it.source)) is not None
+                       and c.kind == PART_KIND and self.col.part_of(c) is part), None)
+            if at is None:
+                continue
+            if layout.items[at].locked:
+                raise ApiError("not_allowed", "The group is locked: unlock it first.", reason="locked")
+            try:
+                things = self.col.ungroup(layout, at)
+            except ValueError as exc:
+                raise ApiError("not_allowed", str(exc), reason="cant_ungroup") from None
+            self.host.commit("scenes")
+            return {"ungrouped": part.name, "items": [self._item_name(t.source) for t in things]}
+        raise _missing(f"{holder.name!r} has no group {part.name!r}.", "group", part.name)
 
     @action("sprigs.list", "Every sprig, its Live states and the state showing.")
     def sprigs_list(self, data):
@@ -4557,6 +4650,7 @@ def answer(api: NativeApi, message: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(name, str):
             raise _bad("do is missing: say which action, like {\"do\": \"bloom.show\", \"bloom\": \"BRB\"}.")
         data = {k: v for k, v in message.items() if k not in ("do", "id", EXACT)}
+        data = _group_fields(name, data)
         own = api.actions.get(ACTION_ALIASES.get(name, name))
         found = own or _PLUGIN_ACTIONS.get(name)
         data = aliased(found.fields if found else None, data, exact=own is not None)

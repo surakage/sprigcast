@@ -138,6 +138,7 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `screenshot.bloom_off_air` | screenshot.take {bloom, shape}: any bloom on its canvas without putting it on air |
 | `item.place_full` | item.place crop, bounds, bounds_width/height, bounds_align, align |
 | `item.edit` | item.lock, item.remove, item.duplicate, source.remove, source.refresh |
+| `groups` | group.make, group.ungroup; group.* and groups.list name the sprig.* actions |
 | `edit.undo` | edit.undo / edit.redo; {"steps", "one_step": true}: all or none, one undo step |
 | `steps.dry_run` | {"steps", "dry_run": true}: nothing kept; answers the layouts and overlaps it would make |
 | `events.item_moved` | item.moved when something is moved, sized, cropped or turned |
@@ -494,6 +495,15 @@ A Text source's settings (`source.get` shows them all, `source.set` changes the 
 | `sprig.copyForBloom` | Give one bloom (and its twins) its own copy of a sprig, so changing it there leaves the other blooms that use it alone (Build's edit-once line). Answers the copy's `sprig` and `sprigId`. `not_allowed` with reason `not_in_bloom` when the bloom doesn't show it. | `sprig`: name or id, `bloom`: the bloom that gets the copy |
 | `sprig.state` | Switch a sprig to one of its Live states (null: as built). | `sprig`: name or id, `state`: state name or null |
 | `sprigs.list` | Every sprig, its Live states and the state showing. | none |
+
+### group
+
+A group is a sprig that holds several things (Build's Group and Ungroup). `group.addToBlooms`, `group.copyForBloom`, `group.remove`, `group.rename`, `group.state` and `groups.list` are the sprig actions above under their group names: give `group` (or `groupId`) where they take `sprig` (`sprigId`). App feature: `groups`.
+
+| Action | What it does | Fields |
+| --- | --- | --- |
+| `group.make` | Put some things of a bloom (or of a sprig) in a new group, placed where they were, so nothing moves on screen. Answers `group` and `groupId`. `not_found` when they aren't all in one place; `not_allowed` with reason `locked` for a locked thing. | `items`: two or more names or ids, `name`: the group's name, `bloom` or `sprig`: where they are, `shape`: optional |
+| `group.ungroup` | Take a group apart where it's placed: its things go straight into the bloom (or sprig) and its twins, where the group was, looking the same. Other blooms that use the group keep it; a group nothing uses any more goes. Answers `ungrouped` and `items` (their names). `not_allowed` with reason `cant_ungroup` while the group is turned, mirrored, cropped, in a box, or has its own filters, effects, transitions or Live states (the message says which); `locked` while it's locked. | `group`: name or id, `bloom` or `sprig`: where it is, `shape`: optional |
 
 ### stream
 
