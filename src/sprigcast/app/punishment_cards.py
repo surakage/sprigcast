@@ -18,7 +18,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -142,12 +143,13 @@ class _Card(QFrame):
         box = QVBoxLayout(self)
         box.setContentsMargins(12, 10, 12, 10)
         box.setSpacing(3)
-        middle = middle or empty
+        if empty:  # (user 12-27) a plain green "+ Add", no ring
+            box.addWidget(self._add(name), 0, Qt.AlignmentFlag.AlignCenter)
+            return
         where = Qt.AlignmentFlag.AlignHCenter if middle else Qt.AlignmentFlag.AlignLeft
         self.icon = QLabel()
         self.icon.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        big = 26 if middle else 16
-        self.icon.setPixmap(icons.pixmap(icon, theme.MUTED if empty else theme.TEXT_BRIGHT, big, 2.0))
+        self.icon.setPixmap(icons.pixmap(icon, theme.TEXT_BRIGHT, 26 if middle else 16, 2.0))
         self.icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         if middle:
             self.icon.setStyleSheet("background: transparent; border: none;")
@@ -158,8 +160,7 @@ class _Card(QFrame):
                                     " border-radius: 8px;")
         box.addWidget(self.icon, 0, where)
         self.words = []
-        for text, look in ((name, f"color: {theme.MUTED if empty else theme.TEXT_BRIGHT}; font-weight: 800;"
-                                  " font-size: 14px;"),
+        for text, look in ((name, f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px;"),
                            (note, f"color: {theme.LABEL}; font-weight: 700; font-size: 12px;")):
             if not text:
                 continue
@@ -171,6 +172,32 @@ class _Card(QFrame):
             box.addWidget(label)
             self.words.append(label)
         box.addStretch(1)
+
+    def _add(self, name: str) -> QWidget:
+        """The empty card's green plus and its word."""
+        holder = QWidget()
+        holder.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        holder.setStyleSheet("background: transparent; border: none;")
+        line = QHBoxLayout(holder)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(7)
+        self.icon = QLabel()
+        plus = QPixmap(26, 26)
+        plus.setDevicePixelRatio(2.0)
+        plus.fill(Qt.GlobalColor.transparent)
+        p = QPainter(plus)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(theme.ACCENT), 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(QPointF(6.5, 2.3), QPointF(6.5, 10.7))
+        p.drawLine(QPointF(2.3, 6.5), QPointF(10.7, 6.5))
+        p.end()
+        self.icon.setPixmap(plus)
+        word = QLabel(name)
+        word.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 800; font-size: 14px;")
+        line.addWidget(self.icon)
+        line.addWidget(word)
+        self.words = [word]
+        return holder
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
@@ -515,7 +542,7 @@ class PunishmentCards:
             card = _Card(ICONS[item.what], item.get("name"), note, tail=tail)
             card.clicked.connect(lambda i=item: self.open(i))
             self.cards.append(card)
-        empty = _Card("pack:add", tt("Add"), empty=True)
+        empty = _Card("", tt("Add"), empty=True)
         empty.clicked.connect(lambda: self.add(only) if only else self._turn("add"))
         self.cards.append(empty)
         for n, card in enumerate(self.cards):
