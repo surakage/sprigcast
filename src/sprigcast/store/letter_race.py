@@ -830,7 +830,7 @@ class LetterRaceSource(Source):
               "shared_leaves": "Shared Leaves", "monthly_reset": "Reset Board Each Month",
               "say_rounds": "Say Each Round", "say_winner": "Say the Month's Winner", "title": "Title"}
     tables = {"categories": (("Category", "text", ""), ("Right Answers", "text", ""))}  # (Petal) no sample words: they read as real
-    zero_words = {"rounds": "Endless"}  # what the number box says at 0 (the pop-up draws it)
+    zero_words = {"rounds": "∞"}  # what the number box says at 0 (the pop-up draws it)
     choices = {"mode": MODES}
     shows_when = {"next_s": ("auto_restart", (True,)), "unique_leaves": ("give_leaves", (True,)),
                   "shared_leaves": ("give_leaves", (True,)), "fast_bonus": ("give_leaves", (True,)),
