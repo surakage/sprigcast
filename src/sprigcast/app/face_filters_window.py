@@ -537,11 +537,10 @@ class FaceFiltersWindow(CardDialog):
 
 
 def open_face_filters(window) -> FaceFiltersWindow | None:
-    """The gallery, over the main window. None when the plugin isn't added."""
-    from sprigcast.app.modal import modal
+    """The gallery, beside the main window (and Voices, open with it: user 12-27 "voice and filter ... go hand in
+    hand"). None when the plugin isn't added."""
+    from sprigcast.app.modal import alongside
 
     if plugin() is None:
         return None
-    card = FaceFiltersWindow(window, host=window)
-    modal(card)
-    return card
+    return alongside("filter gallery", lambda: FaceFiltersWindow(window, host=window))

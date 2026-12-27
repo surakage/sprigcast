@@ -124,3 +124,32 @@ def test_the_main_window_frame_stays_free_under_a_pop_up(app, monkeypatch):
     watch.stop()
     watch.free_frame()
     assert len(calls) == 1  # closed: Qt turns it back on itself
+
+
+def test_windows_opened_alongside_stay_open_together_and_open_once():
+    """(user 2026-12-27 "Voice and filter should be able to work together") Voices and the Filter Gallery open beside
+    the main window, both at once; asking again brings the open one to the front instead of a second copy."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    from sprigcast.app.modal import alongside
+
+    QApplication.instance() or QApplication([])
+    made = []
+
+    def make():
+        made.append(QDialog())
+        return made[-1]
+
+    voices = alongside("test voices", make)
+    gallery = alongside("test gallery", make)
+    try:
+        assert voices.isVisible() and gallery.isVisible()
+        assert voices.windowModality() == Qt.WindowModality.NonModal
+        assert alongside("test voices", make) is voices and len(made) == 2
+    finally:
+        voices.close()
+        gallery.close()
