@@ -1881,18 +1881,32 @@ class SceneCollection(BaseModel):
             picks = config.settings.get("only_blooms")
             only = {self.bloom_key(str(p)) for p in picks} if isinstance(picks, (list, tuple)) else set()
             config.settings = {k: v for k, v in config.settings.items() if k not in ("every_bloom", "only_blooms")}
-            part = next((p for p in self.scenes if p.kind == "part" and any(i.source == config.id for i in p.items)),
-                        None)
-            if part is None or (not every and not only):
+            if not every and not only:
                 continue
-            home = self.main_part(part)
+            kind_of = {c.id: c.kind for c in self.sources}
+            holders = [p for p in self.scenes if p.kind == "part" and any(i.source == config.id for i in p.items)]
+            homes = {self.main_part(p).id for p in holders}
+            # its own sprig: one that holds nothing but this plugin (and its vertical twin). Inside a bigger sprig
+            # (a whole show), only the plugin was laid over the other blooms, never that sprig (Alder), so it gets
+            # a sprig of its own, made when the first bloom needs it
+            home = next((self.main_part(p) for p in holders
+                         if all(kind_of.get(i.source) == config.kind for shape in self.shapes(self.main_part(p))
+                                for i in shape.items)), None)
             for scene in self.scenes:
                 if scene.kind != "show" or not scene.overlay or scene.canvas not in canvases:
                     continue
                 if not every and self.bloom_key(scene.id) not in only:
                     continue
-                if self.contains(scene, home.id):
-                    continue
+                if any(i.source == config.id for i in scene.items) or any(self.contains(scene, h) for h in homes):
+                    continue  # it shows there already
+                if home is None:
+                    from sprigcast.core.source import source_class
+
+                    size = getattr(source_class(config.kind), "own_sprig", None)
+                    if not size:
+                        break
+                    home = self.own_sprig(scene, config.id, tuple(size), config.name,
+                                          canvases=[c.id for c in self.canvases])
                 placement = SourceConfig(id=self.new_id("part-src"), kind=PART_KIND, name=home.name,
                                          settings={"scene": home.id})
                 self.sources.append(placement)

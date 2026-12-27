@@ -171,6 +171,23 @@ def test_a_plugin_once_laid_over_every_bloom_is_put_on_them_for_real_once():
     off = garden(every_bloom=False)  # the switch off: it was only where its sprig was added
     assert off.place_by_hand() == [] and not shows(off, "chat") and off.source("toss").settings == {}
 
+    # (Alder) inside a bigger sprig that holds a whole show: only Acorn Toss goes on the other blooms, in a sprig
+    # of its own, never the show
+    show = _garden(sprigs_by_hand=0)
+    show.sources.append(SourceConfig(id="toss", kind=acorns.KIND, name="Acorn Toss"))
+    show.scenes.append(Scene(id="p-show", name="Showcase", canvas="h", kind="part", items=[
+        SceneItem(source="blue", align="top_left"), SceneItem(source="toss", align="top_left")]))
+    show.sources.append(SourceConfig(id="show-in-main", kind="scene", name="Showcase", settings={"scene": "p-show"}))
+    show.scene("main").items.append(SceneItem(source="show-in-main", align="top_left"))
+    show.scenes.append(Scene(id="chat", name="Just Chatting", canvas="h"))
+    assert show.place_by_hand() == ["Main (v)", "Just Chatting"]
+    assert not show.contains(show.scene("chat"), "p-show") and len(show.scene("main").items) == 2
+    own = show.part_of(show.source(show.scene("chat").items[-1].source))
+    assert own is not None and own.id != "p-show"
+    for shape in show.shapes(own):
+        assert {show.source(i.source).kind for i in shape.items} == {acorns.KIND}
+    assert show.part_of(show.source(show.scene("tall").items[-1].source)).id == own.id
+
     new = _garden()  # a garden made now never had one laid over: nothing is ever put anywhere
     assert new.sprigs_by_hand == 1
     twins = col.tall_twins()  # and on the vertical canvas a twin of its own fills that shape
