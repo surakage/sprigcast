@@ -2156,3 +2156,71 @@ def test_a_picked_reward_keeps_its_own_name_and_cost(cc, monkeypatch):
     assert cc.REWARDS["jar"].id == "r1" and cc.REWARDS["jar"].live_cost == 777
     assert cc._title(settings, "jar") == "Basket Time"
     assert cc._title(settings, "honey") == "Throw a Honey Basket"  # none picked: the plain name
+
+
+def test_settings_are_sorted_for_the_shared_pop_up(cc):
+    """(user 2026-12-27 "all plugin settings will need to have the same layout", Petal's rules) Quick Start holds only
+    the command and where chat can type it; no cost of a channel point reward is shown; no hint lines; every key a
+    step or a panel names is a real setting."""
+    cls = cc.CritterCatchSource
+    steps = dict(cls.steps)
+    assert list(steps)[0] == "Quick Start" and "Leaderboard" in steps
+    assert set(steps["Quick Start"]) <= {"command", "twitch_typed", "chat_throws", "kick_typed", "tiktok_typed"}
+    named = [k for keys in steps.values() for k in keys]
+    assert len(named) == len(set(named)) and all(k in cls.defaults or k.endswith("_reward_id") for k in named)
+    assert not any(k.endswith(("_cost", "_title")) for k in named)
+    assert all(first in named for first in cls.step_bars) and set(cls.step_tabs) == set(steps)
+    assert not getattr(cls, "hints", None)
+
+
+def test_the_leaderboard_and_clear_data_leave_field_journals_alone(cc):
+    """(user 2026-12-27 "a leaderboard within the plugin option", "all data should have a backup or clear option")
+    The board is this month's catches; Reset Now and Clear Data never take a viewer's caught critters."""
+    journal = cc.JOURNAL
+    moplet = cc.find("Moplet")
+    for n, (key, name) in enumerate((("twitch:1", "Ada"), ("twitch:2", "Bo"))):
+        for _ in range(2 - n):
+            journal.record(key, name, moplet, False, 100.0 + n)
+    journal.hall.append({"month": "2026-11", "name": "Ada", "catches": 9})
+    assert cc.board_rows() == [("Ada", "2", "1"), ("Bo", "1", "1")]
+    assert cc.past_winners()[0][1:] == ("Ada", "9 Caught")
+    cc.reset_month_now()
+    assert cc.board_rows() == [] and journal.hall and journal.count(journal.keepers["twitch:1"]) == 1
+    journal.record("twitch:2", "Bo", moplet, False, 200.0)
+    cc.clear_board()
+    assert cc.board_rows() == [] and journal.hall == []
+    assert journal.count(journal.keepers["twitch:1"]) == 1 and journal.keepers["twitch:2"]["catches"] == 2
+
+
+def test_the_critter_data_is_read_on_a_worker_before_the_first_spawn(cc, monkeypatch):
+    """(report SC-QEEB52, a low-end PC: the first spawn held the window for 0.9 s reading the battle data) Setting
+    Critter Catch up reads the data on a worker, once, and a read from two threads at once fills it only once."""
+    import threading
+
+    from sprigcast import critter_battle
+
+    started, thread = [], threading.Thread
+
+    class Worker:
+        def __init__(self, target, **_kw):
+            self.target = target
+
+        def start(self):
+            started.append(threading.current_thread().name)
+            self.target()
+
+    monkeypatch.setattr(cc.threading, "Thread", Worker)
+    monkeypatch.setattr(cc, "_WARMED", [False])
+    cc.warm()
+    cc.warm()
+    assert len(started) == 1 and critter_battle._READ[0] and len(cc.village()) == 151
+    monkeypatch.setattr(critter_battle, "_READ", [False])
+    reads = []
+    real = critter_battle.json.loads
+    monkeypatch.setattr(critter_battle.json, "loads", lambda text: reads.append(1) or real(text))
+    both = [thread(target=critter_battle.warm) for _ in range(2)]
+    for t in both:
+        t.start()
+    for t in both:
+        t.join()
+    assert len(reads) == 3 and len(critter_battle.moves()) > 151  # three files, once
