@@ -8,6 +8,7 @@ A plugin names them on its Source class; the setting keeps the same saved value 
   joined = {"chat_on": ("Read", (("chat_on", "Chat"), ("reward_on", "A Reward")))}
                                                  on/offs side by side on one row, each its own setting
   number_only = ("lead",)                        a setting with `ranges` as a number box and its unit, no slider
+  plus_minus = ("count",)                        a whole number with a - and a + button beside it
 
 The text ones have text(), setText() and textChanged, so the form reads them like a text box.
 """
@@ -296,6 +297,32 @@ def number_row(dialog, key: str, default, value) -> QWidget:
     return _line(box, words, spacing=8)
 
 
+def plus_minus_row(dialog, key: str, default: int, value) -> QWidget:
+    """A count you nudge: - and + round its number box."""
+    from sprigcast.app.settings_dialog import _snug_number
+
+    box = QSpinBox()
+    box.setRange(0, 100000)
+    try:
+        box.setValue(int(value))
+    except (TypeError, ValueError):
+        box.setValue(default)
+    _snug_number(box, str(box.value()))
+    dialog.fields[key] = box
+    ends = []
+    for sign, tip, nudge in (("\u2212", "One Less", box.stepDown), ("+", "One More", box.stepUp)):
+        button = QPushButton(sign)
+        button.setStyleSheet(theme.button_style(16, "4px 0px"))
+        button.setFixedWidth(40)
+        button.setToolTip(tt(tip))
+        button.setAccessibleName(tt(tip))
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setAutoDefault(False)
+        button.clicked.connect(lambda _c=False, nudge=nudge: nudge())
+        ends.append(button)
+    return _line(ends[0], box, ends[1], spacing=8)
+
+
 def field_for(dialog, key: str, default, value, field_style: str) -> QWidget | None:
     """The plugin's own kind of control for this setting (its fields put on the form), or None for the usual one."""
     cls = dialog._cls
@@ -311,6 +338,8 @@ def field_for(dialog, key: str, default, value, field_style: str) -> QWidget | N
         return joined_row(pills)
     if key in tuple(getattr(cls, "number_only", None) or ()) and key in dialog.ranges:
         return number_row(dialog, key, default, value)
+    if key in tuple(getattr(cls, "plus_minus", None) or ()):
+        return plus_minus_row(dialog, key, default, value)
     if key in tuple(getattr(cls, "pick_pills", None) or ()):
         from sprigcast.app.leaf_pops import crisp_pill
         from sprigcast.app.media_dialog import Choice

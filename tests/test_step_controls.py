@@ -129,3 +129,15 @@ def test_quick_start_numbers_are_boxes_in_their_range(pop_up, stem, key):
     box = dialog.fields[key]
     assert (box.minimum(), box.maximum()) == (least, most) and type(dialog.values()[key]) is type(dialog.defaults[key])
     assert not dialog.rows[key].findChildren(QSlider)
+
+
+def test_death_count_is_nudged(pop_up):
+    from PySide6.QtWidgets import QPushButton
+
+    dialog = pop_up("death_count", count=7)
+    less, more = dialog.rows["count"].findChildren(QPushButton)
+    more.click()
+    assert dialog.values()["count"] == 8
+    less.click()
+    less.click()
+    assert dialog.values()["count"] == 6

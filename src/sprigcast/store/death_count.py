@@ -153,6 +153,7 @@ class DeathCountSource(Source):
     ranges = {"seconds": (0.5, 15.0, 0.5, "s")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-22, Petal's step pages)
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    plus_minus = ("count",)
     steps = (("Quick Start", ("label", "count")),)
     labels = {"count": "Count Now", "label": "Words on the Stone", "seconds": "Shows For"}
     sleeps = False  # a death can come while it's hidden; it costs nothing until then
