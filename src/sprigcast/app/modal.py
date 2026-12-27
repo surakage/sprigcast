@@ -42,6 +42,38 @@ def modal(dialog, keep: bool = False) -> int:
             _close_when_free()
 
 
+_ALONGSIDE: dict[str, object] = {}  # name -> the one open window of that name (alongside)
+
+
+def alongside(name: str, make):
+    """A window that stays open beside the main window and the others (user 2026-12-27: "Voice and filter should
+    be able to work together ... they should go hand in hand"): not modal, deleted once closed, and opened once:
+    asked again while it shows, it comes to the front. make() builds it."""
+    from PySide6.QtCore import Qt
+
+    from sprigcast.app import privacy
+    from sprigcast.app.theme import ui_burst
+
+    was = _ALONGSIDE.get(name)
+    try:
+        if was is not None and was.isVisible():
+            was.raise_()
+            was.activateWindow()
+            return was
+    except RuntimeError:  # (closed: Qt already deleted it)
+        pass
+    ui_burst()
+    dialog = make()
+    if privacy.hidden():
+        privacy.apply_to(dialog, True)
+    dialog.setWindowModality(Qt.WindowModality.NonModal)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+    _keep_on_screen(dialog)
+    _ALONGSIDE[name] = dialog
+    dialog.show()
+    return dialog
+
+
 SLOW_SHOW_MS = 100.0
 
 
