@@ -1845,7 +1845,7 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         widget.setMinimumContentsLength(min(26, max(widget.minimumContentsLength(), longest)))
     name = getattr(widget, "name", None) if hasattr(widget, "pick_value") else None
     row = settings_parts.SetRow(name or dialog._name(key), widget)  # the plugin's own name for it, Title Case
-    _logo(row, key)
+    _logo(row, key, dialog._cls)
     hint = (getattr(dialog._cls, "hints", None) or {}).get(key)
     if hint:  # (Petal 12-27, the cleared drawing has no hint lines) a hint is the row's tooltip only
         row.setToolTip(tr(hint))
@@ -2418,11 +2418,12 @@ def _open_sign_in(dialog) -> None:
         QTimer.singleShot(0, lambda: opener("Stream"))
 
 
-def _logo(row, key: str) -> None:
-    """(Petal) a place's on/off (Twitch, YouTube, Kick) starts with that place's small logo tile."""
+def _logo(row, key: str, cls: type | None = None) -> None:
+    """(Petal) a place's on/off (Twitch, YouTube, Kick) starts with that place's small logo tile. A saved key whose
+    name doesn't say its place names it in the plugin's `row_places` {key: place} (Violet: "chat_throws")."""
     from sprigcast.app.settings_dialog import _platform_of
 
-    place = _platform_of(key)
+    place = _platform_of(key) or (getattr(cls, "row_places", None) or {}).get(key, "")
     if not place or not isinstance(row.layout(), QHBoxLayout):
         return
     from sprigcast.app import platform_logos
