@@ -46,11 +46,11 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "now_playing", "name": "Now Playing", "version": 71, "adds": "Source",
+PLUGIN = {"id": "now_playing", "name": "Now Playing", "version": 72, "adds": "Source",
           "works_with": "Spotify, YouTube Music or a browser (Windows only)", "systems": ["win32"],
           "about": "The song you're playing in Spotify, YouTube Music or a browser, with its cover, a time bar and "
                    "sound bars. No keys needed.",
-          "new": "A simpler settings page in steps: what it reads, what it shows, then Pick a Look."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "now_playing"
 W, H = 1100, 200  # the card's box (the card hugs the words, from the left); scale it on the canvas like anything else
@@ -1022,9 +1022,8 @@ class NowPlayingSource(Source):
     choices = {"style": STYLES, "sound": _sounds, "slide_speed": SPEEDS}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     # (user 2026-12-22, Petal's step pages) numbered steps
-    steps = (("What It Reads", ("only_from", "sound")),
-             ("What It Shows", ("show_art", "show_album", "show_time", "sound_bars", "show_dot")),
-             ("Pick a Look", ("style", "slide_speed")))
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("style", "only_from")),)
     cards = (("Music", ("only_from", "sound", "sound_bars")), ("Motion", ("style", "slide_speed")))
     sleeps = True  # off screen it stops listening to Windows altogether
     sharp = True  # drawn at the size it's shown

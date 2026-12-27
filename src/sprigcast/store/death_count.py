@@ -41,10 +41,10 @@ _SANS = system_fonts.sans()  # each system's own (Segoe UI, Helvetica Neue, Noto
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "death_count", "name": "Death Count", "version": 71, "adds": "Source",
+PLUGIN = {"id": "death_count", "name": "Death Count", "version": 72, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A gravestone grows out of the ground, ticks the death count over and sinks back down.",
-          "new": "A simpler settings page in steps: what it counts, then how long it shows."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "death_count"
 W, H = 800, 1000  # the box (same as Snap's, so it sits the same way on both shapes)
@@ -152,7 +152,8 @@ class DeathCountSource(Source):
     units = {"seconds": "s"}
     ranges = {"seconds": (0.5, 15.0, 0.5, "s")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-22, Petal's step pages)
-    steps = (("What It Counts", ("count", "label")), ("How Long It Shows", ("seconds",)))
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("label", "count")),)
     labels = {"count": "Count Now", "label": "Words on the Stone", "seconds": "Shows For"}
     sleeps = False  # a death can come while it's hidden; it costs nothing until then
     holds_still = False  # Snap's freeze leaves it moving: a death while a polaroid is up rises then, not after

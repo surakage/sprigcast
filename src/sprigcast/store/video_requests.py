@@ -53,13 +53,13 @@ from sprigcast.plugin_hooks import live_for_viewers, output_since, register_hotk
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 73, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 74, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, YouTube chat",
           "needs": ("The internet, to play YouTube videos",),
           "about": "Viewers ask for YouTube videos; you play, pause, skip and reorder the list, and they play on stream "
                    "one after another.",
-          "new": "A Test Only stream doesn't count as live, since viewers can't see it."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "video_requests"
 EVENT_READERS.add(KIND)
@@ -769,9 +769,8 @@ class VideoRequestsSource(Source):
               "say_replies": "Say in Chat", "volume": "Volume", "show_for": "Show Card For", "now_words": "Card Words"}
     shows_when = {"chat_command": ("chat_requests", (True,))}
     # (user 2026-12-22 "with this style") the step page
-    steps = (("The Requests", ("only_live", "max_minutes", "per_viewer", "list_max", "no_repeats", "refund_removed")),
-             ("Chat", ("chat_requests", "chat_command", "mods_skip", "say_replies")),
-             ("What Plays", ("volume", "show_for", "now_words")))
+    # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("chat_command", "max_minutes", "per_viewer")),)
     long_text = ("now_words",)
     hints = {"show_for": "0 Keeps the Card Up While It Plays", "refund_removed": "Points Back When You Remove One",
              "chat_requests": "Twitch and Kick Viewers Use Your Reward"}

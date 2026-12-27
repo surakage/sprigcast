@@ -48,11 +48,11 @@ from sprigcast.plugin_hooks import register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ticker", "name": "News Ticker", "version": 70, "adds": "Source",
+PLUGIN = {"id": "ticker", "name": "News Ticker", "version": 71, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A thin bar along the bottom that scrolls your own news: schedule changes, socials, "
                    "shout-outs.",
-          "new": "A simpler settings page in steps: the messages, how it moves, then Pick a Look."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "ticker"
 W = 1920  # the bar's box is the width of a 1080p canvas; Bar Height says how tall
@@ -377,8 +377,8 @@ class TickerSource(Source):
     }
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     # (user 2026-12-22, Petal's step pages) numbered steps
-    steps = (("The Messages", ("messages", "label", "show_label", "separator")), ("How It Moves", ("speed", "bar_height")),
-             ("Pick a Look", ()))
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("messages", "label", "speed")),)
     labels = {"label": "Label at the Start", "show_label": "Show the Label", "bar_height": "Bar Height"}
     cards = (("Messages", ("messages", "label", "separator")), ("Motion", ("speed", "bar_height")))
     units = {"bar_height": "px"}

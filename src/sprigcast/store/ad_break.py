@@ -45,11 +45,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad Break Countdown", "version": 72, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad Break Countdown", "version": 73, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "ad_break"
 H = cards.H
@@ -324,10 +324,13 @@ class AdBreakSource(Source):
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Countdown", ("lead",)), ("Card Words", ("before_text", "during_text", "last_color")))
     # (user 2026-12-22, Petal's 3-step plugin pages) Bramble's page frame reads these; the look keys go to step 3
-    steps = (("Put It On Screen", ()), ("What It Shows", ("lead", "before_text", "during_text")),
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("lead", "before_text", "during_text")),
              ("Pick a Look", ("last_color",)))
-    units = {"lead": "s"}
-    ranges = {"lead": (15, 300, 15, "s")}  # (user 2026-12-22 "can this be improved") a slider, the number beside it
+    units = {"lead": "s before"}
+    labels = {"lead": "Warn Me", "before_text": "Before Words", "during_text": "During Words"}
+    # (user 2026-12-22 "can this be improved") a slider, the number beside it
+    ranges = {"lead": (15, 300, 15, "s before")}
     sleeps = True
     keeps_picture = True
     sharp = True

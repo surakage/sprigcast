@@ -49,11 +49,11 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "instant_replay", "name": "Instant Replay", "version": 72, "adds": "Source",
+PLUGIN = {"id": "instant_replay", "name": "Instant Replay", "version": 73, "adds": "Source",
           "works_with": "Any game, camera or screen in SprigCast",
           "needs": ("More Angles: a graphics-card encoder",),
           "about": "Play the last few seconds of your game (and camera) back on stream, with a replay wipe.",
-          "new": "A simpler settings page in steps: what it replays, the corner and more angles, chat, then Pick a Look."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "instant_replay"
 W, H = 1920, 1080  # the replay's box on the canvas (its pictures are 720p or 1080p, scaled to fit)
@@ -1145,10 +1145,9 @@ class InstantReplaySource(Source):
     )
     units = {"seconds": "s", "corner_size": "%"}
     # (user 2026-12-22, Petal's step pages) numbered steps
-    steps = (("What It Replays", ("capture", "seconds", "speed", "quality")),
-             ("Corner and More Angles", ("corner", "corner_at", "corner_size", *ANGLE_KEYS)),
-             ("Chat and Saving", ("chat_on", "chat_command", "chat_who", "cooldown", "auto_save", "vertical")),
-             ("Pick a Look", ("intro", "badge", "replay_sound", "sound_level")))
+    # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("capture", "seconds")),
+             ("Chat", ("chat_on", "chat_command", "chat_who", "cooldown")))
     sleeps = True  # off air (or its eye off), it keeps nothing and costs nothing
 
     @staticmethod

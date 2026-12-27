@@ -42,10 +42,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_count", "name": "Live Count", "version": 71, "adds": "Source",
+PLUGIN = {"id": "live_count", "name": "Live Count", "version": 72, "adds": "Source",
           "works_with": "YouTube, Twitch, Kick and more",
           "about": "How many are watching right now, across YouTube, Twitch, Kick and more, in a small card.",
-          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "live_count"
 H = cards.H
@@ -202,8 +202,8 @@ class LiveCountSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
     # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
-    steps = (("Where It Counts", ("twitch", "youtube", "kick", "other_apps", "each_platform")),
-             ("What It Shows", ("label", "hide_when_offline", "blink")))
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("twitch", "youtube", "kick", "label")),)
     labels = {"label": "Words After the Number", "other_apps": "Other Apps", "each_platform": "Each Place on Its Own"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (

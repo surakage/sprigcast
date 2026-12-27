@@ -26,10 +26,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "next_stream", "name": "Next Stream", "version": 71, "adds": "Source",
+PLUGIN = {"id": "next_stream", "name": "Next Stream", "version": 72, "adds": "Source",
           "works_with": "Works on its own",
           "about": "When you're on next (\"Friday 7 PM\", in 2 days), for your Starting and Ending blooms.",
-          "new": "Other Days for the rest of your week, shown in the SprigCast Twitch extension in each viewer's own time."}
+          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "next_stream"
 H = cards.H
@@ -119,8 +119,10 @@ class NextStreamSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
     # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
-    steps = (("What It Says", ("when", "week", "label", "show_soon")),)
-    labels = {"week": "Other Days (commas between)"}
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    steps = (("Quick Start", ("when", "week", "label")),)
+    labels = {"week": "Other Days"}
+    placeholders = {"week": "Wed, Sat"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Next Stream", ("when", "week", "label")),)
     sleeps = True
