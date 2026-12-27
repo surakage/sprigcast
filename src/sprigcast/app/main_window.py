@@ -6438,21 +6438,18 @@ class MainWindow(QMainWindow):
                                     "which shapes show it."))
 
     def _refresh_build_bar(self) -> None:
-        """Above the canvas: the bloom you're editing and whether it's on air; Inside's heading names it too."""
+        """Above the canvas: the bloom you're editing and whether it's on air."""
         active = self.collection.active_scenes.get(self.build_canvas)
         selected = self._scene()
         self._name_inside(selected is not None and selected.kind == "show")
         if selected is None:
             self.build_bar.show_place("", f"Pick {a(SHOW)} or {a(PART)} on the left")
-            self.build_stage.inside_note.setText("")
         elif selected.kind == "part":
             main = self.collection.main_part(selected)
             uses = len(self.collection.part_uses(main.id))
             self.build_bar.show_place(main.name, f"{PART}  ·  in {uses} {SHOW if uses == 1 else SHOWS}", sprig=True)
-            self.build_stage.inside_note.setText(tr("in {name}", name=main.name))
         else:
             self.build_bar.show_place(selected.name, tr("on air") if selected.id == active else tr("not on air"))
-            self.build_stage.inside_note.setText(tr("in {name}", name=selected.name))
 
     def _quick_switch(self) -> None:
         """(user 2026-12-16) Ctrl+B in Build: from a sprig back to the bloom you came from, and from that bloom to
@@ -7179,6 +7176,7 @@ class MainWindow(QMainWindow):
         item = self._item()
         if item is not None:
             self.prop_status.setText(self._status_text(item.source))
+            self.prop_status.setVisible(bool(self.prop_status.text()))
 
     # Also in the other shape (V1 mockup 10) ------------------------------------------------
 
@@ -7279,7 +7277,9 @@ class MainWindow(QMainWindow):
         status = self.source_statuses.get(source_id, "")
         self.prop_status.setToolTip(tr(status))
         config = self.collection.source(source_id)
-        return status_summary(status, self.source_sizes.get(source_id), config.kind if config else "")
+        text = status_summary(status, self.source_sizes.get(source_id), config.kind if config else "")
+        # (user 12-27 "redundant information", Petal) a bare "1920×1080" only repeats W and H just below
+        return "" if re.fullmatch(r"\d+×\d+", text) else text
 
     def _refresh_properties(self) -> None:
         self._refresh_properties_now()
@@ -7305,7 +7305,7 @@ class MainWindow(QMainWindow):
         # Nothing picked: no Filters button and no empty status line. A greyed Filters floated above the sloth
         # with a gap over it (user's Mac, 2026-12-02); it shows again with the leaf's name.
         self.prop_filters.setVisible(enabled)
-        self.prop_status.setVisible(enabled)
+        self.prop_status.setVisible(enabled and bool(self.prop_status.text()))
         for holder in self.prop_sections:
             holder.setVisible(enabled)
         self.prop_empty.setVisible(not enabled and not self.learned)  # after a few sessions: just a quiet column
@@ -12693,14 +12693,16 @@ class MainWindow(QMainWindow):
         checked = MENU_OPEN_STYLE
         for button, hue in ((self.palette_button, "search"), (self.menu_button, "menu"),
                             (self.settings_button, "settings")):
-            button.setFixedSize(size, size)
+            # (style first: a style sheet's min/max sizes, when it's set again, put back the sizes from before the
+            # old sheet, which undid a fixed size set ahead of it: Screenshot was left 23 px in an 870 px window)
             button.setStyleSheet(theme.hue_disc_style(size, theme.HEADER_HUES[hue])
                                  + (checked if button is self.menu_button else ""))
+            button.setFixedSize(size, size)
         # The canvas's own round buttons (Screenshot, Pop out) beside them keep the same size, so the row reads as
         # one set at every width (they stayed 38 while the header's went to 32: a mixed row).
         for button in (self.screenshot_button, self.pop_canvas_button):
-            button.setFixedSize(size, size)
             button.setStyleSheet(theme.button_style(size // 2, "0", "QToolButton"))
+            button.setFixedSize(size, size)
 
     def _header_key(self) -> tuple:
         """What a header refit is needed for whatever the words say: the window's width, the font, the theme and
@@ -12747,10 +12749,6 @@ class MainWindow(QMainWindow):
         strips = getattr(self, "sound_strips", None)
         if strips is not None and hasattr(strips, "set_brief"):
             strips.set_brief(small)
-        note = getattr(getattr(self, "build_stage", None), "inside_note", None)
-        if note is not None:
-            note.setVisible(not small)
-            self.build_stage.inside_title.setToolTip(note.text() if small else "")
         self._tools_level = -1  # the row over the canvas fits itself again (_fit_tools)
         self._header_fitted = None
         self._fit_tools()

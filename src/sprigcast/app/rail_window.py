@@ -302,6 +302,9 @@ class RailWindow(QDialog):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        from sprigcast.app import size_limits
+
+        size_limits.on_show(self)  # (user 12-27: the Plugins window shrank till it clipped) smallest + largest size
         if self._first:
             first, self._first = self._first, ""
             QTimer.singleShot(FILL_AFTER_MS, self, lambda: self._fill_first(first))

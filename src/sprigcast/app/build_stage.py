@@ -202,7 +202,7 @@ class BuildStage(QWidget):
         self.narrow = False
         self.right_need = 0  # what the inspector's rows need beside its scroll bar (fit_right), 0: not measured
         self.bar = bar
-        from sprigcast.app.live_stage import FlatPane, Elided
+        from sprigcast.app.live_stage import FlatPane
 
         # Left: both lists in working order (Petal pc-08): Blooms or Sprigs on top, then what's inside the open one
         # under it ("Sprigs in <Bloom>", "Leaves in <Sprig>"). The line between them drags and remembers its spot.
@@ -232,10 +232,8 @@ class BuildStage(QWidget):
         top.setSpacing(8)
         self.inside_title = heading(tr("Leaves"), 15)  # "Sprigs" in a bloom (MainWindow._name_inside)
         top.addWidget(self.inside_title)
-        # (Dew's sweep 14) a long sprig name ends in "…": it squashed the green + beside it
-        self.inside_note = Elided("")
-        self.inside_note.setStyleSheet(f"color: {theme.LABEL}; font-size: 13px;")
-        top.addWidget(self.inside_note, 1)
+        # (user 12-27) no "in <bloom>" note beside the heading: you already know what you're working on
+        top.addStretch(1)
         self.add_slot = QHBoxLayout()
         top.addLayout(self.add_slot)
         self.left.addLayout(top)
