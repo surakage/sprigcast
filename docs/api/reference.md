@@ -44,7 +44,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **viewers**: [`viewers.counts`](#viewerscounts)
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
 - [Store plugin actions](#store-plugin-actions)
-  - **[Acorn Toss](#acorn-toss)**: [`acorns.clear`](#acornsclear), [`acorns.throw`](#acornsthrow)
+  - **[Acorn Toss](#acorn-toss)**: [`acorns.clear`](#acornsclear), [`acorns.get`](#acornsget), [`acorns.pause`](#acornspause), [`acorns.resume`](#acornsresume), [`acorns.throw`](#acornsthrow), [`acorns.togglePause`](#acornstogglepause)
   - **[Ad Break Countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget), [`adbreak.snooze`](#adbreaksnooze)
   - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
   - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
@@ -2670,6 +2670,30 @@ Wipe every splat and sticky mess off the stream.
 {"id": "1", "do": "acorns.clear"}
 ```
 
+#### `acorns.get`
+
+Acorn Toss now: {paused, onStream, onScreen}. *(looks only)*
+
+```json
+{"id": "1", "do": "acorns.get"}
+```
+
+#### `acorns.pause`
+
+Pause viewers' throws and clean the screen: nothing is taken from anyone meanwhile.
+
+```json
+{"id": "1", "do": "acorns.pause"}
+```
+
+#### `acorns.resume`
+
+Take viewers' throws again.
+
+```json
+{"id": "1", "do": "acorns.resume"}
+```
+
 #### `acorns.throw`
 
 Throw something at the stream with Acorn Toss.
@@ -2682,6 +2706,14 @@ Throw something at the stream with Acorn Toss.
 
 ```json
 {"id": "1", "do": "acorns.throw"}
+```
+
+#### `acorns.togglePause`
+
+Pause viewers' throws, or take them again.
+
+```json
+{"id": "1", "do": "acorns.togglePause"}
 ```
 
 ### Ad Break Countdown
