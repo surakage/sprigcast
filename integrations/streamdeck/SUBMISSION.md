@@ -87,7 +87,7 @@ Now on Mac too.
 
 New:
 - Plugin action (was Run action): pick any SprigCast or plugin action from a list grouped by plugin, games included (Acorn Toss, Critter Battles, Word Bloom, Canopy Quiz, Pond Cast and more). It fills in what the action needs.
-- SprigCast key: your Wi-Fi lights (on, off, brighter, warmer, a color; lit while on), points games on or off, end the Critter Battle, and pause or resume Acorn Toss throws.
+- SprigCast key: your Wi-Fi lights (on, off, brighter, warmer, a color; lit while on), points games on or off, end the Critter Battle, pause or resume Acorn Toss throws, and swipe them off the screen.
 - Media: a playlist's next, previous or shuffle.
 
 ## Release notes for 0.5.0 (submitted 2026-12-09)

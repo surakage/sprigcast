@@ -745,6 +745,7 @@ const APP_JOBS = {
 	"points-games": ["points.games", null, "", "points"],
 	"battles-clear": ["battles.clear", {}, "Ended", "battles"],
 	"acorns-pause": ["acorns.togglePause", {}, "", "acorns"],
+	"acorns-clear": ["acorns.clear", {}, "Swiped", "acorns"],
 };
 
 class AppKey extends SprigCastAction {
