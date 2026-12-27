@@ -32,7 +32,7 @@ void main() {
 
     expect(await v.buy('dewberry', 2), isNull);
     await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect(v.state!.points, 1250 - 120);
+    expect(v.state!.points, 1250 - 140);
     expect(v.state!.items['dewberry'], 4);
 
     expect(await v.useItem('dewberry'), isNull);

@@ -669,7 +669,7 @@ class _Cell:
 def open_voices(window, page: str = "store") -> VoicesWindow:
     """From the main window (Tools → Voices)."""
     from sprigcast import voice_actions
-    from sprigcast.app.modal import modal
+    from sprigcast.app.modal import alongside
 
     control = getattr(window, "control", None)
     api = getattr(control, "native", None)
@@ -681,8 +681,10 @@ def open_voices(window, page: str = "store") -> VoicesWindow:
         voice_actions.stop(api)
         voice_actions.set_voice(api, voice, seconds, targets)
 
-    card = VoicesWindow(window.collection, page, window, changed=window._changed,
-                        try_voice=try_voice if api is not None else None,
-                        live=getattr(window, "streaming", None) is not None)
-    modal(card)
+    # (user 12-27 "Voice and filter should be able to work together") beside the main window and the Filter Gallery
+    card = alongside("voices", lambda: VoicesWindow(window.collection, page, window, changed=window._changed,
+                                                     try_voice=try_voice if api is not None else None,
+                                                     live=getattr(window, "streaming", None) is not None))
+    if page and hasattr(card, "open_page") and card.isVisible():
+        card.open_page(page)
     return card
