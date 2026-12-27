@@ -37,11 +37,19 @@ class ItemArt extends StatelessWidget {
   final bool faded;
 
   static const _icons = {
+    // healing grows from a drop to a full tonic, moves from a seed to a bloom (Critter Catch 101, 2026-12-27)
+    'dewdrop': (Icons.opacity_rounded, Color(0xFF7FA3E8)),
     'dewberry': (Icons.water_drop_rounded, Color(0xFF5B7FDB)),
+    'honeyberry': (Icons.hive_rounded, Color(0xFFD9A320)),
     'sunpetal': (Icons.local_florist_rounded, Color(0xFFE0922F)),
+    'zestseed': (Icons.grain_rounded, Color(0xFFC9B33A)),
+    'zestsprig': (Icons.grass_rounded, Color(0xFFBFA52A)),
     'zestroot': (Icons.bolt_rounded, Color(0xFFB9A21E)),
+    'zestbloom': (Icons.filter_vintage_rounded, Color(0xFFA88F12)),
     'coolmint': (Icons.eco_rounded, Color(0xFF2FA98C)),
     'warmstone': (Icons.local_fire_department_rounded, Color(0xFFD9653B)),
+    'drymoss': (Icons.wb_sunny_rounded, Color(0xFF8A9A4B)),
+    'wakepepper': (Icons.alarm_rounded, Color(0xFFC94A3A)),
     'shears': (Icons.content_cut_rounded, Color(0xFF7D8C99)),
     'clearbell': (Icons.notifications_rounded, Color(0xFFC79A2B)),
     'bravenut': (Icons.shield_rounded, Color(0xFFA0703F)),

@@ -195,10 +195,22 @@ const viewerPrices = {
   'frost': 220,
   'ember': 220,
   'star': 300,
-  'dewberry': 60,
-  'sunpetal': 150,
-  'zestroot': 90, //
-  'coolmint': 80, 'warmstone': 80, 'shears': 80, 'clearbell': 80, 'bravenut': 80, 'balm': 200,
+  'dewdrop': 40,
+  'dewberry': 70,
+  'honeyberry': 120,
+  'sunpetal': 200,
+  'zestseed': 30,
+  'zestsprig': 55,
+  'zestroot': 80,
+  'zestbloom': 150,
+  'coolmint': 80,
+  'warmstone': 80,
+  'drymoss': 80,
+  'shears': 80,
+  'clearbell': 80,
+  'wakepepper': 80,
+  'bravenut': 80,
+  'balm': 200,
 };
 
 int get nowSeconds => DateTime.now().millisecondsSinceEpoch ~/ 1000;
