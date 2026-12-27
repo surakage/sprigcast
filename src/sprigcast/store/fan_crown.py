@@ -80,7 +80,7 @@ def next_cost(cost: int, settings: dict[str, Any]) -> int:
         raised = cost * _n(settings, "multiply_by", 1.25, 1.0, 10.0)
     else:
         raised = cost + _n(settings, "each_capture_adds", 250, 0, 1_000_000)
-    step = int(_n(settings, "round_to", 50, 1, 100_000))
+    step = int(_n(settings, "round_to", 1, 1, 100_000))
     raised = math.ceil(raised / step) * step
     return int(min(raised, _n(settings, "highest_cost", 10_000, 1, 10_000_000)))
 
@@ -357,7 +357,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 class FanCrownSource(Source):
     label = "Fan Crown"
     defaults = {**community.WAIT_DEFAULTS, "monthly_reset": True, "title": TITLE, "holder_title": HOLDER_TITLE, "base_cost": 500, "each_capture_adds": 250, "chat_points": 100,
-                "price_mode": "add", "multiply_by": 1.25, "highest_cost": 10000, "round_to": 50, "holder_challenged": True, "cooldown": 0,
+                "price_mode": "add", "multiply_by": 1.25, "highest_cost": 10000, "round_to": 1, "holder_challenged": True, "cooldown": 0,
                 "you_may_take_it": True, "mods_may_take_it": True, "new_each_stream": False, "chat_says": True, "capture_words": CAPTURE,
                 "refund_words": REFUND, "winner_words": WINNER, "on_screen": showing.HIDE, "card_seconds": 20,
                 "text_color": "#ffffff", "card_color": "#201335f0", "accent_color": "#f4cc63", "font": "",
