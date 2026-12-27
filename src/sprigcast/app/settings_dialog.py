@@ -902,7 +902,8 @@ class SettingsDialog(CardDialog):
     def __init__(self, title: str, defaults: dict[str, Any], settings: dict[str, Any], parent: QWidget | None = None,
                  cls: type | None = None, collection: Any = None, grab: Any = None, transitions: list | None = None):
         """A source class may also give: `ranges` {key: (least, most, step, suffix)} for a slider beside the number,
-        `looks` {name: settings} for ready-made choices to start from, and `preview = True` for a live Preview
+        `zero_words` {key: words} for what a ranged number's 0 reads as ("Off"), `looks` {name: settings} for
+        ready-made choices to start from, and `preview = True` for a live Preview
         card (grab: its pictures, app/source_preview.py DraftGrab; None for no preview).
 
         (mockup 54) The V1 layout: Settings | Style as one pill; Settings holds the leaf's own card (Timer for a
@@ -2577,6 +2578,9 @@ class SettingsDialog(CardDialog):
                     box.setValue(int(value))
                 except (TypeError, ValueError):
                     box.setValue(int(default))
+                zero = (getattr(self._cls, "zero_words", None) or {}).get(key)
+                if zero and int(least) == 0:  # a plugin's 0 that means Off or No Wait reads as those words
+                    box.setSpecialValueText(tt(zero))
                 slider.setValue(box.value())
                 slider.valueChanged.connect(box.setValue)
                 box.valueChanged.connect(slider.setValue)
@@ -2597,6 +2601,11 @@ class SettingsDialog(CardDialog):
             layout.addWidget(unit)
             if not unit_w:
                 unit.hide()
+            zero = (getattr(self._cls, "zero_words", None) or {}).get(key)
+            if zero and suffix.strip() and not isinstance(default, float):  # "Off", never "Off points"
+                words = tr(suffix.strip())
+                box.valueChanged.connect(lambda v, u=unit, w=words: u.setText("" if v == 0 else w))
+                unit.setText("" if box.value() == 0 else words)
             return row
         if isinstance(default, int):
             box = QSpinBox()

@@ -145,3 +145,29 @@ def test_the_leaf_shows_a_drawing_in_turn_and_take_down_clears_it(doodles):
         assert d.DoodlePatchSource.sample({}).width() > 0
     finally:
         source.stop()
+
+
+def test_its_settings_follow_the_shared_pop_up():
+    """User 2026-12-27 (the shared plugin pop-up, Petal's rules): Quick Start holds the three prices (Doodle Patch
+    has no chat places or command), then On Stream and Sounds; no grey hint lines; every setting has one place.
+    The Small Corner price's 0 reads "Off" in its box, with no unit beside it."""
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    from sprigcast.app import plugin_steps
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    QApplication.instance() or QApplication([])
+    cls = _plugin("doodle_patch").DoodlePatchSource
+    steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
+    assert list(steps) == ["Quick Start", "On Stream", "Sounds"]
+    assert steps["Quick Start"] == ["corner_cost", "card_bits", "spotlight_bits"]
+    assert sorted(k for keys in steps.values() for k in keys) == sorted(cls.defaults)
+    assert not getattr(cls, "hints", None) and not any("(" in words for words in cls.labels.values())
+    dialog = SettingsDialog("Doodle Patch", dict(cls.defaults), {**cls.defaults, "corner_cost": 0}, None, cls=cls)
+    box = dialog.fields["corner_cost"]
+    unit = [w for w in box.parentWidget().findChildren(QLabel) if w is not box][-1]
+    assert box.text() == "Off" and unit.text() == ""
+    box.setValue(300)
+    assert unit.text() == "points"
+    assert dialog.values()["corner_cost"] == 300
+    dialog.close()

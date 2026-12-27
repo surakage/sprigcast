@@ -46,14 +46,14 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 1, "adds": "Source",
+PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 2, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension (Play › Draw)",
           "needs": ("The SprigCast Twitch extension, for viewers to draw",
                     "The Chat Bot with Points on, for Small Corner (optional)",
                     "Bits turned on for your channel, for Big Card and Spotlight (optional)"),
           "about": "Viewers draw a picture in the Twitch extension; you say yes, it shows on stream with their name.",
-          "new": "New: viewers draw in the Twitch extension. Small Corner for points, Big Card and Spotlight for Bits."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has the three prices, then On Stream and Sounds."}
 
 KIND = "doodle_patch"
 W, H = 1920, 1080
@@ -485,16 +485,25 @@ class DoodlePatchSource(Source):
     label = "Doodle Patch"
     defaults = {"corner_cost": 2000, "card_bits": "250", "spotlight_bits": "500", "wait_s": 60,
                 "corner": "bottom_right", "say_chat": True, "sound": True, "sound_level": 100}
-    ranges = {"corner_cost": (0, 10_000_000, 50, ""), "wait_s": (0, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
+    ranges = {"corner_cost": (0, 10_000_000, 50, " points"), "wait_s": (0, 3600, 5, "s"),
+              "sound_level": (0, 200, 5, "%")}
+    zero_words = {"corner_cost": "Off", "wait_s": "No Wait"}  # (0 in the box reads as words, not a grey line)
     choices = {"card_bits": BITS_PRICES, "spotlight_bits": BITS_PRICES, "corner": CORNERS}
-    labels = {"corner_cost": "Small Corner Costs (0: Off)", "card_bits": "Big Card Price",
-              "spotlight_bits": "Spotlight Price", "wait_s": "Each Viewer Waits (Small Corner)",
-              "corner": "Corner", "say_chat": "Say Each Drawing In Chat", "sound": "Chime (Big Card, Spotlight)",
-              "sound_level": "Chime Volume"}
-    cards = (("Prices", ("corner_cost", "card_bits", "spotlight_bits", "wait_s")),
-             ("On Screen", ("corner", "say_chat", "sound", "sound_level")))
-    steps = (("How Viewers Send Them", ("corner_cost", "card_bits", "spotlight_bits", "wait_s")),
-             ("On Screen", ("corner", "say_chat", "sound", "sound_level")))
+    labels = {"corner_cost": "Small Corner Price", "card_bits": "Big Card Price",
+              "spotlight_bits": "Spotlight Price", "wait_s": "Small Corner Wait Per Viewer",
+              "corner": "Small Corner Spot", "say_chat": "Say Each Drawing in Chat",
+              "sound": "Big Card and Spotlight Chime", "sound_level": "Chime Volume"}
+    cards = (("Prices", ("corner_cost", "card_bits", "spotlight_bits")),
+             ("On Stream", ("corner", "wait_s", "say_chat")),
+             ("Sounds", ("sound", "sound_level")))
+    # (user 2026-12-27, the shared plugin pop-up; Petal's rules) Quick Start is what a new streamer needs: Doodle
+    # Patch has no chat places or command (viewers draw in the Twitch extension), so it's the three prices. Then
+    # where and how a drawing shows, and its chime. Nothing is counted, so no Leaderboard; drawings aren't kept, so
+    # no Back Up or Clear Data.
+    step_tabs = {"Quick Start": "Start", "On Stream": "Stream", "Sounds": "Sounds"}
+    steps = (("Quick Start", ("corner_cost", "card_bits", "spotlight_bits")),
+             ("On Stream", ("corner", "wait_s", "say_chat")),
+             ("Sounds", ("sound", "sound_level")))
     shows_when = {"sound_level": ("sound", (True,))}
     sleeps = True
     own_sprig = (W, H)
