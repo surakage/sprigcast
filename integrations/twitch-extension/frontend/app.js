@@ -1576,118 +1576,6 @@ function nameOf(id) {
   return id === "basket" ? "Basket" : id.replace(/^(sp|my):/, "").replace(/[-_]/g, " ");
 }
 
-function cell(row, chosen, pick) {
-  const [id, name, cost, bits] = row;
-  const left = pouchOf(id);
-  return el("li", { class: `cell caught item${chosen ? " chosen" : ""}` },
-    el("button", { type: "button", "aria-pressed": chosen ? "true" : "false", onclick: pick },
-      el("img", { src: itemPicture(id), alt: "" }), el("span", {}, name),
-      left ? el("small", { class: "pouch-count" }, `${left} in Pouch`) : "",
-      // a big price gets smaller numbers, so its pill keeps room on both sides and stays centered
-      cost >= 0 ? el("small", { class: "points" + (cost >= 1000000 ? " huge" : cost >= 10000 ? " big" : "") },
-                     cost ? cost.toLocaleString() : "Free") : "",
-      bitsFor(`throw-${bits}`) ? el("small", { class: "bits" }, Number(bits).toLocaleString()) : ""));
-}
-
-// What the picked thing's Throw button uses: the Pouch first, then what "Throw With" says, then whatever it has
-function throwWay(row) {
-  const sku = bitsFor(`throw-${row[3]}`);
-  return pouchOf(row[0]) ? "pouch" : state.payNow === "bits" && sku ? "bits" : row[2] >= 0 ? "points" : sku ? "bits" : "";
-}
-
-// One picture in the grid: tapping it picks the thing (no price here: the one Throw button below carries it)
-function throwCell(row) {
-  const [id, name] = row;
-  const left = pouchOf(id);
-  return el("li", {}, el("button", { type: "button", class: "throw-cell", "aria-pressed": id === state.item ? "true" : "false",
-                                     "aria-label": left ? `${name}, ${left} in your Pouch` : name,
-                                     onclick: () => { state.item = id; draw(); } },
-    el("img", { src: itemPicture(id), alt: "" }), el("b", {}, name), left ? el("i", { class: "throw-count" }, `×${left.toLocaleString()}`) : ""));
-}
-
-// The bar under the grid: the picked thing, points or Bits, and the one big button that throws it
-function throwDock(row, both) {
-  const [id, name, cost, , tag] = row;
-  const way = throwWay(row);
-  const sku = bitsFor(`throw-${row[3]}`);
-  const left = pouchOf(id);
-  const more = () => { state.throwOpen = id; $("view").scrollTop = 0; draw(); };
-  const go = () => {
-    if (tag === "note") return more();  // (its message is typed first)
-    state.pay = way;
-    throwAt(0.2 + 0.6 * Math.random(), 0.25 + 0.5 * Math.random());
-  };
-  const words = tag === "note" ? "Write The Message" : "Throw";
-  const waiting = way === "points" && cost === 0 && resting();
-  const button = !way ? el("p", { class: "quiet small" }, noWay(row))
-    : waiting ? el("button", { type: "button", class: "primary wide", disabled: "" }, ticking("Throw Again in ", Math.ceil(state.restUntil / 1000)))
-      : way === "pouch" ? el("button", { type: "button", class: "primary wide", "aria-label": `${words} ${name} from your Pouch`, onclick: go }, `${words} From Your Pouch`)
-        : way === "bits" ? el("button", { type: "button", class: "bits-button", "aria-label": `${words} ${name}: use ${Number(sku).toLocaleString()} Bits`, onclick: go },
-          el("span", {}, words), el("b", { class: "bits" }, Number(sku).toLocaleString()))
-          : cost > 0 ? el("button", { type: "button", class: "primary gold wide", "aria-label": `${words} ${name} for ${Number(cost).toLocaleString()} ${pointsUnit()}`, onclick: go },
-            el("span", {}, words), el("b", { class: "mark" }, Number(cost).toLocaleString()))
-            : el("button", { type: "button", class: "primary wide", onclick: go }, tag === "note" ? words : "Throw Free");
-  const group = GROUPS.find(([g]) => g === (tag === "note" ? "special" : tag));
-  const line = left ? `${left.toLocaleString()} In Your Pouch` : way === "bits" && !(cost >= 0) ? "Thrown With Bits Only" : group ? group[1] : "Lands on the stream";
-  return el("div", { class: "throw-dock" },
-    el("div", { class: "throw-picked" },
-      el("button", { type: "button", class: "throw-more", "aria-label": `More about ${name}: fill your Pouch`, onclick: more },
-        el("img", { src: itemPicture(id), alt: "" }), el("span", {}, el("b", {}, name), el("small", { class: "quiet" }, line))),
-      both && way ? paySwitch(row) : ""),
-    way && tag !== "note" ? el("div", { class: "throw-where" },
-      el("small", { class: "quiet" }, "Throw lands at a random spot"),
-      el("button", { type: "button", class: "pill", onclick: () => { state.aiming = true; $("view").scrollTop = 0; draw(); } }, "Pick The Spot")) : "",
-    button);
-}
-
-// Pick The Spot: the stream's shape to tap. A tap only places a mark (and moves it); the price is still the one
-// button, Throw Here, in the bar, so a stray tap or a scroll that starts on the box never takes points (Petal).
-// The mark stays after a throw, so the button throws there again.
-function throwAim(row) {
-  const [id, name, cost, , tag] = row;
-  const way = throwWay(row);
-  const sku = bitsFor(`throw-${row[3]}`);
-  const at = Array.isArray(state.aimAt) ? state.aimAt : null;
-  const mark = el("img", { class: "aim-mark", src: itemPicture(id), alt: "" });
-  const place = (x, y) => { mark.style.left = `${x * 100}%`; mark.style.top = `${y * 100}%`; mark.hidden = false; };
-  mark.hidden = true;
-  const aim = el("div", { class: "aim big", role: "button", tabindex: "0", "aria-label": `Tap where ${name} lands on the stream` },
-    el("i", { class: "aim-corner" }, "The Stream"), at ? "" : el("span", { class: "quiet" }, aimWords(tag)), mark);
-  if (at) place(at[0], at[1]);
-  const set = (x, y) => {
-    const first = !state.aimAt;
-    state.aimAt = [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))];
-    if (first) draw(); else place(state.aimAt[0], state.aimAt[1]);
-  };
-  aim.addEventListener("click", (event) => {
-    const box = aim.getBoundingClientRect();
-    set((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
-  });
-  aim.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") set(0.5, 0.5); });
-  const done = () => { state.aiming = false; state.aimAt = null; draw(); };
-  const go = () => { state.pay = way; throwAt(state.aimAt[0], state.aimAt[1]); };
-  const off = at ? {} : { disabled: "" };
-  const words = "Throw Here";
-  const waiting = way === "points" && cost === 0 && resting();
-  const button = waiting ? el("button", { type: "button", class: "primary wide", disabled: "" }, ticking("Again in ", Math.ceil(state.restUntil / 1000)))
-    : way === "pouch" ? el("button", { type: "button", class: "primary wide", ...off, "aria-label": `Throw ${name} here from your Pouch`, onclick: go }, words)
-      : way === "bits" ? el("button", { type: "button", class: "bits-button", ...off, "aria-label": `Throw ${name} here: use ${Number(sku).toLocaleString()} Bits`, onclick: go },
-        el("span", {}, words), el("b", { class: "bits" }, Number(sku).toLocaleString()))
-        : cost > 0 ? el("button", { type: "button", class: "primary gold wide", ...off, "aria-label": `Throw ${name} here for ${Number(cost).toLocaleString()} ${pointsUnit()}`, onclick: go },
-          el("span", {}, words), el("b", { class: "mark" }, Number(cost).toLocaleString()))
-          : el("button", { type: "button", class: "primary wide", ...off, onclick: go }, words);
-  const line = at ? "Tap again to move the spot" : way === "pouch" ? `${pouchOf(id).toLocaleString()} In Your Pouch` : "Tap the box to pick the spot";
-  const view = document.createDocumentFragment();
-  view.append(el("div", { class: "throw-aim" }, aim,
-    $("open") ? el("button", { type: "button", class: "pill", onclick: aimOnVideo }, "Aim On The Video") : ""));
-  view.append(el("div", { class: "throw-dock" },
-    el("div", { class: "throw-picked" },
-      el("div", { class: "throw-more" }, el("img", { src: itemPicture(id), alt: "" }),
-        el("span", {}, el("b", {}, name), el("small", { class: "quiet" }, line)))),
-    el("div", { class: "dock-buttons" }, el("button", { type: "button", class: "pill quiet-pill", onclick: done }, "Done"), button)));
-  return view;
-}
-
 // Why a thing can't be thrown right now, in words (the user's Air Horn and Rain Shower, 2026-12-26: Bits-only things
 // with no Bits to use showed a box to tap that did nothing and said nothing)
 function noWay(row) {
@@ -1713,75 +1601,102 @@ function switchOf(can, now) {
                    onclick: () => { state.payWith = id; keep("payWith", id); draw(); } }, payLabel(id))));
 }
 
-function paySwitch(row) {
-  const can = { points: row[2] >= 0, bits: Boolean(bitsFor(`throw-${row[3]}`)) };
-  return switchOf(can, can[state.payNow] ? state.payNow : can.points ? "points" : "bits");
+// (the redesign, user 2026-12-27) a thing's own page: the stream's shape to tap, then one button. Saved ones are
+// thrown from the Bag and it says so ("make sure it is noted that this is using inventory"); otherwise the price is
+// the button, and 10 or 25 go into the Bag a little cheaper.
+const BAG_ICON = '<svg viewBox="0 0 24 24"><path d="M6 9h12l1 11H5zM9 9V7a3 3 0 0 1 6 0v2"/></svg>';
+
+function bagMark(n) {
+  return el("b", { class: "bag-count", html: BAG_ICON }, el("span", {}, Number(n).toLocaleString()));
 }
 
-// A thing's own page: throw it, fill the Pouch for less, type its message, or pick the spot it lands
+function priceMark(row) {
+  const [id, , cost, bits] = row;
+  const left = pouchOf(id);
+  if (left) return bagMark(left);
+  if (cost >= 0) return el("b", { class: "price-mark" }, cost ? Number(cost).toLocaleString() : "Free");
+  const sku = bitsFor(`throw-${bits}`);
+  return sku ? el("b", { class: "price-mark gem" }, Number(sku).toLocaleString()) : el("small", { class: "quiet" }, "Bits only");
+}
+
+function throwCard(row) {
+  const [id, name] = row;
+  const left = pouchOf(id);
+  return el("button", { type: "button", class: "shop-card", "aria-label": left ? `${name}, ${left} in your Bag` : name,
+                        onclick: () => { state.item = id; state.throwOpen = id; state.many = 1; $("view").scrollTop = 0; draw(); } },
+    el("b", {}, name), el("img", { src: itemPicture(id), alt: "" }), priceMark(row));
+}
+
 function drawThrowItem(view, items, extras) {
-  const picked = items.find(([id]) => id === state.item) || [];
-  view.append(el("div", { class: "card hero throw-hero" }, el("img", { src: itemPicture(state.item), alt: "" }),
-    el("b", { class: "big" }, picked[1] || ""), pouchOf(state.item) ? el("small", { class: "quiet" }, `${pouchOf(state.item).toLocaleString()} In Your Pouch`) : ""));
-  const chosen = items.find(([id]) => id === state.item) || [];
-  const inPouch = pouchOf(state.item);
-  const ways = [];
-  if (inPouch) ways.push(["pouch", `Pouch (${inPouch})`]);
-  if (chosen[2] >= 0) ways.push(["points", payLabel("points")]);
-  if (bitsFor(`throw-${chosen[3]}`)) ways.push(["bits", "Bits"]);
-  if (!ways.some(([id]) => id === state.pay)) state.pay = ways.length ? ways[0][0] : "";
-  // Twitch's rules for Bits in extensions (6.5): never "pay", "buy" or "spend" for Bits, so the words are "Use Bits"
-  if (ways.length > 1) {
-    view.append(el("nav", { class: "subtabs", role: "tablist", "aria-label": "Use" }, ways.map(([id, label]) => el("button", {
-      type: "button", role: "tab", "aria-selected": id === state.pay ? "true" : "false",
-      onclick: () => { state.pay = id; draw(); } }, label))));
-  }
-  // One button that throws (user 2026-12-26: "tried buying in the twitch extension but there was no feedback"):
-  // its price is the button, it lands somewhere on screen, and the Aim box below is for picking the spot yourself
-  if (chosen.length && state.pay) {
-    const anywhere = () => throwAt(0.2 + 0.6 * Math.random(), 0.25 + 0.5 * Math.random());
-    const words = `Throw ${chosen[1]}`;
-    view.append(el("div", { class: "throw-now" },
-      resting() ? el("button", { type: "button", class: "primary wide", disabled: "" },
-        ticking("Throw Again in ", Math.ceil(state.restUntil / 1000)))
-      : state.pay === "bits" ? el("button", { type: "button", class: "bits-button", onclick: anywhere },
-        el("span", {}, words), el("b", { class: "bits" }, Number(bitsFor(`throw-${chosen[3]}`)).toLocaleString()))
-        : state.pay === "points" && chosen[2] > 0 ? el("button", { type: "button", class: "primary gold wide",
-          "aria-label": `${words} for ${Number(chosen[2]).toLocaleString()} ${pointsUnit()}`, onclick: anywhere },
-          el("span", {}, words), el("b", { class: "mark" }, Number(chosen[2]).toLocaleString()))
-          : el("button", { type: "button", class: "primary wide", onclick: anywhere },
-            state.pay === "pouch" ? `${words} From Your Pouch` : words)));
-  }
-  if (state.pay === "points" && extras.bundles && chosen[2] > 0) {  // bundles: into the Pouch, a little cheaper
-    const [off10, off25] = extras.bundles;
-    const price = (n, off) => Math.round((chosen[2] * n * (100 - off)) / 100);
-    // ("Throw 1" used to sit here and only picked "one": it looked like the button that throws and did nothing)
-    view.append(el("div", { class: "bundles" }, [[10, off10], [25, off25]].map(([n, off]) => el("button", {
-      type: "button", "aria-label": `${n} into your Pouch for ${price(n, off).toLocaleString()} ${pointsUnit()}`,
-      onclick: () => act({ kind: "throw", id: state.item, n, x: 0, y: 0 }, "Filling your Pouch…"),
-    }, el("span", {}, `${n} for ${price(n, off).toLocaleString()}`, off ? el("small", {}, ` ${off}% off`) : "")))));
-  }
-  if (chosen[4] === "note") {
-    const input = el("input", { type: "text", maxlength: "100", placeholder: "What Chimeling says", "aria-label": "Your message",
-                                value: state.message });
+  const row = items.find(([id]) => id === state.item);
+  if (!row) return;
+  const [id, name, cost, bits, tag] = row;
+  const left = pouchOf(id);
+  const sku = bitsFor(`throw-${bits}`);
+  const at = Array.isArray(state.aimAt) ? state.aimAt : null;
+  view.append(el("p", { class: "say" }, tag === "note" ? "Write the message, tap the stream, then Throw" : "Tap the stream, then Throw"));
+  const mark = el("img", { class: "aim-mark", src: itemPicture(id), alt: "" });
+  const place = (x, y) => { mark.style.left = `${x * 100}%`; mark.style.top = `${y * 100}%`; mark.hidden = false; };
+  mark.hidden = true;
+  const aim = el("div", { class: "aim big", role: "button", tabindex: "0", "aria-label": `Tap where ${name} lands on the stream` },
+    el("i", { class: "aim-corner" }, "The Stream"), at ? "" : el("span", { class: "quiet" }, aimWords(tag)), mark);
+  if (at) place(at[0], at[1]);
+  const set = (x, y) => {
+    const first = !state.aimAt;
+    state.aimAt = [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))];
+    if (first) draw(); else place(state.aimAt[0], state.aimAt[1]);
+  };
+  aim.addEventListener("click", (event) => {
+    const box = aim.getBoundingClientRect();
+    set((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
+  });
+  aim.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") set(0.5, 0.5); });
+  view.append(el("div", { class: "throw-aim" }, aim,
+    $("open") ? el("button", { type: "button", class: "pill", onclick: aimOnVideo }, "Aim On The Video") : ""));
+  if (tag === "note") {
+    const input = el("input", { type: "text", maxlength: "100", placeholder: "What Chimeling says", "aria-label": "Your message", value: state.message });
     input.addEventListener("input", () => { state.message = input.value; });
     view.append(section("Your Message", input, el("p", { class: "quiet small" }, "Shown on stream, and read out if the streamer has Text to Speech on.")));
   }
-  if (chosen.length && !state.pay) {  // (nothing to throw it with: say so, and no box to tap that would do nothing)
-    view.append(el("p", { class: "away" }, noWay(chosen)));
+  const where = () => (state.aimAt ? state.aimAt : [0.2 + 0.6 * Math.random(), 0.25 + 0.5 * Math.random()]);
+  const go = (way) => { state.pay = way; const [x, y] = where(); throwAt(x, y); };
+  const waiting = resting();
+  if (left) {  // from the Bag: nothing is charged, and it says so
+    view.append(el("div", { class: "bag-note", html: BAG_ICON }, el("span", {}, `Using your Bag: ${left.toLocaleString()} saved. Nothing is charged.`)),
+      waiting ? el("button", { type: "button", class: "primary wide", disabled: "" }, ticking("Again in ", Math.ceil(state.restUntil / 1000)))
+        : el("button", { type: "button", class: "primary wide go", onclick: () => go("pouch") }, `Throw From Bag · ${left.toLocaleString()} left`),
+      el("p", { class: "quiet small center" }, left > 1 ? `After this one: ${(left - 1).toLocaleString()} left.`
+        : cost > 0 ? `This is the last one. Then it's ${Number(cost).toLocaleString()} again.` : "This is the last one in your Bag."));
     return;
   }
-  const aim = el("div", { class: "aim", role: "button", tabindex: "0", "aria-label": "Tap where it lands" },
-    el("span", { class: "quiet" }, aimWords(chosen[4])));
-  aim.addEventListener("click", (event) => {
-    const box = aim.getBoundingClientRect();
-    throwAt((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
-  });
-  aim.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") throwAt(0.5, 0.5);
-  });
-  view.append(section("Or Pick The Spot", aim, $("open") ? el("button", { type: "button", class: "primary",
-    onclick: aimOnVideo }, "Aim on the Video") : ""));
+  const canBundle = extras.bundles && cost > 0;
+  if (canBundle) {
+    const [off10, off25] = extras.bundles;
+    const price = (n) => (n === 1 ? cost : Math.round((cost * n * (100 - (n === 10 ? off10 : off25))) / 100));
+    if (![1, 10, 25].includes(state.many)) state.many = 1;
+    view.append(el("div", { class: "amounts", role: "radiogroup", "aria-label": "How many" }, [1, 10, 25].map((n) => el("button", {
+      type: "button", role: "radio", "aria-checked": state.many === n ? "true" : "false", onclick: () => { state.many = n; draw(); },
+    }, el("b", {}, String(n)), el("small", { class: "price-mark" }, price(n).toLocaleString())))));
+    const n = state.many;
+    view.append(n === 1
+      ? (waiting ? el("button", { type: "button", class: "primary wide", disabled: "" }, ticking("Again in ", Math.ceil(state.restUntil / 1000)))
+        : el("button", { type: "button", class: "primary gold wide go", "aria-label": `Throw ${name} for ${cost.toLocaleString()} ${pointsUnit()}`, onclick: () => go("points") },
+          el("span", {}, at ? "Throw Here" : "Throw"), el("b", { class: "mark" }, cost.toLocaleString())))
+      : el("button", { type: "button", class: "primary gold wide go", "aria-label": `${n} into your Bag for ${price(n).toLocaleString()} ${pointsUnit()}`,
+                       onclick: () => act({ kind: "throw", id, n, x: 0, y: 0 }, "Putting them in your Bag…") },
+        el("span", {}, `Get ${n} For Your Bag`), el("b", { class: "mark" }, price(n).toLocaleString())),
+      el("p", { class: "quiet small center" }, n === 1 ? "None in your Bag. Get 10 or 25 to save some for later."
+        : "They go in your Bag, then you throw them one at a time for nothing more."));
+  } else if (cost >= 0) {
+    view.append(waiting ? el("button", { type: "button", class: "primary wide", disabled: "" }, ticking("Again in ", Math.ceil(state.restUntil / 1000)))
+      : cost > 0 ? el("button", { type: "button", class: "primary gold wide go", onclick: () => go("points") }, el("span", {}, at ? "Throw Here" : "Throw"), el("b", { class: "mark" }, cost.toLocaleString()))
+        : el("button", { type: "button", class: "primary wide go", onclick: () => go("points") }, "Throw Free"));
+  }
+  if (sku) {  // Bits: Twitch's words are "use", never pay, buy or spend (6.5)
+    view.append(el("button", { type: "button", class: "bits-button go", "aria-label": `${at ? "Throw here" : "Throw"}: use ${Number(sku).toLocaleString()} Bits`, onclick: () => go("bits") },
+      el("span", {}, cost >= 0 ? "Or Use Bits" : at ? "Throw Here" : "Throw"), el("b", { class: "bits" }, Number(sku).toLocaleString())));
+  }
+  if (cost < 0 && !sku) view.append(el("p", { class: "away" }, noWay(row)));
 }
 
 function drawThrow(view) {
@@ -1809,46 +1724,28 @@ function drawThrow(view) {
       el("p", { class: "quiet small" }, `${g.got.toLocaleString()} of ${g.goal.toLocaleString()} Bits. `
         + "Whoever's Bits reach the goal throws the Golden Acorn.")));
   }
-  // (user 2026-12-26: "need a better way to buy items from acorn toss"; of three drawings, first the big cards, then
-  // "do A instead") a grid of pictures with no prices: tapping one picks it, and the bar under the grid has the
-  // one big Throw button with its price. Points or Bits is picked there once and kept. The picked thing's name in
-  // the bar opens its own page: fill the Pouch for less, or pick the spot.
+  // (the redesign, user 2026-12-27) one board of picture cards, each with its price, or how many are in the Bag;
+  // tapping one opens its page: tap the stream, then throw
   const open = items.find(([id]) => id === state.throwOpen);
   if (open) {
     state.item = open[0];
     return drawThrowItem(view, items, extras);
   }
   state.throwOpen = "";
-  const anyBits = items.some((row) => bitsFor(`throw-${row[3]}`));
-  const anyPoints = items.some((row) => row[2] >= 0);
-  state.payNow = anyBits && (payWith() === "bits" || !anyPoints) ? "bits" : "points";  // (what's possible right now)
+  state.aimAt = null;
   const groupOf = (row) => (row[4] === "note" ? "special" : row[4]) || "plain";
   const kinds = [["plain", "Throwables"], ...GROUPS].filter(([g]) => items.some((row) => groupOf(row) === g));
   if (!kinds.some(([g]) => g === state.throwGroup)) state.throwGroup = "";
-  // (user 2026-12-27: "acorn toss i cant throw it a specific location": the box to tap was a page deeper, behind
-  // the picked thing's name) Pick The Spot is in the bar now: it swaps the pictures for the stream's shape, and
-  // every tap in it throws the picked thing there, until Done
-  const aimed = items.find(([id]) => id === state.item);
-  if (state.aiming && aimed && aimed[4] !== "note" && throwWay(aimed)) return view.append(throwAim(aimed));
-  state.aiming = false;
-  if (kinds.length > 3) {  // (more kinds than one line of chips holds: one line that opens them, like Boards)
-    const now = (kinds.find(([g]) => g === state.throwGroup) || ["", "All"])[1];
-    view.append(el("button", { type: "button", class: "board-pick", "aria-expanded": state.kindsOpen ? "true" : "false",
-                               onclick: () => { state.kindsOpen = !state.kindsOpen; draw(); } },
-      el("small", { class: "quiet" }, "Showing"), el("b", {}, now), el("span", { class: "pill" }, state.kindsOpen ? "Close" : "Change")));
-  }
-  if (kinds.length > 1 && (kinds.length <= 3 || state.kindsOpen)) {
-    view.append(el("nav", { class: "throw-kinds", role: "tablist", "aria-label": "Kinds" }, [["", "All"], ...kinds].map(([g, title]) =>
+  view.append(el("p", { class: "say" }, "Throw something at the stream!"));
+  if (kinds.length > 1) {
+    view.append(el("nav", { class: "chips", role: "tablist", "aria-label": "Kinds" }, [["", "All"], ...kinds].map(([g, title]) =>
       el("button", { type: "button", role: "tab", "aria-selected": g === state.throwGroup ? "true" : "false",
-                     onclick: () => { state.throwGroup = g; state.kindsOpen = false; $("view").scrollTop = 0; draw(); } }, title))));
+                     onclick: () => { state.throwGroup = g; $("view").scrollTop = 0; draw(); } }, title))));
   }
-  const shown = items.filter((row) => !state.throwGroup || groupOf(row) === state.throwGroup);
-  if (!shown.some(([id]) => id === state.item)) state.item = shown.length ? shown[0][0] : "";
   const about = GROUPS.find(([g]) => g === state.throwGroup);
   if (about) view.append(el("p", { class: "quiet small throw-about" }, about[2]));
-  view.append(el("ul", { class: "throw-grid" }, shown.map(throwCell)));
-  const picked = shown.find(([id]) => id === state.item);
-  if (picked) view.append(throwDock(picked, anyBits && anyPoints));
+  const shown = items.filter((row) => !state.throwGroup || groupOf(row) === state.throwGroup);
+  view.append(el("div", { class: "shop-cards" }, shown.map(throwCard)));
   if (extras.stamps) drawStamps(view, extras.stamps);
   if (extras.medals) drawMedals(view);
 }
