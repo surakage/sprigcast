@@ -327,11 +327,12 @@ def test_tier_vote_settings_follow_the_shared_pop_up(monkeypatch):
 
     cls = tv.TierVoteSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Lists", "The Game", "Leaves and Ideas", "Leaderboard", "Pick a Look", "More"]
+    assert list(steps) == ["Quick Start", "The Lists", "The Game", "Leaves and Ideas", "Leaderboard", "Pick a Look"]
     assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how"]
-    assert steps["More"] == ["say_rounds"] and steps["Leaderboard"] == ["monthly_reset", "say_winner"]
+    assert steps["The Game"][-1] == "say_rounds" and steps["Leaderboard"] == ["monthly_reset", "say_winner"]
+    assert cls.labels["lists"] == ""  # the panel is called Lists; the row under it has no second name
     placed = [k for keys in steps.values() for k in keys]
-    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) == set(steps) - {"More"}
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) == set(steps)
     assert not getattr(cls, "hints", None)
     for first, name in cls.step_bars.items():  # each panel starts inside one step, the first at the step's top
         assert any(first in keys for keys in steps.values()), name

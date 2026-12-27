@@ -1186,7 +1186,7 @@ class TierVoteSource(Source):
     choices = {"order": [("in_order", "In Order"), ("shuffle", "Shuffled")],
                "vote_how": [("letters", "A Letter or !tier S"), ("command", "Only !tier S")],
                "find_online": [("off", "Off"), ("free", "Free Pictures"), ("any", "Any Picture")]}
-    labels = {"lists": "Lists", "order": "List Order", "vote_s": "Vote Time", "vote_how": "How Chat Votes",
+    labels = {"lists": "", "order": "List Order", "vote_s": "Vote Time", "vote_how": "How Chat Votes",
               "auto_restart": "Restart On Its Own",
               "next_s": "Pause Between Lists", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing", **sg.PLACE_LABELS,
               "pictures": "Show Pictures", "folder": "Pictures Folder", "find_online": "Find Pictures Online", "my_pick": "My Pick Against Chat",
@@ -1207,12 +1207,12 @@ class TierVoteSource(Source):
              ("Card", ("hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     # (user 2026-12-27, Petal's rules for the shared plugin pop-up) Quick Start is all a new streamer needs: where
     # chat plays and how chat votes (Tier Vote's command is always !tier). Then a step for each thing the rest is
-    # about. Say Each List falls into More by itself (plugin_steps.plan).
+    # about; nothing is left for More. The lists' row has no name: its panel is called Lists.
     step_tabs = {"Quick Start": "Start", "The Lists": "Lists", "The Game": "Game", "Leaves and Ideas": "Leaves",
                  "Leaderboard": "Board", "Pick a Look": "Look"}
     steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how")),
              ("The Lists", ("lists", "order", "pictures", "folder", "find_online")),
-             ("The Game", ("vote_s", "only_live", "auto_restart", "next_s", "my_pick", "save_lists")),
+             ("The Game", ("vote_s", "only_live", "auto_restart", "next_s", "my_pick", "save_lists", "say_rounds")),
              ("Leaves and Ideas", ("give_leaves", "match_leaves", "ideas", "idea_command", "idea_topic", "idea_leaves")),
              ("Leaderboard", ("monthly_reset", "say_winner")),
              ("Pick a Look", ("hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
