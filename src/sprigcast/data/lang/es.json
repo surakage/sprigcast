@@ -9476,5 +9476,16 @@
  "Upside": "Vertical",
  "Left, Right": "Izq., der.",
  "Top, Bottom": "Arriba, abajo",
- "Place||spot": "Colocación"
+ "Place||spot": "Colocación",
+ "Show Sample": "Mostrar ejemplo",
+ "Shows where it sits and how it will look, on Build only": "Muestra dónde está y cómo se verá, solo en Build",
+ "Right-Click to Rename or Delete": "Clic derecho para renombrar o eliminar",
+ "Every Sprig Is in a Bloom": "Todos los sprigs están en un bloom",
+ "Delete the {PART} {name}? It isn't in any bloom.": "¿Eliminar el {PART} {name}? No está en ningún bloom.",
+ "Delete {PART}": "Eliminar {PART}",
+ "Open Group": "Abrir grupo",
+ "{n} sprigs": "{n} sprigs",
+ "1 sprig": "1 sprig",
+ "Same Sprig, Shared": "Mismo sprig, compartido",
+ "Shares {name}: the same sprig, change one and both change": "Comparte {name}: el mismo sprig; si cambias uno, cambian los dos"
 }
