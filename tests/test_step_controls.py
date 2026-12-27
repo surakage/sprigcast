@@ -104,6 +104,18 @@ def test_chat_and_a_reward_can_both_be_read(pop_up):
     assert dialog.values()["chat_on"] is True and dialog.values()["reward_on"] is True
 
 
+def test_a_row_of_pills_goes_by_its_own_name(pop_up, monkeypatch):
+    """(Wisteria 12-27) the row's name is the one in `joined`, whatever the first switch is called."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = pop_up("live_count")._cls
+    monkeypatch.setattr(cls, "labels", {**cls.labels, "twitch": "Twitch"})
+    dialog = SettingsDialog("Live Count", dict(cls.defaults), dict(cls.defaults), None, cls=cls,
+                            collection=SimpleNamespace(scenes=[], sources=[], bloom_key=lambda i: i))
+    assert dialog.rows["twitch"].label.text() == "Count From"
+    dialog.close()
+
+
 def test_the_timer_is_one_pill(pop_up):
     dialog = pop_up("stream_timer", mode="stopwatch")
     assert dialog.values()["mode"] == "stopwatch"
