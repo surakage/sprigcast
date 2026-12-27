@@ -18,8 +18,19 @@ pop-up opens, no timers of its own; More's rows are made with the rest but stay 
 
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 from sprigcast.app import event_list, settings_parts, theme
 from sprigcast.app.card import section
@@ -104,6 +115,188 @@ def _step_card(n: int | None, title: str):
     frame.title_words = words
     box.addLayout(head)
     return frame, box, head
+
+
+BOARD_MOST = 10  # viewers a leaderboard shows
+STAR = "\u2605"  # the leader's gold star (Petal pc-08 plugins9)
+
+
+class _NameCell(QLabel):
+    """A viewer's name on the board: ends in "…" when the row hasn't room, the whole name in its tooltip (Violet:
+    a 25-letter leader was cut hard at the star at 1033 px)."""
+
+    def __init__(self, text: str):
+        super().__init__(text)
+        self._full = text
+        self.setToolTip(text)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+
+    def minimumSizeHint(self):  # noqa: N802 (it may shrink to a few letters and "…")
+        hint = super().minimumSizeHint()
+        hint.setWidth(40)
+        return hint
+
+    def sizeHint(self):  # noqa: N802 (its words' width, so a short name doesn't stretch)
+        hint = super().sizeHint()
+        hint.setWidth(self.fontMetrics().horizontalAdvance(self._full) + 2)
+        return hint
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight, event.size().width()))
+
+
+def _board_label(text: str, colour: str, weight: int = 600, name: bool = False) -> QLabel:
+    label = _NameCell(text) if name else QLabel(text)
+    label.setStyleSheet(f"color: {colour}; font-weight: {weight}; background: transparent;")
+    return label
+
+
+def _board_bar(words: str) -> QLabel:
+    """A panel's tinted title bar with its hairlines (Petal pc-08 plugins9: December, Reset, Past Winners)."""
+    bar = QLabel(words)
+    bar.setObjectName("boardBar")
+    bar.setStyleSheet(f"#boardBar {{ background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT}; font-weight: 800;"
+                      f" padding: 9px 4px; border: none; border-top: 1px solid {theme.PANE_LINE};"
+                      f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+    return bar
+
+
+def _board_table(head: list[str] | None, rows: list[list[str]], star: bool) -> QWidget:
+    """A flat table: the head row in muted words, then a row per viewer with a hairline over it; the leader's name
+    is followed by a gold star. The first column is muted (place or month), the second the name, the rest sit right."""
+    from PySide6.QtWidgets import QFrame, QGridLayout
+
+    table = QWidget()
+    table.setStyleSheet("background: transparent;")
+    grid = QGridLayout(table)
+    grid.setContentsMargins(4, 4, 4, 0)
+    grid.setHorizontalSpacing(18)
+    grid.setVerticalSpacing(0)
+    r = 0
+    if head:
+        for col, words in enumerate(head):
+            cell = _board_label(tt(words), theme.LABEL, 600)
+            cell.setContentsMargins(0, 4, 0, 8)
+            grid.addWidget(cell, r, col, Qt.AlignmentFlag.AlignRight if col > 1 else Qt.AlignmentFlag.AlignLeft)
+        r += 1
+    for n, row in enumerate(rows, 1):
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+        grid.addWidget(line, r, 0, 1, len(row))
+        r += 1
+        for col, words in enumerate(row):
+            colour = theme.LABEL if col == 0 else theme.TEXT_BRIGHT
+            weight = 800 if col == 1 else 600
+            if col == 1 and star and n == 1:
+                cell = QWidget()
+                cell.setStyleSheet("background: transparent;")
+                inner = QHBoxLayout(cell)
+                inner.setContentsMargins(0, 9, 0, 9)
+                inner.setSpacing(6)
+                inner.addWidget(_board_label(words, colour, weight, name=True))
+                inner.addWidget(_board_label(STAR, theme.WARN, 800))
+                inner.addStretch(1)
+            else:
+                cell = _board_label(words, colour, weight, name=col == 1)
+                cell.setContentsMargins(0, 9, 0, 9)
+            grid.addWidget(cell, r, col, Qt.AlignmentFlag.AlignRight if col > 1 else Qt.AlignmentFlag.AlignLeft)
+        r += 1
+    grid.setColumnStretch(1, 1)
+    return table
+
+
+def _board_top(dialog, board) -> QWidget:
+    """(user 2026-12-27 "these should have a leaderboard within the plugin option to track the leader and also the
+    option to reset each month or not") the month's panel: its bar says the month, or All Time while Reset Each
+    Month is off, over the table; then the Reset panel's bar (Reset Each Month comes next, as the step's own row).
+    Read once, as the pop-up opens."""
+    from sprigcast import community
+
+    holder = QWidget()
+    holder.setStyleSheet("background: transparent;")
+    lay = QVBoxLayout(holder)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(0)
+    monthly = bool((getattr(dialog, "_opened_with", None) or {}).get("monthly_reset", True))
+    month = community.month_name(community.month_of(time.time())).split(" ")[0]
+    lay.addWidget(_board_bar(month if monthly else tr("All Time")))
+    try:
+        rows = list(board.rows() or [])[:BOARD_MOST]
+    except Exception:  # noqa: BLE001 - a board that can't be read shows as empty, never stops the pop-up
+        rows = []
+    if rows:
+        lay.addWidget(_board_table(["#", getattr(board, "first", "Viewer"), *board.columns],
+                                   [[str(n), *map(str, row)] for n, row in enumerate(rows, 1)], star=True))
+    else:
+        empty = _board_label(tt("Nobody Yet"), theme.LABEL)
+        empty.setContentsMargins(4, 12, 0, 12)
+        lay.addWidget(empty)
+    lay.addSpacing(16)
+    lay.addWidget(_board_bar(tt("Reset")))
+    lay.addSpacing(4)
+    dialog.board_rows = rows
+    return holder
+
+
+def _ask_twice(button: QPushButton, words: str, then) -> None:
+    """A button that asks first: the first click turns it into "Click Again to Confirm", a second click within 4 s
+    does it."""
+    armed = {"on": False}
+
+    def press() -> None:
+        if not armed["on"]:
+            armed["on"] = True
+            button.setText(tt("Click Again to Confirm"))
+            QTimer.singleShot(4000, button, lambda: (armed.update(on=False), button.setText(tt(words))))
+            return
+        armed["on"] = False
+        button.setText(tt(words))
+        then()
+    button.clicked.connect(press)
+
+
+def _board_bottom(dialog, board, made: dict) -> QWidget:
+    """In the Reset panel, under Reset Each Month: Start This Month Over with a red Reset Now (asks first); then the
+    Past Winners panel, shown only while Reset Each Month is on (Petal pc-08 plugins9)."""
+    holder = QWidget()
+    holder.setStyleSheet("background: transparent;")
+    lay = QVBoxLayout(holder)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(0)
+    if board.reset_now is not None:
+        line = QHBoxLayout()
+        line.setContentsMargins(2, 8, 0, 8)
+        line.addWidget(_board_label(tt("Start This Month Over"), theme.TEXT_BRIGHT, 700), 1)
+        button = QPushButton(tt("Reset Now"))
+        button.setAutoDefault(False)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setObjectName("boardReset")
+        button.setStyleSheet(f"QPushButton#boardReset {{ background: {theme.CLOSE_RED}; color: #ffffff;"
+                             " border: none; border-radius: 14px; padding: 6px 16px; font-weight: 700; }")
+        _ask_twice(button, "Reset Now", board.reset_now)
+        line.addWidget(button)
+        lay.addLayout(line)
+    try:
+        past = list(board.winners() or []) if board.winners is not None else []
+    except Exception:  # noqa: BLE001
+        past = []
+    if past:
+        winners = QWidget()
+        winners.setStyleSheet("background: transparent;")
+        inner = QVBoxLayout(winners)
+        inner.setContentsMargins(0, 16, 0, 0)
+        inner.setSpacing(0)
+        inner.addWidget(_board_bar(tt("Past Winners")))
+        inner.addWidget(_board_table(None, [[str(m).split(" ")[0], str(who), str(v)] for m, who, v in past[:12]],
+                                     star=False))
+        lay.addWidget(winners)
+        switch = made.get("monthly_reset")
+        winners.setVisible(bool((getattr(dialog, "_opened_with", None) or {}).get("monthly_reset", True)))
+        signal = getattr(switch, "toggled", None)
+        if signal is not None:
+            signal.connect(winners.setVisible)
+    return holder
 
 
 def _set_keys(dialog, frame: QWidget) -> bool:
@@ -647,7 +840,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     column.setSpacing(14)
     dialog.step_cards = {}
     tab_names = dict(getattr(cls, "step_tabs", None) or {})  # (user 2026-12-23 "Tabs for long pages only")
-    if not tab_names and sum(1 for title, _m in steps if title != MORE_TITLE) >= 2:
+    numbered = sum(1 for title, _m in steps if title != MORE_TITLE)
+    if not tab_names and (numbered >= 2 or numbered and any(t == MORE_TITLE for t, _m in steps)):
+        # (Thyme 12-27) one Quick Start and More: More is its own page too, never a Show bar under Quick Start
         # (user 2026-12-25 "when it is numbered only show that section ... use the numbers as tabs so that the
         # plugin settings is not long") every numbered pop-up: the Steps list picks the one step shown
         tab_names = {title: title for title, _m in steps if title != MORE_TITLE}
@@ -709,6 +904,12 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             if tab_names:
                 tabbed.append((title, frame))
             continue
+        board = getattr(cls, "leaderboard", None)
+        # a board with no table (only files, for the data foot's Back Up / Clear Data) draws nothing in its step
+        on_board = board is not None and title == board.step and callable(getattr(board, "rows", None))
+        if on_board:  # (user 2026-12-27) the plugin's own leaderboard, at the top of its step
+            inner.addWidget(_board_top(dialog, board))
+            rows.board = True  # (Bramble's new frame keeps a Leaderboard step whole, never two columns)
         colours = [k for k in members if k in COLOR_LOOK or k == "color" or k.endswith("_color")]
         if len(colours) == 1:  # one colour: a plain row of its own, not a Colors card holding one (Petal)
             colours = []
@@ -745,6 +946,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             inner.addWidget(_row(dialog, key, made[key], _label))
         if colours:
             inner.addWidget(_colour_row(dialog, colours, made, _label))
+        if on_board:
+            inner.addWidget(_board_bottom(dialog, board, made))
         # (Petal 12-25) a step's drop-downs share one width (Beauty and Behind the Fruit were narrower than Filter)
         picks = [made[k] for k in members if isinstance(made.get(k), QComboBox) and k not in grouped]
         if len(picks) > 1:
@@ -784,7 +987,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     if not getattr(dialog, "_flat", False):  # (user 12-27 "squeezed together") flat: rows keep their height,
         _short_screen_rows(dialog, page)      # the middle scrolls on its own instead
     page_width = TAB_RIGHT + TAB_LEFT - side
-    wide = _go_wide(dialog, room, steps_w + right_w, built)
+    # (Petal spec, user 12-27) flat: one column of even rows, the middle scrolls (two columns made Text to Speech
+    # open 1,389 px wide)
+    wide = 0 if getattr(dialog, "_flat", False) else _go_wide(dialog, room, steps_w + right_w, built)
     if wide:
         page_width = wide
     # (Petal 12-27) a tall step is never split into "Part 2" steps on a short screen: the middle scrolls, so the
@@ -1059,6 +1264,9 @@ def _panel_cards(dialog) -> None:
     cards = list(dialog.step_cards.values())
     for held in [h for panels in (getattr(dialog, "step_panels", None) or {}).values() for h in panels]:
         cards.append(getattr(held, "panel", None))
+    linked = getattr(dialog, "linked_panel", None)
+    if linked is not None:  # (Thyme) Linked To is a card like the rest
+        cards.append(linked[0])
     for held, _frame in getattr(dialog, "event_more_panels", None) or []:
         cards.extend(held.findChildren(QFrame, SECTION_NAME))
     for frame in cards:
@@ -1141,8 +1349,10 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget) -> None:
     mid = _MidScroll(page, cap)
     mid.setMinimumWidth(least)
     # (Petal spec) the middle is a darker well under its panel cards
-    mid.setStyleSheet(f"QScrollArea {{ background: {theme.BG}; border: none; }}")
-    mid.viewport().setStyleSheet(f"background: {theme.BG};")
+    mid.setObjectName("midWell")  # (by name: a bare "background" reached every box inside, Thyme's dark block)
+    mid.viewport().setObjectName("midWellView")
+    mid.setStyleSheet(f"#midWell {{ background: {theme.BG}; border: none; }}")
+    mid.viewport().setStyleSheet(f"#midWellView {{ background: {theme.BG}; }}")
     row.insertWidget(at, mid, 1)
     dialog.mid_scroll = mid
     _even_rows(page)
@@ -1162,7 +1372,7 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget) -> None:
         dialog.left_scroll = side
 
 
-EVEN_ROW_H = 48  # (Petal spec 12-27) every one-line row
+EVEN_ROW_H = 56  # (user 12-27 "space a little more") every one-line row
 
 
 def _even_rows(page: QWidget) -> None:
@@ -1190,16 +1400,27 @@ def _even_units(page: QWidget) -> None:
         last = line.itemAt(line.count() - 1).widget()
         if isinstance(last, QLabel):
             units.append(last)
-    shown = [u for u in units if u.text().strip()]
-    if not shown:
-        return
-    for u in shown:
-        u.ensurePolished()
-    widest = max(u.fontMetrics().horizontalAdvance(u.text()) for u in shown) + 4
-    for u in units:
-        u.setFixedWidth(widest)
-        if not u.text().strip():
-            u.show()  # an empty one keeps its room, so its box stays in line
+    groups: dict[int, list] = {}  # (user 12-27 "aligned properly") per card: "leaves" on another step doesn't
+    for u in units:  # push this card's boxes in from the switches' and picks' right edge
+        up = u.parentWidget()
+        while up is not None and not up.property("panelCard"):
+            up = up.parentWidget()
+        groups.setdefault(id(up), []).append(u)
+    for units in groups.values():
+        shown = [u for u in units if u.text().strip()]
+        if not shown:
+            for u in units:  # no unit in this card: its boxes end on the right edge
+                u.setFixedWidth(0)
+                u.parentWidget().layout().setSpacing(12)
+            continue
+        for u in shown:
+            u.ensurePolished()
+        widest = max(u.fontMetrics().horizontalAdvance(u.text()) for u in shown) + 4
+        for u in units:
+            u.setFixedWidth(widest)
+            u.setProperty("snug", True)  # (fit_texts leaves it: one width for the card's column)
+            if not u.text().strip():
+                u.show()  # an empty one keeps its room, so its box stays in line
 
 
 FOLD_BELOW = 1100  # (Petal plugins6) a screen narrower than this folds the Preview column under the Steps list
@@ -1264,20 +1485,6 @@ def frame_head(dialog, icon: str) -> None:
     mark.setStyleSheet("background: transparent;")
     line.insertWidget(0, mark)
     hooks = dict(FRAME_HOOKS)
-    if "switch" in hooks:
-        from sprigcast.app.live_stage import Switch
-
-        words = QLabel(tt("On||state"))
-        words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
-        line.addWidget(words)
-        switch = Switch()
-        switch.setChecked(bool(hooks.get("on")))
-        switch.setCursor(Qt.CursorShape.PointingHandCursor)
-        switch.setAccessibleName(tt("On||state"))
-        switch.setToolTip(tr("Shows on stream"))
-        switch.toggled.connect(hooks["switch"])
-        line.addWidget(switch)
-        dialog.frame_switch = switch
     if "remove" in hooks:
         from PySide6.QtCore import QTimer
 
@@ -1297,15 +1504,21 @@ def frame_head(dialog, icon: str) -> None:
         trash.clicked.connect(lambda _=False: (dialog.reject(), QTimer.singleShot(0, remove)))
         line.addWidget(trash)
         dialog.frame_trash = trash
-    close = QPushButton()
-    close.setToolTip(tt("Close"))
-    close.setAccessibleName(tt("Close"))
-    close.setCursor(Qt.CursorShape.PointingHandCursor)
-    theme.make_cross(close, 26, red=True)
-    close.setAutoDefault(False)  # never Enter's button (Enter in a box keeps the settings with Done)
-    close.clicked.connect(dialog.reject)
-    line.addWidget(close)
-    dialog.frame_close = close
+    # (user 12-27) the On switch at the far right, where the × was (Cancel in the foot closes now)
+    if "switch" in hooks:
+        from sprigcast.app.live_stage import Switch
+
+        words = QLabel(tt("On||state"))
+        words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
+        line.addWidget(words)
+        switch = Switch()
+        switch.setChecked(bool(hooks.get("on")))
+        switch.setCursor(Qt.CursorShape.PointingHandCursor)
+        switch.setAccessibleName(tt("On||state"))
+        switch.setToolTip(tr("Shows on stream"))
+        switch.toggled.connect(hooks["switch"])
+        line.addWidget(switch)
+        dialog.frame_switch = switch
 
 
 def linked_keys(dialog, cls: type, keys: list[str], made: dict) -> list[str]:

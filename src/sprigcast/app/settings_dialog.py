@@ -1159,7 +1159,8 @@ class SettingsDialog(CardDialog):
         for box in self.findChildren(QComboBox):  # (user 2026-12-03) crisp and bolder, as the boxes
             box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
         # (Petal plugins6) the frame's one way to keep what you set: a slate Done (the red × at the top leaves it)
-        self.ok = self.add_buttons(tr("Done"), cancel=None, close=True) if self.stepped else self.add_buttons(tr("Save"))
+        # (user 12-27) the plugin pop-up's foot: Cancel (the head's × moved here) and Save, like every other pop-up
+        self.ok = self.add_buttons(tr("Save"))
         if self.stepped:  # (user 12-27) Back Up, Restore and Clear Data, for a plugin that keeps data
             from sprigcast.app import plugin_data
 

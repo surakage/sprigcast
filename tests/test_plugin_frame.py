@@ -1,5 +1,5 @@
 """The shared plugin settings pop-up (user 2026-12-27, "Preview on the Right"): steps always, Linked To, Shows In by
-Pick Blooms, no channel point cost rows, the head's On and trash, Done in the foot, and the data foot."""
+Pick Blooms, no channel point cost rows, the head's On and trash, Save and Cancel in the foot, and the data foot."""
 
 from __future__ import annotations
 
@@ -45,8 +45,10 @@ def test_a_plugin_with_no_steps_gets_one_quick_start(app):
     assert d.stepped
     assert list(d.step_cards)[0] == "Quick Start"
     assert len(d.step_lines) >= 1  # the Steps list is there even for one page
-    assert d.ok.text() == "Done"
-    assert getattr(d, "frame_close", None) is not None
+    # (user 12-27) Save + Cancel in the foot; the head's × left, the On switch sits at the far right
+    assert d.ok.text() == "Save"
+    assert getattr(d, "has_cancel", False)
+    assert getattr(d, "frame_close", None) is None
 
 
 def test_no_channel_point_cost_row(app):

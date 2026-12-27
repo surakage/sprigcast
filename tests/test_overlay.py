@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from sprigcast.core.scene import OVERLAY_SOURCE, Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+from sprigcast.core.scene import LAID_OVER, OVERLAY_SOURCE, Canvas, Scene, SceneCollection, SceneItem, SourceConfig
 
 
 def _garden(**more):
@@ -129,91 +129,78 @@ def test_main_window_sets_the_overlay_and_a_bloom_leaves_it_out(tmp_path, monkey
         QSettings().clear()
 
 
-def test_a_plugin_that_is_on_everywhere_rides_on_every_bloom_that_does_not_show_it():
-    """(user 2026-12-26: Acorn Toss "should be an overlay that can be used anytime")"""
+def test_a_plugin_once_laid_over_every_bloom_is_put_on_them_for_real_once():
+    """(user 2026-12-27: "Sprig only ... the user would manually add it to the scenes they want") Acorn Toss was laid
+    over every bloom by the engine alone. A garden from before gets its sprig really put on the blooms it showed
+    on, once; after that it is where the streamer has it, and the engine adds nothing."""
     import sprigcast.store.acorn_toss as acorns
 
     def garden(**settings):
-        col = _garden()
+        col = _garden(sprigs_by_hand=0)  # as a file saved before reads (SceneCollection.load)
         col.sources.append(SourceConfig(id="toss", kind=acorns.KIND, name="Acorn Toss", settings=settings))
         col.scenes.append(Scene(id="p-toss", name="Acorn Toss", canvas="h", kind="part",
                                 items=[SceneItem(source="toss", align="top_left")]))
         col.sources.append(SourceConfig(id="toss-in-main", kind="scene", name="Acorn Toss", settings={"scene": "p-toss"}))
         col.scene("main").items.append(SceneItem(source="toss-in-main", align="top_left"))
+        col.scenes.append(Scene(id="chat", name="Just Chatting", canvas="h"))
         return col
 
-    col = garden()
-    sent = col.snapshot().with_overlay()
-    assert [i.source for i in col.scene("brb").items] == []  # never in the garden being edited or saved
-    assert [i.source for i in sent.scene("main").items] == ["blue", "toss-in-main"]  # shown already: not twice
-    assert [i.source for i in sent.scene("p-toss").items] == ["toss"]
-    col.scenes.append(Scene(id="chat", name="Just Chatting", canvas="h"))
-    sent = col.snapshot().with_overlay()
-    assert sent.scene("brb").items == []  # a bloom that leaves the Overlay out stays clean of this too
-    for bloom, (cw, ch) in (("chat", (64, 36)), ("tall", (36, 64))):  # every other bloom, on every canvas: on top
-        top = sent.scene(bloom).items[-1]
-        k = min(cw / acorns.W, ch / acorns.H)
-        assert top.source == "toss" and top.locked and abs(top.scale - k) < 1e-9
-        assert abs(top.x - (cw - acorns.W * k) / 2) < 1e-6 and abs(top.y - (ch - acorns.H * k) / 2) < 1e-6
-    again = sent.with_overlay()  # asked twice: placed once
-    assert [i.source for i in again.scene("chat").items] == ["toss"]
-    off = garden(every_bloom=False).snapshot().with_overlay()  # the streamer's own switch
-    assert off.scene("tall").items == []
-    # (user 2026-12-27, the shared settings pop-up) Shows In: Only These Blooms, by bloom key
-    picked = garden(every_bloom=False, only_blooms=["tall", "brb", "gone"])
-    picked.scenes.append(Scene(id="chat", name="Just Chatting", canvas="h"))
-    picked.scenes.append(Scene(id="chat-v", name="Just Chatting", canvas="v", linked_to="chat"))
-    sent = picked.snapshot().with_overlay()
-    assert [i.source for i in sent.scene("tall").items] == ["toss"] and sent.scene("chat").items == []
-    assert sent.scene("brb").items == []  # ticked, but it leaves the Overlay out
-    picked.source("toss").settings["only_blooms"] = ["chat"]  # a vertical twin follows the bloom it is linked to
-    sent = picked.snapshot().with_overlay()
-    assert [i.source for i in sent.scene("chat").items] == ["toss"] == [i.source for i in sent.scene("chat-v").items]
-    assert sent.scene("tall").items == []
-    assert garden(every_bloom=False, only_blooms=[]).snapshot().with_overlay().scene("tall").items == []
-    assert garden(only_blooms=["main"]).snapshot().with_overlay().scene("tall").items  # Every Bloom on: the list waits
-    both = garden()
-    both.overlay = "p-top"  # with an Overlay too: the Overlay stays on top of it
-    assert [i.source for i in both.snapshot().with_overlay().scene("tall").items] == ["toss", OVERLAY_SOURCE]
+    def shows(col, bloom):
+        return col.contains(col.scene(bloom), "p-toss")
+
+    col = garden(every_bloom=True, only_blooms=["main"], size_pick="huge")
+    assert col.place_by_hand() == ["Main (v)", "Just Chatting"]
+    assert shows(col, "main") and shows(col, "chat") and shows(col, "tall")
+    assert not shows(col, "brb")  # a bloom that leaves the Overlay out stayed clean of it, and still does
+    assert len(col.scene("main").items) == 2  # where it was already: not twice
+    top = col.scene("chat").items[-1]  # on top, as a placed sprig the streamer can move, resize and take off
+    assert col.source(top.source).kind == "scene" and not top.locked
+    tall = col.scene("tall").items[-1]  # a canvas the sprig has no layout for: fitted whole and centered
+    k = min(36 / 64, 64 / 36)
+    assert abs(tall.scale - k) < 1e-9 and abs(tall.x) < 1e-6 and abs(tall.y - (64 - 36 * k) / 2) < 1e-6
+    assert top.scale == 1 and (top.x, top.y) == (0, 0)
+    assert col.source("toss").settings == {"size_pick": "huge"} and col.sprigs_by_hand == 1
+    col.scene("chat").items.clear()  # the streamer takes it off a bloom: it stays off
+    assert col.place_by_hand() == [] and not shows(col, "chat")
+    again = SceneCollection.model_validate_json(col.to_text())
+    assert again.place_by_hand() == [] and not shows(again, "chat")
+    assert [i.source for i in col.snapshot().with_overlay().scene("chat").items] == []  # the engine adds nothing
+
+    picked = garden(every_bloom=False, only_blooms=["chat", "brb", "gone"])  # Shows In: Only These Blooms
+    assert picked.place_by_hand() == ["Just Chatting"] and not shows(picked, "tall")
+    off = garden(every_bloom=False)  # the switch off: it was only where its sprig was added
+    assert off.place_by_hand() == [] and not shows(off, "chat") and off.source("toss").settings == {}
+
+    # (Alder) inside a bigger sprig that holds a whole show: only Acorn Toss goes on the other blooms, in a sprig
+    # of its own, never the show
+    show = _garden(sprigs_by_hand=0)
+    show.sources.append(SourceConfig(id="toss", kind=acorns.KIND, name="Acorn Toss"))
+    show.scenes.append(Scene(id="p-show", name="Showcase", canvas="h", kind="part", items=[
+        SceneItem(source="blue", align="top_left"), SceneItem(source="toss", align="top_left")]))
+    show.sources.append(SourceConfig(id="show-in-main", kind="scene", name="Showcase", settings={"scene": "p-show"}))
+    show.scene("main").items.append(SceneItem(source="show-in-main", align="top_left"))
+    show.scenes.append(Scene(id="chat", name="Just Chatting", canvas="h"))
+    assert show.place_by_hand() == ["Main (v)", "Just Chatting"]
+    assert not show.contains(show.scene("chat"), "p-show") and len(show.scene("main").items) == 2
+    own = show.part_of(show.source(show.scene("chat").items[-1].source))
+    assert own is not None and own.id != "p-show"
+    for shape in show.shapes(own):
+        assert {show.source(i.source).kind for i in shape.items} == {acorns.KIND}
+    assert show.part_of(show.source(show.scene("tall").items[-1].source)).id == own.id
+    assert acorns.KIND in LAID_OVER and LAID_OVER[acorns.KIND] == (acorns.W, acorns.H)  # no plugin class is asked
+
+    new = _garden()  # a garden made now never had one laid over: nothing is ever put anywhere
+    assert new.sprigs_by_hand == 1
+    twins = col.tall_twins()  # and on the vertical canvas a twin of its own fills that shape
+    assert twins and any(s.kind == acorns.KIND and s.settings.get("follows") == "toss" for s in col.sources)
 
 
-def test_a_card_ticked_under_shows_in_is_placed_on_those_blooms_too():
-    """(user 2026-12-27 "the show in should be able to select multiple") A plugin card's own sprig also goes, locked
-    and in the engine's copy only, on each bloom ticked under Shows In (Root's notes: the home placing copied whole;
-    another canvas gets the sprig's layout made for it; a card sharing a sprig with other things is passed over)."""
-    import sprigcast.store.goal_tracker as goal
-
-    cls = goal.GoalTrackerSource
-    col = SceneCollection(canvases=[Canvas(id="h", width=1920, height=1080), Canvas(id="v", width=1080, height=1920)],
-                          sources=[SourceConfig(id="goals", kind=goal.KIND, name="Goal Tracker", settings={})],
-                          scenes=[Scene(id="main", name="Main", canvas="h"), Scene(id="chat", name="Chat", canvas="h"),
-                                  Scene(id="brb", name="BRB", canvas="h", overlay=False),
-                                  Scene(id="tall", name="Tall", canvas="v")],
-                          active_scenes={"h": "main", "v": "tall"})
-    part = col.own_sprig(col.scene("main"), "goals", tuple(cls.own_sprig), "Goal Tracker", cls.own_sprig_corner,
-                         cls.own_sprig_height)
-    home = col.scene("main").items[-1]
-    home.rotation, home.flip_x = 3.0, True  # the streamer's own turn and flip come along
-    assert col.snapshot().with_overlay().scene("chat").items == []  # nothing ticked: as before
-    col.source("goals").settings["only_blooms"] = ["chat", "brb", "tall", "gone"]
-    sent = col.snapshot().with_overlay()
-    assert col.scene("chat").items == [] and len(col.sources) == len(col.snapshot().sources)  # the garden is untouched
-    copy = sent.scene("chat").items[-1]
-    assert copy.locked and copy.model_dump(exclude={"locked"}) == home.model_dump(exclude={"locked"})
-    assert sent.scene("brb").items == []  # it leaves the Overlay out
-    tall = sent.scene("tall").items[-1]
-    placed = sent.source(tall.source)
-    assert placed.kind == "scene" and placed.settings["scene"] == part.id and tall.locked
-    shape = sent.shape_for(sent.scene(part.id), "v")
-    assert shape.canvas == "v" and tall.rotation == 3.0 and tall.crop != (0, 0, 0, 0)  # its own layout, hugged
-    card = shape.items[0]
-    assert card.scale * cls.own_sprig[0] > 0.4 * 1080  # readable on the vertical bloom, not shrunk
-    assert col.also_shows_on("goals") == ["Chat", "BRB", "Tall"]
-    again = sent.with_overlay()  # asked twice: placed once
-    assert len(again.scene("chat").items) == 1
-    other = col.snapshot().with_overlay()  # (Root) the next engine copy names everything the same
-    assert other.scene("tall").items[-1].source == tall.source == f"{part.id}~on~v"
-    assert other.shape_for(other.scene(part.id), "v").id == shape.id == f"{part.id}~v"
-    col.sources.append(SourceConfig(id="logo", kind="color", name="Logo", settings={"color": "#ff0000ff"}))
-    col.scene(part.id).items.append(SceneItem(source="logo"))  # a sprig with other things in it: left alone
-    assert col.snapshot().with_overlay().scene("chat").items == []
+def test_a_garden_file_from_before_reads_as_not_yet_placed_by_hand(tmp_path):
+    col = _garden()
+    path = tmp_path / "garden.json"
+    path.write_text(col.to_text().replace('"sprigs_by_hand": 1,', ""), encoding="utf-8")
+    assert '"sprigs_by_hand"' not in path.read_text(encoding="utf-8")
+    assert SceneCollection.load(path).sprigs_by_hand == 0
+    assert SceneCollection.from_json(path.read_bytes()).sprigs_by_hand == 0  # a pack's garden comes as bytes
+    col.save(path)
+    assert SceneCollection.load(path).sprigs_by_hand == 1

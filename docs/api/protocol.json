@@ -1712,6 +1712,7 @@
     "screenshot.bloom_off_air",
     "item.place_full",
     "item.edit",
+    "groups",
     "edit.undo",
     "steps.dry_run",
     "events.item_moved",
@@ -1893,6 +1894,30 @@
       "sameAs": "filters.share"
     },
     {
+      "name": "group.addToBlooms",
+      "sameAs": "sprig.addToBlooms"
+    },
+    {
+      "name": "group.copyForBloom",
+      "sameAs": "sprig.copyForBloom"
+    },
+    {
+      "name": "group.remove",
+      "sameAs": "sprig.remove"
+    },
+    {
+      "name": "group.rename",
+      "sameAs": "sprig.rename"
+    },
+    {
+      "name": "group.state",
+      "sameAs": "sprig.state"
+    },
+    {
+      "name": "groups.list",
+      "sameAs": "sprigs.list"
+    },
+    {
       "name": "record.togglePause",
       "sameAs": "record.toggle_pause"
     }
@@ -1933,6 +1958,10 @@
     {
       "field": "rewardId",
       "for": "reward"
+    },
+    {
+      "field": "groupId",
+      "for": "group"
     }
   ],
   "actions": [
@@ -5433,6 +5462,96 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Goal Tracker"
+    },
+    {
+      "name": "group.make",
+      "group": "group",
+      "about": "Put some things of a bloom (or of a sprig) in a new group, placed where they were, so nothing moves on screen (Build's Group). A group is a sprig; group.* and sprig.* act on it alike. Answers the group's name and id.",
+      "fields": [
+        {
+          "name": "items",
+          "required": true,
+          "about": "the things' names or ids, two or more",
+          "type": "array",
+          "items": "string"
+        },
+        {
+          "name": "name",
+          "required": true,
+          "about": "the group's name",
+          "type": "string"
+        },
+        {
+          "name": "bloom",
+          "required": false,
+          "about": "bloom they're in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "sprig they're in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "horizontal or vertical (default: the first canvas they're on)",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "group.ungroup",
+      "group": "group",
+      "about": "Take a group apart where it's placed: its things go straight into the bloom (or sprig) and its twins, where the group was, looking the same (Build's Ungroup). Other blooms that use the group keep it; a group nothing uses any more goes. Refused while the group is turned, mirrored, cropped, in a box, or has its own filters, effects, transitions or Live states.",
+      "fields": [
+        {
+          "name": "group",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "bloom",
+          "required": false,
+          "about": "bloom it's in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "sprig it's in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "horizontal or vertical (default: the first canvas it's on)",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "hang.start",

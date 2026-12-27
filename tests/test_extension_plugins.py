@@ -1122,3 +1122,63 @@ def test_acorn_toss_shows_who_threw_it_and_pausing_takes_nothing_from_anyone(mon
         toss.THROWS.clear()
         toss.PLAYING.clear()
         toss.rest()
+
+
+def test_acorn_toss_is_a_sprig_of_any_size_on_both_canvases_and_splats_stay_inside(monkeypatch):
+    """(user 2026-12-27: "Sprig only", "make sure it size properly when resized", "Works for both horizontal n
+    vertical") no Show on Every Bloom; a vertical twin draws the same throws for its own shape; a throw aimed at an
+    edge lands far enough inside that the splat shows, whatever size the streamer gave the sprig."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import acorn_toss as toss
+
+    _app = QApplication.instance() or QApplication([])
+    cls = toss.AcornTossSource
+    assert not getattr(cls, "everywhere", False) and "every_bloom" not in cls.defaults
+    assert cls.steps[0] == ("Quick Start", ("size_pick",)) and cls.tall_twin == (toss.H, toss.W)
+    clock = [9000.0]
+    monkeypatch.setattr(toss.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(toss, "PAUSE", {"on": False})
+    toss.THROWS.clear()
+    toss.PLAYING.clear()
+    leaf = cls("wide", {**cls.defaults, "size_pick": "small"})
+    twin = cls("tall", {"follows": "wide"})
+    try:
+        assert leaf.size == (toss.W, toss.H) and twin.size == (toss.H, toss.W)
+        assert twin.look["size_pick"] == "small" and toss._SETTINGS["size_pick"] == "small"  # the twin never speaks for it
+        t = toss.throw("mud", 1.0, 0.0, "Pip", now=9000.0)
+        keep = toss.size_px(leaf.settings) * toss.KEEP
+        for size in ((toss.W, toss.H), (toss.H, toss.W)):
+            x, y = toss.spot(t, size, keep)
+            assert x == size[0] - keep and y == keep  # in from the corner by the splat's half width: it lands whole
+            assert toss.place(t, 9000.0 + toss.FLY_S + 1, 8, size, keep)[1:3] == (x, y)
+        assert toss.spot(t, (200, 100), 500) == (100.0, 50.0)  # no room for a whole one: the middle
+        view = (960.0, 0.0, 1920.0, 1080.0)  # the streamer cropped the sprig to its right half
+        assert toss.spot(t, (toss.W, toss.H), keep, view) == (1920.0 - keep, keep)
+        t.x = 0.0
+        assert toss.spot(t, (toss.W, toss.H), keep, view)[0] == 960.0 + keep
+        at = toss.tag_place(t, 9000.0 + toss.FLY_S + 1, 8, 280, 300, 46, (toss.W, toss.H), keep, view)
+        assert at is not None and at[0] >= 968  # the name stays inside what is in view too
+        t.x = 1.0
+        # what is in view, read from the garden: resized to a third and cropped on Build
+        from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+
+        col = SceneCollection(canvases=[Canvas(id="h", name="Main", width=1920, height=1080)], sources=[
+            SourceConfig(id="wide", kind=toss.KIND, name="Acorn Toss"),
+            SourceConfig(id="placed", kind="scene", name="Acorn Toss", settings={"scene": "p"})], scenes=[
+            Scene(id="p", name="Acorn Toss", canvas="h", kind="part", items=[SceneItem(source="wide", align="top_left")]),
+            Scene(id="main", name="Main", canvas="h", items=[
+                SceneItem(source="placed", align="top_left", scale=1 / 3, crop=(960, 0, 0, 80))])],
+            active_scenes={"h": "main"})
+        assert toss.boxes(col) == {"wide": (960.0, 0.0, 1920.0, 1000.0, 1 / 3)}
+        monkeypatch.setattr(toss, "BOXES", toss.boxes(col))
+        clock[0] = 9000.0 + toss.FLY_S + 1
+        wide, tall = leaf.video_frame(), twin.video_frame()
+        shape = lambda f: (f.width, f.height) if hasattr(f, "places") else (f.shape[1], f.shape[0])  # noqa: E731
+        assert shape(wide) == (toss.W, toss.H) and shape(tall) == (toss.H, toss.W)
+        assert toss.showing()
+    finally:
+        toss.BOXES.clear()
+        toss.THROWS.clear()
+        toss.PLAYING.clear()
+        toss.rest()
