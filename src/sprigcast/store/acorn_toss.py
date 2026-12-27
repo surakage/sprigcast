@@ -9,7 +9,7 @@ Each costs Chat Bot points (your "Leaves"), set per item; a viewer waits Each Vi
     Acorn, Berry, Pinecone, Leaf Pile, Mud Ball, Tomato, Egg, Snowball, Cream Pie, Water Balloon, Slime, Banana,
     Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom, Popcorn
                        our own throwables, each with its own splat and sound (on/off and a cost each)
-    Your Pictures      a folder of your own pictures: each one is a throwable named after its file (Your Cost each);
+    My Pictures        a folder of your own pictures: each one is a throwable named after its file (Your Cost each);
                        a small copy of each (96 px) goes to the extension so viewers see what they pick
     Free Throw Every   each viewer gets one free throw this often (off)
     Acorn Storm        once viewers spend Storm Goal points on throws in a stream, every throw is free for Storm
@@ -78,7 +78,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 95, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 96, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
@@ -1456,9 +1456,9 @@ class AcornTossSource(Source):
               "storm_bits_goal": (0, 1_000_000, 100, ""), "golden_goal": (0, 1_000_000, 100, ""),
               "all_cost": (0, 10_000_000, 10, "")}
     labels = {**{f"on_{i}": n for i, n, _c, _s in ITEMS}, **{f"cost_{i}": f"{n} for Leaves" for i, n, _c, _s in ITEMS},
-              "folder": "Your Pictures (a folder)", "custom_cost": "Each of Yours for Leaves", "cooldown": "Free Throws Wait",
+              "folder": "My Pictures", "custom_cost": "Each of Yours for Leaves", "cooldown": "Free Throws Wait",
               **{f"vol_{i}": f"{n} Volume" for i, n, _c, _s in ITEMS},
-              "on_screen": "Most On Screen", "size_pick": "Size", "stay": "Splats Stay", "mess_stay": "Messes Stay At Most (0: until wiped)", "sound": "Sounds",
+              "on_screen": "Most On Screen", "size_pick": "Splat Size", "stay": "Splats Stay", "mess_stay": "Messes Stay At Most (0: until wiped)", "sound": "Sounds",
               "say_chat": "Say Each Throw in Chat", "show_names": "Show Who Threw It", "free_every": "Free Throw Every (0: off)",
               "storm_goal": "Acorn Storm Goal (0: off)", "storm_s": "Storm Lasts", "say_storm": "Say the Storm in Chat",
               **{f"bits_{i}": f"{n} for Bits" for i, n, _c, _s in ITEMS}, "bits_custom": "Each of Yours for Bits",
@@ -1521,14 +1521,17 @@ class AcornTossSource(Source):
                   **{k: ("medals", (True,)) for k in ("say_medals", "show_medals")}}
     # (user 2026-12-23 "follow the new lighter design") five steps, each its own tab; every throwable's switch,
     # Paid With and prices sit together, its price boxes only for the way it's paid, greyed while it's off
-    steps = (("What Viewers Throw", (*(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"pay_{i}", f"cost_{i}", f"bits_{i}", f"vol_{i}")),
+    # (Petal 2026-12-27, the rule for every plugin's pop-up) step 1 is Quick Start: only what gets it running, already
+    # filled in. The throwables ship turned on with prices, so the whole grid waits on step 2.
+    steps = (("Quick Start", ("every_bloom", "size_pick")),
+             ("What Viewers Throw", (*(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"pay_{i}", f"cost_{i}", f"bits_{i}", f"vol_{i}")),
                                      "folder", "pay_custom", "custom_cost", "bits_custom")),
              ("Specials and Pranks", (*(k for sid in acorn_specials.IDS for k in (f"on_sp_{sid}", f"pay_sp_{sid}",
                                                                                          f"cost_sp_{sid}", f"bits_sp_{sid}", f"vol_sp_{sid}")),
                                              "blocked", "meme_size", "follow_face")),
              ("Prices for All", (*_ALL, "pay_points", "say_bits")),
              ("Goals and Extras", ("cooldown", "free_every", *_GOALS, *_EXTRAS)),
-             ("Pick a Look", ("on_screen", "size_pick", "stay", "mess_stay", "show_names", "say_chat", "sound", "sound_level", "mods", "every_bloom")))
+             ("Pick a Look", ("on_screen", "stay", "mess_stay", "show_names", "say_chat", "sound", "sound_level", "mods")))
     greys_when = {**{f"{k}_{i}": ((f"on_{i}",), lambda v, i=i: not v.get(f"on_{i}", True))
                      for i, _n, _c, _s in ITEMS for k in ("cost", "bits")},
                   **{f"{k}_sp_{sid}": ((f"on_sp_{sid}",), lambda v, sid=sid: not v.get(f"on_sp_{sid}", True))
@@ -1545,12 +1548,11 @@ class AcornTossSource(Source):
                   "custom_cost": "Leaves Each",
                   **{f"vol_{p}": "Volume" for p in (*(i for i, _n, _c, _s in ITEMS), *(f"sp_{sid}" for sid in acorn_specials.IDS))}}
     grid_rest = {"Specials and Pranks": "For All Specials"}  # the bar over what covers every special
-    step_tabs = {"What Viewers Throw": "Throw", "Specials and Pranks": "Specials", "Prices for All": "Prices",
+    step_tabs = {"Quick Start": "Start", "What Viewers Throw": "Throw", "Specials and Pranks": "Specials", "Prices for All": "Prices",
                  "Goals and Extras": "Extras", "Pick a Look": "Look"}
-    hints = {"folder": "PNG, WebP, JPG or GIF, up to 12.", "free_every": "Each viewer gets one free throw this often.",
+    hints = {"folder": "A folder of your own pictures: PNG, WebP, JPG or GIF, up to 12.", "free_every": "Each viewer gets one free throw this often.",
              "mods": "!toss free, price and Bits, for one thing or all; !toss pause and resume.",
-             "show_names": "The viewer's name beside where it landed, for a few seconds.",
-             "every_bloom": "A throw shows whatever bloom is live, except blooms that leave the Overlay out. Off: only in the blooms picked, and those that hold Acorn Toss."}
+             "show_names": "The viewer's name beside where it landed, for a few seconds."}
     sleeps = True
     own_sprig = (W, H)
     # (Petal + Bramble 2026-12-27) Shows In: the blooms ticked while Show on Every Bloom is off, a list of bloom ids
