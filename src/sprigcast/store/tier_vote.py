@@ -73,12 +73,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 77, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 78, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
-          "new": "New: lists for shows, movies, anime and characters, your own pictures on the items, your pick against chat's, viewers' ideas for lists, and "
-                 "the finished list saved as a picture."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays and how chat votes, then The Lists, The Game, "
+                 "Leaves and Ideas and Leaderboard, with this month's board, Back Up, Restore and Clear Data."}
 
 KIND = "tier_vote"
 CHAT_READERS.add(KIND)
@@ -1181,11 +1181,11 @@ class TierVoteSource(Source):
                 "idea_leaves": 10,
                 **sg.PLACE_DEFAULTS, "give_leaves": True, "match_leaves": 5, "monthly_reset": True,
                 "say_rounds": True, "say_winner": True, "title": "Tier Vote", **sg.LOOK_DEFAULTS}
-    ranges = {"vote_s": (5, 300, 5, "s"), "next_s": (5, 600, 5, "s"), "match_leaves": (0, 10_000, 1, ""),
-              "idea_leaves": (0, 10_000, 1, "")}
+    ranges = {"vote_s": (5, 300, 5, "s"), "next_s": (5, 600, 5, "s"), "match_leaves": (0, 10_000, 1, " leaves"),
+              "idea_leaves": (0, 10_000, 1, " leaves")}
     choices = {"order": [("in_order", "In Order"), ("shuffle", "Shuffled")],
-               "vote_how": [("letters", "A Letter, or !tier S"), ("command", "Only !tier S")],
-               "find_online": [("off", "Off"), ("free", "Free Pictures Only"), ("any", "Any Picture (Posters Too)")]}
+               "vote_how": [("letters", "A Letter or !tier S"), ("command", "Only !tier S")],
+               "find_online": [("off", "Off"), ("free", "Free Pictures"), ("any", "Any Picture")]}
     labels = {"lists": "Lists", "order": "List Order", "vote_s": "Vote Time", "vote_how": "How Chat Votes",
               "auto_restart": "Restart On Its Own",
               "next_s": "Pause Between Lists", "only_live": "Only While Live", "hide_idle": "Hide When Not Playing", **sg.PLACE_LABELS,
@@ -1205,16 +1205,19 @@ class TierVoteSource(Source):
              ("Viewers' Ideas", ("ideas", "idea_command", "idea_topic", "idea_leaves")),
              ("Board", ("monthly_reset", "say_winner")),
              ("Card", ("hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
-    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "only_live", "vote_how", "my_pick", "give_leaves",
-                            "match_leaves")),
-             ("The Lists", ("lists", "order", "pictures", "folder", "find_online", "vote_s", "auto_restart", "next_s", "ideas",
-                            "idea_command", "idea_topic", "idea_leaves", "say_rounds", "monthly_reset", "say_winner")),
-             ("Pick a Look", ("hide_idle", "save_lists", "title", "accent_color", "text_color", "card_color", "font")))
-    hints = {"give_leaves": "Chat Bot Points", "lists": "Up to 12 Items Each", "only_live": "Start It by Hand to Try It",
-             "match_leaves": "For Each Item", "folder": "A Picture Named Like Each Item; a Folder Inside Is a List",
-             "find_online": "Wikipedia, for Items Your Folder Lacks", "my_pick": "A Hotkey, or !tier S From You",
-             "save_lists": "Recordings Folder → Tier Lists", "ideas": "!tier ask, Then !tier ok to Let Them In",
-             "vote_how": "\"Only !tier S\" Ignores a Lone F in Chat"}
+    # (user 2026-12-27, Petal's rules for the shared plugin pop-up) Quick Start is all a new streamer needs: where
+    # chat plays and how chat votes (Tier Vote's command is always !tier). Then a step for each thing the rest is
+    # about. Say Each List falls into More by itself (plugin_steps.plan).
+    step_tabs = {"Quick Start": "Start", "The Lists": "Lists", "The Game": "Game", "Leaves and Ideas": "Leaves",
+                 "Leaderboard": "Board", "Pick a Look": "Look"}
+    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how")),
+             ("The Lists", ("lists", "order", "pictures", "folder", "find_online")),
+             ("The Game", ("vote_s", "only_live", "auto_restart", "next_s", "my_pick", "save_lists")),
+             ("Leaves and Ideas", ("give_leaves", "match_leaves", "ideas", "idea_command", "idea_topic", "idea_leaves")),
+             ("Leaderboard", ("monthly_reset", "say_winner")),
+             ("Pick a Look", ("hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
+    # (Petal 2026-12-27, the less-text rule) no grey lines under the rows: a number's meaning is its unit
+    step_bars = {"lists": "Lists", "pictures": "Pictures", "give_leaves": "Leaves", "ideas": "Viewers' Ideas"}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -1250,3 +1253,29 @@ class TierVoteSource(Source):
 
 
 sg.controls(KIND, "Tier Vote", ACTIONS, TierVoteSource.defaults)
+
+
+# The Leaderboard step in its settings, and Back Up, Restore and Clear Data in the pop-up's foot (user 2026-12-27:
+# "a leaderboard within the plugin option", "all data should have a backup or clear option") --------------------
+
+def board_rows() -> list[tuple]:
+    """This month's board, best first: who, the items they put where chat did, and the lists they played."""
+    return [(row.get("name", ""), f"{int(row.get('score', 0)):,}", f"{int(row.get('plays', 0)):,}")
+            for _key, row in BOARD.ranked()]
+
+
+def past_winners() -> list[tuple]:
+    return [(community.month_name(w.get("month", "")), w.get("name", ""), f"{int(w.get('score', 0)):,} Matches")
+            for w in reversed(BOARD.winners)]
+
+
+def reset_month_now() -> None:
+    """Reset Now: this month's scores start again (nobody is made the month's winner; best lists and past winners
+    stay)."""
+    BOARD.rows = {}
+    BOARD.save()
+
+
+if hasattr(community, "Leaderboard"):  # the shared plugin pop-up draws it
+    TierVoteSource.leaderboard = community.Leaderboard("Leaderboard", ("Matches", "Lists"), board_rows, past_winners,
+                                                       reset_month_now, files=("tier_vote.json",))
