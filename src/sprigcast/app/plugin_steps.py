@@ -1823,7 +1823,9 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     elif isinstance(widget, QLineEdit) and key not in (getattr(dialog._cls, "long_text", None) or ()):
         widget.setFixedWidth(SHORT_TEXT_W)  # (Petal 12-27) a short words box beside its name, as the other rows
     elif isinstance(widget, (QLineEdit, QPlainTextEdit)) or key in (getattr(dialog._cls, "bloom_keys", None) or ()):
-        widget = _Wide(widget)  # words and bloom pickers get the row's whole width, under the name (Petal)
+        # words and bloom pickers get the row's whole width, under the name (Petal); a words box runs to the card's
+        # right edge, the switches' (Petal via Jasmine, Canopy Quiz's Start Words stopped short)
+        widget = _Wide(widget, grow=isinstance(widget, (QLineEdit, QPlainTextEdit)))
     elif isinstance(widget, QComboBox):
         # (Petal) a pick shows whole ("Everything on Stream", "Finds a Break or BRB bloom"), up to a sensible width
         words = [widget.itemText(i) for i in range(widget.count())]
