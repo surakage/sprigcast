@@ -42,9 +42,23 @@ def test_every_leaderboard_names_its_files_and_step():
     """Each plugin's leaderboard heads one of its own steps, and Reset Each Month is in that step."""
     import importlib
 
-    for module in ("fan_crown", "roll_call"):
+    for module in ("fan_crown", "roll_call", "first_five", "punishments"):
         mod = importlib.import_module(f"sprigcast.store.{module}")
         cls = next(c for c in vars(mod).values() if isinstance(c, type) and getattr(c, "leaderboard", None))
         board = cls.leaderboard
         assert board.files and all(f.endswith(".json") for f in board.files)
         assert any(t == board.step and "monthly_reset" in keys for t, keys in cls.steps), module
+
+
+def test_clear_data_uses_the_plugins_own_clear_when_given(tmp_path, monkeypatch):
+    """(Violet) a file that holds more than the board (Critter Catch's journals): Clear Data backs it up, then calls the
+    plugin's own clear(), and the file stays."""
+    monkeypatch.setattr(community, "data_file", lambda name: tmp_path / "plugins-data" / name)
+    monkeypatch.setattr(community, "_account", lambda: "streamer")
+    name = "shared_board.json"
+    community.save_json(community.account_file(name), {"journals": {"1": ["owl"]}, "month": {"1": 4}})
+    cleared = []
+    board = community.Leaderboard("Leaderboard", ("Caught",), lambda: [], files=(name,),
+                                  clear=lambda: cleared.append(True))
+    assert community.clear_data(board) and cleared == [True]
+    assert community.account_file(name).exists() and len(community.backups(name)) == 1

@@ -144,7 +144,7 @@ def _board_top(dialog, board) -> QWidget:
     except Exception:  # noqa: BLE001 - a board that can't be read shows as empty, never stops the pop-up
         rows = []
     if rows:
-        lay.addWidget(_board_table(["#", "Viewer", *board.columns], rows, star=True))
+        lay.addWidget(_board_table(["#", getattr(board, "first", "Viewer"), *board.columns], rows, star=True))
     else:
         lay.addWidget(_board_label(tt("Nobody Yet"), theme.LABEL))
     dialog.board_rows = rows

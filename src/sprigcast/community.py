@@ -417,9 +417,12 @@ class Leaderboard:
 
     def __init__(self, step: str, columns: tuple[str, ...], rows: Callable[[], list[tuple]],
                  winners: Callable[[], list[tuple]] | None = None, reset_now: Callable[[], None] | None = None,
-                 files: tuple[str, ...] = ()):
+                 files: tuple[str, ...] = (), first: str = "Viewer", clear: Callable[[], None] | None = None):
         self.step, self.columns, self.rows, self.winners = step, tuple(columns), rows, winners
-        self.reset_now, self.files = reset_now, tuple(files)
+        self.reset_now, self.files, self.first = reset_now, tuple(files), first  # first: the name column's head
+        # (Violet) clear(): what Clear Data empties when a file holds more than the board (Critter Catch's journals
+        # stay); None: every file in `files` is emptied. Back Up and Restore always copy the whole files
+        self.clear = clear
 
 
 def _backup_dir(name: str) -> Path | None:
@@ -451,7 +454,9 @@ def back_up(name: str, now: float | None = None) -> Path | None:
         while copy.exists():
             copy = folder / f"{stamp} ({n}).json"
             n += 1
-        copy.write_bytes(path.read_bytes())
+        part = copy.with_suffix(".part")  # (Root) written whole, then swapped in: a crash never leaves half a copy
+        part.write_bytes(path.read_bytes())
+        part.replace(copy)
     for old in backups(name)[BACKUPS_KEPT:]:
         try:
             old.unlink()
@@ -481,9 +486,22 @@ def restore(name: str, backup: Path) -> bool:
         return False
     with _SAVING:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(raw)
+        part = path.with_suffix(".restoring")
+        part.write_bytes(raw)
+        part.replace(path)
     _reload(name)
     log.info("community: %s restored from a backup", name)
+    return True
+
+
+def clear_data(board: "Leaderboard") -> bool:
+    """Clear Data for a plugin: its files backed up first, then its own clear() or every file emptied."""
+    if board.clear is None:
+        return all([clear(name) for name in board.files]) if board.files else False
+    for name in board.files:
+        back_up(name)
+    board.clear()
+    log.info("community: a plugin's board was cleared (its files backed up)")
     return True
 
 
