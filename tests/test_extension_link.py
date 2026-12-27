@@ -443,7 +443,7 @@ def test_the_configure_page_hears_whats_off_in_sprigcast_and_how_to_turn_it_on()
     assert set(setup) == {*ext.STORE_NAMES, "commands", ext.BOT, ext.LEVELS, "catch_button", ext.REQUESTS, "quotes"}
     assert setup["fan_crown"] == [True, ""] and setup["commands"] == [True, ""] and setup[ext.BOT] == [True, ""]
     assert setup["roll_call"] == [False, "Installed, but not in use yet. Add it to a bloom."]
-    assert setup["first_five"][1] == "Not installed. Add First Five in Tools → Plugins → Plugin store."
+    assert setup["first_five"][1] == "Not installed. Add First Five in Tools → Plugins → Store."
     assert setup["punishments"][0] is False and "effect or exercise" in setup["punishments"][1]
     assert setup["critter_catch"] == [True, "Baskets for channel points are off in its settings."]
     assert setup["break_guard"][0] and "Raid suggestions" in setup["break_guard"][1]

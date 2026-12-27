@@ -44,6 +44,12 @@ FEATURED = ("alerts", "chat_walkers", "critter_catch", "goal_tracker", "live_cap
 EFFECT_TILES = {"barrel_roll": ("refresh", "violet"), "freeze": ("pause", "blue"), "hang": ("undo", "teal"),
                 "hide_it": ("hide", "slate"), "move": ("out", "orange"), "prism": ("palette", "magenta"),
                 "tilt": ("redo", "amber")}
+# (Petal 12-27, the Plugins cards) each plugin its own line icon: these shared one with another plugin
+OWN_ICONS = {"fan_crown": ("crown", "amber"), "points_games": ("dice", "violet"), "wheel_puzzle": ("wheel", "magenta"),
+             "pond_cast": ("fish", "blue"), "goal_tracker": ("trophy", "amber"), "critter_bingo": ("grid", "lime"),
+             "critter_battles": ("swords", "rose"), "sponsors": ("ribbon", "orange"),
+             "roll_call": ("checklist", "teal"), "critter_faces": ("smile", "teal"),
+             "canopy_quiz": ("quiz", "blue")}
 KIND_OF_ID = {"slide_show": "slideshow"}  # a plugin whose leaf kind isn't its id
 
 
@@ -57,6 +63,8 @@ def tile_of(plugin) -> tuple[str, str]:
     """(the pack's icon, its tile colour) for a store plugin, read without loading it."""
     if plugin.id in EFFECT_TILES:
         return EFFECT_TILES[plugin.id]
+    if plugin.id in OWN_ICONS:
+        return OWN_ICONS[plugin.id]
     from sprigcast.app.build_stage import KIND_TILES, PLUGIN_TILE
 
     return KIND_TILES.get(KIND_OF_ID.get(plugin.id, plugin.id), PLUGIN_TILE)
@@ -223,6 +231,18 @@ PAGE_STYLE = (
 )
 
 
+CARD_GAP = 14  # (Petal plugins4) between the Store's cards, as Your Plugins'
+CARD_LEAST_W = 268
+
+
+def card_style() -> str:
+    """(Petal plugins4) the Store's plugins as Your Plugins' cards: 12 px corners, a 1 px edge, the pane's shade."""
+    return (f"#storeRow, #storeRow[edge=\"right\"] {{ background: {_PANE_FILL}; border: 1px solid {_PANE_LINE};"
+            f" border-radius: 12px; }}"
+            f"#storeRow:hover {{ background: {theme.mix(_PANE_FILL, theme.RAISED, 0.5)}; }}"
+            f"#storeRow #storeAdded {{ color: {theme.MUTED}; border: 1px solid {_PANE_LINE}; }}")
+
+
 def _restyle(widget: QWidget, name: str, value) -> None:
     """A new value for a property PAGE_STYLE picks by, shown straight away (only when it changes)."""
     if widget.property(name) == value:
@@ -262,6 +282,9 @@ class StoreRow(QFrame):
         col = QVBoxLayout(self)
         col.setContentsMargins(20, 12, 16, 12)
         col.setSpacing(6)
+        if page.cards:
+            self._card_layout(col, page, plugin, version, read)
+            return
         # (Petal pc-07 store) compact: its tile beside its name and shelf, one line about it, one pill
         top = QHBoxLayout()
         top.setSpacing(10)
@@ -307,6 +330,54 @@ class StoreRow(QFrame):
         col.addLayout(pills)
         self.refresh(*(() if read else (version,)))
 
+    def _card_layout(self, col: QVBoxLayout, page, plugin, version, read: bool) -> None:
+        """(Petal plugins4) its line icon, name and Add (or a quiet Added tick) on top; "Game · Twitch"; one line
+        about it."""
+        from sprigcast.app.menu_look import line_mark
+
+        col.setContentsMargins(14, 12, 12, 12)
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        self.picture = QLabel()
+        self.picture.setFixedSize(22, 22)
+        line_mark(self.picture, tile_of(plugin)[0], 18, theme.TEXT_BRIGHT)
+        self.picture.setStyleSheet("background: transparent; border: none;")
+        top.addWidget(self.picture)
+        self.name = QLabel(tt(plugin.name))
+        self.name.setObjectName("storeName")
+        self.name.setWordWrap(True)  # (Poppy, es/fr 1024) a long name and a wide Iniciar Sesión: two lines, not cut
+        self.name.setMinimumWidth(60)
+        top.addWidget(self.name, 1)
+        self.badge = QLabel("✓  " + tt("Added"))
+        self.badge.setObjectName("storeAdded")
+        self.badge.hide()
+        top.addWidget(self.badge)
+        self.update_button = _pill(tr("Update"))
+        self.update_button.setProperty("apply", True)
+        self.update_button.setMinimumWidth(0)
+        self.update_button.clicked.connect(lambda: page.update_plugin(plugin))
+        top.addWidget(self.update_button)
+        self.button = _pill(tr("Add"))
+        self.button.setMinimumWidth(0)
+        self.button.clicked.connect(self._clicked)
+        top.addWidget(self.button)
+        col.addLayout(top)
+        works = short_works(plugin)
+        self.kind = QLabel(shelf_name(self.category) + (f" · {works}" if works else ""))
+        self.kind.setObjectName("storeKind")
+        self.kind.setWordWrap(True)
+        col.addWidget(self.kind)
+        self.hint = _hint(tr(plugin.about))
+        col.addWidget(self.hint)
+        self.works = None
+        self.note = QLabel()
+        self.note.setObjectName("storeNote")
+        self.note.setWordWrap(True)
+        self.note.hide()
+        col.addWidget(self.note)
+        col.addStretch(1)
+        self.refresh(*(() if read else (version,)))
+
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         super().mouseReleaseEvent(event)
         if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
@@ -332,7 +403,7 @@ class StoreRow(QFrame):
     def matches(self, words: str, shelf: str) -> bool:
         """Shown for this search and category pick."""
         # (user 12-27 "redundant information", Petal) its group's name only where the tab doesn't already say it
-        self.kind.setVisible(shelf in ("all", "added"))
+        self.kind.setVisible(shelf in ("all", "added") or self.page.cards)
         if shelf == "added":
             if self.badge.isHidden():
                 return False
@@ -356,7 +427,8 @@ class StoreRow(QFrame):
         _restyle(self, "dim", bool(self.needs))
         self.button.setText(tt("Sign In") if self.needs else tr("Remove") if version is not None else tr("Add"))
         self.button.setToolTip(tr(self.needs))
-        if self.needs:
+        _restyle(self.button, "apply", bool(self.needs))  # (Petal) Sign In goes somewhere: sky, not Add's green
+        if self.needs and not self.page.cards:  # (Petal: on a card the Sign In button says it already)
             self.note.setText(tr(self.needs))
             _restyle(self.note, "tone", "sign")
             self.note.show()
@@ -364,7 +436,7 @@ class StoreRow(QFrame):
             self.note.hide()
         self.badge.setVisible(version is not None)
         self.button.setVisible(version is None)  # (Remove: on its page and the plugin's own page)
-        _restyle(self.button, "primary", version is None)  # Add stands out
+        _restyle(self.button, "primary", version is None and not self.needs)  # Add stands out
         _restyle(self.button, "remove", version is not None)  # Remove is red
         self.button.setEnabled(self.page.plugins_dir is not None)
         self.update_button.setVisible(version is not None and version < self.plugin.version
@@ -581,6 +653,21 @@ class StoreDetails(QFrame):
         self.note.setVisible(not row.note.isHidden())
 
 
+PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
+
+
+def short_works(plugin) -> str:
+    """(Petal) a card's "Works With": just the platforms ("Twitch, YouTube, Kick, TikTok"), or its own words when
+    they're short ("Any Leaf or sprig"); the long version is on the plugin's page."""
+    names = [PLATFORM_NAMES.get(p, p.title()) for p in (getattr(plugin, "platforms", ()) or ())]
+    works = tr(plugin.works_with) if plugin.works_with else ""
+    if names:
+        if "TikTok" in (plugin.works_with or "") and "TikTok" not in names:
+            names.append("TikTok")
+        return ", ".join(names)
+    return works if len(works) <= 30 else ""
+
+
 def sign_in_needed(plugin) -> str:
     """"Sign in to Twitch" when a store plugin needs a platform you're not signed in to, else "" (main's
     plugin_store.needs_sign_in; "" on a build from before it). Read as the store opens, QSettings only."""
@@ -598,16 +685,18 @@ class PluginStorePage(QWidget):
     sign_in = Signal()  # a grayed-out plugin's Sign In: the window closes and Settings → Stream opens
 
     def __init__(self, plugins_dir: Path | None, report: PluginReport | None, open_plugins_folder=None,
-                 collection=None, parent: QWidget | None = None, on_air: bool = False, known=None):
+                 collection=None, parent: QWidget | None = None, on_air: bool = False, known=None, cards: bool = False):
         """known: (the store's plugins, {plugin id: installed version}) read off the window's thread (read_store);
-        None: read here."""
+        None: read here. cards: (Petal pc-08 plugins4, the Plugins window) each plugin a card on the well, Add or a
+        quiet tick at its top right, the kinds as one drop-down the window puts in its bar."""
         super().__init__(parent)
+        self.cards = cards
         self.plugins_dir = plugins_dir
         self.on_air = on_air  # live or recording when Settings opened
         self.collection = collection  # to warn before removing a plugin something still uses
         self.report = report if report is not None else PluginReport()
         self.rows: dict[str, StoreRow] = {}
-        self.setStyleSheet(PAGE_STYLE)
+        self.setStyleSheet(PAGE_STYLE + (card_style() if cards else ""))
 
         # The top: a search and the category picks (gray pick, as every pick-one switch)
         from sprigcast.app import icons
@@ -721,6 +810,8 @@ class PluginStorePage(QWidget):
         if self.banner is not None:
             layout.addWidget(self.banner)
         layout.addWidget(store)
+        if cards:
+            self._as_cards(store, shelf_bar)
         mine.setContentsMargins(20, 12, 20, 0)
         layout.addWidget(mine)
         layout.addStretch(1)
@@ -769,6 +860,28 @@ class PluginStorePage(QWidget):
         row.addWidget(more, 0, Qt.AlignmentFlag.AlignVCenter)
         banner.plugin = plugin
         return banner
+
+    def _as_cards(self, store: QFrame, shelf_bar: QFrame) -> None:
+        """(Petal plugins4) the cards on the well, 14 px apart; no featured strip or count bar; the kinds a drop-down
+        (self.kinds) for the window's bar, the search the window's too."""
+        from PySide6.QtWidgets import QComboBox
+
+        self.top_bar.hide()
+        shelf_bar.hide()
+        if self.banner is not None:
+            self.banner.hide()
+            self.banner = None
+        store.setStyleSheet(f"#storeShelf {{ background: {theme.BG}; border: none; }}")
+        self.grid.setHorizontalSpacing(CARD_GAP)
+        self.grid.setVerticalSpacing(CARD_GAP)
+        self.grid.setContentsMargins(CARD_GAP + 4, CARD_GAP + 4, CARD_GAP + 4, 4)
+        self._hold_row.setContentsMargins(CARD_GAP + 6, 4, CARD_GAP + 6, 0)
+        self.kinds = QComboBox()
+        self.kinds.setObjectName("storeKinds")
+        self.kinds.setAccessibleName(tr("Category"))
+        for value, words in CATEGORIES:
+            self.kinds.addItem(tt("All Kinds") if value == "all" else tt(words).replace("&&", "&"), value)
+        self.kinds.currentIndexChanged.connect(lambda _i: self._pick_shelf(self.kinds.currentData()))
 
     def _pick_shelf(self, shelf) -> None:
         self.shelf = shelf
@@ -834,6 +947,11 @@ class PluginStorePage(QWidget):
         room = min(self.width(), view) - self.EDGES - 3 * self.grid.horizontalSpacing()
         # (Poppy, 1024 check: a narrow window ran the third column off the pane) 2 columns where 3 don't fit
         columns = 4 if room >= 4 * self.CARD_LEAST else 3 if room >= 3 * self.CARD_NARROW else 2
+        if self.cards:  # (Petal plugins4) as Your Plugins: three across at most, fewer when narrow
+            room = min(self.width(), view) - 2 * (CARD_GAP + 4) + CARD_GAP
+            # (Poppy, es/fr 1024) as wide as the widest card needs: Iniciar Sesión / Se Connecter are wider
+            least = max([CARD_LEAST_W] + [r.minimumSizeHint().width() for r in self.rows.values()])
+            columns = max(1, min(3, room // (least + CARD_GAP)))
         if columns != self.columns:
             self.columns = columns
             self._apply_filter()

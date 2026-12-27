@@ -788,10 +788,10 @@ def _stops() -> list[Stop]:
         Stop(tr("Menus"), tr("Critters"), tr("Critters are all through SprigCast. Each viewer picks a starter critter "
              "with !starter or in your Twitch extension. It levels up as they chat and play, grows into new forms, "
              "and joins them in every game.") + " " + tr("Add Critter Catch from the Plugin Store and chat catches "
-             "all 151. Then Tools → Plugins → Critter Catch shows the critter out now, every viewer's catches and the "
+             "all 151. Then Open on its card in Tools → Plugins shows the critter out now, every viewer's catches and the "
              # (Lichen, 0.7 build 5, 1085 x 675: the card covered half the Plugins menu) the games' list left out
-             "critter guide. Chat Walkers, Pond Cast and more games bring them in too."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Plugins"),
-             ring=("Plugin store…",)),
+             "critter guide. Chat Walkers, Pond Cast and more games bring them in too."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",),
+             ring=("Plugins",)),  # (user 12-27 "the cards") Plugins is one row now: Critter Catch's Open is on its card
         # (build 5: PRs 2590/2612/2632/2638/2595) its own stop: the Critters card was too long at 1085x675
         Stop(tr("Menus"), tr("Battles and the shop"), tr(
              "Critter Battles, from the Plugin Store, puts two viewers' teams of three against each other: !battle @name, then !accept, and "
