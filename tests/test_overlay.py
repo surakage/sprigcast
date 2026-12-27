@@ -181,8 +181,11 @@ def test_a_card_ticked_under_shows_in_is_placed_on_those_blooms_too():
     """(user 2026-12-27 "the show in should be able to select multiple") A plugin card's own sprig also goes, locked
     and in the engine's copy only, on each bloom ticked under Shows In (Root's notes: the home placing copied whole;
     another canvas gets the sprig's layout made for it; a card sharing a sprig with other things is passed over)."""
+    import importlib
+
     import sprigcast.store.goal_tracker as goal
 
+    goal = importlib.reload(goal)  # its kind registered again: an earlier test may have loaded and removed a copy
     cls = goal.GoalTrackerSource
     col = SceneCollection(canvases=[Canvas(id="h", width=1920, height=1080), Canvas(id="v", width=1080, height=1920)],
                           sources=[SourceConfig(id="goals", kind=goal.KIND, name="Goal Tracker", settings={})],

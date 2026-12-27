@@ -670,11 +670,19 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             frame.setProperty("flatDone", True)
             flatten_section(frame)
         column.addWidget(frame)
+        named = (getattr(cls, "panel_titles", None) or {}).get(title)
+        if named:  # (Petal plugins10) the step's panel says what it holds ("Goals"); the Steps list keeps "Quick Start"
+            bar_words = frame.findChild(QLabel, "sectionTitle")
+            if bar_words is not None:
+                bar_words.setText(tt(named))
         rows = QWidget()
         inner = QVBoxLayout(rows)
         inner.setContentsMargins(0, 0, 0, 0)
         inner.setSpacing(settings_parts.ROW_GAP)
         box.addWidget(rows)
+        listed = getattr(cls, "row_list", None)
+        if listed and title == listed.get("step"):
+            inner.addWidget(_row_list(dialog, listed, made))
         if title == LOOK_TITLE:
             _look_extras(dialog, inner)
         if linked and n == 1 and not more:  # (Petal plugins10) Linked To: its own panel, over step 1's
@@ -715,7 +723,15 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                                   f" {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}")
                 inner.addSpacing(12)
                 inner.addWidget(bar)
+        heads = _detail_heads(dialog, listed, made) if listed and title == listed.get("details") else {}
+        if heads:
+            rows.board = True  # each goal's rows stay together under its bar, never split into two columns
+        if listed and title == listed.get("step"):  # (drawn by _row_list above, one line each)
+            grouped |= {k for pair in listed["rows"] for k in pair}
         for key in members:
+            if key in heads:
+                inner.addSpacing(10)
+                inner.addWidget(heads[key])
             if key in colours or key in grouped:
                 continue
             if key in groups:
@@ -1700,3 +1716,118 @@ def _logo(row, key: str) -> None:
     logo.setPixmap(platform_logos.tile(place, 20))
     logo.setStyleSheet("background: transparent;")
     row.layout().insertWidget(0, logo, 0, Qt.AlignmentFlag.AlignVCenter)
+
+
+def _row_list(dialog, listed: dict, made: dict[str, QWidget]) -> QWidget:
+    """(Petal plugins10, user OK 2026-12-27 "Looks good") a list of the same thing, one line each: its pick, a
+    joining word, its number and a bin; "+ Add a Goal" brings back the next one that's off. A thing set to `off`
+    ("" = Off) is hidden here; the bin sets it off. The boxes are the pop-up's own (made), so Save reads them."""
+    from PySide6.QtWidgets import QComboBox, QFrame
+
+    holder = QWidget()
+    holder.setStyleSheet("background: transparent;")
+    lay = QVBoxLayout(holder)
+    lay.setContentsMargins(0, 2, 0, 0)
+    lay.setSpacing(8)
+    off = listed.get("off", "")
+    lines: list[tuple[QWidget, QComboBox]] = []
+    for lead, number in listed["rows"]:
+        pick, box = made.get(lead), made.get(number)
+        if not isinstance(pick, QComboBox) or box is None:
+            continue
+        line = QFrame()
+        line.setObjectName("listLine")
+        line.setStyleSheet("#listLine { background: transparent; border: none; }")
+        row = QHBoxLayout(line)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+        at_off = pick.findData(off)
+        if at_off >= 0:  # Off is the bin's job here, not a choice in the list
+            pick.view().setRowHidden(at_off, True)
+        pick.setMinimumContentsLength(max(pick.minimumContentsLength(), 10))
+        row.addWidget(pick)
+        joiner = QLabel(tt(listed.get("joiner", "to")).lower())
+        joiner.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
+        row.addWidget(joiner)
+        box.setMaximumWidth(120)
+        row.addWidget(box)
+        row.addStretch(1)
+        bin_ = QPushButton()
+        bin_.setObjectName("listBin")
+        bin_.setAutoDefault(False)
+        bin_.setCursor(Qt.CursorShape.PointingHandCursor)
+        bin_.setToolTip(tt(listed.get("remove", "Remove")))
+        bin_.setFixedSize(30, 30)
+        try:
+            from sprigcast.app.menu_look import line_icon
+
+            bin_.setIcon(line_icon("trash", 18, theme.CLOSE_RED))
+        except Exception:  # noqa: BLE001 - no icon: the word
+            bin_.setText("×")
+        bin_.setStyleSheet("QPushButton#listBin { background: transparent; border: none; }")
+        row.addWidget(bin_)
+        lay.addWidget(line)
+        lines.append((line, pick))
+
+        def remove(_=False, pick=pick) -> None:
+            at = pick.findData(off)
+            if at >= 0:
+                pick.setCurrentIndex(at)
+            show()
+        bin_.clicked.connect(remove)
+        pick.currentIndexChanged.connect(lambda _i: show())
+    add = QPushButton(tt(listed.get("add", "+ Add")))
+    add.setObjectName("listAdd")
+    add.setAutoDefault(False)
+    add.setCursor(Qt.CursorShape.PointingHandCursor)
+    add_line = QHBoxLayout()
+    add_line.setContentsMargins(0, 2, 0, 0)
+    add_line.addWidget(add)
+    add_line.addStretch(1)
+    lay.addLayout(add_line)
+
+    def show() -> None:
+        for line, pick in lines:
+            line.setVisible(pick.currentData() != off)
+        add.setVisible(any(pick.currentData() == off for _l, pick in lines))
+
+    def add_one() -> None:
+        for _line, pick in lines:
+            if pick.currentData() == off:
+                taken = {p.currentData() for _l, p in lines}
+                choices = [pick.itemData(i) for i in range(pick.count()) if pick.itemData(i) != off]
+                fresh = next((c for c in choices if c not in taken), choices[0] if choices else off)
+                pick.setCurrentIndex(pick.findData(fresh))
+                break
+        show()
+    add.clicked.connect(add_one)
+    show()
+    dialog.row_lines = lines
+    return holder
+
+
+def _detail_heads(dialog, listed: dict, made: dict[str, QWidget]) -> dict[str, QWidget]:
+    """In the details step, a tinted bar over each thing's own rows, saying which ("Follows"), shown while that
+    thing is on. Keyed by the first of its rows that's in the step."""
+    from PySide6.QtWidgets import QComboBox
+
+    heads: dict[str, QWidget] = {}
+    off = listed.get("off", "")
+    for (lead, _number), under in zip(listed["rows"], listed.get("detail_rows", ())):
+        pick = made.get(lead)
+        first = next((k for k in under if k in made), None)
+        if not isinstance(pick, QComboBox) or first is None:
+            continue
+        bar = QLabel("")
+        bar.setObjectName("thingBar")
+        bar.setStyleSheet(f"#thingBar {{ background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT}; font-weight: 800;"
+                          f" padding: 8px 2px; border: none; border-top: 1px solid {theme.PANE_LINE};"
+                          f" border-bottom: 1px solid {theme.PANE_LINE}; }}")
+
+        def name(_i=0, bar=bar, pick=pick) -> None:
+            bar.setText(pick.currentText())
+            bar.setVisible(pick.currentData() != off)
+        pick.currentIndexChanged.connect(name)
+        name()
+        heads[first] = bar
+    return heads

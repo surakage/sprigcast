@@ -194,3 +194,25 @@ def test_a_tall_step_stays_one_step_on_a_small_screen_and_keeps_every_setting():
     assert {k for title, keys in cls.steps for k in keys if k in d.rows} <= kept
     assert kept <= set(d.values())
     d.close()
+
+
+def test_goal_tracker_goals_are_one_line_each_with_add_and_remove():
+    """(Petal plugins10, user OK 2026-12-27) each goal one line (what it counts, to, target, bin) in Quick Start,
+    + Add a Goal brings back one that's off, the bin turns one off; the rest of each goal sits in Goal Details."""
+    mod = _plugin("goal_tracker")
+    cls = mod.GoalTrackerSource
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    d = SettingsDialog("Goal Tracker", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert list(d.step_cards)[:2] == ["Quick Start", "Goal Details"]
+    lines = d.row_lines
+    assert len(lines) == 3
+    shown = lambda: [not line.isHidden() for line, _p in lines]  # noqa: E731
+    assert shown() == [True, True, False]  # the defaults: Follows and Subs, the third off
+    lines[2][1].setCurrentIndex(lines[2][1].findData("bits"))  # as + Add a Goal does
+    assert shown() == [True, True, True] and d.values()["goal_3"] == "bits"
+    lines[0][1].setCurrentIndex(lines[0][1].findData(""))  # as the bin does
+    assert shown() == [False, True, True] and d.values()["goal_1"] == ""
+    d._set("goal_2_target", 25)
+    assert d.values()["goal_2_target"] == 25
+    d.close()
