@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QDialog, QLabel, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import placed_in
+from sprigcast.app import size_limits
 from sprigcast.app.rail_window import RailWindow, heading
 from sprigcast.core.lang import tr
 
@@ -74,7 +75,9 @@ SUB_KEY = "chat_window/sub/"  # + page: which of its two parts was open last
 
 
 class ChatWindow(RailWindow):
-    LEAST = (1010, 560)  # (user 12-27 size limits) its widest page (Messages, 864 px; French 882) stays whole
+    # (user 12-27 size limits) never narrower than it opened: it opens at its widest page's width (Messages 864 px,
+    # French 882, more on a scaled 4K screen), so no page is cut sideways; it can still get shorter
+    LEAST = (size_limits.OPENED, 560)
     TITLE = "Chat"
     ICON = ("chat", START)
     PAGES = PAGES

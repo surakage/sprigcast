@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 SHRINK = 0.8  # the smallest a window goes, as a share of the size it opened at
 GROW = 1.35  # the largest, as a share of the size it opened at (a wide screen still gets room, not a sea)
 EDGE = (40, 60)  # what the room keeps clear round a window (as RailWindow._size_to_screen)
+OPENED = 1 << 20  # a LEAST side that stays at the size the window opened at (its pages already set that width)
 DONE = "sizeLimits"  # the property marking a window already given its limits
 
 
