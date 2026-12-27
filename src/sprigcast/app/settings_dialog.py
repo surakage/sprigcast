@@ -2618,9 +2618,8 @@ class SettingsDialog(CardDialog):
                 box.valueChanged.connect(slider.setValue)
             slider.setAccessibleName(_label(key))
             self.fields[key] = box
-            zero = (getattr(self._cls, "zero_words", None) or {}).get(key)
-            if zero and int(least) == 0 and hasattr(box, "setSpecialValueText"):
-                box.setSpecialValueText(tt(zero))  # (Petal 12-27) what 0 means, in the box: "Endless"
+            # (user 12-27 "it ask for numbers so having off makes no sense") a number box shows numbers only, 0 as
+            # 0 with its unit; a thing that can be off has its own switch row (`shows_when` hides the number with it)
             row = QWidget()
             layout = QHBoxLayout(row)
             layout.setContentsMargins(0, 0, 0, 0)
@@ -2632,22 +2631,13 @@ class SettingsDialog(CardDialog):
             else:
                 layout.addWidget(slider, 1)
             box_w, unit_w = self._slider_widths()
-            fits = box.fontMetrics().horizontalAdvance(tt(zero)) + 40 if zero else 0  # ("No Wait" whole)
-            box.setFixedWidth(max(box.width(), box_w, fits))  # (Dew's sweep 48) every slider's box one width, in line
+            box.setFixedWidth(max(box.width(), box_w))  # (Dew's sweep 48) every slider's box one width, in line
             self._slider_boxes.append(box)  # (and again once shown: the app may give a box more room as it polishes)
             layout.addWidget(box)
             unit = QLabel(tr(suffix.strip()) if suffix.strip() else "")  # an empty one keeps the boxes in line
             unit.setStyleSheet(NAME_CSS.replace("font-weight: 800", "font-weight: 700"))
             unit.setFixedWidth(unit_w)  # the widest unit's room on every row ("min" beside "%" or none)
             layout.addWidget(unit)
-            if zero and int(least) == 0 and suffix.strip():  # (Petal, Mallow) "No Delay", never "No Delay s":
-                shown_css, hidden_css = unit.styleSheet(), unit.styleSheet() + " color: transparent;"
-
-                def fade(v, u=unit, a=shown_css, b=hidden_css) -> None:  # the unit hides at 0, keeping its room
-                    u.setStyleSheet(b if not v else a)
-
-                box.valueChanged.connect(fade)
-                fade(box.value())
             if not unit_w:
                 unit.hide()
             return row

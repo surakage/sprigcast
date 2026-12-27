@@ -83,8 +83,10 @@ def test_every_slider_handle_is_whole(app, mode):
         theme.apply_theme(app)
 
 
-def test_zero_word_hides_its_unit(app):
-    """(Petal, Mallow) a box showing its zero word ("No Delay") shows no unit after it; the unit keeps its room."""
+
+def test_number_box_shows_numbers_only(app):
+    """(user 12-27 "it ask for numbers so having off makes no sense") a number box never shows a word for 0: an old
+    `zero_words` is ignored, 0 reads "0" with its unit beside it."""
     from PySide6.QtWidgets import QAbstractSpinBox, QLabel
 
     from sprigcast.app.settings_dialog import SettingsDialog
@@ -97,12 +99,7 @@ def test_zero_word_hides_its_unit(app):
     dialog.show()
     app.processEvents()
     box = dialog.fields["delay"]
-    assert isinstance(box, QAbstractSpinBox) and box.text() == "No Delay"
+    assert isinstance(box, QAbstractSpinBox) and box.specialValueText() == "" and box.text() == "0"
     unit = next(u for u in box.parentWidget().findChildren(QLabel) if u.text().strip() == "s")
-    width = unit.width()
-    assert unit.styleSheet().rstrip().endswith("color: transparent;")
-    box.setValue(5)
-    app.processEvents()
-    assert not unit.styleSheet().rstrip().endswith("color: transparent;")
-    assert unit.width() == width
+    assert unit.isVisible() and "color: transparent" not in unit.styleSheet()
     dialog.close()
