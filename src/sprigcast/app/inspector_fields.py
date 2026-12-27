@@ -51,7 +51,8 @@ class NumberField(QFrame):
     `label_width` lines the boxes of a column up."""
 
     def __init__(self, label: str, low: float, high: float, decimals: int = 0, suffix: str = "",
-                 on_change: Callable[[float], None] | None = None, label_width: int = 0, widest: str = ""):
+                 on_change: Callable[[float], None] | None = None, label_width: int = 0, widest: str = "",
+                 prefix: str = "", unit: str = ""):
         super().__init__()
         self.setObjectName("numRow")
         self.setFixedHeight(FIELD_H)
@@ -73,8 +74,13 @@ class NumberField(QFrame):
             f"#numField:hover {{ border-color: {theme.EDGE_STRONG}; }}"
             f"#numField[focused=\"true\"] {{ border-color: {theme.ACCENT}; }}")
         inner = QHBoxLayout(self.field)
-        inner.setContentsMargins(12, 0, 12, 0)  # (user 2026-12-08) numbers never close to the box's edge
+        inner.setContentsMargins(10 if prefix or unit else 12, 0, 10 if prefix or unit else 12, 0)
+        inner.setSpacing(6)  # (user 2026-12-08) numbers never close to the box's edge
         row.addWidget(self.field, 1)
+        if prefix:  # (Petal inspector2, user 12-27 "looks good") a muted letter in the box: X Y W H, L R T B
+            lead = QLabel(tr(prefix))
+            lead.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; font-weight: 800; background: transparent;")
+            inner.addWidget(lead)
         self.box = _NumberBox()
         self.box.frame = self.field
         self.box.setRange(low, high)
@@ -85,7 +91,9 @@ class NumberField(QFrame):
         # leaf to 1, 19 and 192 on the way and the box isn't refilled under the cursor while you type.
         self.box.setGroupSeparatorShown(False)
         self.box.setKeyboardTracking(False)
-        self.box.setAlignment(Qt.AlignmentFlag.AlignCenter)  # (user 2026-12-03) the number centred in its box
+        # (user 2026-12-03) the number centred in its box; after a letter, on the box's right (Petal inspector2)
+        self.box.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter if prefix
+                              else Qt.AlignmentFlag.AlignCenter)
         if suffix:
             self.box.setSuffix(suffix)
         self.box.setStyleSheet(
@@ -94,6 +102,16 @@ class NumberField(QFrame):
             "QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {"
             " subcontrol-origin: margin; width: 0px; height: 0px; border: none; }")
         inner.addWidget(self.box, 1)
+        if prefix:  # (Petal inspector2) "1920" whole beside its letter: the box is never narrower than 5 digits
+            from PySide6.QtGui import QFont, QFontMetrics
+
+            font = QFont(self.box.font())
+            font.setWeight(QFont.Weight.DemiBold)
+            self.box.setMinimumWidth(QFontMetrics(font).horizontalAdvance("-00000") + 4)
+        if unit:  # (Petal inspector2) Turn's ° inside its box, muted, at the right
+            tail = QLabel(unit)
+            tail.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; font-weight: 700; background: transparent;")
+            inner.addWidget(tail)
         if widest:
             # (user 2026-12-08 "shrink the box to match the most numbers it can enter") the box is as wide as its
             # longest number ("0000" for X, "-360.0°" for Turn) plus its side room, never wider
@@ -447,3 +465,186 @@ class UsedIn(QWidget):
         theme.ui_burst()
         menu.exec(self.button.mapToGlobal(QPoint(0, self.button.height() + 4)))
         menu.deleteLater()
+
+
+# (Petal inspector2, user 12-27 19:06Z "looks good") the inspector as the plugin pop-up: rounded cards on the well,
+# 10 apart, a 34 px tinted bar, rows 44 tall on hairlines, one 84 px label column, every control on one right edge.
+CARD_BAR = 34
+CARD_ROW = 44
+LABEL_W = 84
+CARD_PAD = 12  # the rows' sides inside a card
+
+
+class InspCard(QFrame):
+    """A titled card: `slot` holds a small button at the bar's right end (Place's Fit, Crop's Uncrop); add_row puts
+    a label and its controls on one 44 px line, a hairline between rows (none under the last)."""
+
+    def __init__(self, title: str):
+        super().__init__()
+        self.setObjectName("inspCard")
+        self.setStyleSheet(f"#inspCard {{ background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
+                           " border-radius: 12px; } QLabel { background: transparent; }")
+        box = QVBoxLayout(self)
+        box.setContentsMargins(1, 1, 1, 1)
+        box.setSpacing(0)
+        bar = QFrame()
+        bar.setObjectName("inspCardBar")
+        bar.setStyleSheet(f"#inspCardBar {{ background: {theme.PANE_TITLE}; border: none;"
+                          f" border-bottom: 1px solid {theme.PANE_LINE}; border-top-left-radius: 11px;"
+                          " border-top-right-radius: 11px; }")
+        bar.setFixedHeight(CARD_BAR)
+        line = QHBoxLayout(bar)
+        line.setContentsMargins(CARD_PAD, 0, 6, 0)
+        line.setSpacing(8)
+        self.title = QLabel(title)
+        self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800;")
+        line.addWidget(self.title)
+        line.addStretch(1)
+        self.slot = line
+        box.addWidget(bar)
+        self.body = QVBoxLayout()
+        self.body.setContentsMargins(CARD_PAD, 0, CARD_PAD, 0)
+        self.body.setSpacing(0)
+        box.addLayout(self.body)
+        self.rows: list[QFrame] = []
+
+    def set_title(self, words: str) -> None:
+        self.title.setText(words)
+
+    def add_row(self, label, *parts, high: int = CARD_ROW) -> QFrame:
+        """One row: `label` (words, or a widget such as Size with its link disc) in the label column, then `parts`
+        (a widget, an int gap, or None for a stretch). The row knows its label as row.label."""
+        row = QFrame()
+        row.setObjectName("inspCardRow")
+        row.setMinimumHeight(high)
+        line = QHBoxLayout(row)
+        line.setContentsMargins(0, 4, 0, 4)
+        line.setSpacing(8)
+        lead = card_label(label) if isinstance(label, str) else label
+        lead.setFixedWidth(LABEL_W)
+        line.addWidget(lead)
+        for part in parts:
+            if part is None:
+                line.addStretch(1)
+            elif isinstance(part, int):
+                line.addSpacing(part)
+            elif isinstance(part, QHBoxLayout):
+                line.addLayout(part, 1)
+            else:
+                line.addWidget(part, 1 if part.property("grow") is not False else 0, Qt.AlignmentFlag.AlignVCenter)
+        row.line, row.label = line, lead
+        self.body.addWidget(row)
+        self.rows.append(row)
+        self.relines()
+        return row
+
+    def relines(self) -> None:
+        """The hairlines between the rows that show: none above the first shown or under the last."""
+        first = True
+        for row in self.rows:
+            if row.isHidden():
+                continue
+            row.setStyleSheet("#inspCardRow { background: transparent; border: none; }" if first else
+                              f"#inspCardRow {{ background: transparent; border: none;"
+                              f" border-top: 1px solid {theme.PANE_LINE}; }}")
+            first = False
+
+    def show_row(self, row: QFrame, on: bool) -> None:
+        row.setVisible(on)
+        self.relines()
+
+
+def card_label(words: str) -> QLabel:
+    label = QLabel(tr(words))
+    label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 13px; font-weight: 800; background: transparent;")
+    return label
+
+
+def bar_button(words: str, tip: str, on_click: Callable[[], None]) -> QPushButton:
+    """A small raised button riding in a card's bar (Fit, Uncrop): 24 px, plain slate."""
+    button = QPushButton(tt(words))
+    button.setToolTip(tip)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setStyleSheet(theme.button_style(12, "0px 12px") + "QPushButton { border-radius: 12px; font-size: 12px;"
+                         " font-weight: 800; min-height: 22px; max-height: 22px; }")
+    button.setProperty("grow", False)
+    button.clicked.connect(lambda _=False: on_click())
+    return button
+
+
+def _chevron_right(ink: str, size: int):
+    """The chevron pointing right: the pack's down one turned (a row that opens its own page)."""
+    from PySide6.QtGui import QTransform
+
+    return icons.pixmap("chevron-down", ink, size).transformed(QTransform().rotate(-90))
+
+
+class _GoButton(QPushButton):
+    """The words and the chevron drawn by labels inside, so they sit at the row's right edge."""
+
+    def __init__(self):
+        super().__init__()
+        line = QHBoxLayout(self)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(6)
+        line.addStretch(1)
+        self.words = QLabel()
+        self.words.setStyleSheet(f"color: {theme.MUTED}; font-size: 13px; font-weight: 700; background: transparent;")
+        line.addWidget(self.words)
+        chevron = QLabel()
+        chevron.setPixmap(_chevron_right(theme.MUTED, 13))
+        chevron.setStyleSheet("background: transparent;")
+        line.addWidget(chevron)
+        for part in (self.words, chevron):
+            part.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        self.words.setText(text)
+        self.setAccessibleName(text)
+
+    def text(self) -> str:
+        return self.words.text()
+
+
+def go_button(on_click: Callable[[], None]) -> QPushButton:
+    """A row's way in (Filters "2 on >", "Camera Settings >", Inside "6 leaves >"): muted words and a chevron at the
+    row's right edge; the whole row's right side is the button."""
+    button = _GoButton()
+    button.setObjectName("inspGo")
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setStyleSheet("#inspGo { background: transparent; border: none; padding: 0px; min-height: 30px; }")
+    button.clicked.connect(lambda _=False: on_click())
+    return button
+
+
+def field_pick(on_click: Callable[[], None]) -> QPushButton:
+    """A row's main pick in the field look (Device, Window, Font...): its value, elided, and a chevron. It opens the
+    leaf's own pop-up on that pick."""
+    button = QPushButton()
+    button.setObjectName("inspPick")
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setStyleSheet(f"#inspPick {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+                         f" border-radius: 8px; padding: 0px 10px; min-height: 28px; max-height: 28px;"
+                         f" color: {theme.TEXT_BRIGHT}; font-size: 13px; font-weight: 700; text-align: left; }}"
+                         f"#inspPick:hover {{ border-color: {theme.EDGE_STRONG}; }}"
+                         "#inspPick { padding-right: 28px; }")
+    inside = QHBoxLayout(button)
+    inside.setContentsMargins(0, 0, 10, 0)
+    inside.addStretch(1)
+    chevron = QLabel()
+    chevron.setPixmap(icons.pixmap("chevron-down", theme.MUTED, 13))
+    chevron.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    chevron.setStyleSheet("background: transparent;")
+    inside.addWidget(chevron)
+    button.chevron = chevron  # (hidden on a box you'd type in: Text, Address, Color)
+    button.clicked.connect(lambda _=False: on_click())
+    button.full = ""
+    return button
+
+
+def set_elided(button: QPushButton, words: str, room: int) -> None:
+    """A pick's words, cut with … to its room; the whole in its tooltip."""
+    button.full = words
+    shown = button.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, max(40, room))
+    button.setText(shown)
+    button.setToolTip(words if shown != words else "")

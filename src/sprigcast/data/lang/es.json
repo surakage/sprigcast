@@ -9432,5 +9432,7 @@
  "Talks Above": "Habla por encima de",
  "Yells Above": "Grita por encima de",
  "Naps After": "Duerme tras",
- "The mouth opens when your voice is louder than this.": "La boca se abre cuando tu voz supera este nivel."
+ "The mouth opens when your voice is louder than this.": "La boca se abre cuando tu voz supera este nivel.",
+ "Its Card, Place and Crop": "Su tarjeta, posición y recorte",
+ "Pick a leaf and this side shows its own card first: its device or file, its Filters (like a background remover or color fixes) and its settings. Then where it sits, its size and turn, and its crop.": "Elige una hoja y este lado muestra primero su propia tarjeta (su dispositivo o archivo, sus filtros como un quitafondos o arreglos de color, y sus ajustes), luego dónde está, su tamaño y giro, y su recorte."
 }
