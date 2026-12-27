@@ -3771,6 +3771,7 @@ class PondCastSource(Source):
                  "fights": "Fights", "help_share": "Helpers",
                  "card_size": "Pick a Look", "sound": "Sounds"}
     zero_words = {"cast_delay_s": "No Delay", "auto_tournament_min": "Off"}  # what 0 means, in the box
+    board_above = ("show_book",)  # (Petal) in the Leaderboard card, over the Reset card
     sleeps = True
     keeps_picture = True
     sharp = True

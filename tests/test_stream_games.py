@@ -2057,6 +2057,7 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     assert pond.index("say_catches") == pond.index("say_spot") + 1
     assert fights[fights.index("help_share"):] == ["help_share", "help_leaves", "monster_leaves"]
     assert cls.zero_words == {"cast_delay_s": "No Delay", "auto_tournament_min": "Off"}
+    assert cls.board_above == ("show_book",) and steps["Leaderboard"][0] == "show_book"
     assert all(cls.ranges[k][0] == 0 for k in cls.zero_words) and cls.labels["own_folder"] == "Your Own Catches"
     for key in ("cast_cost", "page_bonus", "help_leaves", "monster_leaves", "tournament_big_fish"):
         assert cls.ranges[key][3] == " leaves", key  # with no grey line, a number's unit says what it is
