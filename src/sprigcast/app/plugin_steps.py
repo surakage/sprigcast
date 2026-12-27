@@ -983,7 +983,8 @@ def place_test(dialog) -> None:
     """(Petal plugins6) the Preview's play menu becomes a sky Test under the picture, as wide as it: a pick plays
     that event in the Preview with made-up data (nothing reaches a platform or chat)."""
     small = getattr(dialog, "simulate_button", None)
-    if small is None or getattr(dialog, "test_button", None) is not None:
+    view = getattr(dialog, "preview", None)
+    if view is None or getattr(dialog, "test_button", None) is not None:
         return
     from sprigcast.app import icons
 
@@ -993,10 +994,24 @@ def place_test(dialog) -> None:
     test.setStyleSheet(theme.button_style(14, "6px 14px") + theme.APPLY_COLORS)
     test.setCursor(Qt.CursorShape.PointingHandCursor)
     test.setAutoDefault(False)
-    test.setToolTip(small.toolTip())
-    test.setMenu(small.sim_menu)
-    test.sims = small.sims
-    small.hide()
+    sims = list(getattr(small, "sims", None) or [])
+    test.setToolTip(tr("Play it in the Preview with made-up data. Nothing is sent anywhere."))
+    test.sims = sims
+
+    def played(_action=None) -> None:
+        from sprigcast.app.source_preview import SIMULATE_S
+
+        view.play(SIMULATE_S)
+    grab = view.fetch
+    if len(sims) > 1:  # several events (by platform): pick one
+        test.setMenu(small.sim_menu)
+        small.sim_menu.triggered.connect(played)
+    elif sims and hasattr(grab, "simulate"):  # one event: Test plays it, no menu to pick from
+        test.clicked.connect(lambda _=False: (grab.simulate(sims[0][0]), played()))
+    else:  # no platform event: Test plays the card coming in as it does on stream
+        test.clicked.connect(lambda _=False: played())
+    if small is not None:
+        small.hide()
     holder = QWidget()
     holder.setStyleSheet("background: transparent;")
     lay = QHBoxLayout(holder)
