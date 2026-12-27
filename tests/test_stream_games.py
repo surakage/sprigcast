@@ -2081,3 +2081,55 @@ def test_letter_race_names_its_leaderboard(monkeypatch):
     plugin.clear_board()
     assert not board.best and not board.winners and board.extra["also"] == {"a tree": ["yew"]}
 
+
+
+def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
+    """User 2026-12-27 (Petal's drawing for every plugin): Quick Start holds only where chat plays and the command
+    (the rewards go to its Linked To panel); then a step for each thing, the long ones as panels; a Leaderboard step;
+    no grey hint lines; nothing left for More (seven steps). Every setting has one place and none is lost."""
+    from sprigcast import community
+    from sprigcast.app import plugin_steps
+    from sprigcast.store import pond_cast as pc
+
+    cls = pc.PondCastSource
+    keys = [*cls.defaults, *cls.reward_picks]
+    steps = dict(plugin_steps.plan(cls, keys))
+    assert list(steps) == ["Quick Start", "Casting", "The Pond", "Fights", "Tournaments", "Leaderboard", "Pick a Look"]
+    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "play_tiktok", "command",
+                                    "twitch_reward_id", "kick_reward_id"]
+    assert steps["Leaderboard"] == ["show_book", "monthly_reset", "say_winner"]  # nothing is left for More
+    placed = [k for members in steps.values() for k in members]
+    assert sorted(placed) == sorted(keys) and set(cls.step_tabs) == set(steps)
+    assert not getattr(cls, "hints", None)
+    cards = {t: [cls.step_bars[k] for k in members if k in cls.step_bars] for t, members in steps.items()}
+    assert cards["Casting"] == ["Casts", "Subs and Bits", "Leaves and Shop"] and cards["The Pond"] == ["Spot", "Sky", "Fish"]
+    assert cards["Fights"] == ["Fights", "Helpers"] and cards["Pick a Look"] == ["Pick a Look", "Sounds"]
+    for title, names in cards.items():  # a step with cards names its first one at its first key
+        assert not names or steps[title][0] in cls.step_bars, title
+    pond, fights = steps["The Pond"], steps["Fights"]
+    assert pond.index("say_catches") == pond.index("say_spot") + 1
+    assert fights[fights.index("help_share"):] == ["help_share", "help_leaves", "monster_leaves"]
+    assert cls.zero_words == {"cast_delay_s": "No Delay", "auto_tournament_min": "Off"}
+    assert cls.board_above == ("show_book",) and steps["Leaderboard"][0] == "show_book"
+    assert all(cls.ranges[k][0] == 0 for k in cls.zero_words) and cls.labels["own_folder"] == "Your Own Catches"
+    for key in ("cast_cost", "page_bonus", "help_leaves", "monster_leaves", "tournament_big_fish"):
+        assert cls.ranges[key][3] == " leaves", key  # with no grey line, a number's unit says what it is
+    assert max(len(words) for _k, words in cls.choices["season"]) <= 27  # the long one was cut off in its box
+
+    board = pc.sg.Board()
+    monkeypatch.setattr(pc, "BOARD", board)
+    board.add("twitch:1", "Fern", 1200, 1.0)
+    board.add("twitch:1", "Fern", 300, 2.0)
+    board.add("kick:2", "Moss", 40, 3.0)
+    board.winners = [{"month": "2026-11", "name": "Fern", "score": 5600}]
+    board.extra["gear"] = {"twitch:1": {"rod": "bamboo"}}
+    assert pc.board_rows() == [("Fern", "1,500", "2"), ("Moss", "40", "1")]
+    assert pc.past_winners() == [("November 2026", "Fern", "5,600 Leaves")]
+    pc.reset_month_now()
+    assert not board.rows and board.best and board.winners and board.extra["gear"]
+    shown = cls.leaderboard
+    assert isinstance(shown, community.Leaderboard)
+    assert (shown.step, shown.columns, shown.files) == ("Leaderboard", ("Leaves", "Catches"), ("pond_cast.json",))
+    board.add("twitch:1", "Fern", 10, 4.0)
+    shown.clear()  # Clear Data: the boards start again; what viewers own and found stays
+    assert not board.rows and not board.best and not board.winners and board.extra["gear"]
