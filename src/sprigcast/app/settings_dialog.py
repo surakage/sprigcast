@@ -815,6 +815,11 @@ def uses_ignore_list(cls) -> bool:
     return has_chat_bot()
 
 
+def camera_leaves(collection) -> list:
+    """The garden's camera leaves (webcams, capture cards, phone cameras are camera kind too), in garden order."""
+    return [c for c in getattr(collection, "sources", None) or [] if getattr(c, "kind", "") == "camera"]
+
+
 def _store_plugin(cls) -> bool:
     """A Plugin store plugin: from SprigCast's own store folder, or the copy installed in the plugins folder (loaded
     as sprigcast_plugin_<its store id>, plugins.load_plugin_file)."""
@@ -916,7 +921,15 @@ class SettingsDialog(CardDialog):
             # (0.8 flat, Petal pc-08 set 14) one list of alerts, flat: head and foot bars, no red x
             from sprigcast.app.build_stage import KIND_TILES, PLUGIN_TILE
 
-            self.flat_shell(KIND_TILES.get(str(getattr(cls, "kind", "") or ""), PLUGIN_TILE))
+            tile = KIND_TILES.get(str(getattr(cls, "kind", "") or ""), PLUGIN_TILE)
+            self.flat_shell(None if not self.listed else tile)
+            if not self.listed:  # (user 12-27 "Preview on the Right") its line icon, On, trash and the red ×
+                from types import SimpleNamespace
+
+                from sprigcast.app.plugin_store_page import tile_of
+
+                stem = str(getattr(cls, "__module__", "")).rsplit(".", 1)[-1].removeprefix("sprigcast_plugin_")
+                _steps.frame_head(self, tile_of(SimpleNamespace(id=stem))[0])  # the same icon as its card
         else:
             self.add_close(*_mark(cls))
         self.setStyleSheet(FORM_STYLE)
@@ -949,10 +962,15 @@ class SettingsDialog(CardDialog):
         self.labels: dict[str, str] = dict(getattr(cls, "labels", None) or {})  # a plugin's own names (in a card)
         # `long_text`: a plugin's words that run long (a chat message): the same 3-line box as Text, never cut off
         self.long_text: tuple = tuple(getattr(cls, "long_text", None) or ())
+        self.camera_keys = set(getattr(cls, "camera_keys", None) or ())  # a garden camera leaf, saved by its id
         self.bloom_keys = set(getattr(cls, "bloom_keys", None) or ())  # bloom names: picked from the garden's
+        if "every_bloom" in defaults:  # (Peony 12-27, Shows In) its list of blooms: none saved yet is none picked
+            defaults = {**defaults, **{k: [] for k in self.bloom_keys if k not in defaults}}
         self.secret_fields: dict[str, QLineEdit] = {}
         secrets_after = getattr(cls, "secrets_after", None)  # the field the secrets follow (else at the end)
         hides = set(getattr(cls, "form_hides", None) or ()) - set(getattr(cls, "form_shows", None) or ())
+        if _store_plugin(cls):  # (user 12-27) a plugin never sets a channel point reward's cost, it only picks one
+            hides |= {k for k in defaults if k == "reward_cost" or k.endswith("_reward_cost")}
         card_plugin = "custom_look" in defaults and _store_plugin(cls)
         if card_plugin:  # (user 2026-12-04) cards have no icon now; a font file has its own row on Style
             hides |= {"show_badge", "font_file"}
@@ -1129,7 +1147,12 @@ class SettingsDialog(CardDialog):
                 self._tabify(cls, grab is not None and wants_preview(cls))
         for box in self.findChildren(QComboBox):  # (user 2026-12-03) crisp and bolder, as the boxes
             box.setStyleSheet(box.styleSheet() + BOLD_COMBO)
-        self.ok = self.add_buttons(tr("Save"))
+        # (Petal plugins6) the frame's one way to keep what you set: a slate Done (the red × at the top leaves it)
+        self.ok = self.add_buttons(tr("Done"), cancel=None, close=True) if self.stepped else self.add_buttons(tr("Save"))
+        if self.stepped:  # (user 12-27) Back Up, Restore and Clear Data, for a plugin that keeps data
+            from sprigcast.app import plugin_data
+
+            plugin_data.data_foot(self, cls)
         if uses_ignore_list(cls):  # (mockup "Ignore List") one shared list replaces each plugin's Hide box
             self.button_row.insertWidget(0, self._ignore_link())
         from sprigcast.app.source_preview import wants_preview
@@ -1140,6 +1163,7 @@ class SettingsDialog(CardDialog):
             add_preview(self, grab, lambda: {**self._kept, **self.values()}, beside=True)
             if self.stepped:  # (Petal) the Preview fills its column, dark, and stays in view
                 plugin_steps.fit_preview(self)
+                plugin_steps.place_test(self)  # (Petal plugins6) a sky Test under it, its play menu
         if self.listed:
             alert_list.finish(self)
         if self.stepped and getattr(self, "preview", None) is None:
@@ -1183,6 +1207,12 @@ class SettingsDialog(CardDialog):
             f"QPushButton:hover {{ text-decoration: underline; background: {theme.CHROME}; }}"
             f"QPushButton:focus {{ border-color: {theme.ACCENT}; }}")
         link.clicked.connect(self.open_ignore_list)
+        if getattr(self, "stepped", False):  # (Petal 12-27, simple line icons) a plain raised button, a line icon
+            from sprigcast.app.menu_look import line_icon
+
+            link.setIcon(line_icon("chat", 16, theme.TEXT_BRIGHT))
+            link.setIconSize(QSize(16, 16))
+            link.setStyleSheet(theme.button_style(14, "6px 14px"))
         self.ignore_link = link
         return link
 
@@ -1850,7 +1880,8 @@ class SettingsDialog(CardDialog):
             return list(self._list_path)
         path, pages = [], self.tabs
         if pages is None and getattr(self, "step_pill", None) is not None:  # a long step page's tabs (Thyme)
-            return [self.step_tab_titles[self.step_pill.value()]]
+            at = self.step_pill.value()  # (More, its own page at the end, isn't a named tab)
+            return [self.step_tab_titles[at]] if 0 <= at < len(self.step_tab_titles) else ["More"]
         while isinstance(pages, QTabWidget) and pages.count():
             index = pages.currentIndex()
             path.append(pages.tabText(index))
@@ -2428,6 +2459,24 @@ class SettingsDialog(CardDialog):
         return rows
 
     def _field(self, key: str, default: Any, value: Any) -> QWidget:
+        if key in self.camera_keys and isinstance(default, str):  # (Marigold 12-27, Critter Faces as a tool) a camera
+            box = combo()  # leaf of the garden by name; its id is what's kept
+            box.addItem(tt(str(getattr(self._cls, "camera_blank", "") or "No Camera")), "")  # (Marigold: "Any Camera")
+            for leaf in camera_leaves(self.collection):
+                box.addItem(leaf.name, leaf.id)
+            index = box.findData(str(value or ""))
+            if index < 0 and value:  # a camera leaf gone since: kept, so the plugin finds it again if it comes back
+                box.addItem(tr("Missing Camera"), str(value))
+                index = box.count() - 1
+            box.setCurrentIndex(max(0, index))
+            self.fields[key] = box
+            return box
+        if key in self.bloom_keys and isinstance(default, list):  # (user 12-27 "Pick Button") Shows In: many blooms
+            from sprigcast.app.shows_in import ShowsIn
+
+            box = ShowsIn(self.collection, value, lambda: self.fields.get("every_bloom"))
+            self.fields[key] = box
+            return box
         if key in self.bloom_keys and isinstance(default, str):  # (user 2026-12-05) a bloom picker, not a text box
             box = combo()
             box.setEditable(True)
@@ -2773,6 +2822,8 @@ class SettingsDialog(CardDialog):
                 out[key] = widget.value()
             elif isinstance(widget, QPlainTextEdit):
                 out[key] = widget.toPlainText()
+            elif hasattr(widget, "pick_value"):  # Shows In: the ticked blooms' keys
+                out[key] = widget.pick_value()
             else:
                 out[key] = widget.text()
         for key, value in getattr(self, "_lazy_values", {}).items():  # a card not made yet: as it was
@@ -2811,7 +2862,9 @@ def _reward_list(place: str) -> list[tuple[str, str]]:
     from sprigcast import community
 
     choices = getattr(community, "reward_choices", None)
-    return list(choices(place)) if choices is not None else [("", "None")]
+    listed = list(choices(place)) if choices is not None else [("", "None")]
+    # (Poppy 12-27) the blank pick in the reader's language; the rewards are people's own titles, left as typed
+    return [(key, tr(words) if key == "" else words) for key, words in listed]
 
 
 def _list_of(fn, collection) -> Any:

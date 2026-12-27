@@ -72,6 +72,7 @@ FEATURES = (
     "screenshot.bloom_off_air",  # screenshot.take {bloom, shape}: any bloom on its canvas without putting it on air
     "item.place_full",     # item.place crop, bounds, bounds_width/height, bounds_align, align
     "item.edit",           # item.lock, item.remove, item.duplicate, source.remove, source.refresh
+    "groups",              # group.make / group.ungroup; group.* (groups.list) name the sprig.* actions
     "edit.undo",           # edit.undo / edit.redo; {"steps", "one_step": true}: all or none, one undo step
     "steps.dry_run",       # {"steps", "dry_run": true}: nothing kept; answers the layouts and overlaps it would make
     "events.item_moved",   # item.moved when something is moved, sized, cropped or turned
@@ -117,6 +118,7 @@ FEATURES = (
     "build.quick",         # bloom.quickLayout, bloom.startFromCanvas, sprig.addToBlooms, sprig.copyForBloom, item.swap
     "chatbot.saps",        # chatbot.saps, chatbot.sap
     "chatbot.extras",      # chatbot.stats, chatbot.try, chatbot.raffle
+    "points",              # points.get, points.top, points.give, points.games, points.bigWins
     "chatbot.quotes",      # chatbot.quotes {search?, offset?, limit?, add?, number?, text?, game?, delete?}
     "sprouts",             # sprouts.list, sprouts.run, sprouts.stop; event sprouts.changed
     "chatbot.unfollows",   # chatbot.unfollows {track?, checkNow?, forget?}; event chatbot.unfollows.changed (Twitch)
@@ -323,11 +325,30 @@ def action(name: str, about: str, /, **fields: str):
 
 
 # New spellings of older action names, following the naming rule (docs/api/conventions.md). Both always work.
-ACTION_ALIASES = {"record.togglePause": "record.toggle_pause", "filter.share": "filters.share"}
+ACTION_ALIASES = {"record.togglePause": "record.toggle_pause", "filter.share": "filters.share",
+                  # (user 2026-12-27 "add a group system") Build calls a sprig with several things a group: the
+                  # group.* names act on sprigs, with a "group" (or groupId) field in place of "sprig" (sprigId)
+                  "group.addToBlooms": "sprig.addToBlooms", "group.copyForBloom": "sprig.copyForBloom",
+                  "group.remove": "sprig.remove", "group.state": "sprig.state", "group.rename": "sprig.rename",
+                  "groups.list": "sprigs.list"}
+GROUP_FIELDS = {"group": "sprig", "groupId": "sprigId"}  # in a group.* action named after a sprig.* one
+
+
+def _group_fields(name: str, data: dict[str, Any]) -> dict[str, Any]:
+    """A group.* alias's data with "group"/"groupId" spelled as the sprig.* action's "sprig"/"sprigId"."""
+    if not name.startswith(("group.", "groups.")) or ACTION_ALIASES.get(name, name) == name:
+        return data
+    out = dict(data)
+    for key, base in GROUP_FIELDS.items():
+        if key in out:
+            if out.get(base) is not None and out[base] != out[key]:
+                raise _bad(f"{key} and {base} name different things: give one.", field=key, reason="conflict")
+            out[base] = out.pop(key)
+    return out
 
 # {"bloomId": ...} names exactly one thing by its id (never by a name); {"bloom": ...} takes a name or an id.
 ID_FIELDS = {"bloomId": "bloom", "sprigId": "sprig", "sourceId": "source", "itemId": "item", "soundId": "sound",
-             "mediaId": "media", "filterId": "filter", "placeId": "place", "rewardId": "reward"}
+             "mediaId": "media", "filterId": "filter", "placeId": "place", "rewardId": "reward", "groupId": "group"}
 EXACT = "_exact"  # in an action's data: the fields that came as an *Id, so their lookups take only ids
 
 
@@ -567,6 +588,7 @@ class NativeApi:
         return out
 
     def run(self, name: str, data: dict[str, Any]) -> Any:
+        data = _group_fields(name, data)
         name = ACTION_ALIASES.get(name, name)
         found = self.actions.get(name)
         if found is None and name in _PLUGIN_ACTIONS:
@@ -584,7 +606,7 @@ class NativeApi:
         if found is None:
             plugin = _store_action_plugins().get(name)
             if plugin is not None:  # a store plugin's action, but that plugin isn't added
-                raise ApiError("plugin_missing", f"Add the {plugin} plugin in SprigCast (Tools → Plugins → Plugin store).")
+                raise ApiError("plugin_missing", f"Add the {plugin} plugin in SprigCast (Tools → Plugins → Store).")
             raise ApiError("unknown_action", f"No action {name!r}. app.actions lists them all.")
         return found.run(data)
 
@@ -1466,6 +1488,78 @@ class NativeApi:
         if swapped:
             self.host.commit("items")
         return {"source": other.name, "swapped": swapped}
+
+    @action("group.make", "Put some things of a bloom (or of a sprig) in a new group, placed where they were, so "
+            "nothing moves on screen (Build's Group). A group is a sprig; group.* and sprig.* act on it alike. "
+            "Answers the group's name and id.", items="the things' names or ids, two or more", name="the group's name",
+            bloom="?bloom they're in", sprig="?sprig they're in", shape="?horizontal or vertical (default: the first "
+            "canvas they're on)")
+    def group_make(self, data):
+        name = _get(data, "name", str).strip()
+        if not name:
+            raise _bad("name is empty.", field="name")
+        wanted = _get(data, "items", list)
+        if len(wanted) < 2 or not all(isinstance(w, str) for w in wanted):
+            raise _bad("items must list two or more things by name or id.", field="items")
+        layout, indices = self._group_layout(data, wanted)
+        if any(layout.items[i].locked for i in indices):
+            raise ApiError("not_allowed", "A locked thing can't go in a group: unlock it first.", reason="locked")
+        part, _placement = self.col.group(layout, indices, name)
+        self.host.commit("scenes")
+        return {"group": part.name, "groupId": part.id}
+
+    def _group_layout(self, data: dict[str, Any], wanted: list[str]) -> tuple[Scene, list[int]]:
+        """The one layout holding every wanted thing (a bloom's things sit in its own sprig), and their places."""
+        holder, layouts = self._holder(data)
+        exact = _exact(data, "items")
+        tried = []
+        for layout in layouts:
+            tried.append(layout)
+            if data.get("sprig") is None and (sprig := self.col.bloom_sprig(layout)) is not None:
+                tried.append(self.col.shape_for(sprig, layout.canvas))
+        for layout in tried:
+            indices = []
+            for w in wanted:
+                found = self._matching_items([layout], w, exact)
+                at = next((i for i, it in enumerate(layout.items) if found and it is found[0]), None)
+                if at is None:
+                    break
+                indices.append(at)
+            else:
+                if len(set(indices)) == len(indices):
+                    return layout, indices
+        raise _missing(f"{holder.name!r} doesn't hold all of {', '.join(wanted)} in one place.", "items",
+                       ", ".join(wanted))
+
+    @action("group.ungroup", "Take a group apart where it's placed: its things go straight into the bloom (or "
+            "sprig) and its twins, where the group was, looking the same (Build's Ungroup). Other blooms that use "
+            "the group keep it; a group nothing uses any more goes. Refused while the group is turned, mirrored, "
+            "cropped, in a box, or has its own filters, effects, transitions or Live states.",
+            group="name or id", bloom="?bloom it's in", sprig="?sprig it's in",
+            shape="?horizontal or vertical (default: the first canvas it's on)")
+    def group_ungroup(self, data):
+        part = self.col.main_part(self._sprig(data, "group"))
+        holder, layouts = self._holder(data)
+        tried = []
+        for layout in layouts:
+            tried.append(layout)
+            if data.get("sprig") is None and (sprig := self.col.bloom_sprig(layout)) is not None \
+                    and self.col.main_part(sprig) is not part:
+                tried.append(self.col.shape_for(sprig, layout.canvas))
+        for layout in tried:
+            at = next((i for i, it in enumerate(layout.items) if (c := self.col.source_by_id(it.source)) is not None
+                       and c.kind == PART_KIND and self.col.part_of(c) is part), None)
+            if at is None:
+                continue
+            if layout.items[at].locked:
+                raise ApiError("not_allowed", "The group is locked: unlock it first.", reason="locked")
+            try:
+                things = self.col.ungroup(layout, at)
+            except ValueError as exc:
+                raise ApiError("not_allowed", str(exc), reason="cant_ungroup") from None
+            self.host.commit("scenes")
+            return {"ungrouped": part.name, "items": [self._item_name(t.source) for t in things]}
+        raise _missing(f"{holder.name!r} has no group {part.name!r}.", "group", part.name)
 
     @action("sprigs.list", "Every sprig, its Live states and the state showing.")
     def sprigs_list(self, data):
@@ -2593,6 +2687,95 @@ class NativeApi:
                                   _get(data, "limit", int, True, 50))
         return {**out, "changed": changed}
 
+    # Chat Bot Points and its games (Tools → Chat Bot → Points / Games) ------------------------------------------
+    @staticmethod
+    def _viewer_row(key: str, row: dict[str, Any]) -> dict[str, Any]:
+        return {"user": row.get("name", ""), "platform": key.split(":", 1)[0]}
+
+    def _points_viewer(self, data) -> tuple[str, dict[str, Any]]:
+        from sprigcast import chat_bot
+
+        platform = _get(data, "platform", str).strip().lower()
+        if platform not in chat_bot.POINT_PLACES:
+            raise _bad(f"platform must be one of {', '.join(chat_bot.POINT_PLACES)}.", field="platform")
+        user = _get(data, "user", str).strip()
+        key = chat_bot._find_viewer(platform, user)
+        if not key:
+            raise _missing(f"No points yet for {user!r} on {platform}.", "user", user)
+        return key, chat_bot._ledger()["viewers"][key]
+
+    @action("points.get", "One viewer's Chat Bot Points: what they have, earned this month and all time, and their "
+            "place on this month's board.", platform="twitch, youtube, kick or tiktok", user="their name")
+    def points_get(self, data):
+        from sprigcast import chat_bot
+
+        key, row = self._points_viewer(data)
+        return {**self._viewer_row(key, row), "points": int(row.get("points", 0)), "month": int(row.get("month", 0)),
+                "earned": int(row.get("earned", 0)), "rank": chat_bot.rank_of(key)}
+
+    @action("points.top", "The points board, as !top: earned this month (default), all time, or what viewers have "
+            "to spend now.", period="?month (default), all or points", count="?1 to 50 (10)")
+    def points_top(self, data):
+        from sprigcast import chat_bot
+
+        period = _get(data, "period", str, True, "month")
+        if period not in ("month", "all", "points"):
+            raise _bad("period must be month, all or points.", field="period")
+        count = _get(data, "count", int, True, 10)
+        if not 1 <= count <= 50:
+            raise _bad("count must be 1 to 50.", field="count")
+        rows = chat_bot.leaders(period, count)
+        return {"period": period, "top": [{"user": r["name"], "platform": r["key"].split(":", 1)[0],
+                                           "score": int(r["score"]), "points": int(r["points"])} for r in rows]}
+
+    @action("points.give", "Give a viewer points, or take some with a negative amount, as a moderator's "
+            "!givepoints. Answers their new balance.", platform="twitch, youtube, kick or tiktok", user="their name",
+            amount="-1000000 to 1000000")
+    def points_give(self, data):
+        from sprigcast import chat_bot
+
+        key, row = self._points_viewer(data)
+        amount = _get(data, "amount", int)
+        if not amount or abs(amount) > 1_000_000:
+            raise _bad("amount must be -1000000 to 1000000, not 0.", field="amount")
+        left = chat_bot.add_points(key, amount, why="the Control API")
+        chat_bot.save_points()
+        return {**self._viewer_row(key, row), "points": int(left)}
+
+    @action("points.games", "Turn the points games on or off (no on: toggle): all of them, or one game. Answers "
+            "whether the games are on and each game's own on.",
+            game="?roulette, slots, coinflip, duel or pot (none: every game)", on="?true or false")
+    def points_games(self, data):
+        from sprigcast import chat_bot, chat_games
+
+        game = _get(data, "game", str, optional=True)
+        if game is not None and game not in chat_games.GAMES[:-1]:
+            raise _bad("game must be roulette, slots, coinflip, duel or pot.", field="game")
+        on = _get(data, "on", bool, optional=True)
+        bot = chat_bot.load()
+        games = bot["games"]
+        if game is None:
+            games["enabled"] = (not games["enabled"]) if on is None else on
+        else:
+            games["on"][game] = (not games["on"][game]) if on is None else on
+        bot = chat_bot.save(bot)
+        games = bot["games"]
+        return {"on": bool(games["enabled"]), "games": {g: bool(games["on"][g]) for g in chat_games.GAMES[:-1]}}
+
+    @action("points.bigWins", "The points games' board, as !bigwins: this month's biggest single wins and the "
+            "longest win streak.", count="?1 to 10 (10)")
+    def points_big_wins(self, data):
+        from sprigcast import chat_bot
+
+        count = _get(data, "count", int, True, 10)
+        if not 1 <= count <= 10:
+            raise _bad("count must be 1 to 10.", field="count")
+        board = chat_bot.games_board("", count)
+        return {"wins": [{"user": w["name"], "platform": w["key"].split(":", 1)[0], "best": w["best"]}
+                         for w in board["wins"]],
+                "streak": None if board["streak"] is None else {"user": board["streak"]["name"],
+                                                                "best": board["streak"]["best"]}}
+
     @action("chatbot.stats", "Command Stats for this stream (or the last one, until you go live again): commands "
             "{name: {used, top}}, timers {id: times sent}, never (turned-on commands nobody used) and last (the "
             "stream before's).")
@@ -2827,7 +3010,7 @@ class NativeApi:
             raise _bad("seconds must be 1 to 3600.")
         pin = _PLUGIN_ACTIONS.get("pin.set")
         if pin is None:
-            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Plugin store).")
+            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Store).")
         if message.notice or not message.text:
             raise ApiError("not_allowed", "Only a chatter's line can be pinned.")
         pin.run(self, {"text": message.text, "user": message.user})
@@ -2861,7 +3044,7 @@ class NativeApi:
     @action("chat.unpin", "Take the pinned chat line down.")
     def chat_unpin(self, data):
         if "pin.clear" not in _PLUGIN_ACTIONS:
-            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Plugin store).")
+            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Store).")
         return self._unpin()
 
     # Stream details (title, category, tags) as the Stream Details card edits them, with Settings → Stream' sign-ins
@@ -4467,6 +4650,7 @@ def answer(api: NativeApi, message: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(name, str):
             raise _bad("do is missing: say which action, like {\"do\": \"bloom.show\", \"bloom\": \"BRB\"}.")
         data = {k: v for k, v in message.items() if k not in ("do", "id", EXACT)}
+        data = _group_fields(name, data)
         own = api.actions.get(ACTION_ALIASES.get(name, name))
         found = own or _PLUGIN_ACTIONS.get(name)
         data = aliased(found.fields if found else None, data, exact=own is not None)

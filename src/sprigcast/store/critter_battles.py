@@ -61,13 +61,13 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 2, "adds": "Source",
+PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 4, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Chat Walkers' Starter Critters",
           "needs": ("Starter Critters (Chat Walkers), so viewers have a team",
                     "Chat Bot Points, for Win Points (optional)"),
           "about": "Viewers battle each other in chat, three critters a side, on a small battle screen.",
-          "new": "Answers go to each viewer's own chat (YouTube and Kick too), and a !battle typed as it opens counts."}
+          "new": "battles.clear: the Stream Deck and other apps can end the battle on now and drop the ones waiting."}
 
 KIND = "critter_battles"
 CHAT_READERS.add(KIND)
@@ -89,8 +89,11 @@ def _rig_name(num: int) -> str:
     return partners.name_of(num, False).lower()
 
 
+_SYNC: list[bool] = []  # (while set: strips painted now, for a picture drawn once: Dew 12-27, a sample showed no critters)
+
+
 def _strip(num: int, glimmer: bool, right: bool, action: str):
-    get = critter_rig.ready if drawn.wanted() else critter_rig.strip
+    get = critter_rig.ready if drawn.wanted() and not _SYNC else critter_rig.strip
     try:
         return get(_rig_name(num), glimmer, KEPT_SIDE, right, action)
     except Exception:  # noqa: BLE001 (no drawing for it: nothing shown, the battle goes on)
@@ -759,7 +762,23 @@ class CritterBattlesSource(Source):
                                     "test:b": [(47, False, 23), (77, False, 24), (89, False, 22)]})
         if battle is None:
             return None
-        return draw(battle, 3.0).picture()
+        _SYNC.append(True)  # (drawn once: its critters can't arrive a moment later, so they're painted now)
+        try:
+            return draw(battle, 3.0).picture()
+        finally:
+            _SYNC.pop()
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [(f"{p}:battle", "A Critter Battle", p) for p in ("twitch", "youtube", "kick")]
+
+    def simulate(self, simulation: str) -> bool:
+        """A whole made-up battle on this leaf (as battles.test): house critters, nothing said in chat, no
+        experience, points or critter health changed."""
+        if simulation not in {sid for sid, _, _ in self.simulations(self.settings)}:
+            return False
+        _TEST.append(True)
+        return True
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -828,5 +847,16 @@ def _get(api, data):
     return {"battle": on, "waiting": len(battles.line), "asked": len(battles.asked)}
 
 
+def _clear(api, data):
+    battles = team_battle.BATTLES
+    ended = battles.battle is not None
+    waiting = len(battles.line) + len(battles.asked)
+    battles.clear()
+    log.info("critter battles: cleared by an app")
+    return {"ended": ended, "dropped": waiting}
+
+
 register_action("battles.test", "A made-up Critter Battle now (even off air), to see how it looks.", {}, _test)
 register_action("battles.get", "The Critter Battle on now, and how many wait.", {}, _get)
+register_action("battles.clear", "End the Critter Battle on now and drop the ones waiting and the open challenges "
+                "(nobody wins; nothing is said in chat).", {}, _clear)

@@ -327,6 +327,12 @@ def plugin_strings() -> list[str]:
             found.update(t for t in dict(v or {}).values() if isinstance(t, str))
         for buttons in dict(getattr(cls, "card_buttons", None) or {}).values():
             found.update(text for text, _job in buttons if isinstance(text, str))
+        for row in dict(getattr(cls, "ranges", None) or {}).values():  # a slider's unit beside its box: tr(suffix.strip())
+            unit = tuple(row)[3] if len(tuple(row)) > 3 else ""
+            if isinstance(unit, str) and unit.strip() and any(ch.isalpha() for ch in unit):
+                found.add(unit.strip())
+        for row in dict(getattr(cls, "note_buttons", None) or {}).values():  # a hint's own small button: (text, tip, ...)
+            found.update(t for t in tuple(row)[:2] if isinstance(t, str))
         found.update(n for n in dict(getattr(cls, "looks", None) or {}) if isinstance(n, str))
         for options in dict(getattr(cls, "choices", None) or {}).values():
             if callable(options):
@@ -359,6 +365,19 @@ def plugin_strings() -> list[str]:
         found.update(what for what, _where in extension_window.PARTS.values())
     except Exception as exc:  # noqa: BLE001
         print(f"(extension parts left out: {type(exc).__name__})", file=sys.stderr)
+    try:  # a game's right-click entries: ACTIONS {id: (hotkey words, fn, menu label)}, tt()'d by the item menu
+        import importlib
+        import pkgutil
+
+        from sprigcast import store
+
+        for info in pkgutil.iter_modules(store.__path__):
+            actions = getattr(importlib.import_module(f"sprigcast.store.{info.name}"), "ACTIONS", None)
+            if isinstance(actions, dict):
+                found.update(row[2] for row in actions.values()
+                             if isinstance(row, tuple) and len(row) >= 3 and isinstance(row[2], str))
+    except Exception as exc:  # noqa: BLE001
+        print(f"(plugin menu entries left out: {type(exc).__name__})", file=sys.stderr)
     for plugin in plugin_store.catalog():
         found.update((plugin.name, plugin.about, plugin.adds, plugin.works_with))
         found.add(plugin.new)  # the details page's What's New, and an Update Ready card

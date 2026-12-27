@@ -60,10 +60,10 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 74, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 75, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "Raise Target By: a met goal moves on by itself (10 / 10, then 11 / 15), and a met bar runs full."}
+          "new": "Raise Target By can be set from the Stream Deck and other apps (goal.set raiseBy)."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -695,16 +695,19 @@ def _add(api, data):
 
 def _set(api, data):
     n, sources = _which(data), _all(api)
-    if data.get("count") is None and data.get("target") is None:
-        raise ApiError("bad_request", "Send count, target or both.")
+    if data.get("count") is None and data.get("target") is None and data.get("raiseBy") is None:
+        raise ApiError("bad_request", "Send count, target, raiseBy or more than one.")
     count = _number(data, "count") if data.get("count") is not None else None
     target = _number(data, "target") if data.get("target") is not None else None
+    step = _number(data, "raiseBy") if data.get("raiseBy") is not None else None
     for source in sources:
         settings = dict(source.settings)
         if count is not None:
             settings[_key(n, "count")] = max(0, min(MOST, count))
         if target is not None:
             settings[_key(n, "target")] = max(1, min(MOST, target))
+        if step is not None:  # Raise Target By (0: the target stays)
+            settings[_key(n, "raise")] = max(0, min(MOST, step))
         source.settings = settings
     _save(api, sources)
     return _get(api, {})
@@ -715,13 +718,15 @@ def _get(api, data):
     rows = goals(found[0].settings) if found else []
     return {"goals": [{"goal": g["n"], "name": g["name"], "tracks": g["tracks"], "from": g["from"],
                        "count": g["count"], "target": g["target"], "done": g["done"], "real": g["real"],
-                       "parts": g["parts"], "unread": g["unread"]} for g in rows]}
+                       "parts": g["parts"], "unread": g["unread"],
+                       "raiseBy": _int(found[0].settings.get(_key(g["n"], "raise")))} for g in rows]}
 
 
 register_action("goal.add", "Add to a goal (amount, default 1; below 0 takes off).",
                 {"goal": "1, 2 or 3", "amount": "?how much (default 1)"}, _add)
-register_action("goal.set", "Set a goal's count and/or target.",
-                {"goal": "1, 2 or 3", "count": "?the count", "target": "?the target"}, _set)
+register_action("goal.set", "Set a goal's count, target and Raise Target By (a met goal moves on by this much; 0: "
+                "it stays).", {"goal": "1, 2 or 3", "count": "?the count", "target": "?the target",
+                               "raiseBy": "?how much the target goes up when met, 0 for never"}, _set)
 register_action("goal.get", "Every goal's name, count and target.", {}, _get)
 
 

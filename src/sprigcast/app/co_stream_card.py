@@ -292,6 +292,10 @@ class GuestLinkCard(CardDialog):
         on = self.session is not None
         self.link.setText(self.session.guest_url if on else "")
         self.copy.setEnabled(on)
+        # (Dew, 0.7 build 5 PC) after End Link, Copy Link still looked pressable beside an empty box: with no link
+        # it goes, and the box says there's none
+        self.copy.setVisible(on)
+        self.link.setPlaceholderText("" if on else tr("No link right now."))
         self.end.setVisible(on)
         self.again.setVisible(not on)
         self.add_here.setVisible(on)

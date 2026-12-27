@@ -1679,11 +1679,24 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert cc.shop_command([], "Fern", "youtube:1", s) == (
         "Fern got 10 starter Baskets! Fern carries: 10 Basket. Type !baskets shop for prices.")
     assert cc.shop_command(["shop"], "Fern", "youtube:1", s) == (
-        "Shop: Basket 50, Honey Basket 150, Moon Basket 400, Frost Basket 220, Ember Basket 220, Star Basket 300, "
-        "Dewberry 60, Sunpetal Tonic 150, Zestroot 90, Coolmint Leaf 80, Warmstone 80, Snipvine Shears 80, "
-        "Clearbell 80, Bravenut 80, Meadow Balm 200. Fern has "
-        "420 points. "
+        "Shop: Basket 50, Honey Basket 150, Moon Basket 400, Frost Basket 220, Ember Basket 220, Star Basket 300. "
+        "Fern has 420 points. Type !baskets buy honey 2. "
+        "More: !baskets shop heal, !baskets shop moves, !baskets shop cures.")
+    # (user 2026-12-27 "need variation, heals 25 50 100 and full heal same with moves, 2 4 6 full and status effect
+    # should have one item individually for each ailment") a part of the shop a line
+    assert cc.shop_command(["shop", "heal"], "Fern", "youtube:1", s) == (
+        "Shop: Dewdrop 40, Dewberry 70, Honeyberry 120, Sunpetal Tonic 200. Fern has 420 points. "
         "Type !baskets buy honey 2.")
+    assert cc.shop_command(["shop", "moves"], "Fern", "youtube:1", s).startswith(
+        "Shop: Zest Seed 30, Zest Sprig 55, Zestroot 80, Zest Bloom 150. ")
+    assert cc.shop_command(["shop", "cures"], "Fern", "youtube:1", s).startswith(
+        "Shop: Coolmint Leaf 80, Warmstone 80, Dry Moss 80, Snipvine Shears 80, Clearbell 80, Wakepepper 80, "
+        "Bravenut 80, Meadow Balm 200. ")
+    from sprigcast import critter_battle
+    from sprigcast import critter_items as shelf
+    each = {name for row in shelf.ITEMS if row["kind"] == "cure" for name in row["cures"]}
+    assert each == set(critter_battle.effects())  # one remedy for each effect...
+    assert all(len(row["cures"]) <= 1 for row in shelf.ITEMS if row["kind"] == "cure")  # ...and only that one
     assert cc.shop_command(["buy", "honey", "2"], "Fern", "youtube:1", s) == (
         "Fern bought 2 Honey Basket for 300 points. In the bag: 10 Basket, 2 Honey Basket.")
     assert cc.shop_command(["buy", "moon"], "Fern", "youtube:1", s) == (
@@ -1702,8 +1715,10 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     critter_items.set_health(pup, 0.1)
     assert cc.heal_command([], "Fern", "youtube:1").startswith("Fern, you have no healing items (Cinderpup is at 10%")
     assert cc.shop_command(["buy", "dewberry"], "Fern", "youtube:1", s) == (
-        "Fern bought 1 Dewberry for 60 points. In the bag: 10 Basket, 2 Honey Basket, 1 Dewberry.")
-    assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Dewberry: it's at 60% health."
+        "Fern bought 1 Dewberry for 70 points. In the bag: 10 Basket, 2 Honey Basket, 1 Dewberry.")
+    full = critter_battle.stats_at(4, 12)[0]  # a Dewberry gives 50 health points, not a share
+    assert cc.heal_command([], "Fern", "youtube:1") == (
+        f"Fern's Cinderpup had a Dewberry: it's at {round(100 * (0.1 + 50 / full))}% health.")
     assert critter_items.inventory("youtube:1") == {"jar": 10, "honey": 2}
     critter_items.set_health(pup, 1.0)
     # (user: "want move limit that needs an item as well to refresh also heals over time" .. "Each moves as a set
@@ -1716,18 +1731,28 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     assert critter_items.moves_left(pup, "Small Hit", 12, now=5000.0) == 12  # each move counts for itself
     assert critter_items.moves_left(pup, "Big Hit", 3, now=5000.0 + critter_items.MOVES_FULL_S * 2 / 3) == 2
     critter_items.set_health(f"move|Big Hit|{pup}", 0.0)
-    critter_items.add("youtube:1", "zestroot", 1)
-    assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Zestroot: every move is fresh again."
+    critter_items.add("youtube:1", "zestbloom", 1)
+    assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Zest Bloom: every move is fresh again."
     assert critter_items.moves_left(pup, "Big Hit", 3) == 3
+    most = critter_items.uses_of(critter_battle.moves()["Tackle"])  # Zest Seed, Sprig and Root: 2, 4, 6 uses back
+    critter_items.set_health(f"move|Tackle|{pup}", 0.0)
+    critter_items.add("youtube:1", "zestseed", 1)
+    assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Zest Seed: each move got 2 uses back."
+    assert critter_items.moves_left(pup, "Tackle", most) == 2
+    critter_items.add("youtube:1", "zestroot", 1)
+    assert cc.heal_command(["zestroot"], "Fern", "youtube:1").endswith("each move got 6 uses back.")
+    assert critter_items.moves_left(pup, "Tackle", most) == 8
+    critter_items.set_health(f"move|Tackle|{pup}", 1.0)
     # (user: "effect carries over to other areas") one effect per critter, kept for every game
     critter_items.set_effect(pup, "Singed")
     critter_items.forget()
     assert critter_items.effect(pup) == "Singed" and critter_items.effect(critter_items.of("youtube:1", 5)) == ""
     # (Briar) a phone or the extension buys and uses exactly the item tapped, and reads what a critter is missing
     assert cc.extension_buy(s, "youtube:1", "Fern", "nonsense") == "That isn't sold here."
+    points["youtube:1"] = 200
     before = chat_bot.points_of("youtube:1")
-    assert cc.extension_buy(s, "youtube:1", "Fern", "dewberry").startswith("Bought 1 Dewberry for 60 points.")
-    assert chat_bot.points_of("youtube:1") == before - 60 and critter_items.inventory("youtube:1")["dewberry"] == 1
+    assert cc.extension_buy(s, "youtube:1", "Fern", "dewberry").startswith("Bought 1 Dewberry for 70 points.")
+    assert chat_bot.points_of("youtube:1") == before - 70 and critter_items.inventory("youtube:1")["dewberry"] == 1
     assert cc.extension_use(s, "youtube:1", "Fern", "dewberry") == "Cinderpup is at full health."  # kept: not needed
     assert cc.extension_use(s, "youtube:1", "Fern", "jar") == "That can't be used on a partner."
     assert cc.extension_use(s, "youtube:1", "Fern", "sunpetal") == "You have no Sunpetal Tonic."
@@ -1740,10 +1765,12 @@ def test_the_basket_bag_and_shop(cc, monkeypatch, tmp_path):
     critter_items.set_effect(pup, "Singed")
     critter_items.set_health(f"move|Tackle|{pup}", 1.0)
     critter_items.set_health(pup, 0.5)
-    assert cc.extension_use(s, "youtube:1", "Fern", "dewberry") == "Cinderpup is at 100% health."
-    assert "dewberry" not in critter_items.inventory("youtube:1") and critter_items.health(pup) == 1.0
+    assert cc.extension_use(s, "youtube:1", "Fern", "dewberry") == (
+        f"Cinderpup is at {round(100 * min(1.0, 0.5 + 50 / full))}% health.")
+    critter_items.set_health(pup, 1.0)
+    assert "dewberry" not in critter_items.inventory("youtube:1") 
     shop = cc.extension_shop({**s, "basket_bag": True}, "youtube:1")
-    assert shop is None or (shop["baskets"] == ["jar", "honey", "moon", "frost", "ember", "star"] and shop["prices"]["zestroot"] == 90)
+    assert shop is None or (shop["baskets"] == ["jar", "honey", "moon", "frost", "ember", "star"] and shop["prices"]["zestroot"] == 80)
     # remedies are sold because critters can get the effects they cure (and never without that)
     assert critter_items.item("balm") in critter_items.sold()
     with monkeypatch.context() as patch:
@@ -1878,8 +1905,10 @@ def test_status_effects_in_a_visit(cc, monkeypatch, tmp_path):
     critter_items.set_effect(pup, "Soaked")
     assert cc.send_partner(s, "youtube:1", "Fern", 150.0 + cc.HELP_EVERY_S + 1, quiet=True)[0] == "cooldown"
     # the remedy that fits takes it away, in any game
-    critter_items.add("youtube:1", "warmstone", 1)
-    assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Warmstone: it's no longer Soaked."
+    critter_items.add("youtube:1", "warmstone", 1)  # (Chilled's remedy: not this one)
+    assert not cc.heal_command([], "Fern", "youtube:1").endswith("no longer Soaked.")
+    critter_items.add("youtube:1", "drymoss", 1)
+    assert cc.heal_command([], "Fern", "youtube:1") == "Fern's Cinderpup had a Dry Moss: it's no longer Soaked."
     assert cc.send_partner(s, "youtube:1", "Fern", 150.0 + cc.HELP_EVERY_S + 2, quiet=True)[0] in ("helped", "worn")
     critter_items.forget()
 
@@ -2099,3 +2128,30 @@ def test_tiktok_chat_can_catch_with_few_lines(cc, monkeypatch):
     s["tiktok_typed"] = False
     monkeypatch.setattr(cc, "shop_open", lambda settings, key: key.startswith("tiktok:"))  # Points count on TikTok
     assert cc.tiktok_typed(s)
+
+
+def test_a_picked_reward_keeps_its_own_name_and_cost(cc, monkeypatch):
+    """(user 2026-12-27 "dont allow plugins to set the reward cost for channel redemption .. only allow it to select
+    the correct reward") Critter Catch only picks a reward: it never sends a name or a cost to Twitch or Kick, and
+    it calls the reward by the name the streamer gave it."""
+    from sprigcast import community, rewards
+
+    changed = []
+    api = type("Api", (), {"plugin_event": lambda self, *a, **k: None})()
+    monkeypatch.setattr(community.OwnReward, "change", lambda self, **new: changed.append(new))
+    kick = getattr(community, "KickReward", None)
+    if kick is not None:
+        monkeypatch.setattr(kick, "change", lambda self, **new: changed.append(new))
+    monkeypatch.setattr(community, "_this_accounts", lambda key, picked: picked)
+    monkeypatch.setattr(community, "_picked_cost", lambda platform, picked: 777)
+    monkeypatch.setitem(rewards.LAST, "twitch", [rewards.Reward("twitch", id="r1", title="Basket Time", cost=777)])
+    settings = {"jar_rewards": True, "kick_jars": True, "jar_reward_id": "r1", "kick_jar_reward_id": "k1",
+                "jar_cost": 500, "jar_title": "Throw a Basket"}
+    monkeypatch.setattr(community, "settings_of", lambda api, kind, defaults: {**defaults, **settings})
+    cc.look_now(api)
+    settings.update(jar_cost=900, jar_title="Something Else")  # old settings: saved, not used
+    cc.look_now(api)
+    assert changed and not any("title" in new or "cost" in new for new in changed)  # shown and hidden only
+    assert cc.REWARDS["jar"].id == "r1" and cc.REWARDS["jar"].live_cost == 777
+    assert cc._title(settings, "jar") == "Basket Time"
+    assert cc._title(settings, "honey") == "Throw a Honey Basket"  # none picked: the plain name

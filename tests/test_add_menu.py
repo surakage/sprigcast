@@ -421,7 +421,6 @@ def test_tools_draws_every_tile_even_when_one_entry_is_gone(tmp_path, monkeypatc
         assert all(not a.icon().isNull() and a.property("toolsTile") for a in left), \
             [a.text() for a in left if a.icon().isNull()]
         tools.aboutToShow.emit()  # a second open: nothing to draw again, no error
-        w._plugins_menu.before_ready()  # a list opened on its own draws its own rows too
     finally:
         w.close()
 

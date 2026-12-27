@@ -129,6 +129,37 @@ def kept_copy(kept: QImage | None, data, width: int, height: int, fmt) -> QImage
     bits[:size] = memoryview(data).cast("B")[:size]
     return kept
 
+
+def ready_picture(kept: QImage | None, data, width: int, height: int):
+    """`data` (RGBA) in the form Qt copies straight to the window, kept in one picture: (picture, the box of pixels
+    that changed or None, whether nothing in it is see-through). None without the engine's library, and with
+    SPRIGCAST_OLD_PREVIEW_PAINT=1: then the preview shows the RGBA picture as before, which Qt converts and blends
+    pixel by pixel on several threads at every paint (about 40% of a core on the 2018 MacBook Pro with nothing live,
+    0.7 test build 5, 2026-12-26)."""
+    if os.environ.get("SPRIGCAST_OLD_PREVIEW_PAINT", "0") not in ("", "0"):
+        return None
+    from sprigcast import sprigcore
+
+    fresh = kept is None or kept.isNull() or kept.width() != width or kept.height() != height or kept.depth() != 32
+    if fresh:
+        kept = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
+    if kept.isNull() or kept.bytesPerLine() != width * 4:
+        return None
+    try:
+        got = sprigcore.preview_keep(data, kept.bits(), width, height)
+    except (TypeError, ValueError, BufferError):
+        return None
+    if got is None:
+        return None
+    box, solid = got
+    # Nothing see-through: a plain copy, and no checkerboard under it
+    form = QImage.Format.Format_RGB32 if solid else QImage.Format.Format_ARGB32_Premultiplied
+    if kept.format() != form:
+        kept.reinterpretAsFormat(form)
+        fresh = True
+    return kept, ((0, 0, width, height) if fresh else box), solid
+
+
 class _Pinch(QObject):
     """A touchpad pinch on an editable preview zooms it at the fingers (see Preview.editable)."""
 
@@ -289,6 +320,8 @@ class Preview(QWidget):
         # paintEvent fills every pixel, so Qt needn't paint what's behind: without this each frame (30-60 a second)
         # also repainted the main window, the stage card and both splitters under it (6 paints a frame, 2026-12-03)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        self._ready = False  # _image is ready_picture's: only it may write there
+        self._solid = False  # and nothing in it is see-through
         self._held = False  # the picture shown was kept but not painted yet (a pop-up was being made)
         self.same_frames = 0  # pictures skipped because nothing on the canvas changed (U2)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
@@ -300,6 +333,10 @@ class Preview(QWidget):
 
     def set_frame(self, data: bytes, width: int, height: int, canvas_size: tuple[int, int] | None = None) -> None:
         """An image of the canvas; it may be smaller than the canvas (shrunk to fit on screen)."""
+        if self._set_ready(data, width, height, canvas_size or (width, height)):
+            return
+        if self._ready:
+            self._image, self._ready, self._solid = None, False, False
         fmt = QImage.Format.Format_RGBA8888_Premultiplied if self.transparent else QImage.Format.Format_RGBA8888
         if not self._held and same_picture(self._image, self._image_data, data, width, height, fmt):
             # Nothing on the canvas moved (U2, quiet when idle): no copy, no repaint. Overlays (selection, guides,
@@ -320,6 +357,32 @@ class Preview(QWidget):
         self._held = theme.bursting()  # a pop-up being made: the next frame paints (77 ms under Hotkeys on the PC),
         if not self._held:  # even when it's the same picture (it was never painted)
             self.update()
+
+    def _set_ready(self, data, width: int, height: int, aspect: tuple[int, int]) -> bool:
+        """set_frame by ready_picture: only the part of the canvas that changed is painted again. False: not here."""
+        got = ready_picture(self._image if self._ready else None, data, width, height)
+        if got is None:
+            return False
+        shown, moved = self._ready and self._image is not None, self.aspect != aspect
+        self._image, box, self._solid = got
+        self._image_data, self._ready, self.aspect = None, True, aspect
+        if box is None and not self._held and os.environ.get("SPRIGCAST_REPAINT_EVERY_FRAME", "0") in ("", "0"):
+            self.same_frames += 1
+            return True
+        whole = not shown or moved or self._held or box is None or box == (0, 0, width, height)
+        self._held = theme.bursting()  # as in set_frame
+        if self._held:
+            return True
+        if whole:
+            self.update()
+            return True
+        r = self.canvas_rect()
+        kx, ky = r.width() / width, r.height() / height
+        # (two picture pixels more each way: a smoothed picture's edge reaches into the next one)
+        part = QRectF(r.x() + (box[0] - 2) * kx, r.y() + (box[1] - 2) * ky,
+                      (box[2] - box[0] + 4) * kx, (box[3] - box[1] + 4) * ky)
+        self.update(part.toAlignedRect().adjusted(-1, -1, 1, 1).intersected(self.rect()))
+        return True
 
     def set_inner_frame(self, data: bytes, width: int, height: int) -> None:
         """The part being edited in place, rendered alone (premultiplied RGBA)."""
@@ -493,7 +556,7 @@ class Preview(QWidget):
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         p = QPainter(self)
         rect = self.canvas_rect()
-        covered = self._image is not None and not self.paused and not self.transparent
+        covered = self._image is not None and not self.paused and (self._solid or not self.transparent)
         if covered:
             # The opaque canvas paints over its own area: only the margins around it are filled. Filling the whole
             # widget too was a third of the idle Mac's preview time (Bramble, build 41, 2026-12-04).
@@ -512,7 +575,7 @@ class Preview(QWidget):
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
                        (tr("Preview off") if self.paused else tr(self.empty_text)))
         else:
-            if self.transparent:
+            if self.transparent and not self._solid:
                 self._paint_checker(p, rect)
             self._draw_image(p, rect)
         p.restore()

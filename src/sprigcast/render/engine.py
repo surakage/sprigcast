@@ -34,7 +34,7 @@ from sprigcast.core.events import (
     UpdateSourceSettings,
 )
 from sprigcast.core.filters import SOUND_LEVELS, AudioChain, video_effects, with_flips, with_item
-from sprigcast.core import drawn, pacing, retire
+from sprigcast.core import drawn, pacing, retire, worn
 from sprigcast.core.painted import Clear as _Clear
 from sprigcast.core.mailbox import Mailbox
 from sprigcast.core.scene import (
@@ -50,6 +50,7 @@ from sprigcast.core.scene import (
 from sprigcast.core.source import Source, create_source, source_class
 from sprigcast.render import move, stand_by_frames
 from sprigcast.render.stinger import StingerPlayer, open_stinger
+from sprigcast.render.worn_feed import WornFeed
 
 log = logging.getLogger(__name__)
 EASED_KINDS = ("fade", "slide", "swipe", "wipe", "leaf", "bloom")  # transitions Easing applies to (and Move)
@@ -267,6 +268,7 @@ class Engine:
         self._sprigs_held: frozenset = frozenset()  # canvases whose new bloom's sprigs weren't drawn this tick
         self._woke = 0  # sources woken this tick (the waking-frame log line)
         self._tick_now = 0.0
+        self._worn = WornFeed()  # what plugins draw on a camera's own picture (core/worn.py)
         self._face_feed = None  # render/native_faces.py FaceFeed, made on the native engine's first frame
         self._tap_last: dict[int, float] = {}  # id(tap callback) -> when it last took a frame (_tap_due)
         self._clean_scenes: dict[str, tuple] = {}  # canvas id -> (bloom on air, left out, the bloom without them)
@@ -1877,6 +1879,12 @@ class Engine:
                         source.start()
                 except Exception as exc:
                     log.warning("source %s (%s) failed to start: %s", config.name, config.kind, exc)
+                    if source_class(config.kind) is None:
+                        # (Dew, 0.7 build 5 PC: "Source 'Acorn Toss' failed to start: unknown source kind" toasts after
+                        # its plugin was removed) its plugin isn't here: it shows nothing, as the Remove prompt said,
+                        # and the start-up note names the plugins the garden waits on; no toast, not tried again
+                        self._stopped_unknown.add(source_id)
+                        continue
                     self.events.put(EngineError(f"Source {config.name!r} failed to start: {exc}"))
                     continue
                 if _plugin_kind(source):  # (user 2026-12-25) every plugin in use shows in the log
@@ -3513,11 +3521,28 @@ class Engine:
             self._engine_views, self._riders = self._native_views(taps, sizes)
             from sprigcast.render.native_bridge import native_soon, native_transition
 
+            if self._face_feed is None:  # the face finder: idle (one check) until a meme or face filter wants faces
+                from sprigcast.render.native_faces import FaceFeed
+
+                self._face_feed = FaceFeed()
+            if self._face_feed:
+                try:
+                    self._face_feed.wear(native.worn_parts, self._worn.layers, time.monotonic())
+                    self._face_feed.tick(self._collection)
+                except Exception:  # never the engine's problem: faces stop for this run (Oak)
+                    log.exception("faces: the face feed failed, so memes and face filters go without faces")
+                    self._face_feed = False
+            # What a plugin draws on a camera's own picture (core/worn.py): right after the faces it follows.
+            awake = {sid for sid in self._visible if sid in self._sources and not self._sources[sid].asleep} \
+                if worn.all_on() else ()
+            if self._worn.tick(native, sizes, awake, frozen, getattr(self._face_feed, "on_camera", {}) or {},
+                               time.monotonic(), keep=bool(self._transitions)):
+                self._busy_at = now
             stingers = {r.stinger.id: r.stinger.engine_player for r in self._transitions.values()
                         if r.stinger is not None and native_transition(r)}
             for sting_id, player in stingers.items():  # a stinger's clip: drawn by the engine from its player
                 native.attach_media(sting_id, player)
-            native.forget_gone({*self._sources, *stingers})
+            native.forget_gone({*self._sources, *stingers, *self._worn.ids()})
             # A stinger waiting for its clip: the engine goes on showing the bloom it changes from (native_soon).
             kept = {cid: r.outgoing for cid, r in self._transitions.items() if native_soon(r)}
             kept.update({cid: w[0] for cid, w in self._waking.items()})
@@ -3525,18 +3550,9 @@ class Engine:
                         bool(self._state_fades or self._leaf_moves),
                         {cid: r for cid, r in self._transitions.items() if cid not in self._waking}, self._wipe_map,
                         views=self._engine_views, held=kept, move_pieces=self._move_layout,
-                        holds=self._item_frozen, split=getattr(compositor, "split_sources", frozenset()))
+                        holds=self._item_frozen, split=getattr(compositor, "split_sources", frozenset()),
+                        worn=self._worn.layers)
             native.check(now)
-            if self._face_feed is None:  # the face finder: idle (one check) until a meme or face filter wants faces
-                from sprigcast.render.native_faces import FaceFeed
-
-                self._face_feed = FaceFeed()
-            if self._face_feed:
-                try:
-                    self._face_feed.tick(self._collection)
-                except Exception:  # never the engine's problem: faces stop for this run (Oak)
-                    log.exception("faces: the face feed failed, so memes and face filters go without faces")
-                    self._face_feed = False
             sprigcore_drain()
             self._mark("native engine")
         else:

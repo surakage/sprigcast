@@ -380,7 +380,7 @@ _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 
 # Functions an older library may lack: only what they are for is missing then (core/drawn.py FACES).
 _MAY_LACK = frozenset({"sc_source_draws_faces", "sc_engine_source_draws_faces", "sc_face_draw_kinds",
-                       "sc_mixer_source_filters_latency", "sc_debug_frame"})
+                       "sc_mixer_source_filters_latency", "sc_debug_frame", "sc_preview_keep"})
 
 
 def shader_cache_folder() -> Path | None:
@@ -1966,6 +1966,7 @@ def _media_sigs() -> dict:
     c_int, vp = ctypes.c_int, ctypes.c_void_p
     text = ctypes.c_char_p
     return {
+        "sc_preview_keep": (c_int, [vp, vp, c_int, c_int, ctypes.POINTER(c_int), ctypes.POINTER(c_int)]),
         "sc_media_ffmpeg_load": (c_int, [text, text, text, text, text]),
         "sc_media_ffmpeg_ready": (c_int, []),
         "sc_media_create": (c_int, [c_int, ctypes.POINTER(vp)]),
@@ -2115,6 +2116,26 @@ def _media_lib():
     log.info("engine parts: %s loaded (files, sound mixing and writers on the engine's threads; Python draws)",
              Path(path).name)
     return lib
+
+
+def preview_keep(data, kept, width: int, height: int) -> tuple[tuple[int, int, int, int] | None, bool] | None:
+    """A preview's picture (RGBA, any buffer) put into `kept` (a writable buffer) as BGRA: the box that changed
+    (left, top, right, bottom; None when it is the same picture) and whether nothing in it is see-through. None when
+    the engine's library can't (not built, or older)."""
+    lib = _media_lib()
+    if lib is None or not hasattr(lib, "sc_preview_keep"):
+        return None
+    import numpy as np
+
+    size = width * height * 4
+    theirs, mine = np.frombuffer(data, np.uint8), np.frombuffer(kept, np.uint8)
+    if theirs.size < size or mine.size < size or not mine.flags.writeable:
+        return None
+    box, solid = (ctypes.c_int * 4)(), ctypes.c_int(0)
+    code = lib.sc_preview_keep(theirs.ctypes.data, mine.ctypes.data, width, height, box, ctypes.byref(solid))
+    if code < 0:
+        return None
+    return (tuple(box) if code else None), bool(solid.value)
 
 
 def ffmpeg_libraries() -> list[str] | None:

@@ -55,7 +55,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 80, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 81, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The Chat Bot with Points on, for Leaves and hints (optional)",
@@ -63,7 +63,7 @@ PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 80, "adds": "Sour
                     "The internet, for the Global Board (optional)"),
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "The card is solid now, so the scene behind it no longer shows through. A Practice Round plays by itself with three stand-in players."}
+          "new": "A Practice Round no longer starts under the panel of a game you ended, Next Level ends the practice round and shows its result, and the result stays up longer."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -807,7 +807,12 @@ def extension_boost(key: str, name: str, boost: str, now: float | None = None) -
 # The controls: right-click, hotkeys, the Stream Deck, the phone ------------------------------------------------
 
 def next_level(settings: dict[str, Any], now: float) -> None:
-    """End this level now (its finds count) and start the next one; between levels, start it now."""
+    """End this level now (its finds count) and start the next one; between levels, start it now. In a practice
+    round there is no next level: the round ends now and shows its missed words and result, as when time runs out."""
+    if _practicing():
+        if GAME.state == "playing" and not _STATE["held"]:
+            _practice_over(GAME.end_level(now, _practice_settings(settings)), now)
+        return
     if GAME.state == "playing":
         result = GAME.end_level(now, settings)
         _finish(result, settings, now)
@@ -877,7 +882,7 @@ def resume(settings: dict[str, Any], now: float) -> None:
         _start(now, settings, BOOK.level)
 
 
-PRACTICE_SHOW_S = 8.0  # a practice round's result shows this long, then the card is as it was
+PRACTICE_SHOW_S = REVEAL_S + 8.0  # a practice round's missed words, then its result, show this long in all; then the card is as it was
 PRACTICE_S = 90  # a practice round's clock at most: long enough to see finds and the time run out, short to sit through
 PRACTICE_FIRST_S, PRACTICE_EVERY_S = 4.0, 6.0  # when the stand-in players find their first word, and each one after
 PRACTICE_PLAYERS = (("Moplet", "twitch"), ("Budling", "kick"), ("Hootlet", "youtube"))  # the Preview's viewers
@@ -897,12 +902,15 @@ def practice(settings: dict[str, Any], now: float) -> None:
     if _practicing() or live_for_viewers() is not None or (GAME.state == "playing" and GAME.level is not None):
         return
     before = {"level": GAME.level, "state": GAME.state, "number": GAME.number, "result": GAME.result,
-              "next_at": GAME.next_at, "lines": list(GAME.lines), "held": _STATE["held"]}
-    _STATE["practice"], _STATE["practice_until"], _STATE["held"] = True, None, False
+              "next_at": GAME.next_at, "lines": list(GAME.lines), "held": _STATE["held"],
+              "ended": bool(_STATE.get("ended"))}
+    # a game ended by hand or paused before isn't this round's: its "starts when the streamer says" panel would
+    # cover the practice board for the whole round (Dew 2026-12-26); both come back after
+    _STATE["practice"], _STATE["practice_until"], _STATE["held"], _STATE["ended"] = True, None, False, False
     day = word_bloom.today() if settings.get("daily_bloom", True) else ""
     level = GAME.start(now, _practice_settings(settings), BOOK.level, _blocked(), daily=day)
     if level is None:
-        _STATE["practice"], _STATE["held"] = False, before["held"]
+        _STATE["practice"], _STATE["held"], _STATE["ended"] = False, before["held"], before["ended"]
         return
     _STATE["practice_before"], _STATE["practice_next"], _STATE["practice_turn"] = before, now + PRACTICE_FIRST_S, 0
     GAME.lines = []
@@ -924,7 +932,10 @@ def _practice_tick(settings: dict[str, Any], now: float) -> None:
     settings = _practice_settings(settings)
     read_chat(settings, now)
     _practice_find(settings, now)
-    result = GAME.tick(now, settings)
+    _practice_over(GAME.tick(now, settings), now)
+
+
+def _practice_over(result: dict | None, now: float) -> None:
     if result is not None:
         result["practice"] = True
         GAME.state, GAME.next_at = "waiting", None  # no next level: the practice ends after its result
@@ -965,7 +976,7 @@ def stop_practice(settings: dict[str, Any], now: float) -> None:
     GAME.number, GAME.result, GAME.next_at = before.get("number", BOOK.level), before.get("result"), before.get("next_at")
     GAME.lines = list(before.get("lines") or [])
     GAME.waits, GAME.idle = {}, False
-    _STATE["held"] = bool(before.get("held"))
+    _STATE["held"], _STATE["ended"] = bool(before.get("held")), bool(before.get("ended"))
     _STATE["seen"] = None  # the practice's chat isn't read again as guesses
     GAME.changed()
 
@@ -1011,7 +1022,7 @@ def _answer() -> dict[str, Any]:
     return out
 
 
-_IN_PRACTICE = {"end_game", "pause", "resume", "shuffle", "practice"}  # the rest end the practice round first
+_IN_PRACTICE = {"end_game", "pause", "resume", "shuffle", "practice", "next_level"}  # the rest end the practice round first
 
 
 def _act(fn):

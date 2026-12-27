@@ -24,6 +24,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
   - **filter**: [`filter.add`](#filteradd), [`filter.move`](#filtermove), [`filter.remove`](#filterremove), [`filter.set`](#filterset), [`filter.toggle`](#filtertoggle), [`filters.kinds`](#filterskinds), [`filters.list`](#filterslist), [`filters.share`](#filtersshare)
   - **garden**: [`garden.new`](#gardennew), [`garden.switch`](#gardenswitch), [`gardens.list`](#gardenslist)
+  - **group**: [`group.make`](#groupmake), [`group.ungroup`](#groupungroup)
   - **hotkey**: [`hotkey.list`](#hotkeylist), [`hotkey.run`](#hotkeyrun)
   - **item**: [`item.add`](#itemadd), [`item.duplicate`](#itemduplicate), [`item.hide`](#itemhide), [`item.lock`](#itemlock), [`item.order`](#itemorder), [`item.place`](#itemplace), [`item.remove`](#itemremove), [`item.show`](#itemshow), [`item.status`](#itemstatus), [`item.swap`](#itemswap), [`item.toggle`](#itemtoggle), [`item.toggleLock`](#itemtogglelock), [`item.transition`](#itemtransition), [`items.list`](#itemslist)
   - **layout**: [`layout.get`](#layoutget)
@@ -32,6 +33,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
   - **phone**: [`phone.addLeaf`](#phoneaddleaf), [`phone.away`](#phoneaway), [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
+  - **point**: [`points.bigWins`](#pointsbigwins), [`points.games`](#pointsgames), [`points.get`](#pointsget), [`points.give`](#pointsgive), [`points.top`](#pointstop)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
   - **screenshot**: [`screenshot.take`](#screenshottake)
@@ -44,7 +46,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **viewers**: [`viewers.counts`](#viewerscounts)
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
 - [Store plugin actions](#store-plugin-actions)
-  - **[Acorn Toss](#acorn-toss)**: [`acorns.clear`](#acornsclear), [`acorns.throw`](#acornsthrow)
+  - **[Acorn Toss](#acorn-toss)**: [`acorns.clear`](#acornsclear), [`acorns.get`](#acornsget), [`acorns.pause`](#acornspause), [`acorns.resume`](#acornsresume), [`acorns.throw`](#acornsthrow), [`acorns.togglePause`](#acornstogglepause)
   - **[Ad Break Countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget), [`adbreak.snooze`](#adbreaksnooze)
   - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
   - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
@@ -54,7 +56,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.teams`](#walkersteams), [`walkers.test`](#walkerstest), [`walkers.tourney`](#walkerstourney)
   - **[Chat Word Counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
-  - **[Critter Battles](#critter-battles)**: [`battles.get`](#battlesget), [`battles.test`](#battlestest)
+  - **[Critter Battles](#critter-battles)**: [`battles.clear`](#battlesclear), [`battles.get`](#battlesget), [`battles.test`](#battlestest)
   - **[Critter Bingo](#critter-bingo)**: [`bingo.call`](#bingocall), [`bingo.get`](#bingoget), [`bingo.mark`](#bingomark), [`bingo.start`](#bingostart), [`bingo.stop`](#bingostop)
   - **[Critter Catch](#critter-catch)**: [`crittercatch.critter`](#crittercatchcritter), [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.guide`](#crittercatchguide), [`crittercatch.keeper`](#crittercatchkeeper), [`crittercatch.keepers`](#crittercatchkeepers), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.picture`](#crittercatchpicture), [`crittercatch.recap`](#crittercatchrecap), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.shop`](#crittercatchshop), [`crittercatch.spawn`](#crittercatchspawn)
   - **[Critter Faces](#critter-faces)**: [`faces.off`](#facesoff), [`faces.wear`](#faceswear)
@@ -87,6 +89,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
   - **[Tier Vote](#tier-vote)**: [`tiervote.approve`](#tiervoteapprove), [`tiervote.ask`](#tiervoteask), [`tiervote.get`](#tiervoteget), [`tiervote.next`](#tiervotenext), [`tiervote.pick`](#tiervotepick), [`tiervote.start`](#tiervotestart), [`tiervote.stop`](#tiervotestop)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
+  - **[Voice Changer](#voice-changer)**: [`voice_changer.get`](#voice_changerget), [`voice_changer.switch`](#voice_changerswitch)
   - **[Word Bloom](#word-bloom)**: [`wordbloom.end`](#wordbloomend), [`wordbloom.get`](#wordbloomget), [`wordbloom.next`](#wordbloomnext), [`wordbloom.pause`](#wordbloompause), [`wordbloom.practice`](#wordbloompractice), [`wordbloom.restart`](#wordbloomrestart), [`wordbloom.resume`](#wordbloomresume), [`wordbloom.shuffle`](#wordbloomshuffle), [`wordbloom.start`](#wordbloomstart), [`wordbloom.startOver`](#wordbloomstartover)
   - **[community](#community)**: [`ignore.add`](#ignoreadd), [`ignore.get`](#ignoreget), [`ignore.remove`](#ignoreremove), [`ignore.set`](#ignoreset), [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
   - **[events](#events)**: [`events.test`](#eventstest)
@@ -1215,6 +1218,39 @@ Every garden (a whole set of blooms) A-Z, and the one in use. *(looks only)*
 {"id": "1", "do": "gardens.list"}
 ```
 
+### group
+
+#### `group.make`
+
+Put some things of a bloom (or of a sprig) in a new group, placed where they were, so nothing moves on screen (Build's Group). A group is a sprig; group.* and sprig.* act on it alike. Answers the group's name and id.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `items` | yes | array | the things' names or ids, two or more |
+| `name` | yes | string | the group's name |
+| `bloom` | no | string | bloom they're in (name or id) |
+| `sprig` | no | string | sprig they're in (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | horizontal or vertical (default: the first canvas they're on) |
+
+```json
+{"id": "1", "do": "group.make", "items": [], "name": "Name"}
+```
+
+#### `group.ungroup`
+
+Take a group apart where it's placed: its things go straight into the bloom (or sprig) and its twins, where the group was, looking the same (Build's Ungroup). Other blooms that use the group keep it; a group nothing uses any more goes. Refused while the group is turned, mirrored, cropped, in a box, or has its own filters, effects, transitions or Live states.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `group` | yes | string | name or id |
+| `bloom` | no | string | bloom it's in (name or id) |
+| `sprig` | no | string | sprig it's in (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | horizontal or vertical (default: the first canvas it's on) |
+
+```json
+{"id": "1", "do": "group.ungroup", "group": "Name"}
+```
+
 ### hotkey
 
 #### `hotkey.list`
@@ -1982,6 +2018,97 @@ Where the stream goes (Twitch, YouTube...), each one's shape and if it's on. *(l
 {"id": "1", "do": "places.list"}
 ```
 
+### point
+
+#### `points.bigWins`
+
+The points games' board, as !bigwins: this month's biggest single wins and the longest win streak.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `count` | no | integer, 1 to 10, default `10` | 1 to 10 (10) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `wins` | array | {user, platform, best}: this month's biggest single wins, biggest first |
+| `streak` | ['object', 'null'] | {user, best}: the longest win streak; null when none |
+
+```json
+{"id": "1", "do": "points.bigWins"}
+```
+
+#### `points.games`
+
+Turn the points games on or off (no on: toggle): all of them, or one game. Answers whether the games are on and each game's own on.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `game` | no | `roulette` \| `slots` \| `coinflip` \| `duel` \| `pot` | roulette, slots, coinflip, duel or pot (none: every game) |
+| `on` | no | boolean | true or false |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `on` | boolean | the points games are on |
+| `games` | object | {roulette, slots, coinflip, duel, pot}: each game's own on |
+
+```json
+{"id": "1", "do": "points.games"}
+```
+
+#### `points.get`
+
+One viewer's Chat Bot Points: what they have, earned this month and all time, and their place on this month's board. *(looks only)*
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | `twitch` \| `youtube` \| `kick` \| `tiktok` | twitch, youtube, kick or tiktok |
+| `user` | yes | string | their name |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `user` | string | their name |
+| `platform` | string | where they chat |
+| `points` | integer | to spend now |
+| `month` | integer | earned this month |
+| `earned` | integer | earned all time |
+| `rank` | integer | place on this month's board (0: none) |
+
+```json
+{"id": "1", "do": "points.get", "platform": "twitch", "user": "Name"}
+```
+
+#### `points.give`
+
+Give a viewer points, or take some with a negative amount, as a moderator's !givepoints. Answers their new balance.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | `twitch` \| `youtube` \| `kick` \| `tiktok` | twitch, youtube, kick or tiktok |
+| `user` | yes | string | their name |
+| `amount` | yes | integer, -1000000 to 1000000 | -1000000 to 1000000 |
+
+```json
+{"id": "1", "do": "points.give", "platform": "twitch", "user": "Name", "amount": 1}
+```
+
+#### `points.top`
+
+The points board, as !top: earned this month (default), all time, or what viewers have to spend now.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `period` | no | `month` \| `all` \| `points`, default `"month"` | month (default), all or points |
+| `count` | no | integer, 1 to 50, default `10` | 1 to 50 (10) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `period` | string | as asked |
+| `top` | array | {user, platform, score, points}, highest first: score is for the period |
+
+```json
+{"id": "1", "do": "points.top"}
+```
+
 ### record
 
 #### `record.chapter`
@@ -2670,6 +2797,44 @@ Wipe every splat and sticky mess off the stream.
 {"id": "1", "do": "acorns.clear"}
 ```
 
+#### `acorns.get`
+
+Acorn Toss now: {paused, onStream, onScreen}. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `paused` | boolean | viewers' throws are paused |
+| `onStream` | boolean | Acorn Toss is on stream now |
+| `onScreen` | integer | throws flying or splatted now |
+
+```json
+{"id": "1", "do": "acorns.get"}
+```
+
+#### `acorns.pause`
+
+Pause viewers' throws and clean the screen: nothing is taken from anyone meanwhile.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `paused` | boolean | true |
+
+```json
+{"id": "1", "do": "acorns.pause"}
+```
+
+#### `acorns.resume`
+
+Take viewers' throws again.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `paused` | boolean | false |
+
+```json
+{"id": "1", "do": "acorns.resume"}
+```
+
 #### `acorns.throw`
 
 Throw something at the stream with Acorn Toss.
@@ -2682,6 +2847,18 @@ Throw something at the stream with Acorn Toss.
 
 ```json
 {"id": "1", "do": "acorns.throw"}
+```
+
+#### `acorns.togglePause`
+
+Pause viewers' throws, or take them again.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `paused` | boolean | paused now |
+
+```json
+{"id": "1", "do": "acorns.togglePause"}
 ```
 
 ### Ad Break Countdown
@@ -3169,6 +3346,14 @@ Start the countdown, or pause it if it's going.
 ```
 
 ### Critter Battles
+
+#### `battles.clear`
+
+End the Critter Battle on now and drop the ones waiting and the open challenges (nobody wins; nothing is said in chat).
+
+```json
+{"id": "1", "do": "battles.clear"}
+```
 
 #### `battles.get`
 
@@ -3697,13 +3882,14 @@ Every goal's name, count and target. *(looks only)*
 
 #### `goal.set`
 
-Set a goal's count and/or target.
+Set a goal's count, target and Raise Target By (a met goal moves on by this much; 0: it stays).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `goal` | yes | `1` \| `2` \| `3` | 1, 2 or 3 |
 | `count` | no | integer | the count |
 | `target` | no | integer | the target |
+| `raiseBy` | no | integer | how much the target goes up when met, 0 for never |
 
 ```json
 {"id": "1", "do": "goal.set", "goal": 1}
@@ -4756,6 +4942,28 @@ Skip the video playing; the next one starts.
 {"id": "1", "do": "vr.skip"}
 ```
 
+### Voice Changer
+
+#### `voice_changer.get`
+
+Whether the voice changer is on, the voice picked and the mic it is linked to. *(looks only)*
+
+```json
+{"id": "1", "do": "voice_changer.get"}
+```
+
+#### `voice_changer.switch`
+
+Switch the voice changer on or off (on: true or false; left out, it flips). The voice picked is kept.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `on` | no | boolean | true or false (left out: the other way) |
+
+```json
+{"id": "1", "do": "voice_changer.switch"}
+```
+
 ### Word Bloom
 
 #### `wordbloom.end`
@@ -5126,6 +5334,12 @@ Lucky Leaf Wheel: start a new game (a paused one carries on).
 Newer names for older actions (both work):
 
 - `filter.share` is `filters.share`
+- `group.addToBlooms` is `sprig.addToBlooms`
+- `group.copyForBloom` is `sprig.copyForBloom`
+- `group.remove` is `sprig.remove`
+- `group.rename` is `sprig.rename`
+- `group.state` is `sprig.state`
+- `groups.list` is `sprigs.list`
 - `record.togglePause` is `record.toggle_pause`
 
 Fields that name exactly one thing by its id, never by a name:
@@ -5139,6 +5353,7 @@ Fields that name exactly one thing by its id, never by a name:
 - `filterId` in place of `filter`
 - `placeId` in place of `place`
 - `rewardId` in place of `reward`
+- `groupId` in place of `group`
 
 ## Events
 

@@ -17,7 +17,9 @@ const FIELDS = {
 	"sprig-state": [["sprig", "Sprig", "getSprigs"], ["state", "State", null]],
 	volume: [["sound", "Sound", "getSounds"], ["mode", "Press", ["change", "set"]], ["step", "Change (dB)", null],
 		["db", "Set to (dB)", null]],
-	media: [["media", "Media", "getMedia"], ["mode", "Press", ["toggle", "play", "pause", "restart", "stop"]]],
+	media: [["media", "Media", "getMedia"], ["mode", "Press", [["toggle", "Play or pause"], ["play", "Play"], ["pause", "Pause"],
+		["restart", "Restart"], ["stop", "Stop"], ["next", "Playlist: next"], ["previous", "Playlist: previous"],
+		["shuffle", "Playlist: shuffle on or off"]]]],
 	filter: [["source", "Source", "getSources"], ["filter", "Filter", "getFilters"], ["mode", "Press", ["toggle", "on", "off"]],
 		["shape", "Canvas", [["both", "Both"], ["horizontal", "Horizontal"], ["vertical", "Vertical"]]]],
 	transition: [["kind", "Transition", "getTransitions"], ["ms", "Length (ms)", null],
@@ -34,14 +36,19 @@ const FIELDS = {
 		["tts-clear", "Text to Speech: clear all"], ["hydrate", "Hydration: show now"],
 		["hydrate-snooze", "Hydration: snooze"], ["clip-next", "Random clip: next"], ["nametag", "Name tag: show"],
 		["emotes-clear", "Emote wall: clear"], ["goal", "Goal: add"], ["chat", "Chat: send a message"],
-		["reward", "Reward: pause or resume"]]],
+		["reward", "Reward: pause or resume"], ["light-toggle", "Light: on or off"], ["light-on", "Light: on"],
+		["light-off", "Light: off"], ["light-brighter", "Light: brighter"], ["light-dimmer", "Light: dimmer"],
+		["light-warmer", "Light: warmer"], ["light-cooler", "Light: cooler"], ["light-color", "Light: color"],
+		["points-games", "Points games: on or off"], ["battles-clear", "Critter Battles: end the battle"],
+		["acorns-pause", "Acorn Toss: pause or resume throws"],
+		["acorns-clear", "Acorn Toss: swipe the throws off the screen"]]],
+		["game", "Game", [["", "All points games"], ["roulette", "Roulette"], ["slots", "Slots"], ["coinflip", "Coin flip"],
+			["duel", "Duel"], ["pot", "Pot"]]],
+		["light", "Light", "getLights"], ["color", "Color (red, #ff8800, warm)", null],
 		["goal", "Goal", [["1", "Goal 1"], ["2", "Goal 2"], ["3", "Goal 3"]]], ["amount", "Add (or -1)", null],
 		["text", "Message", null], ["as", "Send as", [["me", "Me"], ["bot", "My bot"]]],
 		["reward", "Reward name", null],
 		["platform", "Where", [["all", "Everywhere"], ["twitch", "Twitch"], ["youtube", "YouTube"], ["kick", "Kick"]]]],
-	light: [["light", "Light", "getLights"], ["mode", "Press", [["toggle", "On or off"], ["on", "On"], ["off", "Off"],
-		["brighter", "Brighter"], ["dimmer", "Dimmer"], ["warmer", "Warmer"], ["cooler", "Cooler"], ["color", "Color"]]],
-		["color", "Color (red, #ff8800, warm)", null]],
 	garden: [["garden", "Garden", "getGardens"]],
 	path: [["path", "Path", "getPaths"]],
 	timer: [["mode", "Press", [["toggle", "Start or pause"], ["start", "Start"], ["pause", "Pause"]]]],
@@ -55,7 +62,7 @@ const FIELDS = {
 		["hide-blackout", "Hide: black out or show"]]], ["seconds", "Seconds", null]],
 	pngtuber: [["mode", "Press", ["expression", "next", "reset"]], ["expression", "Expression", "getExpressions"],
 		["seconds", "For seconds", null]],
-	run: [["action", "Action", "getActions"], ["fields", "Fields (JSON)", "json"]],
+	run: [["action", "Action", "getActions"], ["fields", "Fields (JSON)", "json"]], // in sections by plugin
 	// The THSV Teleprompter app, not SprigCast: [value, label] pairs, and its own port (8765 unless changed there).
 	teleprompter: [["command", "Press", [["toggle", "Play or pause"], ["start", "Start"], ["pause", "Pause"], ["reset", "Reset"],
 		["next", "Next"], ["prev", "Previous"], ["faster", "Faster"], ["slower", "Slower"], ["bigger", "Bigger text"],
@@ -111,6 +118,12 @@ function build(kind) {
 			if (key === "source") askLists("getFilters"); // a source's own filters
 			if (key === "bloom") askLists("getItems"); // what's in that bloom and its sprigs
 			if (key === "mode") showFor(kind);
+			if (key === "action") { // a new action: its own fields, filled in fresh
+				const box = document.getElementById("f-fields");
+				if (box) box.value = settings.fields = "";
+				send("setSettings", settings);
+				send("sendToPlugin", { event: "getFieldsFor", action: input.value });
+			}
 		};
 		input.addEventListener("change", save);
 		if (input.tagName !== "SELECT") input.addEventListener("input", save); // saved as you type: a press works at once
@@ -131,9 +144,10 @@ const ONLY_WHEN = {
 	app: {
 		goal: (mode) => mode === "goal", amount: (mode) => mode === "goal", text: (mode) => mode === "chat",
 		as: (mode) => mode === "chat", reward: (mode) => mode === "reward", platform: (mode) => mode === "chat" || mode === "reward",
+		light: (mode) => String(mode ?? "").startsWith("light-"), color: (mode) => mode === "light-color",
+		game: (mode) => mode === "points-games",
 	},
 	freeze: { seconds: (mode) => !mode || mode === "freeze" }, // Hang and Hide stay until pressed again
-	light: { color: (mode) => mode === "color" },
 };
 
 function showFor(kind) {
@@ -184,6 +198,25 @@ function askLists(only) {
 	}
 }
 
+/** A Plugin action key's Fields box: what its action takes, and (an empty box) the needed fields to fill in. */
+function showFields({ action, template, hint }) {
+	const box = document.getElementById("f-fields");
+	if (!box || action !== settings.action) return;
+	let note = document.getElementById("fields-hint");
+	if (!note) {
+		note = document.createElement("div");
+		note.id = "fields-hint";
+		note.className = "hint";
+		box.closest(".row").after(note);
+	}
+	note.textContent = hint ?? "";
+	if (!box.value.trim() && template) {
+		box.value = template;
+		settings.fields = template;
+		send("setSettings", settings);
+	}
+}
+
 function showGlobals() {
 	document.getElementById("port").value = globals.port ?? "";
 	document.getElementById("password").value = globals.password ?? "";
@@ -212,6 +245,7 @@ function connectElgatoStreamDeckSocket(port, uuid, registerEvent, _info, actionI
 		send("getGlobalSettings");
 		send("sendToPlugin", { event: "getStatus" });
 		askLists();
+		if (settings.action) send("sendToPlugin", { event: "getFieldsFor", action: settings.action });
 	};
 	socket.onmessage = (message) => {
 		const data = JSON.parse(message.data);
@@ -222,6 +256,8 @@ function connectElgatoStreamDeckSocket(port, uuid, registerEvent, _info, actionI
 			const text = data.payload.text ?? "";
 			if (text.startsWith("Connected") && !document.getElementById("status").textContent.startsWith("Connected")) askLists();
 			document.getElementById("status").textContent = text;
+		} else if (data.event === "sendToPropertyInspector" && data.payload?.event === "fieldsFor") {
+			showFields(data.payload);
 		} else if (data.event === "sendToPropertyInspector" && data.payload?.items) {
 			fillList(data.payload.event, data.payload.items);
 		}

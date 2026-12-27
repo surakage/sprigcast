@@ -460,6 +460,35 @@ def test_a_resting_picture_leaves_the_card_and_comes_back_the_same(keep):
 
 
 @needs_engine
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows engine's (Direct3D)")
+def test_the_driver_is_asked_for_a_let_go_pictures_memory(monkeypatch, caplog):
+    """The PC's driver kept 262 MB on the card after a plugin bloom's pictures were let go (0.7 test build 5)."""
+    monkeypatch.setenv("SPRIGCAST_CARD_TIDY_MB", "2")
+    caplog.set_level("INFO")
+    big, small = np.full((720, 1280, 4), 200, np.uint8), np.full((90, 160, 4), (9, 90, 200, 255), np.uint8)
+    items = [SceneItem(source="b", align="top_left"), SceneItem(source="s", x=50, y=60, align="top_left")]
+    scene = Scene(id="b", name="b", canvas="h", items=items)
+    built = native_snapshot.build([native_snapshot.SceneDraw("b", scene, (640, 360))], {})
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.upload("b", big, keep=True)
+        eng.upload("s", small, keep=True)
+        eng.set_snapshot(built.struct)
+        eng.set_canvas(0, 640, 360)
+        eng.show(0, "b")
+        want = eng.read_bgra(0)
+        time.sleep(11)  # it looks every 10 s: once with the big picture held
+        eng.rest("b", 0)
+        deadline = time.monotonic() + 35
+        while "for unused memory back" not in caplog.text and time.monotonic() < deadline:
+            time.sleep(0.2)
+            sprigcore.drain_log()
+        assert "for unused memory back" in caplog.text
+        eng.shown_again("b")
+        assert eng.read_bgra(0) == want  # and it draws on as before
+        assert eng.stats()["rebuilds"] == 0
+
+
+@needs_engine
 def test_a_sprig_nothing_shows_gives_back_its_picture_and_comes_back_the_same(monkeypatch):
     """24 sprigs' pictures, 8 MB each, stayed on the PC's card long after their bloom left (0.7 test build 4). One
     on the canvas, or inside one that is, stays; the others go after a while and are drawn again when shown."""

@@ -1,37 +1,39 @@
-"""Tools › Plugins (0.7 batch 2, user OK 2026-12-22): the Plugin Store, your plugins, and a page for each one you
-added, in one window with a rail like Settings and Sound.
+"""Tools › Plugins (user 2026-12-27 "lets try the cards looks the neatest", Petal pc-08 plugins4): one window, no rail
+and no page per plugin. Under the title one bar: Your Plugins | Store at the left, Search Plugins at the right.
 
-- Store: the Plugin Store as it was (app/plugin_store_page.PluginStorePage): shelves, cards, Add, Remove, Update.
-- Your Plugins: what you added, each with its tile, what it adds and its version, a way to its page, and the
-  plugins you made yourself (.py files in the plugins folder).
-- A plugin's page: its tile, name and what it is, where it shows (the leaves made with it and the bloom each
-  shows in), its settings (the plugin's own steps pop-up, with its Preview, as from its leaf), Preview (its own
-  moments, played on the canvas once this window closes: never while live or recording), and Remove.
+- Your Plugins: a wall of cards on the well, as many across as fit (three at the usual width, never cut). Each card:
+  the plugin's own line icon, its name and its On switch; one quiet state line ("On · Gameplay"); a raised Settings
+  button (its settings pop-up, as from its leaf), the plugin's own buttons, and a trash that asks before removing.
+  The last card, Get More, opens the Store. Plugins you made yourself (.py files in the plugins folder) are cards too.
+- Store: the Plugin Store (app/plugin_store_page.PluginStorePage), searched from the bar.
 
-Only what's real: no on/off switch a plugin doesn't have, no made-up numbers. Pages are made when first opened,
-and the store's list is read on a worker after the window shows."""
+Only what's real: a switch only where the plugin can be turned off (its leaves shown or hidden everywhere, or a Tool
+plugin's own on_key), no made-up numbers. The store's list is read on a worker after the window shows."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+                               QVBoxLayout, QWidget)
 
-from sprigcast.app import icons, theme
-from sprigcast.app.rail_window import RULE, RailWindow
+from sprigcast.app import theme
+from sprigcast.app.rail_window import RailWindow
 from sprigcast.core.lang import tr, tt
 
-TILE = 52
-PLUGIN = "p:"  # a plugin's page key: "p:" + its id
+CARD_W = 268  # a card's least width: three across in the usual window, fewer when narrow, never cut
+GAP = 14  # (Petal) between cards
+MOST_ACROSS = 3  # (Petal: three across at the usual width; a wider window gives roomier cards, not a fourth)
+ICON = 18
 
 
 class PluginsWindow(RailWindow):
     TITLE = "Plugins"
     ICON = "plug"
     SIZE = (1240, 820)
-    BASE = (("store", "Store", "plug"), ("yours", "Your Plugins", "plugleaf"))
+    PAGES = (("yours", "Your Plugins", "plugleaf"), ("store", "Store", "plug"))
     EDGE_PAGES = frozenset({"store", "yours"})
 
-    def __init__(self, window, page: str = "store", parent: QWidget | None = None, known=None):
+    def __init__(self, window, page: str = "yours", parent: QWidget | None = None, known=None):
         """window: the main window (its plugins folder, garden, previews). known: (the store's plugins, their
         installed versions) when already read; else read on a worker once the window shows."""
         from sprigcast.app import plugin_store_page as psp
@@ -40,10 +42,68 @@ class PluginsWindow(RailWindow):
         self.wants_sign_in = False
         self.changed_any = False
         self._known = known  # read on a worker once the window shows (a file read per plugin: 113-167 ms on the PC)
-        self.PAGES = self.BASE + self._plugin_rows()
         self._psp = psp
-        super().__init__(page, parent or window)
-        self._after: list = []  # what runs once the window has closed (a preview, Settings for a sign-in)
+        self._find = ""
+        self._cards: list = []
+        self._columns = 0
+        self._after: list = []  # what runs once the window has closed (a preview, a plugin's own window)
+        super().__init__(page if page in ("yours", "store") else "yours", parent or window)
+        self._side.hide()  # (Petal) no rail: the bar's pick says where you are
+        self._make_bar()
+
+    def _set_compact(self, compact: bool) -> None:
+        super()._set_compact(compact)
+        side = getattr(self, "_side", None)
+        if side is not None:
+            side.hide()
+
+    def _make_bar(self) -> None:
+        """Your Plugins | Store, then Search Plugins: one bar under the title, to the window's edges."""
+        from sprigcast.app import icons
+        from sprigcast.app.segmented import Segmented
+
+        bar = QWidget()
+        bar.setObjectName("pluginsBar")
+        bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        bar.setStyleSheet(f"#pluginsBar {{ background: {theme.PANE_FILL}; border: none; }}")
+        row = QHBoxLayout(bar)
+        edge = 18 if self._short else 24
+        row.setContentsMargins(edge, 10, edge, 10)
+        row.setSpacing(12)
+        self.pick = Segmented([("yours", "Your Plugins"), ("store", "Store")], self._first or "yours")
+        self.pick.setAccessibleName(tt("Plugins"))
+        self.pick.picked.connect(self.open_page)
+        row.addWidget(self.pick)
+        row.addStretch(1)
+        self.search = QLineEdit()
+        self.search.setObjectName("pluginsSearch")
+        self.search.setPlaceholderText(tt("Search Plugins"))
+        self.search.setClearButtonEnabled(True)
+        self.search.addAction(icons.icon("search", theme.LABEL, 16), QLineEdit.ActionPosition.LeadingPosition)
+        self.search.setFixedWidth(240)
+        self.search.textChanged.connect(self._searched)
+        row.addWidget(self.search)
+        self._bar_row = row
+        self.layout().insertWidget(1, bar)
+
+    def page_shown(self, key: str) -> None:
+        pick = getattr(self, "pick", None)
+        if pick is not None:
+            pick.set_value(key)
+        kinds = getattr(self.store, "kinds", None) if self.store is not None else None
+        if kinds is not None:
+            kinds.setVisible(key == "store")
+        if hasattr(self, "search"):  # (Petal plugins4) "Search the Store" there
+            self.search.setPlaceholderText(tt("Search the Store") if key == "store" else tt("Search Plugins"))
+        self._searched(self.search.text() if hasattr(self, "search") else "")
+
+    def _searched(self, words: str) -> None:
+        if self.current_page() == "store":
+            store = getattr(self, "store", None)
+            if store is not None and store.search.text() != words:
+                store.search.setText(words)
+        else:
+            self._lay_cards()
 
     # What's added ---------------------------------------------------------------------------------------------
 
@@ -65,7 +125,8 @@ class PluginsWindow(RailWindow):
             return
         theme.ui_burst()
         self._known = known if known is not None else ([], {})
-        self._refresh_rail(read=False)
+        if "yours" in self._built:
+            self._fill_yours()
         holder = getattr(self, "_store_holder", None)
         if holder is not None and getattr(self, "store", None) is None:
             self._make_store(holder)
@@ -74,49 +135,10 @@ class PluginsWindow(RailWindow):
         plugins, versions = self._known if self._known is not None else ([], {})
         return [p for p in plugins if versions.get(p.id) is not None]
 
-    def _plugin_rows(self) -> tuple:
-        from sprigcast.app.plugin_store_page import tile_of
-
-        rows = tuple((PLUGIN + p.id, p.name, tile_of(p)) for p in sorted(self.added(), key=lambda p: p.name.lower()))
-        return ((RULE,) + rows) if rows else ()
-
-    def _refresh_rail(self, read: bool = True) -> None:
-        """A plugin added or removed in the Store (or the store's list just read): the rail follows at once."""
+    def _refresh(self, read: bool = True) -> None:
+        """A plugin added or removed in the Store: Your Plugins follows at once."""
         if read:
             self._known = self._psp.read_store(getattr(self.window_, "plugins_dir", None))
-        wanted = self.BASE + self._plugin_rows()
-        have = {p[0] for p in self.PAGES if p != RULE}
-        keep = {p[0] for p in wanted if p != RULE}
-        for key in have - keep:  # removed: its line, holder and page go
-            row = self._row_of(key)
-            if row is not None:
-                self.rail.takeItem(self.rail.row(row))
-            holder = self._holders.pop(key, None)
-            if holder is not None:
-                self.stack.removeWidget(holder)
-                holder.deleteLater()
-            self._built.pop(key, None)
-        # the dividers: taken out and put back where the new list has them
-        for i in range(self.rail.count() - 1, -1, -1):
-            if not self.rail.item(i).data(Qt.ItemDataRole.UserRole):
-                self.rail.takeItem(i)
-        self.PAGES = wanted
-        for at, entry in enumerate(wanted):
-            if entry == RULE:
-                from PySide6.QtWidgets import QListWidgetItem
-
-                from sprigcast.app.rail_window import _Rule
-
-                row = QListWidgetItem()
-                row.setFlags(Qt.ItemFlag.NoItemFlags)
-                row.setSizeHint(QSize(0, 27))  # (as RailWindow: 25 left the line 0 px tall, Petal set 4)
-                self.rail.insertItem(at, row)
-                self.rail.setItemWidget(row, _Rule())
-            elif entry[0] not in have:
-                self._add_rail_row(entry, at)
-        self.keys = [p[0] for p in wanted if p != RULE]
-        compact, self._compact = self._compact, None
-        self._set_compact(bool(compact))
         if "yours" in self._built:
             self._fill_yours()
 
@@ -134,11 +156,6 @@ class PluginsWindow(RailWindow):
 
     # Pages ----------------------------------------------------------------------------------------------------
 
-    def make_page(self, key: str) -> QWidget:
-        if key.startswith(PLUGIN):
-            return self._plugin_page(key[len(PLUGIN):])
-        return super().make_page(key)
-
     store = None
 
     def page_store(self) -> QWidget:
@@ -150,17 +167,19 @@ class PluginsWindow(RailWindow):
         return holder
 
     def _make_store(self, holder: QWidget) -> None:
-        from sprigcast.app.settings_window import _scrolled
-
         w = self.window_
         folder = getattr(w, "_open_plugins_folder", None) if getattr(w, "plugins_dir", None) is not None else None
         self.store = self._psp.PluginStorePage(
             getattr(w, "plugins_dir", None), getattr(w, "plugin_report", None), folder, getattr(w, "collection", None),
             on_air=getattr(w, "streaming", None) is not None or getattr(w, "recording", None) is not None,
-            known=self._known)
+            known=self._known, cards=True)
         self.store.changed.connect(self._store_changed)
         self.store.sign_in.connect(self._sign_in)
-        mine = self.store.mine.parentWidget()  # (Your Plugins › Made by You has them: not twice)
+        self.store.search.hide()  # (Petal) the bar's Search Plugins searches the store
+        self.store.kinds.setFixedWidth(170)
+        self._bar_row.insertWidget(self._bar_row.indexOf(self.search), self.store.kinds)  # (Petal) All Kinds
+        self.store.kinds.setVisible(self.current_page() == "store")
+        mine = self.store.mine.parentWidget()  # (your own plugins are cards on Your Plugins: not twice)
         if mine is not None and mine is not self.store.browse:
             mine.hide()
         from sprigcast.app.rail_window import edge_page
@@ -169,8 +188,10 @@ class PluginsWindow(RailWindow):
         page.layout().addWidget(self.store)
         holder.layout().addWidget(scroll)
         self._sw.line_up_labels(self.store)
-        if getattr(self, "_find", ""):
-            self.store.search.setText(self._find)
+        words = self._find or (self.search.text() if hasattr(self, "search") else "")
+        if words:
+            self.search.setText(words)
+            self.store.search.setText(words)
 
     def _store_changed(self) -> None:
         self.changed_any = True
@@ -180,7 +201,7 @@ class PluginsWindow(RailWindow):
         whole = getattr(self.window_, "_send_whole", None)
         if whole is not None:
             whole()  # a removed plugin's sources stop now (and an added one's start), not at the next restart
-        QTimer.singleShot(0, self, self._refresh_rail)
+        QTimer.singleShot(0, self, self._refresh)
 
     def _sign_in(self) -> None:
         self.wants_sign_in = True
@@ -189,260 +210,302 @@ class PluginsWindow(RailWindow):
     def page_yours(self) -> QWidget:
         from PySide6.QtWidgets import QScrollArea
 
-        # (0.8 flat, Petal set 4) tinted bars and flat rows to the pane's edges, as one scrolling page
+        # (Petal pc-08 plugins4) the cards on the well, the window's deepest shade, so each card stands off it
         self._yours = QWidget()
-        self._yours.setObjectName("flatYours")
-        self._yours.setStyleSheet("#flatYours { background: transparent; }")
+        self._yours.setObjectName("pluginWall")
+        self._yours.setStyleSheet(f"#pluginWall {{ background: {theme.BG}; }}" + card_style())
+        self._grid = QGridLayout()
+        self._grid.setSpacing(GAP)
+        self._grid.setContentsMargins(GAP + 4, GAP + 4, GAP + 4, GAP + 4)
         box = QVBoxLayout(self._yours)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(0)
+        box.addLayout(self._grid)
+        box.addStretch(1)
         self._fill_yours()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setStyleSheet("QScrollArea { background: transparent; } QScrollArea > QWidget > QWidget"
-                             " { background: transparent; }")
+        scroll.setStyleSheet(f"QScrollArea {{ background: {theme.BG}; }} QScrollArea > QWidget > QWidget"
+                             f" {{ background: {theme.BG}; }}")
         scroll.setWidget(self._yours)
+        self._scroll = scroll
         return scroll
 
     def _fill_yours(self) -> None:
-        from sprigcast.app import card as card_parts
-        from sprigcast.app.empty import EmptyState
+        for card in self._cards:
+            card.setParent(None)
+            card.deleteLater()
+        self._cards = [self._card(p) for p in sorted(self.added(), key=lambda p: tt(p.name).lower())]
+        self._cards += self._own_cards()
+        self._cards.append(self._more_card())
+        self._columns = 0
+        self._lay_cards()
 
-        box = self._yours.layout()
-        while box.count():
-            item = box.takeAt(0)
-            if item.widget() is not None:
-                item.widget().deleteLater()
-        added = sorted(self.added(), key=lambda p: p.name.lower())
-        section, rows = card_parts.flat_section("From the Store", spacing=0, margins=(0, 0, 0, 0))
-        section.bar.setStyleSheet(section.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
-        if added:
-            line = card_parts.flat_bar_row(section)
-            line.addStretch(1)
-            count = QLabel(tr("{n} Installed", n=len(added)))
-            count.setStyleSheet(f"color: {theme.MUTED}; font-weight: 700; background: transparent; border: none;"
-                                f" padding: 0px;")
-            line.addWidget(count)
-        if not added:
-            empty = QWidget()
-            pad = QVBoxLayout(empty)
-            pad.setContentsMargins(24, 12, 20, 12)
-            pad.addWidget(EmptyState("No plugins added yet. The Store has alerts, chat games, timers and more.",
-                                     tt("Open the Store"), lambda: self.open_page("store"), green=True))
-            rows.addWidget(empty)
-        for i, plugin in enumerate(added):
-            rows.addWidget(self._yours_row(plugin, last=i == len(added) - 1))
-        box.addWidget(section)
-        box.addWidget(self._own_card())
-        box.addStretch(1)
+    def _lay_cards(self) -> None:
+        grid = getattr(self, "_grid", None)
+        if grid is None:
+            return
+        words = self.search.text().strip().lower() if hasattr(self, "search") else ""
+        shown = [c for c in self._cards if not words or c.property("more") or words in c.property("words")]
+        room = self.width() - 14  # (the window, less the scroll bar: the viewport isn't laid out yet on the first pass)
+        columns = max(1, min(MOST_ACROSS, (room - 2 * (GAP + 4) + GAP) // (CARD_W + GAP)))
+        while grid.count():
+            grid.takeAt(0)
+        for card in self._cards:
+            card.setVisible(card in shown)
+        for at, card in enumerate(shown):
+            grid.addWidget(card, at // columns, at % columns)
+        for column in range(MOST_ACROSS):
+            grid.setColumnStretch(column, 1 if column < columns else 0)
+        self._columns = columns
 
-    def _yours_row(self, plugin, last: bool = False) -> QWidget:
-        from sprigcast.app.plugin_store_page import tile_of
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if getattr(self, "_grid", None) is not None:
+            QTimer.singleShot(0, self, self._lay_cards)
 
-        name, kind = tile_of(plugin)
-        label = QLabel()
-        label.setTextFormat(Qt.TextFormat.RichText)
-        what = tt("Overlay") if plugin.adds == "Source" else tt(plugin.adds)
-        label.setText(f"<b>{_html(plugin.name)}</b>&nbsp;&nbsp;<span style='color:{theme.MUTED}'>{_html(what)} · "
-                      f"{tr('Version {value}', value=plugin.version)}</span>")
-        open_it = QPushButton(tt("Open"))
-        open_it.setObjectName("openPlugin")
-        open_it.setStyleSheet(theme.SMALL_PILL_STYLE + theme.APPLY_COLORS)
-        open_it.setCursor(Qt.CursorShape.PointingHandCursor)
-        open_it.setAutoDefault(False)
-        open_it.clicked.connect(lambda _=False, k=PLUGIN + plugin.id: self.open_page(k))
-        from PySide6.QtWidgets import QFrame
+    # A card ---------------------------------------------------------------------------------------------------
 
-        row = QFrame()
-        row.setObjectName("flatPluginRow")  # (0.8 flat) a flat row over a hairline, edge to edge
-        under = "" if last else f" border-bottom: 1px solid {theme.PANE_LINE};"  # (the next bar draws the last line)
-        row.setStyleSheet(f"#flatPluginRow {{ background: transparent; border: none;{under} }}")
-        h = QHBoxLayout(row)
-        h.setContentsMargins(24, 7, 20, 7)  # (flat_section's bar words sit 24 px in)
-        h.setSpacing(12)
-        tile = QLabel()
-        tile.setPixmap(icons.tile_icon(name, kind, 28).pixmap(QSize(28, 28)))
-        tile.setStyleSheet("background: transparent; border: none;")
-        label.setStyleSheet("background: transparent; border: none;")
-        h.addWidget(tile)
-        h.addWidget(label, 1)
-        h.addWidget(open_it)
-        return row
+    def _card(self, plugin) -> QFrame:
+        """Its line icon, name and On switch; its state line; Settings, its own buttons and the trash."""
+        tool = tool_class(plugin.id) if plugin.adds == "Tool" else None
+        leaves = self.leaves_of(plugin.id) if plugin.adds == "Source" else []
+        on = self._is_on(plugin, tool, leaves)
+        card, foot = _card_frame(plugin_icon(plugin), tt(plugin.name), on,
+                                 (lambda value, p=plugin, t=tool: self._switch(p, t, value)) if on is not None else None)
+        card.setProperty("words", f"{tt(plugin.name)} {plugin.name}".lower())
+        card.setProperty("plugin", plugin.id)
+        card.state.setText(self._state_line(plugin, tool, leaves, on))
+        settings = _foot_button(tt("Settings"), "pluginSettings")
+        if tool is not None:
+            settings.clicked.connect(lambda _=False, p=plugin, t=tool: self._tool_settings(p, t))
+        elif leaves:
+            settings.clicked.connect(lambda _=False, c=leaves[0], p=plugin: self._settings(c, p))
+        elif plugin.adds == "Source" and plugin_kind(plugin.id):
+            # (user 12-27 "install, a few clicks, running", Petal) not on screen yet: Settings sets it up and puts
+            # it in the bloom you're on, as + Add would, once this window has closed
+            settings.clicked.connect(lambda _=False, p=plugin: self._place(p))
+        else:  # an effect: set up in Filters, where it's used
+            settings.setEnabled(False)
+        foot.addWidget(settings)
+        for words, method in tuple(getattr(tool, "page_buttons", None) or ()):
+            button = _foot_button(tt(words))
+            button.clicked.connect(lambda _=False, m=method, t=tool: getattr(t, m)(self.window_))
+            foot.addWidget(button)
+        for label, fn in plugin_tools(plugin.id):  # (its old Tools › Plugins entry, now on its card)
+            button = _foot_button(tt(label) if label != plugin.name else tt("Open"))
+            button.clicked.connect(lambda _=False, f=fn: self._run_after(f))
+            foot.addWidget(button)
+        foot.addStretch(1)
+        trash = QPushButton()
+        trash.setObjectName("removePlugin")
+        trash.setToolTip(tr("Remove {name}", name=tt(plugin.name)))
+        trash.setAccessibleName(trash.toolTip())
+        from sprigcast.app.menu_look import line_icon
 
-    def _own_card(self) -> QWidget:
-        """Plugins you made yourself (.py files in the plugins folder), as the Store said before."""
-        from sprigcast.app import card as card_parts
+        trash.setIcon(line_icon("trash", 16, theme.MUTED))
+        trash.setIconSize(QSize(16, 16))
+        trash.setFixedSize(28, 28)
+        trash.setCursor(Qt.CursorShape.PointingHandCursor)
+        trash.setAutoDefault(False)
+        trash.setStyleSheet(f"QPushButton {{ background: transparent; border: none; border-radius: 8px; }}"
+                            f"QPushButton:hover {{ background: {theme.RAISED}; }}")
+        trash.clicked.connect(lambda _=False, p=plugin: self._remove(p))
+        foot.addWidget(trash)
+        return card
 
-        section, box = card_parts.flat_section("Made by You", spacing=6, margins=(24, 12, 20, 14))
+    def _own_cards(self) -> list:
+        """Plugins you made yourself (.py files in the plugins folder): a card each, with no switch or trash."""
         report = getattr(self.window_, "plugin_report", None)
+        if report is None:
+            return []
         store = {f"{p.id}.py" for p in (self._known[0] if self._known is not None else [])}
-        lines = []
-        if report is not None:
-            lines = [f"<span style='color:{theme.ACCENT}'>✓</span>&nbsp; {_html(name)}"
-                     for name in report.loaded if name not in store]
-            lines += [f"<span style='color:{theme.BAD}'>✗</span>&nbsp; {_html(name)}: {_html(str(error))}"
-                      for name, error in report.failed.items() if name not in store]
-        text = QLabel("<br>".join(lines) if lines else tr("None yet."))
-        text.setTextFormat(Qt.TextFormat.RichText)
-        text.setWordWrap(True)
-        text.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
-        box.addWidget(text)
-        hint = QLabel(tr("Made your own? Put its .py file in the plugins folder and restart SprigCast. Plugins can do "
-                         "anything SprigCast can, so only add ones you trust."))
-        hint.setWordWrap(True)
-        hint.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
-        box.addWidget(hint)
-        folder = getattr(self.window_, "_open_plugins_folder", None)
-        if folder is not None and getattr(self.window_, "plugins_dir", None) is not None:
-            # (Petal set 3/4) Open Plugins Folder rides on the "Made by You" bar
-            button = QPushButton(tt("Open Plugins Folder"))
-            button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.CANCEL_COLORS + card_parts.BAR_BUTTON)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setAutoDefault(False)
-            button.clicked.connect(folder)
-            line = card_parts.flat_bar_row(section)
-            line.addStretch(1)
-            line.addWidget(button)
-        return section
+        cards = []
+        for name in sorted(n for n in report.loaded if n not in store):
+            card, foot = _card_frame("plugleaf", own_name(name), None, None)
+            card.state.setText(tt("Made by You"))
+            card.setProperty("words", name.lower())
+            foot.addStretch(1)
+            cards.append(card)
+        for name, error in sorted((n, e) for n, e in report.failed.items() if n not in store):
+            card, foot = _card_frame("plugleaf", own_name(name), None, None)
+            card.state.setText(tr("Couldn't load: {error}", error=str(error)))
+            card.state.setStyleSheet(f"color: {theme.BAD}; background: transparent;")
+            card.state.setToolTip(str(error))
+            card.setProperty("words", name.lower())
+            foot.addStretch(1)
+            cards.append(card)
+        return cards
 
-    def _plugin_page(self, plugin_id: str) -> QWidget:
-        from sprigcast.app.settings_window import _page, _scrolled
+    def _more_card(self) -> QFrame:
+        """(Petal) the last cell: Get More, with a plus, opens the Store."""
+        more = _MoreCard(lambda: self.open_page("store"))
+        more.setProperty("more", True)
+        more.setProperty("words", "")
+        return more
 
-        plugin = self._plugin(plugin_id)
-        page = _page(stretch=False)
-        box = page.layout()
-        if plugin is None:
-            return _scrolled(page)
-        box.addWidget(self._head_card(plugin))
-        box.addWidget(self._shows_card(plugin))
-        box.addStretch(1)
-        return _scrolled(page)
+    # On and off -----------------------------------------------------------------------------------------------
 
-    def _head_card(self, plugin) -> QGroupBox:
-        from sprigcast.app.plugin_store_page import tile_of
+    def _is_on(self, plugin, tool, leaves) -> bool | None:
+        """On, off, or None where it has no off: a Tool plugin's on_key, else its leaves shown anywhere."""
+        if tool is not None:
+            key = getattr(tool, "on_key", None)
+            if not key:
+                return None
+            try:
+                values = {**(getattr(tool, "defaults", None) or {}), **(tool.load_settings() or {})}
+            except Exception:  # noqa: BLE001
+                values = dict(getattr(tool, "defaults", None) or {})
+            return bool(values.get(key))
+        items = self._items_of(leaves)
+        return any(item.visible for item in items) if items else None
 
-        card = QGroupBox()
-        card.setObjectName("pluginHead")
-        card.setStyleSheet("#settingsWindow QGroupBox#pluginHead { padding: 18px 18px 18px 18px; }")
-        row = QHBoxLayout(card)
-        row.setSpacing(16)
-        name, kind = tile_of(plugin)
-        tile = QLabel()
-        tile.setPixmap(icons.tile_icon(name, kind, TILE).pixmap(QSize(TILE, TILE)))
-        tile.setStyleSheet("background: transparent;")
-        row.addWidget(tile, 0, Qt.AlignmentFlag.AlignTop)
-        words = QVBoxLayout()
-        words.setSpacing(4)
-        title = QLabel(plugin.name)
-        font = title.font()
-        font.setPixelSize(20)
-        font.setWeight(font.Weight.Black)
-        title.setFont(font)
-        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
-        words.addWidget(title)
-        what = tt("Overlay") if plugin.adds == "Source" else tt(plugin.adds)
-        sub = QLabel(f"{what} · {tr('Version {value}', value=plugin.version)}"
-                     + (f" · {plugin.works_with}" if plugin.works_with else ""))
-        sub.setWordWrap(True)
-        sub.setStyleSheet(theme.MUTED_STYLE + "; background: transparent; font-weight: 700;")
-        words.addWidget(sub)
-        if plugin.about:
-            about = QLabel(plugin.about)
-            about.setWordWrap(True)
-            about.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
-            words.addWidget(about)
-        row.addLayout(words, 1)
-        remove = QPushButton(tt("Remove"))
-        remove.setObjectName("removePlugin")
-        remove.setStyleSheet(theme.REMOVE_PILL)
-        remove.setCursor(Qt.CursorShape.PointingHandCursor)
-        remove.setAutoDefault(False)
-        remove.clicked.connect(lambda _=False, p=plugin: self._remove(p))
-        row.addWidget(remove, 0, Qt.AlignmentFlag.AlignTop)
-        return card
+    def _items_of(self, leaves) -> list:
+        """Every place its leaves stand, in every bloom and sprig shape."""
+        ids = {s.id for s in leaves}
+        col = getattr(self.window_, "collection", None)
+        if not ids or col is None:
+            return []
+        return [item for scene in col.scenes for item in scene.items if item.source in ids]
 
-    def _shows_card(self, plugin) -> QGroupBox:
-        """Where it shows: each leaf made with it, its bloom, its Settings and Preview."""
-        from sprigcast.app.phone_camera import blooms_of
-        from sprigcast.app.settings_parts import SetRow
+    def _switch(self, plugin, tool, on: bool) -> None:
+        if tool is not None:
+            key = tool.on_key
+            try:
+                values = dict(tool.load_settings() or {})
+            except Exception:  # noqa: BLE001
+                values = {}
+            values[key] = bool(on)
+            tool.save_settings(values)
+        else:
+            for item in self._items_of(self.leaves_of(plugin.id)):
+                item.visible = bool(on)
+            for name in ("_changed", "_refresh_sources"):
+                step = getattr(self.window_, name, None)
+                if step is not None:
+                    try:
+                        step()
+                    except TypeError:  # (a stand-in window in tests)
+                        pass
+        self.changed_any = True
+        card = next((c for c in self._cards if c.property("plugin") == plugin.id), None)
+        if card is not None:
+            leaves = self.leaves_of(plugin.id) if plugin.adds == "Source" else []
+            card.state.setText(self._state_line(plugin, tool, leaves, bool(on)))
+            switch = getattr(card, "switch", None)
+            if switch is not None and switch.isChecked() != bool(on):  # (switched from its pop-up's head)
+                switch.blockSignals(True)
+                switch.setChecked(bool(on))
+                switch.blockSignals(False)
 
-        card = QGroupBox(tt("Where It Shows"))
-        box = QVBoxLayout(card)
-        box.setSpacing(8)
-        leaves = self.leaves_of(plugin.id)
-        if not leaves:
-            note = QLabel(tr("Not on screen yet. In Build, + beside Sprigs › Plugins › {name} puts it in its own sprig.",
-                             name=plugin.name) if plugin.adds == "Source" else
-                          tr("It works across SprigCast: nothing to put on screen."))
-            note.setWordWrap(True)
-            note.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
-            box.addWidget(note)
-            return card
-        blooms = blooms_of(self.window_.collection, [s.id for s in leaves])
-        for leaf in leaves:
-            where = blooms.get(leaf.id)
-            name = QLabel(f"<b>{_html(leaf.name)}</b> · {_html(where) if where else tr('Not in a Bloom')}")
-            name.setTextFormat(Qt.TextFormat.RichText)
-            buttons = QWidget()
-            buttons.setStyleSheet("background: transparent;")
-            line = QHBoxLayout(buttons)
-            line.setContentsMargins(0, 0, 0, 0)
-            line.setSpacing(8)
-            preview = self._preview_button(leaf)
-            if preview is not None:
-                line.addWidget(preview)
-            settings = QPushButton(tt("Settings"))
-            settings.setObjectName("pluginSettings")
-            settings.setStyleSheet(theme.SMALL_PILL_STYLE + theme.APPLY_COLORS)
-            settings.setCursor(Qt.CursorShape.PointingHandCursor)
-            settings.setAutoDefault(False)
-            settings.setToolTip(tr("Its steps and Preview, as from its leaf in Build"))
-            settings.clicked.connect(lambda _=False, c=leaf: self._settings(c))
-            line.addWidget(settings)
-            box.addWidget(SetRow(name, buttons))
-        return card
+    def _state_line(self, plugin, tool, leaves, on) -> str:
+        """One quiet line: On or Off, then where it shows (its bloom) or what the plugin says of itself."""
+        parts = [] if on is None else [tt("On||state") if on else tt("Off||state")]
+        if tool is not None:
+            say = getattr(tool, "state_line", None)
+            if say is not None:
+                try:
+                    values = {**(getattr(tool, "defaults", None) or {}), **(tool.load_settings() or {})}
+                    said = say(values)
+                except Exception:  # noqa: BLE001
+                    said = ""
+                if said:
+                    parts.append(str(said))
+        elif plugin.adds == "Effect":
+            parts.append(tt("Effect"))
+        elif not leaves:
+            parts.append(tt("Not on Screen"))
+        else:
+            from sprigcast.app.phone_camera import blooms_of
 
-    def _preview_button(self, leaf) -> QPushButton | None:
-        """Preview ▾: the plugin's own moments (as its right-click Preview), played once this window closes."""
-        from sprigcast.app.source_preview import simulations_of
-        from sprigcast.core.source import source_class
+            blooms = list(dict.fromkeys(blooms_of(self.window_.collection, [s.id for s in leaves]).values()))
+            if not blooms:
+                parts.append(tt("Not in a Bloom"))
+            else:
+                parts.append(blooms[0] + (f" +{len(blooms) - 1}" if len(blooms) > 1 else ""))
+        return " · ".join(parts)
 
-        cls = source_class(leaf.kind)
-        sims = simulations_of(cls, {**(getattr(cls, "defaults", None) or {}), **leaf.settings}) if cls else []
-        if not sims:
-            return None
-        button = QPushButton(tt("Preview") + "  ▾")
-        button.setObjectName("pluginPreview")
-        button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.TEST_COLORS)
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.setAutoDefault(False)
-        w = self.window_
-        on_air = getattr(w, "streaming", None) is not None or getattr(w, "recording", None) is not None
-        button.setEnabled(not on_air)
-        button.setToolTip(tr("Not while live or recording: viewers would see it") if on_air else
-                          tr("Plays it on the canvas, with made-up names"))
-        from sprigcast.app.preview_menu import _fill
-
-        menu = QMenu(button)
-        _fill(menu, leaf.id, sims, self._preview)  # the same list as its right-click Preview
-        button.setMenu(menu)
-        return button
-
-    def _preview(self, source_id: str, simulation: str) -> None:
-        play = getattr(self.window_, "preview_plugin", None)
-        if play is not None:
-            self._after.append(lambda: play(source_id, simulation))
+    def _place(self, plugin) -> None:
+        """Its settings pop-up, then its own sprig in the bloom you're on (Cancel there: nothing is added)."""
+        add = getattr(self.window_, "_add_plugin_to_bloom", None)
+        bloom = current_bloom(getattr(self.window_, "collection", None))
+        if add is None or bloom is None:
+            return
+        self.changed_any = True
+        self._after.append(lambda: add(plugin_kind(plugin.id), tt(plugin.name), bloom))
         self.accept()
 
-    def _settings(self, config) -> None:
+    def _run_after(self, fn) -> None:
+        """A plugin's own window: opened once this one has closed (never a second window from a first)."""
+        run = getattr(self.window_, "_run_plugin_tool", None)  # (its error goes to the log and the status bar)
+        self._after.append((lambda: run(fn)) if run is not None else (lambda: fn(getattr(self.window_, "api", None))))
+        self.accept()
+
+    def _tool_card(self, plugin, tool) -> QWidget:
+        """A Tool plugin's Settings and its own page_buttons, as on its card (kept for the plugin's own tests)."""
+        holder = QWidget()
+        line = QHBoxLayout(holder)
+        settings = _foot_button(tt("Settings"), "toolSettings")
+        settings.clicked.connect(lambda _=False: self._tool_settings(plugin, tool))
+        line.addWidget(settings)
+        for words, method in tuple(getattr(tool, "page_buttons", None) or ()):
+            button = _foot_button(tt(words))
+            button.clicked.connect(lambda _=False, m=method: getattr(tool, m)(self.window_))
+            line.addWidget(button)
+        return holder
+
+    def _tool_settings(self, plugin, tool) -> bool:
+        """Its pop-up, filled from tool.load_settings() and saved with tool.save_settings(dict) on Save."""
+        from sprigcast.app.modal import modal
+        from sprigcast.app.settings_dialog import SettingsDialog
+
+        defaults = dict(getattr(tool, "defaults", None) or {})
+        try:
+            before = dict(tool.load_settings() or {})
+        except Exception:  # noqa: BLE001 (its saved settings unreadable: it opens on its defaults)
+            before = {}
+        from sprigcast.app import plugin_steps
+
+        on = self._is_on(plugin, tool, [])
+        if on is not None:  # (Petal plugins6) the head's On switch and trash, as on its card
+            plugin_steps.FRAME_HOOKS.update(on=on, switch=lambda now: self._switch(plugin, tool, now))
+        plugin_steps.FRAME_HOOKS["remove"] = lambda: self._remove(plugin)
+        try:
+            dialog = SettingsDialog(plugin.name, defaults, {**defaults, **before}, self, cls=tool,
+                                    collection=getattr(self.window_, "collection", None))
+        finally:
+            plugin_steps.FRAME_HOOKS.clear()
+        if not modal(dialog):
+            return False
+        try:  # (its head's On switch may have saved meanwhile)
+            before = {**before, **dict(tool.load_settings() or {})}
+        except Exception:  # noqa: BLE001
+            pass
+        tool.save_settings(dialog.to_save(before))
+        self.changed_any = True
+        return True
+
+    def _settings(self, config, plugin=None) -> None:
         edit = getattr(self.window_, "_edit_source_settings", None)
-        if edit is not None:
+        if edit is None:
+            return
+        from sprigcast.app import plugin_steps
+
+        if plugin is not None:  # (Petal plugins6) the pop-up's head has this card's On switch and trash
+            on = self._is_on(plugin, None, self.leaves_of(plugin.id))
+            if on is not None:
+                plugin_steps.FRAME_HOOKS.update(on=on, switch=lambda now, p=plugin: self._switch(p, None, now))
+            plugin_steps.FRAME_HOOKS["remove"] = lambda p=plugin: self._remove(p)
+        try:
             edit(config)
-            self.changed_any = True
+        finally:
+            plugin_steps.FRAME_HOOKS.clear()
+        self.changed_any = True
 
     def _remove(self, plugin) -> None:
+        """The trash: asks first (the store asks itself when leaves still use it), then removes it."""
         if "store" not in self._built:
             self.ensure("store")
         store = self.store
@@ -450,8 +513,17 @@ class PluginsWindow(RailWindow):
             return
         if hasattr(store, "finish"):
             store.finish()
-        if plugin.id in store.rows:
-            store.remove(plugin)
+        if plugin.id not in store.rows:
+            return
+        if not store.used_by(plugin.id) and getattr(self, "_ask", True):
+            from PySide6.QtWidgets import QMessageBox
+
+            from sprigcast.app import message
+
+            if message.question(self, tr("Remove Plugin"), tr("Remove {name}?", name=tt(plugin.name))) \
+                    != QMessageBox.StandardButton.Yes:
+                return
+        store.remove(plugin)
 
     def done(self, result: int) -> None:
         after, self._after = self._after, []
@@ -460,12 +532,164 @@ class PluginsWindow(RailWindow):
             QTimer.singleShot(0, job)
 
 
-def _html(text: str) -> str:
-    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+CARD_H = 112  # (Petal) name and switch, the state line, the foot
 
 
-def open_plugins(window, page: str = "store", find: str = "") -> PluginsWindow:
-    """Tools › Plugins (page "store", "yours", or "p:<id>"); find: the Store searched for that plugin."""
+def card_style() -> str:
+    """(Petal pc-08) 12 px corners, a 1 px edge, the pane's shade; Get More the same, quieter."""
+    return (f"QFrame#pluginCard {{ background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
+            f" border-radius: 12px; }}"
+            f"QFrame#getMore {{ background: {theme.mix(theme.BG, theme.PANE_FILL, 0.5)};"
+            f" border: 1px solid {theme.PANE_LINE}; border-radius: 12px; }}"
+            f"QFrame#getMore:hover, QFrame#getMore:focus {{ background: {theme.PANE_FILL}; }}")
+
+
+class _MoreCard(QFrame):
+    """Get More: a quiet card with a plus; a click (or Space) opens the Store."""
+
+    def __init__(self, picked):
+        super().__init__()
+        self._picked = picked
+        self.setObjectName("getMore")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setMinimumSize(CARD_W, CARD_H)
+        self.setAccessibleName(tt("Get More"))
+        box = QVBoxLayout(self)
+        box.setSpacing(4)
+        box.addStretch(1)
+        plus = QLabel("+")
+        plus.setStyleSheet(f"color: {theme.TEXT}; font-size: 20px; font-weight: 500; background: transparent;"
+                           f" border: none;")
+        box.addWidget(plus, 0, Qt.AlignmentFlag.AlignHCenter)
+        words = QLabel(tt("Get More"))
+        words.setStyleSheet(f"color: {theme.TEXT}; font-weight: 700; background: transparent; border: none;")
+        box.addWidget(words, 0, Qt.AlignmentFlag.AlignHCenter)
+        box.addStretch(1)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self._picked()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self._picked()
+        else:
+            super().keyPressEvent(event)
+
+
+def _card_frame(icon: str, name: str, on, switched):
+    """A card's frame: icon, name and (when it has one) its switch; the state line; an empty foot to fill."""
+    from sprigcast.app.live_stage import Switch
+    from sprigcast.app.menu_look import line_mark
+
+    card = QFrame()
+    card.setObjectName("pluginCard")
+    card.setMinimumWidth(CARD_W)
+    card.setMinimumHeight(CARD_H)
+    box = QVBoxLayout(card)
+    box.setContentsMargins(14, 12, 12, 12)
+    box.setSpacing(6)
+    top = QHBoxLayout()
+    top.setSpacing(10)
+    mark = QLabel()
+    mark.setFixedSize(ICON + 4, ICON + 4)
+    line_mark(mark, icon, ICON, theme.TEXT_BRIGHT)
+    mark.setStyleSheet("background: transparent; border: none;")
+    top.addWidget(mark)
+    title = QLabel(name)
+    title.setObjectName("pluginName")
+    title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent; border: none;")
+    title.setMinimumWidth(40)
+    top.addWidget(title, 1)
+    card.switch = None
+    if on is not None:
+        switch = card.switch = Switch()
+        switch.setObjectName("pluginOn")
+        switch.setChecked(bool(on))
+        switch.setCursor(Qt.CursorShape.PointingHandCursor)
+        switch.setAccessibleName(tr("{name} On", name=name))
+        switch.toggled.connect(switched)
+        top.addWidget(switch)
+    box.addLayout(top)
+    card.state = QLabel()
+    card.state.setObjectName("pluginState")
+    card.state.setStyleSheet(f"color: {theme.MUTED}; background: transparent; border: none;")
+    box.addWidget(card.state)
+    box.addStretch(1)
+    foot = QHBoxLayout()
+    foot.setSpacing(8)
+    box.addLayout(foot)
+    title.setToolTip(name)
+    return card, foot
+
+
+def _foot_button(words: str, name: str = "") -> QPushButton:
+    """A raised plain button (Settings, a plugin's own)."""
+    button = QPushButton(words)
+    if name:
+        button.setObjectName(name)
+    button.setStyleSheet(theme.button_style(14, "5px 14px"))  # (Petal) the plain raised button: slate means close
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    return button
+
+
+def own_name(file_name: str) -> str:
+    """A plugin you made: its NAME if it gives one, else its file's name in Title Case ("my_counter.py": My Counter)."""
+    import sys
+
+    stem = file_name.removesuffix(".py")
+    given = getattr(sys.modules.get(f"sprigcast_plugin_{stem}"), "NAME", None)
+    return str(given) if isinstance(given, str) and given.strip() else stem.replace("_", " ").replace("-", " ").title()
+
+
+def plugin_kind(plugin_id: str) -> str | None:
+    """The leaf kind a store plugin adds, once it's loaded."""
+    from sprigcast.core.source import known_kinds, source_class
+
+    module = f"sprigcast_plugin_{plugin_id}"
+    return next((k for k in known_kinds() if getattr(source_class(k), "__module__", "") == module), None)
+
+
+def current_bloom(col) -> str | None:
+    """The bloom on air on the main canvas, else the first bloom."""
+    if col is None:
+        return None
+    shows = {s.id for s in col.scenes if s.kind == "show"}
+    on = [i for i in (col.active_scenes or {}).values() if i in shows]
+    return on[0] if on else next(iter(s.id for s in col.scenes if s.kind == "show"), None)
+
+
+def plugin_icon(plugin) -> str:
+    from sprigcast.app.plugin_store_page import tile_of
+
+    return tile_of(plugin)[0]
+
+
+def plugin_tools(plugin_id: str) -> list:
+    """The Tools entries (register_tool) a plugin brought: shown on its card now, not in a Tools sub-menu."""
+    from sprigcast import plugin_hooks
+
+    module = (f"sprigcast_plugin_{plugin_id}", f"sprigcast.store.{plugin_id}")
+    mine = {label for label, fn in plugin_hooks._TOOLS if getattr(fn, "__module__", "") in module}
+    return [(label, fn) for label, fn in plugin_hooks.tools() if label in mine]
+
+
+def tool_class(plugin_id: str):
+    """A "Tool" plugin's class (its module's TOOL): its defaults, cards and steps as a leaf's class gives them, with
+    load_settings() -> dict and save_settings(dict), and page_buttons ((words, classmethod name taking the window),)."""
+    import sys
+
+    for name in (f"sprigcast_plugin_{plugin_id}", f"sprigcast.store.{plugin_id}"):
+        tool = getattr(sys.modules.get(name), "TOOL", None)
+        if tool is not None:
+            return tool
+    return None
+
+
+def open_plugins(window, page: str = "yours", find: str = "") -> PluginsWindow:
+    """Tools › Plugins (page "yours" or "store"); find: the Store searched for that plugin."""
     from sprigcast.app.modal import modal
 
     card = PluginsWindow(window, page)

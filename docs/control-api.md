@@ -138,6 +138,7 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `screenshot.bloom_off_air` | screenshot.take {bloom, shape}: any bloom on its canvas without putting it on air |
 | `item.place_full` | item.place crop, bounds, bounds_width/height, bounds_align, align |
 | `item.edit` | item.lock, item.remove, item.duplicate, source.remove, source.refresh |
+| `groups` | group.make, group.ungroup; group.* and groups.list name the sprig.* actions |
 | `edit.undo` | edit.undo / edit.redo; {"steps", "one_step": true}: all or none, one undo step |
 | `steps.dry_run` | {"steps", "dry_run": true}: nothing kept; answers the layouts and overlaps it would make |
 | `events.item_moved` | item.moved when something is moved, sized, cropped or turned |
@@ -495,6 +496,15 @@ A Text source's settings (`source.get` shows them all, `source.set` changes the 
 | `sprig.state` | Switch a sprig to one of its Live states (null: as built). | `sprig`: name or id, `state`: state name or null |
 | `sprigs.list` | Every sprig, its Live states and the state showing. | none |
 
+### group
+
+A group is a sprig that holds several things (Build's Group and Ungroup). `group.addToBlooms`, `group.copyForBloom`, `group.remove`, `group.rename`, `group.state` and `groups.list` are the sprig actions above under their group names: give `group` (or `groupId`) where they take `sprig` (`sprigId`). App feature: `groups`.
+
+| Action | What it does | Fields |
+| --- | --- | --- |
+| `group.make` | Put some things of a bloom (or of a sprig) in a new group, placed where they were, so nothing moves on screen. Answers `group` and `groupId`. `not_found` when they aren't all in one place; `not_allowed` with reason `locked` for a locked thing. | `items`: two or more names or ids, `name`: the group's name, `bloom` or `sprig`: where they are, `shape`: optional |
+| `group.ungroup` | Take a group apart where it's placed: its things go straight into the bloom (or sprig) and its twins, where the group was, looking the same. Other blooms that use the group keep it; a group nothing uses any more goes. Answers `ungrouped` and `items` (their names). `not_allowed` with reason `cant_ungroup` while the group is turned, mirrored, cropped, in a box, or has its own filters, effects, transitions or Live states (the message says which); `locked` while it's locked. | `group`: name or id, `bloom` or `sprig`: where it is, `shape`: optional |
+
 ### stream
 
 | Action | What it does | Fields |
@@ -566,6 +576,11 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `chatbot.try` | Test Chat: what the Chat Bot would answer if someone typed this line. Sends nothing, starts no cooldown, counts nothing. Answers `reply`, `does` (what Also Does would do) and `why` there's no reply. A reply with a Sap in it reads the site, at most 3 seconds. | `text`: the chat line, `platform` (optional): twitch (default), youtube or kick, `who` (optional): everyone (default), subscribers, vips or moderators, `user` (optional): the name it's from |
 | `chatbot.quotes` | The quote book behind !quote and !addquote: a page of `quotes` (`{id, text, addedBy, platform, game, at}`, newest first; `id` is the quote's number and never shifts after a delete), `total` matching and `all` in the book. `add` saves a new quote; `number` with `text` or `game` changes it; `number` with `delete` true deletes it. `changed` is the quote added or changed. | `search` (optional): words, or #n; `offset`, `limit` (optional, 50, up to 200); `add` (optional); `number` (optional); `text` (optional); `game` (optional); `delete` (optional): true |
 | `chatbot.raffle` | The raffle viewers join with !join: how many are in (`entries`), and with `draw` true a `winner` (`{user, platform}`, null when nobody joined), which empties it as !raffle does. Nothing is said in chat. | `draw` (optional): true to pick a winner |
+| `points.get` | One viewer's Chat Bot Points: `points` (to spend), `month` and `earned` (all time), and `rank` on this month's board (0: none). `not_found` when they have none yet. | `platform`: twitch, youtube, kick or tiktok, `user`: their name |
+| `points.top` | The points board, as !top: `top` (`{user, platform, score, points}`), highest first. | `period` (optional): month (default), all or points, `count` (optional): 1 to 50 (10) |
+| `points.give` | Give a viewer points, or take some with a negative amount, as a moderator's !givepoints. Answers their new `points`. | `platform`, `user`, `amount`: -1000000 to 1000000, not 0 |
+| `points.games` | Turn the points games (!roulette, !slots, !coinflip, !duel, !pot) on or off; no `on` toggles. With `game`, only that one. Answers `on` and each game's own on (`games`). | `game` (optional): roulette, slots, coinflip, duel or pot, `on` (optional): true or false |
+| `points.bigWins` | The games' board, as !bigwins: `wins` (`{user, platform, best}`) and the longest `streak` (`{user, best}`, or null). | `count` (optional): 1 to 10 (10) |
 | `chatbot.saps` | The Chat Bot's Saps (live data from a website, set up in Chat Bot → Sap): `name`, `site`, `style`, `cacheS`, `hasKey`, `preset`. Keys and links are never sent. | none |
 | `chatbot.sap` | One Sap field's value as chat would show it (`{sap: "apex", field: "rp.gained"}`). Answers the last value read at once, never waiting on the site, and reads it again in the background when it's old; empty until read once. | `sap`: the Sap's name, `field` (optional): a field, e.g. `rp` or `rp.high` |
 | `chat.modes.get` | Chat modes where an app may set them (Twitch only for now): `places` → `twitch` → `slow` (seconds, 0 off), `followersOnly` (minutes, -1 off), `subsOnly`, `emoteOnly`, `shield`. A place or key that's missing can't be set there. Answers once Twitch does (a connected app only; others get `places` empty). | none |
@@ -700,12 +715,21 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `letterrace.start` | Letter Race | Start a round now, also before you go live. | |
 | `letterrace.next` | Letter Race | Score this round now and start the next. | |
 | `letterrace.stop` | Letter Race | Stop (the card waits). | |
+| `acorns.throw` | Acorn Toss | Throw something at the stream. | `item` (acorn, berry, pinecone, leaves or mud; optional, default acorn), `x`, `y` (0 to 1, optional) |
+| `acorns.clear` | Acorn Toss | Wipe every splat and sticky mess off the stream. | |
+| `acorns.pause` | Acorn Toss | Pause Throws: viewers' throws stop and the screen is cleaned; nothing is taken from anyone meanwhile. Answers `paused`. | |
+| `acorns.resume` | Acorn Toss | Take viewers' throws again. Answers `paused`. | |
+| `acorns.togglePause` | Acorn Toss | Pause viewers' throws, or take them again. Answers `paused`. | |
+| `acorns.get` | Acorn Toss | `{"paused", "onStream", "onScreen"}`: are throws paused, is Acorn Toss on stream, how many throws are on screen. | |
 | `emotes.burst` | Emote wall | Send a shower of one emote across the Emote wall. | `emote` (an https picture link), `count` (optional, default 40) |
 | `emotes.clear` | Emote wall | Take every emote off the Emote wall. | |
 | `firstfive.resetMonth` | First Five | Start this month's First Five scores again (no winner is said). | |
-| `goal.get` | Goal tracker | Every goal's name, count and target. | |
+| `goal.get` | Goal tracker | Every goal's name, count, target and `raiseBy` (Raise Target By; 0: it stays). | |
 | `goal.add` | Goal tracker | Add to a goal (below 0 takes off). | `goal` (1, 2 or 3), `amount` (optional, default 1) |
-| `goal.set` | Goal tracker | Set a goal's count and/or target. | `goal` (1, 2 or 3), `count`, `target` (both optional) |
+| `goal.set` | Goal tracker | Set a goal's count, target and Raise Target By (a met goal's target goes up by this much; 0: it stays). | `goal` (1, 2 or 3), `count`, `target`, `raiseBy` (all optional; at least one) |
+| `battles.get` | Critter Battles | The battle on now (`a`, `b`, `left`, `winner`, or null), how many are `waiting` and how many challenges are `asked`. | |
+| `battles.test` | Critter Battles | A made-up battle now (even off air), to see how it looks. | |
+| `battles.clear` | Critter Battles | End the battle on now and drop the waiting ones and open challenges; nobody wins and nothing is said in chat. Answers `ended` and `dropped`. | |
 | `hang.start` | Hang | Flip a sprig (everywhere it's shown) or one thing sideways or upside down for a while. | `sprig` or `source`, `in`, `how` (`sideways`, `upside_down` or `both`), `seconds` (no seconds: its usual time; 0: until `hang.stop`) (all optional) |
 | `hang.stop` | Hang | Flip it back. | `sprig` or `source`, `in` (optional) |
 | `hang.toggle` | Hang | Flip it until toggled again, or back if it's hanging. | `sprig` or `source`, `in`, `how` (all optional) |

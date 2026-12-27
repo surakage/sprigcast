@@ -4864,14 +4864,9 @@ class MainWindow(QMainWindow):
         # (0.7) one Sound window holds devices, App Split and the loudness meter (#2234): one entry, no list
         one(("mixer", None), tt("Sound"), self.open_sound)
         one(("mic", "teal"), tt("Voices"), self.open_voices)  # (0.8) the voice changer
-        self._plugins_menu = several(("plug", None), tt("Plugins"), tt("Store · Yours"), [
-            (("plug", None), tt("Plugin store…"), self.open_plugin_store),
-            (("plugleaf", None), tt("Your Plugins…"), lambda: self.open_plugins("yours"))])
-        self._plugin_tool_actions: list = []
-        self._plugin_tools_shown = None  # a new list: its plugins' entries are added again when it opens
-        self._plugins_menu.aboutToShow.connect(self._fill_plugin_tools)
-        tools.aboutToShow.connect(self._name_plugins_entry)
-        self._name_plugins_entry()
+        # (user 12-27 "the cards", Petal pc-08) one row that opens the Plugins window: no sub-menu. A plugin's own
+        # entries (register_tool) are buttons on its card there.
+        self._plugins_entry = one(("plug", None), tt("Plugins"), lambda: self.open_plugins("yours"))
 
     # (V1 mockup) each menu's tile: icon and its colour
     MENU_ICONS = {"File": ("folder", "blue"), "Edit": ("edit", "slate"), "Panels": ("shapes", "teal"),
@@ -4930,42 +4925,6 @@ class MainWindow(QMainWindow):
             if action.menu() is not None:
                 keyed(action.menu())
         bar.setVisible(False)
-
-    def _name_plugins_entry(self) -> None:
-        """Tools → Plugins says "Store · Yours" only when your plugins added entries to its list; with none, the
-        list holds only Plugin store, so it says "Store" (Dew, 0.7 test build 3)."""
-        import shiboken6
-
-        menu = getattr(self, "_plugins_menu", None)
-        if menu is None or not shiboken6.isValid(menu):
-            return
-        from sprigcast.app.menu_look import NOTE
-
-        menu.menuAction().setProperty(NOTE, tt("Store · Yours") if list(plugin_hooks.tools()) else tt("Store"))
-
-    def _fill_plugin_tools(self) -> None:
-        """Tools → Plugins: the entries that added plugins bring (register_tool), under Plugin store. Left as they are
-        when the plugins' tools haven't changed, so screen readers keep the items they were told about."""
-        import shiboken6
-
-        from sprigcast.app.menu_refresh import announce
-
-        tools = list(plugin_hooks.tools())
-        alive = [a for a in self._plugin_tool_actions if shiboken6.isValid(a)]
-        if getattr(self, "_plugin_tools_shown", None) == tools and len(alive) == len(self._plugin_tool_actions):
-            return
-        self._plugin_tools_shown = tools
-        # (Dew, 0.7 test build 4: "Internal C++ object (QAction) already deleted" right after three plugins were
-        # added from the Store) an entry Qt has already deleted is skipped, so the new plugins' entries still come
-        for action in alive:
-            self._plugins_menu.removeAction(action)
-            action.deleteLater()
-        self._plugin_tool_actions = []
-        for label, fn in tools:
-            action = self._plugins_menu.addAction(row_icon("plugleaf"), tr(label))
-            action.triggered.connect(lambda _=False, fn=fn: self._run_plugin_tool(fn))
-            self._plugin_tool_actions.append(action)
-        announce(self._plugins_menu)
 
     def _run_plugin_tool(self, fn) -> None:
         try:
@@ -5700,6 +5659,14 @@ class MainWindow(QMainWindow):
         if sleepy:
             idle |= sleepy
             self.source_idle = frozenset(getattr(self, "source_idle", frozenset())) | sleepy
+        # (Dew, 0.7 build 5 PC: Acorn Toss's "A Viewer Throws" preview showed nothing in 30 stills) a leaf that is
+        # awake but couldn't play the preview itself shows the preview's picture for its few seconds too, not only
+        # an asleep one
+        trying = {sid for sid, (_moment, until) in self.__dict__.get("_previewing", {}).items()
+                  if time.monotonic() < until} & drawn
+        if trying - idle:
+            idle |= trying
+            self.source_idle = frozenset(getattr(self, "source_idle", frozenset())) | trying
         # (user 2026-12-17) Video Requests' player is a web page that draws nothing until a request plays: while its
         # Now Playing card is idle, its own box shows the green template (Dew: the sprig's outline was all you saw)
         players = _idle_players(self.collection, idle) & drawn
@@ -5809,8 +5776,12 @@ class MainWindow(QMainWindow):
         from sprigcast.app.settings_dialog import _store_plugin
         from sprigcast.app.source_preview import SampleGrab, has_sample, wants_preview
 
-        if _store_plugin(cls):  # (user 2026-12-22) on the canvas itself: right-click > Preview, and CanvasDraft
-            return None
+        if _store_plugin(cls):  # (user 2026-12-22) on the canvas itself too: right-click > Preview, and CanvasDraft
+            # (user 12-27 "preview on the right ... make sure the preview actually works") and in the pop-up's own
+            # Preview column: its sample, painted only when a choice changes, nothing started
+            from sprigcast.app import plugin_steps
+
+            return SampleGrab(cls) if has_sample(cls) and plugin_steps.wanted(cls) else None
         if has_sample(cls):
             return SampleGrab(cls)
         return self._draft_grab(kind) if wants_preview(cls) else None
@@ -6428,21 +6399,18 @@ class MainWindow(QMainWindow):
                                     "which shapes show it."))
 
     def _refresh_build_bar(self) -> None:
-        """Above the canvas: the bloom you're editing and whether it's on air; Inside's heading names it too."""
+        """Above the canvas: the bloom you're editing and whether it's on air."""
         active = self.collection.active_scenes.get(self.build_canvas)
         selected = self._scene()
         self._name_inside(selected is not None and selected.kind == "show")
         if selected is None:
             self.build_bar.show_place("", f"Pick {a(SHOW)} or {a(PART)} on the left")
-            self.build_stage.inside_note.setText("")
         elif selected.kind == "part":
             main = self.collection.main_part(selected)
             uses = len(self.collection.part_uses(main.id))
             self.build_bar.show_place(main.name, f"{PART}  ·  in {uses} {SHOW if uses == 1 else SHOWS}", sprig=True)
-            self.build_stage.inside_note.setText(tr("in {name}", name=main.name))
         else:
             self.build_bar.show_place(selected.name, tr("on air") if selected.id == active else tr("not on air"))
-            self.build_stage.inside_note.setText(tr("in {name}", name=selected.name))
 
     def _quick_switch(self) -> None:
         """(user 2026-12-16) Ctrl+B in Build: from a sprig back to the bloom you came from, and from that bloom to
@@ -7169,6 +7137,7 @@ class MainWindow(QMainWindow):
         item = self._item()
         if item is not None:
             self.prop_status.setText(self._status_text(item.source))
+            self.prop_status.setVisible(bool(self.prop_status.text()))
 
     # Also in the other shape (V1 mockup 10) ------------------------------------------------
 
@@ -7188,12 +7157,25 @@ class MainWindow(QMainWindow):
             twin = next((s for s in self.collection.linked_with(scene.id) if s.canvas == other), None)
         return other, twin
 
+    def _same_leaf(self, a: str, b: str) -> bool:
+        """The same leaf in both shapes: one source, or two sprig leaves that place the same sprig (Dew, 0.7 build 5:
+        a new Plugin Sprig put its own sprig leaf on the vertical bloom, the inspector still said Only Here, and
+        Also in Vertical added a second one)."""
+        if a == b:
+            return True
+        one, two = self.collection.source(a), self.collection.source(b)
+        if one is None or two is None or one.kind != PART_KIND or two.kind != PART_KIND:
+            return False
+        part_a, part_b = self.collection.part_of(one), self.collection.part_of(two)
+        return (part_a is not None and part_b is not None
+                and self.collection.main_part(part_a).id == self.collection.main_part(part_b).id)
+
     def _show_also(self, item) -> None:
         other, twin = self._also_twin()
         self.prop_also.setVisible(other is not None)
         if other is None:
             return
-        there = twin is not None and any(i.source == item.source for i in twin.items)
+        there = twin is not None and any(self._same_leaf(i.source, item.source) for i in twin.items)
         name = other.capitalize()
         words = tr("Also in {shape}", shape=name) if there else tr("Only Here")
         # (Petal) the 12 px every drop-down has: with its menu in the window, Qt drops this button's own left
@@ -7211,7 +7193,7 @@ class MainWindow(QMainWindow):
         other, twin = self._also_twin()
         if item is None or other is None:
             return
-        there = twin is not None and any(i.source == item.source for i in twin.items)
+        there = twin is not None and any(self._same_leaf(i.source, item.source) for i in twin.items)
         here = menu.addAction(tt("Only Here"))
         here.setCheckable(True)
         here.setChecked(not there)
@@ -7230,7 +7212,7 @@ class MainWindow(QMainWindow):
         other, twin = self._also_twin()
         if item is None or scene is None or twin is None:
             return
-        there = next((i for i in twin.items if i.source == item.source), None)
+        there = next((i for i in twin.items if self._same_leaf(i.source, item.source)), None)
         if on and there is None:
             here_canvas = self.collection.canvas(scene.canvas)
             there_canvas = self.collection.canvas(twin.canvas)
@@ -7256,7 +7238,9 @@ class MainWindow(QMainWindow):
         status = self.source_statuses.get(source_id, "")
         self.prop_status.setToolTip(tr(status))
         config = self.collection.source(source_id)
-        return status_summary(status, self.source_sizes.get(source_id), config.kind if config else "")
+        text = status_summary(status, self.source_sizes.get(source_id), config.kind if config else "")
+        # (user 12-27 "redundant information", Petal) a bare "1920×1080" only repeats W and H just below
+        return "" if re.fullmatch(r"\d+×\d+", text) else text
 
     def _refresh_properties(self) -> None:
         self._refresh_properties_now()
@@ -7282,7 +7266,7 @@ class MainWindow(QMainWindow):
         # Nothing picked: no Filters button and no empty status line. A greyed Filters floated above the sloth
         # with a gap over it (user's Mac, 2026-12-02); it shows again with the leaf's name.
         self.prop_filters.setVisible(enabled)
-        self.prop_status.setVisible(enabled)
+        self.prop_status.setVisible(enabled and bool(self.prop_status.text()))
         for holder in self.prop_sections:
             holder.setVisible(enabled)
         self.prop_empty.setVisible(not enabled and not self.learned)  # after a few sessions: just a quiet column
@@ -7540,6 +7524,7 @@ class MainWindow(QMainWindow):
             music=bool(st.get("music_mode", False)),
             leaf_files=self._leaf_files(config),
             split=self._split_channel(config),
+            kind=config.kind,
         )
 
     def _leaf_files(self, config) -> tuple:
@@ -9620,7 +9605,12 @@ class MainWindow(QMainWindow):
         elif kind in ("window_capture", "game_capture") and (settings.get("title") or settings.get("process")):
             config.name = window_name(str(settings.get("title", "")), str(settings.get("process", "")))
         elif kind == "camera" and settings.get("name"):
-            config.name = short_name(str(settings["name"]), "Camera")
+            # (Dew, 0.7 build 5 PC) a Capture Card whose device name is all brand and model ("Elgato HD60 X")
+            # was named Camera, and so was its sound: it keeps the name of what it is
+            from sprigcast.sources.camera import is_capture_card
+
+            card = settings.get("only") == "card" or is_capture_card(str(settings["name"]))
+            config.name = short_name(str(settings["name"]), "Capture Card" if card else "Camera")
         elif kind in ("image", "media") and settings.get("path"):
             config.name = short_name(Path(str(settings["path"])).stem.replace("_", " "), label)
         elif kind == "browser" and not settings.get("phone"):  # a Phone Camera keeps its name
@@ -10991,22 +10981,44 @@ class MainWindow(QMainWindow):
                                tr("Remove {count} Leaves", count=len(names)), question) \
                     != QMessageBox.StandardButton.Yes:
                 return
+            had = self._capture_sounds()
             for i in picked:
                 removed = scene.items.pop(i)
                 self.collection.remove_source_if_unused(removed.source)
             self.source_list.clearSelection()
             self._changed()
             self._refresh_sources()
+            self._sounds_gone_with(had)
             return
         if ask:
-            name = self.collection.source(scene.items[index].source).name
-            if msgbox.question(self, tt("Remove Leaf"), tr("Remove {value}?", value=repr(name))) \
-                    != QMessageBox.StandardButton.Yes:
+            source_id = scene.items[index].source
+            name = self.collection.source(source_id).name
+            question = tr("Remove {value}?", value=repr(name))
+            # (Dew, 0.7 build 5 PC) its copy on the other canvas stays (each canvas has its own layout, user
+            # 2026-12-16): the question says so, so nothing left behind is a surprise
+            elsewhere = sorted({canvas_tab_text(self.collection.canvas(s.canvas)) for s in self.collection.scenes
+                                if s is not scene and s.canvas != scene.canvas
+                                and any(i.source == source_id for i in s.items)})
+            if elsewhere:
+                question += "\n\n" + tr("It stays on {canvas}: remove it there too to take it away.",
+                                          canvas=" and ".join(elsewhere))
+            if msgbox.question(self, tt("Remove Leaf"), question) != QMessageBox.StandardButton.Yes:
                 return
+        had = self._capture_sounds()
         removed = scene.items.pop(index)
         self.collection.remove_source_if_unused(removed.source)
         self._changed()
         self._refresh_sources()
+        self._sounds_gone_with(had)
+
+    def _capture_sounds(self) -> set[str]:
+        return {s.id for s in self.collection.sources if (s.settings or {}).get("capture_of")}
+
+    def _sounds_gone_with(self, had: set[str]) -> None:
+        """(Dew, 0.7 build 5 PC) a removed capture took its own sound out of the garden, but the Sound panel kept
+        its strip ("Camera sound") until something else refreshed it: the sound strips follow at once."""
+        if had - self._capture_sounds():
+            self._refresh_audio()
 
     def _move_item(self, direction: int) -> None:
         """direction +1 moves the item up the list (drawn later, so on top)."""
@@ -11710,11 +11722,11 @@ class MainWindow(QMainWindow):
             log.warning("plugin store: %s waits on the %s plugin, not added on this PC", ", ".join(names), plugin.id)
         titles = ", ".join(plugin.name for plugin, _names in plugins)
         self._saved_note(tr("Add {value} for your leaves to work", value=titles),
-                         detail=tr("Tools → Plugins → Plugin store"), kind="warn", ms=12000)
+                         detail=tr("Tools → Plugins → Store"), kind="warn", ms=12000)
 
     def _plugin_updates(self) -> None:
         """Say which store plugins updated ("Death count updated" + what's new), and put in updates held while
-        live or recording (Tools → Plugins → Plugin store). Waits while on air, checking every few seconds."""
+        live or recording (Tools → Plugins → Store). Waits while on air, checking every few seconds."""
         from sprigcast import plugin_store
 
         if not plugin_store.updated_at_start and not plugin_store.waiting:
@@ -12642,14 +12654,16 @@ class MainWindow(QMainWindow):
         checked = MENU_OPEN_STYLE
         for button, hue in ((self.palette_button, "search"), (self.menu_button, "menu"),
                             (self.settings_button, "settings")):
-            button.setFixedSize(size, size)
+            # (style first: a style sheet's min/max sizes, when it's set again, put back the sizes from before the
+            # old sheet, which undid a fixed size set ahead of it: Screenshot was left 23 px in an 870 px window)
             button.setStyleSheet(theme.hue_disc_style(size, theme.HEADER_HUES[hue])
                                  + (checked if button is self.menu_button else ""))
+            button.setFixedSize(size, size)
         # The canvas's own round buttons (Screenshot, Pop out) beside them keep the same size, so the row reads as
         # one set at every width (they stayed 38 while the header's went to 32: a mixed row).
         for button in (self.screenshot_button, self.pop_canvas_button):
-            button.setFixedSize(size, size)
             button.setStyleSheet(theme.button_style(size // 2, "0", "QToolButton"))
+            button.setFixedSize(size, size)
 
     def _header_key(self) -> tuple:
         """What a header refit is needed for whatever the words say: the window's width, the font, the theme and
@@ -12696,10 +12710,6 @@ class MainWindow(QMainWindow):
         strips = getattr(self, "sound_strips", None)
         if strips is not None and hasattr(strips, "set_brief"):
             strips.set_brief(small)
-        note = getattr(getattr(self, "build_stage", None), "inside_note", None)
-        if note is not None:
-            note.setVisible(not small)
-            self.build_stage.inside_title.setToolTip(note.text() if small else "")
         self._tools_level = -1  # the row over the canvas fits itself again (_fit_tools)
         self._header_fitted = None
         self._fit_tools()
@@ -13621,8 +13631,8 @@ class MainWindow(QMainWindow):
         Sprout step's Add Plugin)."""
         self.open_plugins("store", find)
 
-    def open_plugins(self, page: str = "store", find: str = "") -> None:
-        """Tools › Plugins: the Store, Your Plugins and a page for each added plugin (app/plugins_window.py)."""
+    def open_plugins(self, page: str = "yours", find: str = "") -> None:
+        """Tools › Plugins: Your Plugins as cards, and the Store (app/plugins_window.py)."""
         from sprigcast.app.plugins_window import PluginsWindow, after_closing
 
         card = PluginsWindow(self, page)
@@ -15055,7 +15065,9 @@ class MainWindow(QMainWindow):
                 ok = any(state == ready.HEARD for _s, state in states)
                 quiet = [s.name for s, state in states if state == ready.QUIET] if ok else []
                 if quiet:
-                    ok_tip = f"{ok_tip}; {', '.join(quiet)} heard nothing in the last two minutes"
+                    # (Poppy) each half its own words, so both are translated; the chip's tr() leaves them as they are
+                    ok_tip = tr(ok_tip) + "; " + tr("{names} heard nothing in the last two minutes",
+                                                    names=", ".join(quiet))
             else:
                 sources = [s for s in self.collection.sources if s.kind == kind]
                 ok = any(now - heard.get(s.id, -1e9) < MIC_QUIET_S for s in sources)
@@ -15066,13 +15078,18 @@ class MainWindow(QMainWindow):
                     continue
                 if not ok and all(s.settings.get("muted") for s in sources):
                     # Muted by the streamer on purpose: said as it is, never a bump (user 2026-12-03, "A few bumps"
-                    # on a recording going fine).
-                    checks.append((label, None, "Your mic is muted" if kind == "audio_input" else
-                                   "Desktop sound is muted"))
+                    # on a recording going fine). (Dew, 0.7 build 5 PC) its name says so too, not "Mic Heard"
+                    checks.append(("Mic muted" if kind == "audio_input" else label,
+                                   None, "Your mic is muted" if kind == "audio_input" else "Desktop sound is muted"))
                     continue
                 # A quiet mic only matters on air, and only once it has been quiet a while: half a minute without
                 # talking made a clean recording read "A few bumps" (user 2026-12-03). Desktop sound is fine quiet.
                 on_air = kind == "audio_input" and (self.streaming is not None or self.recording is not None)
+                if kind == "audio_input" and not ok and not on_air:
+                    # (Dew, 0.7 build 5 PC: "Mic Heard" with a dot while nobody had spoken) it says what it is
+                    checks.append(("Mic quiet", None, "Your mic heard nothing in the last two minutes. That's fine"
+                                   " until you go live or record."))
+                    continue
                 checks.append((label, True if ok else False if on_air else None, ok_tip if ok else bad_tip))
         cameras = [s.id for s in self.collection.sources if s.kind == "camera"]
         if cameras:

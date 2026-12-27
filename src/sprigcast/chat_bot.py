@@ -1383,17 +1383,26 @@ def set_shared(**values) -> dict[str, Any]:
     return kept
 
 
+def _then(words: str, after: str) -> str:
+    """`words`, then `after` in the same message. Words that end on a letter or number get a full stop first (Maple
+    2026-12-26: "...see what's on with !schedule Choose a starter critter..." ran two sentences together)."""
+    words, after = str(words or "").strip(), str(after or "").strip()
+    if words and after and words[-1].isalnum():
+        words += "."
+    return f"{words} {after}".strip()
+
+
 def _say_own(kind: str, words: str, place: str, who: tuple[str, ...] = (), about: str = "", line: str = "",
              viewer: str = "", after: str = "") -> None:
     """say(), in the AI's own words when it does this kind there. place: as reply_place() gives it. after: goes in
     the same message as it is, never reworded (a command to type)."""
     if not words or not chat_ai.voice_wants(kind, place.partition("@")[0]):
-        say(f"{words} {after}".strip(), (place,))
+        say(_then(words, after), (place,))
         return
     from sprigcast.core import workers
 
     def job() -> None:
-        _send_now(f"{_in_own_words(words, place, who, about, line, viewer)} {after}".strip(), (place,), True)
+        _send_now(_then(_in_own_words(words, place, who, about, line, viewer), after), (place,), True)
 
     workers.run(job, name="chat-ai")
 

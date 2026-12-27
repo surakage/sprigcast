@@ -58,7 +58,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 78, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 79, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
@@ -305,6 +305,8 @@ def upright(image):
 def video_picture(frame, stream, tall: int) -> np.ndarray:
     """One picture of a video as a player shows it, premultiplied BGRA, `tall` pixels high: its pixels' own shape
     counted in (a 1024 x 576 DVD-style video is wider than its pixels say), and turned as the phone was held."""
+    from sprigcast.core.frames import picture_array
+
     try:
         pixel = float(stream.sample_aspect_ratio or 1) or 1.0
     except (AttributeError, TypeError, ValueError, ZeroDivisionError):
@@ -315,7 +317,7 @@ def video_picture(frame, stream, tall: int) -> np.ndarray:
         w, h = tall, max(2, round(tall * high / wide) // 2 * 2)
     else:
         w, h = max(2, round(tall * wide / high) // 2 * 2), tall
-    rgba = frame.to_ndarray(format="rgba", width=w, height=h)
+    rgba = picture_array(frame, format="rgba", width=w, height=h)
     return premultiplied_bgra(np.ascontiguousarray(np.rot90(rgba, turns)) if turns else rgba)
 
 

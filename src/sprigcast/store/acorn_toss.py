@@ -9,7 +9,7 @@ Each costs Chat Bot points (your "Leaves"), set per item; a viewer waits Each Vi
     Acorn, Berry, Pinecone, Leaf Pile, Mud Ball, Tomato, Egg, Snowball, Cream Pie, Water Balloon, Slime, Banana,
     Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom, Popcorn
                        our own throwables, each with its own splat and sound (on/off and a cost each)
-    Your Pictures      a folder of your own pictures: each one is a throwable named after its file (Your Cost each);
+    My Pictures        a folder of your own pictures: each one is a throwable named after its file (Your Cost each);
                        a small copy of each (96 px) goes to the extension so viewers see what they pick
     Free Throw Every   each viewer gets one free throw this often (off)
     Acorn Storm        once viewers spend Storm Goal points on throws in a stream, every throw is free for Storm
@@ -78,14 +78,14 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 93, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 97, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
                     "Bits turned on for the extension, for throws paid with Bits (optional)",
                     "A webcam, for memes that follow your face (optional)"),
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
-          "new": "New: Barrage, tar that drips down the screen, and modeled messes; throws start for Leaves, specials for Bits"}
+          "new": "New: its own sprig you place on the blooms you want, any size, on horizontal and vertical; Pause Throws"}
 
 KIND = "acorn_toss"
 W, H = 1920, 1080
@@ -106,7 +106,7 @@ SP = tuple(f"sp:{sid}" for sid, *_rest in SPECIALS)  # their ids as things to th
 SP_COST = 1000  # Leaves, if a streamer sells one for Leaves too
 STAMP_PRIZES = (("random", "A Random Special"), *((f"sp:{sid}", name) for sid, name, *_r in SPECIALS))
 MOD_HELP = ("!toss on|off <thing>, !toss price <thing|all> <Leaves>, !toss bits <thing|all> <Bits>, "
-            "!toss free <thing|all>, !toss storm, !toss wipe, !toss clear")
+            "!toss free <thing|all>, !toss storm, !toss wipe, !toss clear, !toss pause, !toss resume")
 SPECIALS_AT_ONCE = 2
 ITEMS = (("acorn", "Acorn", 50, "#8a5a2b"), ("berry", "Berry", 50, "#c0304a"), ("pinecone", "Pinecone", 100, "#6d4a2a"),
          ("leaves", "Leaf Pile", 100, "#d9822b"), ("mud", "Mud Ball", 200, "#5e4128"),
@@ -156,6 +156,7 @@ class Throw:
     seed: int = 0
     side: float = 0.0  # where it comes from along the bottom, -1 to 1 of a third of the width
     heard: set = field(default_factory=set)  # its sounds already played
+    tag: bool = True  # who threw it is shown beside where it landed (not for each of a Barrage's two dozen)
 
 
 _LOCK = threading.Lock()
@@ -344,11 +345,11 @@ def bits_of(settings: dict[str, Any], item: str) -> int:
     return bits if bits in BITS_TIERS else 0
 
 
-def throw(item: str, x: float, y: float, name: str = "", now: float | None = None) -> Throw:
+def throw(item: str, x: float, y: float, name: str = "", now: float | None = None, tag: bool = True) -> Throw:
     now = time.monotonic() if now is None else now
     rnd = random.Random()
     t = Throw(item, min(1.0, max(0.0, x)), min(1.0, max(0.0, y)), now, name, rnd.uniform(-1, 1), rnd.randrange(1 << 30),
-              rnd.uniform(-1, 1))
+              rnd.uniform(-1, 1), tag=tag)
     with _LOCK:
         THROWS.append(t)
     return t
@@ -465,7 +466,7 @@ def special(kind: str, x: float, y: float, name: str = "", note: str = "", now: 
         rnd = random.Random(sp.seed)
         for n in range(acorn_trouble.BARRAGE):
             throw(rnd.choice(things), rnd.uniform(0.06, 0.94), rnd.uniform(0.1, 0.9), name,
-                  now + 0.2 + acorn_trouble.BARRAGE_S * n / acorn_trouble.BARRAGE)
+                  now + 0.2 + acorn_trouble.BARRAGE_S * n / acorn_trouble.BARRAGE, tag=False)
     if _SETTINGS.get("sound", True):  # its sounds made here, before it plays: never on the sound's own thread
         for _at, sound in acorn_specials.CUES.get(kind, ()):
             acorn_specials.sfx(sound)
@@ -488,6 +489,20 @@ def wipe(now: float | None = None) -> int:
                 sp.lasts = max(0.01, now - sp.born) + acorn_trouble.WIPE_S
                 gone += 1
     return gone
+
+
+# (user 2026-12-27 "take the ones that you think would benefit us most", after a look at how another throw overlay was
+# switched off when viewers flooded it) the streamer's stop: while throws are paused nothing new lands and nothing is
+# taken from a viewer (Bits go in their Pouch). Never saved: a new start of SprigCast always takes throws again.
+PAUSE = {"on": False}
+
+
+def pause(on: bool | None = None, now: float | None = None) -> bool:
+    """Pauses throws (and cleans the screen) or takes them again; None switches. True while paused."""
+    PAUSE["on"] = (not PAUSE["on"]) if on is None else bool(on)
+    if PAUSE["on"]:
+        wipe(now)  # the rest of a Barrage goes too; a special already paid for still plays out its few seconds
+    return PAUSE["on"]
 
 
 # Screen trouble the engine does: Earthquake, Upside Down and Blurry Vision put the engine's own Shake, Hang and Blur on
@@ -637,7 +652,8 @@ def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float |
     from sprigcast import viewer_requests
 
     settings = {**AcornTossSource.defaults, **_SETTINGS}
-    on_screen = showing()
+    paused = PAUSE["on"]
+    on_screen = showing() and not paused
     now = time.monotonic() if now is None else now
     choice = next((row for row in menu(settings, now) if row[0] == item), None)
     label = choice[1] if choice else label_of(item)
@@ -656,6 +672,9 @@ def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float |
                 item, label = "acorn", "Acorn"
             acorn_extras.pouch_add(key, item, 1, name)
             log.info("acorn toss: a Bits purchase went in the viewer's Pouch (it couldn't play now)")
+            if paused:
+                return (f"The streamer paused throws for now, so your {label} is saved in your Pouch. "
+                        "Throw it when throws are back: no more Bits needed.")
             if not on_screen:
                 return (f"Acorn Toss isn't on stream right now, so your {label} is saved in your Pouch. "
                         "Throw it when Acorn Toss is back: no more Bits needed.")
@@ -665,6 +684,8 @@ def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float |
         if settings.get("say_chat", False) or settings.get("say_bits", True):
             _say(f"{name} threw {_a(label)} for {bits} Bits!")
         return f"Your {label} is on its way! Thanks for the {bits} Bits."
+    if paused:
+        return "The streamer paused throws for now, so nothing was taken. Try again in a little while."
     if not on_screen:
         return "Acorn Toss isn't on stream right now, so nothing was taken. Try again when it's back."
     if choice is None:
@@ -767,7 +788,9 @@ def extension_view(settings: dict[str, Any], now: float) -> dict[str, Any]:
         out["golden"] = {"goal": goal, "got": min(goal, GOLD["bits"])}
     out["medals"] = bool(s.get("medals", True))
     out["wait"] = int(_n(s, "cooldown", 3, 0, 3600))  # after a throw that cost nothing (a paid one never waits)
-    out["on"] = showing()  # False: the panel says a throw would wait (nothing is taken, Bits go in the Pouch)
+    out["on"] = showing() and not PAUSE["on"]  # False: the panel says a throw would wait (nothing is taken, Bits go in the Pouch)
+    if PAUSE["on"]:
+        out["paused"] = True  # the streamer's own stop, so the panel can say why
     return out
 
 
@@ -1079,11 +1102,23 @@ def _squashed(image):
 PICTURES = _Pictures()
 
 
-def place(t: Throw, now: float, stay: float, size: tuple[int, int] = (W, H)) -> tuple[str, float, float, float, float, float]:
+def spot(t: Throw, size: tuple[int, int] = (W, H), keep: float = 0.0,
+         view: tuple[float, float, float, float] | None = None) -> tuple[float, float]:
+    """Where it lands, in the leaf's own pixels: inside what is in view of it (`view`: left, top, right, bottom; all
+    of it when None) and at least `keep` px in from every edge of that, so a splat aimed at an edge still lands
+    whole. Where the view is too small for that it lands in the middle."""
+    x0, y0, x1, y1 = view or (0.0, 0.0, float(size[0]), float(size[1]))
+    kx, ky = min(keep, (x1 - x0) / 2), min(keep, (y1 - y0) / 2)
+    return (min(max(x0 + t.x * (x1 - x0), x0 + kx), x1 - kx),
+            min(max(y0 + t.y * (y1 - y0), y0 + ky), y1 - ky))
+
+
+def place(t: Throw, now: float, stay: float, size: tuple[int, int] = (W, H), keep: float = 0.0,
+          view: tuple[float, float, float, float] | None = None) -> tuple[str, float, float, float, float, float]:
     """(what's drawn: "item" or "splat" or "", centre x, centre y, scale, turn in degrees, opacity) at this moment."""
     w, h = size
     age = now - t.born
-    tx, ty = t.x * w, t.y * h
+    tx, ty = spot(t, size, keep, view)
     if age < FLY_S:  # it flies in from below the bottom edge, in an arc, spinning
         share = age / FLY_S
         sx, sy = tx + t.side * w / 3, h + 120
@@ -1163,6 +1198,105 @@ def _paint_bar(words: str, share: float, colour: str = ""):
     return image
 
 
+# (user 2026-12-27 "make sure it size properly when resized") the streamer resizes and crops the sprig on Build like any
+# other; once a second boxes() reads what is left in view of each leaf on the blooms on stream, so throws land inside
+# that (whole: KEEP of a splat's width in from every edge) and a name stays readable however small the sprig is made.
+KEEP = 1.0
+TAG_FONT_PX = 26
+TAG_LEAST_PX = 14  # a name's letters on the canvas never get smaller than this (Petal)
+BOXES: dict[str, tuple[float, float, float, float, float]] = {}  # leaf id -> (left, top, right, bottom in its own px, scale)
+
+
+def boxes(col) -> dict[str, tuple[float, float, float, float, float]]:
+    """What is in view of each Acorn Toss leaf on the blooms on stream, and how big its pixels are on the canvas."""
+    ours = {s.id: s for s in col.sources if s.kind == KIND}
+    found: dict[str, tuple[float, float, float, float, float]] = {}
+    if not ours:
+        return found
+    configs = {s.id: s for s in col.sources}
+    scenes = {s.id: s for s in col.scenes}
+    for bloom_id in col.active_scenes.values():
+        bloom = scenes.get(bloom_id)
+        for item in bloom.items if bloom is not None else ():
+            config = configs.get(item.source)
+            part = col.part_of(config) if config is not None and item.visible else None
+            if part is None:
+                continue
+            shape = col.shape_for(part, bloom.canvas)
+            canvas = col.canvas(shape.canvas)
+            left, top, right, bottom = item.crop
+            view = (left, top, canvas.width - right, canvas.height - bottom)  # of the sprig, in the sprig's pixels
+            for leaf in shape.items:
+                if leaf.source not in ours or leaf.source in found or leaf.scale <= 0 or leaf.sy <= 0:
+                    continue
+                lw, lh = (H, W) if ours[leaf.source].settings.get("follows") else (W, H)
+                cl, ct, cr, cb = leaf.crop
+                x0 = max(cl, cl + (view[0] - leaf.x) / leaf.scale)
+                y0 = max(ct, ct + (view[1] - leaf.y) / leaf.sy)
+                x1 = min(lw - cr, cl + (view[2] - leaf.x) / leaf.scale)
+                y1 = min(lh - cb, ct + (view[3] - leaf.y) / leaf.sy)
+                if x1 - x0 < 8 or y1 - y0 < 8:
+                    continue
+                found[leaf.source] = (x0, y0, x1, y1, min(leaf.scale * item.scale, leaf.sy * item.sy))
+    return found
+TAG_S = 4.0  # who threw it shows this long beside where it landed (less when splats stay less)
+_TAGS: dict[str, Any] = {}  # name -> its tag's picture (let go in rest())
+
+
+def name_tag(name: str):
+    """The small dark pill with the thrower's name, painted once per name."""
+    name = " ".join(str(name or "").split())[:25]
+    if not name:
+        return None
+    image = _TAGS.get(name)
+    if image is None:
+        image = _TAGS[name] = _paint_tag(name)
+        if len(_TAGS) > 40:
+            _TAGS.pop(next(iter(_TAGS)))
+    return image
+
+
+def _paint_tag(name: str):
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen
+
+    font = QFont("Nunito")
+    font.setPixelSize(26)
+    font.setWeight(QFont.Weight.Black)
+    w, h = int(QFontMetricsF(font).horizontalAdvance(name) + 0.999) + 44, 46
+    image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    p = QPainter(image)
+    try:
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor("#2b1d12"), 3))
+        p.setBrush(QColor(21, 28, 25, 225))
+        p.drawRoundedRect(QRectF(2, 2, w - 4, h - 4), 21, 21)
+        p.setFont(font)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(QRectF(0, 0, w, h - 2), Qt.AlignmentFlag.AlignCenter, name)
+    finally:
+        p.end()
+    return image
+
+
+def tag_place(t: Throw, now: float, stay: float, side: float, tag_w: float, tag_h: float,
+              size: tuple[int, int] = (W, H), keep: float = 0.0,
+              view: tuple[float, float, float, float] | None = None) -> tuple[float, float, float] | None:
+    """(left, top, opacity) of the thrower's name under a landed splat `side` px across, kept whole inside the view;
+    None before it lands and after its few seconds."""
+    w, h = size
+    age = now - t.born - FLY_S
+    lasts = min(TAG_S, POP_S + stay)
+    if not t.tag or not t.name or not 0 <= age < lasts:
+        return None
+    tx, ty = spot(t, size, keep, view)
+    x0, y0, x1, y1 = view or (0.0, 0.0, float(w), float(h))
+    left = max(x0 + 8, min(tx - tag_w / 2, x1 - tag_w - 8))
+    top = max(y0 + 8, min(ty + side * 0.2, y1 - tag_h - 8))
+    return left, top, max(0.0, min(1.0, age / 0.15, (lasts - age) / 0.5))
+
+
 def alive(t: Throw, now: float, stay: float) -> bool:
     return now - t.born < FLY_S + POP_S + stay + FADE_S
 
@@ -1211,6 +1345,7 @@ def rest() -> None:
     PICTURES.forget()
     _SFX.clear()
     _BAR.clear()
+    _TAGS.clear()
     acorn_specials.rest()
 
 
@@ -1348,7 +1483,7 @@ class AcornTossSource(Source):
                 **{f"vol_{i}": 100 for i, _n, _c, _s in ITEMS},
                 "folder": "", "custom_cost": 100, "cooldown": 3, "free_every": 0, "storm_goal": 0, "storm_s": 60,
                 "say_storm": True, "on_screen": 24, "size_pick": "large", "stay": 8, "mess_stay": 120,
-                "sound": True, "sound_level": 100, "say_chat": False,
+                "sound": True, "sound_level": 100, "say_chat": False, "show_names": True,
                 **{f"bits_{i}": str(BITS_DEFAULT[i]) for i, _n, _c, _s in ITEMS}, "bits_custom": "25", "say_bits": True,
                 "pay_points": True, **{f"pay_{i}": PAY_DEFAULT[i] for i in (*(i for i, _n, _c, _s in ITEMS), "custom")},
                 # (user 2026-12-23 "All of the list") specials, bundles, the Pouch, medals, stamps, Bits goals, mods
@@ -1360,7 +1495,7 @@ class AcornTossSource(Source):
                 "blocked": "", "bundles": True, "bundle_10": 10, "bundle_25": 20,
                 "stamps": True, "stamp_goal": 5, "bits_stamp": "50", "stamp_prize": "random", "say_stamps": True,
                 "medals": True, "say_medals": True, "show_medals": True,
-                "storm_bits_goal": 0, "golden_goal": 0, "say_golden": True, "mods": True, "every_bloom": True, "meme_size": "medium",
+                "storm_bits_goal": 0, "golden_goal": 0, "say_golden": True, "mods": True, "meme_size": "medium",
                 "follow_face": True, "all_group": "everything", "all_pay": "leaves", "all_cost": 100, "all_bits": "25"}
     _PAYS = (*(i for i, _n, _c, _s in ITEMS), "custom", *(f"sp_{sid}" for sid in acorn_specials.IDS))
     choices = {"size_pick": SPLAT_SIZES, **{f"pay_{i}": PAY_WAYS for i in _PAYS},
@@ -1377,10 +1512,10 @@ class AcornTossSource(Source):
               "storm_bits_goal": (0, 1_000_000, 100, ""), "golden_goal": (0, 1_000_000, 100, ""),
               "all_cost": (0, 10_000_000, 10, "")}
     labels = {**{f"on_{i}": n for i, n, _c, _s in ITEMS}, **{f"cost_{i}": f"{n} for Leaves" for i, n, _c, _s in ITEMS},
-              "folder": "Your Pictures (a folder)", "custom_cost": "Each of Yours for Leaves", "cooldown": "Free Throws Wait",
+              "folder": "My Pictures", "custom_cost": "Each of Yours for Leaves", "cooldown": "Free Throws Wait",
               **{f"vol_{i}": f"{n} Volume" for i, n, _c, _s in ITEMS},
-              "on_screen": "Most On Screen", "size_pick": "Size", "stay": "Splats Stay", "mess_stay": "Messes Stay At Most (0: until wiped)", "sound": "Sounds",
-              "say_chat": "Say Each Throw in Chat", "free_every": "Free Throw Every (0: off)",
+              "on_screen": "Most On Screen", "size_pick": "Splat Size", "stay": "Splats Stay", "mess_stay": "Messes Stay At Most (0: until wiped)", "sound": "Sounds",
+              "say_chat": "Say Each Throw in Chat", "show_names": "Show Who Threw It", "free_every": "Free Throw Every (0: off)",
               "storm_goal": "Acorn Storm Goal (0: off)", "storm_s": "Storm Lasts", "say_storm": "Say the Storm in Chat",
               **{f"bits_{i}": f"{n} for Bits" for i, n, _c, _s in ITEMS}, "bits_custom": "Each of Yours for Bits",
               "say_bits": "Thank Bits Throws in Chat", "pay_points": "Viewers Can Pay With Chat Bot Points",
@@ -1396,8 +1531,8 @@ class AcornTossSource(Source):
               "say_stamps": "Say Full Cards in Chat", "medals": "Medals", "say_medals": "Say New Medals in Chat",
               "show_medals": "Show Platinum Medals on Stream", "storm_bits_goal": "Acorn Storm Bits Goal (0: off)",
               "golden_goal": "Golden Acorn Bits Goal (0: off)", "say_golden": "Say the Golden Acorn in Chat",
-              "mods": "Moderators Can Use !toss", "every_bloom": "Show on Every Bloom", "meme_size": "Meme Size (on the streamer's face)",
-              "follow_face": "Memes Follow My Face (webcam)", "all_group": "Set Prices For",
+              "mods": "Moderators Can Use !toss", "meme_size": "Meme Size (on the streamer's face)",
+              "follow_face": "Face Memes Follow My Face (webcam)", "all_group": "Set Prices For",
               "all_pay": "Paid With", "all_cost": "Leaves Each", "all_bits": "Bits Each"}
     _SPECIAL_KEYS, _SCARE_KEYS, _MEME_KEYS, _SHOW_KEYS, _SOUND_KEYS, _TROUBLE_KEYS, _MESS_KEYS = (
         tuple(k for sid in acorn_specials.IDS if acorn_specials.GROUP[sid] == group
@@ -1421,7 +1556,7 @@ class AcornTossSource(Source):
              ("Sound Pranks", _SOUND_KEYS),
              ("Screen Trouble", _TROUBLE_KEYS),
              ("Sticky Messes", (*_MESS_KEYS, "mess_stay")),
-             ("Throwing", ("cooldown", "free_every", "on_screen", "size_pick", "stay", "mess_stay", "say_chat", "every_bloom")),
+             ("Throwing", ("cooldown", "free_every", "on_screen", "size_pick", "stay", "mess_stay", "show_names", "say_chat")),
              ("Paying", _PAYING),
              ("Pouch, Stamps and Medals", _EXTRAS),
              ("Acorn Storm and Golden Acorn", _GOALS),
@@ -1442,14 +1577,17 @@ class AcornTossSource(Source):
                   **{k: ("medals", (True,)) for k in ("say_medals", "show_medals")}}
     # (user 2026-12-23 "follow the new lighter design") five steps, each its own tab; every throwable's switch,
     # Paid With and prices sit together, its price boxes only for the way it's paid, greyed while it's off
-    steps = (("What Viewers Throw", (*(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"pay_{i}", f"cost_{i}", f"bits_{i}", f"vol_{i}")),
+    # (Petal 2026-12-27, the rule for every plugin's pop-up) step 1 is Quick Start: only what gets it running, already
+    # filled in. The throwables ship turned on with prices, so the whole grid waits on step 2.
+    steps = (("Quick Start", ("size_pick",)),
+             ("What Viewers Throw", (*(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"pay_{i}", f"cost_{i}", f"bits_{i}", f"vol_{i}")),
                                      "folder", "pay_custom", "custom_cost", "bits_custom")),
              ("Specials and Pranks", (*(k for sid in acorn_specials.IDS for k in (f"on_sp_{sid}", f"pay_sp_{sid}",
                                                                                          f"cost_sp_{sid}", f"bits_sp_{sid}", f"vol_sp_{sid}")),
                                              "blocked", "meme_size", "follow_face")),
              ("Prices for All", (*_ALL, "pay_points", "say_bits")),
              ("Goals and Extras", ("cooldown", "free_every", *_GOALS, *_EXTRAS)),
-             ("Pick a Look", ("on_screen", "size_pick", "stay", "mess_stay", "say_chat", "sound", "sound_level", "mods", "every_bloom")))
+             ("Pick a Look", ("on_screen", "stay", "mess_stay", "show_names", "say_chat", "sound", "sound_level", "mods")))
     greys_when = {**{f"{k}_{i}": ((f"on_{i}",), lambda v, i=i: not v.get(f"on_{i}", True))
                      for i, _n, _c, _s in ITEMS for k in ("cost", "bits")},
                   **{f"{k}_sp_{sid}": ((f"on_sp_{sid}",), lambda v, sid=sid: not v.get(f"on_sp_{sid}", True))
@@ -1466,14 +1604,17 @@ class AcornTossSource(Source):
                   "custom_cost": "Leaves Each",
                   **{f"vol_{p}": "Volume" for p in (*(i for i, _n, _c, _s in ITEMS), *(f"sp_{sid}" for sid in acorn_specials.IDS))}}
     grid_rest = {"Specials and Pranks": "For All Specials"}  # the bar over what covers every special
-    step_tabs = {"What Viewers Throw": "Throw", "Specials and Pranks": "Specials", "Prices for All": "Prices",
+    step_tabs = {"Quick Start": "Start", "What Viewers Throw": "Throw", "Specials and Pranks": "Specials", "Prices for All": "Prices",
                  "Goals and Extras": "Extras", "Pick a Look": "Look"}
-    hints = {"folder": "PNG, WebP, JPG or GIF, up to 12.", "free_every": "Each viewer gets one free throw this often.",
-             "mods": "!toss free, price and Bits, for one thing or all.",
-             "every_bloom": "A throw shows whatever bloom is live, except blooms that leave the Overlay out. Off: only in blooms that hold Acorn Toss."}
+    hints = {"folder": "A folder of your own pictures: PNG, WebP, JPG or GIF, up to 12.", "free_every": "Each viewer gets one free throw this often.",
+             "mods": "!toss free, price and Bits, for one thing or all; !toss pause and resume.",
+             "show_names": "The viewer's name beside where it landed, for a few seconds."}
     sleeps = True
     own_sprig = (W, H)
-    everywhere = True  # (user 2026-12-26 "an overlay that can be used anytime") on stream whatever bloom is live
+    # (user 2026-12-27 "Sprig only ... the user would manually add it to the scenes they want", "Works for both
+    # horizontal n vertical") it is its own sprig, put on the blooms the streamer wants, moved and resized like any
+    # other; on a vertical canvas a twin of its own (settings: follows) fills that shape, with the same throws.
+    tall_twin = (H, W)
     channel_order = painted.Frame.channel_order
 
     @classmethod
@@ -1527,22 +1668,36 @@ class AcornTossSource(Source):
         self._asked_at = -1e9  # when the engine last asked for a picture: lately = on stream (showing())
         self.status = "waiting for a throw"
         _LEAVES[source_id] = self
-        _SETTINGS.clear()
-        _SETTINGS.update({**self.defaults, **settings})
+        self._settle()
+
+    def _settle(self) -> None:
+        if not self.follows:  # a vertical twin runs by its leader's settings: it never speaks for the plugin
+            _SETTINGS.clear()
+            _SETTINGS.update({**self.defaults, **self.settings})
+
+    @property
+    def follows(self) -> str:
+        """A vertical twin (made with the sprig on a portrait canvas) keeps only {"follows": its leader's id}."""
+        return str(self.settings.get("follows") or "")
+
+    @property
+    def look(self) -> dict[str, Any]:
+        """The settings it draws and sounds by: its own, or a twin's leader's (the plugin's while that isn't made)."""
+        if not self.follows:
+            return self.settings
+        leader = _LEAVES.get(self.follows)
+        return leader.settings if leader is not None else {**self.defaults, **_SETTINGS}
 
     def update(self, settings: dict[str, Any]) -> None:
         super().update(settings)
-        _SETTINGS.clear()
-        _SETTINGS.update({**self.defaults, **settings})
+        self._settle()
 
     @property
     def size(self) -> tuple[int, int]:
-        return W, H
-
+        return (H, W) if self.follows else (W, H)  # on a vertical canvas it fills that shape
 
     def wake(self) -> None:
-        _SETTINGS.clear()
-        _SETTINGS.update({**self.defaults, **self.settings})
+        self._settle()
 
     def sleep(self) -> None:
         self._playing = []
@@ -1552,15 +1707,17 @@ class AcornTossSource(Source):
     def video_frame(self) -> np.ndarray | drawn.Drawn | None:
         now = time.monotonic()
         self._asked_at = now
-        stay = _n(self.settings, "stay", 8, 1, 30)
-        most = int(_n(self.settings, "on_screen", 24, 1, 60))
+        look = self.look
+        W, H = self.size  # a vertical twin draws the same throws for its own shape
+        stay = _n(look, "stay", 8, 1, 30)
+        most = int(_n(look, "on_screen", 24, 1, 60))
         with _LOCK:
             THROWS[:] = [t for t in THROWS if alive(t, now, stay)][-most:]
             shown = [t for t in THROWS if t.born <= now]
             PLAYING[:] = [sp for sp in PLAYING if acorn_specials.alive(sp, now)]
             scenes = [sp for sp in PLAYING if sp.born <= now]
-        if not shown and not scenes and storm_bar(self.settings, now) is None and banner_picture(now) is None:
-            self.status = "waiting for a throw"
+        if not shown and not scenes and storm_bar(look, now) is None and banner_picture(now) is None:
+            self.status = "throws paused" if PAUSE["on"] else "waiting for a throw"
             if self._shown_at and now - self._shown_at > REST_S:
                 self._shown_at, self._playing = 0.0, []
                 rest()
@@ -1572,11 +1729,18 @@ class AcornTossSource(Source):
             return None
         self._last, self._empty_sent, self._shown_at = now, False, now
         self.status = f"{len(shown) + len(scenes)} on screen"
-        size = size_px(self.settings)
-        folder = custom_pictures(self.settings) if any(t.item.startswith("my:") for t in shown) else []
+        size = size_px(look)
+        folder = custom_pictures(look) if any(t.item.startswith("my:") for t in shown) else []
         d = drawn.Drawn(W, H)
+        box = BOXES.get(self.id)  # what the streamer left in view of the sprig, and how small they made it
+        view, shown_at = (box[:4], box[4]) if box else ((0.0, 0.0, float(W), float(H)), 1.0)
+        size = max(40.0, min(size, (view[2] - view[0]) / 2, (view[3] - view[1]) / 2))  # a whole splat fits what's in view
+        keep = size * KEEP
+        grow = min(4.0, max(1.0, TAG_LEAST_PX / (TAG_FONT_PX * max(shown_at, 0.01))))  # names stay readable
+        names = bool(look.get("show_names", True))
+        tags = []
         for t in shown:
-            what, x, y, scale, turn, opacity = place(t, now, stay)
+            what, x, y, scale, turn, opacity = place(t, now, stay, (W, H), keep, view)
             if not what or opacity <= 0:
                 continue
             px = int(size * (2 if what == "splat" else 1))
@@ -1593,25 +1757,38 @@ class AcornTossSource(Source):
             d.opacity(opacity)
             d.image(f"acorn:{what}:{t.item}:{px}:{t.seed % 4}", picture, -w / 2, -h / 2, w, h)
             d.restore()
+            if names and what == "splat" and t.tag and t.name:
+                tags.append((t, px))
+        for t, px in tags:  # who threw it, over every splat so a later one never hides a name
+            tag = name_tag(t.name)
+            tw, th = (tag.width() * grow, tag.height() * grow) if tag is not None else (0, 0)
+            at = tag_place(t, now, stay, px, tw, th, (W, H), keep, view) if tag is not None else None
+            if at is None:
+                continue
+            d.save()
+            d.opacity(at[2])
+            d.image(f"acorn:tag:{t.name}", tag, at[0], at[1], tw, th)
+            d.restore()
         for sp in scenes:  # the specials over the splats
             acorn_specials.draw(d, sp, now, W, H)
-        bar = storm_bar(self.settings, now)
-        top = 24
+        bar = storm_bar(look, now)
+        top, mid = view[1] + 24, (view[0] + view[2]) / 2
         if bar is not None:
-            d.image(f"acorn:bar:{bar[1]}", bar[0], (W - bar[0].width()) / 2, top, bar[0].width(), bar[0].height())
+            d.image(f"acorn:bar:{bar[1]}", bar[0], mid - bar[0].width() / 2, top, bar[0].width(), bar[0].height())
             top += bar[0].height() + 10
         line = banner_picture(now)
         if line is not None:
             d.save()
             d.opacity(min(1.0, (BANNER["until"] - now) / 0.4, (now - BANNER.get("at", now)) / 0.25 + 0.2))
-            d.image(f"acorn:{line[1]}", line[0], (W - line[0].width()) / 2, top, line[0].width(), line[0].height())
+            d.image(f"acorn:{line[1]}", line[0], mid - line[0].width() / 2, top, line[0].width(), line[0].height())
             d.restore()
         return d if drawn.wanted() else d.picture()
 
     # Sound (mixer thread) ------------------------------------------------------------------------------------------
 
     def read_block(self, count: int) -> np.ndarray:
-        if self.settings.get("sound", True):
+        look = self.look
+        if look.get("sound", True):
             now = time.monotonic()
             with _LOCK:
                 throws = list(THROWS)
@@ -1622,7 +1799,7 @@ class AcornTossSource(Source):
                     self._playing.append([sfx("whoosh"), 0, 1.0])
                 if FLY_S <= age < FLY_S + 0.4 and "land" not in t.heard:
                     t.heard.add("land")
-                    volume = _n(self.settings, f"vol_{t.item}", 100, 0, 200) / 100
+                    volume = _n(look, f"vol_{t.item}", 100, 0, 200) / 100
                     self._playing.append([sfx(LAND_SOUND.get(t.item, "splat")), 0, volume])
                     if t.item == "golden":
                         self._playing.append([acorn_specials.sfx("sparkle"), 0, 1.0])
@@ -1630,7 +1807,7 @@ class AcornTossSource(Source):
                 scenes = list(PLAYING)
             for sp in scenes:
                 age = now - sp.born
-                volume = _n(self.settings, f"vol_sp_{sp.kind}", 100, 0, 200) / 100
+                volume = _n(look, f"vol_sp_{sp.kind}", 100, 0, 200) / 100
                 for at, name in acorn_specials.CUES.get(sp.kind, ()):
                     if at <= age < at + 0.5 and (at, name) not in sp.heard:
                         sp.heard.add((at, name))
@@ -1646,7 +1823,7 @@ class AcornTossSource(Source):
             block[:len(part)] += part if volume == 1.0 else part * volume
             playing[1] = at + count
         self._playing = [p for p in self._playing if p[1] < len(p[0])][-8:]
-        level = _n(self.settings, "sound_level", 100, 0, 200) / 100
+        level = _n(look, "sound_level", 100, 0, 200) / 100
         out = np.tanh(block * (1.3 * level)) / np.tanh(1.3)  # loud, and never breaking up when sounds pile on
         return np.clip(out, -1.0, 1.0).astype(np.float32)
 
@@ -1683,6 +1860,10 @@ def mod_command(text: str, settings: dict[str, Any], now: float) -> tuple[dict[s
         return {}, "ACORN STORM! Every throw is free for a little while."
     if what == "wipe":
         return {}, "Acorn Toss: wiped." if wipe(now) else "Acorn Toss: nothing to wipe."
+    if what in ("pause", "resume"):
+        pause(what == "pause", now)
+        return {}, ("Acorn Toss: throws are paused. Nothing is taken from anyone until !toss resume."
+                    if what == "pause" else "Acorn Toss: throws are back on!")
     if what == "clear":
         with _LOCK:
             THROWS.clear()
@@ -1764,6 +1945,13 @@ def _look(api) -> None:
         read_chat(api, time.monotonic())
     except Exception:
         log.debug("acorn toss: chat couldn't be read", exc_info=True)
+    try:
+        if api is not None:  # a short walk over the blooms on stream
+            found = boxes(api.col)
+            BOXES.clear()
+            BOXES.update(found)
+    except Exception:
+        log.debug("acorn toss: the sprig's box couldn't be read", exc_info=True)
     try:
         if api is not None and (_TROUBLE_WAITING or _TROUBLE_ON):
             trouble(api, time.monotonic())
@@ -1851,14 +2039,30 @@ def _clear(api, data):
     return {"wiped": wipe()}
 
 
+def _state(api, data):
+    """For a deck button: are throws paused, is Acorn Toss on stream, how much is on screen."""
+    with _LOCK:
+        n = len(THROWS) + len(PLAYING)
+    return {"paused": PAUSE["on"], "onStream": showing(), "onScreen": n}
+
+
+def _paused(on: bool | None):
+    return lambda api, data: {"paused": pause(on)}
+
+
 WIPE_HOTKEY = "acorns:wipe"
+PAUSE_HOTKEY = "acorns:pause"
 
 
 def _hotkeys(collection):
-    return [(WIPE_HOTKEY, "Acorn Toss: Wipe the Screen")] if any(s.kind == KIND for s in collection.sources) else []
+    if not any(s.kind == KIND for s in collection.sources):
+        return []
+    return [(WIPE_HOTKEY, "Acorn Toss: Wipe the Screen"), (PAUSE_HOTKEY, "Acorn Toss: Pause or Resume Throws")]
 
 
 def _run_hotkey(api, hid):
+    if hid == PAUSE_HOTKEY:
+        return "Acorn Toss: throws are paused." if pause() else "Acorn Toss: throws are back on."
     if hid != WIPE_HOTKEY:
         return None
     n = wipe()
@@ -1868,6 +2072,7 @@ def _run_hotkey(api, hid):
 def _menu(api, source, add):
     if source is not None and source.kind == KIND:
         add("Wipe the Screen", lambda: _run_hotkey(api, WIPE_HOTKEY))
+        add("Resume Throws" if PAUSE["on"] else "Pause Throws", lambda: _run_hotkey(api, PAUSE_HOTKEY))
 
 
 register_hotkeys(_hotkeys, _run_hotkey)
@@ -1878,3 +2083,8 @@ register_action("acorns.throw", "Throw something at the stream with Acorn Toss."
                 {"item": "?acorn, berry, pinecone, leaves, mud (default acorn)", "x": "?0 to 1 across", "y": "?0 to 1 down"},
                 _throw)
 register_action("acorns.clear", "Wipe every splat and sticky mess off the stream.", {}, _clear)
+register_action("acorns.pause", "Pause viewers' throws and clean the screen: nothing is taken from anyone meanwhile.",
+                {}, _paused(True))
+register_action("acorns.resume", "Take viewers' throws again.", {}, _paused(False))
+register_action("acorns.togglePause", "Pause viewers' throws, or take them again.", {}, _paused(None))
+register_action("acorns.get", "Acorn Toss now: {paused, onStream, onScreen}.", {}, _state)

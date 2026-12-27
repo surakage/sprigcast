@@ -196,6 +196,7 @@ server → {"id": "9", "ok": true, "result": {"steps": [{"id": "hide", "ok": tru
 | `bloom.rename` | `bloom.rename` {`bloom`, `name`}, `sprig.rename` {`sprig`, `name`} |
 | `chatbot.unfollows` | `chatbot.unfollows` {`track`, `checkNow`, `forget`}; event `chatbot.unfollows.changed` (group `chat`; read `chatbot.unfollows` again). Twitch only |
 | `chatbot.quotes` | `chatbot.quotes` {`search`, `offset`, `limit`, `add`, `number`, `text`, `game`, `delete`} |
+| `points` | `points.get` {`platform`, `user`}, `points.top` {`period`, `count`}, `points.give` {`platform`, `user`, `amount`}, `points.games` {`game`, `on`}, `points.bigWins` {`count`} |
 | `chatbot.extras` | `chatbot.stats`, `chatbot.try` {`text`, `platform`, `who`, `user`}, `chatbot.raffle` {`draw`} |
 | `chatbot.saps` | `chatbot.saps`, `chatbot.sap` {`sap`, `field`} |
 | `phone.cameras` | `phone.cameras` and `phone.cameraKey`: a paired app sends its phone's camera to a Phone Camera leaf without a second pairing |

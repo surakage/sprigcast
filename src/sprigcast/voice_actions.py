@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 
 KIND = "voice_timed"
 OWN = "voice"
+LINKED = "voices/mic"  # QSettings: the id of the mic the voice changer is linked to ("": every voice mic)
 SECONDS = (3.0, 600.0, 30.0)  # shortest, longest, usual
 VOICES_WAITING = 5
 OFF_AFTER_S = 0.1
@@ -49,13 +50,55 @@ def _commit(api) -> None:
         api.host.commit("filters")
 
 
+def mics(col) -> list:
+    """Every mic of the garden, in its order."""
+    return [s for s in col.sources if s.kind == "audio_input"]
+
+
+def linked_mic() -> str:
+    """The id of the mic the voice changer is linked to (user 2026-12-27: "allow it to link the mic"), or "": every
+    voice mic."""
+    from PySide6.QtCore import QSettings
+
+    return str(QSettings().value(LINKED, "") or "")
+
+
 def mic_targets(col) -> list:
-    """The sounds a voice goes on when no source is named: every sound of type Voice (mics), else every mic."""
+    """The sounds a voice goes on when no source is named: the linked mic, else every sound of type Voice (mics),
+    else every mic."""
     from sprigcast.audio.split import channel_of
 
-    sounds = [s for s in col.sources if s.kind == "audio_input"]
+    sounds = mics(col)
+    linked = linked_mic()
+    one = [s for s in sounds if linked and s.id == linked]  # (a mic that's gone, or another garden's: as unlinked)
     voiced = [s for s in sounds if channel_of(s) == "Voice"]
-    return voiced or sounds
+    return one or voiced or sounds
+
+
+def link_mic(col, source_id: str) -> bool:
+    """The voice changer on this mic only ("": every voice mic). The voice that is on moves with it. True: a mic's
+    filters changed."""
+    from PySide6.QtCore import QSettings
+
+    from sprigcast.core.scene import Filter, new_filter_id
+
+    before = mic_targets(col)
+    kept = next((f for s in before for f in s.filters if f.kind == OWN), None)
+    QSettings().setValue(LINKED, str(source_id or ""))
+    after = mic_targets(col)
+    changed = False
+    for source in mics(col):
+        has = next((f for f in source.filters if f.kind == OWN), None)
+        if source in after and has is None and kept is not None:
+            taken = {f.id for s in col.sources for f in s.filters}
+            source.filters.append(Filter(id=new_filter_id(taken), kind=OWN, name=kept.name,
+                                         settings=dict(kept.settings), enabled=kept.enabled))
+            changed = True
+        elif source not in after and has is not None:
+            source.filters[:] = [f for f in source.filters if f.kind != OWN]
+            changed = True
+    log.info("voices: linked to %s", "one mic" if linked_mic() else "every voice mic")
+    return changed
 
 
 def pick(name: str) -> voices.Voice | None:
@@ -71,6 +114,8 @@ def _put_on(api, entry: dict) -> None:
     from sprigcast.plugin_hooks import find_filter, target_by_id
 
     until = time.time() + entry["seconds"] + OFF_AFTER_S
+    log.info("voices: %s for %.0f s on %d sound%s", entry["voice"].id, entry["seconds"], len(entry["targets"]),
+             "" if len(entry["targets"]) == 1 else "s")
     on = False
     for target_id in entry["targets"]:
         target = target_by_id(api.col, target_id)
