@@ -65,7 +65,7 @@ PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 77, "adds
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
                    "viewers earn Leaves.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays and the command, then The Game in four panels, Wheel and Puzzles, Leaves and Sounds."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has where chat plays, how it's played and the command, then The Game in four panels, Wheel and Puzzles, Leaves and Sounds."}
 
 KIND = "wheel_puzzle"
 CHAT_READERS.add(KIND)
@@ -1212,8 +1212,8 @@ class WheelPuzzleSource(Source):
     # themselves (plugin_steps.plan). The game keeps no scores between games, so it has no Leaderboard step.
     step_tabs = {"Quick Start": "Start", "The Game": "Game", "Wheel and Puzzles": "Wheel", "Leaves": "Leaves",
                  "Sounds": "Sounds", "Pick a Look": "Look"}
-    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "command")),
-             ("The Game", ("mode", "rounds", "auto_spin", "speed_final", "teams", "seats", "seat_by", "join_s",
+    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "mode", "command")),
+             ("The Game", ("rounds", "auto_spin", "speed_final", "teams", "seats", "seat_by", "join_s",
                            "turn_s", "vowel_cost", "tossup_value",
                            "fair_start_s", "call_s", "between_s",
                            "solve_lock", "solve_lock_s", "solve_wait_s", "solve_bonus",
@@ -1224,7 +1224,10 @@ class WheelPuzzleSource(Source):
              ("Sounds", ("sounds", "sound_level", *(f"sound_{n}" for n in wps.NAMES))),
              ("Pick a Look", ("title", "accent_color", "value_color", "text_color", "card_color", "font")))
     # The Game's four panels, each from a row that always shows (the pop-up draws them, tinted bar edge to edge)
-    step_bars = {"mode": "Play", "fair_start_s": "Clocks", "solve_lock": "Solving", "bonus_round": "Bonus Round"}
+    # Sounds is two: the switch and the level, then each sound's own volume, shut until asked for (Petal 12-27)
+    step_bars = {"rounds": "Play", "fair_start_s": "Clocks", "solve_lock": "Solving", "bonus_round": "Bonus Round",
+                 "sounds": "Sounds", f"sound_{wps.NAMES[0]}": "Each Sound"}
+    step_shut = (f"sound_{wps.NAMES[0]}",)  # panels that start folded, by their first row
     cards = (*((title, keys) for title, keys in steps),
              ("Chat", ("say_in_chat", "say_rounds", "start_words", "solved_words", "over_words")))
     sleeps = True

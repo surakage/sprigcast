@@ -320,7 +320,7 @@ def test_its_settings_follow_the_shared_pop_up(plugin):
     cls = mod.WheelPuzzleSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
     assert list(steps) == ["Quick Start", "The Game", "Wheel and Puzzles", "Leaves", "Sounds", "Pick a Look", "More"]
-    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "command"]
+    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "mode", "command"]
     assert steps["More"] == ["say_in_chat", "say_rounds", "start_words", "solved_words", "over_words"]
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and len(set(placed)) == len(placed)
@@ -330,16 +330,21 @@ def test_its_settings_follow_the_shared_pop_up(plugin):
     assert sorted(k for _title, keys in cls.cards for k in keys) == sorted(cls.defaults)  # the old page loses none
 
 
-def test_the_game_step_is_four_panels_and_no_row_has_a_grey_line(plugin):
+def test_the_game_step_is_four_panels_and_each_sound_is_folded_away(plugin):
     """Petal 2026-12-27: a long step is split into panels (the pop-up draws them from step_bars), each starting at a
     row that always shows; no hint lines under rows, so a number says what it counts in its unit."""
     mod, _said, _paid = plugin
     cls = mod.WheelPuzzleSource
     assert not getattr(cls, "hints", None)
     game = list(dict(cls.steps)["The Game"])
-    assert list(cls.step_bars.values()) == ["Play", "Clocks", "Solving", "Bonus Round"] and game[0] == "mode"
-    starts = [game.index(key) for key in cls.step_bars]
-    assert starts == sorted(starts) and not [key for key in cls.step_bars if key in cls.shows_when]
+    in_game = [key for key in cls.step_bars if key in game]
+    assert [cls.step_bars[key] for key in in_game] == ["Play", "Clocks", "Solving", "Bonus Round"] and game[0] == "rounds"
+    starts = [game.index(key) for key in in_game]
+    assert starts == sorted(starts) and not [key for key in in_game if key in cls.shows_when]
+    sounds = list(dict(cls.steps)["Sounds"])  # the switch and the level, then each sound's volume, shut until asked for
+    each = sounds[2]
+    assert sounds[:2] == ["sounds", "sound_level"] and cls.step_bars["sounds"] == "Sounds"
+    assert cls.step_bars[each] == "Each Sound" and cls.step_shut == (each,)
     for key in ("solve_bonus", "tossup_value", "vowel_cost"):
         assert cls.ranges[key][3] == " points"
     for key in ("top1_leaves", "acorn_leaves", "bonus_leaves", "team_leaves"):
