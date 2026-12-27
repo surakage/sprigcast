@@ -14,6 +14,13 @@ from sprigcast.app import step_controls as sc
 STORE = Path(__file__).resolve().parents[1] / "src" / "sprigcast" / "store"
 
 
+@pytest.fixture(scope="module")
+def qapp():
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
 @pytest.fixture
 def pop_up(qapp, monkeypatch):
     from sprigcast.app.settings_dialog import SettingsDialog

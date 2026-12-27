@@ -1226,8 +1226,8 @@ class InstantReplaySource(Source):
     channel_order = "pBGRA"
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        """A replay playing: the REPLAY badge in its corner and how far it has played (the pop-up's Preview), on a
+    def sample_frame(cls, settings: dict[str, Any]) -> np.ndarray:
+        """A replay playing, in the leaf's own channel order: the REPLAY badge in its corner and how far it has played (the pop-up's Preview), on a
         made-up game's picture; nothing is recorded."""
         s = {**cls.defaults, **settings}
         w, h = 1280, 720
@@ -1243,8 +1243,14 @@ class InstantReplaySource(Source):
             x, y = bar_place((w, h), bar.shape[:2], at)
             blend(frame, bar, x, y)
             bar_progress(frame, x, y, bar_track(h), 0.4, _rgba(colours["accent"])[:3])
+        return frame
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
         from PySide6.QtGui import QImage
 
+        frame = cls.sample_frame(settings)
+        h, w = frame.shape[:2]
         # as a picture that knows its own channel order: a plain array was read as R G B, its colours swapped
         return QImage(frame.tobytes(), w, h, w * 4, QImage.Format.Format_ARGB32_Premultiplied).copy()
 
@@ -2160,9 +2166,9 @@ _start_chat_timer()
 
 def _moment(settings, _moment_id, _gone, detail, size):
     """A stand-in replay with its bar, in the leaf's own shape: nothing is recorded or shown from your stream."""
-    made = InstantReplaySource.plain_sample(settings)
     if size is None or size[1] <= size[0]:
-        return made
+        return InstantReplaySource.sample(settings)
+    made = InstantReplaySource.sample_frame(settings)
     w = made.shape[1]
     tall = np.zeros((round(w * size[1] / size[0]), w, 4), dtype=np.uint8)  # Vertical: the replay across the middle
     top = (tall.shape[0] - made.shape[0]) // 2
@@ -2170,5 +2176,4 @@ def _moment(settings, _moment_id, _gone, detail, size):
     return tall
 
 
-InstantReplaySource.plain_sample = InstantReplaySource.sample
 moments.add(InstantReplaySource, (("replay", "Replay Plays"),), _moment)
