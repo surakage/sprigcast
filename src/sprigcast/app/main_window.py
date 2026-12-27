@@ -5776,8 +5776,12 @@ class MainWindow(QMainWindow):
         from sprigcast.app.settings_dialog import _store_plugin
         from sprigcast.app.source_preview import SampleGrab, has_sample, wants_preview
 
-        if _store_plugin(cls):  # (user 2026-12-22) on the canvas itself: right-click > Preview, and CanvasDraft
-            return None
+        if _store_plugin(cls):  # (user 2026-12-22) on the canvas itself too: right-click > Preview, and CanvasDraft
+            # (user 12-27 "preview on the right ... make sure the preview actually works") and in the pop-up's own
+            # Preview column: its sample, painted only when a choice changes, nothing started
+            from sprigcast.app import plugin_steps
+
+            return SampleGrab(cls) if has_sample(cls) and plugin_steps.wanted(cls) else None
         if has_sample(cls):
             return SampleGrab(cls)
         return self._draft_grab(kind) if wants_preview(cls) else None

@@ -170,7 +170,18 @@ def test_an_open_pop_ups_choices_show_on_the_canvas_and_cancel_puts_them_back(wi
 def test_no_preview_card_in_a_plugins_settings(window):
     from sprigcast.core.source import source_class
 
-    assert window._form_grab(source_class("alerts"), "alerts") is None
+    assert window._form_grab(source_class("alerts"), "alerts") is None  # Alerts' one list keeps its own layout
+
+
+def test_a_stepped_plugin_previews_on_the_right(window):
+    """(user 12-27 "preview on the right ... make sure the preview actually works") its sample, nothing started."""
+    from sprigcast.app.source_preview import SampleGrab
+    from sprigcast.core.source import known_kinds, source_class
+
+    kind = next((k for k in known_kinds() if getattr(source_class(k), "__module__", "").endswith("hydration")), None)
+    if kind is None:
+        return
+    assert isinstance(window._form_grab(source_class(kind), kind), SampleGrab)
 
 
 def test_a_plugin_with_one_card_keeps_its_settings():
