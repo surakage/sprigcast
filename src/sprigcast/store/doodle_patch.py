@@ -100,7 +100,7 @@ def price(settings: dict[str, Any], style: str) -> int:
     """What a style costs: points for a Small Corner, Bits for the others (0: that style is off)."""
     s = _all(settings)
     if style == "corner":
-        return int(_n(s, "corner_cost", 2000, 0, 10_000_000))
+        return int(_n(s, "corner_cost", 2000, 0, 20_000))
     value = str(s.get(f"{style}_bits", "0"))
     return int(value) if value in {v for v, _n in BITS_PRICES} else 0
 
@@ -109,7 +109,7 @@ def extension_view(settings: dict[str, Any]) -> dict[str, Any]:
     """For the extension's Draw page (in the snapshot, a few bytes): {"corner": points, "card": Bits, "spotlight":
     Bits, "wait": s}; a style at 0 is off."""
     s = _all(settings)
-    return {**{style: price(s, style) for style in STYLES}, "wait": int(_n(s, "wait_s", 60, 0, 3600))}
+    return {**{style: price(s, style) for style in STYLES}, "wait": int(_n(s, "wait_s", 60, 0, 600))}
 
 
 def saved_item(style: str) -> str:
@@ -204,7 +204,7 @@ def from_viewer(key: str, name: str, style: str, picture: str, bits: int = 0, sa
         return refuse("Drawings can't be sent from this account.")
     now = time.monotonic() if now is None else now
     if style == "corner":
-        left = _n(settings, "wait_s", 60, 0, 3600) - (now - _LAST.get(key, -1e9))
+        left = _n(settings, "wait_s", 60, 0, 600) - (now - _LAST.get(key, -1e9))
         if left > 0:
             return f"You can send another Small Corner in {int(left) + 1} s."
     image = read_drawing(picture)
@@ -485,7 +485,7 @@ class DoodlePatchSource(Source):
     label = "Doodle Patch"
     defaults = {"corner_cost": 2000, "card_bits": "250", "spotlight_bits": "500", "wait_s": 60,
                 "corner": "bottom_right", "say_chat": True, "sound": True, "sound_level": 100}
-    ranges = {"corner_cost": (0, 10_000_000, 50, " points"), "wait_s": (0, 3600, 5, "s"),
+    ranges = {"corner_cost": (0, 20_000, 50, " points"), "wait_s": (0, 600, 5, "s"),  # (a knob that moves)
               "sound_level": (0, 200, 5, "%")}
     zero_words = {"corner_cost": "Off", "wait_s": "No Wait"}  # (0 in the box reads as words, not a grey line)
     choices = {"card_bits": BITS_PRICES, "spotlight_bits": BITS_PRICES, "corner": CORNERS}
