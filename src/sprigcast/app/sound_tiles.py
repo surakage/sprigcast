@@ -30,7 +30,7 @@ PAD = 10
 # a 1 px line between, columns at least COLUMN_LEAST wide and wide enough for the longest name whole
 ROW_H, ROW_H_SMALL, ROW_GAP, COLUMN_LEAST, MOST_COLUMNS = 52, 52, 1, 230, 5  # (Petal: 52 px at least, every size)
 CELL_TOP, CELL_FOOT = 3, 6  # a cell's words from its top; its level bar this far clear of its bottom line
-PILL_H = 26  # "+N More": under the last cells when there's room for it, else in the last cell
+PILL_H, PILL_GAP = 26, 8  # "+N More": under the last cells (8 px above and below) when there's room, else in the last cell
 LINE_NAME_W = 150  # the names' column, so the bars line up (user 12-25 "the sound text are really small": wider)
 CELL_LEFT, CELL_RIGHT = 10, 8  # a cell's inner edges (sound_strips.CELL_LEFT)
 ICON, ICON_BOX = 14, 20  # the type's icon (the mute) and the gear, as Build's
@@ -278,7 +278,7 @@ class SoundTiles(QWidget):
 
     def _pill_below(self) -> bool:
         """Room under the last row of cells for the "+N" pill, so it doesn't take a cell's place."""
-        return self.room_h() - self.rows() * (self.row_h() + ROW_GAP) >= PILL_H + 4
+        return self.room_h() - self.rows() * (self.row_h() + ROW_GAP) >= PILL_H + 2 * PILL_GAP
 
     def _place(self) -> None:
         across = self.across()
@@ -352,7 +352,7 @@ class SoundTiles(QWidget):
             if box.isHidden():
                 box.show()
         if below:  # under the last row, on the cells' left edge
-            self.more.setGeometry(CELL_LEFT, rows * (line + ROW_GAP) + 2, min(110, w - 2 * CELL_LEFT), PILL_H)
+            self.more.setGeometry(CELL_LEFT, rows * (line + ROW_GAP) + PILL_GAP, min(110, w - 2 * CELL_LEFT), PILL_H)
             self.more.show()
         # one long name takes every name down a point, so they all match (then "…", the tooltip has it)
         if self.shown:
