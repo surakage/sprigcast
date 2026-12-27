@@ -111,6 +111,21 @@ void main() {
     ('stream', tab: 2, state: viewerState, then: null),
     ('bag', tab: 3, state: full, then: null),
     ('shop', tab: 3, state: full, then: (tester, h, v) => tapWord(tester, t('Shop'))),
+    (
+      'shop-end',
+      tab: 3,
+      state: full,
+      then: (tester, h, v) async {
+        await tapWord(tester, t('Shop'));
+        // the shop list builds lazily: scroll its own list until the last item is on screen
+        final list = Scrollable.of(tester.element(find.byKey(const Key('sale-jar')))).position;
+        for (var i = 0; i < 6 && list.pixels < list.maxScrollExtent; i++) {
+          list.jumpTo(list.maxScrollExtent);
+          await settle(tester);
+        }
+        expect(find.byKey(const Key('sale-balm')), findsOneWidget);
+      },
+    ),
     ('shop-closed', tab: 3, state: () => viewerState(prices: null), then: (tester, h, v) => tapWord(tester, t('Shop'))),
     (
       'buy',

@@ -37,15 +37,16 @@ class ItemArt extends StatelessWidget {
   final bool faded;
 
   static const _icons = {
-    // healing grows from a drop to a full tonic, moves from a seed to a bloom (Critter Catch 101, 2026-12-27)
+    // healing grows from a drop to a full tonic, moves (leaf green, so gold stays with
+    // honey) from a seed to a bloom (Critter Catch 101, 2026-12-27)
     'dewdrop': (Icons.opacity_rounded, Color(0xFF7FA3E8)),
     'dewberry': (Icons.water_drop_rounded, Color(0xFF5B7FDB)),
     'honeyberry': (Icons.hive_rounded, Color(0xFFD9A320)),
     'sunpetal': (Icons.local_florist_rounded, Color(0xFFE0922F)),
-    'zestseed': (Icons.grain_rounded, Color(0xFFC9B33A)),
-    'zestsprig': (Icons.grass_rounded, Color(0xFFBFA52A)),
-    'zestroot': (Icons.bolt_rounded, Color(0xFFB9A21E)),
-    'zestbloom': (Icons.filter_vintage_rounded, Color(0xFFA88F12)),
+    'zestseed': (Icons.grain_rounded, Color(0xFF7DA83A)),
+    'zestsprig': (Icons.grass_rounded, Color(0xFF6E9E2E)),
+    'zestroot': (Icons.bolt_rounded, Color(0xFF5F8F24)),
+    'zestbloom': (Icons.filter_vintage_rounded, Color(0xFF4F7F1C)),
     'coolmint': (Icons.eco_rounded, Color(0xFF2FA98C)),
     'warmstone': (Icons.local_fire_department_rounded, Color(0xFFD9653B)),
     'drymoss': (Icons.wb_sunny_rounded, Color(0xFF8A9A4B)),
@@ -334,13 +335,14 @@ class _ViewerBagState extends State<ViewerBag> with UsesItems {
             if (i.basket) i,
         ],
       ),
-      (
-        t('Healing'),
-        [
-          for (final i in owned)
-            if (!i.basket) i,
-        ],
-      ),
+      for (final (label, kind) in _kinds)
+        (
+          label,
+          [
+            for (final i in owned)
+              if (i.kind == kind) i,
+          ],
+        ),
       (
         t('Not In Your Bag Yet'),
         [
@@ -385,22 +387,25 @@ class _ViewerBagState extends State<ViewerBag> with UsesItems {
     ),
   );
 
+  /// The items after the Baskets, each kind under its own heading: move refills and remedies don't heal (Petal).
+  static List<(String, String)> get _kinds => [(t('Healing'), 'healing'), (t('Moves'), 'energy'), (t('Cures'), 'cure')];
+
   List<Widget> _shop(ViewerState s) {
     final sold = [
       for (final i in critterGuide.items)
         if (s.prices.containsKey(i.id)) i,
     ];
     return [
-      for (final (label, basket) in [(t('Baskets'), true), (t('Healing'), false)])
-        if (sold.any((i) => i.basket == basket)) ...[
-          if (!basket) SizedBox(height: small(context) ? 8 : 14),
+      for (final (n, (label, kind)) in [(t('Baskets'), 'basket'), ..._kinds].indexed)
+        if (sold.any((i) => i.kind == kind)) ...[
+          if (n > 0) SizedBox(height: small(context) ? 8 : 14),
           Group(
             label: label,
             keep: true,
             child: ListCard(
               children: [
                 for (final i in sold)
-                  if (i.basket == basket) _forSale(s, i),
+                  if (i.kind == kind) _forSale(s, i),
               ],
             ),
           ),
