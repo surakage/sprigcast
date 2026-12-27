@@ -282,7 +282,7 @@ class PluginsWindow(RailWindow):
         if tool is not None:
             settings.clicked.connect(lambda _=False, p=plugin, t=tool: self._tool_settings(p, t))
         elif leaves:
-            settings.clicked.connect(lambda _=False, c=leaves[0]: self._settings(c))
+            settings.clicked.connect(lambda _=False, c=leaves[0], p=plugin: self._settings(c, p))
         elif plugin.adds == "Source" and plugin_kind(plugin.id):
             # (user 12-27 "install, a few clicks, running", Petal) not on screen yet: Settings sets it up and puts
             # it in the bloom you're on, as + Add would, once this window has closed
@@ -394,6 +394,11 @@ class PluginsWindow(RailWindow):
         if card is not None:
             leaves = self.leaves_of(plugin.id) if plugin.adds == "Source" else []
             card.state.setText(self._state_line(plugin, tool, leaves, bool(on)))
+            switch = getattr(card, "switch", None)
+            if switch is not None and switch.isChecked() != bool(on):  # (switched from its pop-up's head)
+                switch.blockSignals(True)
+                switch.setChecked(bool(on))
+                switch.blockSignals(False)
 
     def _state_line(self, plugin, tool, leaves, on) -> str:
         """One quiet line: On or Off, then where it shows (its bloom) or what the plugin says of itself."""
@@ -461,19 +466,43 @@ class PluginsWindow(RailWindow):
             before = dict(tool.load_settings() or {})
         except Exception:  # noqa: BLE001 (its saved settings unreadable: it opens on its defaults)
             before = {}
-        dialog = SettingsDialog(plugin.name, defaults, {**defaults, **before}, self, cls=tool,
-                                collection=getattr(self.window_, "collection", None))
+        from sprigcast.app import plugin_steps
+
+        on = self._is_on(plugin, tool, [])
+        if on is not None:  # (Petal plugins6) the head's On switch and trash, as on its card
+            plugin_steps.FRAME_HOOKS.update(on=on, switch=lambda now: self._switch(plugin, tool, now))
+        plugin_steps.FRAME_HOOKS["remove"] = lambda: self._remove(plugin)
+        try:
+            dialog = SettingsDialog(plugin.name, defaults, {**defaults, **before}, self, cls=tool,
+                                    collection=getattr(self.window_, "collection", None))
+        finally:
+            plugin_steps.FRAME_HOOKS.clear()
         if not modal(dialog):
             return False
+        try:  # (its head's On switch may have saved meanwhile)
+            before = {**before, **dict(tool.load_settings() or {})}
+        except Exception:  # noqa: BLE001
+            pass
         tool.save_settings(dialog.to_save(before))
         self.changed_any = True
         return True
 
-    def _settings(self, config) -> None:
+    def _settings(self, config, plugin=None) -> None:
         edit = getattr(self.window_, "_edit_source_settings", None)
-        if edit is not None:
+        if edit is None:
+            return
+        from sprigcast.app import plugin_steps
+
+        if plugin is not None:  # (Petal plugins6) the pop-up's head has this card's On switch and trash
+            on = self._is_on(plugin, None, self.leaves_of(plugin.id))
+            if on is not None:
+                plugin_steps.FRAME_HOOKS.update(on=on, switch=lambda now, p=plugin: self._switch(p, None, now))
+            plugin_steps.FRAME_HOOKS["remove"] = lambda p=plugin: self._remove(p)
+        try:
             edit(config)
-            self.changed_any = True
+        finally:
+            plugin_steps.FRAME_HOOKS.clear()
+        self.changed_any = True
 
     def _remove(self, plugin) -> None:
         """The trash: asks first (the store asks itself when leaves still use it), then removes it."""

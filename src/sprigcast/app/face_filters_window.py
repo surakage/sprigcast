@@ -1,5 +1,5 @@
 """Critter Faces' gallery (user 2026-12-24: "set it up like a store or similar that show how it looks the name tapping
-enables and disables", "also a preview windows"), opened from the leaf's right-click menu or its settings.
+enables and disables", "also a preview windows"), opened from its page in Tools > Plugins.
 
     ┌ Preview ──────────┐  [All] [Beauty] [Critters] [Face Paint] [Wear] [Holidays] [Fruit]
     │ your camera, live │  Critters
@@ -51,28 +51,17 @@ LEFT_W = 340
 TILE_W, TILE_H, NAME_H = 150, 150, 34  # the least width; a tile's height, and its name's part
 GAP = 10
 LOOK_MS = 200  # the Preview's pace: 5 pictures a second
-SHOWN_FOR_S = 1.0  # the leaf was drawn this lately: it's on air, so what's on air is the Preview
+SHOWN_FOR_S = 1.0  # the camera was drawn this lately: it's on, so its picture is the Preview
 PICTURES: dict[str, QImage] = {}  # filter -> its tile picture, drawn once a run
 BACKGROUNDS = (("black", "Black"), ("green", "Green"), ("blue", "Blue"), ("room", "My Room"))
 
 
 def plugin():
     """The Critter Faces plugin's module (added from the store, so never imported by name), or None."""
-    from sprigcast.core.source import source_class
+    from sprigcast.app.plugins_window import tool_class
 
-    cls = source_class(KIND)
-    return sys.modules.get(cls.__module__) if cls is not None else None
-
-
-def camera_part(face: dict, w: int, h: int) -> tuple[int, int, int, int] | None:
-    """Where the face's camera leaf is on a w x h picture of the canvas (x, y, wide, high), or None."""
-    leaf = face.get("leaf")
-    if not leaf:
-        return None
-    x0, x1 = (max(0.0, min(1.0, f(p[0] for p in leaf))) for f in (min, max))
-    y0, y1 = (max(0.0, min(1.0, f(p[1] for p in leaf))) for f in (min, max))
-    part = round(x0 * w), round(y0 * h), round((x1 - x0) * w), round((y1 - y0) * h)
-    return part if part[2] >= 16 and part[3] >= 16 else None
+    tool = tool_class(KIND)
+    return sys.modules.get(tool.__module__) if tool is not None else None
 
 
 def close_up(face: dict, part: tuple[int, int, int, int], w: int, h: int, shape: float,
@@ -394,24 +383,15 @@ class FaceFiltersWindow(CardDialog):
             PICTURES[key] = QImage()
         self.tiles[key].update()
 
-    # The leaf's settings ---------------------------------------------------------------------------------------
-
-    def leaves(self) -> list:
-        col = getattr(self.host, "collection", None)
-        return [s for s in getattr(col, "sources", []) if s.kind == KIND] if col is not None else []
+    # The tool's settings (the plugin keeps them: Tools > Plugins shows the same ones) ----------------------------
 
     def settings(self) -> dict:
-        found = self.leaves()
-        return {**self.cf.CritterFacesSource.defaults, **(found[0].settings if found else {})}
+        return self.cf.settings()
 
     def change(self, key: str, value: Any) -> None:
-        found = self.leaves()
-        if all(s.settings.get(key) == value for s in found):
+        if self.settings().get(key) == value:
             return
-        for source in found:
-            source.settings[key] = value
-        if found and hasattr(self.host, "_settings_changed"):
-            self.host._settings_changed(found)  # on the stream right away, and saved
+        self.cf.change(key, value)  # saved, and on the camera right away
         self.refresh()
 
     def tap(self, key: str) -> None:
@@ -455,18 +435,15 @@ class FaceFiltersWindow(CardDialog):
         now = time.monotonic()
         with self.cf._LOCK:
             pick = dict(self.cf.PICK) if self.cf.PICK and now < self.cf.PICK["until"] else {}
-        if self.engine is not None and hasattr(self.engine, "grab_source") and now - self.cf.SEEN["at"] < SHOWN_FOR_S:
-            from sprigcast.core import faces
-
-            faces.want(1.0, now)  # where the camera is, also with nothing on
-            face = next((f for f in faces.latest(now=now) if f.get("leaf")), None)
-            if face is not None and not self._waiting:
-                self._grab(face)
+        camera, face = self.cf.camera_shown()
+        if camera and self.engine is not None and hasattr(self.engine, "grab_source") \
+                and now - self.cf.SEEN["at"] < SHOWN_FOR_S and not self._waiting:
+            self._grab(camera, face)
         live = now - self._live_at < 1.5
         if not live:
             self._show_example()
         words = tr("Your camera, as viewers see it") if live else \
-            tr("An example. Your camera shows here once it sees your face in a bloom with Critter Faces.")
+            tr("An example. Your camera shows here while it is on.")
         if pick:
             words = tr("{name}'s pick is on: {filter}. Yours comes back in {n} s.", name=pick.get("by") or tr("A viewer"),
                        filter=tt(self.cf.NAMES.get(pick["name"], "")), n=max(1, round(pick["until"] - now)))
@@ -475,31 +452,31 @@ class FaceFiltersWindow(CardDialog):
         if not self.off.isEnabled() and pick:
             self.off.setEnabled(True)
 
-    def _grab(self, face: dict) -> None:
+    def _grab(self, camera: str, face: dict | None) -> None:
+        """The camera's own picture with the filter on it (the engine draws both together), cut close round the face."""
         got = self.got
-        whole = self.settings().get("filter") in self.cf.FRUIT or bool(self.cf.PICK)
+        whole = face is None or self.settings().get("filter") in self.cf.FRUIT or bool(self.cf.PICK)
         gaps = 8.0 if self.settings().get("filter") else 5.0  # a beauty look alone: closer still
         shape = self.preview.width() / max(1, self.preview.height())
 
-        def back(picture) -> None:  # the engine's thread: only the camera's part is copied
+        def back(picture) -> None:  # the engine's thread: only the face's part is copied
             image = None
             if picture is not None and getattr(picture, "ndim", 0) == 3 and picture.shape[0] and picture.shape[1]:
-                part = camera_part(face, picture.shape[1], picture.shape[0])
-                if part is not None:
-                    if not whole:
-                        part = self._steady(close_up(face, part, picture.shape[1], picture.shape[0], shape, gaps))
-                    x, y, w, h = part
-                    cut = picture[y:y + h, x:x + w, :4].copy()
-                    image = QImage(cut.tobytes(), cut.shape[1], cut.shape[0], cut.shape[1] * 4,
-                                   QImage.Format.Format_RGBX8888).copy()
+                part = (0, 0, picture.shape[1], picture.shape[0])  # (a face's points are parts of the camera's picture)
+                if not whole:
+                    part = self._steady(close_up(face, part, picture.shape[1], picture.shape[0], shape, gaps))
+                x, y, w, h = part
+                cut = picture[y:y + h, x:x + w, :4].copy()
+                image = QImage(cut.tobytes(), cut.shape[1], cut.shape[0], cut.shape[1] * 4,
+                               QImage.Format.Format_RGBX8888).copy()
             got.picture.emit(image)
 
         self._waiting = True
         try:
-            self.engine.grab_source(None, back, limit=1280)
+            self.engine.grab_source(camera, back, limit=1280)
         except Exception:  # noqa: BLE001 (a preview never gets in the way)
             self._waiting = False
-            log.debug("filter gallery: no picture of what's on air", exc_info=True)
+            log.debug("filter gallery: no picture of the camera", exc_info=True)
 
     def _steady(self, cut: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
         """The last close-up while the face is still well inside it, so the Preview doesn't follow every nod."""
@@ -524,7 +501,7 @@ class FaceFiltersWindow(CardDialog):
             return
         self._example = key
         try:
-            image = self.cf.CritterFacesSource.sample(s, 0.5)
+            image = self.cf.CritterFaces.sample(s, 0.5)
             k = image.width() / self.cf.W
             self.preview.show_image(image.copy(*(round(v * k) for v in (330, 80, 1260, 880))))  # the stand-in, close
         except Exception:  # noqa: BLE001
