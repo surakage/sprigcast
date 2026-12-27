@@ -59,7 +59,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 107, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 108, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
@@ -1355,6 +1355,8 @@ FPS = 30  # new pictures a second while something moves on the pond (Light plug-
 FADE_S = 0.4  # a catch card fades out over its last moments
 ROW_S, ROWS_SMALL = 2.0, 8  # the small card: seconds on each fish of a book or board, and the most it shows
 IDLE_LINE_S, JUMP_EVERY_S, JUMP_S = 8.0, 24.0, 1.5  # a quiet pond: its sign's lines, and a fish that jumps
+SOUND_TOP = 0.67  # at 100% a catch peaks near -4.5 dB, as Word Bloom's sounds do, and a jumping fish near -8 dB:
+# a pond just added played at -1 dB before the streamer had set anything (a tester's report)
 SOUND_REST_S = 120.0  # this long with nothing heard, and the sounds made are let go
 HIDE_AFTER_S = 8.0  # Hide When Nobody Fishes: the card goes this long after the last cast
 
@@ -3830,7 +3832,7 @@ class PondCastSource(Source):
         self._playing = [p for p in self._playing if p[1] < len(p[0])][-8:]
         level = max(0, min(200, int(settings.get("sound_level", 100) or 0))) / 100
         out = np.tanh(block * (1.2 * level)) / np.tanh(1.2)  # never breaking up when sounds pile on
-        return np.clip(out, -1.0, 1.0).astype(np.float32)
+        return np.clip(out * SOUND_TOP, -1.0, 1.0).astype(np.float32)
 
     def video_frame(self) -> np.ndarray | None:
         settings = {**self.defaults, **self.settings}
