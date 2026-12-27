@@ -647,7 +647,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     column.setSpacing(14)
     dialog.step_cards = {}
     tab_names = dict(getattr(cls, "step_tabs", None) or {})  # (user 2026-12-23 "Tabs for long pages only")
-    if not tab_names and sum(1 for title, _m in steps if title != MORE_TITLE) >= 2:
+    numbered = sum(1 for title, _m in steps if title != MORE_TITLE)
+    if not tab_names and (numbered >= 2 or numbered and any(t == MORE_TITLE for t, _m in steps)):
+        # (Thyme 12-27) one Quick Start and More: More is its own page too, never a Show bar under Quick Start
         # (user 2026-12-25 "when it is numbered only show that section ... use the numbers as tabs so that the
         # plugin settings is not long") every numbered pop-up: the Steps list picks the one step shown
         tab_names = {title: title for title, _m in steps if title != MORE_TITLE}
@@ -784,7 +786,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     if not getattr(dialog, "_flat", False):  # (user 12-27 "squeezed together") flat: rows keep their height,
         _short_screen_rows(dialog, page)      # the middle scrolls on its own instead
     page_width = TAB_RIGHT + TAB_LEFT - side
-    wide = _go_wide(dialog, room, steps_w + right_w, built)
+    # (Petal spec, user 12-27) flat: one column of even rows, the middle scrolls (two columns made Text to Speech
+    # open 1,389 px wide)
+    wide = 0 if getattr(dialog, "_flat", False) else _go_wide(dialog, room, steps_w + right_w, built)
     if wide:
         page_width = wide
     # (Petal 12-27) a tall step is never split into "Part 2" steps on a short screen: the middle scrolls, so the
@@ -993,7 +997,19 @@ def paint_panel_card(frame) -> None:
         p.fillRect(QRectF(rect.left(), rect.top(), rect.width(), bar), QColor(theme.PANE_TITLE))
         p.fillRect(QRectF(rect.left(), bar, rect.width(), 1), QColor(theme.PANE_LINE))
         p.restore()
+    # (user 12-27 "visual separation ... not blending together n evenly spaced") a hairline between the panel's
+    # rows, inside its 14 px sides; none under the last
+    rows = []
+    for row in getattr(frame, "panel_rows", ()):
+        try:
+            if row.isVisibleTo(frame) and row.height() > 0:
+                rows.append((row.mapTo(frame, row.rect().bottomLeft()).y(), row))
+        except RuntimeError:
+            continue
+    rows.sort(key=lambda r: r[0])
     p.setPen(QPen(QColor(theme.PANE_LINE), 1))
+    for y, _row in rows[:-1]:
+        p.drawLine(14, y + 1, frame.width() - 14, y + 1)
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(path)
     p.end()
@@ -1047,13 +1063,31 @@ def _panel_cards(dialog) -> None:
     cards = list(dialog.step_cards.values())
     for held in [h for panels in (getattr(dialog, "step_panels", None) or {}).values() for h in panels]:
         cards.append(getattr(held, "panel", None))
+    linked = getattr(dialog, "linked_panel", None)
+    if linked is not None:  # (Thyme) Linked To is a card like the rest
+        cards.append(linked[0])
     for held, _frame in getattr(dialog, "event_more_panels", None) or []:
         cards.extend(held.findChildren(QFrame, SECTION_NAME))
     for frame in cards:
         if frame is not None and frame.objectName() == SECTION_NAME:
             panel_card(frame)
-    for row in page.findChildren(QFrame, "setRow"):  # (Petal spec) rows split by space only, no lines
+    for row in page.findChildren(QFrame, "setRow"):  # the panel paints the lines between its rows (one each)
         row.setStyleSheet(row.styleSheet() + " QFrame#setRow { border: none; background: transparent; }")
+    panel_rows(page)
+
+
+def panel_rows(root: QWidget) -> None:
+    """Each panel card's own rows (not a row inside a row), for the hairlines it paints between them."""
+    from PySide6.QtWidgets import QFrame
+
+    for row in root.findChildren(QFrame, "setRow"):
+        up = row.parentWidget()
+        while up is not None and not up.property("panelCard") and up.objectName() != "setRow":
+            up = up.parentWidget()
+        if up is not None and up.property("panelCard"):
+            rows = up.__dict__.setdefault("panel_rows", [])
+            if row not in rows:
+                rows.append(row)
 
 
 MID_CHROME = 196  # the pop-up around its middle pane: the head, the foot, the card's edges (only the middle scrolls)
@@ -1114,8 +1148,10 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget) -> None:
     mid = _MidScroll(page, cap)
     mid.setMinimumWidth(least)
     # (Petal spec) the middle is a darker well under its panel cards
-    mid.setStyleSheet(f"QScrollArea {{ background: {theme.BG}; border: none; }}")
-    mid.viewport().setStyleSheet(f"background: {theme.BG};")
+    mid.setObjectName("midWell")  # (by name: a bare "background" reached every box inside, Thyme's dark block)
+    mid.viewport().setObjectName("midWellView")
+    mid.setStyleSheet(f"#midWell {{ background: {theme.BG}; border: none; }}")
+    mid.viewport().setStyleSheet(f"#midWellView {{ background: {theme.BG}; }}")
     row.insertWidget(at, mid, 1)
     dialog.mid_scroll = mid
     _even_rows(page)
@@ -1135,6 +1171,9 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget) -> None:
         dialog.left_scroll = side
 
 
+EVEN_ROW_H = 56  # (user 12-27 "space a little more") every one-line row
+
+
 def _even_rows(page: QWidget) -> None:
     """(Petal 12-27) every one-line row of the page one height (a slider row was 46, a switch row 40), so a long
     page reads in an even rhythm. A row that wraps or stacks keeps the height it needs."""
@@ -1142,9 +1181,9 @@ def _even_rows(page: QWidget) -> None:
     plain = [r for r in rows if r.sizeHint().height() <= settings_parts.ROW_H + 8]
     if not plain:
         return
-    tall = max(r.sizeHint().height() for r in plain)
-    for r in plain:
-        r.setMinimumHeight(tall)
+    tall = max(EVEN_ROW_H, max(r.sizeHint().height() for r in plain))
+    for r in plain:  # (Petal 12-27) exactly one height, the control centred
+        r.setFixedHeight(tall)
 
 
 def _even_units(page: QWidget) -> None:
@@ -1160,16 +1199,27 @@ def _even_units(page: QWidget) -> None:
         last = line.itemAt(line.count() - 1).widget()
         if isinstance(last, QLabel):
             units.append(last)
-    shown = [u for u in units if u.text().strip()]
-    if not shown:
-        return
-    for u in shown:
-        u.ensurePolished()
-    widest = max(u.fontMetrics().horizontalAdvance(u.text()) for u in shown) + 4
-    for u in units:
-        u.setFixedWidth(widest)
-        if not u.text().strip():
-            u.show()  # an empty one keeps its room, so its box stays in line
+    groups: dict[int, list] = {}  # (user 12-27 "aligned properly") per card: "leaves" on another step doesn't
+    for u in units:  # push this card's boxes in from the switches' and picks' right edge
+        up = u.parentWidget()
+        while up is not None and not up.property("panelCard"):
+            up = up.parentWidget()
+        groups.setdefault(id(up), []).append(u)
+    for units in groups.values():
+        shown = [u for u in units if u.text().strip()]
+        if not shown:
+            for u in units:  # no unit in this card: its boxes end on the right edge
+                u.setFixedWidth(0)
+                u.parentWidget().layout().setSpacing(12)
+            continue
+        for u in shown:
+            u.ensurePolished()
+        widest = max(u.fontMetrics().horizontalAdvance(u.text()) for u in shown) + 4
+        for u in units:
+            u.setFixedWidth(widest)
+            u.setProperty("snug", True)  # (fit_texts leaves it: one width for the card's column)
+            if not u.text().strip():
+                u.show()  # an empty one keeps its room, so its box stays in line
 
 
 FOLD_BELOW = 1100  # (Petal plugins6) a screen narrower than this folds the Preview column under the Steps list
@@ -1234,20 +1284,6 @@ def frame_head(dialog, icon: str) -> None:
     mark.setStyleSheet("background: transparent;")
     line.insertWidget(0, mark)
     hooks = dict(FRAME_HOOKS)
-    if "switch" in hooks:
-        from sprigcast.app.live_stage import Switch
-
-        words = QLabel(tt("On||state"))
-        words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
-        line.addWidget(words)
-        switch = Switch()
-        switch.setChecked(bool(hooks.get("on")))
-        switch.setCursor(Qt.CursorShape.PointingHandCursor)
-        switch.setAccessibleName(tt("On||state"))
-        switch.setToolTip(tr("Shows on stream"))
-        switch.toggled.connect(hooks["switch"])
-        line.addWidget(switch)
-        dialog.frame_switch = switch
     if "remove" in hooks:
         from PySide6.QtCore import QTimer
 
@@ -1267,15 +1303,21 @@ def frame_head(dialog, icon: str) -> None:
         trash.clicked.connect(lambda _=False: (dialog.reject(), QTimer.singleShot(0, remove)))
         line.addWidget(trash)
         dialog.frame_trash = trash
-    close = QPushButton()
-    close.setToolTip(tt("Close"))
-    close.setAccessibleName(tt("Close"))
-    close.setCursor(Qt.CursorShape.PointingHandCursor)
-    theme.make_cross(close, 26, red=True)
-    close.setAutoDefault(False)  # never Enter's button (Enter in a box keeps the settings with Done)
-    close.clicked.connect(dialog.reject)
-    line.addWidget(close)
-    dialog.frame_close = close
+    # (user 12-27) the On switch at the far right, where the × was (Cancel in the foot closes now)
+    if "switch" in hooks:
+        from sprigcast.app.live_stage import Switch
+
+        words = QLabel(tt("On||state"))
+        words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
+        line.addWidget(words)
+        switch = Switch()
+        switch.setChecked(bool(hooks.get("on")))
+        switch.setCursor(Qt.CursorShape.PointingHandCursor)
+        switch.setAccessibleName(tt("On||state"))
+        switch.setToolTip(tr("Shows on stream"))
+        switch.toggled.connect(hooks["switch"])
+        line.addWidget(switch)
+        dialog.frame_switch = switch
 
 
 def linked_keys(dialog, cls: type, keys: list[str], made: dict) -> list[str]:
@@ -1534,22 +1576,9 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     row = settings_parts.SetRow(name or dialog._name(key), widget)  # the plugin's own name for it, Title Case
     _logo(row, key)
     hint = (getattr(dialog._cls, "hints", None) or {}).get(key)
-    if hint:  # (Petal) a short grey line under a box that needs one: inside a stacked row, else just under it
-        words = QLabel(tr(hint))  # (Petal 12-25) a hint is a sentence: sentence case, not Title Case
-        words.setWordWrap(True)
-        words.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; background: transparent;")
-        if isinstance(row.layout(), QVBoxLayout):
-            row.layout().addWidget(words)
-        else:
-            words.setContentsMargins(2, 0, 12, 0)  # (Petal 12-25) on the labels' left edge
-            holder = QWidget()
-            stack = QVBoxLayout(holder)
-            stack.setContentsMargins(0, 0, 0, 0)
-            stack.setSpacing(2)
-            stack.addWidget(row)
-            stack.addWidget(words)
-            dialog.rows[key] = holder
-            row = holder
+    if hint:  # (Petal 12-27, the cleared drawing has no hint lines) a hint is the row's tooltip only
+        row.setToolTip(tr(hint))
+        row.label.setToolTip(tr(hint))
     dialog.rows[key] = row
     if key in (getattr(dialog, "notes", None) or {}):  # `notes`: a small line under the row, words from fn(values)
         holder = QWidget()
