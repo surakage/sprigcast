@@ -782,7 +782,9 @@ def _stops() -> list[Stop]:
              opens=_menu_button_list, path=("Tools",), ring=("Sprouts",)),
         # (0.8) Voices, PR 2401
         Stop(tr("Menus"), tr("Voices"), tr("Voices is a voice changer for your mic. Voice Store has the ready-made "
-             "ones, Your Voices turns one on, and Make a Voice builds your own. Nothing runs until a voice is on."),
+             "ones, Your Voices picks one, and Make a Voice builds your own.") + " " + tr(
+             # (PR 2710) the mic picker and one on/off switch at the top right, in place of Turn Off
+             "Its window has the mic it changes and an on/off switch at the top right."),
              _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Voices",)),
         # (user 2026-12-25 "critters an intricate part of sprigcast") starters, partners and the critter games
         Stop(tr("Menus"), tr("Critters"), tr("Critters are all through SprigCast. Each viewer picks a starter critter "
