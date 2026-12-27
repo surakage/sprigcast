@@ -29,6 +29,7 @@ import numpy as np
 from sprigcast import community
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
+from sprigcast.core.lang import tt
 from sprigcast.core import avatars, cards, painted, people_card, showing
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.source import Source, register
@@ -37,11 +38,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 72, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 73, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "The check-in costs what its reward costs (set in Tools › Rewards); Roll Call no longer changes it."}
+          "new": "A leaderboard in its settings: check-ins and last check-in for each viewer, Reset Each Month, Reset Now and past winners."}
 
 KIND = "roll_call"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -227,7 +228,7 @@ class RollCallSource(Source):
     choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES}
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
     labels = {**community.WAIT_LABELS, "reward_id": "Reward", "chat_points": "Chat Bot Points",
-              "monthly_reset": "Start Fresh Each Month", "names_on_card": "Names on the Card",
+              "monthly_reset": "Reset Each Month", "names_on_card": "Names on the Card",
               "checked_words": "Checked-In Words"}
     ranges = {**community.WAIT_RANGES, "cost": (1, 1_000_000, 25, ""), "names_on_card": (1, 10, 1, ""), "card_seconds": (0, 300, 1, "s"),
               "chat_points": (0, 100_000, 10, "")}
@@ -241,8 +242,9 @@ class RollCallSource(Source):
         ("Queue", community.WAIT_KEYS),
     )
     # (user 2026-12-22 "with this style") the 3-step page; the queue waits under More
-    steps = (("The Check-In", ("reward_id", "title", "chat_points", "monthly_reset")),
+    steps = (("The Check-In", ("reward_id", "title", "chat_points")),
              ("The Card", ("names_on_card", "on_screen", "card_seconds")),
+             ("Leaderboard", ("monthly_reset",)),  # (user 2026-12-27, Petal plugins9) its table, Reset, Past Winners
              ("What Chat Says", ("checked_words", "say_already", "already_words", "say_winner", "winner_words")))
     step_platforms = {"The Check-In": "twitch"}  # a Twitch reward: greyed with Sign In until Twitch is signed in
     long_text = ("checked_words", "already_words", "winner_words")
@@ -382,3 +384,32 @@ register_hotkeys(_hotkeys, _run_hotkey)
 
 register_action("rollcall.get", "This month's Roll Call check-ins, most first.", {}, _get)
 register_action("rollcall.resetMonth", "Start this month's Roll Call counts again.", {}, _reset_month)
+
+
+def _day_words(day: str) -> str:
+    """A check-in's day ("2026-12-27") as "Dec 27"."""
+    try:
+        from datetime import date
+
+        d = date.fromisoformat(str(day))
+        return f"{d:%b} {d.day}"  # (not %-d: Windows has no such code)
+    except ValueError:
+        return str(day)
+
+
+def board_rows() -> list[tuple]:
+    """(user 2026-12-27 "roll call track how many times they check in track with a leaderboard") most check-ins
+    first, with each viewer's last check-in day."""
+    from sprigcast import ignored
+
+    return [(row.get("name", ""), str(int(row.get("count", 0))), _day_words(row.get("day", "")))
+            for _uid, row in BOOK.ranked() if not ignored.is_ignored("", row.get("name", ""))]
+
+
+def past_winners() -> list[tuple]:
+    return [(community.month_name(w.get("month", "")), w.get("name", ""),
+             tt("{count} check-ins", count=int(w.get("count", 0)))) for w in reversed(BOOK.winners)]
+
+
+RollCallSource.leaderboard = community.Leaderboard("Leaderboard", ("Check-Ins", "Last Check-In"), board_rows,
+                                                   past_winners, reset_month, files=("roll_call.json",))

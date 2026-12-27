@@ -18,6 +18,8 @@ pop-up opens, no timers of its own; More's rows are made with the rest but stay 
 
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -87,6 +89,143 @@ def _step_card(n: int | None, title: str):
     head.addWidget(words, 1)
     box.addLayout(head)
     return frame, box, head
+
+
+BOARD_MOST = 10  # viewers a leaderboard shows
+STAR = "\u2605"  # the leader's gold star (Petal pc-08 plugins9)
+
+
+def _board_label(text: str, colour: str, weight: int = 600) -> QLabel:
+    label = QLabel(text)
+    label.setStyleSheet(f"color: {colour}; font-weight: {weight}; background: transparent;")
+    return label
+
+
+def _board_table(head: list[str], rows: list[tuple], star: bool) -> QWidget:
+    """A flat table: the head row in muted words, then a row per viewer; the first one's name has the gold star."""
+    from PySide6.QtWidgets import QGridLayout
+
+    table = QWidget()
+    table.setStyleSheet("background: transparent;")
+    grid = QGridLayout(table)
+    grid.setContentsMargins(2, 0, 2, 0)
+    grid.setHorizontalSpacing(16)
+    grid.setVerticalSpacing(6)
+    for col, words in enumerate(head):
+        grid.addWidget(_board_label(tt(words), theme.LABEL, 700), 0, col,
+                       Qt.AlignmentFlag.AlignRight if col > 1 else Qt.AlignmentFlag.AlignLeft)
+    for r, row in enumerate(rows, 1):
+        lead = star and r == 1
+        cells = [str(r), (f"{STAR} " if lead else "") + str(row[0]), *[str(v) for v in row[1:]]]
+        for col, words in enumerate(cells):
+            colour = theme.ACCENT if lead and col <= 1 else theme.TEXT_BRIGHT if col == 1 else theme.LABEL
+            grid.addWidget(_board_label(words, colour, 800 if lead else 600), r, col,
+                           Qt.AlignmentFlag.AlignRight if col > 1 else Qt.AlignmentFlag.AlignLeft)
+    grid.setColumnStretch(1, 1)
+    return table
+
+
+def _board_top(dialog, board) -> QWidget:
+    """(user 2026-12-27 "these should have a leaderboard within the plugin option to track the leader and also the
+    option to reset each month or not") the month's table at the top of the plugin's Leaderboard step: its title is
+    the month, or All Time while Reset Each Month is off. Read once, as the pop-up opens."""
+    from sprigcast import community
+
+    holder = QWidget()
+    holder.setStyleSheet("background: transparent;")
+    lay = QVBoxLayout(holder)
+    lay.setContentsMargins(0, 0, 0, 8)
+    lay.setSpacing(8)
+    monthly = bool((getattr(dialog, "_opened_with", None) or {}).get("monthly_reset", True))
+    title = community.month_name(community.month_of(time.time())) if monthly else tr("All Time")
+    lay.addWidget(_board_label(title, theme.TEXT_BRIGHT, 800))
+    try:
+        rows = list(board.rows() or [])[:BOARD_MOST]
+    except Exception:  # noqa: BLE001 - a board that can't be read shows as empty, never stops the pop-up
+        rows = []
+    if rows:
+        lay.addWidget(_board_table(["#", "Viewer", *board.columns], rows, star=True))
+    else:
+        lay.addWidget(_board_label(tt("Nobody Yet"), theme.LABEL))
+    dialog.board_rows = rows
+    return holder
+
+
+def _ask_twice(button: QPushButton, words: str, then) -> None:
+    """A button that asks first: the first click turns it into "Click Again to …", a second click within 4 s does it."""
+    armed = {"on": False}
+
+    def press() -> None:
+        if not armed["on"]:
+            armed["on"] = True
+            button.setText(tt("Click Again to Confirm"))
+            QTimer.singleShot(4000, button, lambda: (armed.update(on=False), button.setText(tt(words))))
+            return
+        armed["on"] = False
+        button.setText(tt(words))
+        then()
+    button.clicked.connect(press)
+
+
+def _board_bottom(dialog, board, made: dict) -> QWidget:
+    """Under Reset Each Month: Start This Month Over with a red Reset Now (asks first), then Past Winners, shown only
+    while Reset Each Month is on (Petal pc-08 plugins9)."""
+    holder = QWidget()
+    holder.setStyleSheet("background: transparent;")
+    lay = QVBoxLayout(holder)
+    lay.setContentsMargins(0, 6, 0, 0)
+    lay.setSpacing(8)
+    if board.reset_now is not None:
+        line = QHBoxLayout()
+        line.setContentsMargins(2, 0, 0, 0)
+        line.addWidget(_board_label(tt("Start This Month Over"), theme.TEXT_BRIGHT), 1)
+        button = QPushButton(tt("Reset Now"))
+        button.setAutoDefault(False)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setObjectName("boardReset")
+        button.setStyleSheet(f"QPushButton#boardReset {{ background: {theme.CLOSE_RED}; color: #ffffff;"
+                             " border: none; border-radius: 10px; padding: 5px 14px; font-weight: 700; }")
+        _ask_twice(button, "Reset Now", board.reset_now)
+        line.addWidget(button)
+        lay.addLayout(line)
+    try:
+        past = list(board.winners() or []) if board.winners is not None else []
+    except Exception:  # noqa: BLE001
+        past = []
+    if past:
+        winners = QWidget()
+        winners.setStyleSheet("background: transparent;")
+        inner = QVBoxLayout(winners)
+        inner.setContentsMargins(0, 8, 0, 0)
+        inner.setSpacing(6)
+        inner.addWidget(_board_label(tt("Past Winners"), theme.TEXT_BRIGHT, 800))
+        inner.addWidget(_winners_table(past[:12]))
+        lay.addWidget(winners)
+        switch = made.get("monthly_reset")
+        on = bool((getattr(dialog, "_opened_with", None) or {}).get("monthly_reset", True))
+        winners.setVisible(on)
+        signal = getattr(switch, "toggled", None)
+        if signal is not None:
+            signal.connect(winners.setVisible)
+    return holder
+
+
+def _winners_table(past: list[tuple]) -> QWidget:
+    """Past Winners: a row a month (month, viewer, what they had)."""
+    from PySide6.QtWidgets import QGridLayout
+
+    table = QWidget()
+    table.setStyleSheet("background: transparent;")
+    grid = QGridLayout(table)
+    grid.setContentsMargins(2, 0, 2, 0)
+    grid.setHorizontalSpacing(16)
+    grid.setVerticalSpacing(6)
+    for r, (month, name, value) in enumerate(past):
+        grid.addWidget(_board_label(str(month), theme.LABEL), r, 0)
+        grid.addWidget(_board_label(str(name), theme.TEXT_BRIGHT), r, 1)
+        grid.addWidget(_board_label(str(value), theme.LABEL), r, 2, Qt.AlignmentFlag.AlignRight)
+    grid.setColumnStretch(1, 1)
+    return table
 
 
 def _set_keys(dialog, frame: QWidget) -> bool:
@@ -643,6 +782,10 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         box.addWidget(rows)
         if title == LOOK_TITLE:
             _look_extras(dialog, inner)
+        board = getattr(cls, "leaderboard", None)
+        on_board = board is not None and title == board.step
+        if on_board:  # (user 2026-12-27) the plugin's own leaderboard, at the top of its step
+            inner.addWidget(_board_top(dialog, board))
         colours = [k for k in members if k in COLOR_LOOK or k == "color" or k.endswith("_color")]
         if len(colours) == 1:  # one colour: a plain row of its own, not a Colors card holding one (Petal)
             colours = []
@@ -671,6 +814,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             inner.addWidget(_row(dialog, key, made[key], _label))
         if colours:
             inner.addWidget(_colour_row(dialog, colours, made, _label))
+        if on_board:
+            inner.addWidget(_board_bottom(dialog, board, made))
         # (Petal 12-25) a step's drop-downs share one width (Beauty and Behind the Fruit were narrower than Filter)
         picks = [made[k] for k in members if isinstance(made.get(k), QComboBox) and k not in grouped]
         if len(picks) > 1:

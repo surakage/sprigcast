@@ -400,6 +400,109 @@ def follow_accounts() -> None:
     log.info("community: plugin boards follow the Twitch account now %s", "signed in" if account else "(signed out)")
 
 
+# A plugin's data: its leaderboard, and Back Up, Restore and Clear (user 2026-12-27) ----------------------------------
+# "these should have a leaderboard within the plugin option to track the leader and also the option to reset each
+# month or not"; "all data should have a backup or clear option". One piece for every plugin that keeps counts.
+
+BACKUPS_KEPT = 10  # copies of one board kept for each Twitch account; the oldest goes when an 11th is made
+
+
+class Leaderboard:
+    """What a plugin's settings show as its leaderboard and data controls (app/plugin_steps.py draws it).
+
+    step: the step it heads. columns: the names after # and Viewer ("Points", "Captures"). rows(): best first,
+    (viewer, value, value...) as words. winners(): past months, (month, viewer, value) newest first, or None.
+    reset_now(): the month's scores start again now (by hand), or None. files: the board files (community.board
+    names) that Back Up, Restore and Clear work on."""
+
+    def __init__(self, step: str, columns: tuple[str, ...], rows: Callable[[], list[tuple]],
+                 winners: Callable[[], list[tuple]] | None = None, reset_now: Callable[[], None] | None = None,
+                 files: tuple[str, ...] = ()):
+        self.step, self.columns, self.rows, self.winners = step, tuple(columns), rows, winners
+        self.reset_now, self.files = reset_now, tuple(files)
+
+
+def _backup_dir(name: str) -> Path | None:
+    """plugins-data/backups/twitch-<login>/<board> for the account signed in now (None signed out)."""
+    path = account_file(name)
+    if path is None:
+        return None
+    return path.parent.parent.parent / "backups" / path.parent.name / Path(name).stem
+
+
+def backups(name: str) -> list[Path]:
+    """This board's backups for the account signed in now, newest first."""
+    folder = _backup_dir(name)
+    if folder is None or not folder.is_dir():
+        return []
+    return sorted(folder.glob("*.json"), key=lambda f: f.name, reverse=True)
+
+
+def back_up(name: str, now: float | None = None) -> Path | None:
+    """A copy of the board as saved now (None: nothing saved yet, or signed out). The 10 newest are kept."""
+    path, folder = account_file(name), _backup_dir(name)
+    if path is None or folder is None or not path.exists():
+        return None
+    stamp = datetime.fromtimestamp(time.time() if now is None else now).strftime("%Y-%m-%d %H-%M-%S")
+    with _SAVING:
+        folder.mkdir(parents=True, exist_ok=True)
+        copy = folder / f"{stamp}.json"
+        n = 2
+        while copy.exists():
+            copy = folder / f"{stamp} ({n}).json"
+            n += 1
+        copy.write_bytes(path.read_bytes())
+    for old in backups(name)[BACKUPS_KEPT:]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+    log.info("community: %s backed up (%d kept)", name, min(len(backups(name)), BACKUPS_KEPT))
+    return copy
+
+
+def _reload(name: str) -> None:
+    for board_name, obj, reload in list(_BOARDS):
+        if board_name == name:
+            reload(obj, account_file(name))
+
+
+def restore(name: str, backup: Path) -> bool:
+    """The board as it was in this backup. What it holds now is backed up first, so a restore can be undone."""
+    path = account_file(name)
+    if path is None or not Path(backup).exists():
+        return False
+    back_up(name)
+    raw = Path(backup).read_bytes()
+    try:
+        if not isinstance(json.loads(raw.decode("utf-8")), dict):
+            return False
+    except ValueError:
+        return False
+    with _SAVING:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+    _reload(name)
+    log.info("community: %s restored from a backup", name)
+    return True
+
+
+def clear(name: str) -> bool:
+    """The board emptied, after a backup of it (so Clear can be undone with Restore)."""
+    path = account_file(name)
+    if path is None:
+        return False
+    back_up(name)
+    with _SAVING:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+    _reload(name)
+    log.info("community: %s cleared", name)
+    return True
+
+
 _PICKS_BY_ACCOUNT: dict | None = None  # plugins-data/reward-picks.json: {Twitch login: {plugin reward key: id}}
 
 
