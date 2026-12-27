@@ -5556,6 +5556,7 @@ class MainWindow(QMainWindow):
                 for preview in [*self.previews.values(), self.part_preview]:
                     preview.sizes, preview.statuses = shown_sizes, self.source_statuses
                     preview.samples = samples
+                    preview.edge_only = self._edge_only()
                     preview.idle_ids = self.source_idle
                     # (the sprig editor's preview is "part:<id>": its sprigs are drawn in the layout for the canvas
                     # of the shape being edited; the horizontal one's places showed on a vertical sprig, user 12-16)
@@ -5780,6 +5781,8 @@ class MainWindow(QMainWindow):
         if got is None:
             raw = QSettings().value("build/samples_shown", []) or []
             got = self._samples_shown = {str(x) for x in (raw if isinstance(raw, list) else [raw])}
+            from sprigcast.core import showing
+            showing.SAMPLES = got  # (the plugins' own Build cards follow it too: Alerts, Roll Call...)
         return got
 
     def _samples_on(self, samples: dict[str, tuple]) -> dict[str, tuple]:
@@ -5787,7 +5790,16 @@ class MainWindow(QMainWindow):
         shown = self._shown_samples()
         now = time.monotonic()
         trying = {sid for sid, (_m, until) in self.__dict__.get("_previewing", {}).items() if now < until}
-        return {sid: v for sid, v in samples.items() if sid in shown or sid in trying}
+        out = {sid: v for sid, v in samples.items() if sid in shown or sid in trying}
+        names = {c.id: c.name for c in self.collection.sources}
+        for sid in shown - set(out):  # a plugin that draws its own Build card (Alerts, Roll Call): its edge and chip
+            if sid in names:
+                out[sid] = (None, names[sid])
+        return out
+
+    def _edge_only(self) -> set[str]:
+        """Shown samples whose plugin draws its own card on Build's canvas: the canvas adds only the edge and chip."""
+        return self._shown_samples() - set(getattr(self, "_all_samples", {}))
 
     def _show_samples(self, source_ids: list[str], on: bool) -> None:
         """Right-click Show Sample: the plugin's sample and box on Build's canvas, or not. Build only: never on
@@ -5800,9 +5812,12 @@ class MainWindow(QMainWindow):
         live = {c.id for c in self.collection.sources}
         shown &= live  # (removed leaves leave the list)
         QSettings().setValue("build/samples_shown", sorted(shown))
+        from sprigcast.core import showing
+        showing.SAMPLES = shown
         samples = self._samples_on(getattr(self, "_all_samples", {}))
         for preview in [*self.previews.values(), self.part_preview]:
             preview.samples = samples
+            preview.edge_only = self._edge_only()
             preview.update()
         self._refresh_previews()
 
@@ -7445,8 +7460,10 @@ class MainWindow(QMainWindow):
         # a sprig has no Settings of its own; a plugin's Settings row names the plugin and comes first
         card.show_row(self.prop_extra_row, not sprig)
         # (Petal) "Camera Settings >" as the row's label, nothing repeated on the right; a plugin: Settings, its name
-        self.prop_extra_row.label.setText(tt("Settings") if plugin else tr("{kind} Settings", kind=title))
-        self.prop_extra.setText(config.name if plugin else "")
+        # (Petal) a plugin's too: one row, "Goal Tracker Settings >", as "Text Settings >"
+        own = (getattr(source_class(kind), "label", "") or config.name) if plugin else title
+        self.prop_extra_row.label.setText(tr("{kind} Settings", kind=own))
+        self.prop_extra.setText("")
         rows = card.body
         if plugin:
             rows.removeWidget(self.prop_extra_row)

@@ -485,12 +485,14 @@ class LibraryDelegate(QStyledItemDelegate):
         top = full.y()
         mid = top + h / 2
         out: dict[str, QRectF] = {}
+        narrow = full.width() < NARROW_ROW - 10  # (the column's width, not the row's after its steps in)
         if row == "bloom":
             out["band"] = QRectF(x0, top, full.right() - x0, h)
             out["arrow"] = QRectF(x0 + 8, mid - 7, 14, 14)
             out["icon"] = QRectF(x0 + 30, mid - 8, 16, 16)
             right = full.right() - 8
-            if index.data(ROLE_OPEN):
+            hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+            if index.data(ROLE_OPEN) and (not narrow or hovered):  # (Petal, 1024) its name first: menu on hover
                 out["menu"] = QRectF(right - 20, mid - 10, 20, 20)
                 right -= 26
             if index.data(ROLE_ON_AIR):
@@ -515,7 +517,6 @@ class LibraryDelegate(QStyledItemDelegate):
         hidden = index.data(ROLE_SHOWN) is False
         # (Petal, 1024) a narrow column: no empty arrow slot, and the eye moves to the row's end, shown only on the
         # picked, hovered or hidden rows, so the names read whole
-        narrow = full.right() - x < NARROW_ROW
         if index.data(ROLE_GROUP):
             out["arrow"] = QRectF(x + 3, mid - 7, 14, 14)
             cx = x + 21
@@ -953,8 +954,9 @@ class Library(QFrame):
         self.add.setIconSize(QSize(15, 15))
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
         # (Petal) Save's light green with the dark plus, in both looks
-        self.add.setStyleSheet(theme.SAVE_COLORS + "QPushButton { border-radius: 8px; padding: 0px; min-height: 0px;"
-                               " min-width: 0px; max-height: 24px; max-width: 26px; }")
+        self.add.setStyleSheet(theme.SAVE_COLORS + "QPushButton { border-radius: 8px; padding: 0px; min-height: 24px;"
+                               " min-width: 26px; max-height: 24px; max-width: 26px; }")
+        self.add.setFixedSize(26, 24)  # (after the style: a style's min/max undo a size set before it)
         name = tt("New bloom")
         self.add.setToolTip(name)
         self.add.setAccessibleName(name)
@@ -998,7 +1000,7 @@ class Library(QFrame):
 
     def _fit_bar_room(self) -> None:
         bar = self.tree.verticalScrollBar()
-        room = bar.width() if bar.isVisible() else 0
+        room = bar.sizeHint().width() if bar.maximum() > 0 else 0  # (shown only when the list scrolls)
         if self._bar_room.width() != room:
             self._bar_room.setFixedWidth(room)
 
@@ -1034,7 +1036,18 @@ class Library(QFrame):
         self.fold.setIconSize(QSize(14, 14))
 
     def set_count(self, blooms: int) -> None:
+        self._all_blooms = blooms
         self.count.setText(str(blooms))
+
+    def _count_found(self, words: str) -> None:
+        """While searching, the Blooms card counts the blooms found (Petal)."""
+        if not words:
+            self.count.setText(str(getattr(self, "_all_blooms", 0)))
+            return
+        head = self.tree.topLevelItem(0) if self.tree.topLevelItemCount() else None
+        found = 0 if head is None else sum(1 for i in range(head.childCount()) if head.child(i).data(0, ROLE_ROW) == "bloom"
+                                           and not head.child(i).isHidden())
+        self.count.setText(str(found))
 
     def set_small(self, small: bool) -> None:
         """The small list (a half-screen window): a little less side room."""
@@ -1086,6 +1099,7 @@ class Library(QFrame):
         finally:
             self.tree.blockSignals(False)
         self._bar_style(self._loose_shown())
+        self._count_found(words)
         self.tree.doItemsLayout()  # the cards' feet and gaps follow what's shown
         self._regrow.start()  # (rows hidden or opened here send no signal: the card hugs them again)
 

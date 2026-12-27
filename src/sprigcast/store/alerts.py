@@ -1476,7 +1476,7 @@ class AlertsSource(Source):
             for wall in list(_WALLS):
                 wall.offer(event)
         showing = self._next(time.monotonic())
-        if showing is None and on_screen.EDITING and not (self._readying is not None and self._box_said):  # Build, nothing going out: the sample shows where it sits
+        if showing is None and on_screen.editing(self.id) and not (self._readying is not None and self._box_said):  # Build, nothing going out: the sample shows where it sits
             self._hidden_key = None
             frame = self._card.picture(("editing", self.detail), _editing_picture,
                                        type(self), dict(settings), self.detail)

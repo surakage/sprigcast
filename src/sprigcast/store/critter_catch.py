@@ -3666,7 +3666,7 @@ class CritterCatchSource(Source):
             else "paused" if STATE.paused else "waiting")
         if on_screen.chat_only(self.settings):
             card = ()
-        elif not card and on_screen.EDITING:  # Build, nothing going out: the sample shows where it sits
+        elif not card and on_screen.editing(self.id):  # Build, nothing going out: the sample shows where it sits
             self._hidden = False
             return self._card.picture(("editing", self.detail), _editing_picture, type(self), dict(self.settings),
                                       self.detail)

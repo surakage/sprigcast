@@ -326,7 +326,7 @@ class EndingCardsSource(Source):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
-        self._show = showing.Showing()
+        self._show = showing.Showing(owner=self.id)
         self._hidden = True
         self.status = "waits for an ending"
         _LEAVES[source_id] = self
@@ -354,7 +354,7 @@ class EndingCardsSource(Source):
     def video_frame(self) -> np.ndarray | None:
         look, clock = self._look, time.monotonic()
         card = shown(NOW, clock, look)
-        if card is None and showing.EDITING:  # in Build: the card shows, so you can place and check it
+        if card is None and showing.editing(self.id):  # in Build: the card shows, so you can place and check it
             card = shown({"step": "raid", "since": clock - 30, "seconds": 90.0, "raid": "Your Raid",
                           "game": "Their Game", "viewers": 42}, clock, look)
         self._show.step(card is not None)

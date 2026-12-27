@@ -855,7 +855,7 @@ class TextToSpeechSource(Source):
         self.status = "waiting for something to read"
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
-        self._show = showing.Showing()
+        self._show = showing.Showing(owner=self.id)
         self._hidden_key: tuple | None = None
         _SOURCES.add(self)
 

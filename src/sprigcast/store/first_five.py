@@ -376,7 +376,7 @@ class FirstFiveSource(Source):
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
         s = {**self.defaults, **settings}
-        self._show = showing.Showing(placed_for=number(s, "card_seconds", 15, 0, 300))
+        self._show = showing.Showing(placed_for=number(s, "card_seconds", 15, 0, 300), owner=self.id)
         self._w = W
         self.status = "waiting for claims"
 

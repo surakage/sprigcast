@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QToolButton,
     QSizePolicy,
     QWidget,
 )
@@ -214,9 +215,25 @@ class ChipLine(QWidget):
         for chip in chips:
             button = chip_button(chip)
             button.clicked.connect(lambda _=False, b=button: take(self._chip_of(b)))
-            if manage is not None:
+            if manage is not None:  # (Petal) a bin on the chip; Rename on right-click
                 button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
                 button.customContextMenuRequested.connect(lambda _pos, b=button: self._chip_menu(b))
+                button.setStyleSheet(CHIP_STYLE.replace("padding: 0px 14px 0px 8px", "padding: 0px 34px 0px 8px"))
+                inside = QHBoxLayout(button)
+                inside.setContentsMargins(0, 0, 8, 0)
+                inside.addStretch(1)
+                bin_ = QToolButton(button)
+                bin_.setObjectName("chipBin")
+                bin_.setIcon(icons.icon("trash", theme.BAD, 15))
+                bin_.setIconSize(QSize(15, 15))
+                bin_.setFixedSize(22, 22)
+                bin_.setCursor(Qt.CursorShape.PointingHandCursor)
+                bin_.setToolTip(tr("Delete {name}", name=chip.name))
+                bin_.setStyleSheet(f"#chipBin {{ background: transparent; border: none; border-radius: 11px; padding: 0px;"
+                                   f" min-width: 22px; max-width: 22px; min-height: 22px; max-height: 22px; }}"
+                                   f"#chipBin:hover {{ background: {theme.RAISED}; }}")
+                bin_.clicked.connect(lambda _=False, b=button: self._delete_chip(b))
+                inside.addWidget(bin_)
             row.addWidget(button)
             self.buttons.append((button, chip))
         self.more = QPushButton()
@@ -258,12 +275,18 @@ class ChipLine(QWidget):
                 self.matching = [new if c is chip else c for c in self.matching]
                 button.setText(name.replace("&", "&&"))
                 self._fit()
-        elif picked is delete and self.manage(chip, "delete"):
-            self.buttons = [(b, c) for b, c in self.buttons if b is not button]
-            self.matching = [c for c in self.matching if c is not chip]
-            button.hide()
-            button.deleteLater()
-            self._fit()
+        elif picked is delete:
+            self._delete_chip(button)
+
+    def _delete_chip(self, button: QPushButton) -> None:
+        chip = self._chip_of(button)
+        if not self.manage(chip, "delete"):
+            return
+        self.buttons = [(b, c) for b, c in self.buttons if b is not button]
+        self.matching = [c for c in self.matching if c is not chip]
+        button.hide()
+        button.deleteLater()
+        self._fit()
 
     def show_only(self, chips: list[Chip]) -> None:
         self.matching = chips
@@ -380,7 +403,7 @@ class AddLeafSheet(CardDialog):
         # (Petal, user 12-27) sprigs in no bloom live here now that the All Sprigs list is gone: put one back in,
         # or right-click it to rename or delete it. Search in the left column finds them too.
         if loose is not None:
-            self.body.addWidget(self._chip_card("Not in a Bloom", "Right-Click to Rename or Delete", loose,
+            self.body.addWidget(self._chip_card("Not in a Bloom", "", loose,
                                                 "Every Sprig Is in a Bloom", manage=manage))
 
         self.add = self.add_buttons("Add")
@@ -537,7 +560,11 @@ def loose_sprigs(window) -> list[Chip]:
             continue
         if collection.part_uses(part.id):
             continue
-        out.append(Chip("sprig", part.id, part.name, "sprig"))
+        layout = next((s for s in collection.shapes(part) if s.canvas == scene.canvas), part)
+        by_id = {c.id: c for c in collection.sources}
+        kinds = [by_id[i.source].kind for i in layout.items if i.source in by_id]
+        # (Petal) its own kind's icon, as search shows it; a group keeps the sprig's
+        out.append(Chip("sprig", part.id, part.name, kinds[0] if len(kinds) == 1 else "sprig"))
     return out
 
 

@@ -168,7 +168,7 @@ class HydrationSource(Source):
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._hidden_key: tuple | None = None
-        self._show = showing.Showing(placed_for=show_for_s({**self.defaults, **settings}))
+        self._show = showing.Showing(placed_for=show_for_s({**self.defaults, **settings}), owner=self.id)
         self._w = W
         self.status = "ok"
 

@@ -879,7 +879,7 @@ class PunishmentsSource(Source):
             big, small = "", ""
         self.status = community.taken_words(r.title for r in REWARDS.values()) or (
             f"{len(TRACK.owed)} owed" if TRACK.owed else "nothing owed")
-        if not big and on_screen.EDITING and not chat_only:  # Build, nothing going out: the sample shows where it sits
+        if not big and on_screen.editing(self.id) and not chat_only:  # Build, nothing going out: the sample shows where it sits
             self._hidden_key = None
             frame = self._card.picture(("editing", cards.look_of(settings).key, self.detail), _editing_picture,
                                        type(self), dict(settings), self.detail)
