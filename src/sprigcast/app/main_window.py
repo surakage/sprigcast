@@ -6438,21 +6438,18 @@ class MainWindow(QMainWindow):
                                     "which shapes show it."))
 
     def _refresh_build_bar(self) -> None:
-        """Above the canvas: the bloom you're editing and whether it's on air; Inside's heading names it too."""
+        """Above the canvas: the bloom you're editing and whether it's on air."""
         active = self.collection.active_scenes.get(self.build_canvas)
         selected = self._scene()
         self._name_inside(selected is not None and selected.kind == "show")
         if selected is None:
             self.build_bar.show_place("", f"Pick {a(SHOW)} or {a(PART)} on the left")
-            self.build_stage.inside_note.setText("")
         elif selected.kind == "part":
             main = self.collection.main_part(selected)
             uses = len(self.collection.part_uses(main.id))
             self.build_bar.show_place(main.name, f"{PART}  ·  in {uses} {SHOW if uses == 1 else SHOWS}", sprig=True)
-            self.build_stage.inside_note.setText(tr("in {name}", name=main.name))
         else:
             self.build_bar.show_place(selected.name, tr("on air") if selected.id == active else tr("not on air"))
-            self.build_stage.inside_note.setText(tr("in {name}", name=selected.name))
 
     def _quick_switch(self) -> None:
         """(user 2026-12-16) Ctrl+B in Build: from a sprig back to the bloom you came from, and from that bloom to
@@ -12734,10 +12731,6 @@ class MainWindow(QMainWindow):
         strips = getattr(self, "sound_strips", None)
         if strips is not None and hasattr(strips, "set_brief"):
             strips.set_brief(small)
-        note = getattr(getattr(self, "build_stage", None), "inside_note", None)
-        if note is not None:
-            note.setVisible(not small)
-            self.build_stage.inside_title.setToolTip(note.text() if small else "")
         self._tools_level = -1  # the row over the canvas fits itself again (_fit_tools)
         self._header_fitted = None
         self._fit_tools()
