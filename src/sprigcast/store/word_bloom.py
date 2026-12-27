@@ -55,7 +55,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 81, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 82, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The Chat Bot with Points on, for Leaves and hints (optional)",
@@ -63,7 +63,7 @@ PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 81, "adds": "Sour
                     "The internet, for the Global Board (optional)"),
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "A Practice Round no longer starts under the panel of a game you ended, Next Level ends the practice round and shows its result, and the result stays up longer."}
+          "new": "Its settings fit the new plugin pop-up: Quick Start has only where chat plays and the command, then The Game, Leaves and Hints, Sounds and Leaderboard, with this month's board, Back Up, Restore and Clear Data."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -1873,9 +1873,8 @@ class WordBloomSource(Source):
                 "petal_color": "#f5c6d6", "font": ""}
     choices = {"theme": [("own", "Your Own Colors"), *((k, t[0]) for k, t in THEMES.items())],
                "music_track": MUSIC_PICKS,
-               "when_failed": [("over", "Game Over (Next Game From Level 1)"), ("stay", "More Time, Same Letters"),
-                               ("again", "Same Level, New Letters")]}
-    ranges = {"duel_s": (15, 300, 5, "s"), "duel_most": (1, 100000, 10, ""), "hint_cost": (0, 5000, 5, " points"), "hint_lock_s": (10, 300, 5, "s"), "pass_bonus": (0, 20, 1, ""), "idle_s": (30, 1800, 30, "s"), "sound_level": (0, 200, 5, "%"), "music_level": (0, 200, 5, "%"), "level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
+               "when_failed": [("over", "Game Over"), ("stay", "More Time"), ("again", "New Letters")]}
+    ranges = {"duel_s": (15, 300, 5, "s"), "duel_most": (1, 100000, 10, " points"), "hint_cost": (0, 5000, 5, " points"), "hint_lock_s": (10, 300, 5, "s"), "pass_bonus": (0, 20, 1, " leaves"), "idle_s": (30, 1800, 30, "s"), "sound_level": (0, 200, 5, "%"), "music_level": (0, 200, 5, "%"), "level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
     labels = {"command": "Chat Command", "level_s": "Level Time", "find_wait_s": "Wait After a Find",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Levels", "stars_skip": "Stars Skip Levels",
               "only_live": "Only While Live", "first_letters": "Show First Letters Near the End",
@@ -1911,22 +1910,29 @@ class WordBloomSource(Source):
         ("Board", ("global_board", "monthly_reset", "say_winner", "winner_words")),
         ("Card", ("theme", "title", "hint", "accent_color", "petal_color", "text_color", "card_color", "font")),
     )
-    # (user 2026-12-22 "with this style") the step page: one long Game card split by what each part is for
-    # (user 2026-12-23 "Tabs for long pages only") a long page: its steps as tabs, these short names on the pill
-    step_tabs = {"Who Plays": "Players", "The Game": "Game", "Extras": "Extras", "Chat and the Board": "Chat", "Sound": "Sound", "Pick a Look": "Look"}
-    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command", "only_live", "give_leaves")),
-             ("The Game", ("level_s", "find_wait_s", "when_failed", "pass_bonus", "auto_restart", "next_s",
-                           "stars_skip", "idle_pause", "idle_s")),
-             ("Extras", ("first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "daily_bloom", "buy_hints",
-                         "hint_cost", "hint_lock_s", "bits_hint", "duels", "duel_s", "duel_most")),
-             ("Chat and the Board", ("new_viewer_tip", "say_levels", "level_words", "done_words", "say_finds",
-                                     "say_milestones", "global_board", "monthly_reset", "say_winner", "winner_words")),
-             ("Sound", ("sounds", "sound_level", "music", "music_track", "music_level")),
+    # (user 2026-12-27, Petal's plugins10 drawing for the shared pop-up) Quick Start is all a new streamer needs:
+    # where chat plays and the command. Then what people do change, a step for each thing it's about. The chat lines,
+    # the how-to-play tip and the global board are in More.
+    step_tabs = {"Quick Start": "Start", "The Game": "Game", "Leaves and Hints": "Leaves", "Sounds": "Sounds",
+                 "Leaderboard": "Board", "Pick a Look": "Look"}
+    steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "command")),
+             ("The Game", ("level_s", "find_wait_s", "when_failed", "pass_bonus", "only_live", "auto_restart", "next_s",
+                           "stars_skip", "idle_pause", "idle_s", "daily_bloom", "boss_levels", "golden_word",
+                           "bonus_words", "rush", "streaks", "first_letters")),
+             ("Leaves and Hints", ("give_leaves", "buy_hints", "hint_cost", "hint_lock_s", "bits_hint", "duels",
+                                   "duel_s", "duel_most")),
+             ("Sounds", ("sounds", "sound_level", "music", "music_track", "music_level")),
+             ("Leaderboard", ("monthly_reset",)),  # under the board itself: only what resets it
              ("Pick a Look", ("theme", "title", "hint", "accent_color", "petal_color", "text_color", "card_color",
-                              "font")))
+                              "font")),
+             ("More", ("new_viewer_tip", "say_levels", "level_words", "done_words", "say_finds", "say_milestones",
+                       "global_board", "say_winner", "winner_words")))
     long_text = ("level_words", "done_words", "winner_words")
-    hints = {"level_s": "0 Means No Clock", "command": "No ! Needed",
-             "golden_word": "Triple Leaves", "daily_bloom": "Same Letters on Every Stream, Once a Day", "streaks": "Bonus for 3 Finds", "bonus_words": "1 Leaf", "duels": "Chat Starts One With !bloom Duel", "buy_hints": "Chat Asks With !bloom Hint", "bits_hint": "50 Bits in the Twitch Extension, for Everyone", "pass_bonus": "Leaves for Each Word Found", "give_leaves": "Chat Bot Points"}  # (Petal) a label's brackets as its grey line
+    # (Petal 2026-12-27, the less-text rule) no grey lines under the rows: a number's meaning is its unit
+    step_bars = {"play_twitch": "Chat Plays", "level_s": "Levels", "daily_bloom": "Extras"}  # each panel's name
+    # (user 2026-12-27 "it ask for numbers so having off makes no sense") a number that 0 turns off gets its own
+    # switch, the number under it only while it's on (0 stays the saved value for off)
+    off_at_zero = {"level_s": ("Level Clock", word_bloom.LEVEL_S_DEFAULT)}
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -2051,3 +2057,30 @@ def sample_waiting() -> dict[str, Any]:
 
 moments.add(WordBloomSource, (("level", "Level Being Played"),),
             lambda settings, _moment, _gone, detail, _size: paint(sample_view(), settings, detail))
+
+
+# The Leaderboard step in its settings, and Back Up, Restore and Clear Data in the pop-up's foot (user 2026-12-27:
+# "a leaderboard within the plugin option", "all data should have a backup or clear option") --------------------
+
+def board_rows() -> list[tuple]:
+    """This month's board, best first: who, their Leaves, and the words they found."""
+    return [(row.get("name", ""), f"{int(row.get('leaves', 0)):,}", f"{int(row.get('words', 0)):,}")
+            for _key, row in BOOK.ranked()]
+
+
+def past_winners() -> list[tuple]:
+    return [(community.month_name(w.get("month", "")), w.get("name", ""), f"{int(w.get('leaves', 0)):,} Leaves")
+            for w in reversed(BOOK.winners)]
+
+
+def reset_month_now() -> None:
+    """Reset Now: this month's scores start again (nobody is made the month's winner; best rounds and the level
+    the game is on stay)."""
+    BOOK.rows = {}
+    BOOK.save()
+    GAME.changed()
+
+
+if hasattr(community, "Leaderboard"):  # the shared plugin pop-up draws it
+    WordBloomSource.leaderboard = community.Leaderboard("Leaderboard", ("Leaves", "Words"), board_rows, past_winners,
+                                                        reset_month_now, files=("word_bloom.json",))
