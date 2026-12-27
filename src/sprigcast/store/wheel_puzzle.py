@@ -1170,7 +1170,7 @@ class WheelPuzzleSource(Source):
               "top1_leaves": (0, 10000, 5, " leaves"), "top2_leaves": (0, 10000, 5, " leaves"), "top3_leaves": (0, 10000, 5, " leaves"),
               "acorn_leaves": (0, 10000, 5, " leaves"), "sound_level": (0, 200, 5, "%"),
               **{f"sound_{n}": (0, 200, 5, "%") for n in wps.NAMES}}
-    labels = {"mode": "How It's Played", "rounds": "Puzzles a Game", "command": "Chat Command",
+    labels = {"mode": "How It's Played", "rounds": "Puzzles per Game", "command": "Chat Command",
               "speed_final": "Last Puzzle Is a Speed Round", "auto_spin": "The Wheel Spins on Its Own",
               "call_s": "Time to Call a Letter", "fair_start_s": "Fair Start", "solve_bonus": "Solve Bonus",
               "solve_wait_s": "Wait After a Wrong Solve", "solve_lock": "Lock the Puzzle to the Solver",
@@ -1202,16 +1202,16 @@ class WheelPuzzleSource(Source):
                   "leaf_rate": ("give_leaves", (True,)), "top1_leaves": ("give_leaves", (True,)),
                   "top2_leaves": ("give_leaves", (True,)), "top3_leaves": ("give_leaves", (True,)),
                   "acorn_leaves": ("give_leaves", (True,)), "bonus_leaves": ("give_leaves", (True,)),
-                  "team_leaves": ("give_leaves", (True,)), "say_rounds": ("say_in_chat", (True,)),
+                  "team_leaves": ("teams", (True,)), "say_rounds": ("say_in_chat", (True,)),
                   "start_words": ("say_in_chat", (True,)), "solved_words": ("say_in_chat", (True,)),
                   "over_words": ("say_in_chat", (True,)),
                   "sound_level": ("sounds", (True,)), **{f"sound_{n}": ("sounds", (True,)) for n in wps.NAMES}}
     long_text = ("start_words", "solved_words", "over_words", "own_puzzles", "wedges")
     # (user 2026-12-27, Petal's drawing for the shared plugin pop-up) Quick Start is all a new streamer needs: where
-    # chat plays and the command. Then a step for each thing people do change. The chat lines fall into More by
-    # themselves (plugin_steps.plan). The game keeps no scores between games, so it has no Leaderboard step.
+    # chat plays and the command. Then a step for each thing people do change; the chat lines are their own step,
+    # Chat (Petal: a More that holds only chat settings is called Chat). The game keeps no scores between games, so it has no Leaderboard step.
     step_tabs = {"Quick Start": "Start", "The Game": "Game", "Wheel and Puzzles": "Wheel", "Leaves": "Leaves",
-                 "Sounds": "Sounds", "Pick a Look": "Look"}
+                 "Sounds": "Sounds", "Chat": "Chat", "Pick a Look": "Look"}
     steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "mode", "command")),
              ("The Game", ("rounds", "auto_spin", "speed_final", "teams", "seats", "seat_by", "join_s",
                            "turn_s", "vowel_cost", "tossup_value",
@@ -1222,14 +1222,14 @@ class WheelPuzzleSource(Source):
              ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves", "acorn_leaves",
                         "bonus_leaves", "team_leaves")),
              ("Sounds", ("sounds", "sound_level", *(f"sound_{n}" for n in wps.NAMES))),
+             ("Chat", ("say_in_chat", "say_rounds", "start_words", "solved_words", "over_words")),
              ("Pick a Look", ("title", "accent_color", "value_color", "text_color", "card_color", "font")))
     # The Game's four panels, each from a row that always shows (the pop-up draws them, tinted bar edge to edge)
     # Sounds is two: the switch and the level, then each sound's own volume, shut until asked for (Petal 12-27)
     step_bars = {"rounds": "Play||game", "fair_start_s": "Clocks", "solve_lock": "Solving", "bonus_round": "Bonus Round",
                  "sounds": "Sounds", f"sound_{wps.NAMES[0]}": "Each Sound"}
     step_shut = (f"sound_{wps.NAMES[0]}",)  # panels that start folded, by their first row
-    cards = (*((title, keys) for title, keys in steps),
-             ("Chat", ("say_in_chat", "say_rounds", "start_words", "solved_words", "over_words")))
+    cards = tuple((title, keys) for title, keys in steps)
     sleeps = True
     keeps_picture = True
     sharp = True

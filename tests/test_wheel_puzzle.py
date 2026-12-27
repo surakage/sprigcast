@@ -313,20 +313,21 @@ def test_the_pack_is_read_once_and_own_puzzles_come_first(plugin):
 def test_its_settings_follow_the_shared_pop_up(plugin):
     """User 2026-12-27 (Petal's drawing for the shared plugin pop-up): Quick Start holds only where chat plays and the
     command; then The Game, Wheel and Puzzles, Leaves and Sounds; the colors go to Pick a Look and the chat lines fall
-    to More. Every setting has one place and none is lost. The game keeps no scores between games: no Leaderboard."""
+    to their own Chat step. Every setting has one place and none is lost. The game keeps no scores between games: no Leaderboard."""
     from sprigcast.app import plugin_steps
 
     mod, _said, _paid = plugin
     cls = mod.WheelPuzzleSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
-    assert list(steps) == ["Quick Start", "The Game", "Wheel and Puzzles", "Leaves", "Sounds", "Pick a Look", "More"]
+    assert list(steps) == ["Quick Start", "The Game", "Wheel and Puzzles", "Leaves", "Sounds", "Chat", "Pick a Look"]
     assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "mode", "command"]
-    assert steps["More"] == ["say_in_chat", "say_rounds", "start_words", "solved_words", "over_words"]
+    assert steps["Chat"] == ["say_in_chat", "say_rounds", "start_words", "solved_words", "over_words"]  # no More
+    assert cls.shows_when["team_leaves"] == ("teams", (True,))  # the teammates' Leaves only while teams play
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and len(set(placed)) == len(placed)
     known = {"text_color", "card_color", "accent_color", "font"}
     assert not [k for k in cls.defaults if k not in cls.labels and k not in known]
-    assert set(cls.step_tabs) == set(steps) - {"More"}
+    assert set(cls.step_tabs) == set(steps)
     assert sorted(k for _title, keys in cls.cards for k in keys) == sorted(cls.defaults)  # the old page loses none
 
 
