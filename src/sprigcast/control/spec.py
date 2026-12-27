@@ -137,6 +137,9 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "track": {"type": "boolean"},
     "checkNow": {"type": "boolean"},
     "forget": {"type": "string", "accepts": "a viewer id from unfollows, or all"},
+    # Groups (group.make / group.ungroup; group.* names the sprig.* actions)
+    "group": {"type": "string", "accepts": "name or id"},
+    "items": {"type": "array", "items": "string"},
 }
 
 # Event fields' types, where the field isn't one actions take too (FIELD_TYPES covers those).
