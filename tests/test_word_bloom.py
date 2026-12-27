@@ -1380,7 +1380,7 @@ def test_its_settings_follow_the_shared_pop_up(plugin):
     # (user 21:47Z "organize the settings properly ... like how we did tier vote": Petal's wordbloom-settings drawing)
     assert list(steps) == ["Quick Start", "Levels", "Extras", "Leaves and Hints", "Sound and Chat", "Leaderboard",
                            "Pick a Look"]
-    assert steps["Quick Start"] == ["difficulty", "command", "only_live", "play_twitch", "play_youtube", "play_kick"]
+    assert steps["Quick Start"] == ["difficulty", "language", "command", "only_live", "play_twitch", "play_youtube", "play_kick"]
     assert steps["Leaderboard"] == ["monthly_reset", "global_board"]
     assert set(steps["Extras"]) == set(cls.switch_cards) and all(cls.defaults[k] in (True, False) for k in cls.switch_cards)
     assert max(len(keys) for name, keys in steps.items() if name != "Sound and Chat") <= 11  # short steps
@@ -1442,7 +1442,7 @@ def test_difficulty_sets_the_clock_the_goal_and_the_hidden_petals_together():
         return game.start(100.0, {"difficulty": pick, "level_s": 200, "trick_petal": False}, number=2)
 
     relaxed, normal, hard = started("relaxed"), started("normal"), started("hard")
-    assert (relaxed.ends - 100.0, normal.ends - 100.0, hard.ends - 100.0) == (250, 200, 160)
+    assert relaxed.ends - 100.0 == normal.ends - 100.0 == hard.ends - 100.0 == 200  # the time is Level Time as typed
     assert (len(relaxed.hiddens), len(normal.hiddens), len(hard.hiddens)) == (0, 1, 2)
     assert relaxed.goal_share < normal.goal_share < hard.goal_share
     assert wb.Level.from_kept(hard.kept(100.0), 100.0).goal() == hard.goal()
@@ -1481,3 +1481,34 @@ def test_rare_letters_give_two_leaves_more_each_when_on():
     assert level.worth("quiz") == plain + 4 and level.worth("sue") == wb.points("sue", "quizes")
     level.golden = "quiz"
     assert level.worth("quiz") == (plain + 4) * wb.GOLDEN_TIMES
+
+
+def test_it_plays_in_spanish_and_french_and_takes_a_word_typed_with_or_without_accents(plugin):
+    """User 2026-12-27 (idea 5): Spanish and French word lists. A guess counts typed either way, ñ is its own letter,
+    the real spelling shows in chat, and the Daily Bloom and the global board stay English."""
+    import random
+    from sprigcast import word_bloom as wb
+
+    try:
+        for code, typed, plain, real in (("es", "Canción!", "cancion", "canción"), ("fr", "été", "ete", "été")):
+            assert wb.set_language(code) and wb.language() == code
+            easy, every = wb.words()
+            assert len(easy) > 5000 and len(every) > 20000 and easy <= every
+            assert wb.guess_of(typed) == plain == wb.guess_of(plain) and plain in every and wb.shown(plain) == real
+            assert all(3 <= len(w) <= 8 and all(c in wb.ALPHABET[code] for c in w) for w in every)
+            level = wb.make_level(12, random.Random(2), trick=True)
+            assert level is not None and len(level.rows) >= wb.FEWEST_SLOTS and level.root in easy
+            assert wb.make_daily(1, "2026-12-27") is None or code == "en"
+        wb.set_language("es")
+        assert "año" in wb.words()[1] and wb.guess_of("AÑO") == "año" != wb.guess_of("ano")
+        assert not {"puta", "negro", "culo", "ano"} & wb.accepted()
+        assert wb.letter_leaves("niño") == 2 and wb.letter_leaves("jota") == 0
+        wb.set_language("fr")
+        assert not {"pute", "con", "bite", "rape", "retard"} & wb.accepted()
+        assert wb.guess_of("año") == ""  # ñ is no French letter
+    finally:
+        wb.set_language("en")
+    assert wb.guess_of("café") == "" and wb.letter_leaves("quiz") == 4
+    cls = plugin.WordBloomSource
+    assert cls.defaults["language"] == "en" and [c for c, _n in cls.choices["language"]] == ["en", "es", "fr"]
+    assert cls.fills["difficulty"]["relaxed"]["level_s"] > cls.fills["difficulty"]["hard"]["level_s"]

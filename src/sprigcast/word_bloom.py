@@ -57,14 +57,22 @@ WORD_MARKS = (25, 50, 100, 250, 500, 1000, 2500, 5000, 10000)  # words found eve
 BEST_WORTH_SAYING = 10  # a new best round is said from this many Leaves
 LATE_SHARE = 0.75  # the second hidden petal opens this far in (time, or words found)
 TRICK_FROM = 4  # the first level with a trick petal: a letter on the bloom that is in none of its words
-LETTER_LEAVES = {"j": 2, "q": 2, "x": 2, "z": 2}  # Leaves more for each of these in a word (Rare Letters Give More)
+# Leaves more for each of these in a word (Rare Letters): the letters that are rare in that language
+LETTER_LEAVES = {"j": 2, "q": 2, "x": 2, "z": 2}
+RARE_LETTERS = {"en": "jqxz", "es": "kwxñ", "fr": "kwxy"}
+
+
+def letter_leaves(word: str) -> int:
+    return 2 * sum(1 for c in word if c in RARE_LETTERS.get(_LANGUAGE, "jqxz"))
 RUN_MOST = 5  # a level streak's bonus stops growing here: Leaves for every finder, one more per level in a row
-# Difficulty: one pick sets the clock (times Level Time), the share of the board's Leaves that passes the level,
-# and how many petals start hidden (None: one, and two on blooms of 7 and 8)
-DIFFICULTY = {"relaxed": (1.25, 0.5, 0), "normal": (1.0, GOAL_SHARE, None), "hard": (0.8, 0.7, 2)}
+# Difficulty: the share of the board's Leaves that passes the level, and how many petals start hidden (None: one,
+# and two on blooms of 7 and 8). Picking one in the settings also fills in Level Time (DIFFICULTY_TIME), which
+# can be typed over afterwards.
+DIFFICULTY = {"relaxed": (0.5, 0), "normal": (GOAL_SHARE, None), "hard": (0.7, 2)}
+DIFFICULTY_TIME = {"relaxed": 240, "normal": LEVEL_S_DEFAULT, "hard": 120}
 
 
-def difficulty(settings: dict) -> tuple[float, float, "int | None"]:
+def difficulty(settings: dict) -> tuple[float, "int | None"]:
     return DIFFICULTY.get(str(settings.get("difficulty") or "normal"), DIFFICULTY["normal"])
 
 
@@ -72,7 +80,7 @@ def trick_letter(root: str, every: frozenset[str], rng: random.Random) -> str:
     """A letter for the trick petal: not in the bloom word, and one that makes few real words with its letters
     (so a viewer is rarely turned away for a real word they can see)."""
     letters, has, most = set(root), Counter(root), len(root) + 1
-    made = {c: 0 for c in "abcdefghijklmnopqrstuvwxyz" if c not in letters}
+    made = {c: 0 for c in ALPHABET.get(_LANGUAGE, ALPHABET["en"]) if c not in letters}
     for word in every:  # one walk of the list (this runs on the window's thread as a level starts)
         if len(word) > most:
             continue
@@ -82,7 +90,7 @@ def trick_letter(root: str, every: frozenset[str], rng: random.Random) -> str:
     if not made:
         return ""
     # not always the giveaways: an everyday letter is picked when it makes about as few words as the rarest do
-    plain = {c: n for c, n in made.items() if c not in LETTER_LEAVES}
+    plain = {c: n for c, n in made.items() if c not in RARE_LETTERS.get(_LANGUAGE, "jqxz")}
     pool = plain or made
     fewest = min(pool.values())
     return rng.choice(sorted(c for c, n in pool.items() if n <= fewest + 2))
@@ -97,28 +105,69 @@ queered queerer queerest queering raping rapists retarded slaved slavery sodomy 
 testes testicle urinate urinated urinates virgin virgins vomited vomiting vomits""".split())
 
 _LOCK = threading.Lock()
-_WORDS: tuple[frozenset[str], frozenset[str], frozenset[str]] | None = None
+_WORDS: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str]]] = {}
+_SHOWN: dict[str, dict[str, str]] = {}  # per language: a word typed without accents -> its real spelling
+# The languages the game plays in. English is SCOWL (words.txt.gz); the others are built by
+# tools/word_bloom_words/build.py (words-<code>.txt.gz), their rude words taken out there.
+LANGUAGES = {"en": "English", "es": "Español", "fr": "Français"}
+ALPHABET = {"en": "abcdefghijklmnopqrstuvwxyz", "es": "abcdefghijklmnopqrstuvwxyzñ", "fr": "abcdefghijklmnopqrstuvwxyz"}
+_LANGUAGE = "en"
+
+
+def set_language(code: str) -> bool:
+    """The language the game plays in from now on (one game, so one language at a time). True when it changed."""
+    global _LANGUAGE
+    code = code if code in LANGUAGES else "en"
+    changed, _LANGUAGE = code != _LANGUAGE, code
+    return changed
+
+
+def language() -> str:
+    return _LANGUAGE
+
+
+def fold(word: str) -> str:
+    """A word as chat types it without accents: "café" and "cafe" are the same guess. ñ stays its own letter
+    (año is not ano), œ and æ become oe and ae."""
+    if word.isascii():
+        return word
+    import unicodedata
+
+    word = word.replace("œ", "oe").replace("æ", "ae")
+    return "".join(c if c == "ñ" else "".join(x for x in unicodedata.normalize("NFD", c) if not unicodedata.combining(x))
+                   for c in word)
+
+
+def shown(word: str) -> str:
+    """The word's real spelling, accents and all (for showing it), from how it's typed."""
+    return _SHOWN.get(_LANGUAGE, {}).get(word, word)
 
 
 def _read_words() -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    global _WORDS
+    code = _LANGUAGE
     with _LOCK:
-        if _WORDS is None:
+        if code not in _WORDS:
             easy, rest, more = set(), set(), set()
+            file = WORDS_FILE if code == "en" else WORDS_FILE.with_name(f"words-{code}.txt.gz")
             try:
-                text = gzip.decompress(WORDS_FILE.read_bytes()).decode("ascii")
+                text = gzip.decompress(file.read_bytes()).decode("utf-8")
             except OSError:
                 text = ""
-            into = easy
+            into, real = easy, {}
             for line in text.split("\n"):
                 if line == "#":
                     into = rest
                 elif line == "+":
                     into = more
-                elif line and line not in NEVER:
-                    into.add(line)
-            _WORDS = (frozenset(easy), frozenset(easy | rest), frozenset(easy | rest | more))
-        return _WORDS
+                elif line:
+                    word, _tab, accented = line.partition("\t")
+                    if code != "en" or word not in NEVER:
+                        into.add(word)
+                        if accented:
+                            real[word] = accented
+            _SHOWN[code] = real
+            _WORDS[code] = (frozenset(easy), frozenset(easy | rest), frozenset(easy | rest | more))
+        return _WORDS[code]
 
 
 def words() -> tuple[frozenset[str], frozenset[str]]:
@@ -231,6 +280,8 @@ def daily_root(day: str) -> str | None:
 def make_daily(number: int, day: str, blocked: set[str] = frozenset()) -> "Level | None":
     """The Daily Bloom: the day's word, its petals in the day's order, the same rows everywhere (None when the
     streamer has blocked a word of it: they play a normal level instead)."""
+    if _LANGUAGE != "en":
+        return None  # the day's word is one list for every stream and the global board: English
     root = daily_root(day)
     easy, every = words()
     if not root or root in blocked:
@@ -419,7 +470,7 @@ class Level:
 
     def worth(self, word: str) -> int:
         """A row's Leaves on this level (the golden word gives triple), before any last-seconds double."""
-        letters = sum(LETTER_LEAVES.get(c, 0) for c in word) if self.letter_bonus else 0
+        letters = letter_leaves(word) if self.letter_bonus else 0
         return (self.leaves_of(word, self.root) + letters) * (GOLDEN_TIMES if word == self.golden else 1)
 
     def pick_golden(self, rng: random.Random) -> str:
@@ -498,8 +549,10 @@ class Level:
 def guess_of(text: str) -> str:
     """The word a chat line guesses ("" for none): one word of letters, any case, with "!" or punctuation around it
     left off."""
-    word = str(text or "").strip().strip("!.?,;:'\"").lower()
-    if not (3 <= len(word) <= MAX_LETTERS) or not word.isascii() or not word.isalpha():
+    word = str(text or "").strip().strip("!.?,;:'\"¡¿").lower()
+    if _LANGUAGE != "en":
+        word = fold(word)  # "canción" and "cancion" are the same guess
+    if not (3 <= len(word) <= MAX_LETTERS) or any(c not in ALPHABET.get(_LANGUAGE, ALPHABET["en"]) for c in word):
         return ""
     return word
 
@@ -595,19 +648,17 @@ class Game:
             self.number = max(1, int(number))
         level = make_daily(self.number, daily, blocked) if daily else None
         boss = level is None and bool(settings.get("boss_levels", True)) and is_boss(self.number)
-        times, share, buds = difficulty(settings)
+        share, buds = difficulty(settings)
         if level is None:  # (the Daily Bloom is the same for every stream: no trick petal, the usual difficulty)
             level = make_level(self.number, self.rng, blocked, deck=self.deck, boss=boss, buds=buds,
                                trick=bool(settings.get("trick_petal", True)))
             if level is not None:
                 level.goal_share = share
                 level.letter_bonus = bool(settings.get("letter_bonus", True))
-        else:
-            times = 1.0
         if level is None:
             return None
         level.started = now
-        seconds = int(int(settings.get("level_s", LEVEL_S_DEFAULT) or 0) * times)
+        seconds = int(settings.get("level_s", LEVEL_S_DEFAULT) or 0)
         if boss:
             seconds = int(seconds * BOSS_TIME)
         level.ends = now + seconds if seconds > 0 else None

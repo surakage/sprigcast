@@ -63,7 +63,7 @@ PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 83, "adds": "Sour
                     "The internet, for the Global Board (optional)"),
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "A Difficulty pick (Relaxed, Normal, Hard) sets the clock, the goal and the hidden petals together. From level 4 one petal is a trick: its letter is in no word. Levels passed in a row give every finder a few Leaves more, and J, Q, X and Z give 2 more each. Its settings fit the new plugin pop-up."}
+          "new": "Plays in English, Spanish or French. A Difficulty pick (Relaxed, Normal, Hard) sets the goal, the hidden petals and the level time together. From level 4 one petal is a trick: its letter is in no word. Levels passed in a row give every finder a few Leaves more, and rare letters give 2 more each. Its settings are short steps of small cards."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -206,10 +206,13 @@ def _start(now: float, settings: dict[str, Any], number: int | None = None, fres
     """A level starts: the one kept from before the game stopped (the stream ended, SprigCast closed) carries on
     as it was when it's the level due and not `fresh`; else a new one, the kept one's finds going to the boards."""
     kept, BOOK.kept = BOOK.kept, None
+    word_bloom.set_language(str(settings.get("language") or "en"))  # a level plays in one language start to end
     blocked = _blocked()
     level = None
     if kept and not fresh and int(kept.get("number") or 0) == (number if number is not None else GAME.number):
         level = word_bloom.Level.from_kept(kept, now, blocked)
+        if level is not None and level.root not in word_bloom.words()[1]:
+            level = None  # kept in another language than the one picked now
     if level is not None:
         GAME.deck = BOOK.deck
         GAME.carry_on(level, now, settings)
@@ -219,7 +222,9 @@ def _start(now: float, settings: dict[str, Any], number: int | None = None, fres
                 BOOK.add_round(list(kept["scores"].values()), int(kept.get("number") or 1), time.time())
             except (AttributeError, KeyError, TypeError, ValueError):
                 log.debug("word bloom: the kept level's finds weren't counted", exc_info=True)
-        day = word_bloom.today() if settings.get("daily_bloom", True) and BOOK.daily != word_bloom.today() else ""
+        # (the Daily Bloom and the global board are the same word list for every stream: English)
+        day = word_bloom.today() if (settings.get("daily_bloom", True) and BOOK.daily != word_bloom.today()
+                                     and word_bloom.language() == "en") else ""
         level = GAME.start(now, settings, number, blocked, daily=day)
         if level is not None and level.daily:
             BOOK.daily = level.daily  # once a day: the next level is a normal one
@@ -287,7 +292,7 @@ def _finish(result: dict, settings: dict[str, Any], now: float) -> None:
             top = ", ".join(f"{r['name']} {r['leaves']}" for r in result["top"][:3])
             how = "The game was ended" if result.get("ended") else "Game over"
             _say(f"Word Bloom: {how} at level {result['number']} ({result['found']} of {result['rows']} found, the "
-                 f"bloom word was {result['root'].upper()}).{' Top: ' + top + '.' if top else ''}", settings)
+                 f"bloom word was {word_bloom.shown(result['root']).upper()}).{' Top: ' + top + '.' if top else ''}", settings)
             return
         said = (f"passed with {stars} star{'s' if stars != 1 else ''}"
                 + (f", +{result['pass_bonus']} Leaves for each word you found" if result.get("pass_bonus") else "")
@@ -298,7 +303,7 @@ def _finish(result: dict, settings: dict[str, Any], now: float) -> None:
                 f"ran out of time ({result['found']} of {result['rows']} found)")
         top = ", ".join(f"{r['name']} {r['leaves']}" for r in result["top"][:3])
         _say(community.words(str(settings.get("done_words") or DONE_WORDS), level=result["number"], result=said,
-                             top=f"Top: {top}." if top else "", word=result["root"].upper()), settings)
+                             top=f"Top: {top}." if top else "", word=word_bloom.shown(result["root"]).upper()), settings)
 
 
 def milestone_words(marks: list[dict], most: int = 3) -> str:
@@ -340,7 +345,7 @@ def _channel() -> str:
 
 
 def _send_global(result: dict, settings: dict[str, Any]) -> None:
-    if not settings.get("global_board", True):
+    if not settings.get("global_board", True) or word_bloom.language() != "en":
         return
     body = word_bloom.global_round(result, _channel())
     if body is not None:
@@ -615,7 +620,7 @@ def _found(found: dict, key: str, settings: dict[str, Any]) -> str:
         ", the bloom word" if found["bloom"] else ""
     extra += ", last seconds x2" if found["rush"] else ""
     extra += f", on a roll +{found['streak']}" if found["streak"] else ""
-    return f"{found['name']} found {found['word'].upper()} +{found['leaves']}{extra}"
+    return f"{found['name']} found {word_bloom.shown(found['word']).upper()} +{found['leaves']}{extra}"
 
 
 def _say_finds(finds: list[str], settings: dict[str, Any]) -> None:
@@ -911,7 +916,8 @@ def practice(settings: dict[str, Any], now: float) -> None:
     # a game ended by hand or paused before isn't this round's: its "starts when the streamer says" panel would
     # cover the practice board for the whole round (Dew 2026-12-26); both come back after
     _STATE["practice"], _STATE["practice_until"], _STATE["held"], _STATE["ended"] = True, None, False, False
-    day = word_bloom.today() if settings.get("daily_bloom", True) else ""
+    word_bloom.set_language(str(settings.get("language") or "en"))
+    day = word_bloom.today() if settings.get("daily_bloom", True) and word_bloom.language() == "en" else ""
     level = GAME.start(now, _practice_settings(settings), BOOK.level, _blocked(), daily=day)
     if level is None:
         _STATE["practice"], _STATE["held"], _STATE["ended"] = False, before["held"], before["ended"]
@@ -1870,7 +1876,7 @@ class WordBloomSource(Source):
                 "first_letters": True, "golden_word": True, "rush": True, "streaks": True, "bonus_words": True,
                 "boss_levels": True, "daily_bloom": True, "sounds": True, "sound_level": 80, "music": False, "music_level": 50,
                 "music_track": "rotate", "idle_pause": True, "idle_s": word_bloom.IDLE_S_DEFAULT,
-                "difficulty": "normal", "trick_petal": True, "level_run": True, "letter_bonus": True,
+                "difficulty": "normal", "language": "en", "trick_petal": True, "level_run": True, "letter_bonus": True,
                 "when_failed": "over", "pass_bonus": word_bloom.PASS_BONUS_DEFAULT,
                 "duels": True, "duel_s": word_bloom.DUEL_S_DEFAULT, "duel_most": word_bloom.DUEL_MOST_DEFAULT,
                 "buy_hints": True, "bits_hint": True, "hint_cost": word_bloom.HINT_COST_DEFAULT,
@@ -1885,6 +1891,7 @@ class WordBloomSource(Source):
     choices = {"theme": [("own", "Your Own Colors"), *((k, t[0]) for k, t in THEMES.items())],
                "music_track": MUSIC_PICKS,
                "difficulty": [("relaxed", "Relaxed"), ("normal", "Normal"), ("hard", "Hard")],
+               "language": list(word_bloom.LANGUAGES.items()),
                "when_failed": [("over", "Game Over"), ("stay", "More Time"), ("again", "New Letters")]}
     ranges = {"duel_s": (15, 300, 5, "s"), "duel_most": (1, 100000, 10, " points"), "hint_cost": (0, 5000, 5, " points"), "hint_lock_s": (10, 300, 5, "s"), "pass_bonus": (0, 20, 1, " leaves"), "idle_s": (30, 1800, 30, "s"), "sound_level": (0, 200, 5, "%"), "music_level": (0, 200, 5, "%"), "level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
     labels = {"command": "Chat Command", "level_s": "Level Time", "find_wait_s": "Wait After a Find",
@@ -1892,7 +1899,7 @@ class WordBloomSource(Source):
               "only_live": "Only While Live", "first_letters": "Letters at the End",
               "golden_word": "Golden Word", "rush": "Double at the End",
               "streaks": "On a Roll", "bonus_words": "Bonus Words",
-              "difficulty": "Difficulty", "trick_petal": "Trick Petal", "level_run": "Level Streak",
+              "difficulty": "Difficulty", "language": "Language", "trick_petal": "Trick Petal", "level_run": "Level Streak",
               "letter_bonus": "Rare Letters",
               "boss_levels": "Boss Levels", "daily_bloom": "Daily Bloom", "sounds": "Sounds", "sound_level": "Sound Level",
               "music": "Lofi Music", "music_level": "Music Level", "music_track": "Track",
@@ -1931,7 +1938,7 @@ class WordBloomSource(Source):
     # drawing, "looks good" 21:55Z) short steps, each about one thing, in small named cards; no step scrolls
     step_tabs = {"Quick Start": "Start", "Levels": "Levels", "Extras": "Extras", "Leaves and Hints": "Leaves",
                  "Sound and Chat": "Sound", "Leaderboard": "Board", "Pick a Look": "Look"}
-    steps = (("Quick Start", ("difficulty", "command", "only_live", "play_twitch", "play_youtube", "play_kick")),
+    steps = (("Quick Start", ("difficulty", "language", "command", "only_live", "play_twitch", "play_youtube", "play_kick")),
              ("Levels", ("level_s", "idle_pause", "idle_s", "when_failed", "find_wait_s", "auto_restart", "next_s")),
              ("Extras", ("daily_bloom", "boss_levels", "golden_word", "bonus_words", "rush", "streaks", "trick_petal",
                          "level_run", "letter_bonus", "stars_skip", "first_letters")),
@@ -1949,6 +1956,8 @@ class WordBloomSource(Source):
                  "daily_bloom": "Extras", "give_leaves": "Leaves", "bits_hint": "Hints", "duels": "Word Duels",
                  "sounds": "Sound", "new_viewer_tip": "Chat Lines"}
     pick_pills = ("difficulty",)  # Relaxed / Normal / Hard as one pill
+    # picking a Difficulty by hand fills in Level Time; a time typed afterwards stays (Thyme's step cards)
+    fills = {"difficulty": {pick: {"level_s": seconds} for pick, seconds in word_bloom.DIFFICULTY_TIME.items()}}
     # (Petal's "games with many settings" rules; Bramble draws these three in the shared frame)
     place_cards = ("play_twitch", "play_youtube", "play_kick")  # where chat plays: three small cards on one row
     switch_cards = {"daily_bloom": "calendar", "boss_levels": "swords", "golden_word": "star", "bonus_words": "type",
