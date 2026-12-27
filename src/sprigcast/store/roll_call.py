@@ -29,7 +29,7 @@ import numpy as np
 from sprigcast import community
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core.lang import tt
+from sprigcast.core.lang import tr, tt
 from sprigcast.core import avatars, cards, painted, people_card, showing
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.source import Source, register
@@ -242,11 +242,11 @@ class RollCallSource(Source):
         ("Queue", community.WAIT_KEYS),
     )
     # (user 2026-12-22 "with this style") the 3-step page; the queue waits under More
-    steps = (("The Check-In", ("reward_id", "title", "chat_points")),
+    steps = (("Quick Start", ("reward_id", "title", "chat_points")),
              ("The Card", ("names_on_card", "on_screen", "card_seconds")),
              ("Leaderboard", ("monthly_reset",)),  # (user 2026-12-27, Petal plugins9) its table, Reset, Past Winners
              ("What Chat Says", ("checked_words", "say_already", "already_words", "say_winner", "winner_words")))
-    step_platforms = {"The Check-In": "twitch"}  # a Twitch reward: greyed with Sign In until Twitch is signed in
+    step_platforms = {"Quick Start": "twitch"}  # a Twitch reward: greyed with Sign In until Twitch is signed in
     long_text = ("checked_words", "already_words", "winner_words")
     shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "already_words": ("say_already", (True,)), "winner_words": ("say_winner", (True,))}
     sleeps = True
@@ -386,12 +386,17 @@ register_action("rollcall.get", "This month's Roll Call check-ins, most first.",
 register_action("rollcall.resetMonth", "Start this month's Roll Call counts again.", {}, _reset_month)
 
 
-def _day_words(day: str) -> str:
-    """A check-in's day ("2026-12-27") as "Dec 27"."""
+def _day_words(day: str, today=None) -> str:
+    """A check-in's day ("2026-12-27") as "Today", "Yesterday" or "Dec 24" (Petal pc-08 plugins9)."""
     try:
-        from datetime import date
+        from datetime import date, timedelta
 
         d = date.fromisoformat(str(day))
+        now = today or date.today()
+        if d == now:
+            return tr("Today")
+        if d == now - timedelta(days=1):
+            return tr("Yesterday")
         return f"{d:%b} {d.day}"  # (not %-d: Windows has no such code)
     except ValueError:
         return str(day)
@@ -408,7 +413,7 @@ def board_rows() -> list[tuple]:
 
 def past_winners() -> list[tuple]:
     return [(community.month_name(w.get("month", "")), w.get("name", ""),
-             tt("{count} check-ins", count=int(w.get("count", 0)))) for w in reversed(BOOK.winners)]
+             tr("{count} check-ins", count=int(w.get("count", 0)))) for w in reversed(BOOK.winners)]
 
 
 RollCallSource.leaderboard = community.Leaderboard("Leaderboard", ("Check-Ins", "Last Check-In"), board_rows,

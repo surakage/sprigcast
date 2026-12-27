@@ -39,7 +39,7 @@ import numpy as np
 
 from sprigcast import community
 from sprigcast.community import month_name, month_of
-from sprigcast.core.lang import tt
+from sprigcast.core.lang import tr, tt
 from sprigcast.community import number as _n
 from sprigcast.community import words as _words
 from sprigcast.control.native import ApiError, register_action
@@ -380,13 +380,13 @@ class FanCrownSource(Source):
     )
     card_switches = {"Chat": "chat_says"}
     # (user 2026-12-22, Petal's step pages) numbered steps; the queue (fine as it is for most) waits under More
-    steps = (("The Crown", ("reward_id", "title", "holder_title", "on_screen", "card_seconds")),
-             ("Cost", ("price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
+    steps = (("Quick Start", ("reward_id", "title", "holder_title", "on_screen", "card_seconds")),
+             ("Rising Price", ("price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
                        "cooldown")),
              ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it", "chat_points", "new_each_stream")),
              ("Leaderboard", ("monthly_reset",)),  # (user 2026-12-27, Petal plugins9) its table, Reset, Past Winners
              ("What Chat Says", ("chat_says", "capture_words", "refund_words", "winner_words")))
-    step_platforms = {"The Crown": "twitch"}  # a Twitch reward: greyed with Sign In until Twitch is signed in
+    step_platforms = {"Quick Start": "twitch"}  # a Twitch reward: greyed with Sign In until Twitch is signed in
     long_text = ("capture_words", "refund_words", "winner_words")
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
     labels = {**community.WAIT_LABELS, "reward_id": "Reward", "chat_points": "Chat Bot Points",
@@ -547,7 +547,8 @@ register_action("fancrown.resetMonth", "Start the Fan Crown and this month's sco
 
 
 def _longest(minutes: int) -> str:
-    return tt("{h} h {m} min", h=minutes // 60, m=minutes % 60) if minutes >= 60 else tt("{m} min", m=minutes)
+    """Petal's board: "1h 40m", "52m"."""
+    return tr("{h}h {m}m", h=minutes // 60, m=minutes % 60) if minutes >= 60 else tr("{m}m", m=minutes)
 
 
 def board_rows() -> list[tuple]:
@@ -558,7 +559,7 @@ def board_rows() -> list[tuple]:
 
 
 def past_winners() -> list[tuple]:
-    return [(month_name(w.get("month", "")), w.get("name", ""), tt("{points} points", points=f"{int(w.get('points', 0)):,}"))
+    return [(month_name(w.get("month", "")), w.get("name", ""), tr("{points} points", points=f"{int(w.get('points', 0)):,}"))
             for w in reversed(CROWN.winners)]
 
 

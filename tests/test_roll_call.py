@@ -143,6 +143,10 @@ def test_the_leaderboard_in_its_settings(rc):
     rc.BOOK.check_in("1", "Ash", day)
     rc.BOOK.check_in("2", "Birch", day)
     rc.BOOK.check_in("2", "Birch", day + 86_400)
-    assert rc.board_rows()[:2] == [("Birch", "2", "Dec 28"), ("Ash", "1", "Dec 27")]
+    assert [r[:2] for r in rc.board_rows()[:2]] == [("Birch", "2"), ("Ash", "1")]
+    from datetime import date
+    today = date(2026, 12, 28)
+    assert [rc._day_words(d, today) for d in ("2026-12-28", "2026-12-27", "2026-12-24")] == \
+        ["Today", "Yesterday", "Dec 24"]
     board.reset_now()
     assert rc.board_rows() == []
