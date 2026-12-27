@@ -90,6 +90,14 @@ def load_collection(path: Path) -> SceneCollection:
                     backup.write_bytes(path.read_bytes())
                 collection.save(path)
                 logging.info("garden: now a tool in Tools > Plugins, so its leaves were removed: %s", ", ".join(retired))
+            put = collection.place_by_hand()  # (user 2026-12-27 "Sprig only") no plugin is laid over every bloom
+            if put:
+                backup = path.with_suffix(".before-sprig-only.json")
+                if not backup.exists():
+                    backup.write_bytes(path.read_bytes())
+                collection.save(path)
+                logging.info("garden: Acorn Toss is a sprig you place now; it was put on the blooms it showed on: %s",
+                             ", ".join(put))
             twins = collection.tall_twins()
             if twins:
                 backup = path.with_suffix(".before-vertical-twins.json")
