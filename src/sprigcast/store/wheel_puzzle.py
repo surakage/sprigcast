@@ -61,7 +61,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 log = logging.getLogger(__name__)
 
 NAME = "Lucky Leaf Wheel"  # (Thyme 2026-12-25) PLUGIN below spells it out: the store reads the header as plain values
-PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 80, "adds": "Source",
+PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 81, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
@@ -1330,7 +1330,7 @@ class WheelPuzzleSource(Source):
                  "Leaves": "Leaves", "Sound and Chat": "Sound", "Leaderboard": "Board", "Pick a Look": "Look"}
     steps = (("Quick Start", ("mode", "seats", "seat_by", "command", "play_twitch", "play_youtube", "play_kick")),
              ("The Game", ("rounds", "stuck_help", "stuck_after", "solve_bonus", "vowel_cost", "tossup_value",
-                           "teams", "auto_spin", "speed_final", "opener", "solve_lock")),
+                           "auto_spin", "speed_final", "opener", "teams", "solve_lock")),
              ("Clocks", ("fair_start_s", "call_s", "solve_lock_s", "solve_wait_s", "between_s", "join_s", "turn_s",
                          "bonus_round", "bonus_pick_s", "bonus_solve_s")),
              ("Wheel and Puzzles", ("wedges", "builtin_pack", "online_sayings", "own_pack", "own_puzzles")),
@@ -1341,31 +1341,31 @@ class WheelPuzzleSource(Source):
                                  "over_words")),
              ("Leaderboard", ("monthly_reset",)),
              ("Pick a Look", ("title", "accent_color", "value_color", "text_color", "card_color", "font")))
-    # Each step's cards, by the row that heads one (the pop-up draws them). Each Sound stays shut until asked for.
-    step_bars = {"mode": "Quick Start", "play_twitch": "Chat Plays", "rounds": "Game", "teams": "Extras",
+    # Each step's cards, by the row that heads one (the pop-up draws them). Each Sound opens from a Choose button.
+    step_bars = {"mode": "Quick Start", "play_twitch": "Chat Plays", "rounds": "Game", "auto_spin": "Extras",
                  "fair_start_s": "Letters and Answers", "bonus_round": "Bonus Round",
                  "wedges": "Wedges", "builtin_pack": "Puzzles", "give_leaves": "Leaves", "top1_leaves": "Winners",
-                 "sounds": "Sounds", f"sound_{wps.NAMES[0]}": "Each Sound", "say_in_chat": "Chat Lines"}
-    step_shut = (f"sound_{wps.NAMES[0]}",)  # panels that start folded, by their first row
+                 "sounds": "Sounds", "say_in_chat": "Chat Lines"}
     # The cards of Petal's drawing, drawn by the shared pop-up (Thyme's step cards): on/off extras and the puzzle
     # packs as switch cards, where chat plays as three logo cards, the ready-made setups, the wheel as 24 tiles,
     # and the long lists behind a button in the same panel
-    switch_cards = {"teams": (("teams", "people"), ("auto_spin", "refresh"), ("speed_final", "timer"),
-                              ("opener", "bulb"), ("solve_lock", "lock")),
-                    "builtin_pack": (("builtin_pack", "leaf", "Comes With the Game"),
-                                     ("online_sayings", "globe", "From Wiktionary"), ("own_pack", "pencil"))}
-    place_cards = {"play_twitch": ("play_twitch", "play_youtube", "play_kick")}
+    switch_cards = {"auto_spin": "refresh", "speed_final": "stopwatch", "opener": "bulb", "teams": "people",
+                    "solve_lock": "lock", "builtin_pack": ("bloom", "Comes With the Game"),
+                    "online_sayings": ("globe", "From Wiktionary"),
+                    "own_pack": ("edit", ("own_puzzles", lambda text: len(wp.puzzles_from(str(text or ""))),
+                                          "{n} Puzzles", "1 Puzzle"))}
+    place_cards = ("play_twitch", "play_youtube", "play_kick")
     row_places = {"play_twitch": "twitch", "play_youtube": "youtube", "play_kick": "kick"}
     setups = {"step": "Quick Start",
               "cards": tuple((title, "1 puzzle" if values["rounds"] == 1 else f"{values['rounds']} puzzles", icon,
-                              values) for (_name, title, values), icon in zip(SETUPS, ("skip", "star", "stopwatch")))}
+                              values) for (_name, title, values), icon in zip(SETUPS, ("next", "star", "stopwatch")))}
     tile_grid = {"wedges": {"across": 6, "count": wp.WEDGE_COUNT, "reset": "Reset Wedges", "edit": "This Wedge",
                             "kinds": (("points", "Points"), *wp.WEDGE_NAMES.items()),
                             "short": {"free": "Free", "acorn": "Acorn"}, "number": (50, 100000, 50),
                             "start": ", ".join(str(w) for w in wp.DEFAULT_WEDGES),
                             "colors": lambda text: wedge_colors(wp.wedges_of(text))}}
-    opens = {"say_in_chat": ("Edit Words", ("start_words", "solved_words", "over_words")),
-             f"sound_{wps.NAMES[0]}": ("Choose", tuple(f"sound_{n}" for n in wps.NAMES))}
+    edit_words = {"say_in_chat": ("start_words", "solved_words", "over_words")}
+    opens = {f"sound_{wps.NAMES[0]}": ("Each Sound", "Choose", tuple(f"sound_{n}" for n in wps.NAMES))}
     cards = tuple((title, keys) for title, keys in steps)
     sleeps = True
     keeps_picture = True

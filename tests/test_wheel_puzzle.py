@@ -530,17 +530,19 @@ def test_each_step_is_cards_that_always_have_a_head(plugin):
     heads = sorted(cls.step_bars, key=order.index)
     assert [cls.step_bars[key] for key in heads] == [
         "Quick Start", "Chat Plays", "Game", "Extras", "Letters and Answers", "Bonus Round", "Wedges", "Puzzles",
-        "Leaves", "Winners", "Sounds", "Each Sound", "Chat Lines"]
-    for title in ("The Game", "Clocks", "Quick Start", "Wheel and Puzzles"):  # these cards' heads never hide
-        assert not [key for key in dict(cls.steps)[title] if key in cls.step_bars and key in cls.shows_when]
-    assert cls.step_shut == ("sound_start",) and cls.step_bars["sound_start"] == "Each Sound"
-    cards = [key for group in cls.switch_cards.values() for key, *_rest in group]
-    assert cards == ["teams", "auto_spin", "speed_final", "opener", "solve_lock", "builtin_pack", "online_sayings",
+        "Leaves", "Winners", "Sounds", "Chat Lines"]
+    assert not getattr(cls, "step_shut", None) and cls.opens["sound_start"][:2] == ("Each Sound", "Choose")
+    cards = list(cls.switch_cards)
+    assert cards == ["auto_spin", "speed_final", "opener", "teams", "solve_lock", "builtin_pack", "online_sayings",
                      "own_pack"] and all(cls.defaults[key] in (True, False) for key in cards)
-    assert all(head in cls.step_bars and head == group[0][0] for head, group in cls.switch_cards.items())
-    assert cls.place_cards == {"play_twitch": ("play_twitch", "play_youtube", "play_kick")}
-    assert cls.opens["say_in_chat"] == ("Edit Words", ("start_words", "solved_words", "over_words"))
-    assert len(cls.opens["sound_start"][1]) == 9 and set(cls.tile_grid) == {"wedges"}
+    game = list(dict(cls.steps)["The Game"])
+    assert game[game.index("auto_spin"):] == cards[:5] and cls.step_bars["auto_spin"] == "Extras"
+    _icon, (key, count, many, one) = cls.switch_cards["own_pack"]
+    assert (key, count("Thing | ALARM CLOCK\nnot a puzzle\nAnimal | SLOTH"), many, one) == (
+        "own_puzzles", 2, "{n} Puzzles", "1 Puzzle")
+    assert cls.place_cards == ("play_twitch", "play_youtube", "play_kick")
+    assert cls.edit_words == {"say_in_chat": ("start_words", "solved_words", "over_words")}
+    assert len(cls.opens["sound_start"][2]) == 9 and set(cls.tile_grid) == {"wedges"}
     grid = cls.tile_grid["wedges"]
     assert grid["count"] == 24 and len(grid["colors"](grid["start"])) == 24 and cls.defaults["wedges"] == grid["start"]
     assert grid["colors"]("wilt, 500, 2500, free")[:4] == ("#221915", "#2fae5a", "#c9a227", "#3fd6c4")
