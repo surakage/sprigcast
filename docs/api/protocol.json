@@ -1952,6 +1952,23 @@
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
+      "answers": [
+        {
+          "name": "paused",
+          "type": "boolean",
+          "about": "viewers' throws are paused"
+        },
+        {
+          "name": "onStream",
+          "type": "boolean",
+          "about": "Acorn Toss is on stream now"
+        },
+        {
+          "name": "onScreen",
+          "type": "integer",
+          "about": "throws flying or splatted now"
+        }
+      ],
       "plugin": "Acorn Toss"
     },
     {
@@ -1961,6 +1978,13 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
+      "answers": [
+        {
+          "name": "paused",
+          "type": "boolean",
+          "about": "true"
+        }
+      ],
       "plugin": "Acorn Toss"
     },
     {
@@ -1970,6 +1994,13 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
+      "answers": [
+        {
+          "name": "paused",
+          "type": "boolean",
+          "about": "false"
+        }
+      ],
       "plugin": "Acorn Toss"
     },
     {
@@ -2012,6 +2043,13 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
+      "answers": [
+        {
+          "name": "paused",
+          "type": "boolean",
+          "about": "paused now"
+        }
+      ],
       "plugin": "Acorn Toss"
     },
     {

@@ -643,6 +643,11 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                           ("items", "array", "{id, name, kind, does, points}: kind is basket, healing, energy or cure, "
                            "points is the price of one in Chat Bot Points")],
     "crittercatch.picture": [("webp", "string", "the picture in base64")],
+    "acorns.get": [("paused", "boolean", "viewers' throws are paused"), ("onStream", "boolean", "Acorn Toss is on stream now"),
+                   ("onScreen", "integer", "throws flying or splatted now")],
+    "acorns.pause": [("paused", "boolean", "true")],
+    "acorns.resume": [("paused", "boolean", "false")],
+    "acorns.togglePause": [("paused", "boolean", "paused now")],
     "points.get": [("user", "string", "their name"), ("platform", "string", "where they chat"),
                    ("points", "integer", "to spend now"), ("month", "integer", "earned this month"),
                    ("earned", "integer", "earned all time"), ("rank", "integer", "place on this month's board (0: none)")],
