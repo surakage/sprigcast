@@ -1,6 +1,7 @@
 """Phones keep finding this PC: the home address (VPNs, a router's new one), the advert, phones that left without a
 word, and Camera From Anywhere's switch on the phone's own row (user 2026-12-22, "better connection")."""
 
+import time
 from types import SimpleNamespace
 
 from PySide6.QtWidgets import QApplication, QWidget
@@ -51,7 +52,11 @@ def test_the_qr_code_follows_a_new_home_address(tmp_path, monkeypatch):
         assert srv.phone_url("code1") == ""  # opened before the Wi-Fi was up
         now["address"] = "192.168.1.20"
         assert srv.phone_url("code1") == f"https://192.168.1.20:{srv.phone_port}/phone/code1"
-        now["address"] = "192.168.1.77"  # the router gave another
+        now["address"] = "192.168.1.77"  # the router gave another: looked up on a worker (Mike SC-QEEB52)
+        for _ in range(250):
+            if "//192.168.1.77:" in srv.phone_url("code1"):
+                break
+            time.sleep(0.02)
         assert "//192.168.1.77:" in srv.phone_url("code1")
     finally:
         srv.stop()
