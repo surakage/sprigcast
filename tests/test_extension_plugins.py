@@ -392,6 +392,44 @@ def test_viewers_add_squares_in_chat_a_mod_oks_them_and_they_join_the_next_game(
     viewer_requests._DATA.clear()
 
 
+def test_bingo_settings_follow_the_shared_pop_up():
+    """User 2026-12-27 (Petal's drawing for every plugin): Quick Start holds only where chat plays and the command;
+    then The Cards and The Game (two panels each), Prizes, Sounds; Say It In Chat falls to More and the colors to
+    Pick a Look. Every setting has one place, none is lost, and no row has a grey line."""
+    from sprigcast.app import plugin_steps
+
+    cls = _plugin("critter_bingo").CritterBingoSource
+    steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
+    assert list(steps) == ["Quick Start", "The Cards", "The Game", "Prizes", "Sounds", "Pick a Look", "More"]
+    assert steps["Quick Start"] == ["play_twitch", "play_youtube", "play_kick", "command"]
+    assert steps["More"] == ["say_chat"] and steps["Pick a Look"] == ["card_color", "accent_color"]
+    placed = [k for keys in steps.values() for k in keys]
+    assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps) - {"More"}
+    assert not getattr(cls, "hints", None) and set(cls.labels) == set(cls.defaults)
+    assert cls.step_bars == {"deck": "Your Cards", "viewer_squares": "Viewers' Squares", "size": "Rules",
+                             "again": "Play Again"}
+    assert steps["The Cards"][0] == "deck" and steps["The Game"][0] == "size"
+
+
+def test_bingo_in_chat_plays_only_where_quick_start_has_it_on(monkeypatch):
+    from types import SimpleNamespace
+
+    bingo, _said, _paid = _bingo_game(monkeypatch, play_youtube=False)
+
+    def line(at, platform, text):
+        message = SimpleNamespace(text=text, notice=False, ignored="", platform=platform, user_id=platform + "1",
+                                  user="Moss", badges=())
+        return SimpleNamespace(at=at, message=message)
+
+    feed = SimpleNamespace(version=1, snapshot=lambda: (feed.version, feed.lines), lines=[])
+    monkeypatch.setattr(bingo, "FEED", feed)
+    bingo.CHAT.update(version=None, seen=None, same=[])
+    bingo.read_chat(bingo._SETTINGS, 1.0)  # (what chat said before isn't read)
+    feed.version, feed.lines = 2, [line(2.0, "youtube", "!bingo"), line(3.0, "kick", "!bingo")]
+    bingo.read_chat(bingo._SETTINGS, 4.0)
+    assert list(bingo.CHAT["players"]) == ["kick:kick1"]
+
+
 def test_the_biggest_bingo_still_fits_the_extension_next_to_everything_else(monkeypatch):
     """40 own squares of 28 letters, all ticked, on a 5 x 5 card, beside full boards, a long Punishments menu and the
     Acorn Storm: the snapshot stays under the helper's 4 KB (over it, every viewer's view stops) and keeps Bingo."""
