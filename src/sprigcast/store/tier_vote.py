@@ -187,6 +187,34 @@ def folder_lists(settings: dict[str, Any]) -> list[tuple[str, list[str]]]:
     return out
 
 
+def _own_pictures(topic: str = "") -> Path | None:
+    """Where the pictures picked in the settings' list editor are kept (SprigCast's own data, a folder a list)."""
+    base = community.data_file("tier_vote_own")
+    if base is None:
+        return None
+    name = "".join(c if c.isalnum() or c in " -_" else "_" for c in sg.plain(topic)).strip()
+    return base / name if topic else base
+
+
+def picture_of(topic: str, item: str) -> str:
+    """The picture picked for an item in the list editor, or the one in SprigCast's own art, or ""."""
+    folder = _own_pictures(topic)
+    mine = _files(folder) if folder is not None and folder.is_dir() else {}
+    return mine.get(sg.plain(item)) or _files(_art_folder()).get(sg.plain(item)) or ""
+
+
+def keep_picture(topic: str, item: str, source) -> str:
+    """Keep a picked (or pasted) picture as this item's, small: the file kept."""
+    from sprigcast.app.list_cards import kept_picture
+
+    folder = _own_pictures(topic)
+    if folder is None or not sg.plain(item):
+        return ""
+    name = "".join(c if c.isalnum() or c in " -_" else "_" for c in item).strip() or "item"
+    kept = kept_picture(source, folder / f"{name}.png")
+    return kept
+
+
 def art_of(items: list[str], settings: dict[str, Any], topic: str = "") -> dict[str, str]:
     """{item: picture file} for the items that have one: the streamer's folder first, then SprigCast's own, then
     one found online before (only with Find Pictures Online on; looking one up is find_pictures' job)."""
@@ -202,9 +230,11 @@ def art_of(items: list[str], settings: dict[str, Any], topic: str = "") -> dict[
         for folder in inside[:1]:
             mine = {**mine, **_files(folder)}
     ours = _files(_art_folder())
+    picked = _own_pictures(topic) if topic else None  # the ones picked in the list editor come first
+    chosen = _files(picked) if picked is not None and picked.is_dir() else {}
     how, out = find_how(settings), {}
     for item in items:
-        file = mine.get(sg.plain(item)) or ours.get(sg.plain(item))
+        file = chosen.get(sg.plain(item)) or mine.get(sg.plain(item)) or ours.get(sg.plain(item))
         if not file and how != "off":
             kept = _kept(item, topic, how)
             file = str(kept) if kept is not None and kept.is_file() else ""
@@ -1382,7 +1412,12 @@ class TierVoteSource(Source):
               "give_leaves": "Give Leaves", "match_leaves": "Leaves for Matching Chat",
               "monthly_reset": "Reset Board Each Month", "say_rounds": "Say Each List", "say_winner":
               "Say the Month's Winner", "title": "Title"}
+    # (user 2026-12-27: "does not look clunky and a long list... something similar like punishment") the lists are
+    # cards; one opens to its name and its items as picture tiles (app/list_cards.py). An older SprigCast without
+    # the cards still shows the table.
     tables = {"lists": (("Topic", "text", "Snacks"), ("Items, with commas", "text", "chips, popcorn, cookies"))}
+    list_cards = {"lists": {"title": "Lists", "icon": "pack:layers", "new": "New List", "most": MOST_ITEMS,
+                            "count": ("{n} items", "1 item"), "picture": picture_of, "keep": keep_picture}}
     shows_when = {**{key: ("mode", ("chat",)) for key in (  # what only chat's votes use hides in I Drag
         "play_twitch", "play_youtube", "play_kick", "play_tiktok", "vote_how", "vote_s", "score", "my_pick",
         "give_leaves", "ideas")},
