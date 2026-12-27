@@ -11,6 +11,7 @@
 #include "voice_shift.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -151,18 +152,60 @@ struct Graph {
     int64_t pts = 0;
     std::deque<float> pending;  // filtered, interleaved, not handed out yet
     size_t held = 0;            // samples (of each side) of silence put in so far: how late the chain is
+    std::string made_from;      // its spec, to make it again (restart)
+    int restarts = 0;
 
     Graph() = default;
     Graph(const Graph &) = delete;
     Graph &operator=(const Graph &) = delete;
     ~Graph() {
-        if (graph) sc::ffm::fg.avfilter_graph_free(&graph);
-        if (in) sc::ffm::ff.av_frame_free(&in);
-        if (out) sc::ffm::ff.av_frame_free(&out);
+        drop();
     }
 
     // spec: a filter a line, "name\targs". Empty `why` when it was made.
     void build(const std::string &spec, std::string &why) {
+        made_from = spec;
+        make(spec, why);
+        if (!why.empty()) return;
+        // A block of silence through it first. FFmpeg's vibrato never clears the 5 ms of memory it reads its first
+        // sound from: a voice with one started with a burst of whatever was there, a tick at best and now and then a
+        // sample that isn't a number, which every filter after it then kept for good (PC 2026-12-27: "mic inf dB").
+        std::array<float, static_cast<size_t>(BLOCK) * 2> quiet{};
+        process(quiet.data());
+    }
+
+    // One block through the chain, in place. False if FFmpeg failed (the block is left as it came).
+    bool process(float *b) {
+        if (!graph) return false;
+        for (int i = 0; i < BLOCK * 2; ++i)
+            if (!std::isfinite(b[i])) b[i] = 0.0f;  // (a filter's memory would keep it)
+        if (!run(b)) return false;
+        if (std::all_of(b, b + static_cast<std::ptrdiff_t>(BLOCK) * 2, [](float v) { return std::isfinite(v); }))
+            return true;
+        // A sample that isn't a number stays in a filter's memory: silence for this block and the chain made again.
+        std::fill(b, b + static_cast<std::ptrdiff_t>(BLOCK) * 2, 0.0f);
+        if (restarts++ == 0)
+            sc::log_line(SC_LOG_WARNING, "sound filter: a chain gave a sample that isn't a number; it starts again (" +
+                                             made_from.substr(0, made_from.find('\t')) + "...)");
+        const size_t late = held;
+        drop();
+        pending.clear();
+        std::string why;
+        if (restarts <= 8) build(std::string(made_from), why);  // (not for ever: a chain that can't help it rests)
+        if (!why.empty() || restarts > 8) drop();
+        held = late;
+        return true;
+    }
+
+private:
+    void drop() {
+        if (graph) sc::ffm::fg.avfilter_graph_free(&graph);
+        if (in) sc::ffm::ff.av_frame_free(&in);
+        if (out) sc::ffm::ff.av_frame_free(&out);
+        src = sink = nullptr;
+    }
+
+    void make(const std::string &spec, std::string &why) {
         using sc::ffm::fg;
         using sc::ffm::ff;
         if (!sc::ffm::fg_ready.load() || !sc::ffm::ff_ready.load()) {
@@ -222,8 +265,7 @@ struct Graph {
         if (e < 0) why = "the chain couldn't be set up: " + sc::ffm::av_text(e);
     }
 
-    // One block through the chain, in place. False if FFmpeg failed (the block is left as it came).
-    bool process(float *b) {
+    bool run(float *b) {
         using sc::ffm::fg;
         using sc::ffm::ff;
         in->format = AV_SAMPLE_FMT_FLTP;
@@ -310,6 +352,7 @@ struct Voice {
             if (next.chain) next.chain->process(made.data());
             mix(next, made);
         }
+        if (now.shifts() || now.chain || changed) ceiling(made);
         std::copy(made.begin(), made.end(), b);
     }
 
@@ -330,6 +373,17 @@ private:
         for (int i = 0; i < BLOCK; ++i) {
             const float g = static_cast<float>(i) / static_cast<float>(BLOCK - 1);
             for (int c = 0; c < 2; ++c) to[2 * i + c] = from[2 * i + c] * (1.0f - g) + to[2 * i + c] * g;
+        }
+    }
+
+    // A voice's loudest moments rounded off under full scale. A recipe can come out louder than the voice went in (a
+    // tone turned up, echoes on top of each other), after the mic's own limiter: the mix then cut the tops flat,
+    // which crackles (PC 2026-12-27: +4 dB after a limiter at -3 dB). Below KNEE nothing changes.
+    static void ceiling(std::vector<float> &out) {
+        constexpr float KNEE = 0.6f, TOP = 0.95f;
+        for (float &v : out) {
+            const float size = std::fabs(v);
+            if (size > KNEE) v = std::copysign(KNEE + (TOP - KNEE) * std::tanh((size - KNEE) / (TOP - KNEE)), v);
         }
     }
 

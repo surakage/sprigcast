@@ -193,3 +193,47 @@ def test_it_goes_with_the_other_filters_and_odd_numbers_are_kept_in_range(mixer)
     assert np.allclose(out[4 * BLOCK:n], sound[4 * BLOCK - SHIFT_LATE:n - SHIFT_LATE] * 0.5, atol=1e-4)
     loud = through(mixer, sound, {0: voice(pitch=float("nan"), formant=float("inf"), original=float("nan"))})
     assert np.isfinite(loud).all()
+
+
+def test_a_voice_with_a_wobble_starts_from_silence(mixer):
+    """FFmpeg's vibrato reads its first 5 ms from memory it never cleared: a tick when the voice went on, and now and
+    then a sample that isn't a number, which the filters after it kept (PC 2026-12-27: ten voices "spiked my mic")."""
+    quiet = np.zeros((RATE // 4, 2), np.float32)
+    for _ in range(6):
+        junk = [np.full(4096, np.nan, np.float32) for _ in range(40)]  # what a long run leaves in freed memory
+        del junk
+        m = sprigcore.SoundMixer(clocked=False)
+        try:
+            out = through(m, quiet, {0: voice(chain="vibrato\tf=1:d=0.6\nlowpass\tf=2600")})
+        finally:
+            m.close()
+        assert np.array_equal(out, np.zeros_like(out))
+
+
+def test_a_sample_that_isnt_a_number_doesnt_stay_in_the_chain(mixer):
+    sound = buzz(1.0)
+    broken = sound.copy()
+    broken[5 * BLOCK + 7] = np.nan
+    out = through(mixer, broken, {0: voice(chain="lowpass\tf=3000\naecho\t0.8:0.6:40:0.4")})
+    assert np.isfinite(out).all()
+    assert out[RATE // 2:].std() > 0.5 * sound.std()  # ... and the voice is back
+
+
+def test_a_voice_louder_than_it_came_is_rounded_off_not_cut_flat(mixer):
+    sound = buzz(0.5)  # its tops at 0.4
+    out = through(mixer, sound, {0: voice(chain="volume\t4")})
+    assert 0.9 < np.abs(out).max() <= 0.95
+    soft = through(sprigcore.SoundMixer(clocked=False), sound, {0: voice(chain="volume\t1.2")})
+    n = len(sound) // BLOCK * BLOCK
+    assert np.allclose(soft[2 * BLOCK:n], sound[2 * BLOCK:n] * 1.2, atol=1e-5)  # under the knee: untouched
+
+
+def test_a_voice_that_starts_after_silence_rises_from_nothing(mixer):
+    """Exact silence (a gate), then a low voice: the first puffs go from 5 ms to the voice's own period, and one
+    found wider than when its turn was worked out began part of the way up."""
+    sound = buzz(1.5, hz=90.0)
+    sound[:RATE // 2] = 0.0
+    sound[RATE // 2:RATE // 2 + 480] *= np.linspace(0, 1, 480, dtype=np.float32)[:, None]
+    out = through(mixer, sound, {0: voice(pitch=-9, formant=-9)})[:, 0]
+    jumps = np.abs(np.diff(out))
+    assert jumps.max() < 0.12, jumps.max()

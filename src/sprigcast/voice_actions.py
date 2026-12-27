@@ -71,6 +71,8 @@ def _put_on(api, entry: dict) -> None:
     from sprigcast.plugin_hooks import find_filter, target_by_id
 
     until = time.time() + entry["seconds"] + OFF_AFTER_S
+    log.info("voices: %s for %.0f s on %d sound%s", entry["voice"].id, entry["seconds"], len(entry["targets"]),
+             "" if len(entry["targets"]) == 1 else "s")
     on = False
     for target_id in entry["targets"]:
         target = target_by_id(api.col, target_id)
