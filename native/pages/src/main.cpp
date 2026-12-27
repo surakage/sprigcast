@@ -216,14 +216,27 @@ class FrameBlock {
       int x1 = std::min(w, r.x + r.width), y1 = std::min(h, r.y + r.height);
       if (x1 > x0 && y1 > y0) now.emplace_back(x0, y0, x1 - x0, y1 - y0);
     }
-    if (whole_left_ > 0 || w != last_w_ || h != last_h_ || now.empty()) {
+    // One rectangle around this paint's and the last paint's changed parts, turned once: particles all over a
+    // page change most of it each paint, and turning both lists of parts did that work twice (Dew, 0.7 build 5:
+    // the helper's main process 3.4% -> 4.7% on the user's two Ending Soon pages). SPRIGCAST_PAGES_WHOLE=1
+    // turns the whole picture every paint, as before (to compare).
+    static const bool always_whole = [] {
+      const char* v = std::getenv("SPRIGCAST_PAGES_WHOLE");
+      return v && *v && *v != '0';
+    }();
+    if (always_whole || whole_left_ > 0 || w != last_w_ || h != last_h_ || now.empty()) {
       Turn(bgra, out, w, 0, 0, w, h);  // (no changed parts given: all of it, to be safe)
       whole_left_ = std::max(0, whole_left_ - 1);
       if (w != last_w_ || h != last_h_) whole_left_ = 1;  // the other slot still has the old size's picture
       if (now.empty()) now.emplace_back(0, 0, w, h);
     } else {
-      for (const CefRect& r : now) Turn(bgra, out, w, r.x, r.y, r.width, r.height);
-      for (const CefRect& r : before_) Turn(bgra, out, w, r.x, r.y, r.width, r.height);
+      int x0 = w, y0 = h, x1 = 0, y1 = 0;
+      for (const auto* list : {&now, &before_})
+        for (const CefRect& r : *list) {
+          x0 = std::min(x0, r.x), y0 = std::min(y0, r.y);
+          x1 = std::max(x1, r.x + r.width), y1 = std::max(y1, r.y + r.height);
+        }
+      if (x1 > x0 && y1 > y0) Turn(bgra, out, w, x0, y0, x1 - x0, y1 - y0);
     }
     before_ = std::move(now);
     last_w_ = w, last_h_ = h;
@@ -251,8 +264,10 @@ class FrameBlock {
         uint32_t a = in[3];
         if (a == 255) {
           out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = 255;
+        } else if (a == 0) {  // (most of a see-through page)
+          std::memset(out, 0, 4);
         } else {
-          const uint8_t* t = un + a * 256;  // (row 0 is all 0: see-through stays 0, 0, 0, 0)
+          const uint8_t* t = un + a * 256;
           out[0] = t[in[2]], out[1] = t[in[1]], out[2] = t[in[0]], out[3] = static_cast<uint8_t>(a);
         }
       }
