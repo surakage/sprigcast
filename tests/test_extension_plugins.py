@@ -410,6 +410,8 @@ def test_bingo_settings_follow_the_shared_pop_up():
     assert cls.step_bars == {"deck": "Your Cards", "viewer_squares": "Viewers' Squares", "size": "Rules",
                              "again": "Play Again", "prize": "Prizes"}
     assert steps["The Cards"][0] == "deck" and steps["The Game"][0] == "size"
+    assert cls.labels["again"] == "Restart on Its Own" and cls.labels["pool"] == "Critters per Game"  # the shared words
+    assert cls.shows_when["again_s"] == ("again", (True,))  # no break row while it doesn't restart
 
 
 def test_bingo_in_chat_plays_only_where_quick_start_has_it_on(monkeypatch):

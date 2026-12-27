@@ -15,7 +15,7 @@ Viewers play two ways:
 
     Card Size        3 x 3, 4 x 4 or 5 x 5 (the middle is free) for the extension's cards
     Way to Win       any line, four corners, an X, the full card, or a different one each game
-    Critters a Game  how many critters can be called in a game (30): fewer, Bingo comes sooner
+    Critters per Game how many critters can be called in a game (30): fewer, Bingo comes sooner
     Calls Every      seconds between calls (15)
     First Prize      points for the first Bingo (500); the next places get half the one before
     Winners          how many Bingos end the game (3)
@@ -974,8 +974,8 @@ class CritterBingoSource(Source):
     labels = {"play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "command": "Chat Command",
               "deck": "On the Cards", "squares": "Your Squares", "folder": "Square Pictures",
               "chat_cards": "Cards in Chat", "viewer_squares": "Viewers Add Squares", "blocked": "Blocked Words",
-              "size": "Card Size", "win": "Way to Win", "pool": "Critters a Game", "call_s": "Calls Every",
-              "prize": "First Prize", "winners": "Winners a Game", "again": "Play Again By Itself",
+              "size": "Card Size", "win": "Way to Win", "pool": "Critters per Game", "call_s": "Calls Every",
+              "prize": "First Prize", "winners": "Winners a Game", "again": "Restart on Its Own",
               "again_s": "Break Between Games", "say_chat": "Say It In Chat", "sounds": "Sounds",
               "sound_level": "Sound Level", "card_color": "Card Color", "accent_color": "Accent Color"}
     cards = (("Chat", ("play_twitch", "play_youtube", "play_kick", "command", "say_chat")),
@@ -994,6 +994,9 @@ class CritterBingoSource(Source):
              ("The Cards", ("deck", "squares", "folder", "chat_cards", "viewer_squares", "blocked")),
              ("The Game", ("size", "win", "pool", "call_s", "say_chat", "again", "again_s", "prize", "winners")),
              ("Sounds", ("sounds", "sound_level")))
+    # rows that only matter once their switch or pick is on stay away till then (Petal: Break Between Games)
+    shows_when = {"again_s": ("again", (True,)), "blocked": ("viewer_squares", ("ask",)),
+                  "squares": ("deck", ("own", "mixed")), "folder": ("deck", ("own", "mixed"))}
     step_bars = {"deck": "Your Cards", "viewer_squares": "Viewers' Squares",  # The Cards' two panels
                  "size": "Rules", "again": "Play Again", "prize": "Prizes"}  # The Game's three
     sleeps = True
